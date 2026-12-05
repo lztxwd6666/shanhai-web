@@ -121,13 +121,14 @@ protocol is small and the pool design gets exercised against something simple.
 
 ## Phase 7 — Batteries
 
-- **Templates.** An HTML template engine with compile-time checks, following the
-  "escape by default" rule.
-- **Auth.** Password hashing (argon2/scrypt), bearer-token middleware, and
-  pluggable session stores (in-memory, file, external).
-- **CSRF.** Double-submit tokens tied to the session cookie.
-- **Graceful defaults.** Security headers (`CSP`, `HSTS`, `X-Content-Type-Options`,
-  `Referrer-Policy`) as a `default_headers` middleware.
+| Step | Deliverable | State |
+|---|---|---|
+| 7a | Security headers | **done** — `middleware.security_headers` with strict defaults and a `plaintext()` variant that omits HSTS |
+| 7b | CSRF | **done** — double-submit token in a header; safe methods exempt |
+| 7c | Bearer auth | **done** — fixed token or a verifier callback; the identity goes into the request extensions, authorization stays the application's policy |
+| 7d | Templates | **done** (minimal) — `template.Template` escapes every value; `Trusted` is the explicit unsafe path. Not a template language: MoonBit has no macros, so a run-time template language is a separate project |
+| 7e | Password hashing | open — argon2/scrypt would be a `util` addition; bcrypt exists in `moonbitlang/x`, which the no-third-party rule forbids, so it is a deliberate non-goal until the rule changes |
+| 7f | Server-side session store | open — needs `cache.Cache` wired into `middleware.session`; the cache package exists |
 - **OpenAPI.** Route metadata to an OpenAPI document, driven by the typed
   extractors from Phase 2.
 

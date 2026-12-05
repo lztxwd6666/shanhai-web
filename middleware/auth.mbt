@@ -1,0 +1,189 @@
+///|
+/// Bearer-token authentication.
+///
+/// Shanhai verifies the token and puts a name in the request extensions; it does
+/// not decide what that name may do. Authorization is a policy the application
+/// owns, because the shape of "who can do what" is the application's data model.
+///
+/// The token check is a constant-time comparison against a configured value or
+/// against a verifier callback, whichever the deployment has.
+pub struct BearerConfig {
+  /// The accepted token, or `None` when `verify` decides.
+  token : String?
+  /// A verifier for tokens minted elsewhere (a database, a JWT issuer).
+  verify : ((String) -> String?)?
+  /// Extension key the authenticated name is stored under.
+  identity_key : String
+  /// Whether a missing or invalid token is a 401.
+  required : Bool
+}
+
+///|
+/// A single fixed token.
+pub fn BearerConfig::fixed(token~ : String) -> BearerConfig {
+  {
+    token: Some(token),
+    verify: None,
+    identity_key: "identity",
+    required: true,
+  }
+}
+
+///|
+/// Delegate verification to a callback that returns the identity.
+pub fn BearerConfig::custom(verify~ : (String) -> String?) -> BearerConfig {
+  {
+    token: None,
+    verify: Some(verify),
+    identity_key: "identity",
+    required: true,
+  }
+}
+
+///|
+/// Write the identity of the authenticated caller into the request extensions.
+pub fn identity(req : @web.Request, key~ : String = "identity") -> String? {
+  req.extensions().get(key)
+}
+
+///|
+/// The bearer-token middleware.
+pub fn bearer(config~ : BearerConfig) -> @web.Layer {
+  @web.Layer::new("bearer", (req, next) => {
+    let header = match req.header("authorization") {
+      Some(v) => v
+      None =>
+        if config.required {
+          return @web.Response::text("unauthorized")
+            .status(401)
+            .header("WWW-Authenticate", "Bearer")
+        } else {
+          return next.call_or_error(req)
+        }
+    }
+    let token = match header.strip_prefix("Bearer ") {
+      Some(t) => t
+      None =>
+        return @web.Response::text("unauthorized")
+          .status(401)
+          .header("WWW-Authenticate", "Bearer")
+    }
+    let identity = match (config.verify, config.token) {
+      (Some(verify), _) => verify(token.to_owned())
+      (None, Some(expected)) =>
+        if constant_time_eq(@utf8.encode(token), @utf8.encode(expected)) {
+          Some("token")
+        } else {
+          None
+        }
+      (None, None) => None
+    }
+    match identity {
+      Some(name) => {
+        req.extensions().set(config.identity_key, name)
+        next.call_or_error(req)
+      }
+      None =>
+        @web.Response::text("unauthorized")
+        .status(401)
+        .header("WWW-Authenticate", "Bearer")
+    }
+  })
+}
+
+///|
+fn constant_time_eq(a : BytesView, b : BytesView) -> Bool {
+  if a.length() != b.length() {
+    return false
+  }
+  let mut diff = 0
+  for i in 0..<a.length() {
+    diff = diff | (a[i].to_int() ^ b[i].to_int())
+  }
+  diff == 0
+}
+
+///|
+async test "a valid token reaches the handler with an identity" {
+  let layer = bearer(config=BearerConfig::fixed(token="s3cret"))
+  let h = @http.Headers::new()
+  h.add("Authorization", "Bearer s3cret")
+  let req = @web.Request::new(
+    @http.Request::new(
+      verb=@http.Get,
+      target="/",
+      version=@http.Http11,
+      headers=h,
+      body=b"",
+    ),
+    [],
+  )
+  let next = @web.Service::new("ok", _ => @web.Response::text("ok"))
+  let res = (layer.func)(req, next)
+  assert_eq(res.inner().status().code, 200)
+  assert_eq(req.extensions().get("identity"), Some("token"))
+}
+
+///|
+async test "a missing token is 401" {
+  let layer = bearer(config=BearerConfig::fixed(token="s3cret"))
+  let req = @web.Request::new(
+    @http.Request::new(
+      verb=@http.Get,
+      target="/",
+      version=@http.Http11,
+      headers=@http.Headers::new(),
+      body=b"",
+    ),
+    [],
+  )
+  let next = @web.Service::new("ok", _ => @web.Response::text("ok"))
+  assert_eq((layer.func)(req, next).inner().status().code, 401)
+}
+
+///|
+async test "a wrong token is 401" {
+  let layer = bearer(config=BearerConfig::fixed(token="s3cret"))
+  let h = @http.Headers::new()
+  h.add("Authorization", "Bearer wrong")
+  let req = @web.Request::new(
+    @http.Request::new(
+      verb=@http.Get,
+      target="/",
+      version=@http.Http11,
+      headers=h,
+      body=b"",
+    ),
+    [],
+  )
+  let next = @web.Service::new("ok", _ => @web.Response::text("ok"))
+  assert_eq((layer.func)(req, next).inner().status().code, 401)
+}
+
+///|
+async test "a custom verifier maps the token to a name" {
+  let layer = bearer(
+    config=BearerConfig::custom(verify=fn(t) {
+      if t == "abc" {
+        Some("ada")
+      } else {
+        None
+      }
+    }),
+  )
+  let h = @http.Headers::new()
+  h.add("Authorization", "Bearer abc")
+  let req = @web.Request::new(
+    @http.Request::new(
+      verb=@http.Get,
+      target="/",
+      version=@http.Http11,
+      headers=h,
+      body=b"",
+    ),
+    [],
+  )
+  let next = @web.Service::new("ok", _ => @web.Response::text("ok"))
+  ignore((layer.func)(req, next))
+  assert_eq(req.extensions().get("identity"), Some("ada"))
+}

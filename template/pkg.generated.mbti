@@ -1,0 +1,24 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/template"
+
+// Values
+pub fn escape_html(StringView) -> String
+
+// Errors
+
+// Types and methods
+pub(all) enum Piece {
+  Text(String)
+  Value(String)
+  Trusted(String)
+}
+
+pub struct Template {
+  pieces : Array[Piece]
+}
+pub fn Template::new(Array[Piece]) -> Self
+pub fn Template::render(Self) -> String
+
+// Type aliases
+
+// Traits

@@ -150,6 +150,17 @@ batteries a service needs to run behind TLS.
 - `db/mysql`: a MySQL/MariaDB driver over `dlopen`'d `libmariadb`, using the
   text protocol with mandatory escaping.
 
+### `middleware`
+
+- `security_headers`: CSP, HSTS, `X-Content-Type-Options`, `X-Frame-Options`,
+  `Referrer-Policy`, `Permissions-Policy`, with strict defaults.
+- `csrf`: double-submit tokens in a header, safe methods exempt.
+- `bearer`: bearer-token authentication into the request extensions.
+
+### `template`
+
+- Escape-by-default HTML rendering; `Trusted` is the explicit unsafe path.
+
 ### `storage`
 
 - `Storage` trait with a local-filesystem backend (traversal-rejected keys).

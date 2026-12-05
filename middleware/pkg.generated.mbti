@@ -7,15 +7,23 @@ import {
 }
 
 // Values
+pub fn bearer(config~ : BearerConfig) -> @web.Layer
+
 pub fn compress(config? : CompressConfig) -> @web.Layer
 
 pub fn cors(config~ : CorsConfig) -> @web.Layer
+
+pub fn csrf(config? : CsrfConfig) -> @web.Layer
+
+pub fn identity(@web.Request, key? : String) -> String?
 
 pub fn logger(config? : LoggerConfig) -> @web.Layer
 
 pub fn make_cookie(SessionConfig, String) -> String
 
 pub fn negotiate(StringView) -> String
+
+pub fn security_headers(config? : SecurityHeaders) -> @web.Layer
 
 pub fn session(config~ : SessionConfig) -> @web.Layer
 
@@ -26,6 +34,15 @@ pub fn verify_cookie(SessionConfig, StringView) -> Bytes?
 // Errors
 
 // Types and methods
+pub struct BearerConfig {
+  token : String?
+  verify : ((String) -> String?)?
+  identity_key : String
+  required : Bool
+}
+pub fn BearerConfig::custom(verify~ : (String) -> String?) -> Self
+pub fn BearerConfig::fixed(token~ : String) -> Self
+
 pub struct CompressConfig {
   gzip : Bool
   min_size : Int32
@@ -43,6 +60,14 @@ pub struct CorsConfig {
 pub fn CorsConfig::none() -> Self
 pub fn CorsConfig::permissive() -> Self
 
+pub struct CsrfConfig {
+  cookie : String
+  header : String
+  same_site : String
+  secure : Bool
+}
+pub fn CsrfConfig::default() -> Self
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Format {
   Text
@@ -58,6 +83,18 @@ pub struct LoggerConfig {
 pub fn LoggerConfig::default() -> Self
 pub fn LoggerConfig::disabled() -> Self
 pub fn LoggerConfig::json(Self) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SecurityHeaders {
+  csp : String
+  hsts : String
+  no_sniff : Bool
+  frame_options : String
+  referrer_policy : String
+  permissions_policy : String
+}
+pub fn SecurityHeaders::default() -> Self
+pub fn SecurityHeaders::plaintext() -> Self
 
 pub struct SessionConfig {
   name : String
