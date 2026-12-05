@@ -84,6 +84,20 @@ jobs:
       - name: HTTP/2 smoke
         run: sh scripts/load/http2.sh
 
+  websocket:
+    name: WebSocket interop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moonbit-community/setup-moonbit@main
+      - run: moon update
+      - name: Install client
+        run: python3 -m pip install --user websockets
+      - name: Build
+        run: moon build examples/websocket --target native --release --target-dir _build/ws_example
+      - name: Echo with and without permessage-deflate
+        run: python3 scripts/load/ws_smoke.py
+
   storage-example:
     name: Storage example (route factory)
     runs-on: ubuntu-latest

@@ -79,7 +79,7 @@ builds on the previous one's transport and connection management.
 | 5c | **HTTP/2 over TLS (ALPN `h2`)** | **done** — `http2/` implements HPACK (static + dynamic + Huffman, verified against RFC 7541 vectors), framing, flow control, `SETTINGS`/`GOAWAY`/`RST_STREAM`, and path validation; `server/tls` exposes ALPN. Verified with `curl --http2` (HTTP/2 200). **Deferred:** true concurrent dispatch of streams on one connection — see the note below. |
 | 5d | **HTTP/2 cleartext (h2c)** | **done** — prior-knowledge detection: the plaintext listener sniffs the `PRI * HTTP/2.0` preface and dispatches to the HTTP/2 driver, so one port serves 1.x and h2. Verified with hyper-h2 (200, JSON, 404). The `Upgrade: h2c` dance is deliberately not implemented: no browser sends it. |
 | 5e | **HTTP/3 (QUIC)** | open | QUIC handshake (TLS 1.3 in QUIC, not over TCP), unreliable datagrams, loss recovery, QPACK. The largest single piece in the roadmap; a prerequisite is a QUIC implementation, which does not exist in the standard library. |
-| 5f | **WebSocket extensions** | open | `permessage-deflate` (RFC 7692) on the existing frame codec. |
+| 5f | **WebSocket extensions** | **done** — `permessage-deflate` (RFC 7692): negotiation from `Sec-WebSocket-Extensions`, RSV1 on the first frame, per-message raw DEFLATE (`util/deflate`, zlib via `dlopen`), a decompression cap, and `ws.accept` to serve a connection. Verified with the Python `websockets` library both with and without the extension. |
 | 5g | **Client** | open | `shanhai-client`: connection pooling, redirects, cookie jars. actix separates this (`awc`); so should Shanhai. |
 
 **Constraints that shape this phase:**

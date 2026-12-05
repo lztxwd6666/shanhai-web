@@ -277,6 +277,18 @@ pub async fn Connection::write_response(
     }
   }
   self.transport.write_all(buf.to_bytes())
+  // A connection takeover (WebSocket, CONNECT) owns the socket from here: the
+  // handler reads and writes raw bytes and the HTTP loop does not touch the
+  // connection again.
+  match response.take_upgrade() {
+    Some(handler) => {
+      let sink = RawSink::new(self.transport)
+      let read = async fn() { self.read_raw_chunk() }
+      handler(sink, read)
+      return
+    }
+    None => ()
+  }
   if !write_body {
     return
   }
@@ -297,6 +309,23 @@ pub async fn Connection::write_response(
           _ => ()
         }
       }
+  }
+}
+
+///|
+/// Read the next raw bytes from the connection for a takeover handler.
+///
+/// Bytes already buffered (a WebSocket client may send a frame in the same
+/// segment as the handshake) are returned first, so nothing is lost at the
+/// boundary between HTTP and the upgraded protocol.
+async fn Connection::read_raw_chunk(self : Connection) -> Bytes? {
+  let buffered = self.available().to_owned()
+  if buffered.length() > 0 {
+    self.consume(buffered.length())
+    return Some(buffered)
+  }
+  self.transport.read_some(max_len=16384) catch {
+    _ => None
   }
 }
 

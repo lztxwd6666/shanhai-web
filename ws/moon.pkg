@@ -1,3 +1,5 @@
+supported_targets = "-all+native"
+
 warnings = "-test_unqualified_package"
 
 import {
@@ -7,6 +9,7 @@ import {
   "shanhai/shanhai/http",
   "shanhai/shanhai/web",
   "shanhai/shanhai/util",
+  "shanhai/shanhai/util/deflate",
 }
 
 import {

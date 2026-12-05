@@ -122,7 +122,7 @@ a review blocker.
 | `server/` | the async TCP/TLS accept loop and HTTP/1.x driver, with keep-alive, pipelining, and configured limits; also dispatches HTTP/2 when a connection is h2 | http, http2, web, server/tls |
 | `server/tls` | server-side TLS: a self-contained OpenSSL binding driven through memory BIOs | stdlib only + C stub |
 | `files/` | static file serving: ranges, ETags, `Last-Modified`, conditional requests, directory listings, traversal protection | http, web, util |
-| `ws/` | WebSocket: frame codec, handshake validation, message assembly, ping/pong, close | http, web, util |
+| `ws/` | WebSocket: frame codec, handshake validation, message assembly, ping/pong, close, `permessage-deflate`, and `accept` to serve a connection | http, web, util, util/deflate |
 | `sse/` | Server-Sent Events framing and a streaming writer | http, web |
 | `middleware/` | access logging, CORS, gzip compression negotiation, signed-cookie sessions | http, web, util |
 | `observe/` | a metrics registry with Prometheus text rendering and a metrics middleware | web |

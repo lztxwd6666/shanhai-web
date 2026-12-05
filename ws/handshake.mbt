@@ -82,11 +82,23 @@ pub fn validate(req : @web.Request) -> String raise UpgradeError {
 
 ///|
 /// The 101 response that completes the handshake.
-pub fn upgrade_response(req : @web.Request, key : String) -> @web.Response {
+///
+/// When `deflate` is given, the response accepts `permessage-deflate` and the
+/// caller must construct the `Conn` with the matching compression setting.
+pub fn upgrade_response(
+  req : @web.Request,
+  key : String,
+  deflate? : PerMessageDeflate,
+) -> @web.Response {
   let response = @web.Response::new(101)
     .header("Upgrade", "websocket")
     .header("Connection", "Upgrade")
     .header("Sec-WebSocket-Accept", accept_key(key))
+  let response = match deflate {
+    Some(config) =>
+      response.header("Sec-WebSocket-Extensions", accept_header(config))
+    None => response
+  }
   match req.header("sec-websocket-protocol") {
     Some(proto) =>
       // Echo the first offered subprotocol only if the application asked for it;

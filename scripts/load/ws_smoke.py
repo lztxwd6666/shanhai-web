@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""WebSocket interop: echo with and without permessage-deflate.
+
+Uses the `websockets` library, an independent implementation that enables
+permessage-deflate by default. A pass proves the handshake, the frame codec, and
+the extension negotiation against a client Shanhai did not write.
+"""
+import asyncio, os, socket, subprocess, sys, tempfile, time
+
+import websockets
+
+
+def free_port():
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close()
+    return p
+
+
+def wait(port):
+    for _ in range(200):
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=0.5).close(); return
+        except OSError:
+            time.sleep(0.05)
+    raise SystemExit("server did not start")
+
+
+async def run(port):
+    failures = []
+    # Compression on (the library's default): exercises permessage-deflate.
+    async with websockets.connect(f"ws://127.0.0.1:{port}/ws") as ws:
+        await ws.send("hello websocket")
+        reply = await ws.recv()
+        print(f"deflate on: {reply!r}")
+        if reply != "hello websocket":
+            failures.append(f"echo mismatch (deflate): {reply!r}")
+        # A longer, highly compressible payload must also round trip.
+        big = "abc" * 5000
+        await ws.send(big)
+        reply = await ws.recv()
+        if reply != big:
+            failures.append("large echo mismatch (deflate)")
+    # Compression off: the client omits the extension.
+    async with websockets.connect(
+        f"ws://127.0.0.1:{port}/ws", extensions=[]
+    ) as ws:
+        await ws.send("plain hello")
+        reply = await ws.recv()
+        print(f"deflate off: {reply!r}")
+        if reply != "plain hello":
+            failures.append(f"echo mismatch (plain): {reply!r}")
+    return failures
+
+
+def main():
+    bin_path = "_build/ws_example/native/release/build/examples/websocket/websocket.exe"
+    port = free_port()
+    env = dict(os.environ, SHANHAI_HOST="127.0.0.1", SHANHAI_PORT=str(port))
+    server = subprocess.Popen([bin_path], env=env, stdout=subprocess.DEVNULL)
+    try:
+        wait(port)
+        failures = asyncio.run(run(port))
+    finally:
+        server.kill(); server.wait(timeout=5)
+    if failures:
+        for f in failures:
+            print(f"FAIL: {f}", file=sys.stderr)
+        return 1
+    print("websocket smoke: ok")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

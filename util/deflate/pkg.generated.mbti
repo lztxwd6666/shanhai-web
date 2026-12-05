@@ -1,0 +1,33 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/util/deflate"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn available() -> Bool
+
+pub fn compress(BytesView) -> Bytes raise DeflateError
+
+pub fn compress_bound(Int32) -> Int32
+
+pub fn decompress(BytesView, max_out~ : Int32) -> Bytes raise DeflateError
+
+pub fn decompress_ws(BytesView, max_out~ : Int32) -> Bytes raise DeflateError
+
+pub fn last_error() -> String
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror DeflateError {
+  Unavailable
+  Compress(String)
+  Decompress(String)
+}
+
+// Types and methods
+
+// Type aliases
+
+// Traits

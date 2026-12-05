@@ -30,6 +30,21 @@ All notable changes to Shanhai are recorded here. The format follows
 - `SETTINGS_MAX_FRAME_SIZE` advertised 16383, which RFC 9113 §6.5.2 defines as
   below the minimum; the default is 16384.
 
+### WebSocket permessage-deflate (Phase 5f)
+
+- `util/deflate`: raw DEFLATE (RFC 1951) via zlib resolved with `dlopen`, with a
+  caller-supplied output cap so a decompression bomb is refused.
+- `ws`: `permessage-deflate` negotiation, RSV1 handling, per-message
+  compression/decompression, `Conn::send_text_compressed`, and `ws.accept` which
+  builds the 101 response and runs a connection loop.
+- `web.Response::upgrade` / `server`: a handler can take over the connection
+  after the head, which is what a WebSocket needs.
+- `ws`: the frame decoder no longer rejects RSV1 outright (it is legal when the
+  extension is negotiated) and `Conn::recv` now applies the **client** masking
+  rule (a server receives masked frames), which the old tests had inverted.
+- New `examples/websocket` echo server; verified against Python's `websockets`
+  library with compression on and off.
+
 ### Object storage (Phase 8d, 8e, 8f)
 
 - `S3` multipart upload: `create_multipart`, `MultipartUpload::upload_part`,

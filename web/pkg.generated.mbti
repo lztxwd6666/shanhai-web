@@ -151,6 +151,7 @@ pub struct Response {
   inner : @http.Response
   cookies : Array[String]
   stream : (async (&BodySink) -> Unit)?
+  upgrade : (async (&BodySink, async () -> Bytes?) -> Unit)?
 }
 pub fn Response::bytes(Bytes) -> Self
 pub fn Response::content_length(Self) -> Int64?
@@ -170,7 +171,9 @@ pub fn Response::set_cookie(Self, String) -> Self
 pub fn Response::status(Self, Int32) -> Self
 pub fn Response::stream(async (&BodySink) -> Unit) -> Self
 pub fn Response::take_stream(Self) -> (async (&BodySink) -> Unit)?
+pub fn Response::take_upgrade(Self) -> (async (&BodySink, async () -> Bytes?) -> Unit)?
 pub fn Response::text(StringView) -> Self
+pub fn Response::upgrade(Self, async (&BodySink, async () -> Bytes?) -> Unit) -> Self
 pub fn Response::wrap(@http.Response) -> Self
 
 pub struct Route {

@@ -7,11 +7,18 @@ pub struct Response {
   /// transport-independent `http.Response` so the wire type stays free of
   /// function values and the driver has nothing to look up.
   stream : (async (&BodySink) -> Unit)?
+  /// A connection takeover after the head is written: the handler that answers
+  /// `101 Switching Protocols` (WebSocket) or `200` + `CONNECT` receives the
+  /// raw byte stream and owns it until it returns.
+  ///
+  /// This is the one place a handler is allowed to leave the request/response
+  /// model, and it exists because a WebSocket cannot be expressed as a body.
+  upgrade : (async (&BodySink, async () -> Bytes?) -> Unit)?
 }
 
 ///|
 pub fn Response::wrap(inner : @http.Response) -> Response {
-  { inner, cookies: [], stream: None, }
+  { inner, cookies: [], stream: None, upgrade: None, }
 }
 
 ///|
@@ -56,7 +63,7 @@ pub fn[T : @json.ToJson] Response::json(value : T) -> Response {
 pub fn Response::status(self : Response, code : Int32) -> Response {
   let inner = @http.Response::new(@http.Status::of(code))
   let acc = carry(inner, self.inner.headers(), self.inner.body())
-  { inner: acc, cookies: self.cookies, stream: self.stream, }
+  { ..self, inner: acc, }
 }
 
 ///|
@@ -80,21 +87,13 @@ pub fn Response::header(
   name : String,
   value : String,
 ) -> Response {
-  {
-    inner: self.inner.with_header(name, value),
-    cookies: self.cookies,
-    stream: self.stream,
-  }
+  { ..self, inner: self.inner.with_header(name, value), }
 }
 
 ///|
 /// Add a `Set-Cookie` value.
 pub fn Response::set_cookie(self : Response, cookie : String) -> Response {
-  {
-    inner: self.inner,
-    cookies: self.cookies.copy()..push(cookie),
-    stream: self.stream,
-  }
+  { ..self, cookies: self.cookies.copy()..push(cookie), }
 }
 
 ///|
@@ -140,7 +139,33 @@ pub fn Response::permanent_redirect(location : String) -> Response {
 /// uses chunked transfer coding because the length is unknown. This is what
 /// makes Server-Sent Events and chunked downloads real rather than buffered.
 pub fn Response::stream(producer : async (&BodySink) -> Unit) -> Response {
-  { inner: @http.Response::builder(200), cookies: [], stream: Some(producer), }
+  {
+    inner: @http.Response::builder(200),
+    cookies: [],
+    stream: Some(producer),
+    upgrade: None,
+  }
+}
+
+///|
+/// Attach a connection takeover. The driver writes the head, then calls the
+/// handler with a sink for raw bytes and a reader for peer bytes.
+///
+/// The handler owns the connection until it returns; the driver then closes it.
+/// A WebSocket handler loops there, which is exactly what the protocol needs.
+pub fn Response::upgrade(
+  self : Response,
+  handler : async (&BodySink, async () -> Bytes?) -> Unit,
+) -> Response {
+  { ..self, upgrade: Some(handler), }
+}
+
+///|
+/// The takeover handler, if one was attached.
+pub fn Response::take_upgrade(
+  self : Response,
+) -> (async (&BodySink, async () -> Bytes?) -> Unit)? {
+  self.upgrade
 }
 
 ///|

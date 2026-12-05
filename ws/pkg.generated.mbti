@@ -8,15 +8,25 @@ import {
 }
 
 // Values
+pub fn accept(@web.Request, String, deflate? : PerMessageDeflate, async (Conn) -> Unit) -> @web.Response
+
+pub fn accept_header(PerMessageDeflate) -> String
+
 pub fn accept_key(StringView) -> String
 
+pub fn compress_message(BytesView, config~ : PerMessageDeflate) -> Bytes?
+
 pub fn decode(BytesView, is_client~ : Bool, limits? : Limits) -> Decoded raise FrameError
+
+pub fn decompress_message(BytesView, max_out~ : Int32) -> Bytes?
 
 pub let default_limits : Limits
 
 pub fn encode(Frame, mask? : Bytes) -> Bytes
 
-pub fn upgrade_response(@web.Request, String) -> @web.Response
+pub fn negotiate(@web.Request) -> PerMessageDeflate?
+
+pub fn upgrade_response(@web.Request, String, deflate? : PerMessageDeflate) -> @web.Response
 
 pub fn validate(@web.Request) -> String raise UpgradeError
 
@@ -52,13 +62,17 @@ pub(all) struct Conn {
   mut fragment_opcode : Opcode?
   mut closed : Bool
   max_message : Int32
+  mut deflate : PerMessageDeflate?
+  mut fragment_compressed : Bool
 }
 pub async fn Conn::close(Self) -> Unit
+pub fn Conn::enable_deflate(Self, config~ : PerMessageDeflate) -> Unit
 pub fn Conn::new(read~ : async (Int32) -> Bytes?, write~ : async (Bytes) -> Unit, limits? : Limits, max_message? : Int32) -> Self
 pub async fn Conn::ping(Self) -> Unit
 pub async fn Conn::recv(Self) -> Message?
 pub async fn Conn::send_binary(Self, BytesView) -> Unit
 pub async fn Conn::send_text(Self, StringView) -> Unit
+pub async fn Conn::send_text_compressed(Self, StringView) -> Unit
 
 pub(all) enum Decoded {
   Frame(Frame, Int32)
@@ -81,7 +95,9 @@ pub struct Limits {
 pub(all) struct Message {
   opcode : Opcode
   payload : Bytes
+  compressed : Bool
 }
+pub fn Message::is_compressed(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Opcode {
@@ -95,6 +111,11 @@ pub(all) enum Opcode {
 pub fn Opcode::code(Self) -> Int32
 pub fn Opcode::is_control(Self) -> Bool
 pub fn Opcode::of(Int32) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PerMessageDeflate {
+  server_no_context_takeover : Bool
+}
 
 // Type aliases
 

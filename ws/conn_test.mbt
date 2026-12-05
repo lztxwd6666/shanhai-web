@@ -30,6 +30,7 @@ fn collect_writes(queue : FrameQueue, data : Bytes) -> Unit {
 }
 
 ///|
+/// A masked text frame, as a client sends it.
 fn text_frame(text : String) -> Bytes {
   let f : Frame = {
     fin: true,
@@ -39,7 +40,7 @@ fn text_frame(text : String) -> Bytes {
     opcode: Text,
     payload: @utf8.encode(text),
   }
-  encode(f)
+  encode(f, mask=b"\x01\x02\x03\x04")
 }
 
 ///|
@@ -75,7 +76,10 @@ async test "pings are answered internally" {
     opcode: Ping,
     payload: b"",
   }
-  let q = FrameQueue::new([encode(ping), text_frame("after")])
+  let q = FrameQueue::new([
+    encode(ping, mask=b"\x01\x02\x03\x04"),
+    text_frame("after"),
+  ])
   let conn = Conn::new(
     read=async fn(_max_len) {
       @async.pause()
@@ -110,7 +114,7 @@ async test "close frame ends the connection" {
     opcode: Close,
     payload: b"\x03\xe8",
   }
-  let q = FrameQueue::new([encode(close)])
+  let q = FrameQueue::new([encode(close, mask=b"\x01\x02\x03\x04")])
   let conn = Conn::new(
     read=async fn(_max_len) {
       @async.pause()
@@ -168,7 +172,10 @@ async test "fragmented messages assemble" {
     opcode: Continuation,
     payload: b"lo",
   }
-  let q = FrameQueue::new([encode(first), encode(second)])
+  let q = FrameQueue::new([
+    encode(first, mask=b"\x01\x02\x03\x04"),
+    encode(second, mask=b"\x01\x02\x03\x04"),
+  ])
   let conn = Conn::new(
     read=async fn(_max_len) {
       @async.pause()
@@ -204,7 +211,10 @@ async test "fragmented messages are capped" {
     opcode: Continuation,
     payload: Bytes::from_array(FixedArray::make(64, b'b')),
   }
-  let q = FrameQueue::new([encode(first), encode(second)])
+  let q = FrameQueue::new([
+    encode(first, mask=b"\x01\x02\x03\x04"),
+    encode(second, mask=b"\x01\x02\x03\x04"),
+  ])
   let conn = Conn::new(
     read=async fn(_max) {
       @async.pause()
@@ -235,7 +245,7 @@ async test "a stray continuation is rejected" {
     opcode: Continuation,
     payload: b"x",
   }
-  let q = FrameQueue::new([encode(stray)])
+  let q = FrameQueue::new([encode(stray, mask=b"\x01\x02\x03\x04")])
   let conn = Conn::new(
     read=async fn(_max) {
       @async.pause()

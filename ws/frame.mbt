@@ -123,7 +123,11 @@ pub fn decode(
   let rsv1 = (b0 & 0x40) != 0
   let rsv2 = (b0 & 0x20) != 0
   let rsv3 = (b0 & 0x10) != 0
-  if rsv1 || rsv2 || rsv3 {
+  // RSV1 is the permessage-deflate bit; the codec preserves it and the
+  // connection decides whether the extension is enabled. RSV2 and RSV3 belong
+  // to extensions Shanhai does not implement, so a frame that sets either is a
+  // protocol error.
+  if rsv2 || rsv3 {
     raise ReservedBits(b0 & 0xF0)
   }
   let opcode = match Opcode::of(b0 & 0x0F) {

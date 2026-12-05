@@ -1,0 +1,11 @@
+warnings = "-test_unqualified_package"
+
+import {
+  "moonbitlang/core/encoding/utf8",
+}
+
+supported_targets = "-all+native"
+
+options(
+  "native-stub": [ "zlib_adapter.c" ],
+)
