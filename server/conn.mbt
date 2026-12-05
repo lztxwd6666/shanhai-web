@@ -48,6 +48,15 @@ fn min_i32(a : Int32, b : Int32) -> Int32 {
 }
 
 ///|
+/// How many unconsumed bytes the connection holds.
+///
+/// Used to tell "idle between requests" (zero buffered, close quietly) from
+/// "a request started and stalled" (bytes buffered, answer 408).
+pub fn Connection::buffered(self : Connection) -> Int32 {
+  self.buffer.length() - self.pos
+}
+
+///|
 /// The unconsumed bytes, as an owned copy.
 ///
 /// A `BytesView` into `buffer` cannot be handed across an `.await`: `fill`

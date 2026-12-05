@@ -75,6 +75,7 @@ pub struct Connection {
   mut buffer : @buffer.Buffer
   mut pos : Int32
 }
+pub fn Connection::buffered(Self) -> Int32
 pub fn Connection::close(Self) -> Unit
 pub async fn Connection::fill(Self) -> Bool
 pub fn Connection::new(&Transport) -> Self

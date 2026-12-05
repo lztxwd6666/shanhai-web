@@ -79,11 +79,16 @@ pub async fn serve_forever(
 ) -> Unit {
   server.run_forever(
     tcp => {
+      // Graceful shutdown: the runtime cancels task groups cooperatively. A
+      // request already being served is shielded so the response reaches the
+      // client; a connection idle between requests is not, so it ends promptly.
       let wrapper : TcpTransport = { tcp, }
       let transport : &Transport = wrapper
       let conn = Connection::new(transport)
       defer conn.close()
-      serve_connection(app, conn, config) catch {
+      @async.protect_from_cancel(async fn() {
+        serve_connection(app, conn, config)
+      }) catch {
         _ => ()
       }
     },
@@ -133,19 +138,33 @@ pub async fn serve_connection(
   conn : Connection,
   config : Config,
 ) -> Unit {
+  let mut first = true
   for ;; {
     // Every wait has a deadline: slowloris is a request that trickles bytes
     // forever, and without a bound it occupies a connection slot permanently.
     //
+    // A keep-alive connection waiting for its *next* request gets the shorter
+    // idle deadline; the first request on a connection gets the head deadline.
+    //
     // `with_timeout` (not `with_timeout_opt`) preserves the closure's errors;
     // the `_opt` form silently turns a raised error into a cancellation.
+    let wait_ms = if first {
+      config.head_timeout_ms
+    } else {
+      config.idle_timeout_ms
+    }
+    first = false
     let head = @async.with_timeout(
-      config.head_timeout_ms,
+      wait_ms,
       async fn() { conn.read_head(limits=config.limits) },
       error=TimeoutSentinel,
     ) catch {
       TimeoutSentinel => {
-        write_simple(conn, 408, "request timeout", Http11, Get)
+        // On an idle keep-alive connection nothing was sent, so closing is the
+        // correct answer; a 408 is only right mid-request.
+        if conn.buffered() > 0 {
+          write_simple(conn, 408, "request timeout", Http11, Get)
+        }
         return
       }
       @http.ParseError::TooLarge(_) => {

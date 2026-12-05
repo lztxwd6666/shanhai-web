@@ -154,8 +154,8 @@ because every later phase builds on them.
 | 0d | Handler error contract | **done** — `HttpError` constructors are public and `Handler` carries `raise`; every variant is pinned by `web/error_mapping_test.mbt` |
 | 0e | Registration ergonomics | **done** — `App::try_route` + `App::check()`, called by the server before it binds |
 | 0f | HEAD/OPTIONS semantics | **done** — HEAD prefers an explicit HEAD route, then falls back to GET; OPTIONS is automatic and runs through middleware |
-| 0g | Request and idle timeouts | **open** — slowloris is currently unbounded |
-| 0h | Graceful shutdown | **open** — a deploy currently drops in-flight requests |
+| 0g | Request and idle timeouts | **done** — head/body deadlines answer 408; an idle keep-alive connection is closed quietly after `idle_timeout_ms` |
+| 0h | Graceful shutdown | **done** — in-flight requests are shielded from cancellation (`protect_from_cancel`), so a deploy does not truncate a response; idle connections end promptly |
 | 0i | DoS / abuse resistance | **open** — see [DoS resistance](#dos-resistance) below; this is a hard requirement before any public deployment |
 
 **Exit criteria:** every public type in `web/` has at least one non-test call
