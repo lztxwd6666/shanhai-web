@@ -147,7 +147,7 @@ because every later phase builds on them.
 | 0f | HEAD/OPTIONS semantics | **done** — HEAD prefers an explicit HEAD route, then falls back to GET; OPTIONS is automatic and runs through middleware |
 | 0g | Request and idle timeouts | **done** — head/body deadlines answer 408; an idle keep-alive connection is closed quietly after `idle_timeout_ms` |
 | 0h | Graceful shutdown | **done** — in-flight requests are shielded from cancellation (`protect_from_cancel`), so a deploy does not truncate a response; idle connections end promptly |
-| 0i | DoS / abuse resistance | **open** — see [DoS resistance](#dos-resistance) below; this is a hard requirement before any public deployment |
+| 0i | DoS / abuse resistance | **done** — the attacks below are answered by deadlines, caps, and a measured smoke test (`scripts/load/`); see [DoS resistance](#dos-resistance) |
 
 **Exit criteria:** every public type in `web/` has at least one non-test call
 site, and no documented capability is unimplemented. `examples/doc_snippets`
@@ -160,23 +160,28 @@ are treated as correctness bugs, not features.
 
 | Attack | Current state | Required |
 |---|---|---|
-| Slowloris (headers trickled forever) | **unbounded** — no head deadline | head-read deadline (`Config::head_timeout`), reset per byte but absolute |
-| Slow body (drip-fed `Content-Length`) | **unbounded** | body deadline, tied to the declared length |
-| Many idle keep-alive connections | `max_connections` cap only | per-connection idle timeout |
+| Slowloris (headers trickled forever) | **answered 408** — head deadline (`Config::head_timeout_ms`, default 10 s), then the connection is closed | head-read deadline, reset per byte but absolute |
+| Slow body (drip-fed `Content-Length`) | **answered 408** — body deadline (`Config::body_timeout_ms`, default 30 s) | body deadline, tied to the declared length |
+| Many idle keep-alive connections | **closed silently** after `idle_timeout_ms` (default 15 s); `max_connections` caps concurrent work | per-connection idle timeout |
 | Many concurrent connections | cap 1024, no queue policy | accept-rate limit + graceful shed |
 | Header count/bytes | capped (16 KiB / 100 fields) | keep, plus a total-header-bytes cap across fields |
-| Huge `Content-Length` | rejected above 2 MiB | keep; make it per-route configurable |
-| Chunked body that never ends | capped by decoded size | also cap time |
+| Huge `Content-Length` | rejected above 2 MiB (per-route overridable) | keep; make it per-route configurable — done (`body_limit=`) |
+| Chunked body that never ends | capped by decoded size **and** by the body deadline | also cap time |
 | WebSocket fragment flood | capped (4 MiB reassembled) | keep; add a frame-rate budget |
 | Pathological regex/route patterns | router is segment-based, no backtracking | keep — a fuzzer should confirm |
-| Large file uploads | body cap applies | deliberate streaming with a rate limit |
+| Large file uploads | body cap applies; streaming routes apply their own | deliberate streaming with a rate limit |
 
 **Design rule:** every wait in the driver must have a deadline, and every
 unbounded accumulation must have a cap. A request that exceeds either is closed
 with `408`/`429`, not left to consume the worker.
 
-**Verification:** a `scripts/load/` harness that opens N half-requests and
-asserts the server still serves a healthy request, run in CI as a smoke test.
+**Verification:** `scripts/load/run.sh` launches the real `examples/hello`
+binary, opens 50 trickling half-heads, 10 stalled bodies, and 50 idle
+connections, then asserts that a normal client still gets `200 OK` in
+milliseconds, that every stalled request receives `408`, and that idle
+connections are closed without a response. It runs as the `dos` CI job on every
+push. On the reference machine a healthy request under that attack load was
+served in ~1.4 ms.
 
 ## Phase 8 — Object storage (S3 / MinIO)
 

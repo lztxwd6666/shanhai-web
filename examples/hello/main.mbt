@@ -19,7 +19,17 @@ async fn main {
       return
     }
   }
-  let config = @server.Config::new(host="127.0.0.1", port=8080)
+  // Deployment configuration comes from the environment: SHANHAI_HOST,
+  // SHANHAI_PORT, and the timeout/connection knobs. The fallback is a local
+  // developer default, so `moon run examples/hello` needs no setup.
+  let config = @server.Config::from_env(
+    base=@server.Config::new(host="127.0.0.1", port=8080),
+  ) catch {
+    err => {
+      eprintln("bad configuration: \{err.to_string()}")
+      return
+    }
+  }
   @server.run(app, config~) catch {
     err => eprintln("server error: \{err}")
   }

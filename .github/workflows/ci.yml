@@ -67,6 +67,18 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  dos:
+    name: DoS smoke (half-requests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moonbit-community/setup-moonbit@main
+      - run: moon update
+      # Launches the server, attacks it with slowloris, idle, and stalled-body
+      # connections, and asserts a healthy request is still answered with 200.
+      - name: Adversarial smoke test
+        run: sh scripts/load/run.sh
+
   coverage:
     name: coverage
     runs-on: ubuntu-latest

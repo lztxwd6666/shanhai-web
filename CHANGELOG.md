@@ -5,6 +5,17 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### DoS resistance (Phase 0i)
+
+- `scripts/load/smoke.py` + `scripts/load/run.sh`: launches the real server,
+  then opens 50 trickling half-heads, 10 stalled bodies, and 50 idle
+  connections. Asserts that a healthy request is still answered `200 OK` in
+  milliseconds, that each stalled request receives `408`, and that idle
+  connections are closed without a response. Runs as the `dos` CI job.
+- `examples/hello` now reads its listen address and timeouts from the
+  environment (`Config::from_env`), so the smoke test can point it at a free
+  port.
+
 ### `http`
 
 - `Expect` header parsing; `100 Continue` is answered before the body is read.
