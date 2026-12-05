@@ -8,6 +8,8 @@ import {
 // Values
 pub fn available() -> Bool
 
+pub fn enable_debug_logging() -> Unit
+
 pub fn last_error() -> String
 
 pub fn random_cid(Int32) -> Bytes
@@ -38,9 +40,11 @@ pub struct Conn {
   mut closed : Bool
 }
 pub fn Conn::accept(Config, scid~ : BytesView, odcid~ : BytesView, local_host~ : String, local_port~ : Int32, peer_host~ : String, peer_port~ : Int32) -> Self raise QuicError
+pub fn Conn::accept_raw(Config, scid~ : BytesView, odcid~ : BytesView, UdpServer, Bytes) -> Self raise QuicError
 pub fn Conn::close(Self) -> Unit
 pub fn Conn::enable_h3(Self) -> Unit raise QuicError
 pub fn Conn::feed(Self, BytesView, local_host~ : String, local_port~ : Int32, peer_host~ : String, peer_port~ : Int32) -> Unit raise QuicError
+pub fn Conn::feed_raw(Self, BytesView, UdpServer, Bytes) -> Int32
 pub fn Conn::h3_ready(Self) -> Bool
 pub fn Conn::is_closed(Self) -> Bool
 pub fn Conn::is_established(Self) -> Bool
@@ -69,7 +73,9 @@ pub fn UdpServer::bind(host~ : String, port~ : Int32) -> Self raise QuicError
 pub fn UdpServer::close(Self) -> Unit
 pub fn UdpServer::port(Self) -> Int32
 pub fn UdpServer::recv(Self) -> (Bytes, String, Int32) raise QuicError
+pub fn UdpServer::recv_raw(Self) -> (Bytes, Bytes) raise QuicError
 pub fn UdpServer::send(Self, BytesView, host~ : String, port~ : Int32) -> Unit raise QuicError
+pub fn UdpServer::send_raw(Self, BytesView, Bytes) -> Unit
 
 // Type aliases
 

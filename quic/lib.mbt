@@ -419,7 +419,18 @@ fn util_random(n : Int32) -> Bytes? {
 }
 
 ///|
+
+///|
+/// Turn on quiche's internal logging (to stderr). Diagnostics only.
+pub fn enable_debug_logging() -> Unit {
+  sh_quic_enable_debug()
+}
+
+///|
 extern "C" fn sh_quic_available() -> Int32 = "sh_quic_available"
+
+///|
+extern "C" fn sh_quic_enable_debug() -> Unit = "sh_quic_enable_debug"
 
 ///|
 #borrow(buf)
@@ -669,6 +680,140 @@ pub fn UdpServer::recv(
   }
   (buf[:n].to_owned(), decode_cstr(host_out), peer_port[0])
 }
+
+///|
+/// Receive one datagram together with the peer's raw `sockaddr` bytes.
+///
+/// QUIC path matching compares addresses exactly, so the peer address is kept
+/// in the same form `accept` used rather than round-tripped through text.
+pub fn UdpServer::recv_raw(self : UdpServer) -> (Bytes, Bytes) raise QuicError {
+  let buf = Bytes::from_array(FixedArray::make(65535, b'\x00'))
+  let peer = Bytes::from_array(FixedArray::make(128, b'\x00'))
+  let peer_len = FixedArray::make(1, 0)
+  let n = sh_quic_udp_recv_raw(
+    self.handle,
+    buf,
+    buf.length(),
+    peer,
+    128,
+    peer_len,
+  )
+  if n < 0 {
+    raise QuicError::Protocol("udp recv failed")
+  }
+  if n == 0 {
+    return (b"", b"")
+  }
+  (buf[:n].to_owned(), peer[:peer_len[0]].to_owned())
+}
+
+///|
+/// Send to a peer given its raw `sockaddr` bytes.
+pub fn UdpServer::send_raw(
+  self : UdpServer,
+  data : BytesView,
+  peer : Bytes,
+) -> Unit {
+  ignore(
+    sh_quic_udp_send_raw(
+      self.handle,
+      data.to_owned(),
+      data.length(),
+      peer,
+      peer.length(),
+    ),
+  )
+}
+
+///|
+/// Accept a connection using the server's bound address and the peer's raw
+/// `sockaddr` bytes.
+pub fn Conn::accept_raw(
+  config : Config,
+  scid~ : BytesView,
+  odcid~ : BytesView,
+  server : UdpServer,
+  peer : Bytes,
+) -> Conn raise QuicError {
+  let handle = sh_quic_accept_raw(
+    config.handle,
+    scid.to_owned(),
+    scid.length(),
+    odcid.to_owned(),
+    odcid.length(),
+    server.handle,
+    peer,
+    peer.length(),
+  )
+  if handle == 0L {
+    raise QuicError::Connect(last_error())
+  }
+  { handle, h3: 0L, closed: false, }
+}
+
+///|
+/// Feed a datagram using the server's bound address and the peer's raw
+/// `sockaddr` bytes.
+pub fn Conn::feed_raw(
+  self : Conn,
+  data : BytesView,
+  server : UdpServer,
+  peer : Bytes,
+) -> Int32 {
+  sh_quic_conn_recv_raw(
+    self.handle,
+    data.to_owned(),
+    data.length(),
+    server.handle,
+    peer,
+    peer.length(),
+  )
+}
+
+///|
+#borrow(buf, peer_out, peer_len_out)
+extern "C" fn sh_quic_udp_recv_raw(
+  srv : Int64,
+  buf : Bytes,
+  len : Int32,
+  peer_out : Bytes,
+  peer_cap : Int32,
+  peer_len_out : FixedArray[Int32],
+) -> Int32 = "sh_quic_udp_recv_raw"
+
+///|
+#borrow(data, peer)
+extern "C" fn sh_quic_udp_send_raw(
+  srv : Int64,
+  data : Bytes,
+  len : Int32,
+  peer : Bytes,
+  peer_len : Int32,
+) -> Int32 = "sh_quic_udp_send_raw"
+
+///|
+#borrow(scid, odcid, peer)
+extern "C" fn sh_quic_accept_raw(
+  config : Int64,
+  scid : Bytes,
+  scid_len : Int32,
+  odcid : Bytes,
+  odcid_len : Int32,
+  srv : Int64,
+  peer : Bytes,
+  peer_len : Int32,
+) -> Int64 = "sh_quic_accept_raw"
+
+///|
+#borrow(data, peer)
+extern "C" fn sh_quic_conn_recv_raw(
+  conn : Int64,
+  data : Bytes,
+  len : Int32,
+  srv : Int64,
+  peer : Bytes,
+  peer_len : Int32,
+) -> Int32 = "sh_quic_conn_recv_raw"
 
 ///|
 /// Send one datagram to a peer.

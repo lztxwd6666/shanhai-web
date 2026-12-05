@@ -52,15 +52,14 @@ pub async fn run_h3(
   ) catch {
     _ => raise StartError("cannot bind UDP \{config.host}:\{config.port}")
   }
-  let local_host = config.host
-  let local_port = server.port()
-  // Connections keyed by the server-chosen connection id.
+  ignore(config.host)
+  // Connections keyed by the client's destination connection id.
   let conns : Map[String, H3Connection] = Map([])
-  // The peer address per connection, for timer-driven sends when no datagram
-  // is arriving to tell us where to reply.
-  let peers : Map[String, (String, Int32)] = Map([])
+  // The peer's raw sockaddr per connection, for timer-driven sends when no
+  // datagram is arriving to tell us where to reply.
+  let peers : Map[String, Bytes] = Map([])
   for ;; {
-    let (packet, peer_host, peer_port) = server.recv() catch { _ => continue }
+    let (packet, peer) = server.recv_raw() catch { _ => continue }
     if packet.length() == 0 {
       // Nothing waiting: run every connection's timers, drain their output, and
       // yield so the runtime can do other work. This is what keeps a
@@ -75,10 +74,7 @@ pub async fn run_h3(
               _ => ()
             }
             match peers.get(key) {
-              Some(pair) => {
-                let (host, port) = pair
-                drain_udp(state.conn, server, host, port)
-              }
+              Some(raw_peer) => drain_udp(state.conn, server, raw_peer)
               None => ()
             }
           }
@@ -92,41 +88,58 @@ pub async fn run_h3(
     // long-header byte; keying on it lets a retransmitted Initial reach the same
     // connection. A short packet (no room for an id) is keyed by peer address.
     // QUIC long header: first byte, version (4), DCID len (1), DCID, SCID len,
-    // SCID. The DCID length is not fixed, so it must be read, not assumed.
-    let dcid = parse_dcid(packet)
-    let key = match dcid {
-      Some(id) => @util.hex(id)
-      None => peer_host + ":" + peer_port.to_string()
+    // SCID. Neither length is fixed, so both are read.
+    let cids = parse_cids(packet)
+    // A long header (the handshake) is keyed by the client's DCID; a short
+    // header (everything after) carries the *server's* connection id, which is
+    // the id we chose at accept. Keying both by "the 8-byte id the client uses"
+    // means a short packet finds the connection the long packet created.
+    let key = match cids {
+      Some((_, dcid)) => @util.hex(dcid)
+      None =>
+        if packet.length() >= 9 {
+          @util.hex(packet[1:9])
+        } else {
+          @util.hex(peer)
+        }
     }
     let state = match conns.get(key) {
       Some(c) => c
       None => {
-        // A new connection: a server-chosen scid (random) and the client's
-        // original dcid.
+        // quiche's server example creates the connection with the client's SCID
+        // as the server's own connection id and the client's DCID as the
+        // original destination id. `Header::from_bytes` reads
+        // `source_id().len()` bytes as the DCID, so getting this pair right is
+        // what lets the server parse and decrypt subsequent packets.
+        // The reference server passes the client's DCID as quiche_accept's
+        // `scid`, and the original DCID as `odcid`. `Header::from_bytes` reads
+        // `source_id().len()` bytes as the DCID, so this pairing is what makes
+        // the server parse and decrypt later packets.
+        // No Retry is performed, so `odcid` is absent: quiche then does not
+        // advertise a `retry_source_connection_id`, which a client rejects when
+        // it never received a Retry. The server picks its own distinct id.
+        let odcid = b""
         let scid = @quic.random_cid(8)
-        let odcid = match dcid {
-          Some(id) => id
-          None => b""
-        }
-        let quic_conn = @quic.Conn::accept(
+        let quic_conn = @quic.Conn::accept_raw(
           qconfig,
           scid~,
           odcid~,
-          local_host~,
-          local_port~,
-          peer_host~,
-          peer_port~,
+          server,
+          peer,
         ) catch {
           _ => continue
         }
         let fresh : H3Connection = { conn: quic_conn, pending: Map([]), }
         conns[key] = fresh
+        peers[key] = peer
+        // A short-header packet carries the server's id, not the client's DCID.
+        conns[@util.hex(scid)] = fresh
+        peers[@util.hex(scid)] = peer
         fresh
       }
     }
-    state.conn.feed(packet, local_host~, local_port~, peer_host~, peer_port~) catch {
-      _ => continue
-    }
+
+    ignore(state.conn.feed_raw(packet, server, peer))
     if state.conn.is_established() && !state.conn.h3_ready() {
       state.conn.enable_h3() catch {
         _ => ()
@@ -135,7 +148,7 @@ pub async fn run_h3(
     serve_ready(app, state) catch {
       _ => ()
     }
-    drain_udp(state.conn, server, peer_host, peer_port)
+    drain_udp(state.conn, server, peer)
   }
 }
 
@@ -156,7 +169,10 @@ priv struct PendingRequest {
 ///|
 /// The destination connection id of a QUIC long-header packet, or `None` for a
 /// short-header or malformed packet.
-fn parse_dcid(packet : Bytes) -> Bytes? {
+
+///|
+/// Both connection ids of a QUIC long-header packet: (scid, dcid).
+fn parse_cids(packet : Bytes) -> (Bytes, Bytes)? {
   if packet.length() < 6 {
     return None
   }
@@ -165,28 +181,32 @@ fn parse_dcid(packet : Bytes) -> Bytes? {
     return None
   }
   let dcid_len = packet[5].to_int()
-  if dcid_len <= 0 || 6 + dcid_len > packet.length() {
+  let dcid_start = 6
+  let scid_len_pos = dcid_start + dcid_len
+  if dcid_len <= 0 || scid_len_pos >= packet.length() {
     return None
   }
-  Some(packet[6:6 + dcid_len].to_owned())
+  let scid_len = packet[scid_len_pos].to_int()
+  let scid_start = scid_len_pos + 1
+  if scid_start + scid_len > packet.length() {
+    return None
+  }
+  Some(
+    (
+      packet[scid_start:scid_start + scid_len].to_owned(),
+      packet[dcid_start:dcid_start + dcid_len].to_owned(),
+    ),
+  )
 }
 
 ///|
 /// Write every queued QUIC packet for `conn` to the peer.
-fn drain_udp(
-  conn : @quic.Conn,
-  server : @quic.UdpServer,
-  peer_host : String,
-  peer_port : Int32,
-) -> Unit {
+fn drain_udp(conn : @quic.Conn, server : @quic.UdpServer, peer : Bytes) -> Unit {
   let out = Bytes::from_array(FixedArray::make(65535, b'\x00'))
   for ;; {
     match conn.send_packet(out) {
       None => return
-      Some(n) =>
-        server.send(out[:n], host=peer_host, port=peer_port) catch {
-          _ => ()
-        }
+      Some(n) => server.send_raw(out[:n], peer)
     }
   }
 }

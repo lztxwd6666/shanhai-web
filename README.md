@@ -624,8 +624,8 @@ Fixed at project start; see [CONVENTIONS.md](CONVENTIONS.md).
 ## Roadmap
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased plan. HTTP/1.0 through
-HTTP/2 (TLS and h2c) are implemented; HTTP/3 is deferred with a recorded
-decision, and OpenAPI is not planned as a macro.
+HTTP/3 are implemented: HTTP/1.0/1.1, HTTP/2 over TLS (ALPN) and h2c, and
+HTTP/3 over QUIC via libquiche. OpenAPI is not planned as a macro.
 Companion documents:
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — layer graph, request lifecycle,

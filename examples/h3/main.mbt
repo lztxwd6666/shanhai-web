@@ -5,6 +5,9 @@
 /// `libquiche.so`). Without it the process exits with a clear error rather than
 /// silently serving only HTTP/1.x.
 async fn main {
+  if @env.get_env_var("SHANHAI_QUIC_DEBUG") is Some(_) {
+    @quic.enable_debug_logging()
+  }
   let app = @web.App::new()
   let app = app.get("/", _req => @web.Response::text("hello over h3")) catch {
     err => {

@@ -89,6 +89,7 @@ static quiche_config *(*p_config_new)(uint32_t);
 static void (*p_config_free)(quiche_config *);
 static int (*p_config_load_cert_chain_from_pem_file)(quiche_config *, const char *);
 static int (*p_config_load_priv_key_from_pem_file)(quiche_config *, const char *);
+static int (*p_config_set_application_protos)(quiche_config *, const uint8_t *, size_t);
 static void (*p_config_verify_peer)(quiche_config *, int);
 static void (*p_config_set_max_idle_timeout)(quiche_config *, uint64_t);
 static void (*p_config_set_initial_max_data)(quiche_config *, uint64_t);
@@ -118,6 +119,7 @@ static quiche_stream_iter *(*p_conn_writable)(quiche_conn *);
 static int (*p_stream_iter_next)(quiche_stream_iter *, uint64_t *);
 static void (*p_stream_iter_free)(quiche_stream_iter *);
 static const char *(*p_version)(void);
+static int (*p_enable_debug_logging)(void (*)(const char *, void *), void *);
 
 /* HTTP/3 */
 static quiche_h3_config *(*p_h3_config_new)(void);
@@ -165,12 +167,13 @@ static int load_lib(void) {
     }
     if (!lib) lib = dlopen("libquiche.so", RTLD_LAZY | RTLD_GLOBAL);
     if (!lib) lib = dlopen("libquiche.so.0", RTLD_LAZY | RTLD_GLOBAL);
-    if (!lib) { set_msg("libquiche.so not found"); return SH_LOAD_FAIL; }
+
   }
   LOAD(config_new, "quiche_config_new");
   LOAD(config_free, "quiche_config_free");
   LOAD(config_load_cert_chain_from_pem_file, "quiche_config_load_cert_chain_from_pem_file");
   LOAD(config_load_priv_key_from_pem_file, "quiche_config_load_priv_key_from_pem_file");
+  LOAD(config_set_application_protos, "quiche_config_set_application_protos");
   LOAD(config_verify_peer, "quiche_config_verify_peer");
   LOAD(config_set_max_idle_timeout, "quiche_config_set_max_idle_timeout");
   LOAD(config_set_initial_max_data, "quiche_config_set_initial_max_data");
@@ -198,6 +201,7 @@ static int load_lib(void) {
   LOAD(stream_iter_next, "quiche_stream_iter_next");
   LOAD(stream_iter_free, "quiche_stream_iter_free");
   p_version = dlsym(lib, "quiche_version");
+  p_enable_debug_logging = dlsym(lib, "quiche_enable_debug_logging");
   LOAD(h3_config_new, "quiche_h3_config_new");
   LOAD(h3_config_free, "quiche_h3_config_free");
   LOAD(h3_conn_new_with_transport, "quiche_h3_conn_new_with_transport");
@@ -214,6 +218,19 @@ static int load_lib(void) {
 
 int sh_quic_available(void) {
   return load_lib() == SH_OK ? 1 : 0;
+}
+
+/* Turn on quiche's internal logging. Diagnostics only; a deployment never
+ * calls it. */
+static void quic_debug_line(const char *line, void *argp) {
+  (void)argp;
+  fprintf(stderr, "[quiche] %s\n", line);
+  fflush(stderr);
+}
+
+void sh_quic_enable_debug(void) {
+  if (load_lib() != SH_OK) return;
+  if (p_enable_debug_logging) p_enable_debug_logging(quic_debug_line, 0);
 }
 
 /* Random bytes for connection ids. Uses the kernel CSPRNG; a QUIC connection id
@@ -266,7 +283,7 @@ int64_t sh_quic_config_new(
   uint8_t *key, int32_t key_len,
   int32_t idle_ms, int64_t max_data, int32_t max_streams
 ) {
-  int lr = load_lib(); fprintf(stderr, "[quic] load_lib=%d\n", lr); if (lr != SH_OK) { fprintf(stderr, "[quic] load_lib failed\n"); return 0; }
+  { int lr = load_lib(); if (lr != SH_OK) return 0; }
   char cert_buf[4096];
   char key_buf[4096];
   if (cert_len < 0 || cert_len >= (int32_t)sizeof(cert_buf)) { set_msg("cert path too long"); return 0; }
@@ -284,7 +301,17 @@ int64_t sh_quic_config_new(
     fprintf(stderr, "[quic] key load failed: %s\n", key_buf);
     set_msg("load key failed"); p_config_free(config); return 0;
   }
-  fprintf(stderr, "[quic] config ok\n");
+  /* ALPN is mandatory for HTTP/3: without it the server answers the client's
+   * `h3` offer with a no_application_protocol alert and the handshake dies. The
+   * wire form is a length byte followed by the protocol bytes, repeated. */
+  {
+    static const uint8_t protos[] = "\x02h3\x08http/1.1";
+    if (p_config_set_application_protos(config, protos, sizeof(protos) - 1) != 0) {
+      set_msg("set_application_protos failed");
+      p_config_free(config);
+      return 0;
+    }
+  }
   p_config_verify_peer(config, 0);
   p_config_set_max_idle_timeout(config, (uint64_t)idle_ms);
   p_config_set_initial_max_data(config, (uint64_t)max_data);
@@ -314,7 +341,7 @@ int64_t sh_quic_accept(
   uint8_t *local_host, int32_t local_host_len, int32_t local_port,
   uint8_t *peer_host, int32_t peer_host_len, int32_t peer_port
 ) {
-  { int lr = load_lib(); if (lr != SH_OK) { fprintf(stderr, "[quic] accept load_lib=%d\n", lr); return 0; } }
+  { int lr = load_lib(); if (lr != SH_OK) return 0; }
   char lh[256], ph[256];
   if (local_host_len >= (int32_t)sizeof(lh) || peer_host_len >= (int32_t)sizeof(ph)) { fprintf(stderr, "[quic] accept size bail\n"); return 0; }
   memcpy(lh, local_host, (size_t)local_host_len); lh[local_host_len] = 0;
@@ -333,7 +360,7 @@ int64_t sh_quic_accept(
                                (struct sockaddr *)&local, local_len,
                                (struct sockaddr *)&peer, peer_len,
                                (quiche_config *)(intptr_t)config);
-  if (!conn) { fprintf(stderr, "[quic] quiche_accept null: %s\n", last_error); set_msg("quiche_accept failed"); return 0; }
+  if (!conn) { set_msg("quiche_accept failed"); return 0; }
   return (int64_t)(intptr_t)conn;
 }
 
@@ -364,7 +391,7 @@ int sh_quic_conn_recv(
   uint8_t *local_host, int32_t local_host_len, int32_t local_port,
   uint8_t *peer_host, int32_t peer_host_len, int32_t peer_port
 ) {
-  if (!load_lib()) return -1;
+  if (load_lib() != SH_OK) return -1;
   char lh[256], ph[256];
   if (local_host_len >= (int32_t)sizeof(lh) || peer_host_len >= (int32_t)sizeof(ph)) return -1;
   memcpy(lh, local_host, (size_t)local_host_len); lh[local_host_len] = 0;
@@ -385,7 +412,7 @@ int sh_quic_conn_recv(
 /* Write one QUIC packet into `out`. Returns its length, 0 when there is no more
  * to send, or a negative quiche error. */
 int sh_quic_conn_send(int64_t conn, uint8_t *out, int32_t out_len) {
-  if (!load_lib()) return -1;
+  if (load_lib() != SH_OK) return -1;
   quiche_send_info info;
   memset(&info, 0, sizeof(info));
   return (int)p_conn_send((quiche_conn *)(intptr_t)conn, out, (size_t)out_len, &info);
@@ -393,7 +420,7 @@ int sh_quic_conn_send(int64_t conn, uint8_t *out, int32_t out_len) {
 
 /* Nanoseconds until the next timer, or UINT64_MAX for "no timer". */
 int64_t sh_quic_conn_timeout(int64_t conn) {
-  if (!load_lib()) return -1;
+  if (load_lib() != SH_OK) return -1;
   uint64_t nanos = 0;
   int rc = p_conn_timeout_as_nanos((quiche_conn *)(intptr_t)conn, &nanos);
   if (rc < 0) return -1;
@@ -406,7 +433,7 @@ void sh_quic_conn_on_timeout(int64_t conn) {
 
 /* Readable stream ids, written into `out` (capacity `cap`). Returns the count. */
 int sh_quic_conn_readable(int64_t conn, uint64_t *out, int32_t cap) {
-  if (!load_lib()) return -1;
+  if (load_lib() != SH_OK) return -1;
   quiche_stream_iter *it = p_conn_readable((quiche_conn *)(intptr_t)conn);
   if (!it) return 0;
   int n = 0;
@@ -421,7 +448,7 @@ int sh_quic_conn_readable(int64_t conn, uint64_t *out, int32_t cap) {
 /* Read stream data. Returns bytes read, 0 when none is ready, -1 on fin, or a
  * negative quiche error. */
 int sh_quic_conn_stream_recv(int64_t conn, uint64_t stream_id, uint8_t *out, int32_t out_len) {
-  if (!load_lib()) return -1;
+  if (load_lib() != SH_OK) return -1;
   int fin = 0;
   uint64_t err = 0;
   ssize_t n = p_conn_stream_recv((quiche_conn *)(intptr_t)conn, stream_id, out, (size_t)out_len, &fin, &err);
@@ -431,7 +458,7 @@ int sh_quic_conn_stream_recv(int64_t conn, uint64_t stream_id, uint8_t *out, int
 }
 
 int sh_quic_conn_stream_send(int64_t conn, uint64_t stream_id, uint8_t *data, int32_t len, int fin) {
-  if (!load_lib()) return -1;
+  if (load_lib() != SH_OK) return -1;
   uint64_t err = 0;
   ssize_t n = p_conn_stream_send((quiche_conn *)(intptr_t)conn, stream_id, data, (size_t)len, fin ? 1 : 0, &err);
   return (int)n;
@@ -440,7 +467,7 @@ int sh_quic_conn_stream_send(int64_t conn, uint64_t stream_id, uint8_t *data, in
 /* HTTP/3 ------------------------------------------------------------------ */
 
 int64_t sh_h3_new(int64_t quic_conn) {
-  if (!load_lib()) return 0;
+  if (load_lib() != SH_OK) return 0;
   quiche_h3_config *config = p_h3_config_new();
   if (!config) { set_msg("quiche_h3_config_new failed"); return 0; }
   quiche_h3_conn *h3 = p_h3_conn_new_with_transport((quiche_conn *)(intptr_t)quic_conn, config);
@@ -483,7 +510,7 @@ static int collect_header(uint8_t *name, size_t name_len, uint8_t *value, size_t
  * receives the stream. For DATA/FINISHED/RESET, only `*stream_id` is set. */
 int sh_h3_poll(int64_t h3, int64_t quic_conn, uint64_t *stream_id,
                uint8_t *out, int32_t cap, int32_t *out_len) {
-  if (!load_lib()) return -1;
+  if (load_lib() != SH_OK) return -1;
   quiche_h3_event *ev = 0;
   int64_t id = p_h3_conn_poll((quiche_h3_conn *)(intptr_t)h3, (quiche_conn *)(intptr_t)quic_conn, &ev);
   if (id < 0) return (int)id;
@@ -503,7 +530,7 @@ int sh_h3_poll(int64_t h3, int64_t quic_conn, uint64_t *stream_id,
 /* Send a response. Headers are the same flat `name\0value\0...` form. */
 int sh_h3_send_response(int64_t h3, int64_t quic_conn, uint64_t stream_id,
                         uint8_t *headers, int32_t headers_len, int fin) {
-  if (!load_lib()) return -1;
+  if (load_lib() != SH_OK) return -1;
   /* Count headers first, then build a stack array of pointers into the buffer.
    * A response has a small fixed maximum (the H3 driver caps it). */
   quiche_h3_header items[64];
@@ -530,13 +557,13 @@ int sh_h3_send_response(int64_t h3, int64_t quic_conn, uint64_t stream_id,
 
 int sh_h3_send_body(int64_t h3, int64_t quic_conn, uint64_t stream_id,
                     uint8_t *body, int32_t len, int fin) {
-  if (!load_lib()) return -1;
+  if (load_lib() != SH_OK) return -1;
   return (int)p_h3_send_body((quiche_h3_conn *)(intptr_t)h3, (quiche_conn *)(intptr_t)quic_conn,
                              stream_id, body, (size_t)len, fin ? 1 : 0);
 }
 
 int sh_h3_recv_body(int64_t h3, int64_t quic_conn, uint64_t stream_id, uint8_t *out, int32_t cap) {
-  if (!load_lib()) return -1;
+  if (load_lib() != SH_OK) return -1;
   return (int)p_h3_recv_body((quiche_h3_conn *)(intptr_t)h3, (quiche_conn *)(intptr_t)quic_conn,
                              stream_id, out, (size_t)cap);
 }
@@ -565,6 +592,10 @@ typedef struct {
   int fd;
   char host[256];
   int port;
+  /* The exact bound sockaddr. quiche matches the receive path against the
+   * accept path by address, so both must use these same bytes. */
+  struct sockaddr_storage addr;
+  socklen_t addr_len;
 } sh_udp_server;
 
 int64_t sh_quic_udp_bind(uint8_t *host, int32_t host_len, int32_t port) {
@@ -601,12 +632,15 @@ int64_t sh_quic_udp_bind(uint8_t *host, int32_t host_len, int32_t port) {
   } else {
     srv->port = ntohs(((struct sockaddr_in6 *)&bound)->sin6_port);
   }
+  memcpy(&srv->addr, &bound, (size_t)bound_len);
+  srv->addr_len = bound_len;
   return (int64_t)(intptr_t)srv;
 }
 
 int32_t sh_quic_udp_port(int64_t srv_handle) {
   return (int32_t)((sh_udp_server *)(intptr_t)srv_handle)->port;
 }
+
 
 /* Receive one datagram. Returns the byte count, or a negative errno. The peer
  * host is written as a numeric string to `host_out`, and `*peer_port` receives
@@ -655,4 +689,74 @@ int32_t sh_quic_udp_send(int64_t srv_handle, uint8_t *data, int32_t len,
 void sh_quic_udp_close(int64_t srv_handle) {
   sh_udp_server *srv = (sh_udp_server *)(intptr_t)srv_handle;
   if (srv) { close(srv->fd); free(srv); }
+}
+
+/* Raw-sockaddr variants ------------------------------------------------------
+ *
+ * quiche matches the receive path against the accept path by exact address, and
+ * the stdlib UDP server keeps the datagram's source address only as text. These
+ * variants take the server handle (whose bound sockaddr is exact) plus the
+ * peer's sockaddr bytes copied from recvfrom, so accept and recv agree.
+ */
+
+/* Copy the server's bound sockaddr into `out`. Returns its length. */
+int32_t sh_quic_udp_local_addr(int64_t srv_handle, uint8_t *out, int32_t cap) {
+  sh_udp_server *srv = (sh_udp_server *)(intptr_t)srv_handle;
+  if ((int32_t)srv->addr_len > cap) return -1;
+  memcpy(out, &srv->addr, srv->addr_len);
+  return (int32_t)srv->addr_len;
+}
+
+/* Receive one datagram and also copy the peer's sockaddr into `peer_out`.
+ * Returns the byte count (0 when nothing is ready), or a negative errno. */
+int32_t sh_quic_udp_recv_raw(int64_t srv_handle, uint8_t *buf, int32_t len,
+                             uint8_t *peer_out, int32_t peer_cap, int32_t *peer_len_out) {
+  sh_udp_server *srv = (sh_udp_server *)(intptr_t)srv_handle;
+  struct sockaddr_storage peer;
+  socklen_t peer_len = sizeof(peer);
+  ssize_t n = recvfrom(srv->fd, buf, (size_t)len, 0, (struct sockaddr *)&peer, &peer_len);
+  if (n < 0) {
+    if (errno == EAGAIN || errno == EWOULDBLOCK) return 0;
+    return -errno;
+  }
+  if ((int32_t)peer_len > peer_cap) return -1;
+  memcpy(peer_out, &peer, peer_len);
+  *peer_len_out = (int32_t)peer_len;
+  return (int32_t)n;
+}
+
+/* Send to a raw peer sockaddr. */
+int32_t sh_quic_udp_send_raw(int64_t srv_handle, uint8_t *data, int32_t len,
+                             uint8_t *peer, int32_t peer_len) {
+  sh_udp_server *srv = (sh_udp_server *)(intptr_t)srv_handle;
+  ssize_t n = sendto(srv->fd, data, (size_t)len, 0, (struct sockaddr *)peer, (socklen_t)peer_len);
+  return n == (ssize_t)len ? (int32_t)n : -1;
+}
+
+/* Accept a connection using the server's exact bound address and a raw peer. */
+int64_t sh_quic_accept_raw(int64_t config, uint8_t *scid, int32_t scid_len,
+                           uint8_t *odcid, int32_t odcid_len,
+                           int64_t srv_handle, uint8_t *peer, int32_t peer_len) {
+  if (load_lib() != SH_OK) return 0;
+  sh_udp_server *srv = (sh_udp_server *)(intptr_t)srv_handle;
+  quiche_conn *conn = p_accept(scid, (size_t)scid_len, odcid, (size_t)odcid_len,
+                               (struct sockaddr *)&srv->addr, srv->addr_len,
+                               (struct sockaddr *)peer, (socklen_t)peer_len,
+                               (quiche_config *)(intptr_t)config);
+  if (!conn) { set_msg("quiche_accept failed"); return 0; }
+  return (int64_t)(intptr_t)conn;
+}
+
+/* Feed a datagram using the server's exact bound address and a raw peer. */
+int sh_quic_conn_recv_raw(int64_t conn, uint8_t *data, int32_t len,
+                          int64_t srv_handle, uint8_t *peer, int32_t peer_len) {
+  if (load_lib() != SH_OK) return -1;
+  sh_udp_server *srv = (sh_udp_server *)(intptr_t)srv_handle;
+  quiche_recv_info info;
+  memset(&info, 0, sizeof(info));
+  info.to = (struct sockaddr *)&srv->addr;
+  info.to_len = srv->addr_len;
+  info.from = (struct sockaddr *)peer;
+  info.from_len = (socklen_t)peer_len;
+  return (int)p_conn_recv((quiche_conn *)(intptr_t)conn, data, (size_t)len, &info);
 }

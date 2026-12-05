@@ -68,6 +68,18 @@ All notable changes to Shanhai are recorded here. The format follows
   which writes them before the blank line. Pinned by `server/verb_test.mbt` and
   `server/stream_test.mbt`.
 
+### HTTP/3 over QUIC (Phase 5e)
+
+- New `quic` package: a libquiche binding resolved with `dlopen` (config, accept,
+  feed, send, HTTP/3 events) plus a self-contained UDP socket, because the
+  stdlib UDP server exposes receive but not `sendto`. ALPN `h3`, QUIC v1.
+- `server/h3.mbt`: the HTTP/3 server loop. Datagrams are routed to connections
+  by connection id (long headers by the client's DCID, short headers by the
+  server's), the H3 layer is created on handshake completion, and request events
+  map to the same `App` as HTTP/1.x and HTTP/2.
+- Verified end to end with `aioquic`: a plain and a JSON response over QUIC
+  (`scripts/load/h3_smoke.py`, skipped when libquiche is absent).
+
 ### WebSocket permessage-deflate (Phase 5f)
 
 - `util/deflate`: raw DEFLATE (RFC 1951) via zlib resolved with `dlopen`, with a
