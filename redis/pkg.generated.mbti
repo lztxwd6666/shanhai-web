@@ -1,0 +1,92 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/redis"
+
+import {
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn decode(BytesView) -> Decoded raise RespError
+
+pub async fn del(Conn, Array[String]) -> Int64 raise RedisError
+
+pub async fn exists(Conn, String) -> Bool raise RedisError
+
+pub async fn expire(Conn, String, Int64) -> Bool raise RedisError
+
+pub async fn get(Conn, String) -> String? raise RedisError
+
+pub async fn hget(Conn, String, String) -> String? raise RedisError
+
+pub async fn hgetall(Conn, String) -> Array[(String, String)] raise RedisError
+
+pub async fn hset(Conn, String, String, String) -> Unit raise RedisError
+
+pub async fn incr(Conn, String) -> Int64 raise RedisError
+
+pub async fn ping(Conn) -> Bool raise RedisError
+
+pub async fn set(Conn, String, String, ex? : Int64) -> Unit raise RedisError
+
+pub async fn set_nx_px(Conn, String, String, Int64) -> Bool raise RedisError
+
+pub async fn ttl(Conn, String) -> Int64 raise RedisError
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror RedisError {
+  Connect(String)
+  Io(String)
+  Server(String)
+  Protocol(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror RespError {
+  Incomplete
+  Malformed(String)
+  Server(String)
+}
+
+// Types and methods
+pub struct Command {
+  args : Array[Bytes]
+}
+pub fn Command::encode(Self) -> Bytes
+pub fn Command::from_bytes(Array[Bytes]) -> Self
+pub fn Command::new(Array[StringView]) -> Self
+
+pub struct Conn {
+  socket : @socket.Tcp
+  mut buffer : @buffer.Buffer
+  mut pos : Int32
+  mut closed : Bool
+}
+pub async fn Conn::call(Self, Command) -> Reply raise RedisError
+pub fn Conn::close(Self) -> Unit
+pub async fn Conn::connect(host? : String, port? : UInt16, password? : String, db? : Int32) -> Self raise RedisError
+pub async fn Conn::exec(Self, Command) -> Unit raise RedisError
+
+pub(all) enum Decoded {
+  Reply(Reply, Int32)
+  Incomplete
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Reply {
+  Simple(String)
+  Integer(Int64)
+  Bulk(Bytes)
+  Nil
+  Array(Array[Reply])
+  Error(String)
+}
+pub fn Reply::as_array(Self) -> Array[Self]
+pub fn Reply::as_int(Self) -> Int64?
+pub fn Reply::as_string(Self) -> String?
+
+// Type aliases
+
+// Traits
