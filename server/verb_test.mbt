@@ -47,3 +47,26 @@ async test "a multi-byte body is written in full" {
     msg="head and body must be separated by exactly one blank line",
   )
 }
+
+///|
+async test "set-cookie is a header, not body bytes" {
+  let app = @web.App::new()
+  let app = app.get("/c", _ => {
+    @web.Response::text("ok").set_cookie("session=abc; Path=/")
+  }) catch {
+    _ => fail("route")
+  }
+  let scripted = ScriptedTransport::new(b"GET /c HTTP/1.1\r\nHost: x\r\n\r\n")
+  let transport : &Transport = scripted
+  let conn = Connection::new(transport)
+  serve_connection(app, conn, Config::new()) catch {
+    _ => ()
+  }
+  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let head = match out.find("\r\n\r\n") {
+    Some(i) => out[:i]
+    None => out
+  }
+  assert_true(head.contains("Set-Cookie: session=abc; Path=/"))
+  assert_eq(out.split("\r\n\r\n").nth(1), Some("ok"))
+}

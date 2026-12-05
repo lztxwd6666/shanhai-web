@@ -102,6 +102,23 @@ pub fn Response::write_head(
   version : Version,
   verb : Method,
 ) -> Unit {
+  self.write_head_with(buf, version, verb, extra=[])
+}
+
+///|
+/// Write the head with additional fields that are not on `self.headers`.
+///
+/// The driver needs this for headers it computes at send time (`Set-Cookie` from
+/// the framework's cookie list, `Transfer-Encoding: chunked` for a stream). They
+/// must be written *before* the terminating blank line; appending them after it
+/// would put them in the body.
+pub fn Response::write_head_with(
+  self : Response,
+  buf : @buffer.Buffer,
+  version : Version,
+  verb : Method,
+  extra~ : Array[(String, String)],
+) -> Unit {
   buf.write_string_utf8(version.text())
   buf.write_byte(b' ')
   buf.write_string_utf8(self.status.code.to_string())
@@ -119,6 +136,16 @@ pub fn Response::write_head(
     if !valid_field_name(name) || !valid_field_value(value) {
       // Skip the field rather than emit a malformed message. The handler's bug
       // should not become a protocol corruption.
+      continue
+    }
+    buf.write_string_utf8(name)
+    buf.write_string_utf8(": ")
+    buf.write_string_utf8(value)
+    buf.write_string_utf8("\r\n")
+  }
+  for pair in extra {
+    let (name, value) = pair
+    if !valid_field_name(name) || !valid_field_value(value) {
       continue
     }
     buf.write_string_utf8(name)

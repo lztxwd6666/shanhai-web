@@ -21,7 +21,14 @@ async test "streamed body is chunked on the wire" {
     _ => ()
   }
   let out = @utf8.decode_lossy(scripted.output.to_bytes())
-  assert_true(out.contains("Transfer-Encoding: chunked\r\n"))
+  // The governing header must be in the head, before the blank line. A header
+  // written after it lands in the body and the client reads the chunk framing
+  // as payload.
+  let head = match out.find("\r\n\r\n") {
+    Some(i) => out[:i]
+    None => out
+  }
+  assert_true(head.contains("Transfer-Encoding: chunked\r\n"))
   assert_true(out.contains("3\r\none\r\n"))
   assert_true(out.contains("3\r\ntwo\r\n"))
   assert_true(out.has_suffix("0\r\n\r\n"))

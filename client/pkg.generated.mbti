@@ -1,0 +1,65 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/client"
+
+import {
+  "moonbitlang/core/async/http",
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror ClientError {
+  BadUrl(String)
+  Connect(String)
+  Io(String)
+  TooManyRedirects
+  BadRedirect(String)
+}
+
+// Types and methods
+pub struct Client {
+  mut idle : Map[String, Array[@http.ClientConnection]]
+  max_idle_per_host : Int32
+  cookies : Map[String, Array[String]]
+  max_redirects : Int32
+}
+pub fn Client::close(Self) -> Unit
+pub fn Client::new() -> Self
+pub fn Client::pool_size(Self) -> Int32
+pub async fn Client::send(Self, Request) -> Response raise ClientError
+
+pub(all) struct Request {
+  verb : String
+  url : String
+  headers : Array[(String, String)]
+  body : Bytes
+}
+pub fn Request::body(Self, BytesView) -> Self
+pub fn Request::header(Self, String, String) -> Self
+pub fn Request::new(verb~ : String, url~ : String) -> Self
+
+pub(all) struct Response {
+  status : Int32
+  headers : Array[(String, String)]
+  body : Bytes
+  url : String
+}
+pub fn Response::header(Self, String) -> String?
+pub fn Response::text(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Url {
+  scheme : String
+  host : String
+  port : Int32
+  path : String
+  query : String
+  authority : String
+}
+pub fn Url::parse(StringView) -> Self raise ClientError
+
+// Type aliases
+
+// Traits

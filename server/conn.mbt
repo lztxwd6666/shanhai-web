@@ -258,15 +258,16 @@ pub async fn Connection::write_response(
     Head => false
     _ => true
   }
-  inner.write_head(buf, version, verb)
+  // Headers the driver adds at send time must go before the terminating blank
+  // line; they are computed here and passed to the serializer.
+  let extra : Array[(String, String)] = []
   for cookie in response.cookies() {
-    buf.write_string_utf8("Set-Cookie: ")
-    buf.write_string_utf8(cookie)
-    buf.write_string_utf8("\r\n")
+    extra.push(("Set-Cookie", cookie))
   }
   if streamed && stream_ok && !inner.headers().contains("Transfer-Encoding") {
-    buf.write_string_utf8("Transfer-Encoding: chunked\r\n")
+    extra.push(("Transfer-Encoding", "chunked"))
   }
+  inner.write_head_with(buf, version, verb, extra~)
   // `write_head` already wrote the blank line that ends the head; writing
   // another would prepend a CRLF to every body and make Content-Length wrong.
   if write_body {

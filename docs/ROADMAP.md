@@ -80,7 +80,7 @@ builds on the previous one's transport and connection management.
 | 5d | **HTTP/2 cleartext (h2c)** | **done** — prior-knowledge detection: the plaintext listener sniffs the `PRI * HTTP/2.0` preface and dispatches to the HTTP/2 driver, so one port serves 1.x and h2. Verified with hyper-h2 (200, JSON, 404). The `Upgrade: h2c` dance is deliberately not implemented: no browser sends it. |
 | 5e | **HTTP/3 (QUIC)** | open | QUIC handshake (TLS 1.3 in QUIC, not over TCP), unreliable datagrams, loss recovery, QPACK. The largest single piece in the roadmap; a prerequisite is a QUIC implementation, which does not exist in the standard library. |
 | 5f | **WebSocket extensions** | **done** — `permessage-deflate` (RFC 7692): negotiation from `Sec-WebSocket-Extensions`, RSV1 on the first frame, per-message raw DEFLATE (`util/deflate`, zlib via `dlopen`), a decompression cap, and `ws.accept` to serve a connection. Verified with the Python `websockets` library both with and without the extension. |
-| 5g | **Client** | open | `shanhai-client`: connection pooling, redirects, cookie jars. actix separates this (`awc`); so should Shanhai. |
+| 5g | **Client** | **done** — `client`: URL parsing, connection pooling keyed by origin with a one-shot stale-connection retry, redirect following with RFC 9110 method rewriting, and a per-host cookie jar. Verified against a live Shanhai server. **Open:** HTTP/2 client (needs a client-side ALPN binding) and proxy support |
 
 **Constraints that shape this phase:**
 

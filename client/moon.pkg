@@ -1,0 +1,16 @@
+warnings = "-test_unqualified_package"
+
+supported_targets = "-all+native"
+
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/string",
+  "moonbitlang/core/async/http" @net,
+  "shanhai/shanhai/util",
+}
+
+import {
+  "moonbitlang/core/async",
+  "shanhai/shanhai/web",
+  "shanhai/shanhai/server",
+} for "test"

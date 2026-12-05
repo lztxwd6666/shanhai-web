@@ -133,6 +133,7 @@ a review blocker.
 | `redis/` | a Redis client in pure MoonBit: RESP codec and typed commands over the async socket | stdlib only |
 | `storage/` | object storage: a local backend and an S3-compatible client (put/get/delete/list, multipart upload, presigned URLs) with its own SigV4 | util |
 | `template/` | HTML rendering that escapes by default | stdlib only |
+| `client/` | an HTTP client: URL parsing, connection pooling, redirects, cookies | stdlib only |
 | `cache/` | a cache trait with a bounded LRU and a Redis backend | redis |
 | `integrations/` | the seam between layers that must not import each other (currently `DbError` → `HttpError`) | db, web |
 

@@ -30,6 +30,21 @@ All notable changes to Shanhai are recorded here. The format follows
 - `SETTINGS_MAX_FRAME_SIZE` advertised 16383, which RFC 9113 §6.5.2 defines as
   below the minimum; the default is 16384.
 
+### HTTP client (Phase 5g)
+
+- New `client` package: `Url::parse`, `Request`/`Response`, and a `Client` with
+  connection pooling keyed by origin, redirect following (301/302/303/307/308
+  with method rewriting per RFC 9110), and a per-host cookie jar. A connection
+  that failed before a response is retried once on a fresh one.
+
+### Fixed
+
+- `Set-Cookie` and `Transfer-Encoding: chunked` were appended after the head's
+  terminating blank line, so they landed in the **body** of every response that
+  used them. The driver now passes them to `http.Response::write_head_with`,
+  which writes them before the blank line. Pinned by `server/verb_test.mbt` and
+  `server/stream_test.mbt`.
+
 ### WebSocket permessage-deflate (Phase 5f)
 
 - `util/deflate`: raw DEFLATE (RFC 1951) via zlib resolved with `dlopen`, with a
