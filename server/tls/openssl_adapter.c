@@ -29,6 +29,8 @@ typedef struct bio_method_st BIO_METHOD;
 
 #define SSL_FILETYPE_PEM 1
 #define SSL_CTRL_PENDING 10
+#define SSL_TLSEXT_ERR_OK 0
+#define SSL_TLSEXT_ERR_NOACK 3
 
 /* Return codes */
 #define SH_OK 0
@@ -65,6 +67,9 @@ static int (*p_SSL_shutdown)(SSL *);
 static BIO *(*p_SSL_get_rbio)(const SSL *);
 static BIO *(*p_SSL_get_wbio)(const SSL *);
 static const char *(*p_SSL_get_version)(const SSL *);
+static void (*p_SSL_CTX_set_alpn_select_cb)(SSL_CTX *, int (*)(SSL *, const unsigned char **, unsigned char *, const unsigned char *, unsigned int, void *), void *);
+static void (*p_SSL_get0_alpn_selected)(const SSL *, const unsigned char **, unsigned int *);
+static int (*p_SSL_select_next_proto)(unsigned char **, unsigned char *, const unsigned char *, unsigned int, const unsigned char *, unsigned int);
 
 static BIO_METHOD *(*p_BIO_s_mem)(void);
 static BIO *(*p_BIO_new)(const BIO_METHOD *);
@@ -125,6 +130,10 @@ int shanhai_tls_load(void) {
   LOAD(ERR_get_error);
   LOAD(ERR_error_string);
   p_SSL_get_version = dlsym(libssl, "SSL_get_version");
+  /* ALPN is optional: a build without it still serves HTTP/1.x. */
+  p_SSL_CTX_set_alpn_select_cb = dlsym(libssl, "SSL_CTX_set_alpn_select_cb");
+  p_SSL_get0_alpn_selected = dlsym(libssl, "SSL_get0_alpn_selected");
+  p_SSL_select_next_proto = dlsym(libssl, "SSL_select_next_proto");
   loaded = SH_OK;
   return loaded;
 }
@@ -292,5 +301,63 @@ int shanhai_tls_version(int64_t ssl, uint8_t *buf, int len) {
     memcpy(buf, v, n);
     buf[n] = 0;
   }
+  return (int)n;
+}
+
+/* ALPN ----------------------------------------------------------------------
+ *
+ * A server that speaks HTTP/2 over TLS must agree with the client on the
+ * protocol before the first application byte. OpenSSL does that during the
+ * handshake: the client offers a protocol list, the callback picks one, and the
+ * result is readable afterwards.
+ *
+ * The offered list is a wire-form ALPN protocol list: a length byte followed by
+ * that many bytes, repeated. Shanhai offers "h2" then "http/1.1"; a client that
+ * offers neither falls back to HTTP/1.1, which is what an old client expects
+ * when ALPN is absent.
+ */
+
+/* The offer list is a compile-time constant, so its storage lives for the
+ * process; OpenSSL only reads it during the select callback. Wire form: a
+ * length byte followed by that many protocol bytes, repeated. Shanhai offers
+ * "h2" then "http/1.1"; a client that offers neither receives no ALPN, which
+ * means HTTP/1.1. */
+static const char alpn_offer[] = "\x02h2\x08http/1.1";
+static const unsigned int alpn_offer_len = sizeof(alpn_offer) - 1;
+
+static int alpn_select(SSL *ssl, const unsigned char **out, unsigned char *outlen,
+                       const unsigned char *in, unsigned int inlen, void *arg) {
+  (void)ssl;
+  (void)arg;
+  if (!p_SSL_select_next_proto) return SSL_TLSEXT_ERR_NOACK;
+  unsigned char *selected = 0;
+  unsigned char selected_len = 0;
+  int r = p_SSL_select_next_proto(&selected, &selected_len,
+                                  (const unsigned char *)alpn_offer,
+                                  alpn_offer_len, in, inlen);
+  if (r != 1 /* OPENSSL_NPN_NEGOTIATED */) return SSL_TLSEXT_ERR_NOACK;
+  *out = selected;
+  *outlen = selected_len;
+  return SSL_TLSEXT_ERR_OK;
+}
+
+/* Offer "h2" then "http/1.1" on a context. Returns 0 on success. */
+int shanhai_tls_ctx_set_alpn_h2(int64_t ctx) {
+  if (!ctx) { set_error("null ctx"); return SH_ARG_FAIL; }
+  if (!p_SSL_CTX_set_alpn_select_cb) { set_error("no ALPN support"); return SH_ABI_FAIL; }
+  p_SSL_CTX_set_alpn_select_cb((SSL_CTX *)(intptr_t)ctx, alpn_select, 0);
+  return SH_OK;
+}
+
+/* Copy the negotiated protocol name into the caller's buffer.
+ * Returns the byte count, 0 when the client offered no protocol. */
+int shanhai_tls_alpn_selected(int64_t ssl, uint8_t *buf, int len) {
+  if (!p_SSL_get0_alpn_selected || !ssl) return 0;
+  const unsigned char *data = 0;
+  unsigned int n = 0;
+  p_SSL_get0_alpn_selected((const SSL *)(intptr_t)ssl, &data, &n);
+  if (!data || n == 0) return 0;
+  if ((int)n > len) n = (unsigned int)len;
+  memcpy(buf, data, n);
   return (int)n;
 }

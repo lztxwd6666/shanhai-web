@@ -119,7 +119,8 @@ a review blocker.
 | `router/` | Pattern compilation (`/users/{id}`, `/files/{path:*}`) and a precedence-aware route table | stdlib only |
 | `util/` | clock, crypto-strength random tokens, ASCII case folding, SHA-1, HMAC-SHA1, request-scoped extensions | stdlib only |
 | `web/` | the framework layer: `App`, `Route`, `Service`, middleware `Layer`s, extractors, guards, `HttpError`, `Response` | http, router, util |
-| `server/` | the async TCP/TLS accept loop and HTTP driver, with keep-alive, pipelining, and configured limits | http, web, server/tls |
+| `server/` | the async TCP/TLS accept loop and HTTP/1.x driver, with keep-alive, pipelining, and configured limits; also dispatches HTTP/2 when a connection is h2 | http, http2, web, server/tls |
+| `http2/` | HTTP/2 wire protocol: HPACK (static + dynamic + Huffman), framing, stream state, flow control | stdlib only |
 | `server/tls` | server-side TLS: a self-contained OpenSSL binding driven through memory BIOs | stdlib only + C stub |
 | `files/` | static file serving: ranges, ETags, `Last-Modified`, conditional requests, directory listings, traversal protection | http, web, util |
 | `ws/` | WebSocket: frame codec, handshake validation, message assembly, ping/pong, close | http, web, util |

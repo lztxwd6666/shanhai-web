@@ -166,6 +166,13 @@ pub fn TlsTransport::close_conn(self : TlsTransport) -> Unit {
 }
 
 ///|
+/// The protocol ALPN agreed with the peer (`"h2"`, `"http/1.1"`), or `None`
+/// when the client offered no ALPN. Only meaningful after the handshake.
+pub fn TlsTransport::alpn_selected(self : TlsTransport) -> String? {
+  self.tls.alpn_selected()
+}
+
+///|
 pub impl Transport for TlsTransport with fn read_some(self, max_len~) {
   self.read_plain(max_len~)
 }

@@ -15,7 +15,14 @@ async fn main {
       return
     }
   }
-  let config = @server.Config::new(host="127.0.0.1", port=8443)
+  let config = @server.Config::from_env(
+    base=@server.Config::new(host="127.0.0.1", port=8443),
+  ) catch {
+    err => {
+      eprintln("bad configuration: \{err.to_string()}")
+      return
+    }
+  }
   @server.run_tls(
     app,
     "server/tls/test_fixtures/cert.pem",

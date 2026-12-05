@@ -5,6 +5,31 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### HTTP/2 (Phase 5c, 5d)
+
+- New `http2` package: HPACK (static + dynamic table + Huffman, verified against
+  RFC 7541 Appendix C vectors and a hyper-h2 header block), frame codecs, a
+  per-connection state machine with stream state and flow control, and
+  response framing. The encoder never indexes, so it cannot desync a client's
+  dynamic table.
+- `server`: HTTP/2 over TLS via ALPN (`Context::enable_h2`, `Config::http2`) and
+  cleartext prior knowledge by sniffing the `PRI * HTTP/2.0` preface, so one
+  port serves HTTP/1.x and HTTP/2. `server/h2.mbt` bridges the state machine to
+  `App`.
+- `server/tls`: `Context::enable_h2` and `Conn::alpn_selected`; the ALPN offer
+  list is a static constant, so no `libcrypto` dependency.
+- Verified end to end with `curl --http2` (TLS) and hyper-h2 (h2c) in
+  `scripts/load/http2.sh`, run as a CI job.
+
+### Fixed
+
+- `TcpTransport::read_some` silently dropped bytes beyond `max_len` when the
+  socket delivered a larger chunk. Protocol sniffing (and any bounded read)
+  could therefore lose the bytes that followed. It now keeps them and returns
+  them on the next read.
+- `SETTINGS_MAX_FRAME_SIZE` advertised 16383, which RFC 9113 §6.5.2 defines as
+  below the minimum; the default is 16384.
+
 ### DoS resistance (Phase 0i)
 
 - `scripts/load/smoke.py` + `scripts/load/run.sh`: launches the real server,

@@ -1,0 +1,64 @@
+# shanhai/http2
+
+The HTTP/2 wire protocol (RFC 9113), implemented directly on Shanhai's own
+codecs. No third-party library, no C binding: HPACK, framing, and flow control
+are plain MoonBit, which keeps them testable against RFC vectors and portable to
+every target the rest of `http` supports.
+
+```moonbit nocheck
+let conn = Http2Conn::new()
+// Bytes from the socket are appended, events are pulled out one at a time.
+conn.feed(raw_bytes)
+match conn.next() {
+  Some(Event::Headers(req)) => println(req.verb + " " + req.target)
+  Some(Event::Data(..)) => ()
+  Some(Event::Goaway(..)) => ()
+  None => () // need more bytes
+}
+```
+
+## What is here
+
+| File | Contents |
+|---|---|
+| `frame.mbt` | frame header, all frame types, `SETTINGS`, `GOAWAY`, error codes |
+| `hpack.mbt` | HPACK integer and string primitives, Huffman decision |
+| `huffman.mbt` | the RFC 7541 Appendix B codec, verified against the RFC vectors |
+| `static_table.mbt` | the 61-entry static table |
+| `hpack_block.mbt` | header-block decode (with a dynamic table) and encode |
+| `conn.mbt` | per-connection state machine: streams, flow control, settings |
+| `send.mbt` | response framing: `HEADERS`, `DATA`, `WINDOW_UPDATE`, `GOAWAY` |
+
+## Design
+
+- **Receive is a pure state machine.** `feed` appends bytes; `next` returns one
+  `Event` or `None`. Nothing in `http2` opens a socket, so a test can interleave
+  frames for several streams and assert the exact event order.
+- **The encoder never indexes.** `encode_fields` uses the static table and
+  literals only. A response encoder that adds nothing to the dynamic table is in
+  sync with every client's decoder by construction, which removes the entire
+  class of table-desync bugs. The decoder supports the full dynamic table, so a
+  client that indexes (every browser) is decoded correctly.
+- **Receive-side limits are enforced, not negotiated away.** A `HEADERS` block
+  is capped at 64 KiB before it is decoded, the decoded field list at 32 KiB,
+  and a frame at the peer's advertised maximum.
+
+## Connection driver
+
+`server/h2.mbt` wires the state machine to `App`. The plaintext listener sniffs
+the first bytes of a connection: the HTTP/2 preface (`PRI * HTTP/2.0…`) selects
+the HTTP/2 driver, anything else is HTTP/1.x. Over TLS, ALPN selects the driver
+the same way. One port serves both protocols in both cases.
+
+## Status
+
+HTTP/2 over TLS (ALPN `h2`) and cleartext with prior knowledge are verified end
+to end against `curl --http2` and the `h2` (hyper-h2) Python client. See
+`scripts/load/http2.sh`.
+
+Streams are served one at a time per connection. The protocol allows
+multiplexing, and the state machine accepts interleaved frames, but a response
+is completed before the next request on that connection is dispatched. Flow
+control and concurrency limits are still enforced, so a client cannot stall or
+overrun the server; what is deferred is true concurrent dispatch, which needs a
+second execution model inside `App` and is tracked in the roadmap.

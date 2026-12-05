@@ -67,6 +67,23 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  http2:
+    name: HTTP/2 end-to-end
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moonbit-community/setup-moonbit@main
+      - run: moon update
+      - name: Install independent clients
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl
+          python3 -m pip install --user h2
+      # Checks cleartext prior-knowledge h2 with hyper-h2 and TLS+ALPN h2 with
+      # curl --http2, so a protocol regression surfaces against a real client.
+      - name: HTTP/2 smoke
+        run: sh scripts/load/http2.sh
+
   dos:
     name: DoS smoke (half-requests)
     runs-on: ubuntu-latest

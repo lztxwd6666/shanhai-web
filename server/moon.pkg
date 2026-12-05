@@ -4,16 +4,17 @@ supported_targets = "-all+native"
 
 import {
   "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/async",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "shanhai/shanhai/http",
+  "shanhai/shanhai/http2",
   "shanhai/shanhai/web",
   "shanhai/shanhai/server/tls",
 }
 
 import {
-  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/buffer",
 } for "test"

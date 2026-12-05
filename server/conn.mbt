@@ -27,6 +27,29 @@ pub fn Connection::new(transport : &Transport) -> Connection {
 }
 
 ///|
+/// Build a connection whose buffer already contains bytes read from the socket.
+///
+/// Protocol detection has to look at the first bytes before choosing a driver;
+/// for the HTTP/1.x driver those bytes are then handed back through here so the
+/// parser sees the stream from byte zero.
+pub fn Connection::with_prefix(
+  transport : &Transport,
+  prefix : Bytes,
+) -> Connection {
+  let buffer = @buffer.Buffer(capacity=READ_CHUNK)
+  buffer.write_bytesview(prefix)
+  { transport, buffer, pos: 0, }
+}
+
+///|
+/// The bytes read during sniffing, as a copy.
+///
+/// Used by the h2c detector to decide the protocol without consuming the stream.
+pub fn Connection::peek(self : Connection) -> Bytes {
+  self.available().to_owned()
+}
+
+///|
 /// Append up to `READ_CHUNK` bytes to the buffer. Returns `false` at EOF.
 pub async fn Connection::fill(self : Connection) -> Bool {
   match self.transport.read_some(max_len=READ_CHUNK) {

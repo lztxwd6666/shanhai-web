@@ -1,0 +1,260 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/http2"
+
+import {
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn client_preface() -> Bytes
+
+pub fn decode_frame_header(BytesView) -> FrameHeader raise FrameError
+
+pub fn decode_goaway(BytesView) -> Goaway raise FrameError
+
+pub fn decode_int(BytesView, Int32) -> Consumed[Int32] raise HpackError
+
+pub fn decode_settings(BytesView) -> Array[Setting] raise FrameError
+
+pub fn decode_string(BytesView) -> Consumed[Bytes] raise HpackError
+
+pub fn decode_u32(BytesView) -> Int32 raise FrameError
+
+pub let default_max_frame_size : Int32
+
+pub fn encode_fields(Array[Field]) -> Bytes
+
+pub fn encode_frame(@buffer.Buffer, FrameType, Int32, Int32, BytesView) -> Unit
+
+pub fn encode_int(@buffer.Buffer, Int32, Int32, Int32) -> Unit
+
+pub fn encode_settings(Array[Setting]) -> Bytes
+
+pub fn encode_string(@buffer.Buffer, BytesView) -> Unit
+
+pub fn error_cancel() -> Int32
+
+pub fn error_compression() -> Int32
+
+pub fn error_flow_control() -> Int32
+
+pub fn error_frame_size() -> Int32
+
+pub fn error_internal() -> Int32
+
+pub fn error_no_error() -> Int32
+
+pub fn error_protocol() -> Int32
+
+pub fn error_refused_stream() -> Int32
+
+pub fn error_settings_timeout() -> Int32
+
+pub fn error_stream_closed() -> Int32
+
+pub fn flag_ack() -> Int32
+
+pub fn flag_end_headers() -> Int32
+
+pub fn flag_end_stream() -> Int32
+
+pub fn flag_padded() -> Int32
+
+pub fn flag_priority() -> Int32
+
+pub fn goaway_frame(Int32, Int32) -> Bytes
+
+pub fn huffman_decode(BytesView) -> Bytes raise HuffmanError
+
+pub fn huffman_decode_lossy(BytesView) -> Bytes?
+
+pub fn huffman_encode(BytesView) -> Bytes
+
+pub fn huffman_encoded_len(BytesView) -> Int32
+
+pub let max_frame_size_limit : Int32
+
+pub let max_header_block : Int32
+
+pub let max_header_list_size : Int32
+
+pub fn parse_frame(BytesView, max_frame_size~ : Int32) -> Parsed raise FrameError
+
+pub fn ping_ack_frame(Bytes) -> Bytes
+
+pub fn rst_stream_frame(Int32, Int32) -> Bytes
+
+pub fn server_settings() -> Array[Setting]
+
+pub fn server_settings_frame() -> Bytes
+
+pub fn setting_enable_push() -> Int32
+
+pub fn setting_header_table_size() -> Int32
+
+pub fn setting_initial_window_size() -> Int32
+
+pub fn setting_max_concurrent_streams() -> Int32
+
+pub fn setting_max_frame_size() -> Int32
+
+pub fn setting_max_header_list_size() -> Int32
+
+pub fn settings_ack_frame() -> Bytes
+
+pub fn should_huffman(BytesView) -> Bool
+
+pub fn static_at(Int32) -> (String, String)?
+
+pub fn static_name_index(String) -> Int32?
+
+pub fn static_pair_index(String, String) -> Int32?
+
+pub let static_table : Array[(String, String)]
+
+pub fn window_update_frame(Int32, Int32) -> Bytes
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror FrameError {
+  Incomplete
+  TooLarge(Int32)
+  Malformed(String)
+}
+
+pub(all) suberror HpackError {
+  Truncated
+  TooLarge
+  BadIndex
+  BadHuffman
+  BadBlock(String)
+}
+
+#derive(@debug.Debug)
+pub(all) suberror Http2Error {
+  Connection(Int32, String)
+  Stream(Int32, Int32, String)
+}
+
+pub(all) suberror HuffmanError {
+  Truncated
+  Invalid
+  UnexpectedEos
+}
+
+// Types and methods
+pub(all) struct Consumed[T](T, Int32)
+
+type ContinuationState
+
+pub struct Decoder {
+  mut entries : Array[Entry]
+  mut size : Int32
+  mut max_size : Int32
+  limit : Int32
+}
+pub fn Decoder::decode(Self, BytesView) -> Array[Field] raise HpackError
+pub fn Decoder::new(limit? : Int32) -> Self
+
+type Entry
+
+pub(all) enum Event {
+  Headers(StreamRequest)
+  Data(stream_id~ : Int32, data~ : Bytes, end~ : Bool)
+  Reset(stream_id~ : Int32, error_code~ : Int32)
+  Goaway(last_stream_id~ : Int32, error_code~ : Int32)
+  SettingsAck
+  Ping(Bytes)
+  WindowUpdate(stream_id~ : Int32)
+}
+
+pub(all) struct Field {
+  name : String
+  value : String
+}
+
+pub(all) struct Frame {
+  header : FrameHeader
+  payload : Bytes
+}
+
+pub(all) struct FrameHeader {
+  length : Int32
+  kind : FrameType
+  flags : Int32
+  stream_id : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FrameType {
+  Data
+  Headers
+  Priority
+  RstStream
+  Settings
+  PushPromise
+  Ping
+  Goaway
+  WindowUpdate
+  Continuation
+  Unknown(Int32)
+}
+pub fn FrameType::code(Self) -> Int32
+pub fn FrameType::of(Int32) -> Self
+
+pub(all) struct Goaway {
+  last_stream_id : Int32
+  error_code : Int32
+  debug : Bytes
+}
+
+pub struct Http2Conn {
+  decoder : Decoder
+  streams : Map[Int32, Stream]
+  mut last_stream_id : Int32
+  mut send_window : Int64
+  mut recv_window : Int64
+  mut max_frame_size : Int32
+  mut initial_send_window : Int64
+  mut max_concurrent : Int32
+  mut preface_done : Bool
+  mut settings_received : Bool
+  mut going_away : Bool
+  mut continuation : ContinuationState?
+  mut buffer : @buffer.Buffer
+}
+pub fn Http2Conn::buffered(Self) -> Int32
+pub fn Http2Conn::consume_received(Self, Int32) -> Unit
+pub fn Http2Conn::feed(Self, BytesView) -> Unit
+pub fn Http2Conn::last_stream_id(Self) -> Int32
+pub fn Http2Conn::new() -> Self
+pub fn Http2Conn::next(Self) -> Event? raise Http2Error
+pub fn Http2Conn::send_response(Self, Int32, Int32, Array[Field], Bytes) -> Bytes
+pub fn Http2Conn::take_settings_to_ack(Self) -> Bool
+
+pub(all) enum Parsed {
+  Frame(Frame, Int32)
+  Incomplete
+}
+
+pub(all) struct Setting {
+  id : Int32
+  value : Int32
+}
+
+type Stream
+
+pub(all) struct StreamRequest {
+  stream_id : Int32
+  verb : String
+  target : String
+  scheme : String
+  authority : String?
+  headers : Array[Field]
+  has_body : Bool
+}
+
+// Type aliases
+
+// Traits

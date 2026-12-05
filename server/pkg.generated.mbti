@@ -13,6 +13,10 @@ import {
 // Values
 pub let default_body_limit : Int64
 
+pub fn is_h2_preface(Bytes) -> Bool
+
+pub let preface_prefix : String
+
 pub async fn run(@web.App, config~ : Config) -> Unit
 
 pub async fn run_tls(@web.App, String, String, config~ : Config) -> Unit
@@ -22,6 +26,12 @@ pub async fn run_with(@web.App, config~ : Config) -> Unit raise StartError
 pub async fn serve_connection(@web.App, Connection, Config) -> Unit
 
 pub async fn serve_forever(@web.App, @socket.TcpServer, Config) -> Unit
+
+pub async fn serve_h2(@web.App, &Transport) -> Unit
+
+pub async fn serve_h2_with_prefix(@web.App, &Transport, Bytes) -> Unit
+
+pub async fn sniff_h2(&Transport) -> (Bool, Bytes)
 
 // Errors
 #derive(@debug.Debug)
@@ -56,10 +66,12 @@ pub struct Config {
   body_timeout_ms : Int32
   idle_timeout_ms : Int32
   reuse_port : Bool
+  http2 : Bool
 }
 pub fn Config::body_timeout_ms(Self, Int32) -> Self
 pub fn Config::from_env(base~ : Self) -> Self raise StartError
 pub fn Config::head_timeout_ms(Self, Int32) -> Self
+pub fn Config::http2(Self, Bool) -> Self
 pub fn Config::idle_timeout_ms(Self, Int32) -> Self
 pub fn Config::limits(Self, @http.Limits) -> Self
 pub fn Config::max_connections(Self, Int32) -> Self
@@ -83,10 +95,12 @@ pub fn Connection::buffered(Self) -> Int32
 pub fn Connection::close(Self) -> Unit
 pub async fn Connection::fill(Self) -> Bool
 pub fn Connection::new(&Transport) -> Self
+pub fn Connection::peek(Self) -> Bytes
 pub async fn Connection::read_body(Self, Int64) -> Bytes
 pub async fn Connection::read_chunked(Self) -> Bytes
 pub async fn Connection::read_head(Self, limits? : @http.Limits) -> HeadOutcome
 pub fn Connection::stream_body(Self, @http.Framing) -> @web.Payload
+pub fn Connection::with_prefix(&Transport, Bytes) -> Self
 pub async fn Connection::write_raw(Self, Bytes) -> Unit
 pub async fn Connection::write_response(Self, @web.Response, @http.Version, @http.Method) -> Unit
 
@@ -103,7 +117,9 @@ pub impl @web.BodySink for RawSink
 
 pub struct TcpTransport {
   tcp : @socket.Tcp
+  mut pending : Bytes
 }
+pub fn TcpTransport::new(@socket.Tcp) -> Self
 pub impl Transport for TcpTransport
 
 pub struct TlsTransport {
@@ -111,6 +127,7 @@ pub struct TlsTransport {
   tls : @tls.Conn
   mut ready : Bool
 }
+pub fn TlsTransport::alpn_selected(Self) -> String?
 pub fn TlsTransport::close_conn(Self) -> Unit
 pub async fn TlsTransport::new(&Transport, @tls.Context) -> Self raise TlsTransportError
 pub async fn TlsTransport::read_plain(Self, max_len~ : Int32) -> Bytes? raise TlsTransportError

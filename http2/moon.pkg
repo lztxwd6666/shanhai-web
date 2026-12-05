@@ -1,0 +1,13 @@
+warnings = "-test_unqualified_package"
+
+// HTTP/2 wire protocol: framing, HPACK, and stream state. Pure codecs with no
+// sockets, so every parser test runs on any target and a byte-exact assertion
+// is possible for every frame.
+
+supported_targets = "+native+wasm"
+
+import {
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+  "shanhai/shanhai/util",
+}

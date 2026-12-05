@@ -76,8 +76,8 @@ builds on the previous one's transport and connection management.
 |---|---|---|---|
 | 5a | **HTTP/1.0** | done (partial) | Version parsing, keep-alive default off, no chunked to a 1.0 peer (close-delimited instead), no `Transfer-Encoding` in a 1.0 response. **Remaining:** `Host` is optional in 1.0, absolute-form handling, and a 1.0 response must not use other 1.1-only features. |
 | 5b | **HTTP/1.1 completion** | **done** — `Expect: 100-continue` answered before the body (unsupported expectations are 417), absolute-form and asterisk-form targets, `multipart/byteranges` for multi-range, streaming request bodies. **Open:** CONNECT authority-form (a proxy feature, not a server feature), pipelining depth limits. |
-| 5c | **HTTP/2 over TLS (ALPN `h2`)** | open | HPACK (static+dynamic tables, Huffman), stream multiplexing, flow control, `SETTINGS`, `GOAWAY`, stream reset. Needs a TLS layer that exposes ALPN and ALPN negotiation from `server/tls`. |
-| 5d | **HTTP/2 cleartext (h2c)** | open | Upgrade path and prior-knowledge detection. |
+| 5c | **HTTP/2 over TLS (ALPN `h2`)** | **done** — `http2/` implements HPACK (static + dynamic + Huffman, verified against RFC 7541 vectors), framing, flow control, `SETTINGS`/`GOAWAY`/`RST_STREAM`, and path validation; `server/tls` exposes ALPN. Verified with `curl --http2` (HTTP/2 200). **Deferred:** true concurrent dispatch of streams on one connection — see the note below. |
+| 5d | **HTTP/2 cleartext (h2c)** | **done** — prior-knowledge detection: the plaintext listener sniffs the `PRI * HTTP/2.0` preface and dispatches to the HTTP/2 driver, so one port serves 1.x and h2. Verified with hyper-h2 (200, JSON, 404). The `Upgrade: h2c` dance is deliberately not implemented: no browser sends it. |
 | 5e | **HTTP/3 (QUIC)** | open | QUIC handshake (TLS 1.3 in QUIC, not over TCP), unreliable datagrams, loss recovery, QPACK. The largest single piece in the roadmap; a prerequisite is a QUIC implementation, which does not exist in the standard library. |
 | 5f | **WebSocket extensions** | open | `permessage-deflate` (RFC 7692) on the existing frame codec. |
 | 5g | **Client** | open | `shanhai-client`: connection pooling, redirects, cookie jars. actix separates this (`awc`); so should Shanhai. |
@@ -91,7 +91,15 @@ builds on the previous one's transport and connection management.
 - **HTTP/2 needs a different connection model.** One connection carries many
   concurrent streams, so the "one request at a time per connection" loop in
   `server/conn.mbt` is 1.x-specific. HTTP/2 adds a multiplexed driver beside it,
-  not a branch inside it.
+  not a branch inside it — done: `server/h2.mbt`.
+- **HTTP/2's remaining limit is dispatch, not protocol.** `server/h2.mbt` handles
+  one request at a time per connection: it accepts interleaved frames, enforces
+  flow control and concurrency limits, and buffers later streams, but a response
+  completes before the next stream is dispatched. True concurrent dispatch needs
+  `App` to run handlers concurrently, which is a framework-wide change (and a
+  second execution model) rather than a protocol one. Browsers multiplex across
+  many connections anyway, so this is a throughput refinement, not a
+  correctness gap; it is tracked as 5c-deferred.
 - **HTTP/3 needs a UDP transport and TLS-in-QUIC.** `server/tls` is a
   TCP-oriented OpenSSL binding; QUIC needs its own handshake and record layer,
   which is why it is last.

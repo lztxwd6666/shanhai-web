@@ -23,6 +23,7 @@ pub struct Conn {
   mut handle : Int64
   mut closed : Bool
 }
+pub fn Conn::alpn_selected(Self) -> String?
 pub fn Conn::close(Self) -> Unit
 pub fn Conn::drain(Self) -> Bytes
 pub fn Conn::feed(Self, BytesView) -> Unit raise TlsError
@@ -36,6 +37,7 @@ pub struct Context {
   mut handle : Int64
 }
 pub fn Context::close(Self) -> Unit
+pub fn Context::enable_h2(Self) -> Unit raise TlsError
 pub fn Context::new(String, String) -> Self raise TlsError
 
 #derive(Eq, @debug.Debug)

@@ -25,6 +25,9 @@ pub struct Config {
   /// connections. Do not also set this in a process that expects to be the only
   /// listener.
   reuse_port : Bool
+  /// Negotiate HTTP/2 over TLS with ALPN. A client that offers `h2` gets the
+  /// HTTP/2 driver; every other client gets HTTP/1.x on the same port.
+  http2 : Bool
 }
 
 ///|
@@ -42,6 +45,7 @@ pub fn Config::new(
     body_timeout_ms: 30_000,
     idle_timeout_ms: 15_000,
     reuse_port: false,
+    http2: true,
   }
 }
 
@@ -72,6 +76,12 @@ pub fn Config::reuse_port(self : Config, enabled : Bool) -> Config {
 }
 
 ///|
+/// Enable or disable HTTP/2 over TLS. Enabled by default.
+pub fn Config::http2(self : Config, enabled : Bool) -> Config {
+  { ..self, http2: enabled, }
+}
+
+///|
 pub fn Config::limits(self : Config, limits : @http.Limits) -> Config {
   { ..self, limits, }
 }
@@ -97,15 +107,26 @@ pub async fn serve_forever(
       // Graceful shutdown: the runtime cancels task groups cooperatively. A
       // request already being served is shielded so the response reaches the
       // client; a connection idle between requests is not, so it ends promptly.
-      let wrapper : TcpTransport = { tcp, }
+      let wrapper = TcpTransport::new(tcp)
       let transport : &Transport = wrapper
-      let conn = Connection::new(transport)
-      defer conn.close()
       @async.protect_from_cancel(async fn() {
-        serve_connection(app, conn, config)
+        // A plaintext connection may be HTTP/1.x or HTTP/2 with prior knowledge.
+        // The two are distinguishable by the first bytes on the wire: the HTTP/2
+        // preface starts with `PRI * HTTP/2.0`, which is not a valid HTTP/1.x
+        // request line. Detecting it here means one port serves both, with no
+        // separate h2c entry point to configure.
+        let sniffed = sniff_h2(transport) catch { _ => (false, b"") }
+        let (is_h2, prefix) = sniffed
+        let conn = Connection::with_prefix(transport, prefix)
+        if is_h2 {
+          serve_h2_with_prefix(app, transport, prefix)
+        } else {
+          serve_connection(app, conn, config)
+        }
       }) catch {
         _ => ()
       }
+      Transport::close(wrapper)
     },
     max_connections=config.max_connections,
   )
@@ -115,16 +136,40 @@ pub async fn serve_forever(
 /// A plaintext transport wrapper. A struct (rather than implementing `Transport`
 /// directly on `Tcp`) keeps the trait coherent for TLS, which wraps a different
 /// underlying connection.
+///
+/// It holds a pushback buffer because `read_some` may hand back fewer bytes than
+/// the socket delivered: a caller that asks for 14 bytes must not cause the rest
+/// of the TCP segment to be dropped. The excess is kept and returned on the next
+/// read. Without this, protocol sniffing silently discards the bytes that follow
+/// the detected prefix.
 pub struct TcpTransport {
   tcp : @socket.Tcp
+  mut pending : Bytes
+}
+
+///|
+/// Build a transport over a connected socket.
+pub fn TcpTransport::new(tcp : @socket.Tcp) -> TcpTransport {
+  { tcp, pending: b"", }
 }
 
 ///|
 pub impl Transport for TcpTransport with fn read_some(self, max_len~) {
+  if self.pending.length() > 0 {
+    if self.pending.length() <= max_len {
+      let all = self.pending
+      self.pending = b""
+      return Some(all)
+    }
+    let out = self.pending[:max_len].to_owned()
+    self.pending = self.pending[max_len:].to_owned()
+    return Some(out)
+  }
   match @socket.Tcp::read(self.tcp) {
     None => None
     Some(data) =>
       if data.length() > max_len {
+        self.pending = data[max_len:].to_owned()
         Some(data[:max_len].to_owned())
       } else {
         Some(data)
@@ -302,6 +347,11 @@ async fn write_simple(
 ///
 /// The certificate and key are PEM files read by OpenSSL; Shanhai's TLS binding
 /// resolves OpenSSL at first use, so nothing is linked at build time.
+///
+/// ALPN is enabled when `config.http2` is set: a client that offers `h2` gets
+/// HTTP/2 on the same port, and one that offers only `http/1.1` (or nothing)
+/// gets HTTP/1.x. This is what makes a single HTTPS port serve both protocols,
+/// which is how every browser expects HTTPS to behave.
 pub async fn run_tls(
   app : @web.App,
   cert_path : String,
@@ -315,6 +365,13 @@ pub async fn run_tls(
       raise StartError("OpenSSL is not available on this host")
     _ => raise StartError("cannot initialise TLS")
   }
+  if config.http2 {
+    // A host OpenSSL too old for ALPN can still serve HTTP/1.1. Degrading is
+    // the right answer; refusing to start is not.
+    ctx.enable_h2() catch {
+      _ => ()
+    }
+  }
   let addr = @socket.Addr::parse("\{config.host}:\{config.port}")
   let server = @socket.TcpServer(
     addr,
@@ -323,14 +380,24 @@ pub async fn run_tls(
   )
   server.run_forever(
     tcp => {
-      let plain : TcpTransport = { tcp, }
+      let plain = TcpTransport::new(tcp)
       let socket : &Transport = plain
       let tls = TlsTransport::new(socket, ctx) catch { _ => return }
       let tls_ref : &Transport = tls
-      let conn = Connection::new(tls_ref)
       defer tls.close_conn()
-      serve_connection(app, conn, config) catch {
-        _ => ()
+      let alpn = tls.alpn_selected()
+      // Dispatch on the negotiated protocol. `h2` is a binary framing layer
+      // entirely unlike HTTP/1.x, so it gets its own driver rather than a
+      // branch inside the HTTP/1.x one.
+      if config.http2 && alpn is Some("h2") {
+        serve_h2(app, tls_ref) catch {
+          _ => ()
+        }
+      } else {
+        let conn = Connection::new(tls_ref)
+        serve_connection(app, conn, config) catch {
+          _ => ()
+        }
       }
     },
     max_connections=config.max_connections,

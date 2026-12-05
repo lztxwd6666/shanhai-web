@@ -75,6 +75,24 @@ pub fn Context::close(self : Context) -> Unit {
 }
 
 ///|
+/// Offer ALPN "h2" then "http/1.1" on every connection from this context.
+///
+/// ALPN is how a TLS client and server agree on HTTP/2 versus HTTP/1.1 before
+/// the first application byte. A client that offers neither protocol gets
+/// HTTP/1.1, which is what it expects when it does not implement ALPN at all.
+///
+/// Raises `TlsError::Protocol` when the loaded OpenSSL predates ALPN, so a
+/// server can decide to keep serving HTTP/1.1 instead of failing to start.
+pub fn Context::enable_h2(self : Context) -> Unit raise TlsError {
+  if self.handle == 0L {
+    raise TlsError::Protocol("context is closed")
+  }
+  if shanhai_tls_ctx_set_alpn_h2(self.handle) != 0 {
+    raise TlsError::Protocol("ALPN is unavailable: " + last_error())
+  }
+}
+
+///|
 /// A TLS server connection over memory BIOs.
 pub struct Conn {
   mut handle : Int64
@@ -199,6 +217,21 @@ pub fn Conn::version(self : Conn) -> String {
 }
 
 ///|
+/// The protocol the peer agreed to with ALPN (`"h2"`, `"http/1.1"`), or `None`
+/// when no ALPN was negotiated.
+///
+/// Only meaningful after the handshake has completed.
+pub fn Conn::alpn_selected(self : Conn) -> String? {
+  let buf = Bytes::from_array(FixedArray::make(32, b'\x00'))
+  let n = shanhai_tls_alpn_selected(self.handle, buf, 32)
+  if n <= 0 {
+    None
+  } else {
+    Some(@utf8.decode_lossy(buf[:n]))
+  }
+}
+
+///|
 pub fn Conn::close(self : Conn) -> Unit {
   if !self.closed && self.handle != 0L {
     self.closed = true
@@ -281,6 +314,17 @@ extern "C" fn shanhai_tls_version(
   buf : Bytes,
   len : Int32,
 ) -> Int32 = "shanhai_tls_version"
+
+///|
+extern "C" fn shanhai_tls_ctx_set_alpn_h2(ctx : Int64) -> Int32 = "shanhai_tls_ctx_set_alpn_h2"
+
+///|
+#borrow(buf)
+extern "C" fn shanhai_tls_alpn_selected(
+  conn : Int64,
+  buf : Bytes,
+  len : Int32,
+) -> Int32 = "shanhai_tls_alpn_selected"
 
 ///|
 test "openssl loadable" {
