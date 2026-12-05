@@ -102,6 +102,18 @@ pub fn Layer::new(String, async (Request, Service) -> Response) -> Self
 pub(all) struct MethodGuard(@http.Method)
 pub impl Guard for MethodGuard
 
+pub struct MultipartReader {
+  payload : Payload
+  boundary : Bytes
+  limits : @http.MultipartLimits
+  mut buffer : @buffer.Buffer
+  mut done : Bool
+  mut parts_seen : Int32
+  mut total : Int64
+}
+pub fn MultipartReader::new(Payload, StringView, limits? : @http.MultipartLimits) -> Self raise @http.MultipartError
+pub async fn MultipartReader::next(Self) -> @http.Part? raise @http.MultipartError
+
 pub struct Payload {
   read : async (Int32) -> Bytes?
   mut remaining : Int64?
@@ -125,8 +137,10 @@ pub fn Request::header(Self, StringView) -> String?
 pub fn Request::inner(Self) -> @http.Request
 pub fn[T : @json.FromJson] Request::json(Self) -> T raise
 pub fn Request::multipart(Self, limits? : @http.MultipartLimits) -> Array[@http.Part] raise
+pub async fn Request::multipart_stream(Self, limits? : @http.MultipartLimits) -> Array[@http.Part]
 pub fn Request::new(@http.Request, Array[(String, String)]) -> Self
 pub fn Request::param(Self, StringView) -> String?
+pub fn[T : FromParam] Request::param_typed(Self, String) -> T raise
 pub fn Request::params(Self) -> Array[(String, String)]
 pub fn Request::path(Self) -> String
 pub fn Request::path_param(Self, StringView) -> String raise
@@ -222,6 +236,14 @@ pub(open) trait Extractor {
 pub impl Extractor for String
 pub impl Extractor for Bytes
 pub impl Extractor for @http.Query
+
+pub(open) trait FromParam {
+  fn from_param(String) -> Self?
+}
+pub impl FromParam for Bool
+pub impl FromParam for Int32
+pub impl FromParam for Int64
+pub impl FromParam for String
 
 pub(open) trait Guard {
   fn check(Self, Request) -> Bool

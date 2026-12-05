@@ -30,6 +30,20 @@ All notable changes to Shanhai are recorded here. The format follows
 - `SETTINGS_MAX_FRAME_SIZE` advertised 16383, which RFC 9113 §6.5.2 defines as
   below the minimum; the default is 16384.
 
+### Typed rows, streaming multipart, migrations (Phase 2e, 3e, 6b, 6c, 6h)
+
+- `web`: `Request::param_typed[T]` via a `FromParam` trait (String/Int64/Int32/
+  Bool); a bad or missing path segment is a 400.
+- `web`: `MultipartReader` streams parts from a `Payload`, buffering one part at
+  a time; the boundary can straddle reads.
+- `db`: typed row decoding with `RowDecoder`, `Statement::all_typed`/
+  `one_typed`, and `row_int`/`row_text`/`row_double`.
+- `db.migrate`: ordered, idempotent SQL migrations, one transaction per step,
+  recorded in `schema_migrations`.
+- `redis`: `Pool`, a bounded pool that fails fast and discards a connection that
+  errored mid-command.
+- HTTP/1.0 verified: no `Host` required, no chunked framing to a 1.0 peer.
+
 ### HTTP client (Phase 5g)
 
 - New `client` package: `Url::parse`, `Request`/`Response`, and a `Client` with

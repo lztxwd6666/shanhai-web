@@ -170,3 +170,129 @@ async test "set, get, delete against a real server" {
     _ => fail("del")
   }
 }
+
+///|
+/// A bounded pool of Redis connections.
+///
+/// A Redis connection is one request/response stream, so concurrent borrowers
+/// need separate connections. The pool reuses idle ones and fails fast when
+/// none are free, which is the right answer for a cooperative single-threaded
+/// runtime: blocking for a connection would stall every other task.
+pub struct Pool {
+  config : ConnConfig
+  max_size : Int32
+  mut idle : Array[Conn]
+  mut live : Int32
+}
+
+///|
+/// The connection parameters a pool re-opens with.
+pub(all) struct ConnConfig {
+  host : String
+  port : UInt16
+  password : String?
+  db : Int32?
+}
+
+///|
+/// Pool errors.
+#derive(Debug)
+pub(all) suberror PoolError {
+  /// A connection could not be opened.
+  Open(RedisError)
+  /// Every connection is in use.
+  Exhausted
+}
+
+///|
+/// Build an empty pool; connections open lazily.
+pub fn Pool::new(
+  host~ : String = "127.0.0.1",
+  port~ : UInt16 = 6379,
+  password? : String,
+  db? : Int32,
+  max_size~ : Int32 = 8,
+) -> Pool {
+  { config: { host, port, password, db, }, max_size, idle: [], live: 0, }
+}
+
+///|
+/// Take a connection, opening one when the pool has room.
+pub async fn Pool::acquire(self : Pool) -> Conn raise PoolError {
+  match self.idle.pop() {
+    Some(conn) => conn
+    None =>
+      if self.live >= self.max_size {
+        raise PoolError::Exhausted
+      } else {
+        let conn = Conn::connect(
+          host=self.config.host,
+          port=self.config.port,
+          password?=self.config.password,
+          db?=self.config.db,
+        ) catch {
+          e => raise PoolError::Open(e)
+        }
+        self.live = self.live + 1
+        conn
+      }
+  }
+}
+
+///|
+/// Return a connection.
+pub fn Pool::release(self : Pool, conn : Conn) -> Unit {
+  if self.idle.length() < self.max_size {
+    self.idle.push(conn)
+  } else {
+    conn.close()
+    self.live = self.live - 1
+  }
+}
+
+///|
+/// Run an async `body` with a connection, always returning it.
+///
+/// A body that fails leaves the connection closed rather than reused: a
+/// connection that errored mid-command cannot be trusted to be at a message
+/// boundary.
+pub async fn Pool::run(
+  self : Pool,
+  body : async (Conn) -> Unit raise RedisError,
+) -> Unit raise PoolError {
+  let conn = self.acquire()
+  let failed = try {
+    body(conn)
+    false
+  } catch {
+    _ => true
+  }
+  if failed {
+    conn.close()
+    self.live = self.live - 1
+  } else {
+    self.release(conn)
+  }
+}
+
+///|
+pub fn Pool::close(self : Pool) -> Unit {
+  for conn in self.idle {
+    conn.close()
+  }
+  self.idle = []
+  self.live = 0
+}
+
+///|
+async test "redis pool reuses a connection against a real server" {
+  let pool = Pool::new(max_size=2)
+  defer pool.close()
+  let first = pool.acquire() catch { _ => return }
+  pool.release(first)
+  assert_eq(pool.idle.length(), 1)
+  let second = pool.acquire() catch { _ => fail("acquire 2") }
+  // The same connection comes back, so the idle list drains.
+  assert_eq(pool.idle.length(), 0)
+  pool.release(second)
+}

@@ -306,3 +306,100 @@ async test "multipart with a json body is 415" {
   }
   assert_eq(code, 415)
 }
+
+// ---------------------------------------------------------------------------
+// Typed path parameters
+// ---------------------------------------------------------------------------
+
+///|
+/// A route parameter that can be parsed from its string form.
+///
+/// MoonBit's trait system has no associated types, so this uses `Self` the same
+/// way `Extractor` does: implement it for `Int64`, `Int32`, `Bool`, or your own
+/// ID type and `Request::param_typed` will parse and validate in one step.
+pub(open) trait FromParam {
+  /// Parse the raw path segment. `None` means "not this type", which the
+  /// framework turns into a 400.
+  fn from_param(raw : String) -> Self?
+}
+
+///|
+pub impl FromParam for String with fn from_param(raw) {
+  Some(raw)
+}
+
+///|
+pub impl FromParam for Int64 with fn from_param(raw) {
+  Some(@string.parse_int64(raw)) catch {
+    _ => None
+  }
+}
+
+///|
+pub impl FromParam for Int32 with fn from_param(raw) {
+  Some(@string.parse_int(raw)) catch {
+    _ => None
+  }
+}
+
+///|
+pub impl FromParam for Bool with fn from_param(raw) {
+  match raw {
+    "true" | "1" => Some(true)
+    "false" | "0" => Some(false)
+    _ => None
+  }
+}
+
+///|
+/// A path parameter parsed into `T`. A missing parameter is a 400; a value that
+/// does not parse is a 400, not a 404: the route matched, the input was wrong.
+pub fn[T : FromParam] Request::param_typed(
+  self : Request,
+  name : String,
+) -> T raise {
+  let raw = match self.param(name) {
+    Some(v) => v
+    None => raise HttpError::BadRequest("missing path parameter: " + name)
+  }
+  match FromParam::from_param(raw) {
+    Some(value) => value
+    None => raise HttpError::BadRequest("bad path parameter: " + name)
+  }
+}
+
+///|
+test "typed path parameter parses an id" {
+  let h = @http.Headers::new()
+  let inner = @http.Request::new(
+    verb=Get,
+    target="/u/42",
+    version=Http11,
+    headers=h,
+    body=b"",
+  )
+  let req = Request::new(inner, [("id", "42")])
+  let id : Int64 = req.param_typed("id") catch { _ => fail("typed") }
+  assert_eq(id, 42L)
+}
+
+///|
+test "a bad typed path parameter is 400" {
+  let h = @http.Headers::new()
+  let inner = @http.Request::new(
+    verb=Get,
+    target="/u/x",
+    version=Http11,
+    headers=h,
+    body=b"",
+  )
+  let req = Request::new(inner, [("id", "not-a-number")])
+  let code = try {
+    let _ : Int64 = req.param_typed("id")
+    0
+  } catch {
+    HttpError::BadRequest(_) => 400
+    _ => -1
+  }
+  assert_eq(code, 400)
+}

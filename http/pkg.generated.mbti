@@ -53,6 +53,8 @@ pub fn parse_hex(StringView) -> Int64?
 
 pub fn parse_http_date(StringView) -> Int64?
 
+pub fn parse_part(BytesView, Bytes) -> Part raise MultipartError
+
 pub fn parse_request(StringView) -> Array[(String, String)]
 
 pub fn parse_request_strict(StringView) -> Array[(String, String)] raise CookieError
@@ -279,6 +281,7 @@ pub fn Response::with_header(Self, String, String) -> Self
 pub fn Response::with_headers(Self, Headers) -> Self
 pub fn Response::with_text(Self, StringView) -> Self
 pub fn Response::write_head(Self, @buffer.Buffer, Version, Method) -> Unit
+pub fn Response::write_head_with(Self, @buffer.Buffer, Version, Method, extra~ : Array[(String, String)]) -> Unit
 
 pub struct Status {
   code : Int32

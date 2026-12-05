@@ -267,6 +267,10 @@ pub async fn Connection::write_response(
   if streamed && stream_ok && !inner.headers().contains("Transfer-Encoding") {
     extra.push(("Transfer-Encoding", "chunked"))
   }
+  // HTTP/1.0 has no persistent connections, and this driver closes a 1.0
+  // connection after every response (`Request::wants_close` is true by
+  // default). Advertising `Connection: keep-alive` here would promise
+  // something the loop does not do, so the header is not added.
   inner.write_head_with(buf, version, verb, extra~)
   // `write_head` already wrote the blank line that ends the head; writing
   // another would prepend a CRLF to every body and make Content-Length wrong.

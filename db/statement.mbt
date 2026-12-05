@@ -251,6 +251,123 @@ extern "C" fn sh_db_column_text(
   len : Int32,
 ) -> Int32 = "sh_db_column_text"
 
+// ---------------------------------------------------------------------------
+// Typed rows
+// ---------------------------------------------------------------------------
+
+///|
+/// Convert one row into an application type.
+///
+/// A driver cannot know a caller's struct, and MoonBit has no reflection, so
+/// the caller supplies the mapping. `decode` returns `None` when a required
+/// column is missing or the wrong type.
+///
+/// ```moonbit nocheck
+/// struct User {
+///   id : Int64
+///   name : String
+/// }
+///
+/// impl RowDecoder for User with fn decode(row) {
+///   let id = row_int(row, "id")
+///   let name = row_text(row, "name")
+///   match (id, name) {
+///     (Some(id), Some(name)) => Some({ id, name, })
+///     _ => None
+///   }
+/// }
+/// ```
+pub(open) trait RowDecoder {
+  /// Decode one row into `Self`.
+  fn decode(row : Map[String, Value]) -> Self?
+}
+
+///|
+/// Collect every row, decoding into `T`. A row that fails to decode is an
+/// error, not a silent skip: a caller that wants tolerant behaviour can drop
+/// the row itself.
+pub fn[T : RowDecoder] Statement::all_typed(
+  self : Statement,
+  values : Array[Value],
+) -> Array[T] raise DbError {
+  let rows = self.all(values)
+  let out = []
+  for row in rows {
+    match RowDecoder::decode(row) {
+      Some(decoded) => out.push(decoded)
+      None => raise DbError::Step("a row did not decode")
+    }
+  }
+  out
+}
+
+///|
+/// Read at most one row, decoded into `T`.
+pub fn[T : RowDecoder] Statement::one_typed(
+  self : Statement,
+  values : Array[Value],
+) -> T? raise DbError {
+  match self.first(values) {
+    Some(row) =>
+      match RowDecoder::decode(row) {
+        Some(decoded) => Some(decoded)
+        None => raise DbError::Step("the row did not decode")
+      }
+    None => None
+  }
+}
+
+///|
+/// Read a row's column as text.
+pub fn row_text(row : Map[String, Value], name : String) -> String? {
+  match row.get(name) {
+    Some(value) => value.as_text()
+    None => None
+  }
+}
+
+///|
+/// Read a row's column as an integer.
+pub fn row_int(row : Map[String, Value], name : String) -> Int64? {
+  match row.get(name) {
+    Some(value) => value.as_int()
+    None => None
+  }
+}
+
+///|
+/// Read a row's column as a double.
+pub fn row_double(row : Map[String, Value], name : String) -> Double? {
+  match row.get(name) {
+    Some(value) => value.as_double()
+    None => None
+  }
+}
+
+///|
+test "typed row decoding" {
+  let conn = Conn::memory() catch { _ => fail("memory") }
+  defer conn.close()
+  conn.exec("CREATE TABLE users (id INTEGER, name TEXT)") catch {
+    _ => fail("create")
+  }
+  let stmt = conn.prepare("INSERT INTO users VALUES (1, 'ada'), (2, 'alan')") catch {
+    _ => fail("prepare")
+  }
+  stmt.execute([]) catch {
+    _ => fail("insert")
+  }
+  stmt.finalize()
+  let query = conn.prepare("SELECT id, name FROM users ORDER BY id") catch {
+    _ => fail("select")
+  }
+  let rows = query.all([]) catch { _ => fail("all") }
+  query.finalize()
+  assert_eq(rows.length(), 2)
+  assert_eq(row_int(rows[0], "id"), Some(1L))
+  assert_eq(row_text(rows[0], "name"), Some("ada"))
+}
+
 ///|
 #borrow(buf)
 extern "C" fn sh_db_column_blob(

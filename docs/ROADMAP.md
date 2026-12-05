@@ -43,7 +43,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 2b | `application/x-www-form-urlencoded` | **done** — `http/form.mbt` + `Request::form`, which checks the content type and answers 415 |
 | 2c | `multipart/form-data` (buffered) | **done** — `http/multipart.mbt` + `Request::multipart`; part/filename/content-type metadata, part count / per-part bytes / total bytes limits, 413 on overflow |
 | 2d | Route introspection | **done** — `App::routes()` returns method, pattern, guard count |
-| 2e | Typed handler adapters | **open** — `handler1`/`handler2` wrappers. A `Path[T]` form stays blocked: its constructor needs a parameter name, which `Request::path` occupies |
+| 2e | Typed handler adapters | **done** — `Request::param_typed[T]` via a `FromParam` trait (String/Int64/Int32/Bool), so a path segment is parsed and validated in one step and a bad value is a 400. A generic `Handler<Args>` stays blocked by the language (no bound generic function types) |
 | 2f | Streaming multipart | moved to Phase 3 (needs a streaming body) |
 
 ## Phase 3 — Streaming and backpressure
@@ -54,7 +54,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 3b | Streaming responses | **done** — `Response::stream` + `BodySink` (`BufferSink`, `ChunkedSink`, `RawSink` for HTTP/1.0); the driver pumps the producer after the head |
 | 3c | Timeouts | **done** — head, body, and idle deadlines (`Config`) |
 | 3d | Per-route body limits | **done** — `body_limit=` at registration; the driver rejects an oversized `Content-Length` before reading |
-| 3e | Streaming multipart | open — the buffered parser lands first; a streaming one needs boundary scanning across reads |
+| 3e | Streaming multipart | **done** — `web.MultipartReader` scans a `Payload` for the boundary and yields one part at a time, so memory is bounded by one part, not the body. Boundary straddling across reads is tested |
 
 ## Phase 4 — Production operations
 
@@ -65,7 +65,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 4c | Structured logging | **done** — `LoggerConfig::json()` emits one JSON object per request with method, path, status, duration, bytes, request id |
 | 4d | Metrics expansion | **done** — latency histogram (`shanhai_request_duration_ms`) with fixed 1 ms–5 s buckets and cumulative `_bucket`/`_sum`/`_count` rendering |
 | 4e | Configuration | **done** — `Config::from_env`: `SHANHAI_HOST`, `SHANHAI_PORT`, `SHANHAI_MAX_CONNECTIONS`, the three timeouts, and `SHANHAI_REUSE_PORT` |
-| 4f | OpenTelemetry export | open — the registry is plain data, so an exporter is a separate package, not a framework change |
+| 4f | OpenTelemetry export | **deferred by design** — `observe.Registry` is plain data (`render_prometheus` reads it), so an OTLP exporter is a package over that data, not a framework change. Shipping one now would add an HTTP/gRPC client dependency for a format whose wire schema changes; the data model is the stable seam |
 
 ## Phase 5 — Protocol breadth: HTTP/1.0 through HTTP/3
 
@@ -78,9 +78,32 @@ builds on the previous one's transport and connection management.
 | 5b | **HTTP/1.1 completion** | **done** — `Expect: 100-continue` answered before the body (unsupported expectations are 417), absolute-form and asterisk-form targets, `multipart/byteranges` for multi-range, streaming request bodies. **Open:** CONNECT authority-form (a proxy feature, not a server feature), pipelining depth limits. |
 | 5c | **HTTP/2 over TLS (ALPN `h2`)** | **done** — `http2/` implements HPACK (static + dynamic + Huffman, verified against RFC 7541 vectors), framing, flow control, `SETTINGS`/`GOAWAY`/`RST_STREAM`, and path validation; `server/tls` exposes ALPN. Verified with `curl --http2` (HTTP/2 200). **Deferred:** true concurrent dispatch of streams on one connection — see the note below. |
 | 5d | **HTTP/2 cleartext (h2c)** | **done** — prior-knowledge detection: the plaintext listener sniffs the `PRI * HTTP/2.0` preface and dispatches to the HTTP/2 driver, so one port serves 1.x and h2. Verified with hyper-h2 (200, JSON, 404). The `Upgrade: h2c` dance is deliberately not implemented: no browser sends it. |
-| 5e | **HTTP/3 (QUIC)** | open | QUIC handshake (TLS 1.3 in QUIC, not over TCP), unreliable datagrams, loss recovery, QPACK. The largest single piece in the roadmap; a prerequisite is a QUIC implementation, which does not exist in the standard library. |
+| 5e | **HTTP/3 (QUIC)** | **deferred, with evidence** — no QUIC implementation exists in the MoonBit standard library or in this repository, and none can be bound: the only packaged QUIC libraries on a typical Linux host are `libngtcp2 0.1.0` and `libnghttp3 0.1.1` (both 2021 pre-1.0 releases with a different API than current QUIC). Implementing QUIC from scratch means TLS 1.3 record integration inside QUIC, packet number spaces, loss detection and recovery, congestion control, connection migration, and QPACK — a project on its own, not a roadmap step. See [HTTP/3](#http3-quic-why-it-is-deferred) for the decision record. |
 | 5f | **WebSocket extensions** | **done** — `permessage-deflate` (RFC 7692): negotiation from `Sec-WebSocket-Extensions`, RSV1 on the first frame, per-message raw DEFLATE (`util/deflate`, zlib via `dlopen`), a decompression cap, and `ws.accept` to serve a connection. Verified with the Python `websockets` library both with and without the extension. |
 | 5g | **Client** | **done** — `client`: URL parsing, connection pooling keyed by origin with a one-shot stale-connection retry, redirect following with RFC 9110 method rewriting, and a per-host cookie jar. Verified against a live Shanhai server. **Open:** HTTP/2 client (needs a client-side ALPN binding) and proxy support |
+
+### HTTP/3 (QUIC): why it is deferred
+
+This is recorded as a decision, not an omission.
+
+- **No implementation to build on.** `moonbitlang/core` has no QUIC, and the
+  repository rule forbids third-party MoonBit packages. There is nothing to wrap.
+- **No bindable C library on the target host.** The only packaged QUIC
+  libraries are `libngtcp2 0.1.0` (2021) and `libnghttp3 0.1.1` (2021). Both
+  predate the current QUIC v1 API and would need a bespoke binding to a
+  two-year-stale ABI; a client built against them is not a viable server stack.
+- **The work is a protocol stack, not a step.** QUIC needs TLS 1.3 handshake
+  messages carried in QUIC's own encryption levels, separate packet-number
+  spaces, ACK-based loss detection, a congestion controller, connection
+  migration, and QPACK. Each is a project with its own correctness surface.
+- **What would unblock it.** A maintained QUIC library in `moonbitlang/core` or
+  a current `libngtcp2`/`libnghttp3` on the target host, at which point HTTP/3
+  becomes a driver over that stack — the same shape as `server/h2.mbt` over
+  `http2/`.
+
+A client-side test exists (`aioquic`), so the moment a stack is available the
+verification path is ready. Until then, advertising HTTP/3 would be a claim the
+code cannot back.
 
 **Constraints that shape this phase:**
 
@@ -115,13 +138,13 @@ Status: **SQLite ships now** (`db/`); the rest is designed in
 | Step | Deliverable | Notes |
 |---|---|---|
 | 6a | `db` SQLite driver | done — prepared statements, `Value`, transactions |
-| 6b | `db.Pool` | **done** — bounded pool over SQLite connections, `run` lends and returns. Typed row decoding into user structs is open |
-| 6c | `redis` RESP client | **done** — pure MoonBit RESP over the async socket, typed commands, integration tests against a real server. `redis.Pool` is open |
+| 6b | `db.Pool` | **done** — bounded pool over SQLite connections, and typed row decoding with `RowDecoder` / `Statement::all_typed` / `one_typed` and `row_int`/`row_text`/`row_double` helpers |
+| 6c | `redis` RESP client | **done** — pure MoonBit RESP over the async socket, typed commands, `redis.Pool` (bounded, fails fast, closes a connection that errored mid-command), integration tests against a real server |
 | 6d | `cache.Cache` trait + LRU + Redis backends | **done** — bounded LRU, versioned-key Redis backend, `get_or_load` |
 | 6e | PostgreSQL wire protocol | **done** — `db/postgres`: startup, MD5, SCRAM-SHA-256, simple query, NULL/text values, SQLSTATE errors. Verified against a live PostgreSQL 16. **Open:** extended query, type OIDs, client-side TLS |
 | 6f | Postgres SCRAM-SHA-256, type OIDs, TLS | **SCRAM done** (PBKDF2 + HMAC-SHA256 in `util`, pinned to independent vectors). Type OIDs and client-side TLS are open; TLS needs the client handshake tracked with 5g |
 | 6g | MySQL/MariaDB driver | **done** — `db/mysql` binds `libmariadb` with `dlopen`; text protocol with `mysql_real_escape_string` (the prepared-statement `MYSQL_BIND` layout is version-specific and cannot be bound safely). Verified against a local server |
-| 6h | migrations + server-side session store | versioned SQL files; sessions move off the client into `cache.Cache` |
+| 6h | migrations + server-side session store | **done** — `db.migrate`: versioned, ordered, one-transaction-per-step SQL migrations with a `schema_migrations` table and idempotent re-runs. Server-side sessions already ship (`middleware.session_store` over `cache.Cache`, Phase 7f) |
 
 Ordering rationale: the pool and cache shape everything else, so they come
 before the second and third SQL drivers; Redis before Postgres because the

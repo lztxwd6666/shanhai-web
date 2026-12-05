@@ -70,3 +70,22 @@ async test "set-cookie is a header, not body bytes" {
   assert_true(head.contains("Set-Cookie: session=abc; Path=/"))
   assert_eq(out.split("\r\n\r\n").nth(1), Some("ok"))
 }
+
+///|
+async test "an HTTP/1.0 request gets a 1.0 response and no chunked framing" {
+  let app = @web.App::new()
+  let app = app.get("/", _ => @web.Response::text("old")) catch {
+    _ => fail("route")
+  }
+  // A 1.0 client may send no Host at all.
+  let scripted = ScriptedTransport::new(b"GET / HTTP/1.0\r\n\r\n")
+  let transport : &Transport = scripted
+  let conn = Connection::new(transport)
+  serve_connection(app, conn, Config::new()) catch {
+    _ => ()
+  }
+  let text = @utf8.decode_lossy(scripted.output.to_bytes())
+  assert_true(text.has_prefix("HTTP/1.0 200 OK\r\n"))
+  assert_false(text.contains("Transfer-Encoding"))
+  assert_true(text.has_suffix("\r\n\r\nold"))
+}

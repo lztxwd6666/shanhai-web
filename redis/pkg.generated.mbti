@@ -36,6 +36,12 @@ pub async fn ttl(Conn, String) -> Int64 raise RedisError
 
 // Errors
 #derive(@debug.Debug)
+pub(all) suberror PoolError {
+  Open(RedisError)
+  Exhausted
+}
+
+#derive(@debug.Debug)
 pub(all) suberror RedisError {
   Connect(String)
   Io(String)
@@ -69,10 +75,29 @@ pub fn Conn::close(Self) -> Unit
 pub async fn Conn::connect(host? : String, port? : UInt16, password? : String, db? : Int32) -> Self raise RedisError
 pub async fn Conn::exec(Self, Command) -> Unit raise RedisError
 
+pub(all) struct ConnConfig {
+  host : String
+  port : UInt16
+  password : String?
+  db : Int32?
+}
+
 pub(all) enum Decoded {
   Reply(Reply, Int32)
   Incomplete
 }
+
+pub struct Pool {
+  config : ConnConfig
+  max_size : Int32
+  mut idle : Array[Conn]
+  mut live : Int32
+}
+pub async fn Pool::acquire(Self) -> Conn raise PoolError
+pub fn Pool::close(Self) -> Unit
+pub fn Pool::new(host? : String, port? : UInt16, password? : String, db? : Int32, max_size? : Int32) -> Self
+pub fn Pool::release(Self, Conn) -> Unit
+pub async fn Pool::run(Self, async (Conn) -> Unit raise RedisError) -> Unit raise PoolError
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Reply {

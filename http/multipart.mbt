@@ -168,7 +168,14 @@ pub fn parse(
 }
 
 ///|
-fn parse_part(headers : BytesView, data : Bytes) -> Part raise MultipartError {
+
+///|
+/// Build a `Part` from its header block and payload. Exposed so a streaming
+/// reader can reuse the header parsing without re-implementing it.
+pub fn parse_part(
+  headers : BytesView,
+  data : Bytes,
+) -> Part raise MultipartError {
   let mut name = ""
   let mut filename : String? = None
   let mut content_type : String? = None
