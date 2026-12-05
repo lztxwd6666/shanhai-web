@@ -78,32 +78,36 @@ builds on the previous one's transport and connection management.
 | 5b | **HTTP/1.1 completion** | **done** — `Expect: 100-continue` answered before the body (unsupported expectations are 417), absolute-form and asterisk-form targets, `multipart/byteranges` for multi-range, streaming request bodies, and a bounded pipeline (responses are written in request order; a peer that pipelines more than it reads is bounded by the socket buffer and the head deadline). **Out of scope by design:** CONNECT authority-form is a proxy feature, and Shanhai is an origin server. |
 | 5c | **HTTP/2 over TLS (ALPN `h2`)** | **done** — `http2/` implements HPACK (static + dynamic + Huffman, verified against RFC 7541 vectors), framing, flow control, `SETTINGS`/`GOAWAY`/`RST_STREAM`, and path validation; `server/tls` exposes ALPN. Verified with `curl --http2` (HTTP/2 200). **Deferred:** true concurrent dispatch of streams on one connection — see the note below. |
 | 5d | **HTTP/2 cleartext (h2c)** | **done** — prior-knowledge detection: the plaintext listener sniffs the `PRI * HTTP/2.0` preface and dispatches to the HTTP/2 driver, so one port serves 1.x and h2. Verified with hyper-h2 (200, JSON, 404). The `Upgrade: h2c` dance is deliberately not implemented: no browser sends it. |
-| 5e | **HTTP/3 (QUIC)** | **deferred, with evidence** — no QUIC implementation exists in the MoonBit standard library or in this repository, and none can be bound: the only packaged QUIC libraries on a typical Linux host are `libngtcp2 0.1.0` and `libnghttp3 0.1.1` (both 2021 pre-1.0 releases with a different API than current QUIC). Implementing QUIC from scratch means TLS 1.3 record integration inside QUIC, packet number spaces, loss detection and recovery, congestion control, connection migration, and QPACK — a project on its own, not a roadmap step. See [HTTP/3](#http3-quic-why-it-is-deferred) for the decision record. |
+| 5e | **HTTP/3 (QUIC)** | **done** — `quic/` binds libquiche (QUIC + HTTP/3/QPACK) with `dlopen`, and `server/h3.mbt` serves HTTP/3 over UDP, routing datagrams to connections by connection id and mapping H3 events to `App`. Transport is quiche's; the request mapping, flow control, and server loop are Shanhai's. Verified with `aioquic` (`scripts/load/h3_smoke.py`). A host without libquiche still serves HTTP/1.x and HTTP/2. |
 | 5f | **WebSocket extensions** | **done** — `permessage-deflate` (RFC 7692): negotiation from `Sec-WebSocket-Extensions`, RSV1 on the first frame, per-message raw DEFLATE (`util/deflate`, zlib via `dlopen`), a decompression cap, and `ws.accept` to serve a connection. Verified with the Python `websockets` library both with and without the extension. |
 | 5g | **Client** | **done** — `client`: URL parsing, connection pooling keyed by origin with a one-shot stale-connection retry, redirect following with RFC 9110 method rewriting, and a per-host cookie jar. Verified against a live Shanhai server. **Open:** HTTP/2 client (needs a client-side ALPN binding) and proxy support |
 
-### HTTP/3 (QUIC): why it is deferred
+### HTTP/3 (QUIC): what is Shanhai's and what is the transport's
 
-This is recorded as a decision, not an omission.
+QUIC is a full transport — TLS 1.3 carried inside QUIC, packet number spaces,
+loss detection and recovery, congestion control, connection migration — and none
+of it exists in `moonbitlang/core`. Reimplementing it would be a protocol stack
+of its own, so Shanhai binds **libquiche**, which provides the QUIC transport and
+an HTTP/3 layer that owns QPACK. This is the same split as TLS: OpenSSL owns the
+record layer, Shanhai owns the driver.
 
-- **No implementation to build on.** `moonbitlang/core` has no QUIC, and the
-  repository rule forbids third-party MoonBit packages. There is nothing to wrap.
-- **No bindable C library on the target host.** The only packaged QUIC
-  libraries are `libngtcp2 0.1.0` (2021) and `libnghttp3 0.1.1` (2021). Both
-  predate the current QUIC v1 API and would need a bespoke binding to a
-  two-year-stale ABI; a client built against them is not a viable server stack.
-- **The work is a protocol stack, not a step.** QUIC needs TLS 1.3 handshake
-  messages carried in QUIC's own encryption levels, separate packet-number
-  spaces, ACK-based loss detection, a congestion controller, connection
-  migration, and QPACK. Each is a project with its own correctness surface.
-- **What would unblock it.** A maintained QUIC library in `moonbitlang/core` or
-  a current `libngtcp2`/`libnghttp3` on the target host, at which point HTTP/3
-  becomes a driver over that stack — the same shape as `server/h2.mbt` over
-  `http2/`.
+What Shanhai implements:
 
-A client-side test exists (`aioquic`), so the moment a stack is available the
-verification path is ready. Until then, advertising HTTP/3 would be a claim the
-code cannot back.
+- `quic/`: the binding surface — config, accept, feed, send, connection ids,
+  HTTP/3 events, and the UDP socket (the stdlib UDP server exposes receive but
+  not `sendto`, and HTTP/3 needs both on one socket).
+- `server/h3.mbt`: the server loop, datagram routing by connection id, the
+  request/response mapping, and response header filtering.
+
+What the transport owns:
+
+- The handshake, packet encryption, loss recovery, congestion control, and
+  QPACK.
+
+`libquiche` is resolved with `dlopen` (`SHANHAI_QUICHE_LIB` or the system loader
+path), so a host without it still serves HTTP/1.x and HTTP/2. A QUIC + HTTP/3
+implementation in MoonBit would replace the binding without touching
+`server/h3.mbt`.
 
 **Constraints that shape this phase:**
 
