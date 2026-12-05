@@ -53,6 +53,8 @@ pub fn App::post(Self, String, async (Request) -> Response, guards? : Array[&Gua
 pub fn App::put(Self, String, async (Request) -> Response, guards? : Array[&Guard]) -> Self raise
 pub fn App::resolve(Self, Request, @http.Method) -> Resolved
 pub fn App::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard]) -> Self raise
+pub fn App::route_count(Self) -> Int32
+pub fn App::routes(Self) -> Array[RouteInfo]
 pub fn App::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard]) -> Self
 pub fn App::wrap(Self, Layer) -> Self
 
@@ -106,9 +108,11 @@ pub struct Request {
 }
 pub fn Request::body(Self) -> Bytes
 pub fn Request::extensions(Self) -> @util.Extensions
+pub fn Request::form(Self) -> @http.Form raise
 pub fn Request::header(Self, StringView) -> String?
 pub fn Request::inner(Self) -> @http.Request
 pub fn[T : @json.FromJson] Request::json(Self) -> T raise
+pub fn Request::multipart(Self, limits? : @http.MultipartLimits) -> Array[@http.Part] raise
 pub fn Request::new(@http.Request, Array[(String, String)]) -> Self
 pub fn Request::param(Self, StringView) -> String?
 pub fn Request::params(Self) -> Array[(String, String)]
@@ -160,6 +164,13 @@ pub struct Route {
   guards : Array[&Guard]
 }
 pub fn Route::new(@http.Method, @router.Pattern, Service, guards? : Array[&Guard]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RouteInfo {
+  verb : String
+  pattern : String
+  guard_count : Int32
+}
 
 pub struct Service {
   name : String

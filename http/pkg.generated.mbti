@@ -9,6 +9,8 @@ import {
 // Values
 pub fn ascii_eq_ignore_case(StringView, StringView) -> Bool
 
+pub fn boundary_of(StringView) -> String?
+
 pub fn civil_from_days(Int64) -> (Int32, Int32, Int32)
 
 pub fn days_from_civil(Int64, Int64, Int64) -> Int64
@@ -16,6 +18,8 @@ pub fn days_from_civil(Int64, Int64, Int64) -> Int64
 pub fn decode_chunked(BytesView, max_body~ : Int64) -> Chunked raise BodyError
 
 pub let default_limits : Limits
+
+pub let default_multipart_limits : MultipartLimits
 
 pub fn encode_chunk(@buffer.Buffer, BytesView) -> Unit
 
@@ -37,11 +41,21 @@ pub fn is_token(StringView) -> Bool
 
 pub fn is_token_char(Char) -> Bool
 
+pub fn parse(BytesView, StringView, limits? : MultipartLimits) -> Array[Part] raise MultipartError
+
 pub fn parse_head(BytesView, limits~ : Limits) -> Parsed raise ParseError
 
 pub fn parse_hex(StringView) -> Int64?
 
 pub fn parse_http_date(StringView) -> Int64?
+
+pub fn parse_request(StringView) -> Array[(String, String)]
+
+pub fn parse_request_strict(StringView) -> Array[(String, String)] raise CookieError
+
+pub fn parse_set_cookie(StringView) -> Cookie raise CookieError
+
+pub fn part_named(Array[Part], StringView) -> Part?
 
 pub fn percent_decode(StringView) -> String raise UriError
 
@@ -59,6 +73,10 @@ pub fn split_list(StringView) -> Array[String]
 
 pub fn split_target(StringView) -> (String, String?)
 
+pub fn valid_cookie_name(StringView) -> Bool
+
+pub fn valid_cookie_value(StringView) -> Bool
+
 pub fn valid_field_name(StringView) -> Bool
 
 pub fn valid_field_value(StringView) -> Bool
@@ -72,6 +90,21 @@ pub(all) suberror BodyError {
   BadChunkSize(String)
   TooLarge(limit~ : Int64, got~ : Int64)
   ConflictingFraming(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror CookieError {
+  Malformed(String)
+  Invalid(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror MultipartError {
+  NotMultipart
+  MissingBoundary
+  Malformed(String)
+  TooLarge(String)
+  BadPartHeader(String)
 }
 
 #derive(Eq, @debug.Debug)
@@ -99,6 +132,29 @@ pub(all) enum Chunked {
   Done(Bytes, Int32)
   Incomplete
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Cookie {
+  name : String
+  value : String
+  path : String?
+  domain : String?
+  expires : String?
+  max_age : Int64?
+  secure : Bool
+  http_only : Bool
+  same_site : String?
+}
+pub fn Cookie::to_set_cookie(Self) -> String
+
+pub struct Form {
+  fields : Array[(String, String)]
+}
+pub fn Form::fields(Self) -> Array[(String, String)]
+pub fn Form::get(Self, StringView) -> String?
+pub fn Form::get_all(Self, StringView) -> Array[String]
+pub fn Form::length(Self) -> Int32
+pub fn Form::parse(BytesView) -> Self raise UriError
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Framing {
@@ -148,9 +204,23 @@ pub fn Method::is_safe(Self) -> Bool
 pub fn Method::parse(StringView) -> Self?
 pub fn Method::text(Self) -> String
 
+pub(all) struct MultipartLimits {
+  parts : Int32
+  part_bytes : Int32
+  total_bytes : Int64
+}
+pub fn MultipartLimits::new(parts? : Int32, part_bytes? : Int32, total_bytes? : Int64) -> Self
+
 pub(all) enum Parsed {
   Complete(Request, Int32)
   Incomplete
+}
+
+pub(all) struct Part {
+  name : String
+  filename : String?
+  content_type : String?
+  data : Bytes
 }
 
 pub struct Query {

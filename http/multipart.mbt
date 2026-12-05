@@ -1,0 +1,333 @@
+///|
+/// `multipart/form-data` (RFC 7578) parsing.
+///
+/// The boundary-delimited framing is the whole job: find the boundary the
+/// content type declares, split the body on it, parse each part's headers, and
+/// hand the payload back. Limits are mandatory because a form body is
+/// attacker-controlled and can claim a million parts.
+///
+/// This decodes a buffered body. A streaming decoder is Phase 3; the buffered
+/// form is what a framework needs first and it keeps the API honest about the
+/// memory it uses.
+pub(all) struct MultipartLimits {
+  /// Maximum number of parts.
+  parts : Int32
+  /// Maximum bytes in one part's payload.
+  part_bytes : Int32
+  /// Maximum bytes across all parts.
+  total_bytes : Int64
+}
+
+///|
+/// Named limits, so a caller can change one knob without spelling the rest.
+pub fn MultipartLimits::new(
+  parts~ : Int32 = default_multipart_limits.parts,
+  part_bytes~ : Int32 = default_multipart_limits.part_bytes,
+  total_bytes~ : Int64 = default_multipart_limits.total_bytes,
+) -> MultipartLimits {
+  { parts, part_bytes, total_bytes, }
+}
+
+///|
+/// The default limits: 100 parts, 2 MiB per part, 8 MiB total.
+pub let default_multipart_limits : MultipartLimits = {
+  parts: 100,
+  part_bytes: 2 * 1024 * 1024,
+  total_bytes: 8L * 1024L * 1024L,
+}
+
+///|
+/// One part of a multipart body.
+pub(all) struct Part {
+  /// Field name from `Content-Disposition: form-data; name="..."`.
+  name : String
+  /// Filename, when the part is a file upload.
+  filename : String?
+  /// Part content type, when declared.
+  content_type : String?
+  /// The payload bytes.
+  data : Bytes
+}
+
+///|
+/// Multipart errors.
+#derive(Debug, Eq)
+pub(all) suberror MultipartError {
+  /// The content type is not multipart/form-data.
+  NotMultipart
+  /// The boundary parameter is missing.
+  MissingBoundary
+  /// The body does not contain the boundary in the expected positions.
+  Malformed(String)
+  /// A limit was exceeded.
+  TooLarge(String)
+  /// A part header was unreadable.
+  BadPartHeader(String)
+}
+
+///|
+/// The boundary declared by a `Content-Type` header value, or `None`.
+///
+/// Accepts both `boundary=xyz` and the quoted `boundary="xyz"` form, since
+/// browsers send the quoted one.
+pub fn boundary_of(content_type : StringView) -> String? {
+  for param in content_type.split(";") {
+    let text = param.trim()
+    match text.find("=") {
+      None => ()
+      Some(eq) => {
+        let key = text[:eq].trim()
+        if ascii_eq_ignore_case(key, "boundary") {
+          let raw = text[eq + 1:].trim()
+          return Some(strip_quotes(raw).to_owned())
+        }
+      }
+    }
+  }
+  None
+}
+
+///|
+fn strip_quotes(s : StringView) -> StringView {
+  if s.length() >= 2 && s.has_prefix("\"") && s.has_suffix("\"") {
+    s[1:s.length() - 1]
+  } else {
+    s
+  }
+}
+
+///|
+/// Parse a buffered `multipart/form-data` body.
+///
+/// `content_type` is the request's header value; the boundary lives there.
+pub fn parse(
+  body : BytesView,
+  content_type : StringView,
+  limits~ : MultipartLimits = default_multipart_limits,
+) -> Array[Part] raise MultipartError {
+  let base = content_type.split(";").next().unwrap_or("").trim()
+  guard ascii_eq_ignore_case(base, "multipart/form-data") else {
+    raise NotMultipart
+  }
+  let boundary = match boundary_of(content_type) {
+    Some(b) if b.length() > 0 => b
+    _ => raise MissingBoundary
+  }
+  guard body.length().to_int64() <= limits.total_bytes else {
+    raise TooLarge("multipart body exceeds \{limits.total_bytes} bytes")
+  }
+  let delimiter = "--" + boundary
+  let bytes = body.to_owned()
+  let pos = find(bytes, 0, @utf8.encode(delimiter))
+  let mut at = match pos {
+    Some(i) => i + delimiter.length()
+    None => raise Malformed("opening boundary not found")
+  }
+  let parts = []
+  for ;; {
+    // After a boundary comes either "--" (end) or CRLF (a new part).
+    if at + 1 < bytes.length() && bytes[at] == b'-' && bytes[at + 1] == b'-' {
+      break
+    }
+    guard at + 1 < bytes.length() &&
+      bytes[at] == b'\r' &&
+      bytes[at + 1] == b'\n' else {
+      raise Malformed("boundary not followed by CRLF")
+    }
+    at = at + 2
+    // Part headers run to a blank line.
+    let header_end = match find(bytes, at, b"\r\n\r\n") {
+      Some(i) => i
+      None => raise Malformed("part headers are unterminated")
+    }
+    let header_block = bytes[at:header_end]
+    at = header_end + 4
+    // The next delimiter closes this part.
+    let next = match find(bytes, at, @utf8.encode(delimiter)) {
+      Some(i) => i
+      None => raise Malformed("closing boundary not found")
+    }
+    // The CRLF before the delimiter belongs to the framing, not the payload.
+    let payload_end = if next >= at + 2 &&
+      bytes[next - 2] == b'\r' &&
+      bytes[next - 1] == b'\n' {
+      next - 2
+    } else {
+      next
+    }
+    guard payload_end - at <= limits.part_bytes else {
+      raise TooLarge("part exceeds \{limits.part_bytes} bytes")
+    }
+    guard parts.length() < limits.parts else {
+      raise TooLarge("more than \{limits.parts} parts")
+    }
+    parts.push(parse_part(header_block, bytes[at:payload_end].to_owned()))
+    at = next + delimiter.length()
+  }
+  parts
+}
+
+///|
+fn parse_part(headers : BytesView, data : Bytes) -> Part raise MultipartError {
+  let mut name = ""
+  let mut filename : String? = None
+  let mut content_type : String? = None
+  for raw_line in @utf8.decode_lossy(headers).split("\r\n") {
+    if raw_line.length() == 0 {
+      continue
+    }
+    let colon = match raw_line.find(":") {
+      None => raise BadPartHeader("part header without a colon")
+      Some(i) => i
+    }
+    let key = raw_line[:colon].trim()
+    // Trim runs of leading spaces, which the grammar allows.
+    let value = raw_line[colon + 1:].trim_start().to_owned()
+    if ascii_eq_ignore_case(key, "content-disposition") {
+      for param in value.split(";") {
+        let text = param.trim()
+        match text.find("=") {
+          None => ()
+          Some(eq) => {
+            let pkey = text[:eq].trim()
+            let pval = strip_quotes(text[eq + 1:].trim())
+            if ascii_eq_ignore_case(pkey, "name") {
+              name = pval.to_owned()
+            } else if ascii_eq_ignore_case(pkey, "filename") {
+              filename = Some(pval.to_owned())
+            }
+          }
+        }
+      }
+    } else if ascii_eq_ignore_case(key, "content-type") {
+      content_type = Some(value)
+    }
+  }
+  guard name.length() > 0 else {
+    raise BadPartHeader("part has no form field name")
+  }
+  { name, filename, content_type, data, }
+}
+
+///|
+fn find(haystack : BytesView, from : Int32, needle : BytesView) -> Int32? {
+  if needle.length() == 0 {
+    return Some(from)
+  }
+  let mut i = from
+  while i + needle.length() <= haystack.length() {
+    let mut j = 0
+    while j < needle.length() && haystack[i + j] == needle[j] {
+      j = j + 1
+    }
+    if j == needle.length() {
+      return Some(i)
+    }
+    i = i + 1
+  }
+  None
+}
+
+///|
+/// Part lookup helpers, mirroring `Form`.
+pub fn part_named(parts : Array[Part], name : StringView) -> Part? {
+  for p in parts {
+    if p.name == name.to_owned() {
+      return Some(p)
+    }
+  }
+  None
+}
+
+///|
+test "boundary extraction" {
+  assert_eq(boundary_of("multipart/form-data; boundary=abc123"), Some("abc123"))
+  assert_eq(
+    boundary_of("multipart/form-data; boundary=\"quoted boundary\""),
+    Some("quoted boundary"),
+  )
+  assert_eq(boundary_of("multipart/form-data"), None)
+}
+
+///|
+test "parse one field and one file" {
+  let body = b"--X\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nhello\r\n--X\r\nContent-Disposition: form-data; name=\"avatar\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\nPNG\r\n--X--\r\n"
+  let parts = parse(body, "multipart/form-data; boundary=X") catch {
+    _ => fail("parse failed")
+  }
+  assert_eq(parts.length(), 2)
+  assert_eq(parts[0].name, "title")
+  assert_eq(parts[0].data, b"hello")
+  assert_eq(parts[0].filename, None)
+  assert_eq(parts[1].name, "avatar")
+  assert_eq(parts[1].filename, Some("a.png"))
+  assert_eq(parts[1].content_type, Some("image/png"))
+  assert_eq(parts[1].data, b"PNG")
+}
+
+///|
+test "the delimiter CRLF is not part of the payload" {
+  let body = b"--B\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\nline1\r\nline2\r\n--B--\r\n"
+  let parts = parse(body, "multipart/form-data; boundary=B") catch {
+    _ => fail("parse")
+  }
+  assert_eq(parts[0].data, b"line1\r\nline2")
+}
+
+///|
+test "a non-multipart content type is refused" {
+  let r = try {
+    ignore(parse(b"", "application/json"))
+    false
+  } catch {
+    MultipartError::NotMultipart => true
+    _ => fail("wrong error")
+  }
+  assert_true(r)
+}
+
+///|
+test "a missing boundary is refused" {
+  let r = try {
+    ignore(parse(b"", "multipart/form-data"))
+    false
+  } catch {
+    MultipartError::MissingBoundary => true
+    _ => fail("wrong error")
+  }
+  assert_true(r)
+}
+
+///|
+test "the part count limit is enforced" {
+  let body = @buffer.Buffer()
+  for i in 0..<5 {
+    body.write_string_utf8(
+      "--L\r\nContent-Disposition: form-data; name=\"f\{i}\"\r\n\r\nv\r\n",
+    )
+  }
+  body.write_string_utf8("--L--\r\n")
+  let limits : MultipartLimits = {
+    parts: 3,
+    part_bytes: 1024,
+    total_bytes: 1L * 1024L * 1024L,
+  }
+  let r = try {
+    ignore(parse(body.to_bytes(), "multipart/form-data; boundary=L", limits~))
+    false
+  } catch {
+    MultipartError::TooLarge(_) => true
+    _ => fail("wrong error")
+  }
+  assert_true(r)
+}
+
+///|
+test "part_named finds a field" {
+  let body = b"--Z\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--Z--\r\n"
+  let parts = parse(body, "multipart/form-data; boundary=Z") catch {
+    _ => fail("parse")
+  }
+  assert_eq(part_named(parts, "a").map(fn(p) { p.data }), Some(b"1"))
+  assert_true(part_named(parts, "missing") is None)
+}

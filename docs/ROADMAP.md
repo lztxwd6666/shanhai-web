@@ -35,22 +35,16 @@ that, not against feature count.
 sessions, compression, and metrics runs and answers correctly under `curl`;
 `moon check --deny-warn` is clean on native and wasm-gc.
 
-## Phase 2 — Extraction ergonomics and multipart
+## Phase 2 — Body codecs and extraction
 
-- **Typed handler adapters.** `@web.handler1`, `handler2`, … wrappers that make
-  extractor parameters explicit in the signature without a generic arity
-  trait. A `Path[T]` form is blocked: its constructor needs a parameter name,
-  which `Request::path` already occupies.
-- **Multipart.** A streaming `multipart/form-data` parser with part and total
-  byte limits, file-part metadata (filename, content-type), and a buffered
-  convenience API. Owned codec in `http/multipart/`, not a dependency.
-- **Form bodies.** `application/x-www-form-urlencoded` decoding into typed
-  structs, reusing the query decoder.
-- **Cookie parsing.** A full `Cookie`/`Set-Cookie` codec in `http/cookie.mbt`,
-  with attribute formatting and parsing, replacing the ad-hoc `Set-Cookie`
-  strings in `middleware/session.mbt`.
-- **Route introspection.** A build-time-safe route listing (`App::routes()`) for
-  docs and the `shanhai routes` diagnostic.
+| Step | Deliverable | State |
+|---|---|---|
+| 2a | `Cookie` / `Set-Cookie` codec | **done** — `http/cookie.mbt`; request-header parsing, attribute parsing, `to_set_cookie`. `middleware/session.mbt` now builds its cookie with it instead of string concatenation |
+| 2b | `application/x-www-form-urlencoded` | **done** — `http/form.mbt` + `Request::form`, which checks the content type and answers 415 |
+| 2c | `multipart/form-data` (buffered) | **done** — `http/multipart.mbt` + `Request::multipart`; part/filename/content-type metadata, part count / per-part bytes / total bytes limits, 413 on overflow |
+| 2d | Route introspection | **done** — `App::routes()` returns method, pattern, guard count |
+| 2e | Typed handler adapters | **open** — `handler1`/`handler2` wrappers. A `Path[T]` form stays blocked: its constructor needs a parameter name, which `Request::path` occupies |
+| 2f | Streaming multipart | moved to Phase 3 (needs a streaming body) |
 
 ## Phase 3 — Streaming and backpressure
 

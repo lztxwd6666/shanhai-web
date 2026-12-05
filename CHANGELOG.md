@@ -3,6 +3,48 @@
 All notable changes to Shanhai are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow SemVer.
 
+## Unreleased
+
+### `http`
+
+- `Cookie` / `Set-Cookie` codec: request-header parsing, attribute parsing, and
+  serialization. Sessions use it instead of hand-built strings.
+- `Form::parse` for `application/x-www-form-urlencoded`.
+- Multipart `parse` for buffered `multipart/form-data`, with part count,
+  per-part byte, and total byte limits.
+
+### `web`
+
+- `Request::form` and `Request::multipart` (415 on the wrong content type, 413
+  over a limit).
+- `App::routes()` and `App::route_count()` for introspection.
+
+### `server`
+
+- Idle keep-alive timeout (`Config::idle_timeout_ms`); an idle connection is
+  closed quietly, a stalled request still gets 408.
+- Graceful shutdown: in-flight requests are shielded from cancellation.
+- `Connection::read_head` now propagates parse errors instead of swallowing
+  them (a malformed head was producing an empty reply).
+- `with_timeout` replaces `with_timeout_opt` so a deadline and a bad request
+  stay distinguishable.
+
+### Fixed
+
+- Response splitting: outbound header names and values are validated; a CRLF in
+  either is dropped, not written.
+- Duplicate `Content-Length` with differing values is rejected (CL.CL desync).
+- A transfer-coding list other than a lone `chunked` is rejected instead of
+  mis-decoded.
+- HEAD falls back to a GET route; an explicit HEAD route wins.
+- OPTIONS is answered automatically and runs through middleware.
+- A bodyless status (1xx, 204) no longer carries `Content-Length: 0`.
+- HTTPS to an HTTP/1.0 peer close-delimits instead of emitting chunked framing.
+- Chunk sizes above `Int32` and WebSocket 64-bit lengths with the MSB set are
+  rejected instead of truncating.
+- WebSocket reassembled messages are capped; a stray `Continuation` is rejected.
+- Static `Range` requests seek instead of reading the whole file.
+
 ## 0.1.0 — initial release
 
 The first usable release: a complete HTTP/1.1 stack, a framework layer, and the

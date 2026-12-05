@@ -9,6 +9,10 @@ The framework layer. This is the package applications import.
 - `Response` — text, html, json, bytes, status and header mutation, cookies.
 - `HttpError` — the single error type, mapped to responses.
 - Extractors and guards.
+- `Request::json`, `Request::form`, `Request::multipart` — body decoders that
+  raise the right status (`400` malformed, `413` too large, `415` wrong type).
+- `App::routes` — registered method/pattern pairs for startup logs and schema
+  generation.
 
 ```moonbit nocheck
 ///|

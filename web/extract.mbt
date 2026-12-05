@@ -101,6 +101,66 @@ pub fn[T : @json.FromJson] Request::json(self : Request) -> T raise {
 }
 
 ///|
+/// Parse a `multipart/form-data` body.
+///
+/// The boundary comes from the request's content type; the limits are the
+/// caller's, because a service that accepts uploads chooses its own budget.
+pub fn Request::multipart(
+  self : Request,
+  limits~ : @http.MultipartLimits = @http.default_multipart_limits,
+) -> Array[@http.Part] raise {
+  let ct = match self.header("content-type") {
+    Some(v) => v
+    None =>
+      raise HttpError::Status(
+        code=415,
+        message="missing content-type for multipart body",
+      )
+  }
+  @http.parse(self.body(), ct, limits~) catch {
+    @http.MultipartError::NotMultipart =>
+      raise HttpError::Status(code=415, message="not multipart/form-data")
+    @http.MultipartError::MissingBoundary =>
+      raise HttpError::BadRequest("multipart body has no boundary")
+    @http.MultipartError::TooLarge(m) =>
+      raise HttpError::Status(code=413, message=m)
+    @http.MultipartError::Malformed(m) => raise HttpError::BadRequest(m)
+    @http.MultipartError::BadPartHeader(m) => raise HttpError::BadRequest(m)
+  }
+}
+
+///|
+/// Parse an `application/x-www-form-urlencoded` body.
+///
+/// The content type is checked, not assumed: a JSON client that hits a form
+/// route gets a 415 rather than a confusing empty form.
+pub fn Request::form(self : Request) -> @http.Form raise {
+  match self.header("content-type") {
+    Some(ct) =>
+      if !@http.ascii_eq_ignore_case(
+          ct.split(";").next().unwrap_or("").trim(),
+          "application/x-www-form-urlencoded",
+        ) {
+        raise HttpError::Status(
+          code=415,
+          message="expected application/x-www-form-urlencoded",
+        )
+      }
+    None =>
+      raise HttpError::Status(
+        code=415,
+        message="missing content-type for form body",
+      )
+  }
+  @http.Form::parse(self.body()) catch {
+    @http.UriError::BadEscape(_) =>
+      raise HttpError::BadRequest("malformed form escape")
+    @http.UriError::BadUtf8 =>
+      raise HttpError::BadRequest("form body is not valid UTF-8")
+  }
+}
+
+///|
 /// Typed path parameter extraction.
 pub fn Request::path_param(self : Request, name : StringView) -> String raise {
   match self.param(name) {
@@ -158,4 +218,91 @@ async test "missing header raises" {
       Ok(_) => false
     },
   )
+}
+
+///|
+async test "form extraction checks the content type" {
+  let h = @http.Headers::new()
+  h.add("Content-Type", "application/x-www-form-urlencoded")
+  let req = Request::new(
+    @http.Request::new(
+      verb=Post,
+      target="/",
+      version=Http11,
+      headers=h,
+      body=b"name=ada+lovelace&lang=mo",
+    ),
+    [],
+  )
+  let form = req.form() catch { _ => fail("form") }
+  assert_eq(form.get("name"), Some("ada lovelace"))
+  assert_eq(form.get("lang"), Some("mo"))
+}
+
+///|
+async test "form on a json body is 415" {
+  let h = @http.Headers::new()
+  h.add("Content-Type", "application/json")
+  let req = Request::new(
+    @http.Request::new(
+      verb=Post,
+      target="/",
+      version=Http11,
+      headers=h,
+      body=b"{}",
+    ),
+    [],
+  )
+  let code = try {
+    ignore(req.form())
+    0
+  } catch {
+    HttpError::Status(code~, ..) => code
+    _ => -1
+  }
+  assert_eq(code, 415)
+}
+
+///|
+async test "multipart extraction over a request" {
+  let h = @http.Headers::new()
+  h.add("Content-Type", "multipart/form-data; boundary=B")
+  let req = Request::new(
+    @http.Request::new(
+      verb=Post,
+      target="/upload",
+      version=Http11,
+      headers=h,
+      body=b"--B\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nhi\r\n--B--\r\n",
+    ),
+    [],
+  )
+  let parts = req.multipart() catch { _ => fail("multipart") }
+  assert_eq(parts.length(), 1)
+  assert_eq(parts[0].name, "note")
+  assert_eq(parts[0].data, b"hi")
+}
+
+///|
+async test "multipart with a json body is 415" {
+  let h = @http.Headers::new()
+  h.add("Content-Type", "application/json")
+  let req = Request::new(
+    @http.Request::new(
+      verb=Post,
+      target="/",
+      version=Http11,
+      headers=h,
+      body=b"{}",
+    ),
+    [],
+  )
+  let code = try {
+    ignore(req.multipart())
+    0
+  } catch {
+    HttpError::Status(code~, ..) => code
+    _ => -1
+  }
+  assert_eq(code, 415)
 }

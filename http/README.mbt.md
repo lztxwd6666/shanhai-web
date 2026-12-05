@@ -33,6 +33,19 @@ nginx / Go and are defined once in `parse.mbt`:
 | `fields` | 100 | header field count |
 | `line` | 8 KiB | a single header line |
 
+## Cookies
+
+`Cookie` parses both directions: a `Cookie` request header into name/value
+pairs, and one `Set-Cookie` value into a struct with its attributes. Formatting
+goes back out with `to_set_cookie`.
+
+## Forms and multipart
+
+`Form::parse` decodes `application/x-www-form-urlencoded` (a query string in a
+body, so it reuses the query decoder). `parse` decodes a buffered
+`multipart/form-data` body with mandatory limits: number of parts, bytes per
+part, and total bytes.
+
 ## Framing
 
 `framing_of` rejects a message carrying both `Content-Length` and

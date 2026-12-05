@@ -367,3 +367,53 @@ async fn run_layer(
 fn next_name(layer : Layer) -> String {
   "next(" + layer.name + ")"
 }
+
+///|
+/// One registered route, as reported by `App::routes`.
+#derive(Eq, Debug)
+pub(all) struct RouteInfo {
+  verb : String
+  pattern : String
+  /// Names of the guards attached, for diagnostics.
+  guard_count : Int32
+}
+
+///|
+/// Every registered route, in registration order.
+///
+/// This is what a startup log, an API-schema generator, or a `shanhai routes`
+/// command needs; it deliberately reports only what registration knows (method,
+/// pattern, guard count) and does not claim to describe handler behavior.
+pub fn App::routes(self : App) -> Array[RouteInfo] {
+  let out = []
+  for route in self.routes {
+    out.push({
+      verb: route.verb.text(),
+      pattern: route.pattern.source(),
+      guard_count: route.guards.length(),
+    })
+  }
+  out
+}
+
+///|
+/// The number of registered routes.
+pub fn App::route_count(self : App) -> Int32 {
+  self.routes.length()
+}
+
+///|
+test "routes reports registrations in order" {
+  let app = App::new()
+  let app = app.get("/a", _ => Response::text("a")) catch { _ => fail("a") }
+  let app = app.post("/b/{id}", _ => Response::text("b")) catch {
+    _ => fail("b")
+  }
+  let info = app.routes()
+  assert_eq(info.length(), 2)
+  assert_eq(info[0].verb, "GET")
+  assert_eq(info[0].pattern, "/a")
+  assert_eq(info[1].verb, "POST")
+  assert_eq(info[1].pattern, "/b/{id}")
+  assert_eq(app.route_count(), 2)
+}

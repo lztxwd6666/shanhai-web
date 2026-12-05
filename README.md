@@ -220,9 +220,26 @@ let body : String = @web.extract(req)          // UTF-8 body
 let typed : @web.Json[MyType] = @web.extract(req)
 ```
 
+Body decoders check the content type instead of assuming it:
+
+```moonbit
+let form = req.form()             // application/x-www-form-urlencoded
+let parts = req.multipart()       // multipart/form-data
+for part in parts {
+  // part.name, part.filename, part.content_type, part.data
+  ignore(part)
+}
+// opt into a bigger upload budget
+let big = req.multipart(limits=@http.MultipartLimits::new(
+  parts=20, part_bytes=8 * 1024 * 1024, total_bytes=40L * 1024L * 1024L,
+))
+ignore(big)
+```
+
 Extraction failures are `HttpError`s, so a handler that raises one is answered
-with the right 4xx automatically. Invalid JSON is `400`; a body over the limit
-is `413`.
+with the right status automatically: invalid JSON or a malformed escape is
+`400`, a body over the limit is `413`, and a body whose content type does not
+match the decoder is `415`.
 
 ### Responses
 
@@ -256,6 +273,17 @@ let app = app.get("/users/{id}", req => {
 dropped before it reaches the client.
 
 ---
+
+### Introspection
+
+`App::routes()` returns every registered method, pattern, and guard count — what
+a startup log or a generated API document needs:
+
+```moonbit
+for route in app.routes() {
+  println(route.verb + " " + route.pattern)
+}
+```
 
 ## Shared state
 

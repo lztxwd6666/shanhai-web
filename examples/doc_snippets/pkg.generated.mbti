@@ -7,11 +7,15 @@ import {
 }
 
 // Values
+pub fn body_decoders(@web.Request) -> Unit raise
+
 pub fn database_use() -> Unit raise
 
 pub fn extractors(@web.Request) -> Unit raise
 
 pub fn guarded(@web.App) -> @web.App raise
+
+pub fn introspection(@web.App) -> Array[String]
 
 pub fn metrics_route(@observe.Registry) -> async (@web.Request) -> @web.Response
 

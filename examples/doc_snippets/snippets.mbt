@@ -63,6 +63,35 @@ pub fn middleware_stack(
 }
 
 ///|
+/// README: body decoders.
+pub fn body_decoders(req : @web.Request) -> Unit raise {
+  let form = req.form()
+  assert_true(form.length() >= 0)
+  let parts = req.multipart()
+  for part in parts {
+    assert_true(part.name.length() >= 0)
+  }
+  let big = req.multipart(
+    limits=@http.MultipartLimits::new(
+      parts=20,
+      part_bytes=8 * 1024 * 1024,
+      total_bytes=40L * 1024L * 1024L,
+    ),
+  )
+  assert_true(big.length() >= 0)
+}
+
+///|
+/// README: route introspection.
+pub fn introspection(app : @web.App) -> Array[String] {
+  let out = []
+  for route in app.routes() {
+    out.push(route.verb + " " + route.pattern)
+  }
+  out
+}
+
+///|
 /// docs/EXTRACTORS.md: a custom Extractor.
 pub struct Page(Int32)
 

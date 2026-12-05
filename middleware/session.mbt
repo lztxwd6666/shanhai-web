@@ -93,39 +93,33 @@ pub fn session(config~ : SessionConfig) -> @web.Layer {
 ///|
 /// Find a named cookie's value inside a `Cookie` header.
 fn cookie_value(header : StringView, name : String) -> String? {
-  for part in header.split(";") {
-    let text = part.trim()
-    let eq = match text.find("=") {
-      Some(i) => i
-      None => continue
-    }
-    if text[:eq] == name {
-      return Some(text[eq + 1:].to_owned())
+  for pair in @http.parse_request(header) {
+    let (k, v) = pair
+    if k == name {
+      return Some(v)
     }
   }
   None
 }
 
 ///|
+/// Serialize the session cookie with the framework's cookie codec.
 pub fn make_cookie(config : SessionConfig, value : String) -> String {
-  let out = @buffer.Buffer()
-  out.write_string_utf8(config.name)
-  out.write_string_utf8("=")
-  out.write_string_utf8(value)
-  out.write_string_utf8("; Path=/")
-  out.write_string_utf8("; SameSite=")
-  out.write_string_utf8(config.same_site)
-  if config.http_only {
-    out.write_string_utf8("; HttpOnly")
-  }
-  if config.secure {
-    out.write_string_utf8("; Secure")
-  }
-  if config.max_age > 0 {
-    out.write_string_utf8("; Max-Age=")
-    out.write_string_utf8(config.max_age.to_string())
-  }
-  @utf8.decode_lossy(out.to_bytes())
+  @http.Cookie::{
+    name: config.name,
+    value,
+    path: Some("/"),
+    domain: None,
+    expires: None,
+    max_age: if config.max_age > 0 {
+      Some(config.max_age.to_int64())
+    } else {
+      None
+    },
+    secure: config.secure,
+    http_only: config.http_only,
+    same_site: Some(config.same_site),
+  }.to_set_cookie()
 }
 
 ///|
