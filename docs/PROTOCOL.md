@@ -9,10 +9,25 @@ version, so a change in behavior is a change in this file.
 |---|---|
 | HTTP/1.0 | supported: parsed, keep-alive defaults off, no chunked framing emitted (close-delimited), `Transfer-Encoding` stripped from responses |
 | HTTP/1.1 | supported: chunked, keep-alive, pipelining |
-| HTTP/2 | planned — Phase 5c |
-| HTTP/3 (QUIC) | planned — Phase 5e |
+| HTTP/2 | supported over TLS (ALPN `h2`) and cleartext prior knowledge (h2c): HPACK, multiplexed stream state, flow control, `SETTINGS`/`GOAWAY`/`RST_STREAM` |
+| HTTP/3 (QUIC) | deferred with evidence — no QUIC stack to build on; see the roadmap decision record |
 
 A version is only marked supported when it has a test against a real client.
+HTTP/2 is verified with `curl --http2` and Python's `hyper-h2`; HTTP/1.x with
+`curl` and the scripted-transport driver tests.
+
+## HTTP/2
+
+- One port serves HTTP/1.x and HTTP/2: over TLS, ALPN selects; on plaintext, the
+  listener sniffs the `PRI * HTTP/2.0` preface.
+- The response encoder never adds to the HPACK dynamic table, so it cannot
+  desync a client's decoder; the decoder supports the full table because every
+  browser uses it.
+- Receive limits: 64 KiB header block, 32 KiB decoded field list, the peer's
+  `SETTINGS_MAX_FRAME_SIZE` (16384 by default).
+- Streams are handled one at a time per connection; interleaved frames are
+  accepted and buffered, and flow control is enforced, but a response completes
+  before the next stream is dispatched.
 
 ## Request head
 

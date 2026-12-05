@@ -622,8 +622,9 @@ Fixed at project start; see [CONVENTIONS.md](CONVENTIONS.md).
 
 ## Roadmap
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased plan, including what is
-deliberately deferred (HTTP/2, HTTP/3, a client, multipart, OpenAPI).
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased plan. HTTP/1.0 through
+HTTP/2 (TLS and h2c) are implemented; HTTP/3 is deferred with a recorded
+decision, and OpenAPI is not planned as a macro.
 Companion documents:
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — layer graph, request lifecycle,
