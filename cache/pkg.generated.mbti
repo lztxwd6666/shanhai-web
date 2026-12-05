@@ -1,0 +1,39 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/cache"
+
+import {
+  "shanhai/shanhai/redis",
+}
+
+// Values
+pub async fn[C : Cache] get_or_load(C, String, ttl_s~ : Int64, async () -> Bytes) -> Bytes
+
+// Errors
+
+// Types and methods
+type Entry
+
+pub struct Lru {
+  capacity : Int32
+  entries : Map[String, Entry]
+  mut clock : Int64
+}
+pub fn Lru::new(capacity? : Int32) -> Self
+pub fn Lru::size(Self) -> Int32
+pub impl Cache for Lru
+
+pub struct RedisCache {
+  conn : @redis.Conn
+  prefix : String
+}
+pub fn RedisCache::new(@redis.Conn, prefix? : String) -> Self
+pub impl Cache for RedisCache
+
+// Type aliases
+
+// Traits
+pub(open) trait Cache {
+  async fn get(Self, String) -> Bytes?
+  async fn set(Self, String, Bytes, ttl_s~ : Int64) -> Unit
+  async fn delete(Self, String) -> Unit
+}
