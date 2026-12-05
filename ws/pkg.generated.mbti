@@ -1,0 +1,100 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/ws"
+
+import {
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/debug",
+  "shanhai/shanhai/web",
+}
+
+// Values
+pub fn accept_key(StringView) -> String
+
+pub fn decode(BytesView, is_client~ : Bool, limits? : Limits) -> Decoded raise FrameError
+
+pub let default_limits : Limits
+
+pub fn encode(Frame, mask? : Bytes) -> Bytes
+
+pub fn upgrade_response(@web.Request, String) -> @web.Response
+
+pub fn validate(@web.Request) -> String raise UpgradeError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror FrameError {
+  Incomplete
+  ReservedBits(Int32)
+  TooLarge(limit~ : Int32, got~ : Int64)
+  MaskingMismatch
+  BadOpcode(Int32)
+  ControlTooLarge(Int32)
+  FragmentedControl
+  UnexpectedEof
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror UpgradeError {
+  NotGet
+  BadUpgrade
+  BadConnection
+  BadVersion(String)
+  MissingKey
+  BadKey(String)
+}
+
+// Types and methods
+pub(all) struct Conn {
+  read : async (Int32) -> Bytes?
+  write : async (Bytes) -> Unit
+  limits : Limits
+  mut fragment : @buffer.Buffer
+  mut fragment_opcode : Opcode?
+  mut closed : Bool
+}
+pub async fn Conn::close(Self) -> Unit
+pub fn Conn::new(read~ : async (Int32) -> Bytes?, write~ : async (Bytes) -> Unit, limits? : Limits) -> Self
+pub async fn Conn::ping(Self) -> Unit
+pub async fn Conn::recv(Self) -> Message?
+pub async fn Conn::send_binary(Self, BytesView) -> Unit
+pub async fn Conn::send_text(Self, StringView) -> Unit
+
+pub(all) enum Decoded {
+  Frame(Frame, Int32)
+  NeedMore
+}
+
+pub(all) struct Frame {
+  fin : Bool
+  rsv1 : Bool
+  rsv2 : Bool
+  rsv3 : Bool
+  opcode : Opcode
+  payload : Bytes
+}
+
+pub struct Limits {
+  max_payload : Int32
+}
+
+pub(all) struct Message {
+  opcode : Opcode
+  payload : Bytes
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Opcode {
+  Continuation
+  Text
+  Binary
+  Close
+  Ping
+  Pong
+}
+pub fn Opcode::code(Self) -> Int32
+pub fn Opcode::is_control(Self) -> Bool
+pub fn Opcode::of(Int32) -> Self?
+
+// Type aliases
+
+// Traits

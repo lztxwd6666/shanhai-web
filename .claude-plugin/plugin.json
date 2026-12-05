@@ -1,0 +1,17 @@
+{
+  "name": "shanhai",
+  "version": "0.1.0",
+  "description": "Skills for building web services with the Shanhai MoonBit framework.",
+  "author": {
+    "name": "Shanhai contributors"
+  },
+  "homepage": "https://github.com/shanhai-mbt/shanhai",
+  "repository": "https://github.com/shanhai-mbt/shanhai",
+  "license": "Apache-2.0",
+  "keywords": ["moonbit", "web", "http", "framework", "shanhai"],
+  "skills": [
+    "./skills/shanhai-web-framework",
+    "./skills/shanhai-router",
+    "./skills/shanhai-testing"
+  ]
+}

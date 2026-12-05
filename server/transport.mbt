@@ -1,0 +1,86 @@
+///|
+/// A byte-stream connection the HTTP driver can read from and write to.
+///
+/// Both plaintext TCP and TLS implement this, which is what lets the same
+/// driver serve both without a generic parameter leaking into the App API.
+pub(open) trait Transport {
+  async fn read_some(self : Self, max_len~ : Int32) -> Bytes?
+  async fn write_all(self : Self, data : BytesView) -> Unit
+  fn close(self : Self) -> Unit
+}
+
+///|
+pub impl Transport for @socket.Tcp with fn read_some(self, max_len~) {
+  // `Tcp::read` returns one buffered chunk (or `None` at EOF); the size hint is
+  // advisory and the transport layer enforces it by truncation.
+  match @socket.Tcp::read(self) {
+    None => None
+    Some(data) =>
+      if data.length() > max_len {
+        Some(data[:max_len].to_owned())
+      } else {
+        Some(data)
+      }
+  }
+}
+
+///|
+pub impl Transport for @socket.Tcp with fn write_all(self, data) {
+  @socket.Tcp::write(self, data)
+}
+
+///|
+pub impl Transport for @socket.Tcp with fn close(self) {
+  @socket.Tcp::close(self)
+}
+
+///|
+/// A buffered reader over a transport: fills a growable buffer and hands out
+/// the bytes the HTTP parser needs.
+pub struct Conn {
+  transport : &Transport
+}
+
+///|
+pub fn Conn::new(transport : &Transport) -> Conn {
+  { transport, }
+}
+
+///|
+/// Read `n` bytes exactly, or `None` on clean EOF before any byte.
+pub async fn Conn::read_exactly(self : Conn, n : Int32) -> Bytes? {
+  if n == 0 {
+    return Some(b"")
+  }
+  let out = @buffer.Buffer(capacity=n)
+  let mut remaining = n
+  while remaining > 0 {
+    let chunk = self.transport.read_some(max_len=remaining) catch {
+      _ => return None
+    }
+    match chunk {
+      None => if out.length() == 0 { return None } else { return None }
+      Some(data) => {
+        out.write_bytesview(data)
+        remaining = remaining - data.length()
+        if remaining < 0 {
+          // Transport returned more than asked; impossible for a well-behaved
+          // implementation, but clamping keeps the buffer consistent.
+          remaining = 0
+        }
+      }
+    }
+  }
+  Some(out.to_bytes())
+}
+
+///|
+/// Write a complete byte run.
+pub async fn Conn::write(self : Conn, data : BytesView) -> Unit {
+  self.transport.write_all(data)
+}
+
+///|
+pub fn Conn::close(self : Conn) -> Unit {
+  self.transport.close()
+}

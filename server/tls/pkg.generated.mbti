@@ -1,0 +1,52 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/server/tls"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn available() -> Bool
+
+pub fn last_error() -> String
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror TlsError {
+  OpenSslUnavailable
+  BadCredentials(String)
+  Protocol(String)
+}
+
+// Types and methods
+pub struct Conn {
+  mut handle : Int64
+  mut closed : Bool
+}
+pub fn Conn::close(Self) -> Unit
+pub fn Conn::drain(Self) -> Bytes
+pub fn Conn::feed(Self, BytesView) -> Unit raise TlsError
+pub fn Conn::handshake(Self) -> Step
+pub fn Conn::new(Context) -> Self raise TlsError
+pub fn Conn::read_some(Self, Int32) -> Bytes? raise TlsError
+pub fn Conn::version(Self) -> String
+pub fn Conn::write_some(Self, BytesView) -> Int32 raise TlsError
+
+pub struct Context {
+  mut handle : Int64
+}
+pub fn Context::close(Self) -> Unit
+pub fn Context::new(String, String) -> Self raise TlsError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Step {
+  Done
+  NeedMore
+  NeedWrite
+  Failed
+}
+pub fn Step::to_string(Self) -> String
+
+// Type aliases
+
+// Traits

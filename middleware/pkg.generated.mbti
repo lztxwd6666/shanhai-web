@@ -1,0 +1,65 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/middleware"
+
+import {
+  "shanhai/shanhai/web",
+}
+
+// Values
+pub fn compress(config? : CompressConfig) -> @web.Layer
+
+pub fn cors(config~ : CorsConfig) -> @web.Layer
+
+pub fn logger(config? : LoggerConfig) -> @web.Layer
+
+pub fn make_cookie(SessionConfig, String) -> String
+
+pub fn negotiate(StringView) -> String
+
+pub fn session(config~ : SessionConfig) -> @web.Layer
+
+pub fn sign_cookie(SessionConfig, BytesView) -> String
+
+pub fn verify_cookie(SessionConfig, StringView) -> Bytes?
+
+// Errors
+
+// Types and methods
+pub struct CompressConfig {
+  gzip : Bool
+  min_size : Int32
+  skip_types : Array[String]
+}
+pub fn CompressConfig::default() -> Self
+
+pub struct CorsConfig {
+  origins : Array[String]
+  methods : Array[String]
+  headers : Array[String]
+  credentials : Bool
+  max_age : Int32
+}
+pub fn CorsConfig::none() -> Self
+pub fn CorsConfig::permissive() -> Self
+
+pub struct LoggerConfig {
+  enabled : Bool
+  include_size : Bool
+  include_request_id : Bool
+}
+pub fn LoggerConfig::default() -> Self
+pub fn LoggerConfig::disabled() -> Self
+
+pub struct SessionConfig {
+  name : String
+  secret : Bytes
+  secure : Bool
+  http_only : Bool
+  same_site : String
+  max_age : Int32
+}
+pub fn SessionConfig::new(name? : String, secret~ : Bytes) -> Self
+
+// Type aliases
+
+// Traits

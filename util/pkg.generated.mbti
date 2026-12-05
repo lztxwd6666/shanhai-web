@@ -1,0 +1,57 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/util"
+
+// Values
+pub fn constant_time_eq(BytesView, BytesView) -> Bool
+
+pub fn crypto_random(Int32) -> Bytes?
+
+pub fn eq_ignore_case(StringView, StringView) -> Bool
+
+pub fn hex(BytesView) -> String
+
+pub fn hmac_sha1(BytesView, BytesView) -> Bytes
+
+pub fn lower(UInt16) -> UInt16
+
+pub fn monotonic_millis() -> Int64
+
+pub fn now_millis() -> Int64
+
+pub fn now_secs() -> Int64
+
+pub fn random_token(Int32) -> String?
+
+pub fn sha1(BytesView) -> Bytes
+
+pub fn to_lower(StringView) -> String
+
+// Errors
+
+// Types and methods
+pub struct Extensions {
+  data : Map[String, String]
+}
+pub fn Extensions::contains(Self, StringView) -> Bool
+pub fn Extensions::get(Self, StringView) -> String?
+pub fn Extensions::new() -> Self
+pub fn Extensions::remove(Self, StringView) -> Unit
+pub fn Extensions::set(Self, String, String) -> Unit
+
+pub struct Sha1 {
+  mut h0 : UInt32
+  mut h1 : UInt32
+  mut h2 : UInt32
+  mut h3 : UInt32
+  mut h4 : UInt32
+  mut length : UInt64
+  block : FixedArray[Byte]
+  mut block_len : Int32
+}
+pub fn Sha1::finalize(Self) -> Bytes
+pub fn Sha1::new() -> Self
+pub fn Sha1::update(Self, BytesView) -> Unit
+
+// Type aliases
+
+// Traits

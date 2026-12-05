@@ -1,0 +1,39 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/observe"
+
+import {
+  "shanhai/shanhai/web",
+}
+
+// Values
+pub fn metrics(Registry) -> @web.Layer
+
+// Errors
+
+// Types and methods
+pub struct Counter {
+  name : String
+  labels : String
+  mut value : UInt64
+}
+
+pub struct Gauge {
+  name : String
+  labels : String
+  mut value : Int64
+}
+
+pub struct Registry {
+  counters : Array[Counter]
+  gauges : Array[Gauge]
+}
+pub fn Registry::add(Self, String, UInt64, labels? : String) -> Unit
+pub fn Registry::counter_value(Self, String, labels? : String) -> UInt64
+pub fn Registry::inc(Self, String, labels? : String) -> Unit
+pub fn Registry::new() -> Self
+pub fn Registry::render_prometheus(Self) -> String
+pub fn Registry::set(Self, String, Int64, labels? : String) -> Unit
+
+// Type aliases
+
+// Traits

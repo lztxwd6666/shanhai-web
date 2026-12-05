@@ -1,0 +1,58 @@
+name: ci
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit
+        uses: moonbit-community/setup-moonbit@main
+
+      - name: Toolchain version
+        run: moon version --all
+
+      - name: Registry index
+        run: moon update
+
+      - name: Typecheck (deny warnings)
+        run: moon check --target native --deny-warn
+
+      - name: Typecheck pure packages on wasm-gc
+        run: moon check --target wasm-gc --deny-warn
+
+      - name: Formatting
+        run: |
+          moon fmt
+          git diff --exit-code
+
+      - name: Tests (debug)
+        run: moon test --target native
+
+      - name: Tests (release)
+        run: moon test --target native --release
+
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moonbit-community/setup-moonbit@main
+      - run: moon update
+      - run: moon test --target native --enable-coverage
+      - name: Coverage report
+        run: moon coverage analyze -- -f summary
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: "*.coverage"

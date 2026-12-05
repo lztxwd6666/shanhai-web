@@ -1,0 +1,19 @@
+name: docs
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moonbit-community/setup-moonbit@main
+      - run: moon update
+      - name: Render package docs
+        run: moon doc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api-docs
+          path: _build/doc

@@ -1,0 +1,56 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/router"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror PatternError {
+  MissingLeadingSlash(String)
+  BadParameter(String)
+  CatchAllNotLast(String)
+  Empty
+}
+
+// Types and methods
+pub struct Entry[V] {
+  pattern : Pattern
+  value : V
+  order : Int32
+}
+
+pub struct Pattern {
+  source : String
+  segments : Array[Segment]
+  has_catch_all : Bool
+}
+pub fn Pattern::compile(String) -> Self raise PatternError
+pub fn Pattern::has_catch_all(Self) -> Bool
+pub fn Pattern::match_path(Self, StringView, decode? : (String) -> String?) -> Array[(String, String)]?
+pub fn Pattern::matches(Self, StringView) -> Bool
+pub fn Pattern::segments(Self) -> Array[Segment]
+pub fn Pattern::source(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Segment {
+  Static(String)
+  Dynamic(String)
+  CatchAll(String)
+}
+
+pub struct Table[V] {
+  entries : Array[Entry[V]]
+}
+pub fn[V] Table::add(Self[V], Pattern, V) -> Unit
+pub fn[V] Table::each(Self[V], (Pattern, V) -> Unit) -> Unit
+pub fn[V] Table::length(Self[V]) -> Int32
+pub fn[V] Table::new() -> Self[V]
+pub fn[V] Table::resolve(Self[V], StringView, decode? : (String) -> String?) -> (V, Array[(String, String)])?
+
+// Type aliases
+
+// Traits

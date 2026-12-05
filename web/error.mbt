@@ -1,0 +1,54 @@
+///|
+/// The framework's error type. A handler may `raise` any of these; the
+/// framework converts it to a response with `to_response`.
+#derive(Debug, Eq)
+pub suberror HttpError {
+  /// An explicit status with a message body.
+  Status(code~ : Int32, message~ : String)
+  /// The route exists but the request was malformed (bad JSON, missing param).
+  BadRequest(String)
+  /// Authentication is required.
+  Unauthorized(String)
+  /// The caller is authenticated but not permitted.
+  Forbidden(String)
+  /// The resource does not exist.
+  NotFound(String)
+  /// The method is known but not allowed on this resource.
+  MethodNotAllowed(String)
+  /// The request body exceeds the configured cap.
+  PayloadTooLarge(limit~ : Int64, got~ : Int64)
+  /// The server failed; details are logged, never sent.
+  Internal(String)
+}
+
+///|
+/// Convert an error into the status and safe message a client may see.
+///
+/// Internal errors deliberately drop their detail: the string is for the log,
+/// not the wire.
+pub fn to_response(error : HttpError) -> (Int32, String) {
+  match error {
+    Status(code~, message~) => (code, message)
+    BadRequest(msg) => (400, msg)
+    Unauthorized(msg) => (401, msg)
+    Forbidden(msg) => (403, msg)
+    NotFound(msg) => (404, msg)
+    MethodNotAllowed(msg) => (405, msg)
+    PayloadTooLarge(limit~, got~) =>
+      (413, "request body too large (limit \{limit}, got \{got})")
+    Internal(_) => (500, "internal server error")
+  }
+}
+
+///|
+test "error mapping" {
+  assert_eq(to_response(NotFound("no such user")), (404, "no such user"))
+  assert_eq(
+    to_response(PayloadTooLarge(limit=10L, got=20L)),
+    (413, "request body too large (limit 10, got 20)"),
+  )
+  assert_eq(
+    to_response(Internal("db password leaked in stack")),
+    (500, "internal server error"),
+  )
+}

@@ -1,0 +1,223 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/http"
+
+import {
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn ascii_eq_ignore_case(StringView, StringView) -> Bool
+
+pub fn civil_from_days(Int64) -> (Int32, Int32, Int32)
+
+pub fn days_from_civil(Int64, Int64, Int64) -> Int64
+
+pub fn decode_chunked(BytesView, max_body~ : Int64) -> Chunked raise BodyError
+
+pub let default_limits : Limits
+
+pub fn encode_chunk(@buffer.Buffer, BytesView) -> Unit
+
+pub fn encode_last_chunk(@buffer.Buffer) -> Unit
+
+pub fn encode_request_head(@buffer.Buffer, Method, StringView, Version, Headers) -> Unit
+
+pub fn encode_response(@buffer.Buffer, Response, Version, Method) -> Unit
+
+pub fn floor_div(Int64, Int64) -> Int64
+
+pub fn form_decode(StringView) -> String raise UriError
+
+pub fn format_http_date(Int64) -> String
+
+pub fn framing_of(Headers, is_request~ : Bool) -> Framing raise BodyError
+
+pub fn is_token(StringView) -> Bool
+
+pub fn is_token_char(Char) -> Bool
+
+pub fn parse_head(BytesView, limits~ : Limits) -> Parsed raise ParseError
+
+pub fn parse_hex(StringView) -> Int64?
+
+pub fn parse_http_date(StringView) -> Int64?
+
+pub fn percent_decode(StringView) -> String raise UriError
+
+pub fn percent_encode_path(StringView) -> String
+
+pub fn percent_encode_query(StringView) -> String
+
+pub fn reason_of(Int32) -> String
+
+pub fn respond_to(BytesView, (Request) -> Response) -> Bytes raise ParseError
+
+pub fn split_epoch(Int64) -> (Int64, Int64)
+
+pub fn split_list(StringView) -> Array[String]
+
+pub fn split_target(StringView) -> (String, String?)
+
+pub fn valid_field_name(StringView) -> Bool
+
+pub fn valid_field_value(StringView) -> Bool
+
+pub fn weekday_index(Int64) -> Int32
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror BodyError {
+  BadLength(String)
+  BadChunkSize(String)
+  TooLarge(limit~ : Int64, got~ : Int64)
+  ConflictingFraming(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror ParseError {
+  Malformed(String)
+  TooLarge(String)
+  UnexpectedEof
+  UnsupportedVersion(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror UriError {
+  BadEscape(String)
+  BadUtf8
+}
+
+// Types and methods
+pub(all) enum Body {
+  Empty
+  Bytes(Bytes)
+}
+
+pub(all) enum Chunked {
+  Done(Bytes, Int32)
+  Incomplete
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Framing {
+  None
+  Length(Int64)
+  Chunked
+  CloseDelimited
+}
+
+pub struct Headers {
+  fields : Array[(String, String)]
+}
+pub fn Headers::add(Self, String, String) -> Unit
+pub fn Headers::contains(Self, StringView) -> Bool
+pub fn Headers::each(Self, (String, String) -> Unit) -> Unit
+pub fn Headers::from_array(Array[(String, String)]) -> Self
+pub fn Headers::get(Self, StringView) -> String?
+pub fn Headers::get_all(Self, StringView) -> Array[String]
+pub fn Headers::is_empty(Self) -> Bool
+pub fn Headers::length(Self) -> Int32
+pub fn Headers::new() -> Self
+pub fn Headers::remove(Self, StringView) -> Int32
+pub fn Headers::set(Self, String, String) -> Unit
+
+pub struct Limits {
+  head : Int32
+  fields : Int32
+  line : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Method {
+  Get
+  Head
+  Post
+  Put
+  Delete
+  Connect
+  Options
+  Trace
+  Patch
+  Extension(String)
+}
+pub fn Method::allows_body(Self) -> Bool
+pub fn Method::is_idempotent(Self) -> Bool
+pub fn Method::is_safe(Self) -> Bool
+pub fn Method::parse(StringView) -> Self?
+pub fn Method::text(Self) -> String
+
+pub(all) enum Parsed {
+  Complete(Request, Int32)
+  Incomplete
+}
+
+pub struct Query {
+  pairs : Array[(String, String)]
+}
+pub fn Query::get(Self, StringView) -> String?
+pub fn Query::get_all(Self, StringView) -> Array[String]
+pub fn Query::pairs(Self) -> Array[(String, String)]
+pub fn Query::parse(StringView) -> Self raise UriError
+pub fn Query::to_string(Self) -> String
+
+pub struct Request {
+  verb : Method
+  target : String
+  version : Version
+  headers : Headers
+  body : Bytes
+  path : String
+  query : String?
+}
+pub fn Request::body(Self) -> Bytes
+pub fn Request::header(Self, StringView) -> String?
+pub fn Request::headers(Self) -> Headers
+pub fn Request::new(verb~ : Method, target~ : String, version~ : Version, headers~ : Headers, body~ : Bytes) -> Self
+pub fn Request::path(Self) -> String
+pub fn Request::query_string(Self) -> String?
+pub fn Request::verb(Self) -> Method
+pub fn Request::version(Self) -> Version
+pub fn Request::wants_close(Self) -> Bool
+pub fn Request::with_body(Self, Bytes) -> Self
+
+pub struct Response {
+  status : Status
+  headers : Headers
+  body : Body
+}
+pub fn Response::body(Self) -> Body
+pub fn Response::builder(Int32) -> Self
+pub fn Response::content_length(Self) -> Int64?
+pub fn Response::headers(Self) -> Headers
+pub fn Response::new(Status) -> Self
+pub fn Response::status(Self) -> Status
+pub fn Response::with_body(Self, Bytes) -> Self
+pub fn Response::with_header(Self, String, String) -> Self
+pub fn Response::with_text(Self, StringView) -> Self
+pub fn Response::write_head(Self, @buffer.Buffer, Version, Method) -> Unit
+
+pub struct Status {
+  code : Int32
+  reason : String
+}
+pub fn Status::allows_body(Self) -> Bool
+pub fn Status::is_client_error(Self) -> Bool
+pub fn Status::is_redirect(Self) -> Bool
+pub fn Status::is_server_error(Self) -> Bool
+pub fn Status::is_success(Self) -> Bool
+pub fn Status::new(Int32, String) -> Self
+pub fn Status::of(Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Version {
+  Http10
+  Http11
+}
+pub fn Version::defaults_keep_alive(Self) -> Bool
+pub fn Version::parse(StringView) -> Self?
+pub fn Version::text(Self) -> String
+
+// Type aliases
+
+// Traits

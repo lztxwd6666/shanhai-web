@@ -1,0 +1,61 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/files"
+
+import {
+  "moonbitlang/core/debug",
+  "shanhai/shanhai/web",
+}
+
+// Values
+pub fn content_range(ByteRange, Int64) -> String
+
+pub fn evaluate_safe(@web.Request, etag? : String, last_modified? : Int64) -> Verdict
+
+pub fn evaluate_unsafe(@web.Request, etag? : String, last_modified? : Int64, exists? : Bool) -> Verdict
+
+pub fn extension_of(StringView) -> String
+
+pub fn files(FilesConfig, prefix? : String) -> async (@web.Request) -> @web.Response
+
+pub fn guess_type(StringView) -> String
+
+pub fn parse(StringView, Int64) -> Array[ByteRange]?
+
+pub fn sanitize(StringView) -> String?
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct ByteRange {
+  start : Int64
+  end : Int64
+}
+
+pub(all) struct FilesConfig {
+  root : String
+  index : Array[String]
+  listing : Bool
+  ranges : Bool
+  etags : Bool
+  last_modified : Bool
+}
+pub fn FilesConfig::new(String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Spec {
+  Closed(Int64, Int64)
+  OpenEnded(Int64)
+  Suffix(Int64)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Verdict {
+  Proceed
+  NotModified
+  PreconditionFailed
+}
+
+// Type aliases
+
+// Traits

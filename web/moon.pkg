@@ -1,0 +1,11 @@
+warnings = "-unused_constructor-unused_type_declaration-test_unqualified_package"
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/json",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/encoding/percent",
+  "shanhai/shanhai/http",
+  "shanhai/shanhai/router",
+  "shanhai/shanhai/util",
+}

@@ -1,0 +1,36 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/sse"
+
+import {
+  "shanhai/shanhai/http",
+  "shanhai/shanhai/web",
+}
+
+// Values
+pub fn headers() -> @http.Headers
+
+// Errors
+
+// Types and methods
+pub struct Event {
+  kind : String?
+  data : String
+  id : String?
+  retry : Int32?
+  comment : String?
+}
+pub fn Event::encode(Self) -> String
+pub fn Event::new(data~ : String, kind? : String, id? : String, retry? : Int32, comment? : String) -> Self
+pub fn Event::ping(comment? : String) -> Self
+
+pub struct Stream {
+  sink : &@web.BodySink
+}
+pub async fn Stream::finish(Self) -> Unit
+pub async fn Stream::keep_alive(Self) -> Unit
+pub fn Stream::new(&@web.BodySink) -> Self
+pub async fn Stream::send(Self, Event) -> Unit
+
+// Type aliases
+
+// Traits

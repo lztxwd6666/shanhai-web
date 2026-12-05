@@ -1,0 +1,167 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/web"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "shanhai/shanhai/http",
+  "shanhai/shanhai/router",
+  "shanhai/shanhai/util",
+}
+
+// Values
+pub fn evaluate(Combinator, Array[&Guard], Request) -> Bool
+
+pub fn[T : Extractor] extract(Request) -> T raise
+
+pub fn to_response(HttpError) -> (Int32, String)
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror HttpError {
+  Status(code~ : Int32, message~ : String)
+  BadRequest(String)
+  Unauthorized(String)
+  Forbidden(String)
+  NotFound(String)
+  MethodNotAllowed(String)
+  PayloadTooLarge(limit~ : Int64, got~ : Int64)
+  Internal(String)
+}
+
+// Types and methods
+pub struct App {
+  routes : Array[Route]
+  layers : Array[Layer]
+  fallback : Service?
+}
+pub fn App::delete(Self, String, async (Request) -> Response) -> Self raise
+pub fn App::fallback(Self, Service) -> Self
+pub fn App::get(Self, String, async (Request) -> Response) -> Self raise
+pub async fn App::handle(Self, Request) -> Response
+pub fn App::new() -> Self
+pub fn App::patch(Self, String, async (Request) -> Response) -> Self raise
+pub fn App::post(Self, String, async (Request) -> Response) -> Self raise
+pub fn App::put(Self, String, async (Request) -> Response) -> Self raise
+pub fn App::resolve(Self, @http.Method, StringView) -> Resolved
+pub fn App::route(Self, @http.Method, String, async (Request) -> Response) -> Self raise
+pub fn App::wrap(Self, Layer) -> Self
+
+pub struct Body(Bytes)
+
+pub(all) enum Combinator {
+  Any
+  All
+  Not
+}
+
+pub struct HeaderArg(String)
+
+pub(all) struct HeaderGuard {
+  name : String
+  value : String?
+}
+pub fn HeaderGuard::new(String, value? : String) -> Self
+pub impl Guard for HeaderGuard
+
+pub(all) struct HostGuard {
+  host : String
+}
+pub impl Guard for HostGuard
+
+pub struct Json[T](T)
+pub impl[T : @json.FromJson] Extractor for Json[T]
+
+pub struct Layer {
+  name : String
+  func : async (Request, Service) -> Response
+}
+pub fn Layer::new(String, async (Request, Service) -> Response) -> Self
+
+pub(all) struct MethodGuard(@http.Method)
+pub impl Guard for MethodGuard
+
+pub struct Path[T](T)
+
+pub struct QueryArg(@http.Query)
+
+pub struct Request {
+  inner : @http.Request
+  params : Array[(String, String)]
+  extensions : @util.Extensions
+}
+pub fn Request::body(Self) -> Bytes
+pub fn Request::extensions(Self) -> @util.Extensions
+pub fn Request::header(Self, StringView) -> String?
+pub fn Request::inner(Self) -> @http.Request
+pub fn[T : @json.FromJson] Request::json(Self) -> T raise
+pub fn Request::new(@http.Request, Array[(String, String)]) -> Self
+pub fn Request::param(Self, StringView) -> String?
+pub fn Request::params(Self) -> Array[(String, String)]
+pub fn Request::path(Self) -> String
+pub fn Request::path_param(Self, StringView) -> String raise
+pub fn Request::query(Self) -> @http.Query raise
+pub fn Request::query_string(Self) -> String?
+pub fn Request::require_header(Self, StringView) -> String raise
+pub fn Request::verb(Self) -> @http.Method
+
+pub(all) enum Resolved {
+  Found(Service, Array[(String, String)])
+  MethodNotAllowed(Array[String])
+  NotFound
+}
+
+pub struct Response {
+  inner : @http.Response
+  cookies : Array[String]
+}
+pub fn Response::bytes(Bytes) -> Self
+pub fn Response::cookies(Self) -> Array[String]
+pub fn Response::from_error(HttpError) -> Self
+pub fn Response::header(Self, String, String) -> Self
+pub fn Response::html(StringView) -> Self
+pub fn Response::inner(Self) -> @http.Response
+pub fn[T : @json.ToJson] Response::json(T) -> Self
+pub fn Response::new(Int32) -> Self
+pub fn Response::set_cookie(Self, String) -> Self
+pub fn Response::status(Self, Int32) -> Self
+pub fn Response::text(StringView) -> Self
+pub fn Response::wrap(@http.Response) -> Self
+
+pub struct Route {
+  verb : @http.Method
+  pattern : @router.Pattern
+  service : Service
+}
+pub fn Route::new(@http.Method, @router.Pattern, Service) -> Self
+
+pub struct Service {
+  name : String
+  handler : async (Request) -> Response
+}
+pub async fn Service::call(Self, Request) -> Response
+pub async fn Service::call_or_error(Self, Request) -> Response
+pub fn Service::name(Self) -> String
+pub fn Service::new(String, async (Request) -> Response) -> Self
+
+// Type aliases
+pub type Handler = async (Request) -> Response
+
+pub type Middleware = async (Request, Service) -> Response
+
+// Traits
+pub(open) trait BodySink {
+  async fn write(Self, Bytes) -> Unit
+  async fn end(Self) -> Unit
+}
+
+pub(open) trait Extractor {
+  fn extract(Request) -> Self raise
+}
+pub impl Extractor for String
+pub impl Extractor for Bytes
+pub impl Extractor for @http.Query
+
+pub(open) trait Guard {
+  fn check(Self, Request) -> Bool
+}

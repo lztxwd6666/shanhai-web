@@ -1,0 +1,246 @@
+///|
+/// Server configuration.
+pub struct Config {
+  host : String
+  port : Int32
+  /// Maximum simultaneous connections.
+  max_connections : Int32
+  /// Per-request head limits.
+  limits : @http.Limits
+  /// Socket backlog behaviours.
+  reuse_addr : Bool
+}
+
+///|
+pub fn Config::new(
+  host~ : String = "127.0.0.1",
+  port~ : Int32 = 8080,
+) -> Config {
+  {
+    host,
+    port,
+    max_connections: 1024,
+    limits: @http.default_limits,
+    reuse_addr: true,
+  }
+}
+
+///|
+pub fn Config::max_connections(self : Config, n : Int32) -> Config {
+  { ..self, max_connections: n, }
+}
+
+///|
+pub fn Config::limits(self : Config, limits : @http.Limits) -> Config {
+  { ..self, limits, }
+}
+
+///|
+/// Serve `app` on a plaintext TCP listener until cancelled.
+pub async fn run(app : @web.App, config~ : Config) -> Unit {
+  run_with(app, config~) catch {
+    StartError(msg) => raise Failure(msg)
+  }
+}
+
+///|
+/// The connection loop: accept, then drive HTTP requests until the peer closes
+/// or a protocol error forces a close.
+pub async fn serve_forever(
+  app : @web.App,
+  server : @socket.TcpServer,
+  config : Config,
+) -> Unit {
+  server.run_forever(
+    tcp => {
+      let wrapper : TcpTransport = { tcp, }
+      let transport : &Transport = wrapper
+      let conn = Connection::new(transport)
+      defer conn.close()
+      serve_connection(app, conn, config) catch {
+        _ => ()
+      }
+    },
+    max_connections=config.max_connections,
+  )
+}
+
+///|
+/// A plaintext transport wrapper. A struct (rather than implementing `Transport`
+/// directly on `Tcp`) keeps the trait coherent for TLS, which wraps a different
+/// underlying connection.
+pub struct TcpTransport {
+  tcp : @socket.Tcp
+}
+
+///|
+pub impl Transport for TcpTransport with fn read_some(self, max_len~) {
+  match @socket.Tcp::read(self.tcp) {
+    None => None
+    Some(data) =>
+      if data.length() > max_len {
+        Some(data[:max_len].to_owned())
+      } else {
+        Some(data)
+      }
+  }
+}
+
+///|
+pub impl Transport for TcpTransport with fn write_all(self, data) {
+  @socket.Tcp::write(self.tcp, data)
+}
+
+///|
+pub impl Transport for TcpTransport with fn close(self) {
+  @socket.Tcp::close(self.tcp)
+}
+
+///|
+/// Drive one connection: read heads, read bodies, dispatch, write, repeat.
+///
+/// Keep-alive follows HTTP/1.1 semantics: persistent unless the peer asked to
+/// close or the response requires it. A malformed head ends the connection
+/// after a 400.
+pub async fn serve_connection(
+  app : @web.App,
+  conn : Connection,
+  config : Config,
+) -> Unit {
+  for ;; {
+    let head = conn.read_head(limits=config.limits) catch {
+      @http.ParseError::TooLarge(_) => {
+        write_simple(conn, 431, "request header fields too large", Http11, Get)
+        return
+      }
+      _ => {
+        write_simple(conn, 400, "bad request", Http11, Get)
+        return
+      }
+    }
+    let request = match head {
+      HeadOutcome::Closed => return
+      HeadOutcome::Ready(r) => r
+    }
+    let body = read_request_body(conn, request) catch {
+      err => {
+        write_simple(
+          conn,
+          400,
+          "bad request body",
+          request.version(),
+          request.verb(),
+        )
+        ignore(err)
+        return
+      }
+    }
+    let verb = request.verb()
+    let version = request.version()
+    let keep_alive = !request.wants_close()
+    // Attach the buffered body; the head itself carries path and query.
+    let req = request.with_body(body)
+    let web_req = @web.Request::new(req, [])
+    let response = app.handle(web_req)
+    conn.write_response(response, version, verb) catch {
+      _ => return
+    }
+    if !keep_alive {
+      return
+    }
+  }
+}
+
+///|
+/// Read and buffer the request body according to its framing.
+async fn read_request_body(conn : Connection, request : @http.Request) -> Bytes {
+  let framing = @http.framing_of(request.headers(), is_request=true) catch {
+    _ => raise @http.BodyError::ConflictingFraming("invalid framing")
+  }
+  match framing {
+    @http.Framing::None => b""
+    @http.Framing::Length(n) => conn.read_body(n)
+    @http.Framing::Chunked => conn.read_chunked()
+    @http.Framing::CloseDelimited =>
+      raise @http.BodyError::ConflictingFraming(
+        "requests cannot be close-delimited",
+      )
+  }
+}
+
+///|
+/// Write an error response with a plain-text body.
+async fn write_simple(
+  conn : Connection,
+  code : Int32,
+  message : String,
+  version : @http.Version,
+  verb : @http.Method,
+) -> Unit {
+  let response = @web.Response::text(message).status(code)
+  conn.write_response(response, version, verb) catch {
+    _ => ()
+  }
+}
+
+///|
+/// Serve `app` over TLS on a TCP listener until cancelled.
+///
+/// The certificate and key are PEM files read by OpenSSL; Shanhai's TLS binding
+/// resolves OpenSSL at first use, so nothing is linked at build time.
+pub async fn run_tls(
+  app : @web.App,
+  cert_path : String,
+  key_path : String,
+  config~ : Config,
+) -> Unit {
+  let ctx = @tls.Context::new(cert_path, key_path) catch {
+    @tls.TlsError::BadCredentials(msg) =>
+      raise StartError("bad TLS credentials: \{msg}")
+    @tls.TlsError::OpenSslUnavailable =>
+      raise StartError("OpenSSL is not available on this host")
+    _ => raise StartError("cannot initialise TLS")
+  }
+  let addr = @socket.Addr::parse("\{config.host}:\{config.port}")
+  let server = @socket.TcpServer(addr, reuse_addr=config.reuse_addr)
+  server.run_forever(
+    tcp => {
+      let plain : TcpTransport = { tcp, }
+      let socket : &Transport = plain
+      let tls = TlsTransport::new(socket, ctx) catch { _ => return }
+      let tls_ref : &Transport = tls
+      let conn = Connection::new(tls_ref)
+      defer tls.close_conn()
+      serve_connection(app, conn, config) catch {
+        _ => ()
+      }
+    },
+    max_connections=config.max_connections,
+  )
+}
+
+///|
+/// Errors raised before a server can start serving.
+#derive(Debug)
+pub(all) suberror StartError {
+  /// A required resource could not be initialised.
+  StartError(String)
+}
+
+///|
+/// Listen and serve plaintext, raising `StartError` for bind problems so a main
+/// function can report them rather than dying inside the runtime.
+pub async fn run_with(
+  app : @web.App,
+  config~ : Config,
+) -> Unit raise StartError {
+  let addr = @socket.Addr::parse("\{config.host}:\{config.port}") catch {
+    _ => raise StartError("bad listen address: \{config.host}:\{config.port}")
+  }
+  let server = @socket.TcpServer(addr, reuse_addr=config.reuse_addr) catch {
+    _ => raise StartError("cannot bind \{config.host}:\{config.port}")
+  }
+  serve_forever(app, server, config) catch {
+    err => raise StartError("server stopped: \{err}")
+  }
+}

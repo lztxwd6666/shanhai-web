@@ -1,0 +1,313 @@
+///|
+/// Errors produced while framing a message body.
+#derive(Debug, Eq)
+pub(all) suberror BodyError {
+  /// A `Content-Length` header was not a valid decimal length.
+  BadLength(String)
+  /// A chunk size line was not valid hexadecimal.
+  BadChunkSize(String)
+  /// The body exceeded the configured cap.
+  TooLarge(limit~ : Int64, got~ : Int64)
+  /// Headers framed the body in two conflicting ways.
+  ConflictingFraming(String)
+}
+
+///|
+/// How a message body's length is determined (RFC 9112 §6).
+#derive(Eq, Debug)
+pub(all) enum Framing {
+  /// No body: requests without `Content-Length` or `Transfer-Encoding`.
+  None
+  /// Exactly `n` bytes follow.
+  Length(Int64)
+  /// Chunked transfer coding.
+  Chunked
+  /// The body runs until the peer closes (responses only).
+  CloseDelimited
+}
+
+///|
+/// Decide the framing of a body from its headers.
+///
+/// This rejects messages that carry both `Content-Length` and
+/// `Transfer-Encoding`, the ambiguity that request smuggling exploits.
+pub fn framing_of(
+  headers : Headers,
+  is_request~ : Bool,
+) -> Framing raise BodyError {
+  let te = headers.get("Transfer-Encoding")
+  let cl = headers.get("Content-Length")
+  match (te, cl) {
+    (Some(_), Some(_)) =>
+      raise ConflictingFraming("both Transfer-Encoding and Content-Length")
+    (Some(codings), None) => {
+      let list = split_list(codings)
+      if list.is_empty() {
+        raise ConflictingFraming("empty Transfer-Encoding")
+      }
+      if ascii_eq_ignore_case(list[list.length() - 1], "chunked") {
+        Framing::Chunked
+      } else if is_request {
+        raise ConflictingFraming("request body with unknown transfer coding")
+      } else {
+        Framing::CloseDelimited
+      }
+    }
+    (None, Some(value)) => {
+      let trimmed = value.trim()
+      let mut ok = trimmed.length() > 0
+      for c in trimmed {
+        if c < '0' || c > '9' {
+          ok = false
+        }
+      }
+      if !ok {
+        raise BadLength(value)
+      }
+      let n = @string.parse_int64(trimmed, radix=10) catch {
+        _ => raise BadLength(value)
+      }
+      if n == 0 {
+        Framing::None
+      } else {
+        Framing::Length(n)
+      }
+    }
+    (None, None) =>
+      if is_request {
+        Framing::None
+      } else {
+        Framing::CloseDelimited
+      }
+  }
+}
+
+///|
+/// The result of a chunked decode over a byte prefix.
+pub(all) enum Chunked {
+  /// A complete chunked body; the value is the decoded bytes and bytes consumed.
+  Done(Bytes, Int32)
+  /// More input is needed.
+  Incomplete
+}
+
+///|
+/// Decode a chunked body from a byte prefix.
+///
+/// `max_body` caps the decoded size; a peer that exceeds it gets `TooLarge` before
+/// the whole body is buffered.
+pub fn decode_chunked(
+  buf : BytesView,
+  max_body~ : Int64,
+) -> Chunked raise BodyError {
+  let out = @buffer.Buffer()
+  let mut i = 0
+  for ;; {
+    let line_end = match find_crlf(buf, i) {
+      Some(j) => j
+      None => return Incomplete
+    }
+    let size_line = buf[i:line_end]
+    let semi = match size_line.find(b";") {
+      Some(j) => j
+      None => size_line.length()
+    }
+    let size_text = trim_ascii(size_line[:semi])
+    guard size_text.length() > 0 else {
+      raise BadChunkSize(@utf8.decode_lossy(size_line))
+    }
+    let size = match parse_hex(@utf8.decode_lossy(size_text)) {
+      Some(n) => n
+      None => raise BadChunkSize(@utf8.decode_lossy(size_line))
+    }
+    i = line_end + 2
+    if size == 0 {
+      // Trailer section: read until an empty line.
+      for ;; {
+        let trailer_end = match find_crlf(buf, i) {
+          Some(j) => j
+          None => return Incomplete
+        }
+        if trailer_end == i {
+          i = i + 2
+          return Done(out.to_bytes(), i)
+        }
+        i = trailer_end + 2
+      }
+    }
+    let need = i + size.to_int()
+    guard need + 2 <= buf.length() else { return Incomplete }
+    out.write_bytesview(buf[i:need])
+    guard out.length().to_int64() <= max_body else {
+      raise TooLarge(limit=max_body, got=out.length().to_int64())
+    }
+    if buf[need] != b'\r' || buf[need + 1] != b'\n' {
+      raise BadChunkSize("chunk missing trailing CRLF")
+    }
+    i = need + 2
+  }
+}
+
+///|
+/// Trim leading and trailing ASCII spaces and tabs from a byte view.
+fn trim_ascii(bytes : BytesView) -> BytesView {
+  let mut start = 0
+  let mut end = bytes.length()
+  while start < end && (bytes[start] == b' ' || bytes[start] == b'\t') {
+    start = start + 1
+  }
+  while end > start && (bytes[end - 1] == b' ' || bytes[end - 1] == b'\t') {
+    end = end - 1
+  }
+  bytes[start:end]
+}
+
+///|
+fn find_crlf(buf : BytesView, from : Int32) -> Int32? {
+  let mut i = from
+  while i + 1 < buf.length() {
+    if buf[i] == b'\r' && buf[i + 1] == b'\n' {
+      return Some(i)
+    }
+    i = i + 1
+  }
+  None
+}
+
+///|
+/// Parse a hexadecimal chunk size, accepting 0-9, a-f, A-F.
+pub fn parse_hex(text : StringView) -> Int64? {
+  if text.length() == 0 || text.length() > 15 {
+    return None
+  }
+  let mut acc : Int64 = 0
+  for c in text {
+    let digit = match c {
+      '0'..<='9' => c.to_int().to_int64() - '0'.to_int().to_int64()
+      'a'..<='f' => c.to_int().to_int64() - 'a'.to_int().to_int64() + 10
+      'A'..<='F' => c.to_int().to_int64() - 'A'.to_int().to_int64() + 10
+      _ => return None
+    }
+    acc = acc * 16 + digit
+  }
+  Some(acc)
+}
+
+///|
+/// Write a byte run as one chunk.
+pub fn encode_chunk(buf : @buffer.Buffer, data : BytesView) -> Unit {
+  buf.write_string_utf8(int_to_hex(data.length().to_int64()))
+  buf.write_string_utf8("\r\n")
+  buf.write_bytesview(data)
+  buf.write_string_utf8("\r\n")
+}
+
+///|
+/// Write the terminating zero chunk.
+pub fn encode_last_chunk(buf : @buffer.Buffer) -> Unit {
+  buf.write_string_utf8("0\r\n\r\n")
+}
+
+///|
+fn int_to_hex(n : Int64) -> String {
+  if n == 0 {
+    return "0"
+  }
+  let digits = "0123456789abcdef"
+  let mut acc = ""
+  let mut v = n
+  while v > 0 {
+    let d = (v % 16).to_int()
+    acc = digits[d:d + 1].to_owned() + acc
+    v = v / 16
+  }
+  acc
+}
+
+///|
+test "framing from headers" {
+  let h = Headers::new()
+  assert_eq(framing_of(h, is_request=true), Framing::None)
+  h.add("Content-Length", "42")
+  assert_eq(framing_of(h, is_request=true), Framing::Length(42))
+}
+
+///|
+test "framing conflict rejected" {
+  let h = Headers::new()
+  h.add("Content-Length", "5")
+  h.add("Transfer-Encoding", "chunked")
+  let r = Ok(framing_of(h, is_request=true)) catch {
+    BodyError::ConflictingFraming(_) => Err(())
+    _ => fail("wrong error")
+  }
+  assert_true(
+    match r {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
+}
+
+///|
+test "chunked decode" {
+  let raw = b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"
+  match decode_chunked(raw, max_body=1024) {
+    Done(body, consumed) => {
+      assert_eq(body, b"hello world")
+      assert_eq(consumed, raw.length())
+    }
+    Incomplete => fail("expected complete")
+  }
+}
+
+///|
+test "chunked decode incomplete" {
+  let raw = b"5\r\nhel"
+  match decode_chunked(raw, max_body=1024) {
+    Incomplete => ()
+    Done(_, _) => fail("expected incomplete")
+  }
+}
+
+///|
+test "chunked decode rejects oversize" {
+  let raw = b"10\r\n0123456789abcdef\r\n0\r\n\r\n"
+  let r = Ok(decode_chunked(raw, max_body=8)) catch {
+    BodyError::TooLarge(..) => Err(())
+    _ => fail("wrong error")
+  }
+  assert_true(
+    match r {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
+}
+
+///|
+test "chunk extension ignored" {
+  let raw = b"3;ext=1\r\nabc\r\n0\r\n\r\n"
+  match decode_chunked(raw, max_body=1024) {
+    Done(body, _) => assert_eq(body, b"abc")
+    Incomplete => fail("expected complete")
+  }
+}
+
+///|
+test "hex" {
+  assert_eq(parse_hex("0"), Some(0))
+  assert_eq(parse_hex("ff"), Some(255))
+  assert_eq(parse_hex("FF"), Some(255))
+  assert_eq(parse_hex("zz"), None)
+  assert_eq(int_to_hex(255), "ff")
+  assert_eq(int_to_hex(0), "0")
+}
+
+///|
+test "encode chunk" {
+  let buf = @buffer.Buffer()
+  encode_chunk(buf, b"hi")
+  encode_last_chunk(buf)
+  assert_eq(@utf8.decode(buf.to_bytes()), "2\r\nhi\r\n0\r\n\r\n")
+}

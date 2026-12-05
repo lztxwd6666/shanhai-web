@@ -1,0 +1,11 @@
+warnings = "-test_unqualified_package"
+
+// TLS tests live in their own package so the `dlopen`-based binding is exercised
+// exactly as a consumer would use it.
+
+supported_targets = "-all+native"
+
+import {
+  "shanhai/shanhai/server/tls",
+  "moonbitlang/core/async",
+} for "test"

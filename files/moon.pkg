@@ -1,0 +1,15 @@
+warnings = "-test_unqualified_package"
+
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/encoding/percent",
+  "shanhai/shanhai/http",
+  "shanhai/shanhai/web",
+  "shanhai/shanhai/util",
+}
+
+import {
+  "moonbitlang/core/async",
+} for "test"

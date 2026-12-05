@@ -1,0 +1,120 @@
+# Architecture
+
+## Why Shanhai exists
+
+MoonBit has a usable async runtime, an HTTP client, and enough of a standard
+library to write a server. It does not have a web framework. actix-web is the
+reference: a fast HTTP/1.1 + HTTP/2 server with typed extractors, guards, and a
+composable service stack. Shanhai brings that structure to MoonBit, and fills
+the gaps a framework needs but neither MoonBit nor actix ships in a single
+place: SSE, CORS, signed sessions, metrics, and a static-file server.
+
+Two constraints shaped every decision:
+
+1. **MoonBit's trait system is smaller than Rust's.** No generic traits, no
+   associated types, no impls for function types. Anything modeled on
+   `Handler<Args>` has to be redesigned, not ported.
+2. **The web ecosystem is thin and young.** depending on a package for HTTP
+   framing would put the framework's correctness in someone else's API churn.
+   Shanhai implements its own codecs.
+
+## Layer graph
+
+```
+server ──> web ──> http
+  │         │        ^
+  │         ├──> router
+  │         └──> util
+  ├──> server/tls
+  │
+  ├──> files ──> http, web, util
+  ├──> ws    ──> http, web, util
+  ├──> sse   ──> http, web
+  ├──> middleware ──> http, web, util
+  └──> observe ──> web
+```
+
+`http` has no Shanhai dependencies. `web` depends on `http`, `router`, `util`.
+`server` is the only package that opens sockets, and it depends on `web` (to
+call handlers) and `server/tls` (to wrap sockets).
+
+Extras depend on `web`, never on `server`, so a handler is a handler whether it
+is served by TCP, TLS, or a test harness.
+
+## The request lifecycle
+
+```
+1. accept          server/run.mbt         TcpServer::run_forever
+2. buffer          server/conn.mbt        Connection::fill
+3. parse head      http/parse.mbt         parse_head -> Request
+4. read body       server/conn.mbt        framing_of + read_body/read_chunked
+5. resolve         web/app.mbt            App::resolve -> Resolved
+6. middleware      web/app.mbt            run_layer (outside-in)
+7. handler         user code              async (Request) -> Response
+8. write           server/conn.mbt        write_response
+9. keep-alive?     http/request.mbt       wants_close, Connection header
+```
+
+Each step is independently testable. Step 3 is tested against byte arrays; step
+5 and 6 against constructed requests; steps 1, 2, 4, and 8 against a scripted
+transport.
+
+## Key types
+
+| Type | Package | Role |
+|---|---|---|
+| `Request` | `http` | parsed head + body |
+| `Response` | `http` | status + headers + `Body` enum |
+| `Headers` | `http` | ordered, case-insensitive field list |
+| `Pattern` / `Table[V]` | `router` | compiled patterns and precedence lookup |
+| `App` | `web` | routes + layers + fallback |
+| `Service` | `web` | named handler, error-to-response conversion |
+| `Layer` | `web` | middleware unit |
+| `HttpError` | `web` | the one error type |
+| `Connection` | `server` | per-socket byte buffer and read/write helpers |
+| `Transport` | `server` | plaintext or TLS byte stream |
+| `Conn` | `server/tls` | pumped OpenSSL connection |
+| `Context` | `server/tls` | certificate + key + OpenSSL context |
+
+## Design decisions
+
+### Pull parsers, not state machines
+
+`http.parse_head` takes a byte prefix and returns `Complete(req, consumed)` or
+`Incomplete`. The server keeps a growable buffer and re-runs the parser as data
+arrives. Re-parsing the head is O(head size) and bounded by the 16 KiB head
+limit, so the simplicity costs nothing measurable, and every parser test is a
+one-liner over a fixed array.
+
+### One handler shape
+
+See [EXTRACTORS.md](EXTRACTORS.md). The short version: `async (Request) ->
+Response raise`, with extraction as methods.
+
+### Explicit limits
+
+Every parser takes its limits as a value (`http.Limits`, `ws.Limits`,
+`BodySink` caps). There are no globals and no compile-time knobs. A service can
+lower a limit per route without a new server.
+
+### The server owns streaming
+
+Handlers return a complete `Response`. A response body is `Empty` or `Bytes`
+today; Phase 3 adds a `Stream` variant that receives a `BodySink`. Keeping
+streaming out of the handler type means every handler is trivially testable, and
+the server alone decides when to flush.
+
+### TLS is Shanhai's
+
+`server/tls` speaks to OpenSSL directly through memory BIOs. It does not use
+`moonbitlang/core/async/tls` because that package exposes no public server-side
+API. The binding is `dlopen`-based, so the build has no OpenSSL dependency;
+only the running host needs `libssl`.
+
+## What is deliberately missing
+
+- **Proc macros.** MoonBit has none; routes are registered in code.
+- **A client.** A framework server should not force a client's dependency graph
+  on its users. A separate package is planned.
+- **HTTP/2 and HTTP/3.** Big, separable, and not worth starting before the
+  HTTP/1.1 path is production-proven.

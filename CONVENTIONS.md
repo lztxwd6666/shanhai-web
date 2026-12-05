@@ -1,0 +1,115 @@
+# Shanhai Engineering Conventions
+
+These rules are fixed at the start of the project and apply to every package,
+example, and pull request. They exist so the repository stays readable after
+hundreds of commits by many contributors.
+
+## 1. One package = one concern, directory-named
+
+- MoonBit identifies a package by its directory name. `router/` is package
+  `shanhai/shanhai/router`; there are no file-type folders.
+- Files stay small: target 200–400 lines, hard cap 800. A file past the cap
+  splits by responsibility (`parse.mbt`, `match.mbt`, `error.mbt`).
+- Packages target 1,200 lines and cap at 3,000. A package past the cap splits
+  into a sibling package along its public types (e.g. `http` -> `http/body`),
+  not by line arithmetic.
+- A package's README lists every public type, so the split is visible to users.
+
+## 2. Layering is one-directional
+
+```
+core types  <-  codecs  <-  server  <-  framework  <-  extras
+```
+
+- `http/` defines the wire types (`Request`, `Response`, headers, status).
+  It depends on nothing in Shanhai except `core/`.
+- `router/`, `mime/`, `compress/`, `encoding/` are pure: no IO, no async, no
+  globals, no sockets. They compile on every target.
+- `server/` is the only package allowed to touch `@async/socket`.
+- `web/` (framework layer) builds on `http/` + `router/` and never opens a
+  socket itself; it consumes a `Service` and a connection loop.
+- Extras (`files/`, `ws/`, `sse/`, `middleware/`, `observability/`) may depend
+  on `web/`, never the reverse.
+
+A package import that points "up" the ladder is a review blocker.
+
+## 3. Third-party code is forbidden
+
+Every Shanhai package is implemented in this repository. The only allowed
+dependency is the MoonBit standard library (`moonbitlang/core`).
+
+- No `moon add <third-party>` without an accepted design proposal.
+- If the standard library lacks something, build it in Shanhai and upstream it
+  later; never vendor a dependency to save a day.
+- The one exception is the Rust reference at `../actix-web`, which is read for
+  **behavior**, never copied as code.
+
+## 4. Style
+
+- Run `moon fmt` before every commit. `moon fmt --check` must pass in CI.
+- Blocks are separated by `///|`. Doc comments (`///|` + prose) are required on
+  every `pub` definition.
+- Public API names use `Snake_case` for types (`HttpRequest`) and
+  `snake_case` for functions (`parse_header`). Methods are grouped on their
+  type with `Type::method`.
+- Prefer `match` over chains of `if`. Use `guard` for early exits.
+- Never `panic()` on peer input. Anything a client can send produces a typed
+  error, which the framework maps to a status code.
+
+## 5. Errors
+
+- One `suberror` per boundary: `ParseError`, `RouteError`, `ExtractError`,
+  `HttpError`.
+- Errors carry data, not sentences: `TooLarge(limit~, got~)` beats
+  `TooLarge("body was 17 bytes")`.
+- The framework has exactly one conversion point from any error to a response:
+  `Responder::from_error`. Everything else propagates.
+- Internal invariants may `abort()`; user input may not.
+
+## 6. Tests
+
+- Every package ships blackbox tests (`*_test.mbt`) and, where private
+  internals matter, whitebox tests (`*_wbtest.mbt`).
+- Target: 80% line coverage per package (`moon coverage analyze`).
+- Wire-format tests are byte-exact: assert on the serialized request/response,
+  not only on the parsed struct.
+- Fuzz-ish tests (random chunking, truncated input, duplicate headers) are
+  required for every parser.
+- `moon test --target native` and `moon test --target wasm-gc` must pass for
+  pure packages; async packages are native-only by design.
+
+## 7. Performance discipline
+
+- No allocation in the parse hot path beyond the output value.
+- Reuse buffers across requests; never allocate per header line.
+- Default limits are constants in one place per package and are documented:
+  head 16 KiB / 100 fields, body 2 MiB default, URL 8 KiB, path 255 bytes.
+- Benchmark every pure codec with `moon bench` before claiming it is done.
+
+## 8. Security defaults
+
+- Every request has a deadline; every body has a size cap; every header count
+  has a cap.
+- Never log request bodies, cookies, or Authorization values at default level.
+- Path handling for static files resolves and then checks containment; no string
+  prefix checks.
+- Cookies are signed (HMAC-SHA256) when used for sessions; plain cookies are
+  explicitly marked insecure.
+- Security-sensitive changes require a `security-review` skill pass.
+
+## 9. Repository hygiene
+
+- Commit messages: `type: description` (feat, fix, refactor, docs, test, chore,
+  perf, ci).
+- One logical change per commit. Generated `.mbti` files are committed with the
+  code that changed them.
+- `CHANGELOG.md` gets an entry for every user-visible change.
+- Every package has a `README.mbt.md` with a runnable example; `moon doc`
+  renders it.
+
+## 10. API stability
+
+- Before 1.0, `0.x` minor bumps may break. Every break is recorded in
+  `CHANGELOG.md` with a migration note.
+- `#deprecated` is used for at least one minor release before removal.
+- Anything marked `experimental = true` in `moon.pkg` is exempt.

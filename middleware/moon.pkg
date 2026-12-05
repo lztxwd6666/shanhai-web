@@ -1,0 +1,17 @@
+warnings = "-test_unqualified_package"
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/compress/gzip" ],
+)
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/encoding/percent",
+  "moonbitlang/core/compress/gzip",
+  "moonbitlang/core/string",
+  "shanhai/shanhai/http",
+  "shanhai/shanhai/web",
+  "shanhai/shanhai/util",
+}

@@ -1,0 +1,33 @@
+///|
+/// A small but complete service: logging, CORS, compression, metrics, and a
+/// signed session cookie.
+async fn main {
+  let app = @web.App::new()
+  let app = app.get("/", _req => @web.Response::text("山海 middleware demo")) catch {
+    _err => {
+      eprintln("route registration failed")
+      return
+    }
+  }
+  let app = app.get("/metrics", _req => @web.Response::text("")) catch {
+    _err => {
+      eprintln("route registration failed")
+      return
+    }
+  }
+  let registry = @observe.Registry::new()
+  let secret = @util.crypto_random(32).unwrap_or(
+    @utf8.encode("dev-only-secret-please-change!!"),
+  )
+  let session = @mw.SessionConfig::new(secret~)
+  let app = app
+    .wrap(@mw.logger())
+    .wrap(@mw.cors(config=@mw.CorsConfig::permissive()))
+    .wrap(@mw.compress())
+    .wrap(@mw.session(config=session))
+    .wrap(@observe.metrics(registry))
+  let config = @server.Config::new(host="127.0.0.1", port=8081)
+  @server.run(app, config~) catch {
+    err => eprintln("server error: \{err}")
+  }
+}

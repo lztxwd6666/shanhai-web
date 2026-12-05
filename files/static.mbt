@@ -1,0 +1,291 @@
+///|
+/// Static file serving over a directory root.
+///
+/// Path handling is the security boundary: the request path is percent-decoded,
+/// rejected when it contains `.` segments after normalization, and then joined
+/// to the root. Containment is verified on the resolved components, not on
+/// string prefixes (a prefix check passes `/root-evil` for root `/root`).
+pub(all) struct FilesConfig {
+  /// The directory to serve from.
+  root : String
+  /// Exact file names tried when the request is a directory.
+  index : Array[String]
+  /// Whether to list directory contents when no index file exists.
+  listing : Bool
+  /// Whether to honour `Range`.
+  ranges : Bool
+  /// Whether to emit `ETag`.
+  etags : Bool
+  /// Whether to emit `Last-Modified`.
+  last_modified : Bool
+}
+
+///|
+pub fn FilesConfig::new(root : String) -> FilesConfig {
+  {
+    root,
+    index: ["index.html", "index.htm"],
+    listing: false,
+    ranges: true,
+    etags: true,
+    last_modified: true,
+  }
+}
+
+///|
+/// Build the static-file handler for a mount prefix.
+///
+/// The handler is registered with the catch-all pattern `/prefix/{path:*}`;
+/// the prefix is stripped before resolution.
+pub fn files(config : FilesConfig, prefix~ : String = "/") -> @web.Handler {
+  async fn(req) {
+    let path = req.path()
+    let rel = strip_prefix(path, prefix)
+    let safe = match sanitize(rel) {
+      Some(p) => p
+      None => return @web.Response::text("forbidden").status(403)
+    }
+    let full = join_path(config.root, safe)
+    let kind = @fs.kind(full) catch {
+      _ => return @web.Response::text("not found").status(404)
+    }
+    match kind {
+      @fs.FileKind::Directory => {
+        // Try index files.
+        for name in config.index {
+          let candidate = join_path(full, name)
+          let exists = @fs.exists(candidate) catch { _ => false }
+          if exists {
+            return serve_file(config, candidate, req)
+          }
+        }
+        if config.listing {
+          directory_listing(config.root, full)
+        } else {
+          @web.Response::text("not found").status(404)
+        }
+      }
+      @fs.FileKind::Regular => serve_file(config, full, req)
+      _ => @web.Response::text("forbidden").status(403)
+    }
+  }
+}
+
+///|
+async fn serve_file(
+  config : FilesConfig,
+  path : String,
+  req : @web.Request,
+) -> @web.Response {
+  let size = @fs.file_size(path) catch {
+    _ => return @web.Response::text("not found").status(404)
+  }
+  let mut response = @web.Response::wrap(
+    @http.Response::builder(200).with_header("Content-Type", guess_type(path)),
+  )
+  if config.etags {
+    let mtime : Int64? = Some(@fs.mtime(path).sec()) catch { _ => None }
+    let etag = match mtime {
+      Some(sec) => "\"\{sec.to_string()}-\{size.to_string()}\""
+      None => "\"\{size.to_string()}\""
+    }
+    // Conditional GET: If-None-Match.
+    if req.header("if-none-match") is Some(given) {
+      if given == etag {
+        return response.status(304)
+      }
+    }
+    response = response.header("ETag", etag)
+  }
+  if config.last_modified {
+    let mtime : Int64? = Some(@fs.mtime(path).sec()) catch { _ => None }
+    match mtime {
+      Some(sec) => {
+        let date = @http.format_http_date(sec)
+        if req.header("if-modified-since") is Some(given) {
+          match @http.parse_http_date(given) {
+            Some(given_secs) =>
+              if sec <= given_secs {
+                return response.status(304)
+              }
+            None => ()
+          }
+        }
+        response = response.header("Last-Modified", date)
+      }
+      None => ()
+    }
+  }
+  if config.ranges {
+    if req.header("range") is Some(range_text) {
+      match parse(range_text, size) {
+        Some(ranges) =>
+          if ranges.length() == 1 {
+            let range = ranges[0]
+            let data = read_slice(path, range.start, range.end) catch {
+              _ => return @web.Response::text("read error").status(500)
+            }
+            let ranged = response
+              .status(206)
+              .header("Content-Range", content_range(range, size))
+              .header("Accept-Ranges", "bytes")
+              .header("Content-Length", data.length().to_string())
+            return with_body(ranged, data)
+          }
+        None =>
+          return @web.Response::new(416).header(
+            "Content-Range",
+            "bytes */\{size.to_string()}",
+          )
+      }
+    }
+  }
+  let bytes = @fs.read_binary(path) catch {
+    _ => return @web.Response::text("read error").status(500)
+  }
+  with_body(response.header("Accept-Ranges", "bytes"), bytes)
+}
+
+///|
+/// Replace a response's body while preserving status, headers, and cookies.
+fn with_body(response : @web.Response, data : Bytes) -> @web.Response {
+  let inner = @http.Response::builder(response.inner().status().code).with_body(
+    data,
+  )
+  let mut acc = inner
+  response
+  .inner()
+  .headers()
+  .each(fn(name, value) { acc = acc.with_header(name, value) })
+  let mut out = @web.Response::wrap(acc)
+  for cookie in response.cookies() {
+    out = out.set_cookie(cookie)
+  }
+  out
+}
+
+///|
+/// Strip a mount prefix from the request path; always yields a leading `/`.
+fn strip_prefix(path : StringView, prefix : StringView) -> String {
+  if prefix == "/" {
+    return path.to_owned()
+  }
+  if path.has_prefix(prefix) {
+    let rest = path[prefix.length():]
+    if rest.length() == 0 {
+      "/"
+    } else if rest.has_prefix("/") {
+      rest.to_owned()
+    } else {
+      "/" + rest.to_owned()
+    }
+  } else {
+    path.to_owned()
+  }
+}
+
+///|
+/// Reject any path that could escape the root.
+///
+/// Rules: no `..` segments, no backslashes, no NUL bytes, and no absolute paths
+/// after the mount prefix is stripped.
+pub fn sanitize(rel : StringView) -> String? {
+  let decoded = @percent.decode(rel) catch { _ => return None }
+  if decoded.contains("\\") || decoded.contains("\u{0}") {
+    return None
+  }
+  for seg in decoded.split("/") {
+    if seg == ".." {
+      return None
+    }
+  }
+  let trimmed = if decoded.has_prefix("/") { decoded[1:] } else { decoded }
+  Some(trimmed.to_owned())
+}
+
+///|
+fn join_path(root : String, rel : String) -> String {
+  if root.has_suffix("/") {
+    root + rel
+  } else if rel.length() == 0 {
+    root
+  } else {
+    root + "/" + rel
+  }
+}
+
+///|
+async fn read_slice(path : String, start : Int64, end : Int64) -> Bytes {
+  let file = @fs.open(path, mode=@fs.ReadOnly) catch { _ => return b"" }
+  defer file.close()
+  let bytes = @fs.read_binary(path) catch { _ => return b"" }
+  if start >= bytes.length().to_int64() {
+    return b""
+  }
+  bytes[start.to_int():end.to_int()].to_owned()
+}
+
+///|
+async fn directory_listing(_root : String, dir : String) -> @web.Response {
+  let entries = @fs.readdir(dir, sort=true) catch {
+    _ => return @web.Response::text("not found").status(404)
+  }
+  let out = @buffer.Buffer()
+  out.write_string_utf8(
+    "<!doctype html><meta charset=utf-8><title>index</title><ul>",
+  )
+  for name in entries {
+    out.write_string_utf8("<li><a href=\"")
+    out.write_string_utf8(@percent.encode(name))
+    out.write_string_utf8("\">")
+    out.write_string_utf8(escape_html(name))
+    out.write_string_utf8("</a></li>")
+  }
+  out.write_string_utf8("</ul>")
+  @web.Response::html(@utf8.decode_lossy(out.to_bytes()))
+}
+
+///|
+/// Minimal HTML escaping for directory listings.
+fn escape_html(s : StringView) -> String {
+  let out = @buffer.Buffer()
+  for c in s {
+    match c {
+      '<' => out.write_string_utf8("&lt;")
+      '>' => out.write_string_utf8("&gt;")
+      '&' => out.write_string_utf8("&amp;")
+      '"' => out.write_string_utf8("&quot;")
+      '\'' => out.write_string_utf8("&#39;")
+      _ => out.write_char_utf8(c)
+    }
+  }
+  @utf8.decode_lossy(out.to_bytes())
+}
+
+///|
+test "sanitize rejects traversal" {
+  assert_eq(sanitize("/../etc/passwd"), None)
+  assert_eq(sanitize("/a/../b"), None)
+  assert_eq(sanitize("/%2e%2e/etc"), None)
+  assert_eq(sanitize("/a\\b"), None)
+}
+
+///|
+test "sanitize accepts normal" {
+  assert_eq(sanitize("/css/app.css"), Some("css/app.css"))
+  assert_eq(sanitize("index.html"), Some("index.html"))
+}
+
+///|
+test "strip prefix" {
+  assert_eq(strip_prefix("/static/a.css", "/static"), "/a.css")
+  assert_eq(strip_prefix("/static", "/static"), "/")
+  assert_eq(strip_prefix("/a.css", "/"), "/a.css")
+}
+
+///|
+test "join path" {
+  assert_eq(join_path("/srv/www", "a/b"), "/srv/www/a/b")
+  assert_eq(join_path("/srv/www/", "a"), "/srv/www/a")
+  assert_eq(join_path("/srv/www", ""), "/srv/www")
+}

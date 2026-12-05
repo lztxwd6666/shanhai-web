@@ -1,0 +1,63 @@
+///|
+/// The shape every handler has.
+///
+/// MoonBit has no impls for function types and no associated types, so the
+/// framework cannot dispatch an arity-generic `Handler<Args>` the way actix
+/// does. Instead one shape is used everywhere — `async (Request) -> Response` —
+/// and extraction happens through explicit accessors (`req.json()`, `req.query()`)
+/// or through typed wrappers that call those accessors.
+pub type Handler = async (Request) -> Response
+
+///|
+/// A service is a handler plus a stable name used for logging and debugging.
+pub struct Service {
+  name : String
+  handler : Handler
+}
+
+///|
+pub fn Service::new(name : String, handler : Handler) -> Service {
+  { name, handler, }
+}
+
+///|
+/// Call the handler.
+pub async fn Service::call(self : Service, req : Request) -> Response {
+  (self.handler)(req)
+}
+
+///|
+pub fn Service::name(self : Service) -> String {
+  self.name
+}
+
+///|
+/// Convert a raised error into a response. This is the single place handler
+/// errors become responses; middleware and the server both use it.
+pub async fn Service::call_or_error(self : Service, req : Request) -> Response {
+  self.call(req) catch {
+    err =>
+      match err {
+        HttpError::_ as e => Response::from_error(e)
+        _ => Response::from_error(HttpError::Internal(err.to_string()))
+      }
+  }
+}
+
+///|
+async test "service maps error" {
+  let svc = Service::new("boom", _req => raise HttpError::Forbidden("nope"))
+  let h = @http.Headers::new()
+  let req = Request::new(
+    @http.Request::new(
+      verb=Get,
+      target="/",
+      version=Http11,
+      headers=h,
+      body=b"",
+    ),
+    [],
+  )
+  let res = svc.call_or_error(req)
+  assert_eq(res.inner().status().code, 403)
+}
