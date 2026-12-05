@@ -42,21 +42,21 @@ pub struct App {
   invalid : Array[String]
 }
 pub fn App::check(Self) -> Unit raise
-pub fn App::delete(Self, String, async (Request) -> Response) -> Self raise
+pub fn App::delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn App::fallback(Self, Service) -> Self
-pub fn App::get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool) -> Self raise
+pub fn App::get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub async fn App::handle(Self, Request) -> Response
 pub fn App::invalid_patterns(Self) -> Array[String]
 pub fn App::lookup(Self, Request) -> Resolved
 pub fn App::new() -> Self
-pub fn App::patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool) -> Self raise
-pub fn App::post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool) -> Self raise
-pub fn App::put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool) -> Self raise
+pub fn App::patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn App::post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn App::put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn App::resolve(Self, Request, @http.Method) -> Resolved
-pub fn App::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool) -> Self raise
+pub fn App::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn App::route_count(Self) -> Int32
 pub fn App::routes(Self) -> Array[RouteInfo]
-pub fn App::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool) -> Self
+pub fn App::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
 pub fn App::wrap(Self, Layer) -> Self
 
 pub(all) struct Body(Bytes)
@@ -144,6 +144,7 @@ pub(all) enum Resolved {
   MethodNotAllowed(Array[String])
   NotFound
 }
+pub fn Resolved::body_limit(Self) -> Int64?
 pub fn Resolved::is_streaming(Self) -> Bool
 
 pub struct Response {
@@ -192,12 +193,14 @@ pub struct Service {
   name : String
   handler : async (Request) -> Response
   streaming : Bool
+  body_limit : Int64?
 }
+pub fn Service::body_limit(Self) -> Int64?
 pub async fn Service::call(Self, Request) -> Response
 pub async fn Service::call_or_error(Self, Request) -> Response
 pub fn Service::is_streaming(Self) -> Bool
 pub fn Service::name(Self) -> String
-pub fn Service::new(String, async (Request) -> Response, streaming? : Bool) -> Self
+pub fn Service::new(String, async (Request) -> Response, streaming? : Bool, body_limit? : Int64) -> Self
 
 // Type aliases
 pub type Handler = async (Request) -> Response

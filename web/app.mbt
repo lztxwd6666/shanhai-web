@@ -71,6 +71,7 @@ pub fn App::route(
   handler : Handler,
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
+  body_limit? : Int64,
 ) -> App raise {
   let compiled = @router.Pattern::compile(pattern) catch {
     _ => raise HttpError::Internal("invalid route pattern: \{pattern}")
@@ -80,7 +81,7 @@ pub fn App::route(
     Route::new(
       verb,
       compiled,
-      Service::new(pattern, handler, streaming~),
+      Service::new(pattern, handler, streaming~, body_limit?),
       guards~,
     ),
   )
@@ -106,6 +107,7 @@ pub fn App::try_route(
   handler : Handler,
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
+  body_limit? : Int64,
 ) -> App {
   let compiled : @router.Pattern? = Some(@router.Pattern::compile(pattern)) catch {
     _ => None
@@ -117,7 +119,7 @@ pub fn App::try_route(
         Route::new(
           verb,
           pattern_ok,
-          Service::new(pattern, handler, streaming~),
+          Service::new(pattern, handler, streaming~, body_limit?),
           guards~,
         ),
       )
@@ -168,8 +170,9 @@ pub fn App::get(
   handler : Handler,
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
+  body_limit? : Int64,
 ) -> App raise {
-  self.route(Get, pattern, handler, guards~, streaming~)
+  self.route(Get, pattern, handler, guards~, streaming~, body_limit?)
 }
 
 ///|
@@ -179,8 +182,9 @@ pub fn App::post(
   handler : Handler,
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
+  body_limit? : Int64,
 ) -> App raise {
-  self.route(Post, pattern, handler, guards~, streaming~)
+  self.route(Post, pattern, handler, guards~, streaming~, body_limit?)
 }
 
 ///|
@@ -190,8 +194,9 @@ pub fn App::put(
   handler : Handler,
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
+  body_limit? : Int64,
 ) -> App raise {
-  self.route(Put, pattern, handler, guards~, streaming~)
+  self.route(Put, pattern, handler, guards~, streaming~, body_limit?)
 }
 
 ///|
@@ -199,8 +204,11 @@ pub fn App::delete(
   self : App,
   pattern : String,
   handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
 ) -> App raise {
-  self.route(Delete, pattern, handler)
+  self.route(Delete, pattern, handler, guards~, streaming~, body_limit?)
 }
 
 ///|
@@ -210,8 +218,9 @@ pub fn App::patch(
   handler : Handler,
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
+  body_limit? : Int64,
 ) -> App raise {
-  self.route(Patch, pattern, handler, guards~, streaming~)
+  self.route(Patch, pattern, handler, guards~, streaming~, body_limit?)
 }
 
 ///|
@@ -310,6 +319,15 @@ pub fn Resolved::is_streaming(self : Resolved) -> Bool {
   match self {
     Found(service, _) => service.is_streaming()
     _ => false
+  }
+}
+
+///|
+/// The body cap the matched service declares, if any.
+pub fn Resolved::body_limit(self : Resolved) -> Int64? {
+  match self {
+    Found(service, _) => service.body_limit()
+    _ => None
   }
 }
 

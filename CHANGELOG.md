@@ -152,10 +152,17 @@ batteries a service needs to run behind TLS.
 
 ### `middleware`
 
+- `session_store`: server-side sessions over any `cache.Cache`; the cookie
+  carries only an opaque id.
 - `security_headers`: CSP, HSTS, `X-Content-Type-Options`, `X-Frame-Options`,
   `Referrer-Policy`, `Permissions-Policy`, with strict defaults.
 - `csrf`: double-submit tokens in a header, safe methods exempt.
 - `bearer`: bearer-token authentication into the request extensions.
+
+### `web` / `server`
+
+- `body_limit=` at route registration; the driver rejects an oversized body
+  before reading it.
 
 ### `template`
 

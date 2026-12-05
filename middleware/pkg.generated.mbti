@@ -3,6 +3,7 @@ package "shanhai/shanhai/middleware"
 
 import {
   "moonbitlang/core/debug",
+  "shanhai/shanhai/cache",
   "shanhai/shanhai/web",
 }
 
@@ -26,6 +27,8 @@ pub fn negotiate(StringView) -> String
 pub fn security_headers(config? : SecurityHeaders) -> @web.Layer
 
 pub fn session(config~ : SessionConfig) -> @web.Layer
+
+pub fn[C : @cache.Cache] session_store(C, config? : SessionStoreConfig) -> @web.Layer
 
 pub fn sign_cookie(SessionConfig, BytesView) -> String
 
@@ -105,6 +108,14 @@ pub struct SessionConfig {
   max_age : Int32
 }
 pub fn SessionConfig::new(name? : String, secret~ : Bytes) -> Self
+
+pub struct SessionStoreConfig {
+  cookie : String
+  ttl_s : Int64
+  secure : Bool
+  id_key : String
+}
+pub fn SessionStoreConfig::default() -> Self
 
 // Type aliases
 

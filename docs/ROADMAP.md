@@ -53,7 +53,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 3a | Streaming request bodies | **done** — `Payload` (`web/payload.mbt`), `Request::body_stream`, `Connection::stream_body`. A route opts in with `streaming=true` at registration; the driver hands the payload instead of buffering |
 | 3b | Streaming responses | **done** — `Response::stream` + `BodySink` (`BufferSink`, `ChunkedSink`, `RawSink` for HTTP/1.0); the driver pumps the producer after the head |
 | 3c | Timeouts | **done** — head, body, and idle deadlines (`Config`) |
-| 3d | Per-route body limits | open — `Payload::read_all(limit=)` gives the handler a cap, but the limit is not declared at registration |
+| 3d | Per-route body limits | **done** — `body_limit=` at registration; the driver rejects an oversized `Content-Length` before reading |
 | 3e | Streaming multipart | open — the buffered parser lands first; a streaming one needs boundary scanning across reads |
 
 ## Phase 4 — Production operations
@@ -128,7 +128,7 @@ protocol is small and the pool design gets exercised against something simple.
 | 7c | Bearer auth | **done** — fixed token or a verifier callback; the identity goes into the request extensions, authorization stays the application's policy |
 | 7d | Templates | **done** (minimal) — `template.Template` escapes every value; `Trusted` is the explicit unsafe path. Not a template language: MoonBit has no macros, so a run-time template language is a separate project |
 | 7e | Password hashing | open — argon2/scrypt would be a `util` addition; bcrypt exists in `moonbitlang/x`, which the no-third-party rule forbids, so it is a deliberate non-goal until the rule changes |
-| 7f | Server-side session store | open — needs `cache.Cache` wired into `middleware.session`; the cache package exists |
+| 7f | Server-side session store | **done** — `middleware.session_store` keeps an opaque id in the cookie and the payload in a `cache.Cache` (LRU or Redis) |
 - **OpenAPI.** Route metadata to an OpenAPI document, driven by the typed
   extractors from Phase 2.
 

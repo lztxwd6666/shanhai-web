@@ -202,7 +202,13 @@ pub async fn serve_connection(
     // connection, a buffered route gets the bytes. Reading first would defeat
     // the point of streaming.
     let probe = @web.Request::new(request, [])
-    let streaming = app.lookup(probe).is_streaming()
+    let matched = app.lookup(probe)
+    let streaming = matched.is_streaming()
+    // A route may declare a smaller (or larger) cap than the server default.
+    let body_cap = match matched.body_limit() {
+      Some(n) => n
+      None => default_body_limit
+    }
     // `Expect: 100-continue` means the client is waiting for permission before
     // sending the body: answer the interim response first, or the exchange
     // deadlocks. An unsupported expectation is a 417 without reading anything.
@@ -228,7 +234,7 @@ pub async fn serve_connection(
     } else {
       let body = @async.with_timeout(
         config.body_timeout_ms,
-        async fn() { read_request_body_with(request, framing, conn) },
+        async fn() { read_request_body_with(request, framing, conn, body_cap) },
         error=TimeoutSentinel,
       ) catch {
         TimeoutSentinel => {
@@ -258,10 +264,16 @@ async fn read_request_body_with(
   _request : @http.Request,
   framing : @http.Framing,
   conn : Connection,
+  cap : Int64,
 ) -> Bytes {
   match framing {
     @http.Framing::None => b""
-    @http.Framing::Length(n) => conn.read_body(n)
+    @http.Framing::Length(n) => {
+      if n > cap {
+        raise @http.BodyError::TooLarge(limit=cap, got=n)
+      }
+      conn.read_body(n)
+    }
     @http.Framing::Chunked => conn.read_chunked()
     @http.Framing::CloseDelimited =>
       raise @http.BodyError::ConflictingFraming(

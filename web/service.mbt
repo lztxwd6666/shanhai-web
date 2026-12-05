@@ -20,6 +20,9 @@ pub struct Service {
   /// route property, not a client-controlled header: a client cannot ask the
   /// server to stream.
   streaming : Bool
+  /// The buffered body cap for this route, in bytes. `None` uses the server
+  /// default.
+  body_limit : Int64?
 }
 
 ///|
@@ -27,8 +30,15 @@ pub fn Service::new(
   name : String,
   handler : Handler,
   streaming~ : Bool = false,
+  body_limit? : Int64,
 ) -> Service {
-  { name, handler, streaming, }
+  { name, handler, streaming, body_limit, }
+}
+
+///|
+/// The buffered body cap this service declares, if any.
+pub fn Service::body_limit(self : Service) -> Int64? {
+  self.body_limit
 }
 
 ///|

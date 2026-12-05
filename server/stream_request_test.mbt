@@ -149,3 +149,51 @@ async test "a streaming route enforces the caller's limit" {
   }
   assert_true(@utf8.decode_lossy(scripted.output.to_bytes()).contains("413"))
 }
+
+///|
+async test "a route body cap rejects an oversized body" {
+  let app = @web.App::new()
+  let app = app.route(
+    @http.Method::Post,
+    "/tiny",
+    _ => @web.Response::text("ok"),
+    body_limit=4L,
+  ) catch {
+    _ => fail("route")
+  }
+  let scripted = ScriptedTransport::new(
+    b"POST /tiny HTTP/1.1\r\nHost: a\r\nContent-Length: 11\r\n\r\nhello world",
+  )
+  let transport : &Transport = scripted
+  let conn = Connection::new(transport)
+  serve_connection(app, conn, Config::new()) catch {
+    _ => ()
+  }
+  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  assert_true(out.contains("400"), msg=out)
+  assert_false(out.contains("ok"))
+}
+
+///|
+async test "a body within the route cap is accepted" {
+  let app = @web.App::new()
+  let app = app.route(
+    @http.Method::Post,
+    "/tiny",
+    req => @web.Response::bytes(req.body()),
+    body_limit=64L,
+  ) catch {
+    _ => fail("route")
+  }
+  let scripted = ScriptedTransport::new(
+    b"POST /tiny HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello",
+  )
+  let transport : &Transport = scripted
+  let conn = Connection::new(transport)
+  serve_connection(app, conn, Config::new()) catch {
+    _ => ()
+  }
+  assert_true(
+    @utf8.decode_lossy(scripted.output.to_bytes()).has_suffix("hello"),
+  )
+}

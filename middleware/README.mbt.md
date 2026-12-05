@@ -7,7 +7,8 @@ The middleware a service needs on day one.
 | `logger` | one access log line, text or JSON (`LoggerConfig::json()`) |
 | `cors` | preflight, allow-origin, credentials, `Vary` |
 | `compress` | `Accept-Encoding` negotiation and gzip |
-| `session` | signed session cookies |
+| `session` | signed session cookies (state on the client) |
+| `session_store` | server-side sessions over any `cache.Cache` (state on the server) |
 | `security_headers` | CSP, HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` |
 | `csrf` | double-submit CSRF token |
 | `bearer` | bearer-token authentication into `req.extensions()` |
