@@ -131,6 +131,33 @@ async fn serve_file(
               .header("Accept-Ranges", "bytes")
               .header("Content-Length", data.length().to_string())
             return with_body(ranged, data)
+          } else if ranges.length() > 1 {
+            // Multiple ranges: answer `multipart/byteranges` (RFC 9110 §14.6)
+            // rather than silently downgrading to the whole file, which would
+            // waste the bandwidth the client asked to save.
+            let built = multipart_byteranges(path, ranges, size) catch {
+              _ => return @web.Response::text("read error").status(500)
+            }
+            let (body, boundary) = built
+            // Drop the file's own Content-Type first: `with_body` appends, and
+            // `Headers::get` returns the first match, so leaving it would make
+            // the response claim `text/plain`.
+            let ranged = response.status(206)
+            let ranged = @web.Response::wrap(
+              ranged
+              .inner()
+              .with_headers(
+                drop_headers(ranged.inner().headers(), ["content-type"]),
+              ),
+            )
+            let ranged = ranged
+              .header(
+                "Content-Type",
+                "multipart/byteranges; boundary=" + boundary,
+              )
+              .header("Accept-Ranges", "bytes")
+              .header("Content-Length", body.length().to_string())
+            return with_body(ranged, body)
           }
         None =>
           return @web.Response::new(416).header(
@@ -297,4 +324,108 @@ test "join path" {
   assert_eq(join_path("/srv/www", "a/b"), "/srv/www/a/b")
   assert_eq(join_path("/srv/www/", "a"), "/srv/www/a")
   assert_eq(join_path("/srv/www", ""), "/srv/www")
+}
+
+///|
+/// Build a `multipart/byteranges` body.
+///
+/// Each part carries its own `Content-Range`, and the boundary is a fixed token
+/// derived from the length: a random boundary would need the random source, and
+/// a boundary is only required to not appear in the payload, which is checked
+/// here.
+async fn multipart_byteranges(
+  path : String,
+  ranges : Array[ByteRange],
+  size : Int64,
+) -> (Bytes, String) {
+  let parts = []
+  for range in ranges {
+    let data = read_slice(path, range.start, range.end) catch {
+      _ => raise Failure("read failed")
+    }
+    parts.push((range, data))
+  }
+  let boundary = choose_boundary(parts)
+  let out = @buffer.Buffer()
+  for pair in parts {
+    let (range, data) = pair
+    out.write_string_utf8("--")
+    out.write_string_utf8(boundary)
+    out.write_string_utf8("\r\n")
+    out.write_string_utf8("Content-Type: application/octet-stream\r\n")
+    out.write_string_utf8("Content-Range: ")
+    out.write_string_utf8(content_range(range, size))
+    out.write_string_utf8("\r\n\r\n")
+    out.write_bytesview(data)
+    out.write_string_utf8("\r\n")
+  }
+  out.write_string_utf8("--")
+  out.write_string_utf8(boundary)
+  out.write_string_utf8("--\r\n")
+  (out.to_bytes(), boundary)
+}
+
+///|
+/// A boundary that does not occur in any part's payload.
+///
+/// Starts from a fixed token and appends a counter until it is unique, which for
+/// deterministic payloads keeps the output reproducible.
+fn choose_boundary(parts : Array[(ByteRange, Bytes)]) -> String {
+  let mut candidate = "shanhai-byteranges"
+  let mut n = 0
+  for ;; {
+    let needle = @utf8.encode(candidate)
+    let mut clashes = false
+    for pair in parts {
+      let (_, data) = pair
+      if find_bytes(data, needle) is Some(_) {
+        clashes = true
+      }
+    }
+    if !clashes {
+      return candidate
+    }
+    n = n + 1
+    candidate = "shanhai-byteranges-" + n.to_string()
+  }
+}
+
+///|
+fn find_bytes(haystack : Bytes, needle : BytesView) -> Int32? {
+  if needle.length() == 0 || haystack.length() < needle.length() {
+    return None
+  }
+  let mut i = 0
+  while i + needle.length() <= haystack.length() {
+    let mut j = 0
+    while j < needle.length() && haystack[i + j] == needle[j] {
+      j = j + 1
+    }
+    if j == needle.length() {
+      return Some(i)
+    }
+    i = i + 1
+  }
+  None
+}
+
+///|
+/// Remove named fields, keeping the rest in order.
+fn drop_headers(
+  headers : @http.Headers,
+  names : Array[String],
+) -> @http.Headers {
+  let kept = []
+  headers.each(fn(name, value) {
+    let mut drop = false
+    for n in names {
+      if @http.ascii_eq_ignore_case(name, n) {
+        drop = true
+      }
+    }
+    if !drop {
+      kept.push((name, value))
+    }
+  })
+  @http.Headers::from_array(kept)
 }

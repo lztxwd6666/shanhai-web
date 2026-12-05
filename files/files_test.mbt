@@ -218,3 +218,33 @@ async test "mount prefix is stripped" {
   )
   assert_eq(handler(req).inner().status().code, 200)
 }
+
+///|
+async test "multiple ranges produce multipart/byteranges" {
+  let dir = fixture_dir()
+  let handler = files(FilesConfig::new(dir))
+  let h = @http.Headers::new()
+  h.add("Range", "bytes=0-1,4-5")
+  let req = @web.Request::new(
+    @http.Request::new(
+      verb=Get,
+      target="/data.txt",
+      version=@http.Http11,
+      headers=h,
+      body=b"",
+    ),
+    [],
+  )
+  let res = handler(req)
+  assert_eq(res.inner().status().code, 206)
+  let ct = res.inner().headers().get("content-type").unwrap_or("")
+  assert_true(ct.has_prefix("multipart/byteranges"))
+  let body = @utf8.decode_lossy(res.inner().body().bytes_of())
+  // "0123456789": 0-1 is "01", 4-5 is "45".
+  assert_true(body.contains("Content-Range: bytes 0-1/10"))
+  assert_true(body.contains("Content-Range: bytes 4-5/10"))
+  assert_true(body.contains("\r\n\r\n01\r\n"))
+  assert_true(body.contains("\r\n\r\n45\r\n"))
+  // The final line is the closing boundary, `--<boundary>--`.
+  assert_true(body.contains("--\r\n"))
+}

@@ -13,6 +13,8 @@ pub fn boundary_of(StringView) -> String?
 
 pub fn civil_from_days(Int64) -> (Int32, Int32, Int32)
 
+pub fn continue_response() -> Bytes
+
 pub fn days_from_civil(Int64, Int64, Int64) -> Int64
 
 pub fn decode_chunked(BytesView, max_body~ : Int64) -> Chunked raise BodyError
@@ -28,6 +30,8 @@ pub fn encode_last_chunk(@buffer.Buffer) -> Unit
 pub fn encode_request_head(@buffer.Buffer, Method, StringView, Version, Headers) -> Unit
 
 pub fn encode_response(@buffer.Buffer, Response, Version, Method) -> Unit
+
+pub fn expect_of(Headers) -> Expect
 
 pub fn floor_div(Int64, Int64) -> Int64
 
@@ -146,6 +150,13 @@ pub(all) struct Cookie {
   same_site : String?
 }
 pub fn Cookie::to_set_cookie(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Expect {
+  None
+  Continue
+  Unsupported(String)
+}
 
 pub struct Form {
   fields : Array[(String, String)]

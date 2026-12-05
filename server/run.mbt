@@ -203,6 +203,20 @@ pub async fn serve_connection(
     // the point of streaming.
     let probe = @web.Request::new(request, [])
     let streaming = app.lookup(probe).is_streaming()
+    // `Expect: 100-continue` means the client is waiting for permission before
+    // sending the body: answer the interim response first, or the exchange
+    // deadlocks. An unsupported expectation is a 417 without reading anything.
+    match @http.expect_of(request.headers()) {
+      @http.Expect::Continue =>
+        conn.write_raw(@http.continue_response()) catch {
+          _ => return
+        }
+      @http.Expect::Unsupported(_) => {
+        write_simple(conn, 417, "expectation failed", version, verb)
+        return
+      }
+      @http.Expect::None => ()
+    }
     let framing = @http.framing_of(request.headers(), is_request=true) catch {
       _ => {
         write_simple(conn, 400, "bad request framing", version, verb)

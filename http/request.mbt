@@ -33,17 +33,53 @@ pub fn split_target(target : StringView) -> (String, String?) {
     Some(i) => target[:i]
     None => target
   }
-  match no_frag.find("?") {
+  // Absolute-form (`GET http://host/path HTTP/1.1`): a proxy and some clients
+  // send it. The authority is not part of the route path, so it is dropped;
+  // `Host` then comes from the request head as usual.
+  let absolute = strip_absolute_form(no_frag)
+  match absolute.find("?") {
     Some(i) => {
-      let path = no_frag[:i].to_owned()
-      let query = no_frag[i + 1:]
+      let path = absolute[:i].to_owned()
+      let query = absolute[i + 1:]
       if query.length() == 0 {
         (path, None)
       } else {
         (path, Some(query.to_owned()))
       }
     }
-    None => (no_frag.to_owned(), None)
+    None => (absolute.to_owned(), None)
+  }
+}
+
+///|
+/// Drop `scheme://authority` from an absolute-form target.
+///
+/// Returns the target unchanged when it is already origin-form (`/path`), and
+/// returns `/` for `*` (asterisk-form), which only `OPTIONS` may use. CONNECT's
+/// authority-form (`host:port`) is left as-is; the server handles it before
+/// routing.
+fn strip_absolute_form(target : StringView) -> StringView {
+  if target.length() == 0 {
+    return target
+  }
+  if target == "*" {
+    return "/"
+  }
+  if !(target.has_prefix("http://") ||
+    target.has_prefix("https://") ||
+    target.has_prefix("HTTP://") ||
+    target.has_prefix("HTTPS://")) {
+    return target
+  }
+  let scheme_end = match target.find("://") {
+    Some(i) => i
+    None => return target
+  }
+  let after = target[scheme_end + 3:]
+  // The authority runs to the next `/`; no `/` means the path is `/`.
+  match after.find("/") {
+    Some(i) => after[i:]
+    None => "/"
   }
 }
 

@@ -202,6 +202,15 @@ pub async fn Connection::read_chunked(self : Connection) -> Bytes {
 }
 
 ///|
+/// Write raw bytes to the peer, outside the response framing.
+///
+/// Used for an interim `100 Continue`, which is not a response with a body and
+/// therefore does not go through `write_response`.
+pub async fn Connection::write_raw(self : Connection, data : Bytes) -> Unit {
+  self.transport.write_all(data)
+}
+
+///|
 /// Write a response head and body.
 ///
 /// A streaming response carries its producer on the `web.Response`, so the

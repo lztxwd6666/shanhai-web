@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### `http`
 
+- `Expect` header parsing; `100 Continue` is answered before the body is read.
+- Absolute-form and asterisk-form request targets resolve to the right path.
+- `multipart/byteranges` for a multi-range static request.
 - `Cookie` / `Set-Cookie` codec: request-header parsing, attribute parsing, and
   serialization. Sessions use it instead of hand-built strings.
 - `Form::parse` for `application/x-www-form-urlencoded`.

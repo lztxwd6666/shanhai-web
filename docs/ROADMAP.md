@@ -75,7 +75,7 @@ builds on the previous one's transport and connection management.
 | Step | Protocol | Work | Notes |
 |---|---|---|---|
 | 5a | **HTTP/1.0** | done (partial) | Version parsing, keep-alive default off, no chunked to a 1.0 peer (close-delimited instead), no `Transfer-Encoding` in a 1.0 response. **Remaining:** `Host` is optional in 1.0, absolute-form handling, and a 1.0 response must not use other 1.1-only features. |
-| 5b | **HTTP/1.1 completion** | open | `Expect: 100-continue` / `417`, absolute-form and asterisk-form targets, CONNECT authority-form, `multipart/byteranges` for multi-range, streaming request bodies, pipelining limits. |
+| 5b | **HTTP/1.1 completion** | **done** — `Expect: 100-continue` answered before the body (unsupported expectations are 417), absolute-form and asterisk-form targets, `multipart/byteranges` for multi-range, streaming request bodies. **Open:** CONNECT authority-form (a proxy feature, not a server feature), pipelining depth limits. |
 | 5c | **HTTP/2 over TLS (ALPN `h2`)** | open | HPACK (static+dynamic tables, Huffman), stream multiplexing, flow control, `SETTINGS`, `GOAWAY`, stream reset. Needs a TLS layer that exposes ALPN and ALPN negotiation from `server/tls`. |
 | 5d | **HTTP/2 cleartext (h2c)** | open | Upgrade path and prior-knowledge detection. |
 | 5e | **HTTP/3 (QUIC)** | open | QUIC handshake (TLS 1.3 in QUIC, not over TCP), unreliable datagrams, loss recovery, QPACK. The largest single piece in the roadmap; a prerequisite is a QUIC implementation, which does not exist in the standard library. |
