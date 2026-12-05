@@ -146,8 +146,7 @@ static void set_msg(const char *m) {
 }
 
 #define LOAD(field, name) do { p_##field = dlsym(lib, name); \
-  if (!p_##field) { fprintf(stderr, "[quic] missing symbol: %s\n", name); \
-    set_msg("missing " name); return SH_ABI_FAIL; } } while (0)
+  if (!p_##field) { set_msg("missing " name); return SH_ABI_FAIL; } } while (0)
 
 
 static int load_lib(void) {
