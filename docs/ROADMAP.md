@@ -48,14 +48,13 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 
 ## Phase 3 — Streaming and backpressure
 
-- **Streaming request bodies.** Expose the connection reader to handlers instead
-  of buffering every body, with a `Payload` type implementing the async reader
-  contract.
-- **Streaming responses.** `Response::stream(async (&BodySink) -> Unit)` wired
-  into the driver with chunked encoding; SSE uses it directly.
-- **Multipart streaming** on top of the streaming body.
-- **Timeouts.** Per-request deadlines, idle keep-alive timeouts, and
-  slow-loris protection with configurable limits.
+| Step | Deliverable | State |
+|---|---|---|
+| 3a | Streaming request bodies | **done** — `Payload` (`web/payload.mbt`), `Request::body_stream`, `Connection::stream_body`. A route opts in with `streaming=true` at registration; the driver hands the payload instead of buffering |
+| 3b | Streaming responses | **done** — `Response::stream` + `BodySink` (`BufferSink`, `ChunkedSink`, `RawSink` for HTTP/1.0); the driver pumps the producer after the head |
+| 3c | Timeouts | **done** — head, body, and idle deadlines (`Config`) |
+| 3d | Per-route body limits | open — `Payload::read_all(limit=)` gives the handler a cap, but the limit is not declared at registration |
+| 3e | Streaming multipart | open — the buffered parser lands first; a streaming one needs boundary scanning across reads |
 
 ## Phase 4 — Production operations
 

@@ -82,6 +82,7 @@ pub fn Connection::new(&Transport) -> Self
 pub async fn Connection::read_body(Self, Int64) -> Bytes
 pub async fn Connection::read_chunked(Self) -> Bytes
 pub async fn Connection::read_head(Self, limits? : @http.Limits) -> HeadOutcome
+pub fn Connection::stream_body(Self, @http.Framing) -> @web.Payload
 pub async fn Connection::write_response(Self, @web.Response, @http.Version, @http.Method) -> Unit
 
 pub(all) enum HeadOutcome {

@@ -274,6 +274,27 @@ dropped before it reaches the client.
 
 ---
 
+### Streaming bodies
+
+A route that must not buffer (an upload, a proxy) declares it at registration:
+
+```moonbit
+let app = app.route(@http.Method::Post, "/upload", req => {
+  let payload = match req.body_stream() {
+    Some(p) => p
+    None => raise @web.HttpError::Internal("route is not streaming")
+  }
+  let body = payload.read_all(limit=8L * 1024L * 1024L)
+  @web.Response::text("got " + body.length().to_string() + " bytes")
+}, streaming=true) catch { _ => return }
+```
+
+The driver decides before reading the body, so a streaming route never pays for
+a buffered copy. The cap belongs to the handler (`read_all(limit=...)`), which
+is also what lets it stream straight to a file or another socket.
+
+Streaming a *response* is `Response::stream`, which the SSE package builds on.
+
 ### Introspection
 
 `App::routes()` returns every registered method, pattern, and guard count — what

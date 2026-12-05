@@ -180,38 +180,39 @@ pub async fn serve_connection(
       HeadOutcome::Closed => return
       HeadOutcome::Ready(r) => r
     }
-    let body = @async.with_timeout(
-      config.body_timeout_ms,
-      async fn() { read_request_body(conn, request) },
-      error=TimeoutSentinel,
-    ) catch {
-      TimeoutSentinel => {
-        write_simple(
-          conn,
-          408,
-          "request timeout",
-          request.version(),
-          request.verb(),
-        )
-        return
-      }
-      _ => {
-        write_simple(
-          conn,
-          400,
-          "bad request body",
-          request.version(),
-          request.verb(),
-        )
-        return
-      }
-    }
     let verb = request.verb()
     let version = request.version()
     let keep_alive = !request.wants_close()
-    // Attach the buffered body; the head itself carries path and query.
-    let req = request.with_body(body)
-    let web_req = @web.Request::new(req, [])
+    // Decide the route *before* touching the body: a streaming route gets the
+    // connection, a buffered route gets the bytes. Reading first would defeat
+    // the point of streaming.
+    let probe = @web.Request::new(request, [])
+    let streaming = app.lookup(probe).is_streaming()
+    let framing = @http.framing_of(request.headers(), is_request=true) catch {
+      _ => {
+        write_simple(conn, 400, "bad request framing", version, verb)
+        return
+      }
+    }
+    let web_req = if streaming {
+      @web.Request::new(request, []).with_payload(conn.stream_body(framing))
+    } else {
+      let body = @async.with_timeout(
+        config.body_timeout_ms,
+        async fn() { read_request_body_with(request, framing, conn) },
+        error=TimeoutSentinel,
+      ) catch {
+        TimeoutSentinel => {
+          write_simple(conn, 408, "request timeout", version, verb)
+          return
+        }
+        _ => {
+          write_simple(conn, 400, "bad request body", version, verb)
+          return
+        }
+      }
+      @web.Request::new(request.with_body(body), [])
+    }
     let response = app.handle(web_req)
     conn.write_response(response, version, verb) catch {
       _ => return
@@ -223,11 +224,12 @@ pub async fn serve_connection(
 }
 
 ///|
-/// Read and buffer the request body according to its framing.
-async fn read_request_body(conn : Connection, request : @http.Request) -> Bytes {
-  let framing = @http.framing_of(request.headers(), is_request=true) catch {
-    _ => raise @http.BodyError::ConflictingFraming("invalid framing")
-  }
+/// Read the body once the framing is already known.
+async fn read_request_body_with(
+  _request : @http.Request,
+  framing : @http.Framing,
+  conn : Connection,
+) -> Bytes {
   match framing {
     @http.Framing::None => b""
     @http.Framing::Length(n) => conn.read_body(n)

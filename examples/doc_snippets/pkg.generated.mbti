@@ -35,6 +35,8 @@ pub fn static_files(@web.App) -> @web.App
 
 pub fn streaming() -> @web.Response
 
+pub fn streaming_body(@web.App) -> @web.App
+
 pub async fn tls_start(@web.App) -> Unit
 
 pub fn websocket(@web.Request) -> @web.Response

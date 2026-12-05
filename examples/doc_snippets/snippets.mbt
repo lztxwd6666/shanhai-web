@@ -82,6 +82,27 @@ pub fn body_decoders(req : @web.Request) -> Unit raise {
 }
 
 ///|
+/// README: streaming request body.
+pub fn streaming_body(app : @web.App) -> @web.App {
+  let app = app.try_route(
+    @http.Method::Post,
+    "/upload",
+    req => {
+      let payload = match req.body_stream() {
+        Some(p) => p
+        None => raise @web.HttpError::Internal("route is not streaming")
+      }
+      let body = payload.read_all(limit=8L * 1024L * 1024L) catch {
+        _ => return @web.Response::text("too large").status(413)
+      }
+      @web.Response::text("got " + body.length().to_string() + " bytes")
+    },
+    streaming=true,
+  )
+  app
+}
+
+///|
 /// README: route introspection.
 pub fn introspection(app : @web.App) -> Array[String] {
   let out = []

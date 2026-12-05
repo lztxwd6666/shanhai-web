@@ -150,6 +150,39 @@ pub async fn Connection::read_body(self : Connection, n : Int64) -> Bytes {
 }
 
 ///|
+/// The body as an incremental reader over the connection.
+///
+/// Unlike `read_body`, this does not buffer: each call returns the next slice
+/// the transport already holds. The handler caps the total with
+/// `Payload::read_all(limit=...)`; a handler that streams to a file or another
+/// socket applies its own backpressure.
+pub fn Connection::stream_body(
+  self : Connection,
+  framing : @http.Framing,
+) -> @web.Payload {
+  let read = async fn(max_len : Int32) {
+    if self.available().length() == 0 {
+      if !self.fill() {
+        return None
+      }
+    }
+    let data = self.available()
+    let take = min_i32(data.length(), max_len)
+    let out = data[:take].to_owned()
+    self.consume(take)
+    Some(out)
+  }
+  let remaining = match framing {
+    @http.Framing::Length(n) => Some(n)
+    // A request with no body is already exhausted; reporting that up front lets
+    // a handler skip the read without touching the transport.
+    @http.Framing::None => Some(0L)
+    _ => None
+  }
+  @web.Payload::new(read~, remaining~)
+}
+
+///|
 /// Read a chunked body, decoding as data arrives.
 pub async fn Connection::read_chunked(self : Connection) -> Bytes {
   let out = @buffer.Buffer()
@@ -203,8 +236,12 @@ pub async fn Connection::write_response(
     buf.write_string_utf8("Transfer-Encoding: chunked\r\n")
   }
   buf.write_string_utf8("\r\n")
-  if write_body && inner.body() is @http.Body::Bytes(b) {
-    buf.write_bytesview(b)
+  if write_body {
+    // `is` does not bind its pattern variables; a `match` does.
+    match inner.body() {
+      @http.Body::Bytes(b) => buf.write_bytesview(b)
+      @http.Body::Empty => ()
+    }
   }
   self.transport.write_all(buf.to_bytes())
   if !write_body {

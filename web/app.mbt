@@ -6,6 +6,8 @@ pub struct Route {
   service : Service
   /// Extra predicates that must accept before the route is eligible.
   guards : Array[&Guard]
+  /// Whether the handler reads its body incrementally.
+  streaming : Bool
 }
 
 ///|
@@ -15,7 +17,7 @@ pub fn Route::new(
   service : Service,
   guards~ : Array[&Guard] = [],
 ) -> Route {
-  { verb, pattern, service, guards, }
+  { verb, pattern, service, guards, streaming: service.is_streaming(), }
 }
 
 ///|
@@ -68,14 +70,19 @@ pub fn App::route(
   pattern : String,
   handler : Handler,
   guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
 ) -> App raise {
-  ///|
   let compiled = @router.Pattern::compile(pattern) catch {
     _ => raise HttpError::Internal("invalid route pattern: \{pattern}")
   }
   let routes = self.routes.copy()
   routes.push(
-    Route::new(verb, compiled, Service::new(pattern, handler), guards~),
+    Route::new(
+      verb,
+      compiled,
+      Service::new(pattern, handler, streaming~),
+      guards~,
+    ),
   )
   {
     routes,
@@ -98,6 +105,7 @@ pub fn App::try_route(
   pattern : String,
   handler : Handler,
   guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
 ) -> App {
   let compiled : @router.Pattern? = Some(@router.Pattern::compile(pattern)) catch {
     _ => None
@@ -106,7 +114,12 @@ pub fn App::try_route(
     Some(pattern_ok) => {
       let routes = self.routes.copy()
       routes.push(
-        Route::new(verb, pattern_ok, Service::new(pattern, handler), guards~),
+        Route::new(
+          verb,
+          pattern_ok,
+          Service::new(pattern, handler, streaming~),
+          guards~,
+        ),
       )
       {
         routes,
@@ -154,8 +167,9 @@ pub fn App::get(
   pattern : String,
   handler : Handler,
   guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
 ) -> App raise {
-  self.route(Get, pattern, handler, guards~)
+  self.route(Get, pattern, handler, guards~, streaming~)
 }
 
 ///|
@@ -164,8 +178,9 @@ pub fn App::post(
   pattern : String,
   handler : Handler,
   guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
 ) -> App raise {
-  self.route(Post, pattern, handler, guards~)
+  self.route(Post, pattern, handler, guards~, streaming~)
 }
 
 ///|
@@ -174,8 +189,9 @@ pub fn App::put(
   pattern : String,
   handler : Handler,
   guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
 ) -> App raise {
-  self.route(Put, pattern, handler, guards~)
+  self.route(Put, pattern, handler, guards~, streaming~)
 }
 
 ///|
@@ -193,8 +209,9 @@ pub fn App::patch(
   pattern : String,
   handler : Handler,
   guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
 ) -> App raise {
-  self.route(Patch, pattern, handler, guards~)
+  self.route(Patch, pattern, handler, guards~, streaming~)
 }
 
 ///|
@@ -288,26 +305,27 @@ pub(all) enum Resolved {
 }
 
 ///|
+/// Whether the service a lookup found reads its body incrementally.
+pub fn Resolved::is_streaming(self : Resolved) -> Bool {
+  match self {
+    Found(service, _) => service.is_streaming()
+    _ => false
+  }
+}
+
+///|
 /// Dispatch one request through the middleware stack and route table.
 ///
 /// The layer chain is built from the inside out so the first `wrap` call is the
 /// outermost, matching actix-web's `App::wrap` semantics.
 pub async fn App::handle(self : App, req : Request) -> Response {
   let verb = req.verb()
-  // An explicit HEAD route wins; otherwise HEAD falls back to GET
-  // (RFC 9110 §9.3.2). The server drops the body either way.
-  let resolved = match verb {
-    @http.Method::Head =>
-      match self.resolve(req, @http.Method::Head) {
-        Resolved::NotFound | Resolved::MethodNotAllowed(_) =>
-          self.resolve(req, @http.Method::Get)
-        found => found
-      }
-    v => self.resolve(req, v)
-  }
-  match resolved {
+  match self.lookup(req) {
     Resolved::Found(service, params) => {
-      let req = Request::new(req.inner(), params)
+      // Attach the captures to *this* request rather than building a new one:
+      // a fresh `Request::new` would drop the streamed payload the server
+      // supplied and the extensions middleware already populated.
+      let req = req.with_params(params)
       let response = run_layer(self.layers, 0, service, req)
       // An automatic OPTIONS answer needs no handler body.
       if verb is @http.Method::Options {
@@ -334,6 +352,25 @@ pub async fn App::handle(self : App, req : Request) -> Response {
         Some(fallback) => fallback.call_or_error(req)
         None => Response::text("not found").status(404)
       }
+  }
+}
+
+///|
+/// Resolve a request to the route that should answer it.
+///
+/// Separate from `handle` because the driver needs the decision *before* it
+/// reads the body: a route that streams its input must not be handed a buffered
+/// body first. An explicit HEAD route wins, otherwise HEAD falls back to GET
+/// (RFC 9110 §9.3.2).
+pub fn App::lookup(self : App, req : Request) -> Resolved {
+  match req.verb() {
+    @http.Method::Head =>
+      match self.resolve(req, @http.Method::Head) {
+        Resolved::NotFound | Resolved::MethodNotAllowed(_) =>
+          self.resolve(req, @http.Method::Get)
+        found => found
+      }
+    v => self.resolve(req, v)
   }
 }
 

@@ -13,11 +13,28 @@ pub type Handler = async (Request) -> Response
 pub struct Service {
   name : String
   handler : Handler
+  /// Whether this route reads its body incrementally.
+  ///
+  /// A route that uploads or proxies declares it at registration; the driver
+  /// hands the connection's payload instead of buffering the body. It is a
+  /// route property, not a client-controlled header: a client cannot ask the
+  /// server to stream.
+  streaming : Bool
 }
 
 ///|
-pub fn Service::new(name : String, handler : Handler) -> Service {
-  { name, handler, }
+pub fn Service::new(
+  name : String,
+  handler : Handler,
+  streaming~ : Bool = false,
+) -> Service {
+  { name, handler, streaming, }
+}
+
+///|
+/// Whether the service reads its body incrementally.
+pub fn Service::is_streaming(self : Service) -> Bool {
+  self.streaming
 }
 
 ///|

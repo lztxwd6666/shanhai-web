@@ -8,6 +8,9 @@ pub struct Request {
   params : Array[(String, String)]
   /// Request-scoped extensions populated by middleware.
   extensions : @util.Extensions
+  /// A streamed body, when the server chose not to buffer it. `None` means the
+  /// bytes are already in `inner.body()`.
+  payload : Payload?
 }
 
 ///|
@@ -16,7 +19,31 @@ pub fn Request::new(
   inner : @http.Request,
   params : Array[(String, String)],
 ) -> Request {
-  { inner, params, extensions: @util.Extensions::new(), }
+  { inner, params, extensions: @util.Extensions::new(), payload: None, }
+}
+
+///|
+/// Attach the route captures, keeping the payload and extensions.
+pub fn Request::with_params(
+  self : Request,
+  params : Array[(String, String)],
+) -> Request {
+  { ..self, params, }
+}
+
+///|
+/// Attach a streamed body. The server calls this instead of buffering.
+pub fn Request::with_payload(self : Request, payload : Payload) -> Request {
+  { ..self, payload: Some(payload), }
+}
+
+///|
+/// The body as a stream, when the server supplied one.
+///
+/// A handler that needs the whole body should keep using `body()`; this is for
+/// uploads and proxies where buffering is the wrong answer.
+pub fn Request::body_stream(self : Request) -> Payload? {
+  self.payload
 }
 
 ///|

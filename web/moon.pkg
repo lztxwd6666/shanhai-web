@@ -3,6 +3,7 @@ warnings = "-unused_constructor-unused_type_declaration-test_unqualified_package
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/buffer",
+  "moonbitlang/core/ref",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",

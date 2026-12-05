@@ -19,8 +19,17 @@ All notable changes to Shanhai are recorded here. The format follows
   over a limit).
 - `App::routes()` and `App::route_count()` for introspection.
 
+### `web`
+
+- `Payload` (`req.body_stream()`): incremental body reader with a caller-owned
+  limit. Routes opt in with `streaming=true`; the driver then hands the payload
+  instead of buffering.
+- `App::lookup` and `Resolved::is_streaming` split route resolution from
+  dispatch so the driver can decide before reading the body.
+
 ### `server`
 
+- `Connection::stream_body` exposes the connection as a `Payload`.
 - Idle keep-alive timeout (`Config::idle_timeout_ms`); an idle connection is
   closed quietly, a stalled request still gets 408.
 - Graceful shutdown: in-flight requests are shielded from cancellation.
@@ -31,6 +40,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- A non-empty response body was never written to the wire: the write path used
+  `is Body::Bytes(b)`, and `is` does not bind its pattern variable. It is a
+  `match` now.
+- `App::handle` rebuilt the request when attaching route params, dropping the
+  streamed payload and the extensions middleware had populated.
 - Response splitting: outbound header names and values are validated; a CRLF in
   either is dropped, not written.
 - Duplicate `Content-Length` with differing values is rejected (CL.CL desync).

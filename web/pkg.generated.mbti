@@ -44,18 +44,19 @@ pub struct App {
 pub fn App::check(Self) -> Unit raise
 pub fn App::delete(Self, String, async (Request) -> Response) -> Self raise
 pub fn App::fallback(Self, Service) -> Self
-pub fn App::get(Self, String, async (Request) -> Response, guards? : Array[&Guard]) -> Self raise
+pub fn App::get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool) -> Self raise
 pub async fn App::handle(Self, Request) -> Response
 pub fn App::invalid_patterns(Self) -> Array[String]
+pub fn App::lookup(Self, Request) -> Resolved
 pub fn App::new() -> Self
-pub fn App::patch(Self, String, async (Request) -> Response, guards? : Array[&Guard]) -> Self raise
-pub fn App::post(Self, String, async (Request) -> Response, guards? : Array[&Guard]) -> Self raise
-pub fn App::put(Self, String, async (Request) -> Response, guards? : Array[&Guard]) -> Self raise
+pub fn App::patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool) -> Self raise
+pub fn App::post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool) -> Self raise
+pub fn App::put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool) -> Self raise
 pub fn App::resolve(Self, Request, @http.Method) -> Resolved
-pub fn App::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard]) -> Self raise
+pub fn App::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool) -> Self raise
 pub fn App::route_count(Self) -> Int32
 pub fn App::routes(Self) -> Array[RouteInfo]
-pub fn App::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard]) -> Self
+pub fn App::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool) -> Self
 pub fn App::wrap(Self, Layer) -> Self
 
 pub(all) struct Body(Bytes)
@@ -101,12 +102,23 @@ pub fn Layer::new(String, async (Request, Service) -> Response) -> Self
 pub(all) struct MethodGuard(@http.Method)
 pub impl Guard for MethodGuard
 
+pub struct Payload {
+  read : async (Int32) -> Bytes?
+  mut remaining : Int64?
+}
+pub fn Payload::is_exhausted(Self) -> Bool
+pub fn Payload::new(read~ : async (Int32) -> Bytes?, remaining? : Int64?) -> Self
+pub async fn Payload::read(Self, max_len? : Int32) -> Bytes?
+pub async fn Payload::read_all(Self, limit~ : Int64) -> Bytes
+
 pub struct Request {
   inner : @http.Request
   params : Array[(String, String)]
   extensions : @util.Extensions
+  payload : Payload?
 }
 pub fn Request::body(Self) -> Bytes
+pub fn Request::body_stream(Self) -> Payload?
 pub fn Request::extensions(Self) -> @util.Extensions
 pub fn Request::form(Self) -> @http.Form raise
 pub fn Request::header(Self, StringView) -> String?
@@ -124,12 +136,15 @@ pub fn Request::query_or(Self, StringView, String) -> String
 pub fn Request::query_string(Self) -> String?
 pub fn Request::require_header(Self, StringView) -> String raise
 pub fn Request::verb(Self) -> @http.Method
+pub fn Request::with_params(Self, Array[(String, String)]) -> Self
+pub fn Request::with_payload(Self, Payload) -> Self
 
 pub(all) enum Resolved {
   Found(Service, Array[(String, String)])
   MethodNotAllowed(Array[String])
   NotFound
 }
+pub fn Resolved::is_streaming(Self) -> Bool
 
 pub struct Response {
   inner : @http.Response
@@ -162,6 +177,7 @@ pub struct Route {
   pattern : @router.Pattern
   service : Service
   guards : Array[&Guard]
+  streaming : Bool
 }
 pub fn Route::new(@http.Method, @router.Pattern, Service, guards? : Array[&Guard]) -> Self
 
@@ -175,11 +191,13 @@ pub(all) struct RouteInfo {
 pub struct Service {
   name : String
   handler : async (Request) -> Response
+  streaming : Bool
 }
 pub async fn Service::call(Self, Request) -> Response
 pub async fn Service::call_or_error(Self, Request) -> Response
+pub fn Service::is_streaming(Self) -> Bool
 pub fn Service::name(Self) -> String
-pub fn Service::new(String, async (Request) -> Response) -> Self
+pub fn Service::new(String, async (Request) -> Response, streaming? : Bool) -> Self
 
 // Type aliases
 pub type Handler = async (Request) -> Response
