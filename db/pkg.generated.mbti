@@ -24,6 +24,13 @@ pub(all) suberror DbError {
 pub fn DbError::to_string(Self) -> String
 pub impl Show for DbError
 
+#derive(@debug.Debug)
+pub(all) suberror PoolError {
+  Open(String)
+  Exhausted
+  Closed
+}
+
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub(all) enum ColumnKind {
@@ -47,6 +54,17 @@ pub fn Conn::memory() -> Self raise DbError
 pub fn Conn::open(path~ : String, busy_ms? : Int32) -> Self raise DbError
 pub fn Conn::prepare(Self, String) -> Statement raise DbError
 pub fn[T] Conn::transaction(Self, (Self) -> T raise) -> T raise
+
+pub struct Pool {
+  path : String
+  max_size : Int32
+  idle : Array[Conn]
+}
+pub fn Pool::acquire(Self) -> Conn raise PoolError
+pub fn Pool::close(Self) -> Unit
+pub fn Pool::new(path~ : String, max_size? : Int32) -> Self
+pub fn Pool::release(Self, Conn) -> Unit
+pub fn Pool::run(Self, (Conn) -> Unit raise) -> Unit raise
 
 pub struct Statement {
   mut handle : Int64

@@ -108,8 +108,8 @@ Status: **SQLite ships now** (`db/`); the rest is designed in
 |---|---|---|
 | 6a | `db` SQLite driver | done — prepared statements, `Value`, transactions |
 | 6b | `db.Pool` + typed row decoding | pool policy lives at app level; decoding into user types needs a derive story |
-| 6c | `redis` RESP client + `redis.Pool` | pure MoonBit over the async socket; no hiredis |
-| 6d | `cache.Cache` trait + LRU backend + Redis backend | in-process cache first, shared cache second |
+| 6c | `redis` RESP client | **done** — pure MoonBit RESP over the async socket, typed commands, integration tests against a real server. `redis.Pool` is open |
+| 6d | `cache.Cache` trait + LRU + Redis backends | **done** — bounded LRU, versioned-key Redis backend, `get_or_load` |
 | 6e | PostgreSQL wire protocol | no libpq on the target host; startup + MD5 + simple query first |
 | 6f | Postgres SCRAM-SHA-256, type OIDs, TLS | SCRAM needs HMAC-SHA256 + PBKDF2, built on `util` |
 | 6g | MySQL/MariaDB `dlopen` binding | `libmariadb.so.3` is the target; prepared-statement API |
