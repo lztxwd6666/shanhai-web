@@ -61,8 +61,10 @@ pub async fn run_h3(
     // The client's destination connection id is the first 8 bytes after a QUIC
     // long-header byte; keying on it lets a retransmitted Initial reach the same
     // connection. A short packet (no room for an id) is keyed by peer address.
+    // A connection id is binary; hex is an exact key, while decoding it as
+    // text could map two different ids to the same replacement-character string.
     let key = if packet.length() >= 9 {
-      @utf8.decode_lossy(packet[1:9])
+      @util.hex(packet[1:9])
     } else {
       peer_host + ":" + peer_port.to_string()
     }

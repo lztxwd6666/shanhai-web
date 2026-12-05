@@ -1,0 +1,42 @@
+///|
+/// HTTP/3 over QUIC, served on the same certificates as `examples/https`.
+///
+/// `run_h3` needs libquiche at run time (`SHANHAI_QUICHE_LIB` points at a built
+/// `libquiche.so`). Without it the process exits with a clear error rather than
+/// silently serving only HTTP/1.x.
+async fn main {
+  let app = @web.App::new()
+  let app = app.get("/", _req => @web.Response::text("hello over h3")) catch {
+    err => {
+      eprintln("route registration failed: \{err}")
+      return
+    }
+  }
+  let app = app.get("/users/{id}", req => {
+    @web.Response::json({
+      "id": req.param("id").unwrap_or(""),
+      "greeting": "welcome over QUIC",
+    })
+  }) catch {
+    err => {
+      eprintln("route registration failed: \{err}")
+      return
+    }
+  }
+  let config = @server.Config::from_env(
+    base=@server.Config::new(host="127.0.0.1", port=8085),
+  ) catch {
+    err => {
+      eprintln("bad configuration: \{err.to_string()}")
+      return
+    }
+  }
+  @server.run_h3(
+    app,
+    "server/tls/test_fixtures/cert.pem",
+    "server/tls/test_fixtures/key.pem",
+    config~,
+  ) catch {
+    err => eprintln("server error: \{err}")
+  }
+}
