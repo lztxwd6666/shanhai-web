@@ -20,6 +20,28 @@ pub fn Http2Conn::send_response(
   headers : Array[Field],
   body : Bytes,
 ) -> Bytes {
+  encode_response(
+    stream_id,
+    status,
+    headers,
+    body,
+    max_frame_size=self.max_frame_size,
+  )
+}
+
+///|
+/// Encode a response without a connection object.
+///
+/// The multiplexed driver dispatches each stream to its own task, and only that
+/// task's frames are written under the connection lock. The encoder therefore
+/// must not touch connection state; the frame size is passed in.
+pub fn encode_response(
+  stream_id : Int32,
+  status : Int32,
+  headers : Array[Field],
+  body : Bytes,
+  max_frame_size~ : Int32,
+) -> Bytes {
   let out = @buffer.Buffer()
   let has_body = body.length() > 0
   let block = [Field::{ name: ":status", value: status.to_string(), }]
@@ -51,7 +73,7 @@ pub fn Http2Conn::send_response(
   }
   let mut offset = 0
   while offset < body.length() {
-    let chunk = min_i32(body.length() - offset, self.max_frame_size)
+    let chunk = min_i32(body.length() - offset, max_frame_size)
     let last = offset + chunk == body.length()
     let data_flags = if last { flag_end_stream() } else { 0 }
     encode_frame(

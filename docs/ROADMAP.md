@@ -65,7 +65,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 4c | Structured logging | **done** — `LoggerConfig::json()` emits one JSON object per request with method, path, status, duration, bytes, request id |
 | 4d | Metrics expansion | **done** — latency histogram (`shanhai_request_duration_ms`) with fixed 1 ms–5 s buckets and cumulative `_bucket`/`_sum`/`_count` rendering |
 | 4e | Configuration | **done** — `Config::from_env`: `SHANHAI_HOST`, `SHANHAI_PORT`, `SHANHAI_MAX_CONNECTIONS`, the three timeouts, and `SHANHAI_REUSE_PORT` |
-| 4f | OpenTelemetry export | **deferred by design** — `observe.Registry` is plain data (`render_prometheus` reads it), so an OTLP exporter is a package over that data, not a framework change. Shipping one now would add an HTTP/gRPC client dependency for a format whose wire schema changes; the data model is the stable seam |
+| 4f | OpenTelemetry export | **done** — `observe.encode_otlp` / `observe.export_metrics`: OTLP/HTTP JSON for sums, gauges, and explicit-bounds histograms, with 64-bit fields encoded as JSON strings and a resource carrying `service.name`. Validated end to end against an HTTP collector stub in `scripts/load/otlp_check.py` |
 
 ## Phase 5 — Protocol breadth: HTTP/1.0 through HTTP/3
 
@@ -115,14 +115,11 @@ code cannot back.
   concurrent streams, so the "one request at a time per connection" loop in
   `server/conn.mbt` is 1.x-specific. HTTP/2 adds a multiplexed driver beside it,
   not a branch inside it — done: `server/h2.mbt`.
-- **HTTP/2's remaining limit is dispatch, not protocol.** `server/h2.mbt` handles
-  one request at a time per connection: it accepts interleaved frames, enforces
-  flow control and concurrency limits, and buffers later streams, but a response
-  completes before the next stream is dispatched. True concurrent dispatch needs
-  `App` to run handlers concurrently, which is a framework-wide change (and a
-  second execution model) rather than a protocol one. Browsers multiplex across
-  many connections anyway, so this is a throughput refinement, not a
-  correctness gap; it is tracked as 5c-deferred.
+- **HTTP/2 dispatch is concurrent.** `server/h2.mbt` dispatches each stream to
+  its own task; the reader keeps protocol state serial, and each task writes its
+  frame sequence under a connection mutex. Verified by
+  `scripts/load/h2_concurrency.py`: a fast stream completes before an earlier
+  slow one on the same connection.
 - **HTTP/3 needs a UDP transport and TLS-in-QUIC.** `server/tls` is a
   TCP-oriented OpenSSL binding; QUIC needs its own handshake and record layer,
   which is why it is last.

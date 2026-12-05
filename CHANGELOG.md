@@ -44,6 +44,15 @@ All notable changes to Shanhai are recorded here. The format follows
   errored mid-command.
 - HTTP/1.0 verified: no `Host` required, no chunked framing to a 1.0 peer.
 
+### OpenTelemetry and HTTP/2 concurrency (Phase 4f)
+
+- `observe`: OTLP/HTTP JSON export (`encode_otlp`, `export_metrics`) for
+  counters, gauges, and histograms, with 64-bit fields as strings and a
+  `service.name` resource. Validated against an HTTP collector stub.
+- `server/h2`: each HTTP/2 stream now dispatches to its own task, so a slow
+  handler does not delay another stream's response; frame writes are serialized
+  under a connection mutex. Verified by `scripts/load/h2_concurrency.py`.
+
 ### HTTP client (Phase 5g)
 
 - New `client` package: `Url::parse`, `Request`/`Response`, and a `Client` with

@@ -2,15 +2,27 @@
 package "shanhai/shanhai/observe"
 
 import {
+  "moonbitlang/core/debug",
   "shanhai/shanhai/web",
 }
 
 // Values
+pub fn encode_otlp(Registry, service_name~ : String, now_unix_nano~ : Int64) -> String
+
+pub async fn export_metrics(Registry, config~ : ExporterConfig) -> Unit raise ExportError
+
 pub let latency_buckets : Array[Int64]
 
 pub fn metrics(Registry) -> @web.Layer
 
+pub fn now_unix_nano() -> Int64
+
 // Errors
+#derive(@debug.Debug)
+pub(all) suberror ExportError {
+  Transport(String)
+  Encode(String)
+}
 
 // Types and methods
 pub struct Counter {
@@ -18,6 +30,14 @@ pub struct Counter {
   labels : String
   mut value : UInt64
 }
+
+pub(all) struct ExporterConfig {
+  endpoint : String
+  service_name : String
+  headers : Array[(String, String)]
+  max_points : Int32
+}
+pub fn ExporterConfig::new(endpoint~ : String, service_name? : String) -> Self
 
 pub struct Gauge {
   name : String

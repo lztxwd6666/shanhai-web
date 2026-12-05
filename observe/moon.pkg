@@ -4,5 +4,10 @@ import {
   "moonbitlang/core/buffer",
   "moonbitlang/core/env",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/async/http" @net,
   "shanhai/shanhai/web",
+  "shanhai/shanhai/util",
 }
+
+supported_targets = "-all+native"

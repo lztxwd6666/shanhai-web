@@ -29,6 +29,8 @@ pub fn encode_frame(@buffer.Buffer, FrameType, Int32, Int32, BytesView) -> Unit
 
 pub fn encode_int(@buffer.Buffer, Int32, Int32, Int32) -> Unit
 
+pub fn encode_response(Int32, Int32, Array[Field], Bytes, max_frame_size~ : Int32) -> Bytes
+
 pub fn encode_settings(Array[Setting]) -> Bytes
 
 pub fn encode_string(@buffer.Buffer, BytesView) -> Unit
@@ -228,6 +230,7 @@ pub fn Http2Conn::buffered(Self) -> Int32
 pub fn Http2Conn::consume_received(Self, Int32) -> Unit
 pub fn Http2Conn::feed(Self, BytesView) -> Unit
 pub fn Http2Conn::last_stream_id(Self) -> Int32
+pub fn Http2Conn::max_frame_size(Self) -> Int32
 pub fn Http2Conn::new() -> Self
 pub fn Http2Conn::next(Self) -> Event? raise Http2Error
 pub fn Http2Conn::send_response(Self, Int32, Int32, Array[Field], Bytes) -> Bytes

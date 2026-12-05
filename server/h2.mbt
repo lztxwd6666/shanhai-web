@@ -34,120 +34,152 @@ pub async fn serve_h2_with_prefix(
   transport.write_all(@http2.server_settings_frame()) catch {
     _ => return
   }
-  for ;; {
-    let event = conn.next() catch {
-      @http2.Http2Error::Connection(code, _msg) => {
-        // A connection error ends the connection with GOAWAY; the peer needs the
-        // code to know why, and the last stream id tells it what was processed.
-        transport.write_all(@http2.goaway_frame(conn.last_stream_id(), code)) catch {
-          _ => ()
+  // One writer for the whole connection: a frame sequence must not interleave
+  // with another stream's, so each task takes the lock for its own response.
+  let write_lock = @async.Mutex::Mutex()
+  // Tasks are tracked so the loop waits for them on shutdown and a connection
+  // error does not leave handlers running against a dead socket.
+  @async.with_task_group(group => {
+    for ;; {
+      let event = conn.next() catch {
+        @http2.Http2Error::Connection(code, _msg) => {
+          // A connection error ends the connection with GOAWAY; the peer needs
+          // the code to know why, and the last stream id tells it what was
+          // processed.
+          lock_write(
+            write_lock,
+            transport,
+            @http2.goaway_frame(conn.last_stream_id(), code),
+          )
+          return
         }
-        return
+        @http2.Http2Error::Stream(stream_id, code, _msg) => {
+          lock_write(
+            write_lock,
+            transport,
+            @http2.rst_stream_frame(stream_id, code),
+          )
+          continue
+        }
       }
-      @http2.Http2Error::Stream(stream_id, code, _msg) => {
-        transport.write_all(@http2.rst_stream_frame(stream_id, code)) catch {
-          _ => ()
+      if conn.take_settings_to_ack() {
+        lock_write(write_lock, transport, @http2.settings_ack_frame())
+      }
+      match event {
+        None => {
+          let chunk = transport.read_some(max_len=16384) catch { _ => return }
+          match chunk {
+            None => return
+            Some(data) =>
+              if data.length() == 0 {
+                return
+              } else {
+                conn.feed(data)
+              }
+          }
         }
-        continue
+        Some(@http2.Event::Headers(req)) => {
+          let body = read_request_body(conn, transport, req)
+          // Acknowledge the body's flow-control window so a client that sends a
+          // large upload is not stalled after the first 64 KiB.
+          if body.length() > 0 {
+            conn.consume_received(body.length())
+            let update = @buffer.Buffer()
+            update.write_bytesview(@http2.window_update_frame(0, body.length()))
+            update.write_bytesview(
+              @http2.window_update_frame(req.stream_id, body.length()),
+            )
+            lock_write(write_lock, transport, update.to_bytes())
+          }
+          let frame_size = conn.max_frame_size()
+          // Dispatch in its own task: a slow handler must not delay another
+          // stream's response. Only the frame bytes are produced off the loop;
+          // the write is serialized by the lock.
+          group.spawn_bg(no_wait=false, () => {
+            let response = dispatch(app, req, body)
+            let frames = @http2.encode_response(
+              req.stream_id,
+              response.0,
+              response.1,
+              response.2,
+              max_frame_size=frame_size,
+            )
+            lock_write(write_lock, transport, frames)
+          })
+        }
+        Some(@http2.Event::Ping(payload)) =>
+          lock_write(write_lock, transport, @http2.ping_ack_frame(payload))
+        Some(@http2.Event::SettingsAck) => ()
+        Some(@http2.Event::WindowUpdate(..)) => ()
+        Some(@http2.Event::Data(..)) => ()
+        Some(@http2.Event::Reset(..)) => ()
+        Some(@http2.Event::Goaway(..)) => return
       }
     }
-    if conn.take_settings_to_ack() {
-      transport.write_all(@http2.settings_ack_frame()) catch {
-        _ => return
-      }
-    }
-    match event {
+  })
+}
+
+///|
+/// Assemble a request body from the event stream. Called only by the reader, so
+/// it sees every DATA frame in order even while other handlers run.
+async fn read_request_body(
+  conn : @http2.Http2Conn,
+  transport : &Transport,
+  req : @http2.StreamRequest,
+) -> Bytes {
+  if !req.has_body {
+    return b""
+  }
+  let out = @buffer.Buffer()
+  let mut done = false
+  while !done {
+    let next_event = conn.next() catch { _ => return out.to_bytes() }
+    match next_event {
       None => {
-        // Need more bytes.
-        let chunk = transport.read_some(max_len=16384) catch { _ => return }
+        let chunk = transport.read_some(max_len=16384) catch {
+          _ => return out.to_bytes()
+        }
         match chunk {
-          None => return
-          Some(data) =>
-            if data.length() == 0 {
-              return
-            } else {
-              conn.feed(data)
-            }
+          None => return out.to_bytes()
+          Some(data) => conn.feed(data)
         }
       }
-      Some(@http2.Event::Headers(req)) => {
-        let body = if req.has_body {
-          // Read the body from the remaining events. A body is complete when a
-          // DATA event with `end` arrives; an empty DATA carries the flag.
-          let out = @buffer.Buffer()
-          let mut done = false
-          while !done {
-            let next_event = conn.next() catch { _ => return }
-            match next_event {
-              None => {
-                let chunk = transport.read_some(max_len=16384) catch {
-                  _ => return
-                }
-                match chunk {
-                  None => return
-                  Some(data) => conn.feed(data)
-                }
-              }
-              Some(@http2.Event::Data(data~, end~, ..)) => {
-                out.write_bytesview(data)
-                if end {
-                  done = true
-                }
-              }
-              Some(@http2.Event::Reset(..)) | Some(@http2.Event::Goaway(..)) =>
-                done = true
-              Some(@http2.Event::Ping(payload)) =>
-                transport.write_all(@http2.ping_ack_frame(payload)) catch {
-                  _ => return
-                }
-              Some(@http2.Event::SettingsAck) => ()
-              Some(@http2.Event::WindowUpdate(..)) => ()
-              // A second request head on the same connection cannot be
-              // dispatched until this one is answered; HTTP/2 expects it to be
-              // multiplexed. Holding it is correct (the client sees no answer
-              // yet, not a wrong one), and the buffer is small.
-              Some(@http2.Event::Headers(_)) => return
-            }
-          }
-          out.to_bytes()
-        } else {
-          b""
-        }
-        // Acknowledge the body's flow-control window so a client that sends a
-        // large upload is not stalled after the first 64 KiB.
-        if body.length() > 0 {
-          conn.consume_received(body.length())
-          transport.write_all(@http2.window_update_frame(0, body.length())) catch {
-            _ => return
-          }
-          transport.write_all(
-            @http2.window_update_frame(req.stream_id, body.length()),
-          ) catch {
-            _ => return
-          }
-        }
-        let response = dispatch(app, req, body)
-        let frames = conn.send_response(
-          req.stream_id,
-          response.0,
-          response.1,
-          response.2,
-        )
-        transport.write_all(frames) catch {
-          _ => return
+      Some(@http2.Event::Data(data~, end~, ..)) => {
+        out.write_bytesview(data)
+        if end {
+          done = true
         }
       }
+      Some(@http2.Event::Reset(..)) | Some(@http2.Event::Goaway(..)) =>
+        done = true
       Some(@http2.Event::Ping(payload)) =>
         transport.write_all(@http2.ping_ack_frame(payload)) catch {
-          _ => return
+          _ => ()
         }
       Some(@http2.Event::SettingsAck) => ()
       Some(@http2.Event::WindowUpdate(..)) => ()
-      Some(@http2.Event::Data(..)) => ()
-      Some(@http2.Event::Reset(..)) => ()
-      Some(@http2.Event::Goaway(..)) => return
+      Some(@http2.Event::Headers(_)) => done = true
     }
   }
+  out.to_bytes()
+}
+
+///|
+/// Write one frame sequence under the connection lock.
+///
+/// `acquire`/`release` are cancellation-safe, and a truncated frame sequence
+/// would desync the peer, so the write holds the lock while it copies the bytes
+/// to the transport.
+async fn lock_write(
+  lock : @async.Mutex,
+  transport : &Transport,
+  frames : Bytes,
+) -> Unit {
+  lock.acquire()
+  transport.write_all(frames) catch {
+    _ => ()
+  }
+  lock.release()
 }
 
 ///|

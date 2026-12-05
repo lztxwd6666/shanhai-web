@@ -169,6 +169,12 @@ pub fn Http2Conn::buffered(self : Http2Conn) -> Int32 {
 }
 
 ///|
+/// The peer's current `SETTINGS_MAX_FRAME_SIZE`.
+pub fn Http2Conn::max_frame_size(self : Http2Conn) -> Int32 {
+  self.max_frame_size
+}
+
+///|
 /// The highest client-initiated stream id seen.
 pub fn Http2Conn::last_stream_id(self : Http2Conn) -> Int32 {
   self.last_stream_id

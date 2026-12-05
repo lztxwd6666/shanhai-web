@@ -1,0 +1,8 @@
+supported_targets = "-all+native"
+
+import {
+  "shanhai/shanhai/observe",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")

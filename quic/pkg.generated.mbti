@@ -1,0 +1,63 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/quic"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn available() -> Bool
+
+pub fn last_error() -> String
+
+pub fn random_cid(Int32) -> Bytes
+
+pub fn version() -> String
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror QuicError {
+  Unavailable
+  Config(String)
+  Connect(String)
+  Protocol(String)
+}
+
+// Types and methods
+pub struct Config {
+  mut handle : Int64
+}
+pub fn Config::close(Self) -> Unit
+pub fn Config::new(cert_path~ : String, key_path~ : String, idle_ms? : Int32, max_data? : Int64, max_streams? : Int32) -> Self raise QuicError
+
+pub struct Conn {
+  mut handle : Int64
+  mut h3 : Int64
+  mut closed : Bool
+}
+pub fn Conn::accept(Config, scid~ : BytesView, odcid~ : BytesView, local_host~ : String, local_port~ : Int32, peer_host~ : String, peer_port~ : Int32) -> Self raise QuicError
+pub fn Conn::close(Self) -> Unit
+pub fn Conn::enable_h3(Self) -> Unit raise QuicError
+pub fn Conn::feed(Self, BytesView, local_host~ : String, local_port~ : Int32, peer_host~ : String, peer_port~ : Int32) -> Unit raise QuicError
+pub fn Conn::is_closed(Self) -> Bool
+pub fn Conn::is_established(Self) -> Bool
+pub fn Conn::is_timed_out(Self) -> Bool
+pub fn Conn::next_event(Self) -> Event? raise QuicError
+pub fn Conn::on_timeout(Self) -> Unit
+pub fn Conn::read_body(Self, Int64) -> Bytes?
+pub fn Conn::send_body(Self, Int64, BytesView, fin~ : Bool) -> Unit raise QuicError
+pub fn Conn::send_packet(Self, Bytes) -> Int32?
+pub fn Conn::send_response(Self, Int64, Array[(String, String)], fin~ : Bool) -> Unit raise QuicError
+pub fn Conn::timeout_nanos(Self) -> Int64?
+
+pub(all) enum Event {
+  Headers(stream_id~ : Int64, headers~ : Array[(String, String)])
+  Finished(stream_id~ : Int64)
+  Data(stream_id~ : Int64)
+  Reset(stream_id~ : Int64)
+  Goaway(stream_id~ : Int64)
+}
+
+// Type aliases
+
+// Traits
