@@ -12,6 +12,8 @@ pub fn hex(BytesView) -> String
 
 pub fn hmac_sha1(BytesView, BytesView) -> Bytes
 
+pub fn hmac_sha256(BytesView, BytesView) -> Bytes
+
 pub fn lower(UInt16) -> UInt16
 
 pub fn now_millis() -> Int64
@@ -19,6 +21,8 @@ pub fn now_millis() -> Int64
 pub fn random_token(Int32) -> String?
 
 pub fn sha1(BytesView) -> Bytes
+
+pub fn sha256(BytesView) -> Bytes
 
 pub fn to_lower(StringView) -> String
 
@@ -47,6 +51,23 @@ pub struct Sha1 {
 pub fn Sha1::finalize(Self) -> Bytes
 pub fn Sha1::new() -> Self
 pub fn Sha1::update(Self, BytesView) -> Unit
+
+pub struct Sha256 {
+  mut h0 : UInt32
+  mut h1 : UInt32
+  mut h2 : UInt32
+  mut h3 : UInt32
+  mut h4 : UInt32
+  mut h5 : UInt32
+  mut h6 : UInt32
+  mut h7 : UInt32
+  mut length : UInt64
+  block : FixedArray[Byte]
+  mut block_len : Int32
+}
+pub fn Sha256::finalize(Self) -> Bytes
+pub fn Sha256::new() -> Self
+pub fn Sha256::update(Self, BytesView) -> Unit
 
 // Type aliases
 
