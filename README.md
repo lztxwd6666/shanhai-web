@@ -129,6 +129,7 @@ a review blocker.
 | `db/` | SQL access: a `dlopen`-based SQLite driver with prepared statements, a portable `Value` model, and transactions. PostgreSQL, MySQL, and Redis are planned — see [docs/DATABASE.md](docs/DATABASE.md) | stdlib only + C stub |
 | `db/mysql/` | a MySQL/MariaDB client over `dlopen`'d `libmariadb`; text protocol, values always escaped | stdlib only + C stub |
 | `redis/` | a Redis client in pure MoonBit: RESP codec and typed commands over the async socket | stdlib only |
+| `storage/` | object storage: a local backend and an S3-compatible client with its own SigV4 | util |
 | `cache/` | a cache trait with a bounded LRU and a Redis backend | redis |
 | `integrations/` | the seam between layers that must not import each other (currently `DbError` → `HttpError`) | db, web |
 

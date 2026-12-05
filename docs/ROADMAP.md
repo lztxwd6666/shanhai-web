@@ -185,9 +185,9 @@ which covers AWS S3, MinIO, Cloudflare R2, Backblaze B2, and the rest.
 
 | Step | Deliverable | Notes |
 |---|---|---|
-| 8a | `storage` trait + local-filesystem backend | `put`, `get`, `delete`, `list`, presigned URLs. The filesystem backend makes the trait testable with no server |
-| 8b | S3 signature V4 | HMAC-SHA256 + canonical request/string-to-sign. `util` already has HMAC-SHA1; SHA-256 and the V4 canonicalization are new |
-| 8c | S3 HTTP client over `moonbitlang/core/async/http` or the planned `shanhai-client` | virtual-hosted and path-style addressing; MinIO needs path-style |
+| 8a | `storage` trait + local backend | **done** — `put`, `get`, `delete`, `list`; keys cannot escape the root |
+| 8b | S3 signature V4 | **done** — SHA-256/HMAC-SHA256 plus the canonical request; cross-checked against an independent implementation |
+| 8c | S3 client over `moonbitlang/core/async/http` | **done** — put/get/delete, path-style and virtual-hosted; verified against MinIO |
 | 8d | Multipart upload | the API clients reach for most often; ties into Phase 3 streaming |
 | 8e | Presigned GET/PUT URLs | signed without a round trip; an expiring URL is what a browser uses |
 | 8f | Storage as a dependency | the `&Deps` route-factory pattern takes a `&Storage`, not a concrete client |

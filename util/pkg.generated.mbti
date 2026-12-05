@@ -2,6 +2,8 @@
 package "shanhai/shanhai/util"
 
 // Values
+pub fn amz_of(Int64) -> String
+
 pub fn constant_time_eq(BytesView, BytesView) -> Bool
 
 pub fn crypto_random(Int32) -> Bytes?
@@ -15,6 +17,8 @@ pub fn hmac_sha1(BytesView, BytesView) -> Bytes
 pub fn hmac_sha256(BytesView, BytesView) -> Bytes
 
 pub fn lower(UInt16) -> UInt16
+
+pub fn now_amz() -> String
 
 pub fn now_millis() -> Int64
 

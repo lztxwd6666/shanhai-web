@@ -150,6 +150,17 @@ batteries a service needs to run behind TLS.
 - `db/mysql`: a MySQL/MariaDB driver over `dlopen`'d `libmariadb`, using the
   text protocol with mandatory escaping.
 
+### `storage`
+
+- `Storage` trait with a local-filesystem backend (traversal-rejected keys).
+- `S3` client: SigV4 signing, put/get/delete, path-style (MinIO) and
+  virtual-hosted addressing. Verified end to end against MinIO.
+
+### `util`
+
+- SHA-256 and HMAC-SHA256 (SigV4), and `now_amz` for the `YYYYMMDDTHHMMSSZ`
+  timestamp SigV4 signs.
+
 ### `redis`
 
 - RESP2 encode/decode in pure MoonBit, a connection over the async socket, and

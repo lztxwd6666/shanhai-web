@@ -1,0 +1,82 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/storage"
+
+import {
+  "moonbitlang/core/async/http",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn payload_hash(BytesView) -> String
+
+pub fn sign(Credentials, http_method~ : String, uri~ : String, query~ : String, headers~ : Array[(String, String)], payload~ : BytesView, now~ : String) -> Signed raise SigError
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror SigError {
+  Invalid(String)
+}
+pub fn SigError::to_string(Self) -> String
+pub impl Show for SigError
+
+#derive(@debug.Debug)
+pub(all) suberror StorageError {
+  Unavailable(String)
+  Refused(String)
+  NotFound
+  InvalidKey(String)
+}
+pub fn StorageError::to_string(Self) -> String
+pub impl Show for StorageError
+
+// Types and methods
+pub struct Credentials {
+  access_key : String
+  secret_key : String
+  region : String
+}
+pub fn Credentials::new(access_key~ : String, secret_key~ : String, region? : String) -> Self
+
+pub struct Local {
+  root : String
+}
+pub fn Local::new(root~ : String) -> Self
+pub impl Storage for Local
+
+pub struct S3 {
+  config : S3Config
+  client : @http.Client
+}
+pub async fn S3::delete(Self, String, now~ : String) -> Unit raise StorageError
+pub async fn S3::get(Self, String, now~ : String) -> Bytes? raise StorageError
+pub fn S3::new(S3Config) -> Self
+pub async fn S3::put(Self, String, BytesView, now~ : String) -> Unit raise StorageError
+
+pub struct S3Config {
+  endpoint : String
+  bucket : String
+  region : String
+  access_key : String
+  secret_key : String
+  path_style : Bool
+}
+pub fn S3Config::minio(endpoint~ : String, bucket~ : String, access_key~ : String, secret_key~ : String) -> Self
+
+pub struct Signed {
+  authorization : String
+  amz_date : String
+  content_sha256 : String
+}
+pub fn Signed::amz_date(Self) -> String
+pub fn Signed::authorization(Self) -> String
+pub fn Signed::content_sha256(Self) -> String
+
+// Type aliases
+
+// Traits
+pub(open) trait Storage {
+  async fn put(Self, String, BytesView) -> Unit
+  async fn get(Self, String) -> Bytes?
+  async fn delete(Self, String) -> Unit
+  async fn list(Self, String) -> Array[String]
+}
