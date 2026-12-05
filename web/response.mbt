@@ -3,11 +3,15 @@
 pub struct Response {
   inner : @http.Response
   cookies : Array[String]
+  /// A body produced after the head is written. Kept here rather than in the
+  /// transport-independent `http.Response` so the wire type stays free of
+  /// function values and the driver has nothing to look up.
+  stream : (async (&BodySink) -> Unit)?
 }
 
 ///|
 pub fn Response::wrap(inner : @http.Response) -> Response {
-  { inner, cookies: [], }
+  { inner, cookies: [], stream: None, }
 }
 
 ///|
@@ -52,7 +56,7 @@ pub fn[T : @json.ToJson] Response::json(value : T) -> Response {
 pub fn Response::status(self : Response, code : Int32) -> Response {
   let inner = @http.Response::new(@http.Status::of(code))
   let acc = carry(inner, self.inner.headers(), self.inner.body())
-  { inner: acc, cookies: self.cookies, }
+  { inner: acc, cookies: self.cookies, stream: self.stream, }
 }
 
 ///|
@@ -76,13 +80,79 @@ pub fn Response::header(
   name : String,
   value : String,
 ) -> Response {
-  { inner: self.inner.with_header(name, value), cookies: self.cookies, }
+  {
+    inner: self.inner.with_header(name, value),
+    cookies: self.cookies,
+    stream: self.stream,
+  }
 }
 
 ///|
 /// Add a `Set-Cookie` value.
 pub fn Response::set_cookie(self : Response, cookie : String) -> Response {
-  { inner: self.inner, cookies: self.cookies.copy()..push(cookie), }
+  {
+    inner: self.inner,
+    cookies: self.cookies.copy()..push(cookie),
+    stream: self.stream,
+  }
+}
+
+///|
+/// The value `Content-Length` will carry on the wire, or `None` when the body
+/// length is unknown.
+///
+/// Note: `headers()` does not contain a synthesized `Content-Length`; it is
+/// written at serialization time. Use this accessor (or encode the head) when a
+/// test or a middleware needs the number.
+pub fn Response::content_length(self : Response) -> Int64? {
+  self.inner.content_length()
+}
+
+///|
+/// `201 Created` with a `Location` header. The usual answer to a successful
+/// `POST` that created a resource.
+pub fn Response::created(location : String) -> Response {
+  Response::wrap(@http.Response::builder(201).with_header("Location", location))
+}
+
+///|
+/// `204 No Content`. A successful response that has nothing to say.
+pub fn Response::no_content() -> Response {
+  Response::wrap(@http.Response::builder(204))
+}
+
+///|
+/// `302 Found` with a `Location`.
+pub fn Response::redirect(location : String) -> Response {
+  Response::wrap(@http.Response::builder(302).with_header("Location", location))
+}
+
+///|
+/// `301 Moved Permanently` with a `Location`.
+pub fn Response::permanent_redirect(location : String) -> Response {
+  Response::wrap(@http.Response::builder(301).with_header("Location", location))
+}
+
+///|
+/// A response whose body is produced after the head is written.
+///
+/// The producer receives the server's sink and writes chunks to it; the server
+/// uses chunked transfer coding because the length is unknown. This is what
+/// makes Server-Sent Events and chunked downloads real rather than buffered.
+pub fn Response::stream(producer : async (&BodySink) -> Unit) -> Response {
+  { inner: @http.Response::builder(200), cookies: [], stream: Some(producer), }
+}
+
+///|
+/// Whether this response has a streaming body.
+pub fn Response::is_streaming(self : Response) -> Bool {
+  self.stream is Some(_)
+}
+
+///|
+/// The streaming producer, if any. The server takes it once.
+pub fn Response::take_stream(self : Response) -> (async (&BodySink) -> Unit)? {
+  self.stream
 }
 
 ///|

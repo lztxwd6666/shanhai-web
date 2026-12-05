@@ -72,6 +72,14 @@ batteries a service needs to run behind TLS.
 
 - Metrics registry with Prometheus text rendering and a metrics middleware.
 
+### `db`
+
+- SQLite driver: `dlopen`-based binding (no headers, no `-lsqlite3`), prepared
+  statements, one portable `Value` type, and `transaction` with `errdefer`
+  rollback.
+- PostgreSQL, MySQL/MariaDB, and Redis are designed in `docs/DATABASE.md` and
+  planned as roadmap Phase 6.
+
 ### Examples
 
 - `examples/hello`, `examples/https`, `examples/middleware`.

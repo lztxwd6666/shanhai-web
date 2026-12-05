@@ -185,3 +185,72 @@ async test "fragmented messages assemble" {
     None => fail("expected message")
   }
 }
+
+///|
+async test "fragmented messages are capped" {
+  let first : Frame = {
+    fin: false,
+    rsv1: false,
+    rsv2: false,
+    rsv3: false,
+    opcode: Text,
+    payload: Bytes::from_array(FixedArray::make(64, b'a')),
+  }
+  let second : Frame = {
+    fin: true,
+    rsv1: false,
+    rsv2: false,
+    rsv3: false,
+    opcode: Continuation,
+    payload: Bytes::from_array(FixedArray::make(64, b'b')),
+  }
+  let q = FrameQueue::new([encode(first), encode(second)])
+  let conn = Conn::new(
+    read=async fn(_max) {
+      @async.pause()
+      pop_frame(q)
+    },
+    write=async fn(data) {
+      @async.pause()
+      collect_writes(q, data)
+    },
+    max_message=100,
+  )
+  let failed = try {
+    ignore(conn.recv())
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(failed)
+}
+
+///|
+async test "a stray continuation is rejected" {
+  let stray : Frame = {
+    fin: true,
+    rsv1: false,
+    rsv2: false,
+    rsv3: false,
+    opcode: Continuation,
+    payload: b"x",
+  }
+  let q = FrameQueue::new([encode(stray)])
+  let conn = Conn::new(
+    read=async fn(_max) {
+      @async.pause()
+      pop_frame(q)
+    },
+    write=async fn(data) {
+      @async.pause()
+      collect_writes(q, data)
+    },
+  )
+  let failed = try {
+    ignore(conn.recv())
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(failed)
+}

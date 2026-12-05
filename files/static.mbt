@@ -215,14 +215,23 @@ fn join_path(root : String, rel : String) -> String {
 }
 
 ///|
+
+///|
+/// Read `[start, end)` from a file without loading the whole thing.
+///
+/// `File::at` positions a view at an offset, so a `bytes=0-1023` request on a
+/// 1 GB file reads 1 KiB, not 1 GB.
 async fn read_slice(path : String, start : Int64, end : Int64) -> Bytes {
-  let file = @fs.open(path, mode=@fs.ReadOnly) catch { _ => return b"" }
-  defer file.close()
-  let bytes = @fs.read_binary(path) catch { _ => return b"" }
-  if start >= bytes.length().to_int64() {
+  if end <= start {
     return b""
   }
-  bytes[start.to_int():end.to_int()].to_owned()
+  let file = @fs.open(path, mode=@fs.ReadOnly) catch { _ => return b"" }
+  defer file.close()
+  let length = (end - start).to_int()
+  let view = file.at(start)
+  view.read_exactly(length) catch {
+    _ => b""
+  }
 }
 
 ///|

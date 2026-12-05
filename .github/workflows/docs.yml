@@ -3,6 +3,7 @@ name: docs
 on:
   push:
     branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -13,7 +14,9 @@ jobs:
       - run: moon update
       - name: Render package docs
         run: moon doc
-      - uses: actions/upload-artifact@v4
+      - name: Upload rendered docs
+        uses: actions/upload-artifact@v4
         with:
           name: api-docs
           path: _build/doc
+          if-no-files-found: error

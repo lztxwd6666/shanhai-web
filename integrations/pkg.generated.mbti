@@ -1,0 +1,17 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/integrations"
+
+import {
+  "shanhai/shanhai/web",
+}
+
+// Values
+pub fn db_to_http(Error) -> @web.HttpError?
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

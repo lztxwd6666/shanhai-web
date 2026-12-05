@@ -31,6 +31,12 @@ jobs:
       - name: Typecheck pure packages on wasm-gc
         run: moon check --target wasm-gc --deny-warn
 
+      - name: Documentation snippets compile
+        # Every code block in README.md and docs/ is mirrored here. If a snippet
+        # stops compiling against the public API, the docs are wrong and this
+        # job fails.
+        run: moon check examples/doc_snippets --target native --deny-warn
+
       - name: Formatting
         run: |
           moon fmt
@@ -41,6 +47,25 @@ jobs:
 
       - name: Tests (release)
         run: moon test --target native --release
+
+  benchmark:
+    name: benchmark (release)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moonbit-community/setup-moonbit@main
+      - run: moon update
+      - name: Run throughput baselines
+        run: sh scripts/benchmark.sh
+      - name: Record on the job summary
+        run: |
+          {
+            echo '### Shanhai throughput baselines'
+            echo ''
+            echo '```'
+            sh scripts/benchmark.sh
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   coverage:
     name: coverage

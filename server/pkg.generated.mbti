@@ -37,13 +37,27 @@ pub(all) suberror TlsTransportError {
 }
 
 // Types and methods
+pub struct ChunkedSink {
+  transport : &Transport
+  mut finished : Bool
+}
+pub async fn ChunkedSink::finish(Self) -> Unit
+pub fn ChunkedSink::new(&Transport) -> Self
+pub impl @web.BodySink for ChunkedSink
+
 pub struct Config {
   host : String
   port : Int32
   max_connections : Int32
   limits : @http.Limits
   reuse_addr : Bool
+  head_timeout_ms : Int32
+  body_timeout_ms : Int32
+  idle_timeout_ms : Int32
 }
+pub fn Config::body_timeout_ms(Self, Int32) -> Self
+pub fn Config::head_timeout_ms(Self, Int32) -> Self
+pub fn Config::idle_timeout_ms(Self, Int32) -> Self
 pub fn Config::limits(Self, @http.Limits) -> Self
 pub fn Config::max_connections(Self, Int32) -> Self
 pub fn Config::new(host? : String, port? : Int32) -> Self
@@ -73,6 +87,12 @@ pub(all) enum HeadOutcome {
   Ready(@http.Request)
   Closed
 }
+
+pub struct RawSink {
+  transport : &Transport
+}
+pub fn RawSink::new(&Transport) -> Self
+pub impl @web.BodySink for RawSink
 
 pub struct TcpTransport {
   tcp : @socket.Tcp

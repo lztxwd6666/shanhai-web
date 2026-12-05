@@ -126,6 +126,8 @@ a review blocker.
 | `sse/` | Server-Sent Events framing and a streaming writer | http, web |
 | `middleware/` | access logging, CORS, gzip compression negotiation, signed-cookie sessions | http, web, util |
 | `observe/` | a metrics registry with Prometheus text rendering and a metrics middleware | web |
+| `db/` | SQL access: a `dlopen`-based SQLite driver with prepared statements, a portable `Value` model, and transactions. PostgreSQL, MySQL, and Redis are planned — see [docs/DATABASE.md](docs/DATABASE.md) | stdlib only + C stub |
+| `integrations/` | the seam between layers that must not import each other (currently `DbError` → `HttpError`) | db, web |
 
 Test-only support packages: `server/tls_tests`.
 
@@ -188,7 +190,10 @@ Registration returns a new `App` (immuability by default); the examples use
 
 ## Handlers and extractors
 
-A handler is `async (Request) -> Response raise`. Extraction is explicit:
+A handler is `async (Request) -> Response raise`. The `raise` is part of the
+type, so the raising extractors below may be called directly: an error becomes
+the matching status through `Service::call_or_error`, which is the framework's
+single conversion point. Extraction is explicit:
 
 ```moonbit
 // Path parameter
@@ -227,9 +232,61 @@ is `413`.
 @web.Response::json({"ok": true})
 @web.Response::bytes(png)
 @web.Response::text("no").status(404).header("X-Reason", "missing")
+
+// common non-200 answers
+@web.Response::created("/users/7")       // 201 + Location
+@web.Response::no_content()              // 204
+@web.Response::redirect("/login")        // 302 + Location
+@web.Response::permanent_redirect("/x")  // 301 + Location
 ```
 
+Raising an error from a handler is usually shorter than building a response:
+
+```moonbit
+let app = app.get("/users/{id}", req => {
+  let id = match req.param("id") {
+    Some(v) => v
+    None => raise @web.HttpError::BadRequest("missing id")
+  }
+  @web.Response::json({"id": id})
+}) catch { _ => return }
+```
+
+`HttpError` variants map to 400/401/403/404/405/413/500, and the 500 detail is
+dropped before it reaches the client.
+
 ---
+
+## Shared state
+
+MoonBit has no `Any` and no downcast, so there is no `App::data[T]()` that stores
+heterogeneous values. The pattern is **a route factory**: the dependency is a
+parameter, the app stays monomorphic, and a test supplies a fake with no
+registry.
+
+```moonbit
+pub(open) trait Deps {
+  fn db(self : Self) -> &@db.Conn
+}
+
+fn routes(deps : &Deps) -> @web.App {
+  let app = @web.App::new()
+  let app = app.get("/users/{id}", req => {
+    let id = req.param("id").unwrap_or("")
+    @web.Response::json({"id": id})   // use Deps::db(deps) here
+  }) catch { _ => return app }
+  app
+}
+
+async fn main {
+  let deps = ProdDeps::new()            // or FakeDeps in a test
+  @server.run(routes(deps), config=@server.Config::new(port=8080)) catch { _ => () }
+}
+```
+
+A handler is a closure, so it can also capture the same `&Deps` directly; the
+factory form is preferred because the dependency shows up in the function
+signature. See `web/deps_pattern_test.mbt` for the tested version.
 
 ## Middleware
 
@@ -496,6 +553,10 @@ Companion documents:
   behavior Shanhai implements.
 - [docs/EXTRACTORS.md](docs/EXTRACTORS.md) — how extraction works without
   actix-web's `Handler<Args>`, and why.
+- [docs/DATABASE.md](docs/DATABASE.md) — the data-access design: driver shape,
+  PostgreSQL wire protocol, MariaDB binding, Redis RESP, cache, migrations.
+- [docs/REVIEW-2026-12.md](docs/REVIEW-2026-12.md) — the external architecture
+  review and exactly what was fixed, deferred, or rejected.
 - [CONVENTIONS.md](CONVENTIONS.md) — the engineering rules fixed at project
   start.
 
@@ -512,6 +573,23 @@ manifest (`.claude-plugin/plugin.json`):
 
 Each package also has a `README.mbt.md`, which `moon doc` renders and which is
 the first place to look for that package's public surface.
+
+## Project health
+
+| Concern | Where |
+|---|---|
+| Engineering rules | [CONVENTIONS.md](CONVENTIONS.md) |
+| How to contribute | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| Security policy and threat notes | [SECURITY.md](SECURITY.md) |
+| Versioning and platform support | [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) |
+| Measured throughput, with baselines | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
+| What is planned, and in what order | [docs/ROADMAP.md](docs/ROADMAP.md) |
+
+Reproduce the benchmark numbers with:
+
+```bash
+sh scripts/benchmark.sh
+```
 
 ## License
 

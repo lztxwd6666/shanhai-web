@@ -50,6 +50,30 @@ pub fn Request::query(self : Request) -> @http.Query raise {
 }
 
 ///|
+/// A query value as a string, or `fallback` when absent.
+///
+/// This is the common case (pagination limits, sort keys) and it should not
+/// need a `Query::parse` plus a `match`.
+pub fn Request::query_or(
+  self : Request,
+  key : StringView,
+  fallback : String,
+) -> String {
+  let q = self.query() catch { _ => return fallback }
+  q.get(key).unwrap_or(fallback)
+}
+
+///|
+/// A query value parsed as an integer, or `None` when absent or not a number.
+pub fn Request::query_int(self : Request, key : StringView) -> Int64? {
+  let q = self.query() catch { _ => return None }
+  match q.get(key) {
+    Some(text) => Some(@string.parse_int64(text)) catch { _ => None }
+    None => None
+  }
+}
+
+///|
 /// The first value for a header, case-insensitively.
 pub fn Request::header(self : Request, name : StringView) -> String? {
   self.inner.header(name)

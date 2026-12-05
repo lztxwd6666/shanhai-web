@@ -19,6 +19,7 @@ hundreds of commits by many contributors.
 
 ```
 core types  <-  codecs  <-  server  <-  framework  <-  extras
+                                     <-  db / cache (data access)
 ```
 
 - `http/` defines the wire types (`Request`, `Response`, headers, status).
@@ -63,7 +64,7 @@ dependency is the MoonBit standard library (`moonbitlang/core`).
 - Errors carry data, not sentences: `TooLarge(limit~, got~)` beats
   `TooLarge("body was 17 bytes")`.
 - The framework has exactly one conversion point from any error to a response:
-  `Responder::from_error`. Everything else propagates.
+  `Response::from_error`. Everything else propagates.
 - Internal invariants may `abort()`; user input may not.
 
 ## 6. Tests

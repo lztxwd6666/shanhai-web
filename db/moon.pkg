@@ -1,0 +1,13 @@
+warnings = "-test_unqualified_package"
+
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+}
+
+supported_targets = "-all+native"
+
+options(
+  "native-stub": [ "sqlite_adapter.c" ],
+)

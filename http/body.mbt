@@ -37,6 +37,30 @@ pub fn framing_of(
 ) -> Framing raise BodyError {
   let te = headers.get("Transfer-Encoding")
   let cl = headers.get("Content-Length")
+  // Duplicate `Content-Length` fields with different values are the classic
+  // CL.CL desync: two proxies can disagree about where the body ends. Reject
+  // outright rather than pick one.
+  let cl_fields = headers.get_all("Content-Length")
+  let cl = match cl_fields {
+    [] => cl
+    [single] => Some(single)
+    _ => {
+      // Identical duplicates are redundant but unambiguous; differing ones are
+      // CL.CL desync and must be rejected.
+      let first = cl_fields[0]
+      let mut same = true
+      for v in cl_fields {
+        if v != first {
+          same = false
+        }
+      }
+      if same {
+        Some(first)
+      } else {
+        raise ConflictingFraming("duplicate Content-Length fields differ")
+      }
+    }
+  }
   match (te, cl) {
     (Some(_), Some(_)) =>
       raise ConflictingFraming("both Transfer-Encoding and Content-Length")
@@ -45,10 +69,14 @@ pub fn framing_of(
       if list.is_empty() {
         raise ConflictingFraming("empty Transfer-Encoding")
       }
-      if ascii_eq_ignore_case(list[list.length() - 1], "chunked") {
+      // `chunked` must be the final coding, and it must be the only one:
+      // `gzip, chunked` means "chunked, then gunzip", which this framework does
+      // not implement. Accepting it and decoding only the chunking would
+      // silently hand the handler gzip bytes.
+      if list.length() == 1 && ascii_eq_ignore_case(list[0], "chunked") {
         Framing::Chunked
       } else if is_request {
-        raise ConflictingFraming("request body with unknown transfer coding")
+        raise ConflictingFraming("unsupported transfer coding sequence")
       } else {
         Framing::CloseDelimited
       }
@@ -134,6 +162,12 @@ pub fn decode_chunked(
         }
         i = trailer_end + 2
       }
+    }
+    // A chunk larger than Int32 would truncate and mangle framing (the low
+    // 32 bits of 0x1_0000_0000 are 0, which reads as a terminator). Reject it
+    // rather than mis-frame.
+    if size > 0x7FFF_FFFFL {
+      raise BadChunkSize("chunk larger than supported maximum")
     }
     let need = i + size.to_int()
     guard need + 2 <= buf.length() else { return Incomplete }

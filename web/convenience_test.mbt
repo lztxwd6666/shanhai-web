@@ -1,0 +1,34 @@
+///|
+/// Shortcuts that every framework ships and that the audit flagged as missing.
+async test "typed query accessor with default" {
+  let h = @http.Headers::new()
+  let inner = @http.Request::new(
+    verb=@http.Method::Get,
+    target="/?limit=25&flag=true",
+    version=@http.Http11,
+    headers=h,
+    body=b"",
+  )
+  let req = Request::new(inner, [])
+  assert_eq(req.query_or("limit", "10"), "25")
+  assert_eq(req.query_or("missing", "10"), "10")
+  assert_eq(req.query_int("limit").unwrap_or(0), 25)
+  assert_eq(req.query_int("missing").unwrap_or(0), 0)
+}
+
+///|
+async test "201 with Location" {
+  let res = Response::created("/users/7")
+  assert_eq(res.inner().status().code, 201)
+  assert_eq(res.inner().headers().get("location"), Some("/users/7"))
+}
+
+///|
+async test "204 and redirect helpers" {
+  assert_eq(Response::no_content().inner().status().code, 204)
+  let moved = Response::redirect("/new")
+  assert_eq(moved.inner().status().code, 302)
+  assert_eq(moved.inner().headers().get("location"), Some("/new"))
+  let permanent = Response::permanent_redirect("/p")
+  assert_eq(permanent.inner().status().code, 301)
+}

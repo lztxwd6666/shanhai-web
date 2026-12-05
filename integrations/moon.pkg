@@ -1,0 +1,10 @@
+supported_targets = "-all+native"
+
+// The seam between the data layer and the web layer.
+//
+// `web` must not import `db` and `db` must not import `web`: the layer graph is
+// one-directional. Anything that needs to know both lives here.
+import {
+  "shanhai/shanhai/db",
+  "shanhai/shanhai/web",
+}

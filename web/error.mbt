@@ -2,7 +2,7 @@
 /// The framework's error type. A handler may `raise` any of these; the
 /// framework converts it to a response with `to_response`.
 #derive(Debug, Eq)
-pub suberror HttpError {
+pub(all) suberror HttpError {
   /// An explicit status with a message body.
   Status(code~ : Int32, message~ : String)
   /// The route exists but the request was malformed (bad JSON, missing param).
@@ -38,6 +38,34 @@ pub fn to_response(error : HttpError) -> (Int32, String) {
       (413, "request body too large (limit \{limit}, got \{got})")
     Internal(_) => (500, "internal server error")
   }
+}
+
+///|
+/// Map any error that reaches the framework boundary onto an `HttpError`.
+///
+/// The framework does not import `db` or `middleware` (that would invert the
+/// layer graph), so a package that can raise its own error type registers a
+/// mapping once at startup. Until then, an unmapped error is a 500 with its
+/// detail dropped.
+let error_mappers : Array[(Error) -> HttpError?] = []
+
+///|
+/// Register a mapper used when a handler raises an error the framework does not
+/// know. Call this once, at startup, before serving.
+pub fn register_error_mapper(f : (Error) -> HttpError?) -> Unit {
+  error_mappers.push(f)
+}
+
+///|
+/// Translate an arbitrary error into an `HttpError`, or `None` if no mapper
+/// claims it.
+pub fn map_error(err : Error) -> HttpError? {
+  for f in error_mappers {
+    if f(err) is Some(mapped) {
+      return Some(mapped)
+    }
+  }
+  None
 }
 
 ///|

@@ -111,10 +111,24 @@ the server alone decides when to flush.
 API. The binding is `dlopen`-based, so the build has no OpenSSL dependency;
 only the running host needs `libssl`.
 
+## Data access
+
+`db/` is a SQLite driver and the template for the rest: `dlopen`-based binding,
+prepared statements, one portable `Value` type, and `Int64` handles across the C
+boundary. PostgreSQL, MySQL/MariaDB, and Redis are designed in
+[DATABASE.md](DATABASE.md) and are sequenced as Phase 6 of the roadmap.
+
+The rule that keeps them honest: **drivers speak the database's native
+interface, the pool belongs to the application, and values are always bound.**
+The driver never knows about the request lifecycle, and no SQL ever interpolates
+a value.
+
 ## What is deliberately missing
 
 - **Proc macros.** MoonBit has none; routes are registered in code.
 - **A client.** A framework server should not force a client's dependency graph
   on its users. A separate package is planned.
+- **ORM.** A query builder or entity mapper would need macro support MoonBit does
+  not have; typed row decoding over `db.Value` is the planned substitute.
 - **HTTP/2 and HTTP/3.** Big, separable, and not worth starting before the
   HTTP/1.1 path is production-proven.

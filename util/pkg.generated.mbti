@@ -14,11 +14,7 @@ pub fn hmac_sha1(BytesView, BytesView) -> Bytes
 
 pub fn lower(UInt16) -> UInt16
 
-pub fn monotonic_millis() -> Int64
-
 pub fn now_millis() -> Int64
-
-pub fn now_secs() -> Int64
 
 pub fn random_token(Int32) -> String?
 

@@ -1,0 +1,46 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/examples/doc_snippets"
+
+import {
+  "shanhai/shanhai/observe",
+  "shanhai/shanhai/web",
+}
+
+// Values
+pub fn database_use() -> Unit raise
+
+pub fn extractors(@web.Request) -> Unit raise
+
+pub fn guarded(@web.App) -> @web.App raise
+
+pub fn metrics_route(@observe.Registry) -> async (@web.Request) -> @web.Response
+
+pub fn middleware_stack(@web.App, @observe.Registry) -> @web.App
+
+pub fn quick_start_routes() -> @web.App
+
+pub fn raise_error(@web.Request) -> @web.Response raise
+
+pub fn response_constructors() -> Array[@web.Response]
+
+pub fn routing() -> Unit
+
+pub fn sse_event() -> String
+
+pub fn static_files(@web.App) -> @web.App
+
+pub fn streaming() -> @web.Response
+
+pub async fn tls_start(@web.App) -> Unit
+
+pub fn websocket(@web.Request) -> @web.Response
+
+// Errors
+
+// Types and methods
+pub struct Page(Int32)
+pub impl @web.Extractor for Page
+
+// Type aliases
+
+// Traits

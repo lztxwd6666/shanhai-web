@@ -37,9 +37,16 @@ pub fn Service::name(self : Service) -> String {
 pub async fn Service::call_or_error(self : Service, req : Request) -> Response {
   self.call(req) catch {
     err =>
-      match err {
-        HttpError::_ as e => Response::from_error(e)
-        _ => Response::from_error(HttpError::Internal(err.to_string()))
+      // A registered mapper gets first refusal; this is how a driver or a
+      // middleware package puts its own error type on the HTTP status scale
+      // without `web` importing it.
+      match map_error(err) {
+        Some(mapped) => Response::from_error(mapped)
+        None =>
+          match err {
+            HttpError::_ as e => Response::from_error(e)
+            _ => Response::from_error(HttpError::Internal(err.to_string()))
+          }
       }
   }
 }

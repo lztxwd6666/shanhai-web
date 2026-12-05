@@ -1,0 +1,91 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/db"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn available() -> Bool
+
+pub fn last_error() -> String
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror DbError {
+  Unavailable
+  Open(String)
+  Prepare(String)
+  Step(String)
+  Bind(String)
+  Decode(String)
+}
+pub fn DbError::to_string(Self) -> String
+pub impl Show for DbError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum ColumnKind {
+  Int
+  Float
+  Str
+  Bytes
+  NullKind
+}
+pub fn ColumnKind::of(Int32) -> Self
+
+pub struct Conn {
+  mut handle : Int64
+  mut closed : Bool
+}
+pub fn Conn::changes(Self) -> Int64
+pub fn Conn::close(Self) -> Unit
+pub fn Conn::exec(Self, String) -> Unit raise DbError
+pub fn Conn::last_insert_rowid(Self) -> Int64
+pub fn Conn::memory() -> Self raise DbError
+pub fn Conn::open(path~ : String, busy_ms? : Int32) -> Self raise DbError
+pub fn Conn::prepare(Self, String) -> Statement raise DbError
+pub fn[T] Conn::transaction(Self, (Self) -> T raise) -> T raise
+
+pub struct Statement {
+  mut handle : Int64
+  mut done : Bool
+}
+pub fn Statement::all(Self, Array[Value]) -> Array[Map[String, Value]] raise DbError
+pub fn Statement::bind(Self, Array[Value]) -> Unit raise DbError
+pub fn Statement::column_count(Self) -> Int32
+pub fn Statement::column_name(Self, Int32) -> String
+pub fn Statement::column_value(Self, Int32) -> Value
+pub fn Statement::execute(Self, Array[Value]) -> Unit raise DbError
+pub fn Statement::finalize(Self) -> Unit
+pub fn Statement::first(Self, Array[Value]) -> Map[String, Value]? raise DbError
+pub fn Statement::parameter_count(Self) -> Int32
+pub fn Statement::reset(Self) -> Unit raise DbError
+pub fn Statement::row(Self) -> Map[String, Value]
+pub fn Statement::step(Self) -> StepResult raise DbError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum StepResult {
+  Row
+  Done
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Value {
+  Null
+  Integer(Int64)
+  Real(Double)
+  Text(String)
+  Blob(Bytes)
+}
+pub fn Value::as_blob(Self) -> Bytes?
+pub fn Value::as_double(Self) -> Double?
+pub fn Value::as_int(Self) -> Int64?
+pub fn Value::as_json(Self) -> @json.Json?
+pub fn Value::as_text(Self) -> String?
+pub fn Value::type_name(Self) -> String
+
+// Type aliases
+
+// Traits

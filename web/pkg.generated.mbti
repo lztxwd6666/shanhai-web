@@ -2,6 +2,7 @@
 package "shanhai/shanhai/web"
 
 import {
+  "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "shanhai/shanhai/http",
@@ -14,11 +15,15 @@ pub fn evaluate(Combinator, Array[&Guard], Request) -> Bool
 
 pub fn[T : Extractor] extract(Request) -> T raise
 
+pub fn map_error(Error) -> HttpError?
+
+pub fn register_error_mapper((Error) -> HttpError?) -> Unit
+
 pub fn to_response(HttpError) -> (Int32, String)
 
 // Errors
 #derive(Eq, @debug.Debug)
-pub suberror HttpError {
+pub(all) suberror HttpError {
   Status(code~ : Int32, message~ : String)
   BadRequest(String)
   Unauthorized(String)
@@ -34,28 +39,40 @@ pub struct App {
   routes : Array[Route]
   layers : Array[Layer]
   fallback : Service?
+  invalid : Array[String]
 }
+pub fn App::check(Self) -> Unit raise
 pub fn App::delete(Self, String, async (Request) -> Response) -> Self raise
 pub fn App::fallback(Self, Service) -> Self
-pub fn App::get(Self, String, async (Request) -> Response) -> Self raise
+pub fn App::get(Self, String, async (Request) -> Response, guards? : Array[&Guard]) -> Self raise
 pub async fn App::handle(Self, Request) -> Response
+pub fn App::invalid_patterns(Self) -> Array[String]
 pub fn App::new() -> Self
-pub fn App::patch(Self, String, async (Request) -> Response) -> Self raise
-pub fn App::post(Self, String, async (Request) -> Response) -> Self raise
-pub fn App::put(Self, String, async (Request) -> Response) -> Self raise
-pub fn App::resolve(Self, @http.Method, StringView) -> Resolved
-pub fn App::route(Self, @http.Method, String, async (Request) -> Response) -> Self raise
+pub fn App::patch(Self, String, async (Request) -> Response, guards? : Array[&Guard]) -> Self raise
+pub fn App::post(Self, String, async (Request) -> Response, guards? : Array[&Guard]) -> Self raise
+pub fn App::put(Self, String, async (Request) -> Response, guards? : Array[&Guard]) -> Self raise
+pub fn App::resolve(Self, Request, @http.Method) -> Resolved
+pub fn App::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard]) -> Self raise
+pub fn App::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard]) -> Self
 pub fn App::wrap(Self, Layer) -> Self
 
-pub struct Body(Bytes)
+pub(all) struct Body(Bytes)
+pub fn Body::bytes(Self) -> Bytes
+
+pub struct BufferSink {
+  buffer : @buffer.Buffer
+  mut ended : Bool
+}
+pub fn BufferSink::bytes(Self) -> Bytes
+pub fn BufferSink::is_ended(Self) -> Bool
+pub fn BufferSink::new() -> Self
+pub impl BodySink for BufferSink
 
 pub(all) enum Combinator {
   Any
   All
   Not
 }
-
-pub struct HeaderArg(String)
 
 pub(all) struct HeaderGuard {
   name : String
@@ -69,7 +86,8 @@ pub(all) struct HostGuard {
 }
 pub impl Guard for HostGuard
 
-pub struct Json[T](T)
+pub(all) struct Json[T](T)
+pub fn[T] Json::value(Self[T]) -> T
 pub impl[T : @json.FromJson] Extractor for Json[T]
 
 pub struct Layer {
@@ -80,10 +98,6 @@ pub fn Layer::new(String, async (Request, Service) -> Response) -> Self
 
 pub(all) struct MethodGuard(@http.Method)
 pub impl Guard for MethodGuard
-
-pub struct Path[T](T)
-
-pub struct QueryArg(@http.Query)
 
 pub struct Request {
   inner : @http.Request
@@ -101,6 +115,8 @@ pub fn Request::params(Self) -> Array[(String, String)]
 pub fn Request::path(Self) -> String
 pub fn Request::path_param(Self, StringView) -> String raise
 pub fn Request::query(Self) -> @http.Query raise
+pub fn Request::query_int(Self, StringView) -> Int64?
+pub fn Request::query_or(Self, StringView, String) -> String
 pub fn Request::query_string(Self) -> String?
 pub fn Request::require_header(Self, StringView) -> String raise
 pub fn Request::verb(Self) -> @http.Method
@@ -114,17 +130,26 @@ pub(all) enum Resolved {
 pub struct Response {
   inner : @http.Response
   cookies : Array[String]
+  stream : (async (&BodySink) -> Unit)?
 }
 pub fn Response::bytes(Bytes) -> Self
+pub fn Response::content_length(Self) -> Int64?
 pub fn Response::cookies(Self) -> Array[String]
+pub fn Response::created(String) -> Self
 pub fn Response::from_error(HttpError) -> Self
 pub fn Response::header(Self, String, String) -> Self
 pub fn Response::html(StringView) -> Self
 pub fn Response::inner(Self) -> @http.Response
+pub fn Response::is_streaming(Self) -> Bool
 pub fn[T : @json.ToJson] Response::json(T) -> Self
 pub fn Response::new(Int32) -> Self
+pub fn Response::no_content() -> Self
+pub fn Response::permanent_redirect(String) -> Self
+pub fn Response::redirect(String) -> Self
 pub fn Response::set_cookie(Self, String) -> Self
 pub fn Response::status(Self, Int32) -> Self
+pub fn Response::stream(async (&BodySink) -> Unit) -> Self
+pub fn Response::take_stream(Self) -> (async (&BodySink) -> Unit)?
 pub fn Response::text(StringView) -> Self
 pub fn Response::wrap(@http.Response) -> Self
 
@@ -132,8 +157,9 @@ pub struct Route {
   verb : @http.Method
   pattern : @router.Pattern
   service : Service
+  guards : Array[&Guard]
 }
-pub fn Route::new(@http.Method, @router.Pattern, Service) -> Self
+pub fn Route::new(@http.Method, @router.Pattern, Service, guards? : Array[&Guard]) -> Self
 
 pub struct Service {
   name : String

@@ -1,0 +1,18 @@
+supported_targets = "-all+native"
+
+// Every code block in README.md and docs/*.md that is meant to compile lives
+// here as a function. `moon check` on this package is the documentation gate:
+// if a doc snippet cannot be written against the public API, this package
+// stops compiling, which is exactly what should happen.
+import {
+  "shanhai/shanhai/web",
+  "shanhai/shanhai/server",
+  "shanhai/shanhai/http",
+  "shanhai/shanhai/router",
+  "shanhai/shanhai/db",
+  "shanhai/shanhai/integrations",
+  "shanhai/shanhai/files",
+  "shanhai/shanhai/ws",
+  "shanhai/shanhai/sse",
+  "shanhai/shanhai/observe",
+}

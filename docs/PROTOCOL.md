@@ -1,7 +1,18 @@
 # Protocol behavior
 
-This document records the exact HTTP/1.1 behavior Shanhai implements, so a change
-in behavior is a change in this file.
+This document records the exact protocol behavior Shanhai implements, version by
+version, so a change in behavior is a change in this file.
+
+## Versions
+
+| Version | State |
+|---|---|
+| HTTP/1.0 | supported: parsed, keep-alive defaults off, no chunked framing emitted (close-delimited), `Transfer-Encoding` stripped from responses |
+| HTTP/1.1 | supported: chunked, keep-alive, pipelining |
+| HTTP/2 | planned — Phase 5c |
+| HTTP/3 (QUIC) | planned — Phase 5e |
+
+A version is only marked supported when it has a test against a real client.
 
 ## Request head
 

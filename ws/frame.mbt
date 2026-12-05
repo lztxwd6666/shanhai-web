@@ -159,6 +159,11 @@ pub fn decode(
       v = (v << 8) | buf[offset + i].to_uint().reinterpret_as_int().to_int64()
     }
     offset = offset + 8
+    // RFC 6455 §5.2: the most significant bit of a 64-bit length must be 0.
+    // Without this check the value can be negative and slip past the cap.
+    if v < 0L {
+      raise TooLarge(limit=limits.max_payload, got=0L)
+    }
     v
   }
   if payload_len > limits.max_payload.to_int64() {

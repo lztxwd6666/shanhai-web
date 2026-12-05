@@ -1,0 +1,330 @@
+/*
+ * Shanhai's SQLite driver.
+ *
+ * libsqlite3 is resolved with dlopen at first use: no headers at build time and
+ * no -lsqlite3 at link time. All handles cross the ABI as int64_t because
+ * MoonBit's `Int` is 32-bit and truncating a pointer corrupts it.
+ *
+ * The cursor is exposed step-by-step (`step` -> `column_*`) instead of as a
+ * materialized result, so large results can be streamed and so the caller owns
+ * the lifetime of every string and blob it copies.
+ *
+ * Copyright 2026 Shanhai contributors. Apache-2.0.
+ */
+
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+#include <dlfcn.h>
+#include <stdlib.h>
+
+typedef struct sqlite3 sqlite3;
+typedef struct sqlite3_stmt sqlite3_stmt;
+
+#define SQLITE_OK 0
+#define SQLITE_ROW 100
+#define SQLITE_DONE 101
+
+#define SQLITE_OPEN_READWRITE 0x00000002
+#define SQLITE_OPEN_CREATE 0x00000004
+
+#define SQLITE_INTEGER 1
+#define SQLITE_FLOAT 2
+#define SQLITE_TEXT 3
+#define SQLITE_BLOB 4
+#define SQLITE_NULL 5
+
+/* Destructor marker: let SQLite copy the bytes instead of keeping our pointer. */
+#define SH_TRANSIENT ((void (*)(void *)) - 1)
+
+static void *lib = 0;
+static int load_state = -1;
+static char last_error[512];
+
+static int (*p_open_v2)(const char *, sqlite3 **, int, const char *);
+static int (*p_close)(sqlite3 *);
+static const char *(*p_errmsg)(sqlite3 *);
+static int (*p_busy_timeout)(sqlite3 *, int);
+static int (*p_prepare_v2)(sqlite3 *, const char *, int, sqlite3_stmt **, const char **);
+static int (*p_step)(sqlite3_stmt *);
+static int (*p_finalize)(sqlite3_stmt *);
+static int (*p_reset)(sqlite3_stmt *);
+static int (*p_clear_bindings)(sqlite3_stmt *);
+static int (*p_bind_parameter_count)(sqlite3_stmt *);
+static int (*p_bind_null)(sqlite3_stmt *, int);
+static int (*p_bind_int64)(sqlite3_stmt *, int, int64_t);
+static int (*p_bind_double)(sqlite3_stmt *, int, double);
+static int (*p_bind_text)(sqlite3_stmt *, int, const char *, int, void (*)(void *));
+static int (*p_bind_blob)(sqlite3_stmt *, int, const void *, int, void (*)(void *));
+static int (*p_column_count)(sqlite3_stmt *);
+static const char *(*p_column_name)(sqlite3_stmt *, int);
+static int (*p_column_type)(sqlite3_stmt *, int);
+static int64_t (*p_column_int64)(sqlite3_stmt *, int);
+static double (*p_column_double)(sqlite3_stmt *, int);
+static const unsigned char *(*p_column_text)(sqlite3_stmt *, int);
+static int (*p_column_bytes)(sqlite3_stmt *, int);
+static const void *(*p_column_blob)(sqlite3_stmt *, int);
+static int (*p_changes)(sqlite3 *);
+static int64_t (*p_last_insert_rowid)(sqlite3 *);
+static int (*p_exec)(sqlite3 *, const char *, void *, void *, char **);
+
+static void set_error(const char *fallback) {
+  size_t n = strlen(fallback);
+  if (n > sizeof(last_error) - 1) n = sizeof(last_error) - 1;
+  memcpy(last_error, fallback, n);
+  last_error[n] = 0;
+}
+
+/* `field` is the `p_*` suffix; `sym` is the real C symbol name. */
+#define LOAD(field, sym)                                                  \
+  do {                                                                    \
+    p_##field = dlsym(lib, sym);                                          \
+    if (!p_##field) {                                                     \
+      load_state = 2;                                                     \
+      set_error("missing " sym);                                          \
+      return 2;                                                           \
+    }                                                                     \
+  } while (0)
+
+int sh_db_load(void) {
+  if (load_state >= 0) return load_state;
+  lib = dlopen("libsqlite3.so.0", RTLD_LAZY | RTLD_GLOBAL);
+  if (!lib) lib = dlopen("libsqlite3.so", RTLD_LAZY | RTLD_GLOBAL);
+  if (!lib) { load_state = 1; return 1; }
+  LOAD(open_v2, "sqlite3_open_v2");
+  LOAD(close, "sqlite3_close");
+  LOAD(errmsg, "sqlite3_errmsg");
+  LOAD(busy_timeout, "sqlite3_busy_timeout");
+  LOAD(prepare_v2, "sqlite3_prepare_v2");
+  LOAD(step, "sqlite3_step");
+  LOAD(finalize, "sqlite3_finalize");
+  LOAD(reset, "sqlite3_reset");
+  LOAD(clear_bindings, "sqlite3_clear_bindings");
+  LOAD(bind_parameter_count, "sqlite3_bind_parameter_count");
+  LOAD(bind_null, "sqlite3_bind_null");
+  LOAD(bind_int64, "sqlite3_bind_int64");
+  LOAD(bind_double, "sqlite3_bind_double");
+  LOAD(bind_text, "sqlite3_bind_text");
+  LOAD(bind_blob, "sqlite3_bind_blob");
+  LOAD(column_count, "sqlite3_column_count");
+  LOAD(column_name, "sqlite3_column_name");
+  LOAD(column_type, "sqlite3_column_type");
+  LOAD(column_int64, "sqlite3_column_int64");
+  LOAD(column_double, "sqlite3_column_double");
+  LOAD(column_text, "sqlite3_column_text");
+  LOAD(column_bytes, "sqlite3_column_bytes");
+  LOAD(column_blob, "sqlite3_column_blob");
+  LOAD(changes, "sqlite3_changes");
+  LOAD(last_insert_rowid, "sqlite3_last_insert_rowid");
+  LOAD(exec, "sqlite3_exec");
+  load_state = 0;
+  return 0;
+}
+
+int sh_db_available(void) { return sh_db_load() == 0; }
+
+int sh_db_last_error(uint8_t *buf, int32_t len) {
+  size_t n = strlen(last_error);
+  if ((int32_t)n > len - 1) n = (size_t)(len - 1);
+  if (len > 0) { memcpy(buf, last_error, n); buf[n] = 0; }
+  return (int32_t)n;
+}
+
+/* Copy a byte range into a NUL-terminated buffer (paths, SQL text). */
+static int copy_range(char *dst, size_t cap, uint8_t *src, int32_t off, int32_t len) {
+  if (len < 0 || (size_t)len >= cap) return 0;
+  memcpy(dst, src + off, (size_t)len);
+  dst[len] = 0;
+  return 1;
+}
+
+/* ---- Connection ---------------------------------------------------------- */
+
+int64_t sh_db_open(uint8_t *path, int32_t off, int32_t len, int32_t busy_ms) {
+  if (sh_db_load() != 0) return 0;
+  char buf[4096];
+  if (!copy_range(buf, sizeof(buf), path, off, len)) {
+    set_error("database path too long");
+    return 0;
+  }
+  sqlite3 *db = 0;
+  int rc = p_open_v2(buf, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, 0);
+  if (rc != SQLITE_OK) {
+    if (db) { set_error(p_errmsg(db)); p_close(db); }
+    else set_error("sqlite3_open_v2 failed");
+    return 0;
+  }
+  if (busy_ms > 0) p_busy_timeout(db, busy_ms);
+  return (int64_t)(intptr_t)db;
+}
+
+void sh_db_close(int64_t db) {
+  if (db) p_close((sqlite3 *)(intptr_t)db);
+}
+
+const char *sh_db_errmsg(int64_t db) {
+  if (!db) return last_error;
+  return p_errmsg((sqlite3 *)(intptr_t)db);
+}
+
+int sh_db_busy_timeout(int64_t db, int32_t ms) {
+  if (!db) return 1;
+  return p_busy_timeout((sqlite3 *)(intptr_t)db, ms) == SQLITE_OK ? 0 : 1;
+}
+
+int sh_db_exec(int64_t db, uint8_t *sql, int32_t off, int32_t len) {
+  if (!db) return 1;
+  char buf[8192];
+  if (!copy_range(buf, sizeof(buf), sql, off, len)) {
+    set_error("sql too long for exec");
+    return 1;
+  }
+  char *err = 0;
+  int rc = p_exec((sqlite3 *)(intptr_t)db, buf, 0, 0, &err);
+  if (rc != SQLITE_OK) {
+    set_error(err ? err : p_errmsg((sqlite3 *)(intptr_t)db));
+    /* `err` from sqlite3_exec is allocated by SQLite's allocator; leaking one
+       message on a failed migration is acceptable, freeing it would need
+       sqlite3_free which may not be resolvable. */
+    return 1;
+  }
+  return 0;
+}
+
+int64_t sh_db_changes(int64_t db) {
+  if (!db) return 0;
+  return (int64_t)p_changes((sqlite3 *)(intptr_t)db);
+}
+
+int64_t sh_db_last_insert_rowid(int64_t db) {
+  if (!db) return 0;
+  return p_last_insert_rowid((sqlite3 *)(intptr_t)db);
+}
+
+/* ---- Statements ---------------------------------------------------------- */
+
+int64_t sh_db_prepare(int64_t db, uint8_t *sql, int32_t off, int32_t len) {
+  if (!db) return 0;
+  /* SQL text may be long; heap-allocate a NUL-terminated copy. */
+  char *buf = (char *)malloc((size_t)len + 1);
+  if (!buf) { set_error("out of memory"); return 0; }
+  memcpy(buf, sql + off, (size_t)len);
+  buf[len] = 0;
+  sqlite3_stmt *stmt = 0;
+  int rc = p_prepare_v2((sqlite3 *)(intptr_t)db, buf, -1, &stmt, 0);
+  free(buf);
+  if (rc != SQLITE_OK) {
+    set_error(p_errmsg((sqlite3 *)(intptr_t)db));
+    if (stmt) p_finalize(stmt);
+    return 0;
+  }
+  return (int64_t)(intptr_t)stmt;
+}
+
+void sh_db_finalize(int64_t stmt) {
+  if (stmt) p_finalize((sqlite3_stmt *)(intptr_t)stmt);
+}
+
+int sh_db_reset(int64_t stmt) {
+  if (!stmt) return 1;
+  p_clear_bindings((sqlite3_stmt *)(intptr_t)stmt);
+  return p_reset((sqlite3_stmt *)(intptr_t)stmt) == SQLITE_OK ? 0 : 1;
+}
+
+int sh_db_bind_count(int64_t stmt) {
+  if (!stmt) return 0;
+  return p_bind_parameter_count((sqlite3_stmt *)(intptr_t)stmt);
+}
+
+int sh_db_bind_null(int64_t stmt, int32_t idx) {
+  if (!stmt) return 1;
+  return p_bind_null((sqlite3_stmt *)(intptr_t)stmt, idx) == SQLITE_OK ? 0 : 1;
+}
+
+int sh_db_bind_int(int64_t stmt, int32_t idx, int64_t v) {
+  if (!stmt) return 1;
+  return p_bind_int64((sqlite3_stmt *)(intptr_t)stmt, idx, v) == SQLITE_OK ? 0 : 1;
+}
+
+int sh_db_bind_double(int64_t stmt, int32_t idx, double v) {
+  if (!stmt) return 1;
+  return p_bind_double((sqlite3_stmt *)(intptr_t)stmt, idx, v) == SQLITE_OK ? 0 : 1;
+}
+
+int sh_db_bind_text(int64_t stmt, int32_t idx, uint8_t *text, int32_t off, int32_t len) {
+  if (!stmt) return 1;
+  return p_bind_text((sqlite3_stmt *)(intptr_t)stmt, idx,
+                     (const char *)(text + off), len, SH_TRANSIENT)
+             == SQLITE_OK ? 0 : 1;
+}
+
+int sh_db_bind_blob(int64_t stmt, int32_t idx, uint8_t *data, int32_t off, int32_t len) {
+  if (!stmt) return 1;
+  return p_bind_blob((sqlite3_stmt *)(intptr_t)stmt, idx,
+                     (const void *)(data + off), len, SH_TRANSIENT)
+             == SQLITE_OK ? 0 : 1;
+}
+
+/* Returns SQLITE_ROW (100), SQLITE_DONE (101), or another code (error). */
+int sh_db_step(int64_t stmt) {
+  if (!stmt) return -1;
+  return p_step((sqlite3_stmt *)(intptr_t)stmt);
+}
+
+int sh_db_column_count(int64_t stmt) {
+  if (!stmt) return 0;
+  return p_column_count((sqlite3_stmt *)(intptr_t)stmt);
+}
+
+int sh_db_column_name(int64_t stmt, int32_t i, uint8_t *buf, int32_t len) {
+  if (!stmt) return 0;
+  const char *name = p_column_name((sqlite3_stmt *)(intptr_t)stmt, i);
+  if (!name) name = "";
+  size_t n = strlen(name);
+  if ((int32_t)n > len) n = (size_t)len;
+  if (len > 0) memcpy(buf, name, n);
+  return (int32_t)n;
+}
+
+int sh_db_column_type(int64_t stmt, int32_t i) {
+  if (!stmt) return SQLITE_NULL;
+  return p_column_type((sqlite3_stmt *)(intptr_t)stmt, i);
+}
+
+int64_t sh_db_column_int(int64_t stmt, int32_t i) {
+  if (!stmt) return 0;
+  return p_column_int64((sqlite3_stmt *)(intptr_t)stmt, i);
+}
+
+double sh_db_column_double(int64_t stmt, int32_t i) {
+  if (!stmt) return 0.0;
+  return p_column_double((sqlite3_stmt *)(intptr_t)stmt, i);
+}
+
+/* Length in bytes of the i-th column's text or blob. */
+int sh_db_column_bytes(int64_t stmt, int32_t i) {
+  if (!stmt) return 0;
+  return p_column_bytes((sqlite3_stmt *)(intptr_t)stmt, i);
+}
+
+/* Copy the i-th column's text into `buf`; returns bytes copied. */
+int sh_db_column_text(int64_t stmt, int32_t i, uint8_t *buf, int32_t len) {
+  if (!stmt || len <= 0) return 0;
+  const unsigned char *text = p_column_text((sqlite3_stmt *)(intptr_t)stmt, i);
+  int n = p_column_bytes((sqlite3_stmt *)(intptr_t)stmt, i);
+  if (!text) return 0;
+  if (n > len) n = len;
+  memcpy(buf, text, (size_t)n);
+  return n;
+}
+
+/* Copy the i-th column's blob into `buf`; returns bytes copied. */
+int sh_db_column_blob(int64_t stmt, int32_t i, uint8_t *buf, int32_t len) {
+  if (!stmt || len <= 0) return 0;
+  const void *blob = p_column_blob((sqlite3_stmt *)(intptr_t)stmt, i);
+  int n = p_column_bytes((sqlite3_stmt *)(intptr_t)stmt, i);
+  if (!blob) return 0;
+  if (n > len) n = len;
+  memcpy(buf, blob, (size_t)n);
+  return n;
+}

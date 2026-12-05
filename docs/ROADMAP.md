@@ -1,8 +1,13 @@
 # Shanhai Roadmap
 
 The plan is organized by *shippable phases*, each of which leaves the framework
-usable and tested. Phase 1 is complete; later phases are ordered so that each
-one can ship without breaking the previous.
+usable and tested. Phase 1 (HTTP/1.1 core) is complete. Phase 0 is the
+correctness work that must land before any new feature; phases 2+ are ordered so
+that each one can ship without breaking the previous.
+
+**Guiding constraint:** a framework is mature when its documented surface is
+entirely real and its defaults are safe. Every phase below is judged against
+that, not against feature count.
 
 ## Phase 1 — HTTP/1.1 core (complete)
 
@@ -34,7 +39,8 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 
 - **Typed handler adapters.** `@web.handler1`, `handler2`, … wrappers that make
   extractor parameters explicit in the signature without a generic arity
-  trait, plus typed `Path[T]`, `Query[T]`, `Form[T]` wrappers.
+  trait. A `Path[T]` form is blocked: its constructor needs a parameter name,
+  which `Request::path` already occupies.
 - **Multipart.** A streaming `multipart/form-data` parser with part and total
   byte limits, file-part metadata (filename, content-type), and a buffered
   convenience API. Owned codec in `http/multipart/`, not a dependency.
@@ -71,18 +77,59 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 - **Configuration.** Env-var and file-based configuration for host, port, TLS
   paths, limits, and worker count.
 
-## Phase 5 — Protocol breadth
+## Phase 5 — Protocol breadth: HTTP/1.0 through HTTP/3
 
-- **HTTP/2.** HPACK, stream multiplexing, flow control. This is the largest
-  single piece and only worth starting once HTTP/1.1 is production-proven.
-- **HTTP/3.** Out of scope until a QUIC implementation exists in the standard
-  library or is built here.
-- **WebSocket extensions.** `permessage-deflate` (RFC 7692) on top of the frame
-  codec.
-- **Client.** A `shanhai-client` with connection pooling, redirects, and cookie
-  jars. actix separates this (`awc`); so should Shanhai.
+The target is every version in common use. They are sequenced because each
+builds on the previous one's transport and connection management.
 
-## Phase 6 — Batteries
+| Step | Protocol | Work | Notes |
+|---|---|---|---|
+| 5a | **HTTP/1.0** | done (partial) | Version parsing, keep-alive default off, no chunked to a 1.0 peer (close-delimited instead), no `Transfer-Encoding` in a 1.0 response. **Remaining:** `Host` is optional in 1.0, absolute-form handling, and a 1.0 response must not use other 1.1-only features. |
+| 5b | **HTTP/1.1 completion** | open | `Expect: 100-continue` / `417`, absolute-form and asterisk-form targets, CONNECT authority-form, `multipart/byteranges` for multi-range, streaming request bodies, pipelining limits. |
+| 5c | **HTTP/2 over TLS (ALPN `h2`)** | open | HPACK (static+dynamic tables, Huffman), stream multiplexing, flow control, `SETTINGS`, `GOAWAY`, stream reset. Needs a TLS layer that exposes ALPN and ALPN negotiation from `server/tls`. |
+| 5d | **HTTP/2 cleartext (h2c)** | open | Upgrade path and prior-knowledge detection. |
+| 5e | **HTTP/3 (QUIC)** | open | QUIC handshake (TLS 1.3 in QUIC, not over TCP), unreliable datagrams, loss recovery, QPACK. The largest single piece in the roadmap; a prerequisite is a QUIC implementation, which does not exist in the standard library. |
+| 5f | **WebSocket extensions** | open | `permessage-deflate` (RFC 7692) on the existing frame codec. |
+| 5g | **Client** | open | `shanhai-client`: connection pooling, redirects, cookie jars. actix separates this (`awc`); so should Shanhai. |
+
+**Constraints that shape this phase:**
+
+- **The abstraction must not leak.** `App` and handlers take an `http.Request`
+  and return an `http.Response`; nothing in `web/` may learn which protocol
+  carries them. That is why 1.0/1.1/2/3 work happens below `web`, in the codec
+  and driver packages.
+- **HTTP/2 needs a different connection model.** One connection carries many
+  concurrent streams, so the "one request at a time per connection" loop in
+  `server/conn.mbt` is 1.x-specific. HTTP/2 adds a multiplexed driver beside it,
+  not a branch inside it.
+- **HTTP/3 needs a UDP transport and TLS-in-QUIC.** `server/tls` is a
+  TCP-oriented OpenSSL binding; QUIC needs its own handshake and record layer,
+  which is why it is last.
+- **A version is only "supported" when it has a test against a real client.**
+  The 1.0 work is already pinned by `server/stream_test.mbt`; each later step
+  adds its own client-driven test before it is marked done.
+
+## Phase 6 — Data: SQL and cache
+
+Status: **SQLite ships now** (`db/`); the rest is designed in
+[DATABASE.md](DATABASE.md) and lands one step at a time.
+
+| Step | Deliverable | Notes |
+|---|---|---|
+| 6a | `db` SQLite driver | done — prepared statements, `Value`, transactions |
+| 6b | `db.Pool` + typed row decoding | pool policy lives at app level; decoding into user types needs a derive story |
+| 6c | `redis` RESP client + `redis.Pool` | pure MoonBit over the async socket; no hiredis |
+| 6d | `cache.Cache` trait + LRU backend + Redis backend | in-process cache first, shared cache second |
+| 6e | PostgreSQL wire protocol | no libpq on the target host; startup + MD5 + simple query first |
+| 6f | Postgres SCRAM-SHA-256, type OIDs, TLS | SCRAM needs HMAC-SHA256 + PBKDF2, built on `util` |
+| 6g | MySQL/MariaDB `dlopen` binding | `libmariadb.so.3` is the target; prepared-statement API |
+| 6h | migrations + server-side session store | versioned SQL files; sessions move off the client into `cache.Cache` |
+
+Ordering rationale: the pool and cache shape everything else, so they come
+before the second and third SQL drivers; Redis before Postgres because the
+protocol is small and the pool design gets exercised against something simple.
+
+## Phase 7 — Batteries
 
 - **Templates.** An HTML template engine with compile-time checks, following the
   "escape by default" rule.
@@ -93,6 +140,84 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
   `Referrer-Policy`) as a `default_headers` middleware.
 - **OpenAPI.** Route metadata to an OpenAPI document, driven by the typed
   extractors from Phase 2.
+
+## Phase 0 — Correctness (before any new feature)
+
+Findings from the architecture review that are not features. These land first
+because every later phase builds on them.
+
+| Step | Deliverable | State |
+|---|---|---|
+| 0a | Shared dependencies | **done** — the route-factory pattern (a `&Deps` parameter to `fn routes`) replaces the impossible `App::data[T]`: MoonBit has no `Any`, so typed slots cannot exist. Tested in `web/deps_pattern_test.mbt`. |
+| 0b | Route guards wired in | **done** — `Route` carries guards; every verb helper accepts `guards~`; a rejecting guard falls through and does not leak the path through 405/`Allow` |
+| 0c | Streaming | **done** — `BodySink` (`BufferSink`, `ChunkedSink`), `Response::stream`, server chunked write path |
+| 0d | Handler error contract | **done** — `HttpError` constructors are public and `Handler` carries `raise`; every variant is pinned by `web/error_mapping_test.mbt` |
+| 0e | Registration ergonomics | **done** — `App::try_route` + `App::check()`, called by the server before it binds |
+| 0f | HEAD/OPTIONS semantics | **done** — HEAD prefers an explicit HEAD route, then falls back to GET; OPTIONS is automatic and runs through middleware |
+| 0g | Request and idle timeouts | **open** — slowloris is currently unbounded |
+| 0h | Graceful shutdown | **open** — a deploy currently drops in-flight requests |
+| 0i | DoS / abuse resistance | **open** — see [DoS resistance](#dos-resistance) below; this is a hard requirement before any public deployment |
+
+**Exit criteria:** every public type in `web/` has at least one non-test call
+site, and no documented capability is unimplemented. `examples/doc_snippets`
+now enforces the second half in CI.
+
+### DoS resistance
+
+A public endpoint must survive adversarial input, not just correct input. These
+are treated as correctness bugs, not features.
+
+| Attack | Current state | Required |
+|---|---|---|
+| Slowloris (headers trickled forever) | **unbounded** — no head deadline | head-read deadline (`Config::head_timeout`), reset per byte but absolute |
+| Slow body (drip-fed `Content-Length`) | **unbounded** | body deadline, tied to the declared length |
+| Many idle keep-alive connections | `max_connections` cap only | per-connection idle timeout |
+| Many concurrent connections | cap 1024, no queue policy | accept-rate limit + graceful shed |
+| Header count/bytes | capped (16 KiB / 100 fields) | keep, plus a total-header-bytes cap across fields |
+| Huge `Content-Length` | rejected above 2 MiB | keep; make it per-route configurable |
+| Chunked body that never ends | capped by decoded size | also cap time |
+| WebSocket fragment flood | capped (4 MiB reassembled) | keep; add a frame-rate budget |
+| Pathological regex/route patterns | router is segment-based, no backtracking | keep — a fuzzer should confirm |
+| Large file uploads | body cap applies | deliberate streaming with a rate limit |
+
+**Design rule:** every wait in the driver must have a deadline, and every
+unbounded accumulation must have a cap. A request that exceeds either is closed
+with `408`/`429`, not left to consume the worker.
+
+**Verification:** a `scripts/load/` harness that opens N half-requests and
+asserts the server still serves a healthy request, run in CI as a smoke test.
+
+## Phase 8 — Object storage (S3 / MinIO)
+
+Object storage is how a service stores uploads, avatars, exports, and backups
+without putting them on a local disk. The target is **S3-compatible APIs**,
+which covers AWS S3, MinIO, Cloudflare R2, Backblaze B2, and the rest.
+
+| Step | Deliverable | Notes |
+|---|---|---|
+| 8a | `storage` trait + local-filesystem backend | `put`, `get`, `delete`, `list`, presigned URLs. The filesystem backend makes the trait testable with no server |
+| 8b | S3 signature V4 | HMAC-SHA256 + canonical request/string-to-sign. `util` already has HMAC-SHA1; SHA-256 and the V4 canonicalization are new |
+| 8c | S3 HTTP client over `moonbitlang/core/async/http` or the planned `shanhai-client` | virtual-hosted and path-style addressing; MinIO needs path-style |
+| 8d | Multipart upload | the API clients reach for most often; ties into Phase 3 streaming |
+| 8e | Presigned GET/PUT URLs | signed without a round trip; an expiring URL is what a browser uses |
+| 8f | Storage as a dependency | the `&Deps` route-factory pattern takes a `&Storage`, not a concrete client |
+
+**Compatibility notes (these decide whether it actually works):**
+
+- **SigV4 is exacting.** The canonical request sorts headers, lower-cases
+  names, trims/normalizes values, and signs the SHA-256 of the payload. MinIO
+  and S3 both reject a signature with one byte wrong, so this is tested against
+  a real MinIO instance, not mocks.
+- **Path-style vs virtual-hosted.** MinIO defaults to path-style
+  (`http://host/bucket/key`); S3 defaults to virtual-hosted
+  (`http://bucket.s3.amazonaws.com/key`). Both must be selectable.
+- **Region and endpoint are independent.** MinIO uses an arbitrary endpoint and
+  `us-east-1` by default; the client must not derive the endpoint from the
+  region.
+- **`x-amz-content-sha256`** is required by MinIO in strict mode; a client that
+  omits it fails with `400`.
+- **TLS.** MinIO is usually HTTPS; the client must trust a local CA or accept an
+  explicit `NoVerification` for development, never silently.
 
 ## Deliberately not planned
 

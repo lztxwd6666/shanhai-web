@@ -1,0 +1,9 @@
+supported_targets = "-all+native"
+
+import {
+  "shanhai/shanhai/http",
+  "shanhai/shanhai/router",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")

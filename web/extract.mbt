@@ -9,29 +9,26 @@
 ///
 /// Both produce the same thing: either the value or a 4xx error, and the error
 /// becomes a response through `Service::call_or_error`.
-///
-/// The typed wrapper types below exist so a handler parameter is visible in its
-/// signature: `fn handle(id: Path[Int])` reads better than `fn handle(id: Int)`.
-
-///|
-/// One path parameter, typed.
-pub struct Path[T](T)
-
-///|
-/// A parsed query string.
-pub struct QueryArg(@http.Query)
 
 ///|
 /// A parsed JSON body.
-pub struct Json[T](T)
+pub(all) struct Json[T](T)
+
+///|
+/// The decoded value.
+pub fn[T] Json::value(self : Json[T]) -> T {
+  self.0
+}
 
 ///|
 /// The raw request body.
-pub struct Body(Bytes)
+pub(all) struct Body(Bytes)
 
 ///|
-/// A single header value.
-pub struct HeaderArg(String)
+/// The raw bytes.
+pub fn Body::bytes(self : Body) -> Bytes {
+  self.0
+}
 
 ///|
 /// Anything that can be extracted from a request.

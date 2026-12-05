@@ -11,6 +11,16 @@ pub struct Response {
 }
 
 ///|
+/// Borrow a body's bytes, empty for `Empty`. A small convenience that saves a
+/// `match` at every call site.
+pub fn Body::bytes_of(self : Body) -> Bytes {
+  match self {
+    Empty => b""
+    Bytes(b) => b
+  }
+}
+
+///|
 /// The shape of a response body.
 pub(all) enum Body {
   /// No body (also used for HEAD responses).
@@ -32,6 +42,15 @@ pub fn Response::builder(status : Int32) -> Response {
 ///|
 pub fn Response::with_body(self : Response, body : Bytes) -> Response {
   { status: self.status, headers: self.headers, body: Bytes(body), }
+}
+
+///|
+
+///|
+/// Replace the whole header map. Used by middleware that rewrites headers; the
+/// serializer still validates every field on the way out.
+pub fn Response::with_headers(self : Response, headers : Headers) -> Response {
+  { status: self.status, headers, body: self.body, }
 }
 
 ///|
@@ -91,16 +110,32 @@ pub fn Response::write_head(
   buf.write_string_utf8("\r\n")
   // `verb` is reserved for future per-method header rules (e.g. HEAD semantics).
   ignore(verb)
+  // Outbound fields are validated, not trusted: a handler may interpolate user
+  // input into a header value, and an unvalidated CR/LF there is response
+  // splitting (CWE-113). `Headers::set` validates on the way in, but a value can
+  // also arrive via `from_array`, so the serializer is the last line of defence.
   for f in self.headers.fields {
     let (name, value) = f
+    if !valid_field_name(name) || !valid_field_value(value) {
+      // Skip the field rather than emit a malformed message. The handler's bug
+      // should not become a protocol corruption.
+      continue
+    }
     buf.write_string_utf8(name)
     buf.write_string_utf8(": ")
     buf.write_string_utf8(value)
     buf.write_string_utf8("\r\n")
   }
+  // A bodyless status must not claim a length; RFC 9110 §8.6 forbids a
+  // Content-Length on 1xx/204, and 304 carries the validator-derived length.
+  let bodyless = match self.status.code {
+    100..<200 | 204 => true
+    _ => false
+  }
   match self.content_length() {
     Some(len) =>
-      if !self.headers.contains("Content-Length") &&
+      if !bodyless &&
+        !self.headers.contains("Content-Length") &&
         !self.headers.contains("Transfer-Encoding") {
         buf.write_string_utf8("Content-Length: ")
         buf.write_string_utf8(len.to_string())

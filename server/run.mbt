@@ -9,6 +9,14 @@ pub struct Config {
   limits : @http.Limits
   /// Socket backlog behaviours.
   reuse_addr : Bool
+  /// Deadline for reading a complete request head, in milliseconds. A peer that
+  /// trickles one byte at a time is the classic slowloris; without this the
+  /// connection occupies a slot forever.
+  head_timeout_ms : Int32
+  /// Deadline for reading the request body, in milliseconds.
+  body_timeout_ms : Int32
+  /// How long an idle keep-alive connection may wait for the next request.
+  idle_timeout_ms : Int32
 }
 
 ///|
@@ -22,12 +30,30 @@ pub fn Config::new(
     max_connections: 1024,
     limits: @http.default_limits,
     reuse_addr: true,
+    head_timeout_ms: 10_000,
+    body_timeout_ms: 30_000,
+    idle_timeout_ms: 15_000,
   }
 }
 
 ///|
 pub fn Config::max_connections(self : Config, n : Int32) -> Config {
   { ..self, max_connections: n, }
+}
+
+///|
+pub fn Config::head_timeout_ms(self : Config, ms : Int32) -> Config {
+  { ..self, head_timeout_ms: ms, }
+}
+
+///|
+pub fn Config::body_timeout_ms(self : Config, ms : Int32) -> Config {
+  { ..self, body_timeout_ms: ms, }
+}
+
+///|
+pub fn Config::idle_timeout_ms(self : Config, ms : Int32) -> Config {
+  { ..self, idle_timeout_ms: ms, }
 }
 
 ///|
@@ -108,7 +134,20 @@ pub async fn serve_connection(
   config : Config,
 ) -> Unit {
   for ;; {
-    let head = conn.read_head(limits=config.limits) catch {
+    // Every wait has a deadline: slowloris is a request that trickles bytes
+    // forever, and without a bound it occupies a connection slot permanently.
+    //
+    // `with_timeout` (not `with_timeout_opt`) preserves the closure's errors;
+    // the `_opt` form silently turns a raised error into a cancellation.
+    let head = @async.with_timeout(
+      config.head_timeout_ms,
+      async fn() { conn.read_head(limits=config.limits) },
+      error=TimeoutSentinel,
+    ) catch {
+      TimeoutSentinel => {
+        write_simple(conn, 408, "request timeout", Http11, Get)
+        return
+      }
       @http.ParseError::TooLarge(_) => {
         write_simple(conn, 431, "request header fields too large", Http11, Get)
         return
@@ -122,8 +161,22 @@ pub async fn serve_connection(
       HeadOutcome::Closed => return
       HeadOutcome::Ready(r) => r
     }
-    let body = read_request_body(conn, request) catch {
-      err => {
+    let body = @async.with_timeout(
+      config.body_timeout_ms,
+      async fn() { read_request_body(conn, request) },
+      error=TimeoutSentinel,
+    ) catch {
+      TimeoutSentinel => {
+        write_simple(
+          conn,
+          408,
+          "request timeout",
+          request.version(),
+          request.verb(),
+        )
+        return
+      }
+      _ => {
         write_simple(
           conn,
           400,
@@ -131,7 +184,6 @@ pub async fn serve_connection(
           request.version(),
           request.verb(),
         )
-        ignore(err)
         return
       }
     }
@@ -234,6 +286,14 @@ pub async fn run_with(
   app : @web.App,
   config~ : Config,
 ) -> Unit raise StartError {
+  // A pattern registered with `try_route` may be invalid; surface it before the
+  // port opens rather than as a silent 404 later.
+  app.check() catch {
+    _ =>
+      raise StartError(
+        "invalid route patterns: " + app.invalid_patterns().join(", "),
+      )
+  }
   let addr = @socket.Addr::parse("\{config.host}:\{config.port}") catch {
     _ => raise StartError("bad listen address: \{config.host}:\{config.port}")
   }
@@ -244,3 +304,8 @@ pub async fn run_with(
     err => raise StartError("server stopped: \{err}")
   }
 }
+
+///|
+/// Distinguishes "the deadline fired" from "the peer sent something bad" when
+/// wrapping a read in `with_timeout`.
+priv suberror TimeoutSentinel

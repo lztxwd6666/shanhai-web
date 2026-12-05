@@ -106,10 +106,12 @@ pub fn compress(
       }
       None => false
     }
-    let body = match response.inner().body() {
-      @http.Body::Empty => b""
-      @http.Body::Bytes(b) => b
+    // A streaming body is passed through untouched: compressing it would
+    // require buffering the whole thing, which defeats streaming.
+    if response.is_streaming() {
+      return response.header("Vary", "Accept-Encoding")
     }
+    let body = response.inner().body().bytes_of()
     if chosen == "identity" || is_skip || body.length() < config.min_size {
       // Still advertise that the response varies by encoding.
       return response.header("Vary", "Accept-Encoding")

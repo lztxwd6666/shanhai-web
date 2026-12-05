@@ -93,6 +93,7 @@ pub(all) enum Body {
   Empty
   Bytes(Bytes)
 }
+pub fn Body::bytes_of(Self) -> Bytes
 
 pub(all) enum Chunked {
   Done(Bytes, Int32)
@@ -194,6 +195,7 @@ pub fn Response::new(Status) -> Self
 pub fn Response::status(Self) -> Status
 pub fn Response::with_body(Self, Bytes) -> Self
 pub fn Response::with_header(Self, String, String) -> Self
+pub fn Response::with_headers(Self, Headers) -> Self
 pub fn Response::with_text(Self, StringView) -> Self
 pub fn Response::write_head(Self, @buffer.Buffer, Version, Method) -> Unit
 

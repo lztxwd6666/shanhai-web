@@ -13,6 +13,9 @@ pub(all) struct Conn {
   mut fragment : @buffer.Buffer
   mut fragment_opcode : Opcode?
   mut closed : Bool
+  /// Cap on a reassembled message; a peer that sends fragments forever would
+  /// otherwise allocate without bound.
+  max_message : Int32
 }
 
 ///|
@@ -21,6 +24,7 @@ pub fn Conn::new(
   read~ : async (Int32) -> Bytes?,
   write~ : async (Bytes) -> Unit,
   limits~ : Limits = default_limits,
+  max_message~ : Int32 = 4 * 1024 * 1024,
 ) -> Conn {
   {
     read,
@@ -29,6 +33,7 @@ pub fn Conn::new(
     fragment: @buffer.Buffer(),
     fragment_opcode: None,
     closed: false,
+    max_message,
   }
 }
 
@@ -108,9 +113,17 @@ pub async fn Conn::recv(self : Conn) -> Message? {
               } else {
                 self.fragment_opcode = Some(frame.opcode)
                 self.fragment.write_bytesview(frame.payload)
+                self.check_message_size()
               }
             Continuation => {
+              // A continuation with nothing to continue is a protocol error; a
+              // peer should not be able to steer an arbitrary payload into a
+              // message nobody started.
+              guard self.fragment_opcode is Some(_) else {
+                raise Failure("continuation frame without a started message")
+              }
               self.fragment.write_bytesview(frame.payload)
+              self.check_message_size()
               if frame.fin {
                 let opcode = self.fragment_opcode.unwrap_or(Text)
                 let payload = self.fragment.to_bytes()
@@ -127,6 +140,16 @@ pub async fn Conn::recv(self : Conn) -> Message? {
         }
       }
     }
+  }
+}
+
+///|
+/// Reject a fragmented message that grew past the cap.
+fn Conn::check_message_size(self : Conn) -> Unit raise {
+  if self.fragment.length() > self.max_message {
+    raise Failure(
+      "websocket message exceeds \{self.max_message} bytes across fragments",
+    )
   }
 }
 

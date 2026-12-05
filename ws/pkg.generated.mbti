@@ -51,9 +51,10 @@ pub(all) struct Conn {
   mut fragment : @buffer.Buffer
   mut fragment_opcode : Opcode?
   mut closed : Bool
+  max_message : Int32
 }
 pub async fn Conn::close(Self) -> Unit
-pub fn Conn::new(read~ : async (Int32) -> Bytes?, write~ : async (Bytes) -> Unit, limits? : Limits) -> Self
+pub fn Conn::new(read~ : async (Int32) -> Bytes?, write~ : async (Bytes) -> Unit, limits? : Limits, max_message? : Int32) -> Self
 pub async fn Conn::ping(Self) -> Unit
 pub async fn Conn::recv(Self) -> Message?
 pub async fn Conn::send_binary(Self, BytesView) -> Unit

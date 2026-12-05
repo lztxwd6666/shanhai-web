@@ -48,10 +48,16 @@ fn min_i32(a : Int32, b : Int32) -> Int32 {
 }
 
 ///|
-/// The unconsumed bytes.
+/// The unconsumed bytes, as an owned copy.
+///
+/// A `BytesView` into `buffer` cannot be handed across an `.await`: `fill`
+/// mutates the buffer, and MoonBit's borrow checker does not allow a view to
+/// outlive a mutation of its owner. Copying is the simple correct answer.
+///
+/// The cost is bounded by `compact`: consumed bytes are dropped once they
+/// exceed half the buffer, so the copy is at most the size of an in-flight
+/// request plus one read chunk (8 KiB), not the whole connection lifetime.
 fn Connection::available(self : Connection) -> BytesView {
-  // `to_bytes` copies; the view is taken from the copy so the borrow does not
-  // alias the mutable buffer across suspension points.
   self.buffer.to_bytes()[self.pos:]
 }
 
@@ -86,6 +92,8 @@ pub async fn Connection::read_head(
   limits~ : @http.Limits = @http.default_limits,
 ) -> HeadOutcome {
   for ;; {
+    // Propagate the parser's error: swallowing it here would turn a malformed
+    // request into a silent close instead of a 400.
     let parsed = @http.parse_head(self.available(), limits~)
     match parsed {
       @http.Parsed::Complete(req, consumed) => {
@@ -152,7 +160,10 @@ pub async fn Connection::read_chunked(self : Connection) -> Bytes {
 }
 
 ///|
-/// Write a response head and buffered body.
+/// Write a response head and body.
+///
+/// A streaming response carries its producer on the `web.Response`, so the
+/// driver reads it directly — there is nothing to look up and no token.
 pub async fn Connection::write_response(
   self : Connection,
   response : @web.Response,
@@ -160,25 +171,122 @@ pub async fn Connection::write_response(
   verb : @http.Method,
 ) -> Unit {
   let buf = @buffer.Buffer()
+  let streamed = response.is_streaming()
+  // RFC 9112 §6.1: a chunked coding must not be sent to an HTTP/1.0 peer. For
+  // 1.0 the only legal framing for an unknown length is close-delimited, so the
+  // producer's bytes are written raw and the close ends the body.
+  let stream_ok = match version {
+    @http.Http10 => false
+    _ => true
+  }
   let inner = response.inner()
+  let write_body = match verb {
+    Head => false
+    _ => true
+  }
   inner.write_head(buf, version, verb)
   for cookie in response.cookies() {
     buf.write_string_utf8("Set-Cookie: ")
     buf.write_string_utf8(cookie)
     buf.write_string_utf8("\r\n")
   }
-  match verb {
-    Head => ()
-    _ =>
-      match inner.body() {
-        @http.Body::Empty => ()
-        @http.Body::Bytes(b) => buf.write_bytesview(b)
-      }
+  if streamed && stream_ok && !inner.headers().contains("Transfer-Encoding") {
+    buf.write_string_utf8("Transfer-Encoding: chunked\r\n")
+  }
+  buf.write_string_utf8("\r\n")
+  if write_body && inner.body() is @http.Body::Bytes(b) {
+    buf.write_bytesview(b)
   }
   self.transport.write_all(buf.to_bytes())
+  if !write_body {
+    return
+  }
+  match response.take_stream() {
+    None => ()
+    Some(produce) =>
+      if stream_ok {
+        let sink = ChunkedSink::new(self.transport)
+        produce(sink) catch {
+          _ => ()
+        }
+        sink.finish() catch {
+          _ => ()
+        }
+      } else {
+        let sink = RawSink::new(self.transport)
+        produce(sink) catch {
+          _ => ()
+        }
+      }
+  }
 }
 
 ///|
 pub fn Connection::close(self : Connection) -> Unit {
   self.transport.close()
+}
+
+///|
+/// A `BodySink` that writes each chunk to the connection as a chunked
+/// transfer-coding frame.
+///
+/// This is the implementation the server supplies to `web.Response::stream`
+/// producers: SSE events, chunked downloads, and anything else that produces
+/// data after the head is on the wire.
+pub struct ChunkedSink {
+  transport : &Transport
+  mut finished : Bool
+}
+
+///|
+pub fn ChunkedSink::new(transport : &Transport) -> ChunkedSink {
+  { transport, finished: false, }
+}
+
+///|
+/// Write the terminating zero chunk.
+pub async fn ChunkedSink::finish(self : ChunkedSink) -> Unit {
+  if !self.finished {
+    self.finished = true
+    self.transport.write_all(b"0\r\n\r\n")
+  }
+}
+
+///|
+pub impl @web.BodySink for ChunkedSink with fn write(self, data) {
+  if self.finished || data.length() == 0 {
+    return
+  }
+  let buf = @buffer.Buffer()
+  @http.encode_chunk(buf, data)
+  self.transport.write_all(buf.to_bytes())
+}
+
+///|
+pub impl @web.BodySink for ChunkedSink with fn end(self) {
+  self.finish()
+}
+
+///|
+/// A sink that writes plaintext straight to the connection, for an HTTP/1.0
+/// peer where chunked framing is not legal and the body is close-delimited.
+pub struct RawSink {
+  transport : &Transport
+}
+
+///|
+pub fn RawSink::new(transport : &Transport) -> RawSink {
+  { transport, }
+}
+
+///|
+pub impl @web.BodySink for RawSink with fn write(self, data) {
+  if data.length() > 0 {
+    self.transport.write_all(data)
+  }
+}
+
+///|
+pub impl @web.BodySink for RawSink with fn end(_self) {
+
 }

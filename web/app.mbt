@@ -4,6 +4,8 @@ pub struct Route {
   verb : @http.Method
   pattern : @router.Pattern
   service : Service
+  /// Extra predicates that must accept before the route is eligible.
+  guards : Array[&Guard]
 }
 
 ///|
@@ -11,8 +13,20 @@ pub fn Route::new(
   verb : @http.Method,
   pattern : @router.Pattern,
   service : Service,
+  guards~ : Array[&Guard] = [],
 ) -> Route {
-  { verb, pattern, service, }
+  { verb, pattern, service, guards, }
+}
+
+///|
+/// Whether every guard on this route accepts the request.
+fn Route::accepts(self : Route, req : Request) -> Bool {
+  for g in self.guards {
+    if !g.check(req) {
+      return false
+    }
+  }
+  true
 }
 
 ///|
@@ -37,11 +51,13 @@ pub struct App {
   routes : Array[Route]
   layers : Array[Layer]
   fallback : Service?
+  /// Patterns registered with `try_route` that failed to compile.
+  invalid : Array[String]
 }
 
 ///|
 pub fn App::new() -> App {
-  { routes: [], layers: [], fallback: None, }
+  { routes: [], layers: [], fallback: None, invalid: [], }
 }
 
 ///|
@@ -51,29 +67,115 @@ pub fn App::route(
   verb : @http.Method,
   pattern : String,
   handler : Handler,
+  guards~ : Array[&Guard] = [],
 ) -> App raise {
+  ///|
   let compiled = @router.Pattern::compile(pattern) catch {
     _ => raise HttpError::Internal("invalid route pattern: \{pattern}")
   }
   let routes = self.routes.copy()
-  routes.push(Route::new(verb, compiled, Service::new(pattern, handler)))
-  { routes, layers: self.layers, fallback: self.fallback, }
+  routes.push(
+    Route::new(verb, compiled, Service::new(pattern, handler), guards~),
+  )
+  {
+    routes,
+    layers: self.layers,
+    fallback: self.fallback,
+    invalid: self.invalid,
+  }
+}
+
+///|
+/// Register a route without a `catch` at the call site.
+///
+/// A pattern is a compile-time mistake when it is a literal, but the language
+/// has no macro to check it, so the failure is deferred: an invalid pattern is
+/// recorded and reported by `check()` (or by the server, which calls it before
+/// accepting connections). This keeps a 20-route app readable.
+pub fn App::try_route(
+  self : App,
+  verb : @http.Method,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+) -> App {
+  let compiled : @router.Pattern? = Some(@router.Pattern::compile(pattern)) catch {
+    _ => None
+  }
+  match compiled {
+    Some(pattern_ok) => {
+      let routes = self.routes.copy()
+      routes.push(
+        Route::new(verb, pattern_ok, Service::new(pattern, handler), guards~),
+      )
+      {
+        routes,
+        layers: self.layers,
+        fallback: self.fallback,
+        invalid: self.invalid,
+      }
+    }
+    None => {
+      let invalid = self.invalid.copy()
+      invalid.push(pattern)
+      {
+        routes: self.routes,
+        layers: self.layers,
+        fallback: self.fallback,
+        invalid,
+      }
+    }
+  }
+}
+
+///|
+/// Patterns that failed to compile, reported by `check()`.
+///
+/// Empty for an app built only with `route` (which raises at registration).
+pub fn App::invalid_patterns(self : App) -> Array[String] {
+  self.invalid
+}
+
+///|
+/// Fail if any route pattern was invalid. The server calls this before it
+/// starts accepting, so a typo is a startup error rather than a silent 404.
+pub fn App::check(self : App) -> Unit raise {
+  if !self.invalid.is_empty() {
+    raise HttpError::Internal(
+      "invalid route patterns: " + self.invalid.join(", "),
+    )
+  }
 }
 
 ///|
 /// Convenience registrations.
-pub fn App::get(self : App, pattern : String, handler : Handler) -> App raise {
-  self.route(Get, pattern, handler)
+pub fn App::get(
+  self : App,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+) -> App raise {
+  self.route(Get, pattern, handler, guards~)
 }
 
 ///|
-pub fn App::post(self : App, pattern : String, handler : Handler) -> App raise {
-  self.route(Post, pattern, handler)
+pub fn App::post(
+  self : App,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+) -> App raise {
+  self.route(Post, pattern, handler, guards~)
 }
 
 ///|
-pub fn App::put(self : App, pattern : String, handler : Handler) -> App raise {
-  self.route(Put, pattern, handler)
+pub fn App::put(
+  self : App,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+) -> App raise {
+  self.route(Put, pattern, handler, guards~)
 }
 
 ///|
@@ -86,8 +188,13 @@ pub fn App::delete(
 }
 
 ///|
-pub fn App::patch(self : App, pattern : String, handler : Handler) -> App raise {
-  self.route(Patch, pattern, handler)
+pub fn App::patch(
+  self : App,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+) -> App raise {
+  self.route(Patch, pattern, handler, guards~)
 }
 
 ///|
@@ -95,13 +202,23 @@ pub fn App::patch(self : App, pattern : String, handler : Handler) -> App raise 
 pub fn App::wrap(self : App, layer : Layer) -> App {
   let layers = self.layers.copy()
   layers.push(layer)
-  { routes: self.routes, layers, fallback: self.fallback, }
+  {
+    routes: self.routes,
+    layers,
+    fallback: self.fallback,
+    invalid: self.invalid,
+  }
 }
 
 ///|
 /// Set the service used when no route matches.
 pub fn App::fallback(self : App, service : Service) -> App {
-  { routes: self.routes, layers: self.layers, fallback: Some(service), }
+  {
+    routes: self.routes,
+    layers: self.layers,
+    fallback: Some(service),
+    invalid: self.invalid,
+  }
 }
 
 ///|
@@ -110,26 +227,29 @@ pub fn App::fallback(self : App, service : Service) -> App {
 /// Route resolution follows the router's precedence: static patterns first,
 /// then dynamic ones by longest static prefix. A path that matches one or more
 /// routes but none for the request's method yields 405 with an `Allow` header.
-pub fn App::resolve(
-  self : App,
-  verb : @http.Method,
-  path : StringView,
-) -> Resolved {
-  // Exact (verb, pattern) matches first.
+pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved {
+  let path = req.path()
+  // Exact (verb, pattern) matches first. A route whose guards reject is treated
+  // as a non-match, exactly as in actix-web: the request falls through to the
+  // next candidate, and a 404/405 is produced only if nothing accepts.
   for route in self.routes {
     if route.verb == verb {
       match route.pattern.match_path(path, decode=decode_param) {
-        Some(params) => return Resolved::Found(route.service, params)
+        Some(params) if route.accepts(req) =>
+          return Resolved::Found(route.service, params)
+        Some(_) => ()
         None => ()
       }
     }
   }
-  // Any route on this path but another verb -> 405.
+  // A path that matches some pattern is 405 only for routes whose guards
+  // accept; a route the caller is not authorized for must not leak its
+  // existence through `Allow` or through a different status.
   let allowed = []
   let mut any_pattern = false
   for route in self.routes {
     match route.pattern.match_path(path, decode=decode_param) {
-      Some(_) => {
+      Some(_) if route.accepts(req) => {
         any_pattern = true
         let text = route.verb.text()
         let mut seen = false
@@ -142,6 +262,7 @@ pub fn App::resolve(
           allowed.push(text)
         }
       }
+      Some(_) => ()
       None => ()
     }
   }
@@ -172,14 +293,41 @@ pub(all) enum Resolved {
 /// The layer chain is built from the inside out so the first `wrap` call is the
 /// outermost, matching actix-web's `App::wrap` semantics.
 pub async fn App::handle(self : App, req : Request) -> Response {
-  match self.resolve(req.verb(), req.path()) {
+  let verb = req.verb()
+  // An explicit HEAD route wins; otherwise HEAD falls back to GET
+  // (RFC 9110 §9.3.2). The server drops the body either way.
+  let resolved = match verb {
+    @http.Method::Head =>
+      match self.resolve(req, @http.Method::Head) {
+        Resolved::NotFound | Resolved::MethodNotAllowed(_) =>
+          self.resolve(req, @http.Method::Get)
+        found => found
+      }
+    v => self.resolve(req, v)
+  }
+  match resolved {
     Resolved::Found(service, params) => {
       let req = Request::new(req.inner(), params)
-      run_layer(self.layers, 0, service, req)
+      let response = run_layer(self.layers, 0, service, req)
+      // An automatic OPTIONS answer needs no handler body.
+      if verb is @http.Method::Options {
+        return response.status(204)
+      }
+      response
     }
     Resolved::MethodNotAllowed(allowed) => {
-      let allow = allowed.join(", ")
-      Response::text("method not allowed").status(405).header("Allow", allow)
+      // The automatic answers still go through the middleware stack: CORS
+      // preflight needs its headers on the 204, and a logger should see the
+      // request.
+      let response = if verb is @http.Method::Options {
+        let allow = (allowed + ["OPTIONS"]).join(", ")
+        Response::new(204).header("Allow", allow)
+      } else {
+        let allow = allowed.join(", ")
+        Response::text("method not allowed").status(405).header("Allow", allow)
+      }
+      let synthetic = Service::new("auto", _ => response)
+      run_layer(self.layers, 0, synthetic, req)
     }
     Resolved::NotFound =>
       match self.fallback {
