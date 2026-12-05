@@ -201,7 +201,7 @@ extern "C" fn sh_mysql_close(conn : Int64) = "sh_mysql_close"
 
 ///|
 #owned(ptr)
-extern "C" fn sh_mysql_free(ptr : Int64) = "free"
+extern "C" fn sh_mysql_free(ptr : Int64) = "sh_mysql_free"
 
 ///|
 #borrow(data, out_len)

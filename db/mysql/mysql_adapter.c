@@ -239,3 +239,10 @@ void sh_mysql_result_free(int64_t res) {
 void sh_mysql_copy(int64_t src, uint8_t *dst, int32_t len) {
   memcpy(dst, (const void *)(intptr_t)src, (size_t)len);
 }
+
+/* Release a buffer allocated by `sh_mysql_quote`. Named rather than mapped to
+ * libc `free`: a MoonBit extern declaring `free` clashes with <stdlib.h>'s
+ * prototype in the generated C. */
+void sh_mysql_free(int64_t ptr) {
+  free((void *)(intptr_t)ptr);
+}
