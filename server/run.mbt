@@ -17,6 +17,14 @@ pub struct Config {
   body_timeout_ms : Int32
   /// How long an idle keep-alive connection may wait for the next request.
   idle_timeout_ms : Int32
+  /// Enable `SO_REUSEPORT` so several processes can bind the same port.
+  ///
+  /// MoonBit's async runtime is single-threaded and cooperative: one process
+  /// uses one core. Running N processes with this flag is the supported way to
+  /// use N cores, and it needs no shared state because the kernel distributes
+  /// connections. Do not also set this in a process that expects to be the only
+  /// listener.
+  reuse_port : Bool
 }
 
 ///|
@@ -33,6 +41,7 @@ pub fn Config::new(
     head_timeout_ms: 10_000,
     body_timeout_ms: 30_000,
     idle_timeout_ms: 15_000,
+    reuse_port: false,
   }
 }
 
@@ -54,6 +63,12 @@ pub fn Config::body_timeout_ms(self : Config, ms : Int32) -> Config {
 ///|
 pub fn Config::idle_timeout_ms(self : Config, ms : Int32) -> Config {
   { ..self, idle_timeout_ms: ms, }
+}
+
+///|
+/// Let several processes share the listening port (`SO_REUSEPORT`).
+pub fn Config::reuse_port(self : Config, enabled : Bool) -> Config {
+  { ..self, reuse_port: enabled, }
 }
 
 ///|
@@ -275,7 +290,11 @@ pub async fn run_tls(
     _ => raise StartError("cannot initialise TLS")
   }
   let addr = @socket.Addr::parse("\{config.host}:\{config.port}")
-  let server = @socket.TcpServer(addr, reuse_addr=config.reuse_addr)
+  let server = @socket.TcpServer(
+    addr,
+    reuse_addr=config.reuse_addr,
+    reuse_port_lb=config.reuse_port,
+  )
   server.run_forever(
     tcp => {
       let plain : TcpTransport = { tcp, }
@@ -318,11 +337,22 @@ pub async fn run_with(
   let addr = @socket.Addr::parse("\{config.host}:\{config.port}") catch {
     _ => raise StartError("bad listen address: \{config.host}:\{config.port}")
   }
-  let server = @socket.TcpServer(addr, reuse_addr=config.reuse_addr) catch {
+  let server = @socket.TcpServer(
+    addr,
+    reuse_addr=config.reuse_addr,
+    reuse_port_lb=config.reuse_port,
+  ) catch {
     _ => raise StartError("cannot bind \{config.host}:\{config.port}")
   }
   serve_forever(app, server, config) catch {
     err => raise StartError("server stopped: \{err}")
+  }
+}
+
+///|
+pub fn StartError::to_string(self : StartError) -> String {
+  match self {
+    StartError(m) => m
   }
 }
 

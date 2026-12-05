@@ -10,7 +10,9 @@ app.wrap(metrics(registry))
 app.get("/metrics", _ => Response::text(registry.render_prometheus()))
 ```
 
-- Counters (`UInt64`) and gauges (`Int64`) with verbatim labels.
-- Prometheus text exposition format 0.0.4.
-- The middleware records request counts by method and status class plus an
-  in-flight gauge.
+- Counters (`UInt64`), gauges (`Int64`), and latency histograms with verbatim
+  labels.
+- Prometheus text exposition format 0.0.4, including cumulative `_bucket`,
+  `_sum`, and `_count` lines.
+- The middleware records request counts by method and status class, an
+  in-flight gauge, and a `shanhai_request_duration_ms` histogram.

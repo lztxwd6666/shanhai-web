@@ -1,13 +1,16 @@
 ///|
 /// A minimal, allocation-light metrics registry.
 ///
-/// Counters and gauges only: histograms need coordination with a backend's
-/// bucketing scheme, which belongs in an exporter, not the framework. The
-/// registry is plain data so it can be rendered as Prometheus text, JSON, or
-/// read directly by tests.
+/// Counters, gauges, and latency histograms, all rendered as Prometheus text.
+/// The histogram buckets are the ones a request-serving system almost always
+/// wants (1 ms to 5 s), and a name/label pair maps to one bucket set.
+///
+/// The registry is plain data so it can be rendered by an exporter, read
+/// directly by tests, or served from a handler.
 pub struct Registry {
   counters : Array[Counter]
   gauges : Array[Gauge]
+  histograms : Array[Histogram]
 }
 
 ///|
@@ -25,8 +28,28 @@ pub struct Gauge {
 }
 
 ///|
+/// A latency histogram with fixed bucket bounds, in milliseconds.
+pub struct Histogram {
+  name : String
+  labels : String
+  /// Upper bounds, ascending; the last bucket is +Inf.
+  bounds : Array[Int64]
+  /// Count per bucket, including the +Inf bucket at the end.
+  counts : Array[UInt64]
+  mut total : UInt64
+  mut sum : Int64
+}
+
+///|
+/// The default latency buckets: 1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500,
+/// 5000 ms, then +Inf.
+pub let latency_buckets : Array[Int64] = [
+  1L, 5L, 10L, 25L, 50L, 100L, 250L, 500L, 1000L, 2500L, 5000L,
+]
+
+///|
 pub fn Registry::new() -> Registry {
-  { counters: [], gauges: [], }
+  { counters: [], gauges: [], histograms: [], }
 }
 
 ///|
@@ -93,6 +116,71 @@ pub fn Registry::counter_value(
 }
 
 ///|
+/// Record one observation in a histogram, creating it on first use.
+pub fn Registry::observe(
+  self : Registry,
+  name : String,
+  value : Int64,
+  labels~ : String = "",
+  bounds~ : Array[Int64] = latency_buckets,
+) -> Unit {
+  for h in self.histograms {
+    if h.name == name && h.labels == labels {
+      h.record(value)
+      return
+    }
+  }
+  let counts = []
+  for _ in bounds {
+    counts.push(0UL)
+  }
+  // One extra bucket for +Inf.
+  counts.push(0UL)
+  let h : Histogram = {
+    name,
+    labels,
+    bounds: bounds.copy(),
+    counts,
+    total: 0UL,
+    sum: 0L,
+  }
+  h.record(value)
+  self.histograms.push(h)
+}
+
+///|
+fn Histogram::record(self : Histogram, value : Int64) -> Unit {
+  self.total = self.total + 1UL
+  self.sum = self.sum + value
+  let mut placed = false
+  for i in 0..<self.bounds.length() {
+    if !placed && value <= self.bounds[i] {
+      self.counts[i] = self.counts[i] + 1UL
+      placed = true
+    }
+  }
+  if !placed {
+    let last = self.counts.length() - 1
+    self.counts[last] = self.counts[last] + 1UL
+  }
+}
+
+///|
+/// The bucket counts of a histogram, or empty when it has not been recorded.
+pub fn Registry::histogram(
+  self : Registry,
+  name : String,
+  labels~ : String = "",
+) -> Array[UInt64]? {
+  for h in self.histograms {
+    if h.name == name && h.labels == labels {
+      return Some(h.counts.copy())
+    }
+  }
+  None
+}
+
+///|
 /// Render the registry in Prometheus text exposition format 0.0.4.
 pub fn Registry::render_prometheus(self : Registry) -> String {
   let out = @buffer.Buffer()
@@ -116,6 +204,9 @@ pub fn Registry::render_prometheus(self : Registry) -> String {
     out.write_string_utf8(g.value.to_string())
     out.write_string_utf8("\n")
   }
+  for h in self.histograms {
+    render_histogram(out, h)
+  }
   @utf8.decode_lossy(out.to_bytes())
 }
 
@@ -133,15 +224,20 @@ fn with_labels(labels : String) -> String {
 /// tracks in-flight requests.
 pub fn metrics(registry : Registry) -> @web.Layer {
   @web.Layer::new("metrics", (req, next) => {
+    let started = @env.now().reinterpret_as_int64()
     registry.inc("shanhai_requests_in_flight")
     let response = next.call_or_error(req)
     registry.add("shanhai_requests_in_flight", 0UL)
+    let elapsed = @env.now().reinterpret_as_int64() - started
     let status = response.inner().status().code
     let class = (status / 100).to_string() + "xx"
     registry.inc(
       "shanhai_requests_total",
       labels="method=\"\{req.verb().text()}\",status=\"\{class}\"",
     )
+    // Latency is recorded without a method label on purpose: the bucket count
+    // multiplies by label cardinality, and a per-method SLO is rare.
+    registry.observe("shanhai_request_duration_ms", elapsed)
     response
   })
 }
@@ -166,4 +262,81 @@ test "label rendering" {
   r.inc("reqs", labels="method=\"GET\"")
   let text = r.render_prometheus()
   assert_true(text.contains("reqs{method=\"GET\"} 1"))
+}
+
+///|
+/// Prometheus histogram text: cumulative `_bucket` lines, then `_sum`/`_count`.
+fn render_histogram(out : @buffer.Buffer, h : Histogram) -> Unit {
+  out.write_string_utf8("# TYPE ")
+  out.write_string_utf8(h.name)
+  out.write_string_utf8(" histogram\n")
+  let mut cumulative = 0UL
+  for i in 0..<h.bounds.length() {
+    cumulative = cumulative + h.counts[i]
+    out.write_string_utf8(h.name)
+    out.write_string_utf8("_bucket")
+    out.write_string_utf8(bucket_labels(h.labels, h.bounds[i].to_string()))
+    out.write_string_utf8(" ")
+    out.write_string_utf8(cumulative.to_string())
+    out.write_string_utf8("\n")
+  }
+  // The +Inf bucket equals the total count.
+  out.write_string_utf8(h.name)
+  out.write_string_utf8("_bucket")
+  out.write_string_utf8(bucket_labels(h.labels, "+Inf"))
+  out.write_string_utf8(" ")
+  out.write_string_utf8(h.total.to_string())
+  out.write_string_utf8("\n")
+  out.write_string_utf8(h.name)
+  out.write_string_utf8("_sum")
+  out.write_string_utf8(with_labels(h.labels))
+  out.write_string_utf8(" ")
+  out.write_string_utf8(h.sum.to_string())
+  out.write_string_utf8("\n")
+  out.write_string_utf8(h.name)
+  out.write_string_utf8("_count")
+  out.write_string_utf8(with_labels(h.labels))
+  out.write_string_utf8(" ")
+  out.write_string_utf8(h.total.to_string())
+  out.write_string_utf8("\n")
+}
+
+///|
+fn bucket_labels(labels : String, bound : String) -> String {
+  if labels.length() == 0 {
+    "{le=\"" + bound + "\"}"
+  } else {
+    "{" + labels + ",le=\"" + bound + "\"}"
+  }
+}
+
+///|
+test "histogram buckets are cumulative and summed" {
+  let r = Registry::new()
+  r.observe("lat", 3L)
+  r.observe("lat", 30L)
+  r.observe("lat", 9000L)
+  let counts = match r.histogram("lat") {
+    Some(c) => c
+    None => fail("no histogram")
+  }
+  // 3 <= 5, 30 <= 50, 9000 is only in +Inf.
+  assert_eq(counts.length(), latency_buckets.length() + 1)
+  assert_eq(counts[1], 1UL)
+  assert_eq(counts[4], 1UL)
+  assert_eq(counts[counts.length() - 1], 1UL)
+  let text = r.render_prometheus()
+  assert_true(text.contains("# TYPE lat histogram"))
+  assert_true(text.contains("lat_bucket{le=\"5\"} 1"))
+  assert_true(text.contains("lat_bucket{le=\"+Inf\"} 3"))
+  assert_true(text.contains("lat_sum 9033"))
+  assert_true(text.contains("lat_count 3"))
+}
+
+///|
+test "histogram with labels renders both" {
+  let r = Registry::new()
+  r.observe("lat", 10L, labels="route=\"/a\"")
+  let text = r.render_prometheus()
+  assert_true(text.contains("lat_bucket{route=\"/a\",le=\"10\"} 1"))
 }

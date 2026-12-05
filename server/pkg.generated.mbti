@@ -28,6 +28,7 @@ pub async fn serve_forever(@web.App, @socket.TcpServer, Config) -> Unit
 pub(all) suberror StartError {
   StartError(String)
 }
+pub fn StartError::to_string(Self) -> String
 
 #derive(@debug.Debug)
 pub(all) suberror TlsTransportError {
@@ -54,13 +55,16 @@ pub struct Config {
   head_timeout_ms : Int32
   body_timeout_ms : Int32
   idle_timeout_ms : Int32
+  reuse_port : Bool
 }
 pub fn Config::body_timeout_ms(Self, Int32) -> Self
+pub fn Config::from_env(base~ : Self) -> Self raise StartError
 pub fn Config::head_timeout_ms(Self, Int32) -> Self
 pub fn Config::idle_timeout_ms(Self, Int32) -> Self
 pub fn Config::limits(Self, @http.Limits) -> Self
 pub fn Config::max_connections(Self, Int32) -> Self
 pub fn Config::new(host? : String, port? : Int32) -> Self
+pub fn Config::reuse_port(Self, Bool) -> Self
 
 pub struct Conn {
   transport : &Transport

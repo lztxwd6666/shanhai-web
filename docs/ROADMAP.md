@@ -58,17 +58,14 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 
 ## Phase 4 — Production operations
 
-- **Graceful shutdown.** Stop accepting, drain in-flight requests, then close.
-- **Multiple workers.** MoonBit's async runtime is single-threaded and
-  cooperative; a worker model needs either `SO_REUSEPORT` across processes
-  (simplest, no shared state) or a shared listener. Document the tradeoff and
-  ship the process-per-port option first.
-- **Structured logging.** Replace the plain access-log line with a configurable
-  formatter (JSON lines, custom fields) and integrate request ids end to end.
-- **Metrics expansion.** Histograms for latency (fixed buckets chosen by the
-  exporter), per-route labels, and an optional OpenTelemetry exporter.
-- **Configuration.** Env-var and file-based configuration for host, port, TLS
-  paths, limits, and worker count.
+| Step | Deliverable | State |
+|---|---|---|
+| 4a | Graceful shutdown | **done** — in-flight requests are shielded from cancellation; idle connections end promptly |
+| 4b | Multiple workers | **done** (process-per-port) — `Config::reuse_port` sets `SO_REUSEPORT` so N processes share the port and the kernel distributes connections. No shared state, which is why it is the shipped option; a shared listener would need a lock the single-threaded runtime does not provide |
+| 4c | Structured logging | **done** — `LoggerConfig::json()` emits one JSON object per request with method, path, status, duration, bytes, request id |
+| 4d | Metrics expansion | **done** — latency histogram (`shanhai_request_duration_ms`) with fixed 1 ms–5 s buckets and cumulative `_bucket`/`_sum`/`_count` rendering |
+| 4e | Configuration | **done** — `Config::from_env`: `SHANHAI_HOST`, `SHANHAI_PORT`, `SHANHAI_MAX_CONNECTIONS`, the three timeouts, and `SHANHAI_REUSE_PORT` |
+| 4f | OpenTelemetry export | open — the registry is plain data, so an exporter is a separate package, not a framework change |
 
 ## Phase 5 — Protocol breadth: HTTP/1.0 through HTTP/3
 

@@ -2,6 +2,7 @@
 package "shanhai/shanhai/middleware"
 
 import {
+  "moonbitlang/core/debug",
   "shanhai/shanhai/web",
 }
 
@@ -42,13 +43,21 @@ pub struct CorsConfig {
 pub fn CorsConfig::none() -> Self
 pub fn CorsConfig::permissive() -> Self
 
+#derive(Eq, @debug.Debug)
+pub(all) enum Format {
+  Text
+  Json
+}
+
 pub struct LoggerConfig {
   enabled : Bool
+  format : Format
   include_size : Bool
   include_request_id : Bool
 }
 pub fn LoggerConfig::default() -> Self
 pub fn LoggerConfig::disabled() -> Self
+pub fn LoggerConfig::json(Self) -> Self
 
 pub struct SessionConfig {
   name : String

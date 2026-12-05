@@ -27,8 +27,21 @@ All notable changes to Shanhai are recorded here. The format follows
 - `App::lookup` and `Resolved::is_streaming` split route resolution from
   dispatch so the driver can decide before reading the body.
 
+### `middleware`
+
+- `LoggerConfig::json()` for one JSON object per request.
+
+### `observe`
+
+- Latency histograms with fixed 1 ms–5 s buckets, rendered as Prometheus
+  `_bucket`/`_sum`/`_count`. The metrics middleware records
+  `shanhai_request_duration_ms`.
+
 ### `server`
 
+- `Config::from_env` reads `SHANHAI_HOST`, `SHANHAI_PORT`,
+  `SHANHAI_MAX_CONNECTIONS`, the three timeouts, and `SHANHAI_REUSE_PORT`.
+- `Config::reuse_port` enables `SO_REUSEPORT` for process-per-port workers.
 - `Connection::stream_body` exposes the connection as a `Payload`.
 - Idle keep-alive timeout (`Config::idle_timeout_ms`); an idle connection is
   closed quietly, a stalled request still gets 408.

@@ -82,6 +82,23 @@ pub fn body_decoders(req : @web.Request) -> Unit raise {
 }
 
 ///|
+/// README: deployment from the environment.
+pub fn deployment() -> @server.Config raise {
+  let base = @server.Config::new()
+  @server.Config::from_env(base~)
+}
+
+///|
+/// README: JSON access log and latency metrics.
+pub fn instrumentation(
+  app : @web.App,
+  registry : @observe.Registry,
+) -> @web.App {
+  let app = app.wrap(@mw.logger(config=@mw.LoggerConfig::default().json()))
+  app.wrap(@observe.metrics(registry))
+}
+
+///|
 /// README: streaming request body.
 pub fn streaming_body(app : @web.App) -> @web.App {
   let app = app.try_route(

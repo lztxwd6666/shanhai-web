@@ -3,6 +3,7 @@ package "shanhai/shanhai/examples/doc_snippets"
 
 import {
   "shanhai/shanhai/observe",
+  "shanhai/shanhai/server",
   "shanhai/shanhai/web",
 }
 
@@ -11,9 +12,13 @@ pub fn body_decoders(@web.Request) -> Unit raise
 
 pub fn database_use() -> Unit raise
 
+pub fn deployment() -> @server.Config raise
+
 pub fn extractors(@web.Request) -> Unit raise
 
 pub fn guarded(@web.App) -> @web.App raise
+
+pub fn instrumentation(@web.App, @observe.Registry) -> @web.App
 
 pub fn introspection(@web.App) -> Array[String]
 

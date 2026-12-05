@@ -2,6 +2,7 @@ warnings = "-test_unqualified_package"
 
 import {
   "moonbitlang/core/buffer",
+  "moonbitlang/core/env",
   "moonbitlang/core/encoding/utf8",
   "shanhai/shanhai/web",
 }

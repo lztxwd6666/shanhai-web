@@ -493,6 +493,28 @@ keep-alive, and JSON endpoints.
 
 ---
 
+## Deployment
+
+Configuration comes from the environment, and the defaults are the safe ones:
+
+```bash
+SHANHAI_HOST=0.0.0.0 SHANHAI_PORT=8080 \
+SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
+  ./my-service
+```
+
+| Variable | Meaning |
+|---|---|
+| `SHANHAI_HOST` / `SHANHAI_PORT` | bind address |
+| `SHANHAI_MAX_CONNECTIONS` | connection cap |
+| `SHANHAI_HEAD_TIMEOUT_MS` / `SHANHAI_BODY_TIMEOUT_MS` / `SHANHAI_IDLE_TIMEOUT_MS` | the three deadlines |
+| `SHANHAI_REUSE_PORT` | `1` to share the port across processes |
+
+**Workers.** MoonBit's async runtime is single-threaded and cooperative, so one
+process uses one core. `SHANHAI_REUSE_PORT=1` lets N processes bind the same
+port and the kernel distributes connections — no shared state, no lock. Run one
+process per core.
+
 ## Observability
 
 ```moonbit

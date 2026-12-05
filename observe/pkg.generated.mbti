@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub let latency_buckets : Array[Int64]
+
 pub fn metrics(Registry) -> @web.Layer
 
 // Errors
@@ -23,14 +25,26 @@ pub struct Gauge {
   mut value : Int64
 }
 
+pub struct Histogram {
+  name : String
+  labels : String
+  bounds : Array[Int64]
+  counts : Array[UInt64]
+  mut total : UInt64
+  mut sum : Int64
+}
+
 pub struct Registry {
   counters : Array[Counter]
   gauges : Array[Gauge]
+  histograms : Array[Histogram]
 }
 pub fn Registry::add(Self, String, UInt64, labels? : String) -> Unit
 pub fn Registry::counter_value(Self, String, labels? : String) -> UInt64
+pub fn Registry::histogram(Self, String, labels? : String) -> Array[UInt64]?
 pub fn Registry::inc(Self, String, labels? : String) -> Unit
 pub fn Registry::new() -> Self
+pub fn Registry::observe(Self, String, Int64, labels? : String, bounds? : Array[Int64]) -> Unit
 pub fn Registry::render_prometheus(Self) -> String
 pub fn Registry::set(Self, String, Int64, labels? : String) -> Unit
 
