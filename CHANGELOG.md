@@ -30,6 +30,13 @@ All notable changes to Shanhai are recorded here. The format follows
 - `SETTINGS_MAX_FRAME_SIZE` advertised 16383, which RFC 9113 §6.5.2 defines as
   below the minimum; the default is 16384.
 
+### Password hashing (Phase 7e)
+
+- `util`: PBKDF2-HMAC-SHA256 (RFC 8018 vectors), scrypt (RFC 7914 vectors), and
+  `hash_password` / `verify_password` / `needs_rehash` over a self-describing
+  `$scrypt$n=…,r=…,p=…$salt$hash` format. Verification is constant-time; a
+  malformed stored hash raises instead of reporting a failed login.
+
 ### DoS resistance (Phase 0i)
 
 - `scripts/load/smoke.py` + `scripts/load/run.sh`: launches the real server,

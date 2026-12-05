@@ -1,6 +1,10 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "shanhai/shanhai/util"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
 pub fn amz_of(Int64) -> String
 
@@ -8,7 +12,17 @@ pub fn constant_time_eq(BytesView, BytesView) -> Bool
 
 pub fn crypto_random(Int32) -> Bytes?
 
+pub let default_scrypt_n : Int32
+
+pub let default_scrypt_p : Int32
+
+pub let default_scrypt_r : Int32
+
 pub fn eq_ignore_case(StringView, StringView) -> Bool
+
+pub fn hash_password(String) -> String raise PasswordError
+
+pub fn hash_password_with(String, n~ : Int32, r~ : Int32, p~ : Int32) -> String raise PasswordError
 
 pub fn hex(BytesView) -> String
 
@@ -18,11 +32,17 @@ pub fn hmac_sha256(BytesView, BytesView) -> Bytes
 
 pub fn lower(UInt16) -> UInt16
 
+pub fn needs_rehash(String) -> Bool
+
 pub fn now_amz() -> String
 
 pub fn now_millis() -> Int64
 
+pub fn pbkdf2_sha256(BytesView, BytesView, Int32, Int32) -> Bytes
+
 pub fn random_token(Int32) -> String?
+
+pub fn scrypt(BytesView, BytesView, Int32, Int32, Int32, Int32) -> Bytes raise ScryptError
 
 pub fn sha1(BytesView) -> Bytes
 
@@ -30,7 +50,19 @@ pub fn sha256(BytesView) -> Bytes
 
 pub fn to_lower(StringView) -> String
 
+pub fn verify_password(String, String) -> Bool raise PasswordError
+
 // Errors
+#derive(@debug.Debug)
+pub(all) suberror PasswordError {
+  MalformedHash(String)
+  Scrypt(ScryptError)
+}
+
+#derive(@debug.Debug)
+pub(all) suberror ScryptError {
+  InvalidParameter(String)
+}
 
 // Types and methods
 pub struct Extensions {

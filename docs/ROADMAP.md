@@ -135,7 +135,7 @@ protocol is small and the pool design gets exercised against something simple.
 | 7b | CSRF | **done** — double-submit token in a header; safe methods exempt |
 | 7c | Bearer auth | **done** — fixed token or a verifier callback; the identity goes into the request extensions, authorization stays the application's policy |
 | 7d | Templates | **done** (minimal) — `template.Template` escapes every value; `Trusted` is the explicit unsafe path. Not a template language: MoonBit has no macros, so a run-time template language is a separate project |
-| 7e | Password hashing | open — argon2/scrypt would be a `util` addition; bcrypt exists in `moonbitlang/x`, which the no-third-party rule forbids, so it is a deliberate non-goal until the rule changes |
+| 7e | Password hashing | **done** — `util`: scrypt (RFC 7914, all three vectors), PBKDF2-HMAC-SHA256 (RFC 8018), and `hash_password`/`verify_password` with a self-describing `$scrypt$n=…$salt$hash` string, constant-time verification, and `needs_rehash` |
 | 7f | Server-side session store | **done** — `middleware.session_store` keeps an opaque id in the cookie and the payload in a `cache.Cache` (LRU or Redis) |
 - **OpenAPI.** Route metadata to an OpenAPI document, driven by the typed
   extractors from Phase 2.
