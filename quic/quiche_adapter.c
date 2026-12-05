@@ -36,6 +36,7 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <arpa/inet.h>
+#include <stdio.h>
 
 typedef struct quiche_config quiche_config;
 typedef struct quiche_conn quiche_conn;
@@ -59,10 +60,13 @@ typedef struct {
   struct timespec at;
 } quiche_send_info;
 
+/* Matches quiche.h exactly: the addresses are *pointers* to sockaddr, not
+ * embedded storage. Declaring them embedded made quiche read the first bytes of
+ * the storage as a pointer, drop every packet, and never reply. */
 typedef struct {
-  struct sockaddr_storage from;
+  struct sockaddr *from;
   socklen_t from_len;
-  struct sockaddr_storage to;
+  struct sockaddr *to;
   socklen_t to_len;
 } quiche_recv_info;
 
@@ -78,7 +82,6 @@ typedef struct {
 #define H3_EVENT_RESET 4
 
 static void *lib = 0;
-static int loaded = -1;
 static char last_error[256] = {0};
 
 /* Core QUIC */
@@ -141,29 +144,29 @@ static void set_msg(const char *m) {
 }
 
 #define LOAD(field, name) do { p_##field = dlsym(lib, name); \
-  if (!p_##field) { loaded = SH_ABI_FAIL; set_msg("missing " name); return loaded; } } while (0)
+  if (!p_##field) { fprintf(stderr, "[quic] missing symbol: %s\n", name); \
+    set_msg("missing " name); return SH_ABI_FAIL; } } while (0)
 
-#ifdef SHANHAI_QUICHE_STATIC
-/* Static build: quiche is linked in, so the "loading" step only checks that the
- * direct symbols are usable (they are, or the link would have failed). */
-extern const char *quiche_version(void);
-extern int shanhai_quiche_static_marker(void);
-int shanhai_quiche_static_marker(void) { return 1; }
-static int load_lib(void) { return SH_OK; }
 
-static int sh_quic_static_available(void) { return 1; }
-#else
 static int load_lib(void) {
-  if (loaded >= 0) return loaded;
-  /* An explicit path wins, so a deployment can use a quiche that is not on the
-   * system loader path. Otherwise the usual names are tried. */
-  const char *explicit_path = getenv("SHANHAI_QUICHE_LIB");
-  if (explicit_path && explicit_path[0]) {
-    lib = dlopen(explicit_path, RTLD_LAZY | RTLD_GLOBAL);
+  /* Never cache across translation units: the same adapter can be linked into
+   * more than one binary (the package's tests and an example), and a cached
+   * `loaded` in one copy must not mask an uninitialised pointer table in the
+   * other. Resolving on entry is cheap beside a QUIC handshake. */
+  /* Resolve on every call, with no cached `loaded` flag: a cached flag was
+   * observed to differ between the adapter's translation-unit copies under this
+   * toolchain's native linking, which made one call path see a resolved symbol
+   * table and another an empty one. `dlsym` is a hash lookup. */
+  if (!lib) {
+    dlopen("libstdc++.so.6", RTLD_LAZY | RTLD_GLOBAL);
+    const char *explicit_path = getenv("SHANHAI_QUICHE_LIB");
+    if (explicit_path && explicit_path[0]) {
+      lib = dlopen(explicit_path, RTLD_LAZY | RTLD_GLOBAL);
+    }
+    if (!lib) lib = dlopen("libquiche.so", RTLD_LAZY | RTLD_GLOBAL);
+    if (!lib) lib = dlopen("libquiche.so.0", RTLD_LAZY | RTLD_GLOBAL);
+    if (!lib) { set_msg("libquiche.so not found"); return SH_LOAD_FAIL; }
   }
-  if (!lib) lib = dlopen("libquiche.so", RTLD_LAZY | RTLD_GLOBAL);
-  if (!lib) lib = dlopen("libquiche.so.0", RTLD_LAZY | RTLD_GLOBAL);
-  if (!lib) { loaded = SH_LOAD_FAIL; set_msg("libquiche.so not found"); return loaded; }
   LOAD(config_new, "quiche_config_new");
   LOAD(config_free, "quiche_config_free");
   LOAD(config_load_cert_chain_from_pem_file, "quiche_config_load_cert_chain_from_pem_file");
@@ -206,17 +209,11 @@ static int load_lib(void) {
   LOAD(h3_send_response, "quiche_h3_send_response");
   LOAD(h3_send_body, "quiche_h3_send_body");
   LOAD(h3_recv_body, "quiche_h3_recv_body");
-  loaded = SH_OK;
-  return loaded;
+  return SH_OK;
 }
-#endif
 
 int sh_quic_available(void) {
-#ifdef SHANHAI_QUICHE_STATIC
-  return sh_quic_static_available();
-#else
   return load_lib() == SH_OK ? 1 : 0;
-#endif
 }
 
 /* Random bytes for connection ids. Uses the kernel CSPRNG; a QUIC connection id
@@ -269,7 +266,7 @@ int64_t sh_quic_config_new(
   uint8_t *key, int32_t key_len,
   int32_t idle_ms, int64_t max_data, int32_t max_streams
 ) {
-  if (!load_lib()) return 0;
+  int lr = load_lib(); fprintf(stderr, "[quic] load_lib=%d\n", lr); if (lr != SH_OK) { fprintf(stderr, "[quic] load_lib failed\n"); return 0; }
   char cert_buf[4096];
   char key_buf[4096];
   if (cert_len < 0 || cert_len >= (int32_t)sizeof(cert_buf)) { set_msg("cert path too long"); return 0; }
@@ -278,13 +275,16 @@ int64_t sh_quic_config_new(
   memcpy(key_buf, key, (size_t)key_len); key_buf[key_len] = 0;
   /* QUIC v1 is 0x00000001. */
   quiche_config *config = p_config_new(0x00000001);
-  if (!config) { set_msg("quiche_config_new failed"); return 0; }
+  if (!config) { fprintf(stderr, "[quic] config_new(1) returned null\n"); set_msg("quiche_config_new failed"); return 0; }
   if (p_config_load_cert_chain_from_pem_file(config, cert_buf) != 0) {
+    fprintf(stderr, "[quic] cert path: %s\n", cert_buf);
     set_msg("load cert failed"); p_config_free(config); return 0;
   }
   if (p_config_load_priv_key_from_pem_file(config, key_buf) != 0) {
+    fprintf(stderr, "[quic] key load failed: %s\n", key_buf);
     set_msg("load key failed"); p_config_free(config); return 0;
   }
+  fprintf(stderr, "[quic] config ok\n");
   p_config_verify_peer(config, 0);
   p_config_set_max_idle_timeout(config, (uint64_t)idle_ms);
   p_config_set_initial_max_data(config, (uint64_t)max_data);
@@ -314,24 +314,26 @@ int64_t sh_quic_accept(
   uint8_t *local_host, int32_t local_host_len, int32_t local_port,
   uint8_t *peer_host, int32_t peer_host_len, int32_t peer_port
 ) {
-  if (!load_lib()) return 0;
+  { int lr = load_lib(); if (lr != SH_OK) { fprintf(stderr, "[quic] accept load_lib=%d\n", lr); return 0; } }
   char lh[256], ph[256];
-  if (local_host_len >= (int32_t)sizeof(lh) || peer_host_len >= (int32_t)sizeof(ph)) return 0;
+  if (local_host_len >= (int32_t)sizeof(lh) || peer_host_len >= (int32_t)sizeof(ph)) { fprintf(stderr, "[quic] accept size bail\n"); return 0; }
   memcpy(lh, local_host, (size_t)local_host_len); lh[local_host_len] = 0;
   memcpy(ph, peer_host, (size_t)peer_host_len); ph[peer_host_len] = 0;
   struct sockaddr_storage local, peer;
   socklen_t local_len, peer_len;
   if (!resolve(lh, (uint16_t)local_port, SOCK_DGRAM, &local, &local_len)) {
+    fprintf(stderr, "[quic] resolve local failed: %s:%d\n", lh, local_port);
     set_msg("cannot resolve local address"); return 0;
   }
   if (!resolve(ph, (uint16_t)peer_port, SOCK_DGRAM, &peer, &peer_len)) {
+    fprintf(stderr, "[quic] resolve peer failed: %s:%d\n", ph, peer_port);
     set_msg("cannot resolve peer address"); return 0;
   }
   quiche_conn *conn = p_accept(scid, (size_t)scid_len, odcid, (size_t)odcid_len,
                                (struct sockaddr *)&local, local_len,
                                (struct sockaddr *)&peer, peer_len,
                                (quiche_config *)(intptr_t)config);
-  if (!conn) { set_msg("quiche_accept failed"); return 0; }
+  if (!conn) { fprintf(stderr, "[quic] quiche_accept null: %s\n", last_error); set_msg("quiche_accept failed"); return 0; }
   return (int64_t)(intptr_t)conn;
 }
 
@@ -367,11 +369,17 @@ int sh_quic_conn_recv(
   if (local_host_len >= (int32_t)sizeof(lh) || peer_host_len >= (int32_t)sizeof(ph)) return -1;
   memcpy(lh, local_host, (size_t)local_host_len); lh[local_host_len] = 0;
   memcpy(ph, peer_host, (size_t)peer_host_len); ph[peer_host_len] = 0;
+  struct sockaddr_storage local_addr, peer_addr;
+  socklen_t local_len, peer_len;
+  if (!resolve(lh, (uint16_t)local_port, SOCK_DGRAM, &local_addr, &local_len)) return -1;
+  if (!resolve(ph, (uint16_t)peer_port, SOCK_DGRAM, &peer_addr, &peer_len)) return -1;
   quiche_recv_info info;
   memset(&info, 0, sizeof(info));
-  if (!resolve(lh, (uint16_t)local_port, SOCK_DGRAM, &info.to, &info.to_len)) return -1;
-  if (!resolve(ph, (uint16_t)peer_port, SOCK_DGRAM, &info.from, &info.from_len)) return -1;
-  return (int)p_conn_recv((quiche_conn *)(intptr_t)conn, data, (size_t)len, &info);
+  info.to = (struct sockaddr *)&local_addr;
+  info.to_len = local_len;
+  info.from = (struct sockaddr *)&peer_addr;
+  info.from_len = peer_len;
+
 }
 
 /* Write one QUIC packet into `out`. Returns its length, 0 when there is no more
@@ -573,6 +581,11 @@ int64_t sh_quic_udp_bind(uint8_t *host, int32_t host_len, int32_t port) {
   if (fd < 0) { set_msg("socket() failed"); return 0; }
   int one = 1;
   setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+  /* Non-blocking: the server loop must stay able to run QUIC timers and send
+   * packets even when no datagram is waiting. A blocking recvfrom would stall
+   * the single-threaded async runtime. */
+  int flags = fcntl(fd, F_GETFL, 0);
+  fcntl(fd, F_SETFL, flags | O_NONBLOCK);
   if (bind(fd, (struct sockaddr *)&addr, addr_len) != 0) {
     close(fd); set_msg("bind() failed"); return 0;
   }
@@ -605,7 +618,10 @@ int32_t sh_quic_udp_recv(int64_t srv_handle, uint8_t *buf, int32_t len,
   socklen_t peer_len = sizeof(peer);
   ssize_t n = recvfrom(srv->fd, buf, (size_t)len, 0, (struct sockaddr *)&peer,
                        &peer_len);
-  if (n < 0) return -errno;
+  if (n < 0) {
+    if (errno == EAGAIN || errno == EWOULDBLOCK) return 0; /* nothing ready */
+    return -errno;
+  }
   char text[INET6_ADDRSTRLEN];
   if (peer.ss_family == AF_INET) {
     inet_ntop(AF_INET, &((struct sockaddr_in *)&peer)->sin_addr, text, sizeof(text));

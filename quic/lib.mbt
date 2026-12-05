@@ -662,6 +662,11 @@ pub fn UdpServer::recv(
   if n < 0 {
     raise QuicError::Protocol("udp recv failed")
   }
+  if n == 0 {
+    // Non-blocking socket with nothing waiting. The caller yields and runs QUIC
+    // timers rather than blocking the single-threaded runtime.
+    return (b"", "", 0)
+  }
   (buf[:n].to_owned(), decode_cstr(host_out), peer_port[0])
 }
 

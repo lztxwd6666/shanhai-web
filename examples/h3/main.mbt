@@ -37,6 +37,10 @@ async fn main {
     "server/tls/test_fixtures/key.pem",
     config~,
   ) catch {
-    err => eprintln("server error: \{err}")
+    err =>
+      match err {
+        @server.StartError::StartError(m) => eprintln("server error: " + m)
+        _ => eprintln("server error")
+      }
   }
 }

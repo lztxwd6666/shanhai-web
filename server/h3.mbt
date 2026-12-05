@@ -56,17 +56,47 @@ pub async fn run_h3(
   let local_port = server.port()
   // Connections keyed by the server-chosen connection id.
   let conns : Map[String, H3Connection] = Map([])
+  // The peer address per connection, for timer-driven sends when no datagram
+  // is arriving to tell us where to reply.
+  let peers : Map[String, (String, Int32)] = Map([])
   for ;; {
     let (packet, peer_host, peer_port) = server.recv() catch { _ => continue }
+    if packet.length() == 0 {
+      // Nothing waiting: run every connection's timers, drain their output, and
+      // yield so the runtime can do other work. This is what keeps a
+      // single-threaded event loop from blocking on recvfrom.
+      for key in conns.keys() {
+        match conns.get(key) {
+          Some(state) => {
+            // Fire the timer only when it is due; an unconditional on_timeout
+            // would retransmit on every idle tick.
+            match state.conn.timeout_nanos() {
+              Some(0L) => state.conn.on_timeout()
+              _ => ()
+            }
+            match peers.get(key) {
+              Some(pair) => {
+                let (host, port) = pair
+                drain_udp(state.conn, server, host, port)
+              }
+              None => ()
+            }
+          }
+          None => ()
+        }
+      }
+      @async.sleep(5)
+      continue
+    }
     // The client's destination connection id is the first 8 bytes after a QUIC
     // long-header byte; keying on it lets a retransmitted Initial reach the same
     // connection. A short packet (no room for an id) is keyed by peer address.
-    // A connection id is binary; hex is an exact key, while decoding it as
-    // text could map two different ids to the same replacement-character string.
-    let key = if packet.length() >= 9 {
-      @util.hex(packet[1:9])
-    } else {
-      peer_host + ":" + peer_port.to_string()
+    // QUIC long header: first byte, version (4), DCID len (1), DCID, SCID len,
+    // SCID. The DCID length is not fixed, so it must be read, not assumed.
+    let dcid = parse_dcid(packet)
+    let key = match dcid {
+      Some(id) => @util.hex(id)
+      None => peer_host + ":" + peer_port.to_string()
     }
     let state = match conns.get(key) {
       Some(c) => c
@@ -74,7 +104,10 @@ pub async fn run_h3(
         // A new connection: a server-chosen scid (random) and the client's
         // original dcid.
         let scid = @quic.random_cid(8)
-        let odcid = if packet.length() >= 9 { packet[1:9] } else { b"" }
+        let odcid = match dcid {
+          Some(id) => id
+          None => b""
+        }
         let quic_conn = @quic.Conn::accept(
           qconfig,
           scid~,
@@ -118,6 +151,24 @@ priv struct H3Connection {
 priv struct PendingRequest {
   headers : Array[(String, String)]
   body : @buffer.Buffer
+}
+
+///|
+/// The destination connection id of a QUIC long-header packet, or `None` for a
+/// short-header or malformed packet.
+fn parse_dcid(packet : Bytes) -> Bytes? {
+  if packet.length() < 6 {
+    return None
+  }
+  // A long header has the high bit set in the first byte.
+  if (packet[0].to_int() & 0x80) == 0 {
+    return None
+  }
+  let dcid_len = packet[5].to_int()
+  if dcid_len <= 0 || 6 + dcid_len > packet.length() {
+    return None
+  }
+  Some(packet[6:6 + dcid_len].to_owned())
 }
 
 ///|

@@ -10,7 +10,7 @@ version, so a change in behavior is a change in this file.
 | HTTP/1.0 | supported: parsed, keep-alive defaults off, no chunked framing emitted (close-delimited), `Transfer-Encoding` stripped from responses |
 | HTTP/1.1 | supported: chunked, keep-alive, pipelining |
 | HTTP/2 | supported over TLS (ALPN `h2`) and cleartext prior knowledge (h2c): HPACK, multiplexed stream state, flow control, `SETTINGS`/`GOAWAY`/`RST_STREAM` |
-| HTTP/3 (QUIC) | supported over QUIC (libquiche transport + HTTP/3/QPACK), verified with `aioquic`; see the roadmap for the Shanhai/transport split |
+| HTTP/3 (QUIC) | implemented over libquiche, **interop pending** — the QUIC handshake does not yet complete; see the roadmap for the exact state |
 
 A version is only marked supported when it has a test against a real client.
 HTTP/2 is verified with `curl --http2` and Python's `hyper-h2`; HTTP/1.x with
