@@ -267,7 +267,8 @@ pub async fn Connection::write_response(
   if streamed && stream_ok && !inner.headers().contains("Transfer-Encoding") {
     buf.write_string_utf8("Transfer-Encoding: chunked\r\n")
   }
-  buf.write_string_utf8("\r\n")
+  // `write_head` already wrote the blank line that ends the head; writing
+  // another would prepend a CRLF to every body and make Content-Length wrong.
   if write_body {
     // `is` does not bind its pattern variables; a `match` does.
     match inner.body() {

@@ -34,12 +34,13 @@ pub async fn sniff_h2(transport : &Transport) -> (Bool, Bytes) {
         } else {
           // Compare the new bytes as they arrive: a mismatch that is not a
           // prefix of the preface means HTTP/1.x, and reading further would be
-          // wasted.
+          // wasted. The bytes already accepted are in `out`; only the rest of
+          // this chunk is appended, or the stream would repeat its prefix.
           let mut j = 0
           while j < data.length() {
             let at = out.length()
             if at >= preface.length() || data[j] != preface[at] {
-              out.write_bytesview(data)
+              out.write_bytesview(data[j:])
               return (false, out.to_bytes())
             }
             out.write_byte(data[j])

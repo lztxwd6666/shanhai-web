@@ -120,7 +120,6 @@ a review blocker.
 | `util/` | clock, crypto-strength random tokens, ASCII case folding, SHA-1, HMAC-SHA1, request-scoped extensions | stdlib only |
 | `web/` | the framework layer: `App`, `Route`, `Service`, middleware `Layer`s, extractors, guards, `HttpError`, `Response` | http, router, util |
 | `server/` | the async TCP/TLS accept loop and HTTP/1.x driver, with keep-alive, pipelining, and configured limits; also dispatches HTTP/2 when a connection is h2 | http, http2, web, server/tls |
-| `http2/` | HTTP/2 wire protocol: HPACK (static + dynamic + Huffman), framing, stream state, flow control | stdlib only |
 | `server/tls` | server-side TLS: a self-contained OpenSSL binding driven through memory BIOs | stdlib only + C stub |
 | `files/` | static file serving: ranges, ETags, `Last-Modified`, conditional requests, directory listings, traversal protection | http, web, util |
 | `ws/` | WebSocket: frame codec, handshake validation, message assembly, ping/pong, close | http, web, util |
@@ -129,8 +128,10 @@ a review blocker.
 | `observe/` | a metrics registry with Prometheus text rendering and a metrics middleware | web |
 | `db/` | SQL access: a `dlopen`-based SQLite driver with prepared statements, a portable `Value` model, and transactions. PostgreSQL, MySQL, and Redis are planned — see [docs/DATABASE.md](docs/DATABASE.md) | stdlib only + C stub |
 | `db/mysql/` | a MySQL/MariaDB client over `dlopen`'d `libmariadb`; text protocol, values always escaped | stdlib only + C stub |
+| `db/postgres/` | a PostgreSQL client speaking the wire protocol: MD5 and SCRAM-SHA-256 auth, simple query, SQLSTATE errors | stdlib only |
+| `http2/` | HTTP/2 over TLS and h2c: HPACK, framing, flow control | stdlib only |
 | `redis/` | a Redis client in pure MoonBit: RESP codec and typed commands over the async socket | stdlib only |
-| `storage/` | object storage: a local backend and an S3-compatible client with its own SigV4 | util |
+| `storage/` | object storage: a local backend and an S3-compatible client (put/get/delete/list, multipart upload, presigned URLs) with its own SigV4 | util |
 | `template/` | HTML rendering that escapes by default | stdlib only |
 | `cache/` | a cache trait with a bounded LRU and a Redis backend | redis |
 | `integrations/` | the seam between layers that must not import each other (currently `DbError` → `HttpError`) | db, web |

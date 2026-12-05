@@ -30,6 +30,26 @@ All notable changes to Shanhai are recorded here. The format follows
 - `SETTINGS_MAX_FRAME_SIZE` advertised 16383, which RFC 9113 §6.5.2 defines as
   below the minimum; the default is 16384.
 
+### Object storage (Phase 8d, 8e, 8f)
+
+- `S3` multipart upload: `create_multipart`, `MultipartUpload::upload_part`,
+  `complete`, `abort`. Parts are concatenated by number regardless of upload
+  order; ETags are carried verbatim. Verified against MinIO, including the 5 MiB
+  minimum-part rule and out-of-order parts.
+- Presigned URLs: `S3::presign_get` and `S3::presign_put` sign the query string
+  so a browser uploads or downloads without the secret key. Verified against
+  MinIO with no `Authorization` header.
+- `impl Storage for S3`, including `list` via `ListObjectsV2`, so a handler
+  written against `&Storage` works with a local directory or an object store
+  unchanged. `examples/storage` shows the route-factory wiring.
+- `server/sniff.mbt`: the h2c detector no longer duplicates the bytes it already
+  accepted when a read crosses the preface boundary (any HTTP/1.x request whose
+  first read exceeded 14 bytes was corrupted).
+- `server`: a stray second CRLF separated the response head from the body,
+  prepending two bytes to every body while `Content-Length` stayed correct. A
+  body whose Content-Length is honoured lost its last two bytes client-side.
+  Pinned byte-exactly by `server/verb_test.mbt`.
+
 ### PostgreSQL (Phase 6e, 6f)
 
 - New `db/postgres`: the frontend/backend protocol v3 in MoonBit. Startup,

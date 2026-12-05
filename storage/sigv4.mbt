@@ -355,3 +355,94 @@ fn derive_signing_key(creds : Credentials, date : String) -> Bytes {
   let k_service = @util.hmac_sha256(k_region, @utf8.encode("s3"))
   @util.hmac_sha256(k_service, @utf8.encode("aws4_request"))
 }
+
+///|
+/// The result of presigning: the query string a client appends to the URL.
+pub struct Presigned {
+  /// The query string (without the leading `?`), ready to append to the object
+  /// URL. It carries the credential, date, expiry, signed headers, signature,
+  /// and any caller-supplied parameters (such as `uploads`).
+  query : String
+}
+
+///|
+pub fn Presigned::query(self : Presigned) -> String {
+  self.query
+}
+
+///|
+/// Presign a URL with SigV4 query-string authentication.
+///
+/// This is the form a browser uses: the server signs `GET` or `PUT` for one
+/// object with an expiry, and the browser uploads or downloads without ever
+/// holding the secret key. `expires_s` is how long the URL is valid.
+///
+/// `uri` must be the canonical path (already percent-encoded where required).
+/// The payload hash is `UNSIGNED-PAYLOAD`, which is what a browser PUT sends and
+/// what S3-compatible stores accept for presigned requests.
+pub fn presign(
+  creds : Credentials,
+  host~ : String,
+  http_method~ : String,
+  uri~ : String,
+  extra_query~ : Array[(String, String)] = [],
+  expires_s~ : Int32 = 3600,
+  now~ : String,
+) -> Presigned raise SigError {
+  let (date, _clock) = split_amz_date(now)
+  let scope = date + "/" + creds.region + "/s3/aws4_request"
+  let params : Array[(String, String)] = [
+    ("X-Amz-Algorithm", "AWS4-HMAC-SHA256"),
+    ("X-Amz-Credential", creds.access_key + "/" + scope),
+    ("X-Amz-Date", now),
+    ("X-Amz-Expires", expires_s.to_string()),
+    ("X-Amz-SignedHeaders", "host"),
+  ]
+  for q in extra_query {
+    params.push(q)
+  }
+  let query_text = canonical_query_pairs(params)
+  // The canonical request includes `host:<the authority in the URL>`. It must
+  // match the `Host` the client actually sends, so the signer takes it rather
+  // than guessing.
+  let canonical_request = http_method +
+    "\n" +
+    uri +
+    "\n" +
+    query_text +
+    "\n" +
+    "host:" +
+    host +
+    "\n\n" +
+    "host" +
+    "\n" +
+    "UNSIGNED-PAYLOAD"
+  let string_to_sign = "AWS4-HMAC-SHA256\n" +
+    now +
+    "\n" +
+    scope +
+    "\n" +
+    @util.hex(@util.sha256(@utf8.encode(canonical_request)))
+  let signing_key = derive_signing_key(creds, date)
+  let signature = @util.hex(
+    @util.hmac_sha256(signing_key, @utf8.encode(string_to_sign)),
+  )
+  { query: query_text + "&X-Amz-Signature=" + signature, }
+}
+
+///|
+/// Sort `(name, value)` pairs by encoded name then value and join them.
+fn canonical_query_pairs(pairs : Array[(String, String)]) -> String {
+  let encoded : Array[(String, String)] = []
+  for pair in pairs {
+    let (k, v) = pair
+    encoded.push((percent_encode(k), percent_encode(v)))
+  }
+  let sorted = sort_pairs(encoded)
+  let parts = []
+  for pair in sorted {
+    let (k, v) = pair
+    parts.push(k + "=" + v)
+  }
+  parts.join("&")
+}

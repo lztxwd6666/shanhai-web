@@ -84,6 +84,20 @@ jobs:
       - name: HTTP/2 smoke
         run: sh scripts/load/http2.sh
 
+  storage-example:
+    name: Storage example (route factory)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moonbit-community/setup-moonbit@main
+      - run: moon update
+      # Builds examples/storage and checks a PUT then GET through a &Storage
+      # dependency, using a temporary backend directory.
+      - name: Build
+        run: moon build examples/storage --target native --release --target-dir _build/storage_example
+      - name: Round trip
+        run: python3 scripts/load/storage_example.py
+
   dos:
     name: DoS smoke (half-requests)
     runs-on: ubuntu-latest

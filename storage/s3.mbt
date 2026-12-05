@@ -69,15 +69,22 @@ fn S3::object_path(self : S3, key : String) -> String {
 }
 
 ///|
-/// Sign a request and turn it into the header map the HTTP client wants.
-fn S3::signed_headers(
+/// Sign a request with an optional query string and return the header map the
+/// async HTTP client wants.
+///
+/// Every call goes through here so the signing, the header set, and the
+/// content-length rule are defined once. A query string is part of the
+/// signature, so a presigned or multipart request is indistinguishable from an
+/// ordinary one at this layer.
+fn S3::sign_request(
   self : S3,
   http_method : String,
   path : String,
+  query : String,
   extra : Array[(String, String)],
   payload : BytesView,
   now : String,
-) -> (Array[(String, String)], Signed) raise StorageError {
+) -> Map[@http.CaseInsensitiveString, String] raise StorageError {
   let creds = Credentials::new(
     access_key=self.config.access_key,
     secret_key=self.config.secret_key,
@@ -91,14 +98,35 @@ fn S3::signed_headers(
     creds,
     http_method~,
     uri=path,
-    query="",
+    query~,
     headers~,
     payload~,
     now~,
   ) catch {
     e => raise StorageError::Refused("signing failed: " + e.to_string())
   }
-  (headers, signed)
+  let request_headers : Map[@http.CaseInsensitiveString, String] = Map([])
+  for pair in headers {
+    let (k, v) = pair
+    request_headers[@http.CaseInsensitiveString(k)] = v
+  }
+  request_headers[@http.CaseInsensitiveString("x-amz-date")] = signed.amz_date()
+  request_headers[@http.CaseInsensitiveString("x-amz-content-sha256")] = signed.content_sha256()
+  request_headers[@http.CaseInsensitiveString("Authorization")] = signed.authorization()
+  request_headers[@http.CaseInsensitiveString("Content-Length")] = payload
+    .length()
+    .to_string()
+  request_headers
+}
+
+///|
+/// Build a URL with the query string appended.
+fn S3::url(self : S3, path : String, query : String) -> String {
+  if query.length() == 0 {
+    self.config.endpoint + path
+  } else {
+    self.config.endpoint + path + "?" + query
+  }
 }
 
 ///|
@@ -109,22 +137,11 @@ pub async fn S3::put(
   now~ : String,
 ) -> Unit raise StorageError {
   let path = self.object_path(key)
-  let (headers, signed) = self.signed_headers("PUT", path, [], data, now)
-  let request_headers : Map[@http.CaseInsensitiveString, String] = Map([])
-  for pair in headers {
-    let (k, v) = pair
-    request_headers[@http.CaseInsensitiveString(k)] = v
-  }
-  request_headers[@http.CaseInsensitiveString("x-amz-date")] = signed.amz_date()
-  request_headers[@http.CaseInsensitiveString("x-amz-content-sha256")] = signed.content_sha256()
-  request_headers[@http.CaseInsensitiveString("Authorization")] = signed.authorization()
   // MinIO answers 411 without a Content-Length (it will not accept a chunked
-  // body for a PUT), and S3 requires the signed payload length too.
-  request_headers[@http.CaseInsensitiveString("Content-Length")] = data
-    .length()
-    .to_string()
+  // body for a PUT), and S3 signs the payload length too.
+  let request_headers = self.sign_request("PUT", path, "", [], data, now)
   let (response, _body) = self.client.put_binary(
-    self.config.endpoint + path,
+    self.url(path, ""),
     data,
     extra_headers=request_headers,
   ) catch {
@@ -144,17 +161,9 @@ pub async fn S3::get(
   now~ : String,
 ) -> Bytes? raise StorageError {
   let path = self.object_path(key)
-  let (headers, signed) = self.signed_headers("GET", path, [], b"", now)
-  let request_headers : Map[@http.CaseInsensitiveString, String] = Map([])
-  for pair in headers {
-    let (k, v) = pair
-    request_headers[@http.CaseInsensitiveString(k)] = v
-  }
-  request_headers[@http.CaseInsensitiveString("x-amz-date")] = signed.amz_date()
-  request_headers[@http.CaseInsensitiveString("x-amz-content-sha256")] = signed.content_sha256()
-  request_headers[@http.CaseInsensitiveString("Authorization")] = signed.authorization()
+  let request_headers = self.sign_request("GET", path, "", [], b"", now)
   let (response, body) = self.client.get(
-    self.config.endpoint + path,
+    self.url(path, ""),
     extra_headers=request_headers,
   ) catch {
     _ => raise StorageError::Unavailable("request failed")
@@ -178,18 +187,10 @@ pub async fn S3::delete(
   now~ : String,
 ) -> Unit raise StorageError {
   let path = self.object_path(key)
-  let (headers, signed) = self.signed_headers("DELETE", path, [], b"", now)
-  let request_headers : Map[@http.CaseInsensitiveString, String] = Map([])
-  for pair in headers {
-    let (k, v) = pair
-    request_headers[@http.CaseInsensitiveString(k)] = v
-  }
-  request_headers[@http.CaseInsensitiveString("x-amz-date")] = signed.amz_date()
-  request_headers[@http.CaseInsensitiveString("x-amz-content-sha256")] = signed.content_sha256()
-  request_headers[@http.CaseInsensitiveString("Authorization")] = signed.authorization()
+  let request_headers = self.sign_request("DELETE", path, "", [], b"", now)
   let (response, _) = self.client.request_binary(
     @http.RequestMethod::Delete,
-    self.config.endpoint + path,
+    self.url(path, ""),
     b"",
     extra_headers=request_headers,
   ) catch {
@@ -201,4 +202,362 @@ pub async fn S3::delete(
       "DELETE " + key + " -> " + response.code.to_string(),
     )
   }
+}
+
+///|
+/// A presigned URL: the full URL plus the query it carries.
+pub struct PresignedUrl {
+  url : String
+}
+
+///|
+pub fn PresignedUrl::url(self : PresignedUrl) -> String {
+  self.url
+}
+
+///|
+/// Presign a `GET` for one object, so a browser can download it without
+/// credentials. Expires after `expires_s` seconds.
+pub fn S3::presign_get(
+  self : S3,
+  key : String,
+  now~ : String,
+  expires_s~ : Int32 = 3600,
+) -> PresignedUrl raise StorageError {
+  let path = self.object_path(key)
+  let creds = Credentials::new(
+    access_key=self.config.access_key,
+    secret_key=self.config.secret_key,
+    region=self.config.region,
+  )
+  let signed = presign(
+    creds,
+    host=self.host(),
+    http_method="GET",
+    uri=path,
+    expires_s~,
+    now~,
+  ) catch {
+    e => raise StorageError::Refused("presign failed: " + e.to_string())
+  }
+  { url: self.url(path, signed.query()), }
+}
+
+///|
+/// Presign a `PUT` for one object, so a browser can upload directly. The
+/// server never sees the bytes, and the browser never sees the secret key.
+pub fn S3::presign_put(
+  self : S3,
+  key : String,
+  now~ : String,
+  expires_s~ : Int32 = 3600,
+) -> PresignedUrl raise StorageError {
+  let path = self.object_path(key)
+  let creds = Credentials::new(
+    access_key=self.config.access_key,
+    secret_key=self.config.secret_key,
+    region=self.config.region,
+  )
+  let signed = presign(
+    creds,
+    host=self.host(),
+    http_method="PUT",
+    uri=path,
+    expires_s~,
+    now~,
+  ) catch {
+    e => raise StorageError::Refused("presign failed: " + e.to_string())
+  }
+  { url: self.url(path, signed.query()), }
+}
+
+// ---------------------------------------------------------------------------
+// Multipart upload
+// ---------------------------------------------------------------------------
+
+///|
+/// One in-progress multipart upload.
+///
+/// `upload_id` is the server's handle. `parts` records the ETag of each part,
+/// because the completion request must list them and a part that is not listed
+/// is discarded by the store.
+pub struct MultipartUpload {
+  key : String
+  upload_id : String
+  mut parts : Array[(Int32, String)]
+}
+
+///|
+pub fn MultipartUpload::key(self : MultipartUpload) -> String {
+  self.key
+}
+
+///|
+pub fn MultipartUpload::upload_id(self : MultipartUpload) -> String {
+  self.upload_id
+}
+
+///|
+/// Begin a multipart upload for `key` and return its handle.
+///
+/// The object does not exist until `complete` is called; abandoning the upload
+/// leaves no object, so an interrupted upload is not a half-written object.
+pub async fn S3::create_multipart(
+  self : S3,
+  key : String,
+  now~ : String,
+) -> MultipartUpload raise StorageError {
+  let path = self.object_path(key)
+  let request_headers = self.sign_request("POST", path, "uploads", [], b"", now)
+  let (response, body) = self.client.post_binary(
+    self.url(path, "uploads"),
+    b"",
+    extra_headers=request_headers,
+  ) catch {
+    _ => raise StorageError::Unavailable("request failed")
+  }
+  if response.code < 200 || response.code >= 300 {
+    raise StorageError::Refused(
+      "CreateMultipartUpload " + key + " -> " + response.code.to_string(),
+    )
+  }
+  let xml = body.text() catch {
+    _ => raise StorageError::Refused("CreateMultipartUpload: bad response")
+  }
+  let upload_id = match xml_tag(xml, "UploadId") {
+    Some(id) => id
+    None => raise StorageError::Refused("CreateMultipartUpload: no UploadId")
+  }
+  { key, upload_id, parts: [], }
+}
+
+///|
+/// Upload one part. Part numbers start at 1; the store concatenates them in
+/// numeric order, regardless of arrival order.
+pub async fn MultipartUpload::upload_part(
+  s3 : S3,
+  self : MultipartUpload,
+  part_number : Int32,
+  data : BytesView,
+  now~ : String,
+) -> Unit raise StorageError {
+  if part_number < 1 || part_number > 10000 {
+    raise StorageError::Refused("part number out of range")
+  }
+  let path = s3.object_path(self.key)
+  let query = "partNumber=" +
+    part_number.to_string() +
+    "&uploadId=" +
+    self.upload_id
+  let request_headers = s3.sign_request("PUT", path, query, [], data, now)
+  let (response, _) = s3.client.put_binary(
+    s3.url(path, query),
+    data,
+    extra_headers=request_headers,
+  ) catch {
+    _ => raise StorageError::Unavailable("request failed")
+  }
+  if response.code < 200 || response.code >= 300 {
+    raise StorageError::Refused(
+      "UploadPart " +
+      part_number.to_string() +
+      " -> " +
+      response.code.to_string(),
+    )
+  }
+  let etag = match response.headers.get(@http.CaseInsensitiveString("etag")) {
+    Some(v) => v
+    None => raise StorageError::Refused("UploadPart: no ETag")
+  }
+  // Replace the entry if the same part number is uploaded again, so `complete`
+  // lists each part once.
+  self.parts = self.parts.filter(fn(pair) {
+    let (n, _) = pair
+    n != part_number
+  })
+  self.parts.push((part_number, etag))
+}
+
+///|
+/// Finish the upload. The parts are sent sorted by number, which is the order
+/// the store requires.
+pub async fn MultipartUpload::complete(
+  s3 : S3,
+  self : MultipartUpload,
+  now~ : String,
+) -> Unit raise StorageError {
+  let sorted = sort_parts(self.parts)
+  let body = @buffer.Buffer()
+  body.write_string_utf8("<CompleteMultipartUpload>")
+  for pair in sorted {
+    let (number, etag) = pair
+    body.write_string_utf8("<Part><PartNumber>")
+    body.write_string_utf8(number.to_string())
+    body.write_string_utf8("</PartNumber><ETag>")
+    body.write_string_utf8(etag)
+    body.write_string_utf8("</ETag></Part>")
+  }
+  body.write_string_utf8("</CompleteMultipartUpload>")
+  let payload = body.to_bytes()
+  let path = s3.object_path(self.key)
+  let query = "uploadId=" + self.upload_id
+  let request_headers = s3.sign_request("POST", path, query, [], payload, now)
+  request_headers[@http.CaseInsensitiveString("Content-Type")] = "application/xml"
+  let (response, body) = s3.client.post_binary(
+    s3.url(path, query),
+    payload,
+    extra_headers=request_headers,
+  ) catch {
+    _ => raise StorageError::Unavailable("request failed")
+  }
+  if response.code < 200 || response.code >= 300 {
+    raise StorageError::Refused(
+      "CompleteMultipartUpload -> " +
+      response.code.to_string() +
+      ": " +
+      @utf8.decode_lossy(body.binary()),
+    )
+  }
+}
+
+///|
+/// Abandon the upload. The store discards the parts; no object is created.
+pub async fn MultipartUpload::abort(
+  s3 : S3,
+  self : MultipartUpload,
+  now~ : String,
+) -> Unit raise StorageError {
+  let path = s3.object_path(self.key)
+  let query = "uploadId=" + self.upload_id
+  let request_headers = s3.sign_request("DELETE", path, query, [], b"", now)
+  let (response, _) = s3.client.request_binary(
+    @http.RequestMethod::Delete,
+    s3.url(path, query),
+    b"",
+    extra_headers=request_headers,
+  ) catch {
+    _ => raise StorageError::Unavailable("request failed")
+  }
+  if response.code < 200 || response.code >= 300 {
+    raise StorageError::Refused(
+      "AbortMultipartUpload -> " + response.code.to_string(),
+    )
+  }
+}
+
+///|
+fn sort_parts(parts : Array[(Int32, String)]) -> Array[(Int32, String)] {
+  let items = parts.copy()
+  let n = items.length()
+  let mut i = 1
+  while i < n {
+    let cur = items[i]
+    let mut j = i
+    while j > 0 && compare_pair(items[j - 1], cur) > 0 {
+      items[j] = items[j - 1]
+      j = j - 1
+    }
+    items[j] = cur
+    i = i + 1
+  }
+  items
+}
+
+///|
+fn compare_pair(a : (Int32, String), b : (Int32, String)) -> Int32 {
+  let (an, _) = a
+  let (bn, _) = b
+  an - bn
+}
+
+///|
+/// Extract the text of the first `<tag>…</tag>` in an XML document.
+///
+/// A full XML parser is not needed: S3 responses are machine-generated,
+/// single-namespace, and the caller only wants a handful of scalar fields.
+pub fn xml_tag(xml : String, tag : String) -> String? {
+  let open = "<" + tag + ">"
+  let close = "</" + tag + ">"
+  let start = match xml.find(open) {
+    Some(i) => i + open.length()
+    None => return None
+  }
+  let rest = xml[start:]
+  let end = match rest.find(close) {
+    Some(i) => i
+    None => return None
+  }
+  Some(rest[:end].to_owned())
+}
+
+///|
+/// Every `<Key>…</Key>` in a `ListObjectsV2` response, in document order.
+fn xml_keys(xml : String) -> Array[String] {
+  let out = []
+  let open = "<Key>"
+  let close = "</Key>"
+  let mut rest = xml
+  for ;; {
+    let start = match rest.find(open) {
+      Some(i) => i + open.length()
+      None => break
+    }
+    let after = rest[start:]
+    let end = match after.find(close) {
+      Some(i) => i
+      None => break
+    }
+    out.push(after[:end].to_owned())
+    rest = after[end + close.length():].to_owned()
+  }
+  out
+}
+
+///|
+/// The `S3` client as the framework's `Storage` dependency.
+///
+/// A handler that takes a `&Storage` does not know whether the object lives on
+/// local disk or in MinIO; the route factory decides. Listings use
+/// `ListObjectsV2` with `prefix=` and one page of up to 1000 keys, which is the
+/// common case; a caller that needs every page can page with the S3 API
+/// directly.
+pub impl Storage for S3 with fn put(self, key, data) {
+  S3::put(self, key, data, now=@util.now_amz())
+}
+
+///|
+pub impl Storage for S3 with fn get(self, key) {
+  S3::get(self, key, now=@util.now_amz())
+}
+
+///|
+pub impl Storage for S3 with fn delete(self, key) {
+  S3::delete(self, key, now=@util.now_amz())
+}
+
+///|
+pub impl Storage for S3 with fn list(self, prefix) {
+  let path = if self.config.path_style { "/" + self.config.bucket } else { "/" }
+  let query = "list-type=2&prefix=" + prefix
+  let request_headers = self.sign_request(
+    "GET",
+    path,
+    query,
+    [],
+    b"",
+    @util.now_amz(),
+  )
+  let (response, body) = self.client.get(
+    self.url(path, query),
+    extra_headers=request_headers,
+  ) catch {
+    _ => raise StorageError::Unavailable("request failed")
+  }
+  if response.code < 200 || response.code >= 300 {
+    raise StorageError::Refused("ListObjectsV2 -> " + response.code.to_string())
+  }
+  let xml = body.text() catch {
+    _ => raise StorageError::Refused("ListObjectsV2: bad response")
+  }
+  xml_keys(xml)
 }

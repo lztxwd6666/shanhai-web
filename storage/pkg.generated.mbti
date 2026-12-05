@@ -9,7 +9,11 @@ import {
 // Values
 pub fn payload_hash(BytesView) -> String
 
+pub fn presign(Credentials, host~ : String, http_method~ : String, uri~ : String, extra_query? : Array[(String, String)], expires_s? : Int32, now~ : String) -> Presigned raise SigError
+
 pub fn sign(Credentials, http_method~ : String, uri~ : String, query~ : String, headers~ : Array[(String, String)], payload~ : BytesView, now~ : String) -> Signed raise SigError
+
+pub fn xml_tag(String, String) -> String?
 
 // Errors
 #derive(@debug.Debug)
@@ -43,14 +47,39 @@ pub struct Local {
 pub fn Local::new(root~ : String) -> Self
 pub impl Storage for Local
 
+pub struct MultipartUpload {
+  key : String
+  upload_id : String
+  mut parts : Array[(Int32, String)]
+}
+pub async fn MultipartUpload::abort(S3, Self, now~ : String) -> Unit raise StorageError
+pub async fn MultipartUpload::complete(S3, Self, now~ : String) -> Unit raise StorageError
+pub fn MultipartUpload::key(Self) -> String
+pub fn MultipartUpload::upload_id(Self) -> String
+pub async fn MultipartUpload::upload_part(S3, Self, Int32, BytesView, now~ : String) -> Unit raise StorageError
+
+pub struct Presigned {
+  query : String
+}
+pub fn Presigned::query(Self) -> String
+
+pub struct PresignedUrl {
+  url : String
+}
+pub fn PresignedUrl::url(Self) -> String
+
 pub struct S3 {
   config : S3Config
   client : @http.Client
 }
+pub async fn S3::create_multipart(Self, String, now~ : String) -> MultipartUpload raise StorageError
 pub async fn S3::delete(Self, String, now~ : String) -> Unit raise StorageError
 pub async fn S3::get(Self, String, now~ : String) -> Bytes? raise StorageError
 pub fn S3::new(S3Config) -> Self
+pub fn S3::presign_get(Self, String, now~ : String, expires_s? : Int32) -> PresignedUrl raise StorageError
+pub fn S3::presign_put(Self, String, now~ : String, expires_s? : Int32) -> PresignedUrl raise StorageError
 pub async fn S3::put(Self, String, BytesView, now~ : String) -> Unit raise StorageError
+pub impl Storage for S3
 
 pub struct S3Config {
   endpoint : String
