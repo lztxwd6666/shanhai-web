@@ -118,8 +118,8 @@ Status: **SQLite ships now** (`db/`); the rest is designed in
 | 6b | `db.Pool` | **done** — bounded pool over SQLite connections, `run` lends and returns. Typed row decoding into user structs is open |
 | 6c | `redis` RESP client | **done** — pure MoonBit RESP over the async socket, typed commands, integration tests against a real server. `redis.Pool` is open |
 | 6d | `cache.Cache` trait + LRU + Redis backends | **done** — bounded LRU, versioned-key Redis backend, `get_or_load` |
-| 6e | PostgreSQL wire protocol | no libpq on the target host; startup + MD5 + simple query first |
-| 6f | Postgres SCRAM-SHA-256, type OIDs, TLS | SCRAM needs HMAC-SHA256 + PBKDF2, built on `util` |
+| 6e | PostgreSQL wire protocol | **done** — `db/postgres`: startup, MD5, SCRAM-SHA-256, simple query, NULL/text values, SQLSTATE errors. Verified against a live PostgreSQL 16. **Open:** extended query, type OIDs, client-side TLS |
+| 6f | Postgres SCRAM-SHA-256, type OIDs, TLS | **SCRAM done** (PBKDF2 + HMAC-SHA256 in `util`, pinned to independent vectors). Type OIDs and client-side TLS are open; TLS needs the client handshake tracked with 5g |
 | 6g | MySQL/MariaDB driver | **done** — `db/mysql` binds `libmariadb` with `dlopen`; text protocol with `mysql_real_escape_string` (the prepared-statement `MYSQL_BIND` layout is version-specific and cannot be bound safely). Verified against a local server |
 | 6h | migrations + server-side session store | versioned SQL files; sessions move off the client into `cache.Cache` |
 

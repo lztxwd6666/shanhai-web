@@ -1,0 +1,88 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/db/postgres"
+
+import {
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn encode_message(@buffer.Buffer, Byte, BytesView) -> Unit
+
+pub fn encode_startup(Array[(String, String)]) -> Bytes
+
+pub fn md5_password(String, String, BytesView) -> String
+
+pub fn parse_data_row(BytesView) -> Array[String?] raise PgError
+
+pub fn parse_error(BytesView) -> ServerError
+
+pub fn parse_message(BytesView) -> Parsed raise PgError
+
+pub fn parse_scram_server_final(String) -> String raise PgError
+
+pub fn parse_scram_server_first(String) -> ScramServerFirst raise PgError
+
+pub fn ready_status(BytesView) -> Byte
+
+pub fn scram_client_final(String, ScramFirst, ScramServerFirst) -> ScramFinish
+
+pub fn scram_client_first(String, String) -> ScramFirst
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror PgError {
+  Io(String)
+  Auth(String)
+  Server(code~ : String, message~ : String)
+  Protocol(String)
+}
+
+// Types and methods
+pub struct Conn {
+  socket : @socket.Tcp
+  mut buffer : @buffer.Buffer
+  mut status : Byte
+  mut closed : Bool
+}
+pub fn Conn::close(Self) -> Unit
+pub async fn Conn::connect(host? : String, port? : UInt16, user~ : String, password~ : String, database~ : String) -> Self raise PgError
+pub async fn Conn::execute(Self, String) -> Int32 raise PgError
+pub async fn Conn::query(Self, String) -> Array[Array[String?]] raise PgError
+
+pub(all) struct Message {
+  kind : Byte
+  payload : Bytes
+}
+
+pub(all) enum Parsed {
+  Message(Message, Int32)
+  Incomplete
+}
+
+pub(all) struct ScramFinish {
+  message : String
+  server_signature : String
+}
+
+pub(all) struct ScramFirst {
+  bare : String
+  message : String
+}
+
+pub(all) struct ScramServerFirst {
+  nonce : String
+  salt : Bytes
+  iterations : Int32
+  raw : String
+}
+
+pub(all) struct ServerError {
+  code : String
+  message : String
+}
+
+// Type aliases
+
+// Traits

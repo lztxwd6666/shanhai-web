@@ -32,6 +32,8 @@ pub fn hmac_sha256(BytesView, BytesView) -> Bytes
 
 pub fn lower(UInt16) -> UInt16
 
+pub fn md5(BytesView) -> Bytes
+
 pub fn needs_rehash(String) -> Bool
 
 pub fn now_amz() -> String
@@ -73,6 +75,19 @@ pub fn Extensions::get(Self, StringView) -> String?
 pub fn Extensions::new() -> Self
 pub fn Extensions::remove(Self, StringView) -> Unit
 pub fn Extensions::set(Self, String, String) -> Unit
+
+pub struct Md5 {
+  mut a : UInt32
+  mut b : UInt32
+  mut c : UInt32
+  mut d : UInt32
+  mut length : UInt64
+  block : FixedArray[Byte]
+  mut block_len : Int32
+}
+pub fn Md5::finalize(Self) -> Bytes
+pub fn Md5::new() -> Self
+pub fn Md5::update(Self, BytesView) -> Unit
 
 pub struct Sha1 {
   mut h0 : UInt32

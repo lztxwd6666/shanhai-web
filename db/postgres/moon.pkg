@@ -1,0 +1,17 @@
+warnings = "-test_unqualified_package"
+
+supported_targets = "-all+native"
+
+import {
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/string",
+  "moonbitlang/core/async/socket",
+  "shanhai/shanhai/util",
+}
+
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/async",
+} for "test"

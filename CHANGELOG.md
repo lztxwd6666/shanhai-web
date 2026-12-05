@@ -30,6 +30,18 @@ All notable changes to Shanhai are recorded here. The format follows
 - `SETTINGS_MAX_FRAME_SIZE` advertised 16383, which RFC 9113 §6.5.2 defines as
   below the minimum; the default is 16384.
 
+### PostgreSQL (Phase 6e, 6f)
+
+- New `db/postgres`: the frontend/backend protocol v3 in MoonBit. Startup,
+  cleartext/MD5/SCRAM-SHA-256 authentication, simple query, text values with
+  NULL, `CommandComplete` row counts, and SQLSTATE-carrying `Server` errors.
+- SCRAM and MD5 are pinned to values from an independent implementation in
+  `auth_test.mbt`; the whole path is verified end to end against a live
+  PostgreSQL 16 in `live_test.mbt` (skips without a server, fails on a protocol
+  error).
+- `util`: MD5 (RFC 1321 vectors), required by PostgreSQL's legacy auth and
+  MySQL's `mysql_native_password`.
+
 ### Password hashing (Phase 7e)
 
 - `util`: PBKDF2-HMAC-SHA256 (RFC 8018 vectors), scrypt (RFC 7914 vectors), and

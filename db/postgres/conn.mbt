@@ -1,0 +1,360 @@
+///|
+/// A PostgreSQL connection over the async socket.
+///
+/// The protocol is message-oriented: one length-prefixed message in, one out.
+/// This layer owns the socket and the receive buffer; `protocol.mbt` owns the
+/// framing and `auth.mbt` owns the credentials exchange, so each is tested on
+/// its own.
+pub struct Conn {
+  socket : @socket.Tcp
+  mut buffer : @buffer.Buffer
+  /// `I` idle, `T` in a transaction, `E` a failed transaction.
+  mut status : Byte
+  mut closed : Bool
+}
+
+///|
+/// Connect and complete authentication.
+///
+/// `password` may be empty for a server that trusts the local peer, and is used
+/// for MD5 or SCRAM-SHA-256 depending on what the server asks for.
+pub async fn Conn::connect(
+  host~ : String = "127.0.0.1",
+  port~ : UInt16 = 5432,
+  user~ : String,
+  password~ : String,
+  database~ : String,
+) -> Conn raise PgError {
+  let socket = @socket.Tcp::connect_to_host(host, port~) catch {
+    _ => raise Io("cannot connect to \{host}:\{port}")
+  }
+  let conn : Conn = {
+    socket,
+    buffer: @buffer.Buffer(),
+    status: b'I',
+    closed: false,
+  }
+  let startup = encode_startup([
+    ("user", user),
+    ("database", database),
+    ("client_encoding", "UTF8"),
+    ("application_name", "shanhai"),
+  ])
+  // On any failure the socket must be closed; `errdefer` runs on the error path
+  // only, which is exactly this.
+  errdefer conn.close()
+  conn.send_raw(startup)
+  conn.authenticate(user, password)
+  conn
+}
+
+///|
+pub fn Conn::close(self : Conn) -> Unit {
+  if !self.closed {
+    self.closed = true
+    @socket.Tcp::close(self.socket)
+  }
+}
+
+///|
+async fn Conn::send_raw(self : Conn, data : Bytes) -> Unit raise PgError {
+  self.socket.write(data) catch {
+    _ => raise Io("write failed")
+  }
+}
+
+///|
+/// Read until one complete backend message is buffered, then return it.
+async fn Conn::read_message(self : Conn) -> Message raise PgError {
+  for ;; {
+    let parsed = parse_message(self.available_view())
+    match parsed {
+      Parsed::Message(message, used) => {
+        self.consume(used)
+        return message
+      }
+      Parsed::Incomplete => ()
+    }
+    let chunk = self.socket.read() catch { _ => raise Io("read failed") }
+    match chunk {
+      None => raise Io("server closed the connection")
+      Some(data) => self.buffer.write_bytesview(data)
+    }
+  }
+}
+
+///|
+fn Conn::available_view(self : Conn) -> BytesView {
+  self.buffer.to_bytes()
+}
+
+///|
+fn Conn::consume(self : Conn, n : Int32) -> Unit {
+  let rest = self.buffer.to_bytes()[n:]
+  let fresh = @buffer.Buffer(capacity=rest.length())
+  fresh.write_bytesview(rest)
+  self.buffer = fresh
+}
+
+///|
+/// Drive the authentication exchange the server asks for.
+async fn Conn::authenticate(
+  self : Conn,
+  user : String,
+  password : String,
+) -> Unit raise PgError {
+  let mut scram : ScramState = Start
+  for ;; {
+    let message = self.read_message()
+    match message.kind {
+      b'R' => {
+        // Authentication request: a 4-byte code, then scheme-specific data.
+        let code = read_i32(message.payload, 0)
+        match code {
+          0 => () // AuthenticationOk
+          3 => {
+            // CleartextPassword.
+            let payload = @buffer.Buffer()
+            payload.write_string_utf8(password)
+            payload.write_byte(0)
+            self.send(b'p', payload.to_bytes())
+          }
+          5 => {
+            // MD5Password: 4-byte salt follows the code.
+            if message.payload.length() < 8 {
+              raise Protocol("MD5 auth request without a salt")
+            }
+            let salt = message.payload[4:8]
+            let response = md5_password(user, password, salt)
+            let payload = @buffer.Buffer()
+            payload.write_string_utf8(response)
+            payload.write_byte(0)
+            self.send(b'p', payload.to_bytes())
+          }
+          10 => {
+            // SASL: a NUL-terminated list of mechanism names.
+            let mechanisms = @utf8.decode_lossy(message.payload[4:])
+            guard mechanisms.contains("SCRAM-SHA-256") else {
+              raise Auth("server offers no supported SASL mechanism")
+            }
+            let nonce = match @util.random_token(24) {
+              Some(n) => n
+              None => raise Auth("no entropy source for the SCRAM nonce")
+            }
+            let first = scram_client_first(nonce, user)
+            let payload = @buffer.Buffer()
+            payload.write_string_utf8("SCRAM-SHA-256")
+            payload.write_byte(0)
+            payload.write_byte((first.message.length() >> 24).to_byte())
+            payload.write_byte((first.message.length() >> 16).to_byte())
+            payload.write_byte((first.message.length() >> 8).to_byte())
+            payload.write_byte(first.message.length().to_byte())
+            payload.write_string_utf8(first.message)
+            let out = payload.to_bytes()
+            self.send(b'p', out)
+            scram = FirstSent(first)
+          }
+          11 =>
+            // SASLContinue: the server-first message.
+            match scram {
+              FirstSent(first) => {
+                // The payload begins with the 4-byte auth code; the SCRAM
+                // message itself starts after it.
+                let raw = @utf8.decode_lossy(message.payload[4:])
+                // A server rejects a bad password by sending `e=<reason>` in
+                // place of the server-first fields; report it as an auth
+                // failure, not a malformed message.
+                if raw.has_prefix("e=") {
+                  raise Auth("server rejected SCRAM: " + raw[2:].to_owned())
+                }
+                let server_first = parse_scram_server_first(raw) catch {
+                  _ => raise Auth("server rejected SCRAM")
+                }
+                let finish = scram_client_final(password, first, server_first)
+                let payload = @buffer.Buffer()
+                payload.write_string_utf8(finish.message)
+                self.send(b'p', payload.to_bytes())
+                scram = FinalSent(finish)
+              }
+              _ => raise Auth("SASLContinue in an unexpected state")
+            }
+          12 =>
+            // SASLFinal: verify the server's signature, which proves the server
+            // also knew the password.
+            match scram {
+              FinalSent(finish) => {
+                // Strip the 4-byte auth code, as in SASLContinue.
+                let signature = parse_scram_server_final(
+                  @utf8.decode_lossy(message.payload[4:]),
+                )
+                guard signature == finish.server_signature else {
+                  raise Auth("server SCRAM signature did not verify")
+                }
+                scram = Start
+              }
+              _ => raise Auth("SASLFinal in an unexpected state")
+            }
+          other => raise Auth("unsupported authentication method \{other}")
+        }
+      }
+      b'E' => {
+        let err = parse_error(message.payload)
+        raise Server(code=err.code, message=err.message)
+      }
+      b'Z' => {
+        self.status = ready_status(message.payload)
+        return
+      }
+      // ParameterStatus, BackendKeyData, NoticeResponse: nothing to do.
+      _ => ()
+    }
+  }
+}
+
+///|
+priv enum ScramState {
+  Start
+  FirstSent(ScramFirst)
+  FinalSent(ScramFinish)
+}
+
+///|
+/// Send a typed message.
+async fn Conn::send(
+  self : Conn,
+  kind : Byte,
+  payload : Bytes,
+) -> Unit raise PgError {
+  let out = @buffer.Buffer()
+  encode_message(out, kind, payload)
+  self.send_raw(out.to_bytes())
+}
+
+///|
+fn read_i32(data : BytesView, off : Int32) -> Int32 {
+  (data[off].to_int() << 24) |
+  (data[off + 1].to_int() << 16) |
+  (data[off + 2].to_int() << 8) |
+  data[off + 3].to_int()
+}
+
+///|
+/// Run one SQL statement and return its rows in text form.
+///
+/// A statement that returns no rows yields an empty array. Multiple statements
+/// in one call are rejected: the simple-query protocol would run them, but a
+/// caller that thinks it sent one statement and ran three is a footgun.
+pub async fn Conn::query(
+  self : Conn,
+  sql : String,
+) -> Array[Array[String?]] raise PgError {
+  guard !sql.contains(";") || ends_with_single_statement(sql) else {
+    raise Protocol("multiple statements in one query")
+  }
+  let payload = @buffer.Buffer()
+  payload.write_string_utf8(sql)
+  payload.write_byte(0)
+  self.send(b'Q', payload.to_bytes())
+  let rows = []
+  let mut error : ServerError? = None
+  for ;; {
+    let message = self.read_message()
+    match message.kind {
+      b'D' => rows.push(parse_data_row(message.payload))
+      b'E' => error = Some(parse_error(message.payload))
+      b'Z' => {
+        self.status = ready_status(message.payload)
+        break
+      }
+      // RowDescription, CommandComplete, EmptyQueryResponse, NoticeResponse.
+      _ => ()
+    }
+  }
+  match error {
+    Some(e) => raise Server(code=e.code, message=e.message)
+    None => rows
+  }
+}
+
+///|
+/// Execute a statement and return the number of affected rows, parsed from
+/// `CommandComplete` (`INSERT 0 3`, `UPDATE 5`, ...).
+pub async fn Conn::execute(self : Conn, sql : String) -> Int32 raise PgError {
+  guard !sql.contains(";") || ends_with_single_statement(sql) else {
+    raise Protocol("multiple statements in one query")
+  }
+  let payload = @buffer.Buffer()
+  payload.write_string_utf8(sql)
+  payload.write_byte(0)
+  self.send(b'Q', payload.to_bytes())
+  let mut affected = 0
+  let mut error : ServerError? = None
+  for ;; {
+    let message = self.read_message()
+    match message.kind {
+      b'C' => {
+        let tag = @utf8.decode_lossy(message.payload)
+        affected = parse_command_count(tag)
+      }
+      b'E' => error = Some(parse_error(message.payload))
+      b'Z' => {
+        self.status = ready_status(message.payload)
+        break
+      }
+      _ => ()
+    }
+  }
+  match error {
+    Some(e) => raise Server(code=e.code, message=e.message)
+    None => affected
+  }
+}
+
+///|
+/// The trailing count in a `CommandComplete` tag; 0 for tags without one.
+fn parse_command_count(tag : String) -> Int32 {
+  // The tag is NUL-terminated on the wire; drop the NUL before splitting.
+  let clean = match tag.find("\u{0}") {
+    Some(i) => tag[:i]
+    None => tag
+  }
+  let parts = clean.split(" ").collect()
+  if parts.length() == 0 {
+    return 0
+  }
+  @string.parse_int(parts[parts.length() - 1]) catch {
+    _ => 0
+  }
+}
+
+///|
+/// Whether a semicolon-containing statement is a single statement, i.e. the
+/// only semicolon is the last character (allowing trailing whitespace).
+fn ends_with_single_statement(sql : String) -> Bool {
+  let trimmed = sql.trim()
+  let without = if trimmed.has_suffix(";") {
+    trimmed[:trimmed.length() - 1]
+  } else {
+    trimmed
+  }
+  // One trailing semicolon is fine; any semicolon left in the body means the
+  // caller sent more than one statement.
+  !without.contains(";")
+}
+
+///|
+test "command counts parse from completion tags" {
+  assert_eq(parse_command_count("INSERT 0 3"), 3)
+  assert_eq(parse_command_count("UPDATE 5"), 5)
+  assert_eq(parse_command_count("DELETE 0"), 0)
+  assert_eq(parse_command_count("CREATE TABLE"), 0)
+}
+
+///|
+test "statement guard rejects a second statement" {
+  assert_true(ends_with_single_statement("select 1"))
+  assert_true(ends_with_single_statement("select 1;"))
+  assert_true(ends_with_single_statement("select 1;  "))
+  assert_false(ends_with_single_statement("select 1; select 2;"))
+  assert_false(ends_with_single_statement("select 1; select 2"))
+}

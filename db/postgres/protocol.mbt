@@ -1,0 +1,236 @@
+///|
+/// PostgreSQL frontend/backend protocol, version 3: message framing and the
+/// authentication exchanges.
+///
+/// Everything here is pure code with no socket, so the byte-exact message
+/// formats and the two authentication schemes (MD5 and SCRAM-SHA-256) are
+/// verified against their published vectors without a server. The connection
+/// layer in `conn.mbt` only moves these buffers.
+
+///|
+/// An error the server or the protocol raised.
+#derive(Debug)
+pub(all) suberror PgError {
+  /// The socket could not be reached, or closed unexpectedly.
+  Io(String)
+  /// The server rejected the connection or the credentials.
+  Auth(String)
+  /// The server returned an `ErrorResponse`; the SQLSTATE is in `code`.
+  Server(code~ : String, message~ : String)
+  /// The server sent bytes that are not valid protocol.
+  Protocol(String)
+}
+
+///|
+/// One backend message: its type byte and its payload (without the length).
+pub(all) struct Message {
+  kind : Byte
+  payload : Bytes
+}
+
+///|
+/// Prefix a message with its type byte and 4-byte length.
+///
+/// The length includes itself but not the type byte, per the protocol.
+pub fn encode_message(
+  out : @buffer.Buffer,
+  kind : Byte,
+  payload : BytesView,
+) -> Unit {
+  out.write_byte(kind)
+  let len = payload.length() + 4
+  out.write_byte(((len >> 24) & 0xFF).to_byte())
+  out.write_byte(((len >> 16) & 0xFF).to_byte())
+  out.write_byte(((len >> 8) & 0xFF).to_byte())
+  out.write_byte((len & 0xFF).to_byte())
+  out.write_bytesview(payload)
+}
+
+///|
+/// Encode a startup message (no type byte; it is the first thing on the wire).
+pub fn encode_startup(params : Array[(String, String)]) -> Bytes {
+  let body = @buffer.Buffer()
+  // Protocol version 3.0 as two 16-bit parts.
+  body.write_byte(0)
+  body.write_byte(3)
+  body.write_byte(0)
+  body.write_byte(0)
+  for param in params {
+    let (key, value) = param
+    body.write_string_utf8(key)
+    body.write_byte(0)
+    body.write_string_utf8(value)
+    body.write_byte(0)
+  }
+  body.write_byte(0)
+  let out = @buffer.Buffer()
+  let len = body.length() + 4
+  out.write_byte(((len >> 24) & 0xFF).to_byte())
+  out.write_byte(((len >> 16) & 0xFF).to_byte())
+  out.write_byte(((len >> 8) & 0xFF).to_byte())
+  out.write_byte((len & 0xFF).to_byte())
+  out.write_bytesview(body.to_bytes())
+  out.to_bytes()
+}
+
+///|
+/// A decoded backend message and how many bytes it used, or `Incomplete`.
+pub(all) enum Parsed {
+  Message(Message, Int32)
+  Incomplete
+}
+
+///|
+/// Pull one backend message off a byte prefix.
+///
+/// A frame shorter than its own length field is a protocol error, not a request
+/// for more bytes: the server declaring four bytes and sending one is broken.
+pub fn parse_message(data : BytesView) -> Parsed raise PgError {
+  guard data.length() >= 5 else { return Parsed::Incomplete }
+  let len = (data[1].to_int() << 24) |
+    (data[2].to_int() << 16) |
+    (data[3].to_int() << 8) |
+    data[4].to_int()
+  guard len >= 4 else { raise Protocol("message length below 4") }
+  if data.length() < 1 + len {
+    return Parsed::Incomplete
+  }
+  Parsed::Message(
+    { kind: data[0], payload: data[5:1 + len].to_owned(), },
+    1 + len,
+  )
+}
+
+///|
+/// A typed `DataRow`: column values in text format, with `None` for NULL.
+pub fn parse_data_row(payload : BytesView) -> Array[String?] raise PgError {
+  guard payload.length() >= 2 else { raise Protocol("DataRow too short") }
+  let count = (payload[0].to_int() << 8) | payload[1].to_int()
+  let out = []
+  let mut pos = 2
+  for _ in 0..<count {
+    guard pos + 4 <= payload.length() else {
+      raise Protocol("DataRow truncated")
+    }
+    let len = (payload[pos].to_int() << 24) |
+      (payload[pos + 1].to_int() << 16) |
+      (payload[pos + 2].to_int() << 8) |
+      payload[pos + 3].to_int()
+    pos = pos + 4
+    if len < 0 {
+      out.push(None)
+    } else {
+      guard pos + len <= payload.length() else {
+        raise Protocol("DataRow value truncated")
+      }
+      out.push(Some(@utf8.decode_lossy(payload[pos:pos + len])))
+      pos = pos + len
+    }
+  }
+  out
+}
+
+///|
+/// The fields of an `ErrorResponse` that matter to a caller.
+pub(all) struct ServerError {
+  code : String
+  message : String
+}
+
+///|
+/// Parse `ErrorResponse` / `NoticeResponse` fields.
+pub fn parse_error(payload : BytesView) -> ServerError {
+  let mut code = ""
+  let mut message = ""
+  let mut pos = 0
+  while pos < payload.length() {
+    let field = payload[pos]
+    pos = pos + 1
+    if field == 0 {
+      break
+    }
+    let start = pos
+    while pos < payload.length() && payload[pos] != 0 {
+      pos = pos + 1
+    }
+    let value = @utf8.decode_lossy(payload[start:pos])
+    pos = pos + 1
+    match field {
+      b'C' => code = value
+      b'M' => message = value
+      _ => ()
+    }
+  }
+  { code, message, }
+}
+
+///|
+/// The `ReadyForQuery` transaction status byte: `I` idle, `T` in transaction,
+/// `E` in a failed transaction.
+pub fn ready_status(payload : BytesView) -> Byte {
+  if payload.length() == 0 {
+    b'I'
+  } else {
+    payload[0]
+  }
+}
+
+///|
+test "startup message framing" {
+  let msg = encode_startup([("user", "app"), ("database", "app")])
+  // 4-byte length, protocol 3.0, then NUL-terminated pairs, ending with a NUL.
+  assert_eq(msg[0], b'\x00')
+  assert_eq(msg[1], b'\x00')
+  assert_eq(msg[2], b'\x00')
+  // Length covers the whole message.
+  let len = (msg[0].to_int() << 24) |
+    (msg[1].to_int() << 16) |
+    (msg[2].to_int() << 8) |
+    msg[3].to_int()
+  assert_eq(len, msg.length())
+}
+
+///|
+test "message framing round trip" {
+  let out = @buffer.Buffer()
+  encode_message(out, b'S', b"params")
+  let parsed = parse_message(out.to_bytes()) catch { _ => fail("parse") }
+  match parsed {
+    Parsed::Message(m, used) => {
+      assert_eq(m.kind, b'S')
+      assert_eq(m.payload, b"params")
+      assert_eq(used, out.length())
+    }
+    Parsed::Incomplete => fail("incomplete")
+  }
+}
+
+///|
+test "a truncated message asks for more bytes" {
+  let parsed = parse_message(b"\x00\x00") catch { _ => fail("parse") }
+  match parsed {
+    Parsed::Incomplete => assert_true(true)
+    Parsed::Message(_, _) => fail("should be incomplete")
+  }
+}
+
+///|
+test "a DataRow with a NULL" {
+  // count=2, "5hello", NULL
+  let payload = b"\x00\x02\x00\x00\x00\x05hello\xff\xff\xff\xff"
+  let row = parse_data_row(payload) catch { _ => fail("row") }
+  assert_eq(row.length(), 2)
+  assert_eq(row[0], Some("hello"))
+  assert_eq(row[1], None)
+}
+
+///|
+test "error response fields" {
+  // 'S' 'FATAL' 0 'C' '28000' 0 'M' 'bad password' 0
+  let payload = b"S\x00FATAL\x00C\x00\x00"
+  ignore(payload)
+  let real = b"S\x00FATAL\x00C28000\x00Mbad password\x00\x00"
+  let err = parse_error(real)
+  assert_eq(err.code, "28000")
+  assert_eq(err.message, "bad password")
+}
