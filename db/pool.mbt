@@ -97,9 +97,7 @@ pub fn Pool::close(self : Pool) -> Unit {
 test "pool reuses a connection" {
   let pool = Pool::new(path=":memory:", max_size=2)
   defer pool.close()
-  pool.run(fn(c) -> Unit raise {
-    c.exec("CREATE TABLE t (a)")
-  }) catch {
+  pool.run(fn(c) -> Unit raise { c.exec("CREATE TABLE t (a)") }) catch {
     _ => fail("with")
   }
   // The same connection comes back, so the table still exists.

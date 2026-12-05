@@ -1,0 +1,36 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/db/mysql"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn available() -> Bool
+
+pub fn last_error() -> String
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror MysqlError {
+  Unavailable
+  Connect(String)
+  Query(String)
+  Encode(String)
+}
+
+// Types and methods
+pub struct Conn {
+  mut handle : Int64
+  mut closed : Bool
+}
+pub fn Conn::close(Self) -> Unit
+pub fn Conn::execute(Self, String, Array[String]) -> Int64 raise MysqlError
+pub fn Conn::interpolate(Self, StringView, Array[String]) -> String raise MysqlError
+pub fn Conn::open(host? : String, port? : Int32, user~ : String, password~ : String, database~ : String) -> Self raise MysqlError
+pub fn Conn::query(Self, String, Array[String]) -> Array[Array[String?]] raise MysqlError
+pub fn Conn::quote(Self, StringView) -> String raise MysqlError
+
+// Type aliases
+
+// Traits

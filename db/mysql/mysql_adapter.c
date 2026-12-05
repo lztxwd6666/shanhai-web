@@ -1,0 +1,240 @@
+/*
+ * Shanhai's MySQL/MariaDB driver.
+ *
+ * libmariadb is resolved with dlopen at first use: no headers at build time and
+ * no -lmariadb at link time.
+ *
+ * It uses the TEXT protocol (`mysql_real_query` + result-set walking) rather
+ * than the prepared-statement protocol. The prepared protocol needs a byte-exact
+ * `MYSQL_BIND` struct whose layout differs between client library versions, and
+ * guessing it corrupts the stack. Values are escaped with
+ * `mysql_real_escape_string` and quoted on the way in, which is the documented
+ * safe path for the text protocol.
+ *
+ * Handles cross the ABI as int64_t: MoonBit's `Int` is 32-bit.
+ *
+ * Copyright 2026 Shanhai contributors. Apache-2.0.
+ */
+
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+#include <dlfcn.h>
+
+typedef struct MYSQL MYSQL;
+typedef struct MYSQL_RES MYSQL_RES;
+typedef char **MYSQL_ROW;
+
+static void *lib = 0;
+static int load_state = -1;
+static char last_error[512];
+
+static MYSQL *(*p_mysql_init)(MYSQL *);
+static MYSQL *(*p_mysql_real_connect)(MYSQL *, const char *, const char *,
+                                      const char *, const char *, unsigned int,
+                                      const char *, unsigned long);
+static void (*p_mysql_close)(MYSQL *);
+static const char *(*p_mysql_error)(MYSQL *);
+static int (*p_mysql_set_character_set)(MYSQL *, const char *);
+static int (*p_mysql_real_query)(MYSQL *, const char *, unsigned long);
+static MYSQL_RES *(*p_mysql_store_result)(MYSQL *);
+static unsigned int (*p_mysql_num_fields)(MYSQL_RES *);
+static MYSQL_ROW (*p_mysql_fetch_row)(MYSQL_RES *);
+static unsigned long *(*p_mysql_fetch_lengths)(MYSQL_RES *);
+static void (*p_mysql_free_result)(MYSQL_RES *);
+static unsigned long long (*p_mysql_affected_rows)(MYSQL *);
+static unsigned long long (*p_mysql_insert_id)(MYSQL *);
+static unsigned long (*p_mysql_real_escape_string)(MYSQL *, char *, const char *,
+                                                   unsigned long);
+
+static void set_error(const char *fallback) {
+  size_t n = strlen(fallback);
+  if (n > sizeof(last_error) - 1) n = sizeof(last_error) - 1;
+  memcpy(last_error, fallback, n);
+  last_error[n] = 0;
+}
+
+#define LOAD(field, sym)                                                 \
+  do {                                                                   \
+    p_##field = dlsym(lib, sym);                                         \
+    if (!p_##field) { load_state = 2; set_error("missing " sym); return 2; } \
+  } while (0)
+
+int sh_mysql_load(void) {
+  if (load_state >= 0) return load_state;
+  lib = dlopen("libmariadb.so.3", RTLD_LAZY | RTLD_GLOBAL);
+  if (!lib) lib = dlopen("libmysqlclient.so.21", RTLD_LAZY | RTLD_GLOBAL);
+  if (!lib) lib = dlopen("libmysqlclient.so", RTLD_LAZY | RTLD_GLOBAL);
+  if (!lib) { load_state = 1; return 1; }
+  LOAD(mysql_init, "mysql_init");
+  LOAD(mysql_real_connect, "mysql_real_connect");
+  LOAD(mysql_close, "mysql_close");
+  LOAD(mysql_error, "mysql_error");
+  LOAD(mysql_set_character_set, "mysql_set_character_set");
+  LOAD(mysql_real_query, "mysql_real_query");
+  LOAD(mysql_store_result, "mysql_store_result");
+  LOAD(mysql_num_fields, "mysql_num_fields");
+  LOAD(mysql_fetch_row, "mysql_fetch_row");
+  LOAD(mysql_fetch_lengths, "mysql_fetch_lengths");
+  LOAD(mysql_free_result, "mysql_free_result");
+  LOAD(mysql_affected_rows, "mysql_affected_rows");
+  LOAD(mysql_insert_id, "mysql_insert_id");
+  LOAD(mysql_real_escape_string, "mysql_real_escape_string");
+  load_state = 0;
+  return 0;
+}
+
+int sh_mysql_available(void) { return sh_mysql_load() == 0; }
+
+int sh_mysql_last_error(uint8_t *buf, int32_t len) {
+  size_t n = strlen(last_error);
+  if ((int32_t)n > len - 1) n = (size_t)(len - 1);
+  if (len > 0) { memcpy(buf, last_error, n); buf[n] = 0; }
+  return (int32_t)n;
+}
+
+static int copy_range(char *dst, size_t cap, uint8_t *src, int32_t off, int32_t len) {
+  if (len < 0 || (size_t)len >= cap) return 0;
+  memcpy(dst, src + off, (size_t)len);
+  dst[len] = 0;
+  return 1;
+}
+
+int64_t sh_mysql_connect(
+  uint8_t *host, int32_t host_off, int32_t host_len,
+  uint8_t *user, int32_t user_off, int32_t user_len,
+  uint8_t *pass, int32_t pass_off, int32_t pass_len,
+  uint8_t *db, int32_t db_off, int32_t db_len,
+  int32_t port
+) {
+  if (sh_mysql_load() != 0) return 0;
+  char host_buf[256], user_buf[256], pass_buf[256], db_buf[256];
+  if (!copy_range(host_buf, sizeof(host_buf), host, host_off, host_len) ||
+      !copy_range(user_buf, sizeof(user_buf), user, user_off, user_len) ||
+      !copy_range(pass_buf, sizeof(pass_buf), pass, pass_off, pass_len) ||
+      !copy_range(db_buf, sizeof(db_buf), db, db_off, db_len)) {
+    set_error("connection parameter too long");
+    return 0;
+  }
+  MYSQL *conn = p_mysql_init(0);
+  if (!conn) { set_error("mysql_init failed"); return 0; }
+  if (!p_mysql_real_connect(conn, host_buf, user_buf, pass_buf, db_buf,
+                            (unsigned int)port, 0, 0)) {
+    set_error(p_mysql_error(conn));
+    p_mysql_close(conn);
+    return 0;
+  }
+  p_mysql_set_character_set(conn, "utf8mb4");
+  return (int64_t)(intptr_t)conn;
+}
+
+void sh_mysql_close(int64_t conn) {
+  if (conn) p_mysql_close((MYSQL *)(intptr_t)conn);
+}
+
+const char *sh_mysql_conn_error(int64_t conn) {
+  if (!conn) return last_error;
+  return p_mysql_error((MYSQL *)(intptr_t)conn);
+}
+
+/* Quote and escape a byte range into a heap string the caller frees.
+ * Returns the allocated string through *out and its length through *len;
+ * a 0 return means failure. */
+/* Quote and escape a byte range into a heap buffer.
+ * Returns the address through the int64 return (0 means failure); the length is
+ * written to `len_out` (a plain int32 pointer MoonBit passes as a Ref). Using a
+ * return value instead of two out-parameters avoids depending on how a MoonBit
+ * Ref is laid out in memory. */
+int64_t sh_mysql_quote(int64_t conn, uint8_t *data, int32_t off, int32_t len,
+                       int32_t *len_out) {
+  if (!conn) return 0;
+  /* Two bytes per input byte plus the surrounding quotes and NUL. */
+  size_t cap = (size_t)len * 2 + 3;
+  char *buf = (char *)malloc(cap);
+  if (!buf) { set_error("out of memory"); return 0; }
+  buf[0] = '\'';
+  unsigned long n = p_mysql_real_escape_string(
+    (MYSQL *)(intptr_t)conn, buf + 1, (const char *)(data + off), (unsigned long)len);
+  buf[n + 1] = '\'';
+  buf[n + 2] = 0;
+  *len_out = (int32_t)(n + 2);
+  return (int64_t)(intptr_t)buf;
+}
+
+/* Run a query. Returns 0 on success.
+ * For a SELECT, *has_result is 1 and the caller walks it with the row functions.
+ * For anything else, *affected and *insert_id are set. */
+/* Run a query.
+ * Returns the result-set handle for a SELECT (a non-zero pointer), or `affected`
+ * negated and decremented for a non-SELECT (so 0 affected is -1 and the result
+ * handle is never confused with it). A query error returns INT64_MIN.
+ * `insert_id_out` receives the insert id for a non-SELECT. */
+#define SH_MYSQL_ERROR INT64_MIN
+
+int64_t sh_mysql_query(int64_t conn, uint8_t *sql, int32_t off, int32_t len,
+                       int64_t *insert_id_out) {
+  if (!conn) return SH_MYSQL_ERROR;
+  if (p_mysql_real_query((MYSQL *)(intptr_t)conn, (const char *)(sql + off),
+                         (unsigned long)len) != 0) {
+    set_error(p_mysql_error((MYSQL *)(intptr_t)conn));
+    return SH_MYSQL_ERROR;
+  }
+  MYSQL_RES *res = p_mysql_store_result((MYSQL *)(intptr_t)conn);
+  if (res) {
+    return (int64_t)(intptr_t)res;
+  }
+  *insert_id_out = (int64_t)p_mysql_insert_id((MYSQL *)(intptr_t)conn);
+  /* -1 - affected: a non-SELECT result is always negative, a pointer positive. */
+  return -1 - (int64_t)p_mysql_affected_rows((MYSQL *)(intptr_t)conn);
+}
+
+int sh_mysql_result_columns(int64_t res) {
+  if (!res) return 0;
+  return (int)p_mysql_num_fields((MYSQL_RES *)(intptr_t)res);
+}
+
+/* Fetch the next row; returns 1 when a row is available, 0 at the end.
+ * The column values are written into `out` as (offset, length) pairs packed in
+ * `lens`: out[i] is the byte length of column i, and the pointer is returned
+ * through `row_ptr` for the caller to read. To keep the ABI simple the caller
+ * asks for one column at a time via `sh_mysql_row_value`. */
+static MYSQL_ROW current_row = 0;
+static unsigned long *current_lengths = 0;
+
+int sh_mysql_fetch(int64_t res) {
+  if (!res) return 0;
+  current_row = p_mysql_fetch_row((MYSQL_RES *)(intptr_t)res);
+  if (!current_row) { current_lengths = 0; return 0; }
+  current_lengths = p_mysql_fetch_lengths((MYSQL_RES *)(intptr_t)res);
+  return 1;
+}
+
+int sh_mysql_value_length(int32_t col) {
+  if (!current_row || !current_lengths) return -1;
+  return (int)current_lengths[col];
+}
+
+/* Copy column `col` of the current row into `dst`; returns bytes copied. */
+int sh_mysql_value(int32_t col, uint8_t *dst, int32_t len) {
+  if (!current_row || !current_lengths) return 0;
+  char *value = current_row[col];
+  if (!value) return 0;
+  unsigned long n = current_lengths[col];
+  if ((int32_t)n > len) n = (unsigned long)len;
+  memcpy(dst, value, (size_t)n);
+  return (int32_t)n;
+}
+
+void sh_mysql_result_free(int64_t res) {
+  if (res) p_mysql_free_result((MYSQL_RES *)(intptr_t)res);
+}
+
+/* Copy `len` bytes from a raw address into a MoonBit Bytes buffer.
+ * Used by the MoonBit side to take ownership of a heap string the C side
+ * allocated (a quoted value). */
+#ifdef MOONBIT_NATIVE_NO_SYS_HEADER
+#else
+#endif
+void sh_mysql_copy(int64_t src, uint8_t *dst, int32_t len) {
+  memcpy(dst, (const void *)(intptr_t)src, (size_t)len);
+}

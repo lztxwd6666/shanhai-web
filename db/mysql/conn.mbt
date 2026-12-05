@@ -1,0 +1,252 @@
+///|
+/// A MySQL connection.
+///
+/// Values are always escaped and quoted by the driver; a caller passes a value
+/// and a query template with `?` placeholders, and the driver substitutes. This
+/// is the same injection boundary the SQLite driver enforces with prepared
+/// statements, expressed for a text protocol.
+
+///|
+/// The sentinel the C side returns for a query error.
+let query_error_sentinel : Int64 = -9223372036854775807L - 1L
+
+///|
+pub struct Conn {
+  mut handle : Int64
+  mut closed : Bool
+}
+
+///|
+/// Connect to a MySQL/MariaDB server.
+pub fn Conn::open(
+  host~ : String = "127.0.0.1",
+  port~ : Int32 = 3306,
+  user~ : String,
+  password~ : String,
+  database~ : String,
+) -> Conn raise MysqlError {
+  if !available() {
+    raise MysqlError::Unavailable
+  }
+  let h = @utf8.encode(host)
+  let u = @utf8.encode(user)
+  let p = @utf8.encode(password)
+  let d = @utf8.encode(database)
+  let handle = sh_mysql_connect(
+    h,
+    0,
+    h.length(),
+    u,
+    0,
+    u.length(),
+    p,
+    0,
+    p.length(),
+    d,
+    0,
+    d.length(),
+    port,
+  )
+  if handle == 0L {
+    raise MysqlError::Connect(last_error())
+  }
+  { handle, closed: false, }
+}
+
+///|
+pub fn Conn::close(self : Conn) -> Unit {
+  if !self.closed && self.handle != 0L {
+    self.closed = true
+    sh_mysql_close(self.handle)
+    self.handle = 0L
+  }
+}
+
+///|
+/// Escape and quote a string for inclusion in a query.
+///
+/// Public because a caller building a dynamic statement (an `IN` list, an
+/// `ORDER BY` column chosen from an allowlist) needs the same escaping the
+/// driver uses internally.
+pub fn Conn::quote(self : Conn, value : StringView) -> String raise MysqlError {
+  let bytes = @utf8.encode(value)
+  let out_len = @ref.Ref(0)
+  let ptr = sh_mysql_quote(self.handle, bytes, 0, bytes.length(), out_len)
+  if ptr == 0L {
+    raise MysqlError::Encode(last_error())
+  }
+  let quoted = ptr_bytes(ptr, out_len.val)
+  // The C side allocated the buffer; release it now that it is copied.
+  sh_mysql_free(ptr)
+  @utf8.decode_lossy(quoted)
+}
+
+///|
+/// Replace each `?` in `sql` with the next escaped parameter.
+///
+/// A `?` inside a quoted SQL string literal is not special-cased: the driver
+/// does not parse SQL, and a template that embeds a literal `?` should bind it
+/// as a value instead.
+pub fn Conn::interpolate(
+  self : Conn,
+  sql : StringView,
+  params : Array[String],
+) -> String raise MysqlError {
+  let parts = sql.split("?").collect()
+  // n placeholders means n + 1 parts.
+  if parts.length() != params.length() + 1 {
+    raise MysqlError::Query(
+      "template has \{parts.length() - 1} placeholders but \{params.length()} parameters",
+    )
+  }
+  let out = @buffer.Buffer()
+  for i in 0..<parts.length() {
+    if i > 0 {
+      out.write_string_utf8(self.quote(params[i - 1]))
+    }
+    out.write_string_utf8(parts[i])
+  }
+  @utf8.decode_lossy(out.to_bytes())
+}
+
+///|
+/// Run a statement that returns rows, collecting them as name-free columns.
+///
+/// The result is positional because the text protocol does not carry column
+/// names through this binding; a caller that needs names selects them and reads
+/// by index, which is what the SQLite driver's `Map` gives anyway.
+pub fn Conn::query(
+  self : Conn,
+  sql : String,
+  params : Array[String],
+) -> Array[Array[String?]] raise MysqlError {
+  let text = self.interpolate(sql, params)
+  let bytes = @utf8.encode(text)
+  let insert_id = @ref.Ref(0L)
+  let result = sh_mysql_query(self.handle, bytes, 0, bytes.length(), insert_id)
+  if result == query_error_sentinel {
+    raise MysqlError::Query(last_error())
+  }
+  // A non-SELECT result is negative (`-1 - affected`), a result handle positive.
+  if result < 0L {
+    return []
+  }
+  let res = result
+  let columns = sh_mysql_result_columns(res)
+  let rows = []
+  for ;; {
+    if sh_mysql_fetch(res) == 0 {
+      break
+    }
+    let row = []
+    for c in 0..<columns {
+      let n = sh_mysql_value_length(c)
+      if n < 0 {
+        row.push(None)
+      } else {
+        let buf = Bytes::from_array(FixedArray::make(n + 1, b'\x00'))
+        let copied = sh_mysql_value(c, buf, n + 1)
+        row.push(Some(@utf8.decode_lossy(buf[:copied])))
+      }
+    }
+    rows.push(row)
+  }
+  sh_mysql_result_free(res)
+  rows
+}
+
+///|
+/// Run a statement and return rows affected.
+pub fn Conn::execute(
+  self : Conn,
+  sql : String,
+  params : Array[String],
+) -> Int64 raise MysqlError {
+  let text = self.interpolate(sql, params)
+  let bytes = @utf8.encode(text)
+  let insert_id = @ref.Ref(0L)
+  let result = sh_mysql_query(self.handle, bytes, 0, bytes.length(), insert_id)
+  if result == query_error_sentinel {
+    raise MysqlError::Query(last_error())
+  }
+  if result < 0L {
+    // `-1 - affected`.
+    return -1L - result
+  }
+  // A SELECT run through `execute` still has to be drained.
+  sh_mysql_result_free(result)
+  0L
+}
+
+///|
+#borrow(host, user, pass, db)
+extern "C" fn sh_mysql_connect(
+  host : Bytes,
+  host_off : Int32,
+  host_len : Int32,
+  user : Bytes,
+  user_off : Int32,
+  user_len : Int32,
+  pass : Bytes,
+  pass_off : Int32,
+  pass_len : Int32,
+  db : Bytes,
+  db_off : Int32,
+  db_len : Int32,
+  port : Int32,
+) -> Int64 = "sh_mysql_connect"
+
+///|
+extern "C" fn sh_mysql_close(conn : Int64) = "sh_mysql_close"
+
+///|
+#owned(ptr)
+extern "C" fn sh_mysql_free(ptr : Int64) = "free"
+
+///|
+#borrow(data, out_len)
+extern "C" fn sh_mysql_quote(
+  conn : Int64,
+  data : Bytes,
+  off : Int32,
+  len : Int32,
+  out_len : @ref.Ref[Int32],
+) -> Int64 = "sh_mysql_quote"
+
+///|
+#borrow(sql, insert_id)
+extern "C" fn sh_mysql_query(
+  conn : Int64,
+  sql : Bytes,
+  off : Int32,
+  len : Int32,
+  insert_id : @ref.Ref[Int64],
+) -> Int64 = "sh_mysql_query"
+
+///|
+extern "C" fn sh_mysql_result_columns(res : Int64) -> Int32 = "sh_mysql_result_columns"
+
+///|
+extern "C" fn sh_mysql_fetch(res : Int64) -> Int32 = "sh_mysql_fetch"
+
+///|
+extern "C" fn sh_mysql_value_length(col : Int32) -> Int32 = "sh_mysql_value_length"
+
+///|
+#borrow(dst)
+extern "C" fn sh_mysql_value(col : Int32, dst : Bytes, len : Int32) -> Int32 = "sh_mysql_value"
+
+///|
+extern "C" fn sh_mysql_result_free(res : Int64) = "sh_mysql_result_free"
+
+///|
+/// Copy `len` bytes from a raw address the C side allocated.
+fn ptr_bytes(ptr : Int64, len : Int32) -> Bytes {
+  let out = Bytes::from_array(FixedArray::make(len, b'\x00'))
+  sh_mysql_copy(ptr, out, len)
+  out
+}
+
+///|
+#borrow(dst)
+extern "C" fn sh_mysql_copy(src : Int64, dst : Bytes, len : Int32) = "sh_mysql_copy"
