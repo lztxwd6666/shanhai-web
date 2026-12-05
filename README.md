@@ -130,6 +130,7 @@ a review blocker.
 | `db/mysql/` | a MySQL/MariaDB client over `dlopen`'d `libmariadb`; text protocol, values always escaped | stdlib only + C stub |
 | `db/postgres/` | a PostgreSQL client speaking the wire protocol: MD5 and SCRAM-SHA-256 auth, simple query, SQLSTATE errors | stdlib only |
 | `http2/` | HTTP/2 over TLS and h2c: HPACK, framing, flow control | stdlib only |
+| `quic/` | HTTP/3 over QUIC: a libquiche binding plus a self-contained UDP socket | libquiche at run time |
 | `redis/` | a Redis client in pure MoonBit: RESP codec and typed commands over the async socket | stdlib only |
 | `storage/` | object storage: a local backend and an S3-compatible client (put/get/delete/list, multipart upload, presigned URLs) with its own SigV4 | util |
 | `template/` | HTML rendering that escapes by default | stdlib only |

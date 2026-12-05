@@ -98,6 +98,23 @@ jobs:
       - name: Echo with and without permessage-deflate
         run: python3 scripts/load/ws_smoke.py
 
+  h3:
+    name: HTTP/3 (QUIC)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moonbit-community/setup-moonbit@main
+      - run: moon update
+      - name: Install client
+        run: python3 -m pip install --user aioquic
+      - name: Build
+        run: moon build examples/h3 --target native --release --target-dir _build/h3_example
+      # The job skips itself when libquiche is not present, which is the same
+      # behaviour a host gets: HTTP/1.x and HTTP/2 still serve. A runner that
+      # provisions libquiche exercises the real path.
+      - name: HTTP/3 smoke
+        run: python3 scripts/load/h3_smoke.py
+
   storage-example:
     name: Storage example (route factory)
     runs-on: ubuntu-latest
