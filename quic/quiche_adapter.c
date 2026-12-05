@@ -32,6 +32,10 @@
 #include <netdb.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
+#include <arpa/inet.h>
 
 typedef struct quiche_config quiche_config;
 typedef struct quiche_conn quiche_conn;
@@ -527,4 +531,112 @@ int sh_h3_recv_body(int64_t h3, int64_t quic_conn, uint64_t stream_id, uint8_t *
   if (!load_lib()) return -1;
   return (int)p_h3_recv_body((quiche_h3_conn *)(intptr_t)h3, (quiche_conn *)(intptr_t)quic_conn,
                              stream_id, out, (size_t)cap);
+}
+
+/* Send one UDP datagram on an already-bound socket fd. The server owns the
+ * socket (it is registered with its event loop); this is only sendto(2), which
+ * the stdlib UDP server does not expose. */
+int32_t sh_quic_send_to(int64_t fd, uint8_t *data, int32_t len,
+                        uint8_t *host, int32_t host_len, int32_t port) {
+  char h[256];
+  if (host_len >= (int32_t)sizeof(h)) return -1;
+  memcpy(h, host, (size_t)host_len); h[host_len] = 0;
+  struct sockaddr_storage addr;
+  socklen_t addr_len;
+  if (!resolve(h, (uint16_t)port, SOCK_DGRAM, &addr, &addr_len)) return -1;
+  ssize_t n = sendto((int)fd, data, (size_t)len, 0, (struct sockaddr *)&addr, addr_len);
+  return n == (ssize_t)len ? (int32_t)n : -1;
+}
+
+/* A UDP server socket owned by the QUIC layer.
+ *
+ * The stdlib's UdpServer exposes receive but not sendto, and an HTTP/3 server
+ * must do both on one socket. This small wrapper keeps the whole datagram path
+ * in one place: bind, receive with the peer address, and send back. */
+typedef struct {
+  int fd;
+  char host[256];
+  int port;
+} sh_udp_server;
+
+int64_t sh_quic_udp_bind(uint8_t *host, int32_t host_len, int32_t port) {
+  char h[256];
+  if (host_len >= (int32_t)sizeof(h)) return 0;
+  memcpy(h, host, (size_t)host_len); h[host_len] = 0;
+  struct sockaddr_storage addr;
+  socklen_t addr_len;
+  if (!resolve(h, (uint16_t)port, SOCK_DGRAM, &addr, &addr_len)) {
+    set_msg("cannot resolve bind address");
+    return 0;
+  }
+  int fd = socket(addr.ss_family, SOCK_DGRAM, 0);
+  if (fd < 0) { set_msg("socket() failed"); return 0; }
+  int one = 1;
+  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+  if (bind(fd, (struct sockaddr *)&addr, addr_len) != 0) {
+    close(fd); set_msg("bind() failed"); return 0;
+  }
+  sh_udp_server *srv = (sh_udp_server *)malloc(sizeof(sh_udp_server));
+  if (!srv) { close(fd); set_msg("out of memory"); return 0; }
+  srv->fd = fd;
+  memcpy(srv->host, h, strlen(h) + 1);
+  struct sockaddr_storage bound;
+  socklen_t bound_len = sizeof(bound);
+  getsockname(fd, (struct sockaddr *)&bound, &bound_len);
+  if (bound.ss_family == AF_INET) {
+    srv->port = ntohs(((struct sockaddr_in *)&bound)->sin_port);
+  } else {
+    srv->port = ntohs(((struct sockaddr_in6 *)&bound)->sin6_port);
+  }
+  return (int64_t)(intptr_t)srv;
+}
+
+int32_t sh_quic_udp_port(int64_t srv_handle) {
+  return (int32_t)((sh_udp_server *)(intptr_t)srv_handle)->port;
+}
+
+/* Receive one datagram. Returns the byte count, or a negative errno. The peer
+ * host is written as a numeric string to `host_out`, and `*peer_port` receives
+ * its port. */
+int32_t sh_quic_udp_recv(int64_t srv_handle, uint8_t *buf, int32_t len,
+                         uint8_t *host_out, int32_t host_cap, int32_t *peer_port) {
+  sh_udp_server *srv = (sh_udp_server *)(intptr_t)srv_handle;
+  struct sockaddr_storage peer;
+  socklen_t peer_len = sizeof(peer);
+  ssize_t n = recvfrom(srv->fd, buf, (size_t)len, 0, (struct sockaddr *)&peer,
+                       &peer_len);
+  if (n < 0) return -errno;
+  char text[INET6_ADDRSTRLEN];
+  if (peer.ss_family == AF_INET) {
+    inet_ntop(AF_INET, &((struct sockaddr_in *)&peer)->sin_addr, text, sizeof(text));
+    *peer_port = ntohs(((struct sockaddr_in *)&peer)->sin_port);
+  } else {
+    inet_ntop(AF_INET6, &((struct sockaddr_in6 *)&peer)->sin6_addr, text, sizeof(text));
+    *peer_port = ntohs(((struct sockaddr_in6 *)&peer)->sin6_port);
+  }
+  int32_t need = (int32_t)strlen(text);
+  if (need >= host_cap) need = host_cap - 1;
+  memcpy(host_out, text, (size_t)need);
+  host_out[need] = 0;
+  return (int32_t)n;
+}
+
+/* Send one datagram from the server socket to `host:port`. */
+int32_t sh_quic_udp_send(int64_t srv_handle, uint8_t *data, int32_t len,
+                         uint8_t *host, int32_t host_len, int32_t port) {
+  sh_udp_server *srv = (sh_udp_server *)(intptr_t)srv_handle;
+  char h[256];
+  if (host_len >= (int32_t)sizeof(h)) return -1;
+  memcpy(h, host, (size_t)host_len); h[host_len] = 0;
+  struct sockaddr_storage addr;
+  socklen_t addr_len;
+  if (!resolve(h, (uint16_t)port, SOCK_DGRAM, &addr, &addr_len)) return -1;
+  ssize_t n = sendto(srv->fd, data, (size_t)len, 0, (struct sockaddr *)&addr,
+                     addr_len);
+  return n == (ssize_t)len ? (int32_t)n : -1;
+}
+
+void sh_quic_udp_close(int64_t srv_handle) {
+  sh_udp_server *srv = (sh_udp_server *)(intptr_t)srv_handle;
+  if (srv) { close(srv->fd); free(srv); }
 }

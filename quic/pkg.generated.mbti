@@ -12,6 +12,8 @@ pub fn last_error() -> String
 
 pub fn random_cid(Int32) -> Bytes
 
+pub fn send_to(UInt64, BytesView, host~ : String, port~ : Int32) -> Int32?
+
 pub fn version() -> String
 
 // Errors
@@ -39,6 +41,7 @@ pub fn Conn::accept(Config, scid~ : BytesView, odcid~ : BytesView, local_host~ :
 pub fn Conn::close(Self) -> Unit
 pub fn Conn::enable_h3(Self) -> Unit raise QuicError
 pub fn Conn::feed(Self, BytesView, local_host~ : String, local_port~ : Int32, peer_host~ : String, peer_port~ : Int32) -> Unit raise QuicError
+pub fn Conn::h3_ready(Self) -> Bool
 pub fn Conn::is_closed(Self) -> Bool
 pub fn Conn::is_established(Self) -> Bool
 pub fn Conn::is_timed_out(Self) -> Bool
@@ -57,6 +60,16 @@ pub(all) enum Event {
   Reset(stream_id~ : Int64)
   Goaway(stream_id~ : Int64)
 }
+
+pub struct UdpServer {
+  mut handle : Int64
+  port : Int32
+}
+pub fn UdpServer::bind(host~ : String, port~ : Int32) -> Self raise QuicError
+pub fn UdpServer::close(Self) -> Unit
+pub fn UdpServer::port(Self) -> Int32
+pub fn UdpServer::recv(Self) -> (Bytes, String, Int32) raise QuicError
+pub fn UdpServer::send(Self, BytesView, host~ : String, port~ : Int32) -> Unit raise QuicError
 
 // Type aliases
 

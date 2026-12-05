@@ -11,7 +11,9 @@ import {
   "moonbitlang/core/string",
   "shanhai/shanhai/http",
   "shanhai/shanhai/http2",
+  "shanhai/shanhai/quic",
   "shanhai/shanhai/web",
+  "shanhai/shanhai/util",
   "shanhai/shanhai/server/tls",
 }
 

@@ -19,6 +19,8 @@ pub let preface_prefix : String
 
 pub async fn run(@web.App, config~ : Config) -> Unit
 
+pub async fn run_h3(@web.App, String, String, config~ : Config) -> Unit
+
 pub async fn run_tls(@web.App, String, String, config~ : Config) -> Unit
 
 pub async fn run_with(@web.App, config~ : Config) -> Unit raise StartError

@@ -138,6 +138,12 @@ pub fn Conn::accept(
 }
 
 ///|
+/// Whether the HTTP/3 layer has been created.
+pub fn Conn::h3_ready(self : Conn) -> Bool {
+  self.h3 != 0L
+}
+
+///|
 /// Create the HTTP/3 layer. Call after the handshake is established.
 pub fn Conn::enable_h3(self : Conn) -> Unit raise QuicError {
   if self.h3 != 0L {
@@ -570,6 +576,170 @@ test "libquiche is either loadable or absent" {
     assert_true(version().length() > 0)
   }
 }
+
+///|
+/// Send a datagram on a socket the caller owns. Returns the bytes sent, or
+/// `None` when the send failed.
+pub fn send_to(
+  fd : UInt64,
+  data : BytesView,
+  host~ : String,
+  port~ : Int32,
+) -> Int32? {
+  let h = @utf8.encode(host)
+  let n = sh_quic_send_to(
+    fd,
+    data.to_owned(),
+    data.length(),
+    h,
+    h.length(),
+    port,
+  )
+  if n > 0 {
+    Some(n)
+  } else {
+    None
+  }
+}
+
+///|
+#borrow(data, host)
+extern "C" fn sh_quic_send_to(
+  fd : UInt64,
+  data : Bytes,
+  len : Int32,
+  host : Bytes,
+  host_len : Int32,
+  port : Int32,
+) -> Int32 = "sh_quic_send_to"
+
+///|
+/// A UDP socket the QUIC layer owns, so it can both receive and send.
+pub struct UdpServer {
+  mut handle : Int64
+  port : Int32
+}
+
+///|
+/// Bind a UDP socket on `host:port`. Port 0 asks the OS for one.
+pub fn UdpServer::bind(
+  host~ : String,
+  port~ : Int32,
+) -> UdpServer raise QuicError {
+  if !available() {
+    raise QuicError::Unavailable
+  }
+  let h = @utf8.encode(host)
+  let handle = sh_quic_udp_bind(h, h.length(), port)
+  if handle == 0L {
+    raise QuicError::Connect(last_error())
+  }
+  { handle, port: sh_quic_udp_port(handle), }
+}
+
+///|
+/// The bound port (useful when `bind` was given port 0).
+pub fn UdpServer::port(self : UdpServer) -> Int32 {
+  self.port
+}
+
+///|
+/// Receive one datagram. Returns `(bytes, peer_host, peer_port)`.
+pub fn UdpServer::recv(
+  self : UdpServer,
+) -> (Bytes, String, Int32) raise QuicError {
+  let buf = Bytes::from_array(FixedArray::make(65535, b'\x00'))
+  let host_out = Bytes::from_array(FixedArray::make(64, b'\x00'))
+  let peer_port = FixedArray::make(1, 0)
+  let n = sh_quic_udp_recv(
+    self.handle,
+    buf,
+    buf.length(),
+    host_out,
+    64,
+    peer_port,
+  )
+  if n < 0 {
+    raise QuicError::Protocol("udp recv failed")
+  }
+  (buf[:n].to_owned(), decode_cstr(host_out), peer_port[0])
+}
+
+///|
+/// Send one datagram to a peer.
+pub fn UdpServer::send(
+  self : UdpServer,
+  data : BytesView,
+  host~ : String,
+  port~ : Int32,
+) -> Unit raise QuicError {
+  let h = @utf8.encode(host)
+  let n = sh_quic_udp_send(
+    self.handle,
+    data.to_owned(),
+    data.length(),
+    h,
+    h.length(),
+    port,
+  )
+  if n < 0 {
+    raise QuicError::Protocol("udp send failed")
+  }
+}
+
+///|
+pub fn UdpServer::close(self : UdpServer) -> Unit {
+  if self.handle != 0L {
+    sh_quic_udp_close(self.handle)
+    self.handle = 0L
+  }
+}
+
+///|
+fn decode_cstr(buf : Bytes) -> String {
+  let mut i = 0
+  while i < buf.length() && buf[i] != b'\x00' {
+    i = i + 1
+  }
+  @utf8.decode_lossy(buf[:i])
+}
+
+///|
+/// Bind and receive/send signatures.
+#borrow(host)
+extern "C" fn sh_quic_udp_bind(
+  host : Bytes,
+  host_len : Int32,
+  port : Int32,
+) -> Int64 = "sh_quic_udp_bind"
+
+///|
+extern "C" fn sh_quic_udp_port(srv : Int64) -> Int32 = "sh_quic_udp_port"
+
+///|
+#borrow(buf, host_out, peer_port)
+extern "C" fn sh_quic_udp_recv(
+  srv : Int64,
+  buf : Bytes,
+  len : Int32,
+  host_out : Bytes,
+  host_cap : Int32,
+  peer_port : FixedArray[Int32],
+) -> Int32 = "sh_quic_udp_recv"
+
+///|
+#borrow(data, host)
+extern "C" fn sh_quic_udp_send(
+  srv : Int64,
+  data : Bytes,
+  len : Int32,
+  host : Bytes,
+  host_len : Int32,
+  port : Int32,
+) -> Int32 = "sh_quic_udp_send"
+
+///|
+extern "C" fn sh_quic_udp_close(srv : Int64) -> Unit = "sh_quic_udp_close"
 
 ///|
 test "flat headers round trip" {
