@@ -144,6 +144,12 @@ batteries a service needs to run behind TLS.
 
 - Metrics registry with Prometheus text rendering and a metrics middleware.
 
+### `db`
+
+- `db.Pool`: a bounded connection pool; `run` lends a connection and returns it.
+- `db/mysql`: a MySQL/MariaDB driver over `dlopen`'d `libmariadb`, using the
+  text protocol with mandatory escaping.
+
 ### `redis`
 
 - RESP2 encode/decode in pure MoonBit, a connection over the async socket, and

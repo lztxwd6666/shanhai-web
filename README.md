@@ -127,6 +127,7 @@ a review blocker.
 | `middleware/` | access logging, CORS, gzip compression negotiation, signed-cookie sessions | http, web, util |
 | `observe/` | a metrics registry with Prometheus text rendering and a metrics middleware | web |
 | `db/` | SQL access: a `dlopen`-based SQLite driver with prepared statements, a portable `Value` model, and transactions. PostgreSQL, MySQL, and Redis are planned — see [docs/DATABASE.md](docs/DATABASE.md) | stdlib only + C stub |
+| `db/mysql/` | a MySQL/MariaDB client over `dlopen`'d `libmariadb`; text protocol, values always escaped | stdlib only + C stub |
 | `redis/` | a Redis client in pure MoonBit: RESP codec and typed commands over the async socket | stdlib only |
 | `cache/` | a cache trait with a bounded LRU and a Redis backend | redis |
 | `integrations/` | the seam between layers that must not import each other (currently `DbError` → `HttpError`) | db, web |
