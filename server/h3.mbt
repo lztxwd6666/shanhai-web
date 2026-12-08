@@ -297,7 +297,13 @@ fn to_web_request(
     Some(a) => if !http_headers.contains("host") { http_headers.add("Host", a) }
     None => ()
   }
-  let parsed_verb = @http.Method::parse(verb).unwrap_or(@http.Method::Get)
+  // A `:method` that is not a valid token is malformed, not GET. Coercing it
+  // would let the request reach a GET route under a method the client never
+  // sent (RFC 9110 §9).
+  let parsed_verb = match @http.Method::parse(verb) {
+    Some(v) => v
+    None => return None
+  }
   Some(
     @web.Request::new(
       @http.Request::new(

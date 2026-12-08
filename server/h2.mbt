@@ -94,12 +94,65 @@ pub async fn serve_h2_with_prefix(
                 }
             }
           }
-        Some(@http2.Event::Headers(req)) =>
+        Some(@http2.Event::Headers(req)) => {
+          // Resolve the route before reading the body so the matched
+          // `body_limit` applies, as it does on HTTP/1.x. A `:method` that is
+          // not a valid token is malformed: coercing it to GET would let it
+          // reach a GET route under a method the client never sent.
+          let headers = request_headers(req)
+          let verb = match @http.Method::parse(req.verb) {
+            Some(v) => v
+            None => {
+              // Drain the (bounded) body so the stream can be released, then
+              // answer 400 instead of dispatching a GET.
+              ignore(
+                read_request_body(
+                  conn,
+                  transport,
+                  req,
+                  window_cond,
+                  write_lock,
+                  default_body_limit,
+                ),
+              )
+              lock_write(
+                write_lock,
+                transport,
+                @http2.encode_response(
+                  req.stream_id,
+                  400,
+                  [],
+                  @utf8.encode("bad request"),
+                  max_frame_size=conn.max_frame_size(),
+                ),
+              )
+              conn.finish_stream(req.stream_id)
+              continue
+            }
+          }
+          let probe = @web.Request::new(
+            @http.Request::new(
+              verb~,
+              target=req.target,
+              version=@http.Http11,
+              headers~,
+              body=b"",
+            ),
+            [],
+          )
+          let cap = match app.lookup(probe).body_limit() {
+            Some(n) => n
+            None => default_body_limit
+          }
           match
-            read_request_body(conn, transport, req, window_cond, write_lock) {
-            // The body exceeded the cap: refuse the stream rather than buffer
-            // without bound. `read_request_body` already replenished what it
-            // consumed, so the connection stays usable.
+            read_request_body(
+              conn,
+              transport,
+              req,
+              window_cond,
+              write_lock,
+              cap,
+            ) {
             None => {
               lock_write(
                 write_lock,
@@ -182,6 +235,7 @@ pub async fn serve_h2_with_prefix(
               })
             }
           }
+        }
         Some(@http2.Event::Ping(payload)) =>
           lock_write(write_lock, transport, @http2.ping_ack_frame(payload))
         Some(@http2.Event::SettingsAck) => ()
@@ -203,6 +257,7 @@ async fn read_request_body(
   req : @http2.StreamRequest,
   window_cond : @async.Cond,
   write_lock : @async.Mutex,
+  limit : Int64,
 ) -> Bytes? {
   if !req.has_body {
     return Some(b"")
@@ -244,7 +299,7 @@ async fn read_request_body(
             lock_write(write_lock, transport, update.to_bytes())
           }
         }
-        if out.length().to_int64() > default_body_limit {
+        if out.length().to_int64() > limit {
           too_large = true
           done = true
         }
@@ -289,19 +344,13 @@ async fn lock_write(
 }
 
 ///|
-/// Turn an HTTP/2 request into the framework's request, dispatch it, and turn
-/// the response into the `(status, headers, body)` the sender expects.
-async fn dispatch(
-  app : @web.App,
-  req : @http2.StreamRequest,
-  body : Bytes,
-) -> (Int32, Array[@http2.Field], Bytes) {
+/// Build the framework header map from an HTTP/2 request. `:authority` is
+/// normalized to `Host` once, because the framework and guards read that name.
+fn request_headers(req : @http2.StreamRequest) -> @http.Headers {
   let headers = @http.Headers::new()
   for field in req.headers {
     headers.add(field.name, field.value)
   }
-  // HTTP/2 carries the authority as `:authority`; the framework and guards look
-  // at `Host`, so it is normalized here once rather than in every handler.
   match req.authority {
     Some(authority) =>
       if !headers.contains("host") {
@@ -309,7 +358,24 @@ async fn dispatch(
       }
     None => ()
   }
-  let verb = @http.Method::parse(req.verb).unwrap_or(@http.Method::Get)
+  headers
+}
+
+///|
+/// Turn an HTTP/2 request into the framework's request, dispatch it, and turn
+/// the response into the `(status, headers, body)` the sender expects.
+async fn dispatch(
+  app : @web.App,
+  req : @http2.StreamRequest,
+  body : Bytes,
+) -> (Int32, Array[@http2.Field], Bytes) {
+  let headers = request_headers(req)
+  let verb = match @http.Method::parse(req.verb) {
+    Some(v) => v
+    // Defensive: the reader rejects an invalid method before dispatch, but a
+    // direct caller must not get a silent GET either.
+    None => return (400, [], @utf8.encode("bad request"))
+  }
   let inner = @http.Request::new(
     verb~,
     target=req.target,
