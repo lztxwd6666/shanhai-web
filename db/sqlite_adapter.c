@@ -165,6 +165,12 @@ int64_t sh_db_open(uint8_t *path, int32_t off, int32_t len, int32_t busy_ms) {
   /* Foreign keys are off by default in SQLite; a schema that declares them
      must be enforced, or an orphan row is silently accepted. */
   p_exec(db, "PRAGMA foreign_keys=ON", 0, 0, 0);
+  /* WAL lets a reader proceed while a writer holds the file. In-memory
+     databases report that the mode is unavailable and keep the default, so
+     this is safe for both. NORMAL avoids an fsync per commit while keeping
+     the database consistent; FULL is the opt-in for power-loss durability. */
+  p_exec(db, "PRAGMA journal_mode=WAL", 0, 0, 0);
+  p_exec(db, "PRAGMA synchronous=NORMAL", 0, 0, 0);
   return (int64_t)(intptr_t)db;
 }
 

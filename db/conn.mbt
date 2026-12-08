@@ -49,6 +49,7 @@ pub fn Conn::close(self : Conn) -> Unit {
 /// Intended for migrations (`CREATE TABLE ...`, `PRAGMA ...`); use `prepare`
 /// for anything a request supplies.
 pub fn Conn::exec(self : Conn, sql : String) -> Unit raise DbError {
+  Conn::ensure_open(self)
   let bytes = @utf8.encode(sql)
   if sh_db_exec(self.handle, bytes, 0, bytes.length()) != 0 {
     raise DbError::Step(last_error())
@@ -58,12 +59,22 @@ pub fn Conn::exec(self : Conn, sql : String) -> Unit raise DbError {
 ///|
 /// Prepare a statement. The statement owns its SQL text after this call.
 pub fn Conn::prepare(self : Conn, sql : String) -> Statement raise DbError {
+  Conn::ensure_open(self)
   let bytes = @utf8.encode(sql)
   let handle = sh_db_prepare(self.handle, bytes, 0, bytes.length())
   if handle == 0L {
     raise DbError::Prepare(last_error())
   }
   { handle, done: false, }
+}
+
+///|
+/// Reject work on a closed connection instead of passing a zero handle into
+/// SQLite and reporting a stale driver message.
+fn Conn::ensure_open(self : Conn) -> Unit raise DbError {
+  if self.closed || self.handle == 0L {
+    raise DbError::Open("connection is closed")
+  }
 }
 
 ///|
