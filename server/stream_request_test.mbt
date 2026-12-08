@@ -281,3 +281,34 @@ async test "Expect 100-continue is refused when the head already exceeds the cap
   assert_false(out.contains("100 Continue"), msg=out)
   assert_true(out.contains("413"), msg=out)
 }
+
+///|
+/// A route may raise its cap above the 2 MiB server default. The driver must
+/// pass the route's cap all the way to the read, not re-apply the default.
+async test "a route body cap larger than the default is honored" {
+  let app = @web.App::new()
+  let app = app.route(
+    @http.Method::Post,
+    "/big",
+    req => @web.Response::text(req.body().length().to_string()),
+    body_limit=3L * 1024L * 1024L,
+  ) catch {
+    _ => fail("route")
+  }
+  let n = 2 * 1024 * 1024 + 1024 // just over the 2 MiB default
+  let head = @utf8.encode(
+    "POST /big HTTP/1.1\r\nHost: a\r\nContent-Length: \{n}\r\n\r\n",
+  )
+  let full = @buffer.Buffer()
+  full.write_bytesview(head)
+  full.write_bytesview(Bytes::from_array(FixedArray::make(n, b'x')))
+  let scripted = ScriptedTransport::new(full.to_bytes())
+  let transport : &Transport = scripted
+  let conn = Connection::new(transport)
+  serve_connection(app, conn, Config::new()) catch {
+    _ => ()
+  }
+  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  assert_true(out.contains("200"), msg=out)
+  assert_true(out.contains(n.to_string()), msg=out)
+}
