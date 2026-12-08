@@ -38,19 +38,9 @@ pub fn encode_response(
   verb : Method,
 ) -> Unit {
   response.write_head(buf, version, verb)
-  match verb {
-    Head => ()
-    _ =>
-      // RFC 9110 §15.3.5 / §15.4.5: 1xx, 204, and 304 never carry content, even
-      // if a handler attached bytes to the value. Suppressing here keeps the
-      // wire message valid instead of turning a handler bug into a desync.
-      if response.status().allows_body() {
-        match response.body() {
-          Empty => ()
-          Bytes(b) => buf.write_bytesview(b)
-        }
-      }
-  }
+  // `wire_body` applies both the HEAD rule and the bodyless-status rule, so a
+  // handler that mistakenly attached bytes cannot desync the message.
+  buf.write_bytesview(response.wire_body(verb))
 }
 
 ///|

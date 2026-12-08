@@ -48,14 +48,18 @@ async test "an HTTP/1.1 request with two Host fields is 400" {
 ///|
 async test "an HTTP/1.1 request with an empty Host is 400" {
   let app = gap_app()
-  let out = @utf8.decode_lossy(gap_drive(app, b"GET /ok HTTP/1.1\r\nHost:\r\n\r\n"))
+  let out = @utf8.decode_lossy(
+    gap_drive(app, b"GET /ok HTTP/1.1\r\nHost:\r\n\r\n"),
+  )
   assert_true(out.has_prefix("HTTP/1.1 400"), msg=out)
 }
 
 ///|
 async test "an HTTP/1.1 request with one Host still succeeds" {
   let app = gap_app()
-  let out = @utf8.decode_lossy(gap_drive(app, b"GET /ok HTTP/1.1\r\nHost: a\r\n\r\n"))
+  let out = @utf8.decode_lossy(
+    gap_drive(app, b"GET /ok HTTP/1.1\r\nHost: a\r\n\r\n"),
+  )
   assert_true(out.has_prefix("HTTP/1.1 200"), msg=out)
 }
 
@@ -85,8 +89,7 @@ async test "a body over the route cap is 413" {
   }
   let out = @utf8.decode_lossy(
     gap_drive(
-      app,
-      b"POST /tiny HTTP/1.1\r\nHost: a\r\nContent-Length: 11\r\n\r\nhello world",
+      app, b"POST /tiny HTTP/1.1\r\nHost: a\r\nContent-Length: 11\r\n\r\nhello world",
     ),
   )
   assert_true(out.has_prefix("HTTP/1.1 413"), msg=out)
@@ -108,8 +111,7 @@ async test "a chunked body over the route cap is 413" {
   }
   let out = @utf8.decode_lossy(
     gap_drive(
-      app,
-      b"POST /tiny HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      app, b"POST /tiny HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
     ),
   )
   assert_true(out.has_prefix("HTTP/1.1 413"), msg=out)
@@ -130,8 +132,7 @@ async test "chunked decoding is bounded by the route cap, not only the default" 
   }
   let out = @utf8.decode_lossy(
     gap_drive(
-      app,
-      b"POST /tiny HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n3\r\ndef\r\n0\r\n\r\n",
+      app, b"POST /tiny HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n3\r\ndef\r\n0\r\n\r\n",
     ),
   )
   assert_true(out.has_prefix("HTTP/1.1 413"), msg=out)
@@ -152,7 +153,9 @@ async test "a streamed response to HTTP/1.0 has no Transfer-Encoding" {
   }) catch {
     _ => fail("route")
   }
-  let out = @utf8.decode_lossy(gap_drive(app, b"GET /s HTTP/1.0\r\nHost: a\r\n\r\n"))
+  let out = @utf8.decode_lossy(
+    gap_drive(app, b"GET /s HTTP/1.0\r\nHost: a\r\n\r\n"),
+  )
   assert_false(out.contains("Transfer-Encoding"), msg=out)
 }
 
@@ -163,7 +166,9 @@ async test "a streamed response to HTTP/1.0 has no Transfer-Encoding" {
 ///|
 async test "a HEAD response through the driver carries no body" {
   let app = gap_app()
-  let out = @utf8.decode_lossy(gap_drive(app, b"HEAD /ok HTTP/1.1\r\nHost: a\r\n\r\n"))
+  let out = @utf8.decode_lossy(
+    gap_drive(app, b"HEAD /ok HTTP/1.1\r\nHost: a\r\n\r\n"),
+  )
   assert_true(out.has_prefix("HTTP/1.1 200"), msg=out)
   assert_true(out.has_suffix("\r\n\r\n"), msg=out)
   assert_false(out.has_suffix("ok"), msg=out)
@@ -176,7 +181,9 @@ async test "a HEAD response through the driver carries no body" {
 ///|
 async test "a driver response carries a Date header" {
   let app = gap_app()
-  let out = @utf8.decode_lossy(gap_drive(app, b"GET /ok HTTP/1.1\r\nHost: a\r\n\r\n"))
+  let out = @utf8.decode_lossy(
+    gap_drive(app, b"GET /ok HTTP/1.1\r\nHost: a\r\n\r\n"),
+  )
   assert_true(out.contains("Date: "), msg=out)
 }
 

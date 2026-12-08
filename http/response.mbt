@@ -94,6 +94,23 @@ pub fn Response::content_length(self : Response) -> Int64? {
 }
 
 ///|
+/// The body bytes that belong on the wire for this response and request method.
+///
+/// A HEAD response, and any bodyless status (1xx/204/304), carries no content
+/// even when the value holds bytes — the GET-equivalent body stays available so
+/// `Content-Length` can still be derived from it (RFC 9110 §9.3.2, §15.3.5,
+/// §15.4.5). Both the HTTP/1.x and HTTP/2 drivers share this rule.
+pub fn Response::wire_body(self : Response, verb : Method) -> Bytes {
+  if !self.status.allows_body() {
+    return b""
+  }
+  match verb {
+    Head => b""
+    _ => self.body.bytes_of()
+  }
+}
+
+///|
 /// Write the status line and headers (but not the body) to a buffer,
 /// using `content_length` when the body length is known.
 pub fn Response::write_head(

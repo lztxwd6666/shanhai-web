@@ -279,6 +279,7 @@ pub fn Response::content_length(Self) -> Int64?
 pub fn Response::headers(Self) -> Headers
 pub fn Response::new(Status) -> Self
 pub fn Response::status(Self) -> Status
+pub fn Response::wire_body(Self, Method) -> Bytes
 pub fn Response::with_body(Self, Bytes) -> Self
 pub fn Response::with_header(Self, String, String) -> Self
 pub fn Response::with_headers(Self, Headers) -> Self

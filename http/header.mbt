@@ -21,10 +21,7 @@ pub fn valid_field_value(value : StringView) -> Bool {
       // HTAB is the one control character a field value may carry.
       '\t' => ()
       '\r' | '\n' => return false
-      _ =>
-        if c.to_int() < 0x20 || c.to_int() == 0x7f {
-          return false
-        }
+      _ => if c.to_int() < 0x20 || c.to_int() == 0x7f { return false }
     }
   }
   true

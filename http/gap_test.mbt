@@ -71,7 +71,9 @@ test "the server adds a Date header to every response" {
 
 ///|
 test "a response that already carries Date is not given a second one" {
-  let res = Response::builder(200).with_header("Date", "Sun, 06 Nov 1994 08:49:37 GMT")
+  let res = Response::builder(200).with_header(
+    "Date", "Sun, 06 Nov 1994 08:49:37 GMT",
+  )
   let buf = @buffer.Buffer()
   res.write_head(buf, Http11, Get)
   let head = @utf8.decode_lossy(buf.to_bytes())

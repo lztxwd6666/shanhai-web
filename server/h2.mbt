@@ -224,10 +224,22 @@ async fn dispatch(
   for cookie in cookies {
     fields.push(@http2.Field::{ name: "set-cookie", value: cookie, })
   }
-  let body = response.inner().body().bytes_of()
-  // `content-length` is derived by HTTP/2 from the DATA frames; sending a stale
-  // one (a value body was replaced) would be a protocol error. The response
-  // serializer already omits it for streams, and a fixed body's value is
-  // correct, so it can stay.
+  // One rule for what belongs in a DATA frame: a HEAD request and a bodyless
+  // status produce none (RFC 9113 §8.1; RFC 9110 §15.3.5, §15.4.5). Using the
+  // shared `wire_body` keeps this driver and the HTTP/1.x one in agreement.
+  let body = response.inner().wire_body(verb)
+  // A bodyless status must not advertise a length either. The HTTP/1.x
+  // serializer omits it; HTTP/2 has its own field list, so drop it here.
+  let fields = if response.inner().status().allows_body() {
+    fields
+  } else {
+    let kept = []
+    for f in fields {
+      if !@util.eq_ignore_case(f.name, "content-length") {
+        kept.push(f)
+      }
+    }
+    kept
+  }
   (status, fields, body)
 }
