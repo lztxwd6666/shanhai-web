@@ -264,3 +264,51 @@ async test "a stray continuation is rejected" {
   }
   assert_true(failed)
 }
+
+
+///|
+/// Keepalive pings the peer, and closes with 1001 when no Pong comes back.
+async test "keepalive closes a silent peer" {
+  let q : FrameQueue = FrameQueue::new([])
+  let conn = Conn::new(
+    read=async fn(_max) {
+      @async.pause()
+      pop_frame(q)
+    },
+    write=async fn(data) {
+      @async.pause()
+      collect_writes(q, data)
+    },
+  )
+  @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, () => conn.keepalive(interval_ms=20))
+    @async.sleep(200)
+    group.return_immediately()
+  })
+  let sent = q.sent.to_bytes()
+  assert_true(sent.length() > 0)
+  let mut pos = 0
+  let mut saw_ping = false
+  let mut saw_1001 = false
+  while pos < sent.length() {
+    let step = decode(sent[pos:], is_client=false) catch { _ => break }
+    match step {
+      Decoded::NeedMore => break
+      Decoded::Frame(f, used) => {
+        if f.opcode is Ping {
+          saw_ping = true
+        }
+        if f.opcode is Close && f.payload.length() >= 2 {
+          let code = (f.payload[0].to_uint().reinterpret_as_int() << 8) |
+            f.payload[1].to_uint().reinterpret_as_int()
+          if code == 1001 {
+            saw_1001 = true
+          }
+        }
+        pos = pos + used
+      }
+    }
+  }
+  assert_true(saw_ping)
+  assert_true(saw_1001)
+}

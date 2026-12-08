@@ -33,6 +33,31 @@ pub(all) suberror UpgradeError {
 }
 
 ///|
+/// Whether the request's `Origin` is one the application allows.
+///
+/// Browsers send `Origin` on a WebSocket handshake; a page on another site can
+/// otherwise open an authenticated socket against a same-site cookie, which is
+/// cross-site WebSocket hijacking. Non-browser clients omit `Origin`, so
+/// `allow_absent` decides whether they are accepted.
+pub fn origin_allowed(
+  req : @web.Request,
+  allowed : Array[String],
+  allow_absent~ : Bool = false,
+) -> Bool {
+  match req.header("origin") {
+    None => allow_absent
+    Some(origin) => {
+      for a in allowed {
+        if @util.eq_ignore_case(a, origin) {
+          return true
+        }
+      }
+      false
+    }
+  }
+}
+
+///|
 /// Validate an upgrade request and return the key.
 pub fn validate(req : @web.Request) -> String raise UpgradeError {
   if req.verb() != Get {

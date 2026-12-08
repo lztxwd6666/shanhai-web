@@ -26,6 +26,12 @@ pub(all) struct Conn {
   /// message). Discarding the remainder would lose it, so it is kept here and
   /// parsed before the next transport read.
   mut pending : @buffer.Buffer
+  /// Serializes writes: a server may answer a ping from the read loop while an
+  /// application task sends a message, and two interleaved frames would corrupt
+  /// the wire.
+  write_lock : @async.Mutex
+  /// When the last Pong was received, in milliseconds since the epoch.
+  mut last_pong_ms : Int64
 }
 
 ///|
@@ -47,6 +53,18 @@ pub fn Conn::new(
     deflate: None,
     fragment_compressed: false,
     pending: @buffer.Buffer(),
+    write_lock: @async.Mutex::Mutex(),
+    last_pong_ms: @util.now_millis(),
+  }
+}
+
+///|
+/// Write one frame under the connection lock.
+async fn Conn::write_frame(self : Conn, frame : Frame) -> Unit {
+  self.write_lock.acquire()
+  defer self.write_lock.release()
+  (self.write)(encode(frame)) catch {
+    _ => ()
   }
 }
 
@@ -107,11 +125,9 @@ pub async fn Conn::recv(self : Conn) -> Message? {
                 opcode: Pong,
                 payload: frame.payload,
               }
-              (self.write)(encode(pong)) catch {
-                _ => ()
-              }
+              self.write_frame(pong)
             }
-            Pong => ()
+            Pong => self.last_pong_ms = @util.now_millis()
             Close =>
               // RFC 6455 §7.1.6: a close payload is a 2-byte code plus an
               // optional UTF-8 reason. An empty payload is legal; one byte is
@@ -127,9 +143,7 @@ pub async fn Conn::recv(self : Conn) -> Message? {
                     opcode: Close,
                     payload,
                   }
-                  (self.write)(encode(reply)) catch {
-                    _ => ()
-                  }
+                  self.write_frame(reply)
                   self.closed = true
                   done = true
                   need_more = true
@@ -258,9 +272,7 @@ async fn Conn::fail(self : Conn, code : Int32) -> Unit {
     opcode: Close,
     payload: close_payload(code),
   }
-  (self.write)(encode(frame)) catch {
-    _ => ()
-  }
+  self.write_frame(frame)
 }
 
 ///|
@@ -385,7 +397,7 @@ pub async fn Conn::send_text(self : Conn, text : StringView) -> Unit {
     opcode: Text,
     payload: @utf8.encode(text),
   }
-  (self.write)(encode(frame))
+  self.write_frame(frame)
 }
 
 ///|
@@ -399,7 +411,7 @@ pub async fn Conn::send_binary(self : Conn, data : BytesView) -> Unit {
     opcode: Binary,
     payload: data.to_owned(),
   }
-  (self.write)(encode(frame))
+  self.write_frame(frame)
 }
 
 ///|
@@ -413,7 +425,7 @@ pub async fn Conn::ping(self : Conn) -> Unit {
     opcode: Ping,
     payload: b"",
   }
-  (self.write)(encode(frame))
+  self.write_frame(frame)
 }
 
 ///|
@@ -431,7 +443,30 @@ pub async fn Conn::close(self : Conn) -> Unit {
     opcode: Close,
     payload: b"\x03\xe8",
   }
-  (self.write)(encode(frame))
+  self.write_frame(frame)
+}
+
+///|
+/// Ping the peer every `interval_ms` and close with 1001 (going away) if no
+/// Pong arrives within two intervals.
+///
+/// Run this in its own task alongside `recv`: a connection that dies silently
+/// (a half-open TCP socket behind a NAT) is otherwise never noticed.
+pub async fn Conn::keepalive(self : Conn, interval_ms~ : Int32 = 30_000) -> Unit {
+  for ;; {
+    if self.closed {
+      return
+    }
+    self.ping()
+    @async.sleep(interval_ms)
+    if self.closed {
+      return
+    }
+    if @util.now_millis() - self.last_pong_ms > interval_ms.to_int64() * 2L {
+      self.fail(1001)
+      return
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -481,7 +516,7 @@ pub async fn Conn::send_text_compressed(self : Conn, text : StringView) -> Unit 
     opcode: Text,
     payload,
   }
-  (self.write)(encode(frame))
+  self.write_frame(frame)
 }
 
 ///|
