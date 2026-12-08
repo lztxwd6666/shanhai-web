@@ -5,7 +5,7 @@
 [![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm--gc-lightgrey)](docs/COMPATIBILITY.md)
-[![tests](https://img.shields.io/badge/tests-734%20passing-brightgreen)](#testing-and-quality-gates)
+[![tests](https://img.shields.io/badge/tests-786%20passing-brightgreen)](#testing-and-quality-gates)
 
 **English** · [简体中文](README.zh.md) · [日本語](README.ja.md)
 
@@ -572,7 +572,7 @@ Run one with `moon run examples/<name> --target native`.
 ## Testing and quality gates
 
 ```bash
-moon test   --target native            # 734 tests
+moon test   --target native            # 786 tests
 moon test   --target native --release
 moon check  --target native --deny-warn
 moon check  --target wasm-gc --deny-warn
