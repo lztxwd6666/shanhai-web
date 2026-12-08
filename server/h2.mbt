@@ -66,18 +66,25 @@ pub async fn serve_h2_with_prefix(
         lock_write(write_lock, transport, @http2.settings_ack_frame())
       }
       match event {
-        None => {
-          let chunk = transport.read_some(max_len=16384) catch { _ => return }
-          match chunk {
-            None => return
-            Some(data) =>
-              if data.length() == 0 {
-                return
-              } else {
-                conn.feed(data)
-              }
+        None =>
+          // A frame that produces no event (SETTINGS, PRIORITY, an unknown
+          // extension) has already been consumed. If more frames are buffered,
+          // parse them before reading: otherwise a client that sends SETTINGS
+          // and HEADERS in one segment stalls until it sends more bytes.
+          if conn.buffered() > 0 {
+            continue
+          } else {
+            let chunk = transport.read_some(max_len=16384) catch { _ => return }
+            match chunk {
+              None => return
+              Some(data) =>
+                if data.length() == 0 {
+                  return
+                } else {
+                  conn.feed(data)
+                }
+            }
           }
-        }
         Some(@http2.Event::Headers(req)) => {
           let body = read_request_body(conn, transport, req)
           // Acknowledge the body's flow-control window so a client that sends a
