@@ -204,3 +204,21 @@ jobs:
         with:
           name: coverage
           path: "*.coverage"
+
+  # Optional, non-blocking: link the hand-written C adapter (SQLite via dlopen)
+  # into a small driver built with AddressSanitizer and run it. A memory error
+  # in the FFI boundary shows up here even though the MoonBit runtime itself is
+  # not ASAN-instrumented. Non-blocking so a missing sanitizer runtime on the
+  # runner does not fail the required gate; read the log on failure.
+  asan:
+    name: ASAN (C adapters, non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moonbit-community/setup-moonbit@main
+      - run: moon update
+      - name: Prepare archives
+        run: moon test db --target native --no-parallelize
+      - name: Run ASAN harness
+        run: sh scripts/asan/run.sh
