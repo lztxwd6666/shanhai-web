@@ -111,6 +111,25 @@ pub fn Response::wire_body(self : Response, verb : Method) -> Bytes {
 }
 
 ///|
+/// Whether a reason phrase is legal on the status line.
+///
+/// `reason-phrase = *( HTAB / SP / VCHAR / obs-text )`: no CR, LF, or other
+/// control character (RFC 9112 §4).
+fn valid_reason_phrase(reason : StringView) -> Bool {
+  for c in reason {
+    match c {
+      '\t' => ()
+      '\r' | '\n' => return false
+      _ =>
+        if c.to_int() < 0x20 || c.to_int() == 0x7f {
+          return false
+        }
+    }
+  }
+  true
+}
+
+///|
 /// Write the status line and headers (but not the body) to a buffer,
 /// using `content_length` when the body length is known.
 pub fn Response::write_head(
@@ -136,11 +155,25 @@ pub fn Response::write_head_with(
   verb : Method,
   extra~ : Array[(String, String)],
 ) -> Unit {
+  // The status line is built from public values (`Status::new`), so it needs
+  // the same validation as a header field: a CR/LF in the reason phrase is
+  // response splitting (CWE-113), and a code outside 100–999 is not a valid
+  // three-digit status-code (RFC 9112 §4).
+  let code = if self.status.code >= 100 && self.status.code <= 999 {
+    self.status.code
+  } else {
+    500
+  }
+  let reason = if valid_reason_phrase(self.status.reason) {
+    self.status.reason
+  } else {
+    reason_of(code)
+  }
   buf.write_string_utf8(version.text())
   buf.write_byte(b' ')
-  buf.write_string_utf8(self.status.code.to_string())
+  buf.write_string_utf8(code.to_string())
   buf.write_byte(b' ')
-  buf.write_string_utf8(self.status.reason)
+  buf.write_string_utf8(reason)
   buf.write_string_utf8("\r\n")
   // `verb` is reserved for future per-method header rules (e.g. HEAD semantics).
   ignore(verb)
