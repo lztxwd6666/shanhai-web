@@ -24,6 +24,9 @@ pub fn Conn::open(
   user~ : String,
   password~ : String,
   database~ : String,
+  connect_timeout_ms~ : Int32 = 5000,
+  read_timeout_ms~ : Int32 = 30000,
+  write_timeout_ms~ : Int32 = 30000,
 ) -> Conn raise MysqlError {
   if !available() {
     raise MysqlError::Unavailable
@@ -46,6 +49,9 @@ pub fn Conn::open(
     0,
     d.length(),
     port,
+    connect_timeout_ms,
+    read_timeout_ms,
+    write_timeout_ms,
   )
   if handle == 0L {
     raise MysqlError::Connect(last_error())
@@ -132,10 +138,15 @@ pub fn Conn::query(
     return []
   }
   let res = result
+  defer sh_mysql_result_free(res)
   let columns = sh_mysql_result_columns(res)
   let rows = []
   for ;; {
-    if sh_mysql_fetch(res) == 0 {
+    let fetched = sh_mysql_fetch(self.handle, res)
+    if fetched < 0 {
+      raise MysqlError::Query(last_error())
+    }
+    if fetched == 0 {
       break
     }
     let row = []
@@ -151,7 +162,6 @@ pub fn Conn::query(
     }
     rows.push(row)
   }
-  sh_mysql_result_free(res)
   rows
 }
 
@@ -194,6 +204,9 @@ extern "C" fn sh_mysql_connect(
   db_off : Int32,
   db_len : Int32,
   port : Int32,
+  connect_timeout_ms : Int32,
+  read_timeout_ms : Int32,
+  write_timeout_ms : Int32,
 ) -> Int64 = "sh_mysql_connect"
 
 ///|
@@ -227,7 +240,7 @@ extern "C" fn sh_mysql_query(
 extern "C" fn sh_mysql_result_columns(res : Int64) -> Int32 = "sh_mysql_result_columns"
 
 ///|
-extern "C" fn sh_mysql_fetch(res : Int64) -> Int32 = "sh_mysql_fetch"
+extern "C" fn sh_mysql_fetch(conn : Int64, res : Int64) -> Int32 = "sh_mysql_fetch"
 
 ///|
 extern "C" fn sh_mysql_value_length(col : Int32) -> Int32 = "sh_mysql_value_length"

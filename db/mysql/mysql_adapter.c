@@ -47,6 +47,9 @@ static unsigned long long (*p_mysql_affected_rows)(MYSQL *);
 static unsigned long long (*p_mysql_insert_id)(MYSQL *);
 static unsigned long (*p_mysql_real_escape_string)(MYSQL *, char *, const char *,
                                                    unsigned long);
+static int (*p_mysql_options)(MYSQL *, int, const void *);
+static unsigned int (*p_mysql_field_count)(MYSQL *);
+static unsigned int (*p_mysql_errno)(MYSQL *);
 
 static void set_error(const char *fallback) {
   size_t n = strlen(fallback);
@@ -81,6 +84,9 @@ int sh_mysql_load(void) {
   LOAD(mysql_affected_rows, "mysql_affected_rows");
   LOAD(mysql_insert_id, "mysql_insert_id");
   LOAD(mysql_real_escape_string, "mysql_real_escape_string");
+  LOAD(mysql_options, "mysql_options");
+  LOAD(mysql_field_count, "mysql_field_count");
+  LOAD(mysql_errno, "mysql_errno");
   load_state = 0;
   return 0;
 }
@@ -106,7 +112,10 @@ int64_t sh_mysql_connect(
   uint8_t *user, int32_t user_off, int32_t user_len,
   uint8_t *pass, int32_t pass_off, int32_t pass_len,
   uint8_t *db, int32_t db_off, int32_t db_len,
-  int32_t port
+  int32_t port,
+  int32_t connect_timeout_ms,
+  int32_t read_timeout_ms,
+  int32_t write_timeout_ms
 ) {
   if (sh_mysql_load() != 0) return 0;
   char host_buf[256], user_buf[256], pass_buf[256], db_buf[256];
@@ -119,6 +128,20 @@ int64_t sh_mysql_connect(
   }
   MYSQL *conn = p_mysql_init(0);
   if (!conn) { set_error("mysql_init failed"); return 0; }
+  /* Bound every blocking network phase. Without these a dead server holds the
+     single-threaded event loop until the OS TCP timeout. */
+  if (connect_timeout_ms > 0) {
+    unsigned int v = (unsigned int)connect_timeout_ms;
+    p_mysql_options(conn, 0 /* MYSQL_OPT_CONNECT_TIMEOUT */, &v);
+  }
+  if (read_timeout_ms > 0) {
+    unsigned int v = (unsigned int)read_timeout_ms;
+    p_mysql_options(conn, 11 /* MYSQL_OPT_READ_TIMEOUT */, &v);
+  }
+  if (write_timeout_ms > 0) {
+    unsigned int v = (unsigned int)write_timeout_ms;
+    p_mysql_options(conn, 12 /* MYSQL_OPT_WRITE_TIMEOUT */, &v);
+  }
   if (!p_mysql_real_connect(conn, host_buf, user_buf, pass_buf, db_buf,
                             (unsigned int)port, 0, 0)) {
     set_error(p_mysql_error(conn));
@@ -184,6 +207,13 @@ int64_t sh_mysql_query(int64_t conn, uint8_t *sql, int32_t off, int32_t len,
   if (res) {
     return (int64_t)(intptr_t)res;
   }
+  /* A NULL result means "no result set" only when the statement has no
+     columns. When field_count is non-zero, store_result failed (out of
+     memory, lost connection) and the query must be reported as an error. */
+  if (p_mysql_field_count((MYSQL *)(intptr_t)conn) > 0) {
+    set_error(p_mysql_error((MYSQL *)(intptr_t)conn));
+    return SH_MYSQL_ERROR;
+  }
   *insert_id_out = (int64_t)p_mysql_insert_id((MYSQL *)(intptr_t)conn);
   /* -1 - affected: a non-SELECT result is always negative, a pointer positive. */
   return -1 - (int64_t)p_mysql_affected_rows((MYSQL *)(intptr_t)conn);
@@ -202,10 +232,20 @@ int sh_mysql_result_columns(int64_t res) {
 static MYSQL_ROW current_row = 0;
 static unsigned long *current_lengths = 0;
 
-int sh_mysql_fetch(int64_t res) {
+/* Fetch the next row: 1 for a row, 0 at the end, -1 when the connection
+ * reported an error. Treating an error as end-of-rows silently truncates a
+ * result set. */
+int sh_mysql_fetch(int64_t conn, int64_t res) {
   if (!res) return 0;
   current_row = p_mysql_fetch_row((MYSQL_RES *)(intptr_t)res);
-  if (!current_row) { current_lengths = 0; return 0; }
+  if (!current_row) {
+    current_lengths = 0;
+    if (conn && p_mysql_errno((MYSQL *)(intptr_t)conn) != 0) {
+      set_error(p_mysql_error((MYSQL *)(intptr_t)conn));
+      return -1;
+    }
+    return 0;
+  }
   current_lengths = p_mysql_fetch_lengths((MYSQL_RES *)(intptr_t)res);
   return 1;
 }
