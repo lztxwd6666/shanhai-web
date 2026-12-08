@@ -608,13 +608,13 @@ fn Http2Conn::on_continuation(
     None => raise Connection(error_protocol(), "CONTINUATION outside a block")
   }
   cont.block.write_bytesview(frame.payload)
+  // Reject as soon as the accumulated bytes pass the cap, before the block is
+  // decoded and before more can be buffered. `decode_headers` re-checks the
+  // final size, so this is the early memory bound, not a second policy.
   if cont.block.length() > max_header_block {
     raise Connection(error_compression(), "header block too large")
   }
   if (frame.header.flags & flag_end_headers()) != 0 {
-    guard cont.block.to_bytes().length() <= max_header_block else {
-      raise Connection(error_compression(), "header block too large")
-    }
     let block = cont.block.to_bytes()
     let flags = cont.flags
     let stream_id = cont.stream_id
@@ -627,12 +627,17 @@ fn Http2Conn::on_continuation(
 
 ///|
 /// HPACK-decode a complete header block and turn it into a `Headers` event.
+/// Both the `HEADERS`+`END_HEADERS` path and the `CONTINUATION` path reach this
+/// function, so the 64 KiB block cap lives here once for both.
 fn Http2Conn::decode_headers(
   self : Http2Conn,
   stream_id : Int32,
   flags : Int32,
   block : Bytes,
 ) -> Event? raise Http2Error {
+  guard block.length() <= max_header_block else {
+    raise Connection(error_compression(), "header block too large")
+  }
   let fields = self.decoder.decode(block) catch {
     _ => raise Connection(error_compression(), "HPACK decode failed")
   }

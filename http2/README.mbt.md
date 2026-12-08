@@ -39,9 +39,12 @@ match conn.next() {
   sync with every client's decoder by construction, which removes the entire
   class of table-desync bugs. The decoder supports the full dynamic table, so a
   client that indexes (every browser) is decoded correctly.
-- **Receive-side limits are enforced, not negotiated away.** A `HEADERS` block
-  is capped at 64 KiB before it is decoded, the decoded field list at 32 KiB,
-  and a frame at the peer's advertised maximum.
+- **Receive-side limits are enforced, not negotiated away.** A header block is
+  capped at 64 KiB before it is decoded — on both the single-frame
+  `HEADERS`+`END_HEADERS` path and the `CONTINUATION` path, through one check in
+  `decode_headers` — the decoded field list is capped at 32 KiB, and an inbound
+  frame is capped at the `SETTINGS_MAX_FRAME_SIZE` *we* advertised, not the
+  peer's value for frames it wants us to send.
 
 ## Connection driver
 
