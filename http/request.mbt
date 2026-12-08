@@ -23,6 +23,17 @@ pub fn Request::new(
   body~ : Bytes,
 ) -> Request {
   let (path, query) = split_target(target)
+  // RFC 9112 §3.2.2: when the request-target is absolute-form, the server MUST
+  // use the target's authority and ignore the received Host field. Trusting
+  // Host instead lets a forwarding layer and the origin disagree about the
+  // host (host confusion, cache poisoning).
+  match absolute_authority(target) {
+    Some(authority) =>
+      if authority.length() > 0 {
+        headers.set("Host", authority)
+      }
+    None => ()
+  }
   { verb, target, version, headers, body, path, query, }
 }
 
@@ -39,7 +50,9 @@ pub fn split_target(target : StringView) -> (String, String?) {
   let absolute = strip_absolute_form(no_frag)
   match absolute.find("?") {
     Some(i) => {
-      let path = absolute[:i].to_owned()
+      let raw_path = absolute[:i]
+      // `http://host?x=1` has an empty path; origin-form semantics say `/`.
+      let path = if raw_path.length() == 0 { "/" } else { raw_path.to_owned() }
       let query = absolute[i + 1:]
       if query.length() == 0 {
         (path, None)
@@ -47,8 +60,43 @@ pub fn split_target(target : StringView) -> (String, String?) {
         (path, Some(query.to_owned()))
       }
     }
-    None => (absolute.to_owned(), None)
+    None => {
+      let path = if absolute.length() == 0 { "/" } else { absolute.to_owned() }
+      (path, None)
+    }
   }
+}
+
+///|
+/// The length of a leading `http://` or `https://` scheme prefix, matched
+/// case-insensitively, or 0 when the target is not absolute-form.
+fn scheme_prefix_len(target : StringView) -> Int32 {
+  if target.length() >= 7 && ascii_eq_ignore_case(target[:7], "http://") {
+    7
+  } else if target.length() >= 8 && ascii_eq_ignore_case(target[:8], "https://") {
+    8
+  } else {
+    0
+  }
+}
+
+///|
+/// The authority of an absolute-form target, or `None` for origin-form.
+fn absolute_authority(target : StringView) -> String? {
+  let n = scheme_prefix_len(target)
+  if n == 0 {
+    return None
+  }
+  let after = target[n:]
+  let slash = after.find("/")
+  let question = after.find("?")
+  let end = match (slash, question) {
+    (Some(a), Some(b)) => if a < b { a } else { b }
+    (Some(a), None) => a
+    (None, Some(b)) => b
+    (None, None) => after.length()
+  }
+  Some(after[:end].to_owned())
 }
 
 ///|
@@ -65,21 +113,20 @@ fn strip_absolute_form(target : StringView) -> StringView {
   if target == "*" {
     return "/"
   }
-  if !(target.has_prefix("http://") ||
-    target.has_prefix("https://") ||
-    target.has_prefix("HTTP://") ||
-    target.has_prefix("HTTPS://")) {
+  let n = scheme_prefix_len(target)
+  if n == 0 {
     return target
   }
-  let scheme_end = match target.find("://") {
-    Some(i) => i
-    None => return target
-  }
-  let after = target[scheme_end + 3:]
-  // The authority runs to the next `/`; no `/` means the path is `/`.
+  let after = target[n:]
+  // The authority runs to the next `/` or `?`; no path means `/`, but a query
+  // still has to survive.
   match after.find("/") {
     Some(i) => after[i:]
-    None => "/"
+    None =>
+      match after.find("?") {
+        Some(i) => after[i:]
+        None => "/"
+      }
   }
 }
 
@@ -131,18 +178,20 @@ pub fn Request::header(self : Request, name : StringView) -> String? {
 ///|
 /// Whether the peer asked to close the connection after this message.
 pub fn Request::wants_close(self : Request) -> Bool {
-  match self.headers.get("Connection") {
-    Some(v) => {
-      let mut close = false
-      for token in split_list(v) {
-        if ascii_eq_ignore_case(token, "close") {
-          close = true
-        }
-      }
-      close
-    }
-    None => !self.version.defaults_keep_alive()
+  // `Connection` is a list and may appear more than once; every field's
+  // options apply, so one `close` anywhere is decisive (RFC 9110 §5.3).
+  let fields = self.headers.get_all("Connection")
+  if fields.length() == 0 {
+    return !self.version.defaults_keep_alive()
   }
+  for v in fields {
+    for token in split_list(v) {
+      if ascii_eq_ignore_case(token, "close") {
+        return true
+      }
+    }
+  }
+  false
 }
 
 ///|
