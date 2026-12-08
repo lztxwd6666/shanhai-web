@@ -169,8 +169,15 @@ pub fn decode_chunked(
     if size > 0x7FFF_FFFFL {
       raise BadChunkSize("chunk larger than supported maximum")
     }
-    let need = i + size.to_int()
-    guard need + 2 <= buf.length() else { return Incomplete }
+    // Do the size arithmetic in Int64. `i` and `size` are each within Int32
+    // range, but `i + size.to_int()` can wrap to a negative Int32, which both
+    // bypasses the bounds guard below and then panics at the slice — a single
+    // unauthenticated chunked request could abort the whole process.
+    let need64 = i.to_int64() + size
+    if need64 + 2L > buf.length().to_int64() {
+      return Incomplete
+    }
+    let need = need64.to_int()
     out.write_bytesview(buf[i:need])
     guard out.length().to_int64() <= max_body else {
       raise TooLarge(limit=max_body, got=out.length().to_int64())
@@ -326,6 +333,29 @@ test "chunk extension ignored" {
     Done(body, _) => assert_eq(body, b"abc")
     Incomplete => fail("expected complete")
   }
+}
+
+///|
+test "huge chunk size is incomplete, never an Int overflow" {
+  // 0x7fffffff is within the supported maximum but, added to the byte offset,
+  // would wrap to a negative Int32 and previously reach a slice that aborts the
+  // process. It must now simply report Incomplete because the bytes are absent.
+  match decode_chunked(b"7fffffff\r\n", max_body=1024) {
+    Incomplete => ()
+    Done(_, _) => fail("expected incomplete")
+  }
+  // Just above the supported maximum is rejected outright.
+  let r = Ok(decode_chunked(b"80000000\r\n", max_body=1024)) catch {
+    BodyError::BadChunkSize(_) => Err(())
+    _ => fail("wrong error")
+  }
+  assert_true(match r { Err(_) => true; Ok(_) => false })
+  // A 15-digit size that parses but exceeds the maximum is rejected, not run.
+  let r2 = Ok(decode_chunked(b"7fffffffffffff\r\n", max_body=1024)) catch {
+    BodyError::BadChunkSize(_) => Err(())
+    _ => fail("wrong error")
+  }
+  assert_true(match r2 { Err(_) => true; Ok(_) => false })
 }
 
 ///|
