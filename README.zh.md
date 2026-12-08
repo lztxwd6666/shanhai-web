@@ -5,7 +5,7 @@
 [![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm--gc-lightgrey)](docs/COMPATIBILITY.md)
-[![tests](https://img.shields.io/badge/tests-786%20passing-brightgreen)](#测试与质量门禁)
+[![tests](https://img.shields.io/badge/tests-787%20passing-brightgreen)](#测试与质量门禁)
 
 [English](README.md) · **简体中文** · [日本語](README.ja.md)
 
