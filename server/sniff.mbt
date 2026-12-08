@@ -8,14 +8,21 @@
 /// back so the chosen driver sees the stream from byte zero.
 
 ///|
-/// The longest prefix that has to be compared to tell the protocols apart.
-pub let preface_prefix : String = "PRI * HTTP/2.0"
+/// The HTTP/2 client connection preface (RFC 9113 §3.4).
+///
+/// The whole 24-byte preface is compared, not just the `PRI * HTTP/2.0`
+/// request-line lookalike. The HTTP/2 state machine refuses to start until it
+/// has all 24 bytes, so handing it a 14-byte prefix makes `next()` return
+/// "incomplete" forever.
+pub let preface_prefix : String = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
 
 ///|
 /// Read from the transport until the protocol is decided or the peer closes.
 ///
 /// Returns `(is_h2, bytes_read)`. A read is bounded by the preface length, so a
-/// peer that sends nothing useful cannot make this allocate more than 14 bytes.
+/// peer that sends nothing useful cannot make this allocate more than 24 bytes.
+/// Every byte read is returned, whether the answer is h2 or HTTP/1.x, so the
+/// chosen driver sees the stream from byte zero.
 pub async fn sniff_h2(transport : &Transport) -> (Bool, Bytes) {
   let preface = @utf8.encode(preface_prefix)
   let out = @buffer.Buffer(capacity=preface.length())

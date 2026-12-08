@@ -50,6 +50,12 @@ pub async fn serve_h2_with_prefix(
       window_cond.broadcast()
     }
     for ;; {
+      // `next()` returns `None` both when it consumed a frame that produces no
+      // event (SETTINGS, PRIORITY, an unknown extension) and when the buffered
+      // bytes are only part of one. Only the first case may loop without
+      // reading: otherwise a partial frame at the end of a read makes the
+      // driver spin at 100% CPU. A consumed byte is the progress signal.
+      let buffered_before = conn.buffered()
       let event = conn.next() catch {
         @http2.Http2Error::Connection(code, _msg) => {
           // A connection error ends the connection with GOAWAY; the peer needs
@@ -77,10 +83,12 @@ pub async fn serve_h2_with_prefix(
       match event {
         None =>
           // A frame that produces no event (SETTINGS, PRIORITY, an unknown
-          // extension) has already been consumed. If more frames are buffered,
-          // parse them before reading: otherwise a client that sends SETTINGS
-          // and HEADERS in one segment stalls until it sends more bytes.
-          if conn.buffered() > 0 {
+          // extension) has already been consumed. If it consumed bytes, parse
+          // what is still buffered before reading, so a client that sends
+          // SETTINGS and HEADERS in one segment is served without another
+          // round trip. If it consumed nothing, the buffer holds a partial
+          // frame and more bytes are required.
+          if conn.buffered() < buffered_before {
             continue
           } else {
             let chunk = transport.read_some(max_len=16384) catch { _ => return }
