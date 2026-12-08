@@ -14,6 +14,9 @@ pub(all) suberror DbError {
   Bind(String)
   /// A column could not be decoded into the requested type.
   Decode(String)
+  /// A caller supplied SQL-shaped input (an identifier) that is not a plain
+  /// identifier, so it cannot be safely placed in a statement.
+  Invalid(String)
 }
 
 ///|
@@ -30,6 +33,7 @@ pub fn DbError::to_string(self : DbError) -> String {
     Step(m) => "step: " + m
     Bind(m) => "bind: " + m
     Decode(m) => "decode: " + m
+    Invalid(m) => "invalid: " + m
   }
 }
 

@@ -28,6 +28,7 @@ pub(all) suberror DbError {
   Step(String)
   Bind(String)
   Decode(String)
+  Invalid(String)
 }
 pub fn DbError::to_string(Self) -> String
 pub impl Show for DbError
@@ -64,6 +65,12 @@ pub(all) enum ColumnKind {
 }
 pub fn ColumnKind::of(Int32) -> Self
 
+pub struct Condition {
+  column : String
+  op : String
+  values : Array[Value]
+}
+
 pub struct Conn {
   mut handle : Int64
   mut closed : Bool
@@ -77,12 +84,42 @@ pub fn Conn::open(path~ : String, busy_ms? : Int32) -> Self raise DbError
 pub fn Conn::prepare(Self, String) -> Statement raise DbError
 pub fn[T] Conn::transaction(Self, (Self) -> T raise) -> T raise
 
+pub struct Delete {
+  table : String
+  conditions : Array[Condition]
+}
+pub fn Delete::new(String) -> Self
+pub fn Delete::to_sql(Self, style? : Placeholder) -> Sql raise DbError
+pub fn Delete::where_eq(Self, String, Value) -> Self
+
+pub(all) enum Direction {
+  Asc
+  Desc
+}
+
+pub struct Insert {
+  table : String
+  columns : Array[String]
+  rows : Array[Array[Value]]
+  returning : String?
+}
+pub fn Insert::new(String) -> Self
+pub fn Insert::returning(Self, String) -> Self
+pub fn Insert::row(Self, Array[Value]) -> Self
+pub fn Insert::set(Self, Array[String], Array[Value]) -> Self
+pub fn Insert::to_sql(Self, style? : Placeholder) -> Sql raise DbError
+
 pub struct Migration {
   version : Int64
   name : String
   sql : String
 }
 pub fn Migration::new(version~ : Int64, name~ : String, sql~ : String) -> Self
+
+pub(all) enum Placeholder {
+  Question
+  Dollar
+}
 
 pub struct Pool {
   path : String
@@ -115,6 +152,36 @@ pub fn Row::new(Array[String], Array[Value]) -> Self
 pub fn Row::to_map(Self) -> Map[String, Value]
 pub fn Row::values(Self) -> Array[Value]
 
+pub struct Select {
+  table : String
+  columns : Array[String]
+  conditions : Array[Condition]
+  order : Array[(String, Direction)]
+  limit_n : Int32?
+  offset_n : Int32?
+}
+pub fn Select::columns(Self, Array[String]) -> Self
+pub fn Select::limit(Self, Int32) -> Self
+pub fn Select::new(String) -> Self
+pub fn Select::offset(Self, Int32) -> Self
+pub fn Select::order_by(Self, String, Direction) -> Self
+pub fn Select::to_sql(Self, style? : Placeholder) -> Sql raise DbError
+pub fn Select::where_eq(Self, String, Value) -> Self
+pub fn Select::where_ge(Self, String, Value) -> Self
+pub fn Select::where_gt(Self, String, Value) -> Self
+pub fn Select::where_in(Self, String, Array[Value]) -> Self
+pub fn Select::where_le(Self, String, Value) -> Self
+pub fn Select::where_like(Self, String, Value) -> Self
+pub fn Select::where_lt(Self, String, Value) -> Self
+pub fn Select::where_ne(Self, String, Value) -> Self
+pub fn Select::where_not_null(Self, String) -> Self
+pub fn Select::where_null(Self, String) -> Self
+
+pub(all) struct Sql {
+  text : String
+  params : Array[Value]
+}
+
 pub struct Statement {
   mut handle : Int64
   mut done : Bool
@@ -141,6 +208,30 @@ pub(all) enum StepResult {
   Row
   Done
 }
+
+pub struct Table[T] {
+  name : String
+  id_column : String
+  columns : Array[String]
+  decode : (Row) -> T?
+}
+pub fn[T] Table::count(Self[T], Conn) -> Int64 raise DbError
+pub fn[T] Table::delete(Self[T], Conn, Value) -> Int64 raise DbError
+pub fn[T] Table::find(Self[T], Conn, Value) -> T? raise DbError
+pub fn[T] Table::insert(Self[T], Conn, Array[(String, Value)]) -> Int64 raise DbError
+pub fn[T] Table::list(Self[T], Conn, limit? : Int32, offset? : Int32) -> Array[T] raise DbError
+pub fn[T] Table::new(name~ : String, id_column~ : String, columns~ : Array[String], decode~ : (Row) -> T?) -> Self[T] raise DbError
+pub fn[T] Table::update(Self[T], Conn, Value, Array[(String, Value)]) -> Int64 raise DbError
+
+pub struct Update {
+  table : String
+  sets : Array[(String, Value)]
+  conditions : Array[Condition]
+}
+pub fn Update::new(String) -> Self
+pub fn Update::set(Self, String, Value) -> Self
+pub fn Update::to_sql(Self, style? : Placeholder) -> Sql raise DbError
+pub fn Update::where_eq(Self, String, Value) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Value {

@@ -1,0 +1,642 @@
+///|
+/// A small, safe SQL builder.
+///
+/// Values are always parameters; the only caller-supplied text that reaches
+/// the statement is an identifier, and an identifier must match
+/// `[A-Za-z_][A-Za-z0-9_]*`. Anything richer (cast, function, subquery) is a
+/// deliberate `raw` escape, not something this builder guesses at.
+///
+/// The builder is dialect-neutral for the constructs it supports: plain
+/// identifiers, `?` or `$n` placeholders, and `LIMIT ... OFFSET ...`, which
+/// SQLite, MySQL, and PostgreSQL all accept.
+
+///|
+/// Placeholder syntax: `?` for SQLite and MySQL, `$n` for PostgreSQL.
+pub(all) enum Placeholder {
+  Question
+  Dollar
+}
+
+///|
+/// A rendered statement and its parameters, in placeholder order.
+pub(all) struct Sql {
+  text : String
+  params : Array[Value]
+}
+
+///|
+pub(all) enum Direction {
+  Asc
+  Desc
+}
+
+///|
+/// Whether `name` is a plain SQL identifier. A dotted name is permitted
+/// (`users.id`), because every supported dialect accepts it; each segment is
+/// validated separately.
+fn is_identifier(name : String) -> Bool {
+  if name.length() == 0 {
+    return false
+  }
+  let segments = name.split(".").collect()
+  for segment in segments {
+    if segment.length() == 0 {
+      return false
+    }
+    for i in 0..<segment.length() {
+      let c = segment[i]
+      let valid = if i == 0 {
+        (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+      } else {
+        (c >= 'a' && c <= 'z') ||
+        (c >= 'A' && c <= 'Z') ||
+        (c >= '0' && c <= '9') ||
+        c == '_'
+      }
+      if !valid {
+        return false
+      }
+    }
+  }
+  true
+}
+
+///|
+fn check_identifier(name : String) -> Unit raise DbError {
+  if !is_identifier(name) {
+    raise DbError::Invalid("not a plain SQL identifier: " + name)
+  }
+}
+
+///|
+/// Rendering state: the statement text, the parameters, and the next
+/// placeholder number.
+priv struct Render {
+  out : @buffer.Buffer
+  params : Array[Value]
+  style : Placeholder
+  mut index : Int32
+}
+
+///|
+fn Render::new(style : Placeholder) -> Render {
+  { out: @buffer.Buffer(), params: [], style, index: 0, }
+}
+
+///|
+fn Render::write(self : Render, text : String) -> Unit {
+  self.out.write_string_utf8(text)
+}
+
+///|
+/// Append one placeholder and remember its value.
+fn Render::param(self : Render, value : Value) -> Unit {
+  match self.style {
+    Question => self.out.write_string_utf8("?")
+    Dollar => {
+      self.out.write_string_utf8("$")
+      self.out.write_string_utf8((self.index + 1).to_string())
+    }
+  }
+  self.index = self.index + 1
+  self.params.push(value)
+}
+
+///|
+fn Render::finish(self : Render) -> Sql {
+  { text: @utf8.decode_lossy(self.out.to_bytes()), params: self.params, }
+}
+
+///|
+/// Return a copy of `items` with `item` appended. `Array::push` mutates and
+/// returns Unit, so it cannot be used inline in an immutable builder.
+fn[T] append(items : Array[T], item : T) -> Array[T] {
+  let out = items.copy()
+  out.push(item)
+  out
+}
+
+///|
+/// One predicate. `values` is empty for `IS NULL` / `IS NOT NULL`, one value
+/// for the comparison operators, and many for `IN`.
+pub struct Condition {
+  column : String
+  op : String
+  values : Array[Value]
+}
+
+///|
+fn Render::condition(
+  self : Render,
+  condition : Condition,
+) -> Unit raise DbError {
+  check_identifier(condition.column)
+  self.write(condition.column)
+  self.write(" ")
+  self.write(condition.op)
+  match condition.op {
+    "IS NULL" | "IS NOT NULL" => ()
+    "IN" => {
+      self.write(" (")
+      for i in 0..<condition.values.length() {
+        if i > 0 {
+          self.write(", ")
+        }
+        self.param(condition.values[i])
+      }
+      self.write(")")
+    }
+    _ => {
+      if condition.values.length() != 1 {
+        raise DbError::Invalid("comparison expects one value")
+      }
+      self.write(" ")
+      self.param(condition.values[0])
+    }
+  }
+}
+
+///|
+fn Render::conditions(
+  self : Render,
+  conditions : Array[Condition],
+) -> Unit raise DbError {
+  if conditions.length() == 0 {
+    return
+  }
+  self.write(" WHERE ")
+  for i in 0..<conditions.length() {
+    if i > 0 {
+      self.write(" AND ")
+    }
+    self.condition(conditions[i])
+  }
+}
+
+///|
+/// A SELECT builder.
+pub struct Select {
+  table : String
+  columns : Array[String]
+  conditions : Array[Condition]
+  order : Array[(String, Direction)]
+  limit_n : Int32?
+  offset_n : Int32?
+}
+
+///|
+pub fn Select::new(table : String) -> Select {
+  {
+    table,
+    columns: [],
+    conditions: [],
+    order: [],
+    limit_n: None,
+    offset_n: None,
+  }
+}
+
+///|
+/// Select these columns. The default is `*`.
+pub fn Select::columns(self : Select, columns : Array[String]) -> Select {
+  { ..self, columns, }
+}
+
+///|
+pub fn Select::where_eq(
+  self : Select,
+  column : String,
+  value : Value,
+) -> Select {
+  {
+    ..self,
+    conditions: append(self.conditions, { column, op: "=", values: [value], }),
+  }
+}
+
+///|
+pub fn Select::where_ne(
+  self : Select,
+  column : String,
+  value : Value,
+) -> Select {
+  {
+    ..self,
+    conditions: append(self.conditions, { column, op: "<>", values: [value], }),
+  }
+}
+
+///|
+pub fn Select::where_gt(
+  self : Select,
+  column : String,
+  value : Value,
+) -> Select {
+  {
+    ..self,
+    conditions: append(self.conditions, { column, op: ">", values: [value], }),
+  }
+}
+
+///|
+pub fn Select::where_ge(
+  self : Select,
+  column : String,
+  value : Value,
+) -> Select {
+  {
+    ..self,
+    conditions: append(self.conditions, { column, op: ">=", values: [value], }),
+  }
+}
+
+///|
+pub fn Select::where_lt(
+  self : Select,
+  column : String,
+  value : Value,
+) -> Select {
+  {
+    ..self,
+    conditions: append(self.conditions, { column, op: "<", values: [value], }),
+  }
+}
+
+///|
+pub fn Select::where_le(
+  self : Select,
+  column : String,
+  value : Value,
+) -> Select {
+  {
+    ..self,
+    conditions: append(self.conditions, { column, op: "<=", values: [value], }),
+  }
+}
+
+///|
+pub fn Select::where_like(
+  self : Select,
+  column : String,
+  value : Value,
+) -> Select {
+  {
+    ..self,
+    conditions: append(self.conditions, { column, op: "LIKE", values: [value], }),
+  }
+}
+
+///|
+pub fn Select::where_in(
+  self : Select,
+  column : String,
+  values : Array[Value],
+) -> Select {
+  {
+    ..self,
+    conditions: append(self.conditions, { column, op: "IN", values, }),
+  }
+}
+
+///|
+pub fn Select::where_null(self : Select, column : String) -> Select {
+  {
+    ..self,
+    conditions: append(self.conditions, { column, op: "IS NULL", values: [], }),
+  }
+}
+
+///|
+pub fn Select::where_not_null(self : Select, column : String) -> Select {
+  {
+    ..self,
+    conditions: append(self.conditions, {
+      column,
+      op: "IS NOT NULL",
+      values: [],
+    }),
+  }
+}
+
+///|
+pub fn Select::order_by(
+  self : Select,
+  column : String,
+  direction : Direction,
+) -> Select {
+  { ..self, order: append(self.order, (column, direction)), }
+}
+
+///|
+pub fn Select::limit(self : Select, n : Int32) -> Select {
+  { ..self, limit_n: Some(n), }
+}
+
+///|
+pub fn Select::offset(self : Select, n : Int32) -> Select {
+  { ..self, offset_n: Some(n), }
+}
+
+///|
+pub fn Select::to_sql(
+  self : Select,
+  style~ : Placeholder = Question,
+) -> Sql raise DbError {
+  let r = Render::new(style)
+  check_identifier(self.table)
+  r.write("SELECT ")
+  if self.columns.length() == 0 {
+    r.write("*")
+  } else {
+    for i in 0..<self.columns.length() {
+      if i > 0 {
+        r.write(", ")
+      }
+      check_identifier(self.columns[i])
+      r.write(self.columns[i])
+    }
+  }
+  r.write(" FROM ")
+  r.write(self.table)
+  r.conditions(self.conditions)
+  if self.order.length() > 0 {
+    r.write(" ORDER BY ")
+    for i in 0..<self.order.length() {
+      if i > 0 {
+        r.write(", ")
+      }
+      check_identifier(self.order[i].0)
+      r.write(self.order[i].0)
+      match self.order[i].1 {
+        Asc => r.write(" ASC")
+        Desc => r.write(" DESC")
+      }
+    }
+  }
+  match self.limit_n {
+    Some(n) => {
+      r.write(" LIMIT ")
+      r.write(n.to_string())
+    }
+    None => ()
+  }
+  match self.offset_n {
+    Some(n) => {
+      r.write(" OFFSET ")
+      r.write(n.to_string())
+    }
+    None => ()
+  }
+  r.finish()
+}
+
+///|
+/// An INSERT builder. All rows share the same columns.
+pub struct Insert {
+  table : String
+  columns : Array[String]
+  rows : Array[Array[Value]]
+  returning : String?
+}
+
+///|
+pub fn Insert::new(table : String) -> Insert {
+  { table, columns: [], rows: [], returning: None, }
+}
+
+///|
+/// Set the column list and one row.
+pub fn Insert::set(
+  self : Insert,
+  columns : Array[String],
+  values : Array[Value],
+) -> Insert {
+  { ..self, columns, rows: [values], }
+}
+
+///|
+/// Append a row; its length must match the column list.
+pub fn Insert::row(self : Insert, values : Array[Value]) -> Insert {
+  { ..self, rows: append(self.rows, values), }
+}
+
+///|
+/// Append `RETURNING column` (SQLite 3.35+ and PostgreSQL).
+pub fn Insert::returning(self : Insert, column : String) -> Insert {
+  { ..self, returning: Some(column), }
+}
+
+///|
+pub fn Insert::to_sql(
+  self : Insert,
+  style~ : Placeholder = Question,
+) -> Sql raise DbError {
+  if self.columns.length() == 0 {
+    raise DbError::Invalid("insert has no columns")
+  }
+  if self.rows.length() == 0 {
+    raise DbError::Invalid("insert has no rows")
+  }
+  let r = Render::new(style)
+  check_identifier(self.table)
+  r.write("INSERT INTO ")
+  r.write(self.table)
+  r.write(" (")
+  for i in 0..<self.columns.length() {
+    if i > 0 {
+      r.write(", ")
+    }
+    check_identifier(self.columns[i])
+    r.write(self.columns[i])
+  }
+  r.write(") VALUES ")
+  for row_i in 0..<self.rows.length() {
+    if row_i > 0 {
+      r.write(", ")
+    }
+    let row = self.rows[row_i]
+    if row.length() != self.columns.length() {
+      raise DbError::Invalid("row does not match the column count")
+    }
+    r.write("(")
+    for i in 0..<row.length() {
+      if i > 0 {
+        r.write(", ")
+      }
+      r.param(row[i])
+    }
+    r.write(")")
+  }
+  match self.returning {
+    Some(column) => {
+      check_identifier(column)
+      r.write(" RETURNING ")
+      r.write(column)
+    }
+    None => ()
+  }
+  r.finish()
+}
+
+///|
+/// An UPDATE builder.
+pub struct Update {
+  table : String
+  sets : Array[(String, Value)]
+  conditions : Array[Condition]
+}
+
+///|
+pub fn Update::new(table : String) -> Update {
+  { table, sets: [], conditions: [], }
+}
+
+///|
+pub fn Update::set(self : Update, column : String, value : Value) -> Update {
+  { ..self, sets: append(self.sets, (column, value)), }
+}
+
+///|
+pub fn Update::where_eq(
+  self : Update,
+  column : String,
+  value : Value,
+) -> Update {
+  {
+    ..self,
+    conditions: append(self.conditions, { column, op: "=", values: [value], }),
+  }
+}
+
+///|
+pub fn Update::to_sql(
+  self : Update,
+  style~ : Placeholder = Question,
+) -> Sql raise DbError {
+  if self.sets.length() == 0 {
+    raise DbError::Invalid("update has no assignments")
+  }
+  let r = Render::new(style)
+  check_identifier(self.table)
+  r.write("UPDATE ")
+  r.write(self.table)
+  r.write(" SET ")
+  for i in 0..<self.sets.length() {
+    if i > 0 {
+      r.write(", ")
+    }
+    check_identifier(self.sets[i].0)
+    r.write(self.sets[i].0)
+    r.write(" = ")
+    r.param(self.sets[i].1)
+  }
+  r.conditions(self.conditions)
+  r.finish()
+}
+
+///|
+/// A DELETE builder.
+pub struct Delete {
+  table : String
+  conditions : Array[Condition]
+}
+
+///|
+pub fn Delete::new(table : String) -> Delete {
+  { table, conditions: [], }
+}
+
+///|
+pub fn Delete::where_eq(
+  self : Delete,
+  column : String,
+  value : Value,
+) -> Delete {
+  {
+    ..self,
+    conditions: append(self.conditions, { column, op: "=", values: [value], }),
+  }
+}
+
+///|
+pub fn Delete::to_sql(
+  self : Delete,
+  style~ : Placeholder = Question,
+) -> Sql raise DbError {
+  let r = Render::new(style)
+  check_identifier(self.table)
+  r.write("DELETE FROM ")
+  r.write(self.table)
+  r.conditions(self.conditions)
+  r.finish()
+}
+
+///|
+test "select renders parameters, not values" {
+  let sql = Select::new("users")
+    .columns(["id", "name"])
+    .where_eq("id", Integer(7L))
+    .where_like("name", Text("a'b"))
+    .order_by("id", Desc)
+    .limit(10)
+    .offset(20)
+    .to_sql() catch {
+      _ => fail("render")
+    }
+  assert_eq(
+    sql.text,
+    "SELECT id, name FROM users WHERE id = ? AND name LIKE ? ORDER BY id DESC LIMIT 10 OFFSET 20",
+  )
+  assert_eq(sql.params, [Integer(7L), Text("a'b")])
+}
+
+///|
+test "the dollar style numbers placeholders" {
+  let sql = Select::new("t")
+    .where_eq("a", Integer(1L))
+    .where_eq("b", Integer(2L))
+    .to_sql(style=Dollar) catch {
+      _ => fail("render")
+    }
+  assert_eq(sql.text, "SELECT * FROM t WHERE a = $1 AND b = $2")
+}
+
+///|
+test "an identifier that is not plain SQL is refused" {
+  let refused = try {
+    let _ = Select::new("users; DROP TABLE users").to_sql()
+    false
+  } catch {
+    DbError::Invalid(_) => true
+    _ => false
+  }
+  assert_true(refused)
+}
+
+///|
+test "insert renders multiple rows and returning" {
+  let sql = Insert::new("users")
+    .set(["name"], [Text("ada")])
+    .row([Text("alan")])
+    .returning("id")
+    .to_sql() catch {
+      _ => fail("render")
+    }
+  assert_eq(sql.text, "INSERT INTO users (name) VALUES (?), (?) RETURNING id")
+  assert_eq(sql.params, [Text("ada"), Text("alan")])
+}
+
+///|
+test "update and delete render their predicates" {
+  let up = Update::new("users")
+    .set("name", Text("x"))
+    .where_eq("id", Integer(1L))
+    .to_sql() catch {
+      _ => fail("update")
+    }
+  assert_eq(up.text, "UPDATE users SET name = ? WHERE id = ?")
+  let del = Delete::new("users").where_eq("id", Integer(1L)).to_sql() catch {
+      _ => fail("delete")
+    }
+  assert_eq(del.text, "DELETE FROM users WHERE id = ?")
+}
