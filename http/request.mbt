@@ -52,11 +52,7 @@ pub fn split_target(target : StringView) -> (String, String?) {
     Some(i) => {
       let raw_path = absolute[:i]
       // `http://host?x=1` has an empty path; origin-form semantics say `/`.
-      let path = if raw_path.length() == 0 {
-        "/"
-      } else {
-        raw_path.to_owned()
-      }
+      let path = if raw_path.length() == 0 { "/" } else { raw_path.to_owned() }
       let query = absolute[i + 1:]
       if query.length() == 0 {
         (path, None)
@@ -65,11 +61,7 @@ pub fn split_target(target : StringView) -> (String, String?) {
       }
     }
     None => {
-      let path = if absolute.length() == 0 {
-        "/"
-      } else {
-        absolute.to_owned()
-      }
+      let path = if absolute.length() == 0 { "/" } else { absolute.to_owned() }
       (path, None)
     }
   }
@@ -81,8 +73,7 @@ pub fn split_target(target : StringView) -> (String, String?) {
 fn scheme_prefix_len(target : StringView) -> Int32 {
   if target.length() >= 7 && ascii_eq_ignore_case(target[:7], "http://") {
     7
-  } else if target.length() >= 8 &&
-    ascii_eq_ignore_case(target[:8], "https://") {
+  } else if target.length() >= 8 && ascii_eq_ignore_case(target[:8], "https://") {
     8
   } else {
     0
@@ -187,18 +178,20 @@ pub fn Request::header(self : Request, name : StringView) -> String? {
 ///|
 /// Whether the peer asked to close the connection after this message.
 pub fn Request::wants_close(self : Request) -> Bool {
-  match self.headers.get("Connection") {
-    Some(v) => {
-      let mut close = false
-      for token in split_list(v) {
-        if ascii_eq_ignore_case(token, "close") {
-          close = true
-        }
-      }
-      close
-    }
-    None => !self.version.defaults_keep_alive()
+  // `Connection` is a list and may appear more than once; every field's
+  // options apply, so one `close` anywhere is decisive (RFC 9110 §5.3).
+  let fields = self.headers.get_all("Connection")
+  if fields.length() == 0 {
+    return !self.version.defaults_keep_alive()
   }
+  for v in fields {
+    for token in split_list(v) {
+      if ascii_eq_ignore_case(token, "close") {
+        return true
+      }
+    }
+  }
+  false
 }
 
 ///|
