@@ -63,6 +63,11 @@ pub fn App::resolve(Self, Request, @http.Method) -> Resolved
 pub fn App::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn App::route_count(Self) -> Int32
 pub fn App::routes(Self) -> Array[RouteInfo]
+pub fn App::try_delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
+pub fn App::try_get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
+pub fn App::try_patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
+pub fn App::try_post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
+pub fn App::try_put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
 pub fn App::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
 pub fn App::wrap(Self, Layer) -> Self
 
@@ -231,6 +236,11 @@ pub fn RouteGroup::patch(Self, String, async (Request) -> Response, guards? : Ar
 pub fn RouteGroup::post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn RouteGroup::put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn RouteGroup::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn RouteGroup::try_delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
+pub fn RouteGroup::try_get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
+pub fn RouteGroup::try_patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
+pub fn RouteGroup::try_post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
+pub fn RouteGroup::try_put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
 pub fn RouteGroup::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
 
 #derive(Eq, @debug.Debug)

@@ -5,6 +5,16 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — `try_*` registration helpers and a dogfood example
+
+- `App::try_get`/`try_post`/`try_put`/`try_delete`/`try_patch` and the same five
+  on `RouteGroup` mirror `try_route`: register without a `catch` at the call
+  site and let `App::check()` report a bad pattern at startup. Before this the
+  deferred-error form required the full `try_route(@http.Method::Get, ...)`.
+- `examples/demo-notes`: a session login, an HTML page, and a JSON API under a
+  route group, built only from the public API. Its README records the three
+  framework gaps that building it exposed.
+
 ### Added — route groups
 
 - `App::group(prefix, layers~, guards~)` returns a `RouteGroup` whose

@@ -1,0 +1,24 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/examples/demo-notes"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(@json.ToJson)
+pub(all) struct Note {
+  id : Int32
+  title : String
+  body : String
+}
+
+type Store
+
+// Type aliases
+
+// Traits
