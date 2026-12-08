@@ -11,8 +11,6 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/buffer",
-  "moonbitlang/core/env",
-  "moonbitlang/core/string",
 }
 
 pkgtype(kind: "executable")

@@ -213,12 +213,14 @@ async fn main {
     }
   }
 
-  // Port 8099 by default; set SHANHAI_DEMO_PORT to run a second instance.
-  let port = match @env.get_env_var("SHANHAI_DEMO_PORT") {
-    Some(text) => @string.parse_int(text) catch { _ => 8099 }
-    None => 8099
+  let config = @server.Config::from_env(
+    base=@server.Config::new(host="127.0.0.1", port=8099),
+  ) catch {
+    err => {
+      eprintln("bad configuration: \{err.to_string()}")
+      return
+    }
   }
-  let config = @server.Config::new(host="127.0.0.1", port~)
   @server.run(app, config~) catch {
     err => eprintln("server error: \{err}")
   }
