@@ -34,7 +34,10 @@ pub fn[C : @cache.Cache] session_store(
   config~ : SessionStoreConfig = SessionStoreConfig::default(),
 ) -> @web.Layer {
   @web.Layer::new("session-store", (req, next) => {
-    let presented = cookie_value(req.header("cookie").unwrap_or(""), config.cookie)
+    let presented = cookie_value(
+      req.header("cookie").unwrap_or(""),
+      config.cookie,
+    )
     // Only an id of the expected shape may address the store: a client cannot
     // choose an arbitrary cache key (or a short, guessable one).
     let id = match presented {
@@ -64,7 +67,9 @@ pub fn[C : @cache.Cache] session_store(
     match id {
       Some(previous) =>
         if previous != fresh {
-          cache.delete(previous) catch { _ => () }
+          cache.delete(previous) catch {
+            _ => ()
+          }
         }
       None => ()
     }
@@ -96,7 +101,7 @@ fn valid_session_id(id : StringView) -> Bool {
   }
   for c in id {
     match c {
-      'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' => ()
+      'A'..<='Z' | 'a'..<='z' | '0'..<='9' | '-' | '_' => ()
       _ => return false
     }
   }
@@ -131,7 +136,12 @@ async test "a returning client reads its session" {
   let cache = @cache.Lru::new(capacity=8)
   let layer = session_store(cache)
   // Seed the store as if the first request had written it.
-  @cache.Cache::set(cache, "0123456789abcdef0123456789abcdef", b"user=ada", ttl_s=60L) catch {
+  @cache.Cache::set(
+    cache,
+    "0123456789abcdef0123456789abcdef",
+    b"user=ada",
+    ttl_s=60L,
+  ) catch {
     _ => fail("seed")
   }
   let h = @http.Headers::new()

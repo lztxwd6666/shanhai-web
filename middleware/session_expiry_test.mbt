@@ -5,9 +5,9 @@
 
 ///|
 fn exp_config() -> SessionConfig {
-  SessionConfig::new(
-    secret=@utf8.encode("0123456789abcdef0123456789abcdef"),
-  ).max_age(60)
+  SessionConfig::new(secret=@utf8.encode("0123456789abcdef0123456789abcdef")).max_age(
+    60,
+  )
 }
 
 ///|

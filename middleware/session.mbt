@@ -37,8 +37,11 @@ pub fn SessionConfig::new(
 ///|
 /// Set the server-enforced lifetime in seconds; `0` means no server-side
 /// expiry (a browser-session cookie).
-pub fn SessionConfig::max_age(self : SessionConfig, seconds : Int32) -> SessionConfig {
-  { ..self, max_age: seconds }
+pub fn SessionConfig::max_age(
+  self : SessionConfig,
+  seconds : Int32,
+) -> SessionConfig {
+  { ..self, max_age: seconds, }
 }
 
 ///|
@@ -92,7 +95,9 @@ pub fn sign_cookie_at(
 ///|
 /// Parse an epoch-second integer, returning `None` rather than raising.
 fn parse_secs(text : StringView) -> Int64? {
-  Some(@string.parse_int64(text)) catch { _ => None }
+  Some(@string.parse_int64(text)) catch {
+    _ => None
+  }
 }
 
 ///|

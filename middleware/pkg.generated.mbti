@@ -36,7 +36,11 @@ pub fn[C : @cache.Cache] session_store(C, config? : SessionStoreConfig) -> @web.
 
 pub fn sign_cookie(SessionConfig, BytesView) -> String
 
+pub fn sign_cookie_at(SessionConfig, BytesView, Int64) -> String
+
 pub fn verify_cookie(SessionConfig, StringView) -> Bytes?
+
+pub fn verify_cookie_at(SessionConfig, StringView, Int64) -> Bytes?
 
 // Errors
 
@@ -111,6 +115,7 @@ pub struct SessionConfig {
   same_site : String
   max_age : Int32
 }
+pub fn SessionConfig::max_age(Self, Int32) -> Self
 pub fn SessionConfig::new(name? : String, secret~ : Bytes) -> Self
 
 pub struct SessionStoreConfig {
