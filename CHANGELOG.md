@@ -5,6 +5,19 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — route groups
+
+- `App::group(prefix, layers~, guards~)` returns a `RouteGroup` whose
+  `get/post/put/delete/patch/route/try_route` register under a shared prefix,
+  with the group's middleware (inside app layers, outside the handler) and
+  guards. `RouteGroup::group` nests, joining prefixes and stacking layers outer
+  first; `RouteGroup::done` returns the app. Registering a prefix and its
+  middleware used to require a global layer that inspected `req.path()`.
+- Grouping is registration-time: `Route` gains a `layers` field and
+  `Resolved::Found` carries it, so `resolve` costs the same as before and a
+  route outside any group takes the old path exactly. A miss under a group
+  prefix is still answered by the app-wide stack (documented limit).
+
 ### Fixed — h2c prior-knowledge HTTP/2
 
 - The plaintext protocol sniffer compared only the first 14 bytes of the

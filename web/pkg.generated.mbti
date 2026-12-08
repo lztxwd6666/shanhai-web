@@ -50,6 +50,7 @@ pub fn App::check(Self) -> Unit raise
 pub fn App::delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn App::fallback(Self, Service) -> Self
 pub fn App::get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn App::group(Self, String, layers? : Array[Layer], guards? : Array[&Guard]) -> RouteGroup
 pub async fn App::handle(Self, Request) -> Response
 pub async fn App::handle_resolved(Self, Request, Resolved) -> Response
 pub fn App::invalid_patterns(Self) -> Array[String]
@@ -169,7 +170,7 @@ pub fn Request::with_params(Self, Array[(String, String)]) -> Self
 pub fn Request::with_payload(Self, Payload) -> Self
 
 pub(all) enum Resolved {
-  Found(Service, Array[(String, String)])
+  Found(Service, Array[(String, String)], Array[Layer])
   MethodNotAllowed(Array[String])
   NotFound
   BadRequest
@@ -212,8 +213,25 @@ pub struct Route {
   service : Service
   guards : Array[&Guard]
   streaming : Bool
+  layers : Array[Layer]
 }
-pub fn Route::new(@http.Method, @router.Pattern, Service, guards? : Array[&Guard]) -> Self
+pub fn Route::new(@http.Method, @router.Pattern, Service, guards? : Array[&Guard], layers? : Array[Layer]) -> Self
+
+pub struct RouteGroup {
+  app : App
+  prefix : String
+  layers : Array[Layer]
+  guards : Array[&Guard]
+}
+pub fn RouteGroup::delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn RouteGroup::done(Self) -> App
+pub fn RouteGroup::get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn RouteGroup::group(Self, String, layers? : Array[Layer], guards? : Array[&Guard]) -> Self
+pub fn RouteGroup::patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn RouteGroup::post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn RouteGroup::put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn RouteGroup::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn RouteGroup::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct RouteInfo {
