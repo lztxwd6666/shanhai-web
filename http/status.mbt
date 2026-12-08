@@ -114,7 +114,9 @@ pub fn Status::is_server_error(self : Status) -> Bool {
 /// `Head` requests and 1xx/204/304 responses are bodyless regardless.
 pub fn Status::allows_body(self : Status) -> Bool {
   match self.code {
-    100..<200 | 204 | 304 => false
+    // RFC 9110 §15.3.6: 205 must not generate content; §15.3.5 and §15.4.5
+    // make 204 and 304 bodyless, and 1xx carries no content either.
+    100..<200 | 204 | 205 | 304 => false
     _ => true
   }
 }
