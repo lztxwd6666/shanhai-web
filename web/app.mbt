@@ -388,6 +388,12 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
     None => []
   }
   for route in candidates {
+    if route.verb != verb {
+      // Every `Extension` method shares one `verb_key`, so the bucket can hold
+      // another custom method's route. The key is only a bucket; the verb
+      // equality is what decides.
+      continue
+    }
     match route.pattern.match_path(path, decode=decode_param) {
       Some(params) if route.accepts(req) =>
         return Resolved::Found(route.service, params)
@@ -398,6 +404,9 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
   match self.dynamic_index.get(key) {
     Some(bucket) =>
       for route in bucket {
+        if route.verb != verb {
+          continue
+        }
         match route.pattern.match_path(path, decode=decode_param) {
           Some(params) if route.accepts(req) =>
             return Resolved::Found(route.service, params)
