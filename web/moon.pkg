@@ -1,5 +1,7 @@
 warnings = "-unused_constructor-unused_type_declaration-test_unqualified_package"
 
+supported_targets = "+native+wasm"
+
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/buffer",

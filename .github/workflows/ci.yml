@@ -29,8 +29,8 @@ jobs:
       - name: Typecheck (deny warnings)
         run: moon check --target native --deny-warn
 
-      - name: Typecheck pure packages on wasm-gc
-        run: moon check --target wasm-gc --deny-warn
+      - name: Typecheck pure packages on wasm
+        run: moon check --target wasm --deny-warn
 
       - name: Documentation snippets compile
         # Every code block in README.md and docs/ is mirrored here. If a snippet

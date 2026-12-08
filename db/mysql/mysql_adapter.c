@@ -66,9 +66,17 @@ static void set_error(const char *fallback) {
 
 int sh_mysql_load(void) {
   if (load_state >= 0) return load_state;
+  /* MariaDB on Linux ships libmariadb.so.3; Homebrew installs
+   * libmariadb.dylib; MySQL clients use libmysqlclient. Cover all three
+   * families before giving up, so a macOS runner is not left without a
+   * driver. */
   lib = dlopen("libmariadb.so.3", RTLD_LAZY | RTLD_GLOBAL);
+  if (!lib) lib = dlopen("libmariadb.so", RTLD_LAZY | RTLD_GLOBAL);
+  if (!lib) lib = dlopen("libmariadb.dylib", RTLD_LAZY | RTLD_GLOBAL);
   if (!lib) lib = dlopen("libmysqlclient.so.21", RTLD_LAZY | RTLD_GLOBAL);
   if (!lib) lib = dlopen("libmysqlclient.so", RTLD_LAZY | RTLD_GLOBAL);
+  if (!lib) lib = dlopen("libmysqlclient.dylib", RTLD_LAZY | RTLD_GLOBAL);
+  if (!lib) lib = dlopen("libmysql.dll", RTLD_LAZY | RTLD_GLOBAL);
   if (!lib) { load_state = 1; return 1; }
   LOAD(mysql_init, "mysql_init");
   LOAD(mysql_real_connect, "mysql_real_connect");

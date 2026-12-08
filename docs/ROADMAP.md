@@ -33,7 +33,7 @@ that, not against feature count.
 
 **Exit criteria met:** a service with routes, JSON, static files, HTTPS, CORS,
 sessions, compression, and metrics runs and answers correctly under `curl`;
-`moon check --deny-warn` is clean on native and wasm-gc.
+`moon check --deny-warn` is clean on native and wasm.
 
 ## Phase 2 — Body codecs and extraction
 
@@ -264,7 +264,7 @@ which covers AWS S3, MinIO, Cloudflare R2, Backblaze B2, and the rest.
 
 Every phase must satisfy, before it is declared done:
 
-1. `moon check --deny-warn` clean on `native` and `wasm-gc`.
+1. `moon check --deny-warn` clean on `native` and `wasm`.
 2. `moon test --target native` green, including a driver test for any new
    protocol behavior.
 3. Byte-exact tests for any new codec; truncation tests for any new parser.

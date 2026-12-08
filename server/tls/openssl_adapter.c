@@ -100,9 +100,14 @@ static void set_error(const char *where) {
 
 int shanhai_tls_load(void) {
   if (loaded >= 0) return loaded;
+  /* OpenSSL 3, then 1.1, then the bare name; macOS (Homebrew, LibreSSL)
+   * exposes libssl.dylib, and Windows ships libssl-3.dll. */
   libssl = dlopen("libssl.so.3", RTLD_LAZY | RTLD_GLOBAL);
   if (!libssl) libssl = dlopen("libssl.so.1.1", RTLD_LAZY | RTLD_GLOBAL);
   if (!libssl) libssl = dlopen("libssl.so", RTLD_LAZY | RTLD_GLOBAL);
+  if (!libssl) libssl = dlopen("libssl.dylib", RTLD_LAZY | RTLD_GLOBAL);
+  if (!libssl) libssl = dlopen("libssl-3-x64.dll", RTLD_LAZY | RTLD_GLOBAL);
+  if (!libssl) libssl = dlopen("libssl-1_1-x64.dll", RTLD_LAZY | RTLD_GLOBAL);
   if (!libssl) { loaded = SH_LOAD_FAIL; return loaded; }
   LOAD(TLS_server_method);
   LOAD(SSL_CTX_new);

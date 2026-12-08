@@ -58,11 +58,11 @@ that let one resource be reached by two spellings.
 |---|---|
 | `native` (linux, macos) | supported; the test suite runs here |
 | `native` (windows) | not tested; the TLS binding is unix-only (`dlopen`) |
-| `wasm-gc` | pure packages compile (`http`, `http2`, `router`, `util`, `files` codecs, `ws`, `sse`, `template`); no sockets |
+| `wasm` | pure packages compile (`http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `web`); `ws` and the server are native-only |
 | `js` | pure packages compile |
 | `wasm` | not tested |
 
-`--target all` in CI covers `native` and `wasm-gc` only, because the async
+`--target all` in CI covers `native` and `wasm` only, because the async
 runtime the server needs is native.
 
 ## MoonBit toolchain

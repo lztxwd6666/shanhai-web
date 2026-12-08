@@ -457,7 +457,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
         └────────────────────────┘      └───────────────────────┘
 ```
 
-階層は一方向です。`http` は `web` を知らず、`web` は `server` を知らず、ソケットを開くのは `server` だけです。上方向へのインポートはレビューで遮られます。純粋なパッケージ（`http`、`router`、`http2`、`util`、および `files`/`ws`/`sse` のコーデック）は `wasm-gc` にコンパイルできます。サーバーは native 専用です。
+階層は一方向です。`http` は `web` を知らず、`web` は `server` を知らず、ソケットを開くのは `server` だけです。上方向へのインポートはレビューで遮られます。純粋なパッケージ（`http`、`router`、`http2`、`util`、および `files`/`sse` のコーデック）は `wasm` にコンパイルできます。`ws` は `util/deflate`（zlib）に依存するため native 専用で、サーバーも native 専用です。
 
 ---
 
@@ -514,7 +514,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 moon test   --target native            # 681 テスト
 moon test   --target native --release
 moon check  --target native --deny-warn
-moon check  --target wasm-gc --deny-warn
+moon check  --target wasm --deny-warn
 moon fmt --check
 ```
 

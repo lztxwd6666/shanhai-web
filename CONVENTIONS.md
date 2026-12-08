@@ -83,7 +83,7 @@ dependency is the MoonBit standard library (`moonbitlang/core`).
   not only on the parsed struct.
 - Fuzz-ish tests (random chunking, truncated input, duplicate headers) are
   required for every parser.
-- `moon test --target native` and `moon test --target wasm-gc` must pass for
+- `moon test --target native` and `moon test --target wasm` must pass for
   pure packages; async packages are native-only by design.
 - Every example under `examples/` must pass
   `moon check <example> --target native --deny-warn`. `examples/` is in

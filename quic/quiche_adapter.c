@@ -159,6 +159,9 @@ static int load_lib(void) {
    * toolchain's native linking, which made one call path see a resolved symbol
    * table and another an empty one. `dlsym` is a hash lookup. */
   if (!lib) {
+    /* Preload the C++ runtime libquiche is linked against. The soname differs
+     * per platform and dyld handles macOS itself, so a failed dlopen here is
+     * harmless on either. */
     dlopen("libstdc++.so.6", RTLD_LAZY | RTLD_GLOBAL);
     const char *explicit_path = getenv("SHANHAI_QUICHE_LIB");
     if (explicit_path && explicit_path[0]) {
@@ -166,6 +169,8 @@ static int load_lib(void) {
     }
     if (!lib) lib = dlopen("libquiche.so", RTLD_LAZY | RTLD_GLOBAL);
     if (!lib) lib = dlopen("libquiche.so.0", RTLD_LAZY | RTLD_GLOBAL);
+    if (!lib) lib = dlopen("libquiche.dylib", RTLD_LAZY | RTLD_GLOBAL);
+    if (!lib) lib = dlopen("quiche.dll", RTLD_LAZY | RTLD_GLOBAL);
 
   }
   LOAD(config_new, "quiche_config_new");

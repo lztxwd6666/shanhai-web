@@ -498,7 +498,7 @@ Python 的 `hyper-h2` 验证；HTTP/3 使用 `aioquic`；HTTP/1.x 使用 `curl` 
 
 分层是单向的：`http` 不知道 `web`；`web` 不知道 `server`；只有 `server` 打开
 套接字。任何指向上一层的导入都会在评审中被拦截。纯包（`http`、`router`、
-`http2`、`util` 以及 `files`/`ws`/`sse` 编解码器）可编译到 `wasm-gc`；服务端仅
+`http2`、`util` 以及 `files`/`sse` 编解码器）可编译到 `wasm`；`ws` 依赖 `util/deflate`（zlib）只能 native，服务端仅
 支持 native。
 
 ---
@@ -557,7 +557,7 @@ Python 的 `hyper-h2` 验证；HTTP/3 使用 `aioquic`；HTTP/1.x 使用 `curl` 
 moon test   --target native            # 681 个测试
 moon test   --target native --release
 moon check  --target native --deny-warn
-moon check  --target wasm-gc --deny-warn
+moon check  --target wasm --deny-warn
 moon fmt --check
 ```
 

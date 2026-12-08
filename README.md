@@ -516,7 +516,8 @@ HTTP/2 is checked with `curl --http2` and Python's `hyper-h2`; HTTP/3 with
 Layering is one-directional: `http` knows nothing of `web`; `web` knows nothing
 of `server`; only `server` opens sockets. A package import that points up the
 ladder is a review blocker. Pure packages (`http`, `router`, `http2`, `util`,
-and the `files`/`ws`/`sse` codecs) compile to `wasm-gc`; the server is
+and the `files`/`sse` codecs) compile to `wasm`; `ws` needs `util/deflate`
+(zlib) and stays native, as does the server.
 native-only.
 
 ---
@@ -575,7 +576,7 @@ Run one with `moon run examples/<name> --target native`.
 moon test   --target native            # 787 tests
 moon test   --target native --release
 moon check  --target native --deny-warn
-moon check  --target wasm-gc --deny-warn
+moon check  --target wasm --deny-warn
 moon fmt --check
 ```
 

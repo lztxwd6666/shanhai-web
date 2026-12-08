@@ -91,8 +91,14 @@ static void set_error(const char *fallback) {
 
 int sh_db_load(void) {
   if (load_state >= 0) return load_state;
+  /* Try the platform's own sonames first, then the bare name. macOS ships
+   * libsqlite3.dylib with no version suffix; Linux usually has the .so.0
+   * soname. Resolving by bare name is the portable fallback: the dynamic
+   * loader applies its own search path rules. */
   lib = dlopen("libsqlite3.so.0", RTLD_LAZY | RTLD_GLOBAL);
   if (!lib) lib = dlopen("libsqlite3.so", RTLD_LAZY | RTLD_GLOBAL);
+  if (!lib) lib = dlopen("libsqlite3.dylib", RTLD_LAZY | RTLD_GLOBAL);
+  if (!lib) lib = dlopen("sqlite3.dll", RTLD_LAZY | RTLD_GLOBAL);
   if (!lib) { load_state = 1; return 1; }
   LOAD(open_v2, "sqlite3_open_v2");
   LOAD(close, "sqlite3_close");
