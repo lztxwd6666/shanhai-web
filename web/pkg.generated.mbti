@@ -44,6 +44,7 @@ pub struct App {
   invalid : Array[String]
   static_paths : Map[String, Array[Route]]
   dynamic_index : Map[Int32, Array[Route]]
+  mut dynamic_ranked : Bool
 }
 pub fn App::check(Self) -> Unit raise
 pub fn App::delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
