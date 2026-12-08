@@ -30,6 +30,18 @@ pub fn Statement::reset(self : Statement) -> Unit raise DbError {
 }
 
 ///|
+/// Reset a statement, dropping a reset error.
+///
+/// The reset runs on an error path or immediately before the statement is
+/// reused; a failure there is secondary to the original outcome and must not
+/// replace it.
+fn reset_quietly(stmt : Statement) -> Unit {
+  stmt.reset() catch {
+    _ => ()
+  }
+}
+
+///|
 /// Bind values positionally (1-based in SQLite, so index starts at 1).
 pub fn Statement::bind(
   self : Statement,
@@ -87,9 +99,20 @@ pub fn Statement::column_count(self : Statement) -> Int32 {
 
 ///|
 /// The name of column `i` (0-based).
+///
+/// The name is copied out of SQLite in two passes: the first sizes the buffer,
+/// the second fills it. A fixed 256-byte buffer would truncate a generated
+/// alias without saying so.
 pub fn Statement::column_name(self : Statement, i : Int32) -> String {
-  let buf = Bytes::from_array(FixedArray::make(256, b'\x00'))
-  let n = sh_db_column_name(self.handle, i, buf, 256)
+  let len = sh_db_column_name(
+    self.handle,
+    i,
+    Bytes::from_array(FixedArray::make(0, b'\x00')),
+    0,
+  )
+  let size = if len < 0 { 0 } else { len }
+  let buf = Bytes::from_array(FixedArray::make(size + 1, b'\x00'))
+  let n = sh_db_column_name(self.handle, i, buf, size + 1)
   if n <= 0 {
     ""
   } else {
@@ -120,21 +143,52 @@ pub fn Statement::column_value(self : Statement, i : Int32) -> Value {
 }
 
 ///|
-/// Read the current row as name -> value pairs, in column order.
-pub fn Statement::row(self : Statement) -> Map[String, Value] {
-  let out = Map([])
-  for i in 0..<self.column_count() {
-    out[self.column_name(i)] = self.column_value(i)
+/// Read the current row, preserving column order and duplicate names.
+pub fn Statement::current_row(self : Statement) -> Row {
+  let count = self.column_count()
+  let names = []
+  let values = []
+  for i in 0..<count {
+    names.push(self.column_name(i))
+    values.push(self.column_value(i))
   }
-  out
+  Row::new(names, values)
+}
+
+///|
+/// Read the current row as a `Row`. This is the primary accessor; `row_map`
+/// is the compatibility view for callers that want a `Map`.
+pub fn Statement::row(self : Statement) -> Row {
+  self.current_row()
+}
+
+///|
+/// Read the current row as name -> value pairs.
+///
+/// Duplicate names collapse; use `current_row` when a query can produce them
+/// (a join selecting two `id` columns, for example).
+pub fn Statement::row_map(self : Statement) -> Map[String, Value] {
+  self.current_row().to_map()
 }
 
 ///|
 /// Run a statement to completion, binding `values` first.
 ///
-/// Rows affected are read from `Conn::changes`; call `reset` before reusing the
-/// statement.
+/// The statement is reset afterwards, so the same prepared statement can be
+/// run again. Rows affected are read from `Conn::changes`.
 pub fn Statement::execute(
+  self : Statement,
+  values : Array[Value],
+) -> Unit raise DbError {
+  // A failed run may leave the statement mid-execution; reset it on the error
+  // path so a retry starts clean. A reset failure is secondary and suppressed.
+  errdefer reset_quietly(self)
+  self.run_to_completion(values)
+}
+
+///|
+/// Bind and step the statement, resetting it at the end on success.
+fn Statement::run_to_completion(
   self : Statement,
   values : Array[Value],
 ) -> Unit raise DbError {
@@ -145,36 +199,59 @@ pub fn Statement::execute(
       StepResult::Row => ()
     }
   }
+  self.reset()
 }
 
 ///|
-/// Collect every row.
+/// Collect every row, resetting the statement afterwards.
 pub fn Statement::all(
   self : Statement,
   values : Array[Value],
-) -> Array[Map[String, Value]] raise DbError {
-  self.bind(values)
+) -> Array[Row] raise DbError {
   let rows = []
-  for ;; {
-    match self.step() {
-      StepResult::Done => break
-      StepResult::Row => rows.push(self.row())
-    }
-  }
+  errdefer reset_quietly(self)
+  self.collect_rows(values, rows)
   rows
 }
 
 ///|
-/// Read at most one row; `None` when the statement produced none.
+fn Statement::collect_rows(
+  self : Statement,
+  values : Array[Value],
+  rows : Array[Row],
+) -> Unit raise DbError {
+  self.bind(values)
+  for ;; {
+    match self.step() {
+      StepResult::Done => break
+      StepResult::Row => rows.push(self.current_row())
+    }
+  }
+  self.reset()
+}
+
+///|
+/// Read at most one row, resetting the statement afterwards.
 pub fn Statement::first(
   self : Statement,
   values : Array[Value],
-) -> Map[String, Value]? raise DbError {
+) -> Row? raise DbError {
+  errdefer reset_quietly(self)
+  self.first_row(values)
+}
+
+///|
+fn Statement::first_row(
+  self : Statement,
+  values : Array[Value],
+) -> Row? raise DbError {
   self.bind(values)
-  match self.step() {
+  let result = match self.step() {
     StepResult::Done => None
-    StepResult::Row => Some(self.row())
+    StepResult::Row => Some(self.current_row())
   }
+  self.reset()
+  result
 }
 
 ///|
@@ -279,7 +356,7 @@ extern "C" fn sh_db_column_text(
 /// ```
 pub(open) trait RowDecoder {
   /// Decode one row into `Self`.
-  fn decode(row : Map[String, Value]) -> Self?
+  fn decode(row : Row) -> Self?
 }
 
 ///|
@@ -295,7 +372,7 @@ pub fn[T : RowDecoder] Statement::all_typed(
   for row in rows {
     match RowDecoder::decode(row) {
       Some(decoded) => out.push(decoded)
-      None => raise DbError::Step("a row did not decode")
+      None => raise DbError::Decode("a row did not decode")
     }
   }
   out
@@ -311,7 +388,7 @@ pub fn[T : RowDecoder] Statement::one_typed(
     Some(row) =>
       match RowDecoder::decode(row) {
         Some(decoded) => Some(decoded)
-        None => raise DbError::Step("the row did not decode")
+        None => raise DbError::Decode("the row did not decode")
       }
     None => None
   }
@@ -319,7 +396,7 @@ pub fn[T : RowDecoder] Statement::one_typed(
 
 ///|
 /// Read a row's column as text.
-pub fn row_text(row : Map[String, Value], name : String) -> String? {
+pub fn row_text(row : Row, name : String) -> String? {
   match row.get(name) {
     Some(value) => value.as_text()
     None => None
@@ -328,7 +405,7 @@ pub fn row_text(row : Map[String, Value], name : String) -> String? {
 
 ///|
 /// Read a row's column as an integer.
-pub fn row_int(row : Map[String, Value], name : String) -> Int64? {
+pub fn row_int(row : Row, name : String) -> Int64? {
   match row.get(name) {
     Some(value) => value.as_int()
     None => None
@@ -337,7 +414,7 @@ pub fn row_int(row : Map[String, Value], name : String) -> Int64? {
 
 ///|
 /// Read a row's column as a double.
-pub fn row_double(row : Map[String, Value], name : String) -> Double? {
+pub fn row_double(row : Row, name : String) -> Double? {
   match row.get(name) {
     Some(value) => value.as_double()
     None => None

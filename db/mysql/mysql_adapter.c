@@ -210,8 +210,14 @@ int sh_mysql_fetch(int64_t res) {
   return 1;
 }
 
+/* Return the column's byte length, or -1 for SQL NULL.
+ *
+ * `mysql_fetch_lengths` reports 0 for NULL, which is indistinguishable from an
+ * empty string; only `current_row[col] == NULL` marks NULL, so the check has
+ * to happen here. */
 int sh_mysql_value_length(int32_t col) {
   if (!current_row || !current_lengths) return -1;
+  if (!current_row[col]) return -1;
   return (int)current_lengths[col];
 }
 

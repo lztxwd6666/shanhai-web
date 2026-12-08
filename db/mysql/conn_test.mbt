@@ -1,8 +1,21 @@
 ///|
 /// The MySQL driver, verified against a local server; skipped when absent.
+fn env_or(name : String, fallback : String) -> String {
+  match @env.get_env_var(name) {
+    Some(v) if v.length() > 0 => v
+    _ => fallback
+  }
+}
+
+///|
 fn local_conn() -> Conn? {
   Some(
-    Conn::open(user="root", password="helloyyszx123", database="shanhai_test"),
+    Conn::open(
+      host=env_or("SHANHAI_MYSQL_HOST", "127.0.0.1"),
+      user=env_or("SHANHAI_MYSQL_USER", "root"),
+      password=env_or("SHANHAI_MYSQL_PASSWORD", ""),
+      database=env_or("SHANHAI_MYSQL_DATABASE", "shanhai_test"),
+    ),
   ) catch {
     _ => None
   }
@@ -57,6 +70,36 @@ test "round trip through the server" {
   assert_eq(rows.length(), 1)
   assert_eq(rows[0][0], Some("hi 'there'"))
   let _ = conn.execute("DROP TABLE shanhai_probe", []) catch { _ => 0L }
+}
+
+///|
+test "SQL NULL and an empty string are distinct" {
+  let conn = match local_conn() {
+    Some(c) => c
+    None => return
+  }
+  defer conn.close()
+  let _ = conn.execute("DROP TABLE IF EXISTS shanhai_null_probe", []) catch {
+    _ => 0L
+  }
+  let _ = conn.execute(
+    "CREATE TABLE shanhai_null_probe (id INT PRIMARY KEY, note VARCHAR(16))",
+    [],
+  ) catch {
+    _ => fail("create")
+  }
+  let _ = conn.execute("INSERT INTO shanhai_null_probe VALUES (1, NULL)", []) catch {
+    _ => fail("null insert")
+  }
+  let _ = conn.execute("INSERT INTO shanhai_null_probe VALUES (2, '')", []) catch {
+    _ => fail("empty insert")
+  }
+  let rows = conn.query("SELECT note FROM shanhai_null_probe ORDER BY id", []) catch {
+    _ => fail("select")
+  }
+  assert_eq(rows[0][0], None)
+  assert_eq(rows[1][0], Some(""))
+  let _ = conn.execute("DROP TABLE shanhai_null_probe", []) catch { _ => 0L }
 }
 
 ///|

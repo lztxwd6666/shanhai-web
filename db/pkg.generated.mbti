@@ -11,11 +11,11 @@ pub fn available() -> Bool
 
 pub fn last_error() -> String
 
-pub fn row_double(Map[String, Value], String) -> Double?
+pub fn row_double(Row, String) -> Double?
 
-pub fn row_int(Map[String, Value], String) -> Int64?
+pub fn row_int(Row, String) -> Int64?
 
-pub fn row_text(Map[String, Value], String) -> String?
+pub fn row_text(Row, String) -> String?
 
 pub fn run(Conn, Array[Migration]) -> Array[Applied] raise MigrationError
 
@@ -87,30 +87,52 @@ pub struct Pool {
   path : String
   max_size : Int32
   idle : Array[Conn]
+  mut live : Int32
+  mut closed : Bool
 }
 pub fn Pool::acquire(Self) -> Conn raise PoolError
 pub fn Pool::close(Self) -> Unit
+pub fn Pool::idle_count(Self) -> Int32
+pub fn Pool::is_closed(Self) -> Bool
+pub fn Pool::live_count(Self) -> Int32
 pub fn Pool::new(path~ : String, max_size? : Int32) -> Self
 pub fn Pool::release(Self, Conn) -> Unit
-pub fn Pool::run(Self, (Conn) -> Unit raise) -> Unit raise
+pub fn[T] Pool::run(Self, (Conn) -> T raise) -> T raise
+
+pub struct Row {
+  names : Array[String]
+  values : Array[Value]
+}
+pub fn Row::at(Self, Int32) -> Value?
+pub fn Row::from_map(Map[String, Value]) -> Self
+pub fn Row::get(Self, String) -> Value?
+pub fn Row::get_all(Self, String) -> Array[Value]
+pub fn Row::length(Self) -> Int32
+pub fn Row::name(Self, Int32) -> String
+pub fn Row::names(Self) -> Array[String]
+pub fn Row::new(Array[String], Array[Value]) -> Self
+pub fn Row::to_map(Self) -> Map[String, Value]
+pub fn Row::values(Self) -> Array[Value]
 
 pub struct Statement {
   mut handle : Int64
   mut done : Bool
 }
-pub fn Statement::all(Self, Array[Value]) -> Array[Map[String, Value]] raise DbError
+pub fn Statement::all(Self, Array[Value]) -> Array[Row] raise DbError
 pub fn[T : RowDecoder] Statement::all_typed(Self, Array[Value]) -> Array[T] raise DbError
 pub fn Statement::bind(Self, Array[Value]) -> Unit raise DbError
 pub fn Statement::column_count(Self) -> Int32
 pub fn Statement::column_name(Self, Int32) -> String
 pub fn Statement::column_value(Self, Int32) -> Value
+pub fn Statement::current_row(Self) -> Row
 pub fn Statement::execute(Self, Array[Value]) -> Unit raise DbError
 pub fn Statement::finalize(Self) -> Unit
-pub fn Statement::first(Self, Array[Value]) -> Map[String, Value]? raise DbError
+pub fn Statement::first(Self, Array[Value]) -> Row? raise DbError
 pub fn[T : RowDecoder] Statement::one_typed(Self, Array[Value]) -> T? raise DbError
 pub fn Statement::parameter_count(Self) -> Int32
 pub fn Statement::reset(Self) -> Unit raise DbError
-pub fn Statement::row(Self) -> Map[String, Value]
+pub fn Statement::row(Self) -> Row
+pub fn Statement::row_map(Self) -> Map[String, Value]
 pub fn Statement::step(Self) -> StepResult raise DbError
 
 #derive(Eq, @debug.Debug)
@@ -138,5 +160,5 @@ pub fn Value::type_name(Self) -> String
 
 // Traits
 pub(open) trait RowDecoder {
-  fn decode(Map[String, Value]) -> Self?
+  fn decode(Row) -> Self?
 }
