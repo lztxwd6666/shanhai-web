@@ -93,7 +93,14 @@ pub struct Http2Conn {
   /// The peer's `SETTINGS_INITIAL_WINDOW_SIZE`, applied to new streams.
   mut initial_send_window : Int64
   /// `SETTINGS_MAX_CONCURRENT_STREAMS`.
-  mut max_concurrent : Int32
+  /// The inbound-stream concurrency limit we advertise and enforce. The peer's
+  /// SETTINGS_MAX_CONCURRENT_STREAMS is a different value (it bounds streams we
+  /// initiate) and does not change this.
+  max_concurrent : Int32
+  /// Set when the transport is gone. Response writers waiting on a flow-control
+  /// window use this to stop instead of waiting for a WINDOW_UPDATE that can
+  /// never arrive.
+  mut closed : Bool
   /// Whether the client's preface has been seen.
   mut preface_done : Bool
   /// Whether a `GOAWAY` was sent or received.
@@ -137,6 +144,7 @@ pub fn Http2Conn::new() -> Http2Conn {
     max_frame_size: default_max_frame_size,
     initial_send_window: 65535L,
     max_concurrent: 100,
+    closed: false,
     preface_done: false,
     settings_received: false,
     going_away: false,
@@ -175,6 +183,19 @@ pub fn Http2Conn::max_frame_size(self : Http2Conn) -> Int32 {
 }
 
 ///|
+/// Mark the connection as gone. Response writers waiting for a flow-control
+/// window stop instead of waiting forever.
+pub fn Http2Conn::mark_closed(self : Http2Conn) -> Unit {
+  self.closed = true
+}
+
+///|
+/// Whether the transport is gone.
+pub fn Http2Conn::is_closed(self : Http2Conn) -> Bool {
+  self.closed
+}
+
+///|
 /// The highest client-initiated stream id seen.
 pub fn Http2Conn::last_stream_id(self : Http2Conn) -> Int32 {
   self.last_stream_id
@@ -192,19 +213,102 @@ pub fn Http2Conn::take_settings_to_ack(self : Http2Conn) -> Bool {
 }
 
 ///|
-/// Note that `n` bytes of a request body were consumed, restoring both the
-/// connection and (when the stream is open) the stream receive window.
+/// Note that `n` bytes of a request body were consumed, restoring the
+/// connection receive window and, when `stream_id` is given, that stream's.
 ///
-/// A server that never replenishes the window stalls every client after the
-/// first 64 KiB, so the driver calls this after it has read a body and sends
-/// matching `WINDOW_UPDATE` frames.
-pub fn Http2Conn::consume_received(self : Http2Conn, n : Int32) -> Unit {
+/// Returns the increments to advertise as `WINDOW_UPDATE` frames (connection,
+/// stream), already clamped to the 65535 initial window. A server that never
+/// replenishes stalls every client after the first 64 KiB.
+pub fn Http2Conn::consume_received(
+  self : Http2Conn,
+  n : Int32,
+  stream_id? : Int32,
+) -> (Int32, Int32) {
   let delta = n.to_int64()
-  self.recv_window = self.recv_window + delta
-  if self.recv_window > 65535L {
-    self.recv_window = 65535L
+  let conn_room = 65535L - self.recv_window
+  let conn_inc = if delta < conn_room { delta } else { conn_room }
+  self.recv_window = self.recv_window + conn_inc
+  let stream_inc = match stream_id {
+    Some(id) =>
+      match self.streams.get(id) {
+        Some(stream) => {
+          let room = 65535L - stream.recv_window
+          let inc = if delta < room { delta } else { room }
+          if inc > 0L {
+            stream.recv_window = stream.recv_window + inc
+            self.streams[id] = stream
+          }
+          inc
+        }
+        None => 0L
+      }
+    None => 0L
   }
-  ignore(self)
+  (conn_inc.to_int(), stream_inc.to_int())
+}
+
+///|
+/// How many response-body bytes may be written on `stream_id` right now.
+///
+/// Send flow control is the minimum of the connection and stream windows
+/// (RFC 9113 §6.9). Zero means the writer must wait for a `WINDOW_UPDATE`.
+pub fn Http2Conn::send_credit(self : Http2Conn, stream_id : Int32) -> Int32 {
+  let stream = match self.streams.get(stream_id) {
+    Some(s) => s
+    None => return 0
+  }
+  let w = if self.send_window < stream.send_window {
+    self.send_window
+  } else {
+    stream.send_window
+  }
+  if w <= 0L {
+    0
+  } else if w > 2147483647L {
+    2147483647
+  } else {
+    w.to_int()
+  }
+}
+
+///|
+/// Charge `n` bytes against the connection and stream send windows.
+pub fn Http2Conn::consume_send(
+  self : Http2Conn,
+  stream_id : Int32,
+  n : Int32,
+) -> Unit {
+  let delta = n.to_int64()
+  self.send_window = self.send_window - delta
+  match self.streams.get(stream_id) {
+    Some(s) => {
+      // `get` returns a copy; persist the decremented stream window.
+      s.send_window = s.send_window - delta
+      self.streams[stream_id] = s
+    }
+    None => ()
+  }
+}
+
+///|
+/// Mark the server side of a stream finished after its response was written.
+///
+/// Once both sides have finished, drop the stream so it stops counting against
+/// the concurrency limit and stops retaining memory (RFC 9113 §5.1). Without
+/// this, a connection wedges after `max_concurrent` completed requests.
+pub fn Http2Conn::finish_stream(self : Http2Conn, stream_id : Int32) -> Unit {
+  match self.streams.get(stream_id) {
+    Some(stream) => {
+      // `get` returns a copy for a struct value, so write the change back.
+      stream.local_closed = true
+      if stream.is_closed() {
+        self.streams.remove(stream_id)
+      } else {
+        self.streams[stream_id] = stream
+      }
+    }
+    None => ()
+  }
 }
 
 ///|
@@ -213,62 +317,74 @@ pub fn Http2Conn::consume_received(self : Http2Conn, n : Int32) -> Unit {
 /// The client preface is checked first: a connection whose first bytes are not
 /// the HTTP/2 preface is not HTTP/2 at all, and is a connection error.
 pub fn Http2Conn::next(self : Http2Conn) -> Event? raise Http2Error {
-  if !self.preface_done {
-    let data = self.buffer.to_bytes()
-    let preface = client_preface()
-    let n = if data.length() < preface.length() {
-      data.length()
-    } else {
-      preface.length()
-    }
-    let mut i = 0
-    while i < n {
-      if data[i] != preface[i] {
-        raise Connection(error_protocol(), "bad connection preface")
+  for ;; {
+    // A frame may be consumed without producing an application event (SETTINGS,
+    // PING ACK). Keep parsing frames already buffered instead of returning
+    // `None` and making the driver wait for bytes that are already here.
+    if !self.preface_done {
+      let data = self.buffer.to_bytes()
+      let preface = client_preface()
+      let n = if data.length() < preface.length() {
+        data.length()
+      } else {
+        preface.length()
       }
-      i = i + 1
-    }
-    if data.length() < preface.length() {
-      return None
-    }
-    self.discard_prefix(preface.length())
-    self.preface_done = true
-  }
-  let parsed = parse_frame(
-    self.buffer.to_bytes(),
-    max_frame_size=self.max_frame_size,
-  ) catch {
-    FrameError::TooLarge(len) =>
-      raise Connection(error_frame_size(), "frame of \{len} bytes")
-    FrameError::Malformed(msg) => raise Connection(error_protocol(), msg)
-    _ => return None
-  }
-  match parsed {
-    Parsed::Incomplete => None
-    Parsed::Frame(frame, used) => {
-      // A CONTINUATION must immediately follow the HEADERS that started it and
-      // be on the same stream; any other frame in between is a connection error.
-      if self.continuation is Some(cont) {
-        let ok = frame.header.kind is FrameType::Continuation &&
-          frame.header.stream_id == cont.stream_id
-        if !ok {
-          raise Connection(
-            error_protocol(),
-            "interleaved frame inside a header block",
-          )
+      let mut i = 0
+      while i < n {
+        if data[i] != preface[i] {
+          raise Connection(error_protocol(), "bad connection preface")
         }
-      } else if frame.header.kind is FrameType::Continuation {
-        raise Connection(error_protocol(), "CONTINUATION without HEADERS")
+        i = i + 1
       }
-      self.discard_prefix(used)
-      let event = self.handle(frame)
-      if frame.header.kind is FrameType::Settings &&
-        (frame.header.flags & flag_ack()) == 0 {
-        // A SETTINGS frame must be acknowledged promptly; a client waits for the
-        // ACK before trusting its own settings take effect.
-        self.settings_received = true
+      if data.length() < preface.length() {
+        return None
       }
-      event
+      self.discard_prefix(preface.length())
+      self.preface_done = true
+    }
+    let parsed = parse_frame(
+      self.buffer.to_bytes(),
+      // The frame size limit is the one *we* advertised (RFC 9113 §6.5.2): a peer
+      // must not send a frame larger than our SETTINGS_MAX_FRAME_SIZE. The peer's
+      // own SETTINGS_MAX_FRAME_SIZE governs frames *we* send, and is tracked
+      // separately in `self.max_frame_size`.
+      max_frame_size=default_max_frame_size,
+    ) catch {
+      FrameError::TooLarge(len) =>
+        raise Connection(error_frame_size(), "frame of \{len} bytes")
+      FrameError::Malformed(msg) => raise Connection(error_protocol(), msg)
+      _ => return None
+    }
+    match parsed {
+      Parsed::Incomplete => return None
+      Parsed::Frame(frame, used) => {
+        // A CONTINUATION must immediately follow the HEADERS that started it and
+        // be on the same stream; any other frame in between is a connection error.
+        if self.continuation is Some(cont) {
+          let ok = frame.header.kind is FrameType::Continuation &&
+            frame.header.stream_id == cont.stream_id
+          if !ok {
+            raise Connection(
+              error_protocol(),
+              "interleaved frame inside a header block",
+            )
+          }
+        } else if frame.header.kind is FrameType::Continuation {
+          raise Connection(error_protocol(), "CONTINUATION without HEADERS")
+        }
+        self.discard_prefix(used)
+        let event = self.handle(frame)
+        if frame.header.kind is FrameType::Settings &&
+          (frame.header.flags & flag_ack()) == 0 {
+          // A SETTINGS frame must be acknowledged promptly; a client waits for
+          // the ACK before trusting its own settings take effect.
+          self.settings_received = true
+        }
+        match event {
+          Some(_) => return event
+          None => continue
+        }
+      }
     }
   }
 }
@@ -334,6 +450,8 @@ fn Http2Conn::handle(
               )
             }
             stream.send_window = stream.send_window + increment.to_int64()
+            // `get` returns a copy; persist the new window.
+            self.streams[frame.header.stream_id] = stream
             Some(Event::WindowUpdate(stream_id=frame.header.stream_id))
           }
           None => None
@@ -410,6 +528,8 @@ fn Http2Conn::on_data(
   if end {
     stream.remote_closed = true
   }
+  // `get` returned a copy, so persist the changed windows and remote_closed.
+  self.streams[frame.header.stream_id] = stream
   // Keep the closed streams in the map until both sides finish so a late
   // WINDOW_UPDATE does not resurrect one; `is_closed` documents the state.
   ignore(stream.is_closed())
@@ -636,7 +756,10 @@ fn Http2Conn::on_settings(
         raise Connection(error_protocol(), "ENABLE_PUSH must be 0 or 1")
       }
     } else if s.id == 0x3 {
-      self.max_concurrent = s.value
+      // SETTINGS_MAX_CONCURRENT_STREAMS from the peer limits the streams *we*
+      // may initiate. A server initiates none (no push here), so it must not
+      // overwrite the limit it advertises and enforces on inbound streams.
+      ()
     } else if s.id == 0x4 {
       // A change to the initial window applies to every open stream as a
       // delta, which is how a shrinking window is allowed.
@@ -645,8 +768,19 @@ fn Http2Conn::on_settings(
       }
       let delta = s.value.to_int64() - self.initial_send_window
       self.initial_send_window = s.value.to_int64()
-      for stream in self.streams.values() {
-        stream.send_window = stream.send_window + delta
+      // `values()` yields copies; collect the ids and write each one back.
+      let ids = []
+      for id, _ in self.streams {
+        ids.push(id)
+      }
+      for id in ids {
+        match self.streams.get(id) {
+          Some(stream) => {
+            stream.send_window = stream.send_window + delta
+            self.streams[id] = stream
+          }
+          None => ()
+        }
       }
     } else if s.id == 0x5 {
       if s.value < default_max_frame_size || s.value > max_frame_size_limit {

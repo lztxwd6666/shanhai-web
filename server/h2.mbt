@@ -37,9 +37,18 @@ pub async fn serve_h2_with_prefix(
   // One writer for the whole connection: a frame sequence must not interleave
   // with another stream's, so each task takes the lock for its own response.
   let write_lock = @async.Mutex::Mutex()
+  // Response writers wait on this when the peer's flow-control window is
+  // exhausted; the reader broadcasts when a WINDOW_UPDATE arrives.
+  let window_cond = @async.Cond::Cond()
   // Tasks are tracked so the loop waits for them on shutdown and a connection
   // error does not leave handlers running against a dead socket.
   @async.with_task_group(group => {
+    // A response writer that is waiting for a flow-control window must wake
+    // when the connection ends, or the group would wait for it forever.
+    defer {
+      conn.mark_closed()
+      window_cond.broadcast()
+    }
     for ;; {
       let event = conn.next() catch {
         @http2.Http2Error::Connection(code, _msg) => {
@@ -86,38 +95,96 @@ pub async fn serve_h2_with_prefix(
             }
           }
         Some(@http2.Event::Headers(req)) => {
-          let body = read_request_body(conn, transport, req)
-          // Acknowledge the body's flow-control window so a client that sends a
-          // large upload is not stalled after the first 64 KiB.
-          if body.length() > 0 {
-            conn.consume_received(body.length())
-            let update = @buffer.Buffer()
-            update.write_bytesview(@http2.window_update_frame(0, body.length()))
-            update.write_bytesview(
-              @http2.window_update_frame(req.stream_id, body.length()),
-            )
-            lock_write(write_lock, transport, update.to_bytes())
-          }
+          match read_request_body(
+            conn,
+            transport,
+            req,
+            window_cond,
+            write_lock,
+          ) {
+            // The body exceeded the cap: refuse the stream rather than buffer
+            // without bound. `read_request_body` already replenished what it
+            // consumed, so the connection stays usable.
+            None => {
+              lock_write(
+                write_lock,
+                transport,
+                @http2.rst_stream_frame(req.stream_id, @http2.error_cancel()),
+              )
+              conn.finish_stream(req.stream_id)
+            }
+            Some(body) => {
           let frame_size = conn.max_frame_size()
           // Dispatch in its own task: a slow handler must not delay another
           // stream's response. Only the frame bytes are produced off the loop;
           // the write is serialized by the lock.
           group.spawn_bg(no_wait=false, () => {
             let response = dispatch(app, req, body)
-            let frames = @http2.encode_response(
-              req.stream_id,
-              response.0,
-              response.1,
-              response.2,
-              max_frame_size=frame_size,
+            let body_bytes = response.2
+            // Headers first, without END_STREAM when a body follows.
+            lock_write(
+              write_lock,
+              transport,
+              @http2.encode_headers(
+                req.stream_id,
+                response.0,
+                response.1,
+                end_stream=body_bytes.length() == 0,
+              ),
             )
-            lock_write(write_lock, transport, frames)
+            if body_bytes.length() > 0 {
+              // Respect the peer's flow-control window (RFC 9113 §6.9): send at
+              // most the credit it has granted, and wait for WINDOW_UPDATE when
+              // it is zero. Without this the server overruns the window and a
+              // conforming client resets the stream.
+              let mut offset = 0
+              while offset < body_bytes.length() {
+                let credit = conn.send_credit(req.stream_id)
+                if credit <= 0 {
+                  if conn.is_closed() {
+                    return
+                  }
+                  // Wait for a WINDOW_UPDATE, but wake periodically to notice a
+                  // closed connection (a plain Cond wait could miss the
+                  // broadcast if the connection ends between the check and the
+                  // wait).
+                  let _ = @async.with_timeout_opt(
+                    1000,
+                    async fn() { window_cond.wait() },
+                  )
+                  if conn.is_closed() {
+                    return
+                  }
+                  continue
+                }
+                let remaining = body_bytes.length() - offset
+                let chunk = if credit < remaining { credit } else { remaining }
+                let take = if chunk < frame_size { chunk } else { frame_size }
+                let last = offset + take == body_bytes.length()
+                lock_write(
+                  write_lock,
+                  transport,
+                  @http2.encode_data(
+                    req.stream_id,
+                    body_bytes[offset:offset + take],
+                    end_stream=last,
+                  ),
+                )
+                conn.consume_send(req.stream_id, take)
+                offset = offset + take
+              }
+            }
+            // Both sides are done: drop the stream so it stops counting against
+            // the concurrency limit.
+            conn.finish_stream(req.stream_id)
           })
+            }
+          }
         }
         Some(@http2.Event::Ping(payload)) =>
           lock_write(write_lock, transport, @http2.ping_ack_frame(payload))
         Some(@http2.Event::SettingsAck) => ()
-        Some(@http2.Event::WindowUpdate(..)) => ()
+        Some(@http2.Event::WindowUpdate(..)) => window_cond.broadcast()
         Some(@http2.Event::Data(..)) => ()
         Some(@http2.Event::Reset(..)) => ()
         Some(@http2.Event::Goaway(..)) => return
@@ -133,26 +200,53 @@ async fn read_request_body(
   conn : @http2.Http2Conn,
   transport : &Transport,
   req : @http2.StreamRequest,
-) -> Bytes {
+  window_cond : @async.Cond,
+  write_lock : @async.Mutex,
+) -> Bytes? {
   if !req.has_body {
-    return b""
+    return Some(b"")
   }
   let out = @buffer.Buffer()
   let mut done = false
+  let mut too_large = false
   while !done {
-    let next_event = conn.next() catch { _ => return out.to_bytes() }
+    let next_event = conn.next() catch { _ => return Some(out.to_bytes()) }
     match next_event {
       None => {
         let chunk = transport.read_some(max_len=16384) catch {
-          _ => return out.to_bytes()
+          _ => return Some(out.to_bytes())
         }
         match chunk {
-          None => return out.to_bytes()
+          None => return Some(out.to_bytes())
           Some(data) => conn.feed(data)
         }
       }
       Some(@http2.Event::Data(data~, end~, ..)) => {
         out.write_bytesview(data)
+        // Replenish both windows as each DATA frame is consumed. Waiting until
+        // the whole body is read would stall any body over the 64 KiB window.
+        if data.length() > 0 {
+          let (conn_inc, stream_inc) = conn.consume_received(
+            data.length(),
+            stream_id=req.stream_id,
+          )
+          if conn_inc > 0 || stream_inc > 0 {
+            let update = @buffer.Buffer()
+            if conn_inc > 0 {
+              update.write_bytesview(@http2.window_update_frame(0, conn_inc))
+            }
+            if stream_inc > 0 {
+              update.write_bytesview(
+                @http2.window_update_frame(req.stream_id, stream_inc),
+              )
+            }
+            lock_write(write_lock, transport, update.to_bytes())
+          }
+        }
+        if out.length().to_int64() > default_body_limit {
+          too_large = true
+          done = true
+        }
         if end {
           done = true
         }
@@ -164,11 +258,15 @@ async fn read_request_body(
           _ => ()
         }
       Some(@http2.Event::SettingsAck) => ()
-      Some(@http2.Event::WindowUpdate(..)) => ()
+      Some(@http2.Event::WindowUpdate(..)) => window_cond.broadcast()
       Some(@http2.Event::Headers(_)) => done = true
     }
   }
-  out.to_bytes()
+  if too_large {
+    None
+  } else {
+    Some(out.to_bytes())
+  }
 }
 
 ///|
