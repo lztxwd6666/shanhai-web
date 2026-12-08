@@ -55,13 +55,15 @@ pub struct App {
   fallback : Service?
   /// Patterns registered with `try_route` that failed to compile.
   invalid : Array[String]
-  /// Static-path routes keyed by verb and exact pattern text.
+  /// Static routes keyed by exact pattern text.
   ///
   /// A static route can only match the one path it spells, so an exact lookup
-  /// replaces scanning every static route on every request. The bucket value is
-  /// every registration with that spelling, in registration order, so a second
-  /// route for the same path still falls through when a guard rejects the first.
-  static_index : Map[(Int32, String), Array[Route]]
+  /// replaces scanning every static route on every request. The bucket holds
+  /// every registration for that spelling across all verbs, in registration
+  /// order: resolution filters by verb, and 405 detection needs every verb at
+  /// once. One hash of the path serves both; keying by (verb, path) made 405
+  /// detection hash the path once per verb.
+  static_paths : Map[String, Array[Route]]
   /// Dynamic routes per verb, pre-ranked by longest static prefix then order.
   dynamic_index : Map[Int32, Array[Route]]
 }
@@ -73,7 +75,7 @@ pub fn App::new() -> App {
     layers: [],
     fallback: None,
     invalid: [],
-    static_index: Map([]),
+    static_paths: Map([]),
     dynamic_index: Map([]),
   }
 }
@@ -105,13 +107,12 @@ fn verb_key(verb : @http.Method) -> Int32 {
 /// Only called from registration (`App` is immutable from the server's point of
 /// view), so the cost is paid once at startup, not per request.
 fn App::reindex(self : App) -> App {
-  let static_index : Map[(Int32, String), Array[Route]] = Map([])
+  let static_paths : Map[String, Array[Route]] = Map([])
   let dynamic_index : Map[Int32, Array[Route]] = Map([])
   // Stable insertion by walking `routes` in order; dynamic buckets are then
   // ranked once so `resolve` never sorts.
   let dynamic_all : Map[Int32, Array[Route]] = Map([])
   for route in self.routes {
-    let key = (verb_key(route.verb), route.pattern.source())
     if route.pattern.is_dynamic() {
       let bucket = match dynamic_all.get(verb_key(route.verb)) {
         Some(b) => b
@@ -120,12 +121,13 @@ fn App::reindex(self : App) -> App {
       bucket.push(route)
       dynamic_all[verb_key(route.verb)] = bucket
     } else {
-      let bucket = match static_index.get(key) {
+      let path = route.pattern.source()
+      let bucket = match static_paths.get(path) {
         Some(b) => b
         None => []
       }
       bucket.push(route)
-      static_index[key] = bucket
+      static_paths[path] = bucket
     }
   }
   for pair in dynamic_all {
@@ -137,7 +139,7 @@ fn App::reindex(self : App) -> App {
     layers: self.layers,
     fallback: self.fallback,
     invalid: self.invalid,
-    static_index,
+    static_paths,
     dynamic_index,
   }
 }
@@ -190,7 +192,7 @@ fn App::push_route(
     layers: self.layers,
     fallback: self.fallback,
     invalid: self.invalid,
-    static_index: self.static_index,
+    static_paths: self.static_paths,
     dynamic_index: self.dynamic_index,
   }.reindex()
 }
@@ -252,7 +254,7 @@ pub fn App::try_route(
         layers: self.layers,
         fallback: self.fallback,
         invalid,
-        static_index: self.static_index,
+        static_paths: self.static_paths,
         dynamic_index: self.dynamic_index,
       }
     }
@@ -349,7 +351,7 @@ pub fn App::wrap(self : App, layer : Layer) -> App {
     layers,
     fallback: self.fallback,
     invalid: self.invalid,
-    static_index: self.static_index,
+    static_paths: self.static_paths,
     dynamic_index: self.dynamic_index,
   }
 }
@@ -362,7 +364,7 @@ pub fn App::fallback(self : App, service : Service) -> App {
     layers: self.layers,
     fallback: Some(service),
     invalid: self.invalid,
-    static_index: self.static_index,
+    static_paths: self.static_paths,
     dynamic_index: self.dynamic_index,
   }
 }
@@ -379,11 +381,15 @@ pub fn App::fallback(self : App, service : Service) -> App {
 pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved {
   let path = req.path()
   let key = verb_key(verb)
+  // Count the path's segments once. A pattern without a catch-all can only
+  // match one shape, so every candidate with a different count is rejected in
+  // O(1) instead of walking the path itself.
+  let segment_count = @router.count_segments(path)
   // A static route matches exactly one path, so an exact lookup is enough and
-  // costs one hash probe instead of a scan. A bucket holds every registration
-  // for that (verb, spelling) in order; a guard that rejects the first must let
-  // the next one win, exactly as before.
-  let candidates : Array[Route] = match self.static_index.get((key, path)) {
+  // costs one hash probe instead of a scan. The bucket holds every
+  // registration for that spelling, across verbs; the verb filter below is
+  // what decides.
+  let candidates : Array[Route] = match self.static_paths.get(path) {
     Some(bucket) => bucket
     None => []
   }
@@ -407,6 +413,10 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
         if route.verb != verb {
           continue
         }
+        if !route.pattern.has_catch_all() &&
+          route.pattern.segment_count() != segment_count {
+          continue
+        }
         match route.pattern.match_path(path, decode=decode_param) {
           Some(params) if route.accepts(req) =>
             return Resolved::Found(route.service, params)
@@ -418,24 +428,38 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
   // A path that matches some pattern is 405 only for routes whose guards
   // accept; a route the caller is not authorized for must not leak its
   // existence through `Allow` or through a different status.
+  //
+  // Use the indexes instead of scanning every route: the static bucket for
+  // this exact path already holds the only static routes that can match, and a
+  // dynamic candidate is filtered by the shape count before it is tried.
   let allowed = []
   let mut any_pattern = false
-  for route in self.routes {
-    match route.pattern.match_path(path, decode=decode_param) {
-      Some(_) if route.accepts(req) => {
-        any_pattern = true
-        let text = route.verb.text()
-        let mut seen = false
-        for a in allowed {
-          if a == text {
-            seen = true
-          }
-        }
-        if !seen {
-          allowed.push(text)
+  match self.static_paths.get(path) {
+    Some(bucket) =>
+      for route in bucket {
+        if route.accepts(req) {
+          any_pattern = true
+          add_allow(allowed, route.verb.text())
         }
       }
-      Some(_) => ()
+    None => ()
+  }
+  for key_index in 0..=9 {
+    match self.dynamic_index.get(key_index) {
+      Some(bucket) =>
+        for route in bucket {
+          if !route.pattern.has_catch_all() &&
+            route.pattern.segment_count() != segment_count {
+            continue
+          }
+          match route.pattern.match_path(path, decode=decode_param) {
+            Some(_) if route.accepts(req) => {
+              any_pattern = true
+              add_allow(allowed, route.verb.text())
+            }
+            _ => ()
+          }
+        }
       None => ()
     }
   }
@@ -444,6 +468,17 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
   } else {
     Resolved::NotFound
   }
+}
+
+///|
+/// Append a verb to an `Allow` list unless it is already listed.
+fn add_allow(allowed : Array[String], verb : String) -> Unit {
+  for existing in allowed {
+    if existing == verb {
+      return
+    }
+  }
+  allowed.push(verb)
 }
 
 ///|
