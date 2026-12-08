@@ -33,6 +33,18 @@ pub fn CorsConfig::none() -> CorsConfig {
 }
 
 ///|
+/// Allow one explicit origin.
+pub fn CorsConfig::allow_origin(self : CorsConfig, origin : String) -> CorsConfig {
+  { ..self, origins: [origin] }
+}
+
+///|
+/// Allow credentials (cookies, TLS client certificates).
+pub fn CorsConfig::credentials(self : CorsConfig, enabled : Bool) -> CorsConfig {
+  { ..self, credentials: enabled }
+}
+
+///|
 /// Build the CORS middleware.
 ///
 /// `OPTIONS` requests are answered directly (204) when the origin is allowed;
@@ -45,8 +57,12 @@ pub fn cors(config~ : CorsConfig) -> @web.Layer {
       None => None
       Some(o) =>
         if config.origins.length() == 1 && config.origins[0] == "*" {
+          // With credentials, `*` is not a valid ACAO value and reflecting an
+          // arbitrary Origin would let any site read authenticated responses.
+          // The wildcard therefore grants nothing until explicit origins are
+          // configured.
           if config.credentials {
-            Some(o)
+            None
           } else {
             Some("*")
           }
