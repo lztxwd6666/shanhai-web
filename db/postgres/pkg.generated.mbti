@@ -8,9 +8,21 @@ import {
 }
 
 // Values
+pub fn encode_bind(@buffer.Buffer, String, String, Array[Param]) -> Unit
+
+pub fn encode_close(@buffer.Buffer, Byte, String) -> Unit
+
+pub fn encode_describe(@buffer.Buffer, Byte, String) -> Unit
+
+pub fn encode_execute(@buffer.Buffer, String, Int32) -> Unit
+
 pub fn encode_message(@buffer.Buffer, Byte, BytesView) -> Unit
 
+pub fn encode_parse(@buffer.Buffer, String, String, Array[Int32]) -> Unit
+
 pub fn encode_startup(Array[(String, String)]) -> Bytes
+
+pub fn encode_sync(@buffer.Buffer) -> Unit
 
 pub fn md5_password(String, String, BytesView) -> String
 
@@ -19,6 +31,8 @@ pub fn parse_data_row(BytesView) -> Array[String?] raise PgError
 pub fn parse_error(BytesView) -> ServerError
 
 pub fn parse_message(BytesView) -> Parsed raise PgError
+
+pub fn parse_row_description(BytesView) -> Array[Field] raise PgError
 
 pub fn parse_scram_server_final(String) -> String raise PgError
 
@@ -49,11 +63,28 @@ pub struct Conn {
 pub fn Conn::close(Self) -> Unit
 pub async fn Conn::connect(host? : String, port? : UInt16, user~ : String, password~ : String, database~ : String) -> Self raise PgError
 pub async fn Conn::execute(Self, String) -> Int32 raise PgError
+pub async fn Conn::execute_params(Self, String, Array[Param]) -> Int32 raise PgError
 pub async fn Conn::query(Self, String) -> Array[Array[String?]] raise PgError
+pub async fn Conn::query_params(Self, String, Array[Param]) -> Array[Array[String?]] raise PgError
+
+pub(all) struct Field {
+  name : String
+  type_oid : Int32
+  format : Int32
+}
 
 pub(all) struct Message {
   kind : Byte
   payload : Bytes
+}
+
+pub(all) enum Param {
+  Null
+  Text(String)
+  Int(Int64)
+  Float(Double)
+  Bool(Bool)
+  Bytes(Bytes)
 }
 
 pub(all) enum Parsed {

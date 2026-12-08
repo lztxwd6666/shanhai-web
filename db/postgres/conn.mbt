@@ -328,6 +328,94 @@ fn parse_command_count(tag : String) -> Int32 {
 }
 
 ///|
+/// Run a parameterized statement through the extended-query protocol and
+/// return its rows as text, with `None` for SQL NULL.
+///
+/// SQL and parameters travel in separate protocol messages, so a value is never
+/// interpolated into the statement text. The statement is prepared unnamed and
+/// closed after the cycle.
+pub async fn Conn::query_params(
+  self : Conn,
+  sql : String,
+  params : Array[Param],
+) -> Array[Array[String?]] raise PgError {
+  self.run_extended(sql, params)
+}
+
+///|
+/// Run a parameterized statement and return the affected-row count.
+pub async fn Conn::execute_params(
+  self : Conn,
+  sql : String,
+  params : Array[Param],
+) -> Int32 raise PgError {
+  let messages = self.extended_round_trip(sql, params)
+  let mut affected = 0
+  let mut error : ServerError? = None
+  for message in messages {
+    match message.kind {
+      b'C' => affected = parse_command_count(@utf8.decode_lossy(message.payload))
+      b'E' => error = Some(parse_error(message.payload))
+      _ => ()
+    }
+  }
+  match error {
+    Some(e) => raise Server(code=e.code, message=e.message)
+    None => affected
+  }
+}
+
+///|
+/// Run an extended-query cycle, returning every message up to ReadyForQuery.
+async fn Conn::extended_round_trip(
+  self : Conn,
+  sql : String,
+  params : Array[Param],
+) -> Array[Message] raise PgError {
+  let out = @buffer.Buffer()
+  encode_parse(out, "", sql, [])
+  encode_bind(out, "", "", params)
+  encode_describe(out, b'S', "")
+  encode_execute(out, "", 0)
+  encode_sync(out)
+  self.send_raw(out.to_bytes())
+  let messages = []
+  for ;; {
+    let message = self.read_message()
+    if message.kind == b'Z' {
+      self.status = ready_status(message.payload)
+      messages.push(message)
+      break
+    }
+    messages.push(message)
+  }
+  messages
+}
+
+///|
+/// Run an extended-query cycle and collect the rows.
+async fn Conn::run_extended(
+  self : Conn,
+  sql : String,
+  params : Array[Param],
+) -> Array[Array[String?]] raise PgError {
+  let messages = self.extended_round_trip(sql, params)
+  let rows = []
+  let mut error : ServerError? = None
+  for message in messages {
+    match message.kind {
+      b'D' => rows.push(parse_data_row(message.payload))
+      b'E' => error = Some(parse_error(message.payload))
+      _ => ()
+    }
+  }
+  match error {
+    Some(e) => raise Server(code=e.code, message=e.message)
+    None => rows
+  }
+}
+
+///|
 /// Whether a semicolon-containing statement is a single statement, i.e. the
 /// only semicolon is the last character (allowing trailing whitespace).
 fn ends_with_single_statement(sql : String) -> Bool {

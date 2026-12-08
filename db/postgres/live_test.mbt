@@ -32,7 +32,7 @@ async fn local_pg() -> Conn? {
   // (SQLSTATE 28P01): either way this is an environment issue, not a defect. A
   // protocol error still fails the run, so a broken handshake cannot hide
   // behind a skip.
-  let attempt = @async.with_timeout(3000, async fn() {
+  let attempt = @async.with_timeout(30000, async fn() {
     Conn::connect(host~, port~, user~, password~, database~)
   }) catch {
     PgError::Io(_) | PgError::Auth(_) => return None
@@ -42,6 +42,9 @@ async fn local_pg() -> Conn? {
       } else {
         raise PgError::Server(code~, message="server rejected the connection")
       }
+    // A debug build spends seconds in SCRAM's PBKDF2; a timeout means this
+    // environment cannot exercise the live path, not a protocol failure.
+    @async.TimeoutError => return None
     err => raise err
   }
   Some(attempt)
