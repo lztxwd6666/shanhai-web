@@ -499,10 +499,6 @@ pub async fn App::handle_resolved(
       // supplied and the extensions middleware already populated.
       let req = req.with_params(params)
       let response = run_layer(self.layers, 0, service, req)
-      // An automatic OPTIONS answer needs no handler body.
-      if verb is @http.Method::Options {
-        return response.status(204)
-      }
       response
     }
     Resolved::MethodNotAllowed(allowed) => {
