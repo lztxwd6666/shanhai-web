@@ -164,6 +164,11 @@ priv struct H3Connection {
 priv struct PendingRequest {
   headers : Array[(String, String)]
   body : @buffer.Buffer
+  /// The matched route's body cap (or the server default).
+  cap : Int64
+  /// Set when the accumulated body exceeded `cap`; the request is answered
+  /// 413 when it finishes.
+  mut overflow : Bool
 }
 
 ///|
@@ -219,12 +224,25 @@ async fn serve_ready(app : @web.App, state : H3Connection) -> Unit {
     match event {
       None => break
       Some(@quic.Event::Headers(stream_id~, headers~)) =>
-        state.pending[stream_id] = { headers, body: @buffer.Buffer(), }
+        state.pending[stream_id] = {
+          headers,
+          body: @buffer.Buffer(),
+          cap: h3_body_cap(app, headers),
+          overflow: false,
+        }
       Some(@quic.Event::Data(stream_id~)) =>
         match state.pending.get(stream_id) {
           Some(p) =>
             match state.conn.read_body(stream_id) {
-              Some(chunk) => p.body.write_bytesview(chunk)
+              Some(chunk) =>
+                // Bound the buffered body by the matched route's cap; the
+                // excess is discarded and the request answered 413.
+                if p.body.length().to_int64() + chunk.length().to_int64() >
+                  p.cap {
+                  p.overflow = true
+                } else if !p.overflow {
+                  p.body.write_bytesview(chunk)
+                }
               None => ()
             }
           None => ()
@@ -232,29 +250,74 @@ async fn serve_ready(app : @web.App, state : H3Connection) -> Unit {
       Some(@quic.Event::Finished(stream_id~)) =>
         match state.pending.get(stream_id) {
           Some(p) => {
-            let assembled = to_web_request(p.headers, p.body.to_bytes())
+            let overflow = p.overflow
+            let assembled = if overflow {
+              None
+            } else {
+              to_web_request(p.headers, p.body.to_bytes())
+            }
             state.pending.remove(stream_id)
-            match assembled {
-              None =>
-                state.conn.send_response(
-                  stream_id,
-                  [(":status", "400")],
-                  fin=true,
-                ) catch {
-                  _ => ()
-                }
-              Some(request) => {
-                let response = dispatch_h3(app, request)
-                state.conn.send_response(
-                  stream_id,
-                  response.0,
-                  fin=response.2.length() == 0,
-                ) catch {
-                  _ => ()
-                }
-                if response.2.length() > 0 {
-                  state.conn.send_body(stream_id, response.2, fin=true) catch {
+            if overflow {
+              state.conn.send_response(
+                stream_id,
+                [(":status", "413")],
+                fin=true,
+              ) catch {
+                _ => ()
+              }
+            } else {
+              match assembled {
+                None =>
+                  state.conn.send_response(
+                    stream_id,
+                    [(":status", "400")],
+                    fin=true,
+                  ) catch {
                     _ => ()
+                  }
+                Some(request) => {
+                  let response = dispatch_h3(app, request)
+                  match response.take_upgrade() {
+                    Some(_) =>
+                      state.conn.send_response(
+                        stream_id,
+                        [(":status", "501")],
+                        fin=true,
+                      ) catch {
+                        _ => ()
+                      }
+                    None => {
+                      let (headers, status) = h3_response_head(response)
+                      if response.is_streaming() {
+                        state.conn.send_response(stream_id, headers, fin=false) catch {
+                          _ => ()
+                        }
+                        let sink = H3Sink::new(state.conn, stream_id)
+                        match response.take_stream() {
+                          Some(produce) =>
+                            produce(sink) catch {
+                              _ => ()
+                            }
+                          None => ()
+                        }
+                        sink.finish()
+                      } else {
+                        let payload = response.inner().wire_body(request.verb())
+                        state.conn.send_response(
+                          stream_id,
+                          headers,
+                          fin=payload.length() == 0,
+                        ) catch {
+                          _ => ()
+                        }
+                        if payload.length() > 0 {
+                          state.conn.send_body(stream_id, payload, fin=true) catch {
+                            _ => ()
+                          }
+                        }
+                      }
+                      ignore(status)
+                    }
                   }
                 }
               }
@@ -297,7 +360,13 @@ fn to_web_request(
     Some(a) => if !http_headers.contains("host") { http_headers.add("Host", a) }
     None => ()
   }
-  let parsed_verb = @http.Method::parse(verb).unwrap_or(@http.Method::Get)
+  // A `:method` that is not a valid token is malformed, not GET. Coercing it
+  // would let the request reach a GET route under a method the client never
+  // sent (RFC 9110 §9).
+  let parsed_verb = match @http.Method::parse(verb) {
+    Some(v) => v
+    None => return None
+  }
   Some(
     @web.Request::new(
       @http.Request::new(
@@ -313,12 +382,34 @@ fn to_web_request(
 }
 
 ///|
-/// Dispatch a completed HTTP/3 request and shape the response.
+/// The body cap for a request, from the matched route (or the server default).
+fn h3_body_cap(app : @web.App, headers : Array[(String, String)]) -> Int64 {
+  match to_web_request(headers, b"") {
+    Some(request) =>
+      match app.lookup(request).body_limit() {
+        Some(n) => n
+        None => default_body_limit
+      }
+    None => default_body_limit
+  }
+}
+
+///|
+/// Dispatch a completed HTTP/3 request.
 async fn dispatch_h3(
   app : @web.App,
   request : @web.Request,
-) -> (Array[(String, String)], Int32, Bytes) {
-  let response = app.handle(request)
+) -> @web.Response {
+  app.handle(request)
+}
+
+///|
+/// The response head for HTTP/3: `:status` first, connection-specific fields
+/// dropped, cookies as `set-cookie`, and no `content-length` on a bodyless
+/// status (RFC 9114 §4, RFC 9110 §8.6).
+fn h3_response_head(
+  response : @web.Response,
+) -> (Array[(String, String)], Int32) {
   let status = response.inner().status().code
   let headers : Array[(String, String)] = [(":status", status.to_string())]
   response
@@ -332,7 +423,12 @@ async fn dispatch_h3(
       | "proxy-connection"
       | "transfer-encoding"
       | "upgrade" => ()
-      _ => headers.push((lower, value))
+      _ =>
+        if !response.inner().status().allows_body() && lower == "content-length" {
+          ()
+        } else {
+          headers.push((lower, value))
+        }
     }
   })
   for cookie in response.cookies() {
@@ -349,6 +445,45 @@ async fn dispatch_h3(
   if status_takes_date(status) && !has_date {
     headers.push(("date", current_date_value()))
   }
-  let payload = response.inner().body().bytes_of()
-  (headers, status, payload)
+  (headers, status)
 }
+
+///|
+/// A `BodySink` over an HTTP/3 stream.
+struct H3Sink {
+  conn : @quic.Conn
+  stream_id : Int64
+  mut ended : Bool
+}
+
+///|
+fn H3Sink::new(conn : @quic.Conn, stream_id : Int64) -> H3Sink {
+  { conn, stream_id, ended: false }
+}
+
+///|
+fn H3Sink::finish(self : H3Sink) -> Unit {
+  if self.ended {
+    return
+  }
+  self.ended = true
+  self.conn.send_body(self.stream_id, b"", fin=true) catch {
+    _ => ()
+  }
+}
+
+///|
+pub impl @web.BodySink for H3Sink with fn write(self, data) {
+  if self.ended || data.length() == 0 {
+    return
+  }
+  self.conn.send_body(self.stream_id, data, fin=false) catch {
+    _ => ()
+  }
+}
+
+///|
+pub impl @web.BodySink for H3Sink with fn end(self) {
+  self.finish()
+}
+
