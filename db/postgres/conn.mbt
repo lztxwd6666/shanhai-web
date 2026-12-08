@@ -13,6 +13,8 @@ pub struct Conn {
   mut pos : Int32
   /// `I` idle, `T` in a transaction, `E` a failed transaction.
   mut status : Byte
+  /// Monotonic savepoint suffix; a nested transaction reuses none.
+  mut savepoint_seq : Int32
   mut closed : Bool
 }
 
@@ -37,6 +39,7 @@ pub async fn Conn::connect(
     buffer: @buffer.Buffer(),
     pos: 0,
     status: b'I',
+    savepoint_seq: 0,
     closed: false,
   }
   // `statement_timeout` is enforced by the server, so a runaway query is
