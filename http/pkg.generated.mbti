@@ -178,10 +178,12 @@ pub(all) enum Framing {
 }
 
 pub struct Headers {
-  fields : Array[(String, String)]
+  names : Array[String]
+  values : Array[String]
 }
 pub fn Headers::add(Self, String, String) -> Unit
 pub fn Headers::contains(Self, StringView) -> Bool
+pub fn Headers::copy(Self) -> Self
 pub fn Headers::each(Self, (String, String) -> Unit) -> Unit
 pub fn Headers::from_array(Array[(String, String)]) -> Self
 pub fn Headers::get(Self, StringView) -> String?
@@ -215,6 +217,7 @@ pub fn Method::allows_body(Self) -> Bool
 pub fn Method::is_idempotent(Self) -> Bool
 pub fn Method::is_safe(Self) -> Bool
 pub fn Method::parse(StringView) -> Self?
+pub fn Method::parse_bytes(BytesView) -> Self?
 pub fn Method::text(Self) -> String
 
 pub(all) struct MultipartLimits {
@@ -302,6 +305,7 @@ pub(all) enum Version {
 }
 pub fn Version::defaults_keep_alive(Self) -> Bool
 pub fn Version::parse(StringView) -> Self?
+pub fn Version::parse_bytes(BytesView) -> Self?
 pub fn Version::text(Self) -> String
 
 // Type aliases

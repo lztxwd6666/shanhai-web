@@ -5,10 +5,22 @@
 /// Unparsed bytes live in one growable buffer. The parser reports how many
 /// bytes the head consumed, and any body bytes that arrived with the head are
 /// already in the buffer.
+///
+/// The buffer is a hand-rolled `Bytes` rather than `@buffer.Buffer`: the parser
+/// needs a `BytesView` of the unconsumed region, and `Buffer` only exposes an
+/// `ArrayView[Byte]`, so every parse attempt used to copy the whole buffer with
+/// `to_bytes()`. Reading a request is `head + body` bytes; copying them again on
+/// each refill was pure waste.
 pub struct Connection {
   transport : &Transport
-  mut buffer : @buffer.Buffer
-  /// Offset of the first unconsumed byte in `buffer`.
+  /// Backing storage. Valid bytes are `[0, len)`, not the whole array.
+  ///
+  /// A `FixedArray[Byte]` is used rather than `Bytes` because the incoming
+  /// socket chunk must be blitted in place; `Bytes` is immutable and its only
+  /// write path is copying into a fresh allocation.
+  mut data : FixedArray[Byte]
+  mut len : Int32
+  /// Offset of the first unconsumed byte in `data`.
   mut pos : Int32
 }
 
@@ -17,13 +29,22 @@ pub struct Connection {
 const READ_CHUNK : Int32 = 8192
 
 ///|
+/// Initial capacity of a connection buffer.
+const INITIAL_CAPACITY : Int32 = 16384
+
+///|
 /// The maximum body size buffered by default (2 MiB, matching actix-web's
 /// `PayloadConfig` default).
 pub let default_body_limit : Int64 = 2L * 1024L * 1024L
 
 ///|
 pub fn Connection::new(transport : &Transport) -> Connection {
-  { transport, buffer: @buffer.Buffer(capacity=READ_CHUNK), pos: 0, }
+  {
+    transport,
+    data: FixedArray::make(INITIAL_CAPACITY, b'\x00'),
+    len: 0,
+    pos: 0,
+  }
 }
 
 ///|
@@ -36,9 +57,9 @@ pub fn Connection::with_prefix(
   transport : &Transport,
   prefix : Bytes,
 ) -> Connection {
-  let buffer = @buffer.Buffer(capacity=READ_CHUNK)
-  buffer.write_bytesview(prefix)
-  { transport, buffer, pos: 0, }
+  let data : FixedArray[Byte] = FixedArray::make(INITIAL_CAPACITY, b'\x00')
+  data.blit_from_bytes(0, prefix, 0, prefix.length())
+  { transport, data, len: prefix.length(), pos: 0, }
 }
 
 ///|
@@ -50,15 +71,45 @@ pub fn Connection::peek(self : Connection) -> Bytes {
 }
 
 ///|
+/// Ensure `extra` more bytes fit, growing geometrically.
+fn Connection::reserve(self : Connection, extra : Int32) -> Unit {
+  let needed = self.len + extra
+  if needed <= self.data.length() {
+    return
+  }
+  let mut capacity = self.data.length()
+  while capacity < needed {
+    capacity = capacity * 2
+  }
+  let grown : FixedArray[Byte] = FixedArray::make(capacity, b'\x00')
+  grown.blit_from_bytes(
+    0,
+    FixedArray::unsafe_reinterpret_as_bytes(self.data),
+    0,
+    self.len,
+  )
+  self.data = grown
+}
+
+///|
 /// Append up to `READ_CHUNK` bytes to the buffer. Returns `false` at EOF.
 pub async fn Connection::fill(self : Connection) -> Bool {
   match self.transport.read_some(max_len=READ_CHUNK) {
     None => false
-    Some(data) => {
-      self.buffer.write_bytesview(data)
+    Some(chunk) => {
+      self.append(chunk)
       true
     }
   }
+}
+
+///|
+/// Append bytes to the end of the buffer.
+fn Connection::append(self : Connection, chunk : Bytes) -> Unit {
+  let n = chunk.length()
+  self.reserve(n)
+  self.data.blit_from_bytes(self.len, chunk, 0, n)
+  self.len = self.len + n
 }
 
 ///|
@@ -76,33 +127,43 @@ fn min_i32(a : Int32, b : Int32) -> Int32 {
 /// Used to tell "idle between requests" (zero buffered, close quietly) from
 /// "a request started and stalled" (bytes buffered, answer 408).
 pub fn Connection::buffered(self : Connection) -> Int32 {
-  self.buffer.length() - self.pos
+  self.len - self.pos
 }
 
 ///|
-/// The unconsumed bytes, as an owned copy.
+/// The unconsumed bytes, as a view over the connection buffer.
 ///
-/// A `BytesView` into `buffer` cannot be handed across an `.await`: `fill`
-/// mutates the buffer, and MoonBit's borrow checker does not allow a view to
-/// outlive a mutation of its owner. Copying is the simple correct answer.
-///
-/// The cost is bounded by `compact`: consumed bytes are dropped once they
-/// exceed half the buffer, so the copy is at most the size of an in-flight
-/// request plus one read chunk (8 KiB), not the whole connection lifetime.
+/// No copy: the view is valid until the next mutation (`fill` or `consume`).
+/// Callers that need the bytes across an `.await` copy explicitly.
 fn Connection::available(self : Connection) -> BytesView {
-  self.buffer.to_bytes()[self.pos:]
+  FixedArray::unsafe_reinterpret_as_bytes(self.data).unsafe_view(
+    start=self.pos,
+    end=self.len,
+  )
 }
 
 ///|
-/// Mark `n` bytes consumed and compact when the prefix grows large.
+/// Mark `n` bytes consumed and compact when the consumed prefix grows large.
+///
+/// `Bytes` is immutable, so compaction moves the unconsumed tail into a fresh
+/// buffer sized to the next read chunk plus whatever is already buffered. This
+/// runs once per ~16 KiB consumed, not per request, so the allocation is
+/// negligible; the per-request path never copies.
 fn Connection::consume(self : Connection, n : Int32) -> Unit {
   self.pos = self.pos + n
-  if self.pos > 16384 && self.pos * 2 > self.buffer.length() {
-    let snapshot = self.buffer.to_bytes()
-    let rest = snapshot[self.pos:]
-    let fresh = @buffer.Buffer(capacity=min_i32(rest.length(), 512))
-    fresh.write_bytesview(rest)
-    self.buffer = fresh
+  if self.pos > 16384 && self.pos * 2 > self.len {
+    let rest = self.len - self.pos
+    let capacity = if rest + READ_CHUNK > INITIAL_CAPACITY {
+      rest + READ_CHUNK
+    } else {
+      INITIAL_CAPACITY
+    }
+    let fresh : FixedArray[Byte] = FixedArray::make(capacity, b'\x00')
+    if rest > 0 {
+      FixedArray::unsafe_blit(fresh, 0, self.data, self.pos, rest)
+    }
+    self.data = fresh
+    self.len = rest
     self.pos = 0
   }
 }
@@ -156,20 +217,22 @@ pub async fn Connection::read_body(self : Connection, n : Int64) -> Bytes {
     raise @http.BodyError::TooLarge(limit=default_body_limit, got=n)
   }
   let total = n.to_int()
-  let out = @buffer.Buffer(capacity=total)
-  while out.length() < total {
-    let available = self.available().length()
+  let out : FixedArray[Byte] = FixedArray::make(total, b'\x00')
+  let mut written = 0
+  while written < total {
+    let available = self.buffered()
     if available == 0 {
       if !self.fill() {
         raise @http.BodyError::BadLength("unexpected EOF in body")
       }
       continue
     }
-    let take = min_i32(available, total - out.length())
-    out.write_bytesview(self.available()[:take])
+    let take = min_i32(available, total - written)
+    FixedArray::unsafe_blit(out, written, self.data, self.pos, take)
+    written = written + take
     self.consume(take)
   }
-  out.to_bytes()
+  out.unsafe_reinterpret_as_bytes()
 }
 
 ///|

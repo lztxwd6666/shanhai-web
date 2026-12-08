@@ -64,7 +64,7 @@ pub fn Response::with_header(
   name : String,
   value : String,
 ) -> Response {
-  let headers = Headers::from_array(self.headers.fields.copy())
+  let headers = self.headers.copy()
   headers.add(name, value)
   { status: self.status, headers, body: self.body, }
 }
@@ -131,18 +131,17 @@ pub fn Response::write_head_with(
   // input into a header value, and an unvalidated CR/LF there is response
   // splitting (CWE-113). `Headers::set` validates on the way in, but a value can
   // also arrive via `from_array`, so the serializer is the last line of defence.
-  for f in self.headers.fields {
-    let (name, value) = f
+  self.headers.each(fn(name, value) {
     if !valid_field_name(name) || !valid_field_value(value) {
       // Skip the field rather than emit a malformed message. The handler's bug
       // should not become a protocol corruption.
-      continue
+      return
     }
     buf.write_string_utf8(name)
     buf.write_string_utf8(": ")
     buf.write_string_utf8(value)
     buf.write_string_utf8("\r\n")
-  }
+  })
   for pair in extra {
     let (name, value) = pair
     if !valid_field_name(name) || !valid_field_value(value) {

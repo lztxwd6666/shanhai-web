@@ -28,51 +28,69 @@ pub fn valid_field_value(value : StringView) -> Bool {
 ///
 /// Order is preserved because it appears on the wire, and duplicates are kept
 /// because `Set-Cookie` and custom headers may legitimately repeat.
+///
+/// Names and values live in parallel arrays rather than an array of tuples. A
+/// tuple is a heap object, so the old layout allocated one per header field on
+/// every request; two array slots are not.
 pub struct Headers {
-  fields : Array[(String, String)]
+  names : Array[String]
+  values : Array[String]
 }
 
 ///|
 pub fn Headers::new() -> Headers {
-  { fields: [], }
+  { names: [], values: [], }
 }
 
 ///|
 pub fn Headers::from_array(fields : Array[(String, String)]) -> Headers {
-  { fields, }
+  let names = []
+  let values = []
+  for f in fields {
+    let (name, value) = f
+    names.push(name)
+    values.push(value)
+  }
+  { names, values, }
+}
+
+///|
+/// A copy of the header set.
+pub fn Headers::copy(self : Headers) -> Headers {
+  { names: self.names.copy(), values: self.values.copy(), }
 }
 
 ///|
 /// Append a field. The name is stored verbatim; lookups are case-insensitive.
 pub fn Headers::add(self : Headers, name : String, value : String) -> Unit {
-  self.fields.push((name, value))
+  self.names.push(name)
+  self.values.push(value)
 }
 
 ///|
 /// Replace every field with this name, or append when none exists.
 pub fn Headers::set(self : Headers, name : String, value : String) -> Unit {
   let mut replaced = false
-  for i in 0..<self.fields.length() {
-    let (n, _) = self.fields[i]
-    if ascii_eq_ignore_case(n, name) {
+  for i in 0..<self.names.length() {
+    if ascii_eq_ignore_case(self.names[i], name) {
       if !replaced {
-        self.fields[i] = (n, value)
+        self.values[i] = value
         replaced = true
       }
     }
   }
   if !replaced {
-    self.fields.push((name, value))
+    self.names.push(name)
+    self.values.push(value)
   }
 }
 
 ///|
 /// Get the first value for a name, case-insensitively.
 pub fn Headers::get(self : Headers, name : StringView) -> String? {
-  for f in self.fields {
-    let (n, v) = f
-    if ascii_eq_ignore_case(n, name) {
-      return Some(v)
+  for i in 0..<self.names.length() {
+    if ascii_eq_ignore_case(self.names[i], name) {
+      return Some(self.values[i])
     }
   }
   None
@@ -82,10 +100,9 @@ pub fn Headers::get(self : Headers, name : StringView) -> String? {
 /// Get every value for a name, in insertion order.
 pub fn Headers::get_all(self : Headers, name : StringView) -> Array[String] {
   let out = []
-  for f in self.fields {
-    let (n, v) = f
-    if ascii_eq_ignore_case(n, name) {
-      out.push(v)
+  for i in 0..<self.names.length() {
+    if ascii_eq_ignore_case(self.names[i], name) {
+      out.push(self.values[i])
     }
   }
   out
@@ -94,19 +111,22 @@ pub fn Headers::get_all(self : Headers, name : StringView) -> Array[String] {
 ///|
 /// Remove every field with a name; returns how many were removed.
 pub fn Headers::remove(self : Headers, name : StringView) -> Int32 {
-  let kept = []
+  let kept_names = []
+  let kept_values = []
   let mut removed = 0
-  for f in self.fields {
-    let (n, _) = f
-    if ascii_eq_ignore_case(n, name) {
+  for i in 0..<self.names.length() {
+    if ascii_eq_ignore_case(self.names[i], name) {
       removed = removed + 1
     } else {
-      kept.push(f)
+      kept_names.push(self.names[i])
+      kept_values.push(self.values[i])
     }
   }
-  self.fields.clear()
-  for f in kept {
-    self.fields.push(f)
+  self.names.clear()
+  self.values.clear()
+  for i in 0..<kept_names.length() {
+    self.names.push(kept_names[i])
+    self.values.push(kept_values[i])
   }
   removed
 }
@@ -118,20 +138,19 @@ pub fn Headers::contains(self : Headers, name : StringView) -> Bool {
 
 ///|
 pub fn Headers::length(self : Headers) -> Int32 {
-  self.fields.length()
+  self.names.length()
 }
 
 ///|
 pub fn Headers::is_empty(self : Headers) -> Bool {
-  self.fields.is_empty()
+  self.names.is_empty()
 }
 
 ///|
 /// Iterate fields in insertion order.
 pub fn Headers::each(self : Headers, f : (String, String) -> Unit) -> Unit {
-  for field in self.fields {
-    let (n, v) = field
-    f(n, v)
+  for i in 0..<self.names.length() {
+    f(self.names[i], self.values[i])
   }
 }
 
@@ -200,6 +219,14 @@ test "headers set replaces" {
   h.add("a", "2")
   h.set("a", "3")
   assert_eq(h.get_all("a"), ["3", "2"])
+}
+
+///|
+test "headers from array" {
+  let h = Headers::from_array([("A", "1"), ("B", "2")])
+  assert_eq(h.get("a"), Some("1"))
+  assert_eq(h.get("b"), Some("2"))
+  assert_eq(h.length(), 2)
 }
 
 ///|

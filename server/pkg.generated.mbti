@@ -3,7 +3,6 @@ package "shanhai/shanhai/server"
 
 import {
   "moonbitlang/core/async/socket",
-  "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
   "shanhai/shanhai/http",
   "shanhai/shanhai/server/tls",
@@ -90,7 +89,8 @@ pub async fn Conn::write(Self, BytesView) -> Unit
 
 pub struct Connection {
   transport : &Transport
-  mut buffer : @buffer.Buffer
+  mut data : FixedArray[Byte]
+  mut len : Int32
   mut pos : Int32
 }
 pub fn Connection::buffered(Self) -> Int32

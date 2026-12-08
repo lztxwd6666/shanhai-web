@@ -216,10 +216,10 @@ async fn dispatch(
   let response = app.handle(web_req)
   let status = response.inner().status().code
   let fields = []
-  for f in response.inner().headers().fields {
-    let (name, value) = f
-    fields.push(@http2.Field::{ name, value, })
-  }
+  response
+  .inner()
+  .headers()
+  .each(fn(name, value) { fields.push(@http2.Field::{ name, value, }) })
   let cookies = response.cookies()
   for cookie in cookies {
     fields.push(@http2.Field::{ name: "set-cookie", value: cookie, })

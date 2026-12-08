@@ -27,13 +27,17 @@ pub struct Pattern {
   source : String
   segments : Array[Segment]
   has_catch_all : Bool
+  static_prefix : Int32
+  dynamic : Bool
 }
 pub fn Pattern::compile(String) -> Self raise PatternError
 pub fn Pattern::has_catch_all(Self) -> Bool
+pub fn Pattern::is_dynamic(Self) -> Bool
 pub fn Pattern::match_path(Self, StringView, decode? : (String) -> String?) -> Array[(String, String)]?
 pub fn Pattern::matches(Self, StringView) -> Bool
 pub fn Pattern::segments(Self) -> Array[Segment]
 pub fn Pattern::source(Self) -> String
+pub fn Pattern::static_prefix_len(Self) -> Int32
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Segment {
@@ -44,6 +48,8 @@ pub(all) enum Segment {
 
 pub struct Table[V] {
   entries : Array[Entry[V]]
+  static_entries : Array[Entry[V]]
+  mut dynamic_entries : Array[Entry[V]]
 }
 pub fn[V] Table::add(Self[V], Pattern, V) -> Unit
 pub fn[V] Table::each(Self[V], (Pattern, V) -> Unit) -> Unit

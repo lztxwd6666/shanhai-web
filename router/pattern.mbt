@@ -19,6 +19,13 @@ pub struct Pattern {
   segments : Array[Segment]
   /// Whether the pattern ends with a catch-all segment.
   has_catch_all : Bool
+  /// Number of leading `Static` segments, precomputed at compile time.
+  ///
+  /// `Table::resolve` ranks dynamic candidates by this value; caching it keeps
+  /// that comparison off the per-request path.
+  static_prefix : Int32
+  /// Whether any segment is dynamic, precomputed for the same reason.
+  dynamic : Bool
 }
 
 ///|
@@ -100,7 +107,15 @@ pub fn Pattern::compile(source : String) -> Pattern raise PatternError {
     Some(Segment::CatchAll(_)) => true
     _ => false
   }
-  { source, segments, has_catch_all, }
+  let mut static_prefix = 0
+  let mut dynamic = false
+  for seg in segments {
+    match seg {
+      Static(_) => if !dynamic { static_prefix = static_prefix + 1 }
+      _ => dynamic = true
+    }
+  }
+  { source, segments, has_catch_all, static_prefix, dynamic, }
 }
 
 ///|
@@ -136,9 +151,83 @@ pub fn Pattern::has_catch_all(self : Pattern) -> Bool {
 }
 
 ///|
+/// Number of leading static segments (precomputed).
+pub fn Pattern::static_prefix_len(self : Pattern) -> Int32 {
+  self.static_prefix
+}
+
+///|
+/// Whether the pattern contains a dynamic segment (precomputed).
+pub fn Pattern::is_dynamic(self : Pattern) -> Bool {
+  self.dynamic
+}
+
+///|
+/// Count the path segments produced by `path[1:].split("/")`.
+///
+/// `split` yields `slashes + 1` pieces, so the count needs no allocation.
+/// Precomputing the path's segment count lets the matcher reject length
+/// mismatches before touching any segment.
+fn segment_count(path : StringView) -> Int32 {
+  let mut n = 1
+  for c in path[1:] {
+    if c == '/' {
+      n = n + 1
+    }
+  }
+  n
+}
+
+///|
+/// The view of path segment `index` in `path[1:].split("/")` semantics: the
+/// bytes between the `index`-th and `(index+1)`-th slash.
+fn segment_at(path : StringView, index : Int32) -> StringView {
+  let len = path.length()
+  let mut start = 1
+  let mut seen = 0
+  let mut i = 1
+  while i < len {
+    if path.unsafe_get(i) == 47 {
+      if seen == index {
+        return path.unsafe_view(start~, end=i)
+      }
+      seen = seen + 1
+      start = i + 1
+    }
+    i = i + 1
+  }
+  path.unsafe_view(start~, end=len)
+}
+
+///|
+/// The byte offset where path segment `index` begins (in `path` coordinates).
+///
+/// Used only by the catch-all branch, which needs the remainder of the path as
+/// one view rather than a concatenation of segments.
+fn segment_start(path : StringView, index : Int32) -> Int32 {
+  let len = path.length()
+  let mut start = 1
+  let mut seen = 0
+  let mut i = 1
+  while i < len {
+    if path.unsafe_get(i) == 47 {
+      if seen == index {
+        return start
+      }
+      seen = seen + 1
+      start = i + 1
+    }
+    i = i + 1
+  }
+  start
+}
+
+///|
 /// Match this pattern against a request path.
 ///
 /// Returns the captured parameters (name -> value) when the path matches.
+/// A non-match allocates nothing: the old version built a fresh array of
+/// substrings for every pattern it tried, which dominated routing cost.
 pub fn Pattern::match_path(
   self : Pattern,
   path : StringView,
@@ -147,27 +236,28 @@ pub fn Pattern::match_path(
   if !path.has_prefix("/") {
     return None
   }
-  let rest = path[1:]
-  let parts = rest.split("/").collect()
-  let params = []
-  let mut path_index = 0
-  for seg in self.segments {
-    match seg {
-      Static(literal) => {
-        let actual = match parts.get(path_index) {
-          Some(v) => v
-          None => return None
-        }
-        if actual != literal {
-          return None
-        }
-        path_index = path_index + 1
-      }
+  let segments = self.segments
+  let n = segments.length()
+  let count = segment_count(path)
+  // A non-catch-all pattern matches only when the segment counts agree exactly.
+  if !self.has_catch_all && count != n {
+    return None
+  }
+  if self.has_catch_all {
+    // `compile` never yields an empty segment list, so `n >= 1`; guard anyway
+    // so a hand-built Pattern cannot underflow. A catch-all needs the path to
+    // reach its own segment (`/files/` matches `/files/{p:*}` with `p = ""`),
+    // which is exactly `count >= n`; `/files` must not match.
+    if n == 0 || count < n {
+      return None
+    }
+  }
+  let params : Array[(String, String)] = []
+  for i in 0..<n {
+    let actual = segment_at(path, i)
+    match segments[i] {
+      Static(literal) => if actual != literal { return None }
       Dynamic(name) => {
-        let actual = match parts.get(path_index) {
-          Some(v) => v
-          None => return None
-        }
         if actual.length() == 0 {
           return None
         }
@@ -176,27 +266,21 @@ pub fn Pattern::match_path(
           None => return None
         }
         params.push((name, decoded))
-        path_index = path_index + 1
       }
       CatchAll(name) => {
-        let mut remainder = ""
-        for i in path_index..<parts.length() {
-          if i > path_index {
-            remainder = remainder + "/"
-          }
-          remainder = remainder + parts[i].to_owned()
+        // Everything from this segment to the end, as one view.
+        let remainder = if count == n - 1 {
+          ""
+        } else {
+          path[segment_start(path, i):].to_owned()
         }
         let decoded = match decode(remainder) {
           Some(v) => v
           None => return None
         }
         params.push((name, decoded))
-        path_index = parts.length()
       }
     }
-  }
-  if path_index != parts.length() {
-    return None
   }
   Some(params)
 }
@@ -268,4 +352,45 @@ test "segments introspection" {
     Static("c"),
     CatchAll("d"),
   ])
+}
+
+///|
+test "trailing slash and empty segments" {
+  let p = Pattern::compile("/a/") catch { _ => fail("compile") }
+  assert_eq(p.match_path("/a/"), Some([]))
+  assert_eq(p.match_path("/a"), None)
+  assert_eq(p.match_path("/a//"), None)
+}
+
+///|
+test "catch-all captures empty and nested remainders" {
+  let p = Pattern::compile("/files/{path:*}") catch { _ => fail("compile") }
+  assert_eq(p.match_path("/files/"), Some([("path", "")]))
+  assert_eq(p.match_path("/files/a"), Some([("path", "a")]))
+  assert_eq(p.match_path("/files/a/b/c"), Some([("path", "a/b/c")]))
+  // `/files` has fewer segments than the pattern requires.
+  assert_eq(p.match_path("/files"), None)
+}
+
+///|
+test "multiple dynamic segments" {
+  let p = Pattern::compile("/users/{id}/posts/{post}") catch {
+    _ => fail("compile")
+  }
+  assert_eq(
+    p.match_path("/users/7/posts/9"),
+    Some([("id", "7"), ("post", "9")]),
+  )
+  assert_eq(p.match_path("/users/7/posts"), None)
+  assert_eq(p.match_path("/users//posts/9"), None)
+}
+
+///|
+test "precomputed static prefix and dynamic flag" {
+  let p = Pattern::compile("/a/b/{c}") catch { _ => fail("compile") }
+  assert_eq(p.static_prefix_len(), 2)
+  assert_true(p.is_dynamic())
+  let q = Pattern::compile("/a/b") catch { _ => fail("compile") }
+  assert_eq(q.static_prefix_len(), 2)
+  assert_false(q.is_dynamic())
 }
