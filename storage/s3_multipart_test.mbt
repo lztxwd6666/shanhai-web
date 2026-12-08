@@ -18,6 +18,17 @@ fn live_s3() -> S3 {
 }
 
 ///|
+/// A per-run key prefix.
+///
+/// These tests run against one shared MinIO, and several checkouts may run the
+/// suite at the same time. A fixed key makes one run's delete race another
+/// run's get, so every test takes a prefix unique to this process.
+fn run_prefix() -> String {
+  let token = @util.random_token(12).unwrap_or("fixed")
+  "probe/" + token + "/"
+}
+
+///|
 async fn minio_up() -> Bool {
   let reachable = try {
     let _ = @http.get("http://127.0.0.1:9000/minio/health/live")
@@ -35,7 +46,7 @@ async test "multipart upload assembles the parts in order" {
   }
   let s3 = live_s3()
   let now = @util.now_amz()
-  let key = "probe/multipart.bin"
+  let key = run_prefix() + "multipart.bin"
   let upload = S3::create_multipart(s3, key, now~) catch {
     e => fail("create: " + StorageError::to_string(e))
   }
@@ -70,7 +81,7 @@ async test "an aborted multipart upload leaves no object" {
   }
   let s3 = live_s3()
   let now = @util.now_amz()
-  let key = "probe/aborted.bin"
+  let key = run_prefix() + "aborted.bin"
   let upload = S3::create_multipart(s3, key, now~) catch { _ => fail("create") }
   MultipartUpload::upload_part(s3, upload, 1, b"discarded", now~) catch {
     _ => fail("part")
@@ -88,7 +99,7 @@ async test "a presigned GET downloads an object" {
   }
   let s3 = live_s3()
   let now = @util.now_amz()
-  let key = "probe/presigned.txt"
+  let key = run_prefix() + "presigned.txt"
   let payload = b"presigned"
   S3::put(s3, key, payload, now~) catch {
     _ => fail("put")
@@ -115,7 +126,7 @@ async test "a presigned PUT uploads an object" {
   }
   let s3 = live_s3()
   let now = @util.now_amz()
-  let key = "probe/presigned-put.txt"
+  let key = run_prefix() + "presigned-put.txt"
   let signed = s3.presign_put(key, now~, expires_s=300) catch {
     _ => fail("presign")
   }
@@ -155,13 +166,16 @@ async test "S3 works through the Storage trait, including list" {
   }
   let s3 = live_s3()
   let store : &Storage = s3
-  Storage::put(store, "probe/trait/a.txt", b"one")
-  Storage::put(store, "probe/trait/b.txt", b"two")
-  assert_eq(Storage::get(store, "probe/trait/a.txt"), Some(b"one"))
-  let keys = Storage::list(store, "probe/trait/")
-  assert_true(keys.contains("probe/trait/a.txt"))
-  assert_true(keys.contains("probe/trait/b.txt"))
-  Storage::delete(store, "probe/trait/a.txt")
-  Storage::delete(store, "probe/trait/b.txt")
-  assert_eq(Storage::get(store, "probe/trait/a.txt"), None)
+  let prefix = run_prefix() + "trait/"
+  let a = prefix + "a.txt"
+  let b = prefix + "b.txt"
+  Storage::put(store, a, b"one")
+  Storage::put(store, b, b"two")
+  assert_eq(Storage::get(store, a), Some(b"one"))
+  let keys = Storage::list(store, prefix)
+  assert_true(keys.contains(a))
+  assert_true(keys.contains(b))
+  Storage::delete(store, a)
+  Storage::delete(store, b)
+  assert_eq(Storage::get(store, a), None)
 }
