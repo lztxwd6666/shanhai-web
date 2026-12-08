@@ -5,6 +5,20 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — h2c prior-knowledge HTTP/2
+
+- The plaintext protocol sniffer compared only the first 14 bytes of the
+  HTTP/2 client preface (`PRI * HTTP/2.0`) and handed that 14-byte prefix to
+  the HTTP/2 state machine. The state machine waits for the full 24-byte
+  preface, so `next()` kept returning "incomplete"; the driver saw buffered
+  bytes, looped without reading the socket, and spun at 100% CPU. The sniffer
+  now reads and compares the full preface and returns every byte it read.
+- The HTTP/2 driver now only re-enters the parse loop when `next()` actually
+  consumed bytes. A partial frame at the end of a read (the normal case when
+  a frame spans TCP segments) previously caused the same no-progress spin.
+  Pinned by a regression test that hands the driver a 14-byte prefix and
+  requires it to read the rest.
+
 ### Added — `template`: context-aware escaping
 
 - `Context` names the position an interpolated value lands in, and

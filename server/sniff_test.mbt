@@ -42,6 +42,31 @@ async test "sniff sees a preface split across reads and returns it" {
   )
   let (is_h2, bytes) = got
   assert_true(is_h2)
+  // All 24 preface bytes, so the HTTP/2 state machine can start.
+  assert_eq(bytes, b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
+}
+
+///|
+async test "a mismatch after the request-line prefix is HTTP/1.x" {
+  // The first 14 bytes look like h2, the 15th does not. The sniffer must
+  // decide HTTP/1.x and hand every byte back, not start the h2 driver on a
+  // half preface.
+  let got = sniff_h2(
+    (Chunked::{ data: b"PRI * HTTP/2.0Xrest", pos: 0, chunk: 64, } : &Transport),
+  )
+  let (is_h2, bytes) = got
+  assert_false(is_h2)
+  // Every byte read is handed back, so HTTP/1.x parsing loses nothing.
+  assert_eq(bytes, b"PRI * HTTP/2.0Xrest")
+}
+
+///|
+async test "a peer that closes mid-preface is not h2" {
+  let got = sniff_h2(
+    (Chunked::{ data: b"PRI * HTTP/2.0", pos: 0, chunk: 64, } : &Transport),
+  )
+  let (is_h2, bytes) = got
+  assert_false(is_h2)
   assert_eq(bytes, b"PRI * HTTP/2.0")
 }
 
