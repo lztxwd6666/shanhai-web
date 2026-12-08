@@ -25,6 +25,12 @@ pub fn Lru::new(capacity~ : Int32 = 1024) -> Lru {
 }
 
 ///|
+/// Wall-clock seconds since the epoch.
+fn now_seconds() -> Int64 {
+  @util.now_millis() / 1000L
+}
+
+///|
 fn Lru::tick(self : Lru) -> Int64 {
   self.clock = self.clock + 1L
   self.clock
@@ -35,7 +41,7 @@ pub impl Cache for Lru with fn get(self, key) {
   match self.entries.get(key) {
     None => None
     Some(entry) =>
-      if entry.expires_at != 0L && entry.expires_at <= self.clock {
+      if entry.expires_at != 0L && entry.expires_at <= now_seconds() {
         self.entries.remove(key)
         None
       } else {
@@ -47,10 +53,12 @@ pub impl Cache for Lru with fn get(self, key) {
 
 ///|
 pub impl Cache for Lru with fn set(self, key, value, ttl_s~) {
-  // The clock is a logical tick, not seconds; a TTL is translated by the caller
-  // into a tick budget, so `ttl_s` here means "ticks to live" scaled by the
-  // configured tick. The common case passes 0 (no expiry).
-  let expires_at = if ttl_s <= 0L { 0L } else { self.clock + ttl_s }
+  // The `Cache` contract says `ttl_s` is seconds. Expiry is compared against
+  // wall-clock seconds; the logical `clock` is only the LRU ordering. The old
+  // code added `ttl_s` to the tick counter, so a "3600 second" session lived
+  // 3600 cache operations — minutes under load, or forever on an idle server —
+  // while the Redis backend honoured real seconds.
+  let expires_at = if ttl_s <= 0L { 0L } else { now_seconds() + ttl_s }
   let now = self.tick()
   match self.entries.get(key) {
     Some(entry) => {
@@ -123,4 +131,24 @@ async test "get_or_load caches the result" {
   assert_eq(first, b"computed")
   assert_eq(second, b"computed")
   assert_eq(calls.val, 1)
+}
+
+///|
+/// `ttl_s` is seconds, not cache operations.
+///
+/// The old expiry used the logical LRU clock, so a 3600-second entry expired
+/// after 3600 `get` calls. 10,000 accesses must not consume a one-hour TTL.
+async test "ttl is wall-clock seconds, not operations" {
+  let c = Lru::new(capacity=4)
+  Cache::set(c, "k", b"v", ttl_s=3600L) catch {
+    _ => fail("set")
+  }
+  for _ in 0..<10000 {
+    ignore(Cache::get(c, "k") catch { _ => None })
+  }
+  let alive = Cache::get(c, "k") catch { _ => None }
+  match alive {
+    Some(v) => assert_eq(v, b"v")
+    None => fail("entry expired after operations, not seconds")
+  }
 }

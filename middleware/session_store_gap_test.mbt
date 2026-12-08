@@ -25,7 +25,7 @@ async test "a client-supplied id is rotated when the session is written" {
   let cache = @cache.Lru::new(capacity=8)
   let layer = session_store(cache)
   let planted = "attacker-chosen-id-0123456789abcdef"
-  @cache.Cache::set(cache, planted, b"old", ttl_s=60L) catch {
+  @cache.Cache::set(cache, "shanhai:sid:" + planted, b"old", ttl_s=60L) catch {
     _ => fail("seed")
   }
   let req = store_req("shanhai.sid=" + planted)
@@ -38,7 +38,7 @@ async test "a client-supplied id is rotated when the session is written" {
   assert_eq(res.cookies().length(), 1)
   let set_cookie = res.cookies()[0]
   assert_false(set_cookie.contains(planted), msg=set_cookie)
-  assert_eq(@cache.Cache::get(cache, planted), None)
+  assert_eq(@cache.Cache::get(cache, "shanhai:sid:" + planted), None)
 }
 
 ///|
@@ -63,7 +63,8 @@ async test "a well-formed returning id still loads its session" {
   let cache = @cache.Lru::new(capacity=8)
   let layer = session_store(cache)
   let sid = "0123456789abcdef0123456789abcdef"
-  @cache.Cache::set(cache, sid, b"user=ada", ttl_s=60L) catch {
+  // Session keys are namespaced so a client id cannot collide with app data.
+  @cache.Cache::set(cache, "shanhai:sid:" + sid, b"user=ada", ttl_s=60L) catch {
     _ => fail("seed")
   }
   let req = store_req("shanhai.sid=" + sid)

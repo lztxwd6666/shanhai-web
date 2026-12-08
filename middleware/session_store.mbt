@@ -23,6 +23,15 @@ pub fn SessionStoreConfig::default() -> SessionStoreConfig {
 }
 
 ///|
+/// The cache key for a session id.
+///
+/// Namespacing keeps a client-chosen id from colliding with an application
+/// cache entry in a store both share.
+fn store_key(sid : StringView) -> String {
+  "shanhai:sid:" + sid.to_owned()
+}
+
+///|
 /// The store middleware.
 ///
 /// It reads the id from the cookie, resolves the payload from the cache into
@@ -46,7 +55,7 @@ pub fn[C : @cache.Cache] session_store(
     }
     // Load the session, if any, so a handler can read it before writing.
     if id is Some(sid) {
-      let loaded = cache.get(sid) catch { _ => None }
+      let loaded = cache.get(store_key(sid)) catch { _ => None }
       if loaded is Some(bytes) {
         req.extensions().set(SESSION_KEY, @utf8.decode_lossy(bytes))
       }
@@ -67,13 +76,13 @@ pub fn[C : @cache.Cache] session_store(
     match id {
       Some(previous) =>
         if previous != fresh {
-          cache.delete(previous) catch {
+          cache.delete(store_key(previous)) catch {
             _ => ()
           }
         }
       None => ()
     }
-    cache.set(fresh, @utf8.encode(value), ttl_s=config.ttl_s) catch {
+    cache.set(store_key(fresh), @utf8.encode(value), ttl_s=config.ttl_s) catch {
       _ => return response
     }
     response.set_cookie(
@@ -135,17 +144,14 @@ async test "a first write issues a session id" {
 async test "a returning client reads its session" {
   let cache = @cache.Lru::new(capacity=8)
   let layer = session_store(cache)
-  // Seed the store as if the first request had written it.
-  @cache.Cache::set(
-    cache,
-    "0123456789abcdef0123456789abcdef",
-    b"user=ada",
-    ttl_s=60L,
-  ) catch {
+  // Seed the store as if the first request had written it. The id has the
+  // shape `random_token(32)` produces, and the key is namespaced.
+  let sid = "0123456789abcdef0123456789abcdef"
+  @cache.Cache::set(cache, store_key(sid), b"user=ada", ttl_s=60L) catch {
     _ => fail("seed")
   }
   let h = @http.Headers::new()
-  h.add("Cookie", "shanhai.sid=0123456789abcdef0123456789abcdef")
+  h.add("Cookie", "shanhai.sid=\{sid}")
   let req = @web.Request::new(
     @http.Request::new(
       verb=@http.Get,
@@ -162,4 +168,40 @@ async test "a returning client reads its session" {
   })
   let res = (layer.func)(req, next)
   assert_eq(@utf8.decode_lossy(res.inner().body().bytes_of()), "user=ada")
+}
+
+///|
+/// A client-chosen id with no session is not adopted (session fixation).
+async test "an unknown client id is replaced, not adopted" {
+  let cache = @cache.Lru::new(capacity=8)
+  let layer = session_store(cache)
+  let attacker_id = "ffffffffffffffffffffffffffffffff"
+  let h = @http.Headers::new()
+  h.add("Cookie", "shanhai.sid=\{attacker_id}")
+  let req = @web.Request::new(
+    @http.Request::new(
+      verb=@http.Get,
+      target="/",
+      version=@http.Http11,
+      headers=h,
+      body=b"",
+    ),
+    [],
+  )
+  let next = @web.Service::new("ok", r => {
+    r.extensions().set("session-new", "user=victim")
+    @web.Response::text("ok")
+  })
+  let res = (layer.func)(req, next)
+  // The response must carry a freshly minted cookie, not the planted id.
+  let cookie = match res.cookies() {
+    [c] => c
+    _ => fail("expected exactly one Set-Cookie")
+  }
+  assert_false(cookie.contains("=\{attacker_id}"), msg=cookie)
+  // And nothing may be stored under the planted id.
+  let planted = @cache.Cache::get(cache, store_key(attacker_id)) catch {
+    _ => None
+  }
+  assert_eq(planted, None)
 }
