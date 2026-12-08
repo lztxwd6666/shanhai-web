@@ -265,8 +265,11 @@ pub fn App::try_route(
 /// Patterns that failed to compile, reported by `check()`.
 ///
 /// Empty for an app built only with `route` (which raises at registration).
+/// Returns a copy: an `Array` is mutable and shared by reference, so handing
+/// out the internal one would let a caller erase a registration error before
+/// the server's startup check sees it.
 pub fn App::invalid_patterns(self : App) -> Array[String] {
-  self.invalid
+  self.invalid.copy()
 }
 
 ///|
@@ -534,25 +537,23 @@ fn decode_param(s : String) -> String? {
 /// build a filesystem path, a log line, or a header) would otherwise receive a
 /// value the router can never have matched literally. A `CatchAll` is allowed
 /// separators by definition; controls are still rejected.
+///
+/// Walks the segments and the captures side by side instead of materializing
+/// the capturing segments: this runs on every dynamic match.
 fn captures_are_valid(route : Route, params : Array[(String, String)]) -> Bool {
   let segments = route.pattern.segments()
-  // Count the capturing segments: static ones produce no parameter.
-  let capturing = []
+  let mut captured = 0
   for segment in segments {
-    match segment {
-      @router.Segment::Static(_) => ()
-      _ => capturing.push(segment)
-    }
-  }
-  if capturing.length() != params.length() {
-    return false
-  }
-  for i in 0..<capturing.length() {
-    let (_, value) = params[i]
-    let allows_separator = match capturing[i] {
+    let allows_separator = match segment {
+      @router.Segment::Static(_) => continue
       @router.Segment::CatchAll(_) => true
-      _ => false
+      @router.Segment::Dynamic(_) => false
     }
+    if captured >= params.length() {
+      return false
+    }
+    let (_, value) = params[captured]
+    captured = captured + 1
     for byte in @utf8.encode(value) {
       if byte < 0x20 || byte == 0x7F {
         return false
@@ -562,7 +563,7 @@ fn captures_are_valid(route : Route, params : Array[(String, String)]) -> Bool {
       }
     }
   }
-  true
+  captured == params.length()
 }
 
 ///|
