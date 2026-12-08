@@ -577,7 +577,11 @@ fn value_of(type_oid : Int32, cell : String?) -> @db.Value {
           }
         20 | 21 | 23 => int_value(text) // int8, int2, int4
         700 | 701 => double_value(text) // float4, float8
-        17 => @db.Blob(@utf8.encode(text)) // bytea in text form
+        17 =>
+          match decode_bytea(text) {
+            Some(bytes) => @db.Blob(bytes)
+            None => @db.Text(text)
+          } // bytea in text form
         _ => @db.Text(text)
       }
   }
@@ -621,5 +625,57 @@ fn int_value(text : String) -> @db.Value {
 fn double_value(text : String) -> @db.Value {
   @db.Real(@string.parse_double(text)) catch {
     _ => @db.Text(text)
+  }
+}
+
+///|
+/// Hex value of one ASCII digit, or `None`.
+fn hex_digit(c : Byte) -> Int32? {
+  if c >= b'0' && c <= b'9' {
+    Some((c - b'0').to_int())
+  } else if c >= b'a' && c <= b'f' {
+    Some((c - b'a').to_int() + 10)
+  } else if c >= b'A' && c <= b'F' {
+    Some((c - b'A').to_int() + 10)
+  } else {
+    None
+  }
+}
+
+///|
+/// Decode PostgreSQL's text representation of `bytea`.
+///
+/// The default `bytea_output` is hex (`\xDEADBEEF`); the older escape format
+/// is not guessed at, so an unexpected form stays text for the caller.
+fn decode_bytea(text : String) -> Bytes? {
+  let bytes = @utf8.encode(text)
+  if bytes.length() < 2 || bytes[0] != b'\\' || bytes[1] != b'x' {
+    return None
+  }
+  let out = @buffer.Buffer()
+  let mut i = 2
+  while i + 1 < bytes.length() {
+    let hi = match hex_digit(bytes[i]) {
+      Some(v) => v
+      None => return None
+    }
+    let lo = match hex_digit(bytes[i + 1]) {
+      Some(v) => v
+      None => return None
+    }
+    out.write_byte(((hi << 4) | lo).to_byte())
+    i = i + 2
+  }
+  if i != bytes.length() {
+    return None
+  }
+  Some(out.to_bytes())
+}
+
+///|
+test "bytea hex text decodes to bytes" {
+  match decode_bytea("\\x0041ff") {
+    Some(bytes) => assert_eq(bytes, b"\x00\x41\xff")
+    None => fail("decode")
   }
 }

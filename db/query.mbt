@@ -144,6 +144,9 @@ fn Render::condition(
   match condition.op {
     "IS NULL" | "IS NOT NULL" => ()
     "IN" => {
+      if condition.values.length() == 0 {
+        raise DbError::Invalid("IN requires at least one value")
+      }
       self.write(" (")
       for i in 0..<condition.values.length() {
         if i > 0 {
@@ -349,6 +352,13 @@ pub fn Select::to_sql(
   self : Select,
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
+  match (self.limit_n, self.offset_n) {
+    (None, Some(_)) =>
+      // SQLite and MySQL reject OFFSET without LIMIT; require the caller to
+      // state a bound rather than emit a statement that fails at the server.
+      raise DbError::Invalid("OFFSET requires LIMIT")
+    _ => ()
+  }
   let r = Render::new(style)
   check_identifier(self.table)
   r.write("SELECT ")
