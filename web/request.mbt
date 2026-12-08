@@ -11,6 +11,25 @@ pub struct Request {
   /// A streamed body, when the server chose not to buffer it. `None` means the
   /// bytes are already in `inner.body()`.
   payload : Payload?
+  /// The path in canonical form, computed once from `inner.path()`.
+  ///
+  /// Routing, guards, middleware, and `path()` all read this value, so two
+  /// percent-encoded spellings of one resource cannot select different routes.
+  /// `None` marks a target that cannot be canonicalized (a malformed escape, a
+  /// dot segment); it is a client error, not a 404.
+  canonical_path : CanonicalPath
+}
+
+///|
+/// The result of canonicalizing a request target.
+///
+/// The constructors are not named `Ok`/`Bad` because `Ok` would shadow
+/// `Result::Ok` for every module that imports `web`.
+pub(all) enum CanonicalPath {
+  /// A canonical path, ready to match.
+  Canonical(String)
+  /// The target is malformed and must be answered with 400.
+  Malformed
 }
 
 ///|
@@ -19,7 +38,13 @@ pub fn Request::new(
   inner : @http.Request,
   params : Array[(String, String)],
 ) -> Request {
-  { inner, params, extensions: @util.Extensions::new(), payload: None, }
+  {
+    inner,
+    params,
+    extensions: @util.Extensions::new(),
+    payload: None,
+    canonical_path: canonicalize_path(inner.path()),
+  }
 }
 
 ///|
@@ -52,9 +77,22 @@ pub fn Request::inner(self : Request) -> @http.Request {
 }
 
 ///|
-/// The request path (no query).
+/// The request path in canonical form (no query).
+///
+/// This is what routing, guards, and middleware see. For a malformed target it
+/// is the raw path, so a logger that runs before routing still prints
+/// something; the router answers 400 from `canonical_path_result`.
 pub fn Request::path(self : Request) -> String {
-  self.inner.path()
+  match self.canonical_path {
+    Canonical(path) => path
+    Malformed => self.inner.path()
+  }
+}
+
+///|
+/// The canonicalization outcome, for the router.
+pub fn Request::canonical_path_result(self : Request) -> CanonicalPath {
+  self.canonical_path
 }
 
 ///|
@@ -140,6 +178,154 @@ pub fn Request::body(self : Request) -> Bytes {
 /// Request-scoped extensions (middleware data).
 pub fn Request::extensions(self : Request) -> @util.Extensions {
   self.extensions
+}
+
+///|
+/// Canonicalize a request path (RFC 3986 §6.2.2).
+///
+/// Every segment is decoded exactly once, and only the unreserved characters
+/// are decoded: `ALPHA / DIGIT / "-" / "." / "_" / "~"`. A reserved character
+/// keeps its escape (`%2F` stays `%2F`, distinct from a `/` separator), and the
+/// remaining escapes are uppercased. Raw non-ASCII UTF-8 is encoded, so the raw
+/// and percent-encoded spellings of one path collapse to the same value.
+///
+/// Returns `Bad` for input that names no single resource: malformed escapes,
+/// invalid UTF-8, dot segments (`..` and its escaped spellings), and NUL or
+/// control characters. Those are client errors (400), not misses.
+pub fn canonicalize_path(path : String) -> CanonicalPath {
+  if path.length() == 0 || !path.has_prefix("/") {
+    return Malformed
+  }
+  // Fast path: ASCII with no escapes is already canonical.
+  let mut plain = true
+  for byte in @utf8.encode(path) {
+    if byte >= 0x80 || byte == 0x25 || byte < 0x20 || byte == 0x7F {
+      plain = false
+      break
+    }
+  }
+  if plain {
+    return if has_dot_segment(path) { Malformed } else { Canonical(path) }
+  }
+  let out = @buffer.Buffer()
+  out.write_byte(b'/')
+  let bytes = @utf8.encode(path)
+  let mut i = 1
+  let segment = @buffer.Buffer()
+  let finish_segment = fn() -> Bool {
+    let text = decode_segment(segment.to_bytes()) catch { _ => return false }
+    segment.reset()
+    // A dot segment would silently re-point the path at another resource.
+    if text == ".." || text == "." {
+      return false
+    }
+    if out.length() > 1 {
+      out.write_byte(b'/')
+    }
+    out.write_string_utf8(encode_unreserved(text))
+    true
+  }
+  while i <= bytes.length() {
+    if i == bytes.length() || bytes[i] == b'/' {
+      if !finish_segment() {
+        return Malformed
+      }
+    } else {
+      segment.write_byte(bytes[i])
+    }
+    i = i + 1
+  }
+  Canonical(@utf8.decode(out.to_bytes()) catch { _ => "" })
+}
+
+///|
+/// Whether any segment of an already-plain path is `.` or `..`.
+fn has_dot_segment(path : String) -> Bool {
+  for segment in path[1:].split("/") {
+    if segment == "." || segment == ".." {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Decode one raw segment: `%XX` once, then validate UTF-8.
+///
+/// Raises for a malformed escape, invalid UTF-8, a dot segment (checked by the
+/// caller after decoding so `%2e%2e` is caught), or a NUL/control character.
+fn decode_segment(raw : Bytes) -> String raise {
+  let out = @buffer.Buffer()
+  let mut i = 0
+  let n = raw.length()
+  while i < n {
+    let byte = raw[i]
+    if byte == b'%' {
+      if i + 2 >= n {
+        raise HttpError::BadRequest("malformed percent escape")
+      }
+      let hi = hex_digit(raw[i + 1])
+      let lo = hex_digit(raw[i + 2])
+      let (hi, lo) = match (hi, lo) {
+        (Some(hi), Some(lo)) => (hi, lo)
+        _ => raise HttpError::BadRequest("malformed percent escape")
+      }
+      out.write_byte((hi * 16 + lo).to_byte())
+      i = i + 3
+    } else {
+      out.write_byte(byte)
+      i = i + 1
+    }
+  }
+  let bytes = out.to_bytes()
+  let text = @utf8.decode(bytes) catch {
+    _ => raise HttpError::BadRequest("invalid UTF-8 in path")
+  }
+  // A control character after decoding is header/log/filesystem injection.
+  for byte in bytes {
+    if byte < 0x20 || byte == 0x7F {
+      raise HttpError::BadRequest("control character in path")
+    }
+  }
+  text
+}
+
+///|
+/// Re-encode a decoded segment, keeping only the unreserved characters as
+/// themselves (RFC 3986 §2.3).
+fn encode_unreserved(text : String) -> String {
+  let out = @buffer.Buffer()
+  let digits = "0123456789ABCDEF"
+  for byte in @utf8.encode(text) {
+    let b = byte.to_int()
+    let keep = (b >= 'a' && b <= 'z') ||
+      (b >= 'A' && b <= 'Z') ||
+      (b >= '0' && b <= '9') ||
+      b == '-' ||
+      b == '.' ||
+      b == '_' ||
+      b == '~'
+    if keep {
+      out.write_byte(byte)
+    } else {
+      out.write_byte(b'%')
+      out.write_byte(digits[b / 16].to_byte())
+      out.write_byte(digits[b % 16].to_byte())
+    }
+  }
+  @utf8.decode(out.to_bytes()) catch {
+    _ => ""
+  }
+}
+
+///|
+fn hex_digit(byte : Byte) -> Int32? {
+  match byte {
+    b'0'..<=b'9' => Some((byte - b'0').to_int())
+    b'a'..<=b'f' => Some((byte - b'a').to_int() + 10)
+    b'A'..<=b'F' => Some((byte - b'A').to_int() + 10)
+    _ => None
+  }
 }
 
 ///|

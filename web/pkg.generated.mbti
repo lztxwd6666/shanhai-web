@@ -11,6 +11,8 @@ import {
 }
 
 // Values
+pub fn canonicalize_path(String) -> CanonicalPath
+
 pub fn evaluate(Combinator, Array[&Guard], Request) -> Bool
 
 pub fn[T : Extractor] extract(Request) -> T raise
@@ -40,7 +42,7 @@ pub struct App {
   layers : Array[Layer]
   fallback : Service?
   invalid : Array[String]
-  static_index : Map[(Int32, String), Array[Route]]
+  static_paths : Map[String, Array[Route]]
   dynamic_index : Map[Int32, Array[Route]]
 }
 pub fn App::check(Self) -> Unit raise
@@ -73,6 +75,11 @@ pub fn BufferSink::bytes(Self) -> Bytes
 pub fn BufferSink::is_ended(Self) -> Bool
 pub fn BufferSink::new() -> Self
 pub impl BodySink for BufferSink
+
+pub(all) enum CanonicalPath {
+  Canonical(String)
+  Malformed
+}
 
 pub(all) enum Combinator {
   Any
@@ -133,9 +140,11 @@ pub struct Request {
   params : Array[(String, String)]
   extensions : @util.Extensions
   payload : Payload?
+  canonical_path : CanonicalPath
 }
 pub fn Request::body(Self) -> Bytes
 pub fn Request::body_stream(Self) -> Payload?
+pub fn Request::canonical_path_result(Self) -> CanonicalPath
 pub fn Request::extensions(Self) -> @util.Extensions
 pub fn Request::form(Self) -> @http.Form raise
 pub fn Request::header(Self, StringView) -> String?
@@ -162,6 +171,7 @@ pub(all) enum Resolved {
   Found(Service, Array[(String, String)])
   MethodNotAllowed(Array[String])
   NotFound
+  BadRequest
 }
 pub fn Resolved::body_limit(Self) -> Int64?
 pub fn Resolved::is_streaming(Self) -> Bool

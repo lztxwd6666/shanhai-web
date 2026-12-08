@@ -121,7 +121,7 @@ fn App::reindex(self : App) -> App {
       bucket.push(route)
       dynamic_all[verb_key(route.verb)] = bucket
     } else {
-      let path = route.pattern.source()
+      let path = route.pattern.canonical_source()
       let bucket = match static_paths.get(path) {
         Some(b) => b
         None => []
@@ -379,7 +379,10 @@ pub fn App::fallback(self : App, service : Service) -> App {
 /// `/users/{id}`. A path that matches one or more routes but none for the
 /// request's method yields 405 with an `Allow` header.
 pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved {
-  let path = req.path()
+  let path = match req.canonical_path_result() {
+    Canonical(path) => path
+    Malformed => return Resolved::BadRequest
+  }
   let key = verb_key(verb)
   // Count the path's segments once. A pattern without a catch-all can only
   // match one shape, so every candidate with a different count is rejected in
@@ -400,10 +403,10 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
       // equality is what decides.
       continue
     }
-    match route.pattern.match_path(path, decode=decode_param) {
-      Some(params) if route.accepts(req) =>
-        return Resolved::Found(route.service, params)
-      _ => ()
+    // The bucket is keyed by the canonical spelling, so the pattern necessarily
+    // matches; only captures (none, for a static route) and guards remain.
+    if route.accepts(req) {
+      return Resolved::Found(route.service, [])
     }
   }
   // Dynamic routes for this verb, pre-ranked by longest static prefix.
@@ -419,7 +422,14 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
         }
         match route.pattern.match_path(path, decode=decode_param) {
           Some(params) if route.accepts(req) =>
-            return Resolved::Found(route.service, params)
+            if captures_are_valid(route, params) {
+              return Resolved::Found(route.service, params)
+            } else {
+              // A capture that decodes to a separator or control character is
+              // not a route miss: the target named no single segment. Answering
+              // 404 would silently hide a malformed (or hostile) target.
+              return Resolved::BadRequest
+            }
           _ => ()
         }
       }
@@ -444,7 +454,7 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
       }
     None => ()
   }
-  for key_index in 0..=9 {
+  for key_index in 0..<=9 {
     match self.dynamic_index.get(key_index) {
       Some(bucket) =>
         for route in bucket {
@@ -517,11 +527,53 @@ fn decode_param(s : String) -> String? {
 }
 
 ///|
+/// Validate captures against what a single segment may name.
+///
+/// A `Dynamic` capture is one segment, so its decoded value must not contain a
+/// path separator or a NUL/control character: a handler that trusts it (to
+/// build a filesystem path, a log line, or a header) would otherwise receive a
+/// value the router can never have matched literally. A `CatchAll` is allowed
+/// separators by definition; controls are still rejected.
+fn captures_are_valid(route : Route, params : Array[(String, String)]) -> Bool {
+  let segments = route.pattern.segments()
+  // Count the capturing segments: static ones produce no parameter.
+  let capturing = []
+  for segment in segments {
+    match segment {
+      @router.Segment::Static(_) => ()
+      _ => capturing.push(segment)
+    }
+  }
+  if capturing.length() != params.length() {
+    return false
+  }
+  for i in 0..<capturing.length() {
+    let (_, value) = params[i]
+    let allows_separator = match capturing[i] {
+      @router.Segment::CatchAll(_) => true
+      _ => false
+    }
+    for byte in @utf8.encode(value) {
+      if byte < 0x20 || byte == 0x7F {
+        return false
+      }
+      if !allows_separator && (byte == b'/' || byte == b'\\') {
+        return false
+      }
+    }
+  }
+  true
+}
+
+///|
 /// The outcome of route resolution.
 pub(all) enum Resolved {
   Found(Service, Array[(String, String)])
   MethodNotAllowed(Array[String])
   NotFound
+  /// The request target could not be canonicalized (malformed escape, invalid
+  /// UTF-8, dot segment, or control character). A client error, not a miss.
+  BadRequest
 }
 
 ///|
@@ -600,6 +652,15 @@ pub async fn App::handle_resolved(
       }
       run_layer(self.layers, 0, terminal, req)
     }
+    Resolved::BadRequest => {
+      // Same reasoning as 404: a malformed target is a real request the
+      // middleware stack should see, and the answer is a plain 400 rather than
+      // a body that repeats the bad input back.
+      let terminal = Service::new("bad-request", _ => {
+        Response::text("bad request").status(400)
+      })
+      run_layer(self.layers, 0, terminal, req)
+    }
   }
 }
 
@@ -614,6 +675,9 @@ pub fn App::lookup(self : App, req : Request) -> Resolved {
   match req.verb() {
     @http.Method::Head =>
       match self.resolve(req, @http.Method::Head) {
+        // A malformed target is malformed for every method: do not retry it as
+        // GET, which would only re-canonicalize the same bad input.
+        Resolved::BadRequest => Resolved::BadRequest
         Resolved::NotFound | Resolved::MethodNotAllowed(_) =>
           self.resolve(req, @http.Method::Get)
         found => found
