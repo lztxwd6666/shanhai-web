@@ -41,6 +41,27 @@ each pinned by a byte-level test.
 - **SSE.** `data:` splits on CRLF/LF/CR and single-line fields fold embedded
   line breaks, so a value cannot inject a field (WHATWG event-stream).
 
+### Fixed — security and static files
+
+- **Static files.** A symbolic link inside the serving root that resolved
+  outside it was followed; containment is now checked on the resolved path
+  (`@fs.realpath`) for the file and for index candidates. Conditional requests
+  follow RFC 9110 §13 (If-Match / If-Unmodified-Since, If-None-Match as a list
+  with weak comparison and `*`, If-Modified-Since only when If-None-Match is
+  absent), a 304 carries its validators, and `If-Range` gates Range.
+- **Compression.** 206 responses, `Cache-Control: no-transform`, and bodyless
+  statuses are no longer compressed, and a carried `Content-Length` is replaced
+  rather than duplicated.
+- **WebSocket.** `recv` keeps frames that arrived in the same read as the
+  message it returns, so coalesced messages are not lost (RFC 6455 §5).
+- **Sessions.** The signed cookie is now `issue.expiry.payload.signature` with
+  HMAC-SHA256; a verifier rejects an expired cookie, a future issue time, and
+  the legacy SHA-1 format (a deliberate breaking change). The server-side store
+  rotates the id on every write and ignores client ids that are not 32–128
+  URL-safe characters, closing session fixation.
+- **CORS.** With `credentials = true`, the `["*"]` wildcard grants nothing
+  instead of reflecting an arbitrary Origin; explicit origins are required.
+
 ## 1.0.0 — 2026-12-08
 
 The first stable release. It carries the HTTP/1.1 core and framework layer (the
