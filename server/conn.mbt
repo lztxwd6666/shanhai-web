@@ -316,7 +316,10 @@ pub async fn Connection::read_chunked(
   let raw_cap = limit * 8L + 65536L
   for ;; {
     guard self.available().length().to_int64() <= raw_cap else {
-      raise @http.BodyError::TooLarge(limit=raw_cap, got=self.available().length().to_int64())
+      raise @http.BodyError::TooLarge(
+        limit=raw_cap,
+        got=self.available().length().to_int64(),
+      )
     }
     // The remaining allowance shrinks as chunks are accepted, so the total
     // decoded size cannot exceed the caller's cap across independent chunks.

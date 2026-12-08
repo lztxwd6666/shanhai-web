@@ -518,7 +518,12 @@ test "an unterminated trailer section is rejected" {
     BodyError::BadChunkSize(_) => Err(())
     _ => fail("wrong error")
   }
-  assert_true(match r { Err(_) => true; Ok(_) => false })
+  assert_true(
+    match r {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
 }
 
 ///|
@@ -551,5 +556,10 @@ test "an unterminated chunk size line is rejected" {
     BodyError::BadChunkSize(_) => Err(())
     _ => fail("wrong error")
   }
-  assert_true(match r { Err(_) => true; Ok(_) => false })
+  assert_true(
+    match r {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
 }
