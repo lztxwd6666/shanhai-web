@@ -56,6 +56,13 @@ pub(all) suberror PgError {
   Protocol(String)
 }
 
+#derive(@debug.Debug)
+pub(all) suberror PoolError {
+  Open(PgError)
+  Exhausted
+  Closed
+}
+
 // Types and methods
 pub struct Conn {
   socket : @socket.Tcp
@@ -98,6 +105,27 @@ pub(all) enum Parsed {
   Message(Message, Int32)
   Incomplete
 }
+
+pub struct Pool {
+  host : String
+  port : UInt16
+  user : String
+  password : String
+  database : String
+  statement_timeout_ms : Int32
+  max_size : Int32
+  idle : Array[Conn]
+  mut live : Int32
+  mut closed : Bool
+}
+pub async fn Pool::acquire(Self) -> Conn raise PoolError
+pub fn Pool::close(Self) -> Unit
+pub fn Pool::idle_count(Self) -> Int32
+pub fn Pool::is_closed(Self) -> Bool
+pub fn Pool::live_count(Self) -> Int32
+pub fn Pool::new(host? : String, port? : UInt16, user~ : String, password~ : String, database~ : String, statement_timeout_ms? : Int32, max_size? : Int32) -> Self
+pub fn Pool::release(Self, Conn) -> Unit
+pub async fn[T] Pool::run(Self, async (Conn) -> T) -> T
 
 pub(all) struct ScramFinish {
   message : String
