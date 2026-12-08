@@ -101,19 +101,31 @@ pub async fn Conn::recv(self : Conn) -> Message? {
             }
             Pong => ()
             Close => {
-              let reply : Frame = {
-                fin: true,
-                rsv1: false,
-                rsv2: false,
-                rsv3: false,
-                opcode: Close,
-                payload: frame.payload,
+              // RFC 6455 §7.1.6: a close payload is a 2-byte code plus an
+              // optional UTF-8 reason. An empty payload is legal; one byte is
+              // not. A reserved code (1005/1006/1015) must never be echoed, and
+              // an invalid reason makes the frame a protocol error.
+              match close_status(frame.payload) {
+                CloseVerdict::Echo(payload) => {
+                  let reply : Frame = {
+                    fin: true,
+                    rsv1: false,
+                    rsv2: false,
+                    rsv3: false,
+                    opcode: Close,
+                    payload,
+                  }
+                  (self.write)(encode(reply)) catch {
+                    _ => ()
+                  }
+                  self.closed = true
+                  return None
+                }
+                CloseVerdict::Bad => {
+                  self.fail(1002)
+                  return None
+                }
               }
-              (self.write)(encode(reply)) catch {
-                _ => ()
-              }
-              self.closed = true
-              return None
             }
             Text | Binary => {
               // RSV1 marks a compressed message, and per RFC 7692 it may only
@@ -167,21 +179,159 @@ pub async fn Conn::recv(self : Conn) -> Message? {
 ///|
 /// Assemble the final payload of a message, decompressing it when it arrived
 /// compressed.
-fn Conn::finish_message(
+///
+/// A Text message is validated as UTF-8 here, after assembly and decompression:
+/// a fragmented message can only be checked once every fragment is present, and
+/// the spec requires the connection to fail with 1007 rather than deliver
+/// invalid text (RFC 6455 §5.6). Binary messages are not validated.
+async fn Conn::finish_message(
   self : Conn,
   opcode : Opcode,
   payload : Bytes,
 ) -> Message raise {
   let compressed = self.fragment_compressed
   self.fragment_compressed = false
-  if compressed {
-    let restored = decompress_message(payload, max_out=self.max_message)
-    match restored {
-      Some(bytes) => return { opcode, payload: bytes, compressed: true, }
-      None => raise Failure("compressed message did not decompress")
+  let payload = if compressed {
+    match decompress_message(payload, max_out=self.max_message) {
+      Some(bytes) => bytes
+      None => {
+        self.fail(1007)
+        raise Failure("compressed message did not decompress")
+      }
     }
+  } else {
+    payload
   }
-  { opcode, payload, compressed: false, }
+  if opcode is Text && !is_valid_utf8(payload) {
+    self.fail(1007)
+    raise Failure("text message is not valid UTF-8")
+  }
+  { opcode, payload, compressed, }
+}
+
+///|
+/// Send a Close frame with `code` and mark the connection closed.
+///
+/// Used when the peer's input is a protocol error: the close code tells the peer
+/// which rule it broke, which is what the spec requires instead of a silent
+/// disconnect.
+async fn Conn::fail(self : Conn, code : Int32) -> Unit {
+  if self.closed {
+    return
+  }
+  self.closed = true
+  let frame : Frame = {
+    fin: true,
+    rsv1: false,
+    rsv2: false,
+    rsv3: false,
+    opcode: Close,
+    payload: close_payload(code),
+  }
+  (self.write)(encode(frame)) catch {
+    _ => ()
+  }
+}
+
+///|
+/// A 2-byte big-endian close payload.
+fn close_payload(code : Int32) -> Bytes {
+  let out : FixedArray[Byte] = FixedArray::make(2, b'\x00')
+  out[0] = ((code >> 8) & 0xFF).to_byte()
+  out[1] = (code & 0xFF).to_byte()
+  Bytes::from_array(out)
+}
+
+///|
+/// The verdict on a received Close payload.
+priv enum CloseVerdict {
+  /// Echo this payload back.
+  Echo(Bytes)
+  /// Answer with 1002 (protocol error) and close.
+  Bad
+}
+
+///|
+/// Validate a received Close payload (RFC 6455 §5.5.1, §7.1.6).
+///
+/// An empty payload is fine. A 1-byte payload is malformed. A 2-byte code must be
+/// one an endpoint may send: 1005, 1006, and 1015 are reserved for local use and
+/// are never legal on the wire, and the application range is 3000–4999. A reason
+/// after the code must be valid UTF-8.
+fn close_status(payload : Bytes) -> CloseVerdict {
+  if payload.length() == 0 {
+    return CloseVerdict::Echo(payload)
+  }
+  if payload.length() == 1 {
+    return CloseVerdict::Bad
+  }
+  let code = (payload[0].to_uint().reinterpret_as_int() << 8) |
+    payload[1].to_uint().reinterpret_as_int()
+  let code_ok = match code {
+    1000..=1003 | 1007..=1014 => true
+    3000..=4999 => true
+    _ => false
+  }
+  if !code_ok {
+    return CloseVerdict::Bad
+  }
+  if !is_valid_utf8(payload[2:]) {
+    return CloseVerdict::Bad
+  }
+  CloseVerdict::Echo(payload)
+}
+
+///|
+/// Whether `bytes` is well-formed UTF-8 (RFC 3629).
+///
+/// Written here rather than reusing a decoder so a rejection cannot be confused
+/// with a replacement-character decode: overlong forms, surrogates, and
+/// truncated sequences must all fail, not become U+FFFD.
+fn is_valid_utf8(bytes : BytesView) -> Bool {
+  let mut i = 0
+  let n = bytes.length()
+  while i < n {
+    let b0 = bytes[i].to_uint().reinterpret_as_int()
+    if b0 < 0x80 {
+      i = i + 1
+      continue
+    }
+    let (need, min) = if b0 >= 0xC2 && b0 <= 0xDF {
+      (1, 0x80)
+    } else if b0 >= 0xE0 && b0 <= 0xEF {
+      (2, 0x800)
+    } else if b0 >= 0xF0 && b0 <= 0xF4 {
+      (3, 0x10000)
+    } else {
+      // 0x80–0xC1 are continuation bytes or overlong leads; 0xF5+ is out of
+      // range for Unicode scalar values.
+      return false
+    }
+    if i + need >= n {
+      return false
+    }
+    let mut cp = b0 & (0x3F >> need)
+    let mut j = 1
+    while j <= need {
+      let b = bytes[i + j].to_uint().reinterpret_as_int()
+      if b < 0x80 || b > 0xBF {
+        return false
+      }
+      cp = (cp << 6) | (b & 0x3F)
+      j = j + 1
+    }
+    if cp < min {
+      return false
+    }
+    if cp >= 0xD800 && cp <= 0xDFFF {
+      return false
+    }
+    if cp > 0x10FFFF {
+      return false
+    }
+    i = i + need + 1
+  }
+  true
 }
 
 ///|
