@@ -7,13 +7,66 @@ itself.
 
 ```moonbit nocheck
 let conn = Conn::connect(user="app", password="...", database="app")
-let rows = conn.query("SELECT id, body FROM notes ORDER BY id")
+let rows = conn.query_params("SELECT id, body FROM notes WHERE id = $1", [Int(7L)])
 for row in rows {
-  println(row[0])   // Some("1")
+  println(row[0])   // Some("7")
 }
-let affected = conn.execute("UPDATE notes SET body = 'x' WHERE id = 1")
+let typed = conn.query_rows("SELECT id, title FROM notes", [])
+println(typed[0].name(1), typed[0].get("title"))
+let affected = conn.execute_params("UPDATE notes SET body = $1 WHERE id = $2", [
+  Text("x"), Int(7L),
+])
 conn.close()
 ```
+
+## Parameters
+
+`query_params` / `execute_params` use the extended-query protocol:
+`Parse`/`Bind`/`Describe`/`Execute`/`Sync`. The statement text and the values
+travel in separate messages, so a value is never interpolated into SQL. `Param`
+covers `Null`, text, integers, floats, booleans, and bytes; placeholders are
+`$1..$n`.
+
+`query_rows` additionally parses `RowDescription` into named, typed
+`@db.Row`s. The common OIDs (bool, int2/4/8, float4/8, bytea, text/varchar)
+become `@db.Value`; numeric, timestamps, uuid, and json stay exact text.
+
+The simple `query`/`execute` remain for DDL and scripts. A script is split at
+top-level semicolons (quotes, comments, and dollar quoting are respected), and
+more than one statement is refused.
+
+## Transactions
+
+```moonbit nocheck
+conn.transaction(async fn(c) {
+  let _ = c.execute_params("INSERT INTO notes (body) VALUES ($1)", [Text("x")])
+  // any raised error rolls back and propagates
+}) catch { _ => () }
+```
+
+Nested calls use savepoints. A connection returned from the pool mid-transaction
+is closed (rolling back) rather than reused.
+
+## Pool
+
+`Pool` is asynchronous and bounded: it counts live connections, raises
+`Exhausted` at the cap instead of blocking the event loop, and only reuses a
+connection in the idle `I` state. `Pool::run` yields the body's value and
+releases on both paths.
+
+## TLS
+
+`Conn::connect` sends `SSLRequest` and upgrades through the standard-library
+async TLS client. Modes: `Disable`, `Prefer` (plaintext fallback),
+`Require` (encrypt, no verification), `VerifyFull` (system roots or a supplied
+PEM, host-name checked).
+
+## Timeouts and limits
+
+- Server-side `statement_timeout` is set in the startup packet (default 30 s).
+- Backend messages are capped at 64 MiB; a larger declared frame is a protocol
+  error instead of unbounded buffering.
+- `DataRow` length fields other than -1 cannot be negative.
 
 ## Authentication
 
@@ -21,40 +74,24 @@ conn.close()
 |---|---|
 | `AuthenticationOk` (trust/peer) | supported |
 | Cleartext password | supported |
-| MD5 | supported (legacy; PostgreSQL ≤ 9.x) |
+| MD5 | supported (legacy) |
 | SCRAM-SHA-256 | supported, verified against a live PostgreSQL 16 |
-| SCRAM-SHA-256-PLUS (channel binding) | not implemented — see below |
+| SCRAM-SHA-256-PLUS (channel binding) | not implemented |
 
-SCRAM is the only scheme a modern server offers by default, and it is the one
-verified end to end here: PBKDF2-HMAC-SHA256 derives the salted password, HMAC
-produces the client proof, and the server's signature is checked before the
-connection is used. Channel binding (`SCRAM-SHA-256-PLUS`) is not implemented;
-the client advertises only `SCRAM-SHA-256`, which every server accepts.
+## Not implemented
 
-## What is implemented
-
-- Startup, `ParameterStatus`, `BackendKeyData`, `ReadyForQuery` status tracking.
-- Simple query (`Q`) → `RowDescription` / `DataRow` / `CommandComplete`, with
-  SQLSTATE surfacing as `PgError::Server`.
-- `execute` returns the affected-row count from the completion tag.
-- Values are text-format strings with `None` for NULL. Type OIDs are not mapped
-  to typed values yet; the text form is exact and is what most callers want
-  first.
-
-## What is deliberately not here
-
-- **The extended-query protocol** (`Parse`/`Bind`/`Execute`). It buys binary
-  parameters and prepared-statement reuse; the simple protocol is the smaller
-  correct core, and a caller that needs casts writes them in SQL (`$1::int`).
-- **TLS.** `SSLRequest` requires a client-side TLS handshake; `server/tls` is a
-  server binding. This is tracked in the roadmap with the HTTP client, which
-  needs the same client handshake.
-- **`LISTEN`/`NOTIFY`** and streaming replication.
+- Binary result formats (text format is exact; integers and floats are parsed
+  client-side).
+- `LISTEN`/`NOTIFY`, `COPY`, and streaming replication.
+- Prepared-statement caching across requests (the extended protocol prepares
+  the unnamed statement per call).
+- SCRAM channel binding; the client advertises only `SCRAM-SHA-256`, which every
+  server accepts.
 
 ## Verified
 
-`live_test.mbt` connects to a real server when one is reachable (default
-`127.0.0.1:5432`, overridable with `SHANHAI_PG_*`), runs a query, a NULL, a DDL
-round trip, and checks that a missing table surfaces SQLSTATE `42P01`. When no
-server is reachable the test skips; a reachable server that rejects the
-credentials also skips, but a protocol error fails the run.
+Live tests connect to a real server when one is reachable (default
+`127.0.0.1:5432`, overridable with `SHANHAI_PG_*`) and cover SCRAM, simple and
+extended queries, NULL, parameter injection, typed rows, transactions with
+savepoints, the pool, TLS fallback/refusal, and SQLSTATE `42P01`. A skipped run
+is visible in the test count; a protocol error fails the run.

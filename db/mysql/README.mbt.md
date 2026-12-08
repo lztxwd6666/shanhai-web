@@ -28,3 +28,29 @@ placeholders than parameters is an error, not a best guess.
 
 `query` returns positional rows (`Array[Array[String?]]`) with `None` for SQL
 `NULL`. A caller that wants names selects them and reads by index.
+
+`mysql_fetch_lengths` reports 0 for both NULL and an empty string, so the
+adapter checks the row cell's pointer: NULL is `None`, `''` is `Some("")`.
+A result set that fails mid-stream (connection lost, out of memory) raises a
+query error instead of looking like a short result; `mysql_field_count`
+distinguishes "no result set" from a failed `mysql_store_result`.
+
+## Timeouts
+
+`Conn::open` sets `MYSQL_OPT_CONNECT_TIMEOUT` (default 5 s) and
+`MYSQL_OPT_READ/WRITE_TIMEOUT` (default 30 s). Without them a dead server holds
+the single-threaded event loop until the OS TCP timeout.
+
+## Limitations
+
+- Values come back as text; type information is not read from the wire. Parse
+  with the typed accessors (`as_int`, `as_bool`, ...) when the column type is
+  known.
+- Binary columns are not distinguishable from text in this API; `query` decodes
+  with UTF-8.
+- `NO_BACKSLASH_ESCAPES` changes what `mysql_real_escape_string` produces. Do
+  not enable it on the session used by this driver; the server's default mode
+  is expected.
+- No connection pool and no transactions helper in this package; use
+  `execute("START TRANSACTION")` / `execute("COMMIT")` explicitly, or prefer
+  `db/postgres` for new networked deployments.

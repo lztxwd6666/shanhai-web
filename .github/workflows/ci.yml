@@ -48,6 +48,55 @@ jobs:
       - name: Tests (release)
         run: moon test --target native --release
 
+  db:
+    name: database drivers (live)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: vben
+          POSTGRES_PASSWORD: vben-local-dev-only
+          POSTGRES_DB: vben_backend
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vben -d vben_backend"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
+          MARIADB_DATABASE: shanhai_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mariadb-admin ping -uroot"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moonbit-community/setup-moonbit@main
+      - run: moon update
+      # The live tests skip when a server is absent, so this job exists to make
+      # the real protocol paths run on every push rather than silently skip.
+      - name: SQLite, PostgreSQL, and MariaDB tests
+        run: moon test --package shanhai/shanhai/db --package shanhai/shanhai/db/postgres --package shanhai/shanhai/db/mysql
+        env:
+          SHANHAI_PG_HOST: 127.0.0.1
+          SHANHAI_PG_PORT: "5432"
+          SHANHAI_PG_USER: vben
+          SHANHAI_PG_PASSWORD: vben-local-dev-only
+          SHANHAI_PG_DATABASE: vben_backend
+          SHANHAI_MYSQL_HOST: 127.0.0.1
+          SHANHAI_MYSQL_PORT: "3306"
+          SHANHAI_MYSQL_USER: root
+          SHANHAI_MYSQL_PASSWORD: ""
+          SHANHAI_MYSQL_DATABASE: shanhai_test
+
   benchmark:
     name: benchmark (release)
     runs-on: ubuntu-latest
