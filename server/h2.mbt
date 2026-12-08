@@ -107,12 +107,7 @@ pub async fn serve_h2_with_prefix(
               // answer 400 instead of dispatching a GET.
               ignore(
                 read_request_body(
-                  conn,
-                  transport,
-                  req,
-                  window_cond,
-                  write_lock,
-                  default_body_limit,
+                  conn, transport, req, window_cond, write_lock, default_body_limit,
                 ),
               )
               lock_write(
@@ -146,12 +141,7 @@ pub async fn serve_h2_with_prefix(
           }
           match
             read_request_body(
-              conn,
-              transport,
-              req,
-              window_cond,
-              write_lock,
-              cap,
+              conn, transport, req, window_cond, write_lock, cap,
             ) {
             None => {
               lock_write(
@@ -210,10 +200,7 @@ pub async fn serve_h2_with_prefix(
                     frame_size,
                   )
                   match response.take_stream() {
-                    Some(produce) =>
-                      produce(sink) catch {
-                        _ => ()
-                      }
+                    Some(produce) => produce(sink) catch { _ => () }
                     None => ()
                   }
                   sink.finish()
@@ -256,7 +243,11 @@ pub async fn serve_h2_with_prefix(
                       } else {
                         remaining
                       }
-                      let take = if chunk < frame_size { chunk } else { frame_size }
+                      let take = if chunk < frame_size {
+                        chunk
+                      } else {
+                        frame_size
+                      }
                       let last = offset + take == body_bytes.length()
                       lock_write(
                         write_lock,
@@ -494,7 +485,7 @@ fn H2Sink::new(
   cond : @async.Cond,
   frame_size : Int32,
 ) -> H2Sink {
-  { stream_id, conn, transport, lock, cond, frame_size, ended: false }
+  { stream_id, conn, transport, lock, cond, frame_size, ended: false, }
 }
 
 ///|

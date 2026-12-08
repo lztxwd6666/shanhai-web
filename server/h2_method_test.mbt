@@ -12,7 +12,7 @@ struct H2MethodTransport {
 
 ///|
 fn H2MethodTransport::new(input : Bytes) -> H2MethodTransport {
-  { input: @buffer.from_bytes(input), pos: 0, output: @buffer.Buffer() }
+  { input: @buffer.from_bytes(input), pos: 0, output: @buffer.Buffer(), }
 }
 
 ///|
@@ -34,15 +34,16 @@ pub impl Transport for H2MethodTransport with fn write_all(self, data) {
 
 ///|
 pub impl Transport for H2MethodTransport with fn close(_self) {
+
 }
 
 ///|
 fn h2_method_frames(verb : String) -> Bytes {
   let fields : Array[@http2.Field] = [
-    { name: ":method", value: verb },
-    { name: ":scheme", value: "https" },
-    { name: ":authority", value: "a" },
-    { name: ":path", value: "/x" },
+    { name: ":method", value: verb, },
+    { name: ":scheme", value: "https", },
+    { name: ":authority", value: "a", },
+    { name: ":path", value: "/x", },
   ]
   let block = @http2.encode_fields(fields)
   let out = @buffer.Buffer()
@@ -66,7 +67,9 @@ async test "an invalid :method is rejected, not coerced to GET" {
   }
   let transport = H2MethodTransport::new(h2_method_frames("BAD METHOD"))
   let t : &Transport = transport
-  serve_h2(app, t) catch { _ => () }
+  serve_h2(app, t) catch {
+    _ => ()
+  }
   let wire = @utf8.decode_lossy(transport.output.to_bytes())
   assert_true(wire.contains("bad request"), msg=wire)
   assert_false(wire.contains("ok"), msg=wire)
@@ -80,7 +83,9 @@ async test "a registered method still reaches its route" {
   }
   let transport = H2MethodTransport::new(h2_method_frames("GET"))
   let t : &Transport = transport
-  serve_h2(app, t) catch { _ => () }
+  serve_h2(app, t) catch {
+    _ => ()
+  }
   let wire = @utf8.decode_lossy(transport.output.to_bytes())
   assert_true(wire.contains("ok"), msg=wire)
 }

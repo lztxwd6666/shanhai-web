@@ -294,10 +294,7 @@ async fn serve_ready(app : @web.App, state : H3Connection) -> Unit {
                         }
                         let sink = H3Sink::new(state.conn, stream_id)
                         match response.take_stream() {
-                          Some(produce) =>
-                            produce(sink) catch {
-                              _ => ()
-                            }
+                          Some(produce) => produce(sink) catch { _ => () }
                           None => ()
                         }
                         sink.finish()
@@ -396,10 +393,7 @@ fn h3_body_cap(app : @web.App, headers : Array[(String, String)]) -> Int64 {
 
 ///|
 /// Dispatch a completed HTTP/3 request.
-async fn dispatch_h3(
-  app : @web.App,
-  request : @web.Request,
-) -> @web.Response {
+async fn dispatch_h3(app : @web.App, request : @web.Request) -> @web.Response {
   app.handle(request)
 }
 
@@ -458,7 +452,7 @@ struct H3Sink {
 
 ///|
 fn H3Sink::new(conn : @quic.Conn, stream_id : Int64) -> H3Sink {
-  { conn, stream_id, ended: false }
+  { conn, stream_id, ended: false, }
 }
 
 ///|
@@ -486,4 +480,3 @@ pub impl @web.BodySink for H3Sink with fn write(self, data) {
 pub impl @web.BodySink for H3Sink with fn end(self) {
   self.finish()
 }
-
