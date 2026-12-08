@@ -39,8 +39,12 @@ HTTP/2 is verified with `curl --http2` and Python's `hyper-h2`; HTTP/1.x with
   and raw query are preserved separately.
 - Every byte of the method, target, and version is checked to be ASCII; a
   non-ASCII byte is rejected as malformed rather than decoded.
-- Header names must match the RFC 9110 token grammar. Header values may not
-  contain CR, LF, or NUL.
+- Header names must match the RFC 9110 token grammar. Header values may carry
+  HTAB and visible ASCII / obs-text, but no other control character (RFC 9110
+  §5.5). Leading and trailing OWS is stripped from a value.
+- An HTTP/1.1 request with an origin-form target must carry exactly one
+  non-empty `Host` field; zero, duplicate, or empty is a `400` (RFC 9112 §3.2).
+  HTTP/1.0 and absolute-form requests are exempt.
 
 ### Limits
 
@@ -80,12 +84,22 @@ tracking a state machine.
 - `Content-Length` is emitted automatically only when it is known and no framing
   header was supplied.
 - `HEAD` responses carry the head a `GET` would, with no body.
-- 1xx, 204, and 304 responses never carry a body.
+- 1xx, 204, and 304 responses never carry a body, a `Content-Length`, a
+  `Transfer-Encoding`, or a running stream producer. The rule lives in
+  `Response::wire_body` and is shared by the HTTP/1.x and HTTP/2 drivers.
+- Every response carries `Date` unless a handler supplied one (RFC 9110 §6.6.1).
 
 ## Dates
 
 - Always written as IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`).
 - Parsed from IMF-fixdate, RFC 850, and asctime.
+
+## Range requests
+
+- A `Range` header lists at most 16 ranges, and the resolved ranges together
+  cover at most 4x the representation. A request over either cap falls back to
+  the full `200` resource, so repeated or overlapping ranges cannot amplify
+  into many full-file reads (RFC 9110 §14.2).
 
 ## Conditional requests
 
@@ -106,6 +120,12 @@ tracking a state machine.
 - Control frames must be unfragmented and ≤125 bytes.
 - Ping is answered with a Pong carrying the same payload.
 - A fragmented message is assembled across `Continuation` frames.
+- A `Text` message is validated as UTF-8 after reassembly and decompression; an
+  invalid one fails the connection with `1007` (RFC 6455 §5.6). `Binary`
+  messages are not validated.
+- A received `Close` frame is validated (§5.5.1, §7.1.6): empty is legal, a
+  one-byte payload is a protocol error, codes `1005`/`1006`/`1015` are refused,
+  and the reason must be UTF-8. A protocol error answers `1002`.
 
 ## TLS
 

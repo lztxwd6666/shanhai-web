@@ -3,6 +3,44 @@
 All notable changes to Shanhai are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow SemVer.
 
+## Unreleased
+
+### Fixed — protocol conformance gaps
+
+A standards pass over the wire codecs and drivers closed the following gaps,
+each pinned by a byte-level test.
+
+- **HTTP/1.x field values.** Reject every control character except HTAB
+  (RFC 9110 §5.5) instead of only CR/LF/NUL, and strip the whole OWS run around
+  a value rather than a single space, so a tab or extra space no longer leaks
+  into a token a handler compares exactly.
+- **`Date` header.** Every response now carries one (RFC 9110 §6.6.1) unless a
+  handler supplied its own.
+- **Bodyless statuses.** 1xx/204/304 no longer put body bytes, `Content-Length`,
+  `Transfer-Encoding`, or a running stream producer on the wire
+  (§8.6, §15.3.5, §15.4.5). The rule lives once in `Response::wire_body` and is
+  shared by the HTTP/1.x and HTTP/2 drivers.
+- **Host requirement.** An HTTP/1.1 request with an origin-form target and zero,
+  duplicate, or empty `Host` fields is a 400 (RFC 9112 §3.2); absolute-form and
+  HTTP/1.0 are exempt.
+- **413 for cap overflow.** A body over the route cap — fixed-length or chunked
+  — is answered 413, not a generic 400 (RFC 9110 §15.5.4), and the cap reaches
+  the chunked decoder so a chunked body cannot buffer past it.
+- **HTTP/2 connection-specific fields.** `Connection`, `Keep-Alive`,
+  `Transfer-Encoding`, and `Upgrade` are dropped from responses (RFC 9113
+  §8.2.2), where they are a connection error.
+- **WebSocket.** Text messages are validated as UTF-8 after reassembly and fail
+  the connection with 1007 on invalid input (RFC 6455 §5.6). A received Close
+  frame is validated (§5.5.1, §7.1.6): a one-byte payload, a reserved code
+  (1005/1006/1015), or a non-UTF-8 reason answers 1002.
+- **Range requests.** At most 16 ranges and at most 4x the file size in total
+  (RFC 9110 §14.2); a request over either cap falls back to the full 200
+  resource, so repeated `0-` ranges cannot amplify into many full-file reads.
+- **Cookies.** `SameSite=None` now always emits `Secure` (RFC 6265bis), which a
+  browser otherwise uses to drop the cookie silently.
+- **SSE.** `data:` splits on CRLF/LF/CR and single-line fields fold embedded
+  line breaks, so a value cannot inject a field (WHATWG event-stream).
+
 ## 1.0.0 — 2026-12-08
 
 The first stable release. It carries the HTTP/1.1 core and framework layer (the
