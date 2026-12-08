@@ -4,11 +4,11 @@
 // Replace `shanhai` with your own mooncakes username before publishing.
 name = "shanhai/shanhai"
 
-version = "0.1.0"
+version = "1.0.0"
 
 readme = "README.md"
 
-repository = "https://github.com/shanhai-mbt/shanhai"
+repository = "https://github.com/lztxwd6666/shanhai"
 
 license = "Apache-2.0"
 

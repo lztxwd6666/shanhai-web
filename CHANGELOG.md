@@ -3,7 +3,12 @@
 All notable changes to Shanhai are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow SemVer.
 
-## Unreleased
+## 1.0.0 — 2026-12-08
+
+The first stable release. It carries the HTTP/1.1 core and framework layer (the
+original 0.1.0 scope) plus HTTP/2, HTTP/3 over QUIC, an HTTP client, WebSocket
+compression, PostgreSQL/MySQL/SQLite drivers, Redis, S3 storage, OpenTelemetry,
+and password hashing.
 
 ### HTTP/2 (Phase 5c, 5d)
 
@@ -215,10 +220,10 @@ All notable changes to Shanhai are recorded here. The format follows
 - WebSocket reassembled messages are capped; a stray `Continuation` is rejected.
 - Static `Range` requests seek instead of reading the whole file.
 
-## 0.1.0 — initial release
+### Initial stack (HTTP/1.1 core)
 
-The first usable release: a complete HTTP/1.1 stack, a framework layer, and the
-batteries a service needs to run behind TLS.
+A complete HTTP/1.1 stack, a framework layer, and the batteries a service needs
+to run behind TLS.
 
 ### `http`
 
