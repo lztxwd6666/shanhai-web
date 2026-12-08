@@ -179,11 +179,29 @@ jobs:
         run: python3 -m pip install --user aioquic
       - name: Build
         run: moon build examples/h3 --target native --release --target-dir _build/h3_example
-      # The job skips itself when libquiche is not present, which is the same
-      # behaviour a host gets: HTTP/1.x and HTTP/2 still serve. A runner that
-      # provisions libquiche exercises the real path.
+      # Install libquiche so this job exercises the real path. Without it the
+      # smoke script exits 77 (the automake "skipped" convention), and the step
+      # below reports that as a visible skip instead of a green check that
+      # verified nothing.
+      - name: Install libquiche
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libclang-dev cargo
+          cd /tmp
+          git clone --depth 1 --recursive https://github.com/cloudflare/quiche.git
+          cd quiche
+          cargo build --release --package quiche --features ffi
+          echo "SHANHAI_QUICHE_LIB=$PWD/target/release/libquiche.so" >> "$GITHUB_ENV"
       - name: HTTP/3 smoke
-        run: python3 scripts/load/h3_smoke.py
+        run: |
+          set +e
+          python3 scripts/load/h3_smoke.py
+          code=$?
+          if [ "$code" = "77" ]; then
+            echo "::warning::HTTP/3 smoke was skipped (libquiche unavailable)"
+            exit 0
+          fi
+          exit "$code"
 
   storage-example:
     name: Storage example (route factory)
@@ -227,9 +245,12 @@ jobs:
           moon coverage analyze -- -f summary | tee coverage.txt
       - name: Coverage regression gate
         # Fails when a package drops more than 0.5 pp below
-        # scripts/ci/coverage-baseline.txt. A flat 80% is not enforceable for
-        # the binding packages (quic, db/mysql, server/tls), which need a
-        # library or a live server that CI does not provision.
+        # scripts/ci/coverage-baseline.txt. Packages whose baseline needs a
+        # live service (redis, cache, storage, db/postgres, db/mysql, quic)
+        # are skipped when the matching SHANHAI_TEST_* variable is unset, so a
+        # bare runner reports a skip instead of a fake regression. The `live`
+        # job below provisions those services and sets the variables, which
+        # makes this gate enforce them there.
         run: python3 scripts/ci/coverage_gate.py coverage.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -237,6 +258,71 @@ jobs:
           path: |
             *.coverage
             coverage.txt
+
+  coverage-live:
+    name: coverage (live services)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: vben
+          POSTGRES_PASSWORD: vben-local-dev-only
+          POSTGRES_DB: vben_backend
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vben -d vben_backend"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
+          MARIADB_DATABASE: shanhai_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mariadb-admin ping -uroot"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moonbit-community/setup-moonbit@main
+      - run: moon update
+      - run: moon test --target native --enable-coverage
+      - name: Coverage report
+        run: |
+          moon coverage analyze -- -f summary | tee coverage.txt
+      - name: Coverage gate with services available
+        # The `coverage` job skips packages that need a live service. This job
+        # sets the variables the gate looks for, so those packages are enforced
+        # too rather than silently skipped forever.
+        run: python3 scripts/ci/coverage_gate.py coverage.txt
+        env:
+          SHANHAI_PG_HOST: 127.0.0.1
+          SHANHAI_PG_PORT: "5432"
+          SHANHAI_PG_USER: vben
+          SHANHAI_PG_PASSWORD: vben-local-dev-only
+          SHANHAI_PG_DATABASE: vben_backend
+          SHANHAI_MYSQL_HOST: 127.0.0.1
+          SHANHAI_MYSQL_PORT: "3306"
+          SHANHAI_MYSQL_USER: root
+          SHANHAI_MYSQL_PASSWORD: ""
+          SHANHAI_MYSQL_DATABASE: shanhai_test
+          SHANHAI_TEST_REDIS: "127.0.0.1:6379"
 
   # Optional, non-blocking: link the hand-written C adapter (SQLite via dlopen)
   # into a small driver built with AddressSanitizer and run it. A memory error

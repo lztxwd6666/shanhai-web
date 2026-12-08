@@ -80,8 +80,21 @@ def wait_udp(port, timeout=10):
 
 def main():
     if not os.environ.get("SHANHAI_QUICHE_LIB"):
-        print("SKIP: SHANHAI_QUICHE_LIB not set", file=sys.stderr)
-        return 0
+        # A host without libquiche still serves HTTP/1.x and HTTP/2, so
+        # skipping is a legitimate runtime behaviour. But a *silent* skip made
+        # the CI job green without ever exercising HTTP/3, while the README
+        # claimed it was verified end to end. Require the caller to opt into
+        # skipping, and exit with a distinct code (77, the automake convention
+        # for "skipped") so the workflow can report it as a skip, not a pass.
+        if os.environ.get("SHANHAI_H3_ALLOW_SKIP") == "1":
+            print("SKIP: SHANHAI_QUICHE_LIB not set", file=sys.stderr)
+            return 77
+        print(
+            "ERROR: SHANHAI_QUICHE_LIB is not set. Set it to the libquiche "
+            "path, or set SHANHAI_H3_ALLOW_SKIP=1 to skip explicitly.",
+            file=sys.stderr,
+        )
+        return 1
     bin_path = "_build/h3_example/native/release/build/examples/h3/h3.exe"
     port = free_udp_port()
     env = dict(os.environ, SHANHAI_HOST="127.0.0.1", SHANHAI_PORT=str(port))
