@@ -5,10 +5,10 @@
 ///|
 fn flow_request_headers() -> Bytes {
   encode_fields([
-    Field::{ name: ":method", value: "GET" },
-    Field::{ name: ":scheme", value: "http" },
-    Field::{ name: ":path", value: "/" },
-    Field::{ name: ":authority", value: "a" },
+    Field::{ name: ":method", value: "GET", },
+    Field::{ name: ":scheme", value: "http", },
+    Field::{ name: ":path", value: "/", },
+    Field::{ name: ":authority", value: "a", },
   ])
 }
 
@@ -96,7 +96,7 @@ test "send credit follows both windows" {
     0,
     0,
     encode_settings([
-      Setting::{ id: setting_initial_window_size(), value: 100 },
+      Setting::{ id: setting_initial_window_size(), value: 100, },
     ]),
   )
   conn.feed(buf.to_bytes())
@@ -111,19 +111,28 @@ test "send credit follows both windows" {
 test "inbound frames are bounded by our own SETTINGS" {
   let conn = Http2Conn::new()
   conn.feed(
-    flow_preface([
-      Setting::{ id: setting_max_frame_size(), value: 32768 },
-    ]),
+    flow_preface([Setting::{ id: setting_max_frame_size(), value: 32768, }]),
   )
   let _ = conn.next() catch { _ => fail("settings") }
   conn.feed(flow_headers(1))
   let _ = conn.next() catch { _ => fail("headers") }
-  conn.feed(encode_data(1, Bytes::from_array(FixedArray::make(16385, b'x')), end_stream=false))
+  conn.feed(
+    encode_data(
+      1,
+      Bytes::from_array(FixedArray::make(16385, b'x')),
+      end_stream=false,
+    ),
+  )
   let failed = Ok(conn.next()) catch {
     Http2Error::Connection(_, _) => Err(())
     _ => fail("wrong error")
   }
-  assert_true(match failed { Err(_) => true; Ok(_) => false })
+  assert_true(
+    match failed {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
 }
 
 ///|
@@ -133,9 +142,7 @@ test "inbound frames are bounded by our own SETTINGS" {
 test "peer MAX_CONCURRENT_STREAMS does not throttle inbound streams" {
   let conn = Http2Conn::new()
   conn.feed(
-    flow_preface([
-      Setting::{ id: setting_max_concurrent_streams(), value: 1 },
-    ]),
+    flow_preface([Setting::{ id: setting_max_concurrent_streams(), value: 1, }]),
   )
   let _ = conn.next() catch { _ => fail("settings") }
   conn.feed(flow_headers(1))
@@ -164,7 +171,9 @@ test "a body over 64 KiB is fine when consumed incrementally" {
   let mut sent = 0
   while sent < 5 * 16384 {
     conn.feed(encode_data(1, chunk, end_stream=false))
-    let event = conn.next() catch { _ => fail("flow control rejected at \{sent}") }
+    let event = conn.next() catch {
+      _ => fail("flow control rejected at \{sent}")
+    }
     match event {
       Some(Event::Data(data~, ..)) =>
         ignore(conn.consume_received(data.length(), stream_id=1))

@@ -23,9 +23,13 @@ pub fn decode_u32(BytesView) -> Int32 raise FrameError
 
 pub let default_max_frame_size : Int32
 
+pub fn encode_data(Int32, BytesView, end_stream~ : Bool) -> Bytes
+
 pub fn encode_fields(Array[Field]) -> Bytes
 
 pub fn encode_frame(@buffer.Buffer, FrameType, Int32, Int32, BytesView) -> Unit
+
+pub fn encode_headers(Int32, Int32, Array[Field], end_stream~ : Bool) -> Bytes
 
 pub fn encode_int(@buffer.Buffer, Int32, Int32, Int32) -> Unit
 
@@ -219,7 +223,8 @@ pub struct Http2Conn {
   mut recv_window : Int64
   mut max_frame_size : Int32
   mut initial_send_window : Int64
-  mut max_concurrent : Int32
+  max_concurrent : Int32
+  mut closed : Bool
   mut preface_done : Bool
   mut settings_received : Bool
   mut going_away : Bool
@@ -227,12 +232,17 @@ pub struct Http2Conn {
   mut buffer : @buffer.Buffer
 }
 pub fn Http2Conn::buffered(Self) -> Int32
-pub fn Http2Conn::consume_received(Self, Int32) -> Unit
+pub fn Http2Conn::consume_received(Self, Int32, stream_id? : Int32) -> (Int32, Int32)
+pub fn Http2Conn::consume_send(Self, Int32, Int32) -> Unit
 pub fn Http2Conn::feed(Self, BytesView) -> Unit
+pub fn Http2Conn::finish_stream(Self, Int32) -> Unit
+pub fn Http2Conn::is_closed(Self) -> Bool
 pub fn Http2Conn::last_stream_id(Self) -> Int32
+pub fn Http2Conn::mark_closed(Self) -> Unit
 pub fn Http2Conn::max_frame_size(Self) -> Int32
 pub fn Http2Conn::new() -> Self
 pub fn Http2Conn::next(Self) -> Event? raise Http2Error
+pub fn Http2Conn::send_credit(Self, Int32) -> Int32
 pub fn Http2Conn::send_response(Self, Int32, Int32, Array[Field], Bytes) -> Bytes
 pub fn Http2Conn::take_settings_to_ack(Self) -> Bool
 

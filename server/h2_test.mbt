@@ -1,7 +1,6 @@
 ///|
 /// A transport that yields the scripted request then blocks (like a real socket)
 /// so response writers get a chance to run, and records everything written.
-
 struct H2Script {
   input : Bytes
   mut pos : Int32
@@ -10,7 +9,7 @@ struct H2Script {
 
 ///|
 fn H2Script::new(input : Bytes) -> H2Script {
-  { input, pos: 0, output: @buffer.Buffer() }
+  { input, pos: 0, output: @buffer.Buffer(), }
 }
 
 ///|
@@ -53,10 +52,10 @@ fn h2_preface_and_headers() -> Bytes {
     @http2.encode_settings([]),
   )
   let block = @http2.encode_fields([
-    @http2.Field::{ name: ":method", value: "GET" },
-    @http2.Field::{ name: ":scheme", value: "http" },
-    @http2.Field::{ name: ":path", value: "/" },
-    @http2.Field::{ name: ":authority", value: "a" },
+    @http2.Field::{ name: ":method", value: "GET", },
+    @http2.Field::{ name: ":scheme", value: "http", },
+    @http2.Field::{ name: ":path", value: "/", },
+    @http2.Field::{ name: ":authority", value: "a", },
   ])
   @http2.encode_frame(
     out,

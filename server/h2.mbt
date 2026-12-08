@@ -94,14 +94,9 @@ pub async fn serve_h2_with_prefix(
                 }
             }
           }
-        Some(@http2.Event::Headers(req)) => {
-          match read_request_body(
-            conn,
-            transport,
-            req,
-            window_cond,
-            write_lock,
-          ) {
+        Some(@http2.Event::Headers(req)) =>
+          match
+            read_request_body(conn, transport, req, window_cond, write_lock) {
             // The body exceeded the cap: refuse the stream rather than buffer
             // without bound. `read_request_body` already replenished what it
             // consumed, so the connection stays usable.
@@ -114,73 +109,79 @@ pub async fn serve_h2_with_prefix(
               conn.finish_stream(req.stream_id)
             }
             Some(body) => {
-          let frame_size = conn.max_frame_size()
-          // Dispatch in its own task: a slow handler must not delay another
-          // stream's response. Only the frame bytes are produced off the loop;
-          // the write is serialized by the lock.
-          group.spawn_bg(no_wait=false, () => {
-            let response = dispatch(app, req, body)
-            let body_bytes = response.2
-            // Headers first, without END_STREAM when a body follows.
-            lock_write(
-              write_lock,
-              transport,
-              @http2.encode_headers(
-                req.stream_id,
-                response.0,
-                response.1,
-                end_stream=body_bytes.length() == 0,
-              ),
-            )
-            if body_bytes.length() > 0 {
-              // Respect the peer's flow-control window (RFC 9113 §6.9): send at
-              // most the credit it has granted, and wait for WINDOW_UPDATE when
-              // it is zero. Without this the server overruns the window and a
-              // conforming client resets the stream.
-              let mut offset = 0
-              while offset < body_bytes.length() {
-                let credit = conn.send_credit(req.stream_id)
-                if credit <= 0 {
-                  if conn.is_closed() {
-                    return
-                  }
-                  // Wait for a WINDOW_UPDATE, but wake periodically to notice a
-                  // closed connection (a plain Cond wait could miss the
-                  // broadcast if the connection ends between the check and the
-                  // wait).
-                  let _ = @async.with_timeout_opt(
-                    1000,
-                    async fn() { window_cond.wait() },
-                  )
-                  if conn.is_closed() {
-                    return
-                  }
-                  continue
-                }
-                let remaining = body_bytes.length() - offset
-                let chunk = if credit < remaining { credit } else { remaining }
-                let take = if chunk < frame_size { chunk } else { frame_size }
-                let last = offset + take == body_bytes.length()
+              let frame_size = conn.max_frame_size()
+              // Dispatch in its own task: a slow handler must not delay another
+              // stream's response. Only the frame bytes are produced off the loop;
+              // the write is serialized by the lock.
+              group.spawn_bg(no_wait=false, () => {
+                let response = dispatch(app, req, body)
+                let body_bytes = response.2
+                // Headers first, without END_STREAM when a body follows.
                 lock_write(
                   write_lock,
                   transport,
-                  @http2.encode_data(
+                  @http2.encode_headers(
                     req.stream_id,
-                    body_bytes[offset:offset + take],
-                    end_stream=last,
+                    response.0,
+                    response.1,
+                    end_stream=body_bytes.length() == 0,
                   ),
                 )
-                conn.consume_send(req.stream_id, take)
-                offset = offset + take
-              }
-            }
-            // Both sides are done: drop the stream so it stops counting against
-            // the concurrency limit.
-            conn.finish_stream(req.stream_id)
-          })
+                if body_bytes.length() > 0 {
+                  // Respect the peer's flow-control window (RFC 9113 §6.9): send at
+                  // most the credit it has granted, and wait for WINDOW_UPDATE when
+                  // it is zero. Without this the server overruns the window and a
+                  // conforming client resets the stream.
+                  let mut offset = 0
+                  while offset < body_bytes.length() {
+                    let credit = conn.send_credit(req.stream_id)
+                    if credit <= 0 {
+                      if conn.is_closed() {
+                        return
+                      }
+                      // Wait for a WINDOW_UPDATE, but wake periodically to notice a
+                      // closed connection (a plain Cond wait could miss the
+                      // broadcast if the connection ends between the check and the
+                      // wait).
+                      let _ = @async.with_timeout_opt(1000, async fn() {
+                        window_cond.wait()
+                      })
+                      if conn.is_closed() {
+                        return
+                      }
+                      continue
+                    }
+                    let remaining = body_bytes.length() - offset
+                    let chunk = if credit < remaining {
+                      credit
+                    } else {
+                      remaining
+                    }
+                    let take = if chunk < frame_size {
+                      chunk
+                    } else {
+                      frame_size
+                    }
+                    let last = offset + take == body_bytes.length()
+                    lock_write(
+                      write_lock,
+                      transport,
+                      @http2.encode_data(
+                        req.stream_id,
+                        body_bytes[offset:offset + take],
+                        end_stream=last,
+                      ),
+                    )
+                    conn.consume_send(req.stream_id, take)
+                    offset = offset + take
+                  }
+                }
+                // Both sides are done: drop the stream so it stops counting against
+                // the concurrency limit.
+                conn.finish_stream(req.stream_id)
+              })
             }
           }
-        }
         Some(@http2.Event::Ping(payload)) =>
           lock_write(write_lock, transport, @http2.ping_ack_frame(payload))
         Some(@http2.Event::SettingsAck) => ()
