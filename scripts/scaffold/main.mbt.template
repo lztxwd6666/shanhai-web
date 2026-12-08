@@ -20,9 +20,16 @@ async fn main {
       return
     }
   }
-  // Bind address and port. `Config::new` takes the rest of the deployment
-  // knobs (limits, timeouts, http2) as named arguments with defaults.
-  let config = @server.Config::new(host="127.0.0.1", port=8080)
+  // Deployment configuration comes from the environment: SHANHAI_HOST,
+  // SHANHAI_PORT, and the timeout/connection knobs.
+  let config = @server.Config::from_env(
+    base=@server.Config::new(host="127.0.0.1", port=8080),
+  ) catch {
+    err => {
+      eprintln("bad configuration: \{err.to_string()}")
+      return
+    }
+  }
   @server.run(app, config~) catch {
     err => eprintln("server error: \{err}")
   }
