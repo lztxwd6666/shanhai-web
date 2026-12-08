@@ -34,7 +34,13 @@ pub fn[C : @cache.Cache] session_store(
   config~ : SessionStoreConfig = SessionStoreConfig::default(),
 ) -> @web.Layer {
   @web.Layer::new("session-store", (req, next) => {
-    let id = cookie_value(req.header("cookie").unwrap_or(""), config.cookie)
+    let presented = cookie_value(req.header("cookie").unwrap_or(""), config.cookie)
+    // Only an id of the expected shape may address the store: a client cannot
+    // choose an arbitrary cache key (or a short, guessable one).
+    let id = match presented {
+      Some(sid) if valid_session_id(sid) => Some(sid)
+      _ => None
+    }
     // Load the session, if any, so a handler can read it before writing.
     if id is Some(sid) {
       let loaded = cache.get(sid) catch { _ => None }
@@ -47,37 +53,54 @@ pub fn[C : @cache.Cache] session_store(
       Some(v) => v
       None => return response
     }
-    // Reuse the client's id, or mint one and set the cookie.
-    let minted = id is None
-    let sid = match id {
-      Some(sid) => sid
-      None =>
-        match @util.random_token(32) {
-          Some(fresh) => fresh
-          None => return response
-        }
+    // Always mint a fresh id when the session is written. Reusing a
+    // client-supplied id would let an attacker who planted the cookie fix the
+    // victim's session to an id it knows (session fixation).
+    let fresh = match @util.random_token(32) {
+      Some(fresh) => fresh
+      // Without randomness a new session must not be created at all.
+      None => return response
     }
-    cache.set(sid, @utf8.encode(value), ttl_s=config.ttl_s) catch {
+    match id {
+      Some(previous) =>
+        if previous != fresh {
+          cache.delete(previous) catch { _ => () }
+        }
+      None => ()
+    }
+    cache.set(fresh, @utf8.encode(value), ttl_s=config.ttl_s) catch {
       _ => return response
     }
-    if minted {
-      response.set_cookie(
-        @http.Cookie::{
-          name: config.cookie,
-          value: sid,
-          path: Some("/"),
-          domain: None,
-          expires: None,
-          max_age: Some(config.ttl_s),
-          secure: config.secure,
-          http_only: true,
-          same_site: Some("Lax"),
-        }.to_set_cookie(),
-      )
-    } else {
-      response
-    }
+    response.set_cookie(
+      @http.Cookie::{
+        name: config.cookie,
+        value: fresh,
+        path: Some("/"),
+        domain: None,
+        expires: None,
+        max_age: Some(config.ttl_s),
+        secure: config.secure,
+        http_only: true,
+        same_site: Some("Lax"),
+      }.to_set_cookie(),
+    )
   })
+}
+
+///|
+/// Whether an id has the shape this middleware mints: at least 32 URL-safe
+/// characters. Anything else is ignored rather than used as a cache key.
+fn valid_session_id(id : StringView) -> Bool {
+  if id.length() < 32 || id.length() > 128 {
+    return false
+  }
+  for c in id {
+    match c {
+      'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' => ()
+      _ => return false
+    }
+  }
+  true
 }
 
 ///|
@@ -108,11 +131,11 @@ async test "a returning client reads its session" {
   let cache = @cache.Lru::new(capacity=8)
   let layer = session_store(cache)
   // Seed the store as if the first request had written it.
-  @cache.Cache::set(cache, "sid-1", b"user=ada", ttl_s=60L) catch {
+  @cache.Cache::set(cache, "0123456789abcdef0123456789abcdef", b"user=ada", ttl_s=60L) catch {
     _ => fail("seed")
   }
   let h = @http.Headers::new()
-  h.add("Cookie", "shanhai.sid=sid-1")
+  h.add("Cookie", "shanhai.sid=0123456789abcdef0123456789abcdef")
   let req = @web.Request::new(
     @http.Request::new(
       verb=@http.Get,
