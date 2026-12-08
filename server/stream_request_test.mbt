@@ -170,7 +170,7 @@ async test "a route body cap rejects an oversized body" {
     _ => ()
   }
   let out = @utf8.decode_lossy(scripted.output.to_bytes())
-  assert_true(out.contains("400"), msg=out)
+  assert_true(out.contains("413"), msg=out)
   assert_false(out.contains("ok"))
 }
 
@@ -196,4 +196,87 @@ async test "a body within the route cap is accepted" {
   assert_true(
     @utf8.decode_lossy(scripted.output.to_bytes()).has_suffix("hello"),
   )
+}
+
+///|
+async test "a route body cap also bounds a chunked body" {
+  let app = @web.App::new()
+  let app = app.route(
+    @http.Method::Post,
+    "/tiny",
+    req => @web.Response::bytes(req.body()),
+    body_limit=4L,
+  ) catch {
+    _ => fail("route")
+  }
+  let scripted = ScriptedTransport::new(
+    b"POST /tiny HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+  )
+  let transport : &Transport = scripted
+  let conn = Connection::new(transport)
+  serve_connection(app, conn, Config::new()) catch {
+    _ => ()
+  }
+  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  assert_true(out.contains("413"), msg=out)
+  assert_false(out.contains("hello"))
+}
+
+///|
+async test "a streaming route's body cap bounds the payload" {
+  let app = @web.App::new()
+  let app = app.route(
+    @http.Method::Post,
+    "/tiny",
+    req => {
+      let payload = match req.body_stream() {
+        Some(p) => p
+        None => return @web.Response::text("no stream").status(500)
+      }
+      let got = payload.read_all(limit=1024) catch {
+        _ => return @web.Response::text("too large").status(413)
+      }
+      @web.Response::bytes(got)
+    },
+    streaming=true,
+    body_limit=4L,
+  ) catch {
+    _ => fail("route")
+  }
+  let scripted = ScriptedTransport::new(
+    b"POST /tiny HTTP/1.1\r\nHost: a\r\nContent-Length: 11\r\n\r\nhello world",
+  )
+  let transport : &Transport = scripted
+  let conn = Connection::new(transport)
+  serve_connection(app, conn, Config::new()) catch {
+    _ => ()
+  }
+  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  assert_true(out.contains("413"), msg=out)
+  assert_false(out.contains("hello world"))
+}
+
+///|
+async test "Expect 100-continue is refused when the head already exceeds the cap" {
+  let app = @web.App::new()
+  let app = app.route(
+    @http.Method::Post,
+    "/tiny",
+    _ => @web.Response::text("ok"),
+    body_limit=4L,
+  ) catch {
+    _ => fail("route")
+  }
+  let scripted = ScriptedTransport::new(
+    b"POST /tiny HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 11\r\n\r\nhello world",
+  )
+  let transport : &Transport = scripted
+  let conn = Connection::new(transport)
+  serve_connection(app, conn, Config::new()) catch {
+    _ => ()
+  }
+  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  // The server must not invite a body it has already decided to reject.
+  assert_false(out.contains("100 Continue"), msg=out)
+  assert_true(out.contains("413"), msg=out)
 }

@@ -15,13 +15,11 @@ pub struct SessionStoreConfig {
   ttl_s : Int64
   /// `Secure` attribute.
   secure : Bool
-  /// Extension key the session id is stored under.
-  id_key : String
 }
 
 ///|
 pub fn SessionStoreConfig::default() -> SessionStoreConfig {
-  { cookie: "shanhai.sid", ttl_s: 3600L, secure: true, id_key: "session-id", }
+  { cookie: "shanhai.sid", ttl_s: 3600L, secure: true, }
 }
 
 ///|
@@ -36,66 +34,48 @@ pub fn[C : @cache.Cache] session_store(
   config~ : SessionStoreConfig = SessionStoreConfig::default(),
 ) -> @web.Layer {
   @web.Layer::new("session-store", (req, next) => {
-    let cookies = @http.parse_request(req.header("cookie").unwrap_or(""))
-    let mut id : String? = None
-    for pair in cookies {
-      let (k, v) = pair
-      if k == config.cookie {
-        id = Some(v)
-      }
-    }
+    let id = cookie_value(req.header("cookie").unwrap_or(""), config.cookie)
     // Load the session, if any, so a handler can read it before writing.
-    match id {
-      Some(sid) => {
-        let loaded = cache.get(sid) catch { _ => None }
-        match loaded {
-          Some(bytes) =>
-            req.extensions().set("session", @utf8.decode_lossy(bytes))
-          None => ()
-        }
+    if id is Some(sid) {
+      let loaded = cache.get(sid) catch { _ => None }
+      if loaded is Some(bytes) {
+        req.extensions().set(SESSION_KEY, @utf8.decode_lossy(bytes))
       }
-      None => ()
     }
     let response = next.call_or_error(req)
-    match req.extensions().get("session-new") {
-      None => response
-      Some(value) => {
-        // Reuse the client's id, or mint one and set the cookie.
-        let (sid, issue) = match id {
-          Some(sid) => (sid, false)
-          None =>
-            match @util.random_token(32) {
-              Some(fresh) => (fresh, true)
-              None => return response
-            }
+    let value = match req.extensions().get(SESSION_NEW_KEY) {
+      Some(v) => v
+      None => return response
+    }
+    // Reuse the client's id, or mint one and set the cookie.
+    let minted = id is None
+    let sid = match id {
+      Some(sid) => sid
+      None =>
+        match @util.random_token(32) {
+          Some(fresh) => fresh
+          None => return response
         }
-        let stored = try {
-          cache.set(sid, @utf8.encode(value), ttl_s=config.ttl_s)
-          true
-        } catch {
-          _ => false
-        }
-        if !stored {
-          return response
-        }
-        if issue {
-          response.set_cookie(
-            @http.Cookie::{
-              name: config.cookie,
-              value: sid,
-              path: Some("/"),
-              domain: None,
-              expires: None,
-              max_age: Some(config.ttl_s),
-              secure: config.secure,
-              http_only: true,
-              same_site: Some("Lax"),
-            }.to_set_cookie(),
-          )
-        } else {
-          response
-        }
-      }
+    }
+    cache.set(sid, @utf8.encode(value), ttl_s=config.ttl_s) catch {
+      _ => return response
+    }
+    if minted {
+      response.set_cookie(
+        @http.Cookie::{
+          name: config.cookie,
+          value: sid,
+          path: Some("/"),
+          domain: None,
+          expires: None,
+          max_age: Some(config.ttl_s),
+          secure: config.secure,
+          http_only: true,
+          same_site: Some("Lax"),
+        }.to_set_cookie(),
+      )
+    } else {
+      response
     }
   })
 }
@@ -115,7 +95,7 @@ async test "a first write issues a session id" {
     [],
   )
   let next = @web.Service::new("ok", r => {
-    r.extensions().set("session-new", "user=ada")
+    r.extensions().set(SESSION_NEW_KEY, "user=ada")
     @web.Response::text("ok")
   })
   let res = (layer.func)(req, next)
@@ -144,7 +124,7 @@ async test "a returning client reads its session" {
     [],
   )
   let next = @web.Service::new("ok", r => {
-    let seen = r.extensions().get("session").unwrap_or("missing")
+    let seen = r.extensions().get(SESSION_KEY).unwrap_or("missing")
     @web.Response::text(seen)
   })
   let res = (layer.func)(req, next)

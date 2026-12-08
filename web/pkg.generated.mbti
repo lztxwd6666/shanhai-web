@@ -117,9 +117,11 @@ pub async fn MultipartReader::next(Self) -> @http.Part? raise @http.MultipartErr
 pub struct Payload {
   read : async (Int32) -> Bytes?
   mut remaining : Int64?
+  mut delivered : Int64
+  limit : Int64?
 }
 pub fn Payload::is_exhausted(Self) -> Bool
-pub fn Payload::new(read~ : async (Int32) -> Bytes?, remaining? : Int64?) -> Self
+pub fn Payload::new(read~ : async (Int32) -> Bytes?, remaining? : Int64?, limit? : Int64?) -> Self
 pub async fn Payload::read(Self, max_len? : Int32) -> Bytes?
 pub async fn Payload::read_all(Self, limit~ : Int64) -> Bytes
 

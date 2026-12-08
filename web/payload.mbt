@@ -14,6 +14,10 @@ pub struct Payload {
   /// Bytes still to be read when the length is known, or `None` for an
   /// unknown/streamed length.
   mut remaining : Int64?
+  /// Total bytes handed to the handler so far, for the running cap.
+  mut delivered : Int64
+  /// The cap a streaming read may not exceed, or `None` for no cap.
+  limit : Int64?
 }
 
 ///|
@@ -21,30 +25,62 @@ pub struct Payload {
 pub fn Payload::new(
   read~ : async (Int32) -> Bytes?,
   remaining~ : Int64? = None,
+  limit~ : Int64? = None,
 ) -> Payload {
-  { read, remaining, }
+  { read, remaining, delivered: 0L, limit, }
 }
 
 ///|
 /// Read the next chunk, up to `max_len` bytes. `None` at end of body.
+///
+/// A capped payload raises `TooLarge` as soon as the body outgrows its cap: a
+/// streamed body has no `Content-Length` to trust, so the bound is applied to
+/// the bytes actually handed out. Raising, not returning `None`, keeps an
+/// over-limit body from looking like a clean end of stream.
 pub async fn Payload::read(self : Payload, max_len~ : Int32 = 65536) -> Bytes? {
-  match self.remaining {
-    Some(0L) => None
-    Some(n) => {
-      let want = if n < max_len.to_int64() { n.to_int() } else { max_len }
-      let chunk = (self.read)(want)
-      match chunk {
-        None => {
-          self.remaining = Some(0L)
-          None
-        }
-        Some(data) => {
-          self.remaining = Some(n - data.length().to_int64())
-          Some(data)
+  // A known length of zero is the end: answer it before touching the
+  // transport, so neither the cap probe nor a read consumes the next message.
+  if self.remaining is Some(0L) {
+    return None
+  }
+  let want = match self.limit {
+    None => max_len
+    Some(limit) => {
+      let left = limit - self.delivered
+      if left <= 0L {
+        // The cap is reached and the body may continue: one more byte tells
+        // "ended exactly at the cap" from "outgrew it".
+        match (self.read)(1) {
+          None => return None
+          Some(_) =>
+            raise @http.BodyError::TooLarge(limit~, got=self.delivered + 1L)
         }
       }
+      if left < max_len.to_int64() {
+        left.to_int()
+      } else {
+        max_len
+      }
     }
-    None => (self.read)(max_len)
+  }
+  let want = match self.remaining {
+    Some(n) => if n < want.to_int64() { n.to_int() } else { want }
+    None => want
+  }
+  match (self.read)(want) {
+    None => {
+      self.remaining = Some(0L)
+      None
+    }
+    Some(data) => {
+      let got = data.length().to_int64()
+      self.remaining = match self.remaining {
+        Some(n) => Some(n - got)
+        None => None
+      }
+      self.delivered = self.delivered + got
+      Some(data)
+    }
   }
 }
 

@@ -151,9 +151,17 @@ pub async fn Connection::read_head(
 
 ///|
 /// Read a fixed-length body of `n` bytes.
-pub async fn Connection::read_body(self : Connection, n : Int64) -> Bytes {
-  if n > default_body_limit {
-    raise @http.BodyError::TooLarge(limit=default_body_limit, got=n)
+///
+/// `limit` defaults to `default_body_limit`; a route that declares its own cap
+/// passes it so the check lives here, next to the read it guards, and applies
+/// the same in both framings.
+pub async fn Connection::read_body(
+  self : Connection,
+  n : Int64,
+  limit~ : Int64 = default_body_limit,
+) -> Bytes {
+  if n > limit {
+    raise @http.BodyError::TooLarge(limit~, got=n)
   }
   let total = n.to_int()
   let out = @buffer.Buffer(capacity=total)
@@ -182,6 +190,7 @@ pub async fn Connection::read_body(self : Connection, n : Int64) -> Bytes {
 pub fn Connection::stream_body(
   self : Connection,
   framing : @http.Framing,
+  limit~ : Int64 = default_body_limit,
 ) -> @web.Payload {
   let read = async fn(max_len : Int32) {
     if self.available().length() == 0 {
@@ -202,15 +211,20 @@ pub fn Connection::stream_body(
     @http.Framing::None => Some(0L)
     _ => None
   }
-  @web.Payload::new(read~, remaining~)
+  @web.Payload::new(read~, remaining~, limit=Some(limit))
 }
 
 ///|
 /// Read a chunked body, decoding as data arrives.
-pub async fn Connection::read_chunked(self : Connection) -> Bytes {
+///
+/// `limit` caps the decoded size; the default is the server's buffered cap.
+pub async fn Connection::read_chunked(
+  self : Connection,
+  limit~ : Int64 = default_body_limit,
+) -> Bytes {
   let out = @buffer.Buffer()
   for ;; {
-    match @http.decode_chunked(self.available(), max_body=default_body_limit) {
+    match @http.decode_chunked(self.available(), max_body=limit) {
       @http.Chunked::Done(body, consumed) => {
         out.write_bytesview(body)
         self.consume(consumed)
