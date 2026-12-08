@@ -444,7 +444,7 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
       }
     None => ()
   }
-  for key_index in 0..=9 {
+  for key_index in 0..<=9 {
     match self.dynamic_index.get(key_index) {
       Some(bucket) =>
         for route in bucket {

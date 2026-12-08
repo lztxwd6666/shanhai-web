@@ -40,7 +40,7 @@ pub struct App {
   layers : Array[Layer]
   fallback : Service?
   invalid : Array[String]
-  static_index : Map[(Int32, String), Array[Route]]
+  static_paths : Map[String, Array[Route]]
   dynamic_index : Map[Int32, Array[Route]]
 }
 pub fn App::check(Self) -> Unit raise
