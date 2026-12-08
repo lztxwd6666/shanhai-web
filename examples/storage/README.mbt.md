@@ -1,0 +1,39 @@
+# storage
+
+Object storage behind the `Storage` trait, wired the way a service does it: the
+handlers take a `&Storage` and do not know whether the bytes are on local disk,
+in MinIO, or in S3.
+
+```bash
+moon run examples/storage --target native
+```
+
+The default root is `./uploads`; set `SHANHAI_STORAGE_DIR` to put it elsewhere.
+The default port is 8082 (`SHANHAI_PORT` overrides it). The local backend needs
+no prerequisites; the S3 client in `storage/` speaks to MinIO or any
+S3-compatible endpoint, but this example wires the local backend.
+
+## Routes
+
+| Method | Path | Behavior |
+|---|---|---|
+| `PUT` | `/files/{key}` | stores the body (8 MiB cap), `204` on success, `400` on a bad key |
+| `GET` | `/files/{key}` | returns the bytes, `404` when absent |
+
+## Verify
+
+```console
+$ curl -X PUT --data-binary 'hello storage' -i http://127.0.0.1:8082/files/hello.txt
+HTTP/1.1 204 No Content
+$ curl http://127.0.0.1:8082/files/hello.txt
+hello storage
+$ curl -i http://127.0.0.1:8082/files/missing.txt
+HTTP/1.1 404 Not Found
+$ curl -X PUT --data-binary 'x' -i 'http://127.0.0.1:8082/files/..%2Fescape.txt'
+HTTP/1.1 400 Bad Request
+```
+
+The last check matters: a key that tries to climb out of the root is rejected,
+not resolved. The stored file is plain `hello.txt` under the root.
+
+`scripts/load/storage_example.py` runs the same sequence automatically.

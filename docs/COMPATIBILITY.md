@@ -29,7 +29,8 @@ build on.
 | `server` | medium | The driver works; timeouts and graceful shutdown will add API. |
 | `server/tls` | **experimental** | A hand-rolled OpenSSL binding; expect the `Conn` API to change. |
 | `files`, `ws`, `sse`, `middleware`, `observe` | medium | Feature-complete for Phase 1; extension points will be added. |
-| `db` | **experimental** | SQLite only; the `Value` model is stable, the driver API is not. |
+| `db` | medium | SQLite (`dlopen`), PostgreSQL (wire protocol v3), and MySQL/MariaDB (`dlopen`'d `libmariadb`); the `Value` model is stable. |
+| `db/postgres`, `db/mysql`, `redis`, `cache`, `storage`, `template`, `client`, `quic`, `http2` | medium | Shipped and tested; extension points and protocol edge cases will add API. |
 
 ## Platform support
 
@@ -37,7 +38,7 @@ build on.
 |---|---|
 | `native` (linux, macos) | supported; the test suite runs here |
 | `native` (windows) | not tested; the TLS binding is unix-only (`dlopen`) |
-| `wasm-gc` | pure packages compile (`http`, `router`, `util`, `files` codecs, `ws`, `sse`); no sockets |
+| `wasm-gc` | pure packages compile (`http`, `http2`, `router`, `util`, `files` codecs, `ws`, `sse`, `template`); no sockets |
 | `js` | pure packages compile |
 | `wasm` | not tested |
 
@@ -64,6 +65,6 @@ sequences them.
 
 If you are building a package that depends on Shanhai:
 
-- Depend on a minor range (`0.1`), not an exact version.
-- Treat `web` and `db` as moving; pin exactly if you need stability.
+- Depend on a minor range (`1.0`), not an exact version.
+- Treat `web` as moving; pin exactly if you need stability.
 - The `http` types are the safest public contract to build on.

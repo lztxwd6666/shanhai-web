@@ -5,7 +5,7 @@
 [![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm--gc-lightgrey)](docs/COMPATIBILITY.md)
-[![tests](https://img.shields.io/badge/tests-448%20passing-brightgreen)](#测试与质量门禁)
+[![tests](https://img.shields.io/badge/tests-734%20passing-brightgreen)](#测试与质量门禁)
 
 [English](README.md) · **简体中文** · [日本語](README.ja.md)
 
@@ -110,7 +110,7 @@ MoonBit 已经有异步运行时和 HTTP 客户端，但还没有 Web 框架。�
 ### 从源码运行示例
 
 ```bash
-git clone https://github.com/lztxwd6666/shanhai.git
+git clone https://github.com/lztxwd6666/shanhai-web.git
 cd shanhai
 
 moon check --target native
@@ -554,7 +554,7 @@ Python 的 `hyper-h2` 验证；HTTP/3 使用 `aioquic`；HTTP/1.x 使用 `curl` 
 ## 测试与质量门禁
 
 ```bash
-moon test   --target native            # 448 个测试
+moon test   --target native            # 681 个测试
 moon test   --target native --release
 moon check  --target native --deny-warn
 moon check  --target wasm-gc --deny-warn
