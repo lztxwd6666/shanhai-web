@@ -5,6 +5,30 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — `template`: context-aware escaping
+
+- `Context` names the position an interpolated value lands in, and
+  `Piece::ValueIn(Context, value)` escapes for it on render. The contexts are
+  `Html` (the 1.x rule), `UnquotedAttribute`, `Url`, `JavaScript`, and `Css`;
+  `escape(Context, value)` exposes the dispatch for callers that build strings
+  by hand. `Piece::Value` still means `Html`, so existing templates render
+  byte-identically.
+- `escape_unquoted_attribute` neutralizes the characters that end an unquoted
+  attribute (space, tab, LF, CR, FF, `=` and backtick), so
+  `x onmouseover=alert(1)` stays one inert value.
+- `escape_url` percent-encodes one URL component. `safe_url_href` additionally
+  normalizes the way a browser does (`java\tscript:` becomes `javascript:`),
+  refuses any scheme outside `http`, `https`, `mailto`, `tel`, `ftp`, `sms`
+  (`is_safe_url_scheme`), refuses a raw `&` or control character in the scheme
+  region (so `javascript&#58;` cannot hide the colon), and raises `InvalidUrl`,
+  closing `javascript:` / `data:` `href` injection.
+- `escape_js_string` escapes `& < > " ' /`, backslash, CR/LF, controls and
+  U+2028/U+2029, so a value cannot close a `<script>` element or its string.
+- `escape_css` escapes quotes, `url(…)` delimiters, angle brackets, `&`,
+  newlines and controls as CSS hex escapes.
+- Every hostile input is a byte-exact blackbox test; each was verified to fail
+  with its escaper removed.
+
 ### Fixed — protocol conformance gaps
 
 A standards pass over the wire codecs and drivers closed the following gaps,

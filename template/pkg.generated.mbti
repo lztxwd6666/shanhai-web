@@ -1,15 +1,47 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "shanhai/shanhai/template"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
+pub fn escape(Context, StringView) -> String
+
+pub fn escape_css(StringView) -> String
+
 pub fn escape_html(StringView) -> String
 
+pub fn escape_js_string(StringView) -> String
+
+pub fn escape_unquoted_attribute(StringView) -> String
+
+pub fn escape_url(StringView) -> String
+
+pub fn is_safe_url_scheme(StringView) -> Bool
+
+pub fn safe_url_href(StringView) -> String raise
+
 // Errors
+pub suberror InvalidUrl {
+  Empty
+  InvalidScheme(String)
+}
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Context {
+  Html
+  UnquotedAttribute
+  Url
+  JavaScript
+  Css
+}
+
 pub(all) enum Piece {
   Text(String)
   Value(String)
+  ValueIn(Context, String)
   Trusted(String)
 }
 
