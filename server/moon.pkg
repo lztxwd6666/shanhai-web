@@ -19,4 +19,5 @@ import {
 
 import {
   "moonbitlang/core/buffer",
+  "moonbitlang/core/ref",
 } for "test"
