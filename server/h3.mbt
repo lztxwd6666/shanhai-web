@@ -338,6 +338,17 @@ async fn dispatch_h3(
   for cookie in response.cookies() {
     headers.push(("set-cookie", cookie))
   }
+  // Date is a MUST for non-1xx responses (RFC 9110 §6.6.1); the HTTP/1.x
+  // serializer adds it, HTTP/3 builds its own field list.
+  let mut has_date = false
+  for h in headers {
+    if h.0 == "date" {
+      has_date = true
+    }
+  }
+  if status_takes_date(status) && !has_date {
+    headers.push(("date", current_date_value()))
+  }
   let payload = response.inner().body().bytes_of()
   (headers, status, payload)
 }

@@ -416,32 +416,51 @@ pub async fn run_tls(
       _ => ()
     }
   }
-  let addr = @socket.Addr::parse("\{config.host}:\{config.port}")
+  // Parity with the plaintext path: an invalid route pattern must surface
+  // before the port opens, not as a silent 404 later.
+  app.check() catch {
+    _ =>
+      raise StartError(
+        "invalid route patterns: " + app.invalid_patterns().join(", "),
+      )
+  }
+  let addr = @socket.Addr::parse("\{config.host}:\{config.port}") catch {
+    _ => raise StartError("bad listen address: \{config.host}:\{config.port}")
+  }
   let server = @socket.TcpServer(
     addr,
     reuse_addr=config.reuse_addr,
     reuse_port_lb=config.reuse_port,
-  )
+  ) catch {
+    _ => raise StartError("cannot bind \{config.host}:\{config.port}")
+  }
   server.run_forever(
     tcp => {
-      let plain = TcpTransport::new(tcp)
-      let socket : &Transport = plain
-      let tls = TlsTransport::new(socket, ctx) catch { _ => return }
-      let tls_ref : &Transport = tls
-      defer tls.close_conn()
-      let alpn = tls.alpn_selected()
-      // Dispatch on the negotiated protocol. `h2` is a binary framing layer
-      // entirely unlike HTTP/1.x, so it gets its own driver rather than a
-      // branch inside the HTTP/1.x one.
-      if config.http2 && alpn is Some("h2") {
-        serve_h2(app, tls_ref) catch {
-          _ => ()
+      // Parity with `serve_forever`: an in-flight request is shielded from the
+      // shutdown cancellation, so HTTPS does not truncate responses on SIGTERM
+      // while plaintext drains.
+      @async.protect_from_cancel(async fn() {
+        let plain = TcpTransport::new(tcp)
+        let socket : &Transport = plain
+        let tls = TlsTransport::new(socket, ctx) catch { _ => return }
+        let tls_ref : &Transport = tls
+        defer tls.close_conn()
+        let alpn = tls.alpn_selected()
+        // Dispatch on the negotiated protocol. `h2` is a binary framing layer
+        // entirely unlike HTTP/1.x, so it gets its own driver rather than a
+        // branch inside the HTTP/1.x one.
+        if config.http2 && alpn is Some("h2") {
+          serve_h2(app, tls_ref) catch {
+            _ => ()
+          }
+        } else {
+          let conn = Connection::new(tls_ref)
+          serve_connection(app, conn, config) catch {
+            _ => ()
+          }
         }
-      } else {
-        let conn = Connection::new(tls_ref)
-        serve_connection(app, conn, config) catch {
-          _ => ()
-        }
+      }) catch {
+        _ => ()
       }
     },
     max_connections=config.max_connections,
