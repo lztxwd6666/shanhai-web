@@ -44,6 +44,34 @@ pub fn encode_response(
 ) -> Bytes {
   let out = @buffer.Buffer()
   let has_body = body.length() > 0
+  out.write_bytesview(
+    encode_headers(stream_id, status, headers, end_stream=!has_body),
+  )
+  if !has_body {
+    return out.to_bytes()
+  }
+  let mut offset = 0
+  while offset < body.length() {
+    let chunk = min_i32(body.length() - offset, max_frame_size)
+    let last = offset + chunk == body.length()
+    out.write_bytesview(
+      encode_data(stream_id, body[offset:offset + chunk], end_stream=last),
+    )
+    offset = offset + chunk
+  }
+  out.to_bytes()
+}
+
+///|
+/// Encode the response HEADERS frame. `end_stream` says whether the response
+/// has no DATA frames after it.
+pub fn encode_headers(
+  stream_id : Int32,
+  status : Int32,
+  headers : Array[Field],
+  end_stream~ : Bool,
+) -> Bytes {
+  let out = @buffer.Buffer()
   let block = [Field::{ name: ":status", value: status.to_string(), }]
   for h in headers {
     // HTTP/2 header names are lowercase on the wire (RFC 9113 §8.2.1); a client
@@ -62,29 +90,25 @@ pub fn encode_response(
     }
   }
   let encoded = encode_fields(block)
-  let flags = if has_body {
-    flag_end_headers()
-  } else {
+  let flags = if end_stream {
     flag_end_headers() | flag_end_stream()
+  } else {
+    flag_end_headers()
   }
   encode_frame(out, FrameType::Headers, flags, stream_id, encoded)
-  if !has_body {
-    return out.to_bytes()
-  }
-  let mut offset = 0
-  while offset < body.length() {
-    let chunk = min_i32(body.length() - offset, max_frame_size)
-    let last = offset + chunk == body.length()
-    let data_flags = if last { flag_end_stream() } else { 0 }
-    encode_frame(
-      out,
-      FrameType::Data,
-      data_flags,
-      stream_id,
-      body[offset:offset + chunk],
-    )
-    offset = offset + chunk
-  }
+  out.to_bytes()
+}
+
+///|
+/// Encode one DATA frame of at most `max_frame_size` bytes.
+pub fn encode_data(
+  stream_id : Int32,
+  data : BytesView,
+  end_stream~ : Bool,
+) -> Bytes {
+  let out = @buffer.Buffer()
+  let flags = if end_stream { flag_end_stream() } else { 0 }
+  encode_frame(out, FrameType::Data, flags, stream_id, data)
   out.to_bytes()
 }
 
