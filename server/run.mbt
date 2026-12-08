@@ -305,6 +305,8 @@ pub async fn serve_connection(
         // One status map for both paths: an over-limit body is 413 whether the
         // head declared it or the read discovered it, and it is the same
         // condition `HttpError::PayloadTooLarge` reports from a handler.
+        // RFC 9110 §15.5.14: a body over the accepted size is 413, not 400,
+        // so a client can tell "too big" apart from "malformed".
         @http.BodyError::TooLarge(..) => {
           write_simple(conn, 413, "payload too large", version, verb)
           return

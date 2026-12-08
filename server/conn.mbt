@@ -300,11 +300,10 @@ pub fn Connection::stream_body(
 }
 
 ///|
-
-///|
 /// Read a chunked body, decoding as data arrives.
 ///
-/// `limit` caps the decoded size; the default is the server's buffered cap.
+/// `limit` caps the total decoded size; the default is the server's buffered
+/// cap.
 pub async fn Connection::read_chunked(
   self : Connection,
   limit~ : Int64 = default_body_limit,
@@ -371,13 +370,22 @@ pub async fn Connection::write_response(
   let body = inner.wire_body(verb)
   // A HEAD response and a bodyless status must not run a stream producer
   // either; that is the same rule that empties the fixed body.
-  let write_body = match verb {
-    @http.Method::Head => false
-    _ => inner.status().allows_body()
+  let status_allows = inner.status().allows_body()
+  let method_allows = match verb {
+    Head => false
+    _ => true
   }
+  let write_body = status_allows && method_allows
   // Headers the driver adds at send time must go before the terminating blank
   // line; they are computed here and passed to the serializer.
   let extra : Array[(String, String)] = []
+  // RFC 9110 §6.6.1: an origin server sends `Date` on every response with a
+  // body (and on most others). Caches and CDNs use it for freshness. The driver
+  // owns the clock, so the pure `http` serializer stays backend-independent.
+  if !inner.headers().contains("Date") {
+    let now_s = @env.now().reinterpret_as_int64() / 1000L
+    extra.push(("Date", @http.format_http_date(now_s)))
+  }
   for cookie in response.cookies() {
     extra.push(("Set-Cookie", cookie))
   }

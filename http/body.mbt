@@ -202,6 +202,11 @@ pub fn decode_chunked(
       return Incomplete(out.to_bytes(), chunk_start)
     }
     let need = need64.to_int()
+    guard need >= i else {
+      // Unreachable while the guard above holds, but a negative length must
+      // never reach the slice operator.
+      return Incomplete(out.to_bytes(), chunk_start)
+    }
     out.write_bytesview(buf[i:need])
     guard out.length().to_int64() <= max_body else {
       raise TooLarge(limit=max_body, got=out.length().to_int64())
@@ -330,7 +335,12 @@ test "chunked decode" {
 test "chunked decode incomplete" {
   let raw = b"5\r\nhel"
   match decode_chunked(raw, max_body=1024) {
-    Incomplete(_, _) => ()
+    Incomplete(decoded, consumed) => {
+      // The size line framed nothing, so no progress was reported and the
+      // caller restarts from the same offset.
+      assert_eq(decoded, b"")
+      assert_eq(consumed, 0)
+    }
     Done(_, _) => fail("expected incomplete")
   }
 }
@@ -360,7 +370,7 @@ test "chunk extension ignored" {
 }
 
 ///|
-test "huge chunk size is incomplete, never an Int overflow" {
+test "huge chunk size is rejected, never an Int overflow" {
   // 0x7fffffff is within the supported maximum but, added to the byte offset,
   // would wrap to a negative Int32 and previously reach a slice that aborts the
   // process. With a cap large enough to admit it, it must report Incomplete
@@ -459,4 +469,47 @@ test "identical duplicate Content-Length is accepted" {
   h.add("Content-Length", "5")
   h.add("Content-Length", "5")
   assert_eq(framing_of(h, is_request=true), Framing::Length(5L))
+}
+
+///|
+/// A chunk size near u32::MAX must not wrap the offset computation.
+///
+/// The old code did `i + size.to_int()` in Int32; `size` just under 2^32
+/// truncated to a negative Int32, the bounds guard passed, and slicing aborted
+/// the process. An unauthenticated request could therefore crash the server.
+/// This must report `Incomplete` (the bytes are not there), never abort.
+test "huge chunk size is rejected, not wrapped" {
+  let raw = b"fffffffe\r\nab"
+  let r = Ok(decode_chunked(raw, max_body=1024L)) catch { _ => Err(()) }
+  assert_true(
+    match r {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
+}
+
+///|
+test "0xffffffff chunk size is rejected, not wrapped" {
+  let raw = b"ffffffff\r\n"
+  let r = Ok(decode_chunked(raw, max_body=1024L)) catch { _ => Err(()) }
+  assert_true(
+    match r {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
+}
+
+///|
+test "u64-max chunk size is rejected or incomplete, never a panic" {
+  let raw = b"ffffffffffffffff\r\n"
+  let r = Ok(decode_chunked(raw, max_body=1024L)) catch { _ => Err(()) }
+  // Either parser rejects the oversized hex or it is just incomplete; the point
+  // is that neither path aborts.
+  match r {
+    Err(_) => ()
+    Ok(Incomplete(_, _)) => ()
+    Ok(Done(_, _)) => fail("no chunk body was present")
+  }
 }

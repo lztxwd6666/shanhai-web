@@ -28,10 +28,14 @@ async test "streamed body is chunked on the wire" {
     Some(i) => out[:i]
     None => out
   }
-  assert_true(head.contains("Transfer-Encoding: chunked\r\n"))
+  // `head` stops before the blank line, so the last field has no trailing CRLF.
+  assert_true(head.contains("Transfer-Encoding: chunked"))
   assert_true(out.contains("3\r\none\r\n"))
   assert_true(out.contains("3\r\ntwo\r\n"))
   assert_true(out.has_suffix("0\r\n\r\n"))
+  // TE and CL are mutually exclusive on the wire (RFC 9112 §6.1); a streamed
+  // response must not also advertise a length.
+  assert_false(head.contains("Content-Length"))
 }
 
 ///|
