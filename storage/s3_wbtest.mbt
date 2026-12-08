@@ -101,15 +101,25 @@ test "canonical request differs by addressing style" {
   let now = "20261208T000000Z"
   let path = path_style_s3()
   let hosted = virtual_s3()
-  let path_headers = S3::sign_request(path, "PUT", S3::object_path(path, key) catch {
-    _ => fail("p")
-  }, "", [], b"hello", now) catch {
+  let path_headers = S3::sign_request(
+    path,
+    "PUT",
+    S3::object_path(path, key) catch {
+      _ => fail("p")
+    },
+    "",
+    [],
+    b"hello",
+    now,
+  ) catch {
     _ => fail("sign p")
   }
   let hosted_headers = S3::sign_request(
     hosted,
     "PUT",
-    S3::object_path(hosted, key) catch { _ => fail("h") },
+    S3::object_path(hosted, key) catch {
+      _ => fail("h")
+    },
     "",
     [],
     b"hello",
@@ -117,7 +127,10 @@ test "canonical request differs by addressing style" {
   ) catch {
     _ => fail("sign h")
   }
-  let get = fn(headers : Map[@http.CaseInsensitiveString, String], name : String) {
+  let get = fn(
+    headers : Map[@http.CaseInsensitiveString, String],
+    name : String,
+  ) {
     headers.get(@http.CaseInsensitiveString(name))
   }
   assert_eq(get(path_headers, "Host"), Some("127.0.0.1:9000"))
@@ -169,4 +182,3 @@ test "presigned URL uses the addressing style" {
   // The signatures differ because the host and path do.
   assert_not_eq(path_url.url(), hosted_url.url())
 }
-
