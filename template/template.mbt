@@ -2,19 +2,33 @@
 /// HTML templates, escaped by default.
 ///
 /// A template is a list of literal text and interpolations. `render` escapes
-/// every interpolation unless it is explicitly trusted, which means the unsafe
-/// path is the one a caller has to name.
+/// every interpolation according to its context, so the unsafe path is the one
+/// a caller has to name.
 ///
 /// A full engine (loops, conditionals, inheritance) is not here: MoonBit has no
 /// macros, so a template language would have to be interpreted at run time, and
 /// that is a different project from a web framework. What this covers is the
 /// common case — a page assembled from text and values.
+///
+/// Auto-escaping is context-blind unless the caller says otherwise: a
+/// `ValueIn(Context::Url)` inside `href="…"` is percent-encoded but is not
+/// scheme-checked. For an untrusted URL, call `safe_url_href` and insert the
+/// result as `Trusted`, or check the scheme yourself.
 pub(all) enum Piece {
   /// Literal markup, written by the developer, not escaped.
   Text(String)
-  /// A value, escaped on render.
+  /// A value, escaped for HTML text and quoted attributes on render.
   Value(String)
+  /// A value, escaped for the named context on render.
+  ///
+  /// `ValueIn(Context::Url, v)` is the same as `Value(v)` when the context is
+  /// `Html`; the other contexts differ only in which characters they neutralize.
+  ValueIn(Context, String)
   /// Markup the caller has vouched for; rendered as-is.
+  ///
+  /// This is the unsafe path and the only one that can emit raw `<`. A value
+  /// that reaches a `Trusted` piece must already be safe for its position: no
+  /// escaping happens here.
   Trusted(String)
 }
 
@@ -31,30 +45,18 @@ pub struct Template {
 
 ///|
 /// Render with escaping.
+///
+/// `Text` and `Trusted` are written as-is; `Value` is HTML-escaped and
+/// `ValueIn(ctx, v)` is escaped for `ctx` via `escape`. Every piece is
+/// concatenated in order and decoded as UTF-8 once at the end.
 pub fn Template::render(self : Template) -> String {
   let out = @buffer.Buffer()
   for piece in self.pieces {
     match piece {
       Text(t) => out.write_string_utf8(t)
       Value(v) => out.write_string_utf8(escape_html(v))
+      ValueIn(ctx, v) => out.write_string_utf8(escape(ctx, v))
       Trusted(t) => out.write_string_utf8(t)
-    }
-  }
-  @utf8.decode_lossy(out.to_bytes())
-}
-
-///|
-/// Escape the five characters that can break out of HTML text or an attribute.
-pub fn escape_html(s : StringView) -> String {
-  let out = @buffer.Buffer()
-  for c in s {
-    match c {
-      '<' => out.write_string_utf8("&lt;")
-      '>' => out.write_string_utf8("&gt;")
-      '&' => out.write_string_utf8("&amp;")
-      '"' => out.write_string_utf8("&quot;")
-      '\'' => out.write_string_utf8("&#39;")
-      _ => out.write_char_utf8(c)
     }
   }
   @utf8.decode_lossy(out.to_bytes())
@@ -91,4 +93,19 @@ test "adjacent pieces concatenate" {
     Piece::Text("!"),
   ])
   assert_eq(t.render(), "Hello, 世界!")
+}
+
+///|
+test "ValueIn uses its context and Value stays Html" {
+  let t = Template::new([
+    Piece::Text("<a href=\""),
+    Piece::ValueIn(Context::Url, "a b&c=d"),
+    Piece::Text("\">"),
+    Piece::Value("\" onmouseover=alert(1) x=\""),
+    Piece::Text("</a>"),
+  ])
+  assert_eq(
+    t.render(),
+    "<a href=\"a%20b%26c%3Dd\">&quot; onmouseover=alert(1) x=&quot;</a>",
+  )
 }

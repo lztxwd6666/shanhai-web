@@ -1,18 +1,97 @@
 # shanhai/template
 
-HTML rendering that escapes by default.
+HTML rendering that escapes by default, for every context a server-side page
+puts data in.
 
 ```moonbit nocheck
-let page = Template::new([
-  Piece::Text("<h1>"),
-  Piece::Value(user_name),
-  Piece::Text("</h1>"),
-])
-page.render()
+///|
+fn greeting(user_name : String) -> Template {
+  Template::new([
+    Piece::Text("<h1>"),
+    Piece::Value(user_name),
+    Piece::Text("</h1>"),
+  ])
+}
 ```
 
 `Value` is escaped; `Trusted` is rendered as-is and must be named explicitly, so
 the unsafe path is visible in the source.
+
+## Contexts
+
+`Piece::Value` is correct for HTML text and quoted attribute values
+(`<p>…</p>`, `class="…"`). Any other position needs its own rule, which
+`Piece::ValueIn(Context, value)` selects:
+
+| context | use for | neutralizes |
+|---|---|---|
+| `Context::Html` | text, quoted attributes | `& < > " '` |
+| `Context::UnquotedAttribute` | `href=/u/…` | the HTML set plus space, tab, LF, CR, FF, `=` and backtick |
+| `Context::Url` | a query key or value, one URL component | everything outside `A-Z a-z 0-9 - . _ ~` (`& = ? # / :` included) |
+| `Context::JavaScript` | a string literal in `<script>` | `& < > " ' /`, backslash, CR/LF, controls, U+2028/U+2029 |
+| `Context::Css` | a string or `url(…)` in `<style>` / `style="…"` | backslash, quotes, `( ) : ; ,`, `< > &`, newlines, controls |
+
+```moonbit nocheck
+///|
+fn link(query : String, label : String) -> Template {
+  Template::new([
+    Piece::Text("<a href=\"/search?q="),
+    Piece::ValueIn(Context::Url, query),
+    Piece::Text("\" onclick=\"go('"),
+    Piece::ValueIn(Context::JavaScript, label),
+    Piece::Text("')\">"),
+    Piece::Value(label),
+    Piece::Text("</a>"),
+  ])
+}
+```
+
+Each rule is also available as a function for a caller that assembles a string
+by hand: `escape_html`, `escape_unquoted_attribute`, `escape_url`,
+`escape_js_string`, `escape_css`, and `escape(Context, value)`.
+
+## Untrusted URLs
+
+`Context::Url` percent-encodes a component, but it does not look at the scheme:
+a value inserted into `href="…"` could still be `javascript:alert(1)`.
+
+```moonbit nocheck
+///|
+fn safe_href(user_supplied : String) -> String {
+  let checked = safe_url_href(user_supplied) catch {
+    InvalidUrl::InvalidScheme(_) | InvalidUrl::Empty => "/"
+  }
+  checked
+}
+```
+
+`safe_url_href` normalizes the value the way a browser does (embedded tabs and
+newlines are removed, surrounding spaces trimmed), refuses any scheme not on
+`http`, `https`, `mailto`, `tel`, `ftp`, `sms` (`is_safe_url_scheme`), and
+percent-encodes the rest while keeping URL structure literal, so the result fits
+in one attribute. A raw `&` or control character before the first `:` or `/` is
+refused too: a browser decodes `javascript&#58;` and removes tab/CR/LF from
+`java&#9;script:` before it parses the URL, so neither form reaches a raw-text
+scheme check intact. Render the result with `Trusted`:
+
+```moonbit nocheck
+///|
+fn rendered_link(href : String) -> Template {
+  Template::new([
+    Piece::Text("<a href=\""),
+    Piece::Trusted(href),
+    Piece::Text("\">x</a>"),
+  ])
+}
+```
+
+## Limits
+
+Auto-escaping is context-blind: it applies the rule you name and nothing else.
+`safe_url_href` blocks script schemes but does not pin the origin; a page that
+accepts a user-chosen absolute URL still has to allowlist its host. `Trusted`
+performs no escaping at all; only pass it markup that is already safe for its
+position.
 
 This is not a template language. MoonBit has no macros, so a template language
 would be interpreted at run time; that is a separate project. `Template` covers
