@@ -9,9 +9,13 @@ import {
 // Values
 pub fn available() -> Bool
 
+pub fn checksum_of(String) -> String
+
 pub fn is_valid_identifier(String) -> Bool
 
 pub fn last_error() -> String
+
+pub fn order(Array[Migration]) -> Array[Migration] raise MigrationError
 
 pub fn row_double(Row, String) -> Double?
 
@@ -42,6 +46,7 @@ pub(all) suberror MigrationError {
   Failed(version~ : Int64, message~ : String)
   Modified(version~ : Int64)
 }
+pub fn MigrationError::to_string(Self) -> String
 
 #derive(@debug.Debug)
 pub(all) suberror PoolError {
@@ -116,7 +121,10 @@ pub struct Migration {
   name : String
   sql : String
 }
+pub fn Migration::name(Self) -> String
 pub fn Migration::new(version~ : Int64, name~ : String, sql~ : String) -> Self
+pub fn Migration::sql(Self) -> String
+pub fn Migration::version(Self) -> Int64
 
 pub(all) enum Placeholder {
   Question

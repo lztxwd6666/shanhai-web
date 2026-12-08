@@ -27,11 +27,41 @@ pub fn Migration::new(
 }
 
 ///|
+/// The migration's version.
+pub fn Migration::version(self : Migration) -> Int64 {
+  self.version
+}
+
+///|
+/// The migration's human label.
+pub fn Migration::name(self : Migration) -> String {
+  self.name
+}
+
+///|
+/// The migration's SQL.
+pub fn Migration::sql(self : Migration) -> String {
+  self.sql
+}
+
+///|
 /// The outcome of one migration step.
 pub(all) struct Applied {
   version : Int64
   name : String
   applied : Bool
+}
+
+///|
+/// A stable description, used when a driver wraps the error in its own type.
+pub fn MigrationError::to_string(self : MigrationError) -> String {
+  match self {
+    Db(m) => "migration db: " + m
+    DuplicateVersion(v) => "duplicate migration version " + v.to_string()
+    Failed(version~, message~) =>
+      "migration " + version.to_string() + " failed: " + message
+    Modified(version~) => "migration " + version.to_string() + " was modified"
+  }
 }
 
 ///|
@@ -167,7 +197,7 @@ fn apply_migration(
 ///|
 /// The SHA-256 of a migration's SQL, hex-encoded. The digest is over the text
 /// as written; normalising it would hide edits the checksum exists to catch.
-fn checksum_of(sql : String) -> String {
+pub fn checksum_of(sql : String) -> String {
   @util.hex(@util.sha256(@utf8.encode(sql)))
 }
 
@@ -237,6 +267,27 @@ fn recorded_checksum(
     }
   }
   None
+}
+
+///|
+/// Sort by version and reject duplicates before any database work. Drivers
+/// that are not SQLite use this to share the ordering rule.
+pub fn order(
+  migrations : Array[Migration],
+) -> Array[Migration] raise MigrationError {
+  let ordered = sort_migrations(migrations)
+  let mut previous : Int64? = None
+  for m in ordered {
+    match previous {
+      Some(v) =>
+        if m.version == v {
+          raise MigrationError::DuplicateVersion(m.version)
+        }
+      None => ()
+    }
+    previous = Some(m.version)
+  }
+  ordered
 }
 
 ///|
