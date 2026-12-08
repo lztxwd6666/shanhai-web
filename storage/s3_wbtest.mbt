@@ -55,3 +55,118 @@ fn is_invalid_key(s3 : S3, key : String) -> Bool {
     _ => false
   }
 }
+
+///|
+/// A virtual-hosted client, as AWS is configured.
+fn virtual_s3() -> S3 {
+  S3::new({
+    endpoint: "https://s3.amazonaws.com",
+    bucket: "test-bucket",
+    region: "us-east-1",
+    access_key: "AKIAIOSFODNN7EXAMPLE",
+    secret_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    path_style: false,
+  })
+}
+
+///|
+/// Both addressing styles build the object path, the Host header, and the URL
+/// in their own shape, and the signed path matches the wire path.
+test "virtual-hosted and path-style agree on the signed path" {
+  let key = "a b+c%/d?e#f"
+  let path = path_style_s3()
+  let hosted = virtual_s3()
+  assert_eq(S3::host(path), "127.0.0.1:9000")
+  assert_eq(S3::host(hosted), "test-bucket.s3.amazonaws.com")
+  let path_canonical = S3::object_path(path, key) catch { _ => fail("p") }
+  assert_eq(path_canonical, "/test-bucket/a%20b%2Bc%25/d%3Fe%23f")
+  assert_eq(
+    S3::url(path, path_canonical, ""),
+    "http://127.0.0.1:9000/test-bucket/a%20b%2Bc%25/d%3Fe%23f",
+  )
+  let hosted_canonical = S3::object_path(hosted, key) catch { _ => fail("h") }
+  assert_eq(hosted_canonical, "/a%20b%2Bc%25/d%3Fe%23f")
+  // The bucket lives in the hostname, not the path.
+  assert_eq(
+    S3::url(hosted, hosted_canonical, ""),
+    "https://test-bucket.s3.amazonaws.com/a%20b%2Bc%25/d%3Fe%23f",
+  )
+}
+
+///|
+/// The canonical request for each style: `Host` is the authority of the URL,
+/// and the URI is the same encoded path.
+test "canonical request differs by addressing style" {
+  let key = "a b+c%/d?e#f"
+  let now = "20261208T000000Z"
+  let path = path_style_s3()
+  let hosted = virtual_s3()
+  let path_headers = S3::sign_request(path, "PUT", S3::object_path(path, key) catch {
+    _ => fail("p")
+  }, "", [], b"hello", now) catch {
+    _ => fail("sign p")
+  }
+  let hosted_headers = S3::sign_request(
+    hosted,
+    "PUT",
+    S3::object_path(hosted, key) catch { _ => fail("h") },
+    "",
+    [],
+    b"hello",
+    now,
+  ) catch {
+    _ => fail("sign h")
+  }
+  let get = fn(headers : Map[@http.CaseInsensitiveString, String], name : String) {
+    headers.get(@http.CaseInsensitiveString(name))
+  }
+  assert_eq(get(path_headers, "Host"), Some("127.0.0.1:9000"))
+  assert_eq(get(hosted_headers, "Host"), Some("test-bucket.s3.amazonaws.com"))
+  // Signatures computed independently for these exact inputs. A different
+  // path or Host would produce a different signature.
+  assert_eq(
+    get(path_headers, "Authorization"),
+    Some(
+      "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20261208/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=60a77d9a6ce3b99bd7882a93f03b5ece1ce6f0784e9ac27b4298aae8319c8387",
+    ),
+  )
+  assert_eq(
+    get(hosted_headers, "Authorization"),
+    Some(
+      "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20261208/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=787a7fd9000d08de4c4576ad542a5ef85a4b6a7bbe5fd7efee47983684f02820",
+    ),
+  )
+}
+
+///|
+/// A presigned URL carries the same host and signed path as a header-signed
+/// request, in both addressing styles.
+test "presigned URL uses the addressing style" {
+  let key = "a b+c%/d?e#f"
+  let now = "20261208T000000Z"
+  let path = path_style_s3()
+  let hosted = virtual_s3()
+  let path_url = S3::presign_get(path, key, now~, expires_s=3600) catch {
+    _ => fail("presign p")
+  }
+  let hosted_url = S3::presign_get(hosted, key, now~, expires_s=3600) catch {
+    _ => fail("presign h")
+  }
+  assert_true(
+    path_url
+    .url()
+    .has_prefix(
+      "http://127.0.0.1:9000/test-bucket/a%20b%2Bc%25/d%3Fe%23f?X-Amz-Algorithm=",
+    ),
+  )
+  assert_true(
+    hosted_url
+    .url()
+    .has_prefix(
+      "https://test-bucket.s3.amazonaws.com/a%20b%2Bc%25/d%3Fe%23f?X-Amz-Algorithm=",
+    ),
+  )
+  // The signatures differ because the host and path do.
+  assert_not_eq(path_url.url(), hosted_url.url())
+}
+

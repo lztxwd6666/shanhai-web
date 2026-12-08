@@ -49,12 +49,21 @@ pub fn S3::new(config : S3Config) -> S3 {
 }
 
 ///|
+/// The Host header value.
+///
+/// `endpoint` has a scheme; the Host header and the signature want the
+/// authority alone. Virtual-hosted addressing moves the bucket into the
+/// hostname (`bucket.s3.amazonaws.com`); path-style keeps it in the path
+/// (`127.0.0.1:9000/bucket`), which MinIO requires.
 fn S3::host(self : S3) -> String {
-  // `endpoint` has a scheme; the Host header and the signature want the
-  // authority alone.
-  match self.config.endpoint.find("://") {
+  let authority = match self.config.endpoint.find("://") {
     Some(i) => self.config.endpoint[i + 3:].to_owned()
     None => self.config.endpoint
+  }
+  if self.config.path_style {
+    authority
+  } else {
+    self.config.bucket + "." + authority
   }
 }
 
@@ -154,11 +163,20 @@ fn S3::sign_request(
 
 ///|
 /// Build a URL with the query string appended.
+///
+/// The authority is the one `host()` returns, so the URL a virtual-hosted
+/// client sends is `bucket.endpoint/key`, matching the signed Host header.
+/// `endpoint`'s scheme is kept, as it decides http or https.
 fn S3::url(self : S3, path : String, query : String) -> String {
+  let scheme = match self.config.endpoint.find("://") {
+    Some(i) => self.config.endpoint[:i + 3].to_owned()
+    None => "https://"
+  }
+  let base = scheme + self.host() + path
   if query.length() == 0 {
-    self.config.endpoint + path
+    base
   } else {
-    self.config.endpoint + path + "?" + query
+    base + "?" + query
   }
 }
 
