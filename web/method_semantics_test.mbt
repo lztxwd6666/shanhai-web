@@ -109,7 +109,7 @@ async test "405 advertises the allowed method" {
     ),
   )
   assert_eq(res.inner().status().code, 405)
-  assert_eq(res.inner().headers().get("allow"), Some("GET"))
+  assert_eq(res.inner().headers().get("allow"), Some("GET, HEAD, OPTIONS"))
 }
 
 ///|

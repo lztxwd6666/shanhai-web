@@ -388,6 +388,12 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
     None => []
   }
   for route in candidates {
+    if route.verb != verb {
+      // Every `Extension` method shares one `verb_key`, so the bucket can hold
+      // another custom method's route. The key is only a bucket; the verb
+      // equality is what decides.
+      continue
+    }
     match route.pattern.match_path(path, decode=decode_param) {
       Some(params) if route.accepts(req) =>
         return Resolved::Found(route.service, params)
@@ -398,6 +404,9 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
   match self.dynamic_index.get(key) {
     Some(bucket) =>
       for route in bucket {
+        if route.verb != verb {
+          continue
+        }
         match route.pattern.match_path(path, decode=decode_param) {
           Some(params) if route.accepts(req) =>
             return Resolved::Found(route.service, params)
@@ -431,10 +440,39 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
     }
   }
   if any_pattern {
-    Resolved::MethodNotAllowed(allowed)
+    Resolved::MethodNotAllowed(complete_allow(allowed))
   } else {
     Resolved::NotFound
   }
+}
+
+///|
+/// Complete the `Allow` list with the methods the server implicitly supports.
+///
+/// A GET route also answers HEAD (RFC 9110 §9.3.2) and every path that has a
+/// route answers OPTIONS automatically, so listing only the registered verbs
+/// under-reports the resource's capabilities (RFC 9110 §10.2.1).
+fn complete_allow(allowed : Array[String]) -> Array[String] {
+  let out = allowed.copy()
+  let mut has_get = false
+  let mut has_head = false
+  let mut has_options = false
+  for verb in out {
+    if verb == "GET" {
+      has_get = true
+    } else if verb == "HEAD" {
+      has_head = true
+    } else if verb == "OPTIONS" {
+      has_options = true
+    }
+  }
+  if has_get && !has_head {
+    out.push("HEAD")
+  }
+  if !has_options {
+    out.push("OPTIONS")
+  }
+  out
 }
 
 ///|
@@ -499,10 +537,6 @@ pub async fn App::handle_resolved(
       // supplied and the extensions middleware already populated.
       let req = req.with_params(params)
       let response = run_layer(self.layers, 0, service, req)
-      // An automatic OPTIONS answer needs no handler body.
-      if verb is @http.Method::Options {
-        return response.status(204)
-      }
       response
     }
     Resolved::MethodNotAllowed(allowed) => {
@@ -510,7 +544,7 @@ pub async fn App::handle_resolved(
       // preflight needs its headers on the 204, and a logger should see the
       // request.
       let response = if verb is @http.Method::Options {
-        let allow = (allowed + ["OPTIONS"]).join(", ")
+        let allow = allowed.join(", ")
         Response::new(204).header("Allow", allow)
       } else {
         let allow = allowed.join(", ")
