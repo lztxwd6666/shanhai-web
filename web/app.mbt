@@ -251,24 +251,83 @@ pub fn App::fallback(self : App, service : Service) -> App {
 }
 
 ///|
+/// Whether a pattern has any dynamic or catch-all segment.
+fn pattern_is_dynamic(pattern : @router.Pattern) -> Bool {
+  for seg in pattern.segments() {
+    match seg {
+      @router.Segment::Static(_) => ()
+      _ => return true
+    }
+  }
+  false
+}
+
+///|
+/// How many leading segments are static — the precedence key for dynamic routes.
+fn pattern_static_prefix(pattern : @router.Pattern) -> Int32 {
+  let mut n = 0
+  for seg in pattern.segments() {
+    match seg {
+      @router.Segment::Static(_) => n = n + 1
+      _ => break
+    }
+  }
+  n
+}
+
+///|
 /// Resolve a request against the routes.
 ///
-/// Route resolution follows the router's precedence: static patterns first,
-/// then dynamic ones by longest static prefix. A path that matches one or more
-/// routes but none for the request's method yields 405 with an `Allow` header.
+/// Precedence follows actix-web: static-only patterns match first (in
+/// registration order), then dynamic patterns ranked by longest static prefix
+/// and then registration order. A route whose guards reject falls through to the
+/// next candidate, so a `/users/me` static route is never shadowed by an earlier
+/// `/users/{id}`. A path that matches one or more routes but none for the
+/// request's method yields 405 with an `Allow` header.
 pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved {
   let path = req.path()
-  // Exact (verb, pattern) matches first. A route whose guards reject is treated
-  // as a non-match, exactly as in actix-web: the request falls through to the
-  // next candidate, and a 404/405 is produced only if nothing accepts.
+  // Phase 1: static patterns for this verb, in registration order.
   for route in self.routes {
-    if route.verb == verb {
+    if route.verb == verb && !pattern_is_dynamic(route.pattern) {
       match route.pattern.match_path(path, decode=decode_param) {
         Some(params) if route.accepts(req) =>
           return Resolved::Found(route.service, params)
         Some(_) => ()
         None => ()
       }
+    }
+  }
+  // Phase 2: dynamic patterns for this verb, ranked by longest static prefix
+  // (stable on registration order). Collect then insertion-sort; candidate
+  // lists are small and this runs only after statics miss.
+  let candidates = []
+  for route in self.routes {
+    if route.verb == verb && pattern_is_dynamic(route.pattern) {
+      candidates.push(route)
+    }
+  }
+  let n = candidates.length()
+  let mut i = 1
+  while i < n {
+    let cur = candidates[i]
+    let mut j = i
+    while j > 0 {
+      let prev = candidates[j - 1]
+      if pattern_static_prefix(prev.pattern) >= pattern_static_prefix(cur.pattern) {
+        break
+      }
+      candidates[j] = prev
+      j = j - 1
+    }
+    candidates[j] = cur
+    i = i + 1
+  }
+  for route in candidates {
+    match route.pattern.match_path(path, decode=decode_param) {
+      Some(params) if route.accepts(req) =>
+        return Resolved::Found(route.service, params)
+      Some(_) => ()
+      None => ()
     }
   }
   // A path that matches some pattern is 405 only for routes whose guards
