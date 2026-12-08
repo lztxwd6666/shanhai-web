@@ -67,6 +67,9 @@ static const void *(*p_column_blob)(sqlite3_stmt *, int);
 static int (*p_changes)(sqlite3 *);
 static int64_t (*p_last_insert_rowid)(sqlite3 *);
 static int (*p_exec)(sqlite3 *, const char *, void *, void *, char **);
+static sqlite3 *(*p_db_handle)(sqlite3_stmt *);
+static int (*p_close_v2)(sqlite3 *);
+static int (*p_extended_result_codes)(sqlite3 *, int);
 
 static void set_error(const char *fallback) {
   size_t n = strlen(fallback);
@@ -117,6 +120,9 @@ int sh_db_load(void) {
   LOAD(changes, "sqlite3_changes");
   LOAD(last_insert_rowid, "sqlite3_last_insert_rowid");
   LOAD(exec, "sqlite3_exec");
+  LOAD(db_handle, "sqlite3_db_handle");
+  LOAD(close_v2, "sqlite3_close_v2");
+  LOAD(extended_result_codes, "sqlite3_extended_result_codes");
   load_state = 0;
   return 0;
 }
@@ -155,11 +161,20 @@ int64_t sh_db_open(uint8_t *path, int32_t off, int32_t len, int32_t busy_ms) {
     return 0;
   }
   if (busy_ms > 0) p_busy_timeout(db, busy_ms);
+  if (p_extended_result_codes) p_extended_result_codes(db, 1);
+  /* Foreign keys are off by default in SQLite; a schema that declares them
+     must be enforced, or an orphan row is silently accepted. */
+  p_exec(db, "PRAGMA foreign_keys=ON", 0, 0, 0);
   return (int64_t)(intptr_t)db;
 }
 
 void sh_db_close(int64_t db) {
-  if (db) p_close((sqlite3 *)(intptr_t)db);
+  if (!db) return;
+  if (p_close_v2) {
+    p_close_v2((sqlite3 *)(intptr_t)db);
+  } else {
+    p_close((sqlite3 *)(intptr_t)db);
+  }
 }
 
 const char *sh_db_errmsg(int64_t db) {
@@ -172,20 +187,27 @@ int sh_db_busy_timeout(int64_t db, int32_t ms) {
   return p_busy_timeout((sqlite3 *)(intptr_t)db, ms) == SQLITE_OK ? 0 : 1;
 }
 
+#define SH_EXEC_MAX (16 * 1024 * 1024)
+
 int sh_db_exec(int64_t db, uint8_t *sql, int32_t off, int32_t len) {
   if (!db) return 1;
-  char buf[8192];
-  if (!copy_range(buf, sizeof(buf), sql, off, len)) {
+  if (len < 0 || len >= SH_EXEC_MAX) {
     set_error("sql too long for exec");
     return 1;
   }
+  /* Heap-allocate: a migration's SQL is not bounded by any stack-friendly
+     size, and the old 8 KiB buffer silently rejected larger scripts. */
+  char *buf = (char *)malloc((size_t)len + 1);
+  if (!buf) { set_error("out of memory"); return 1; }
+  memcpy(buf, sql + off, (size_t)len);
+  buf[len] = 0;
   char *err = 0;
   int rc = p_exec((sqlite3 *)(intptr_t)db, buf, 0, 0, &err);
+  free(buf);
   if (rc != SQLITE_OK) {
     set_error(err ? err : p_errmsg((sqlite3 *)(intptr_t)db));
-    /* `err` from sqlite3_exec is allocated by SQLite's allocator; leaking one
-       message on a failed migration is acceptable, freeing it would need
-       sqlite3_free which may not be resolvable. */
+    /* `err` from sqlite3_exec is allocated by SQLite's allocator; freeing it
+       would need sqlite3_free, which may not be resolvable. */
     return 1;
   }
   return 0;
@@ -268,7 +290,16 @@ int sh_db_bind_blob(int64_t stmt, int32_t idx, uint8_t *data, int32_t off, int32
 /* Returns SQLITE_ROW (100), SQLITE_DONE (101), or another code (error). */
 int sh_db_step(int64_t stmt) {
   if (!stmt) return -1;
-  return p_step((sqlite3_stmt *)(intptr_t)stmt);
+  sqlite3_stmt *s = (sqlite3_stmt *)(intptr_t)stmt;
+  int rc = p_step(s);
+  /* A step error is the one place SQLite reports constraint and lock
+     failures; record it against the statement's own connection instead of
+     leaving a stale global message for the caller to read. */
+  if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
+    sqlite3 *db = p_db_handle ? p_db_handle(s) : 0;
+    if (db) set_error(p_errmsg(db));
+  }
+  return rc;
 }
 
 int sh_db_column_count(int64_t stmt) {
@@ -276,13 +307,16 @@ int sh_db_column_count(int64_t stmt) {
   return p_column_count((sqlite3_stmt *)(intptr_t)stmt);
 }
 
+/* Return the full name length so the caller can size its buffer, and copy at
+ * most `len` bytes. Clamping the return value to `len` would make the
+ * size-probe pass see zero and truncate every name. */
 int sh_db_column_name(int64_t stmt, int32_t i, uint8_t *buf, int32_t len) {
   if (!stmt) return 0;
   const char *name = p_column_name((sqlite3_stmt *)(intptr_t)stmt, i);
   if (!name) name = "";
   size_t n = strlen(name);
-  if ((int32_t)n > len) n = (size_t)len;
-  if (len > 0) memcpy(buf, name, n);
+  size_t copy = (int32_t)n > len ? (size_t)len : n;
+  if (len > 0 && copy > 0) memcpy(buf, name, copy);
   return (int32_t)n;
 }
 
