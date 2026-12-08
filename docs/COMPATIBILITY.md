@@ -1,20 +1,19 @@
 # Compatibility and versioning
 
-Shanhai is pre-1.0. This file says exactly what that means, so users can decide
+Shanhai is at 1.0. This file says what that promise covers, so users can decide
 whether to depend on it and what a release costs them.
 
 ## Version policy
 
-`0.x.y`:
+`1.x.y`:
 
-- **`x` (minor) may break.** A breaking change gets a `### Breaking` section in
-  the `CHANGELOG`, a migration note, and — where the change is mechanical — a
-  `deprecated` shim for at least one minor release.
-- **`y` (patch) never breaks.** Behavior fixes only. A behavior change that a
-  reasonable user could observe is a minor bump, not a patch.
-
-At `1.0`, the usual SemVer rules apply and the `deprecated` shim policy becomes
-binding for at least one minor release before removal.
+- **`x` (minor) may add, not break.** New APIs and behavior belong in a minor
+  release. A change a reasonable user could observe is a minor bump, not a
+  patch; a breaking change requires a major bump.
+- **`y` (patch) never breaks.** Behavior fixes only.
+- **Deprecations** get a `deprecated` shim for at least one minor release
+  before removal, and a `### Breaking` section in the `CHANGELOG` when a major
+  bump lands.
 
 ## Stability by package
 
