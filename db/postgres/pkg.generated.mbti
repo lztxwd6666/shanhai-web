@@ -26,6 +26,8 @@ pub fn encode_startup(Array[(String, String)]) -> Bytes
 
 pub fn encode_sync(@buffer.Buffer) -> Unit
 
+pub fn is_single_statement(String) -> Bool
+
 pub let max_message_bytes : Int32
 
 pub fn md5_password(String, String, BytesView) -> String
@@ -49,6 +51,8 @@ pub fn ready_status(BytesView) -> Byte
 pub fn scram_client_final(String, ScramFirst, ScramServerFirst) -> ScramFinish
 
 pub fn scram_client_first(String, String) -> ScramFirst
+
+pub fn split_statements(String) -> Array[String]
 
 // Errors
 #derive(@debug.Debug)

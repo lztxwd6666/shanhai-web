@@ -345,7 +345,7 @@ pub async fn Conn::query(
   self : Conn,
   sql : String,
 ) -> Array[Array[String?]] raise PgError {
-  guard !sql.contains(";") || ends_with_single_statement(sql) else {
+  guard is_single_statement(sql) else {
     raise Protocol("multiple statements in one query")
   }
   let payload = @buffer.Buffer()
@@ -377,7 +377,7 @@ pub async fn Conn::query(
 /// Execute a statement and return the number of affected rows, parsed from
 /// `CommandComplete` (`INSERT 0 3`, `UPDATE 5`, ...).
 pub async fn Conn::execute(self : Conn, sql : String) -> Int32 raise PgError {
-  guard !sql.contains(";") || ends_with_single_statement(sql) else {
+  guard is_single_statement(sql) else {
     raise Protocol("multiple statements in one query")
   }
   let payload = @buffer.Buffer()
@@ -587,15 +587,7 @@ fn value_of(type_oid : Int32, cell : String?) -> @db.Value {
 /// Whether a semicolon-containing statement is a single statement, i.e. the
 /// only semicolon is the last character (allowing trailing whitespace).
 fn ends_with_single_statement(sql : String) -> Bool {
-  let trimmed = sql.trim()
-  let without = if trimmed.has_suffix(";") {
-    trimmed[:trimmed.length() - 1]
-  } else {
-    trimmed
-  }
-  // One trailing semicolon is fine; any semicolon left in the body means the
-  // caller sent more than one statement.
-  !without.contains(";")
+  is_single_statement(sql)
 }
 
 ///|
