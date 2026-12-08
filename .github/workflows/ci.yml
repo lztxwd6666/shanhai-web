@@ -40,9 +40,10 @@ jobs:
 
       - name: Examples type-check
         # `examples/` is in .moonignore so `moon test` does not try to run a
-        # program that binds a port, but that also means an example is never
-        # type-checked. Three separate examples shipped calls to APIs that did
-        # not exist (`Config::from_env`, `@env.get_env`) before this gate.
+        # program that binds a port. The side effect is that an example is
+        # never type-checked by any other step, so a call to an API that does
+        # not exist survives until a user copies the example and it fails to
+        # build. This step is the only guard against that.
         run: |
           for example in examples/*/; do
             name=$(basename "$example")
