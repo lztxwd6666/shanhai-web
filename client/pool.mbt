@@ -20,12 +20,19 @@ pub struct Client {
   max_idle_per_host : Int32
   /// Cookies keyed by host name.
   cookies : Map[String, Array[String]]
+  /// The cookie names, per host, that were set with `Secure`. They are withheld
+  /// from an `http` request, so a downgrade redirect cannot leak them in
+  /// cleartext.
+  secure_cookies : Map[String, Map[String, Bool]]
   /// How many redirects to follow.
   max_redirects : Int32
   /// Per-attempt deadline for connect + send + read, in milliseconds.
   timeout_ms : Int32
   /// The largest response body accepted, in bytes.
   max_body_bytes : Int64
+  /// How an `https` peer certificate is checked. `SystemRoot` by default;
+  /// `NoVerification` must be opted into explicitly.
+  tls_trust : @tls.TrustedRoot
 }
 
 ///|
@@ -34,9 +41,11 @@ pub fn Client::new() -> Client {
     idle: Map([]),
     max_idle_per_host: 4,
     cookies: Map([]),
+    secure_cookies: Map([]),
     max_redirects: 5,
     timeout_ms: 30_000,
     max_body_bytes: 16L * 1024L * 1024L,
+    tls_trust: @tls.SystemRoot,
   }
 }
 
@@ -50,6 +59,23 @@ pub fn Client::timeout_ms(self : Client, ms : Int32) -> Client {
 /// Set the largest response body accepted.
 pub fn Client::max_body_bytes(self : Client, n : Int64) -> Client {
   { ..self, max_body_bytes: n, }
+}
+
+///|
+/// Turn off `https` peer-certificate verification.
+///
+/// This is never the default: a client that silently accepts any certificate
+/// cannot detect an interception. Use it only for a pinned test endpoint, and
+/// prefer `Client::tls_root` with a private root whenever one exists.
+pub fn Client::tls_no_verify(self : Client) -> Client {
+  { ..self, tls_trust: @tls.NoVerification, }
+}
+
+///|
+/// Trust only the certificates in `pem_file` as the root, for an `https` peer
+/// whose certificate is issued by a private or self-signed authority.
+pub fn Client::tls_root(self : Client, pem_file : String) -> Client {
+  { ..self, tls_trust: @tls.CustomPemFile(pem_file), }
 }
 
 ///|
@@ -70,6 +96,31 @@ test "only idempotent methods are retried" {
   }
   for verb in ["POST", "PATCH"] {
     assert_false(is_idempotent(verb))
+  }
+}
+
+///|
+test "tls verification is on unless explicitly disabled" {
+  let client = Client::new()
+  assert_true(client.tls_trust is @tls.SystemRoot)
+  assert_true(client.tls_no_verify().tls_trust is @tls.NoVerification)
+  assert_true(
+    client.tls_root("/tmp/root.pem").tls_trust is @tls.CustomPemFile(_),
+  )
+}
+
+///|
+test "a secure cookie is retained but withheld from http" {
+  let client = Client::new()
+  client.store_cookie("example.com", "session=abc; Path=/; Secure")
+  assert_true(client.cookie_header("example.com", "https") is Some(_))
+  assert_true(client.cookie_header("example.com", "http") is None)
+  // A non-secure cookie is sent over both schemes.
+  client.store_cookie("example.com", "pref=dark; Path=/")
+  let plain = client.cookie_header("example.com", "http")
+  match plain {
+    Some(v) => assert_false(v.contains("session=abc"))
+    None => fail("expected the non-secure cookie")
   }
 }
 
@@ -107,19 +158,20 @@ pub async fn Client::send(
       raise ClientError::TooManyRedirects
     }
     hops = hops + 1
-    let next_url = if location.has_prefix("http://") ||
-      location.has_prefix("https://") {
-      location
-    } else if location.has_prefix("/") {
-      url.scheme + "://" + url.authority + location
-    } else {
-      // Relative to the current path's directory.
-      let dir = match last_index_of(url.path, '/'.to_int().to_uint16()) {
-        Some(i) => url.path[:i + 1].to_owned()
-        None => "/"
-      }
-      url.scheme + "://" + url.authority + dir + location
+    // A redirect may only target `http` or `https`. A reference with any other
+    // explicit scheme is refused rather than resolved as a relative path, which
+    // would silently turn `mailto:x` into a request for `mailto:x` on this host.
+    match reference_scheme(location) {
+      Some(scheme) =>
+        if !@util.eq_ignore_case(scheme, "http") &&
+          !@util.eq_ignore_case(scheme, "https") {
+          raise ClientError::BadRedirect(
+            "cannot follow " + scheme + ": redirect",
+          )
+        }
+      None => ()
     }
+    let next_url = resolve_redirect(url, location)
     let next = Url::parse(next_url)
     // RFC 9110 §15.4: 303 always becomes GET; 301/302 become GET for a
     // non-GET (historic browser behavior, now specified); 307/308 preserve.
@@ -132,9 +184,160 @@ pub async fn Client::send(
     } else {
       (current.verb, current.body)
     }
-    current = { verb, url: next_url, headers: current.headers, body, }
+    // A redirect that leaves the origin must not carry credentials to the new
+    // host: `Authorization` is scoped to the origin it was minted for, and a
+    // cookie jar keyed by host would not have attached its cookies anyway.
+    let headers = if same_origin(url, next) {
+      current.headers
+    } else {
+      without_credentials(current.headers)
+    }
+    current = { verb, url: next_url, headers, body, }
     url = next
   }
+}
+
+///|
+/// The explicit scheme of a `Location` reference, or `None` for a relative one.
+///
+/// A scheme is `ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )` followed by `:`
+/// (RFC 3986 §3.1), and `//host` is a network-path reference, not a scheme.
+fn reference_scheme(location : StringView) -> String? {
+  if location.has_prefix("//") {
+    return None
+  }
+  let colon = match location.find(":") {
+    Some(i) => i
+    None => return None
+  }
+  let slash = match location.find("/") {
+    Some(i) => i
+    None => location.length()
+  }
+  if colon > slash || colon == 0 {
+    return None
+  }
+  return Some(location[:colon].to_owned())
+}
+
+///|
+/// Whether two URLs share scheme, host, and port (RFC 6454 "same origin").
+fn same_origin(a : Url, b : Url) -> Bool {
+  a.scheme == b.scheme && a.host == b.host && a.port == b.port
+}
+
+///|
+/// Resolve a `Location` against the URL that produced it, per RFC 3986 §5.2.
+///
+/// An absolute URL is returned as-is. A network-path reference (`//host/path`)
+/// keeps the current scheme. A query-only reference (`?q`) keeps the current
+/// path. Otherwise the reference is resolved against the current path's
+/// directory, with `.` and `..` segments applied.
+fn resolve_redirect(base : Url, location : String) -> String {
+  if location.has_prefix("http://") || location.has_prefix("https://") {
+    return location
+  }
+  if location.has_prefix("//") {
+    return base.scheme + ":" + location
+  }
+  if location.has_prefix("?") {
+    return base.scheme + "://" + base.authority + base.path + location
+  }
+  if location.has_prefix("/") {
+    return base.scheme + "://" + base.authority + remove_dot_segments(location)
+  }
+  let dir = match last_index_of(base.path, '/'.to_int().to_uint16()) {
+    Some(i) => base.path[:i + 1]
+    None => "/"
+  }
+  base.scheme + "://" + base.authority + remove_dot_segments(dir + location)
+}
+
+///|
+/// Apply the dot-segment removal from RFC 3986 §5.2.4 to an absolute path.
+///
+/// A trailing `.` or `..` keeps its trailing slash, which is what a browser
+/// sends and what a server's index lookup expects.
+fn remove_dot_segments(path : StringView) -> String {
+  let trailing_slash = path.has_suffix("/") ||
+    path.has_suffix("/.") ||
+    path.has_suffix("/..")
+  let out = []
+  for segment in path.split("/") {
+    if segment == "." || segment.length() == 0 {
+      continue
+    } else if segment == ".." {
+      let _ = out.pop()
+    } else {
+      out.push(segment)
+    }
+  }
+  let joined = out.join("/")
+  let with_leading = if joined.length() == 0 { "/" } else { "/" + joined }
+  if trailing_slash && !with_leading.has_suffix("/") {
+    with_leading + "/"
+  } else {
+    with_leading
+  }
+}
+
+///|
+test "a relative redirect resolves against the current directory" {
+  let base = Url::parse("http://h/a/b/c")
+  assert_eq(resolve_redirect(base, "d"), "http://h/a/b/d")
+  assert_eq(resolve_redirect(base, "../d"), "http://h/a/d")
+  assert_eq(resolve_redirect(base, "/x"), "http://h/x")
+  assert_eq(resolve_redirect(base, "?q=1"), "http://h/a/b/c?q=1")
+  assert_eq(resolve_redirect(base, "//other/p"), "http://other/p")
+  assert_eq(resolve_redirect(base, "https://o/p"), "https://o/p")
+}
+
+///|
+/// Drop the headers that must not cross an origin boundary. Names are matched
+/// case-insensitively, as the wire treats them.
+fn without_credentials(
+  headers : Array[(String, String)],
+) -> Array[(String, String)] {
+  let kept = []
+  for pair in headers {
+    let (name, _) = pair
+    if !@util.eq_ignore_case(name, "authorization") &&
+      !@util.eq_ignore_case(name, "cookie") &&
+      !@util.eq_ignore_case(name, "proxy-authorization") {
+      kept.push(pair)
+    }
+  }
+  kept
+}
+
+///|
+test "a cross-origin redirect strips credentials" {
+  let headers = [
+    ("Authorization", "Bearer secret"),
+    ("Cookie", "session=abc"),
+    ("X-Trace", "keep"),
+  ]
+  let kept = without_credentials(headers)
+  assert_eq(kept.length(), 1)
+  assert_eq(kept[0].0, "X-Trace")
+}
+
+///|
+test "a redirect to a non-http scheme is identified" {
+  assert_eq(reference_scheme("mailto:a@b"), Some("mailto"))
+  assert_eq(reference_scheme("HTTPS://h/p"), Some("HTTPS"))
+  assert_eq(reference_scheme("//h/p"), None)
+  assert_eq(reference_scheme("/a:b"), None)
+  assert_eq(reference_scheme("rel"), None)
+}
+
+///|
+test "same origin requires scheme, host, and port to match" {
+  let a = Url::parse("https://example.com/a")
+  assert_true(same_origin(a, Url::parse("https://example.com:443/b")))
+  assert_false(same_origin(a, Url::parse("http://example.com/b")))
+  assert_false(same_origin(a, Url::parse("https://evil.com/b")))
+  assert_false(same_origin(a, Url::parse("https://example.com:8443/b")))
 }
 
 ///|
@@ -229,7 +432,7 @@ async fn Client::request_on(
     let (k, v) = pair
     headers[@net.CaseInsensitiveString(k)] = v
   }
-  match self.cookie_header(url.host) {
+  match self.cookie_header(url.host, url.scheme) {
     Some(cookie) => headers[@net.CaseInsensitiveString("Cookie")] = cookie
     None => ()
   }
@@ -300,9 +503,8 @@ async fn Client::connect(
   self : Client,
   url : Url,
 ) -> @net.ClientConnection raise ClientError {
-  ignore(self)
   let base = url.scheme + "://" + url.authority + "/"
-  @net.ClientConnection::ClientConnection(base) catch {
+  @net.ClientConnection::ClientConnection(base, trust=self.tls_trust) catch {
     _ => raise ClientError::Connect("cannot connect to " + url.authority)
   }
 }
@@ -390,22 +592,71 @@ pub fn Client::close(self : Client) -> Unit {
 }
 
 ///|
-fn Client::cookie_header(self : Client, host : String) -> String? {
+/// The cookies to send to `host` over `scheme`. A cookie set with `Secure` is
+/// withheld from an `http` request, so a redirect that downgrades the scheme
+/// cannot leak it (RFC 6265 §8.6).
+fn Client::cookie_header(
+  self : Client,
+  host : String,
+  scheme : String,
+) -> String? {
   match self.cookies.get(host) {
     Some(values) =>
       if values.length() == 0 {
         None
       } else {
-        Some(values.join("; "))
+        let usable = []
+        for pair in values {
+          let name = match pair.find("=") {
+            Some(i) => pair[:i].to_owned()
+            None => pair
+          }
+          let is_secure = match self.secure_cookies.get(host) {
+            Some(names) =>
+              match names.get(name) {
+                Some(s) => s
+                None => false
+              }
+            None => false
+          }
+          if !(scheme == "http" && is_secure) {
+            usable.push(pair)
+          }
+        }
+        if usable.length() == 0 {
+          None
+        } else {
+          Some(usable.join("; "))
+        }
       }
     None => None
   }
 }
 
 ///|
+/// Whether a `Set-Cookie` value carries the `Secure` attribute. The attribute
+/// lives after the first `;`, so it is not part of the stored `name=value`.
+fn is_secure_cookie(set_cookie : StringView) -> Bool {
+  let attrs = match set_cookie.find(";") {
+    Some(i) => set_cookie[i + 1:]
+    None => return false
+  }
+  for part in attrs.split(";") {
+    if @util.eq_ignore_case(part.trim(), "secure") {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// Store one `Set-Cookie` value, replacing an existing cookie with the same
 /// name. Only the `name=value` pair is kept: attributes are the server's
 /// enforcement, and a client that re-sends them is wrong.
+///
+/// The jar is host-keyed and does not model `Path`, `Domain`, or expiry; it is
+/// a single service's request helper, not a browser cookie store. The `Secure`
+/// attribute is remembered so the cookie is withheld from an `http` request.
 fn Client::store_cookie(
   self : Client,
   host : String,
@@ -435,4 +686,12 @@ fn Client::store_cookie(
   }
   next.push(pair)
   self.cookies[host] = next
+  if is_secure_cookie(set_cookie) {
+    let names = match self.secure_cookies.get(host) {
+      Some(m) => m
+      None => Map([])
+    }
+    names[name.to_owned()] = true
+    self.secure_cookies[host] = names
+  }
 }
