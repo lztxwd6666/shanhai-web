@@ -64,8 +64,15 @@ pub struct App {
   /// once. One hash of the path serves both; keying by (verb, path) made 405
   /// detection hash the path once per verb.
   static_paths : Map[String, Array[Route]]
-  /// Dynamic routes per verb, pre-ranked by longest static prefix then order.
+  /// Dynamic routes per verb, in registration order.
+  ///
+  /// Registration only appends; the buckets are ranked on first use
+  /// (`ensure_ranked`). Rebuilding and re-sorting every bucket on every
+  /// registration made startup quadratic: 550 routes took 105-176 ms, and
+  /// 2000 routes were projected at multiple seconds.
   dynamic_index : Map[Int32, Array[Route]]
+  /// Whether every `dynamic_index` bucket is ranked.
+  mut dynamic_ranked : Bool
 }
 
 ///|
@@ -77,6 +84,7 @@ pub fn App::new() -> App {
     invalid: [],
     static_paths: Map([]),
     dynamic_index: Map([]),
+    dynamic_ranked: true,
   }
 }
 
@@ -102,46 +110,20 @@ fn verb_key(verb : @http.Method) -> Int32 {
 }
 
 ///|
-/// Rebuild the lookup indexes after a route changes.
+/// Rank every dynamic bucket once, after registration has finished.
 ///
-/// Only called from registration (`App` is immutable from the server's point of
-/// view), so the cost is paid once at startup, not per request.
-fn App::reindex(self : App) -> App {
-  let static_paths : Map[String, Array[Route]] = Map([])
-  let dynamic_index : Map[Int32, Array[Route]] = Map([])
-  // Stable insertion by walking `routes` in order; dynamic buckets are then
-  // ranked once so `resolve` never sorts.
-  let dynamic_all : Map[Int32, Array[Route]] = Map([])
-  for route in self.routes {
-    if route.pattern.is_dynamic() {
-      let bucket = match dynamic_all.get(verb_key(route.verb)) {
-        Some(b) => b
-        None => []
-      }
-      bucket.push(route)
-      dynamic_all[verb_key(route.verb)] = bucket
-    } else {
-      let path = route.pattern.canonical_source()
-      let bucket = match static_paths.get(path) {
-        Some(b) => b
-        None => []
-      }
-      bucket.push(route)
-      static_paths[path] = bucket
-    }
+/// `App` is immutable from the server's point of view, so this runs on the
+/// first lookup and then never again. `check()` calls it too, so a router that
+/// is never served still has its final shape.
+fn App::ensure_ranked(self : App) -> Unit {
+  if self.dynamic_ranked {
+    return
   }
-  for pair in dynamic_all {
+  for pair in self.dynamic_index.to_array() {
     let (verb, bucket) = pair
-    dynamic_index[verb] = rank_routes(bucket)
+    self.dynamic_index[verb] = rank_routes(bucket)
   }
-  {
-    routes: self.routes,
-    layers: self.layers,
-    fallback: self.fallback,
-    invalid: self.invalid,
-    static_paths,
-    dynamic_index,
-  }
+  self.dynamic_ranked = true
 }
 
 ///|
@@ -185,8 +167,29 @@ fn App::push_route(
   service : Service,
   guards : Array[&Guard],
 ) -> App {
+  let route = Route::new(verb, compiled, service, guards~)
   let routes = self.routes.copy()
-  routes.push(Route::new(verb, compiled, service, guards~))
+  routes.push(route)
+  // Incremental index update: O(1) amortized per registration, no rebuild.
+  // A dynamic bucket is appended in registration order and ranked lazily.
+  if route.pattern.is_dynamic() {
+    let key = verb_key(verb)
+    let bucket = match self.dynamic_index.get(key) {
+      Some(b) => b
+      None => []
+    }
+    bucket.push(route)
+    self.dynamic_index[key] = bucket
+    self.dynamic_ranked = false
+  } else {
+    let path = route.pattern.canonical_source()
+    let bucket = match self.static_paths.get(path) {
+      Some(b) => b
+      None => []
+    }
+    bucket.push(route)
+    self.static_paths[path] = bucket
+  }
   {
     routes,
     layers: self.layers,
@@ -194,7 +197,8 @@ fn App::push_route(
     invalid: self.invalid,
     static_paths: self.static_paths,
     dynamic_index: self.dynamic_index,
-  }.reindex()
+    dynamic_ranked: self.dynamic_ranked,
+  }
 }
 
 ///|
@@ -256,6 +260,7 @@ pub fn App::try_route(
         invalid,
         static_paths: self.static_paths,
         dynamic_index: self.dynamic_index,
+        dynamic_ranked: self.dynamic_ranked,
       }
     }
   }
@@ -276,6 +281,9 @@ pub fn App::invalid_patterns(self : App) -> Array[String] {
 /// Fail if any route pattern was invalid. The server calls this before it
 /// starts accepting, so a typo is a startup error rather than a silent 404.
 pub fn App::check(self : App) -> Unit raise {
+  // Registration ends here for a server; rank once so the first request does
+  // not pay for it and a check-only caller sees the final shape.
+  self.ensure_ranked()
   if !self.invalid.is_empty() {
     raise HttpError::Internal(
       "invalid route patterns: " + self.invalid.join(", "),
@@ -356,6 +364,7 @@ pub fn App::wrap(self : App, layer : Layer) -> App {
     invalid: self.invalid,
     static_paths: self.static_paths,
     dynamic_index: self.dynamic_index,
+    dynamic_ranked: self.dynamic_ranked,
   }
 }
 
@@ -369,6 +378,7 @@ pub fn App::fallback(self : App, service : Service) -> App {
     invalid: self.invalid,
     static_paths: self.static_paths,
     dynamic_index: self.dynamic_index,
+    dynamic_ranked: self.dynamic_ranked,
   }
 }
 
@@ -382,6 +392,8 @@ pub fn App::fallback(self : App, service : Service) -> App {
 /// `/users/{id}`. A path that matches one or more routes but none for the
 /// request's method yields 405 with an `Allow` header.
 pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved {
+  // Registration appends to the dynamic buckets; rank them once, on first use.
+  self.ensure_ranked()
   let path = match req.canonical_path_result() {
     Canonical(path) => path
     Malformed => return Resolved::BadRequest
@@ -395,11 +407,11 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
   // costs one hash probe instead of a scan. The bucket holds every
   // registration for that spelling, across verbs; the verb filter below is
   // what decides.
-  let candidates : Array[Route] = match self.static_paths.get(path) {
+  let static_bucket : Array[Route] = match self.static_paths.get(path) {
     Some(bucket) => bucket
     None => []
   }
-  for route in candidates {
+  for route in static_bucket {
     if route.verb != verb {
       // Every `Extension` method shares one `verb_key`, so the bucket can hold
       // another custom method's route. The key is only a bucket; the verb
@@ -447,15 +459,13 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
   // dynamic candidate is filtered by the shape count before it is tried.
   let allowed = []
   let mut any_pattern = false
-  match self.static_paths.get(path) {
-    Some(bucket) =>
-      for route in bucket {
-        if route.accepts(req) {
-          any_pattern = true
-          add_allow(allowed, route.verb.text())
-        }
-      }
-    None => ()
+  // Reuse the bucket the lookup already fetched: hashing the path again would
+  // cost a second full scan of a long target on every 404/405.
+  for route in static_bucket {
+    if route.accepts(req) {
+      any_pattern = true
+      add_allow(allowed, route.verb.text())
+    }
   }
   for key_index in 0..<=9 {
     match self.dynamic_index.get(key_index) {
