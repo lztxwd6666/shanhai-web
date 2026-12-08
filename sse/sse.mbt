@@ -12,7 +12,10 @@ pub struct Event {
   data : String
   /// `id:` value; the client replays it as `Last-Event-ID`.
   id : String?
-  /// `retry:` reconnection delay in milliseconds.
+  /// `retry:` reconnection delay in milliseconds. A negative value is invalid
+  /// per WHATWG (`retry` accepts ASCII digits only) and is omitted at encode
+  /// time rather than clamped, so a caller cannot accidentally shorten the
+  /// client's backoff with a value the client would ignore anyway.
   retry : Int32?
   /// `:` comment line (used as a keep-alive).
   comment : String?
@@ -92,15 +95,20 @@ pub fn Event::encode(self : Event) -> String {
     None => ()
   }
   match self.retry {
-    Some(ms) => {
+    // WHATWG: "If the field value consists of only ASCII digits" — a negative
+    // number is not digits-only, so the field is dropped. `0` is valid.
+    Some(ms) if ms >= 0 => {
       out.write_string_utf8("retry: ")
       out.write_string_utf8(ms.to_string())
       out.write_string_utf8("\n")
     }
-    None => ()
+    _ => ()
   }
-  // A comment-only event carries no data lines (SSE keep-alives).
-  if self.data.length() > 0 || self.comment is None {
+  // A comment-only event carries no data lines (SSE keep-alives). Anything
+  // else gets at least one: the client appends an LF per `data:` line and then
+  // strips one trailing LF, so `data: \n\n` is an event whose data is empty,
+  // while no `data:` line at all means the event is not dispatched.
+  if self.comment is None || self.data.length() > 0 {
     for line in split_lines(self.data) {
       out.write_string_utf8("data: ")
       out.write_string_utf8(line)
@@ -143,12 +151,28 @@ pub fn headers() -> @http.Headers {
 }
 
 ///|
+/// The `Last-Event-ID` a reconnecting client sent, or `None`.
+///
+/// A browser `EventSource` resends the last `id:` it saw in this header when
+/// it reconnects. A handler uses it to resume where the client left off:
+/// replay the events after that id rather than starting over.
+///
+/// An empty header is treated as absent: the spec never sets the header for an
+/// empty stored id, so an empty value carries no resume point.
+pub fn last_event_id(req : @web.Request) -> String? {
+  match req.header("Last-Event-ID") {
+    Some(id) if id.length() > 0 => Some(id)
+    _ => None
+  }
+}
+
+///|
 /// An SSE writer over a response body.
 ///
 /// The framework's plain response model is buffered; streaming needs the
 /// server's chunked writer, so this type exists for drivers that can flush.
-/// Its contract: `send` writes one complete event, `comment` writes a
-/// keep-alive, and `finish` ends the stream.
+/// Its contract: `send` writes one complete event as a single `write` call,
+/// `keep_alive` writes a comment event, and `finish` ends the stream.
 pub struct Stream {
   sink : &@web.BodySink
 }
@@ -160,15 +184,62 @@ pub fn Stream::new(sink : &@web.BodySink) -> Stream {
 }
 
 ///|
-/// Send one event.
-pub async fn Stream::send(self : Stream, event : Event) -> Unit {
-  self.sink.write(@utf8.encode(event.encode()))
+/// Whether a write reached the sink.
+///
+/// `BodySink::write` is declared without an error type in `web`, but an
+/// implementation may still raise from inside it, and the value propagates
+/// through the non-raising signature. The HTTP/1.x chunked and raw sinks do
+/// exactly that when the transport write fails, so `Stream` catches it and
+/// reports the result here. Without this a handler could not tell a delivered
+/// event from a dropped one: the driver wraps the producer in
+/// `catch { _ => () }`, so an escaping error would end the stream silently.
+///
+/// Caveat: the HTTP/2 and HTTP/3 sinks swallow transport errors internally, so
+/// on those protocols `Disconnected` is not observable and `send` reports
+/// `Sent` even after the peer is gone. Fixing that needs a change in `server`.
+#derive(Eq, Debug)
+pub(all) enum SendOutcome {
+  /// The event was handed to the sink in one piece.
+  Sent
+  /// The sink raised; the peer is gone or the connection is unusable. Stop
+  /// producing and return from the stream producer.
+  Disconnected
+}
+
+///|
+/// Send one event as a single write.
+///
+/// The caller decides what a disconnect means: `Sent` lets it continue,
+/// `Disconnected` is the signal to stop generating and return from the
+/// producer.
+pub async fn Stream::send(self : Stream, event : Event) -> SendOutcome {
+  let ok = try {
+    self.sink.write(@utf8.encode(event.encode()))
+    true
+  } catch {
+    _ => false
+  }
+  if ok {
+    Sent
+  } else {
+    Disconnected
+  }
 }
 
 ///|
 /// Send a keep-alive comment.
-pub async fn Stream::keep_alive(self : Stream) -> Unit {
-  self.sink.write(@utf8.encode(Event::ping(comment="keep-alive").encode()))
+pub async fn Stream::keep_alive(self : Stream) -> SendOutcome {
+  let ok = try {
+    self.sink.write(@utf8.encode(Event::ping(comment="keep-alive").encode()))
+    true
+  } catch {
+    _ => false
+  }
+  if ok {
+    Sent
+  } else {
+    Disconnected
+  }
 }
 
 ///|
