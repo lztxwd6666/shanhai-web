@@ -20,6 +20,12 @@ pub(all) struct Conn {
   mut deflate : PerMessageDeflate?
   /// Whether the message being assembled began with RSV1 set.
   mut fragment_compressed : Bool
+  /// Bytes read from the transport but not yet decoded into a message.
+  ///
+  /// A TCP read often carries more than one frame (or the start of the next
+  /// message). Discarding the remainder would lose it, so it is kept here and
+  /// parsed before the next transport read.
+  mut pending : @buffer.Buffer
 }
 
 ///|
@@ -40,6 +46,7 @@ pub fn Conn::new(
     max_message,
     deflate: None,
     fragment_compressed: false,
+    pending: @buffer.Buffer(),
   }
 }
 
@@ -61,19 +68,23 @@ pub async fn Conn::recv(self : Conn) -> Message? {
   if self.closed {
     return None
   }
+  // Start with bytes a previous call read but did not decode: a TCP segment
+  // commonly carries more than one frame, and the remainder must not be lost.
   let buf = @buffer.Buffer()
+  buf.write_bytesview(self.pending.to_bytes())
+  self.pending = @buffer.Buffer()
   // Offset of the first byte not yet decoded. It survives read rounds: without
   // it, each round re-decodes the frames of the previous one and fragmented
   // payloads are appended twice.
   let mut consumed = 0
-  for ;; {
-    let chunk = (self.read)(8192) catch { _ => return None }
-    match chunk {
-      None => return None
-      Some(data) => buf.write_bytesview(data)
-    }
+  let mut result : Message? = None
+  let mut done = false
+  while !done {
+    // Parse everything already buffered before reading more, so a message that
+    // arrived with the previous read is returned without blocking.
     let mut pos = consumed
-    for ;; {
+    let mut need_more = false
+    while !need_more {
       let view = buf.to_bytes()[pos:]
       let decoded = decode(view, is_client=true, limits=self.limits) catch {
         FrameError::Incomplete => Decoded::NeedMore
@@ -82,9 +93,10 @@ pub async fn Conn::recv(self : Conn) -> Message? {
         _err => raise Failure("frame decode failed")
       }
       match decoded {
-        Decoded::NeedMore => break
+        Decoded::NeedMore => need_more = true
         Decoded::Frame(frame, used) => {
           pos = pos + used
+          consumed = pos
           match frame.opcode {
             Ping => {
               let pong : Frame = {
@@ -119,11 +131,13 @@ pub async fn Conn::recv(self : Conn) -> Message? {
                     _ => ()
                   }
                   self.closed = true
-                  return None
+                  done = true
+                  need_more = true
                 }
                 CloseVerdict::Bad => {
                   self.fail(1002)
-                  return None
+                  done = true
+                  need_more = true
                 }
               }
             Text | Binary => {
@@ -140,7 +154,9 @@ pub async fn Conn::recv(self : Conn) -> Message? {
                 }
               }
               if frame.fin {
-                return Some(self.finish_message(frame.opcode, frame.payload))
+                result = Some(self.finish_message(frame.opcode, frame.payload))
+                done = true
+                need_more = true
               } else {
                 self.fragment_opcode = Some(frame.opcode)
                 self.fragment.write_bytesview(frame.payload)
@@ -161,18 +177,33 @@ pub async fn Conn::recv(self : Conn) -> Message? {
                 let payload = self.fragment.to_bytes()
                 self.fragment = @buffer.Buffer()
                 self.fragment_opcode = None
-                return Some(self.finish_message(opcode, payload))
+                result = Some(self.finish_message(opcode, payload))
+                done = true
+                need_more = true
               }
             }
           }
-          consumed = pos
           if pos >= buf.length() {
-            break
+            need_more = true
           }
         }
       }
     }
+    if done {
+      break
+    }
+    let chunk = (self.read)(8192) catch { _ => break }
+    match chunk {
+      None => break
+      Some(data) => buf.write_bytesview(data)
+    }
   }
+  // Preserve whatever was read but not decoded; the next call starts there.
+  let rest = buf.to_bytes()[consumed:]
+  let fresh = @buffer.Buffer()
+  fresh.write_bytesview(rest)
+  self.pending = fresh
+  result
 }
 
 ///|
