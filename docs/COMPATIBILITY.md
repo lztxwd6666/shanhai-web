@@ -23,13 +23,33 @@ build on.
 | Package | Stability | Notes |
 |---|---|---|
 | `http` | high | Wire formats are fixed by RFCs; the API is small and settled. |
-| `router` | high | Pattern syntax follows actix-web; precedence is documented. |
+| `router` | high | Pattern syntax follows actix-web; precedence is documented. Paths are matched on a canonical (percent-decoded once) form. |
 | `util` | medium | Small helpers; SHA-1/HMAC are protocol-driven and stable. |
 | `web` | **medium** | The framework layer is where the API will still move. |
 | `server` | medium | The driver works; timeouts and graceful shutdown will add API. |
 | `server/tls` | **experimental** | A hand-rolled OpenSSL binding; expect the `Conn` API to change. |
 | `files`, `ws`, `sse`, `middleware`, `observe` | medium | Feature-complete for Phase 1; extension points will be added. |
 | `db` | **experimental** | SQLite only; the `Value` model is stable, the driver API is not. |
+
+## Behavior changes in 1.0.x
+
+These are observable and intentional; they close routing and framing defects
+that let one resource be reached by two spellings.
+
+- **Routing sees a canonical path.** Each path segment is percent-decoded once
+  (only unreserved characters; `%2F` stays encoded). `/users/%6De` and
+  `/users/me` name the same static route, so a guard attached to a static route
+  is no longer skippable by encoding.
+- **Malformed targets are 400, not 404.** An invalid escape, invalid UTF-8, a
+  dot segment (`%2e%2e` included), or a NUL/control byte in the target is a
+  client error. A dynamic capture that decodes to `/` or `\` is also a 400.
+- **`405 Allow`** lists `HEAD` (when `GET` is present) and `OPTIONS`.
+- **An explicit `OPTIONS` route** keeps its status, headers, and body; the
+  framework no longer rewrites it to `204`.
+- **Session cookies** carry `iat`/`exp` inside an HMAC-SHA256 signature; the
+  previous format is rejected, so existing sessions re-authenticate.
+- **Compression** leaves `206`, `no-transform`, and already-encoded bodies alone
+  and emits exactly one `Content-Length`.
 
 ## Platform support
 
