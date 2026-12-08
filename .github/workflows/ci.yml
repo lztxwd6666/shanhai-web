@@ -13,6 +13,7 @@ jobs:
       matrix:
         os: [ ubuntu-latest, macos-latest ]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -51,6 +52,7 @@ jobs:
   db:
     name: database drivers (live)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16
@@ -100,13 +102,14 @@ jobs:
   benchmark:
     name: benchmark (release)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: moonbit-community/setup-moonbit@main
       - run: moon update
       - name: Run throughput baselines
-        run: sh scripts/benchmark.sh
-      - name: Record on the job summary
+        # One run: the same output feeds the log and the job summary, instead
+        # of benchmarking twice per job.
         run: |
           {
             echo '### Shanhai throughput baselines'
@@ -114,11 +117,12 @@ jobs:
             echo '```'
             sh scripts/benchmark.sh
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
   http2:
     name: HTTP/2 end-to-end
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: moonbit-community/setup-moonbit@main
@@ -136,6 +140,7 @@ jobs:
   websocket:
     name: WebSocket interop
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: moonbit-community/setup-moonbit@main
@@ -150,6 +155,7 @@ jobs:
   h3:
     name: HTTP/3 (QUIC)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: moonbit-community/setup-moonbit@main
@@ -167,6 +173,7 @@ jobs:
   storage-example:
     name: Storage example (route factory)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: moonbit-community/setup-moonbit@main
@@ -181,6 +188,7 @@ jobs:
   dos:
     name: DoS smoke (half-requests)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: moonbit-community/setup-moonbit@main
@@ -193,17 +201,27 @@ jobs:
   coverage:
     name: coverage
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: moonbit-community/setup-moonbit@main
       - run: moon update
       - run: moon test --target native --enable-coverage
       - name: Coverage report
-        run: moon coverage analyze -- -f summary
+        run: |
+          moon coverage analyze -- -f summary | tee coverage.txt
+      - name: Coverage regression gate
+        # Fails when a package drops more than 0.5 pp below
+        # scripts/ci/coverage-baseline.txt. A flat 80% is not enforceable for
+        # the binding packages (quic, db/mysql, server/tls), which need a
+        # library or a live server that CI does not provision.
+        run: python3 scripts/ci/coverage_gate.py coverage.txt
       - uses: actions/upload-artifact@v4
         with:
           name: coverage
-          path: "*.coverage"
+          path: |
+            *.coverage
+            coverage.txt
 
   # Optional, non-blocking: link the hand-written C adapter (SQLite via dlopen)
   # into a small driver built with AddressSanitizer and run it. A memory error
@@ -222,3 +240,4 @@ jobs:
         run: moon test db --target native --no-parallelize
       - name: Run ASAN harness
         run: sh scripts/asan/run.sh
+

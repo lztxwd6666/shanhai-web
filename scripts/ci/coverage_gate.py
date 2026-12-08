@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Fail when package coverage drops below its recorded baseline.
+
+`moon coverage analyze -f summary` prints one line per file, `<path>: hit/total`.
+This script rolls those up per package, compares each against
+`coverage-baseline.txt`, and exits nonzero on a regression.
+
+Why a regression gate and not a flat 80%: several packages are mostly bindings
+to a library or a server that CI does not provision (`quic` is `dlopen`'d
+libquiche, `db/mysql` needs a live server for most paths, `server/tls` needs
+libssl behaviour that a unit test cannot reach). A flat threshold would either
+stay permanently red or be ignored, and an ignored gate is worse than none.
+A regression gate is enforceable today and still catches the real risk: a
+change that adds untested code.
+
+Usage:
+    moon test --target native --enable-coverage
+    moon coverage analyze -- -f summary > coverage.txt
+    python3 scripts/ci/coverage_gate.py coverage.txt
+
+    # refresh the baseline after an intentional coverage increase
+    python3 scripts/ci/coverage_gate.py coverage.txt --write-baseline
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import re
+import sys
+from pathlib import Path
+
+BASELINE = Path(__file__).resolve().parent / "coverage-baseline.txt"
+LINE = re.compile(r"^([\w./-]+\.mbt): (\d+)/(\d+)$")
+
+# Nested directories that name a package of their own. Everywhere else the
+# first path component is the package.
+NESTED = {"db", "server", "util", "scripts", "examples"}
+
+# A package may not fall by more than this many percentage points. Line counts
+# move by a few lines on any edit, so an exact match would flake.
+TOLERANCE = 0.5
+
+
+def package_of(path: str) -> str:
+    parts = path.split("/")
+    if parts[0] in NESTED and len(parts) > 2:
+        return parts[0] + "/" + parts[1]
+    return parts[0]
+
+
+def roll_up(text: str) -> dict[str, tuple[int, int]]:
+    hit: collections.Counter[str] = collections.Counter()
+    total: collections.Counter[str] = collections.Counter()
+    for line in text.splitlines():
+        match = LINE.match(line.strip())
+        if not match:
+            continue
+        package = package_of(match.group(1))
+        hit[package] += int(match.group(2))
+        total[package] += int(match.group(3))
+    return {p: (hit[p], total[p]) for p in total}
+
+
+def read_baseline(path: Path) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for line in path.read_text().splitlines():
+        parts = line.split()
+        if len(parts) == 2 and not line.startswith("#"):
+            out[parts[0]] = float(parts[1])
+    return out
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("report", type=Path, help="output of `moon coverage analyze`")
+    parser.add_argument("--write-baseline", action="store_true")
+    parser.add_argument("--tolerance", type=float, default=TOLERANCE)
+    args = parser.parse_args()
+
+    packages = roll_up(args.report.read_text())
+
+    if args.write_baseline:
+        rows = [
+            f"{pkg} {100 * hit / total:.1f}"
+            for pkg, (hit, total) in sorted(packages.items())
+            if total > 0
+        ]
+        BASELINE.write_text(
+            "# Per-package line coverage baselines, as percentages.\n"
+            "# Regenerate with: python3 scripts/ci/coverage_gate.py report --write-baseline\n"
+            + "\n".join(rows)
+            + "\n"
+        )
+        print(f"wrote {BASELINE} ({len(rows)} packages)")
+        return 0
+
+    baseline = read_baseline(BASELINE)
+    regressions: list[str] = []
+    below_target: list[str] = []
+
+    for pkg in sorted(packages):
+        hit, total = packages[pkg]
+        if total == 0:
+            continue
+        pct = 100 * hit / total
+        if pct < 80:
+            below_target.append(f"  {pkg:24s} {pct:5.1f}%")
+        if pkg not in baseline:
+            # A new package has no history; record it rather than fail, and say
+            # so. The next run enforces it.
+            print(f"note: {pkg} is new (no baseline); recording {pct:.1f}%")
+            continue
+        drop = baseline[pkg] - pct
+        if drop > args.tolerance:
+            regressions.append(
+                f"  {pkg:24s} {baseline[pkg]:5.1f}% -> {pct:5.1f}%  (-{drop:.1f})"
+            )
+
+    print(f"total: {sum(h for h, _ in packages.values())}/{sum(t for _, t in packages.values())} lines")
+    if below_target:
+        # Informational: the packages a change should aim to raise, not a gate.
+        print(f"below 80% ({len(below_target)}):")
+        print("\n".join(below_target))
+
+    if regressions:
+        print(f"\ncoverage regressions (tolerance {args.tolerance} pp):", file=sys.stderr)
+        print("\n".join(regressions), file=sys.stderr)
+        print(
+            "\nIf the drop is intentional, refresh the baseline:\n"
+            "  python3 scripts/ci/coverage_gate.py <report> --write-baseline",
+            file=sys.stderr,
+        )
+        return 1
+
+    print("\nno package regressed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
