@@ -265,8 +265,11 @@ pub fn App::try_route(
 /// Patterns that failed to compile, reported by `check()`.
 ///
 /// Empty for an app built only with `route` (which raises at registration).
+/// Returns a copy: an `Array` is mutable and shared by reference, so handing
+/// out the internal one would let a caller erase a registration error before
+/// the server's startup check sees it.
 pub fn App::invalid_patterns(self : App) -> Array[String] {
-  self.invalid
+  self.invalid.copy()
 }
 
 ///|
