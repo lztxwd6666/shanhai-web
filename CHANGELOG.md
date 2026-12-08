@@ -162,7 +162,8 @@ batteries a service needs to run behind TLS.
 ### `web` / `server`
 
 - `body_limit=` at route registration; the driver rejects an oversized body
-  before reading it.
+  before reading it. The cap bounds fixed-length, chunked, and streamed bodies
+  alike, and an oversized declared length is refused before `100 Continue`.
 
 ### `template`
 

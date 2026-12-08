@@ -1,4 +1,15 @@
 ///|
+/// The extension key a handler reads the session payload from.
+///
+/// A constant, not a literal: `session` and `session_store` are interchangeable
+/// backends for the same contract, so a rename must not let them disagree.
+pub const SESSION_KEY : String = "session"
+
+///|
+/// The extension key a handler writes a new session payload to.
+pub const SESSION_NEW_KEY : String = "session-new"
+
+///|
 /// Session cookie configuration.
 pub struct SessionConfig {
   /// Cookie name.
@@ -73,13 +84,13 @@ pub fn session(config~ : SessionConfig) -> @web.Layer {
       Some(raw) =>
         match verify_cookie(config, raw) {
           Some(value) =>
-            req.extensions().set("session", @utf8.decode_lossy(value))
+            req.extensions().set(SESSION_KEY, @utf8.decode_lossy(value))
           None => ()
         }
       None => ()
     }
     let response = next.call_or_error(req)
-    match req.extensions().get("session-new") {
+    match req.extensions().get(SESSION_NEW_KEY) {
       Some(value) => {
         let cookie = sign_cookie(config, @utf8.encode(value))
         let text = make_cookie(config, cookie)

@@ -53,7 +53,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 3a | Streaming request bodies | **done** — `Payload` (`web/payload.mbt`), `Request::body_stream`, `Connection::stream_body`. A route opts in with `streaming=true` at registration; the driver hands the payload instead of buffering |
 | 3b | Streaming responses | **done** — `Response::stream` + `BodySink` (`BufferSink`, `ChunkedSink`, `RawSink` for HTTP/1.0); the driver pumps the producer after the head |
 | 3c | Timeouts | **done** — head, body, and idle deadlines (`Config`) |
-| 3d | Per-route body limits | **done** — `body_limit=` at registration; the driver rejects an oversized `Content-Length` before reading |
+| 3d | Per-route body limits | **done** — `body_limit=` at registration bounds buffered *and* chunked bodies (`413`), and a streamed payload stops at the same cap. An oversized declared length is refused before `100 Continue` |
 | 3e | Streaming multipart | open — the buffered parser lands first; a streaming one needs boundary scanning across reads |
 
 ## Phase 4 — Production operations

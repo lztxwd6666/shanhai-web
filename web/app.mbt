@@ -63,6 +63,28 @@ pub fn App::new() -> App {
 }
 
 ///|
+/// Append a compiled route, copying the table rather than mutating it.
+///
+/// The one place a route is pushed: `route` and `try_route` differ only in how
+/// a pattern failure is handled, so a new registration option is threaded once.
+fn App::push_route(
+  self : App,
+  verb : @http.Method,
+  compiled : @router.Pattern,
+  service : Service,
+  guards : Array[&Guard],
+) -> App {
+  let routes = self.routes.copy()
+  routes.push(Route::new(verb, compiled, service, guards~))
+  {
+    routes,
+    layers: self.layers,
+    fallback: self.fallback,
+    invalid: self.invalid,
+  }
+}
+
+///|
 /// Register a route with an explicit verb and pattern.
 pub fn App::route(
   self : App,
@@ -76,21 +98,12 @@ pub fn App::route(
   let compiled = @router.Pattern::compile(pattern) catch {
     _ => raise HttpError::Internal("invalid route pattern: \{pattern}")
   }
-  let routes = self.routes.copy()
-  routes.push(
-    Route::new(
-      verb,
-      compiled,
-      Service::new(pattern, handler, streaming~, body_limit?),
-      guards~,
-    ),
+  self.push_route(
+    verb,
+    compiled,
+    Service::new(pattern, handler, streaming~, body_limit?),
+    guards,
   )
-  {
-    routes,
-    layers: self.layers,
-    fallback: self.fallback,
-    invalid: self.invalid,
-  }
 }
 
 ///|
@@ -113,23 +126,13 @@ pub fn App::try_route(
     _ => None
   }
   match compiled {
-    Some(pattern_ok) => {
-      let routes = self.routes.copy()
-      routes.push(
-        Route::new(
-          verb,
-          pattern_ok,
-          Service::new(pattern, handler, streaming~, body_limit?),
-          guards~,
-        ),
+    Some(pattern_ok) =>
+      self.push_route(
+        verb,
+        pattern_ok,
+        Service::new(pattern, handler, streaming~, body_limit?),
+        guards,
       )
-      {
-        routes,
-        layers: self.layers,
-        fallback: self.fallback,
-        invalid: self.invalid,
-      }
-    }
     None => {
       let invalid = self.invalid.copy()
       invalid.push(pattern)

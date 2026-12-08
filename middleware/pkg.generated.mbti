@@ -8,6 +8,10 @@ import {
 }
 
 // Values
+pub const SESSION_KEY : String = "session"
+
+pub const SESSION_NEW_KEY : String = "session-new"
+
 pub fn bearer(config~ : BearerConfig) -> @web.Layer
 
 pub fn compress(config? : CompressConfig) -> @web.Layer
@@ -113,7 +117,6 @@ pub struct SessionStoreConfig {
   cookie : String
   ttl_s : Int64
   secure : Bool
-  id_key : String
 }
 pub fn SessionStoreConfig::default() -> Self
 

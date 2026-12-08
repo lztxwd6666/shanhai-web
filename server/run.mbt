@@ -204,10 +204,22 @@ pub async fn serve_connection(
     let probe = @web.Request::new(request, [])
     let matched = app.lookup(probe)
     let streaming = matched.is_streaming()
-    // A route may declare a smaller (or larger) cap than the server default.
-    let body_cap = match matched.body_limit() {
-      Some(n) => n
-      None => default_body_limit
+    // A route may declare its own cap, smaller or larger than the default; it
+    // applies to the buffered and the streamed body alike.
+    let body_cap = matched.body_limit().unwrap_or(default_body_limit)
+    let framing = @http.framing_of(request.headers(), is_request=true) catch {
+      _ => {
+        write_simple(conn, 400, "bad request framing", version, verb)
+        return
+      }
+    }
+    // A known length over the cap is decidable from the head alone, so answer
+    // before `100 Continue` invites an upload that would be discarded: the
+    // interim response is the server's promise that it will take the body.
+    // RFC 9110 §10.1.1 explicitly allows a final status instead of 100.
+    if framing is @http.Framing::Length(n) && n > body_cap {
+      write_simple(conn, 413, "payload too large", version, verb)
+      return
     }
     // `Expect: 100-continue` means the client is waiting for permission before
     // sending the body: answer the interim response first, or the exchange
@@ -223,14 +235,10 @@ pub async fn serve_connection(
       }
       @http.Expect::None => ()
     }
-    let framing = @http.framing_of(request.headers(), is_request=true) catch {
-      _ => {
-        write_simple(conn, 400, "bad request framing", version, verb)
-        return
-      }
-    }
     let web_req = if streaming {
-      @web.Request::new(request, []).with_payload(conn.stream_body(framing))
+      @web.Request::new(request, []).with_payload(
+        conn.stream_body(framing, limit=body_cap),
+      )
     } else {
       let body = @async.with_timeout(
         config.body_timeout_ms,
@@ -239,6 +247,13 @@ pub async fn serve_connection(
       ) catch {
         TimeoutSentinel => {
           write_simple(conn, 408, "request timeout", version, verb)
+          return
+        }
+        // One status map for both paths: an over-limit body is 413 whether the
+        // head declared it or the read discovered it, and it is the same
+        // condition `HttpError::PayloadTooLarge` reports from a handler.
+        @http.BodyError::TooLarge(..) => {
+          write_simple(conn, 413, "payload too large", version, verb)
           return
         }
         _ => {
@@ -268,13 +283,8 @@ async fn read_request_body_with(
 ) -> Bytes {
   match framing {
     @http.Framing::None => b""
-    @http.Framing::Length(n) => {
-      if n > cap {
-        raise @http.BodyError::TooLarge(limit=cap, got=n)
-      }
-      conn.read_body(n)
-    }
-    @http.Framing::Chunked => conn.read_chunked()
+    @http.Framing::Length(n) => conn.read_body(n, limit=cap)
+    @http.Framing::Chunked => conn.read_chunked(limit=cap)
     @http.Framing::CloseDelimited =>
       raise @http.BodyError::ConflictingFraming(
         "requests cannot be close-delimited",
