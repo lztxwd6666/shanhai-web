@@ -38,6 +38,20 @@ jobs:
         # job fails.
         run: moon check examples/doc_snippets --target native --deny-warn
 
+      - name: Examples type-check
+        # `examples/` is in .moonignore so `moon test` does not try to run a
+        # program that binds a port, but that also means an example is never
+        # type-checked. Three separate examples shipped calls to APIs that did
+        # not exist (`Config::from_env`, `@env.get_env`) before this gate.
+        run: |
+          for example in examples/*/; do
+            name=$(basename "$example")
+            [ "$name" = "doc_snippets" ] && continue
+            echo "::group::check $name"
+            moon check "$example" --target native --deny-warn
+            echo "::endgroup::"
+          done
+
       - name: Formatting
         run: |
           moon fmt

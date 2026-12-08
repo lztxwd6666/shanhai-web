@@ -85,6 +85,11 @@ dependency is the MoonBit standard library (`moonbitlang/core`).
   required for every parser.
 - `moon test --target native` and `moon test --target wasm-gc` must pass for
   pure packages; async packages are native-only by design.
+- Every example under `examples/` must pass
+  `moon check <example> --target native --deny-warn`. `examples/` is in
+  `.moonignore` so the test runner never executes a port-binding `main`, which
+  means a type check is the only thing standing between an example and a call
+  to an API that does not exist. CI enforces it per example.
 
 ## 7. Performance discipline
 
