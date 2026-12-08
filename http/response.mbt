@@ -153,15 +153,21 @@ pub fn Response::write_head_with(
     buf.write_string_utf8(value)
     buf.write_string_utf8("\r\n")
   }
-  // A bodyless status must not claim a length; RFC 9110 §8.6 forbids a
-  // Content-Length on 1xx/204, and 304 carries the validator-derived length.
-  let bodyless = match self.status.code {
-    100..<200 | 204 => true
-    _ => false
+  // RFC 9110 §6.6.1: an origin server MUST send `Date` on every response for
+  // which it has a clock. A cache and a client both use it (age calculation,
+  // clock skew), so its absence is a protocol defect, not a style choice. A
+  // handler that supplied its own `Date` wins; this only fills the gap.
+  if !self.headers.contains("Date") {
+    buf.write_string_utf8("Date: ")
+    buf.write_string_utf8(format_http_date(@util.now_millis() / 1000L))
+    buf.write_string_utf8("\r\n")
   }
+  // A bodyless status must not claim a length. RFC 9110 §8.6 forbids a
+  // Content-Length on 1xx/204, and 304 has no content whose length could be
+  // advertised. `Status::allows_body` is the single source of that rule.
   match self.content_length() {
     Some(len) =>
-      if !bodyless &&
+      if self.status.allows_body() &&
         !self.headers.contains("Content-Length") &&
         !self.headers.contains("Transfer-Encoding") {
         buf.write_string_utf8("Content-Length: ")

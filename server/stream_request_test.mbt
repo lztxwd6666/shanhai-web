@@ -170,6 +170,7 @@ async test "a route body cap rejects an oversized body" {
     _ => ()
   }
   let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  // RFC 9110 §15.5.4: a body over the cap is 413, not a generic 400.
   assert_true(out.contains("413"), msg=out)
   assert_false(out.contains("ok"))
 }

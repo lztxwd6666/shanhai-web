@@ -41,9 +41,14 @@ pub fn encode_response(
   match verb {
     Head => ()
     _ =>
-      match response.body() {
-        Empty => ()
-        Bytes(b) => buf.write_bytesview(b)
+      // RFC 9110 §15.3.5 / §15.4.5: 1xx, 204, and 304 never carry content, even
+      // if a handler attached bytes to the value. Suppressing here keeps the
+      // wire message valid instead of turning a handler bug into a desync.
+      if response.status().allows_body() {
+        match response.body() {
+          Empty => ()
+          Bytes(b) => buf.write_bytesview(b)
+        }
       }
   }
 }
@@ -84,10 +89,12 @@ test "respond to" {
   let out = respond_to(raw, fn(_req) {
     Response::builder(200).with_text("pong")
   })
-  assert_eq(
-    @utf8.decode(out),
-    "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\npong",
-  )
+  let text = @utf8.decode(out)
+  // `Date` is mandatory (RFC 9110 §6.6.1) and its value is the current clock,
+  // so the assertion is on the shape, not on a frozen timestamp.
+  assert_true(text.has_prefix("HTTP/1.1 200 OK\r\n"), msg=text)
+  assert_true(text.contains("Date: "), msg=text)
+  assert_true(text.has_suffix("\r\nContent-Length: 4\r\n\r\npong"), msg=text)
 }
 
 ///|
@@ -96,5 +103,8 @@ test "respond head has no body" {
   let out = respond_to(raw, fn(_req) {
     Response::builder(200).with_text("pong")
   })
-  assert_eq(@utf8.decode(out), "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n")
+  let text = @utf8.decode(out)
+  assert_true(text.has_prefix("HTTP/1.1 200 OK\r\n"), msg=text)
+  assert_true(text.has_suffix("\r\nContent-Length: 4\r\n\r\n"), msg=text)
+  assert_false(text.has_suffix("pong"), msg=text)
 }

@@ -243,6 +243,14 @@ pub async fn serve_connection(
     let verb = request.verb()
     let version = request.version()
     let keep_alive = !request.wants_close()
+    // RFC 9112 §3.2: an HTTP/1.1 request must carry exactly one Host field
+    // unless it used absolute-form (whose authority already implies one). A
+    // missing, empty, or duplicated Host is a host-header-injection and
+    // cache-poisoning primitive, so it is a 400 rather than a default.
+    if !host_is_valid(request) {
+      write_simple(conn, 400, "bad request: invalid host", version, verb)
+      return
+    }
     // Decide the route *before* touching the body: a streaming route gets the
     // connection, a buffered route gets the bytes. Reading first would defeat
     // the point of streaming.
@@ -334,6 +342,32 @@ async fn read_request_body_with(
       raise @http.BodyError::ConflictingFraming(
         "requests cannot be close-delimited",
       )
+  }
+}
+
+///|
+/// Whether the request carries a Host field the server can trust.
+///
+/// HTTP/1.0 has no Host requirement, so its requests pass. For HTTP/1.1 an
+/// absolute-form request-target supplies the authority, which RFC 9112 §3.2
+/// accepts in place of a Host field; otherwise exactly one non-empty Host is
+/// required.
+fn host_is_valid(request : @http.Request) -> Bool {
+  match request.version() {
+    @http.Http10 => true
+    @http.Http11 => {
+      let absolute = request.target().has_prefix("http://") ||
+        request.target().has_prefix("https://") ||
+        request.target().has_prefix("HTTP://") ||
+        request.target().has_prefix("HTTPS://")
+      if absolute {
+        return true
+      }
+      match request.headers().get_all("Host") {
+        [only] => only.trim().length() > 0
+        _ => false
+      }
+    }
   }
 }
 

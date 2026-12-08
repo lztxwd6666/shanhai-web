@@ -150,6 +150,7 @@ pub async fn Connection::read_head(
 }
 
 ///|
+///|
 /// Read a fixed-length body of `n` bytes.
 ///
 /// `limit` defaults to `default_body_limit`; a route that declares its own cap
@@ -214,6 +215,7 @@ pub fn Connection::stream_body(
   @web.Payload::new(read~, remaining~, limit=Some(limit))
 }
 
+///|
 ///|
 /// Read a chunked body, decoding as data arrives.
 ///

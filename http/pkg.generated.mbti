@@ -79,6 +79,8 @@ pub fn split_list(StringView) -> Array[String]
 
 pub fn split_target(StringView) -> (String, String?)
 
+pub fn trim_field_ows(StringView) -> StringView
+
 pub fn valid_cookie_name(StringView) -> Bool
 
 pub fn valid_cookie_value(StringView) -> Bool
@@ -260,6 +262,7 @@ pub fn Request::headers(Self) -> Headers
 pub fn Request::new(verb~ : Method, target~ : String, version~ : Version, headers~ : Headers, body~ : Bytes) -> Self
 pub fn Request::path(Self) -> String
 pub fn Request::query_string(Self) -> String?
+pub fn Request::target(Self) -> String
 pub fn Request::verb(Self) -> Method
 pub fn Request::version(Self) -> Version
 pub fn Request::wants_close(Self) -> Bool

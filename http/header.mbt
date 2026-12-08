@@ -9,18 +9,47 @@ pub fn valid_field_name(name : StringView) -> Bool {
 }
 
 ///|
-/// Whether a header field value is legal: no CR, LF, or NUL bytes.
+/// Whether a header field value is legal.
 ///
-/// The check avoids the request-smuggling class that arises when a value is
-/// copied to the wire without validation.
+/// RFC 9110 §5.5 allows SP, HTAB, visible ASCII, and obs-text (0x80–0xFF); every
+/// other control character is forbidden. Rejecting them here closes the
+/// header-injection and request-smuggling classes that arise when a value is
+/// copied to the wire unvalidated.
 pub fn valid_field_value(value : StringView) -> Bool {
   for c in value {
     match c {
-      '\r' | '\n' | '\u{0}' => return false
-      _ => ()
+      // HTAB is the one control character a field value may carry.
+      '\t' => ()
+      '\r' | '\n' => return false
+      _ =>
+        if c.to_int() < 0x20 || c.to_int() == 0x7f {
+          return false
+        }
     }
   }
   true
+}
+
+///|
+/// Strip leading and trailing optional whitespace (SP / HTAB) from a value.
+///
+/// RFC 9110 §5.5 defines OWS as not part of the field value, so a recipient must
+/// remove the whole run, not just one space.
+pub fn trim_field_ows(value : StringView) -> StringView {
+  let mut start = 0
+  let mut end = value.length()
+  while start < end && is_ows(value.code_unit_at(start)) {
+    start = start + 1
+  }
+  while end > start && is_ows(value.code_unit_at(end - 1)) {
+    end = end - 1
+  }
+  value[start:end]
+}
+
+///|
+fn is_ows(c : UInt16) -> Bool {
+  c == 0x20 || c == 0x09
 }
 
 ///|

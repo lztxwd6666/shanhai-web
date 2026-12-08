@@ -185,16 +185,14 @@ fn add_field(headers : Headers, line : BytesView) -> Unit raise ParseError {
     raise Malformed("invalid header name")
   }
   let value_start = colon + 1
-  let value_bytes = if value_start < line.length() && line[value_start] == b' ' {
-    line[value_start + 1:]
-  } else {
-    line[value_start:]
-  }
-  let value = @utf8.decode_lossy(value_bytes)
+  // RFC 9110 §5.5: OWS around the value is not part of it. The whole run is
+  // stripped — a tab or a second space must not leak into a token a handler
+  // then compares exactly.
+  let value = trim_field_ows(@utf8.decode_lossy(line[value_start:]))
   if !valid_field_value(value) {
     raise Malformed("invalid header value")
   }
-  headers.add(ascii_of(name_bytes), value)
+  headers.add(ascii_of(name_bytes), value.to_owned())
 }
 
 ///|
@@ -299,10 +297,11 @@ test "parse enforces head size" {
 }
 
 ///|
-test "parse handles obsolete folding value with spaces" {
+test "parse strips obsolete folding value's surrounding OWS" {
   let raw = b"GET / HTTP/1.1\r\nX:   spaced\r\n\r\n"
   match parse_head(raw, limits=default_limits) {
-    Complete(req, _) => assert_eq(req.header("x"), Some("  spaced"))
+    // RFC 9110 §5.5: the leading OWS run is not part of the value.
+    Complete(req, _) => assert_eq(req.header("x"), Some("spaced"))
     Incomplete => fail("expected complete")
   }
 }
