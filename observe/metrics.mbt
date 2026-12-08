@@ -244,9 +244,7 @@ pub fn metrics(registry : Registry) -> @web.Layer {
     let in_flight = "shanhai_requests_in_flight"
     let started = @util.now_millis()
     registry.set(in_flight, registry.gauge_value(in_flight) + 1L)
-    defer {
-      registry.set(in_flight, registry.gauge_value(in_flight) - 1L)
-    }
+    defer registry.set(in_flight, registry.gauge_value(in_flight) - 1L)
     let response = next.call_or_error(req)
     // Wall-clock elapsed. There is no monotonic clock in the runtime, so a
     // backward clock step could make this negative; clamp it rather than record

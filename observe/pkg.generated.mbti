@@ -61,6 +61,7 @@ pub struct Registry {
 }
 pub fn Registry::add(Self, String, UInt64, labels? : String) -> Unit
 pub fn Registry::counter_value(Self, String, labels? : String) -> UInt64
+pub fn Registry::gauge_value(Self, String, labels? : String) -> Int64
 pub fn Registry::histogram(Self, String, labels? : String) -> Array[UInt64]?
 pub fn Registry::inc(Self, String, labels? : String) -> Unit
 pub fn Registry::new() -> Self

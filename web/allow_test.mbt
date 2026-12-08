@@ -38,10 +38,7 @@ async test "405 on a POST-only route does not advertise HEAD" {
 async test "the automatic OPTIONS answer advertises the same list" {
   let app = App::new()
   let app = app.get("/g", _ => Response::text("g")) catch { _ => fail("g") }
-  assert_eq(
-    allow_for(app, @http.Method::Options, "/g"),
-    "GET, HEAD, OPTIONS",
-  )
+  assert_eq(allow_for(app, @http.Method::Options, "/g"), "GET, HEAD, OPTIONS")
 }
 
 ///|
