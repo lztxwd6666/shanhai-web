@@ -48,6 +48,7 @@ pub fn App::delete(Self, String, async (Request) -> Response, guards? : Array[&G
 pub fn App::fallback(Self, Service) -> Self
 pub fn App::get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub async fn App::handle(Self, Request) -> Response
+pub async fn App::handle_resolved(Self, Request, Resolved) -> Response
 pub fn App::invalid_patterns(Self) -> Array[String]
 pub fn App::lookup(Self, Request) -> Resolved
 pub fn App::new() -> Self

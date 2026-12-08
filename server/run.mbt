@@ -323,7 +323,8 @@ pub async fn serve_connection(
       }
       @web.Request::new(request.with_body(body), [])
     }
-    let response = app.handle(web_req)
+    // Reuse the resolution done above; resolving again would run guards twice.
+    let response = app.handle_resolved(web_req, matched)
     conn.write_response(response, version, verb) catch {
       _ => return
     }

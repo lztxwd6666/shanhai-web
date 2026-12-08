@@ -475,8 +475,24 @@ pub fn Resolved::body_limit(self : Resolved) -> Int64? {
 /// The layer chain is built from the inside out so the first `wrap` call is the
 /// outermost, matching actix-web's `App::wrap` semantics.
 pub async fn App::handle(self : App, req : Request) -> Response {
+  self.handle_resolved(req, self.lookup(req))
+}
+
+///|
+/// Dispatch a request whose route was already resolved.
+///
+/// The server resolves before reading the body (to learn the cap and whether the
+/// handler streams), then used to resolve again inside `handle`. That ran every
+/// guard twice per request: a guard that does rate-limit accounting or I/O
+/// fired two times, and the work was pure duplication. Routing a pre-resolved
+/// decision through here keeps guards single-shot.
+pub async fn App::handle_resolved(
+  self : App,
+  req : Request,
+  resolved : Resolved,
+) -> Response {
   let verb = req.verb()
-  match self.lookup(req) {
+  match resolved {
     Resolved::Found(service, params) => {
       // Attach the captures to *this* request rather than building a new one:
       // a fresh `Request::new` would drop the streamed payload the server
