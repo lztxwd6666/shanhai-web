@@ -8,6 +8,10 @@ import {
   "moonbitlang/core/ref",
 }
 
+import {
+  "moonbitlang/core/env",
+} for "test"
+
 options(
   "native-stub": [ "mysql_adapter.c" ],
 )
