@@ -349,13 +349,23 @@ test "huge chunk size is incomplete, never an Int overflow" {
     BodyError::BadChunkSize(_) => Err(())
     _ => fail("wrong error")
   }
-  assert_true(match r { Err(_) => true; Ok(_) => false })
+  assert_true(
+    match r {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
   // A 15-digit size that parses but exceeds the maximum is rejected, not run.
   let r2 = Ok(decode_chunked(b"7fffffffffffff\r\n", max_body=1024)) catch {
     BodyError::BadChunkSize(_) => Err(())
     _ => fail("wrong error")
   }
-  assert_true(match r2 { Err(_) => true; Ok(_) => false })
+  assert_true(
+    match r2 {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
 }
 
 ///|
