@@ -119,11 +119,7 @@ async fn serve_file(
   } else {
     None
   }
-  let last_modified : Int64? = if config.last_modified {
-    mtime
-  } else {
-    None
-  }
+  let last_modified : Int64? = if config.last_modified { mtime } else { None }
   let mut response = @web.Response::wrap(
     @http.Response::builder(200).with_header("Content-Type", guess_type(path)),
   )
@@ -141,11 +137,11 @@ async fn serve_file(
   // RFC 9110 §13.2: preconditions are evaluated in order — If-Match, then
   // If-Unmodified-Since, then If-None-Match, then If-Modified-Since (the last
   // is ignored when If-None-Match is present, which `evaluate_safe` enforces).
-  match evaluate_unsafe(req, etag?=etag, last_modified?=last_modified) {
+  match evaluate_unsafe(req, etag?, last_modified?) {
     Verdict::PreconditionFailed => return response.status(412)
     _ => ()
   }
-  match evaluate_safe(req, etag?=etag, last_modified?=last_modified) {
+  match evaluate_safe(req, etag?, last_modified?) {
     Verdict::NotModified => return response.status(304)
     _ => ()
   }

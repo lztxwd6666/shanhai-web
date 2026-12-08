@@ -9,7 +9,9 @@
 ///|
 async fn cond_dir() -> String {
   let dir = @fs.tmpdir(prefix="shanhai-cond-")
-  @fs.mkdir(dir, recursive=true) catch { _ => () }
+  @fs.mkdir(dir, recursive=true) catch {
+    _ => ()
+  }
   @fs.write_text(dir + "/data.txt", "0123456789") catch {
     _ => fail("write data")
   }
@@ -36,7 +38,7 @@ fn cond_req(path : String, headers : Array[(String, String)]) -> @web.Request {
 }
 
 ///|
-async fn etag_of(handler : @web.Handler) -> String raise {
+async fn etag_of(handler : @web.Handler) -> String {
   let res = handler(cond_req("/data.txt", []))
   match res.inner().headers().get("etag") {
     Some(tag) => tag
@@ -49,7 +51,9 @@ async test "If-None-Match matches an entry in a list" {
   let dir = cond_dir()
   let handler = files(FilesConfig::new(dir))
   let tag = etag_of(handler)
-  let res = handler(cond_req("/data.txt", [("If-None-Match", "\"stale\", " + tag)]))
+  let res = handler(
+    cond_req("/data.txt", [("If-None-Match", "\"stale\", " + tag)]),
+  )
   assert_eq(res.inner().status().code, 304)
 }
 
