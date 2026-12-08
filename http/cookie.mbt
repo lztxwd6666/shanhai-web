@@ -251,6 +251,12 @@ pub fn Cookie::to_set_cookie(self : Cookie) -> String {
     Some(s) => {
       out.write_string_utf8("; SameSite=")
       out.write_string_utf8(s)
+      // RFC 6265bis: a browser rejects `SameSite=None` without `Secure`, so a
+      // cookie emitted that way is silently dropped and the session breaks.
+      // Emit `Secure` whenever `None` is requested, even if the config forgot.
+      if s == "None" && !self.secure {
+        out.write_string_utf8("; Secure")
+      }
     }
     None => ()
   }

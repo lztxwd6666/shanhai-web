@@ -285,7 +285,9 @@ pub async fn Connection::write_response(
   for cookie in response.cookies() {
     extra.push(("Set-Cookie", cookie))
   }
-  if streamed && write_body && stream_ok &&
+  if streamed &&
+    write_body &&
+    stream_ok &&
     !inner.headers().contains("Transfer-Encoding") {
     extra.push(("Transfer-Encoding", "chunked"))
   }

@@ -24,9 +24,19 @@ pub(all) enum Spec {
 /// Parse a `Range` header value for the given representation length.
 ///
 /// Supports only the `bytes` unit; anything else yields `None`. Multiple ranges
-/// are resolved and returned; a syntactically invalid header yields `None`
-/// (the caller should answer 416).
-pub fn parse(value : StringView, length : Int64) -> Array[ByteRange]? {
+/// are resolved and returned.
+///
+/// RFC 9110 §14.2 lets a server ignore or cap a Range. Two caps matter: a
+/// request may list at most `max_ranges` ranges (otherwise `0-` repeated N times
+/// is N full-file reads), and the resolved ranges together may not cover more
+/// than `max_overhead` times the file. Either excess yields `None`, which the
+/// caller answers with the full `200` — the spec's allowed fallback.
+pub fn parse(
+  value : StringView,
+  length : Int64,
+  max_ranges~ : Int32 = 16,
+  max_overhead~ : Int64 = 4L,
+) -> Array[ByteRange]? {
   let eq = match value.find("=") {
     Some(i) => i
     None => return None
@@ -36,7 +46,11 @@ pub fn parse(value : StringView, length : Int64) -> Array[ByteRange]? {
     return None
   }
   let out = []
+  let mut total : Int64 = 0
   for part in value[eq + 1:].split(",") {
+    if out.length() >= max_ranges {
+      return None
+    }
     let spec = match parse_spec(part.trim()) {
       Some(s) => s
       None => return None
@@ -45,9 +59,14 @@ pub fn parse(value : StringView, length : Int64) -> Array[ByteRange]? {
       Some(r) => r
       None => return None
     }
+    total = total + (range.end - range.start)
     out.push(range)
   }
   if out.length() == 0 {
+    None
+  } else if total > length * max_overhead {
+    // Overlapping or repeated ranges that would read several copies of the
+    // file: answer the full representation instead.
     None
   } else {
     Some(out)

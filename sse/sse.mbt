@@ -30,13 +30,47 @@ pub fn Event::new(
 }
 
 ///|
+/// Split a field value on any SSE line terminator (CRLF, LF, or CR).
+///
+/// The event-stream parser treats all three as a line end, so a raw one carried
+/// into `data:`, `event:`, or `id:` would inject a new field. Splitting on all
+/// three keeps the value inside the field it belongs to.
+fn split_lines(text : StringView) -> Array[String] {
+  let out = []
+  let mut start = 0
+  let mut i = 0
+  while i < text.length() {
+    match text.code_unit_at(i) {
+      0x0A => {
+        out.push(text[start:i].to_owned())
+        i = i + 1
+        start = i
+      }
+      0x0D => {
+        out.push(text[start:i].to_owned())
+        i = i + 1
+        // Consume an LF that completes a CRLF.
+        if i < text.length() && text.code_unit_at(i) == 0x0A {
+          i = i + 1
+        }
+        start = i
+      }
+      _ => i = i + 1
+    }
+  }
+  out.push(text[start:].to_owned())
+  out
+}
+
+///|
 /// Serialize the event as the bytes a server writes.
 pub fn Event::encode(self : Event) -> String {
   let out = @buffer.Buffer()
   match self.comment {
     Some(c) => {
       out.write_string_utf8(": ")
-      out.write_string_utf8(c)
+      // A comment is a single line; fold any embedded line break into a space.
+      out.write_string_utf8(fold_line(c))
       out.write_string_utf8("\n")
     }
     None => ()
@@ -44,7 +78,7 @@ pub fn Event::encode(self : Event) -> String {
   match self.id {
     Some(id) => {
       out.write_string_utf8("id: ")
-      out.write_string_utf8(id)
+      out.write_string_utf8(fold_line(id))
       out.write_string_utf8("\n")
     }
     None => ()
@@ -52,7 +86,7 @@ pub fn Event::encode(self : Event) -> String {
   match self.kind {
     Some(kind) => {
       out.write_string_utf8("event: ")
-      out.write_string_utf8(kind)
+      out.write_string_utf8(fold_line(kind))
       out.write_string_utf8("\n")
     }
     None => ()
@@ -67,13 +101,27 @@ pub fn Event::encode(self : Event) -> String {
   }
   // A comment-only event carries no data lines (SSE keep-alives).
   if self.data.length() > 0 || self.comment is None {
-    for line in self.data.split("\n") {
+    for line in split_lines(self.data) {
       out.write_string_utf8("data: ")
       out.write_string_utf8(line)
       out.write_string_utf8("\n")
     }
   }
   out.write_string_utf8("\n")
+  @utf8.decode_lossy(out.to_bytes())
+}
+
+///|
+/// Replace any CR/LF in a single-line field with a space so it cannot inject a
+/// new field.
+fn fold_line(value : StringView) -> String {
+  let out = @buffer.Buffer()
+  for c in value {
+    match c {
+      '\r' | '\n' => out.write_string_utf8(" ")
+      _ => out.write_char_utf8(c)
+    }
+  }
   @utf8.decode_lossy(out.to_bytes())
 }
 
