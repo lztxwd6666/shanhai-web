@@ -110,43 +110,66 @@ async fn serve_file(
   let size = @fs.file_size(path) catch {
     _ => return @web.Response::text("not found").status(404)
   }
+  let mtime : Int64? = Some(@fs.mtime(path).sec()) catch { _ => None }
+  let etag : String? = if config.etags {
+    match mtime {
+      Some(sec) => Some("\"\{sec.to_string()}-\{size.to_string()}\"")
+      None => Some("\"\{size.to_string()}\"")
+    }
+  } else {
+    None
+  }
+  let last_modified : Int64? = if config.last_modified {
+    mtime
+  } else {
+    None
+  }
   let mut response = @web.Response::wrap(
     @http.Response::builder(200).with_header("Content-Type", guess_type(path)),
   )
-  if config.etags {
-    let mtime : Int64? = Some(@fs.mtime(path).sec()) catch { _ => None }
-    let etag = match mtime {
-      Some(sec) => "\"\{sec.to_string()}-\{size.to_string()}\""
-      None => "\"\{size.to_string()}\""
-    }
-    // Conditional GET: If-None-Match.
-    if req.header("if-none-match") is Some(given) {
-      if given == etag {
-        return response.status(304)
-      }
-    }
-    response = response.header("ETag", etag)
+  // Attach the validators before evaluating conditionals: a 304 must carry the
+  // ETag/Last-Modified that identified the representation (RFC 9110 §15.4.5).
+  match etag {
+    Some(tag) => response = response.header("ETag", tag)
+    None => ()
   }
-  if config.last_modified {
-    let mtime : Int64? = Some(@fs.mtime(path).sec()) catch { _ => None }
-    match mtime {
-      Some(sec) => {
-        let date = @http.format_http_date(sec)
-        if req.header("if-modified-since") is Some(given) {
-          match @http.parse_http_date(given) {
-            Some(given_secs) =>
-              if sec <= given_secs {
-                return response.status(304)
+  match last_modified {
+    Some(sec) =>
+      response = response.header("Last-Modified", @http.format_http_date(sec))
+    None => ()
+  }
+  // RFC 9110 §13.2: preconditions are evaluated in order — If-Match, then
+  // If-Unmodified-Since, then If-None-Match, then If-Modified-Since (the last
+  // is ignored when If-None-Match is present, which `evaluate_safe` enforces).
+  match evaluate_unsafe(req, etag?=etag, last_modified?=last_modified) {
+    Verdict::PreconditionFailed => return response.status(412)
+    _ => ()
+  }
+  match evaluate_safe(req, etag?=etag, last_modified?=last_modified) {
+    Verdict::NotModified => return response.status(304)
+    _ => ()
+  }
+  // RFC 9110 §13.1.5: with If-Range, a Range is honoured only while the
+  // validator still matches; otherwise the full representation is sent.
+  let range_allowed = match req.header("if-range") {
+    None => true
+    Some(v) =>
+      match etag {
+        // Static-file ETags are strong, so a plain comparison is a strong
+        // comparison. A weak `W/`-prefixed value never matches.
+        Some(tag) => v == tag
+        None =>
+          match last_modified {
+            Some(sec) =>
+              match @http.parse_http_date(v) {
+                Some(date) => sec <= date
+                None => false
               }
-            None => ()
+            None => false
           }
-        }
-        response = response.header("Last-Modified", date)
       }
-      None => ()
-    }
   }
-  if config.ranges {
+  if config.ranges && range_allowed {
     if req.header("range") is Some(range_text) {
       match parse(range_text, size) {
         Some(ranges) =>
