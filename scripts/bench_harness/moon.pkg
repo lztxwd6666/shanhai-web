@@ -3,6 +3,7 @@ supported_targets = "-all+native"
 import {
   "shanhai/shanhai/http",
   "shanhai/shanhai/router",
+  "shanhai/shanhai/web",
   "moonbitlang/core/env",
 }
 

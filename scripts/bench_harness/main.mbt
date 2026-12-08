@@ -31,6 +31,8 @@ let request_line : Bytes = b"GET /users/42/posts?page=2&limit=20 HTTP/1.1\r\nHos
 ///|
 fn main {
   println("== shanhai benchmarks ==")
+  scaling_main()
+  index_scaling_main()
   measure("http.parse_head", 20000, () => {
     let r = @http.parse_head(request_line, limits=@http.default_limits) catch {
       _ => @http.Parsed::Incomplete
@@ -64,4 +66,35 @@ fn main {
   measure("http.format_date", 50000, () => {
     ignore(@http.format_http_date(1764979200L))
   })
+  // End-to-end routing over a realistic table: two dozen static routes ahead of
+  // the dynamic one. The old resolver scanned all of them twice per request.
+  let mut app = @web.App::new()
+  let patterns = [
+    "/", "/health", "/metrics", "/api/v1/users", "/api/v1/users/me", "/api/v1/posts",
+    "/api/v1/posts/latest", "/api/v1/comments", "/api/v1/tags", "/api/v1/search",
+    "/api/v1/feed", "/api/v1/notifications", "/api/v1/settings", "/api/v1/admin",
+    "/api/v1/admin/stats", "/api/v1/admin/users", "/static/app.css", "/static/app.js",
+    "/favicon.ico",
+  ]
+  for p in patterns {
+    app = app.get(p, _ => @web.Response::text("ok")) catch { _ => app }
+  }
+  app = app.get("/api/v1/users/{id}/posts", _ => @web.Response::text("ok")) catch {
+    _ => app
+  }
+  let lookup = @http.parse_head(
+    b"GET /api/v1/users/42/posts HTTP/1.1\r\nHost: a\r\n\r\n",
+    limits=@http.default_limits,
+  ) catch {
+    _ => @http.Parsed::Incomplete
+  }
+  match lookup {
+    @http.Parsed::Complete(req, _) => {
+      let web_req = @web.Request::new(req, [])
+      measure("web.resolve_dynamic_24_routes", 50000, () => {
+        ignore(app.resolve(web_req, @http.Method::Get))
+      })
+    }
+    _ => ()
+  }
 }

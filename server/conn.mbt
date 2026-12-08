@@ -68,7 +68,7 @@ pub fn Connection::with_prefix(
 ) -> Connection {
   let data : FixedArray[Byte] = FixedArray::make(INITIAL_CAPACITY, b'\x00')
   data.blit_from_bytes(0, prefix, 0, prefix.length())
-  { transport, data, len: prefix.length(), pos: 0, scanned: 0 }
+  { transport, data, len: prefix.length(), pos: 0, scanned: 0, }
 }
 
 ///|
