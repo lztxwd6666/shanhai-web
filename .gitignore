@@ -7,3 +7,4 @@ target
 *.mbti.tmp
 coverage/
 .claude/
+moonbit_coverage_*.txt
