@@ -19,7 +19,7 @@ pub fn files(FilesConfig, prefix? : String) -> async (@web.Request) -> @web.Resp
 
 pub fn guess_type(StringView) -> String
 
-pub fn parse(StringView, Int64) -> Array[ByteRange]?
+pub fn parse(StringView, Int64, max_ranges? : Int32, max_overhead? : Int64) -> Array[ByteRange]?
 
 pub fn sanitize(StringView) -> String?
 

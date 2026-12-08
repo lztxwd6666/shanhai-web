@@ -150,6 +150,7 @@ pub async fn Connection::read_head(
 }
 
 ///|
+///|
 /// Read a fixed-length body of `n` bytes.
 ///
 /// `limit` defaults to `default_body_limit`; a route that declares its own cap
@@ -215,6 +216,7 @@ pub fn Connection::stream_body(
 }
 
 ///|
+///|
 /// Read a chunked body, decoding as data arrives.
 ///
 /// `limit` caps the decoded size; the default is the server's buffered cap.
@@ -268,9 +270,14 @@ pub async fn Connection::write_response(
     _ => true
   }
   let inner = response.inner()
+  // `wire_body` applies the HEAD rule and the bodyless-status rule together, so
+  // a 204/304 with an attached body does not put bytes on the wire.
+  let body = inner.wire_body(verb)
+  // A HEAD response and a bodyless status must not run a stream producer
+  // either; that is the same rule that empties the fixed body.
   let write_body = match verb {
-    Head => false
-    _ => true
+    @http.Method::Head => false
+    _ => inner.status().allows_body()
   }
   // Headers the driver adds at send time must go before the terminating blank
   // line; they are computed here and passed to the serializer.
@@ -278,7 +285,10 @@ pub async fn Connection::write_response(
   for cookie in response.cookies() {
     extra.push(("Set-Cookie", cookie))
   }
-  if streamed && stream_ok && !inner.headers().contains("Transfer-Encoding") {
+  if streamed &&
+    write_body &&
+    stream_ok &&
+    !inner.headers().contains("Transfer-Encoding") {
     extra.push(("Transfer-Encoding", "chunked"))
   }
   // HTTP/1.0 has no persistent connections, and this driver closes a 1.0
@@ -288,13 +298,7 @@ pub async fn Connection::write_response(
   inner.write_head_with(buf, version, verb, extra~)
   // `write_head` already wrote the blank line that ends the head; writing
   // another would prepend a CRLF to every body and make Content-Length wrong.
-  if write_body {
-    // `is` does not bind its pattern variables; a `match` does.
-    match inner.body() {
-      @http.Body::Bytes(b) => buf.write_bytesview(b)
-      @http.Body::Empty => ()
-    }
-  }
+  buf.write_bytesview(body)
   self.transport.write_all(buf.to_bytes())
   // A connection takeover (WebSocket, CONNECT) owns the socket from here: the
   // handler reads and writes raw bytes and the HTTP loop does not touch the

@@ -38,14 +38,9 @@ pub fn encode_response(
   verb : Method,
 ) -> Unit {
   response.write_head(buf, version, verb)
-  match verb {
-    Head => ()
-    _ =>
-      match response.body() {
-        Empty => ()
-        Bytes(b) => buf.write_bytesview(b)
-      }
-  }
+  // `wire_body` applies both the HEAD rule and the bodyless-status rule, so a
+  // handler that mistakenly attached bytes cannot desync the message.
+  buf.write_bytesview(response.wire_body(verb))
 }
 
 ///|
@@ -84,10 +79,12 @@ test "respond to" {
   let out = respond_to(raw, fn(_req) {
     Response::builder(200).with_text("pong")
   })
-  assert_eq(
-    @utf8.decode(out),
-    "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\npong",
-  )
+  let text = @utf8.decode(out)
+  // `Date` is mandatory (RFC 9110 §6.6.1) and its value is the current clock,
+  // so the assertion is on the shape, not on a frozen timestamp.
+  assert_true(text.has_prefix("HTTP/1.1 200 OK\r\n"), msg=text)
+  assert_true(text.contains("Date: "), msg=text)
+  assert_true(text.has_suffix("\r\nContent-Length: 4\r\n\r\npong"), msg=text)
 }
 
 ///|
@@ -96,5 +93,8 @@ test "respond head has no body" {
   let out = respond_to(raw, fn(_req) {
     Response::builder(200).with_text("pong")
   })
-  assert_eq(@utf8.decode(out), "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n")
+  let text = @utf8.decode(out)
+  assert_true(text.has_prefix("HTTP/1.1 200 OK\r\n"), msg=text)
+  assert_true(text.has_suffix("\r\nContent-Length: 4\r\n\r\n"), msg=text)
+  assert_false(text.has_suffix("pong"), msg=text)
 }
