@@ -117,7 +117,8 @@ pub fn Request::multipart(
         message="missing content-type for multipart body",
       )
   }
-  @http.parse(self.body(), ct, limits~) catch {
+  let raw = self.body()
+  let parsed = @http.parse(raw, ct, limits~) catch {
     @http.MultipartError::NotMultipart =>
       raise HttpError::Status(code=415, message="not multipart/form-data")
     @http.MultipartError::MissingBoundary =>
@@ -127,6 +128,7 @@ pub fn Request::multipart(
     @http.MultipartError::Malformed(m) => raise HttpError::BadRequest(m)
     @http.MultipartError::BadPartHeader(m) => raise HttpError::BadRequest(m)
   }
+  parsed
 }
 
 ///|
@@ -152,12 +154,14 @@ pub fn Request::form(self : Request) -> @http.Form raise {
         message="missing content-type for form body",
       )
   }
-  @http.Form::parse(self.body()) catch {
+  let raw = self.body()
+  let parsed = @http.Form::parse(raw) catch {
     @http.UriError::BadEscape(_) =>
       raise HttpError::BadRequest("malformed form escape")
     @http.UriError::BadUtf8 =>
       raise HttpError::BadRequest("form body is not valid UTF-8")
   }
+  parsed
 }
 
 ///|

@@ -170,8 +170,21 @@ pub fn Request::params(self : Request) -> Array[(String, String)] {
 
 ///|
 /// The raw request body.
-pub fn Request::body(self : Request) -> Bytes {
-  self.inner.body()
+///
+/// For a route registered with `streaming=true` the server does not buffer the
+/// body: it hands the handler a `Payload` instead, and `inner.body()` is empty.
+/// Returning that empty slice silently would make a handler that forgot to use
+/// `body_stream()` read every request as a zero-byte body with no error. This
+/// raises instead, so the mistake surfaces on the first request rather than as
+/// data loss in production.
+pub fn Request::body(self : Request) -> Bytes raise {
+  match self.payload {
+    Some(_) =>
+      raise HttpError::BadRequest(
+        "route streams its body; use body_stream() instead of body()",
+      )
+    None => self.inner.body()
+  }
 }
 
 ///|

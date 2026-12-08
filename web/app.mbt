@@ -166,6 +166,13 @@ fn rank_routes(routes : Array[Route]) -> Array[Route] {
 ///
 /// The one place a route is pushed: `route` and `try_route` differ only in how
 /// a pattern failure is handled, so a new registration option is threaded once.
+///
+/// Every field the new `App` exposes is rebuilt, not shared. A MoonBit struct
+/// assignment copies references, so pushing into a bucket taken out of
+/// `self.dynamic_index` would append to the array that a *previous* `App`
+/// (or a sibling built from the same base) still holds — two forks of one `App`
+/// would then route each other's paths. Rebuilding the index maps makes the
+/// value genuinely immutable: a fork sees only what it registered.
 fn App::push_route(
   self : App,
   verb : @http.Method,
@@ -177,34 +184,39 @@ fn App::push_route(
   let route = Route::new(verb, compiled, service, guards~, layers~)
   let routes = self.routes.copy()
   routes.push(route)
-  // Incremental index update: O(1) amortized per registration, no rebuild.
-  // A dynamic bucket is appended in registration order and ranked lazily.
+  // Incremental index update: O(buckets) per registration, no rebuild of the
+  // per-bucket arrays, which are copied only when a route lands in one.
+  let static_paths = self.static_paths.copy()
+  let dynamic_index = self.dynamic_index.copy()
+  let mut dynamic_ranked = self.dynamic_ranked
   if route.pattern.is_dynamic() {
     let key = verb_key(verb)
-    let bucket = match self.dynamic_index.get(key) {
-      Some(b) => b
+    let bucket = match dynamic_index.get(key) {
+      Some(b) => b.copy()
       None => []
     }
     bucket.push(route)
-    self.dynamic_index[key] = bucket
-    self.dynamic_ranked = false
+    dynamic_index[key] = bucket
+    // A new dynamic route may outrank an existing one, so every dynamic
+    // bucket is now unranked until the next resolve/check re-sorts it.
+    dynamic_ranked = false
   } else {
     let path = route.pattern.canonical_source()
-    let bucket = match self.static_paths.get(path) {
-      Some(b) => b
+    let bucket = match static_paths.get(path) {
+      Some(b) => b.copy()
       None => []
     }
     bucket.push(route)
-    self.static_paths[path] = bucket
+    static_paths[path] = bucket
   }
   {
     routes,
     layers: self.layers,
     fallback: self.fallback,
     invalid: self.invalid,
-    static_paths: self.static_paths,
-    dynamic_index: self.dynamic_index,
-    dynamic_ranked: self.dynamic_ranked,
+    static_paths,
+    dynamic_index,
+    dynamic_ranked,
   }
 }
 
