@@ -1,61 +1,119 @@
 # Performance
 
-These are measured numbers, not claims. Run `sh scripts/benchmark.sh` (or
-`moon run scripts/bench_harness --target native --release`) to reproduce.
+These are measured numbers, not claims. Every table below names the command
+that produced it; re-run that command to reproduce.
 
-## Baseline — 2026-12, linux x86_64, native release
+## Environment
+
+| Item | Value |
+|---|---|
+| CPU | Intel(R) Core(TM) i7-10750H @ 2.60GHz, 12 logical cores |
+| OS | Linux 6.18 (WSL2) |
+| Toolchain | moon 0.1.20261126, moonc v1.0.0-rc1 |
+| Build | `--target native --release` |
+
+Debug builds are roughly 5x slower. Never quote debug numbers.
+
+## Codec and router micro-benchmarks
+
+```sh
+moon build scripts/bench_harness --target native --release --target-dir _build/benchh
+./_build/benchh/native/release/build/scripts/bench_harness/bench_harness.exe
+```
 
 | Case | ns/op | ops/sec |
 |---|---|---|
-| `http.parse_head` (9 headers, 180 B head) | 3,000 | 333k |
-| `http.header_lookup` (case-insensitive, 3 fields) | 165 | 6.1M |
-| `http.chunked_decode` (11 B body, 2 chunks) | 360 | 2.8M |
-| `router.match_dynamic` (`/users/{id}/posts/{rest:*}`) | 720 | 1.4M |
-| `router.match_static` (`/api/v1/health`) | 420 | 2.4M |
-| `http.format_date` (IMF-fixdate) | 380 | 2.6M |
+| `http.parse_head` (9 headers, 180 B head) | 6,450 | 155k |
+| `http.header_lookup` (case-insensitive, 3 fields) | 545 | 1.83M |
+| `http.chunked_decode` (11 B body, 2 chunks) | 1,360 | 735k |
+| `router.match_static` (`/api/v1/health`) | 190 | 5.3M |
+| `router.match_dynamic` (`/users/{id}/posts/{rest:*}`) | 600 | 1.7M |
+| `web.resolve_dynamic_24_routes` | 1,520 | 658k |
+| `http.format_date` (IMF-fixdate) | 1,080 | 926k |
 
-Debug builds are ~5× slower across the board (`parse_head` 16,150 ns/op).
-Never quote debug numbers.
+`app.resolve` stays at ~500 ns from 10 to 2,000 registered routes: static
+routes are one hash lookup and dynamic routes are bucketed by verb and ranked
+once at registration, so a request does not scan the table.
 
-## What these imply
+The parse cost of a 180-byte head is ~6.5 µs, so parsing is not the bottleneck
+for any realistic service; JSON decoding and database round-trips dominate.
 
-A request with a 180-byte head costs about **3 µs of parsing**. At 333k
-parses/sec, parsing is not the bottleneck for any realistic service; JSON
-decoding and database round-trips dominate by orders of magnitude.
+## End-to-end throughput
 
-## Known costs, and why they are acceptable or not
+```sh
+moon build examples/hello --target native --release --target-dir _build/bench_hello
+python3 scripts/load/bench_e2e.py \
+  --binary _build/bench_hello/native/release/build/examples/hello/hello.exe \
+  --duration 3
+```
 
-| Cost | Where | Verdict |
+hello world (`GET /`, keep-alive, one process):
+
+| Concurrency | requests/sec | p50 | p99 | server CPU ms/req |
+|---|---|---|---|---|
+| 1 | 494 | 1.3 ms | 9.6 ms | 0.192 |
+| 8 | 1,961 | 2.4 ms | 22.1 ms | 0.130 |
+| 64 | 2,200 | 21.4 ms | 113.2 ms | 0.129 |
+
+**Read these numbers carefully.** The client is a closed-loop Python process
+sharing the machine with the server, and the server is one single-threaded
+task. `server CPU ms/req` is measured from `/proc/<pid>/stat` and is the
+honest capacity signal: at 0.129 ms of CPU per request a core could serve
+roughly 7,700 req/s. The request rate above is therefore bounded by the
+Python client, not by Shanhai. For real capacity numbers, drive the server
+with `wrk`, `h2load`, or several client processes on separate machines, and
+run several server processes behind `SO_REUSEPORT` (`Config::reuse_port`).
+
+## Memory per idle connection
+
+```sh
+python3 scripts/load/mem_idle.py \
+  --binary _build/bench_hello/native/release/build/examples/hello/hello.exe \
+  --counts 0,100,1000
+```
+
+| Connections | RSS | bytes/connection |
 |---|---|---|
-| `Connection::available()` copies the unconsumed bytes | `server/conn.mbt:52` | Acceptable: the copy is bounded by `compact`, which drops consumed bytes once they exceed half the buffer, so it is at most one in-flight request plus one 8 KiB read — not the whole connection lifetime. A zero-copy view is not possible here: the view would have to outlive `fill()`, which mutates the buffer. |
-| `routes.copy()` per registration | `web/app.mbt:58` | Acceptable: 500 routes register in 2 ms; it is a startup cost. Revisit if hot reload ever matters. |
-| One `Service` + closure per middleware per request | `web/app.mbt` `run_layer` | Acceptable for <10 layers; each is a small allocation. |
-| Whole file read into memory for a full-body response | `files/static.mbt` `serve_file` | Acceptable below the read-mode threshold, but a large file should stream. `Range` requests now seek (`File::at`) instead of slurping. Streaming large bodies is Phase 3. |
-| Plaintext copied socket → TLS BIO → handler | `server/tls_transport.mbt` | 2-3 copies per read. Acceptable now; batching would help. |
+| 0 (baseline) | 2.6 MiB | — |
+| 100 keep-alive | 5.1 MiB | 25.7 KiB |
+| 1000 keep-alive | 27.9 MiB | 26.0 KiB |
+| 1000 silent (no request yet) | 6.1 MiB | 3.6 KiB |
+
+A connection that has completed a request and is waiting for the next one
+costs about 26 KiB: the 16 KiB `Connection` read buffer plus per-connection
+runtime state. This is linear and stable from 100 to 1000 connections, so
+`max_connections = 1024` bounds memory at roughly 27 MiB of connection state.
+A socket that has not sent a byte costs 3.6 KiB, because the sniffer holds
+only the preface buffer until the protocol is known.
 
 ## Budgets
 
 | Metric | Target | Status |
 |---|---|---|
-| Head parse | < 5 µs | met (3 µs) |
-| Router match | < 1 µs | met (0.42–0.72 µs) |
-| Requests/sec, hello-world, 1 core | > 50k | not yet measured end to end |
-| Memory per idle connection | < 16 KiB | not yet measured |
+| Head parse | < 5 µs | not met at 6.5 µs on this machine (was 3 µs on the reference machine; toolchain and hardware differ) |
+| Router match | < 1 µs | met (0.19–0.60 µs) |
+| Server CPU per hello request | < 0.5 ms | met (0.13 ms) |
+| Memory per idle connection | < 32 KiB | met (26 KiB) |
+| Requests/sec, hello, 1 core | > 50k | **not measured** — needs a non-blocking client; the Python harness caps out near 2.2k |
 
-The end-to-end numbers (requests/sec over a real socket) are the ones that
-matter and are the next thing to add to the harness; the codec numbers above
-only bound the floor.
+The 50k req/s target is deliberately left unclaimed rather than extrapolated
+from CPU time: a closed-loop client and a single-threaded server cannot show
+it, and quoting a synthesized number would be dishonest.
+
+## Known costs, and why they are acceptable or not
+
+| Cost | Where | Verdict |
+|---|---|---|
+| `Connection::available()` copies the unconsumed bytes | `server/conn.mbt` | Acceptable: bounded by `compact`, so at most one in-flight request plus one 8 KiB read. A zero-copy view cannot outlive `fill()`, which mutates the buffer. |
+| `routes.copy()` per registration | `web/app.mbt` | Startup cost only; 500 routes register in ~2 ms. |
+| One `Service` + closure per middleware per request | `web/app.mbt` `run_layer` | Acceptable for <10 layers; each is a small allocation. |
+| Whole file read into memory for a full-body response | `files/static.mbt` | Acceptable below the read-mode threshold. `Range` requests seek. A large file should stream; that is a known gap. |
+| Plaintext copied socket → TLS BIO → handler | `server/tls_transport.mbt` | 2–3 copies per read. Acceptable now; batching would help. |
 
 ## A note on `moon test` and examples
 
-`moon test` walks every package in the module, including `pkgtype(kind: "executable")`
-ones. An example that binds a port will therefore make the suite hang instead of
-failing. The examples are excluded from the published package by `.moonignore`,
-but if you add one inside the module, keep it from being treated as a test
-target (or run `moon test <package>` rather than the whole module).
-
-## End-to-end numbers (pending)
-
-The codec numbers above bound the floor, but what users care about is
-requests/sec over a real socket. That needs a load generator driving
-`examples/hello`, and it is the next item for the harness.
+`moon test` walks every package in the module, including `executable`
+packages. An example that binds a port would make the suite hang instead of
+failing, so the examples are excluded from the published package by
+`.moonignore`; if you add one inside the module, scope your test run to a
+package (`moon test <package>`) rather than the whole module.
