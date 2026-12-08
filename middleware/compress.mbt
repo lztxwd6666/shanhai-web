@@ -112,7 +112,13 @@ pub fn compress(
       return response.header("Vary", "Accept-Encoding")
     }
     let body = response.inner().body().bytes_of()
-    if chosen == "identity" || is_skip || body.length() < config.min_size {
+    // Do not re-encode an already-encoded body: overwriting Content-Encoding
+    // with "gzip" on top of an existing coding mislabels the bytes.
+    let already_encoded = response.inner().headers().contains("Content-Encoding")
+    if chosen == "identity" ||
+      is_skip ||
+      already_encoded ||
+      body.length() < config.min_size {
       // Still advertise that the response varies by encoding.
       return response.header("Vary", "Accept-Encoding")
     }
@@ -128,6 +134,12 @@ pub fn compress(
     .inner()
     .headers()
     .each(fn(name, value) { acc = acc.header(name, value) })
+    // Carry Set-Cookie across too: cookies live on the wrapper, not in the
+    // inner headers, so rebuilding from `inner()` drops them. A login response
+    // that is compressed would otherwise lose its session cookie.
+    for cookie in response.cookies() {
+      acc = acc.set_cookie(cookie)
+    }
     acc
     .header("Content-Encoding", "gzip")
     .header("Vary", "Accept-Encoding")
@@ -149,4 +161,60 @@ test "q parsing" {
   assert_eq(parse_q("q=0.5"), 500)
   assert_eq(parse_q("q=0.001"), 1)
   assert_eq(parse_q("q=1"), 1000)
+}
+
+///|
+/// A cookie must survive compression. The compressed path rebuilds the
+/// response from `inner()`, which does not carry the wrapper's cookies, so a
+/// login reply large enough to gzip would otherwise lose its session cookie.
+async test "gzip keeps Set-Cookie" {
+  let layer = compress(config=CompressConfig::default())
+  let h = @http.Headers::new()
+  h.add("Accept-Encoding", "gzip")
+  let req = @web.Request::new(
+    @http.Request::new(
+      verb=@http.Get,
+      target="/login",
+      version=@http.Http11,
+      headers=h,
+      body=b"",
+    ),
+    [],
+  )
+  let big = "x".repeat(2000)
+  let next = @web.Service::new("login", _r => {
+    @web.Response::text(big)
+    .header("Content-Type", "text/plain")
+    .set_cookie("sid=abc; Path=/; HttpOnly")
+  })
+  let res = (layer.func)(req, next)
+  assert_eq(res.inner().headers().get("Content-Encoding"), Some("gzip"))
+  assert_eq(res.cookies().length(), 1)
+  assert_true(res.cookies()[0].contains("sid=abc"))
+}
+
+///|
+/// An already-encoded body is not re-gzipped.
+async test "existing Content-Encoding is not recompressed" {
+  let layer = compress(config=CompressConfig::default())
+  let h = @http.Headers::new()
+  h.add("Accept-Encoding", "gzip")
+  let req = @web.Request::new(
+    @http.Request::new(
+      verb=@http.Get,
+      target="/asset",
+      version=@http.Http11,
+      headers=h,
+      body=b"",
+    ),
+    [],
+  )
+  let next = @web.Service::new("asset", _r => {
+    @web.Response::text("x".repeat(2000))
+    .header("Content-Type", "text/plain")
+    .header("Content-Encoding", "br")
+  })
+  let res = (layer.func)(req, next)
+  assert_eq(res.inner().headers().get("Content-Encoding"), Some("br"))
+  assert_false(res.is_streaming())
 }
