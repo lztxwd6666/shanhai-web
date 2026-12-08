@@ -32,6 +32,8 @@ pub let max_message_bytes : Int32
 
 pub fn md5_password(String, String, BytesView) -> String
 
+pub async fn migrate(Conn, Array[@db.Migration], table? : String, create_table? : Bool) -> Array[@db.Applied] raise PgError
+
 pub fn params_of(Array[@db.Value]) -> Array[Param]
 
 pub fn parse_data_row(BytesView) -> Array[String?] raise PgError
