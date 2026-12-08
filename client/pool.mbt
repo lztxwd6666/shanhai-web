@@ -43,13 +43,13 @@ pub fn Client::new() -> Client {
 ///|
 /// Set the per-attempt deadline in milliseconds.
 pub fn Client::timeout_ms(self : Client, ms : Int32) -> Client {
-  { ..self, timeout_ms: ms }
+  { ..self, timeout_ms: ms, }
 }
 
 ///|
 /// Set the largest response body accepted.
 pub fn Client::max_body_bytes(self : Client, n : Int64) -> Client {
-  { ..self, max_body_bytes: n }
+  { ..self, max_body_bytes: n, }
 }
 
 ///|
@@ -258,7 +258,9 @@ async fn Client::request_on(
   // the client buffer without bound.
   let body_buf = @buffer.Buffer()
   for ;; {
-    let chunk = conn.read() catch { _ => raise ClientError::Io("body read failed") }
+    let chunk = conn.read() catch {
+      _ => raise ClientError::Io("body read failed")
+    }
     match chunk {
       None => break
       Some(data) => {

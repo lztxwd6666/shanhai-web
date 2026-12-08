@@ -186,7 +186,12 @@ async test "client rejects a response body over the cap" {
       ClientError::BodyTooLarge(_) => Err(())
       _ => fail("wrong error")
     }
-    assert_true(match failed { Err(_) => true; Ok(_) => false })
+    assert_true(
+      match failed {
+        Err(_) => true
+        Ok(_) => false
+      },
+    )
   })
 }
 
@@ -201,6 +206,11 @@ async test "client times out a slow response" {
       ClientError::Timeout => Err(())
       _ => fail("wrong error")
     }
-    assert_true(match failed { Err(_) => true; Ok(_) => false })
+    assert_true(
+      match failed {
+        Err(_) => true
+        Ok(_) => false
+      },
+    )
   })
 }
