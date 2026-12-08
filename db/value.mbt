@@ -47,11 +47,40 @@ pub fn Value::type_name(self : Value) -> String {
 
 ///|
 /// Interpret a value as an integer, accepting a text-encoded integer.
+///
+/// A real is accepted only when it is finite and integral: silently returning
+/// `1` for `1.9` (or `0` for NaN) hides a schema or query error instead of
+/// reporting it.
 pub fn Value::as_int(self : Value) -> Int64? {
   match self {
     Integer(v) => Some(v)
-    Real(v) => Some(v.to_int64())
+    Real(v) =>
+      if v.is_finite() &&
+        v == v.trunc() &&
+        v >= -9223372036854775808.0 &&
+        v < 9223372036854775808.0 {
+        Some(v.to_int64())
+      } else {
+        None
+      }
     Text(t) => Some(@string.parse_int64(t)) catch { _ => None }
+    _ => None
+  }
+}
+
+///|
+/// Interpret a value as a boolean. SQL booleans arrive as booleans on some
+/// drivers, as 0/1 on others, and as `t`/`f` or `true`/`false` in text.
+pub fn Value::as_bool(self : Value) -> Bool? {
+  match self {
+    Integer(0L) => Some(false)
+    Integer(1L) => Some(true)
+    Text(t) =>
+      match t {
+        "t" | "true" | "1" => Some(true)
+        "f" | "false" | "0" => Some(false)
+        _ => None
+      }
     _ => None
   }
 }

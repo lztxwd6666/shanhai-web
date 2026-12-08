@@ -150,6 +150,7 @@ pub(all) enum Value {
   Blob(Bytes)
 }
 pub fn Value::as_blob(Self) -> Bytes?
+pub fn Value::as_bool(Self) -> Bool?
 pub fn Value::as_double(Self) -> Double?
 pub fn Value::as_int(Self) -> Int64?
 pub fn Value::as_json(Self) -> @json.Json?
