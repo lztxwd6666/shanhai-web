@@ -111,7 +111,9 @@ pub fn Request::header(self : Request, name : StringView) -> String? {
 pub fn Request::param(self : Request, name : StringView) -> String? {
   for pair in self.params {
     let (k, v) = pair
-    if k == name.to_owned() {
+    // Compare through the view: `name.to_owned()` allocated a String for every
+    // parameter of every lookup, and handlers call this on the request path.
+    if k[:] == name {
       return Some(v)
     }
   }
@@ -120,8 +122,12 @@ pub fn Request::param(self : Request, name : StringView) -> String? {
 
 ///|
 /// All captured route parameters.
+///
+/// Returns a copy: the array is mutable and shared by reference, so handing out
+/// the internal one would let a handler or middleware rewrite the captures the
+/// framework attached.
 pub fn Request::params(self : Request) -> Array[(String, String)] {
-  self.params
+  self.params.copy()
 }
 
 ///|
