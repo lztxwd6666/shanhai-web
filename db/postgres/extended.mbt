@@ -71,8 +71,7 @@ pub fn encode_bind(
       Text(s) => write_value(payload, @utf8.encode(s))
       Int(n) => write_value(payload, @utf8.encode(n.to_string()))
       Float(f) => write_value(payload, @utf8.encode(f.to_string()))
-      Bool(b) =>
-        write_value(payload, @utf8.encode(if b { "t" } else { "f" }))
+      Bool(b) => write_value(payload, @utf8.encode(if b { "t" } else { "f" }))
       Bytes(bytes) => write_value(payload, bytes)
     }
   }
@@ -84,7 +83,11 @@ pub fn encode_bind(
 
 ///|
 /// Encode a `Describe` message for a prepared statement (`S`) or portal (`P`).
-pub fn encode_describe(out : @buffer.Buffer, kind : Byte, name : String) -> Unit {
+pub fn encode_describe(
+  out : @buffer.Buffer,
+  kind : Byte,
+  name : String,
+) -> Unit {
   let payload = @buffer.Buffer()
   payload.write_byte(kind)
   payload.write_string_utf8(name)

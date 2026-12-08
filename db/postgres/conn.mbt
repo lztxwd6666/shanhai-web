@@ -416,6 +416,76 @@ async fn Conn::run_extended(
 }
 
 ///|
+/// Run a parameterized query and return `Row`s with column names and typed
+/// values.
+pub async fn Conn::query_rows(
+  self : Conn,
+  sql : String,
+  params : Array[Param],
+) -> Array[@db.Row] raise PgError {
+  let messages = self.extended_round_trip(sql, params)
+  let rows = []
+  let mut fields : Array[Field] = []
+  let mut error : ServerError? = None
+  for message in messages {
+    match message.kind {
+      b'T' =>
+        fields = parse_row_description(message.payload) catch {
+          _ => raise Protocol("bad RowDescription")
+        }
+      b'D' => rows.push(row_of(fields, parse_data_row(message.payload)))
+      b'E' => error = Some(parse_error(message.payload))
+      _ => ()
+    }
+  }
+  match error {
+    Some(e) => raise Server(code=e.code, message=e.message)
+    None => rows
+  }
+}
+
+///|
+/// Convert a text row and its field metadata into a `Row`, mapping the common
+/// OIDs to typed values and leaving everything else as text.
+fn row_of(fields : Array[Field], cells : Array[String?]) -> @db.Row {
+  let names = []
+  let values = []
+  for i in 0..<cells.length() {
+    let field = if i < fields.length() {
+      fields[i]
+    } else {
+      { name: "", type_oid: 0, format: 0, }
+    }
+    names.push(field.name)
+    values.push(value_of(field.type_oid, cells[i]))
+  }
+  @db.Row::new(names, values)
+}
+
+///|
+/// Map one text cell to a `Value` using the column's OID.
+fn value_of(type_oid : Int32, cell : String?) -> @db.Value {
+  match cell {
+    None => @db.Null
+    Some(text) =>
+      match type_oid {
+        16 => // bool: the portable Value model has no bool variant
+          if text == "t" {
+            @db.Integer(1L)
+          } else if text == "f" {
+            @db.Integer(0L)
+          } else {
+            @db.Text(text)
+          }
+        20 | 21 | 23 => int_value(text) // int8, int2, int4
+        700 | 701 => double_value(text) // float4, float8
+        17 => @db.Blob(@utf8.encode(text)) // bytea in text form
+        _ => @db.Text(text)
+      }
+  }
+}
+
+///|
 /// Whether a semicolon-containing statement is a single statement, i.e. the
 /// only semicolon is the last character (allowing trailing whitespace).
 fn ends_with_single_statement(sql : String) -> Bool {
@@ -445,4 +515,25 @@ test "statement guard rejects a second statement" {
   assert_true(ends_with_single_statement("select 1;  "))
   assert_false(ends_with_single_statement("select 1; select 2;"))
   assert_false(ends_with_single_statement("select 1; select 2"))
+}
+
+///|
+/// Parse a PG text integer, falling back to text when the server sends
+/// something outside int64 (numeric is text).
+fn int_value(text : String) -> @db.Value {
+  try {
+    @db.Integer(@string.parse_int64(text))
+  } catch {
+    _ => @db.Text(text)
+  }
+}
+
+///|
+/// Parse a PG text float, falling back to text for special or malformed forms.
+fn double_value(text : String) -> @db.Value {
+  try {
+    @db.Real(@string.parse_double(text))
+  } catch {
+    _ => @db.Text(text)
+  }
 }

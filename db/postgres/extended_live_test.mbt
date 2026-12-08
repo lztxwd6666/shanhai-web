@@ -58,3 +58,19 @@ async test "a NULL parameter is SQL NULL" {
   assert_eq(rows[0][0], Some("t"))
 }
 
+///|
+async test "query_rows maps names and common types" {
+  let conn = match local_pg() {
+    Some(c) => c
+    None => return
+  }
+  defer conn.close()
+  let rows = conn.query_rows("SELECT 7::int AS n, 'x'::text AS s, true AS b", []) catch {
+    _ => fail("rows")
+  }
+  assert_eq(rows.length(), 1)
+  assert_eq(rows[0].get("n"), Some(@db.Integer(7L)))
+  assert_eq(rows[0].get("s"), Some(@db.Text("x")))
+  assert_eq(rows[0].get("b"), Some(@db.Integer(1L)))
+  assert_eq(rows[0].name(2), "b")
+}

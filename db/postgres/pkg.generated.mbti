@@ -5,6 +5,7 @@ import {
   "moonbitlang/core/async/socket",
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
+  "shanhai/shanhai/db",
 }
 
 // Values
@@ -66,6 +67,7 @@ pub async fn Conn::execute(Self, String) -> Int32 raise PgError
 pub async fn Conn::execute_params(Self, String, Array[Param]) -> Int32 raise PgError
 pub async fn Conn::query(Self, String) -> Array[Array[String?]] raise PgError
 pub async fn Conn::query_params(Self, String, Array[Param]) -> Array[Array[String?]] raise PgError
+pub async fn Conn::query_rows(Self, String, Array[Param]) -> Array[@db.Row] raise PgError
 
 pub(all) struct Field {
   name : String
