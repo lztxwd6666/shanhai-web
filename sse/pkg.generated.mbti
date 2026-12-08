@@ -2,12 +2,15 @@
 package "shanhai/shanhai/sse"
 
 import {
+  "moonbitlang/core/debug",
   "shanhai/shanhai/http",
   "shanhai/shanhai/web",
 }
 
 // Values
 pub fn headers() -> @http.Headers
+
+pub fn last_event_id(@web.Request) -> String?
 
 // Errors
 
@@ -23,6 +26,12 @@ pub fn Event::encode(Self) -> String
 pub fn Event::new(data~ : String, kind? : String, id? : String, retry? : Int32, comment? : String) -> Self
 pub fn Event::ping(comment? : String) -> Self
 
+#derive(Eq, @debug.Debug)
+pub(all) enum SendOutcome {
+  Sent
+  Disconnected
+}
+
 pub struct Stream {
   sink : &@web.BodySink
 }
@@ -30,6 +39,8 @@ pub async fn Stream::finish(Self) -> Unit
 pub async fn Stream::keep_alive(Self) -> Unit
 pub fn Stream::new(&@web.BodySink) -> Self
 pub async fn Stream::send(Self, Event) -> Unit
+pub async fn Stream::try_keep_alive(Self) -> SendOutcome
+pub async fn Stream::try_send(Self, Event) -> SendOutcome
 
 // Type aliases
 

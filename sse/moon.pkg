@@ -6,3 +6,7 @@ import {
   "shanhai/shanhai/http",
   "shanhai/shanhai/web",
 }
+
+import {
+  "moonbitlang/core/async",
+} for "test"

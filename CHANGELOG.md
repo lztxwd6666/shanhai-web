@@ -43,6 +43,30 @@ All notable changes to Shanhai are recorded here. The format follows
 - Every hostile input is a byte-exact blackbox test; each was verified to fail
   with its escaper removed.
 
+### Added — `sse`
+
+- **`Stream::try_send` and `Stream::try_keep_alive` return `SendOutcome`**
+  (`Sent` or `Disconnected`). The HTTP/1.x sinks raise when the transport write
+  fails, and the driver's producer wrapper would swallow that error; the `try_`
+  forms catch it and report it, so a handler can stop producing on a dead peer.
+  `send` and `keep_alive` keep their 1.x `Unit` return, so existing handlers
+  compile unchanged. On HTTP/2 and HTTP/3 the sinks swallow transport errors
+  internally, so `Disconnected` is not yet observable there.
+- **`sse.last_event_id(req)`** reads the `Last-Event-ID` request header a
+  reconnecting `EventSource` sends, so a handler can resume after that id. An
+  empty header counts as absent.
+
+### Fixed — `sse` (WHATWG event-stream)
+
+- **Negative `retry` is omitted.** `retry` accepts ASCII digits only, so a
+  negative value is dropped at encode time rather than emitted for the client
+  to ignore. `retry: 0` is still valid.
+- Encoding is now pinned by byte-exact tests: comment-only events, empty data
+  (`data: \n\n`), a payload ending in `\n` (final empty line preserved),
+  multi-line and CR/CRLF data, `retry`, a full stream assembled from several
+  events, and one ordered chunk per `send`. No encoding behavior changed for
+  these cases; the tests lock the existing wire format.
+
 ### Fixed — protocol conformance gaps
 
 A standards pass over the wire codecs and drivers closed the following gaps,
