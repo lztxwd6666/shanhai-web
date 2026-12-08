@@ -30,6 +30,8 @@ pub let max_message_bytes : Int32
 
 pub fn md5_password(String, String, BytesView) -> String
 
+pub fn params_of(Array[@db.Value]) -> Array[Param]
+
 pub fn parse_data_row(BytesView) -> Array[String?] raise PgError
 
 pub fn parse_error(BytesView) -> ServerError
@@ -55,6 +57,8 @@ pub(all) suberror PgError {
   Auth(String)
   Server(code~ : String, message~ : String)
   Protocol(String)
+  Invalid(String)
+  Decode(String)
 }
 
 #derive(@debug.Debug)
@@ -102,11 +106,26 @@ pub(all) enum Param {
   Bool(Bool)
   Bytes(Bytes)
 }
+pub fn Param::of_value(@db.Value) -> Self
 
 pub(all) enum Parsed {
   Message(Message, Int32)
   Incomplete
 }
+
+pub struct PgTable[T] {
+  name : String
+  id_column : String
+  columns : Array[String]
+  decode : (@db.Row) -> T?
+}
+pub async fn[T] PgTable::count(Self[T], Conn) -> Int64 raise PgError
+pub async fn[T] PgTable::delete(Self[T], Conn, @db.Value) -> Int32 raise PgError
+pub async fn[T] PgTable::find(Self[T], Conn, @db.Value) -> T? raise PgError
+pub async fn[T] PgTable::insert(Self[T], Conn, Array[(String, @db.Value)]) -> Int64 raise PgError
+pub async fn[T] PgTable::list(Self[T], Conn, limit? : Int32, offset? : Int32) -> Array[T] raise PgError
+pub fn[T] PgTable::new(name~ : String, id_column~ : String, columns~ : Array[String], decode~ : (@db.Row) -> T?) -> Self[T] raise PgError
+pub async fn[T] PgTable::update(Self[T], Conn, @db.Value, Array[(String, @db.Value)]) -> Int32 raise PgError
 
 pub struct Pool {
   host : String

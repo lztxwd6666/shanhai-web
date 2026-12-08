@@ -9,6 +9,8 @@ import {
 // Values
 pub fn available() -> Bool
 
+pub fn is_valid_identifier(String) -> Bool
+
 pub fn last_error() -> String
 
 pub fn row_double(Row, String) -> Double?

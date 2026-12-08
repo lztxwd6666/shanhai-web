@@ -19,6 +19,10 @@ pub(all) suberror PgError {
   Server(code~ : String, message~ : String)
   /// The server sent bytes that are not valid protocol.
   Protocol(String)
+  /// A caller supplied an invalid identifier or statement shape.
+  Invalid(String)
+  /// A row could not be decoded into the caller's type.
+  Decode(String)
 }
 
 ///|

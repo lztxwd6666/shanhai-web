@@ -22,6 +22,28 @@ pub(all) enum Param {
 }
 
 ///|
+/// Convert a portable value into a bound parameter.
+pub fn Param::of_value(value : @db.Value) -> Param {
+  match value {
+    @db.Null => Null
+    @db.Text(t) => Text(t)
+    @db.Integer(n) => Int(n)
+    @db.Real(f) => Float(f)
+    @db.Blob(b) => Bytes(b)
+  }
+}
+
+///|
+/// Convert a parameter list.
+pub fn params_of(values : Array[@db.Value]) -> Array[Param] {
+  let out = []
+  for value in values {
+    out.push(Param::of_value(value))
+  }
+  out
+}
+
+///|
 /// Encode a `Parse` message: a statement name (empty for the unnamed
 /// statement), the SQL with `$1..$n` placeholders, and the parameter type OIDs
 /// (empty lets the server infer them).

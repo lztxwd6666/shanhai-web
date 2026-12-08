@@ -62,6 +62,13 @@ fn is_identifier(name : String) -> Bool {
 }
 
 ///|
+/// Whether `name` can be placed in a statement as an identifier. Exposed so a
+/// driver-side repository validates its table description with the same rule.
+pub fn is_valid_identifier(name : String) -> Bool {
+  is_identifier(name)
+}
+
+///|
 fn check_identifier(name : String) -> Unit raise DbError {
   if !is_identifier(name) {
     raise DbError::Invalid("not a plain SQL identifier: " + name)
