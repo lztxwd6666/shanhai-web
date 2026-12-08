@@ -14,6 +14,14 @@ fn request_with_params() -> Request {
 }
 
 ///|
+test "param accepts a StringView slice of the key" {
+  let req = request_with_params()
+  let key = "xid"
+  assert_eq(req.param(key[1:]), Some("42"))
+  assert_eq(req.param("missing"), None)
+}
+
+///|
 test "params returns a copy, not the internal array" {
   let req = request_with_params()
   let params = req.params()

@@ -113,7 +113,7 @@ pub fn Request::param(self : Request, name : StringView) -> String? {
     let (k, v) = pair
     // Compare through the view: `name.to_owned()` allocated a String for every
     // parameter of every lookup, and handlers call this on the request path.
-    if k == name.to_owned() {
+    if k[:] == name {
       return Some(v)
     }
   }
