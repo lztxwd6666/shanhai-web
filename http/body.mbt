@@ -35,7 +35,16 @@ pub fn framing_of(
   headers : Headers,
   is_request~ : Bool,
 ) -> Framing raise BodyError {
-  let te = headers.get("Transfer-Encoding")
+  // RFC 9112 §6.1: multiple `Transfer-Encoding` fields are equivalent to one
+  // field holding the comma-separated list. Reading only the first field would
+  // let `Transfer-Encoding: chunked` + `Transfer-Encoding: identity` desync a
+  // proxy that joins the two, so join them here.
+  let te_fields = headers.get_all("Transfer-Encoding")
+  let te : String? = if te_fields.is_empty() {
+    None
+  } else {
+    Some(te_fields.join(", "))
+  }
   let cl = headers.get("Content-Length")
   // Duplicate `Content-Length` fields with different values are the classic
   // CL.CL desync: two proxies can disagree about where the body ends. Reject
@@ -344,4 +353,43 @@ test "encode chunk" {
   encode_chunk(buf, b"hi")
   encode_last_chunk(buf)
   assert_eq(@utf8.decode(buf.to_bytes()), "2\r\nhi\r\n0\r\n\r\n")
+}
+
+///|
+test "multiple Transfer-Encoding fields are joined, not truncated" {
+  let h = Headers::new()
+  h.add("Transfer-Encoding", "chunked")
+  h.add("Transfer-Encoding", "identity")
+  // Joined this is `chunked, identity`, which has an unsupported coding after
+  // chunked: a request with that sequence must be rejected, not silently run
+  // with only the first field decoded.
+  let r = Ok(framing_of(h, is_request=true)) catch { _ => Err(()) }
+  assert_true(
+    match r {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
+}
+
+///|
+test "duplicate Content-Length that differ is rejected" {
+  let h = Headers::new()
+  h.add("Content-Length", "5")
+  h.add("Content-Length", "6")
+  let r = Ok(framing_of(h, is_request=true)) catch { _ => Err(()) }
+  assert_true(
+    match r {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
+}
+
+///|
+test "identical duplicate Content-Length is accepted" {
+  let h = Headers::new()
+  h.add("Content-Length", "5")
+  h.add("Content-Length", "5")
+  assert_eq(framing_of(h, is_request=true), Framing::Length(5L))
 }
