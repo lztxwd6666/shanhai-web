@@ -1,0 +1,8 @@
+import {
+  "shanhai/shanhai/server",
+  "shanhai/shanhai/web",
+}
+
+supported_targets = "-all+native"
+
+pkgtype(kind: "executable")

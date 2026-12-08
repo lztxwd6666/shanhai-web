@@ -5,7 +5,7 @@
 [![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm--gc-lightgrey)](docs/COMPATIBILITY.md)
-[![tests](https://img.shields.io/badge/tests-448%20passing-brightgreen)](#テストと品質ゲート)
+[![tests](https://img.shields.io/badge/tests-734%20passing-brightgreen)](#テストと品質ゲート)
 
 [English](README.md) · [简体中文](README.zh.md) · **日本語**
 
@@ -98,7 +98,7 @@ MoonBit には非同期ランタイムと HTTP クライアントがあります
 ### ソースからサンプルを実行
 
 ```bash
-git clone https://github.com/lztxwd6666/shanhai.git
+git clone https://github.com/lztxwd6666/shanhai-web.git
 cd shanhai
 
 moon check --target native
@@ -511,7 +511,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 ## テストと品質ゲート
 
 ```bash
-moon test   --target native            # 448 テスト
+moon test   --target native            # 681 テスト
 moon test   --target native --release
 moon check  --target native --deny-warn
 moon check  --target wasm-gc --deny-warn

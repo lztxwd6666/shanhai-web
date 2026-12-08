@@ -29,7 +29,7 @@ that, not against feature count.
 | Compression | gzip negotiation with q-values | done |
 | Observability | metrics registry + Prometheus text, access log | done |
 | TLS | own OpenSSL binding via memory BIOs, HTTPS e2e verified | done |
-| Tests | 186 tests, scripted-transport driver tests | done |
+| Tests | 681 tests, scripted-transport driver tests | done |
 
 **Exit criteria met:** a service with routes, JSON, static files, HTTPS, CORS,
 sessions, compression, and metrics runs and answers correctly under `curl`;
@@ -137,8 +137,8 @@ implementation in MoonBit would replace the binding without touching
 
 ## Phase 6 — Data: SQL and cache
 
-Status: **SQLite ships now** (`db/`); the rest is designed in
-[DATABASE.md](DATABASE.md) and lands one step at a time.
+Status: **SQLite, PostgreSQL, MySQL/MariaDB, Redis, and the cache layer all
+ship**; [DATABASE.md](DATABASE.md) records the shape and the open edges.
 
 | Step | Deliverable | Notes |
 |---|---|---|

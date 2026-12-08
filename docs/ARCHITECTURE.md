@@ -115,8 +115,9 @@ only the running host needs `libssl`.
 
 `db/` is a SQLite driver and the template for the rest: `dlopen`-based binding,
 prepared statements, one portable `Value` type, and `Int64` handles across the C
-boundary. PostgreSQL, MySQL/MariaDB, and Redis are designed in
-[DATABASE.md](DATABASE.md) and are sequenced as Phase 6 of the roadmap.
+boundary. PostgreSQL (wire protocol v3) and MySQL/MariaDB (`dlopen`'d
+`libmariadb`) ship beside it, and Redis is a pure-MoonBit RESP client; see
+[DATABASE.md](DATABASE.md).
 
 The rule that keeps them honest: **drivers speak the database's native
 interface, the pool belongs to the application, and values are always bound.**
@@ -126,9 +127,12 @@ a value.
 ## What is deliberately missing
 
 - **Proc macros.** MoonBit has none; routes are registered in code.
-- **A client.** A framework server should not force a client's dependency graph
-  on its users. A separate package is planned.
 - **ORM.** A query builder or entity mapper would need macro support MoonBit does
-  not have; typed row decoding over `db.Value` is the planned substitute.
-- **HTTP/2 and HTTP/3.** Big, separable, and not worth starting before the
-  HTTP/1.1 path is production-proven.
+  not have; typed row decoding over `db.Value` is the substitute that shipped.
+- **OpenAPI generation.** Route metadata is available through `App::routes()`,
+  but a document generator is not part of the framework.
+
+HTTP/2 and HTTP/3 are **not** missing: `http2/` (HPACK, framing, flow control)
+and `quic/` (a `libquiche` binding) ship, and `server/` dispatches all three
+protocols. `client/` also ships; a client is an ordinary package here, not a
+dependency a server user is forced to take.
