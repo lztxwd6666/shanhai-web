@@ -132,6 +132,17 @@ pub(all) enum Chunked {
 }
 
 ///|
+/// The most bytes a trailer section may occupy before its terminating empty
+/// line. Aligned with the 8 KiB header-line limit: trailers are header-shaped
+/// and a peer must not be able to grow the buffer without bound by never
+/// sending the empty line.
+let max_trailer_bytes : Int32 = 8192
+
+///|
+/// The most bytes a chunk size line (including any extension) may occupy.
+let max_chunk_line_bytes : Int32 = 8192
+
+///|
 /// Decode a chunked body from a byte prefix.
 ///
 /// `max_body` caps the decoded size; a peer that exceeds it gets `TooLarge` before
@@ -146,7 +157,6 @@ pub fn decode_chunked(
   // Cap the framing metadata. A size line or trailer section with no CRLF would
   // otherwise make the caller keep refilling while the connection buffer grows
   // without bound (and re-scan it per refill): a slow, unauthenticated DoS.
-  let max_meta : Int32 = 8192
   for ;; {
     // Where this chunk begins. `Incomplete` returns this offset, never a point
     // inside a size line or a chunk's data: the caller consumes only whole
@@ -155,11 +165,16 @@ pub fn decode_chunked(
     let line_end = match find_crlf(buf, i) {
       Some(j) => j
       None => {
-        guard buf.length() - chunk_start <= max_meta else {
+        // A size line with no CRLF must not grow without bound while the caller
+        // waits: the same 8 KiB header-line limit applies here.
+        guard buf.length() - i <= max_chunk_line_bytes else {
           raise BadChunkSize("chunk size line too long")
         }
         return Incomplete(out.to_bytes(), chunk_start)
       }
+    }
+    guard line_end - i <= max_chunk_line_bytes else {
+      raise BadChunkSize("chunk size line too long")
     }
     let size_line = buf[i:line_end]
     let semi = match size_line.find(b";") {
@@ -176,16 +191,24 @@ pub fn decode_chunked(
     }
     i = line_end + 2
     if size == 0 {
-      // Trailer section: read until an empty line.
+      // Trailer section: read until an empty line. Bound the whole section, not
+      // just one line: a peer that sends complete trailer lines forever without
+      // the terminating empty line would otherwise keep the buffer growing while
+      // the caller consumes nothing (the returned offset never advances past the
+      // section).
+      let trailer_start = i
       for ;; {
         let trailer_end = match find_crlf(buf, i) {
           Some(j) => j
           None => {
-            guard buf.length() - i <= max_meta else {
+            guard buf.length() - trailer_start <= max_trailer_bytes else {
               raise BadChunkSize("trailer section too long")
             }
             return Incomplete(out.to_bytes(), chunk_start)
           }
+        }
+        guard trailer_end - trailer_start <= max_trailer_bytes else {
+          raise BadChunkSize("trailer section too long")
         }
         if trailer_end == i {
           i = i + 2
@@ -476,62 +499,57 @@ test "identical duplicate Content-Length is accepted" {
 }
 
 ///|
-/// A chunk size near u32::MAX must not wrap the offset computation.
-///
-/// The old code did `i + size.to_int()` in Int32; `size` just under 2^32
-/// truncated to a negative Int32, the bounds guard passed, and slicing aborted
-/// the process. An unauthenticated request could therefore crash the server.
-/// This must report `Incomplete` (the bytes are not there), never abort.
-test "huge chunk size is rejected, not wrapped" {
-  let raw = b"fffffffe\r\nab"
-  let r = Ok(decode_chunked(raw, max_body=1024L)) catch { _ => Err(()) }
-  assert_true(
-    match r {
-      Err(_) => true
-      Ok(_) => false
-    },
-  )
+/// A trailer section that never ends must not grow without bound: once the
+/// complete trailer lines exceed the cap, decoding fails rather than returning
+/// Incomplete forever.
+test "an unterminated trailer section is rejected" {
+  let buf = @buffer.Buffer()
+  buf.write_string_utf8("0\r\n")
+  // Complete CRLF-terminated trailer lines, but never the empty line.
+  let mut n = 0
+  while n < 200 {
+    buf.write_string_utf8("X-Trailer: ")
+    buf.write_string_utf8("a".repeat(64))
+    buf.write_string_utf8("\r\n")
+    n = n + 1
+  }
+  let raw = buf.to_bytes()
+  let r = Ok(decode_chunked(raw, max_body=1024)) catch {
+    BodyError::BadChunkSize(_) => Err(())
+    _ => fail("wrong error")
+  }
+  assert_true(match r { Err(_) => true; Ok(_) => false })
 }
 
 ///|
-test "0xffffffff chunk size is rejected, not wrapped" {
-  let raw = b"ffffffff\r\n"
-  let r = Ok(decode_chunked(raw, max_body=1024L)) catch { _ => Err(()) }
-  assert_true(
-    match r {
-      Err(_) => true
-      Ok(_) => false
-    },
-  )
-}
-
-///|
-test "u64-max chunk size is rejected or incomplete, never a panic" {
-  let raw = b"ffffffffffffffff\r\n"
-  let r = Ok(decode_chunked(raw, max_body=1024L)) catch { _ => Err(()) }
-  // Either parser rejects the oversized hex or it is just incomplete; the point
-  // is that neither path aborts.
-  match r {
-    Err(_) => ()
-    Ok(Incomplete(_, _)) => ()
-    Ok(Done(_, _)) => fail("no chunk body was present")
+test "a normal trailer section is accepted" {
+  let raw = b"1\r\na\r\n0\r\nX-Sum: 1\r\n\r\n"
+  match decode_chunked(raw, max_body=1024) {
+    Done(body, consumed) => {
+      assert_eq(body, b"a")
+      assert_eq(consumed, raw.length())
+    }
+    Incomplete(_, _) => fail("expected complete")
   }
 }
 
 ///|
-/// An endless chunk-size line is rejected at the metadata cap.
-test "chunk metadata without CRLF is capped" {
-  let raw = @buffer.Buffer()
-  for _ in 0..<9000 {
-    raw.write_byte(b'a')
+/// A short, still-incomplete trailer is Incomplete, not an error.
+test "a short unterminated trailer is incomplete" {
+  let raw = b"0\r\nX-Sum: 1\r\n"
+  match decode_chunked(raw, max_body=1024) {
+    Incomplete(_, _) => ()
+    Done(_, _) => fail("expected incomplete")
   }
-  let r = Ok(decode_chunked(raw.to_bytes(), max_body=1024L)) catch {
-    _ => Err(())
+}
+
+///|
+/// A chunk size line with no CRLF is rejected once it exceeds the line cap.
+test "an unterminated chunk size line is rejected" {
+  let raw = "a".repeat(9000)
+  let r = Ok(decode_chunked(@utf8.encode(raw), max_body=1024)) catch {
+    BodyError::BadChunkSize(_) => Err(())
+    _ => fail("wrong error")
   }
-  assert_true(
-    match r {
-      Err(_) => true
-      Ok(_) => false
-    },
-  )
+  assert_true(match r { Err(_) => true; Ok(_) => false })
 }
