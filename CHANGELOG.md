@@ -41,6 +41,32 @@ each pinned by a byte-level test.
 - **SSE.** `data:` splits on CRLF/LF/CR and single-line fields fold embedded
   line breaks, so a value cannot inject a field (WHATWG event-stream).
 
+### Security and correctness — post-1.0 hardening
+
+- **Session cookies (breaking).** Cookies now carry `iat`/`exp` inside an
+  HMAC-SHA256 signature (`iat.exp.payload.sig`), so expiry is enforced on the
+  server and the previous `payload.sig` format is rejected. Existing sessions
+  must re-authenticate. Server-side session ids are rotated on write and
+  client-supplied ids the server did not issue are rejected (fixation).
+- **CORS.** A wildcard `origins` with credentials no longer reflects an
+  arbitrary `Origin`; the credentialed wildcard response carries no
+  `Access-Control-Allow-Origin`.
+- **Static files.** Symlink escapes are blocked with `realpath` containment;
+  `If-None-Match`/`If-Modified-Since`/`If-Range` follow RFC 9110.
+- **Compression.** 206 responses, `no-transform`, and already-encoded bodies
+  are not recompressed; exactly one `Content-Length` is emitted and
+  `Set-Cookie` survives gzip.
+- **Chunked bodies.** Decoding keeps progress across reads (no livelock on a
+  body larger than one read), an oversized chunk size is rejected before
+  buffering, and the remaining route cap shrinks per chunk.
+- **WebSocket.** Frames coalesced into one read are retained across `recv`
+  calls instead of being dropped (RFC 6455 §5).
+- **PostgreSQL.** Extended-protocol parameter binding, typed rows, bounded
+  async pool, transactions with savepoints, TLS via `SSLRequest`, bounded
+  backend message sizes, and `statement_timeout`.
+- **Database.** SQLite/MySQL adapter error and statement lifecycle fixes,
+  duplicate row columns, migration checksums, and strict real conversion.
+
 ## 1.0.0 — 2026-12-08
 
 The first stable release. It carries the HTTP/1.1 core and framework layer (the
