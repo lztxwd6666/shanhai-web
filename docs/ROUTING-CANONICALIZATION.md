@@ -1,9 +1,10 @@
 # Routing Canonicalization (P0-2) — Design and Test Plan
 
-Status: design only. No code in this document has been implemented; `web/app.mbt`
-is frozen for the resolve-once work (`19ae5e3`). The executable draft tests live
-outside the tree at `/home/heliliu/shanhai-route-review-probes/` until the
-implementation batch is scheduled.
+Status: **implemented**. The canonical-path matching, per-segment decoding, the
+400 on an invalid escape, and the compile-time encoding of static literals all
+landed in `web/request.mbt`, `web/app.mbt`, and `router/pattern.mbt`, pinned by
+`web/canonicalization_test.mbt` and `web/route_semantics_test.mbt`. This document
+stays as the record of the policy and the test matrix.
 
 ## 1. Problem
 
