@@ -140,8 +140,12 @@ pub fn Pattern::source(self : Pattern) -> String {
 
 ///|
 /// The pattern's segments.
+///
+/// Returns a copy: an `Array` is mutable and shared by reference, so handing
+/// out the internal one would let a caller `clear()` or rewrite the segments of
+/// a compiled pattern that a route table is still using.
 pub fn Pattern::segments(self : Pattern) -> Array[Segment] {
-  self.segments
+  self.segments.copy()
 }
 
 ///|
@@ -166,16 +170,45 @@ pub fn Pattern::is_dynamic(self : Pattern) -> Bool {
 /// Count the path segments produced by `path[1:].split("/")`.
 ///
 /// `split` yields `slashes + 1` pieces, so the count needs no allocation.
-/// Precomputing the path's segment count lets the matcher reject length
-/// mismatches before touching any segment.
 fn segment_count(path : StringView) -> Int32 {
+  let len = path.length()
   let mut n = 1
-  for c in path[1:] {
-    if c == '/' {
+  let mut i = 1
+  while i < len {
+    // '/' is ASCII, so a byte scan cannot split a multi-byte sequence.
+    if path.unsafe_get(i) == 47 {
       n = n + 1
     }
+    i = i + 1
   }
   n
+}
+
+///|
+/// Count segments, giving up as soon as the count exceeds `limit`.
+///
+/// A pattern without a catch-all matches only a path with exactly its own
+/// segment count. Scanning the whole path just to learn it has too many
+/// segments is the amplification a long request target uses to make every
+/// candidate route pay for its full length; bailing out at `limit + 1`
+/// separators caps that scan at the pattern's shape instead.
+fn segment_count_at_most(path : StringView, limit : Int32) -> Int32? {
+  if limit < 1 {
+    return None
+  }
+  let len = path.length()
+  let mut n = 1
+  let mut i = 1
+  while i < len {
+    if path.unsafe_get(i) == 47 {
+      n = n + 1
+      if n > limit {
+        return None
+      }
+    }
+    i = i + 1
+  }
+  Some(n)
 }
 
 ///|
@@ -238,18 +271,20 @@ pub fn Pattern::match_path(
   }
   let segments = self.segments
   let n = segments.length()
-  let count = segment_count(path)
-  // A non-catch-all pattern matches only when the segment counts agree exactly.
-  if !self.has_catch_all && count != n {
-    return None
-  }
   if self.has_catch_all {
     // `compile` never yields an empty segment list, so `n >= 1`; guard anyway
     // so a hand-built Pattern cannot underflow. A catch-all needs the path to
     // reach its own segment (`/files/` matches `/files/{p:*}` with `p = ""`),
     // which is exactly `count >= n`; `/files` must not match.
+    let count = segment_count(path)
     if n == 0 || count < n {
       return None
+    }
+  } else {
+    // Reject a shape mismatch without reading past the pattern's own length.
+    match segment_count_at_most(path, n) {
+      Some(count) => if count != n { return None }
+      None => return None
     }
   }
   let params : Array[(String, String)] = []
@@ -268,12 +303,10 @@ pub fn Pattern::match_path(
         params.push((name, decoded))
       }
       CatchAll(name) => {
-        // Everything from this segment to the end, as one view.
-        let remainder = if count == n - 1 {
-          ""
-        } else {
-          path[segment_start(path, i):].to_owned()
-        }
+        // Everything from this segment to the end, as one view. The count is
+        // known to be `>= n` here, so `i` addresses a real segment and the
+        // remainder is never a synthetic empty string.
+        let remainder = path[segment_start(path, i):].to_owned()
         let decoded = match decode(remainder) {
           Some(v) => v
           None => return None
