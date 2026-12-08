@@ -64,6 +64,7 @@ pub(all) struct Conn {
   max_message : Int32
   mut deflate : PerMessageDeflate?
   mut fragment_compressed : Bool
+  mut pending : @buffer.Buffer
 }
 pub async fn Conn::close(Self) -> Unit
 pub fn Conn::enable_deflate(Self, config~ : PerMessageDeflate) -> Unit

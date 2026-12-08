@@ -138,14 +138,20 @@ pub fn compress(
     let out = @web.Response::wrap(
       @http.Response::builder(status.code).with_body(compressed),
     )
-    // Carry headers across, except Content-Length: the old value describes the
-    // uncompressed bytes, and appending the new one would leave two fields.
+    // Carry headers across, except the ones the compression itself derives.
+    // `with_header` appends rather than replaces, so carrying the original
+    // Content-Length would emit two of them: one for the uncompressed body and
+    // one for the compressed body. That is a framing desync (RFC 9110 §8.6).
     let mut acc = out
     response
     .inner()
     .headers()
     .each(fn(name, value) {
-      if !@http.ascii_eq_ignore_case(name, "Content-Length") {
+      let lower = @util.to_lower(name)
+      if lower != "content-length" &&
+        lower != "content-encoding" &&
+        lower != "vary" &&
+        lower != "transfer-encoding" {
         acc = acc.header(name, value)
       }
     })
@@ -245,4 +251,36 @@ async test "existing Content-Encoding is not recompressed" {
   let res = (layer.func)(req, next)
   assert_eq(res.inner().headers().get("Content-Encoding"), Some("br"))
   assert_false(res.is_streaming())
+}
+
+///|
+/// Compressing a response that already had a Content-Length (e.g. a static
+/// file) must yield exactly one Content-Length — the compressed length — not
+/// two conflicting ones.
+async test "compression emits a single Content-Length" {
+  let layer = compress(config=CompressConfig::default())
+  let h = @http.Headers::new()
+  h.add("Accept-Encoding", "gzip")
+  let req = @web.Request::new(
+    @http.Request::new(
+      verb=@http.Get,
+      target="/file",
+      version=@http.Http11,
+      headers=h,
+      body=b"",
+    ),
+    [],
+  )
+  let big = "y".repeat(3000)
+  let next = @web.Service::new("file", _r => {
+    @web.Response::text(big)
+    .header("Content-Type", "text/plain")
+    .header("Content-Length", big.length().to_string())
+  })
+  let res = (layer.func)(req, next)
+  assert_eq(res.inner().headers().get_all("Content-Length").length(), 1)
+  assert_eq(
+    res.inner().headers().get("Content-Length"),
+    Some(res.inner().body().bytes_of().length().to_string()),
+  )
 }

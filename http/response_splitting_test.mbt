@@ -43,3 +43,37 @@ test "204 has no Content-Length" {
   let wire = @utf8.decode_lossy(buf.to_bytes())
   assert_false(wire.contains("Content-Length"))
 }
+
+///|
+/// Framing is owned by the serializer: two handler-supplied Content-Length
+/// values are a framing desync (RFC 9110 §8.6), so both are dropped and the
+/// real body length is emitted once.
+test "duplicate Content-Length is collapsed to one" {
+  let headers = Headers::from_array([
+    ("Content-Length", "5"),
+    ("Content-Length", "6"),
+  ])
+  let r = Response::with_headers(Response::builder(200), headers)
+  let buf = @buffer.Buffer()
+  r.write_head(buf, Http11, Get)
+  let wire = @utf8.decode_lossy(buf.to_bytes())
+  let count = wire.split("Content-Length:").count() - 1
+  assert_eq(count, 1)
+  assert_true(wire.contains("Content-Length: 0"))
+}
+
+///|
+/// A handler-supplied Transfer-Encoding is dropped with the Content-Length;
+/// the serializer frames the empty body itself (RFC 9112 §6.3).
+test "Content-Length with Transfer-Encoding is dropped" {
+  let headers = Headers::from_array([
+    ("Content-Length", "5"),
+    ("Transfer-Encoding", "chunked"),
+  ])
+  let r = Response::with_headers(Response::builder(200), headers)
+  let buf = @buffer.Buffer()
+  r.write_head(buf, Http11, Get)
+  let wire = @utf8.decode_lossy(buf.to_bytes())
+  assert_true(wire.contains("Content-Length: 0"))
+  assert_false(wire.contains("Transfer-Encoding"))
+}
