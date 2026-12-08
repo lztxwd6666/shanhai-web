@@ -60,12 +60,45 @@ fn S3::host(self : S3) -> String {
 
 ///|
 /// The path part of the URL for an object key.
-fn S3::object_path(self : S3, key : String) -> String {
+///
+/// SigV4 signs the canonical URI, so the path in the signature and the path on
+/// the wire must be the same bytes. Every key segment is RFC 3986 encoded once
+/// here and the result is used for both: an unencoded space or `?` would split
+/// the request target, and a pre-encoded-looking `%20` in a key would decode to
+/// a different key on the server.
+fn S3::object_path(self : S3, key : String) -> String raise StorageError {
+  let encoded = encode_key(key)
   if self.config.path_style {
-    "/" + self.config.bucket + "/" + key
+    "/" + self.config.bucket + "/" + encoded
   } else {
-    "/" + key
+    "/" + encoded
   }
+}
+
+///|
+/// Reject a key that is empty or has a `.`/`..` segment, then encode each
+/// segment.
+///
+/// Dot segments are rejected rather than normalized: a server that normalizes
+/// them would resolve a signed `/a/../b` to `/b` and break the signature, and
+/// one that does not would let a key address a sibling of the bucket.
+fn encode_key(key : String) -> String raise StorageError {
+  if key.length() == 0 {
+    raise StorageError::InvalidKey(key)
+  }
+  let out = @buffer.Buffer()
+  let mut first = true
+  for seg in key.split("/") {
+    if seg == "." || seg == ".." {
+      raise StorageError::InvalidKey(key)
+    }
+    if !first {
+      out.write_byte(b'/')
+    }
+    out.write_string_utf8(@web.percent_encode_path(seg))
+    first = false
+  }
+  @utf8.decode_lossy(out.to_bytes())
 }
 
 ///|
