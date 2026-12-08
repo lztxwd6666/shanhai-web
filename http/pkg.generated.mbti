@@ -49,6 +49,8 @@ pub fn parse(BytesView, StringView, limits? : MultipartLimits) -> Array[Part] ra
 
 pub fn parse_head(BytesView, limits~ : Limits) -> Parsed raise ParseError
 
+pub fn parse_head_from(BytesView, Int32, limits~ : Limits) -> Parsed raise ParseError
+
 pub fn parse_hex(StringView) -> Int64?
 
 pub fn parse_http_date(StringView) -> Int64?

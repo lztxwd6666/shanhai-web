@@ -10,6 +10,8 @@ import {
 // Values
 pub fn body_decoders(@web.Request) -> Unit raise
 
+pub async fn client_use() -> Unit
+
 pub fn database_use() -> Unit raise
 
 pub fn deployment() -> @server.Config raise
@@ -26,17 +28,29 @@ pub fn metrics_route(@observe.Registry) -> async (@web.Request) -> @web.Response
 
 pub fn middleware_stack(@web.App, @observe.Registry) -> @web.App
 
+pub async fn otlp_export(@observe.Registry) -> Unit
+
+pub fn passwords(String) -> Bool raise
+
 pub fn quick_start_routes() -> @web.App
 
 pub fn raise_error(@web.Request) -> @web.Response raise
+
+pub async fn redis_use() -> String?
+
+pub fn request_id_layer() -> @web.Layer
 
 pub fn response_constructors() -> Array[@web.Response]
 
 pub fn routing() -> Unit
 
+pub fn sessions(@web.App) -> @web.App
+
 pub fn sse_event() -> String
 
 pub fn static_files(@web.App) -> @web.App
+
+pub async fn storage_use(Bytes) -> Unit
 
 pub fn streaming() -> @web.Response
 
@@ -44,7 +58,11 @@ pub fn streaming_body(@web.App) -> @web.App
 
 pub async fn tls_start(@web.App) -> Unit
 
+pub fn typed_param(@web.Request) -> @web.Response raise
+
 pub fn websocket(@web.Request) -> @web.Response
+
+pub fn websocket_serve(@web.Request) -> @web.Response
 
 // Errors
 

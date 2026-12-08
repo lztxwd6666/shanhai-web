@@ -92,6 +92,7 @@ pub struct Connection {
   mut data : FixedArray[Byte]
   mut len : Int32
   mut pos : Int32
+  mut scanned : Int32
 }
 pub fn Connection::buffered(Self) -> Int32
 pub fn Connection::close(Self) -> Unit

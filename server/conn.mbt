@@ -22,6 +22,14 @@ pub struct Connection {
   mut len : Int32
   /// Offset of the first unconsumed byte in `data`.
   mut pos : Int32
+  /// How far the head terminator search has already looked.
+  ///
+  /// A head arriving across several reads would otherwise rescan the whole
+  /// buffer for CRLFCRLF on every refill. The bytes before this offset are
+  /// known not to contain a terminator that ends past it, so the next scan can
+  /// start at `pos + scanned - 3` (three bytes of overlap keep a split
+  /// terminator visible) and still miss nothing.
+  mut scanned : Int32
 }
 
 ///|
@@ -44,6 +52,7 @@ pub fn Connection::new(transport : &Transport) -> Connection {
     data: FixedArray::make(INITIAL_CAPACITY, b'\x00'),
     len: 0,
     pos: 0,
+    scanned: 0,
   }
 }
 
@@ -59,7 +68,7 @@ pub fn Connection::with_prefix(
 ) -> Connection {
   let data : FixedArray[Byte] = FixedArray::make(INITIAL_CAPACITY, b'\x00')
   data.blit_from_bytes(0, prefix, 0, prefix.length())
-  { transport, data, len: prefix.length(), pos: 0, }
+  { transport, data, len: prefix.length(), pos: 0, scanned: 0 }
 }
 
 ///|
@@ -165,6 +174,7 @@ fn Connection::consume(self : Connection, n : Int32) -> Unit {
     self.data = fresh
     self.len = rest
     self.pos = 0
+    self.scanned = 0
   }
 }
 
@@ -185,18 +195,26 @@ pub async fn Connection::read_head(
   limits~ : @http.Limits = @http.default_limits,
 ) -> HeadOutcome {
   for ;; {
+    // `scanned` is how much of the buffer the previous attempt proved free of a
+    // head terminator. `parse_head_from` resumes there, so a head split across
+    // many reads is scanned once instead of once per read.
+    let view = self.available()
     // Propagate the parser's error: swallowing it here would turn a malformed
     // request into a silent close instead of a 400.
-    let parsed = @http.parse_head(self.available(), limits~)
+    let parsed = @http.parse_head_from(view, self.scanned, limits~)
     match parsed {
       @http.Parsed::Complete(req, consumed) => {
         self.consume(consumed)
+        self.scanned = 0
         return HeadOutcome::Ready(req)
       }
       @http.Parsed::Incomplete => {
-        if self.available().length() > limits.head {
+        if view.length() > limits.head {
           raise @http.ParseError::TooLarge("request head too large")
         }
+        // Everything seen so far held no complete head, so the next attempt
+        // starts from the end of this buffer.
+        self.scanned = view.length()
         if !self.fill() {
           // EOF: a clean close between messages is fine; a partial head is not.
           if self.available().length() == 0 {
@@ -252,11 +270,13 @@ pub fn Connection::stream_body(
         return None
       }
     }
-    let data = self.available()
-    let take = min_i32(data.length(), max_len)
-    let out = data[:take].to_owned()
+    let take = min_i32(self.buffered(), max_len)
+    // Copy straight out of the backing array into the exact-size result; the
+    // old path made a `BytesView`, then copied that view with `to_owned`.
+    let out = FixedArray::make(take, b'\x00')
+    FixedArray::unsafe_blit(out, 0, self.data, self.pos, take)
     self.consume(take)
-    Some(out)
+    Some(out.unsafe_reinterpret_as_bytes())
   }
   let remaining = match framing {
     @http.Framing::Length(n) => Some(n)

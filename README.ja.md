@@ -1,0 +1,589 @@
+# 山海 Shanhai
+
+**[MoonBit](https://www.moonbitlang.com/) 向けの、[actix-web](https://actix.rs/) を参考にした電池付き（batteries-included）Web フレームワーク。**
+
+[![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
+[![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
+[![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm--gc-lightgrey)](docs/COMPATIBILITY.md)
+[![tests](https://img.shields.io/badge/tests-448%20passing-brightgreen)](#テストと品質ゲート)
+
+[English](README.md) · [简体中文](README.zh.md) · **日本語**
+
+Shanhai は MoonBit でゼロから書かれた完全な HTTP スタックです。ワイヤー編コーデック、ルーター、ミドルウェアパイプライン、静的ファイル配信、WebSocket、Server-Sent Events、セッション、TLS、HTTP/2、HTTP/3、SQL ドライバ、Redis、S3 ストレージ、メトリクスまで、すべてこのリポジトリにあり、`moonbitlang/core` だけに依存します。**サードパーティの MoonBit パッケージは使いません。**
+
+```moonbit
+async fn main {
+  let app = @web.App::new()
+  let app = app.get("/", _req => @web.Response::text("hello, 山海")) catch {
+    _ => return
+  }
+  let app = app.get("/users/{id}", req => {
+    @web.Response::json({ "id": req.param("id").unwrap_or("") })
+  }) catch {
+    _ => return
+  }
+  @server.run(app, config=@server.Config::new(port=8080)) catch {
+    err => eprintln("server error: \{err}")
+  }
+}
+```
+
+```console
+$ curl localhost:8080/users/42
+{"id":"42"}
+```
+
+---
+
+## 目次
+
+- [なぜ Shanhai か](#なぜ-shanhai-か)
+- [機能ハイライト](#機能ハイライト)
+- [クイックスタート](#クイックスタート)
+- [機能ツアー](#機能ツアー)
+- [設定とデプロイ](#設定とデプロイ)
+- [制限と既定値](#制限と既定値)
+- [プロトコル対応](#プロトコル対応)
+- [アーキテクチャ](#アーキテクチャ)
+- [パッケージ](#パッケージ)
+- [サンプル](#サンプル)
+- [テストと品質ゲート](#テストと品質ゲート)
+- [actix-web からの移行](#actix-web-からの移行)
+- [コントリビュート](#コントリビュート)
+- [ロードマップ](#ロードマップ)
+- [ライセンス](#ライセンス)
+
+---
+
+## なぜ Shanhai か
+
+MoonBit には非同期ランタイムと HTTP クライアントがありますが、Web フレームワークはありません。Shanhai は actix-web の構造を MoonBit に持ち込み、MoonBit にも actix にも一箇所で揃っていない、実際のサービスが必要とする機能を補います。SSE、CORS、署名付きセッション、セキュリティヘッダ、CSRF、メトリクス、オブジェクトストレージ、静的ファイル配信です。
+
+4 つの原則がすべての設計判断を形づくります。
+
+- **スタックを自分で持つ。** フレームワークの核心的な価値はプロトコルの振る舞いにあります。そのため Shanhai は HTTP/1.1 コーデック、ルーター、WebSocket フレーミング、HTTP/2（HPACK）、TLS バインディング、圧縮ネゴシエーションを自前で実装します。正しさは他者のインターフェース変更に依存しません。
+- **純粋なコーデック、IO とは分離。** `http`、`router`、`ws`、`sse`、`http2` はソケットを開きません。同じパーサが TCP、TLS、テストのために働き、どのパーサもバイト配列に対して検証できます。
+- **既定で安全。** すべてのリクエストに期限があり、すべてのボディにサイズ上限があり、すべてのヘッダに個数上限があり、セキュリティヘッダは既定で有効です。
+- **正直な一つのサーフェス。** 文書化された機能は、実在しテストされた機能です。CI が README のすべてのコードブロックをコンパイルするので、ドキュメントと API は乖離しません。
+
+---
+
+## 機能ハイライト
+
+| 領域 | 提供するもの |
+|---|---|
+| **ルーティング** | 静的、`{param}`、`{path:*}` パターン。actix-web の優先順位に従い、`405` と `Allow`、`404`、`OPTIONS` を自動処理 |
+| **ハンドラ** | 単一の形 `async (Request) -> Response raise`。抽出はメソッド（`param`、`param_typed`、`query`、`json`、`form`、`multipart`） |
+| **レスポンス** | `text`、`html`、`json`、`bytes`、`stream`、リダイレクト、`204`、Cookie。単一の `HttpError` が正しいステータスへ写像 |
+| **ミドルウェア** | アクセスログ（テキストまたは JSON）、CORS、gzip、署名付き・サーバー側セッション、セキュリティヘッダ、CSRF、Bearer 認証、メトリクス |
+| **プロトコル** | HTTP/1.0、HTTP/1.1、HTTP/2（ALPN と h2c）、QUIC 上の HTTP/3、WebSocket（`permessage-deflate` 付き）、SSE |
+| **静的ファイル** | レンジ、ETag、条件付きリクエスト、ディレクトリ一覧、MIME テーブル、ディレクトリトラバーサル対策 |
+| **TLS** | メモリ BIO で駆動する自己完結の OpenSSL バインディング。`dlopen` で解決しビルド時依存なし |
+| **データ** | SQLite、PostgreSQL（SCRAM-SHA-256）、MySQL/MariaDB、Redis、キャッシュ trait（LRU と Redis）、SQL マイグレーション、型付き行 |
+| **ストレージ** | ローカルバックエンドと S3 互換クライアント（SigV4、マルチパート、署名付き URL）を備えた `Storage` trait |
+| **可観測性** | Prometheus メトリクスと OTLP/HTTP エクスポート、レイテンシヒストグラム |
+| **セキュリティ** | 既定の CSP/HSTS、CSRF ダブルサブミットトークン、Bearer 認証、scrypt パスワードハッシュ、定数時間比較 |
+| **クライアント** | プーリング、リダイレクト、Cookie ジャーを備えた HTTP クライアント |
+| **運用** | グレースフルシャットダウン、ルート単位のボディ上限、タイムアウト、`SO_REUSEPORT` ワーカー、環境変数による設定 |
+
+---
+
+## クイックスタート
+
+### 前提条件
+
+- MoonBit ツールチェーン（安定版）。`moon version` で確認します。
+- native ターゲットでは C ツールチェーンが必要です。TLS、SQLite、MySQL、QUIC のバインディングが小さな C スタブをコンパイルするためです。
+
+### ソースからサンプルを実行
+
+```bash
+git clone https://github.com/lztxwd6666/shanhai.git
+cd shanhai
+
+moon check --target native
+moon test  --target native
+moon run   examples/hello --target native
+```
+
+```console
+$ curl localhost:8080/
+hello, 山海
+$ curl localhost:8080/users/7
+{"id":"7","greeting":"welcome"}
+```
+
+### 依存として使う
+
+モジュールは `shanhai/shanhai` として宣言されています。自分のプロジェクトから使うには、MoonBit のモジュール追加の方法に従って導入し（[MoonBit パッケージのドキュメント](https://docs.moonbitlang.com/)を参照）、`moon.pkg` で必要なパッケージをインポートします。
+
+```text
+import {
+  "shanhai/shanhai/web",
+  "shanhai/shanhai/server",
+}
+```
+
+---
+
+## 機能ツアー
+
+### ルーティング
+
+| パターン | マッチ | 捕捉 |
+|---|---|---|
+| `/` | `/` のみ | — |
+| `/users` | `/users` のみ | — |
+| `/users/` | `/users/` のみ（末尾スラッシュは意味を持つ） | — |
+| `/users/{id}` | 空でない 1 セグメント | `id` |
+| `/files/{path:*}` | `/files/` 以降すべて | `path` |
+
+優先順位は actix-web と同じです。**静的パターンが先**、次に先頭の静的プレフィックス長で動的パターンを並べ、最後に登録順です。したがってキャッチオールは他のすべてに負け、静的ルートが先に登録されたワイルドカードに覆われることはありません。
+
+```moonbit
+let app = @web.App::new()
+let app = app.get("/users/me", _ => @web.Response::text("me")) catch { _ => return }
+let app = app.get("/users/{id}", req => @web.Response::text(req.param("id").unwrap_or(""))) catch { _ => return }
+// GET /users/me -> "me"：動的ルートが後から登録されても静的ルートが勝つ。
+```
+
+パスがルートにマッチしてもメソッドが合わない場合は、`Allow` ヘッダ付きの `405` を返します。登録は新しい `App` を返す（既定で不変）ので、サンプルは `let app = app.get(...)` のチェーンを使います。
+
+### ハンドラとエクストラクタ
+
+ハンドラは `async (Request) -> Response raise` です。`raise` は型の一部なので、エラーを送出するエクストラクタを直接呼べます。エラーはフレームワーク唯一の変換点を通じて対応するステータスになります。
+
+```moonbit
+let id = req.param("id")                        // String?
+let id : Int64 = req.param_typed("id")          // 解析済み。不正値は 400
+let page = req.query_int("page")                // Int64?
+let q = req.query()                             // @http.Query、パーセントデコード済み
+let payload : Map[String, @json.Json] = req.json()
+let bytes = req.body()                          // Bytes
+let auth = req.require_header("Authorization")  // 欠落なら 400 を送出
+```
+
+ボディデコーダは内容を仮定せずコンテンツタイプを検証します。
+
+```moonbit
+let form = req.form()        // application/x-www-form-urlencoded
+let parts = req.multipart()  // multipart/form-data。上限超過は 413、型違いは 415
+```
+
+### レスポンスとエラー
+
+```moonbit
+@web.Response::text("hi")
+@web.Response::html("<h1>hi</h1>")
+@web.Response::json({"ok": true})
+@web.Response::bytes(png)
+@web.Response::text("no").status(404).header("X-Reason", "missing")
+
+@web.Response::created("/users/7")       // 201 + Location
+@web.Response::no_content()              // 204
+@web.Response::redirect("/login")        // 302 + Location
+```
+
+エラーを送出する方がレスポンスを組み立てるより短いことがよくあります。
+
+```moonbit
+let app = app.get("/users/{id}", req => {
+  let id = match req.param("id") {
+    Some(v) => v
+    None => raise @web.HttpError::BadRequest("missing id")
+  }
+  @web.Response::json({"id": id})
+}) catch { _ => return }
+```
+
+`HttpError` は 400/401/403/404/405/413/500 に写像されます。500 の詳細はログに記録され、クライアントには決して送られません。
+
+### ストリーミング
+
+バッファしないルートは登録時にそれを宣言します。
+
+```moonbit
+let app = app.route(@http.Method::Post, "/upload", req => {
+  let payload = match req.body_stream() {
+    Some(p) => p
+    None => raise @web.HttpError::Internal("route is not streaming")
+  }
+  let body = payload.read_all(limit=8L * 1024L * 1024L)
+  @web.Response::text("got " + body.length().to_string() + " bytes")
+}, streaming=true) catch { _ => return }
+```
+
+ドライバはボディを読む前に判断するので、ストリーミングルートはバッファコピーの代償を払いません。レスポンスボディのストリーミングは `Response::stream` で、SSE パッケージはその上に構築されています。
+
+### ミドルウェア
+
+ミドルウェアは `Layer` です。名前と `async (Request, Service) -> Response` を持ちます。`wrap` は最外側が先に実行され、actix-web と一致します。
+
+```moonbit
+let app = app
+  .wrap(@middleware.security_headers())
+  .wrap(@middleware.logger())
+  .wrap(@middleware.cors(config=@middleware.CorsConfig::permissive()))
+  .wrap(@middleware.compress())
+  .wrap(@observe.metrics(registry))
+```
+
+この順序では、リクエストは セキュリティ → ログ → CORS → 圧縮 → メトリクス → ハンドラ の順に通り、レスポンスは逆順に戻ります。
+
+| ミドルウェア | 振る舞い |
+|---|---|
+| `security_headers` | CSP、HSTS、`nosniff`、`X-Frame-Options`、Referrer と Permissions ポリシー。`plaintext()` は HSTS を外す |
+| `logger` | リクエストごとにアクセスログ 1 行。`LoggerConfig::json()` は JSON |
+| `cors` | プリフライト応答、オリジンポリシー、認証情報、`Vary` |
+| `compress` | `Accept-Encoding` ネゴシエーション（q 値を尊重）、閾値超過で gzip |
+| `session` | 署名付きセッション Cookie（HMAC-SHA1、定数時間検証） |
+| `session_store` | サーバー側セッション。Cookie には不透明な id のみ、データは任意の `cache.Cache` |
+| `csrf` | ダブルサブミットトークン。安全なメソッドは除外 |
+| `bearer` | Bearer トークン認証。身元はリクエスト拡張に入る |
+| `metrics` | カウンタ、処理中ゲージ、レイテンシヒストグラム |
+
+`Layer` を自分で構築して独自のものも書けます。
+
+```moonbit
+let layer = @web.Layer::new("request-id", (req, next) => {
+  req.extensions().set("request-id", @util.random_token(16).unwrap_or(""))
+  next.call_or_error(req)
+})
+```
+
+### 静的ファイル
+
+```moonbit
+let app = app.get("/static/{path:*}", @files.files(
+  @files.FilesConfig::new("/srv/www"),
+  prefix="/static",
+)) catch { _ => return }
+```
+
+レンジ、`ETag`/`Last-Modified` 条件付きリクエスト、ディレクトリインデックス、MIME テーブル、トラバーサル対策を含みます。`..` セグメントはパーセントデコード後に拒否され、バックスラッシュと NUL バイトも同様です。
+
+### WebSocket
+
+```moonbit
+let app = app.get("/ws", req => {
+  let key = @ws.validate(req) catch {
+    _ => return @web.Response::text("not a websocket upgrade").status(400)
+  }
+  let deflate = @ws.negotiate(req)
+  @ws.accept(req, key, deflate?, async fn(conn) {
+    while conn.recv() is Some(message) {
+      conn.send_text(@utf8.decode_lossy(message.payload))
+    }
+  })
+}) catch { _ => return }
+```
+
+`accept` は `101` レスポンスを組み立て、クライアントが提示すれば `permessage-deflate` をネゴシエートし、アップグレード後の接続でループを実行します。
+
+### Server-Sent Events
+
+```moonbit
+let event = @sse.Event::new(data="{\"tick\":1}", kind="tick", id="1")
+event.encode()   // "id: 1\nevent: tick\ndata: {\"tick\":1}\n\n"
+```
+
+### セッション、セキュリティ、認証
+
+```moonbit
+let secret = @util.crypto_random(32).unwrap_or(@utf8.encode("dev-only"))
+let config = @middleware.SessionConfig::new(secret=secret)
+app.wrap(@middleware.session(config=config))
+```
+
+署名付き Cookie は**署名であって暗号化ではありません**。ペイロードはクライアントに見えるため、識別子か機密でない状態だけを保存してください。より大きく失効可能なセッションには、LRU や Redis キャッシュ上の `session_store` を使い、`security_headers`、`csrf`、`bearer` もスタックに加えます。
+
+パスワードハッシュは `util` にあります。
+
+```moonbit
+let stored = @util.hash_password("correct horse battery staple")
+let ok = @util.verify_password("correct horse battery staple", stored)
+```
+
+### TLS、HTTP/2、HTTP/3
+
+```moonbit
+@server.run_tls(app, "cert.pem", "key.pem", config=@server.Config::new(port=8443))
+```
+
+- **ビルド時の OpenSSL なし。** `libssl` は初回使用時に `dlopen` で解決されます。
+- **1 ポートで複数プロトコル。** `http2` が有効（既定）なら、TLS 上では ALPN で HTTP/2 を、平文リスナーは HTTP/2 プリアンブルを検出して h2c を提供します。
+- **HTTP/3 はオプトイン。** `@server.run_h3` は実行時に `libquiche` をバインドします（`SHANHAI_QUICHE_LIB` またはシステムのロードパス）。それが無いホストでも HTTP/1.x と HTTP/2 は提供できます。
+
+### データ: SQL、Redis、キャッシュ
+
+```moonbit
+let conn = @db.Conn::memory()
+defer conn.close()
+conn.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+let insert = conn.prepare("INSERT INTO users (name) VALUES (?)")
+defer insert.finalize()
+insert.execute([@db.Text("ada")])
+```
+
+SQLite、PostgreSQL、MySQL/MariaDB は移植可能な単一の `Value` モデルを共有します。どのドライバでも値は常にバインドされ、決して文字列連結されません。Redis、キャッシュ trait（`Lru` と `RedisCache`）、型付き行デコード、バージョン付き SQL マイグレーションがデータ層を完成させます。
+
+```moonbit
+let conn = @redis.Conn::connect(host="127.0.0.1", port=6379) catch { _ => return }
+@redis.set(conn, "greeting", "hello", ex=60L)
+```
+
+### オブジェクトストレージ
+
+```moonbit
+let store = @storage.Local::new(root="/var/lib/app/uploads")
+@storage.Storage::put(store, "avatars/7.png", png)
+```
+
+MinIO、R2、B2、S3 には同じ `&Storage` インターフェースのまま `@storage.S3` を差し替えるだけで、ハンドラの変更は不要です。クライアントは SigV4、マルチパートアップロード、署名付き URL を実装しています。
+
+### 可観測性
+
+```moonbit
+let registry = @observe.Registry::new()
+app.wrap(@observe.metrics(registry))
+
+// Prometheus テキスト
+app.get("/metrics", _ => @web.Response::text(registry.render_prometheus())) catch { _ => return }
+// あるいは OTLP/HTTP JSON をコレクタへ送信
+@observe.export_metrics(registry, config=@observe.ExporterConfig::new(
+  endpoint="http://127.0.0.1:4318/v1/metrics",
+))
+```
+
+アクセスログはリクエストごとに 1 行出力します。
+
+```
+GET /users/42 200 3ms 31B id=6f0a...
+```
+
+### HTTP クライアント
+
+```moonbit
+let client = @client.Client::new()
+defer client.close()
+let response = client.send(@client.Request::new(verb="GET", url="https://example.com/"))
+println(response.status)
+println(response.text())
+```
+
+コネクションプーリング、RFC 9110 のメソッド書き換えを伴うリダイレクト追従、ホスト単位の Cookie ジャーを内蔵します。
+
+---
+
+## 設定とデプロイ
+
+設定は環境変数から読み込み、既定値は安全な値です。
+
+```bash
+SHANHAI_HOST=0.0.0.0 SHANHAI_PORT=8080 \
+SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
+  ./my-service
+```
+
+| 変数 | 意味 |
+|---|---|
+| `SHANHAI_HOST` / `SHANHAI_PORT` | バインドアドレス |
+| `SHANHAI_MAX_CONNECTIONS` | 接続数上限 |
+| `SHANHAI_HEAD_TIMEOUT_MS` / `SHANHAI_BODY_TIMEOUT_MS` / `SHANHAI_IDLE_TIMEOUT_MS` | 3 つの期限 |
+| `SHANHAI_REUSE_PORT` | `1` でプロセス間のポート共有 |
+
+**ワーカー。** MoonBit の非同期ランタイムはシングルスレッドかつ協調的で、1 プロセスが 1 コアを使います。`SHANHAI_REUSE_PORT=1` で N 個のプロセスが同じポートにバインドし、カーネルが接続を分散します。共有状態もロックも不要です。コアごとに 1 プロセスを実行してください。
+
+コードでは `Config::from_env(base~)` が同じ変数を読み、不正な値には明確な `StartError` を送出します。
+
+---
+
+## 制限と既定値
+
+どのパーサも明示的な制限を受け取ります。既定値はパッケージごとに一箇所にあります。
+
+| 項目 | 既定値 | 出典 |
+|---|---|---|
+| リクエストヘッド | 16 KiB | `http.default_limits.head` |
+| ヘッダフィールド数 | 100 | `http.default_limits.fields` |
+| ヘッダ 1 行 | 8 KiB | `http.default_limits.line` |
+| バッファするボディ | 2 MiB | `server.default_body_limit` |
+| ヘッド / ボディ / アイドル タイムアウト | 10 秒 / 30 秒 / 15 秒 | `server.Config` |
+| WebSocket ペイロード | 64 KiB | `ws.frame.default_limits` |
+| 最大接続数 | 1024 | `server.Config` |
+| gzip 閾値 | 512 バイト | `middleware.CompressConfig` |
+
+上限を超えるボディはバッファ前に `413` になります。完了しないヘッドは `431`（期限下では `408`）です。`Content-Length` と `Transfer-Encoding` の両方でフレーミングされたメッセージは拒否されます。この曖昧さがリクエストスマグリングです。
+
+---
+
+## プロトコル対応
+
+| バージョン | 状態 |
+|---|---|
+| HTTP/1.0 | 対応：既定でキープアライブ無効、コネクションクローズでボディを定界、チャンク伝送は行わない |
+| HTTP/1.1 | 対応：チャンク、キープアライブ、パイプライン、`Expect: 100-continue` |
+| HTTP/2 | TLS（ALPN `h2`）と平文（h2c）に対応。HPACK、フロー制御、`SETTINGS`/`GOAWAY`/`RST_STREAM` |
+| HTTP/3（QUIC） | `libquiche` 経由の QUIC に対応。`aioquic` でエンドツーエンド検証済み |
+| WebSocket | RFC 6455。`permessage-deflate`（RFC 7692）を含む |
+
+対応と表示するのは、実クライアントに対するテストがあるバージョンだけです。HTTP/2 は `curl --http2` と Python の `hyper-h2`、HTTP/3 は `aioquic`、HTTP/1.x は `curl` とスクリプト化トランスポートのドライバテストで検証しています。
+
+---
+
+## アーキテクチャ
+
+```
+             ┌──────────────────────────────────────────────┐
+             │                  server/                     │
+             │  TCP/TLS 受け付けループ · HTTP/1.x、2、3 ドライバ │
+             └───────────────┬──────────────────────────────┘
+                             │  Connection（バイトバッファ）
+             ┌───────────────▼──────────────────────────────┐
+             │                   http/                      │
+             │  メソッド · ステータス · ヘッダ · 解析 · ボディ · │
+             │  日付 · エンコード · URI                     │
+             └───────────────┬──────────────────────────────┘
+                             │  Request / Response
+             ┌───────────────▼──────────────────────────────┐
+             │                    web/                      │
+             │  App · Route · Service · Layer · Extract ·   │
+             │  Guard · HttpError · Response                │
+             └───────┬──────────────────────────────┬───────┘
+                     │                              │
+        ┌────────────▼───────────┐      ┌───────────▼───────────┐
+        │ router · files · ws ·  │      │ middleware · observe ·│
+        │ sse · http2 · quic     │      │ util · cache          │
+        └────────────────────────┘      └───────────────────────┘
+```
+
+階層は一方向です。`http` は `web` を知らず、`web` は `server` を知らず、ソケットを開くのは `server` だけです。上方向へのインポートはレビューで遮られます。純粋なパッケージ（`http`、`router`、`http2`、`util`、および `files`/`ws`/`sse` のコーデック）は `wasm-gc` にコンパイルできます。サーバーは native 専用です。
+
+---
+
+## パッケージ
+
+| パッケージ | 内容 | 依存 |
+|---|---|---|
+| `http/` | HTTP/1.x ワイヤー型と純粋なコーデック：メソッド、ステータス、ヘッダ、ヘッド解析、ボディフレーミング、チャンク、HTTP 日付、Cookie、フォーム、マルチパート、パーセントエンコード、クエリ文字列 | 標準ライブラリのみ |
+| `http2/` | HTTP/2 ワイヤープロトコル：HPACK（静的 + 動的 + Huffman）、フレーミング、フロー制御、ストリーム状態 | 標準ライブラリのみ |
+| `router/` | パターンコンパイル（`/users/{id}`、`/files/{path:*}`）と優先順位付きルートテーブル | 標準ライブラリのみ |
+| `util/` | 時計、ランダムトークン、SHA-1/256、HMAC、PBKDF2、scrypt、パスワードハッシュ、deflate、リクエストスコープ拡張 | 標準ライブラリのみ |
+| `web/` | フレームワーク層：`App`、`Route`、`Service`、`Layer`、エクストラクタ、ガード、`HttpError`、`Response` | http、router、util |
+| `server/` | 非同期 TCP/TLS 受け付けループと HTTP ドライバ（1.x、2、3）。キープアライブ、パイプライン、制限 | http、http2、quic、web、server/tls |
+| `server/tls` | サーバー側 TLS：メモリ BIO で駆動する自己完結の OpenSSL バインディング | 標準ライブラリ + C スタブ |
+| `files/` | 静的ファイル配信：レンジ、ETag、条件付きリクエスト、一覧、トラバーサル対策 | http、web、util |
+| `ws/` | WebSocket：フレームコーデック、ハンドシェイク、メッセージ組み立て、ping/pong、クローズ、`permessage-deflate` | http、web、util |
+| `sse/` | Server-Sent Events フレーミングとストリーミングライター | http、web |
+| `middleware/` | ログ、CORS、gzip、セッション、セッションストア、セキュリティヘッダ、CSRF、Bearer 認証 | http、web、util、cache |
+| `observe/` | Prometheus テキスト、OTLP エクスポート、メトリクスミドルウェアを備えたメトリクスレジストリ | web |
+| `db/` | SQL：`dlopen` SQLite ドライバ、移植可能な `Value`、トランザクション、プール、型付き行、マイグレーション | 標準ライブラリ + C スタブ |
+| `db/postgres/` | PostgreSQL ワイヤープロトコル：MD5 と SCRAM-SHA-256 認証、単純クエリ、SQLSTATE エラー | 標準ライブラリ |
+| `db/mysql/` | `dlopen` した `libmariadb` 経由の MySQL/MariaDB。テキストプロトコル、値は常にエスケープ | 標準ライブラリ + C スタブ |
+| `redis/` | 純粋 MoonBit の Redis クライアント：RESP コーデック、型付きコマンド、プール | 標準ライブラリ |
+| `cache/` | 容量上限付き LRU と Redis バックエンド、`get_or_load` を備えたキャッシュ trait | redis |
+| `storage/` | オブジェクトストレージ：ローカルバックエンドと S3 クライアント（SigV4、マルチパート、署名付き URL） | util |
+| `template/` | 既定でエスケープする HTML レンダリング | 標準ライブラリのみ |
+| `client/` | プーリング、リダイレクト、Cookie を備えた HTTP クライアント | 標準ライブラリ |
+| `quic/` | QUIC 上の HTTP/3：`libquiche` バインディングと自己完結の UDP ソケット | 実行時に libquiche |
+| `integrations/` | 互いにインポートできない層の間の継ぎ目 | db、web |
+
+各パッケージには `moon doc` がレンダリングする `README.mbt.md` があり、そのパッケージの公開サーフェスを知る最初の場所です。
+
+---
+
+## サンプル
+
+| サンプル | 示す内容 |
+|---|---|
+| `examples/hello` | テキストルートと、パスパラメータを持つ JSON ルート |
+| `examples/https` | PEM 証明書で TLS 上の同じサービスを提供 |
+| `examples/middleware` | ログ、CORS、圧縮、セッション、メトリクス |
+| `examples/websocket` | `permessage-deflate` 付きエコーサーバー |
+| `examples/h2` | 平文 HTTP/2 と多重化 |
+| `examples/h3` | QUIC 上の HTTP/3 |
+| `examples/storage` | `&Storage` 依存を注入したオブジェクトストレージ |
+
+`moon run examples/<name> --target native` で実行できます。
+
+---
+
+## テストと品質ゲート
+
+```bash
+moon test   --target native            # 448 テスト
+moon test   --target native --release
+moon check  --target native --deny-warn
+moon check  --target wasm-gc --deny-warn
+moon fmt --check
+```
+
+CI が強制するのはユニットテストだけではありません。
+
+- **ドキュメントゲート。** README と `docs/` のコンパイル可能なすべてのコードブロックは `examples/doc_snippets` に鏡像化されているので、ドキュメントが API から外れるとビルドが失敗します。
+- **バイト一致のコーデックテスト。** パーサはシリアライズ後のバイトに対して断言し、すべてのパーサは都合の悪い境界で分割した入力を与えられます（`Incomplete` を返し、誤った答えは決して返さない）。
+- **スクリプト化トランスポート。** 実際の接続ループをメモリ上のバイトキューで駆動し、キープアライブ、パイプライン、チャンクボディ、`400` を網羅します。
+- **相互運用ジョブ。** HTTP/2 は `curl` と `hyper-h2`、HTTP/3 は `aioquic`、WebSocket は Python の `websockets` ライブラリ。
+- **DoS 耐性。** スモークハーネスがゆっくり滴るヘッド、停滞したボディ、アイドル接続を開き、正常なリクエストが依然 `200 OK` を受けることを断言します。
+
+---
+
+## actix-web からの移行
+
+| actix-web | Shanhai |
+|---|---|
+| `#[get("/")]` | `app.get("/", handler)`（マクロなし。MoonBit にマクロはない） |
+| `Handler<Args>` + `web::Path<T>` | 単一のハンドラ形。`req.param` / `param_typed` |
+| `web::Json<T>` | `let v : T = req.json()` |
+| `App::data::<T>()` | `&Deps` パラメータによるルートファクトリ |
+| `wrap(mw)` | `wrap(layer)`、最外側が先 |
+| `awc` | `shanhai/client` |
+
+ハンドラモデルが異なる理由は [docs/EXTRACTORS.md](docs/EXTRACTORS.md)、階層グラフとリクエストライフサイクルは [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) を参照してください。
+
+---
+
+## コントリビュート
+
+まず [CONVENTIONS.md](CONVENTIONS.md) を読んでください。短く、そして強制されます。最も驚かれるルールは **サードパーティ MoonBit パッケージの禁止** です。標準ライブラリに欠けているものがあれば、ここで実装し、別途アップストリームへの提案を行ってください。
+
+Pull Request を出す前に:
+
+```bash
+moon fmt --check
+moon check --target native --deny-warn
+moon test  --target native
+```
+
+完全なワークフローは [CONTRIBUTING.md](CONTRIBUTING.md)、セキュリティポリシーは [SECURITY.md](SECURITY.md) を参照してください。
+
+---
+
+## ロードマップ
+
+1.0 は HTTP/1.0 から HTTP/3、WebSocket 圧縮、HTTP クライアント、SQLite/PostgreSQL/MySQL、Redis、キャッシュ、マイグレーション、S3 ストレージ、OpenTelemetry、パスワードハッシュを搭載しています。段階的計画と意図的に延期した項目（プロシージャマクロのルーティング、汎用 `Handler<Args>`、actor 統合、OpenAPI 生成）は [docs/ROADMAP.md](docs/ROADMAP.md) を参照してください。
+
+関連ドキュメント:
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 階層グラフ、リクエストライフサイクル、主要な型。
+- [docs/PROTOCOL.md](docs/PROTOCOL.md) — 正確な HTTP、WebSocket、TLS の振る舞い。
+- [docs/EXTRACTORS.md](docs/EXTRACTORS.md) — `Handler<Args>` なしでの抽出。
+- [docs/DATABASE.md](docs/DATABASE.md) — ドライバの形、プール、キャッシュ、マイグレーション。
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — 実測スループットと予算。
+- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — バージョニングとプラットフォーム対応。
+
+### エディタとエージェントのサポート
+
+リポジトリは `skills/` に 3 つのスキルと Claude Code のプラグインマニフェストを同梱しています。
+
+| スキル | 使う場面 |
+|---|---|
+| `shanhai-web-framework` | サービスの構築：ルート、ミドルウェア、TLS、静的ファイル |
+| `shanhai-router` | ルートがマッチしない、または優先順位の疑問 |
+| `shanhai-testing` | Shanhai のテストを書く、または修正する |
+
+---
+
+## ライセンス
+
+Apache-2.0。[LICENSE](LICENSE) を参照してください。

@@ -8,7 +8,7 @@ version = "1.0.0"
 
 readme = "README.md"
 
-repository = "https://github.com/lztxwd6666/shanhai"
+repository = "https://github.com/lztxwd6666/shanhai-web"
 
 license = "Apache-2.0"
 

@@ -44,7 +44,26 @@ pub(all) enum Parsed {
 /// machine over a reader: it lets a server feed arbitrary chunks, and it makes
 /// every error path testable with a fixed byte array.
 pub fn parse_head(buf : BytesView, limits~ : Limits) -> Parsed raise ParseError {
-  let head_end = find_head_end(buf)
+  parse_head_from(buf, 0, limits~)
+}
+
+///|
+/// Like `parse_head`, but tells the search where to from_offset.
+///
+/// `from_offset` is the byte offset in `buf` from which the caller has not yet
+/// looked for the terminator. A server that reads a head across several
+/// packets uses this so each refill scans only the new bytes plus a three-byte
+/// overlap; the parse result is identical to `parse_head(buf)`.
+pub fn parse_head_from(
+  buf : BytesView,
+  from_offset : Int32,
+  limits~ : Limits,
+) -> Parsed raise ParseError {
+  let start = if from_offset > 3 { from_offset - 3 } else { 0 }
+  let head_end = match find_head_end(buf[start:]) {
+    Some(end) => Some(end + start)
+    None => None
+  }
   guard head_end is Some(head_len) else {
     guard buf.length() <= limits.head else {
       raise TooLarge("request head exceeds \{limits.head} bytes")
