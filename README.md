@@ -537,16 +537,16 @@ native-only.
 | `sse/` | Server-Sent Events framing and a streaming writer | http, web |
 | `middleware/` | logging, CORS, gzip, sessions, session store, security headers, CSRF, bearer auth | http, web, util, cache |
 | `observe/` | metrics registry with Prometheus text, OTLP export, and a metrics middleware | web |
-| `db/` | SQL: `dlopen` SQLite driver, portable `Value`, transactions, pool, typed rows, migrations | stdlib + C stub |
-| `db/postgres/` | PostgreSQL wire protocol: MD5 and SCRAM-SHA-256 auth, simple query, SQLSTATE errors | stdlib |
-| `db/mysql/` | MySQL/MariaDB over `dlopen`'d `libmariadb`; text protocol, values always escaped | stdlib + C stub |
+| `db/` | SQL: `dlopen` SQLite driver, portable `Value`, ordered `Row`, bounded pool, safe query builder, typed `Table` CRUD, checksummed migrations | stdlib + C stub |
+| `db/postgres/` | PostgreSQL protocol v3: SCRAM-SHA-256, extended query with `$n` parameters, typed named rows, transactions/savepoints, bounded async pool, TLS, SQLSTATE errors | stdlib |
+| `db/mysql/` | MySQL/MariaDB over `dlopen`'d `libmariadb`; text protocol, NULL distinct from `''`, connect/read/write timeouts | stdlib + C stub |
 | `redis/` | Redis client in pure MoonBit: RESP codec, typed commands, a pool | stdlib |
 | `cache/` | a cache trait with a bounded LRU and a Redis backend, plus `get_or_load` | redis |
 | `storage/` | object storage: a local backend and an S3 client with SigV4, multipart, presigned URLs | util |
 | `template/` | HTML rendering that escapes by default | stdlib only |
 | `client/` | an HTTP client with pooling, redirects, and cookies | stdlib |
 | `quic/` | HTTP/3 over QUIC: a `libquiche` binding plus a self-contained UDP socket | libquiche at run time |
-| `integrations/` | the seam between layers that must not import each other | db, web |
+| `integrations/` | the seam between layers that must not import each other; maps driver and pool errors to HTTP | db, db/mysql, db/postgres, web |
 
 Each package has a `README.mbt.md` that `moon doc` renders — the first place to
 look for that package's public surface.

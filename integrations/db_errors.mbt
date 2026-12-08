@@ -19,7 +19,9 @@ pub fn db_to_http(err : Error) -> @web.HttpError? {
     | @db.DbError::Prepare(_)
     | @db.DbError::Step(_)
     | @db.DbError::Bind(_)
-    | @db.DbError::Decode(_) => Some(@web.HttpError::Internal("database error"))
+    | @db.DbError::Decode(_)
+    | @db.DbError::Invalid(_) =>
+      Some(@web.HttpError::Internal("database error"))
     _ => None
   }
 }

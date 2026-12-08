@@ -6,5 +6,7 @@ supported_targets = "-all+native"
 // one-directional. Anything that needs to know both lives here.
 import {
   "shanhai/shanhai/db",
+  "shanhai/shanhai/db/mysql",
+  "shanhai/shanhai/db/postgres",
   "shanhai/shanhai/web",
 }

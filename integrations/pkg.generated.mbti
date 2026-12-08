@@ -8,6 +8,16 @@ import {
 // Values
 pub fn db_to_http(Error) -> @web.HttpError?
 
+pub fn mysql_to_http(Error) -> @web.HttpError?
+
+pub fn pg_pool_to_http(Error) -> @web.HttpError?
+
+pub fn pg_to_http(Error) -> @web.HttpError?
+
+pub fn register_db_error_mappers() -> Unit
+
+pub fn sqlite_pool_to_http(Error) -> @web.HttpError?
+
 // Errors
 
 // Types and methods
