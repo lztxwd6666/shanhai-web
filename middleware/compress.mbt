@@ -114,26 +114,41 @@ pub fn compress(
     let body = response.inner().body().bytes_of()
     // Do not re-encode an already-encoded body: overwriting Content-Encoding
     // with "gzip" on top of an existing coding mislabels the bytes.
-    let already_encoded = response.inner().headers().contains("Content-Encoding")
+    let already_encoded = response
+      .inner()
+      .headers()
+      .contains("Content-Encoding")
+    // A partial response describes the selected bytes in Content-Range; a
+    // content coding would make that description false (RFC 9110 §14.4). A
+    // `no-transform` directive forbids the transformation outright (§7.6).
+    let status = response.inner().status()
+    let is_partial = status.code == 206
+    let no_transform = has_no_transform(response.inner().headers())
     if chosen == "identity" ||
       is_skip ||
       already_encoded ||
+      is_partial ||
+      no_transform ||
+      !status.allows_body() ||
       body.length() < config.min_size {
       // Still advertise that the response varies by encoding.
       return response.header("Vary", "Accept-Encoding")
     }
     let compressed = @gzip.compress(body)
     let out = @web.Response::wrap(
-      @http.Response::builder(response.inner().status().code).with_body(
-        compressed,
-      ),
+      @http.Response::builder(status.code).with_body(compressed),
     )
-    // Carry headers across.
+    // Carry headers across, except Content-Length: the old value describes the
+    // uncompressed bytes, and appending the new one would leave two fields.
     let mut acc = out
     response
     .inner()
     .headers()
-    .each(fn(name, value) { acc = acc.header(name, value) })
+    .each(fn(name, value) {
+      if !@http.ascii_eq_ignore_case(name, "Content-Length") {
+        acc = acc.header(name, value)
+      }
+    })
     // Carry Set-Cookie across too: cookies live on the wrapper, not in the
     // inner headers, so rebuilding from `inner()` drops them. A login response
     // that is compressed would otherwise lose its session cookie.
@@ -145,6 +160,19 @@ pub fn compress(
     .header("Vary", "Accept-Encoding")
     .header("Content-Length", compressed.length().to_string())
   })
+}
+
+///|
+/// Whether `Cache-Control` carries the `no-transform` directive.
+fn has_no_transform(headers : @http.Headers) -> Bool {
+  for value in headers.get_all("Cache-Control") {
+    for part in value.split(",") {
+      if @http.ascii_eq_ignore_case(part.trim(), "no-transform") {
+        return true
+      }
+    }
+  }
+  false
 }
 
 ///|
