@@ -116,6 +116,20 @@ pub fn Registry::counter_value(
 }
 
 ///|
+pub fn Registry::gauge_value(
+  self : Registry,
+  name : String,
+  labels~ : String = "",
+) -> Int64 {
+  for g in self.gauges {
+    if g.name == name && g.labels == labels {
+      return g.value
+    }
+  }
+  0L
+}
+
+///|
 /// Record one observation in a histogram, creating it on first use.
 pub fn Registry::observe(
   self : Registry,
@@ -224,11 +238,21 @@ fn with_labels(labels : String) -> String {
 /// tracks in-flight requests.
 pub fn metrics(registry : Registry) -> @web.Layer {
   @web.Layer::new("metrics", (req, next) => {
-    let started = @env.now().reinterpret_as_int64()
-    registry.inc("shanhai_requests_in_flight")
+    // In-flight is a gauge that rises and falls; recording it as a counter made
+    // it climb forever. The increment and the deferred decrement are
+    // synchronous, so an interleaved request cannot lose an update.
+    let in_flight = "shanhai_requests_in_flight"
+    let started = @util.now_millis()
+    registry.set(in_flight, registry.gauge_value(in_flight) + 1L)
+    defer {
+      registry.set(in_flight, registry.gauge_value(in_flight) - 1L)
+    }
     let response = next.call_or_error(req)
-    registry.add("shanhai_requests_in_flight", 0UL)
-    let elapsed = @env.now().reinterpret_as_int64() - started
+    // Wall-clock elapsed. There is no monotonic clock in the runtime, so a
+    // backward clock step could make this negative; clamp it rather than record
+    // a bogus bucket. (A real monotonic source is a follow-up.)
+    let raw_elapsed = @util.now_millis() - started
+    let elapsed = if raw_elapsed < 0L { 0L } else { raw_elapsed }
     let status = response.inner().status().code
     let class = (status / 100).to_string() + "xx"
     registry.inc(
@@ -339,4 +363,15 @@ test "histogram with labels renders both" {
   r.observe("lat", 10L, labels="route=\"/a\"")
   let text = r.render_prometheus()
   assert_true(text.contains("lat_bucket{route=\"/a\",le=\"10\"} 1"))
+}
+
+///|
+test "a gauge can rise and fall" {
+  let r = Registry::new()
+  r.set("in_flight", 0L)
+  r.set("in_flight", r.gauge_value("in_flight") + 1L)
+  r.set("in_flight", r.gauge_value("in_flight") + 1L)
+  assert_eq(r.gauge_value("in_flight"), 2L)
+  r.set("in_flight", r.gauge_value("in_flight") - 1L)
+  assert_eq(r.gauge_value("in_flight"), 1L)
 }
