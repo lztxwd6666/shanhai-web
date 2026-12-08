@@ -72,6 +72,13 @@ dependency is the MoonBit standard library (`moonbitlang/core`).
 - Every package ships blackbox tests (`*_test.mbt`) and, where private
   internals matter, whitebox tests (`*_wbtest.mbt`).
 - Target: 80% line coverage per package (`moon coverage analyze`).
+- **Enforced:** CI fails when any package drops more than 0.5 percentage
+  points below `scripts/ci/coverage-baseline.txt`. A flat 80% is not
+  enforceable for packages that bind an external library or need a live
+  server (`quic` 8%, `db/mysql` 17%, `server/tls` 33%, `db/postgres` 41%);
+  a gate that is permanently red gets ignored. Raise a package's baseline
+  when you raise its coverage:
+  `python3 scripts/ci/coverage_gate.py <report> --write-baseline`.
 - Wire-format tests are byte-exact: assert on the serialized request/response,
   not only on the parsed struct.
 - Fuzz-ish tests (random chunking, truncated input, duplicate headers) are
