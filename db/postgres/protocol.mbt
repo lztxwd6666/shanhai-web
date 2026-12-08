@@ -81,6 +81,11 @@ pub(all) enum Parsed {
 }
 
 ///|
+/// The largest backend message this client will buffer, in bytes. A result
+/// row larger than this is a deliberate refusal, not an allocation failure.
+pub let max_message_bytes : Int32 = 64 * 1024 * 1024
+
+///|
 /// Pull one backend message off a byte prefix.
 ///
 /// A frame shorter than its own length field is a protocol error, not a request
@@ -92,6 +97,12 @@ pub fn parse_message(data : BytesView) -> Parsed raise PgError {
     (data[3].to_int() << 8) |
     data[4].to_int()
   guard len >= 4 else { raise Protocol("message length below 4") }
+  // A declared length is attacker-controlled from the server side (or a
+  // corrupted peer); refuse to buffer a frame larger than the cap instead of
+  // growing without bound while waiting for bytes that may never arrive.
+  guard len <= max_message_bytes else {
+    raise Protocol("message exceeds the size cap")
+  }
   if data.length() < 1 + len {
     return Parsed::Incomplete
   }
@@ -117,8 +128,10 @@ pub fn parse_data_row(payload : BytesView) -> Array[String?] raise PgError {
       (payload[pos + 2].to_int() << 8) |
       payload[pos + 3].to_int()
     pos = pos + 4
-    if len < 0 {
+    if len == -1 {
       out.push(None)
+    } else if len < 0 {
+      raise Protocol("DataRow negative length")
     } else {
       guard pos + len <= payload.length() else {
         raise Protocol("DataRow value truncated")
