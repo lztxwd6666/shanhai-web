@@ -362,6 +362,71 @@ pub fn App::patch(
 }
 
 ///|
+/// Register a GET route without a `catch` at the call site.
+pub fn App::try_get(
+  self : App,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> App {
+  self.try_route(Get, pattern, handler, guards~, streaming~, body_limit?)
+}
+
+///|
+/// Register a POST route without a `catch` at the call site.
+pub fn App::try_post(
+  self : App,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> App {
+  self.try_route(Post, pattern, handler, guards~, streaming~, body_limit?)
+}
+
+///|
+/// Register a PUT route without a `catch` at the call site.
+pub fn App::try_put(
+  self : App,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> App {
+  self.try_route(Put, pattern, handler, guards~, streaming~, body_limit?)
+}
+
+///|
+/// Register a DELETE route without a `catch` at the call site.
+pub fn App::try_delete(
+  self : App,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> App {
+  self.try_route(Delete, pattern, handler, guards~, streaming~, body_limit?)
+}
+
+///|
+/// Register a PATCH route without a `catch` at the call site.
+pub fn App::try_patch(
+  self : App,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> App {
+  self.try_route(Patch, pattern, handler, guards~, streaming~, body_limit?)
+}
+
+///|
 /// Wrap the app in a middleware layer. Layers are applied outermost-first.
 pub fn App::wrap(self : App, layer : Layer) -> App {
   let layers = self.layers.copy()
@@ -998,6 +1063,71 @@ pub fn RouteGroup::delete(
   body_limit? : Int64,
 ) -> RouteGroup raise {
   self.route(Delete, pattern, handler, guards~, streaming~, body_limit?)
+}
+
+///|
+/// Register a GET route in this group without a `catch` at the call site.
+pub fn RouteGroup::try_get(
+  self : RouteGroup,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> RouteGroup {
+  self.try_route(Get, pattern, handler, guards~, streaming~, body_limit?)
+}
+
+///|
+/// Register a POST route in this group without a `catch` at the call site.
+pub fn RouteGroup::try_post(
+  self : RouteGroup,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> RouteGroup {
+  self.try_route(Post, pattern, handler, guards~, streaming~, body_limit?)
+}
+
+///|
+/// Register a PUT route in this group without a `catch` at the call site.
+pub fn RouteGroup::try_put(
+  self : RouteGroup,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> RouteGroup {
+  self.try_route(Put, pattern, handler, guards~, streaming~, body_limit?)
+}
+
+///|
+/// Register a DELETE route in this group without a `catch` at the call site.
+pub fn RouteGroup::try_delete(
+  self : RouteGroup,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> RouteGroup {
+  self.try_route(Delete, pattern, handler, guards~, streaming~, body_limit?)
+}
+
+///|
+/// Register a PATCH route in this group without a `catch` at the call site.
+pub fn RouteGroup::try_patch(
+  self : RouteGroup,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> RouteGroup {
+  self.try_route(Patch, pattern, handler, guards~, streaming~, body_limit?)
 }
 
 ///|

@@ -198,3 +198,24 @@ async test "a group route's streaming and body limit reach the service" {
   assert_true(resolved.is_streaming())
   assert_eq(resolved.body_limit(), Some(1024L))
 }
+
+///|
+async test "try_get and try_post register without a catch and defer errors" {
+  let app = App::new()
+  let group = app.group("/api")
+  let group = group.try_get("/ok", _ => Response::text("ok"))
+  let group = group.try_post("/make", _ => Response::no_content())
+  // An invalid pattern is recorded, not raised, so a 20-route app stays flat.
+  let group = group.try_get("/bad/{", _ => Response::text("never"))
+  let app = group.done()
+  let empty = @http.Headers::new()
+  assert_eq(group_call(app, "/api/ok", empty).inner().status().code, 200)
+  // `check` turns the deferred pattern error into a startup failure.
+  let failed = try {
+    app.check()
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(failed, msg="an invalid group pattern must fail check()")
+}

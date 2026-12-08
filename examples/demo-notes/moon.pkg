@@ -1,0 +1,16 @@
+warnings = "-test_unqualified_package"
+
+supported_targets = "-all+native"
+
+import {
+  "shanhai/shanhai/server",
+  "shanhai/shanhai/http",
+  "shanhai/shanhai/web",
+  "shanhai/shanhai/middleware" @mw,
+  "shanhai/shanhai/template",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/buffer",
+}
+
+pkgtype(kind: "executable")
