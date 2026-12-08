@@ -25,6 +25,33 @@ pub fn Version::parse(token : StringView) -> Version? {
 }
 
 ///|
+/// Parse the version token from raw request-line bytes without allocating.
+///
+/// The request line is proven ASCII by the caller, so the eight bytes are
+/// compared directly against the two supported spellings. This keeps the hot
+/// path free of the `String` the generic parser would build.
+pub fn Version::parse_bytes(token : BytesView) -> Version? {
+  if token.length() != 8 {
+    return None
+  }
+  // `HTTP/1.` then a final digit.
+  if token[0] != b'H' ||
+    token[1] != b'T' ||
+    token[2] != b'T' ||
+    token[3] != b'P' ||
+    token[4] != b'/' ||
+    token[5] != b'1' ||
+    token[6] != b'.' {
+    return None
+  }
+  match token[7] {
+    b'1' => Some(Http11)
+    b'0' => Some(Http10)
+    _ => None
+  }
+}
+
+///|
 /// HTTP/1.1 defaults to persistent connections; HTTP/1.0 does not.
 pub fn Version::defaults_keep_alive(self : Version) -> Bool {
   match self {

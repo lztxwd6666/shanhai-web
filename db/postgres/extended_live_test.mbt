@@ -33,7 +33,8 @@ async test "a parameter carrying SQL cannot break out" {
   )
   let payload = "x'; DROP TABLE shanhai_param_probe; --"
   let affected = conn.execute_params(
-    "INSERT INTO shanhai_param_probe VALUES ($1)", [Text(payload)],
+    "INSERT INTO shanhai_param_probe VALUES ($1)",
+    [Text(payload)],
   ) catch {
     _ => fail("insert")
   }

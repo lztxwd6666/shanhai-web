@@ -71,7 +71,7 @@ pub fn bearer(config~ : BearerConfig) -> @web.Layer {
     let identity = match (config.verify, config.token) {
       (Some(verify), _) => verify(token.to_owned())
       (None, Some(expected)) =>
-        if constant_time_eq(@utf8.encode(token), @utf8.encode(expected)) {
+        if @util.constant_time_eq(@utf8.encode(token), @utf8.encode(expected)) {
           Some("token")
         } else {
           None
@@ -89,18 +89,6 @@ pub fn bearer(config~ : BearerConfig) -> @web.Layer {
         .header("WWW-Authenticate", "Bearer")
     }
   })
-}
-
-///|
-fn constant_time_eq(a : BytesView, b : BytesView) -> Bool {
-  if a.length() != b.length() {
-    return false
-  }
-  let mut diff = 0
-  for i in 0..<a.length() {
-    diff = diff | (a[i].to_int() ^ b[i].to_int())
-  }
-  diff == 0
 }
 
 ///|

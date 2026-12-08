@@ -220,13 +220,15 @@ async fn dispatch(
   // field is a connection error. A handler that set one through the generic
   // HTTP/1.x response API must not break the stream, so they are dropped here.
   let fields = []
-  for f in response.inner().headers().fields {
-    let (name, value) = f
+  response
+  .inner()
+  .headers()
+  .each(fn(name, value) {
     if is_connection_specific(name) {
-      continue
+      return
     }
     fields.push(@http2.Field::{ name, value, })
-  }
+  })
   let cookies = response.cookies()
   for cookie in cookies {
     fields.push(@http2.Field::{ name: "set-cookie", value: cookie, })

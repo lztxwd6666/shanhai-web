@@ -354,7 +354,8 @@ pub async fn Conn::execute_params(
   let mut error : ServerError? = None
   for message in messages {
     match message.kind {
-      b'C' => affected = parse_command_count(@utf8.decode_lossy(message.payload))
+      b'C' =>
+        affected = parse_command_count(@utf8.decode_lossy(message.payload))
       b'E' => error = Some(parse_error(message.payload))
       _ => ()
     }
@@ -521,9 +522,7 @@ test "statement guard rejects a second statement" {
 /// Parse a PG text integer, falling back to text when the server sends
 /// something outside int64 (numeric is text).
 fn int_value(text : String) -> @db.Value {
-  try {
-    @db.Integer(@string.parse_int64(text))
-  } catch {
+  @db.Integer(@string.parse_int64(text)) catch {
     _ => @db.Text(text)
   }
 }
@@ -531,9 +530,7 @@ fn int_value(text : String) -> @db.Value {
 ///|
 /// Parse a PG text float, falling back to text for special or malformed forms.
 fn double_value(text : String) -> @db.Value {
-  try {
-    @db.Real(@string.parse_double(text))
-  } catch {
+  @db.Real(@string.parse_double(text)) catch {
     _ => @db.Text(text)
   }
 }

@@ -53,13 +53,17 @@ pub fn extractors(req : @web.Request) -> Unit raise {
 }
 
 ///|
-/// README: middleware stack compiles.
+/// README: middleware stack, outermost-first.
 pub fn middleware_stack(
   app : @web.App,
   registry : @observe.Registry,
 ) -> @web.App {
-  ignore(registry)
   app
+  .wrap(@mw.security_headers())
+  .wrap(@mw.logger())
+  .wrap(@mw.cors(config=@mw.CorsConfig::permissive()))
+  .wrap(@mw.compress())
+  .wrap(@observe.metrics(registry))
 }
 
 ///|
@@ -228,4 +232,99 @@ pub async fn tls_start(app : @web.App) -> Unit {
 /// README: metrics.
 pub fn metrics_route(registry : @observe.Registry) -> @web.Handler {
   _ => @web.Response::text(registry.render_prometheus())
+}
+
+///|
+/// README: typed path parameter (a bad value is a 400).
+pub fn typed_param(req : @web.Request) -> @web.Response raise {
+  let id : Int64 = req.param_typed("id")
+  @web.Response::json({ "id": id.to_string() })
+}
+
+///|
+/// README: a custom middleware layer.
+pub fn request_id_layer() -> @web.Layer {
+  @web.Layer::new("request-id", (req, next) => {
+    req.extensions().set("request-id", @util.random_token(16).unwrap_or(""))
+    next.call_or_error(req)
+  })
+}
+
+///|
+/// README: serving a WebSocket with permessage-deflate.
+pub fn websocket_serve(req : @web.Request) -> @web.Response {
+  let key = @ws.validate(req) catch {
+    _ => return @web.Response::text("not a websocket upgrade").status(400)
+  }
+  let deflate = @ws.negotiate(req)
+  @ws.accept(req, key, deflate?, async fn(conn) {
+    while conn.recv() is Some(message) {
+      conn.send_text(@utf8.decode_lossy(message.payload))
+    }
+  })
+}
+
+///|
+/// README: signed session middleware.
+pub fn sessions(app : @web.App) -> @web.App {
+  let secret = @util.crypto_random(32).unwrap_or(@utf8.encode("dev-only"))
+  let config = @mw.SessionConfig::new(secret~)
+  app.wrap(@mw.session(config~))
+}
+
+///|
+/// README: password hashing.
+pub fn passwords(password : String) -> Bool raise {
+  let stored = @util.hash_password(password)
+  @util.verify_password(password, stored)
+}
+
+///|
+/// README: Redis.
+pub async fn redis_use() -> String? {
+  let conn = @redis.Conn::connect(host="127.0.0.1", port=6379) catch {
+    _ => return None
+  }
+  @redis.set(conn, "greeting", "hello", ex=60L) catch {
+    _ => return None
+  }
+  @redis.get(conn, "greeting") catch {
+    _ => None
+  }
+}
+
+///|
+/// README: object storage behind the Storage trait.
+pub async fn storage_use(png : Bytes) -> Unit {
+  let store = @storage.Local::new(root="/var/lib/app/uploads")
+  @storage.Storage::put(store, "avatars/7.png", png) catch {
+    _ => ()
+  }
+}
+
+///|
+/// README: OTLP metrics export.
+pub async fn otlp_export(registry : @observe.Registry) -> Unit {
+  @observe.export_metrics(
+    registry,
+    config=@observe.ExporterConfig::new(
+      endpoint="http://127.0.0.1:4318/v1/metrics",
+    ),
+  ) catch {
+    _ => ()
+  }
+}
+
+///|
+/// README: HTTP client.
+pub async fn client_use() -> Unit {
+  let client = @client.Client::new()
+  defer client.close()
+  let response = client.send(
+    @client.Request::new(verb="GET", url="https://example.com/"),
+  ) catch {
+    _ => return
+  }
+  println(response.status)
+  println(response.text())
 }

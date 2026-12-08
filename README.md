@@ -2,11 +2,18 @@
 
 **A batteries-included web framework for [MoonBit](https://www.moonbitlang.com/), modeled on [actix-web](https://actix.rs/).**
 
-Shanhai is a from-scratch HTTP stack: wire codecs, a router, a middleware
-pipeline, static files, WebSockets, Server-Sent Events, sessions, CORS, and
-observability — all implemented in this repository on top of the MoonBit
-standard library and its async runtime. It depends on **no third-party MoonBit
-packages**.
+[![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
+[![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
+[![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm--gc-lightgrey)](docs/COMPATIBILITY.md)
+[![tests](https://img.shields.io/badge/tests-448%20passing-brightgreen)](#testing)
+
+**English** · [简体中文](README.zh.md) · [日本語](README.ja.md)
+
+Shanhai is a complete HTTP stack written from scratch in MoonBit. Wire codecs,
+a router, a middleware pipeline, static files, WebSockets, Server-Sent Events,
+sessions, TLS, HTTP/2, HTTP/3, SQL drivers, Redis, S3 storage, and metrics all
+live in this repository and build only on `moonbitlang/core` — **no third-party
+MoonBit packages**.
 
 ```moonbit
 async fn main {
@@ -32,120 +39,83 @@ $ curl localhost:8080/users/42
 
 ---
 
-## Table of contents
+## Contents
 
-1. [Design](#design)
-2. [Packages](#packages)
-3. [Quick start](#quick-start)
-4. [Routing](#routing)
-5. [Handlers and extractors](#handlers-and-extractors)
-6. [Middleware](#middleware)
-7. [Errors](#errors)
-8. [Static files](#static-files)
-9. [WebSockets](#websockets)
-10. [Server-Sent Events](#server-sent-events)
-11. [Sessions and cookies](#sessions-and-cookies)
-12. [TLS / HTTPS](#tls--https)
-13. [Observability](#observability)
-14. [Limits and defaults](#limits-and-defaults)
-15. [Testing](#testing)
-16. [Examples](#examples)
-17. [Project conventions](#project-conventions)
-18. [Roadmap](#roadmap)
-19. [License](#license)
+- [Why Shanhai](#why-shanhai)
+- [Feature highlights](#feature-highlights)
+- [Quick start](#quick-start)
+- [A guided tour](#a-guided-tour)
+- [Configuration and deployment](#configuration-and-deployment)
+- [Limits and defaults](#limits-and-defaults)
+- [Protocol support](#protocol-support)
+- [Architecture](#architecture)
+- [Packages](#packages)
+- [Examples](#examples)
+- [Testing and quality gates](#testing-and-quality-gates)
+- [Coming from actix-web](#coming-from-actix-web)
+- [Contributing](#contributing)
+- [Roadmap](#roadmap)
+- [License](#license)
 
 ---
 
-## Design
+## Why Shanhai
 
-Shanhai follows three rules.
+MoonBit has an async runtime and an HTTP client, but no web framework. Shanhai
+brings actix-web's structure to MoonBit, and fills the gaps a real service needs
+that neither MoonBit nor actix ships in one place: SSE, CORS, signed sessions,
+security headers, CSRF, metrics, object storage, and a static-file server.
 
-**Pure codecs, separate from IO.** Everything that reads or writes HTTP lives
-in `http/`, `router/`, `files/`, `ws/`, and `sse/`. None of them open a socket.
-The same parser that serves TCP serves TLS, tests, and a `wasm-gc` client, and
-every parser can be tested against a byte array.
+Four principles shape every design decision:
 
-**One handler shape.** actix-web dispatches a `Handler<Args>` over generic
-extractor tuples. MoonBit has no generic trait parameters, no associated types,
-and no trait impls for function types, so that model does not port. Shanhai uses
-a single shape — `async (Request) -> Response raise` — and does extraction
-through methods on `Request` (`req.json()`, `req.query()`, `req.param()`). The
-result is simpler to read and identical in capability for everything except
-compile-time arity checking.
-
-**Own the stack.** Third-party MoonBit web packages exist, but a framework's
-core value is its protocol behavior. Shanhai implements its own HTTP/1.1 codec,
-router, WebSocket framing, TLS binding, and compression negotiation. The only
-dependencies are `moonbitlang/core` and, for TLS, the OpenSSL shim in the
-toolchain runtime.
-
-### Architecture
-
-```
-             ┌──────────────────────────────────────────────┐
-             │                  server/                     │
-             │  TCP/TLS accept loop · HTTP driver · limits  │
-             └───────────────┬──────────────────────────────┘
-                             │  Connection (byte buffer)
-             ┌───────────────▼──────────────────────────────┐
-             │                   http/                      │
-             │  method · status · headers · parse · body ·  │
-             │  date · encode · URI                         │
-             └───────────────┬──────────────────────────────┘
-                             │  Request / Response
-             ┌───────────────▼──────────────────────────────┐
-             │                    web/                      │
-             │  App · Route · Service · Layer · Extract ·   │
-             │  Guard · HttpError · Response                │
-             └───────┬──────────────────────────────┬───────┘
-                     │                              │
-        ┌────────────▼───────────┐      ┌───────────▼───────────┐
-        │  router/   files/      │      │  middleware/  observe/ │
-        │  ws/       sse/        │      │  util/                 │
-        └────────────────────────┘      └───────────────────────┘
-```
-
-Layering is one-directional: `http` knows nothing of `web`; `web` knows nothing
-of `server`; only `server` opens sockets. An import that points up the ladder is
-a review blocker.
+- **Own the stack.** A framework's core value is its protocol behavior, so
+  Shanhai implements its own HTTP/1.1 codec, router, WebSocket framing, HTTP/2
+  (HPACK), TLS binding, and compression negotiation. Correctness never depends
+  on someone else's churn.
+- **Pure codecs, separate from IO.** `http`, `router`, `ws`, `sse`, and `http2`
+  never open a socket. The same parser serves TCP, TLS, and tests, and every
+  parser can be checked against a byte array.
+- **Safe by default.** Every request has a deadline, every body has a size cap,
+  every header has a count cap, and security headers ship on by default.
+- **One honest surface.** A documented feature is a real, tested feature. CI
+  compiles every README snippet, so the docs cannot drift from the API.
 
 ---
 
-## Packages
+## Feature highlights
 
-| Package | What it is | Depends on |
-|---|---|---|
-| `http/` | HTTP/1.x wire types and pure codecs: methods, statuses, headers, request-head parsing, body framing, chunked coding, HTTP-date, percent coding, query strings | stdlib only |
-| `router/` | Pattern compilation (`/users/{id}`, `/files/{path:*}`) and a precedence-aware route table | stdlib only |
-| `util/` | clock, crypto-strength random tokens, ASCII case folding, SHA-1, HMAC-SHA1, request-scoped extensions | stdlib only |
-| `web/` | the framework layer: `App`, `Route`, `Service`, middleware `Layer`s, extractors, guards, `HttpError`, `Response` | http, router, util |
-| `server/` | the async TCP/TLS accept loop and HTTP/1.x driver, with keep-alive, pipelining, and configured limits; also dispatches HTTP/2 when a connection is h2 | http, http2, web, server/tls |
-| `server/tls` | server-side TLS: a self-contained OpenSSL binding driven through memory BIOs | stdlib only + C stub |
-| `files/` | static file serving: ranges, ETags, `Last-Modified`, conditional requests, directory listings, traversal protection | http, web, util |
-| `ws/` | WebSocket: frame codec, handshake validation, message assembly, ping/pong, close, `permessage-deflate`, and `accept` to serve a connection | http, web, util, util/deflate |
-| `sse/` | Server-Sent Events framing and a streaming writer | http, web |
-| `middleware/` | access logging, CORS, gzip compression negotiation, signed-cookie sessions | http, web, util |
-| `observe/` | a metrics registry with Prometheus text rendering and a metrics middleware | web |
-| `db/` | SQL access: a `dlopen`-based SQLite driver with prepared statements, a portable `Value` model, and transactions. PostgreSQL, MySQL, and Redis are planned — see [docs/DATABASE.md](docs/DATABASE.md) | stdlib only + C stub |
-| `db/mysql/` | a MySQL/MariaDB client over `dlopen`'d `libmariadb`; text protocol, values always escaped | stdlib only + C stub |
-| `db/postgres/` | a PostgreSQL client speaking the wire protocol: MD5 and SCRAM-SHA-256 auth, simple query, SQLSTATE errors | stdlib only |
-| `http2/` | HTTP/2 over TLS and h2c: HPACK, framing, flow control | stdlib only |
-| `quic/` | HTTP/3 over QUIC: a libquiche binding plus a self-contained UDP socket | libquiche at run time |
-| `redis/` | a Redis client in pure MoonBit: RESP codec and typed commands over the async socket | stdlib only |
-| `storage/` | object storage: a local backend and an S3-compatible client (put/get/delete/list, multipart upload, presigned URLs) with its own SigV4 | util |
-| `template/` | HTML rendering that escapes by default | stdlib only |
-| `client/` | an HTTP client: URL parsing, connection pooling, redirects, cookies | stdlib only |
-| `cache/` | a cache trait with a bounded LRU and a Redis backend | redis |
-| `integrations/` | the seam between layers that must not import each other (currently `DbError` → `HttpError`) | db, web |
-
-Test-only support packages: `server/tls_tests`.
+| Area | What you get |
+|---|---|
+| **Routing** | Static, `{param}`, and `{path:*}` patterns with actix-web precedence; automatic `405` + `Allow`, `404`, and `OPTIONS` |
+| **Handlers** | One shape, `async (Request) -> Response raise`; extractors as methods (`param`, `param_typed`, `query`, `json`, `form`, `multipart`) |
+| **Responses** | `text`, `html`, `json`, `bytes`, `stream`, redirects, `204`, cookies; one `HttpError` type maps to the right status |
+| **Middleware** | Access logging (text or JSON), CORS, gzip, signed and server-side sessions, security headers, CSRF, bearer auth, metrics |
+| **Protocols** | HTTP/1.0, HTTP/1.1, HTTP/2 (ALPN + h2c), HTTP/3 over QUIC, WebSocket (with `permessage-deflate`), SSE |
+| **Static files** | Ranges, ETags, conditional requests, directory listings, MIME table, traversal protection |
+| **TLS** | Self-contained OpenSSL binding via memory BIOs, resolved with `dlopen` — no build-time dependency |
+| **Data** | SQLite, PostgreSQL (SCRAM-SHA-256), MySQL/MariaDB; Redis; a cache trait (LRU + Redis); SQL migrations; typed rows |
+| **Storage** | `Storage` trait with a local backend and an S3-compatible client (SigV4, multipart, presigned URLs) |
+| **Observability** | Prometheus metrics and OTLP/HTTP export; latency histograms |
+| **Security** | CSP/HSTS defaults, CSRF double-submit tokens, bearer auth, scrypt password hashing, constant-time compares |
+| **Client** | An HTTP client with pooling, redirects, and a cookie jar |
+| **Ops** | Graceful shutdown, per-route body limits, timeouts, `SO_REUSEPORT` workers, configuration from the environment |
 
 ---
 
 ## Quick start
 
+### Prerequisites
+
+- The MoonBit toolchain (stable). Check with `moon version`.
+- For the native target: a C toolchain, because the TLS, SQLite, MySQL, and QUIC
+  bindings compile small C stubs.
+
+### Run the examples from source
+
 ```bash
-# from the repository root
+git clone https://github.com/lztxwd6666/shanhai.git
+cd shanhai
+
 moon check --target native
 moon test  --target native
 moon run   examples/hello --target native
@@ -158,18 +128,27 @@ $ curl localhost:8080/users/7
 {"id":"7","greeting":"welcome"}
 ```
 
-For HTTPS:
+### Use it as a dependency
 
-```bash
-moon run examples/https --target native
-curl -k https://127.0.0.1:8443/health
+The module is declared as `shanhai/shanhai`. To depend on it from your own
+project, add it the same way you add any MoonBit module (see the
+[MoonBit package docs](https://docs.moonbitlang.com/)), then import the packages
+you need in your `moon.pkg`:
+
+```text
+import {
+  "shanhai/shanhai/web",
+  "shanhai/shanhai/server",
+}
 ```
 
 ---
 
-## Routing
+## A guided tour
 
-| pattern | matches | captures |
+### Routing
+
+| Pattern | Matches | Captures |
 |---|---|---|
 | `/` | only `/` | — |
 | `/users` | only `/users` | — |
@@ -177,80 +156,46 @@ curl -k https://127.0.0.1:8443/health
 | `/users/{id}` | one non-empty segment | `id` |
 | `/files/{path:*}` | everything after `/files/` | `path` |
 
-Precedence is actix-web's: **static patterns first**, then dynamic ones ordered
-by the length of their leading static prefix, then registration order. A
-catch-all therefore loses to everything else, and a static route is never
-shadowed by a wildcard registered earlier.
+Precedence is actix-web's: **static patterns first**, then dynamic patterns by
+the length of their leading static prefix, then registration order. A catch-all
+therefore loses to everything else, and a static route is never shadowed by a
+wildcard registered earlier.
 
 ```moonbit
 let app = @web.App::new()
 let app = app.get("/users/me", _ => @web.Response::text("me")) catch { _ => return }
 let app = app.get("/users/{id}", req => @web.Response::text(req.param("id").unwrap_or(""))) catch { _ => return }
-// GET /users/me -> "me" (static wins even though the dynamic route was registered later)
+// GET /users/me -> "me": the static route wins even though the dynamic one was registered later.
 ```
 
-A path that matches some route but not the request's method yields `405` with an
-`Allow` header listing the verbs that do match.
+A path that matches a route but not the method yields `405` with an `Allow`
+header. Registration returns a new `App` (immutable by default), so the examples
+use `let app = app.get(...)` chains.
 
-Registration returns a new `App` (immuability by default); the examples use
-`let app = app.get(...)` chains.
-
----
-
-## Handlers and extractors
+### Handlers and extractors
 
 A handler is `async (Request) -> Response raise`. The `raise` is part of the
-type, so the raising extractors below may be called directly: an error becomes
-the matching status through `Service::call_or_error`, which is the framework's
-single conversion point. Extraction is explicit:
+type, so raising extractors may be called directly — an error becomes the
+matching status through the framework's single conversion point.
 
 ```moonbit
-// Path parameter
-let id = req.param("id")                       // String?
-
-// Query string (percent-decoded, repeated keys preserved)
-let q = req.query()                            // @http.Query
-let page = q.get("page")                       // String?
-
-// JSON body, typed
+let id = req.param("id")                        // String?
+let id : Int64 = req.param_typed("id")          // parsed; a bad value is a 400
+let page = req.query_int("page")                // Int64?
+let q = req.query()                             // @http.Query, percent-decoded
 let payload : Map[String, @json.Json] = req.json()
-
-// Raw body
-let bytes = req.body()                         // Bytes
-
-// Header
-let auth = req.require_header("Authorization") // raises 400 if absent
-```
-
-The `Extractor` trait covers the generic cases:
-
-```moonbit
-let body : String = @web.extract(req)          // UTF-8 body
-let typed : @web.Json[MyType] = @web.extract(req)
+let bytes = req.body()                          // Bytes
+let auth = req.require_header("Authorization")  // raises 400 if absent
 ```
 
 Body decoders check the content type instead of assuming it:
 
 ```moonbit
-let form = req.form()             // application/x-www-form-urlencoded
-let parts = req.multipart()       // multipart/form-data
-for part in parts {
-  // part.name, part.filename, part.content_type, part.data
-  ignore(part)
-}
-// opt into a bigger upload budget
-let big = req.multipart(limits=@http.MultipartLimits::new(
-  parts=20, part_bytes=8 * 1024 * 1024, total_bytes=40L * 1024L * 1024L,
-))
-ignore(big)
+let form = req.form()        // application/x-www-form-urlencoded
+let parts = req.multipart()  // multipart/form-data; 413 over the limit, 415 on the wrong type
 ```
 
-Extraction failures are `HttpError`s, so a handler that raises one is answered
-with the right status automatically: invalid JSON or a malformed escape is
-`400`, a body over the limit is `413`, and a body whose content type does not
-match the decoder is `415`.
-
-### Responses
+### Responses and errors
 
 ```moonbit
 @web.Response::text("hi")
@@ -259,14 +204,12 @@ match the decoder is `415`.
 @web.Response::bytes(png)
 @web.Response::text("no").status(404).header("X-Reason", "missing")
 
-// common non-200 answers
 @web.Response::created("/users/7")       // 201 + Location
 @web.Response::no_content()              // 204
 @web.Response::redirect("/login")        // 302 + Location
-@web.Response::permanent_redirect("/x")  // 301 + Location
 ```
 
-Raising an error from a handler is usually shorter than building a response:
+Raising an error is often shorter than building a response:
 
 ```moonbit
 let app = app.get("/users/{id}", req => {
@@ -278,14 +221,12 @@ let app = app.get("/users/{id}", req => {
 }) catch { _ => return }
 ```
 
-`HttpError` variants map to 400/401/403/404/405/413/500, and the 500 detail is
-dropped before it reaches the client.
+`HttpError` maps to 400/401/403/404/405/413/500. The detail of a 500 is logged,
+never sent to the client.
 
----
+### Streaming
 
-### Streaming bodies
-
-A route that must not buffer (an upload, a proxy) declares it at registration:
+A route that must not buffer declares it at registration:
 
 ```moonbit
 let app = app.route(@http.Method::Post, "/upload", req => {
@@ -299,80 +240,37 @@ let app = app.route(@http.Method::Post, "/upload", req => {
 ```
 
 The driver decides before reading the body, so a streaming route never pays for
-a buffered copy. The cap belongs to the handler (`read_all(limit=...)`), which
-is also what lets it stream straight to a file or another socket.
+a buffered copy. `Response::stream` streams a response body; the SSE package is
+built on it.
 
-Streaming a *response* is `Response::stream`, which the SSE package builds on.
-
-### Introspection
-
-`App::routes()` returns every registered method, pattern, and guard count — what
-a startup log or a generated API document needs:
-
-```moonbit
-for route in app.routes() {
-  println(route.verb + " " + route.pattern)
-}
-```
-
-## Shared state
-
-MoonBit has no `Any` and no downcast, so there is no `App::data[T]()` that stores
-heterogeneous values. The pattern is **a route factory**: the dependency is a
-parameter, the app stays monomorphic, and a test supplies a fake with no
-registry.
-
-```moonbit
-pub(open) trait Deps {
-  fn db(self : Self) -> &@db.Conn
-}
-
-fn routes(deps : &Deps) -> @web.App {
-  let app = @web.App::new()
-  let app = app.get("/users/{id}", req => {
-    let id = req.param("id").unwrap_or("")
-    @web.Response::json({"id": id})   // use Deps::db(deps) here
-  }) catch { _ => return app }
-  app
-}
-
-async fn main {
-  let deps = ProdDeps::new()            // or FakeDeps in a test
-  @server.run(routes(deps), config=@server.Config::new(port=8080)) catch { _ => () }
-}
-```
-
-A handler is a closure, so it can also capture the same `&Deps` directly; the
-factory form is preferred because the dependency shows up in the function
-signature. See `web/deps_pattern_test.mbt` for the tested version.
-
-## Middleware
+### Middleware
 
 A middleware is a `Layer`: a name plus `async (Request, Service) -> Response`.
-`wrap` order is outermost-first, matching actix-web.
+Layers wrap outermost-first, matching actix-web.
 
 ```moonbit
 let app = app
+  .wrap(@middleware.security_headers())
   .wrap(@middleware.logger())
   .wrap(@middleware.cors(config=@middleware.CorsConfig::permissive()))
   .wrap(@middleware.compress())
-  .wrap(@middleware.session(config=session_config))
   .wrap(@observe.metrics(registry))
 ```
 
-The chain is evaluated outside-in: with the wraps above, a request passes
-logger → CORS → compression → session → metrics → handler, and the response
-unwinds in reverse.
-
-Built-in middleware:
+With these wraps a request passes security → logger → CORS → compression →
+metrics → handler; the response unwinds in reverse.
 
 | Middleware | Behavior |
 |---|---|
-| `logger` | one access-log line per request: method, path, status, elapsed ms, size, optional request id |
-| `cors` | preflight answering, `Access-Control-Allow-Origin`, credentials and `Vary` handling |
-| `compress` | `Accept-Encoding` negotiation (q-values honoured), gzip for bodies over a threshold, skips already-compressed media types |
-| `session` | signed session cookie: HMAC-SHA1 over the payload, `HttpOnly`, `SameSite`, `Secure` |
-| `metrics` | request counters by method and status class, in-flight gauge |
+| `security_headers` | CSP, HSTS, `nosniff`, `X-Frame-Options`, referrer and permissions policy; `plaintext()` drops HSTS |
+| `logger` | one access-log line per request; `LoggerConfig::json()` emits JSON |
+| `cors` | preflight answering, origin policy, credentials, `Vary` |
+| `compress` | `Accept-Encoding` negotiation (q-values), gzip over a threshold |
+| `session` | signed session cookie (HMAC-SHA1, constant-time verify) |
+| `session_store` | server-side sessions: an opaque id in the cookie, data in any `cache.Cache` |
+| `csrf` | double-submit token; safe methods exempt |
+| `bearer` | bearer-token auth; the identity lands in the request extensions |
+| `metrics` | counters, an in-flight gauge, and a latency histogram |
 
 Write your own by constructing a `Layer`:
 
@@ -383,32 +281,7 @@ let layer = @web.Layer::new("request-id", (req, next) => {
 })
 ```
 
----
-
-## Errors
-
-One framework error type:
-
-```moonbit
-pub suberror HttpError {
-  Status(code~ : Int32, message~ : String)
-  BadRequest(String)         // 400
-  Unauthorized(String)       // 401
-  Forbidden(String)          // 403
-  NotFound(String)           // 404
-  MethodNotAllowed(String)   // 405
-  PayloadTooLarge(limit~, got~) // 413
-  Internal(String)           // 500, detail is logged, never sent
-}
-```
-
-A handler may `raise` any of these; `Service::call_or_error` turns it into a
-response. Non-`HttpError` errors become `500` and their text is dropped — it is
-for the log, not the wire.
-
----
-
-## Static files
+### Static files
 
 ```moonbit
 let app = app.get("/static/{path:*}", @files.files(
@@ -417,50 +290,37 @@ let app = app.get("/static/{path:*}", @files.files(
 )) catch { _ => return }
 ```
 
-- Ranges (`Range: bytes=...`, single and multiple), `206 Partial Content`,
-  `416 Range Not Satisfiable`.
-- `ETag` from mtime+size and `Last-Modified`; `If-None-Match` and
-  `If-Modified-Since` yield `304`.
-- `If-Match` / `If-Unmodified-Since` semantics live in `files/conditional.mbt`.
-- Directory index files, optional listings, and a MIME table.
-- Traversal protection rejects `..` segments after percent-decoding, backslashes,
-  and NUL bytes.
+Ranges, `ETag`/`Last-Modified` conditionals, directory index files, a MIME
+table, and traversal protection are included. `..` segments are rejected after
+percent-decoding, along with backslashes and NUL bytes.
 
----
-
-## WebSockets
+### WebSockets
 
 ```moonbit
-let app = app.get("/ws", (req) => {
-  let key = @ws.validate(req) catch { _ => return @web.Response::text("bad upgrade").status(400) }
-  @ws.upgrade_response(req, key)
+let app = app.get("/ws", req => {
+  let key = @ws.validate(req) catch {
+    _ => return @web.Response::text("not a websocket upgrade").status(400)
+  }
+  let deflate = @ws.negotiate(req)
+  @ws.accept(req, key, deflate?, async fn(conn) {
+    while conn.recv() is Some(message) {
+      conn.send_text(@utf8.decode_lossy(message.payload))
+    }
+  })
 }) catch { _ => return }
 ```
 
-The frame codec (`@ws.encode` / `@ws.decode`) is independent of the server so it
-can be driven over any byte stream. `@ws.Conn` adds message assembly:
-fragmentation, ping→pong, and close semantics.
+`accept` builds the `101` response, negotiates `permessage-deflate` when the
+client offers it, and runs your loop over the upgraded connection.
 
-The handshake is validated against RFC 6455: method, `Upgrade`, `Connection`,
-version 13, and a 16-byte key. The accept key is `base64(SHA1(key + GUID))`.
-
----
-
-## Server-Sent Events
+### Server-Sent Events
 
 ```moonbit
 let event = @sse.Event::new(data="{\"tick\":1}", kind="tick", id="1")
 event.encode()   // "id: 1\nevent: tick\ndata: {\"tick\":1}\n\n"
-@sse.Event::ping(comment="keep-alive").encode()   // ": keep-alive\n\n"
 ```
 
-`sse` owns the framing; sending each event as its own chunk is the server's job,
-because a client dispatches an event when it reads the blank line. `Stream`
-writes events through a `BodySink`, which the server supplies.
-
----
-
-## Sessions and cookies
+### Sessions, security, and auth
 
 ```moonbit
 let secret = @util.crypto_random(32).unwrap_or(@utf8.encode("dev-only"))
@@ -468,41 +328,99 @@ let config = @middleware.SessionConfig::new(secret=secret)
 app.wrap(@middleware.session(config=config))
 ```
 
-The session cookie is **signed, not encrypted**: the payload is visible to the
-client. Store only an identifier or non-sensitive state. The signature is
-HMAC-SHA1 and is compared in constant time.
+The signed cookie is **signed, not encrypted**: the payload is visible, so store
+only an identifier or non-sensitive state. For larger or revocable sessions, use
+`session_store` over an LRU or Redis cache, and put `security_headers`,
+`csrf`, and `bearer` in the stack as well.
 
-Read in a handler with `req.extensions().get("session")`; write with
-`req.extensions().set("session-new", value)` and the middleware re-issues the
-cookie.
+Password hashing lives in `util`:
 
----
+```moonbit
+let stored = @util.hash_password("correct horse battery staple")
+let ok = @util.verify_password("correct horse battery staple", stored)
+```
 
-## TLS / HTTPS
-
-`server/tls` is Shanhai's own OpenSSL binding. It uses memory BIOs and explicit
-pumping, so TLS never blocks and is driven by the async loop.
+### TLS, HTTP/2, and HTTP/3
 
 ```moonbit
 @server.run_tls(app, "cert.pem", "key.pem", config=@server.Config::new(port=8443))
 ```
 
-Design notes:
+- **No build-time OpenSSL.** `libssl` is resolved with `dlopen` at first use.
+- **One port, many protocols.** With `http2` on (the default), ALPN serves
+  HTTP/2 over TLS, and the plaintext listener sniffs the HTTP/2 preface for h2c.
+- **HTTP/3 is opt-in.** `@server.run_h3` binds `libquiche` at run time
+  (`SHANHAI_QUICHE_LIB` or the system loader). A host without it still serves
+  HTTP/1.x and HTTP/2.
 
-- **No build-time OpenSSL.** `libssl` is resolved with `dlopen` at first use; no
-  OpenSSL headers, no `-lssl` at link time.
-- **Memory BIOs.** The record layer reads and writes in-memory buffers. That
-  makes the handshake testable against byte arrays and lets the server decide
-  when to read and write the socket.
-- **One context per server, one connection per client.** The context loads the
-  PEM chain and key and checks they match before serving.
+### Data: SQL, Redis, and cache
 
-Verified end-to-end against `curl`: TLS 1.3 handshake, HTTP/1.1 over TLS,
-keep-alive, and JSON endpoints.
+```moonbit
+let conn = @db.Conn::memory()
+defer conn.close()
+conn.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+let insert = conn.prepare("INSERT INTO users (name) VALUES (?)")
+defer insert.finalize()
+insert.execute([@db.Text("ada")])
+```
+
+SQLite, PostgreSQL, and MySQL/MariaDB share one portable `Value` model. Values
+are always bound, never interpolated, in every driver. Redis, a cache trait
+(`Lru` and `RedisCache`), typed row decoding, and versioned SQL migrations round
+out the data layer.
+
+```moonbit
+let conn = @redis.Conn::connect(host="127.0.0.1", port=6379) catch { _ => return }
+@redis.set(conn, "greeting", "hello", ex=60L)
+```
+
+### Object storage
+
+```moonbit
+let store = @storage.Local::new(root="/var/lib/app/uploads")
+@storage.Storage::put(store, "avatars/7.png", png)
+```
+
+Swap in `@storage.S3` for MinIO, R2, B2, or S3 with the same `&Storage`
+interface — no handler changes. The client implements SigV4, multipart upload,
+and presigned URLs.
+
+### Observability
+
+```moonbit
+let registry = @observe.Registry::new()
+app.wrap(@observe.metrics(registry))
+
+// Prometheus text
+app.get("/metrics", _ => @web.Response::text(registry.render_prometheus())) catch { _ => return }
+// Or push OTLP/HTTP JSON to a collector
+@observe.export_metrics(registry, config=@observe.ExporterConfig::new(
+  endpoint="http://127.0.0.1:4318/v1/metrics",
+))
+```
+
+The access logger emits one line per request:
+
+```
+GET /users/42 200 3ms 31B id=6f0a...
+```
+
+### HTTP client
+
+```moonbit
+let client = @client.Client::new()
+defer client.close()
+let response = client.send(@client.Request::new(verb="GET", url="https://example.com/"))
+println(response.status)
+println(response.text())
+```
+
+Connection pooling, redirect following with RFC 9110 method rewriting, and a
+per-host cookie jar are built in.
 
 ---
 
-## Deployment
+## Configuration and deployment
 
 Configuration comes from the environment, and the defaults are the safe ones:
 
@@ -521,27 +439,11 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 
 **Workers.** MoonBit's async runtime is single-threaded and cooperative, so one
 process uses one core. `SHANHAI_REUSE_PORT=1` lets N processes bind the same
-port and the kernel distributes connections — no shared state, no lock. Run one
+port, and the kernel distributes connections — no shared state, no lock. Run one
 process per core.
 
-## Observability
-
-```moonbit
-let registry = @observe.Registry::new()
-app.wrap(@observe.metrics(registry))
-
-// expose
-app.get("/metrics", _ => @web.Response::text(registry.render_prometheus()))
-```
-
-Counters are `UInt64`, gauges are `Int64`, labels are emitted verbatim, and the
-renderer produces Prometheus text exposition format 0.0.4.
-
-The access logger emits one line per request:
-
-```
-GET /users/42 200 3ms 31B id=6f0a...
-```
+In code, `Config::from_env(base~)` reads the same variables, raising a clear
+`StartError` for a malformed value.
 
 ---
 
@@ -555,43 +457,99 @@ Every parser takes an explicit limit; defaults live in one place per package.
 | Header fields | 100 | `http.default_limits.fields` |
 | Header line | 8 KiB | `http.default_limits.line` |
 | Buffered body | 2 MiB | `server.default_body_limit` |
-| WebSocket payload | 64 KiB | `ws.default_limits.max_payload` |
-| WebSocket control frames | 125 bytes | RFC 6455 |
+| Head / body / idle timeouts | 10 s / 30 s / 15 s | `server.Config` |
+| WebSocket payload | 64 KiB | `ws.frame.default_limits` |
 | Max connections | 1024 | `server.Config` |
 | Gzip threshold | 512 bytes | `middleware.CompressConfig` |
 
 A body larger than its limit is `413` before it is buffered. The same cap
 applies to a chunked body and to a streamed payload, and a route can lower (or
 raise) it with `body_limit=` at registration; a declared length over the cap is
-refused before `100 Continue`. A head that never completes is `431`. A message
-framed with both `Content-Length` and `Transfer-Encoding` is rejected — that
-ambiguity is request smuggling.
+refused before `100 Continue`. A head that never completes is `431` (or `408`
+under the deadline). A message framed with both `Content-Length` and
+`Transfer-Encoding` is rejected — that ambiguity is request smuggling.
 
 ---
 
-## Testing
+## Protocol support
 
-```bash
-moon test --target native            # 186 tests
-moon test --target native --release
-moon check --target native --deny-warn
-moon check --target wasm-gc --deny-warn
-moon fmt --check
+| Version | State |
+|---|---|
+| HTTP/1.0 | Supported: keep-alive off by default, close-delimited bodies, no chunked framing |
+| HTTP/1.1 | Supported: chunked, keep-alive, pipelining, `Expect: 100-continue` |
+| HTTP/2 | Supported over TLS (ALPN `h2`) and cleartext (h2c); HPACK, flow control, `SETTINGS`/`GOAWAY`/`RST_STREAM` |
+| HTTP/3 (QUIC) | Supported over QUIC via `libquiche`; verified end to end with `aioquic` |
+| WebSocket | RFC 6455, including `permessage-deflate` (RFC 7692) |
+
+A version is only marked supported when it has a test against a real client.
+HTTP/2 is checked with `curl --http2` and Python's `hyper-h2`; HTTP/3 with
+`aioquic`; HTTP/1.x with `curl` and the scripted-transport driver tests.
+
+---
+
+## Architecture
+
+```
+             ┌──────────────────────────────────────────────┐
+             │                  server/                     │
+             │  TCP/TLS accept loop · HTTP/1.x, 2, 3 driver  │
+             └───────────────┬──────────────────────────────┘
+                             │  Connection (byte buffer)
+             ┌───────────────▼──────────────────────────────┐
+             │                   http/                      │
+             │  method · status · headers · parse · body ·  │
+             │  date · encode · URI                         │
+             └───────────────┬──────────────────────────────┘
+                             │  Request / Response
+             ┌───────────────▼──────────────────────────────┐
+             │                    web/                      │
+             │  App · Route · Service · Layer · Extract ·   │
+             │  Guard · HttpError · Response                │
+             └───────┬──────────────────────────────┬───────┘
+                     │                              │
+        ┌────────────▼───────────┐      ┌───────────▼───────────┐
+        │ router · files · ws ·  │      │ middleware · observe ·│
+        │ sse · http2 · quic     │      │ util · cache          │
+        └────────────────────────┘      └───────────────────────┘
 ```
 
-Testing strategy:
+Layering is one-directional: `http` knows nothing of `web`; `web` knows nothing
+of `server`; only `server` opens sockets. A package import that points up the
+ladder is a review blocker. Pure packages (`http`, `router`, `http2`, `util`,
+and the `files`/`ws`/`sse` codecs) compile to `wasm-gc`; the server is
+native-only.
 
-- **Byte-exact codec tests.** Parsers assert on serialized bytes, not just on
-  parsed structs, so a change in whitespace or ordering is caught.
-- **Truncation and chunking.** Every parser is fed input split at awkward
-  boundaries; `Incomplete` must be reported, never a wrong answer.
-- **Scripted transports.** `server/driver_test.mbt` drives the real connection
-  loop over an in-memory byte queue, covering keep-alive, pipelining, chunked
-  bodies, and 400 handling without a socket.
-- **Temporary-directory tests.** Static files are exercised against a real
-  filesystem: ranges, 304s, traversal rejection, listings.
-- **TLS.** `server/tls_tests` loads a real certificate, rejects bad credentials,
-  and confirms the handshake waits for client bytes.
+---
+
+## Packages
+
+| Package | What it is | Depends on |
+|---|---|---|
+| `http/` | HTTP/1.x wire types and pure codecs: methods, statuses, headers, head parsing, body framing, chunked coding, HTTP-date, cookies, forms, multipart, percent coding, query strings | stdlib only |
+| `http2/` | HTTP/2 wire protocol: HPACK (static + dynamic + Huffman), framing, flow control, stream state | stdlib only |
+| `router/` | Pattern compilation (`/users/{id}`, `/files/{path:*}`) and a precedence-aware route table | stdlib only |
+| `util/` | clock, random tokens, SHA-1/256, HMAC, PBKDF2, scrypt, password hashing, deflate, request-scoped extensions | stdlib only |
+| `web/` | the framework layer: `App`, `Route`, `Service`, `Layer`, extractors, guards, `HttpError`, `Response` | http, router, util |
+| `server/` | the async TCP/TLS accept loop and HTTP drivers (1.x, 2, 3), with keep-alive, pipelining, and limits | http, http2, quic, web, server/tls |
+| `server/tls` | server-side TLS: a self-contained OpenSSL binding driven by memory BIOs | stdlib + C stub |
+| `files/` | static file serving: ranges, ETags, conditionals, listings, traversal protection | http, web, util |
+| `ws/` | WebSocket: frame codec, handshake, message assembly, ping/pong, close, `permessage-deflate` | http, web, util |
+| `sse/` | Server-Sent Events framing and a streaming writer | http, web |
+| `middleware/` | logging, CORS, gzip, sessions, session store, security headers, CSRF, bearer auth | http, web, util, cache |
+| `observe/` | metrics registry with Prometheus text, OTLP export, and a metrics middleware | web |
+| `db/` | SQL: `dlopen` SQLite driver, portable `Value`, transactions, pool, typed rows, migrations | stdlib + C stub |
+| `db/postgres/` | PostgreSQL wire protocol: MD5 and SCRAM-SHA-256 auth, simple query, SQLSTATE errors | stdlib |
+| `db/mysql/` | MySQL/MariaDB over `dlopen`'d `libmariadb`; text protocol, values always escaped | stdlib + C stub |
+| `redis/` | Redis client in pure MoonBit: RESP codec, typed commands, a pool | stdlib |
+| `cache/` | a cache trait with a bounded LRU and a Redis backend, plus `get_or_load` | redis |
+| `storage/` | object storage: a local backend and an S3 client with SigV4, multipart, presigned URLs | util |
+| `template/` | HTML rendering that escapes by default | stdlib only |
+| `client/` | an HTTP client with pooling, redirects, and cookies | stdlib |
+| `quic/` | HTTP/3 over QUIC: a `libquiche` binding plus a self-contained UDP socket | libquiche at run time |
+| `integrations/` | the seam between layers that must not import each other | db, web |
+
+Each package has a `README.mbt.md` that `moon doc` renders — the first place to
+look for that package's public surface.
 
 ---
 
@@ -599,81 +557,111 @@ Testing strategy:
 
 | Example | Shows |
 |---|---|
-| `examples/hello` | two routes, a path parameter, JSON, plaintext serving |
-| `examples/https` | the same service over TLS with a PEM certificate and key |
+| `examples/hello` | a text route, a JSON route with a path parameter |
+| `examples/https` | the same service over TLS with a PEM certificate |
 | `examples/middleware` | logging, CORS, compression, sessions, metrics |
+| `examples/websocket` | an echo server with `permessage-deflate` |
+| `examples/h2` | cleartext HTTP/2 and multiplexing |
+| `examples/h3` | HTTP/3 over QUIC |
+| `examples/storage` | object storage behind a `&Storage` dependency |
 
 Run one with `moon run examples/<name> --target native`.
 
 ---
 
-## Project conventions
+## Testing and quality gates
 
-Fixed at project start; see [CONVENTIONS.md](CONVENTIONS.md).
+```bash
+moon test   --target native            # 448 tests
+moon test   --target native --release
+moon check  --target native --deny-warn
+moon check  --target wasm-gc --deny-warn
+moon fmt --check
+```
 
-- One package = one concern, directory-named, targeting 1,200 implementation
-  lines with a 3,000-line cap.
-- Layering is one-directional; upward imports are review blockers.
-- **Third-party MoonBit packages are forbidden.** Only `moonbitlang/core` and
-  the toolchain runtime may be used.
-- `moon fmt` before every commit; `moon fmt --check` in CI.
-- Doc comments on every `pub` definition.
-- No `panic()` on peer input; typed errors only.
-- 80% line coverage per package is the target; wire codecs are tested
-  byte-exactly.
+CI enforces more than unit tests:
+
+- **Documentation gate.** Every compiling code block in the README and `docs/`
+  is mirrored in `examples/doc_snippets`, so a doc that stops matching the API
+  fails the build.
+- **Byte-exact codec tests.** Parsers assert on serialized bytes, and every
+  parser is fed input split at awkward boundaries (`Incomplete`, never a wrong
+  answer).
+- **Scripted transports.** The real connection loop is driven over an in-memory
+  byte queue, covering keep-alive, pipelining, chunked bodies, and `400`s.
+- **Interop jobs.** HTTP/2 with `curl` and `hyper-h2`, HTTP/3 with `aioquic`,
+  WebSocket with the Python `websockets` library.
+- **DoS resistance.** A smoke harness opens trickling heads, stalled bodies, and
+  idle connections, then asserts a healthy request still gets `200 OK`.
+
+---
+
+## Coming from actix-web
+
+| actix-web | Shanhai |
+|---|---|
+| `#[get("/")]` | `app.get("/", handler)` (no macros; MoonBit has none) |
+| `Handler<Args>` + `web::Path<T>` | one handler shape; `req.param` / `param_typed` |
+| `web::Json<T>` | `let v : T = req.json()` |
+| `App::data::<T>()` | a route factory over a `&Deps` parameter |
+| `wrap(mw)` | `wrap(layer)`, outermost-first |
+| `awc` | `shanhai/client` |
+
+Read [docs/EXTRACTORS.md](docs/EXTRACTORS.md) for why the handler model differs,
+and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the layer graph and request
+lifecycle.
+
+---
+
+## Contributing
+
+Read [CONVENTIONS.md](CONVENTIONS.md) first — it is short and it is enforced.
+The one rule that surprises people: **no third-party MoonBit packages.** If the
+standard library is missing something, build it here and propose upstreaming it
+separately.
+
+Before opening a pull request:
+
+```bash
+moon fmt --check
+moon check --target native --deny-warn
+moon test  --target native
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow, and
+[SECURITY.md](SECURITY.md) for the security policy.
 
 ---
 
 ## Roadmap
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased plan. HTTP/1.0 through
-HTTP/3 are implemented: HTTP/1.0/1.1, HTTP/2 over TLS (ALPN) and h2c, and
-HTTP/3 over QUIC via libquiche. OpenAPI is not planned as a macro.
+Version 1.0 ships HTTP/1.0 through HTTP/3, WebSocket compression, an HTTP client,
+SQLite/PostgreSQL/MySQL, Redis, cache, migrations, S3 storage, OpenTelemetry,
+and password hashing. See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased plan
+and the deliberately deferred items (proc-macro routing, a generic
+`Handler<Args>`, actor integration, OpenAPI generation).
+
 Companion documents:
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — layer graph, request lifecycle,
-  key types, and why each decision was made.
-- [docs/PROTOCOL.md](docs/PROTOCOL.md) — the exact HTTP/1.1, WebSocket, and TLS
-  behavior Shanhai implements.
-- [docs/EXTRACTORS.md](docs/EXTRACTORS.md) — how extraction works without
-  actix-web's `Handler<Args>`, and why.
-- [docs/DATABASE.md](docs/DATABASE.md) — the data-access design: driver shape,
-  PostgreSQL wire protocol, MariaDB binding, Redis RESP, cache, migrations.
-- [docs/REVIEW-2026-12.md](docs/REVIEW-2026-12.md) — the external architecture
-  review and exactly what was fixed, deferred, or rejected.
-- [CONVENTIONS.md](CONVENTIONS.md) — the engineering rules fixed at project
-  start.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — layer graph, request lifecycle, key types.
+- [docs/PROTOCOL.md](docs/PROTOCOL.md) — exact HTTP, WebSocket, and TLS behavior.
+- [docs/EXTRACTORS.md](docs/EXTRACTORS.md) — extraction without `Handler<Args>`.
+- [docs/DATABASE.md](docs/DATABASE.md) — driver shape, pools, cache, migrations.
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — measured throughput and budgets.
+- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — versioning and platform support.
 
 ### Editor and agent support
 
 The repository ships three skills under `skills/` and a Claude Code plugin
-manifest (`.claude-plugin/plugin.json`):
+manifest:
 
 | Skill | Use it when |
 |---|---|
 | `shanhai-web-framework` | building a service: routes, middleware, TLS, static files |
-| `shanhai-router` | a route does not match, or precedence questions |
+| `shanhai-router` | a route does not match, or a precedence question |
 | `shanhai-testing` | writing or fixing tests for Shanhai |
 
-Each package also has a `README.mbt.md`, which `moon doc` renders and which is
-the first place to look for that package's public surface.
-
-## Project health
-
-| Concern | Where |
-|---|---|
-| Engineering rules | [CONVENTIONS.md](CONVENTIONS.md) |
-| How to contribute | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| Security policy and threat notes | [SECURITY.md](SECURITY.md) |
-| Versioning and platform support | [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) |
-| Measured throughput, with baselines | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
-| What is planned, and in what order | [docs/ROADMAP.md](docs/ROADMAP.md) |
-
-Reproduce the benchmark numbers with:
-
-```bash
-sh scripts/benchmark.sh
-```
+---
 
 ## License
 

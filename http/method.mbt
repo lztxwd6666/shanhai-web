@@ -32,6 +32,87 @@ pub fn Method::text(self : Method) -> String {
 }
 
 ///|
+/// Parse a method token directly from request-line bytes.
+///
+/// The nine registered methods are matched by length and bytes; anything else
+/// is validated as a token and preserved as `Extension`. Unlike routing through
+/// `StringView`, this avoids materializing a `String` for the common methods.
+pub fn Method::parse_bytes(token : BytesView) -> Method? {
+  match token.length() {
+    3 =>
+      if token[0] == b'G' && token[1] == b'E' && token[2] == b'T' {
+        Some(Get)
+      } else if token[0] == b'P' && token[1] == b'U' && token[2] == b'T' {
+        Some(Put)
+      } else {
+        None
+      }
+    4 =>
+      if token[0] == b'P' &&
+        token[1] == b'O' &&
+        token[2] == b'S' &&
+        token[3] == b'T' {
+        Some(Post)
+      } else if token[0] == b'H' &&
+        token[1] == b'E' &&
+        token[2] == b'A' &&
+        token[3] == b'D' {
+        Some(Head)
+      } else {
+        None
+      }
+    5 =>
+      if token[0] == b'T' &&
+        token[1] == b'R' &&
+        token[2] == b'A' &&
+        token[3] == b'C' &&
+        token[4] == b'E' {
+        Some(Trace)
+      } else if token[0] == b'P' &&
+        token[1] == b'A' &&
+        token[2] == b'T' &&
+        token[3] == b'C' &&
+        token[4] == b'H' {
+        Some(Patch)
+      } else {
+        None
+      }
+    6 =>
+      if token[0] == b'D' &&
+        token[1] == b'E' &&
+        token[2] == b'L' &&
+        token[3] == b'E' &&
+        token[4] == b'T' &&
+        token[5] == b'E' {
+        Some(Delete)
+      } else {
+        None
+      }
+    7 =>
+      if token[0] == b'O' &&
+        token[1] == b'P' &&
+        token[2] == b'T' &&
+        token[3] == b'I' &&
+        token[4] == b'O' &&
+        token[5] == b'N' &&
+        token[6] == b'S' {
+        Some(Options)
+      } else if token[0] == b'C' &&
+        token[1] == b'O' &&
+        token[2] == b'N' &&
+        token[3] == b'N' &&
+        token[4] == b'E' &&
+        token[5] == b'C' &&
+        token[6] == b'T' {
+        Some(Connect)
+      } else {
+        None
+      }
+    _ => None
+  }
+}
+
+///|
 /// Parse a method token. Returns `None` when the bytes are not a valid token.
 pub fn Method::parse(token : StringView) -> Method? {
   match token {

@@ -321,8 +321,10 @@ async fn dispatch_h3(
   let response = app.handle(request)
   let status = response.inner().status().code
   let headers : Array[(String, String)] = [(":status", status.to_string())]
-  for f in response.inner().headers().fields {
-    let (name, value) = f
+  response
+  .inner()
+  .headers()
+  .each(fn(name, value) {
     let lower = @util.to_lower(name)
     match lower {
       "connection"
@@ -332,7 +334,7 @@ async fn dispatch_h3(
       | "upgrade" => ()
       _ => headers.push((lower, value))
     }
-  }
+  })
   for cookie in response.cookies() {
     headers.push(("set-cookie", cookie))
   }

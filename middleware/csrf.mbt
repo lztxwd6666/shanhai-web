@@ -63,7 +63,7 @@ pub fn csrf(config~ : CsrfConfig = CsrfConfig::default()) -> @web.Layer {
       }
       let ok = match (current, presented) {
         (Some(expected), Some(given)) =>
-          bytes_equal_constant_time(@utf8.encode(expected), @utf8.encode(given))
+          @util.constant_time_eq(@utf8.encode(expected), @utf8.encode(given))
         _ => false
       }
       if !ok {
@@ -95,18 +95,6 @@ pub fn csrf(config~ : CsrfConfig = CsrfConfig::default()) -> @web.Layer {
         }
     }
   })
-}
-
-///|
-fn bytes_equal_constant_time(a : BytesView, b : BytesView) -> Bool {
-  if a.length() != b.length() {
-    return false
-  }
-  let mut diff = 0
-  for i in 0..<a.length() {
-    diff = diff | (a[i].to_int() ^ b[i].to_int())
-  }
-  diff == 0
 }
 
 ///|

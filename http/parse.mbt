@@ -44,7 +44,26 @@ pub(all) enum Parsed {
 /// machine over a reader: it lets a server feed arbitrary chunks, and it makes
 /// every error path testable with a fixed byte array.
 pub fn parse_head(buf : BytesView, limits~ : Limits) -> Parsed raise ParseError {
-  let head_end = find_head_end(buf)
+  parse_head_from(buf, 0, limits~)
+}
+
+///|
+/// Like `parse_head`, but tells the search where to from_offset.
+///
+/// `from_offset` is the byte offset in `buf` from which the caller has not yet
+/// looked for the terminator. A server that reads a head across several
+/// packets uses this so each refill scans only the new bytes plus a three-byte
+/// overlap; the parse result is identical to `parse_head(buf)`.
+pub fn parse_head_from(
+  buf : BytesView,
+  from_offset : Int32,
+  limits~ : Limits,
+) -> Parsed raise ParseError {
+  let start = if from_offset > 3 { from_offset - 3 } else { 0 }
+  let head_end = match find_head_end(buf[start:]) {
+    Some(end) => Some(end + start)
+    None => None
+  }
   guard head_end is Some(head_len) else {
     guard buf.length() <= limits.head else {
       raise TooLarge("request head exceeds \{limits.head} bytes")
@@ -66,31 +85,24 @@ pub fn parse_head(buf : BytesView, limits~ : Limits) -> Parsed raise ParseError 
 
 ///|
 /// The index just past the terminating CRLFCRLF, or `None` when not yet present.
+///
+/// Uses the SIMD-accelerated substring search: the hand-rolled byte loop was
+/// the single most expensive thing in head parsing, rescanning the whole buffer
+/// on every refill.
 fn find_head_end(buf : BytesView) -> Int32? {
-  let mut i = 0
-  while i + 3 < buf.length() {
-    if buf[i] == b'\r' &&
-      buf[i + 1] == b'\n' &&
-      buf[i + 2] == b'\r' &&
-      buf[i + 3] == b'\n' {
-      return Some(i + 4)
-    }
-    i = i + 1
+  match buf.find(b"\r\n\r\n") {
+    Some(i) => Some(i + 4)
+    None => None
   }
-  None
 }
 
 ///|
 /// Split one CRLF-terminated line from the front of `buf`.
 fn split_line(buf : BytesView) -> (BytesView, BytesView) {
-  let mut i = 0
-  while i + 1 < buf.length() {
-    if buf[i] == b'\r' && buf[i + 1] == b'\n' {
-      return (buf[:i], buf[i + 2:])
-    }
-    i = i + 1
+  match buf.find(b"\r\n") {
+    Some(i) => (buf[:i], buf[i + 2:])
+    None => (buf, buf[buf.length():])
   }
-  (buf, buf[buf.length():])
 }
 
 ///|
@@ -120,13 +132,20 @@ fn parse_request_line(
   guard_ascii(version_bytes, "version")
   guard_ascii(meth_bytes, "method")
   guard_ascii(target_bytes, "target")
-  let version = match Version::parse(ascii_of(version_bytes)) {
+  // Fast paths over the raw bytes: no `String` is allocated for the version or
+  // a registered method. Unknown method tokens fall back to the generic parser,
+  // which preserves them as `Extension`.
+  let version = match Version::parse_bytes(version_bytes) {
     Some(v) => v
     None => raise UnsupportedVersion(ascii_of(version_bytes))
   }
-  let verb = match Method::parse(ascii_of(meth_bytes)) {
+  let verb = match Method::parse_bytes(meth_bytes) {
     Some(m) => m
-    None => raise Malformed("bad method")
+    None =>
+      match Method::parse(ascii_of(meth_bytes)) {
+        Some(m) => m
+        None => raise Malformed("bad method")
+      }
   }
   (verb, ascii_of(target_bytes), version)
 }
@@ -159,6 +178,9 @@ fn parse_fields(rest : BytesView, limits~ : Limits) -> Headers raise ParseError 
 ///|
 /// Decode bytes that have already been proven to be ASCII.
 fn ascii_of(bytes : BytesView) -> String {
+  // `decode_lossy` is the only conversion that is correct on every backend;
+  // the unchecked byte→string constructor interprets bytes differently across
+  // targets and silently corrupts request lines when used here.
   @utf8.decode_lossy(bytes)
 }
 
@@ -181,7 +203,10 @@ fn add_field(headers : Headers, line : BytesView) -> Unit raise ParseError {
   guard colon > 0 else { raise Malformed("empty header name") }
   let name_bytes = line[:colon]
   guard_ascii(name_bytes, "header name")
-  if !valid_field_name(ascii_of(name_bytes)) {
+  // Build the name once and reuse it for validation and storage. The old code
+  // decoded it twice; header parsing runs for every field of every request.
+  let name = ascii_of(name_bytes)
+  if !valid_field_name(name) {
     raise Malformed("invalid header name")
   }
   let value_start = colon + 1
@@ -192,7 +217,7 @@ fn add_field(headers : Headers, line : BytesView) -> Unit raise ParseError {
   if !valid_field_value(value) {
     raise Malformed("invalid header value")
   }
-  headers.add(ascii_of(name_bytes), value.to_owned())
+  headers.add(name, value.to_owned())
 }
 
 ///|

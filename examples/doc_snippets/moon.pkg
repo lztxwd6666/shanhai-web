@@ -16,4 +16,9 @@ import {
   "shanhai/shanhai/ws",
   "shanhai/shanhai/sse",
   "shanhai/shanhai/observe",
+  "shanhai/shanhai/storage",
+  "shanhai/shanhai/redis",
+  "shanhai/shanhai/client",
+  "shanhai/shanhai/util",
+  "moonbitlang/core/encoding/utf8",
 }

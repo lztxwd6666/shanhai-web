@@ -1,13 +1,21 @@
 ///|
 /// A route table that resolves a path to the best matching pattern.
 ///
-/// Matching precedence follows actix-web: routes are tested in registration
-/// order, and the first pattern whose segments match wins. Static segments cost
-/// nothing to compare; dynamic and catch-all patterns are only attempted after
-/// static ones fail, because a static pattern can never match where a
-/// conflicting static pattern already failed.
+/// Matching precedence follows actix-web: static-only patterns are tried first
+/// because a static pattern can never match where another static pattern
+/// already failed, then dynamic patterns ranked by longest static prefix and
+/// finally registration order.
+///
+/// The static/dynamic split and the dynamic ranking are computed when a route
+/// is added, not when a request is resolved. The old implementation rebuilt
+/// both on every lookup: it scanned the whole table twice, allocated a
+/// candidate array, copied it, and insertion-sorted it per request.
 pub struct Table[V] {
   entries : Array[Entry[V]]
+  /// Entries with only static segments, in registration order.
+  static_entries : Array[Entry[V]]
+  /// Entries with at least one dynamic segment, pre-ranked.
+  mut dynamic_entries : Array[Entry[V]]
 }
 
 ///|
@@ -21,13 +29,20 @@ pub struct Entry[V] {
 
 ///|
 pub fn[V] Table::new() -> Table[V] {
-  { entries: [], }
+  { entries: [], static_entries: [], dynamic_entries: [], }
 }
 
 ///|
 /// Register a pattern. Registration order is the tie-breaker.
 pub fn[V] Table::add(self : Table[V], pattern : Pattern, value : V) -> Unit {
-  self.entries.push({ pattern, value, order: self.entries.length(), })
+  let entry = { pattern, value, order: self.entries.length(), }
+  self.entries.push(entry)
+  if pattern.is_dynamic() {
+    self.dynamic_entries.push(entry)
+    self.dynamic_entries = rank(self.dynamic_entries)
+  } else {
+    self.static_entries.push(entry)
+  }
 }
 
 ///|
@@ -37,24 +52,13 @@ pub fn[V] Table::resolve(
   path : StringView,
   decode~ : (String) -> String? = s => Some(s),
 ) -> (V, Array[(String, String)])? {
-  // First pass: static-only patterns, in registration order.
-  for entry in self.entries {
-    if !has_dynamic(entry.pattern) {
-      match entry.pattern.match_path(path, decode~) {
-        Some(params) => return Some((entry.value, params))
-        None => ()
-      }
+  for entry in self.static_entries {
+    match entry.pattern.match_path(path, decode~) {
+      Some(params) => return Some((entry.value, params))
+      None => ()
     }
   }
-  // Second pass: dynamic patterns, ranked by longest static prefix, then order.
-  let candidates = []
-  for entry in self.entries {
-    if has_dynamic(entry.pattern) {
-      candidates.push(entry)
-    }
-  }
-  let ranked = rank(candidates)
-  for entry in ranked {
+  for entry in self.dynamic_entries {
     match entry.pattern.match_path(path, decode~) {
       Some(params) => return Some((entry.value, params))
       None => ()
@@ -65,6 +69,8 @@ pub fn[V] Table::resolve(
 
 ///|
 /// Order candidates: more leading static segments first, then registration order.
+///
+/// Called only from `add`, so its cost is paid once per registration.
 fn[V] rank(candidates : Array[Entry[V]]) -> Array[Entry[V]] {
   let items = candidates.copy()
   let n = items.length()
@@ -76,8 +82,8 @@ fn[V] rank(candidates : Array[Entry[V]]) -> Array[Entry[V]] {
     let mut j = i
     while j > 0 {
       let prev = items[j - 1]
-      let sa = static_prefix_len(prev.pattern)
-      let sb = static_prefix_len(cur.pattern)
+      let sa = prev.pattern.static_prefix_len()
+      let sb = cur.pattern.static_prefix_len()
       let prev_before = if sa != sb { sa > sb } else { prev.order <= cur.order }
       if prev_before {
         break
@@ -89,30 +95,6 @@ fn[V] rank(candidates : Array[Entry[V]]) -> Array[Entry[V]] {
     i = i + 1
   }
   items
-}
-
-///|
-fn has_dynamic(pattern : Pattern) -> Bool {
-  for seg in pattern.segments() {
-    match seg {
-      Static(_) => ()
-      _ => return true
-    }
-  }
-  false
-}
-
-///|
-/// How many leading static segments the pattern has.
-fn static_prefix_len(pattern : Pattern) -> Int32 {
-  let mut n = 0
-  for seg in pattern.segments() {
-    match seg {
-      Static(_) => n = n + 1
-      _ => break
-    }
-  }
-  n
 }
 
 ///|
@@ -151,6 +133,17 @@ test "no match" {
   let t : Table[String] = Table::new()
   t.add(compile_ok("/a"), "a")
   assert_eq(t.resolve("/b"), None)
+}
+
+///|
+test "ranking survives later registration" {
+  let t : Table[String] = Table::new()
+  t.add(compile_ok("/{a}/x"), "short")
+  t.add(compile_ok("/a"), "static")
+  t.add(compile_ok("/users/{id}"), "longer")
+  assert_eq(t.resolve("/a"), Some(("static", [])))
+  assert_eq(t.resolve("/users/x"), Some(("longer", [("id", "x")])))
+  assert_eq(t.resolve("/z/x"), Some(("short", [("a", "z")])))
 }
 
 ///|

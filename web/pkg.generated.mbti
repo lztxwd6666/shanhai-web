@@ -40,6 +40,8 @@ pub struct App {
   layers : Array[Layer]
   fallback : Service?
   invalid : Array[String]
+  static_index : Map[(Int32, String), Array[Route]]
+  dynamic_index : Map[Int32, Array[Route]]
 }
 pub fn App::check(Self) -> Unit raise
 pub fn App::delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise

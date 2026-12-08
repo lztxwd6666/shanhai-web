@@ -93,3 +93,60 @@ async test "driver closes the transport" {
   let (_, closed) = drive(app, b"GET / HTTP/1.1\r\nHost: a\r\n\r\n")
   assert_true(closed)
 }
+
+///|
+/// A transport that hands out one byte per read.
+///
+/// This forces every head to span thousands of refills, exercising the
+/// incremental terminator scan in `read_head` the same way a slow or
+/// packet-fragmented client would.
+struct DripTransport {
+  input : Bytes
+  mut pos : Int32
+  output : @buffer.Buffer
+}
+
+///|
+fn DripTransport::new(input : Bytes) -> DripTransport {
+  { input, pos: 0, output: @buffer.Buffer(), }
+}
+
+///|
+pub impl Transport for DripTransport with fn read_some(self, max_len~) {
+  ignore(max_len)
+  if self.pos >= self.input.length() {
+    return None
+  }
+  let out = self.input[self.pos:self.pos + 1].to_owned()
+  self.pos = self.pos + 1
+  Some(out)
+}
+
+///|
+pub impl Transport for DripTransport with fn write_all(self, data) {
+  self.output.write_bytesview(data)
+}
+
+///|
+pub impl Transport for DripTransport with fn close(_self) {
+
+}
+
+///|
+async test "drip-fed head parses the same as a single read" {
+  let app = @web.App::new()
+  let app = app.post("/echo", req => @web.Response::bytes(req.body())) catch {
+    _ => fail("route")
+  }
+  let raw = b"POST /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello"
+  let drip = DripTransport::new(raw)
+  let transport : &Transport = drip
+  let conn = Connection::new(transport)
+  serve_connection(app, conn, Config::new()) catch {
+    _ => ()
+  }
+  conn.close()
+  let text = @utf8.decode_lossy(drip.output.to_bytes())
+  assert_true(text.has_prefix("HTTP/1.1 200 OK\r\n"))
+  assert_true(text.has_suffix("hello"))
+}

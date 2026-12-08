@@ -1,0 +1,644 @@
+# 山海 Shanhai
+
+**一个面向 [MoonBit](https://www.moonbitlang.com/)、开箱即用的 Web 框架，设计参考 [actix-web](https://actix.rs/)。**
+
+[![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
+[![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
+[![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm--gc-lightgrey)](docs/COMPATIBILITY.md)
+[![tests](https://img.shields.io/badge/tests-448%20passing-brightgreen)](#测试与质量门禁)
+
+[English](README.md) · **简体中文** · [日本語](README.ja.md)
+
+山海是一套用 MoonBit 从零编写的完整 HTTP 技术栈。线协议编解码、路由、中间件
+管道、静态文件、WebSocket、Server-Sent Events、会话、TLS、HTTP/2、HTTP/3、
+SQL 驱动、Redis、S3 对象存储与指标监控，全部位于本仓库，并且只构建在
+`moonbitlang/core` 之上——**不依赖任何第三方 MoonBit 包**。
+
+```moonbit
+async fn main {
+  let app = @web.App::new()
+  let app = app.get("/", _req => @web.Response::text("hello, 山海")) catch {
+    _ => return
+  }
+  let app = app.get("/users/{id}", req => {
+    @web.Response::json({ "id": req.param("id").unwrap_or("") })
+  }) catch {
+    _ => return
+  }
+  @server.run(app, config=@server.Config::new(port=8080)) catch {
+    err => eprintln("server error: \{err}")
+  }
+}
+```
+
+```console
+$ curl localhost:8080/users/42
+{"id":"42"}
+```
+
+---
+
+## 目录
+
+- [为什么选择山海](#为什么选择山海)
+- [功能概览](#功能概览)
+- [快速开始](#快速开始)
+- [功能导览](#功能导览)
+- [配置与部署](#配置与部署)
+- [限制与默认值](#限制与默认值)
+- [协议支持](#协议支持)
+- [整体架构](#整体架构)
+- [包结构](#包结构)
+- [示例](#示例)
+- [测试与质量门禁](#测试与质量门禁)
+- [从 actix-web 迁移](#从-actix-web-迁移)
+- [参与贡献](#参与贡献)
+- [路线图](#路线图)
+- [许可证](#许可证)
+
+---
+
+## 为什么选择山海
+
+MoonBit 已经有异步运行时和 HTTP 客户端，但还没有 Web 框架。山海把 actix-web
+的结构带到 MoonBit，并补齐了真实服务需要、而 MoonBit 或 actix 都没有集中提供的
+能力：SSE、CORS、签名会话、安全响应头、CSRF、指标监控、对象存储与静态文件服务。
+
+四个原则塑造了每一个设计决策：
+
+- **掌控整条链路。** 框架的核心价值在于协议行为，因此山海自行实现 HTTP/1.1
+  编解码器、路由、WebSocket 分帧、HTTP/2（HPACK）、TLS 绑定与压缩协商。
+  正确性从不依赖他人的接口变动。
+- **纯编解码，与 IO 分离。** `http`、`router`、`ws`、`sse`、`http2` 从不打开
+  套接字。同一套解析器服务于 TCP、TLS 与测试，每个解析器都能用一段字节数组
+  验证。
+- **默认即安全。** 每个请求都有超时，每个请求体都有大小上限，每种头部都有数量
+  上限，安全响应头默认开启。
+- **只暴露诚实的接口。** 写进文档的功能都是真实且有测试的功能。CI 会编译
+  README 中的每个代码片段，因此文档不会与 API 脱节。
+
+---
+
+## 功能概览
+
+| 领域 | 提供的能力 |
+|---|---|
+| **路由** | 静态、`{param}`、`{path:*}` 三种模式，遵循 actix-web 优先级；自动 `405` + `Allow`、`404` 与 `OPTIONS` |
+| **处理器** | 统一形态 `async (Request) -> Response raise`；以方法形式提取（`param`、`param_typed`、`query`、`json`、`form`、`multipart`） |
+| **响应** | `text`、`html`、`json`、`bytes`、`stream`、重定向、`204`、Cookie；单一 `HttpError` 自动映射为正确状态码 |
+| **中间件** | 访问日志（文本或 JSON）、CORS、gzip、签名会话与服务端会话、安全响应头、CSRF、Bearer 认证、指标 |
+| **协议** | HTTP/1.0、HTTP/1.1、HTTP/2（ALPN 与 h2c）、基于 QUIC 的 HTTP/3、WebSocket（含 `permessage-deflate`）、SSE |
+| **静态文件** | 范围请求、ETag、条件请求、目录列表、MIME 表、目录穿越防护 |
+| **TLS** | 基于内存 BIO 的自包含 OpenSSL 绑定，通过 `dlopen` 解析——无构建期依赖 |
+| **数据** | SQLite、PostgreSQL（SCRAM-SHA-256）、MySQL/MariaDB；Redis；缓存 trait（LRU + Redis）；SQL 迁移；类型化行 |
+| **存储** | `Storage` trait，提供本地后端与兼容 S3 的客户端（SigV4、分片上传、预签名 URL） |
+| **可观测性** | Prometheus 指标与 OTLP/HTTP 导出；延迟直方图 |
+| **安全** | 默认 CSP/HSTS、CSRF 双提交令牌、Bearer 认证、scrypt 密码哈希、常量时间比较 |
+| **客户端** | 带连接池、重定向与 Cookie 罐的 HTTP 客户端 |
+| **运维** | 优雅关闭、按路由限制请求体、超时、`SO_REUSEPORT` 多进程、环境变量配置 |
+
+---
+
+## 快速开始
+
+### 环境要求
+
+- MoonBit 工具链（稳定版），用 `moon version` 检查。
+- 使用 native 目标时需要 C 工具链，因为 TLS、SQLite、MySQL 与 QUIC 绑定会编译
+  少量 C 桩代码。
+
+### 从源码运行示例
+
+```bash
+git clone https://github.com/lztxwd6666/shanhai.git
+cd shanhai
+
+moon check --target native
+moon test  --target native
+moon run   examples/hello --target native
+```
+
+```console
+$ curl localhost:8080/
+hello, 山海
+$ curl localhost:8080/users/7
+{"id":"7","greeting":"welcome"}
+```
+
+### 作为依赖使用
+
+模块名为 `shanhai/shanhai`。要在你自己的项目中使用，按 MoonBit 添加模块的方式
+引入（参见 [MoonBit 包文档](https://docs.moonbitlang.com/)），然后在 `moon.pkg`
+中导入需要的包：
+
+```text
+import {
+  "shanhai/shanhai/web",
+  "shanhai/shanhai/server",
+}
+```
+
+---
+
+## 功能导览
+
+### 路由
+
+| 模式 | 匹配 | 捕获 |
+|---|---|---|
+| `/` | 仅 `/` | — |
+| `/users` | 仅 `/users` | — |
+| `/users/` | 仅 `/users/`（结尾斜杠有区分意义） | — |
+| `/users/{id}` | 一个非空路径段 | `id` |
+| `/files/{path:*}` | `/files/` 之后的全部内容 | `path` |
+
+优先级遵循 actix-web：**静态模式优先**，其次按前导静态前缀长度对动态模式排序，
+最后按注册顺序。因此通配路由总是让位于其他路由，静态路由也不会被更早注册的
+通配路由遮蔽。
+
+```moonbit
+let app = @web.App::new()
+let app = app.get("/users/me", _ => @web.Response::text("me")) catch { _ => return }
+let app = app.get("/users/{id}", req => @web.Response::text(req.param("id").unwrap_or(""))) catch { _ => return }
+// GET /users/me -> "me"：即使动态路由后注册，静态路由仍然胜出。
+```
+
+路径匹配到路由但方法不匹配时，返回带 `Allow` 头的 `405`。注册返回一个新的 `App`
+（默认不可变），因此示例都使用 `let app = app.get(...)` 链式写法。
+
+### 处理器与提取器
+
+处理器是 `async (Request) -> Response raise`。`raise` 是类型的一部分，因此会抛出
+错误的提取器可以直接调用——错误会经由框架唯一的转换点变成对应的状态码。
+
+```moonbit
+let id = req.param("id")                        // String?
+let id : Int64 = req.param_typed("id")          // 解析后的值；非法值返回 400
+let page = req.query_int("page")                // Int64?
+let q = req.query()                             // @http.Query，已做百分号解码
+let payload : Map[String, @json.Json] = req.json()
+let bytes = req.body()                          // Bytes
+let auth = req.require_header("Authorization")  // 缺失时抛出 400
+```
+
+请求体解码器会校验内容类型，而不是想当然：
+
+```moonbit
+let form = req.form()        // application/x-www-form-urlencoded
+let parts = req.multipart()  // multipart/form-data；超限返回 413，类型不符返回 415
+```
+
+### 响应与错误
+
+```moonbit
+@web.Response::text("hi")
+@web.Response::html("<h1>hi</h1>")
+@web.Response::json({"ok": true})
+@web.Response::bytes(png)
+@web.Response::text("no").status(404).header("X-Reason", "missing")
+
+@web.Response::created("/users/7")       // 201 + Location
+@web.Response::no_content()              // 204
+@web.Response::redirect("/login")        // 302 + Location
+```
+
+直接抛出错误往往比构造响应更简洁：
+
+```moonbit
+let app = app.get("/users/{id}", req => {
+  let id = match req.param("id") {
+    Some(v) => v
+    None => raise @web.HttpError::BadRequest("missing id")
+  }
+  @web.Response::json({"id": id})
+}) catch { _ => return }
+```
+
+`HttpError` 映射到 400/401/403/404/405/413/500。500 的细节会写入日志，绝不会发送
+给客户端。
+
+### 流式处理
+
+不希望缓冲请求体的路由在注册时声明：
+
+```moonbit
+let app = app.route(@http.Method::Post, "/upload", req => {
+  let payload = match req.body_stream() {
+    Some(p) => p
+    None => raise @web.HttpError::Internal("route is not streaming")
+  }
+  let body = payload.read_all(limit=8L * 1024L * 1024L)
+  @web.Response::text("got " + body.length().to_string() + " bytes")
+}, streaming=true) catch { _ => return }
+```
+
+驱动层会在读取请求体之前做出判断，因此流式路由无需为缓冲副本付出代价。
+`Response::stream` 用于流式响应体，SSE 包便构建在其上。
+
+### 中间件
+
+中间件是一个 `Layer`：一个名字，外加 `async (Request, Service) -> Response`。
+`wrap` 的最外层最先执行，与 actix-web 一致。
+
+```moonbit
+let app = app
+  .wrap(@middleware.security_headers())
+  .wrap(@middleware.logger())
+  .wrap(@middleware.cors(config=@middleware.CorsConfig::permissive()))
+  .wrap(@middleware.compress())
+  .wrap(@observe.metrics(registry))
+```
+
+按上述顺序，请求依次经过 安全头 → 日志 → CORS → 压缩 → 指标 → 处理器；响应则按
+相反顺序返回。
+
+| 中间件 | 行为 |
+|---|---|
+| `security_headers` | CSP、HSTS、`nosniff`、`X-Frame-Options`、Referrer 与 Permissions 策略；`plaintext()` 去掉 HSTS |
+| `logger` | 每个请求一行访问日志；`LoggerConfig::json()` 输出 JSON |
+| `cors` | 预检应答、来源策略、凭据、`Vary` |
+| `compress` | `Accept-Encoding` 协商（支持 q 值），超过阈值的响应 gzip 压缩 |
+| `session` | 签名会话 Cookie（HMAC-SHA1，常量时间校验） |
+| `session_store` | 服务端会话：Cookie 中只放不透明 id，数据存于任意 `cache.Cache` |
+| `csrf` | 双提交令牌；安全方法豁免 |
+| `bearer` | Bearer 令牌认证；身份写入请求扩展 |
+| `metrics` | 计数器、处理中请求数、延迟直方图 |
+
+你也可以自行构造 `Layer`：
+
+```moonbit
+let layer = @web.Layer::new("request-id", (req, next) => {
+  req.extensions().set("request-id", @util.random_token(16).unwrap_or(""))
+  next.call_or_error(req)
+})
+```
+
+### 静态文件
+
+```moonbit
+let app = app.get("/static/{path:*}", @files.files(
+  @files.FilesConfig::new("/srv/www"),
+  prefix="/static",
+)) catch { _ => return }
+```
+
+内置范围请求、`ETag`/`Last-Modified` 条件请求、目录索引文件、MIME 表以及目录穿越
+防护。`..` 路径段会在百分号解码之后被拒绝，反斜杠与 NUL 字节同样被拒绝。
+
+### WebSocket
+
+```moonbit
+let app = app.get("/ws", req => {
+  let key = @ws.validate(req) catch {
+    _ => return @web.Response::text("not a websocket upgrade").status(400)
+  }
+  let deflate = @ws.negotiate(req)
+  @ws.accept(req, key, deflate?, async fn(conn) {
+    while conn.recv() is Some(message) {
+      conn.send_text(@utf8.decode_lossy(message.payload))
+    }
+  })
+}) catch { _ => return }
+```
+
+`accept` 会构造 `101` 响应，在客户端提供时协商 `permessage-deflate`，并在升级后的
+连接上运行你的循环。
+
+### Server-Sent Events
+
+```moonbit
+let event = @sse.Event::new(data="{\"tick\":1}", kind="tick", id="1")
+event.encode()   // "id: 1\nevent: tick\ndata: {\"tick\":1}\n\n"
+```
+
+### 会话、安全与认证
+
+```moonbit
+let secret = @util.crypto_random(32).unwrap_or(@utf8.encode("dev-only"))
+let config = @middleware.SessionConfig::new(secret=secret)
+app.wrap(@middleware.session(config=config))
+```
+
+签名 Cookie 是**签名而非加密**：载荷对客户端可见，因此只应存放标识符或不敏感的
+状态。需要更大或可吊销的会话时，改用基于 LRU 或 Redis 缓存的 `session_store`，
+并同时把 `security_headers`、`csrf`、`bearer` 加入中间件栈。
+
+密码哈希位于 `util`：
+
+```moonbit
+let stored = @util.hash_password("correct horse battery staple")
+let ok = @util.verify_password("correct horse battery staple", stored)
+```
+
+### TLS、HTTP/2 与 HTTP/3
+
+```moonbit
+@server.run_tls(app, "cert.pem", "key.pem", config=@server.Config::new(port=8443))
+```
+
+- **无构建期 OpenSSL。** `libssl` 在首次使用时通过 `dlopen` 解析。
+- **一个端口，多种协议。** 开启 `http2`（默认开启）后，TLS 上通过 ALPN 提供
+  HTTP/2，明文监听器通过嗅探 HTTP/2 前言支持 h2c。
+- **HTTP/3 按需启用。** `@server.run_h3` 在运行时绑定 `libquiche`
+  （`SHANHAI_QUICHE_LIB` 或系统加载路径）。没有它的主机仍可提供 HTTP/1.x 与
+  HTTP/2。
+
+### 数据：SQL、Redis 与缓存
+
+```moonbit
+let conn = @db.Conn::memory()
+defer conn.close()
+conn.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+let insert = conn.prepare("INSERT INTO users (name) VALUES (?)")
+defer insert.finalize()
+insert.execute([@db.Text("ada")])
+```
+
+SQLite、PostgreSQL 与 MySQL/MariaDB 共享同一个可移植的 `Value` 模型。所有驱动都
+始终绑定参数，绝不拼接值。Redis、缓存 trait（`Lru` 与 `RedisCache`）、类型化行
+解码以及带版本号的 SQL 迁移，共同构成了数据层。
+
+```moonbit
+let conn = @redis.Conn::connect(host="127.0.0.1", port=6379) catch { _ => return }
+@redis.set(conn, "greeting", "hello", ex=60L)
+```
+
+### 对象存储
+
+```moonbit
+let store = @storage.Local::new(root="/var/lib/app/uploads")
+@storage.Storage::put(store, "avatars/7.png", png)
+```
+
+把 `@storage.S3` 换成 MinIO、R2、B2 或 S3，`&Storage` 接口保持不变——处理器无需
+改动。客户端实现了 SigV4、分片上传与预签名 URL。
+
+### 可观测性
+
+```moonbit
+let registry = @observe.Registry::new()
+app.wrap(@observe.metrics(registry))
+
+// Prometheus 文本
+app.get("/metrics", _ => @web.Response::text(registry.render_prometheus())) catch { _ => return }
+// 或者把 OTLP/HTTP JSON 推送到收集器
+@observe.export_metrics(registry, config=@observe.ExporterConfig::new(
+  endpoint="http://127.0.0.1:4318/v1/metrics",
+))
+```
+
+访问日志每个请求输出一行：
+
+```
+GET /users/42 200 3ms 31B id=6f0a...
+```
+
+### HTTP 客户端
+
+```moonbit
+let client = @client.Client::new()
+defer client.close()
+let response = client.send(@client.Request::new(verb="GET", url="https://example.com/"))
+println(response.status)
+println(response.text())
+```
+
+内置连接池、遵循 RFC 9110 方法改写的重定向跟随，以及按主机隔离的 Cookie 罐。
+
+---
+
+## 配置与部署
+
+配置来自环境变量，默认值就是安全值：
+
+```bash
+SHANHAI_HOST=0.0.0.0 SHANHAI_PORT=8080 \
+SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
+  ./my-service
+```
+
+| 变量 | 含义 |
+|---|---|
+| `SHANHAI_HOST` / `SHANHAI_PORT` | 监听地址 |
+| `SHANHAI_MAX_CONNECTIONS` | 连接数上限 |
+| `SHANHAI_HEAD_TIMEOUT_MS` / `SHANHAI_BODY_TIMEOUT_MS` / `SHANHAI_IDLE_TIMEOUT_MS` | 三个超时 |
+| `SHANHAI_REUSE_PORT` | 设为 `1` 以跨进程共享端口 |
+
+**工作进程。** MoonBit 的异步运行时是单线程且协作式的，因此一个进程使用一个核。
+`SHANHAI_REUSE_PORT=1` 让 N 个进程绑定同一端口，由内核分发连接——没有共享状态，
+也不需要锁。按核数运行进程即可。
+
+在代码中，`Config::from_env(base~)` 读取相同的变量，遇到非法值会抛出清晰的
+`StartError`。
+
+---
+
+## 限制与默认值
+
+每个解析器都接受显式限制；默认值集中存放在各包的一个位置。
+
+| 项目 | 默认值 | 来源 |
+|---|---|---|
+| 请求头 | 16 KiB | `http.default_limits.head` |
+| 头部字段数 | 100 | `http.default_limits.fields` |
+| 单行头部 | 8 KiB | `http.default_limits.line` |
+| 缓冲请求体 | 2 MiB | `server.default_body_limit` |
+| 头部 / 请求体 / 空闲超时 | 10 秒 / 30 秒 / 15 秒 | `server.Config` |
+| WebSocket 载荷 | 64 KiB | `ws.frame.default_limits` |
+| 最大连接数 | 1024 | `server.Config` |
+| gzip 阈值 | 512 字节 | `middleware.CompressConfig` |
+
+超过限制的请求体在缓冲前即返回 `413`。始终无法完成的请求头返回 `431`
+（或超时下的 `408`）。同时带有 `Content-Length` 与 `Transfer-Encoding` 的消息
+会被拒绝——这种歧义正是请求走私。
+
+---
+
+## 协议支持
+
+| 版本 | 状态 |
+|---|---|
+| HTTP/1.0 | 支持：默认关闭长连接、按连接关闭定界请求体、不发送分块编码 |
+| HTTP/1.1 | 支持：分块传输、长连接、流水线、`Expect: 100-continue` |
+| HTTP/2 | 支持 TLS（ALPN `h2`）与明文（h2c）；HPACK、流控、`SETTINGS`/`GOAWAY`/`RST_STREAM` |
+| HTTP/3（QUIC） | 支持基于 `libquiche` 的 QUIC；已用 `aioquic` 端到端验证 |
+| WebSocket | RFC 6455，含 `permessage-deflate`（RFC 7692） |
+
+只有经过真实客户端测试的版本才会被标记为“支持”。HTTP/2 使用 `curl --http2` 与
+Python 的 `hyper-h2` 验证；HTTP/3 使用 `aioquic`；HTTP/1.x 使用 `curl` 与脚本化
+传输驱动测试。
+
+---
+
+## 整体架构
+
+```
+             ┌──────────────────────────────────────────────┐
+             │                  server/                     │
+             │  TCP/TLS 接受循环 · HTTP/1.x、2、3 驱动        │
+             └───────────────┬──────────────────────────────┘
+                             │  Connection（字节缓冲）
+             ┌───────────────▼──────────────────────────────┐
+             │                   http/                      │
+             │  方法 · 状态 · 头部 · 解析 · 请求体 ·         │
+             │  日期 · 编码 · URI                           │
+             └───────────────┬──────────────────────────────┘
+                             │  Request / Response
+             ┌───────────────▼──────────────────────────────┐
+             │                    web/                      │
+             │  App · Route · Service · Layer · Extract ·   │
+             │  Guard · HttpError · Response                │
+             └───────┬──────────────────────────────┬───────┘
+                     │                              │
+        ┌────────────▼───────────┐      ┌───────────▼───────────┐
+        │ router · files · ws ·  │      │ middleware · observe ·│
+        │ sse · http2 · quic     │      │ util · cache          │
+        └────────────────────────┘      └───────────────────────┘
+```
+
+分层是单向的：`http` 不知道 `web`；`web` 不知道 `server`；只有 `server` 打开
+套接字。任何指向上一层的导入都会在评审中被拦截。纯包（`http`、`router`、
+`http2`、`util` 以及 `files`/`ws`/`sse` 编解码器）可编译到 `wasm-gc`；服务端仅
+支持 native。
+
+---
+
+## 包结构
+
+| 包 | 内容 | 依赖 |
+|---|---|---|
+| `http/` | HTTP/1.x 线类型与纯编解码：方法、状态、头部、请求头解析、请求体定界、分块编码、HTTP 日期、Cookie、表单、multipart、百分号编码、查询串 | 仅标准库 |
+| `http2/` | HTTP/2 线协议：HPACK（静态 + 动态 + Huffman）、分帧、流控、流状态 | 仅标准库 |
+| `router/` | 模式编译（`/users/{id}`、`/files/{path:*}`）与带优先级的路由表 | 仅标准库 |
+| `util/` | 时钟、随机令牌、SHA-1/256、HMAC、PBKDF2、scrypt、密码哈希、deflate、请求级扩展 | 仅标准库 |
+| `web/` | 框架层：`App`、`Route`、`Service`、`Layer`、提取器、守卫、`HttpError`、`Response` | http、router、util |
+| `server/` | 异步 TCP/TLS 接受循环与 HTTP 驱动（1.x、2、3），含长连接、流水线与各项限制 | http、http2、quic、web、server/tls |
+| `server/tls` | 服务端 TLS：基于内存 BIO 的自包含 OpenSSL 绑定 | 标准库 + C 桩 |
+| `files/` | 静态文件服务：范围请求、ETag、条件请求、目录列表、穿越防护 | http、web、util |
+| `ws/` | WebSocket：分帧编解码、握手、消息重组、ping/pong、关闭、`permessage-deflate` | http、web、util |
+| `sse/` | Server-Sent Events 分帧与流式写入器 | http、web |
+| `middleware/` | 日志、CORS、gzip、会话、会话存储、安全响应头、CSRF、Bearer 认证 | http、web、util、cache |
+| `observe/` | 指标注册表，含 Prometheus 文本、OTLP 导出与指标中间件 | web |
+| `db/` | SQL：基于 `dlopen` 的 SQLite 驱动、可移植 `Value`、事务、连接池、类型化行、迁移 | 标准库 + C 桩 |
+| `db/postgres/` | PostgreSQL 线协议：MD5 与 SCRAM-SHA-256 认证、简单查询、SQLSTATE 错误 | 标准库 |
+| `db/mysql/` | 通过 `dlopen` 的 `libmariadb` 连接 MySQL/MariaDB；文本协议，值始终转义 | 标准库 + C 桩 |
+| `redis/` | 纯 MoonBit 的 Redis 客户端：RESP 编解码、类型化命令、连接池 | 标准库 |
+| `cache/` | 缓存 trait，含带容量上限的 LRU 与 Redis 后端，以及 `get_or_load` | redis |
+| `storage/` | 对象存储：本地后端与 S3 客户端（SigV4、分片上传、预签名 URL） | util |
+| `template/` | 默认转义的 HTML 渲染 | 仅标准库 |
+| `client/` | 带连接池、重定向与 Cookie 的 HTTP 客户端 | 标准库 |
+| `quic/` | 基于 QUIC 的 HTTP/3：`libquiche` 绑定与自包含 UDP 套接字 | 运行时依赖 libquiche |
+| `integrations/` | 那些不能相互导入的层之间的接缝 | db、web |
+
+每个包都有一个由 `moon doc` 渲染的 `README.mbt.md`——这是了解该包公开接口的第
+一站。
+
+---
+
+## 示例
+
+| 示例 | 展示内容 |
+|---|---|
+| `examples/hello` | 一个文本路由、一个带路径参数的 JSON 路由 |
+| `examples/https` | 使用 PEM 证书通过 TLS 提供相同服务 |
+| `examples/middleware` | 日志、CORS、压缩、会话、指标 |
+| `examples/websocket` | 带 `permessage-deflate` 的回显服务器 |
+| `examples/h2` | 明文 HTTP/2 与多路复用 |
+| `examples/h3` | 基于 QUIC 的 HTTP/3 |
+| `examples/storage` | 以 `&Storage` 依赖注入的对象存储 |
+
+用 `moon run examples/<name> --target native` 运行任一示例。
+
+---
+
+## 测试与质量门禁
+
+```bash
+moon test   --target native            # 448 个测试
+moon test   --target native --release
+moon check  --target native --deny-warn
+moon check  --target wasm-gc --deny-warn
+moon fmt --check
+```
+
+CI 强制的远不止单元测试：
+
+- **文档门禁。** README 与 `docs/` 中每个可编译代码块都在
+  `examples/doc_snippets` 中有对应镜像，因此一旦文档与 API 脱节，构建就会失败。
+- **字节级编解码测试。** 解析器对序列化后的字节做断言，并且每个解析器都会接收
+  在尴尬边界处切分的输入（必须返回 `Incomplete`，绝不给出错误答案）。
+- **脚本化传输。** 使用内存字节队列驱动真实的连接循环，覆盖长连接、流水线、
+  分块请求体与 `400` 处理。
+- **互操作任务。** HTTP/2 使用 `curl` 与 `hyper-h2`，HTTP/3 使用 `aioquic`，
+  WebSocket 使用 Python 的 `websockets` 库。
+- **DoS 抗性。** 冒烟脚本打开缓慢滴入的请求头、停滞的请求体与空闲连接，然后断言
+  正常请求仍能拿到 `200 OK`。
+
+---
+
+## 从 actix-web 迁移
+
+| actix-web | 山海 |
+|---|---|
+| `#[get("/")]` | `app.get("/", handler)`（无宏；MoonBit 没有宏） |
+| `Handler<Args>` + `web::Path<T>` | 统一处理器形态；`req.param` / `param_typed` |
+| `web::Json<T>` | `let v : T = req.json()` |
+| `App::data::<T>()` | 通过 `&Deps` 参数的路由工厂 |
+| `wrap(mw)` | `wrap(layer)`，最外层最先执行 |
+| `awc` | `shanhai/client` |
+
+处理器模型为何不同，见 [docs/EXTRACTORS.md](docs/EXTRACTORS.md)；分层图与请求
+生命周期见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+---
+
+## 参与贡献
+
+先读 [CONVENTIONS.md](CONVENTIONS.md)——它很短，而且会被强制执行。最让人意外的
+一条规则：**禁止第三方 MoonBit 包。** 如果标准库缺少某个能力，就在这里实现，并
+另行提议向上游贡献。
+
+提交 Pull Request 之前：
+
+```bash
+moon fmt --check
+moon check --target native --deny-warn
+moon test  --target native
+```
+
+完整流程见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全策略见
+[SECURITY.md](SECURITY.md)。
+
+---
+
+## 路线图
+
+1.0 版本已提供从 HTTP/1.0 到 HTTP/3、WebSocket 压缩、HTTP 客户端、
+SQLite/PostgreSQL/MySQL、Redis、缓存、迁移、S3 存储、OpenTelemetry 与密码哈希。
+分阶段计划与有意延后的项目（过程宏路由、泛型 `Handler<Args>`、actor 集成、
+OpenAPI 生成）见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+
+配套文档：
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 分层图、请求生命周期、关键类型。
+- [docs/PROTOCOL.md](docs/PROTOCOL.md) — 精确的 HTTP、WebSocket 与 TLS 行为。
+- [docs/EXTRACTORS.md](docs/EXTRACTORS.md) — 不依赖 `Handler<Args>` 的提取方式。
+- [docs/DATABASE.md](docs/DATABASE.md) — 驱动形态、连接池、缓存与迁移。
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — 实测吞吐与性能预算。
+- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — 版本策略与平台支持。
+
+### 编辑器与智能体支持
+
+仓库在 `skills/` 下提供三个技能，并附带 Claude Code 插件清单：
+
+| 技能 | 适用场景 |
+|---|---|
+| `shanhai-web-framework` | 构建服务：路由、中间件、TLS、静态文件 |
+| `shanhai-router` | 路由未匹配，或涉及优先级问题 |
+| `shanhai-testing` | 为山海编写或修复测试 |
+
+---
+
+## 许可证
+
+Apache-2.0，见 [LICENSE](LICENSE)。

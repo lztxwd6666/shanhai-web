@@ -16,6 +16,12 @@ async fn call(app : App, path : String, headers : @http.Headers) -> Response {
 }
 
 ///|
+/// The response body as text.
+fn body_text(response : Response) -> String {
+  @utf8.decode_lossy(@http.Body::bytes_of(response.inner().body()))
+}
+
+///|
 async test "a failing guard makes the route invisible" {
   let app = App::new()
   let guarded : &Guard = HeaderGuard::new("X-Secret", value="s3")
@@ -56,4 +62,81 @@ async test "a failing guard falls through to the next route" {
   assert_true(
     @utf8.decode_lossy(@http.Body::bytes_of(res.inner().body())) == "plain",
   )
+}
+
+///|
+/// Two static routes with the same spelling: a guard on the first must not
+/// shadow the second. The static index stores both in registration order.
+async test "same-spelling static routes fall through by guard" {
+  let app = App::new()
+  let secret : &Guard = HeaderGuard::new("X-Secret", value="s3")
+  let app = app.route(
+    @http.Method::Get,
+    "/dup",
+    _ => Response::text("guarded"),
+    guards=[secret],
+  ) catch {
+    _ => fail("route")
+  }
+  let app = app.route(@http.Method::Get, "/dup", _ => Response::text("open")) catch {
+    _ => fail("route")
+  }
+  let with_header = @http.Headers::new()
+  with_header.add("X-Secret", "s3")
+  let guarded = call(app, "/dup", with_header)
+  assert_eq(body_text(guarded), "guarded")
+  let open = call(app, "/dup", @http.Headers::new())
+  assert_eq(body_text(open), "open")
+}
+
+///|
+/// A dynamic route registered after a static one for the same path must lose,
+/// even though the dynamic bucket is consulted second.
+async test "static route beats dynamic route regardless of order" {
+  let app = App::new()
+  let app = app.route(@http.Method::Get, "/u/{id}", _ => {
+    Response::text("dynamic")
+  }) catch {
+    _ => fail("route")
+  }
+  let app = app.route(@http.Method::Get, "/u/me", _ => Response::text("static")) catch {
+    _ => fail("route")
+  }
+  let static_resp = call(app, "/u/me", @http.Headers::new())
+  assert_eq(body_text(static_resp), "static")
+  let dynamic_resp = call(app, "/u/7", @http.Headers::new())
+  assert_eq(body_text(dynamic_resp), "dynamic")
+}
+
+///|
+/// Method mismatch on a path that exists yields 405 with a deduplicated Allow,
+/// and an explicit HEAD route still wins over the GET fallback.
+async test "405 allow list stays correct with indexes" {
+  let app = App::new()
+  let app = app.route(@http.Method::Get, "/x", _ => Response::text("g")) catch {
+    _ => fail("route")
+  }
+  let app = app.route(@http.Method::Post, "/x", _ => Response::text("p")) catch {
+    _ => fail("route")
+  }
+  let put = app.handle(
+    Request::new(
+      @http.Request::new(
+        verb=@http.Method::Put,
+        target="/x",
+        version=@http.Http11,
+        headers=@http.Headers::new(),
+        body=b"",
+      ),
+      [],
+    ),
+  )
+  assert_eq(put.inner().status().code, 405)
+  let allow = match put.inner().headers().get("allow") {
+    Some(v) => v
+    None => fail("missing Allow")
+  }
+  assert_true(allow.contains("GET"))
+  assert_true(allow.contains("POST"))
+  assert_false(allow.contains("PUT"))
 }
