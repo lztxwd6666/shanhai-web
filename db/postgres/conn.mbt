@@ -7,6 +7,9 @@
 /// its own.
 pub struct Conn {
   socket : @socket.Tcp
+  /// Present when the connection was upgraded with SSLRequest. Reads and
+  /// writes go through it; the raw socket is retained only to close the fd.
+  tls : @tls.Tls?
   mut buffer : @buffer.Buffer
   /// Offset of the first unread byte; advancing it avoids copying the rest of
   /// the buffer after every message (which made a large result quadratic).
@@ -19,10 +22,28 @@ pub struct Conn {
 }
 
 ///|
+/// How to negotiate transport encryption.
+#derive(Eq, Debug)
+pub(all) enum SslMode {
+  /// No SSLRequest; the connection is plaintext.
+  Disable
+  /// Request TLS, but continue in plaintext when the server refuses.
+  Prefer
+  /// Require TLS but do not verify the certificate chain.
+  Require
+  /// Require TLS and verify the certificate and host name.
+  VerifyFull
+}
+
+///|
 /// Connect and complete authentication.
 ///
 /// `password` may be empty for a server that trusts the local peer, and is used
 /// for MD5 or SCRAM-SHA-256 depending on what the server asks for.
+///
+/// `ssl_mode` controls the SSLRequest upgrade. `Prefer` is the default because
+/// it keeps local development working; a production deployment that sends
+/// credentials over a network should use `Require` or `VerifyFull`.
 pub async fn Conn::connect(
   host~ : String = "127.0.0.1",
   port~ : UInt16 = 5432,
@@ -30,12 +51,56 @@ pub async fn Conn::connect(
   password~ : String,
   database~ : String,
   statement_timeout_ms~ : Int32 = 30_000,
+  ssl_mode~ : SslMode = Prefer,
+  root_cert? : String,
 ) -> Conn raise PgError {
   let socket = @socket.Tcp::connect_to_host(host, port~) catch {
     _ => raise Io("cannot connect to \{host}:\{port}")
   }
+  let mut tls : @tls.Tls? = None
+  if ssl_mode != Disable {
+    // SSLRequest: an 8-byte message with protocol code 80877103 and no body.
+    let request = b"\x00\x00\x00\x08\x04\xd2\x16\x2f"
+    socket.write(request) catch {
+      _ => raise Io("cannot send SSLRequest")
+    }
+    let reply = socket.read() catch { _ => raise Io("cannot read SSL reply") }
+    let accepted = match reply {
+      None => raise Io("server closed during SSL negotiation")
+      Some(bytes) =>
+        if bytes.length() == 0 {
+          raise Io("empty SSL reply")
+        } else {
+          bytes[0] == b'S'
+        }
+    }
+    if accepted {
+      let trust = match ssl_mode {
+        VerifyFull =>
+          match root_cert {
+            Some(pem) => @tls.CustomPemFile(pem)
+            None => @tls.SystemRoot
+          }
+        _ => @tls.NoVerification
+      }
+      tls = Some(
+        @tls.Tls::client(
+          socket,
+          host~,
+          sni=true,
+          require_shutdown=false,
+          trust~,
+        ) catch {
+          _ => raise Io("TLS handshake failed")
+        },
+      )
+    } else if ssl_mode == Require || ssl_mode == VerifyFull {
+      raise Io("server refused TLS")
+    }
+  }
   let conn : Conn = {
     socket,
+    tls,
     buffer: @buffer.Buffer(),
     pos: 0,
     status: b'I',
@@ -69,14 +134,19 @@ pub async fn Conn::connect(
 pub fn Conn::close(self : Conn) -> Unit {
   if !self.closed {
     self.closed = true
+    match self.tls {
+      Some(tls) => tls.close()
+      None => ()
+    }
     @socket.Tcp::close(self.socket)
   }
 }
 
 ///|
 async fn Conn::send_raw(self : Conn, data : Bytes) -> Unit raise PgError {
-  self.socket.write(data) catch {
-    _ => raise Io("write failed")
+  match self.tls {
+    Some(tls) => tls.write(data) catch { _ => raise Io("write failed") }
+    None => self.socket.write(data) catch { _ => raise Io("write failed") }
   }
 }
 
@@ -92,7 +162,10 @@ async fn Conn::read_message(self : Conn) -> Message raise PgError {
       }
       Parsed::Incomplete => ()
     }
-    let chunk = self.socket.read() catch { _ => raise Io("read failed") }
+    let chunk = match self.tls {
+      Some(tls) => tls.read() catch { _ => raise Io("read failed") }
+      None => self.socket.read() catch { _ => raise Io("read failed") }
+    }
     match chunk {
       None => raise Io("server closed the connection")
       Some(data) => self.buffer.write_bytesview(data)

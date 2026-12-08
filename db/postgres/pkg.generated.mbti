@@ -3,6 +3,7 @@ package "shanhai/shanhai/db/postgres"
 
 import {
   "moonbitlang/core/async/socket",
+  "moonbitlang/core/async/tls",
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
   "shanhai/shanhai/db",
@@ -66,6 +67,7 @@ pub(all) suberror PoolError {
 // Types and methods
 pub struct Conn {
   socket : @socket.Tcp
+  tls : @tls.Tls?
   mut buffer : @buffer.Buffer
   mut pos : Int32
   mut status : Byte
@@ -73,7 +75,7 @@ pub struct Conn {
   mut closed : Bool
 }
 pub fn Conn::close(Self) -> Unit
-pub async fn Conn::connect(host? : String, port? : UInt16, user~ : String, password~ : String, database~ : String, statement_timeout_ms? : Int32) -> Self raise PgError
+pub async fn Conn::connect(host? : String, port? : UInt16, user~ : String, password~ : String, database~ : String, statement_timeout_ms? : Int32, ssl_mode? : SslMode, root_cert? : String) -> Self raise PgError
 pub async fn Conn::execute(Self, String) -> Int32 raise PgError
 pub async fn Conn::execute_params(Self, String, Array[Param]) -> Int32 raise PgError
 pub async fn Conn::query(Self, String) -> Array[Array[String?]] raise PgError
@@ -147,6 +149,14 @@ pub(all) struct ScramServerFirst {
 pub(all) struct ServerError {
   code : String
   message : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SslMode {
+  Disable
+  Prefer
+  Require
+  VerifyFull
 }
 
 // Type aliases
