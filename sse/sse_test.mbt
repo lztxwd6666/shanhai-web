@@ -121,8 +121,8 @@ async test "each send is exactly one ordered chunk" {
   let stream = Stream::new(sink)
   let first = Event::new(data="one", id="1")
   let second = Event::new(data="two\nlines", kind="tick")
-  assert_true(stream.send(first) is Sent)
-  assert_true(stream.send(second) is Sent)
+  assert_true(stream.try_send(first) is Sent)
+  assert_true(stream.try_send(second) is Sent)
   assert_eq(sink.chunks.length(), 2)
   assert_eq(@utf8.decode_lossy(sink.chunks[0]), "id: 1\ndata: one\n\n")
   assert_eq(
@@ -138,9 +138,9 @@ async test "a buffered sink receives the concatenated events byte-for-byte" {
   let first = Event::new(data="one", id="1")
   let second = Event::new(data="two", kind="tick")
   let third = Event::ping(comment="tick")
-  assert_true(stream.send(first) is Sent)
-  assert_true(stream.send(second) is Sent)
-  assert_true(stream.send(third) is Sent)
+  assert_true(stream.try_send(first) is Sent)
+  assert_true(stream.try_send(second) is Sent)
+  assert_true(stream.try_send(third) is Sent)
   assert_eq(
     sink.bytes(),
     @utf8.encode(first.encode() + second.encode() + third.encode()),
@@ -151,7 +151,7 @@ async test "a buffered sink receives the concatenated events byte-for-byte" {
 async test "send reports Sent for a healthy sink" {
   let sink = @web.BufferSink::new()
   let stream = Stream::new(sink)
-  assert_true(stream.send(Event::new(data="hi")) is Sent)
+  assert_true(stream.try_send(Event::new(data="hi")) is Sent)
 }
 
 ///|
@@ -160,14 +160,14 @@ async test "send reports Disconnected when the sink raises" {
   // `BodySink::write`; the stream turns that into a value the handler can
   // branch on instead of an error that unwinds the whole producer.
   let stream = Stream::new(ClosedSink::new())
-  assert_true(stream.send(Event::new(data="hi")) is Disconnected)
+  assert_true(stream.try_send(Event::new(data="hi")) is Disconnected)
 }
 
 ///|
 async test "keep_alive writes one comment event and reports Sent" {
   let sink = ChunkSink::new()
   let stream = Stream::new(sink)
-  assert_true(stream.keep_alive() is Sent)
+  assert_true(stream.try_keep_alive() is Sent)
   assert_eq(sink.chunks.length(), 1)
   assert_eq(@utf8.decode_lossy(sink.chunks[0]), ": keep-alive\n\n")
 }
@@ -175,7 +175,7 @@ async test "keep_alive writes one comment event and reports Sent" {
 ///|
 async test "keep_alive reports Disconnected when the sink raises" {
   let stream = Stream::new(ClosedSink::new())
-  assert_true(stream.keep_alive() is Disconnected)
+  assert_true(stream.try_keep_alive() is Disconnected)
 }
 
 ///|

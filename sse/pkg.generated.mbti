@@ -36,9 +36,11 @@ pub struct Stream {
   sink : &@web.BodySink
 }
 pub async fn Stream::finish(Self) -> Unit
-pub async fn Stream::keep_alive(Self) -> SendOutcome
+pub async fn Stream::keep_alive(Self) -> Unit
 pub fn Stream::new(&@web.BodySink) -> Self
-pub async fn Stream::send(Self, Event) -> SendOutcome
+pub async fn Stream::send(Self, Event) -> Unit
+pub async fn Stream::try_keep_alive(Self) -> SendOutcome
+pub async fn Stream::try_send(Self, Event) -> SendOutcome
 
 // Type aliases
 

@@ -209,10 +209,25 @@ pub(all) enum SendOutcome {
 ///|
 /// Send one event as a single write.
 ///
-/// The caller decides what a disconnect means: `Sent` lets it continue,
-/// `Disconnected` is the signal to stop generating and return from the
-/// producer.
-pub async fn Stream::send(self : Stream, event : Event) -> SendOutcome {
+/// The 1.x contract: a handler that streams to a slow or vanished peer cannot
+/// act on the failure, so this form keeps the `Unit` return it has always had.
+/// A producer that wants to stop early calls `try_send` instead.
+pub async fn Stream::send(self : Stream, event : Event) -> Unit {
+  ignore(self.try_send(event))
+}
+
+///|
+/// Send one event and report whether it reached the sink.
+///
+/// `BodySink::write` is declared without an error type in `web`, but the
+/// HTTP/1.x chunked and raw sinks raise from inside it when the transport
+/// write fails. `Stream` catches that and reports it here, so a handler can
+/// stop producing instead of looping against a dead connection.
+///
+/// Caveat: the HTTP/2 and HTTP/3 sinks swallow transport errors internally, so
+/// on those protocols `Disconnected` is not observable and this reports `Sent`
+/// even after the peer is gone. Fixing that needs a change in `server`.
+pub async fn Stream::try_send(self : Stream, event : Event) -> SendOutcome {
   let ok = try {
     self.sink.write(@utf8.encode(event.encode()))
     true
@@ -228,7 +243,13 @@ pub async fn Stream::send(self : Stream, event : Event) -> SendOutcome {
 
 ///|
 /// Send a keep-alive comment.
-pub async fn Stream::keep_alive(self : Stream) -> SendOutcome {
+pub async fn Stream::keep_alive(self : Stream) -> Unit {
+  ignore(self.try_keep_alive())
+}
+
+///|
+/// Send a keep-alive comment and report whether it reached the sink.
+pub async fn Stream::try_keep_alive(self : Stream) -> SendOutcome {
   let ok = try {
     self.sink.write(@utf8.encode(Event::ping(comment="keep-alive").encode()))
     true

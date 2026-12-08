@@ -29,9 +29,10 @@ with one complete event, so on HTTP/1.1 each event is its own chunk and a
 client dispatches it when it reads the blank line. Sequential sends arrive in
 order.
 
-`send` and `keep_alive` return a `SendOutcome`: `Sent` means the sink accepted
-the write; `Disconnected` means the sink raised (the peer is gone). Stop
-producing on `Disconnected` instead of spinning on a dead connection.
+`send` and `keep_alive` keep their 1.x `Unit` return. `try_send` and
+`try_keep_alive` return a `SendOutcome`: `Sent` means the sink accepted the
+write; `Disconnected` means the sink raised (the peer is gone). Stop producing
+on `Disconnected` instead of spinning on a dead connection.
 
 ```moonbit nocheck
 app.get("/events", req => {
@@ -39,7 +40,7 @@ app.get("/events", req => {
   @web.Response::stream(async fn(sink) {
     let stream = @sse.Stream::new(sink)
     for event in events_after(resume_from) {
-      if stream.send(event) is Disconnected {
+      if stream.try_send(event) is Disconnected {
         return
       }
     }
@@ -62,16 +63,16 @@ send a comment when it fires:
 ```moonbit nocheck
 for ;; {
   match @async.with_timeout_opt(15_000, () => next_event()) {
-    Some(Some(event)) => if stream.send(event) is Disconnected { break }
+    Some(Some(event)) => if stream.try_send(event) is Disconnected { break }
     Some(None) => break                       // source finished
-    None => if stream.keep_alive() is Disconnected { break }
+    None => if stream.try_keep_alive() is Disconnected { break }
   }
 }
 stream.finish()
 ```
 
 `keep_alive()` writes `: keep-alive\n\n`; `Event::ping(comment="...")` plus
-`stream.send` writes any other comment.
+`stream.try_send` writes any other comment.
 
 Caveat: the HTTP/2 and HTTP/3 sinks swallow transport errors internally, so on
 those protocols `Disconnected` is not observable yet.

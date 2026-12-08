@@ -5,14 +5,15 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
-### Changed — `sse` (breaking)
+### Added — `sse`
 
-- **`Stream::send` and `Stream::keep_alive` return `SendOutcome`** (`Sent` or
-  `Disconnected`) instead of `Unit`. The HTTP/1.x sinks raise when the transport
-  write fails, and the driver's producer wrapper would swallow that error; the
-  stream now catches it and reports it, so a handler can stop producing on a
-  dead peer. On HTTP/2 and HTTP/3 the sinks swallow transport errors internally,
-  so `Disconnected` is not yet observable there.
+- **`Stream::try_send` and `Stream::try_keep_alive` return `SendOutcome`**
+  (`Sent` or `Disconnected`). The HTTP/1.x sinks raise when the transport write
+  fails, and the driver's producer wrapper would swallow that error; the `try_`
+  forms catch it and report it, so a handler can stop producing on a dead peer.
+  `send` and `keep_alive` keep their 1.x `Unit` return, so existing handlers
+  compile unchanged. On HTTP/2 and HTTP/3 the sinks swallow transport errors
+  internally, so `Disconnected` is not yet observable there.
 - **`sse.last_event_id(req)`** reads the `Last-Event-ID` request header a
   reconnecting `EventSource` sends, so a handler can resume after that id. An
   empty header counts as absent.
