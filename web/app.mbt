@@ -440,10 +440,39 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
     }
   }
   if any_pattern {
-    Resolved::MethodNotAllowed(allowed)
+    Resolved::MethodNotAllowed(complete_allow(allowed))
   } else {
     Resolved::NotFound
   }
+}
+
+///|
+/// Complete the `Allow` list with the methods the server implicitly supports.
+///
+/// A GET route also answers HEAD (RFC 9110 §9.3.2) and every path that has a
+/// route answers OPTIONS automatically, so listing only the registered verbs
+/// under-reports the resource's capabilities (RFC 9110 §10.2.1).
+fn complete_allow(allowed : Array[String]) -> Array[String] {
+  let out = allowed.copy()
+  let mut has_get = false
+  let mut has_head = false
+  let mut has_options = false
+  for verb in out {
+    if verb == "GET" {
+      has_get = true
+    } else if verb == "HEAD" {
+      has_head = true
+    } else if verb == "OPTIONS" {
+      has_options = true
+    }
+  }
+  if has_get && !has_head {
+    out.push("HEAD")
+  }
+  if !has_options {
+    out.push("OPTIONS")
+  }
+  out
 }
 
 ///|
@@ -515,7 +544,7 @@ pub async fn App::handle_resolved(
       // preflight needs its headers on the 204, and a logger should see the
       // request.
       let response = if verb is @http.Method::Options {
-        let allow = (allowed + ["OPTIONS"]).join(", ")
+        let allow = allowed.join(", ")
         Response::new(204).header("Allow", allow)
       } else {
         let allow = allowed.join(", ")
