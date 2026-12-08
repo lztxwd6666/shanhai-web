@@ -140,7 +140,7 @@ pub fn Body::bytes_of(Self) -> Bytes
 
 pub(all) enum Chunked {
   Done(Bytes, Int32)
-  Incomplete
+  Incomplete(Bytes, Int32)
 }
 
 #derive(Eq, @debug.Debug)

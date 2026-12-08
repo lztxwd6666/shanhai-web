@@ -311,16 +311,27 @@ pub async fn Connection::read_chunked(
 ) -> Bytes {
   let out = @buffer.Buffer()
   for ;; {
-    match @http.decode_chunked(self.available(), max_body=limit) {
+    // The remaining allowance shrinks as chunks are accepted, so the total
+    // decoded size cannot exceed the caller's cap across independent chunks.
+    let remaining = limit - out.length().to_int64()
+    match @http.decode_chunked(self.available(), max_body=remaining) {
       @http.Chunked::Done(body, consumed) => {
         out.write_bytesview(body)
         self.consume(consumed)
         return out.to_bytes()
       }
-      @http.Chunked::Incomplete =>
+      @http.Chunked::Incomplete(decoded, consumed) => {
+        // Keep what the prefix already framed and drop it. Discarding progress
+        // and refilling re-decoded the same prefix from offset 0 forever, so a
+        // chunk bigger than one read never completed.
+        out.write_bytesview(decoded)
+        if consumed > 0 {
+          self.consume(consumed)
+        }
         if !self.fill() {
           raise @http.BodyError::BadChunkSize("unexpected EOF in chunked body")
         }
+      }
     }
   }
 }
@@ -370,10 +381,10 @@ pub async fn Connection::write_response(
   for cookie in response.cookies() {
     extra.push(("Set-Cookie", cookie))
   }
-  if streamed &&
-    write_body &&
-    stream_ok &&
-    !inner.headers().contains("Transfer-Encoding") {
+  // The serializer owns framing and drops a handler-supplied
+  // Transfer-Encoding, so the driver is the only source of this field.
+  let streaming_body = streamed && write_body
+  if streaming_body && stream_ok {
     extra.push(("Transfer-Encoding", "chunked"))
   }
   // HTTP/1.0 has no persistent connections, and this driver closes a 1.0
@@ -397,7 +408,7 @@ pub async fn Connection::write_response(
     }
     None => ()
   }
-  if !write_body {
+  if !write_body || !streaming_body {
     return
   }
   match response.take_stream() {

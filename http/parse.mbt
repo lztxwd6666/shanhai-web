@@ -132,6 +132,13 @@ fn parse_request_line(
   guard_ascii(version_bytes, "version")
   guard_ascii(meth_bytes, "method")
   guard_ascii(target_bytes, "target")
+  // A target is a URI reference: no C0 controls or DEL (RFC 3986 §2). A tab or
+  // other control here would flow into routing and logs.
+  for b in target_bytes {
+    if b < 0x20 || b == 0x7f {
+      raise Malformed("control byte in request target")
+    }
+  }
   // Fast paths over the raw bytes: no `String` is allocated for the version or
   // a registered method. Unknown method tokens fall back to the generic parser,
   // which preserves them as `Extension`.
@@ -329,4 +336,16 @@ test "parse strips obsolete folding value's surrounding OWS" {
     Complete(req, _) => assert_eq(req.header("x"), Some("spaced"))
     Incomplete => fail("expected complete")
   }
+}
+
+///|
+test "control bytes in the target are rejected" {
+  let raw = b"GET /a\tb HTTP/1.1\r\nHost: a\r\n\r\n"
+  let r = Ok(parse_head(raw, limits=default_limits)) catch { _ => Err(()) }
+  assert_true(
+    match r {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
 }
