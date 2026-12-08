@@ -140,3 +140,51 @@ async test "405 allow list stays correct with indexes" {
   assert_true(allow.contains("POST"))
   assert_false(allow.contains("PUT"))
 }
+
+///|
+/// Equal static prefixes must keep registration order.
+///
+/// Both routes have one static segment, so the ranker sees a tie. The old
+/// comparator did not break on `a == b`, which reversed them and let the
+/// later route answer.
+async test "same-shape dynamic routes keep registration order" {
+  let app = App::new()
+  let app = app.route(@http.Method::Get, "/a/{x}", _ => Response::text("first")) catch {
+    _ => fail("route 1")
+  }
+  let app = app.route(@http.Method::Get, "/a/{y}", _ => Response::text("second")) catch {
+    _ => fail("route 2")
+  }
+  let res = call(app, "/a/z", @http.Headers::new())
+  assert_eq(body_text(res), "first")
+}
+
+///|
+/// A guard on the earlier of two same-shape routes must still be consulted.
+///
+/// With tied prefixes reversed, the public route came first and the guarded
+/// one was never reached, so a request without the header was served and the
+/// guard was bypassed entirely.
+async test "tied routes do not skip the guarded one" {
+  let app = App::new()
+  let key : &Guard = HeaderGuard::new("X-Key", value="ok")
+  let app = app.route(
+    @http.Method::Get,
+    "/d/{id}",
+    _ => Response::text("guarded"),
+    guards=[key],
+  ) catch {
+    _ => fail("route 1")
+  }
+  let app = app.route(@http.Method::Get, "/d/{other}", _ => {
+    Response::text("public")
+  }) catch {
+    _ => fail("route 2")
+  }
+  let with_key = @http.Headers::new()
+  with_key.add("X-Key", "ok")
+  let guarded = call(app, "/d/1", with_key)
+  assert_eq(body_text(guarded), "guarded")
+  let open = call(app, "/d/1", @http.Headers::new())
+  assert_eq(body_text(open), "public")
+}
