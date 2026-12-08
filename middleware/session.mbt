@@ -35,48 +35,129 @@ pub fn SessionConfig::new(
 }
 
 ///|
-/// Serialize a session value as `name=payload.signature`.
-///
-/// The payload is the raw value; the signature is HMAC-SHA1 over the payload,
-/// rendered as hex. This is a *signed*, not encrypted, cookie: the payload is
-/// visible to the client, so the value must not contain secrets.
-pub fn sign_cookie(config : SessionConfig, value : BytesView) -> String {
-  let mac = @util.hmac_sha1(config.secret, value)
-  let encoded = @percent.encode_bytes(value)
-  encoded + "." + @util.hex(mac)
+/// Set the server-enforced lifetime in seconds; `0` means no server-side
+/// expiry (a browser-session cookie).
+pub fn SessionConfig::max_age(self : SessionConfig, seconds : Int32) -> SessionConfig {
+  { ..self, max_age: seconds }
 }
 
 ///|
-/// Verify and extract a signed cookie value.
+/// How far a cookie's issue time may run ahead of this host's clock before it
+/// is rejected. Some skew is normal between a cookie minted moments ago on
+/// another node and a clock that has not stepped yet.
+const MAX_CLOCK_SKEW_S : Int64 = 300L
+
+///|
+/// Seconds since the Unix epoch.
+fn now_secs() -> Int64 {
+  @util.now_millis() / 1000L
+}
+
+///|
+/// Serialize a session value as `issue.expiry.payload.signature`.
 ///
-/// The signature is hex, which never contains a `.`, so the separator is the
-/// **last** dot. Splitting on the first dot would break any payload whose
-/// percent-encoded form still contains a dot (`.` is unreserved, so it is not
-/// escaped) — e.g. a JSON body or an email — making those sessions silently
-/// unverifiable.
+/// The signature is HMAC-SHA256 over `issue.expiry.payload`, rendered as hex.
+/// The issue time lets a verifier reject a cookie minted in the future; the
+/// expiry is enforced server-side, unlike the cookie's `Max-Age` attribute,
+/// which a client can ignore.
+///
+/// This is a *signed*, not encrypted, cookie: the payload is visible to the
+/// client, so the value must not contain secrets.
+pub fn sign_cookie(config : SessionConfig, value : BytesView) -> String {
+  sign_cookie_at(config, value, now_secs())
+}
+
+///|
+/// `sign_cookie` with an explicit clock, for tests and for a caller that
+/// already has the current time.
+pub fn sign_cookie_at(
+  config : SessionConfig,
+  value : BytesView,
+  now_s : Int64,
+) -> String {
+  let expiry = if config.max_age > 0 {
+    now_s + config.max_age.to_int64()
+  } else {
+    0L
+  }
+  let signed = now_s.to_string() +
+    "." +
+    expiry.to_string() +
+    "." +
+    @percent.encode_bytes(value)
+  let mac = @util.hmac_sha256(config.secret, @utf8.encode(signed))
+  signed + "." + @util.hex(mac)
+}
+
+///|
+/// Parse an epoch-second integer, returning `None` rather than raising.
+fn parse_secs(text : StringView) -> Int64? {
+  Some(@string.parse_int64(text)) catch { _ => None }
+}
+
+///|
+/// Verify and extract a signed cookie value, enforcing its expiry.
+///
+/// The layout is `issue.expiry.payload.signature`: the first two dots delimit
+/// the timestamps, the last dot precedes the hex signature. The payload itself
+/// may contain dots (`.` is unreserved and is not percent-escaped).
 pub fn verify_cookie(config : SessionConfig, raw : StringView) -> Bytes? {
-  let dot = match raw.rev_find(".") {
+  verify_cookie_at(config, raw, now_secs())
+}
+
+///|
+/// `verify_cookie` with an explicit clock, for tests.
+pub fn verify_cookie_at(
+  config : SessionConfig,
+  raw : StringView,
+  now_s : Int64,
+) -> Bytes? {
+  let first = match raw.find(".") {
     Some(i) => i
     None => return None
   }
-  let payload_text = raw[:dot]
-  let sig_text = raw[dot + 1:]
-  let payload = @percent.decode_to_bytes(payload_text) catch {
-    _ => return None
+  let after_first = raw[first + 1:]
+  let second_rel = match after_first.find(".") {
+    Some(i) => i
+    None => return None
   }
-  let expected = @util.hmac_sha1(config.secret, payload)
-  let expected_hex = @util.hex(expected)
-  if expected_hex.length() != sig_text.length() {
+  let second = first + 1 + second_rel
+  let last = match raw.rev_find(".") {
+    Some(i) => i
+    None => return None
+  }
+  guard first < second && second < last else { return None }
+  let issued = match parse_secs(raw[:first]) {
+    Some(v) => v
+    None => return None
+  }
+  let expiry = match parse_secs(raw[first + 1:second]) {
+    Some(v) => v
+    None => return None
+  }
+  // An expiry of 0 means "no server-side limit" (a browser-session cookie).
+  if expiry > 0 && now_s > expiry {
+    return None
+  }
+  if issued > now_s + MAX_CLOCK_SKEW_S {
+    return None
+  }
+  let signed = raw[:last]
+  let expected = @util.hex(
+    @util.hmac_sha256(config.secret, @utf8.encode(signed)),
+  )
+  let sig_text = raw[last + 1:]
+  if expected.length() != sig_text.length() {
     return None
   }
   // Compare hex text in constant time.
-  let given = @utf8.encode(sig_text)
-  let expected_bytes = @utf8.encode(expected_hex)
-  if @util.constant_time_eq(given, expected_bytes) {
-    Some(payload)
-  } else {
-    None
+  if !@util.constant_time_eq(@utf8.encode(sig_text), @utf8.encode(expected)) {
+    return None
   }
+  let payload = @percent.decode_to_bytes(raw[second + 1:last]) catch {
+    _ => return None
+  }
+  Some(payload)
 }
 
 ///|
