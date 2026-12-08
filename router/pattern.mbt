@@ -167,6 +167,22 @@ pub fn Pattern::is_dynamic(self : Pattern) -> Bool {
 }
 
 ///|
+/// The number of segments this pattern requires (O(1)).
+pub fn Pattern::segment_count(self : Pattern) -> Int32 {
+  self.segments.length()
+}
+
+///|
+/// The number of segments in `path` (the length of `path[1:].split("/")`).
+///
+/// Exposed so a route table can compute the shape once per request and reject
+/// candidates with a different segment count in O(1), instead of making every
+/// candidate walk the path.
+pub fn count_segments(path : StringView) -> Int32 {
+  segment_count(path)
+}
+
+///|
 /// Count the path segments produced by `path[1:].split("/")`.
 ///
 /// `split` yields `slashes + 1` pieces, so the count needs no allocation.
