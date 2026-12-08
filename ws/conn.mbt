@@ -100,7 +100,7 @@ pub async fn Conn::recv(self : Conn) -> Message? {
               }
             }
             Pong => ()
-            Close => {
+            Close =>
               // RFC 6455 §7.1.6: a close payload is a 2-byte code plus an
               // optional UTF-8 reason. An empty payload is legal; one byte is
               // not. A reserved code (1005/1006/1015) must never be echoed, and
@@ -126,7 +126,6 @@ pub async fn Conn::recv(self : Conn) -> Message? {
                   return None
                 }
               }
-            }
             Text | Binary => {
               // RSV1 marks a compressed message, and per RFC 7692 it may only
               // appear on the first frame of a message. A control frame with
@@ -188,7 +187,7 @@ async fn Conn::finish_message(
   self : Conn,
   opcode : Opcode,
   payload : Bytes,
-) -> Message raise {
+) -> Message {
   let compressed = self.fragment_compressed
   self.fragment_compressed = false
   let payload = if compressed {
@@ -268,8 +267,8 @@ fn close_status(payload : Bytes) -> CloseVerdict {
   let code = (payload[0].to_uint().reinterpret_as_int() << 8) |
     payload[1].to_uint().reinterpret_as_int()
   let code_ok = match code {
-    1000..=1003 | 1007..=1014 => true
-    3000..=4999 => true
+    1000..<=1003 | 1007..<=1014 => true
+    3000..<=4999 => true
     _ => false
   }
   if !code_ok {

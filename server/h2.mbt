@@ -215,9 +215,16 @@ async fn dispatch(
   let web_req = @web.Request::new(inner, [])
   let response = app.handle(web_req)
   let status = response.inner().status().code
+  // RFC 9113 §8.2.2 forbids connection-specific fields on the wire: HTTP/2 owns
+  // connection management, and a `Connection`/`Keep-Alive`/`Transfer-Encoding`
+  // field is a connection error. A handler that set one through the generic
+  // HTTP/1.x response API must not break the stream, so they are dropped here.
   let fields = []
   for f in response.inner().headers().fields {
     let (name, value) = f
+    if is_connection_specific(name) {
+      continue
+    }
     fields.push(@http2.Field::{ name, value, })
   }
   let cookies = response.cookies()
@@ -242,4 +249,15 @@ async fn dispatch(
     kept
   }
   (status, fields, body)
+}
+
+///|
+/// Whether a field is connection-specific and therefore illegal in HTTP/2
+/// (RFC 9113 §8.2.2 / RFC 9110 §7.6.1).
+fn is_connection_specific(name : String) -> Bool {
+  @util.eq_ignore_case(name, "connection") ||
+  @util.eq_ignore_case(name, "keep-alive") ||
+  @util.eq_ignore_case(name, "proxy-connection") ||
+  @util.eq_ignore_case(name, "transfer-encoding") ||
+  @util.eq_ignore_case(name, "upgrade")
 }

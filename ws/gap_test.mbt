@@ -34,14 +34,7 @@ fn GapQueue::pop(self : GapQueue) -> Bytes? {
 ///|
 fn masked_frame(opcode : Opcode, payload : Bytes) -> Bytes {
   encode(
-    {
-      fin: true,
-      rsv1: false,
-      rsv2: false,
-      rsv3: false,
-      opcode,
-      payload,
-    },
+    { fin: true, rsv1: false, rsv2: false, rsv3: false, opcode, payload, },
     mask=b"\x01\x02\x03\x04",
   )
 }
