@@ -48,8 +48,14 @@ pub fn sign_cookie(config : SessionConfig, value : BytesView) -> String {
 
 ///|
 /// Verify and extract a signed cookie value.
+///
+/// The signature is hex, which never contains a `.`, so the separator is the
+/// **last** dot. Splitting on the first dot would break any payload whose
+/// percent-encoded form still contains a dot (`.` is unreserved, so it is not
+/// escaped) — e.g. a JSON body or an email — making those sessions silently
+/// unverifiable.
 pub fn verify_cookie(config : SessionConfig, raw : StringView) -> Bytes? {
-  let dot = match raw.find(".") {
+  let dot = match raw.rev_find(".") {
     Some(i) => i
     None => return None
   }
@@ -154,4 +160,16 @@ test "different secret rejected" {
   let b = SessionConfig::new(secret=@utf8.encode("bbbbbbbbbbbbbbbb"))
   let cookie = sign_cookie(a, @utf8.encode("v"))
   assert_eq(verify_cookie(b, cookie), None)
+}
+
+///|
+test "payload containing dots round-trips" {
+  let config = SessionConfig::new(secret=@utf8.encode("0123456789abcdef"))
+  for value in ["user=a.b", "{\"v\":\"1.0\"}", "ada@example.com", "a.b.c.d"] {
+    let cookie = sign_cookie(config, @utf8.encode(value))
+    match verify_cookie(config, cookie) {
+      Some(bytes) => assert_eq(@utf8.decode_lossy(bytes), value)
+      None => fail("dotted payload should verify: " + value)
+    }
+  }
 }
