@@ -42,9 +42,11 @@ pub(all) suberror MigrationError {
   Db(String)
   /// Two migrations share a version.
   DuplicateVersion(Int64)
-  /// A migration's SQL failed; the message carries the version and the database
-  /// error.
+  /// A migration's SQL failed; the message carries the database error.
   Failed(version~ : Int64, message~ : String)
+  /// An applied migration's SQL changed after it ran. Re-running it would
+  /// diverge from the recorded schema, so the runner refuses.
+  Modified(version~ : Int64)
 }
 
 ///|
@@ -75,36 +77,123 @@ pub fn run(
     previous = Some(m.version)
   }
   conn.exec(
-    "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL DEFAULT '', applied_at INTEGER NOT NULL)",
   ) catch {
     e => raise MigrationError::Db(e.to_string())
   }
-  let applied_versions = read_applied(conn) catch {
+  // A 1.0 table has no checksum column; add it without disturbing rows that
+  // already ran. Their empty checksum means "recorded before checksums", and
+  // the first run after the upgrade backfills it.
+  let has_checksum = table_has_column(conn, "schema_migrations", "checksum") catch {
+    e => raise MigrationError::Db(e.to_string())
+  }
+  if !has_checksum {
+    conn.exec(
+      "ALTER TABLE schema_migrations ADD COLUMN checksum TEXT NOT NULL DEFAULT ''",
+    ) catch {
+      e => raise MigrationError::Db(e.to_string())
+    }
+  }
+  let applied = read_applied(conn) catch {
     e => raise MigrationError::Db(e.to_string())
   }
   let results = []
   for m in ordered {
-    let already = applied_versions.contains(m.version)
-    if already {
-      results.push({ version: m.version, name: m.name, applied: false, })
-    } else {
-      // One transaction per migration. `transaction` rolls back on any raise.
-      conn.transaction(fn(c) -> Unit raise {
-        c.exec(m.sql) catch {
-          err => raise Failure("migration \{m.version}: \{err.to_string()}")
-        }
-        let insert = c.prepare(
-          "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
-        )
-        insert.execute([Integer(m.version), Text(m.name), Integer(now_millis())])
-        insert.finalize()
-      }) catch {
-        _ => raise MigrationError::Failed(version=m.version, message=m.name)
-      }
-      results.push({ version: m.version, name: m.name, applied: true, })
+    let checksum = checksum_of(m.sql)
+    let applied_now = match recorded_checksum(applied, m.version) {
+      Some(recorded) => verify_applied(conn, m, checksum, recorded)
+      None => apply_migration(conn, m, checksum)
     }
+    results.push({ version: m.version, name: m.name, applied: applied_now, })
   }
   results
+}
+
+///|
+/// Verify an already-applied migration's checksum, backfilling a pre-checksum
+/// row. Returns `false` because nothing was applied in this run.
+fn verify_applied(
+  conn : Conn,
+  migration : Migration,
+  checksum : String,
+  recorded : String,
+) -> Bool raise MigrationError {
+  if recorded != "" && recorded != checksum {
+    raise MigrationError::Modified(version=migration.version)
+  }
+  if recorded == "" {
+    // Backfill for a row that predates the column, so a later edit is caught.
+    conn.exec(
+      "UPDATE schema_migrations SET checksum = '" +
+      checksum +
+      "' WHERE version = " +
+      migration.version.to_string(),
+    ) catch {
+      e => raise MigrationError::Db(e.to_string())
+    }
+  }
+  false
+}
+
+///|
+/// Apply one migration and record it, in one transaction. Returns `true`.
+fn apply_migration(
+  conn : Conn,
+  migration : Migration,
+  checksum : String,
+) -> Bool raise MigrationError {
+  conn.transaction(fn(c) -> Unit raise {
+    c.exec(migration.sql)
+    let insert = c.prepare(
+      "INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)",
+    )
+    insert.execute([
+      Integer(migration.version),
+      Text(migration.name),
+      Text(checksum),
+      Integer(now_millis()),
+    ])
+    insert.finalize()
+  }) catch {
+    e =>
+      raise MigrationError::Failed(
+        version=migration.version,
+        message=e.to_string(),
+      )
+  }
+  true
+}
+
+///|
+/// The SHA-256 of a migration's SQL, hex-encoded. The digest is over the text
+/// as written; normalising it would hide edits the checksum exists to catch.
+fn checksum_of(sql : String) -> String {
+  @util.hex(@util.sha256(@utf8.encode(sql)))
+}
+
+///|
+/// Whether a table already has `column`, used to upgrade a pre-checksum
+/// `schema_migrations` table in place.
+fn table_has_column(
+  conn : Conn,
+  table : String,
+  column : String,
+) -> Bool raise DbError {
+  let stmt = conn.prepare("PRAGMA table_info(" + table + ")")
+  errdefer stmt.finalize()
+  let mut hit = false
+  for ;; {
+    match stmt.step() {
+      StepResult::Done => break
+      StepResult::Row =>
+        match stmt.column_value(1).as_text() {
+          Some(name) => if name == column { hit = true }
+          None => ()
+        }
+    }
+  }
+  stmt.finalize()
+  hit
 }
 
 ///|
@@ -114,24 +203,40 @@ fn now_millis() -> Int64 {
 }
 
 ///|
-/// The versions already recorded.
-fn read_applied(conn : Conn) -> Array[Int64] raise DbError {
-  let stmt = conn.prepare("SELECT version FROM schema_migrations")
+/// The versions and checksums already recorded.
+fn read_applied(conn : Conn) -> Array[(Int64, String)] raise DbError {
+  let stmt = conn.prepare("SELECT version, checksum FROM schema_migrations")
   let out = []
   for ;; {
     match stmt.step() {
       StepResult::Done => break
       StepResult::Row => {
-        let value = stmt.column_value(0)
-        match value.as_int() {
-          Some(v) => out.push(v)
-          None => ()
+        let version = stmt.column_value(0).as_int()
+        let checksum = stmt.column_value(1).as_text()
+        match (version, checksum) {
+          (Some(v), Some(c)) => out.push((v, c))
+          (Some(v), None) => out.push((v, ""))
+          _ => ()
         }
       }
     }
   }
   stmt.finalize()
   out
+}
+
+///|
+/// The recorded checksum for `version`, or `None` when it never ran.
+fn recorded_checksum(
+  applied : Array[(Int64, String)],
+  version : Int64,
+) -> String? {
+  for entry in applied {
+    if entry.0 == version {
+      return Some(entry.1)
+    }
+  }
+  None
 }
 
 ///|
@@ -216,5 +321,6 @@ test "a failing migration leaves the schema at the last good step" {
   assert_true(r)
   // The first migration is recorded, the second is not.
   let applied = read_applied(conn) catch { _ => fail("read") }
-  assert_eq(applied, [1L])
+  assert_eq(applied.length(), 1)
+  assert_eq(applied[0].0, 1L)
 }

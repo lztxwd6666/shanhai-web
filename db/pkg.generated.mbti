@@ -37,6 +37,7 @@ pub(all) suberror MigrationError {
   Db(String)
   DuplicateVersion(Int64)
   Failed(version~ : Int64, message~ : String)
+  Modified(version~ : Int64)
 }
 
 #derive(@debug.Debug)
