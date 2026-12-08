@@ -279,8 +279,15 @@ pub async fn serve_connection(
     // deadlocks. An unsupported expectation is a 417 without reading anything.
     match @http.expect_of(request.headers()) {
       @http.Expect::Continue =>
-        conn.write_raw(@http.continue_response()) catch {
-          _ => return
+        // RFC 9110 §10.1.1: a 1.0 request's expectation is ignored, and the
+        // interim response is HTTP/1.1-only. Reading the body directly is the
+        // correct behavior for a 1.0 peer.
+        if version is @http.Http10 {
+          ()
+        } else {
+          conn.write_raw(@http.continue_response()) catch {
+            _ => return
+          }
         }
       @http.Expect::Unsupported(_) => {
         write_simple(conn, 417, "expectation failed", version, verb)
