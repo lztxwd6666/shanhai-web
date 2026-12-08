@@ -114,7 +114,10 @@ pub fn compress(
     let body = response.inner().body().bytes_of()
     // Do not re-encode an already-encoded body: overwriting Content-Encoding
     // with "gzip" on top of an existing coding mislabels the bytes.
-    let already_encoded = response.inner().headers().contains("Content-Encoding")
+    let already_encoded = response
+      .inner()
+      .headers()
+      .contains("Content-Encoding")
     if chosen == "identity" ||
       is_skip ||
       already_encoded ||

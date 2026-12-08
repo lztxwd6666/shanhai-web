@@ -435,9 +435,8 @@ pub async fn App::handle(self : App, req : Request) -> Response {
       // one, a synthetic 404 service plays that role.
       let terminal = match self.fallback {
         Some(fallback) => fallback
-        None => Service::new("not-found", _ => {
-          Response::text("not found").status(404)
-        })
+        None =>
+          Service::new("not-found", _ => Response::text("not found").status(404))
       }
       run_layer(self.layers, 0, terminal, req)
     }

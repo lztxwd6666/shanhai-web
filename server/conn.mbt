@@ -150,6 +150,7 @@ pub async fn Connection::read_head(
 }
 
 ///|
+
 ///|
 /// Read a fixed-length body of `n` bytes.
 ///
@@ -216,6 +217,7 @@ pub fn Connection::stream_body(
 }
 
 ///|
+
 ///|
 /// Read a chunked body, decoding as data arrives.
 ///
