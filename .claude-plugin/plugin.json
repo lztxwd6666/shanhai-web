@@ -5,8 +5,8 @@
   "author": {
     "name": "Shanhai contributors"
   },
-  "homepage": "https://github.com/lztxwd6666/shanhai",
-  "repository": "https://github.com/lztxwd6666/shanhai",
+  "homepage": "https://github.com/lztxwd6666/shanhai-web",
+  "repository": "https://github.com/lztxwd6666/shanhai-web",
   "license": "Apache-2.0",
   "keywords": ["moonbit", "web", "http", "framework", "shanhai"],
   "skills": [
