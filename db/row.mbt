@@ -15,7 +15,14 @@ pub struct Row {
 /// arrays of equal length; a shorter names array yields empty names rather
 /// than a panic, because rows come from a server.
 pub fn Row::new(names : Array[String], values : Array[Value]) -> Row {
-  { names, values, }
+  // Keep the two arrays the same length: a public constructor must not hand a
+  // reader a row whose name count and value count disagree.
+  let n = if names.length() < values.length() {
+    names.length()
+  } else {
+    values.length()
+  }
+  { names: names[:n].to_owned(), values: values[:n].to_owned(), }
 }
 
 ///|
@@ -123,4 +130,12 @@ test "missing columns are None, not a panic" {
   assert_eq(row.get("b"), None)
   assert_eq(row.at(3), None)
   assert_eq(row.name(3), "")
+}
+
+///|
+test "mismatched name and value arrays are normalised" {
+  let row = Row::new(["a", "b"], [Integer(1L)])
+  assert_eq(row.length(), 1)
+  assert_eq(row.get("a"), Some(Integer(1L)))
+  assert_eq(row.name(1), "")
 }

@@ -135,6 +135,21 @@ pub fn split_statements(sql : String) -> Array[String] {
 /// ASCII, so the result can be compared byte for byte.
 fn dollar_tag(bytes : Bytes, start : Int32) -> Bytes? {
   let n = bytes.length()
+  // PostgreSQL's tag follows identifier rules: it cannot start with a digit,
+  // so `$1` is a parameter, not the opening of a dollar quote.
+  if start + 1 >= n {
+    return None
+  }
+  let first = bytes[start + 1]
+  // `$$` is the empty tag and is valid.
+  if first == b'$' {
+    return Some(bytes[start:start + 2].to_owned())
+  }
+  if !((first >= b'a' && first <= b'z') ||
+    (first >= b'A' && first <= b'Z') ||
+    first == b'_') {
+    return None
+  }
   let mut i = start + 1
   while i < n && bytes[i] != b'$' {
     let c = bytes[i]
@@ -210,4 +225,10 @@ test "an escaped quote keeps the string open" {
   let parts = split_statements("SELECT 'it''s; fine'; SELECT 2")
   assert_eq(parts.length(), 2)
   assert_eq(parts[0], "SELECT 'it''s; fine'")
+}
+
+///|
+test "a positional parameter is not a dollar quote" {
+  let parts = split_statements("SELECT $1; SELECT $2")
+  assert_eq(parts.length(), 2)
 }
