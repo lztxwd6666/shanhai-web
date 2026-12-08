@@ -49,23 +49,65 @@ pub fn S3::new(config : S3Config) -> S3 {
 }
 
 ///|
+/// The Host header value.
+///
+/// `endpoint` has a scheme; the Host header and the signature want the
+/// authority alone. Virtual-hosted addressing moves the bucket into the
+/// hostname (`bucket.s3.amazonaws.com`); path-style keeps it in the path
+/// (`127.0.0.1:9000/bucket`), which MinIO requires.
 fn S3::host(self : S3) -> String {
-  // `endpoint` has a scheme; the Host header and the signature want the
-  // authority alone.
-  match self.config.endpoint.find("://") {
+  let authority = match self.config.endpoint.find("://") {
     Some(i) => self.config.endpoint[i + 3:].to_owned()
     None => self.config.endpoint
+  }
+  if self.config.path_style {
+    authority
+  } else {
+    self.config.bucket + "." + authority
   }
 }
 
 ///|
 /// The path part of the URL for an object key.
-fn S3::object_path(self : S3, key : String) -> String {
+///
+/// SigV4 signs the canonical URI, so the path in the signature and the path on
+/// the wire must be the same bytes. Every key segment is RFC 3986 encoded once
+/// here and the result is used for both: an unencoded space or `?` would split
+/// the request target, and a pre-encoded-looking `%20` in a key would decode to
+/// a different key on the server.
+fn S3::object_path(self : S3, key : String) -> String raise StorageError {
+  let encoded = encode_key(key)
   if self.config.path_style {
-    "/" + self.config.bucket + "/" + key
+    "/" + self.config.bucket + "/" + encoded
   } else {
-    "/" + key
+    "/" + encoded
   }
+}
+
+///|
+/// Reject a key that is empty or has a `.`/`..` segment, then encode each
+/// segment.
+///
+/// Dot segments are rejected rather than normalized: a server that normalizes
+/// them would resolve a signed `/a/../b` to `/b` and break the signature, and
+/// one that does not would let a key address a sibling of the bucket.
+fn encode_key(key : String) -> String raise StorageError {
+  if key.length() == 0 {
+    raise StorageError::InvalidKey(key)
+  }
+  let out = @buffer.Buffer()
+  let mut first = true
+  for seg in key.split("/") {
+    if seg == "." || seg == ".." {
+      raise StorageError::InvalidKey(key)
+    }
+    if !first {
+      out.write_byte(b'/')
+    }
+    out.write_string_utf8(@web.percent_encode_path(seg))
+    first = false
+  }
+  @utf8.decode_lossy(out.to_bytes())
 }
 
 ///|
@@ -121,11 +163,20 @@ fn S3::sign_request(
 
 ///|
 /// Build a URL with the query string appended.
+///
+/// The authority is the one `host()` returns, so the URL a virtual-hosted
+/// client sends is `bucket.endpoint/key`, matching the signed Host header.
+/// `endpoint`'s scheme is kept, as it decides http or https.
 fn S3::url(self : S3, path : String, query : String) -> String {
+  let scheme = match self.config.endpoint.find("://") {
+    Some(i) => self.config.endpoint[:i + 3].to_owned()
+    None => "https://"
+  }
+  let base = scheme + self.host() + path
   if query.length() == 0 {
-    self.config.endpoint + path
+    base
   } else {
-    self.config.endpoint + path + "?" + query
+    base + "?" + query
   }
 }
 

@@ -17,17 +17,13 @@ pub fn Local::new(root~ : String) -> Local {
 ///|
 /// Resolve a key to a path, rejecting anything that could leave `root`.
 ///
-/// The check is component-based: a `..` segment is rejected outright, and a
-/// leading `/` is stripped so a key is always relative to the root.
+/// The lexical check is component-based: a `..` segment is rejected outright,
+/// and a leading `/` is stripped so a key is always relative to the root. That
+/// is not sufficient on its own — a symlink inside the root resolves elsewhere
+/// — so the caller verifies containment on the resolved path with
+/// `contained_in` before touching it.
 fn Local::path_of(self : Local, key : String) -> String raise StorageError {
-  if key.length() == 0 {
-    raise StorageError::InvalidKey(key)
-  }
-  for seg in key.split("/") {
-    if seg == ".." {
-      raise StorageError::InvalidKey(key)
-    }
-  }
+  guard_dot_segments(key)
   if key.contains("\\") || key.contains("\u{0}") {
     raise StorageError::InvalidKey(key)
   }
@@ -40,8 +36,74 @@ fn Local::path_of(self : Local, key : String) -> String raise StorageError {
 }
 
 ///|
-pub impl Storage for Local with fn put(self, key, data) {
+/// Reject an empty key or one with a `.`/`..` segment.
+fn guard_dot_segments(key : String) -> Unit raise StorageError {
+  if key.length() == 0 {
+    raise StorageError::InvalidKey(key)
+  }
+  for seg in key.split("/") {
+    if seg == "." || seg == ".." {
+      raise StorageError::InvalidKey(key)
+    }
+  }
+}
+
+///|
+/// Resolve `path` and verify it is the root or beneath it.
+///
+/// Both sides are passed through `realpath`, so a symbolic link inside the root
+/// that points outside it is rejected. A `path` that does not exist yet is
+/// resolved through its nearest existing ancestor: a key with directories is
+/// created under the root, so a missing tail cannot escape, and a symlinked
+/// ancestor is still caught. The three outcomes are distinct — resolved and
+/// contained, resolved and outside, or missing — and only a missing tail is
+/// probed further: a resolved path that is outside stays outside.
+async fn contained_in(root : String, path : String) -> Bool {
+  let root_real = @fs.realpath(root) catch { _ => return false }
+  let prefix = if root_real.has_suffix("/") {
+    root_real
+  } else {
+    root_real + "/"
+  }
+  let resolved : String? = Some(@fs.realpath(path)) catch { _ => None }
+  if resolved is Some(real) {
+    return real == root_real || real.has_prefix(prefix)
+  }
+  // The path does not exist: resolve the deepest existing ancestor. The
+  // missing remainder is created, not followed.
+  let mut probe = path
+  while probe.length() > 0 {
+    match rfind(probe, "/") {
+      Some(i) if i > 0 => {
+        probe = probe[:i].to_owned()
+        let ancestor : String? = Some(@fs.realpath(probe)) catch { _ => None }
+        if ancestor is Some(real) {
+          return real == root_real || real.has_prefix(prefix)
+        }
+      }
+      _ => return false
+    }
+  }
+  false
+}
+
+///|
+/// The path of `key`, refusing one that resolves outside the root.
+async fn Local::contained_path(
+  self : Local,
+  key : String,
+) -> String raise StorageError {
   let path = self.path_of(key)
+  let contained = contained_in(self.root, path) catch { _ => false }
+  if !contained {
+    raise StorageError::InvalidKey(key)
+  }
+  path
+}
+
+///|
+pub impl Storage for Local with fn put(self, key, data) {
+  let path = self.contained_path(key)
   // Ensure the parent directory exists; an object key may contain one.
   ensure_parent(path)
   @fs.write_binary(path, data) catch {
@@ -51,7 +113,7 @@ pub impl Storage for Local with fn put(self, key, data) {
 
 ///|
 pub impl Storage for Local with fn get(self, key) {
-  let path = self.path_of(key)
+  let path = self.contained_path(key)
   let exists = @fs.exists(path) catch { _ => false }
   if !exists {
     return None
@@ -63,7 +125,7 @@ pub impl Storage for Local with fn get(self, key) {
 
 ///|
 pub impl Storage for Local with fn delete(self, key) {
-  let path = self.path_of(key)
+  let path = self.contained_path(key)
   let exists = @fs.exists(path) catch { _ => false }
   if exists {
     @fs.remove(path) catch {
@@ -154,4 +216,58 @@ async test "a traversal key is rejected" {
     _ => true
   }
   assert_true(r)
+}
+
+///|
+/// A symlink inside the root that points outside it must not be followed.
+///
+/// `path_of` is a lexical check; a link created before the request still
+/// resolves elsewhere. Containment is verified on the resolved path, so a read
+/// through the link is refused, a write through it is refused, and a delete
+/// through it does not remove the target.
+async test "a symlink inside the root cannot escape it" {
+  let root = @fs.tmpdir(prefix="shanhai-storage-link-root-") catch {
+    _ => fail("tmpdir")
+  }
+  let outside = @fs.tmpdir(prefix="shanhai-storage-link-outside-") catch {
+    _ => fail("tmpdir")
+  }
+  @fs.write_text(outside + "/secret.txt", "outside-secret") catch {
+    _ => fail("write secret")
+  }
+  let link = root + "/leak.txt"
+  @fs.symlink(target=outside + "/secret.txt", link)
+  let s = Local::new(root~)
+  // Every access is refused with a typed error, not a generic failure.
+  let get_refused = try {
+    ignore(Storage::get(s, "leak.txt"))
+    false
+  } catch {
+    StorageError::InvalidKey(_) => true
+    _ => false
+  }
+  let put_refused = try {
+    Storage::put(s, "leak.txt", b"overwritten")
+    false
+  } catch {
+    StorageError::InvalidKey(_) => true
+    _ => false
+  }
+  let delete_refused = try {
+    Storage::delete(s, "leak.txt")
+    false
+  } catch {
+    StorageError::InvalidKey(_) => true
+    _ => false
+  }
+  assert_true(get_refused)
+  assert_true(put_refused)
+  assert_true(delete_refused)
+  // The target is untouched: still the original content, still present.
+  assert_eq(
+    @fs.read_text(outside + "/secret.txt") catch {
+      _ => fail("read")
+    },
+    "outside-secret",
+  )
 }
