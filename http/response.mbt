@@ -148,10 +148,18 @@ pub fn Response::write_head_with(
   // input into a header value, and an unvalidated CR/LF there is response
   // splitting (CWE-113). `Headers::set` validates on the way in, but a value can
   // also arrive via `from_array`, so the serializer is the last line of defence.
+  // Framing is owned by the serializer. A handler-supplied `Content-Length` or
+  // `Transfer-Encoding` is dropped: if such a field were invalid it would be
+  // skipped below while still suppressing the computed length, leaving a
+  // close-delimited body on a keep-alive connection; if it were valid but wrong
+  // (`Transfer-Encoding: chunked` on fixed bytes) it would mis-frame the body.
   self.headers.each(fn(name, value) {
     if !valid_field_name(name) || !valid_field_value(value) {
       // Skip the field rather than emit a malformed message. The handler's bug
       // should not become a protocol corruption.
+      return
+    }
+    if is_framing_field(name) {
       return
     }
     buf.write_string_utf8(name)
@@ -159,10 +167,14 @@ pub fn Response::write_head_with(
     buf.write_string_utf8(value)
     buf.write_string_utf8("\r\n")
   })
+  let mut extra_streamed = false
   for pair in extra {
     let (name, value) = pair
     if !valid_field_name(name) || !valid_field_value(value) {
       continue
+    }
+    if ascii_eq_ignore_case(name, "Transfer-Encoding") {
+      extra_streamed = true
     }
     buf.write_string_utf8(name)
     buf.write_string_utf8(": ")
@@ -183,9 +195,10 @@ pub fn Response::write_head_with(
   // advertised. `Status::allows_body` is the single source of that rule.
   match self.content_length() {
     Some(len) =>
-      if self.status.allows_body() &&
-        !self.headers.contains("Content-Length") &&
-        !self.headers.contains("Transfer-Encoding") {
+      if self.status.allows_body() && !extra_streamed {
+        // Both forms must never be sent together (RFC 9112 §6.1). A streamed
+        // body carries `Transfer-Encoding` in `extra`, which the old check on
+        // `self.headers` could not see, so it also wrote `Content-Length: 0`.
         buf.write_string_utf8("Content-Length: ")
         buf.write_string_utf8(len.to_string())
         buf.write_string_utf8("\r\n")
@@ -193,6 +206,13 @@ pub fn Response::write_head_with(
     None => ()
   }
   buf.write_string_utf8("\r\n")
+}
+
+///|
+/// Whether a header names framing the serializer owns.
+fn is_framing_field(name : StringView) -> Bool {
+  ascii_eq_ignore_case(name, "Content-Length") ||
+  ascii_eq_ignore_case(name, "Transfer-Encoding")
 }
 
 ///|

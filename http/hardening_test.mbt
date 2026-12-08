@@ -18,6 +18,6 @@ test "a chunk larger than Int32 is rejected, not truncated" {
 test "a normal chunk still decodes" {
   match decode_chunked(b"3\r\nabc\r\n0\r\n\r\n", max_body=1024) {
     Chunked::Done(b, _) => assert_eq(b, b"abc")
-    Chunked::Incomplete => fail("expected a frame")
+    Chunked::Incomplete(_, _) => fail("expected a frame")
   }
 }

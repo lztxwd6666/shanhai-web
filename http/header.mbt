@@ -96,18 +96,33 @@ pub fn Headers::add(self : Headers, name : String, value : String) -> Unit {
 ///|
 /// Replace every field with this name, or append when none exists.
 pub fn Headers::set(self : Headers, name : String, value : String) -> Unit {
+  let kept_names = []
+  let kept_values = []
   let mut replaced = false
   for i in 0..<self.names.length() {
     if ascii_eq_ignore_case(self.names[i], name) {
+      // Replace at the first position and drop later case-variant duplicates.
+      // Keeping them made `set` unable to override a header, and the stale
+      // value still serialized to the wire for a downstream cache to apply.
       if !replaced {
-        self.values[i] = value
+        kept_names.push(self.names[i])
+        kept_values.push(value)
         replaced = true
       }
+    } else {
+      kept_names.push(self.names[i])
+      kept_values.push(self.values[i])
     }
   }
   if !replaced {
-    self.names.push(name)
-    self.values.push(value)
+    kept_names.push(name)
+    kept_values.push(value)
+  }
+  self.names.clear()
+  self.values.clear()
+  for i in 0..<kept_names.length() {
+    self.names.push(kept_names[i])
+    self.values.push(kept_values[i])
   }
 }
 
@@ -239,12 +254,24 @@ test "headers preserve order and duplicates" {
 }
 
 ///|
-test "headers set replaces" {
+test "headers set replaces every case variant" {
   let h = Headers::new()
   h.add("A", "1")
   h.add("a", "2")
   h.set("a", "3")
-  assert_eq(h.get_all("a"), ["3", "2"])
+  // `set` replaces every field with the name, not just the first. Leaving the
+  // second in place let a stale value reach the wire.
+  assert_eq(h.get_all("a"), ["3"])
+  assert_eq(h.length(), 1)
+}
+
+///|
+test "headers set appends when absent" {
+  let h = Headers::new()
+  h.add("B", "1")
+  h.set("A", "2")
+  assert_eq(h.get("a"), Some("2"))
+  assert_eq(h.length(), 2)
 }
 
 ///|

@@ -49,7 +49,7 @@ fn main {
   measure("http.chunked_decode", 50000, () => {
     let raw = b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"
     let r = @http.decode_chunked(raw, max_body=1024) catch {
-      _ => @http.Chunked::Incomplete
+      _ => @http.Chunked::Incomplete(b"", 0)
     }
     ignore(r)
   })

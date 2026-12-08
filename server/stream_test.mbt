@@ -74,6 +74,10 @@ async test "streamed response carries exactly one Transfer-Encoding" {
   let out = @utf8.decode_lossy(scripted.output.to_bytes())
   let count = out.split("Transfer-Encoding:").count() - 1
   assert_eq(count, 1)
+  // TE and CL are mutually exclusive (RFC 9112 §6.1). The driver puts TE in the
+  // serializer's `extra` list, which the old `Content-Length` check could not
+  // see, so a streamed response also advertised `Content-Length: 0`.
+  assert_false(out.contains("Content-Length"))
 }
 
 ///|

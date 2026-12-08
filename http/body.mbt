@@ -124,8 +124,11 @@ pub fn framing_of(
 pub(all) enum Chunked {
   /// A complete chunked body; the value is the decoded bytes and bytes consumed.
   Done(Bytes, Int32)
-  /// More input is needed.
-  Incomplete
+  /// More input is needed. The payload is the bytes of complete chunks decoded
+  /// from the prefix so far, and the count consumed: a caller that feeds more
+  /// data consumes that prefix and re-frames from the new start. Without the
+  /// progress a large first chunk was re-decoded from offset 0 forever.
+  Incomplete(Bytes, Int32)
 }
 
 ///|
@@ -139,10 +142,15 @@ pub fn decode_chunked(
 ) -> Chunked raise BodyError {
   let out = @buffer.Buffer()
   let mut i = 0
+  let mut chunk_start = 0
   for ;; {
+    // Where this chunk begins. `Incomplete` returns this offset, never a point
+    // inside a size line or a chunk's data: the caller consumes only whole
+    // chunks, so the next call always restarts on a size line.
+    chunk_start = i
     let line_end = match find_crlf(buf, i) {
       Some(j) => j
-      None => return Incomplete
+      None => return Incomplete(out.to_bytes(), chunk_start)
     }
     let size_line = buf[i:line_end]
     let semi = match size_line.find(b";") {
@@ -163,7 +171,7 @@ pub fn decode_chunked(
       for ;; {
         let trailer_end = match find_crlf(buf, i) {
           Some(j) => j
-          None => return Incomplete
+          None => return Incomplete(out.to_bytes(), chunk_start)
         }
         if trailer_end == i {
           i = i + 2
@@ -182,9 +190,16 @@ pub fn decode_chunked(
     // range, but `i + size.to_int()` can wrap to a negative Int32, which both
     // bypasses the bounds guard below and then panics at the slice — a single
     // unauthenticated chunked request could abort the whole process.
+    // Enforce the cap before waiting for the bytes. Checking `TooLarge` only
+    // after a chunk is buffered made an oversized chunk look `Incomplete`
+    // forever, because the bounds guard below fires first; the server loop then
+    // refilled until EOF and reported a bad frame instead of 413.
+    guard out.length().to_int64() + size <= max_body else {
+      raise TooLarge(limit=max_body, got=out.length().to_int64() + size)
+    }
     let need64 = i.to_int64() + size
     if need64 + 2L > buf.length().to_int64() {
-      return Incomplete
+      return Incomplete(out.to_bytes(), chunk_start)
     }
     let need = need64.to_int()
     out.write_bytesview(buf[i:need])
@@ -307,7 +322,7 @@ test "chunked decode" {
       assert_eq(body, b"hello world")
       assert_eq(consumed, raw.length())
     }
-    Incomplete => fail("expected complete")
+    Incomplete(_, _) => fail("expected complete")
   }
 }
 
@@ -315,7 +330,7 @@ test "chunked decode" {
 test "chunked decode incomplete" {
   let raw = b"5\r\nhel"
   match decode_chunked(raw, max_body=1024) {
-    Incomplete => ()
+    Incomplete(_, _) => ()
     Done(_, _) => fail("expected incomplete")
   }
 }
@@ -340,7 +355,7 @@ test "chunk extension ignored" {
   let raw = b"3;ext=1\r\nabc\r\n0\r\n\r\n"
   match decode_chunked(raw, max_body=1024) {
     Done(body, _) => assert_eq(body, b"abc")
-    Incomplete => fail("expected complete")
+    Incomplete(_, _) => fail("expected complete")
   }
 }
 
@@ -348,11 +363,23 @@ test "chunk extension ignored" {
 test "huge chunk size is incomplete, never an Int overflow" {
   // 0x7fffffff is within the supported maximum but, added to the byte offset,
   // would wrap to a negative Int32 and previously reach a slice that aborts the
-  // process. It must now simply report Incomplete because the bytes are absent.
-  match decode_chunked(b"7fffffff\r\n", max_body=1024) {
-    Incomplete => ()
+  // process. With a cap large enough to admit it, it must report Incomplete
+  // because the bytes are absent, not abort.
+  match decode_chunked(b"7fffffff\r\n", max_body=0x7fff_ffffL) {
+    Incomplete(_, _) => ()
     Done(_, _) => fail("expected incomplete")
   }
+  // Under a small cap the same chunk is over-limit: 413, not "wait forever".
+  let too_big = Ok(decode_chunked(b"7fffffff\r\n", max_body=1024)) catch {
+    BodyError::TooLarge(..) => Err(())
+    _ => fail("wrong error")
+  }
+  assert_true(
+    match too_big {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
   // Just above the supported maximum is rejected outright.
   let r = Ok(decode_chunked(b"80000000\r\n", max_body=1024)) catch {
     BodyError::BadChunkSize(_) => Err(())
