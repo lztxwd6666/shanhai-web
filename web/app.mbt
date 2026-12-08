@@ -8,6 +8,11 @@ pub struct Route {
   guards : Array[&Guard]
   /// Whether the handler reads its body incrementally.
   streaming : Bool
+  /// Middleware attached by the route group this route was registered in.
+  ///
+  /// These run inside the app-wide layers and outside the handler, outermost
+  /// first. Empty for a route registered directly on the app.
+  layers : Array[Layer]
 }
 
 ///|
@@ -16,8 +21,9 @@ pub fn Route::new(
   pattern : @router.Pattern,
   service : Service,
   guards~ : Array[&Guard] = [],
+  layers~ : Array[Layer] = [],
 ) -> Route {
-  { verb, pattern, service, guards, streaming: service.is_streaming(), }
+  { verb, pattern, service, guards, streaming: service.is_streaming(), layers, }
 }
 
 ///|
@@ -166,8 +172,9 @@ fn App::push_route(
   compiled : @router.Pattern,
   service : Service,
   guards : Array[&Guard],
+  layers : Array[Layer],
 ) -> App {
-  let route = Route::new(verb, compiled, service, guards~)
+  let route = Route::new(verb, compiled, service, guards~, layers~)
   let routes = self.routes.copy()
   routes.push(route)
   // Incremental index update: O(1) amortized per registration, no rebuild.
@@ -220,6 +227,7 @@ pub fn App::route(
     compiled,
     Service::new(pattern, handler, streaming~, body_limit?),
     guards,
+    [],
   )
 }
 
@@ -249,6 +257,7 @@ pub fn App::try_route(
         pattern_ok,
         Service::new(pattern, handler, streaming~, body_limit?),
         guards,
+        [],
       )
     None => {
       let invalid = self.invalid.copy()
@@ -421,7 +430,7 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
     // The bucket is keyed by the canonical spelling, so the pattern necessarily
     // matches; only captures (none, for a static route) and guards remain.
     if route.accepts(req) {
-      return Resolved::Found(route.service, [])
+      return Resolved::Found(route.service, [], route.layers)
     }
   }
   // Dynamic routes for this verb, pre-ranked by longest static prefix.
@@ -438,7 +447,7 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
         match route.pattern.match_path(path, decode=decode_param) {
           Some(params) if route.accepts(req) =>
             if captures_are_valid(route, params) {
-              return Resolved::Found(route.service, params)
+              return Resolved::Found(route.service, params, route.layers)
             } else {
               // A capture that decodes to a separator or control character is
               // not a route miss: the target named no single segment. Answering
@@ -579,7 +588,8 @@ fn captures_are_valid(route : Route, params : Array[(String, String)]) -> Bool {
 ///|
 /// The outcome of route resolution.
 pub(all) enum Resolved {
-  Found(Service, Array[(String, String)])
+  /// The matched service, its path captures, and the group layers that wrap it.
+  Found(Service, Array[(String, String)], Array[Layer])
   MethodNotAllowed(Array[String])
   NotFound
   /// The request target could not be canonicalized (malformed escape, invalid
@@ -591,7 +601,7 @@ pub(all) enum Resolved {
 /// Whether the service a lookup found reads its body incrementally.
 pub fn Resolved::is_streaming(self : Resolved) -> Bool {
   match self {
-    Found(service, _) => service.is_streaming()
+    Found(service, _, _) => service.is_streaming()
     _ => false
   }
 }
@@ -600,7 +610,7 @@ pub fn Resolved::is_streaming(self : Resolved) -> Bool {
 /// The body cap the matched service declares, if any.
 pub fn Resolved::body_limit(self : Resolved) -> Int64? {
   match self {
-    Found(service, _) => service.body_limit()
+    Found(service, _, _) => service.body_limit()
     _ => None
   }
 }
@@ -629,13 +639,23 @@ pub async fn App::handle_resolved(
 ) -> Response {
   let verb = req.verb()
   match resolved {
-    Resolved::Found(service, params) => {
+    Resolved::Found(service, params, group_layers) => {
       // Attach the captures to *this* request rather than building a new one:
       // a fresh `Request::new` would drop the streamed payload the server
       // supplied and the extensions middleware already populated.
       let req = req.with_params(params)
-      let response = run_layer(self.layers, 0, service, req)
-      response
+      // A group's middleware runs inside the app-wide layers and outside the
+      // handler. Wrapping the service (rather than concatenating the two layer
+      // arrays) keeps the app layers unaware of the group, and a route with no
+      // group keeps the exact old path: `run_layer(layers, 0, service, req)`.
+      let terminal = if group_layers.is_empty() {
+        service
+      } else {
+        Service::new(service.name, async fn(r) {
+          run_layer(group_layers, 0, service, r)
+        })
+      }
+      run_layer(self.layers, 0, terminal, req)
     }
     Resolved::MethodNotAllowed(allowed) => {
       // The automatic answers still go through the middleware stack: CORS
@@ -776,4 +796,255 @@ test "routes reports registrations in order" {
   assert_eq(info[1].verb, "POST")
   assert_eq(info[1].pattern, "/b/{id}")
   assert_eq(app.route_count(), 2)
+}
+
+///|
+/// A route group: a path prefix, middleware, and guards shared by every route
+/// registered through it.
+///
+/// The group is a registration-time construct. `get`/`post`/... append the
+/// prefix to the pattern and attach the group's layers and guards to the
+/// route; nothing about matching changes, so the resolve path costs the same
+/// as before and a group's middleware is the only per-request addition.
+///
+/// ```moonbit nocheck
+/// let app = @web.App::new()
+///
+/// let api = app.group("/api", layers=[cors_layer])
+///
+/// let app = api.get("/notes", list_notes).post("/notes", create_note).done()
+/// ```
+pub struct RouteGroup {
+  /// The app being built, with every route registered so far.
+  app : App
+  /// The group's prefix, already normalized (no trailing slash).
+  prefix : String
+  /// Layers shared by the group's routes, outermost first.
+  layers : Array[Layer]
+  /// Guards every route in the group must pass.
+  guards : Array[&Guard]
+}
+
+///|
+/// Start a route group under `prefix`.
+///
+/// `prefix` is joined to each route pattern; `""` means no prefix. A group's
+/// middleware runs inside the app-wide layers and outside the handler, so a
+/// request that reaches a route in the group is processed by both.
+///
+/// **Limit:** a request under the prefix that matches *no* route is a 404
+/// answered by the app-wide stack, without the group's layers. Per-prefix
+/// 404 middleware would need a prefix scan on every resolve; register the
+/// behavior globally (or a group fallback route) when the 404 body matters.
+pub fn App::group(
+  self : App,
+  prefix : String,
+  layers~ : Array[Layer] = [],
+  guards~ : Array[&Guard] = [],
+) -> RouteGroup {
+  { app: self, prefix: normalize_group_prefix(prefix), layers, guards, }
+}
+
+///|
+/// Join a group prefix to a route pattern, without doubling or dropping a
+/// slash.
+fn join_group_path(prefix : String, pattern : String) -> String {
+  if prefix.length() == 0 {
+    return pattern
+  }
+  if pattern == "/" {
+    return prefix + "/"
+  }
+  if pattern.has_prefix("/") {
+    return prefix + pattern
+  }
+  prefix + "/" + pattern
+}
+
+///|
+/// Trim a trailing slash from a prefix so `"/api/"` and `"/api"` group the
+/// same way. A prefix of `"/"` becomes `""` (the root).
+fn normalize_group_prefix(prefix : String) -> String {
+  let mut out = prefix
+  while out.length() > 1 && out.has_suffix("/") {
+    out = out[:out.length() - 1].to_owned()
+  }
+  if out == "/" {
+    ""
+  } else {
+    out
+  }
+}
+
+///|
+/// Register a route in this group.
+pub fn RouteGroup::route(
+  self : RouteGroup,
+  verb : @http.Method,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> RouteGroup raise {
+  let compiled = @router.Pattern::compile(join_group_path(self.prefix, pattern)) catch {
+    _ => raise HttpError::Internal("invalid route pattern: \{pattern}")
+  }
+  let all_guards : Array[&Guard] = []
+  for g in self.guards {
+    all_guards.push(g)
+  }
+  for g in guards {
+    all_guards.push(g)
+  }
+  {
+    ..self,
+    app: self.app.push_route(
+      verb,
+      compiled,
+      Service::new(pattern, handler, streaming~, body_limit?),
+      all_guards,
+      self.layers,
+    ),
+  }
+}
+
+///|
+/// Register a route in this group without a `catch` at the call site.
+pub fn RouteGroup::try_route(
+  self : RouteGroup,
+  verb : @http.Method,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> RouteGroup {
+  let compiled : @router.Pattern? = Some(
+    @router.Pattern::compile(join_group_path(self.prefix, pattern)),
+  ) catch {
+    _ => None
+  }
+  let all_guards : Array[&Guard] = []
+  for g in self.guards {
+    all_guards.push(g)
+  }
+  for g in guards {
+    all_guards.push(g)
+  }
+  match compiled {
+    Some(ok) =>
+      {
+        ..self,
+        app: self.app.push_route(
+          verb,
+          ok,
+          Service::new(pattern, handler, streaming~, body_limit?),
+          all_guards,
+          self.layers,
+        ),
+      }
+    None => {
+      let invalid = self.app.invalid.copy()
+      invalid.push(pattern)
+      { ..self, app: { ..self.app, invalid, }, }
+    }
+  }
+}
+
+///|
+pub fn RouteGroup::get(
+  self : RouteGroup,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> RouteGroup raise {
+  self.route(Get, pattern, handler, guards~, streaming~, body_limit?)
+}
+
+///|
+pub fn RouteGroup::post(
+  self : RouteGroup,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> RouteGroup raise {
+  self.route(Post, pattern, handler, guards~, streaming~, body_limit?)
+}
+
+///|
+pub fn RouteGroup::put(
+  self : RouteGroup,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> RouteGroup raise {
+  self.route(Put, pattern, handler, guards~, streaming~, body_limit?)
+}
+
+///|
+pub fn RouteGroup::delete(
+  self : RouteGroup,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> RouteGroup raise {
+  self.route(Delete, pattern, handler, guards~, streaming~, body_limit?)
+}
+
+///|
+pub fn RouteGroup::patch(
+  self : RouteGroup,
+  pattern : String,
+  handler : Handler,
+  guards~ : Array[&Guard] = [],
+  streaming~ : Bool = false,
+  body_limit? : Int64,
+) -> RouteGroup raise {
+  self.route(Patch, pattern, handler, guards~, streaming~, body_limit?)
+}
+
+///|
+/// Nest a group under this one: the prefixes join and the layers stack, outer
+/// first.
+pub fn RouteGroup::group(
+  self : RouteGroup,
+  prefix : String,
+  layers~ : Array[Layer] = [],
+  guards~ : Array[&Guard] = [],
+) -> RouteGroup {
+  let all_layers : Array[Layer] = []
+  for l in self.layers {
+    all_layers.push(l)
+  }
+  for l in layers {
+    all_layers.push(l)
+  }
+  let all_guards : Array[&Guard] = []
+  for g in self.guards {
+    all_guards.push(g)
+  }
+  for g in guards {
+    all_guards.push(g)
+  }
+  {
+    app: self.app,
+    prefix: join_group_path(self.prefix, prefix),
+    layers: all_layers,
+    guards: all_guards,
+  }
+}
+
+///|
+/// Finish the group and get the app back.
+pub fn RouteGroup::done(self : RouteGroup) -> App {
+  self.app
 }
