@@ -16,6 +16,8 @@ pub(all) suberror ClientError {
   Io(String)
   TooManyRedirects
   BadRedirect(String)
+  Timeout
+  BodyTooLarge(Int64)
 }
 
 // Types and methods
@@ -24,11 +26,15 @@ pub struct Client {
   max_idle_per_host : Int32
   cookies : Map[String, Array[String]]
   max_redirects : Int32
+  timeout_ms : Int32
+  max_body_bytes : Int64
 }
 pub fn Client::close(Self) -> Unit
+pub fn Client::max_body_bytes(Self, Int64) -> Self
 pub fn Client::new() -> Self
 pub fn Client::pool_size(Self) -> Int32
 pub async fn Client::send(Self, Request) -> Response raise ClientError
+pub fn Client::timeout_ms(Self, Int32) -> Self
 
 pub(all) struct Request {
   verb : String
