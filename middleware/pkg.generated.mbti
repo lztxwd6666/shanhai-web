@@ -68,6 +68,8 @@ pub struct CorsConfig {
   credentials : Bool
   max_age : Int32
 }
+pub fn CorsConfig::allow_origin(Self, String) -> Self
+pub fn CorsConfig::credentials(Self, Bool) -> Self
 pub fn CorsConfig::none() -> Self
 pub fn CorsConfig::permissive() -> Self
 

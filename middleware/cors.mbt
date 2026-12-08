@@ -34,14 +34,17 @@ pub fn CorsConfig::none() -> CorsConfig {
 
 ///|
 /// Allow one explicit origin.
-pub fn CorsConfig::allow_origin(self : CorsConfig, origin : String) -> CorsConfig {
-  { ..self, origins: [origin] }
+pub fn CorsConfig::allow_origin(
+  self : CorsConfig,
+  origin : String,
+) -> CorsConfig {
+  { ..self, origins: [origin], }
 }
 
 ///|
 /// Allow credentials (cookies, TLS client certificates).
 pub fn CorsConfig::credentials(self : CorsConfig, enabled : Bool) -> CorsConfig {
-  { ..self, credentials: enabled }
+  { ..self, credentials: enabled, }
 }
 
 ///|

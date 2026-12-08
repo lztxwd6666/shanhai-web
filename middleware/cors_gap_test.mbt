@@ -42,9 +42,9 @@ async test "wildcard with credentials does not reflect an arbitrary origin" {
 
 ///|
 async test "an explicit origin is still echoed with credentials" {
-  let config = CorsConfig::none().allow_origin("https://app.example").credentials(
-    true,
-  )
+  let config = CorsConfig::none()
+    .allow_origin("https://app.example")
+    .credentials(true)
   let res = run_cors(config, cors_req("https://app.example"))
   assert_eq(
     res.inner().headers().get("access-control-allow-origin"),
@@ -54,9 +54,9 @@ async test "an explicit origin is still echoed with credentials" {
 
 ///|
 async test "a non-listed origin gets no grant with credentials" {
-  let config = CorsConfig::none().allow_origin("https://app.example").credentials(
-    true,
-  )
+  let config = CorsConfig::none()
+    .allow_origin("https://app.example")
+    .credentials(true)
   let res = run_cors(config, cors_req("https://evil.example"))
   assert_eq(res.inner().headers().get("access-control-allow-origin"), None)
 }
