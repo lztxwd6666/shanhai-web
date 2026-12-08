@@ -22,7 +22,7 @@ fn pg_env(name : String, fallback : String) -> String {
 async fn local_pg() -> Conn? {
   let host = pg_env("SHANHAI_PG_HOST", "127.0.0.1")
   let user = pg_env("SHANHAI_PG_USER", "vben")
-  let password = pg_env("SHANHAI_PG_PASSWORD", "vben-local-dev-only")
+  let password = pg_env("SHANHAI_PG_PASSWORD", "")
   let database = pg_env("SHANHAI_PG_DATABASE", "vben_backend")
   let port_int = @string.parse_int(pg_env("SHANHAI_PG_PORT", "5432")) catch {
     _ => 5432
