@@ -233,6 +233,17 @@ async fn dispatch(
   for cookie in cookies {
     fields.push(@http2.Field::{ name: "set-cookie", value: cookie, })
   }
+  // Date is a MUST for non-1xx responses (RFC 9110 §6.6.1). The HTTP/1.x
+  // serializer adds it; HTTP/2 has its own field list, so it is added here.
+  let mut has_date = false
+  for f in fields {
+    if @util.eq_ignore_case(f.name, "date") {
+      has_date = true
+    }
+  }
+  if status_takes_date(status) && !has_date {
+    fields.push(@http2.Field::{ name: "date", value: current_date_value(), })
+  }
   // One rule for what belongs in a DATA frame: a HEAD request and a bodyless
   // status produce none (RFC 9113 §8.1; RFC 9110 §15.3.5, §15.4.5). Using the
   // shared `wire_body` keeps this driver and the HTTP/1.x one in agreement.
