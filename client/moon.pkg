@@ -5,6 +5,8 @@ supported_targets = "-all+native"
 import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/string",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/async",
   "moonbitlang/core/async/http" @net,
   "shanhai/shanhai/util",
 }

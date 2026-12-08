@@ -11,9 +11,8 @@
 ///    number of times, with the method rewritten per RFC 9110 §15.4.
 /// 3. **Cookies.** `Set-Cookie` values are stored per host and sent back.
 ///
-/// Deliberately not here: HTTP/2 (the transport negotiates HTTP/1.1), proxies,
-/// and automatic retries. A retry needs idempotency knowledge the client does
-/// not have, so it stays the caller's decision.
+/// Deliberately not here: HTTP/2 (the transport negotiates HTTP/1.1) and
+/// proxies. A stale-connection retry happens only for idempotent methods.
 pub struct Client {
   /// Idle connections keyed by origin.
   mut idle : Map[String, Array[@net.ClientConnection]]
@@ -23,11 +22,55 @@ pub struct Client {
   cookies : Map[String, Array[String]]
   /// How many redirects to follow.
   max_redirects : Int32
+  /// Per-attempt deadline for connect + send + read, in milliseconds.
+  timeout_ms : Int32
+  /// The largest response body accepted, in bytes.
+  max_body_bytes : Int64
 }
 
 ///|
 pub fn Client::new() -> Client {
-  { idle: Map([]), max_idle_per_host: 4, cookies: Map([]), max_redirects: 5, }
+  {
+    idle: Map([]),
+    max_idle_per_host: 4,
+    cookies: Map([]),
+    max_redirects: 5,
+    timeout_ms: 30_000,
+    max_body_bytes: 16L * 1024L * 1024L,
+  }
+}
+
+///|
+/// Set the per-attempt deadline in milliseconds.
+pub fn Client::timeout_ms(self : Client, ms : Int32) -> Client {
+  { ..self, timeout_ms: ms }
+}
+
+///|
+/// Set the largest response body accepted.
+pub fn Client::max_body_bytes(self : Client, n : Int64) -> Client {
+  { ..self, max_body_bytes: n }
+}
+
+///|
+/// Whether a method may be retried without risking a duplicate side effect.
+fn is_idempotent(verb : String) -> Bool {
+  verb == "GET" ||
+  verb == "HEAD" ||
+  verb == "PUT" ||
+  verb == "DELETE" ||
+  verb == "OPTIONS" ||
+  verb == "TRACE"
+}
+
+///|
+test "only idempotent methods are retried" {
+  for verb in ["GET", "HEAD", "PUT", "DELETE", "OPTIONS", "TRACE"] {
+    assert_true(is_idempotent(verb))
+  }
+  for verb in ["POST", "PATCH"] {
+    assert_false(is_idempotent(verb))
+  }
 }
 
 ///|
@@ -116,26 +159,57 @@ async fn Client::send_once(
   }
   let conn = self.checkout(origin, full_url)
   // A connection that fails mid-request may be stale (the server closed it
-  // while it sat idle). One retry on a fresh connection is safe here because
-  // the failure happened before a response was read, and it is what every
-  // pooling client does.
-  let attempt = self.request_on(conn, request, url, path) catch {
-    _ => {
+  // while it sat idle). Retrying is only safe for idempotent methods: a POST
+  // whose request reached the server would otherwise be applied twice.
+  let attempt = self.timed(request, url, path, conn) catch {
+    err => {
       conn.close()
-      let fresh = self.connect(url)
-      let retried = self.request_on(fresh, request, url, path) catch {
-        _ => {
-          fresh.close()
-          raise ClientError::Io("request failed on a fresh connection")
-        }
+      // Only a transport-level failure on an idempotent method is worth
+      // retrying. A timeout, an oversized response, or a bad URL is final; and
+      // a non-idempotent method may already have had its effect.
+      let retryable = match err {
+        ClientError::Io(_) => is_idempotent(request.verb)
+        _ => false
       }
-      let (fresh_conn, fresh_response) = retried
+      if !retryable {
+        raise err
+      }
+      let fresh = self.connect(url)
+      // Close the fresh connection if the retry raises; on success it is
+      // returned to the pool below.
+      errdefer fresh.close()
+      let (fresh_conn, fresh_response) = self.timed(request, url, path, fresh)
       self.return_connection(origin, fresh_conn)
       return fresh_response
     }
   }
   self.return_connection(origin, attempt.0)
   return attempt.1
+}
+
+///|
+/// Distinguishes a deadline from a request error (a raised error must not be
+/// mistaken for a timeout).
+priv suberror ClientTimeout
+
+///|
+/// One attempt, bounded by the client's deadline.
+async fn Client::timed(
+  self : Client,
+  request : Request,
+  url : Url,
+  path : String,
+  conn : @net.ClientConnection,
+) -> (@net.ClientConnection, Response) raise ClientError {
+  @async.with_timeout(
+    self.timeout_ms,
+    async fn() { self.request_on(conn, request, url, path) },
+    error=ClientTimeout,
+  ) catch {
+    ClientTimeout => raise ClientError::Timeout
+    ClientError::_ as e => raise e
+    _ => raise ClientError::Io("request failed")
+  }
 }
 
 ///|
@@ -180,9 +254,23 @@ async fn Client::request_on(
   let header = conn.end_request() catch {
     _ => raise ClientError::Io("no response")
   }
-  let body = conn.read_all() catch {
-    _ => raise ClientError::Io("body read failed")
+  // Read the body in chunks so a hostile or misconfigured server cannot make
+  // the client buffer without bound.
+  let body_buf = @buffer.Buffer()
+  for ;; {
+    let chunk = conn.read() catch { _ => raise ClientError::Io("body read failed") }
+    match chunk {
+      None => break
+      Some(data) => {
+        if body_buf.length().to_int64() + data.length().to_int64() >
+          self.max_body_bytes {
+          raise ClientError::BodyTooLarge(self.max_body_bytes)
+        }
+        body_buf.write_bytesview(data)
+      }
+    }
   }
+  let body = body_buf.to_bytes()
   let out_headers = []
   for pair in header.headers {
     let (k, v) = pair

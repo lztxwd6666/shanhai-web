@@ -103,6 +103,10 @@ pub(all) suberror ClientError {
   TooManyRedirects
   /// A redirect pointed at a scheme or host the client will not follow.
   BadRedirect(String)
+  /// The request did not complete within `Client::timeout_ms`.
+  Timeout
+  /// The response body exceeded `Client::max_body_bytes`.
+  BodyTooLarge(Int64)
 }
 
 ///|

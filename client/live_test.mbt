@@ -32,6 +32,15 @@ fn app_for(port : Int32) -> @web.App {
   let app = app.post("/echo", req => @web.Response::bytes(req.body())) catch {
     _ => app
   }
+  let app = app.get("/big", _ => @web.Response::text("x".repeat(100_000))) catch {
+    _ => app
+  }
+  let app = app.get("/slow", _ => {
+    @async.sleep(500)
+    @web.Response::text("late")
+  }) catch {
+    _ => app
+  }
   app
 }
 
@@ -163,5 +172,35 @@ async test "a pooled connection is reused" {
     assert_eq(second.text(), "hi")
     // One connection is idle after the first response and must be reused.
     assert_eq(pool_after_first, 1)
+  })
+}
+
+///|
+/// A response over the cap is rejected instead of buffered without bound.
+async test "client rejects a response body over the cap" {
+  let port = 18101
+  with_server(port, async fn() {
+    let url = "http://127.0.0.1:\{port.to_string()}/big"
+    let client = Client::new().max_body_bytes(1024L)
+    let failed = Ok(client.send(Request::new(verb="GET", url~))) catch {
+      ClientError::BodyTooLarge(_) => Err(())
+      _ => fail("wrong error")
+    }
+    assert_true(match failed { Err(_) => true; Ok(_) => false })
+  })
+}
+
+///|
+/// A server that exceeds the deadline is reported as a timeout.
+async test "client times out a slow response" {
+  let port = 18102
+  with_server(port, async fn() {
+    let url = "http://127.0.0.1:\{port.to_string()}/slow"
+    let client = Client::new().timeout_ms(50)
+    let failed = Ok(client.send(Request::new(verb="GET", url~))) catch {
+      ClientError::Timeout => Err(())
+      _ => fail("wrong error")
+    }
+    assert_true(match failed { Err(_) => true; Ok(_) => false })
   })
 }
