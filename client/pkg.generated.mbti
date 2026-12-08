@@ -3,6 +3,7 @@ package "shanhai/shanhai/client"
 
 import {
   "moonbitlang/core/async/http",
+  "moonbitlang/core/async/tls",
   "moonbitlang/core/debug",
 }
 
@@ -25,9 +26,11 @@ pub struct Client {
   mut idle : Map[String, Array[@http.ClientConnection]]
   max_idle_per_host : Int32
   cookies : Map[String, Array[String]]
+  secure_cookies : Map[String, Map[String, Bool]]
   max_redirects : Int32
   timeout_ms : Int32
   max_body_bytes : Int64
+  tls_trust : @tls.TrustedRoot
 }
 pub fn Client::close(Self) -> Unit
 pub fn Client::max_body_bytes(Self, Int64) -> Self
@@ -35,6 +38,8 @@ pub fn Client::new() -> Self
 pub fn Client::pool_size(Self) -> Int32
 pub async fn Client::send(Self, Request) -> Response raise ClientError
 pub fn Client::timeout_ms(Self, Int32) -> Self
+pub fn Client::tls_no_verify(Self) -> Self
+pub fn Client::tls_root(Self, String) -> Self
 
 pub(all) struct Request {
   verb : String

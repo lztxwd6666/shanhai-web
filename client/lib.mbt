@@ -33,7 +33,13 @@ pub fn Url::parse(text : StringView) -> Url raise ClientError {
     None => rest.length()
   }
   let authority = rest[:authority_end]
-  let host_port = authority
+  // An absolute URL may carry `user:pass@`. Credentials in a URL are never sent
+  // on the request line, and keeping them would leak into `Host`, the pool key,
+  // and any log line that prints the URL, so they are dropped here.
+  let host_port = match last_index_of(authority, '@'.to_int().to_uint16()) {
+    Some(i) => authority[i + 1:]
+    None => authority
+  }
   // Split the port off at the last `:`; an IPv6 literal is bracketed, so its
   // colons are inside the brackets and the last colon is still the separator.
   let (host, port) = match last_index_of(host_port, ':'.to_int().to_uint16()) {
@@ -49,10 +55,21 @@ pub fn Url::parse(text : StringView) -> Url raise ClientError {
       }
     None => (host_port.to_owned(), if scheme == "https" { 443 } else { 80 })
   }
+  // Reject an empty host (for example `http:///path`) instead of connecting to
+  // the default port on the calling host.
+  if host.length() == 0 {
+    raise ClientError::BadUrl("missing host")
+  }
   let after = if authority_end < rest.length() {
     rest[authority_end:]
   } else {
     "/"
+  }
+  // A fragment (`#...`) never reaches a server, so it is stripped before the
+  // path and query are split. Sending it on the request line would be invalid.
+  let after = match after.find("#") {
+    Some(i) => after[:i]
+    None => after
   }
   let (path, query) = match after.find("?") {
     Some(i) => (after[:i].to_owned(), after[i + 1:].to_owned())
@@ -192,16 +209,52 @@ test "a url without a path becomes /" {
 }
 
 ///|
-test "a fragment is not part of the path" {
-  // Fragments never reach a server; a client drops them.
+test "a fragment is dropped from the request target" {
+  // Fragments never reach a server; a client strips one before sending.
   let u = Url::parse("http://h/p#frag")
-  assert_eq(u.path, "/p#frag")
+  assert_eq(u.path, "/p")
+  assert_eq(u.query, "")
+}
+
+///|
+test "a fragment after a query is dropped" {
+  let u = Url::parse("http://h/p?x=1#frag")
+  assert_eq(u.path, "/p")
+  assert_eq(u.query, "x=1")
 }
 
 ///|
 test "a bad scheme is rejected" {
   let r = try {
     ignore(Url::parse("ftp://h/x"))
+    false
+  } catch {
+    ClientError::BadUrl(_) => true
+    _ => false
+  }
+  assert_true(r)
+}
+
+///|
+test "userinfo is stripped from the authority" {
+  let u = Url::parse("http://user:pass@example.com:8080/p")
+  assert_eq(u.host, "example.com")
+  assert_eq(u.port, 8080)
+  assert_eq(u.authority, "example.com:8080")
+}
+
+///|
+test "a bracketed ipv6 literal keeps its colons" {
+  let u = Url::parse("http://[::1]:8080/x")
+  assert_eq(u.host, "[::1]")
+  assert_eq(u.port, 8080)
+  assert_eq(u.authority, "[::1]:8080")
+}
+
+///|
+test "an empty host is rejected" {
+  let r = try {
+    ignore(Url::parse("http:///path"))
     false
   } catch {
     ClientError::BadUrl(_) => true

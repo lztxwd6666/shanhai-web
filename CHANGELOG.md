@@ -67,6 +67,29 @@ All notable changes to Shanhai are recorded here. The format follows
   events, and one ordered chunk per `send`. No encoding behavior changed for
   these cases; the tests lock the existing wire format.
 
+### Added — client TLS trust and stricter URL/redirect handling
+
+- **`client` TLS trust.** `Client::tls_no_verify()` and
+  `Client::tls_root(pem_file)` select `@tls.NoVerification` or a private PEM
+  root; `SystemRoot` stays the default, so disabling verification is always an
+  explicit opt-in. Before this the client could only verify against the system
+  root.
+- **`client` URL parsing.** A URL userinfo component (`user:pass@`) is dropped
+  instead of becoming part of `Host`, an empty host is rejected instead of
+  connecting to the local default port, and a fragment is stripped from the
+  request target rather than sent on the wire.
+- **`client` relative redirects.** Resolve a `Location` per RFC 3986 §5.2:
+  query-only (`?q`), network-path (`//host/p`), `..`/`.` segments, and an
+  absolute path are all handled. A `..` reference no longer reaches the server
+  unresolved.
+- **`client` secure cookies.** A `Set-Cookie` with `Secure` is withheld from an
+  `http` request, so a redirect that downgrades the scheme cannot leak it
+  (RFC 6265 §8.6).
+- **`client` cross-origin redirects.** `Authorization`, `Cookie`, and
+  `Proxy-Authorization` are stripped when a redirect changes scheme, host, or
+  port (RFC 9110 §15.4). Before this the headers followed the redirect to any
+  host.
+
 ### Fixed — protocol conformance gaps
 
 A standards pass over the wire codecs and drivers closed the following gaps,

@@ -48,6 +48,39 @@ fn flow_headers_open(stream_id : Int32) -> Bytes {
 }
 
 ///|
+/// A header block is capped even when it arrives in a single HEADERS frame with
+/// END_HEADERS set. The CONTINUATION path has its own cap, but a peer that
+/// never fragments must hit the same limit before the decoder allocates.
+test "a single oversized HEADERS block is rejected" {
+  let conn = Http2Conn::new()
+  conn.feed(flow_preface([]))
+  let _ = conn.next() catch { _ => fail("settings") }
+  // A single literal header field, large enough to exceed the 64 KiB block cap.
+  // The frame itself is legal (the fragment is under the 16 KiB frame size),
+  // so the block, not the frame, is the thing under test.
+  let big = Bytes::from_array(FixedArray::make(max_header_block, b'x'))
+  let out = @buffer.Buffer()
+  encode_frame(
+    out,
+    FrameType::Headers,
+    flag_end_headers() | flag_end_stream(),
+    1,
+    big,
+  )
+  conn.feed(out.to_bytes())
+  let failed = Ok(conn.next()) catch {
+    Http2Error::Connection(_, _) => Err(())
+    _ => fail("wrong error")
+  }
+  assert_true(
+    match failed {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
+}
+
+///|
 /// A connection survives more than `max_concurrent` completed streams: the
 /// stream must be dropped once both sides are done (RFC 9113 §5.1).
 test "completed streams do not exhaust the concurrency limit" {

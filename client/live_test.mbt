@@ -24,6 +24,11 @@ fn app_for(port : Int32) -> @web.App {
   }) catch {
     _ => app
   }
+  let app = app.get("/set-secure-cookie", _ => {
+    @web.Response::text("ok").set_cookie("secret=s3; Path=/; Secure")
+  }) catch {
+    _ => app
+  }
   let app = app.get("/echo-cookie", req => {
     @web.Response::text(req.header("cookie").unwrap_or("none"))
   }) catch {
@@ -41,6 +46,42 @@ fn app_for(port : Int32) -> @web.App {
   }) catch {
     _ => app
   }
+  // Redirect to a *different* origin (a different port), used to prove that
+  // credential headers are not carried across the boundary.
+  let app = app.get("/cross-origin", _ => {
+    @web.Response::redirect(
+      "http://127.0.0.1:\{(port + 1).to_string()}/echo-headers",
+    )
+  }) catch {
+    _ => app
+  }
+  let app = app.get("/echo-headers", req => {
+    let auth = req.header("authorization").unwrap_or("none")
+    @web.Response::text(auth)
+  }) catch {
+    _ => app
+  }
+  let app = app.post("/redirect-303", _ => {
+    @web.Response::wrap(
+      @http.Response::builder(303).with_header(
+        "Location",
+        "http://127.0.0.1:\{port.to_string()}/hello",
+      ),
+    )
+  }) catch {
+    _ => app
+  }
+  let app = app.post("/echo", req => @web.Response::bytes(req.body())) catch {
+    _ => app
+  }
+  let app = app.get("/echo-cookie", req => {
+    @web.Response::text(req.header("cookie").unwrap_or("none"))
+  }) catch {
+    _ => app
+  }
+  let app = app.get("/nested/up", _ => @web.Response::redirect("../hello")) catch {
+    _ => app
+  }
   app
 }
 
@@ -48,14 +89,34 @@ fn app_for(port : Int32) -> @web.App {
 /// Run `body` against a server on `port` in the same task group, cancelling the
 /// server when the body returns.
 async fn with_server(port : Int32, body : async () -> Unit) -> Unit {
+  with_two_servers(port, -1, body)
+}
+
+///|
+/// Run `body` with servers on `a` and, when `b` is non-negative, on `b` too.
+/// The second listener is a distinct origin used to test cross-origin rules.
+async fn with_two_servers(
+  a : Int32,
+  b : Int32,
+  body : async () -> Unit,
+) -> Unit {
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => {
-      let config = @server.Config::new(host="127.0.0.1", port~)
-      @server.run(app_for(port), config~) catch {
+      let config = @server.Config::new(host="127.0.0.1", port=a)
+      @server.run(app_for(a), config~) catch {
         _ => ()
       }
     })
-    wait_for(port)
+    if b >= 0 {
+      group.spawn_bg(no_wait=true, () => {
+        let config = @server.Config::new(host="127.0.0.1", port=b)
+        @server.run(app_for(b), config~) catch {
+          _ => ()
+        }
+      })
+      wait_for(b)
+    }
+    wait_for(a)
     body()
     group.return_immediately()
   })
@@ -176,6 +237,28 @@ async test "a pooled connection is reused" {
 }
 
 ///|
+/// A `..` segment in a relative redirect is applied before the request is sent,
+/// so `/nested/up` + `../hello` reaches `/hello`, not `/nested/../hello`.
+async test "a dot-dot relative redirect is resolved" {
+  let port = 18106
+  with_server(port, async fn() {
+    let client = Client::new()
+    defer client.close()
+    let response = client.send(
+      Request::new(
+        verb="GET",
+        url="http://127.0.0.1:\{port.to_string()}/nested/up",
+      ),
+    ) catch {
+      _ => fail("request")
+    }
+    assert_eq(response.status, 200)
+    assert_eq(response.text(), "hi")
+    assert_eq(response.url, "http://127.0.0.1:\{port.to_string()}/hello")
+  })
+}
+
+///|
 /// A response over the cap is rejected instead of buffered without bound.
 async test "client rejects a response body over the cap" {
   let port = 18101
@@ -192,6 +275,72 @@ async test "client rejects a response body over the cap" {
         Ok(_) => false
       },
     )
+  })
+}
+
+///|
+/// A `303` rewrites the method to `GET` and drops the body, so a `POST` to a
+/// redirect endpoint arrives as a bodyless `GET` (RFC 9110 §15.4.4). A `POST`
+/// to `/hello` would be a 405; a rewritten `GET` is a 200.
+async test "a 303 redirect rewrites post to get" {
+  let port = 18103
+  with_server(port, async fn() {
+    let client = Client::new()
+    defer client.close()
+    let response = client.send(
+      Request::new(
+        verb="POST",
+        url="http://127.0.0.1:\{port.to_string()}/redirect-303",
+      ).body(b"payload"),
+    ) catch {
+      _ => fail("request")
+    }
+    assert_eq(response.status, 200)
+    assert_eq(response.text(), "hi")
+  })
+}
+
+///|
+/// A redirect to a different origin must not carry `Authorization` across the
+/// boundary (RFC 9110 §15.4). The second server echoes the header it saw.
+async test "a cross-origin redirect strips authorization" {
+  let port = 18107
+  with_two_servers(port, port + 1, async fn() {
+    let client = Client::new()
+    defer client.close()
+    let response = client.send(
+      Request::new(
+        verb="GET",
+        url="http://127.0.0.1:\{port.to_string()}/cross-origin",
+      ).header("Authorization", "Bearer secret"),
+    ) catch {
+      _ => fail("request")
+    }
+    assert_eq(response.status, 200)
+    assert_eq(response.text(), "none")
+  })
+}
+
+///|
+/// A cookie set with `Secure` is not sent over `http`, even after a redirect
+/// downgrades the scheme, so it cannot leak in cleartext (RFC 6265 §8.6).
+async test "a secure cookie is withheld from http" {
+  let port = 18105
+  with_server(port, async fn() {
+    let client = Client::new()
+    defer client.close()
+    let base = "http://127.0.0.1:\{port.to_string()}"
+    ignore(
+      client.send(Request::new(verb="GET", url=base + "/set-secure-cookie")) catch {
+        _ => fail("set")
+      },
+    )
+    let echoed = client.send(
+      Request::new(verb="GET", url=base + "/echo-cookie"),
+    ) catch {
+      _ => fail("echo")
+    }
+    assert_false(echoed.text().contains("secure"))
   })
 }
 

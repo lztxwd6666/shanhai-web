@@ -8,11 +8,13 @@ import {
   "moonbitlang/core/buffer",
   "moonbitlang/core/async",
   "moonbitlang/core/async/http" @net,
+  "moonbitlang/core/async/tls",
   "shanhai/shanhai/util",
 }
 
 import {
   "moonbitlang/core/async",
   "shanhai/shanhai/web",
+  "shanhai/shanhai/http",
   "shanhai/shanhai/server",
 } for "test"

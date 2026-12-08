@@ -25,6 +25,51 @@ socket. A service needs three things on top of that:
 
 A connection that fails before a response is read is retried **once** on a fresh
 connection, which is what handles a server that closed an idle pooled connection.
+Retrying is limited to idempotent methods (`GET`, `HEAD`, `PUT`, `DELETE`,
+`OPTIONS`, `TRACE`), so a `POST` whose request reached the server is never
+applied twice.
+
+## Limits and deadlines
+
+| Option | Default | Meaning |
+|---|---|---|
+| `timeout_ms(ms)` | 30,000 | per-attempt deadline covering connect, send, and body read |
+| `max_body_bytes(n)` | 16 MiB | response body cap, enforced on every chunk including a chunked body |
+
+A response over `max_body_bytes` raises `ClientError::BodyTooLarge`; a request
+that exceeds the deadline raises `ClientError::Timeout`. Both are final — neither
+is retried.
+
+## TLS
+
+`https` peers are verified against the system root by default. Two explicit
+opt-ins change that:
+
+```moonbit nocheck
+///|
+let pinned = Client::new().tls_root("/etc/my-ca.pem") // trust only this PEM
+
+///|
+let insecure = Client::new().tls_no_verify() // accept any certificate
+```
+
+`tls_no_verify` is never the default; a client that silently accepts any
+certificate cannot detect an interception. Prefer `tls_root` when the peer uses
+a private or self-signed authority.
+
+## Redirects
+
+A redirect that changes scheme, host, or port is **cross-origin**: the
+`Authorization`, `Cookie`, and `Proxy-Authorization` headers are stripped before
+the request is sent (RFC 9110 §15.4). A cookie set with `Secure` is also
+withheld from an `http` request, so a downgrade cannot leak it (RFC 6265 §8.6).
+Method rewriting follows RFC 9110 §15.4: `303` always becomes a bodyless `GET`,
+`301`/`302` become `GET` for a non-`GET`/`HEAD`, and `307`/`308` preserve the
+method and body.
+
+A relative `Location` is resolved per RFC 3986 §5.2, including `..`/`.`
+segments, an absolute path, a query-only reference (`?q`), and a network-path
+reference (`//host/p`).
 
 ## Deliberately not here
 
@@ -33,9 +78,11 @@ connection, which is what handles a server that closed an idle pooled connection
 - **Proxies.** The transport supports them; this package does not surface them.
 - **Automatic retries.** A retry beyond the stale-connection case needs
   idempotency knowledge the client does not have.
+- **A full cookie jar.** Cookies are keyed by host and the `Secure` attribute is
+  honoured, but `Path`, `Domain`, and expiry are not modelled.
 
 ## URLs
 
 `Url::parse` handles `http` and `https`, an optional port, an optional query, and
-IPv6 literals. A fragment is not part of the path a server sees and is left as
-written; a caller that needs it strips it first.
+IPv6 literals. A userinfo component is dropped and an empty host is rejected.
+A fragment is not part of the request target and is stripped.
