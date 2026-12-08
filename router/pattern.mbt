@@ -26,6 +26,12 @@ pub struct Pattern {
   static_prefix : Int32
   /// Whether any segment is dynamic, precomputed for the same reason.
   dynamic : Bool
+  /// The static spelling in canonical form (see `Pattern::canonical_source`).
+  ///
+  /// Static literals are stored canonicalized so a canonical request path can
+  /// be compared against them directly: `/café` and `/caf%C3%A9` compile to the
+  /// same key and match the same requests.
+  canonical : String
 }
 
 ///|
@@ -99,7 +105,10 @@ pub fn Pattern::compile(source : String) -> Pattern raise PatternError {
       if part.contains("{") || part.contains("}") {
         raise BadParameter(part.to_owned())
       }
-      segments.push(Segment::Static(part.to_owned()))
+      // Store the literal in canonical form. A request path is canonicalized
+      // once by the server, so `/café`, `/caf%C3%A9`, and `/a b`/`/a%20b` must
+      // compare equal here or one spelling would silently 404.
+      segments.push(Segment::Static(canonical_segment(part.to_owned())))
     }
     index = index + 1
   }
@@ -115,7 +124,126 @@ pub fn Pattern::compile(source : String) -> Pattern raise PatternError {
       _ => dynamic = true
     }
   }
-  { source, segments, has_catch_all, static_prefix, dynamic, }
+  // Canonical key for the static index: the canonical literals joined back up,
+  // preserving an empty trailing segment.
+  let canonical = if dynamic {
+    ""
+  } else {
+    let out = @buffer.Buffer()
+    let mut first = true
+    for seg in segments {
+      match seg {
+        Static(text) => {
+          if !first {
+            out.write_byte(b'/')
+          }
+          out.write_string_utf8(text)
+          first = false
+        }
+        _ => ()
+      }
+    }
+    // The leading slash plus every separator: one more than the segment count.
+    let joined = @utf8.decode(out.to_bytes()) catch { _ => "" }
+    "/" + joined
+  }
+  { source, segments, has_catch_all, static_prefix, dynamic, canonical, }
+}
+
+///|
+/// Canonicalize one literal segment of a route pattern.
+///
+/// Decodes unreserved escapes and percent-encodes everything that is not
+/// unreserved, matching what `web.canonicalize_path` produces for a request
+/// segment. Raw non-ASCII text is encoded, so `/café` compiles to
+/// `/caf%C3%A9` and matches both spellings.
+///
+/// A literal with a malformed escape is rejected: it can never be typed by a
+/// client that sends a valid target.
+fn canonical_segment(part : String) -> String raise PatternError {
+  let bytes = @utf8.encode(part)
+  let out = @buffer.Buffer()
+  let digits = "0123456789ABCDEF"
+  let mut i = 0
+  while i < bytes.length() {
+    let byte = bytes[i]
+    if byte == b'%' {
+      if i + 2 >= bytes.length() {
+        raise BadParameter(part)
+      }
+      let hi = hex_value(bytes[i + 1])
+      let lo = hex_value(bytes[i + 2])
+      let (hi, lo) = match (hi, lo) {
+        (Some(hi), Some(lo)) => (hi, lo)
+        _ => raise BadParameter(part)
+      }
+      let decoded = (hi * 16 + lo).to_byte()
+      if is_unreserved(decoded) {
+        out.write_byte(decoded)
+      } else {
+        out.write_byte(b'%')
+        out.write_byte(digits[decoded.to_int() / 16].to_byte())
+        out.write_byte(digits[decoded.to_int() % 16].to_byte())
+      }
+      i = i + 3
+    } else if is_unreserved(byte) {
+      out.write_byte(byte)
+      i = i + 1
+    } else {
+      // A rune that is not unreserved: percent-encode every byte of it. The
+      // leading byte's width comes from the UTF-8 form.
+      let width = rune_width(byte)
+      let mut j = 0
+      while j < width && i < bytes.length() {
+        let b = bytes[i]
+        out.write_byte(b'%')
+        out.write_byte(digits[b.to_int() / 16].to_byte())
+        out.write_byte(digits[b.to_int() % 16].to_byte())
+        i = i + 1
+        j = j + 1
+      }
+    }
+  }
+  @utf8.decode(out.to_bytes()) catch {
+    _ => ""
+  }
+}
+
+///|
+/// The byte width of the UTF-8 sequence that starts with `lead`.
+fn rune_width(lead : Byte) -> Int32 {
+  let b = lead.to_int()
+  if b < 0x80 {
+    1
+  } else if b < 0xE0 {
+    2
+  } else if b < 0xF0 {
+    3
+  } else {
+    4
+  }
+}
+
+///|
+fn is_unreserved(byte : Byte) -> Bool {
+  let b = byte.to_int()
+  (b >= 'a' && b <= 'z') ||
+  (b >= 'A' && b <= 'Z') ||
+  (b >= '0' && b <= '9') ||
+  b == '-' ||
+  b == '.' ||
+  b == '_' ||
+  b == '~'
+}
+
+///|
+fn hex_value(byte : Byte) -> Int32? {
+  match byte {
+    b'0'..<=b'9' => Some((byte - b'0').to_int())
+    b'a'..<=b'f' => Some((byte - b'a').to_int() + 10)
+    b'A'..<=b'F' => Some((byte - b'A').to_int() + 10)
+    _ => None
+  }
 }
 
 ///|
@@ -164,6 +292,16 @@ pub fn Pattern::static_prefix_len(self : Pattern) -> Int32 {
 /// Whether the pattern contains a dynamic segment (precomputed).
 pub fn Pattern::is_dynamic(self : Pattern) -> Bool {
   self.dynamic
+}
+
+///|
+/// The pattern's static spelling in canonical form.
+///
+/// Static literals are stored canonicalized (percent-encoded with unreserved
+/// characters decoded), so this is the key a canonical request path is
+/// compared against. Empty for a pattern with any dynamic segment.
+pub fn Pattern::canonical_source(self : Pattern) -> String {
+  self.canonical
 }
 
 ///|
@@ -273,6 +411,10 @@ fn segment_start(path : StringView, index : Int32) -> Int32 {
 
 ///|
 /// Match this pattern against a request path.
+///
+/// `path` must already be canonical (`web.canonicalize_path`): static literals
+/// are stored canonicalized, so a raw spelling would compare unequal. The
+/// `decode~` hook decodes each capture exactly once.
 ///
 /// Returns the captured parameters (name -> value) when the path matches.
 /// A non-match allocates nothing: the old version built a fresh array of
