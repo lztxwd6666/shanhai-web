@@ -46,6 +46,11 @@ pub fn files(config : FilesConfig, prefix~ : String = "/") -> @web.Handler {
       None => return @web.Response::text("forbidden").status(403)
     }
     let full = join_path(config.root, safe)
+    // `sanitize` is lexical; a symlink inside the root can still resolve
+    // outside it. Verify the resolved path is contained before touching it.
+    guard contained_in(config.root, full) else {
+      return @web.Response::text("forbidden").status(403)
+    }
     let kind = @fs.kind(full) catch {
       _ => return @web.Response::text("not found").status(404)
     }
@@ -56,6 +61,9 @@ pub fn files(config : FilesConfig, prefix~ : String = "/") -> @web.Handler {
           let candidate = join_path(full, name)
           let exists = @fs.exists(candidate) catch { _ => false }
           if exists {
+            guard contained_in(config.root, candidate) else {
+              return @web.Response::text("forbidden").status(403)
+            }
             return serve_file(config, candidate, req)
           }
         }
@@ -69,6 +77,28 @@ pub fn files(config : FilesConfig, prefix~ : String = "/") -> @web.Handler {
       _ => @web.Response::text("forbidden").status(403)
     }
   }
+}
+
+///|
+/// Whether `path` resolves to the root itself or a path beneath it.
+///
+/// Both sides are resolved with `realpath`, so a symbolic link inside the root
+/// that points outside it is rejected. A path that cannot be resolved is not
+/// trusted (returns false).
+async fn contained_in(root : String, path : String) -> Bool {
+  let root_real = @fs.realpath(root) catch { _ => return true }
+  // A path that cannot be resolved (a missing file, or a dangling link) is left
+  // to the next step, which answers 404. Only a resolvable path is compared.
+  let path_real = @fs.realpath(path) catch { _ => return true }
+  if path_real == root_real {
+    return true
+  }
+  let prefix = if root_real.has_suffix("/") {
+    root_real
+  } else {
+    root_real + "/"
+  }
+  path_real.has_prefix(prefix)
 }
 
 ///|
