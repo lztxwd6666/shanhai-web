@@ -2,6 +2,7 @@
 package "shanhai/shanhai/ws"
 
 import {
+  "moonbitlang/core/async",
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
   "shanhai/shanhai/web",
@@ -25,6 +26,8 @@ pub let default_limits : Limits
 pub fn encode(Frame, mask? : Bytes) -> Bytes
 
 pub fn negotiate(@web.Request) -> PerMessageDeflate?
+
+pub fn origin_allowed(@web.Request, Array[String], allow_absent? : Bool) -> Bool
 
 pub fn upgrade_response(@web.Request, String, deflate? : PerMessageDeflate) -> @web.Response
 
@@ -65,9 +68,12 @@ pub(all) struct Conn {
   mut deflate : PerMessageDeflate?
   mut fragment_compressed : Bool
   mut pending : @buffer.Buffer
+  write_lock : @async.Mutex
+  mut last_pong_ms : Int64
 }
 pub async fn Conn::close(Self) -> Unit
 pub fn Conn::enable_deflate(Self, config~ : PerMessageDeflate) -> Unit
+pub async fn Conn::keepalive(Self, interval_ms? : Int32) -> Unit
 pub fn Conn::new(read~ : async (Int32) -> Bytes?, write~ : async (Bytes) -> Unit, limits? : Limits, max_message? : Int32) -> Self
 pub async fn Conn::ping(Self) -> Unit
 pub async fn Conn::recv(Self) -> Message?

@@ -452,7 +452,10 @@ pub async fn Conn::close(self : Conn) -> Unit {
 ///
 /// Run this in its own task alongside `recv`: a connection that dies silently
 /// (a half-open TCP socket behind a NAT) is otherwise never noticed.
-pub async fn Conn::keepalive(self : Conn, interval_ms~ : Int32 = 30_000) -> Unit {
+pub async fn Conn::keepalive(
+  self : Conn,
+  interval_ms~ : Int32 = 30_000,
+) -> Unit {
   for ;; {
     if self.closed {
       return

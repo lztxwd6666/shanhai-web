@@ -265,7 +265,6 @@ async test "a stray continuation is rejected" {
   assert_true(failed)
 }
 
-
 ///|
 /// Keepalive pings the peer, and closes with 1001 when no Pong comes back.
 async test "keepalive closes a silent peer" {
