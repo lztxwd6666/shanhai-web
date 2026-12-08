@@ -25,6 +25,8 @@ pub fn encode_startup(Array[(String, String)]) -> Bytes
 
 pub fn encode_sync(@buffer.Buffer) -> Unit
 
+pub let max_message_bytes : Int32
+
 pub fn md5_password(String, String, BytesView) -> String
 
 pub fn parse_data_row(BytesView) -> Array[String?] raise PgError
@@ -58,11 +60,12 @@ pub(all) suberror PgError {
 pub struct Conn {
   socket : @socket.Tcp
   mut buffer : @buffer.Buffer
+  mut pos : Int32
   mut status : Byte
   mut closed : Bool
 }
 pub fn Conn::close(Self) -> Unit
-pub async fn Conn::connect(host? : String, port? : UInt16, user~ : String, password~ : String, database~ : String) -> Self raise PgError
+pub async fn Conn::connect(host? : String, port? : UInt16, user~ : String, password~ : String, database~ : String, statement_timeout_ms? : Int32) -> Self raise PgError
 pub async fn Conn::execute(Self, String) -> Int32 raise PgError
 pub async fn Conn::execute_params(Self, String, Array[Param]) -> Int32 raise PgError
 pub async fn Conn::query(Self, String) -> Array[Array[String?]] raise PgError

@@ -8,6 +8,9 @@
 pub struct Conn {
   socket : @socket.Tcp
   mut buffer : @buffer.Buffer
+  /// Offset of the first unread byte; advancing it avoids copying the rest of
+  /// the buffer after every message (which made a large result quadratic).
+  mut pos : Int32
   /// `I` idle, `T` in a transaction, `E` a failed transaction.
   mut status : Byte
   mut closed : Bool
@@ -24,6 +27,7 @@ pub async fn Conn::connect(
   user~ : String,
   password~ : String,
   database~ : String,
+  statement_timeout_ms~ : Int32 = 30_000,
 ) -> Conn raise PgError {
   let socket = @socket.Tcp::connect_to_host(host, port~) catch {
     _ => raise Io("cannot connect to \{host}:\{port}")
@@ -31,14 +35,24 @@ pub async fn Conn::connect(
   let conn : Conn = {
     socket,
     buffer: @buffer.Buffer(),
+    pos: 0,
     status: b'I',
     closed: false,
+  }
+  // `statement_timeout` is enforced by the server, so a runaway query is
+  // cancelled even if the client stops reading. Setting it in the startup
+  // packet avoids a separate round trip on every connection.
+  let options = if statement_timeout_ms > 0 {
+    "-c statement_timeout=\{statement_timeout_ms}"
+  } else {
+    ""
   }
   let startup = encode_startup([
     ("user", user),
     ("database", database),
     ("client_encoding", "UTF8"),
     ("application_name", "shanhai"),
+    ("options", options),
   ])
   // On any failure the socket must be closed; `errdefer` runs on the error path
   // only, which is exactly this.
@@ -85,15 +99,22 @@ async fn Conn::read_message(self : Conn) -> Message raise PgError {
 
 ///|
 fn Conn::available_view(self : Conn) -> BytesView {
-  self.buffer.to_bytes()
+  self.buffer.to_bytes()[self.pos:]
 }
 
 ///|
+/// Advance past `n` consumed bytes, compacting only when the discarded prefix
+/// has grown large. Copying the remainder after every message is what made a
+/// multi-row result O(n^2).
 fn Conn::consume(self : Conn, n : Int32) -> Unit {
-  let rest = self.buffer.to_bytes()[n:]
-  let fresh = @buffer.Buffer(capacity=rest.length())
-  fresh.write_bytesview(rest)
-  self.buffer = fresh
+  self.pos = self.pos + n
+  if self.pos > 16384 && self.pos * 2 > self.buffer.length() {
+    let rest = self.buffer.to_bytes()[self.pos:]
+    let fresh = @buffer.Buffer(capacity=rest.length())
+    fresh.write_bytesview(rest)
+    self.buffer = fresh
+    self.pos = 0
+  }
 }
 
 ///|
