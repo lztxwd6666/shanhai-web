@@ -127,21 +127,22 @@ async test "app fallback" {
 }
 
 ///|
-/// A 404 is a response like any other: it must pass through the middleware
-/// stack so logging, CORS, and metrics see it. A layer that tags every response
-/// must therefore tag the 404 too.
-async test "404 runs through the middleware stack" {
-  let app = App::new()
-  let app = app.wrap(
-    Layer::new("tag", (req, next) => {
-      ignore(req)
-      next.call_or_error(req).header("X-Layer", "ran")
-    }),
-  )
+/// A header-adding layer used to prove middleware runs on 404s.
+fn stamp_layer() -> Layer {
+  Layer::new("stamp", (req, next) => {
+    let response = next.call_or_error(req)
+    response.header("X-Stamp", "1")
+  })
+}
+
+///|
+/// Middleware must run for an unmatched path, not just for matched routes.
+async test "middleware wraps 404 responses" {
+  let app = App::new().wrap(stamp_layer())
   let req = Request::new(
     @http.Request::new(
-      verb=Get,
-      target="/nowhere",
+      verb=@http.Method::Get,
+      target="/missing",
       version=@http.Http11,
       headers=@http.Headers::new(),
       body=b"",
@@ -150,5 +151,26 @@ async test "404 runs through the middleware stack" {
   )
   let res = app.handle(req)
   assert_eq(res.inner().status().code, 404)
-  assert_eq(res.inner().headers().get("X-Layer"), Some("ran"))
+  assert_eq(res.inner().headers().get("x-stamp"), Some("1"))
+}
+
+///|
+/// A fallback service must be wrapped by the middleware stack too; skipping it
+/// exposed a fallback that serves protected content.
+async test "middleware wraps the fallback service" {
+  let fallback = Service::new("spa", _ => Response::text("index"))
+  let app = App::new().wrap(stamp_layer()).fallback(fallback)
+  let req = Request::new(
+    @http.Request::new(
+      verb=@http.Method::Get,
+      target="/client/route",
+      version=@http.Http11,
+      headers=@http.Headers::new(),
+      body=b"",
+    ),
+    [],
+  )
+  let res = app.handle(req)
+  assert_eq(res.inner().status().code, 200)
+  assert_eq(res.inner().headers().get("x-stamp"), Some("1"))
 }

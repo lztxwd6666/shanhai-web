@@ -231,3 +231,18 @@ test "content range text" {
     None => fail("expected")
   }
 }
+
+///|
+/// An abusive range list is ignored rather than amplified.
+test "range count and total are capped" {
+  // Way more ranges than the cap, each asking for the whole file.
+  let b = @buffer.Buffer()
+  b.write_string_utf8("bytes=")
+  for i in 0..<100 {
+    if i > 0 {
+      b.write_byte(b',')
+    }
+    b.write_string_utf8("0-999999")
+  }
+  assert_eq(parse(b.to_bytes().to_unchecked_string(), 1000000L), None)
+}

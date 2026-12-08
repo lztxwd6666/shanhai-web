@@ -143,6 +143,10 @@ pub fn decode_chunked(
   let out = @buffer.Buffer()
   let mut i = 0
   let mut chunk_start = 0
+  // Cap the framing metadata. A size line or trailer section with no CRLF would
+  // otherwise make the caller keep refilling while the connection buffer grows
+  // without bound (and re-scan it per refill): a slow, unauthenticated DoS.
+  let max_meta : Int32 = 8192
   for ;; {
     // Where this chunk begins. `Incomplete` returns this offset, never a point
     // inside a size line or a chunk's data: the caller consumes only whole
@@ -150,7 +154,12 @@ pub fn decode_chunked(
     chunk_start = i
     let line_end = match find_crlf(buf, i) {
       Some(j) => j
-      None => return Incomplete(out.to_bytes(), chunk_start)
+      None => {
+        guard buf.length() - chunk_start <= max_meta else {
+          raise BadChunkSize("chunk size line too long")
+        }
+        return Incomplete(out.to_bytes(), chunk_start)
+      }
     }
     let size_line = buf[i:line_end]
     let semi = match size_line.find(b";") {
@@ -171,7 +180,12 @@ pub fn decode_chunked(
       for ;; {
         let trailer_end = match find_crlf(buf, i) {
           Some(j) => j
-          None => return Incomplete(out.to_bytes(), chunk_start)
+          None => {
+            guard buf.length() - i <= max_meta else {
+              raise BadChunkSize("trailer section too long")
+            }
+            return Incomplete(out.to_bytes(), chunk_start)
+          }
         }
         if trailer_end == i {
           i = i + 2
@@ -459,4 +473,65 @@ test "identical duplicate Content-Length is accepted" {
   h.add("Content-Length", "5")
   h.add("Content-Length", "5")
   assert_eq(framing_of(h, is_request=true), Framing::Length(5L))
+}
+
+///|
+/// A chunk size near u32::MAX must not wrap the offset computation.
+///
+/// The old code did `i + size.to_int()` in Int32; `size` just under 2^32
+/// truncated to a negative Int32, the bounds guard passed, and slicing aborted
+/// the process. An unauthenticated request could therefore crash the server.
+/// This must report `Incomplete` (the bytes are not there), never abort.
+test "huge chunk size is rejected, not wrapped" {
+  let raw = b"fffffffe\r\nab"
+  let r = Ok(decode_chunked(raw, max_body=1024L)) catch { _ => Err(()) }
+  assert_true(
+    match r {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
+}
+
+///|
+test "0xffffffff chunk size is rejected, not wrapped" {
+  let raw = b"ffffffff\r\n"
+  let r = Ok(decode_chunked(raw, max_body=1024L)) catch { _ => Err(()) }
+  assert_true(
+    match r {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
+}
+
+///|
+test "u64-max chunk size is rejected or incomplete, never a panic" {
+  let raw = b"ffffffffffffffff\r\n"
+  let r = Ok(decode_chunked(raw, max_body=1024L)) catch { _ => Err(()) }
+  // Either parser rejects the oversized hex or it is just incomplete; the point
+  // is that neither path aborts.
+  match r {
+    Err(_) => ()
+    Ok(Incomplete(_, _)) => ()
+    Ok(Done(_, _)) => fail("no chunk body was present")
+  }
+}
+
+///|
+/// An endless chunk-size line is rejected at the metadata cap.
+test "chunk metadata without CRLF is capped" {
+  let raw = @buffer.Buffer()
+  for _ in 0..<9000 {
+    raw.write_byte(b'a')
+  }
+  let r = Ok(decode_chunked(raw.to_bytes(), max_body=1024L)) catch {
+    _ => Err(())
+  }
+  assert_true(
+    match r {
+      Err(_) => true
+      Ok(_) => false
+    },
+  )
 }

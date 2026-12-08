@@ -147,6 +147,16 @@ fn parse_phc(
   let digest = @base64.decode(parts[4], ignore_whitespace=false) catch {
     _ => raise PasswordError::MalformedHash("bad digest")
   }
+  // A PHC string with an empty digest would make `verify_password` derive zero
+  // bytes and compare `b"" == b""`, authenticating *any* password. A truncated
+  // digest has the same effect at reduced strength. `hash_password` always
+  // derives 32 bytes, so require exactly that and a non-empty salt.
+  if salt.length() == 0 {
+    raise PasswordError::MalformedHash("empty salt")
+  }
+  if digest.length() != 32 {
+    raise PasswordError::MalformedHash("digest must be 32 bytes")
+  }
   (n, r, p, salt, digest)
 }
 
@@ -207,4 +217,21 @@ test "needs_rehash detects weak parameters" {
     _ => fail("strong")
   }
   assert_false(needs_rehash(strong))
+}
+
+///|
+/// An empty or truncated digest must not authenticate anything.
+///
+/// The old `verify_password` derived exactly `expected.length()` bytes, so an
+/// empty digest produced `scrypt(..., 0) == b""` and compared equal to `b""`.
+/// A row provisioned without a password (SSO-only user, truncated import)
+/// accepted any password.
+test "empty and truncated digests are rejected" {
+  for
+    stored in [
+      "$scrypt$n=16,r=1,p=1$c2FsdA$", "$scrypt$n=16,r=1,p=1$c2FsdA$YWJj", "$scrypt$n=16,r=1,p=1$$YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXoxMjM0NTY=",
+    ] {
+    let accepted = verify_password("anything", stored) catch { _ => false }
+    assert_false(accepted, msg=stored)
+  }
 }
