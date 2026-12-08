@@ -43,6 +43,14 @@ each pinned by a byte-level test.
 
 ### Security and correctness — post-1.0 hardening
 
+- **Routing.** The router matches on a canonical request path: each segment is
+  percent-decoded once (unreserved only, `%2F` stays encoded), an invalid escape
+  or NUL/control byte is a 400, and static literals are canonicalized at compile
+  time. A request for `/users/%6De` now reaches the static `/users/me` route
+  instead of the `{id}` route, so a guard on the static route cannot be
+  side-stepped by encoding. A 404/405 is found through the route indexes rather
+  than a full table scan, keeping long-path probes cheap.
+
 - **Session cookies (breaking).** Cookies now carry `iat`/`exp` inside an
   HMAC-SHA256 signature (`iat.exp.payload.sig`), so expiry is enforced on the
   server and the previous `payload.sig` format is rejected. Existing sessions
