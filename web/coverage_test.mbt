@@ -125,3 +125,30 @@ async test "app fallback" {
   let res = app.handle(req)
   assert_eq(res.inner().status().code, 200)
 }
+
+///|
+/// A 404 is a response like any other: it must pass through the middleware
+/// stack so logging, CORS, and metrics see it. A layer that tags every response
+/// must therefore tag the 404 too.
+async test "404 runs through the middleware stack" {
+  let app = App::new()
+  let app = app.wrap(
+    Layer::new("tag", (req, next) => {
+      ignore(req)
+      next.call_or_error(req).header("X-Layer", "ran")
+    }),
+  )
+  let req = Request::new(
+    @http.Request::new(
+      verb=Get,
+      target="/nowhere",
+      version=@http.Http11,
+      headers=@http.Headers::new(),
+      body=b"",
+    ),
+    [],
+  )
+  let res = app.handle(req)
+  assert_eq(res.inner().status().code, 404)
+  assert_eq(res.inner().headers().get("X-Layer"), Some("ran"))
+}

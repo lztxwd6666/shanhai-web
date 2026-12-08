@@ -313,7 +313,8 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
     let mut j = i
     while j > 0 {
       let prev = candidates[j - 1]
-      if pattern_static_prefix(prev.pattern) >= pattern_static_prefix(cur.pattern) {
+      if pattern_static_prefix(prev.pattern) >=
+        pattern_static_prefix(cur.pattern) {
         break
       }
       candidates[j] = prev
@@ -427,11 +428,19 @@ pub async fn App::handle(self : App, req : Request) -> Response {
       let synthetic = Service::new("auto", _ => response)
       run_layer(self.layers, 0, synthetic, req)
     }
-    Resolved::NotFound =>
-      match self.fallback {
-        Some(fallback) => fallback.call_or_error(req)
-        None => Response::text("not found").status(404)
+    Resolved::NotFound => {
+      // The not-found answer still goes through the middleware stack: a logger
+      // must see the request, CORS headers belong on it, and a metrics counter
+      // must tally 404s. A configured fallback is the terminal service; without
+      // one, a synthetic 404 service plays that role.
+      let terminal = match self.fallback {
+        Some(fallback) => fallback
+        None => Service::new("not-found", _ => {
+          Response::text("not found").status(404)
+        })
       }
+      run_layer(self.layers, 0, terminal, req)
+    }
   }
 }
 
