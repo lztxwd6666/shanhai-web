@@ -196,10 +196,15 @@ pub fn canonicalize_path(path : String) -> CanonicalPath {
   if path.length() == 0 || !path.has_prefix("/") {
     return Malformed
   }
-  // Fast path: ASCII with no escapes is already canonical.
+  // Fast path: ASCII with no escapes is already canonical, unless it has a
+  // dot segment or a character that must never reach a handler.
   let mut plain = true
   for byte in @utf8.encode(path) {
-    if byte >= 0x80 || byte == 0x25 || byte < 0x20 || byte == 0x7F {
+    if byte >= 0x80 ||
+      byte == 0x25 ||
+      byte < 0x20 ||
+      byte == 0x7F ||
+      byte == 0x5C {
       plain = false
       break
     }
@@ -212,6 +217,9 @@ pub fn canonicalize_path(path : String) -> CanonicalPath {
   let bytes = @utf8.encode(path)
   let mut i = 1
   let segment = @buffer.Buffer()
+  // `first` rather than `out.length() > 1`: an empty segment (`//`) writes no
+  // bytes, so the length test would swallow the separators it stands for.
+  let mut first = true
   let finish_segment = fn() -> Bool {
     let text = decode_segment(segment.to_bytes()) catch { _ => return false }
     segment.reset()
@@ -219,9 +227,10 @@ pub fn canonicalize_path(path : String) -> CanonicalPath {
     if text == ".." || text == "." {
       return false
     }
-    if out.length() > 1 {
+    if !first {
       out.write_byte(b'/')
     }
+    first = false
     out.write_string_utf8(encode_unreserved(text))
     true
   }

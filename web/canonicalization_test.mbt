@@ -211,6 +211,25 @@ async test "root and trailing slash are unchanged" {
 }
 
 ///|
+/// An empty segment is kept, not collapsed: `/a//b` is not `/a/b`, and
+/// `/a/` keeps the empty trailing segment that makes that route distinct.
+async test "empty segments survive canonicalization" {
+  let app = App::new()
+  let app = app.get("/a/", _ => Response::text("trailing")) catch {
+    _ => fail("trailing")
+  }
+  let app = app.get("/a/{x}", _ => Response::text("dynamic")) catch {
+    _ => fail("dynamic")
+  }
+  // `/a//` has a third, empty segment; neither route has that shape.
+  assert_eq(canon_get(app, "/a//").inner().status().code, 404)
+  // The empty trailing segment of `/a/` is still there.
+  assert_eq(canon_body(canon_get(app, "/a/")), "trailing")
+  // An escaped spelling keeps the same shape.
+  assert_eq(canon_get(app, "/a/%2F").inner().status().code, 400)
+}
+
+///|
 async test "query is not part of routing" {
   let app = App::new()
   let app = app.get("/a/{x}", req => {
