@@ -168,70 +168,113 @@ pub async fn serve_h2_with_prefix(
               // the write is serialized by the lock.
               group.spawn_bg(no_wait=false, () => {
                 let response = dispatch(app, req, body)
-                let body_bytes = response.2
-                // Headers first, without END_STREAM when a body follows.
-                lock_write(
-                  write_lock,
-                  transport,
-                  @http2.encode_headers(
-                    req.stream_id,
-                    response.0,
-                    response.1,
-                    end_stream=body_bytes.length() == 0,
-                  ),
-                )
-                if body_bytes.length() > 0 {
-                  // Respect the peer's flow-control window (RFC 9113 §6.9): send at
-                  // most the credit it has granted, and wait for WINDOW_UPDATE when
-                  // it is zero. Without this the server overruns the window and a
-                  // conforming client resets the stream.
-                  let mut offset = 0
-                  while offset < body_bytes.length() {
-                    let credit = conn.send_credit(req.stream_id)
-                    if credit <= 0 {
-                      if conn.is_closed() {
-                        return
-                      }
-                      // Wait for a WINDOW_UPDATE, but wake periodically to notice a
-                      // closed connection (a plain Cond wait could miss the
-                      // broadcast if the connection ends between the check and the
-                      // wait).
-                      let _ = @async.with_timeout_opt(1000, async fn() {
-                        window_cond.wait()
-                      })
-                      if conn.is_closed() {
-                        return
-                      }
-                      continue
-                    }
-                    let remaining = body_bytes.length() - offset
-                    let chunk = if credit < remaining {
-                      credit
-                    } else {
-                      remaining
-                    }
-                    let take = if chunk < frame_size {
-                      chunk
-                    } else {
-                      frame_size
-                    }
-                    let last = offset + take == body_bytes.length()
+                // HTTP/2 has no Upgrade dance; a 101 would be invalid.
+                match response.take_upgrade() {
+                  Some(_) => {
                     lock_write(
                       write_lock,
                       transport,
-                      @http2.encode_data(
+                      @http2.encode_response(
                         req.stream_id,
-                        body_bytes[offset:offset + take],
-                        end_stream=last,
+                        501,
+                        [],
+                        @utf8.encode("upgrade is not supported over HTTP/2"),
+                        max_frame_size=frame_size,
                       ),
                     )
-                    conn.consume_send(req.stream_id, take)
-                    offset = offset + take
+                    conn.finish_stream(req.stream_id)
+                    return
                   }
+                  None => ()
                 }
-                // Both sides are done: drop the stream so it stops counting against
-                // the concurrency limit.
-                conn.finish_stream(req.stream_id)
+                let (status, fields) = response_head(response)
+                if response.is_streaming() {
+                  // SSE and chunked downloads: head, then one DATA frame per
+                  // write (flow-controlled by H2Sink), then END_STREAM.
+                  lock_write(
+                    write_lock,
+                    transport,
+                    @http2.encode_headers(
+                      req.stream_id,
+                      status,
+                      fields,
+                      end_stream=false,
+                    ),
+                  )
+                  let sink = H2Sink::new(
+                    req.stream_id,
+                    conn,
+                    transport,
+                    write_lock,
+                    window_cond,
+                    frame_size,
+                  )
+                  match response.take_stream() {
+                    Some(produce) =>
+                      produce(sink) catch {
+                        _ => ()
+                      }
+                    None => ()
+                  }
+                  sink.finish()
+                  conn.finish_stream(req.stream_id)
+                } else {
+                  let body_bytes = response.inner().wire_body(verb)
+                  // Headers first, without END_STREAM when a body follows.
+                  lock_write(
+                    write_lock,
+                    transport,
+                    @http2.encode_headers(
+                      req.stream_id,
+                      status,
+                      fields,
+                      end_stream=body_bytes.length() == 0,
+                    ),
+                  )
+                  if body_bytes.length() > 0 {
+                    // Respect the peer's flow-control window (RFC 9113 §6.9):
+                    // send at most the credit it has granted, and wait for
+                    // WINDOW_UPDATE when it is zero.
+                    let mut offset = 0
+                    while offset < body_bytes.length() {
+                      let credit = conn.send_credit(req.stream_id)
+                      if credit <= 0 {
+                        if conn.is_closed() {
+                          return
+                        }
+                        let _ = @async.with_timeout_opt(1000, async fn() {
+                          window_cond.wait()
+                        })
+                        if conn.is_closed() {
+                          return
+                        }
+                        continue
+                      }
+                      let remaining = body_bytes.length() - offset
+                      let chunk = if credit < remaining {
+                        credit
+                      } else {
+                        remaining
+                      }
+                      let take = if chunk < frame_size { chunk } else { frame_size }
+                      let last = offset + take == body_bytes.length()
+                      lock_write(
+                        write_lock,
+                        transport,
+                        @http2.encode_data(
+                          req.stream_id,
+                          body_bytes[offset:offset + take],
+                          end_stream=last,
+                        ),
+                      )
+                      conn.consume_send(req.stream_id, take)
+                      offset = offset + take
+                    }
+                  }
+                  // Both sides are done: drop the stream so it stops counting
+                  // against the concurrency limit.
+                  conn.finish_stream(req.stream_id)
+                }
               })
             }
           }
@@ -362,19 +405,18 @@ fn request_headers(req : @http2.StreamRequest) -> @http.Headers {
 }
 
 ///|
-/// Turn an HTTP/2 request into the framework's request, dispatch it, and turn
-/// the response into the `(status, headers, body)` the sender expects.
+/// Turn an HTTP/2 request into the framework's request and dispatch it.
 async fn dispatch(
   app : @web.App,
   req : @http2.StreamRequest,
   body : Bytes,
-) -> (Int32, Array[@http2.Field], Bytes) {
+) -> @web.Response {
   let headers = request_headers(req)
   let verb = match @http.Method::parse(req.verb) {
     Some(v) => v
     // Defensive: the reader rejects an invalid method before dispatch, but a
     // direct caller must not get a silent GET either.
-    None => return (400, [], @utf8.encode("bad request"))
+    None => return @web.Response::text("bad request").status(400)
   }
   let inner = @http.Request::new(
     verb~,
@@ -385,12 +427,17 @@ async fn dispatch(
   )
   ignore(body)
   let web_req = @web.Request::new(inner, [])
-  let response = app.handle(web_req)
+  app.handle(web_req)
+}
+
+///|
+/// The status and response fields the HTTP/2 sender should put on the wire.
+///
+/// RFC 9113 §8.2.2 forbids connection-specific fields; a bodyless status must
+/// not advertise a length either (RFC 9110 §8.6). Cookies live on the wrapper
+/// and are appended as separate `set-cookie` fields.
+fn response_head(response : @web.Response) -> (Int32, Array[@http2.Field]) {
   let status = response.inner().status().code
-  // RFC 9113 §8.2.2 forbids connection-specific fields on the wire: HTTP/2 owns
-  // connection management, and a `Connection`/`Keep-Alive`/`Transfer-Encoding`
-  // field is a connection error. A handler that set one through the generic
-  // HTTP/1.x response API must not break the stream, so they are dropped here.
   let fields = []
   response
   .inner()
@@ -399,10 +446,13 @@ async fn dispatch(
     if is_connection_specific(name) {
       return
     }
+    if !response.inner().status().allows_body() &&
+      @util.eq_ignore_case(name, "content-length") {
+      return
+    }
     fields.push(@http2.Field::{ name, value, })
   })
-  let cookies = response.cookies()
-  for cookie in cookies {
+  for cookie in response.cookies() {
     fields.push(@http2.Field::{ name: "set-cookie", value: cookie, })
   }
   // Date is a MUST for non-1xx responses (RFC 9110 §6.6.1). The HTTP/1.x
@@ -416,24 +466,88 @@ async fn dispatch(
   if status_takes_date(status) && !has_date {
     fields.push(@http2.Field::{ name: "date", value: current_date_value(), })
   }
-  // One rule for what belongs in a DATA frame: a HEAD request and a bodyless
-  // status produce none (RFC 9113 §8.1; RFC 9110 §15.3.5, §15.4.5). Using the
-  // shared `wire_body` keeps this driver and the HTTP/1.x one in agreement.
-  let body = response.inner().wire_body(verb)
-  // A bodyless status must not advertise a length either. The HTTP/1.x
-  // serializer omits it; HTTP/2 has its own field list, so drop it here.
-  let fields = if response.inner().status().allows_body() {
-    fields
-  } else {
-    let kept = []
-    for f in fields {
-      if !@util.eq_ignore_case(f.name, "content-length") {
-        kept.push(f)
-      }
-    }
-    kept
+  (status, fields)
+}
+
+///|
+/// A `BodySink` that frames each write as HTTP/2 DATA on one stream.
+///
+/// Writes obey the peer's flow-control window (RFC 9113 §6.9): a writer with no
+/// credit waits on the connection condition until a WINDOW_UPDATE arrives, so a
+/// slow client cannot make the server overrun the window.
+struct H2Sink {
+  stream_id : Int32
+  conn : @http2.Http2Conn
+  transport : &Transport
+  lock : @async.Mutex
+  cond : @async.Cond
+  frame_size : Int32
+  mut ended : Bool
+}
+
+///|
+fn H2Sink::new(
+  stream_id : Int32,
+  conn : @http2.Http2Conn,
+  transport : &Transport,
+  lock : @async.Mutex,
+  cond : @async.Cond,
+  frame_size : Int32,
+) -> H2Sink {
+  { stream_id, conn, transport, lock, cond, frame_size, ended: false }
+}
+
+///|
+async fn H2Sink::finish(self : H2Sink) -> Unit {
+  if self.ended {
+    return
   }
-  (status, fields, body)
+  self.ended = true
+  lock_write(
+    self.lock,
+    self.transport,
+    @http2.encode_data(self.stream_id, b"", end_stream=true),
+  )
+}
+
+///|
+pub impl @web.BodySink for H2Sink with fn write(self, data) {
+  if self.ended || data.length() == 0 {
+    return
+  }
+  let mut offset = 0
+  while offset < data.length() {
+    let credit = self.conn.send_credit(self.stream_id)
+    if credit <= 0 {
+      if self.conn.is_closed() {
+        return
+      }
+      let _ = @async.with_timeout_opt(1000, async fn() { self.cond.wait() })
+      if self.conn.is_closed() {
+        return
+      }
+      continue
+    }
+    let remaining = data.length() - offset
+    let chunk = if credit < remaining { credit } else { remaining }
+    let take = if chunk < self.frame_size { chunk } else { self.frame_size }
+    lock_write(
+      self.lock,
+      self.transport,
+      @http2.encode_data(
+        self.stream_id,
+        data[offset:offset + take],
+        end_stream=false,
+      ),
+    )
+    self.conn.consume_send(self.stream_id, take)
+    offset = offset + take
+  }
+}
+
+///|
+pub impl @web.BodySink for H2Sink with fn end(self) {
+  self.finish()
 }
 
 ///|

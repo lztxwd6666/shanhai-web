@@ -111,6 +111,9 @@ pub fn Connection::with_prefix(&Transport, Bytes) -> Self
 pub async fn Connection::write_raw(Self, Bytes) -> Unit
 pub async fn Connection::write_response(Self, @web.Response, @http.Version, @http.Method) -> Unit
 
+type H2Sink
+pub impl @web.BodySink for H2Sink
+
 type H3Sink
 pub impl @web.BodySink for H3Sink
 
