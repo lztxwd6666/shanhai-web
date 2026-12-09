@@ -208,7 +208,25 @@ pub async fn serve_h2_with_prefix(
                     frame_size,
                   )
                   match response.take_stream() {
-                    Some(produce) => produce(sink) catch { _ => () }
+                    Some(produce) =>
+                      // A producer that raises mid-body leaves the response
+                      // incomplete. Reset the stream instead of ending it:
+                      // END_STREAM would tell the client the truncated body is
+                      // complete. RST_STREAM (INTERNAL_ERROR) is the signal.
+                      produce(sink) catch {
+                        _ => {
+                          lock_write(
+                            write_lock,
+                            transport,
+                            @http2.rst_stream_frame(
+                              req.stream_id,
+                              @http2.error_internal(),
+                            ),
+                          )
+                          conn.finish_stream(req.stream_id)
+                          return
+                        }
+                      }
                     None => ()
                   }
                   sink.finish()

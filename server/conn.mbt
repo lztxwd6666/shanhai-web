@@ -426,13 +426,28 @@ pub async fn Connection::write_response(
     Some(produce) =>
       if stream_ok {
         let sink = ChunkedSink::new(self.transport)
+        // A producer that raises mid-body leaves the transfer incomplete. Do
+        // not write the terminating zero chunk: on the wire that is the only
+        // signal that the body ended cleanly, so writing it after a failure
+        // would present a truncated response as a complete one. Dropping the
+        // connection (the caller closes it) is what tells the client instead.
+        let mut ok = true
         produce(sink) catch {
-          _ => ()
+          _ => ok = false
         }
-        sink.finish() catch {
-          _ => ()
+        if ok {
+          sink.finish() catch {
+            _ => ()
+          }
+        } else {
+          // The framing is now unterminated, so the connection can never be
+          // reused for another message: close it rather than read the next
+          // request against a half-written chunked body.
+          self.close()
         }
       } else {
+        // HTTP/1.0 close-delimited: the close is the only framing, so a
+        // failed producer already ends the body as short as it truly is.
         let sink = RawSink::new(self.transport)
         produce(sink) catch {
           _ => ()

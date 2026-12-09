@@ -293,11 +293,21 @@ async fn serve_ready(app : @web.App, state : H3Connection) -> Unit {
                           _ => ()
                         }
                         let sink = H3Sink::new(state.conn, stream_id)
+                        // A producer that raises mid-body leaves the response
+                        // incomplete. Do not send the FIN: FIN would tell the
+                        // client the truncated body is complete. Leaving the
+                        // stream open is what marks it short.
+                        let mut ok = true
                         match response.take_stream() {
-                          Some(produce) => produce(sink) catch { _ => () }
+                          Some(produce) =>
+                            produce(sink) catch {
+                              _ => ok = false
+                            }
                           None => ()
                         }
-                        sink.finish()
+                        if ok {
+                          sink.finish()
+                        }
                       } else {
                         let payload = response.inner().wire_body(request.verb())
                         state.conn.send_response(
