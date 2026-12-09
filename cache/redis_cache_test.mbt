@@ -50,3 +50,23 @@ async test "get_or_load populates the redis cache" {
     _ => ()
   }
 }
+
+///|
+/// A cache value is bytes, not text. The Redis backend used to store
+/// `decode_lossy(value)`, so every non-UTF-8 byte came back as U+FFFD while the
+/// LRU backend kept the bytes — the same trait, two behaviours.
+async test "redis cache round-trips arbitrary bytes" {
+  let conn = match local_redis() {
+    Some(c) => c
+    None => return
+  }
+  defer conn.close()
+  let c = RedisCache::new(conn, prefix="shanhai-test-bin")
+  // A NUL, a lone 0xFF (invalid UTF-8), and a backslash: bytes a text
+  // round-trip would damage.
+  let payload : Bytes = b"\x00\xff\\\x01\xfe"
+  Cache::set(c, "bin", payload, ttl_s=60L) catch { _ => fail("set") }
+  let got = Cache::get(c, "bin") catch { _ => fail("get") }
+  assert_eq(got, Some(payload))
+  Cache::delete(c, "bin") catch { _ => fail("delete") }
+}

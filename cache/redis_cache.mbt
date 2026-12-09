@@ -28,14 +28,25 @@ fn RedisCache::key(self : RedisCache, key : String) -> String {
 pub impl Cache for RedisCache with fn get(self, key) {
   let value = @redis.get(self.conn, self.key(key)) catch { _ => return None }
   match value {
-    Some(v) => Some(@utf8.encode(v))
+    // The stored form is base64, so every byte survives. Decoding is lossless:
+    // a value that is not valid base64 is not one this backend wrote.
+    Some(v) => {
+      let bytes = @base64.decode(v, ignore_whitespace=false) catch {
+        _ => return None
+      }
+      Some(bytes)
+    }
     None => None
   }
 }
 
 ///|
 pub impl Cache for RedisCache with fn set(self, key, value, ttl_s~) {
-  let text = @utf8.decode_lossy(value)
+  // A cache value is `Bytes`, and a `Bytes` value need not be UTF-8. The old
+  // code ran `decode_lossy` and stored the text, so a binary value came back
+  // with U+FFFD where its bytes had been — the LRU backend kept the bytes and
+  // this one silently corrupted them. Base64 keeps every byte.
+  let text = @base64.encode(value, padding=false)
   if ttl_s > 0L {
     @redis.set(self.conn, self.key(key), text, ex=ttl_s)
   } else {
