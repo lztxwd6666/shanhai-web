@@ -61,33 +61,68 @@ pub fn Service::name(self : Service) -> String {
 ///|
 /// Convert a raised error into a response. This is the single place handler
 /// errors become responses; middleware and the server both use it.
+///
+/// A 500 drops its detail from the wire (that is correct — a stack message or a
+/// connection string must not reach a client), but the detail is logged here so
+/// the operator can find out what happened. Without this the framework was
+/// silent on the one path that matters most: the `HttpError::Internal` doc
+/// comment promised "details are logged, never sent" while nothing logged.
 pub async fn Service::call_or_error(self : Service, req : Request) -> Response {
   self.call(req) catch {
-    err =>
-      // A registered mapper gets first refusal; this is how a driver or a
-      // middleware package puts its own error type on the HTTP status scale
-      // without `web` importing it.
-      match map_error(err) {
-        Some(mapped) => Response::from_error(mapped)
-        None =>
-          match err {
-            HttpError::_ as e => Response::from_error(e)
-            // A body codec error reaches the boundary when a handler or
-            // extractor reads a streamed payload (`Payload::read_all`). It is
-            // a client error — an over-cap or malformed body — not a 500.
-            @http.BodyError::TooLarge(limit~, got~) =>
-              Response::from_error(HttpError::PayloadTooLarge(limit~, got~))
-            @http.BodyError::BadLength(_) | @http.BodyError::BadChunkSize(_) =>
-              Response::from_error(
-                HttpError::BadRequest("malformed request body framing"),
-              )
-            @http.BodyError::ConflictingFraming(_) =>
-              Response::from_error(
-                HttpError::BadRequest("conflicting request body framing"),
-              )
-            _ => Response::from_error(HttpError::Internal(err.to_string()))
-          }
+    err => error_response(err, self.name, req)
+  }
+}
+
+///|
+/// The shared error-to-response conversion for a handler failure.
+fn error_response(err : Error, service : String, req : Request) -> Response {
+  // A registered mapper gets first refusal; this is how a driver or a
+  // middleware package puts its own error type on the HTTP status scale
+  // without `web` importing it.
+  match map_error(err) {
+    Some(mapped) => {
+      log_if_internal(mapped, service, req)
+      Response::from_error(mapped)
+    }
+    None =>
+      match err {
+        HttpError::_ as e => {
+          log_if_internal(e, service, req)
+          Response::from_error(e)
+        }
+        // A body codec error reaches the boundary when a handler or
+        // extractor reads a streamed payload (`Payload::read_all`). It is
+        // a client error — an over-cap or malformed body — not a 500.
+        @http.BodyError::TooLarge(limit~, got~) =>
+          Response::from_error(HttpError::PayloadTooLarge(limit~, got~))
+        @http.BodyError::BadLength(_) | @http.BodyError::BadChunkSize(_) =>
+          Response::from_error(
+            HttpError::BadRequest("malformed request body framing"),
+          )
+        @http.BodyError::ConflictingFraming(_) =>
+          Response::from_error(
+            HttpError::BadRequest("conflicting request body framing"),
+          )
+        _ => {
+          let internal = HttpError::Internal(err.to_string())
+          log_if_internal(internal, service, req)
+          Response::from_error(internal)
+        }
       }
+  }
+}
+
+///|
+/// Log the detail of a 500, and nothing else. A 4xx is the client's mistake and
+/// is already visible in the access log; the 5xx is the one an operator has to
+/// reconstruct from a log line.
+fn log_if_internal(error : HttpError, service : String, req : Request) -> Unit {
+  match error {
+    HttpError::Internal(detail) =>
+      eprintln(
+        "[shanhai] 500 \{req.verb().text()} \{req.path()} service=\{service}: \{detail}",
+      )
+    _ => ()
   }
 }
 
