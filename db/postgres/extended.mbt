@@ -95,7 +95,8 @@ pub fn encode_bind(
       Int(n) => write_value(payload, @utf8.encode(n.to_string()))
       Float(f) => write_value(payload, @utf8.encode(f.to_string()))
       Bool(b) => write_value(payload, @utf8.encode(if b { "t" } else { "f" }))
-      Bytes(bytes) => write_value(payload, @utf8.encode("\\x" + @util.hex(bytes)))
+      Bytes(bytes) =>
+        write_value(payload, @utf8.encode("\\x" + @util.hex(bytes)))
     }
   }
   // One result format: text.

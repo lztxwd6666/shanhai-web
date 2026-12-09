@@ -17,6 +17,7 @@ pub(all) suberror MysqlError {
   Connect(String)
   Query(String)
   Encode(String)
+  Decode(column~ : Int32)
 }
 
 // Types and methods
