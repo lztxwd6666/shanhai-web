@@ -9,8 +9,8 @@
 /// still useful — a browser reuses one connection, header compression applies,
 /// and concurrency is bounded by the number of connections — and it keeps the
 /// framework free of a second execution model. Streams whose request head
-/// arrives while a response is being produced are buffered by the state machine
-/// and handled next, in frame order.
+/// arrives while another request's body is being read are queued and handled
+/// next, in frame order; their interleaved DATA is held (bounded) until then.
 
 ///|
 /// Run one HTTP/2 connection until the peer closes or the protocol fails.
@@ -47,6 +47,9 @@ pub async fn serve_h2_with_prefix(
   // Tasks are tracked so the loop waits for them on shutdown and a connection
   // error does not leave handlers running against a dead socket.
   @async.with_task_group(group => {
+    // Bodies and request heads for streams the reader is not currently
+    // assembling; see `h2_demux.mbt` for why they cannot be dropped.
+    let demux = Demux::new()
     // A response writer that is waiting for a flow-control window must wake
     // when the connection ends, or the group would wait for it forever.
     defer {
@@ -54,6 +57,15 @@ pub async fn serve_h2_with_prefix(
       window_cond.broadcast()
     }
     for ;; {
+      // Serve queued request heads first: they arrived while another stream's
+      // body was being read and must run in frame order.
+      if demux.heads.length() > 0 {
+        let next = demux.heads.remove(0)
+        serve_h2_request(
+          app, conn, transport, group, demux, window_cond, write_lock, next,
+        )
+        continue
+      }
       // `next()` returns `None` both when it consumed a frame that produces no
       // event (SETTINGS, PRIORITY, an unknown extension) and when the buffered
       // bytes are only part of one. Only the first case may loop without
@@ -106,222 +118,21 @@ pub async fn serve_h2_with_prefix(
                 }
             }
           }
-        Some(@http2.Event::Headers(req)) => {
-          // Resolve the route before reading the body so the matched
-          // `body_limit` applies, as it does on HTTP/1.x. A `:method` that is
-          // not a valid token is malformed: coercing it to GET would let it
-          // reach a GET route under a method the client never sent.
-          let headers = request_headers(req)
-          let verb = match @http.Method::parse(req.verb) {
-            Some(v) => v
-            None => {
-              // Drain the (bounded) body so the stream can be released, then
-              // answer 400 instead of dispatching a GET.
-              ignore(
-                read_request_body(
-                  conn, transport, req, window_cond, write_lock, default_body_limit,
-                ),
-              )
-              lock_write(
-                write_lock,
-                transport,
-                @http2.encode_response(
-                  req.stream_id,
-                  400,
-                  [],
-                  @utf8.encode("bad request"),
-                  max_frame_size=conn.max_frame_size(),
-                ),
-              )
-              conn.finish_stream(req.stream_id)
-              continue
-            }
-          }
-          let probe = @web.Request::new(
-            @http.Request::new(
-              verb~,
-              target=req.target,
-              version=@http.Http11,
-              headers~,
-              body=b"",
-            ),
-            [],
+        Some(@http2.Event::Headers(req)) =>
+          serve_h2_request(
+            app, conn, transport, group, demux, window_cond, write_lock, req,
           )
-          let cap = match app.lookup(probe).body_limit() {
-            Some(n) => n
-            None => default_body_limit
-          }
-          match
-            read_request_body(
-              conn, transport, req, window_cond, write_lock, cap,
-            ) {
-            None => {
-              // Over the route's cap. Answer 413 like HTTP/1.x and HTTP/3,
-              // instead of only resetting the stream (which told the client
-              // nothing). Write the response, then reset to stop the rest of
-              // the body: RFC 9113 §8.1 permits a response before the request
-              // is complete; NO_ERROR is the code for "done, stop sending".
-              lock_write(
-                write_lock,
-                transport,
-                @http2.encode_response(
-                  req.stream_id,
-                  413,
-                  [],
-                  @utf8.encode("payload too large"),
-                  max_frame_size=conn.max_frame_size(),
-                ),
-              )
-              lock_write(
-                write_lock,
-                transport,
-                @http2.rst_stream_frame(req.stream_id, @http2.error_no_error()),
-              )
-              conn.finish_stream(req.stream_id)
-            }
-            Some(body) => {
-              let frame_size = conn.max_frame_size()
-              // Dispatch in its own task: a slow handler must not delay another
-              // stream's response. Only the frame bytes are produced off the loop;
-              // the write is serialized by the lock.
-              group.spawn_bg(no_wait=false, () => {
-                let response = dispatch(app, req, body)
-                // HTTP/2 has no Upgrade dance; a 101 would be invalid.
-                match response.take_upgrade() {
-                  Some(_) => {
-                    lock_write(
-                      write_lock,
-                      transport,
-                      @http2.encode_response(
-                        req.stream_id,
-                        501,
-                        [],
-                        @utf8.encode("upgrade is not supported over HTTP/2"),
-                        max_frame_size=frame_size,
-                      ),
-                    )
-                    conn.finish_stream(req.stream_id)
-                    return
-                  }
-                  None => ()
-                }
-                let (status, fields) = response_head(response)
-                if response.is_streaming() {
-                  // SSE and chunked downloads: head, then one DATA frame per
-                  // write (flow-controlled by H2Sink), then END_STREAM.
-                  lock_write(
-                    write_lock,
-                    transport,
-                    @http2.encode_headers(
-                      req.stream_id,
-                      status,
-                      fields,
-                      end_stream=false,
-                    ),
-                  )
-                  let sink = H2Sink::new(
-                    req.stream_id,
-                    conn,
-                    transport,
-                    write_lock,
-                    window_cond,
-                    frame_size,
-                  )
-                  match response.take_stream() {
-                    Some(produce) =>
-                      // A producer that raises mid-body leaves the response
-                      // incomplete. Reset the stream instead of ending it:
-                      // END_STREAM would tell the client the truncated body is
-                      // complete. RST_STREAM (INTERNAL_ERROR) is the signal.
-                      produce(sink) catch {
-                        _ => {
-                          lock_write(
-                            write_lock,
-                            transport,
-                            @http2.rst_stream_frame(
-                              req.stream_id,
-                              @http2.error_internal(),
-                            ),
-                          )
-                          conn.finish_stream(req.stream_id)
-                          return
-                        }
-                      }
-                    None => ()
-                  }
-                  sink.finish()
-                  conn.finish_stream(req.stream_id)
-                } else {
-                  let body_bytes = response.inner().wire_body(verb)
-                  // Headers first, without END_STREAM when a body follows.
-                  lock_write(
-                    write_lock,
-                    transport,
-                    @http2.encode_headers(
-                      req.stream_id,
-                      status,
-                      fields,
-                      end_stream=body_bytes.length() == 0,
-                    ),
-                  )
-                  if body_bytes.length() > 0 {
-                    // Respect the peer's flow-control window (RFC 9113 §6.9):
-                    // send at most the credit it has granted, and wait for
-                    // WINDOW_UPDATE when it is zero.
-                    let mut offset = 0
-                    while offset < body_bytes.length() {
-                      let credit = conn.send_credit(req.stream_id)
-                      if credit <= 0 {
-                        if conn.is_closed() {
-                          return
-                        }
-                        let _ = @async.with_timeout_opt(1000, async fn() {
-                          window_cond.wait()
-                        })
-                        if conn.is_closed() {
-                          return
-                        }
-                        continue
-                      }
-                      let remaining = body_bytes.length() - offset
-                      let chunk = if credit < remaining {
-                        credit
-                      } else {
-                        remaining
-                      }
-                      let take = if chunk < frame_size {
-                        chunk
-                      } else {
-                        frame_size
-                      }
-                      let last = offset + take == body_bytes.length()
-                      lock_write(
-                        write_lock,
-                        transport,
-                        @http2.encode_data(
-                          req.stream_id,
-                          body_bytes[offset:offset + take],
-                          end_stream=last,
-                        ),
-                      )
-                      conn.consume_send(req.stream_id, take)
-                      offset = offset + take
-                    }
-                  }
-                  // Both sides are done: drop the stream so it stops counting
-                  // against the concurrency limit.
-                  conn.finish_stream(req.stream_id)
-                }
-              })
-            }
-          }
-        }
         Some(@http2.Event::Ping(payload)) =>
           lock_write(write_lock, transport, @http2.ping_ack_frame(payload))
         Some(@http2.Event::SettingsAck) => ()
         Some(@http2.Event::WindowUpdate(..)) => window_cond.broadcast()
-        Some(@http2.Event::Data(..)) => ()
-        Some(@http2.Event::Reset(..)) => ()
+        Some(@http2.Event::Data(stream_id=id, data~, end~)) =>
+          // The head of this stream has not been served yet (its head is queued
+          // or the state machine would have rejected the frame), so hold the
+          // body until its request runs. Dropping it would lose it.
+          demux.hold(id, data, end, default_body_limit)
+        Some(@http2.Event::Reset(stream_id=id, ..)) =>
+          ignore(demux.bodies.remove_and_get(id))
         Some(@http2.Event::Goaway(..)) => return
       }
     }
@@ -329,12 +140,233 @@ pub async fn serve_h2_with_prefix(
 }
 
 ///|
+/// Handle one request head on an HTTP/2 connection: match the route, read
+/// the body (demultiplexing other streams' frames), and dispatch.
+async fn serve_h2_request(
+  app : @web.App,
+  conn : @http2.Http2Conn,
+  transport : &Transport,
+  group : @async.TaskGroup,
+  demux : Demux,
+  window_cond : @async.Cond,
+  write_lock : @async.Mutex,
+  req : @http2.StreamRequest,
+) -> Unit {
+  // Resolve the route before reading the body so the matched
+  // `body_limit` applies, as it does on HTTP/1.x. A `:method` that is
+  // not a valid token is malformed: coercing it to GET would let it
+  // reach a GET route under a method the client never sent.
+  let headers = request_headers(req)
+  let verb = match @http.Method::parse(req.verb) {
+    Some(v) => v
+    None => {
+      // Drain the (bounded) body so the stream can be released, then
+      // answer 400 instead of dispatching a GET.
+      ignore(
+        read_request_body(
+          conn, transport, req, demux, window_cond, write_lock, default_body_limit,
+        ),
+      )
+      lock_write(
+        write_lock,
+        transport,
+        @http2.encode_response(
+          req.stream_id,
+          400,
+          [],
+          @utf8.encode("bad request"),
+          max_frame_size=conn.max_frame_size(),
+        ),
+      )
+      conn.finish_stream(req.stream_id)
+      return
+    }
+  }
+  let probe = @web.Request::new(
+    @http.Request::new(
+      verb~,
+      target=req.target,
+      version=@http.Http11,
+      headers~,
+      body=b"",
+    ),
+    [],
+  )
+  let cap = match app.lookup(probe).body_limit() {
+    Some(n) => n
+    None => default_body_limit
+  }
+  match
+    read_request_body(conn, transport, req, demux, window_cond, write_lock, cap) {
+    None => {
+      // Over the route's cap. Answer 413 like HTTP/1.x and HTTP/3,
+      // instead of only resetting the stream (which told the client
+      // nothing). Write the response, then reset to stop the rest of
+      // the body: RFC 9113 §8.1 permits a response before the request
+      // is complete; NO_ERROR is the code for "done, stop sending".
+      lock_write(
+        write_lock,
+        transport,
+        @http2.encode_response(
+          req.stream_id,
+          413,
+          [],
+          @utf8.encode("payload too large"),
+          max_frame_size=conn.max_frame_size(),
+        ),
+      )
+      lock_write(
+        write_lock,
+        transport,
+        @http2.rst_stream_frame(req.stream_id, @http2.error_no_error()),
+      )
+      conn.finish_stream(req.stream_id)
+    }
+    Some(body) => {
+      let frame_size = conn.max_frame_size()
+      // Dispatch in its own task: a slow handler must not delay another
+      // stream's response. Only the frame bytes are produced off the loop;
+      // the write is serialized by the lock.
+      group.spawn_bg(no_wait=false, () => {
+        let response = dispatch(app, req, body)
+        // HTTP/2 has no Upgrade dance; a 101 would be invalid.
+        match response.take_upgrade() {
+          Some(_) => {
+            lock_write(
+              write_lock,
+              transport,
+              @http2.encode_response(
+                req.stream_id,
+                501,
+                [],
+                @utf8.encode("upgrade is not supported over HTTP/2"),
+                max_frame_size=frame_size,
+              ),
+            )
+            conn.finish_stream(req.stream_id)
+            return
+          }
+          None => ()
+        }
+        let (status, fields) = response_head(response)
+        if response.is_streaming() {
+          // SSE and chunked downloads: head, then one DATA frame per
+          // write (flow-controlled by H2Sink), then END_STREAM.
+          lock_write(
+            write_lock,
+            transport,
+            @http2.encode_headers(
+              req.stream_id,
+              status,
+              fields,
+              end_stream=false,
+            ),
+          )
+          let sink = H2Sink::new(
+            req.stream_id,
+            conn,
+            transport,
+            write_lock,
+            window_cond,
+            frame_size,
+          )
+          match response.take_stream() {
+            Some(produce) =>
+              // A producer that raises mid-body leaves the response
+              // incomplete. Reset the stream instead of ending it:
+              // END_STREAM would tell the client the truncated body is
+              // complete. RST_STREAM (INTERNAL_ERROR) is the signal.
+              produce(sink) catch {
+                _ => {
+                  lock_write(
+                    write_lock,
+                    transport,
+                    @http2.rst_stream_frame(
+                      req.stream_id,
+                      @http2.error_internal(),
+                    ),
+                  )
+                  conn.finish_stream(req.stream_id)
+                  return
+                }
+              }
+            None => ()
+          }
+          sink.finish()
+          conn.finish_stream(req.stream_id)
+        } else {
+          let body_bytes = response.inner().wire_body(verb)
+          // Headers first, without END_STREAM when a body follows.
+          lock_write(
+            write_lock,
+            transport,
+            @http2.encode_headers(
+              req.stream_id,
+              status,
+              fields,
+              end_stream=body_bytes.length() == 0,
+            ),
+          )
+          if body_bytes.length() > 0 {
+            // Respect the peer's flow-control window (RFC 9113 §6.9):
+            // send at most the credit it has granted, and wait for
+            // WINDOW_UPDATE when it is zero.
+            let mut offset = 0
+            while offset < body_bytes.length() {
+              let credit = conn.send_credit(req.stream_id)
+              if credit <= 0 {
+                if conn.is_closed() {
+                  return
+                }
+                let _ = @async.with_timeout_opt(1000, async fn() {
+                  window_cond.wait()
+                })
+                if conn.is_closed() {
+                  return
+                }
+                return
+              }
+              let remaining = body_bytes.length() - offset
+              let chunk = if credit < remaining { credit } else { remaining }
+              let take = if chunk < frame_size { chunk } else { frame_size }
+              let last = offset + take == body_bytes.length()
+              lock_write(
+                write_lock,
+                transport,
+                @http2.encode_data(
+                  req.stream_id,
+                  body_bytes[offset:offset + take],
+                  end_stream=last,
+                ),
+              )
+              conn.consume_send(req.stream_id, take)
+              offset = offset + take
+            }
+          }
+          // Both sides are done: drop the stream so it stops counting
+          // against the concurrency limit.
+          conn.finish_stream(req.stream_id)
+        }
+      })
+    }
+  }
+}
+
+///|
 /// Assemble a request body from the event stream. Called only by the reader, so
 /// it sees every DATA frame in order even while other handlers run.
+///
+/// HTTP/2 multiplexes: DATA and HEADERS for any stream may arrive between the
+/// frames that belong to this body. A DATA frame is appended only when its
+/// `stream_id` matches; another stream's DATA is held (`Demux::hold`) until
+/// that request is assembled, and another stream's HEADERS is queued. Only this
+/// request's END_STREAM ends the body. Dropping either would lose a request;
+/// appending them here would merge two requests.
 async fn read_request_body(
   conn : @http2.Http2Conn,
   transport : &Transport,
   req : @http2.StreamRequest,
+  demux : Demux,
   window_cond : @async.Cond,
   write_lock : @async.Mutex,
   limit : Int64,
@@ -343,8 +375,23 @@ async fn read_request_body(
     return Some(b"")
   }
   let out = @buffer.Buffer()
-  let mut done = false
   let mut too_large = false
+  let mut done = false
+  // A body that arrived before its head was served (interleaved with an
+  // earlier request) is waiting in the demux; seed this body with it.
+  match demux.take(req.stream_id) {
+    Some(buffered) =>
+      if buffered.overflow {
+        too_large = true
+        done = true
+      } else {
+        out.write_bytesview(buffered.buf.to_bytes())
+        if buffered.ended {
+          done = true
+        }
+      }
+    None => ()
+  }
   while !done {
     let next_event = conn.next() catch { _ => return Some(out.to_bytes()) }
     match next_event {
@@ -357,7 +404,12 @@ async fn read_request_body(
           Some(data) => conn.feed(data)
         }
       }
-      Some(@http2.Event::Data(data~, end~, ..)) => {
+      Some(@http2.Event::Data(stream_id=id, data~, end~)) => {
+        if id != req.stream_id {
+          // Another stream's body. Hold it (bounded) until its head is served.
+          demux.hold(id, data, end, limit)
+          continue
+        }
         out.write_bytesview(data)
         // Replenish both windows as each DATA frame is consumed. Waiting until
         // the whole body is read would stall any body over the 64 KiB window.
@@ -387,15 +439,21 @@ async fn read_request_body(
           done = true
         }
       }
-      Some(@http2.Event::Reset(..)) | Some(@http2.Event::Goaway(..)) =>
-        done = true
+      Some(@http2.Event::Reset(stream_id=id, ..)) =>
+        if id == req.stream_id {
+          done = true
+        }
+      Some(@http2.Event::Goaway(..)) => done = true
       Some(@http2.Event::Ping(payload)) =>
         transport.write_all(@http2.ping_ack_frame(payload)) catch {
           _ => ()
         }
       Some(@http2.Event::SettingsAck) => ()
       Some(@http2.Event::WindowUpdate(..)) => window_cond.broadcast()
-      Some(@http2.Event::Headers(_)) => done = true
+      Some(@http2.Event::Headers(next)) =>
+        // Another stream opened while this body was in flight. Queue it and
+        // keep assembling this body; the loop serves it after this request.
+        demux.heads.push(next)
     }
   }
   if too_large {
