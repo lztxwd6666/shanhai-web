@@ -203,6 +203,23 @@ jobs:
           fi
           exit "$code"
 
+  tls-close:
+    name: TLS close_notify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moonbit-community/setup-moonbit@main
+      - run: moon update
+      # RFC 8446 §6.1: an orderly close sends close_notify. The server queues it
+      # in a memory BIO, so freeing the handle without draining leaves the peer
+      # unable to tell a clean close from a truncation. Python's `unwrap()`
+      # raises when the alert was not received, which is the assertion.
+      - name: Build
+        run: moon build examples/https --target native --release --target-dir _build/https_example
+      - name: Close is orderly
+        run: python3 scripts/load/tls_close_notify.py
+
   storage-example:
     name: Storage example (route factory)
     runs-on: ubuntu-latest
