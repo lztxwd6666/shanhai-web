@@ -70,7 +70,8 @@ pub fn encode_parse(
 /// Encode a `Bind` message for the named prepared statement and portal.
 ///
 /// Parameter format is text (0), so every value is sent as its canonical text
-/// form; a `Bytes` value is sent as raw bytes because `bytea` is binary.
+/// form. A `Bytes` value is the text form of `bytea`: `\x` followed by hex, not
+/// the raw bytes, which are not a text value at all.
 pub fn encode_bind(
   out : @buffer.Buffer,
   portal : String,
@@ -94,7 +95,7 @@ pub fn encode_bind(
       Int(n) => write_value(payload, @utf8.encode(n.to_string()))
       Float(f) => write_value(payload, @utf8.encode(f.to_string()))
       Bool(b) => write_value(payload, @utf8.encode(if b { "t" } else { "f" }))
-      Bytes(bytes) => write_value(payload, bytes)
+      Bytes(bytes) => write_value(payload, @utf8.encode("\\x" + @util.hex(bytes)))
     }
   }
   // One result format: text.
