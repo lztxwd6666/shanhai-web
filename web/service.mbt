@@ -6,7 +6,7 @@
 /// does. Instead one shape is used everywhere — `async (Request) -> Response` —
 /// and extraction happens through explicit accessors (`req.json()`, `req.query()`)
 /// or through typed wrappers that call those accessors.
-pub type Handler = async (Request) -> Response
+pub type Handler = async (Request) -> Response raise
 
 ///|
 /// A service is a handler plus a stable name used for logging and debugging.
