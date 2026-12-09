@@ -58,8 +58,8 @@ pub fn encode_otlp(
   let start = match start_unix_nano {
     Some(t) if t > 0L && t <= now_unix_nano => t
     _ =>
-      if registry.created_unix_nano > 0L && registry.created_unix_nano <=
-        now_unix_nano {
+      if registry.created_unix_nano > 0L &&
+        registry.created_unix_nano <= now_unix_nano {
         registry.created_unix_nano
       } else {
         now_unix_nano
