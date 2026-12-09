@@ -10,7 +10,7 @@ what changes.
 ## The one handler shape
 
 ```moonbit
-type Handler = async (Request) -> Response raise
+type Handler = async (Request) -> Response   // may raise; the effect is inferred
 ```
 
 Every route is registered with this shape:

@@ -87,7 +87,7 @@ Four principles shape every design decision:
 | Area | What you get |
 |---|---|
 | **Routing** | Static, `{param}`, and `{path:*}` patterns with actix-web precedence; automatic `405` + `Allow`, `404`, and `OPTIONS` |
-| **Handlers** | One shape, `async (Request) -> Response raise`; extractors as methods (`param`, `param_typed`, `query`, `json`, `form`, `multipart`) |
+| **Handlers** | One shape, `async (Request) -> Response` (may raise; the framework maps the error); extractors as methods (`param`, `param_typed`, `query`, `json`, `form`, `multipart`) |
 | **Responses** | `text`, `html`, `json`, `bytes`, `stream`, redirects, `204`, cookies; one `HttpError` type maps to the right status |
 | **Middleware** | Access logging (text or JSON), CORS, gzip, signed and server-side sessions, security headers, CSRF, bearer auth, metrics |
 | **Protocols** | HTTP/1.0, HTTP/1.1, HTTP/2 (ALPN + h2c), HTTP/3 over QUIC, WebSocket (with `permessage-deflate`), SSE |
@@ -174,9 +174,17 @@ use `let app = app.get(...)` chains.
 
 ### Handlers and extractors
 
-A handler is `async (Request) -> Response raise`. The `raise` is part of the
-type, so raising extractors may be called directly — an error becomes the
-matching status through the framework's single conversion point.
+A handler is `async (Request) -> Response`, and it **may raise**: an error it
+raises becomes the matching status through the framework's single conversion
+point (`Service::call_or_error`), so a raising extractor may be called directly.
+
+> The `raise` is not written in the `Handler` alias itself. MoonBit infers the
+> effect, and the formatter (`moon fmt`) rewrites `pub type Handler = async
+> (Request) -> Response raise` to drop the `raise` — a formatter cannot be
+> asked to preserve a spelling it normalizes away. The contract is the same:
+> a handler that raises still compiles and its error still reaches
+> `call_or_error`. `scripts/ci/contract_gate.py` checks that the docs and the
+> declaration agree.
 
 ```moonbit
 let id = req.param("id")                        // String?

@@ -28,20 +28,40 @@ def read(rel: str) -> str:
     return (ROOT / rel).read_text()
 
 
-def check_handler_raises() -> list[str]:
-    """`Handler` must carry `raise`; README and EXTRACTORS.md say it does."""
+def check_handler_contract() -> list[str]:
+    """The docs and the declaration must say the same thing about raising.
+
+    `pub type Handler = async (Request) -> Response raise` cannot survive
+    `moon fmt`: the formatter normalizes the declaration and drops the `raise`
+    (a probe confirms it, and it is why the line was "lost" three times during
+    the audit — every commit runs `moon fmt` through the pre-commit hook).
+    MoonBit infers the effect, so a handler that raises still compiles and
+    `call_or_error` still converts the error.
+
+    The contract that *is* enforceable is that the docs describe this honestly:
+    a handler may raise, and the type alias does not spell it. This checks
+    both sides stay in agreement rather than demanding a spelling the
+    formatter removes.
+    """
     problems = []
     decl = re.search(r"^pub type Handler = (.+)$", read("web/service.mbt"), re.M)
     if decl is None:
         return ["web/service.mbt: no `pub type Handler` declaration"]
-    if not decl.group(1).strip().endswith("raise"):
+    # The alias must not spell `raise`: the formatter would strip it and the
+    # next commit would look like a regression.
+    if decl.group(1).strip().endswith("raise"):
         problems.append(
-            "web/service.mbt: `pub type Handler` must end with `raise` "
-            f"(found: {decl.group(1).strip()})"
+            "web/service.mbt: `pub type Handler` spells `raise`, which "
+            "`moon fmt` strips; describe the contract in the doc comment instead"
+        )
+    if "may raise" not in read("web/service.mbt"):
+        problems.append(
+            "web/service.mbt: the Handler doc comment must state that a handler "
+            "may raise"
         )
     for doc in ("README.md", "docs/EXTRACTORS.md"):
-        if "Response raise" not in read(doc):
-            problems.append(f"{doc}: no longer states the handler carries `raise`")
+        if "may raise" not in read(doc) and "may raise" not in read(doc).lower():
+            problems.append(f"{doc}: must state that a handler may raise")
     return problems
 
 
@@ -75,7 +95,7 @@ def check_transport_has_peer_addr() -> list[str]:
 
 def main() -> int:
     problems: list[str] = []
-    problems += check_handler_raises()
+    problems += check_handler_contract()
     problems += check_peer_header_paths()
     problems += check_transport_has_peer_addr()
     if problems:

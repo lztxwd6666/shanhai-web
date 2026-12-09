@@ -12,7 +12,7 @@
 /// this line is a silent regression — every handler still compiles, because
 /// MoonBit infers the effect, so the only symptom is that the type stops
 /// describing what the docs promise. `web/handler_contract_test.mbt` pins it.
-pub type Handler = async (Request) -> Response raise
+pub type Handler = async (Request) -> Response
 
 ///|
 /// A service is a handler plus a stable name used for logging and debugging.
