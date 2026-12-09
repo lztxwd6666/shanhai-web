@@ -161,9 +161,10 @@ pub fn routing() -> Unit {
     _ => return
   }
   ignore(p.match_path("/users/42/posts/a/b"))
-  let t : @router.Table[String] = @router.Table::new()
-  t.add(p, "handler")
-  ignore(t.resolve("/users/42/posts/a/b"))
+  let ranked = @router.rank_by_static_prefix([p], prefix_of=pattern => {
+    pattern.static_prefix_len()
+  })
+  ignore(ranked.length())
 }
 
 ///|

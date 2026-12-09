@@ -163,31 +163,13 @@ fn App::ensure_ranked(self : App) -> Unit {
 
 ///|
 /// Order dynamic routes: more leading static segments first, then registration.
+///
+/// The comparator is `router.rank_by_static_prefix`, the one implementation of
+/// the precedence rule; this wrapper only supplies the accessor.
 fn rank_routes(routes : Array[Route]) -> Array[Route] {
-  let items = routes.copy()
-  let n = items.length()
-  let mut i = 1
-  while i < n {
-    let cur = items[i]
-    let mut j = i
-    while j > 0 {
-      let prev = items[j - 1]
-      let a = prev.pattern.static_prefix_len()
-      let b = cur.pattern.static_prefix_len()
-      // `prev` always precedes `cur` in registration order on this pass, so
-      // `a >= b` breaks on equal prefixes and keeps the sort stable. Breaking
-      // only on `a > b` reversed tied routes, which let a later public route
-      // shadow an earlier guarded one of the same shape and skip its guard.
-      if a >= b {
-        break
-      }
-      items[j] = prev
-      j = j - 1
-    }
-    items[j] = cur
-    i = i + 1
-  }
-  items
+  @router.rank_by_static_prefix(routes, prefix_of=route => {
+    route.pattern.static_prefix_len()
+  })
 }
 
 ///|

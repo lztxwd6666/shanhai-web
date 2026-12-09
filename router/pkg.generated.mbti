@@ -8,6 +8,8 @@ import {
 // Values
 pub fn count_segments(StringView) -> Int32
 
+pub fn[T] rank_by_static_prefix(Array[T], prefix_of~ : (T) -> Int32) -> Array[T]
+
 // Errors
 #derive(Eq, @debug.Debug)
 pub suberror PatternError {
@@ -18,12 +20,6 @@ pub suberror PatternError {
 }
 
 // Types and methods
-pub struct Entry[V] {
-  pattern : Pattern
-  value : V
-  order : Int32
-}
-
 pub struct Pattern {
   source : String
   segments : Array[Segment]
@@ -43,23 +39,18 @@ pub fn Pattern::segments(Self) -> Array[Segment]
 pub fn Pattern::source(Self) -> String
 pub fn Pattern::static_prefix_len(Self) -> Int32
 
+pub struct RankEntry[T] {
+  pattern : Pattern
+  value : T
+}
+pub fn[T] RankEntry::new(Pattern, T) -> Self[T]
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Segment {
   Static(String)
   Dynamic(String)
   CatchAll(String)
 }
-
-pub struct Table[V] {
-  entries : Array[Entry[V]]
-  static_entries : Array[Entry[V]]
-  mut dynamic_entries : Array[Entry[V]]
-}
-pub fn[V] Table::add(Self[V], Pattern, V) -> Unit
-pub fn[V] Table::each(Self[V], (Pattern, V) -> Unit) -> Unit
-pub fn[V] Table::length(Self[V]) -> Int32
-pub fn[V] Table::new() -> Self[V]
-pub fn[V] Table::resolve(Self[V], StringView, decode? : (String) -> String?) -> (V, Array[(String, String)])?
 
 // Type aliases
 

@@ -66,7 +66,7 @@ transport.
 | `Request` | `http` | parsed head + body |
 | `Response` | `http` | status + headers + `Body` enum |
 | `Headers` | `http` | ordered, case-insensitive field list |
-| `Pattern` / `Table[V]` | `router` | compiled patterns and precedence lookup |
+| `Pattern` / `rank_by_static_prefix` | `router` | compiled patterns and the one precedence rule |
 | `App` | `web` | routes + layers + fallback |
 | `Service` | `web` | named handler, error-to-response conversion |
 | `Layer` | `web` | middleware unit |

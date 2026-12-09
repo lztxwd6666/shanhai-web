@@ -20,6 +20,7 @@ match p.match_path("/users/42/posts/a/b") {
 | `/users/{id}` | `/users/<one segment>` | `id` |
 | `/files/{path:*}` | `/files/` and everything under it | `path` |
 
-`Table` adds precedence: static routes win over dynamic ones, and among dynamic
-routes the one with the longer static prefix wins. Registration order breaks
-remaining ties.
+`rank_by_static_prefix` is the precedence rule: static routes win over dynamic
+ones, and among dynamic routes the one with the longer static prefix wins.
+Registration order breaks remaining ties. `web.App` applies it to its dynamic
+buckets; there is no second route table in this package.
