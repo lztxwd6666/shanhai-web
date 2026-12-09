@@ -47,7 +47,9 @@ pub fn mysql_to_http(err : Error) -> @web.HttpError? {
   match err {
     @mysql.MysqlError::Unavailable | @mysql.MysqlError::Connect(_) =>
       Some(@web.HttpError::Status(code=503, message="database unavailable"))
-    @mysql.MysqlError::Query(_) | @mysql.MysqlError::Encode(_) =>
+    @mysql.MysqlError::Query(_)
+    | @mysql.MysqlError::Encode(_)
+    | @mysql.MysqlError::Decode(_) =>
       Some(@web.HttpError::Internal("database error"))
     _ => None
   }

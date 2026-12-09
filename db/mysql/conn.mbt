@@ -157,7 +157,14 @@ pub fn Conn::query(
       } else {
         let buf = Bytes::from_array(FixedArray::make(n + 1, b'\x00'))
         let copied = sh_mysql_value(c, buf, n + 1)
-        row.push(Some(@utf8.decode_lossy(buf[:copied])))
+        // Decode losslessly: a binary column has no text form, and replacing
+        // the invalid bytes with U+FFFD would corrupt it silently. The text
+        // protocol cannot carry it, so the caller gets an error naming the
+        // column instead.
+        let text = @utf8.decode(buf[:copied]) catch {
+          _ => raise MysqlError::Decode(column=c)
+        }
+        row.push(Some(text))
       }
     }
     rows.push(row)

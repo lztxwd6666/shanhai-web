@@ -33,6 +33,9 @@ pub(all) suberror MysqlError {
   Query(String)
   /// A value could not be encoded.
   Encode(String)
+  /// A column value is not valid UTF-8 — a binary column read through the
+  /// text protocol. `column` is its zero-based position in the result.
+  Decode(column~ : Int32)
 }
 
 ///|

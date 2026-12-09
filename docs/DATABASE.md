@@ -99,8 +99,10 @@ deploys.
   by the caller.
 - NULL is distinguished from the empty string.
 - Connect/read/write timeouts are set at connect.
-- Values are text; binary columns are not distinguishable. `NO_BACKSLASH_ESCAPES`
-  is unsupported.
+- Values are text; `bytea` and other binary columns cannot be read through the
+  text protocol. A column that is not valid UTF-8 raises
+  `MysqlError::Decode(column~)` instead of being replaced with U+FFFD; cast the
+  column to hex in the query to read it. `NO_BACKSLASH_ESCAPES` is unsupported.
 - No pool or transaction helper; prefer PostgreSQL for new networked
   deployments.
 

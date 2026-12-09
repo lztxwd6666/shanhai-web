@@ -46,11 +46,17 @@ the single-threaded event loop until the OS TCP timeout.
 - Values come back as text; type information is not read from the wire. Parse
   with the typed accessors (`as_int`, `as_bool`, ...) when the column type is
   known.
-- Binary columns are not distinguishable from text in this API; `query` decodes
-  with UTF-8.
+- **Binary columns cannot be read through this driver.** The text protocol has
+  no lossless binary representation, so a column whose bytes are not valid
+  UTF-8 raises `MysqlError::Decode(column~)` rather than silently replacing the
+  bytes with U+FFFD. To read binary data, cast it to hex in the query
+  (`SELECT HEX(blob_col)`) and decode the hex on the client, or use a driver
+  with the binary protocol.
 - `NO_BACKSLASH_ESCAPES` changes what `mysql_real_escape_string` produces. Do
   not enable it on the session used by this driver; the server's default mode
   is expected.
 - No connection pool and no transactions helper in this package; use
   `execute("START TRANSACTION")` / `execute("COMMIT")` explicitly, or prefer
   `db/postgres` for new networked deployments.
+- **Synchronous.** Every call blocks the caller's thread; this driver must not
+  be used on a high-concurrency request path. Use `db/postgres` (async) there.
