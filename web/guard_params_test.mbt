@@ -9,6 +9,7 @@ struct OwnIdGuard {
   id : String
 }
 
+///|
 pub impl Guard for OwnIdGuard with fn check(self, req) {
   match req.param("id") {
     Some(v) => v == self.id
@@ -19,12 +20,8 @@ pub impl Guard for OwnIdGuard with fn check(self, req) {
 ///|
 async test "a guard sees the path captures" {
   let app = App::new()
-  let owner : &Guard = OwnIdGuard::{ id: "7" }
-  let app = app.try_get(
-    "/users/{id}",
-    _ => Response::text("ok"),
-    guards=[owner],
-  )
+  let owner : &Guard = OwnIdGuard::{ id: "7", }
+  let app = app.try_get("/users/{id}", _ => Response::text("ok"), guards=[owner])
   let h = @http.Headers::new()
   let allowed = Request::new(
     @http.Request::new(

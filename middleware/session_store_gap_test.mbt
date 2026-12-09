@@ -28,7 +28,7 @@ async test "a client-supplied id is rotated when the session is written" {
   @cache.Cache::set(cache, "shanhai:sid:" + planted, b"old", ttl_s=60L) catch {
     _ => fail("seed")
   }
-  let req = store_req("shanhai.sid=" + planted)
+  let req = store_req("shanhai.store=" + planted)
   let next = @web.Service::new("ok", r => {
     r.extensions().set(SESSION_NEW_KEY, "user=ada")
     @web.Response::text("ok")
@@ -48,7 +48,7 @@ async test "an id of the wrong shape is ignored" {
   @cache.Cache::set(cache, "short", b"user=attacker", ttl_s=60L) catch {
     _ => fail("seed")
   }
-  let req = store_req("shanhai.sid=short")
+  let req = store_req("shanhai.store=short")
   let next = @web.Service::new("ok", r => {
     let seen = r.extensions().get(SESSION_KEY).unwrap_or("missing")
     @web.Response::text(seen)
@@ -67,7 +67,7 @@ async test "a well-formed returning id still loads its session" {
   @cache.Cache::set(cache, "shanhai:sid:" + sid, b"user=ada", ttl_s=60L) catch {
     _ => fail("seed")
   }
-  let req = store_req("shanhai.sid=" + sid)
+  let req = store_req("shanhai.store=" + sid)
   let next = @web.Service::new("ok", r => {
     let seen = r.extensions().get(SESSION_KEY).unwrap_or("missing")
     @web.Response::text(seen)

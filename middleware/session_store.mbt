@@ -19,7 +19,12 @@ pub struct SessionStoreConfig {
 
 ///|
 pub fn SessionStoreConfig::default() -> SessionStoreConfig {
-  { cookie: "shanhai.sid", ttl_s: 3600L, secure: true, }
+  // A distinct name from the signed-cookie `session` middleware. Both used
+  // `shanhai.sid`, and their value formats are mutually invalid: the signed
+  // cookie contains '.', which `valid_session_id` rejects, and each wrote its
+  // own Set-Cookie. Mounting both therefore made sessions fail at random with
+  // last-wins, while the docs called the two interchangeable.
+  { cookie: "shanhai.store", ttl_s: 3600L, secure: true, }
 }
 
 ///|
@@ -137,7 +142,7 @@ async test "a first write issues a session id" {
   })
   let res = (layer.func)(req, next)
   assert_eq(res.cookies().length(), 1)
-  assert_true(res.cookies()[0].has_prefix("shanhai.sid="))
+  assert_true(res.cookies()[0].has_prefix("shanhai.store="))
 }
 
 ///|
@@ -151,7 +156,7 @@ async test "a returning client reads its session" {
     _ => fail("seed")
   }
   let h = @http.Headers::new()
-  h.add("Cookie", "shanhai.sid=\{sid}")
+  h.add("Cookie", "shanhai.store=\{sid}")
   let req = @web.Request::new(
     @http.Request::new(
       verb=@http.Get,
@@ -177,7 +182,7 @@ async test "an unknown client id is replaced, not adopted" {
   let layer = session_store(cache)
   let attacker_id = "ffffffffffffffffffffffffffffffff"
   let h = @http.Headers::new()
-  h.add("Cookie", "shanhai.sid=\{attacker_id}")
+  h.add("Cookie", "shanhai.store=\{attacker_id}")
   let req = @web.Request::new(
     @http.Request::new(
       verb=@http.Get,

@@ -1,8 +1,11 @@
 ///|
 /// The extension key a handler reads the session payload from.
 ///
-/// A constant, not a literal: `session` and `session_store` are interchangeable
-/// backends for the same contract, so a rename must not let them disagree.
+/// Both session backends expose the payload under the same key, so a handler
+/// written against one keeps working with the other. They are *not*
+/// interchangeable at the wire: `session` signs the value into the cookie and
+/// `session_store` keeps it in a cache behind an opaque id, so the two use
+/// different cookie names and must not be mounted together.
 pub const SESSION_KEY : String = "session"
 
 ///|
