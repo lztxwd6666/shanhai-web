@@ -238,7 +238,7 @@ let app = app.route(@http.Method::Post, "/upload", req => {
 ### 中间件
 
 中间件是一个 `Layer`：一个名字，外加 `async (Request, Service) -> Response`。
-`wrap` 的最外层最先执行，与 actix-web 一致。
+**第一个** `wrap` 是最外层（按注册顺序从上到下）。这与 actix-web 相反——actix 里最后一个 `wrap` 最外层，从 actix 抄来的栈会反向执行。
 
 ```moonbit
 let app = app

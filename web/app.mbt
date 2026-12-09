@@ -467,7 +467,12 @@ pub fn App::try_patch(
 }
 
 ///|
-/// Wrap the app in a middleware layer. Layers are applied outermost-first.
+/// Wrap the app in a middleware layer.
+///
+/// The **first** `wrap` is the outermost layer: registration order is
+/// execution order. This is the reverse of actix-web, where the last `wrap`
+/// wraps everything, so a stack moved from actix runs backwards. The ordering
+/// is pinned by `web/coverage2_test.mbt` (`a-in, b-in, handler, b-out, a-out`).
 pub fn App::wrap(self : App, layer : Layer) -> App {
   let layers = self.layers.copy()
   layers.push(layer)

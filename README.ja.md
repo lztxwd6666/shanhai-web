@@ -217,7 +217,7 @@ let app = app.route(@http.Method::Post, "/upload", req => {
 
 ### ミドルウェア
 
-ミドルウェアは `Layer` です。名前と `async (Request, Service) -> Response` を持ちます。`wrap` は最外側が先に実行され、actix-web と一致します。
+ミドルウェアは `Layer` です。名前と `async (Request, Service) -> Response` を持ちます。**最初の** `wrap` が最外側です（登録順に上から下）。actix-web とは逆で、actix では最後の `wrap` が最外側になるため、コピーしたスタックは逆順に実行されます。
 
 ```moonbit
 let app = app

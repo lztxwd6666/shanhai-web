@@ -246,7 +246,12 @@ built on it.
 ### Middleware
 
 A middleware is a `Layer`: a name plus `async (Request, Service) -> Response`.
-Layers wrap outermost-first, matching actix-web.
+The **first** `wrap` is the outermost layer, so the stack reads top-to-bottom
+in registration order.
+
+> This is the opposite of actix-web, where the last `wrap` is outermost. A stack
+> copied from actix therefore runs in reverse; reorder it, or name the two
+> directions in a comment.
 
 ```moonbit
 let app = app
@@ -608,7 +613,7 @@ CI enforces more than unit tests:
 | `Handler<Args>` + `web::Path<T>` | one handler shape; `req.param` / `param_typed` |
 | `web::Json<T>` | `let v : T = req.json()` |
 | `App::data::<T>()` | a route factory over a `&Deps` parameter |
-| `wrap(mw)` | `wrap(layer)`, outermost-first |
+| `wrap(mw)` | `wrap(layer)`, **first wrap is outermost** (actix is the reverse) |
 | `awc` | `shanhai/client` |
 
 Read [docs/EXTRACTORS.md](docs/EXTRACTORS.md) for why the handler model differs,
