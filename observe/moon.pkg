@@ -9,4 +9,9 @@ import {
   "shanhai/shanhai/util",
 }
 
+import {
+  "moonbitlang/core/async",
+  "shanhai/shanhai/http",
+} for "test"
+
 supported_targets = "-all+native"

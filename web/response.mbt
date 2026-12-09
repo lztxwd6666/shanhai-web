@@ -132,7 +132,7 @@ pub fn Response::vary(self : Response, dimension : String) -> Response {
     @http.Body::Empty => inner
     @http.Body::Bytes(b) => inner.with_body(b)
   }
-  { ..self, inner }
+  { ..self, inner, }
 }
 
 ///|
@@ -228,6 +228,19 @@ pub fn Response::is_streaming(self : Response) -> Bool {
 /// The streaming producer, if any. The server takes it once.
 pub fn Response::take_stream(self : Response) -> (async (&BodySink) -> Unit)? {
   self.stream
+}
+
+///|
+/// Replace the streaming producer, keeping the head, cookies, and upgrade.
+///
+/// A middleware that has to observe or transform the body's lifetime (metrics
+/// timing it, a future gzip that streams) wraps the producer here instead of
+/// rebuilding the response, which would drop the stream and the upgrade.
+pub fn Response::with_stream(
+  self : Response,
+  producer : async (&BodySink) -> Unit,
+) -> Response {
+  { ..self, stream: Some(producer) }
 }
 
 ///|

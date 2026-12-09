@@ -246,22 +246,45 @@ pub fn metrics(registry : Registry) -> @web.Layer {
     registry.set(in_flight, registry.gauge_value(in_flight) + 1L)
     defer registry.set(in_flight, registry.gauge_value(in_flight) - 1L)
     let response = next.call_or_error(req)
-    // Wall-clock elapsed. There is no monotonic clock in the runtime, so a
-    // backward clock step could make this negative; clamp it rather than record
-    // a bogus bucket. (A real monotonic source is a follow-up.)
-    let raw_elapsed = @util.now_millis() - started
-    let elapsed = if raw_elapsed < 0L { 0L } else { raw_elapsed }
     let status = response.inner().status().code
     let class = (status / 100).to_string() + "xx"
     registry.inc(
       "shanhai_requests_total",
       labels="method=\"\{req.verb().text()}\",status=\"\{class}\"",
     )
-    // Latency is recorded without a method label on purpose: the bucket count
-    // multiplies by label cardinality, and a per-method SLO is rare.
-    registry.observe("shanhai_request_duration_ms", elapsed)
-    response
+    // A streaming body runs after this layer returns: the producer is pumped by
+    // the driver once the head is written. Timing it here would record the time
+    // to build the response — a few microseconds — while a ten-minute SSE
+    // stream looked instantaneous, and in-flight would fall to zero the moment
+    // the stream started. Wrap the producer instead, so the observation covers
+    // the body's real lifetime. A buffered response is measured now, as before.
+    match response.take_stream() {
+      None => {
+        record_duration(registry, started)
+        response
+      }
+      Some(produce) =>
+        response.with_stream(async fn(sink) {
+          // Record on both the normal and the raised path: defer runs as the
+          // producer unwinds, and nothing here changes the error's type.
+          defer record_duration(registry, started)
+          produce(sink)
+        })
+    }
   })
+}
+
+///|
+/// Record the wall-clock time since `started`, clamped at zero.
+///
+/// There is no monotonic clock in the runtime, so a backward clock step could
+/// make this negative; clamp it rather than record a bogus bucket.
+fn record_duration(registry : Registry, started : Int64) -> Unit {
+  let raw = @util.now_millis() - started
+  let elapsed = if raw < 0L { 0L } else { raw }
+  // Latency is recorded without a method label on purpose: the bucket count
+  // multiplies by label cardinality, and a per-method SLO is rare.
+  registry.observe("shanhai_request_duration_ms", elapsed)
 }
 
 ///|

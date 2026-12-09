@@ -24,5 +24,8 @@ async test "vary is idempotent" {
 async test "vary detects an existing dimension in a list" {
   let listed = Response::text("x").vary("Origin, Accept-Encoding")
   let same = listed.vary("Accept-Encoding")
-  assert_eq(same.inner().headers().get_all("Vary")[0], "Origin, Accept-Encoding")
+  assert_eq(
+    same.inner().headers().get_all("Vary")[0],
+    "Origin, Accept-Encoding",
+  )
 }
