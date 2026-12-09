@@ -58,6 +58,7 @@ pub struct Registry {
   counters : Array[Counter]
   gauges : Array[Gauge]
   histograms : Array[Histogram]
+  created_unix_nano : Int64
 }
 pub fn Registry::add(Self, String, UInt64, labels? : String) -> Unit
 pub fn Registry::counter_value(Self, String, labels? : String) -> UInt64

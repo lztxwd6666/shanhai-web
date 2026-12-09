@@ -11,6 +11,13 @@ pub struct Registry {
   counters : Array[Counter]
   gauges : Array[Gauge]
   histograms : Array[Histogram]
+  /// When this registry started, in Unix nanoseconds.
+  ///
+  /// OTLP a cumulative series must name the moment its accumulation began.
+  /// Every point carried `startTimeUnixNano: "0"` before, which told a
+  /// collector the series had been accumulating since 1970 — some backends
+  /// treat that as a corrupt or absurd value. This is that moment.
+  created_unix_nano : Int64
 }
 
 ///|
@@ -49,7 +56,12 @@ pub let latency_buckets : Array[Int64] = [
 
 ///|
 pub fn Registry::new() -> Registry {
-  { counters: [], gauges: [], histograms: [], }
+  {
+    counters: [],
+    gauges: [],
+    histograms: [],
+    created_unix_nano: @util.now_millis() * 1_000_000L,
+  }
 }
 
 ///|

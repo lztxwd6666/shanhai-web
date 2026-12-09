@@ -52,14 +52,21 @@ pub fn encode_otlp(
   let points = []
   for c in registry.counters {
     points.push(
-      sum_point(c.name, c.labels, c.value, now_unix_nano, monotonic="sum"),
+      sum_point(
+        c.name,
+        c.labels,
+        c.value,
+        now_unix_nano,
+        registry.created_unix_nano,
+        monotonic="sum",
+      ),
     )
   }
   for g in registry.gauges {
     points.push(gauge_point(g.name, g.labels, g.value, now_unix_nano))
   }
   for h in registry.histograms {
-    points.push(histogram_point(h, now_unix_nano))
+    points.push(histogram_point(h, now_unix_nano, registry.created_unix_nano))
   }
   let metrics = []
   for p in points {
@@ -159,13 +166,14 @@ fn sum_point(
   labels : String,
   value : UInt64,
   now_unix_nano : Int64,
+  start_unix_nano : Int64,
   monotonic~ : String,
 ) -> (String, Map[String, @json.Json]) {
   ignore(monotonic)
   let dp = @json.Json::object(
     Map([
       ("attributes", attribute_set(labels)),
-      ("startTimeUnixNano", @json.Json::string("0")),
+      ("startTimeUnixNano", @json.Json::string(start_unix_nano.to_string())),
       // A uint64 becomes a decimal **string** in OTLP JSON so no client loses
       // precision on a value above 2^53.
       ("timeUnixNano", @json.Json::string(now_unix_nano.to_string())),
@@ -196,6 +204,8 @@ fn gauge_point(
   value : Int64,
   now_unix_nano : Int64,
 ) -> (String, Map[String, @json.Json]) {
+  // A gauge has no start time: OTLP defines one only for a cumulative series,
+  // and a gauge is a value at an instant.
   let dp = @json.Json::object(
     Map([
       ("attributes", attribute_set(labels)),
@@ -220,6 +230,7 @@ fn gauge_point(
 fn histogram_point(
   h : Histogram,
   now_unix_nano : Int64,
+  start_unix_nano : Int64,
 ) -> (String, Map[String, @json.Json]) {
   // OTLP bucket counts are **non-cumulative**, unlike Prometheus. The registry
   // stores per-bucket counts, so they pass through directly.
@@ -234,7 +245,7 @@ fn histogram_point(
   let dp = @json.Json::object(
     Map([
       ("attributes", attribute_set(h.labels)),
-      ("startTimeUnixNano", @json.Json::string("0")),
+      ("startTimeUnixNano", @json.Json::string(start_unix_nano.to_string())),
       ("timeUnixNano", @json.Json::string(now_unix_nano.to_string())),
       ("count", @json.Json::string(h.total.to_string())),
       ("sum", @json.Json::number(h.sum.to_double())),
@@ -361,6 +372,10 @@ test "otlp encodes a counter as a monotonic sum" {
   // The label became an attribute.
   assert_true(body.contains("\"key\":\"route\""))
   assert_true(body.contains("\"stringValue\":\"/a\""))
+  // A cumulative sum must name when accumulation began. It used to be "0",
+  // which told a collector the series had been running since 1970.
+  assert_false(body.contains("\"startTimeUnixNano\":\"0\""))
+  assert_true(body.contains("\"startTimeUnixNano\""))
 }
 
 ///|
