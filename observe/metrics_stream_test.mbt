@@ -16,11 +16,13 @@ async test "the metrics layer times a streaming body, not the head" {
     ),
     [],
   )
-  let next = @web.Service::new("sse", _r => @web.Response::stream(async fn(sink) {
-    // The body is produced here, after the layer returns.
-    @web.BodySink::write(sink, b"data: 1\n\n")
-    @web.BodySink::end(sink)
-  }))
+  let next = @web.Service::new("sse", _r => {
+    @web.Response::stream(async fn(sink) {
+      // The body is produced here, after the layer returns.
+      @web.BodySink::write(sink, b"data: 1\n\n")
+      @web.BodySink::end(sink)
+    })
+  })
   let response = (layer.func)(req, next)
   // The layer must hand back a streaming response, not a buffered one.
   assert_true(response.is_streaming())

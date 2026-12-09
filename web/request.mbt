@@ -154,6 +154,68 @@ pub fn Request::header(self : Request, name : StringView) -> String? {
 }
 
 ///|
+/// The HTTP version the request arrived on.
+///
+/// A handler that has to branch on the protocol (a `101` upgrade is only legal
+/// on HTTP/1.1, a `TE` field is hop-by-hop only on 1.x) needs this. It was not
+/// exposed before, so a handler could not tell 1.1 from 2 or 3.
+pub fn Request::version(self : Request) -> @http.Version {
+  self.inner.version()
+}
+
+///|
+/// A cookie's value from the request's `Cookie` field, or `None`.
+///
+/// RFC 6265 §5.4: a recipient that sees the same name twice should use the
+/// first occurrence. Both the session and CSRF middlewares follow this; this
+/// accessor is the one a handler should use rather than re-parsing the header.
+pub fn Request::cookie(self : Request, name : StringView) -> String? {
+  match self.header("Cookie") {
+    None => None
+    Some(header) => {
+      let pairs = @http.parse_request(header)
+      let mut found : String? = None
+      let mut i = 0
+      while found is None && i < pairs.length() {
+        let (k, v) = pairs[i]
+        if k == name.to_owned() {
+          found = Some(v)
+        }
+        i = i + 1
+      }
+      found
+    }
+  }
+}
+
+///|
+/// Replace a request header, keeping the captures, extensions, and payload.
+///
+/// A middleware that normalizes a field (lower-cases a host, drops a hop-by-hop
+/// header) could only rebuild the whole `@http.Request` before, which loses the
+/// route params, the extensions another layer already set, and a streamed
+/// payload. This edits in place and keeps the rest.
+pub fn Request::with_header(
+  self : Request,
+  name : String,
+  value : String,
+) -> Request {
+  let headers = self.inner.headers().copy()
+  headers.set(name, value)
+  // `http.Request` carries the parsed path and query alongside the header map,
+  // so replacing only the headers needs a rebuild that keeps both. Those fields
+  // are derived from the target, which did not change.
+  let inner = @http.Request::new(
+    verb=self.inner.verb(),
+    target=self.inner.target(),
+    version=self.inner.version(),
+    headers~,
+    body=self.inner.body(),
+  )
+  { ..self, inner }
+}
+
+///|
 /// A route parameter captured by the matched pattern.
 pub fn Request::param(self : Request, name : StringView) -> String? {
   for pair in self.params {

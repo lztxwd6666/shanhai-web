@@ -240,7 +240,7 @@ pub fn Response::with_stream(
   self : Response,
   producer : async (&BodySink) -> Unit,
 ) -> Response {
-  { ..self, stream: Some(producer) }
+  { ..self, stream: Some(producer), }
 }
 
 ///|
