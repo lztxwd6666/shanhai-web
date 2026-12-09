@@ -558,17 +558,29 @@ fn Http2Conn::on_headers(
   frame : Frame,
 ) -> Event? raise Http2Error {
   let stream_id = frame.header.stream_id
-  if stream_id % 2 == 1 {
-    // A client-initiated stream id must increase; reusing or lowering one is a
-    // connection error, which also rules out request smuggling by id reuse.
-    if stream_id <= self.last_stream_id {
-      raise Connection(error_protocol(), "stream id did not increase")
-    }
-    if self.streams.length() >= self.max_concurrent {
-      raise Stream(stream_id, error_refused_stream(), "concurrency limit")
-    }
-    self.last_stream_id = stream_id
+  // RFC 9113 §5.1.1: a stream id with the high bit set, or 0, can never be a
+  // client-initiated stream. Reject before anything else so no state is
+  // created for it. (0 and the high bit are what an even id would need to be
+  // legitimate, but this server never sends PUSH_PROMISE, so an even id is
+  // caught by the odd check below.)
+  if stream_id <= 0 {
+    raise Connection(error_protocol(), "HEADERS on stream 0")
   }
+  // A client-initiated stream id must be positive and odd; an even id is
+  // server-initiated (PUSH_PROMISE), which this server never opens. Treating
+  // it as a request would let the peer drive a stream the server owns.
+  if stream_id % 2 == 0 {
+    raise Connection(error_protocol(), "even stream id from the client")
+  }
+  // A client-initiated stream id must increase; reusing or lowering one is a
+  // connection error, which also rules out request smuggling by id reuse.
+  if stream_id <= self.last_stream_id {
+    raise Connection(error_protocol(), "stream id did not increase")
+  }
+  if self.streams.length() >= self.max_concurrent {
+    raise Stream(stream_id, error_refused_stream(), "concurrency limit")
+  }
+  self.last_stream_id = stream_id
   let fragment = payload_fragment(frame) catch {
     _ => raise Connection(error_protocol(), "bad HEADERS padding")
   }
