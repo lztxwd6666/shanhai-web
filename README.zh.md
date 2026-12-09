@@ -88,7 +88,7 @@ MoonBit 已经有异步运行时和 HTTP 客户端，但还没有 Web 框架。�
 | **响应** | `text`、`html`、`json`、`bytes`、`stream`、重定向、`204`、Cookie；单一 `HttpError` 自动映射为正确状态码 |
 | **中间件** | 访问日志（文本或 JSON）、CORS、gzip、签名会话与服务端会话、安全响应头、CSRF、Bearer 认证、指标 |
 | **协议** | HTTP/1.0、HTTP/1.1、HTTP/2（ALPN 与 h2c）、基于 QUIC 的 HTTP/3、WebSocket（含 `permessage-deflate`）、SSE |
-| **静态文件** | 范围请求、ETag、条件请求、目录列表、MIME 表、目录穿越防护 |
+| **静态文件** | 范围请求、ETag、条件请求、目录列表、MIME 表、目录穿越防护（**整文件 GET 会读进内存**，大文件请用 `Response::stream`） |
 | **TLS** | 基于内存 BIO 的自包含 OpenSSL 绑定，通过 `dlopen` 解析——无构建期依赖 |
 | **数据** | SQLite、PostgreSQL（SCRAM-SHA-256）、MySQL/MariaDB；Redis；缓存 trait（LRU + Redis）；SQL 迁移；类型化行 |
 | **存储** | `Storage` trait，提供本地后端与兼容 S3 的客户端（SigV4、分片上传、预签名 URL） |

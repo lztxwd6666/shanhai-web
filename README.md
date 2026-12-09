@@ -299,6 +299,13 @@ Ranges, `ETag`/`Last-Modified` conditionals, directory index files, a MIME
 table, and traversal protection are included. `..` segments are rejected after
 percent-decoding, along with backslashes and NUL bytes.
 
+**Limits.** A `Range` request seeks and reads only the requested slice, but a
+full-body request (`GET /static/big.iso` with no `Range`) reads the whole file
+into memory: the handler returns a buffered `Response`, and the 2 MiB request
+cap does not bound a response. For a large file served whole, mount it behind a
+reverse proxy, or add a streaming route that copies the file through
+`Response::stream`. This is a known gap, not a silent one.
+
 ### WebSockets
 
 ```moonbit

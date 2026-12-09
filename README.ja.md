@@ -77,7 +77,7 @@ MoonBit には非同期ランタイムと HTTP クライアントがあります
 | **レスポンス** | `text`、`html`、`json`、`bytes`、`stream`、リダイレクト、`204`、Cookie。単一の `HttpError` が正しいステータスへ写像 |
 | **ミドルウェア** | アクセスログ（テキストまたは JSON）、CORS、gzip、署名付き・サーバー側セッション、セキュリティヘッダ、CSRF、Bearer 認証、メトリクス |
 | **プロトコル** | HTTP/1.0、HTTP/1.1、HTTP/2（ALPN と h2c）、QUIC 上の HTTP/3、WebSocket（`permessage-deflate` 付き）、SSE |
-| **静的ファイル** | レンジ、ETag、条件付きリクエスト、ディレクトリ一覧、MIME テーブル、ディレクトリトラバーサル対策 |
+| **静的ファイル** | レンジ、ETag、条件付きリクエスト、ディレクトリ一覧、MIME テーブル、ディレクトリトラバーサル対策（**Range なしの GET は全体をメモリに読む**。大きなファイルは `Response::stream` を使う） |
 | **TLS** | メモリ BIO で駆動する自己完結の OpenSSL バインディング。`dlopen` で解決しビルド時依存なし |
 | **データ** | SQLite、PostgreSQL（SCRAM-SHA-256）、MySQL/MariaDB、Redis、キャッシュ trait（LRU と Redis）、SQL マイグレーション、型付き行 |
 | **ストレージ** | ローカルバックエンドと S3 互換クライアント（SigV4、マルチパート、署名付き URL）を備えた `Storage` trait |
