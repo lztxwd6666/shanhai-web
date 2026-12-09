@@ -36,6 +36,10 @@ pub async fn serve_h2_with_prefix(
   }
   // One writer for the whole connection: a frame sequence must not interleave
   // with another stream's, so each task takes the lock for its own response.
+  // Control frames (SETTINGS/PING ACKs, GOAWAY, RST_STREAM) take the same lock
+  // on purpose: sending them on a second path could interleave their bytes into
+  // a DATA frame sequence and desync the peer. Replies to a control frame only
+  // need to be prompt, not lock-free.
   let write_lock = @async.Mutex::Mutex()
   // Response writers wait on this when the peer's flow-control window is
   // exhausted; the reader broadcasts when a WINDOW_UPDATE arrives.
@@ -391,16 +395,21 @@ async fn read_request_body(
 /// `acquire`/`release` are cancellation-safe, and a truncated frame sequence
 /// would desync the peer, so the write holds the lock while it copies the bytes
 /// to the transport.
+///
+/// The release is deferred: `write_all` suspends, and a shutdown cancellation
+/// can land inside it, after the acquire and before the release. A plain
+/// `release` at the end of the body is skipped on that path, and the leaked
+/// lock then blocks every later writer on the connection forever.
 async fn lock_write(
   lock : @async.Mutex,
   transport : &Transport,
   frames : Bytes,
 ) -> Unit {
   lock.acquire()
+  defer lock.release()
   transport.write_all(frames) catch {
     _ => ()
   }
-  lock.release()
 }
 
 ///|
