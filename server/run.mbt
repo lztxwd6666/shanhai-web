@@ -231,6 +231,11 @@ pub async fn serve_connection(
         write_simple(conn, 431, "request header fields too large", Http11, Get)
         return
       }
+      // EOF is not a malformed request: the peer ended the stream before a
+      // head was complete, so there is no one to answer. Writing a 400 here
+      // would fail on the closed socket (TLS turns that into an error) for a
+      // peer that merely hung up.
+      @http.ParseError::UnexpectedEof => return
       _ => {
         write_simple(conn, 400, "bad request", Http11, Get)
         return

@@ -51,7 +51,8 @@ do match. A path that matches nothing is `404`.
 let p = @router.Pattern::compile("/users/{id}") catch { _ => ... }
 let params = p.match_path("/users/42")     // Some([("id", "42")])
 
-let t : @router.Table[String] = @router.Table::new()
-t.add(p, "handler")
-t.resolve("/users/42")                     // Some(("handler", [("id", "42")]))
+// Precedence (static first, then longest static prefix): `web.App` applies
+// this to its dynamic buckets, and the comparator is exported for a custom
+// table of your own.
+let ranked = @router.rank_by_static_prefix(routes, prefix_of=r => r.pattern.static_prefix_len())
 ```

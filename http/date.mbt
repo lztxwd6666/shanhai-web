@@ -317,6 +317,27 @@ fn ascii_eq(a : StringView, b : StringView) -> Bool {
 }
 
 ///|
+/// The `Date` field value for a response with this status, or `None` when the
+/// normal response path must not add one.
+///
+/// RFC 9110 §6.6.1: an origin server with a clock MUST send `Date` on 2xx, 3xx,
+/// and 4xx responses; it MAY send it on 1xx and 5xx. 1xx is written outside the
+/// normal head path (an interim response has no Date of its own to add), so only
+/// 1xx is excluded here. The value is civil time on the wire, so it comes from
+/// the wall clock.
+///
+/// This is the single place the rule lives: the HTTP/1.x serializer writes it
+/// directly and the HTTP/2 and HTTP/3 field lists call it before adding the
+/// field, because each protocol owns its own header encoding.
+pub fn date_header(status_code : Int32) -> String? {
+  if status_code < 200 {
+    None
+  } else {
+    Some(format_http_date(@util.now_millis() / 1000L))
+  }
+}
+
+///|
 test "format epoch" {
   assert_eq(format_http_date(0), "Thu, 01 Jan 1970 00:00:00 GMT")
   assert_eq(format_http_date(784111777), "Sun, 06 Nov 1994 08:49:37 GMT")

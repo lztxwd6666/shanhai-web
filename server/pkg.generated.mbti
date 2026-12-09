@@ -10,8 +10,6 @@ import {
 }
 
 // Values
-pub fn current_date_value() -> String
-
 pub let default_body_limit : Int64
 
 pub fn is_h2_preface(Bytes) -> Bool
@@ -35,8 +33,6 @@ pub async fn serve_h2(@web.App, &Transport) -> Unit
 pub async fn serve_h2_with_prefix(@web.App, &Transport, Bytes) -> Unit
 
 pub async fn sniff_h2(&Transport) -> (Bool, Bytes)
-
-pub fn status_takes_date(Int32) -> Bool
 
 // Errors
 #derive(@debug.Debug)

@@ -15,6 +15,8 @@ pub fn civil_from_days(Int64) -> (Int32, Int32, Int32)
 
 pub fn continue_response() -> Bytes
 
+pub fn date_header(Int32) -> String?
+
 pub fn days_from_civil(Int64, Int64, Int64) -> Int64
 
 pub fn decode_chunked(BytesView, max_body~ : Int64) -> Chunked raise BodyError
@@ -184,6 +186,7 @@ pub(all) enum Framing {
 pub struct Headers {
   names : Array[String]
   values : Array[String]
+  mut index : Map[String, Array[Int32]]?
 }
 pub fn Headers::add(Self, String, String) -> Unit
 pub fn Headers::add_unchecked(Self, String, String) -> Unit
