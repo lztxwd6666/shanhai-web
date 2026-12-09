@@ -376,8 +376,11 @@ pub async fn Connection::write_response(
     _ => true
   }
   let inner = response.inner()
-  // `wire_body` applies the HEAD rule and the bodyless-status rule together, so
-  // a 204/304 with an attached body does not put bytes on the wire.
+  // `write_head_with` owns the head rules (status line, Date, field validation,
+  // framing). This driver only chooses the two facts it owns: whether the
+  // transport may carry chunked framing, and which fields it computes at send
+  // time. `body` is the same `wire_body` rule the head writer derives its
+  // `Content-Length` from.
   let body = inner.wire_body(verb)
   // A HEAD response and a bodyless status must not run a stream producer
   // either; that is the same rule that empties the fixed body.

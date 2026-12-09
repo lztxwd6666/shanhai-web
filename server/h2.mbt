@@ -465,8 +465,7 @@ fn response_head(response : @web.Response) -> (Int32, Array[@http2.Field]) {
   }
   if !has_date {
     match @http.date_header(status) {
-      Some(value) =>
-        fields.push(@http2.Field::{ name: "date", value })
+      Some(value) => fields.push(@http2.Field::{ name: "date", value, })
       None => ()
     }
   }

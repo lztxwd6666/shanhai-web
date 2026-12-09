@@ -28,19 +28,22 @@ pub fn encode_request_head(
 ///|
 /// Serialize a complete response — head and body — for a fixed-size body.
 ///
-/// The caller is responsible for having already chosen `Transfer-Encoding` or
-/// omit framing headers; this helper adds `Content-Length` only when neither is
-/// present. HEAD requests produce the head a GET would produce, with no body.
+/// The head is written by `Response::write_head_with`, the one owner of the
+/// status line, the `Date` fill-in, the field validation, and the framing
+/// rules; this helper only adds the body that belongs on the wire. HEAD
+/// requests produce the head a GET would produce, with no body.
 pub fn encode_response(
   buf : @buffer.Buffer,
   response : Response,
   version : Version,
   verb : Method,
 ) -> Unit {
-  response.write_head(buf, version, verb)
   // `wire_body` applies both the HEAD rule and the bodyless-status rule, so a
-  // handler that mistakenly attached bytes cannot desync the message.
-  buf.write_bytesview(response.wire_body(verb))
+  // handler that mistakenly attached bytes cannot desync the message. It is
+  // the same rule the HTTP/1.x driver applies after its head write.
+  let body = response.wire_body(verb)
+  response.write_head(buf, version, verb)
+  buf.write_bytesview(body)
 }
 
 ///|
