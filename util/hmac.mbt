@@ -1,5 +1,10 @@
 ///|
-/// HMAC-SHA1 (RFC 2104), used for signed cookies and WebSocket-adjacent signing.
+/// HMAC-SHA1 (RFC 2104).
+///
+/// The signed-session cookie used this before it moved to HMAC-SHA256; this
+/// function remains so a verifier can reproduce the legacy format in order to
+/// reject it, and as the SHA-1 HMAC a WebSocket handshake or an older
+/// integration may need. New code should use `hmac_sha256`.
 ///
 /// The key is hashed first when it is longer than the block size, per the spec.
 pub fn hmac_sha1(key : BytesView, message : BytesView) -> Bytes {

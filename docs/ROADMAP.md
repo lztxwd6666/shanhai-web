@@ -260,6 +260,24 @@ which covers AWS S3, MinIO, Cloudflare R2, Backblaze B2, and the rest.
 - **Actor integration** (actix-web-actors). Deprecated upstream, and MoonBit's
   async model does not need it.
 
+## Open, not planned for 1.x
+
+These are real gaps, recorded so they are not mistaken for missing intent.
+
+- **Named routes and reverse URL generation.** A pattern has no name, so a
+  redirect or a link is a hand-built string; renaming a path means finding
+  every literal. A `Route::name` plus `App::url_for(name, params)` would fix
+  it; it needs a name-to-pattern map on `App`.
+- **Parameter constraints.** `{id}` captures any non-empty segment; a numeric
+  id cannot be constrained at the route, so the handler validates and the 404
+  versus 400 distinction is the handler's choice. A `{id:\d+}` syntax would
+  move it to registration.
+- **Trailing-slash redirect.** `/users` and `/users/` are distinct routes, and
+  a request for the wrong one is a 404. A 301 option on `App` would help a
+  migrated service.
+- **Per-host routing.** `HostGuard` is a boolean predicate; two virtual hosts
+  cannot have different route tables on one listener.
+
 ## Quality gates per phase
 
 Every phase must satisfy, before it is declared done:
