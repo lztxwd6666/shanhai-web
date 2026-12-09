@@ -122,7 +122,7 @@ pub fn SniCert::new(
   cert_path~ : String,
   key_path~ : String,
 ) -> SniCert {
-  { name, cert_path, key_path }
+  { name, cert_path, key_path, }
 }
 
 ///|
@@ -158,6 +158,7 @@ pub fn Context::verify_mode(self : Context) -> Int32 {
 /// sign, so a handler only ever sees authenticated peers.
 ///
 /// An empty `ca_file` keeps OpenSSL's default trust store.
+
 ///|
 /// Answer for `name` with its own certificate.
 ///
