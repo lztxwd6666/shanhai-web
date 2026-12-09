@@ -10,7 +10,7 @@ what changes.
 ## The one handler shape
 
 ```moonbit
-type Handler = async (Request) -> Response raise
+type Handler = async (Request) -> Response
 ```
 
 Every route is registered with this shape:
@@ -74,9 +74,11 @@ and produces better diagnostics.
 ## Errors
 
 `req.json()` raises `HttpError::BadRequest` for malformed JSON, and
-`HttpError::PayloadTooLarge` for a body over the cap. Because the handler's
-shape already carries `raise`, the server maps these to responses with no extra
-wiring.
+`HttpError::PayloadTooLarge` for a body over the cap. A handler that calls a
+raising extractor handles the error with `catch`/`try` (a closure that raises
+still satisfies `Handler`, because MoonBit infers the effect), and
+`Service::call_or_error` turns any error that does escape into the matching
+response.
 
 ## Multiple extractors in one handler
 
@@ -96,5 +98,9 @@ let app = app.post("/users/{id}", req => {
 }) catch { _ => return }
 ```
 
-A `handler2`-style adapter that packages this pattern is planned for Phase 2;
-see [ROADMAP.md](ROADMAP.md).
+A `handler2`-style adapter does not exist and is not planned: MoonBit has no
+bound generic function types, so a fixed family of `Handler1`/`Handler2` traits
+would duplicate bodies for no call-site gain. Typed path parameters are covered
+instead by `Request::param_typed[T]` (`FromParam` for `String`/`Int64`/`Int32`/
+`Bool`), which parses and validates a segment in one step and answers `400` on a
+bad value. See [ROADMAP.md](ROADMAP.md) Phase 2e.

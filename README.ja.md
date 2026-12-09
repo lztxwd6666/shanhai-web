@@ -73,7 +73,7 @@ MoonBit には非同期ランタイムと HTTP クライアントがあります
 | 領域 | 提供するもの |
 |---|---|
 | **ルーティング** | 静的、`{param}`、`{path:*}` パターン。actix-web の優先順位に従い、`405` と `Allow`、`404`、`OPTIONS` を自動処理 |
-| **ハンドラ** | 単一の形 `async (Request) -> Response raise`。抽出はメソッド（`param`、`param_typed`、`query`、`json`、`form`、`multipart`） |
+| **ハンドラ** | 単一の形 `async (Request) -> Response`。抽出はメソッド（`param`、`param_typed`、`query`、`json`、`form`、`multipart`）。送出された `HttpError` は対応するステータスへ写像 |
 | **レスポンス** | `text`、`html`、`json`、`bytes`、`stream`、リダイレクト、`204`、Cookie。単一の `HttpError` が正しいステータスへ写像 |
 | **ミドルウェア** | アクセスログ（テキストまたは JSON）、CORS、gzip、署名付き・サーバー側セッション、セキュリティヘッダ、CSRF、Bearer 認証、メトリクス |
 | **プロトコル** | HTTP/1.0、HTTP/1.1、HTTP/2（ALPN と h2c）、QUIC 上の HTTP/3、WebSocket（`permessage-deflate` 付き）、SSE |
@@ -151,7 +151,7 @@ let app = app.get("/users/{id}", req => @web.Response::text(req.param("id").unwr
 
 ### ハンドラとエクストラクタ
 
-ハンドラは `async (Request) -> Response raise` です。`raise` は型の一部なので、エラーを送出するエクストラクタを直接呼べます。エラーはフレームワーク唯一の変換点を通じて対応するステータスになります。
+ハンドラは `async (Request) -> Response` です。エラーを送出するエクストラクタは `catch`/`try` で呼び、送出された `HttpError` はフレームワーク唯一の変換点を通じて対応するステータスになります。
 
 ```moonbit
 let id = req.param("id")                        // String?
@@ -236,7 +236,7 @@ let app = app
 | `logger` | リクエストごとにアクセスログ 1 行。`LoggerConfig::json()` は JSON |
 | `cors` | プリフライト応答、オリジンポリシー、認証情報、`Vary` |
 | `compress` | `Accept-Encoding` ネゴシエーション（q 値を尊重）、閾値超過で gzip |
-| `session` | 署名付きセッション Cookie（HMAC-SHA1、定数時間検証） |
+| `session` | 署名付きセッション Cookie（HMAC-SHA256、定数時間検証） |
 | `session_store` | サーバー側セッション。Cookie には不透明な id のみ、データは任意の `cache.Cache` |
 | `csrf` | ダブルサブミットトークン。安全なメソッドは除外 |
 | `bearer` | Bearer トークン認証。身元はリクエスト拡張に入る |
@@ -325,7 +325,13 @@ defer insert.finalize()
 insert.execute([@db.Text("ada")])
 ```
 
-SQLite、PostgreSQL、MySQL/MariaDB は移植可能な単一の `Value` モデルを共有します。どのドライバでも値は常にバインドされ、決して文字列連結されません。Redis、キャッシュ trait（`Lru` と `RedisCache`）、型付き行デコード、バージョン付き SQL マイグレーションがデータ層を完成させます。
+SQLite と PostgreSQL は移植可能な `Value` モデルと安全なクエリビルダ
+（`Select`/`Insert`/`Update`/`Delete`）を共有します。MySQL/MariaDB は独自の
+`Conn` を持ち、パラメータは `Array[String]`、結果はテキスト行です。`Value` も
+ビルダも使いません。どのドライバでも値は常にバインドされ、決して文字列連結
+されません。能力マトリクスは [docs/DATABASE.md](docs/DATABASE.md) を参照して
+ください。Redis、キャッシュ trait（`Lru` と `RedisCache`）、型付き行デコード、
+バージョン付き SQL マイグレーションがデータ層を完成させます。
 
 ```moonbit
 let conn = @redis.Conn::connect(host="127.0.0.1", port=6379) catch { _ => return }
@@ -427,7 +433,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | HTTP/3（QUIC） | `libquiche` 経由の QUIC に対応。`aioquic` でエンドツーエンド検証済み |
 | WebSocket | RFC 6455。`permessage-deflate`（RFC 7692）を含む |
 
-対応と表示するのは、実クライアントに対するテストがあるバージョンだけです。HTTP/2 は `curl --http2` と Python の `hyper-h2`、HTTP/3 は `aioquic`、HTTP/1.x は `curl` とスクリプト化トランスポートのドライバテストで検証しています。
+対応と表示するのは、実クライアントに対するテストがあるバージョンだけです。HTTP/2 は毎回のプッシュで `curl --http2` と Python の `hyper-h2`、HTTP/3 は `aioquic` で検証します（ローカルでは実行可能。CI では `libquiche` を用意したランナーのみが実際に実行し、用意のないランナーでは `h3` ジョブが緑のまま終わるため HTTP/3 の証明にはなりません）。HTTP/1.x は `curl` とスクリプト化トランスポートのドライバテストで検証しています。
 
 ---
 
@@ -457,7 +463,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
         └────────────────────────┘      └───────────────────────┘
 ```
 
-階層は一方向です。`http` は `web` を知らず、`web` は `server` を知らず、ソケットを開くのは `server` だけです。上方向へのインポートはレビューで遮られます。純粋なパッケージ（`http`、`router`、`http2`、`util`、および `files`/`ws`/`sse` のコーデック）は `wasm-gc` にコンパイルできます。サーバーは native 専用です。
+階層は一方向です。`http` は `web` を知らず、`web` は `server` を知らず、ソケットを開くのは `server` だけです。上方向へのインポートはレビューで遮られます。純粋なパッケージ（`http`、`router`、`http2`、`util`、および `files`/`sse` のコーデック）は `wasm` にコンパイルできます。`ws` は `util/deflate`（zlib）に依存するため native 専用で、サーバーも native 専用です。
 
 ---
 
@@ -478,7 +484,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | `middleware/` | ログ、CORS、gzip、セッション、セッションストア、セキュリティヘッダ、CSRF、Bearer 認証 | http、web、util、cache |
 | `observe/` | Prometheus テキスト、OTLP エクスポート、メトリクスミドルウェアを備えたメトリクスレジストリ | web |
 | `db/` | SQL：`dlopen` SQLite ドライバ、移植可能な `Value`、トランザクション、プール、型付き行、マイグレーション | 標準ライブラリ + C スタブ |
-| `db/postgres/` | PostgreSQL ワイヤープロトコル：MD5 と SCRAM-SHA-256 認証、単純クエリ、SQLSTATE エラー | 標準ライブラリ |
+| `db/postgres/` | PostgreSQL ワイヤープロトコル：MD5 と SCRAM-SHA-256 認証、シンプルクエリと拡張クエリ、SQLSTATE エラー | 標準ライブラリ |
 | `db/mysql/` | `dlopen` した `libmariadb` 経由の MySQL/MariaDB。テキストプロトコル、値は常にエスケープ | 標準ライブラリ + C スタブ |
 | `redis/` | 純粋 MoonBit の Redis クライアント：RESP コーデック、型付きコマンド、プール | 標準ライブラリ |
 | `cache/` | 容量上限付き LRU と Redis バックエンド、`get_or_load` を備えたキャッシュ trait | redis |
@@ -486,7 +492,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | `template/` | 既定でエスケープする HTML レンダリング | 標準ライブラリのみ |
 | `client/` | プーリング、リダイレクト、Cookie を備えた HTTP クライアント | 標準ライブラリ |
 | `quic/` | QUIC 上の HTTP/3：`libquiche` バインディングと自己完結の UDP ソケット | 実行時に libquiche |
-| `integrations/` | 互いにインポートできない層の間の継ぎ目 | db、web |
+| `integrations/` | 互いにインポートできない層の間の継ぎ目。ドライバとプールのエラーを HTTP へ写像する | db、db/mysql、db/postgres、web |
 
 各パッケージには `moon doc` がレンダリングする `README.mbt.md` があり、そのパッケージの公開サーフェスを知る最初の場所です。
 
@@ -503,6 +509,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | `examples/h2` | 平文 HTTP/2 と多重化 |
 | `examples/h3` | QUIC 上の HTTP/3 |
 | `examples/storage` | `&Storage` 依存を注入したオブジェクトストレージ |
+| `examples/demo-notes` | 公開 API だけで組んだセッションログイン、HTML ページ、ルートグループ配下の JSON API |
 
 `moon run examples/<name> --target native` で実行できます。
 
@@ -511,10 +518,10 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 ## テストと品質ゲート
 
 ```bash
-moon test   --target native            # 681 テスト
+moon test   --target native            # 787 テスト
 moon test   --target native --release
 moon check  --target native --deny-warn
-moon check  --target wasm-gc --deny-warn
+moon check  --target wasm --deny-warn
 moon fmt --check
 ```
 
@@ -523,7 +530,7 @@ CI が強制するのはユニットテストだけではありません。
 - **ドキュメントゲート。** README と `docs/` のコンパイル可能なすべてのコードブロックは `examples/doc_snippets` に鏡像化されているので、ドキュメントが API から外れるとビルドが失敗します。
 - **バイト一致のコーデックテスト。** パーサはシリアライズ後のバイトに対して断言し、すべてのパーサは都合の悪い境界で分割した入力を与えられます（`Incomplete` を返し、誤った答えは決して返さない）。
 - **スクリプト化トランスポート。** 実際の接続ループをメモリ上のバイトキューで駆動し、キープアライブ、パイプライン、チャンクボディ、`400` を網羅します。
-- **相互運用ジョブ。** HTTP/2 は `curl` と `hyper-h2`、HTTP/3 は `aioquic`、WebSocket は Python の `websockets` ライブラリ。
+- **相互運用ジョブ。** HTTP/2 は `curl` と `hyper-h2`、WebSocket は Python の `websockets` ライブラリ、HTTP/3 はランナーが `libquiche`（`SHANHAI_QUICHE_LIB`）を用意した場合に `aioquic`。ライブラリがない場合、HTTP/3 ジョブはパスではなくスキップを報告します。
 - **DoS 耐性。** スモークハーネスがゆっくり滴るヘッド、停滞したボディ、アイドル接続を開き、正常なリクエストが依然 `200 OK` を受けることを断言します。
 
 ---

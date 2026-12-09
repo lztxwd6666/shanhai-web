@@ -1,7 +1,7 @@
 # hello
 
-The smallest useful Shanhai service: a text route, a JSON route with a path
-parameter, and a 404.
+The smallest useful Shanhai service: a text route and a JSON route with a path
+parameter. An unmatched path gets the framework's automatic `404`.
 
 ```
 moon run examples/hello --target native

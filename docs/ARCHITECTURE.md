@@ -21,22 +21,24 @@ Two constraints shaped every decision:
 ## Layer graph
 
 ```
-server ──> web ──> http
+server ──> web ──> http ──> util
   │         │        ^
   │         ├──> router
   │         └──> util
   ├──> server/tls
   │
   ├──> files ──> http, web, util
-  ├──> ws    ──> http, web, util
+  ├──> ws    ──> http, web, util, util/deflate
   ├──> sse   ──> http, web
-  ├──> middleware ──> http, web, util
-  └──> observe ──> web
+  ├──> middleware ──> http, web, util, cache
+  └──> observe ──> web, util
 ```
 
-`http` has no Shanhai dependencies. `web` depends on `http`, `router`, `util`.
-`server` is the only package that opens sockets, and it depends on `web` (to
-call handlers) and `server/tls` (to wrap sockets).
+`http` depends only on `util`, the shared base. `web` depends on `http`,
+`router`, `util`. `server` is the only package that opens a listening socket,
+and it depends on `web` (to call handlers) and `server/tls` (to wrap sockets).
+The outbound clients (`redis`, `db/postgres`) open their own connections; they
+are not on the serving path.
 
 Extras depend on `web`, never on `server`, so a handler is a handler whether it
 is served by TCP, TLS, or a test harness.
@@ -89,7 +91,8 @@ one-liner over a fixed array.
 ### One handler shape
 
 See [EXTRACTORS.md](EXTRACTORS.md). The short version: `async (Request) ->
-Response raise`, with extraction as methods.
+Response`, with extraction as methods; a raised `HttpError` becomes the matching
+response at the framework's single conversion point.
 
 ### Explicit limits
 
@@ -99,10 +102,11 @@ lower a limit per route without a new server.
 
 ### The server owns streaming
 
-Handlers return a complete `Response`. A response body is `Empty` or `Bytes`
-today; Phase 3 adds a `Stream` variant that receives a `BodySink`. Keeping
-streaming out of the handler type means every handler is trivially testable, and
-the server alone decides when to flush.
+Handlers return a `Response`. The body is either the fixed bytes it carries or,
+for a streaming response, a producer the server runs after the head is written
+(`Response::stream` + `BodySink`; `Response::upgrade` for a protocol takeover).
+Keeping the producer out of the handler's return value means every handler is
+trivially testable, and the server alone decides when to flush.
 
 ### TLS is Shanhai's
 

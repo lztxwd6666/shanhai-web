@@ -5,7 +5,7 @@ heads, body framing, and URI percent coding.
 
 Nothing here opens a socket or performs IO. Everything compiles on every
 backend, which is what lets the same parser serve a TCP server, a test
-harness, and a `wasm-gc` client.
+harness, and a `wasm` client.
 
 ```moonbit nocheck
 ///|

@@ -84,7 +84,7 @@ MoonBit 已经有异步运行时和 HTTP 客户端，但还没有 Web 框架。�
 | 领域 | 提供的能力 |
 |---|---|
 | **路由** | 静态、`{param}`、`{path:*}` 三种模式，遵循 actix-web 优先级；自动 `405` + `Allow`、`404` 与 `OPTIONS` |
-| **处理器** | 统一形态 `async (Request) -> Response raise`；以方法形式提取（`param`、`param_typed`、`query`、`json`、`form`、`multipart`） |
+| **处理器** | 统一形态 `async (Request) -> Response`；以方法形式提取（`param`、`param_typed`、`query`、`json`、`form`、`multipart`）；抛出的 `HttpError` 会映射为对应状态码 |
 | **响应** | `text`、`html`、`json`、`bytes`、`stream`、重定向、`204`、Cookie；单一 `HttpError` 自动映射为正确状态码 |
 | **中间件** | 访问日志（文本或 JSON）、CORS、gzip、签名会话与服务端会话、安全响应头、CSRF、Bearer 认证、指标 |
 | **协议** | HTTP/1.0、HTTP/1.1、HTTP/2（ALPN 与 h2c）、基于 QUIC 的 HTTP/3、WebSocket（含 `permessage-deflate`）、SSE |
@@ -168,8 +168,8 @@ let app = app.get("/users/{id}", req => @web.Response::text(req.param("id").unwr
 
 ### 处理器与提取器
 
-处理器是 `async (Request) -> Response raise`。`raise` 是类型的一部分，因此会抛出
-错误的提取器可以直接调用——错误会经由框架唯一的转换点变成对应的状态码。
+处理器是 `async (Request) -> Response`。会抛出错误的提取器用 `catch`/`try`
+调用，抛出的 `HttpError` 会经由框架唯一的转换点变成对应的状态码。
 
 ```moonbit
 let id = req.param("id")                        // String?
@@ -258,7 +258,7 @@ let app = app
 | `logger` | 每个请求一行访问日志；`LoggerConfig::json()` 输出 JSON |
 | `cors` | 预检应答、来源策略、凭据、`Vary` |
 | `compress` | `Accept-Encoding` 协商（支持 q 值），超过阈值的响应 gzip 压缩 |
-| `session` | 签名会话 Cookie（HMAC-SHA1，常量时间校验） |
+| `session` | 签名会话 Cookie（HMAC-SHA256，常量时间校验） |
 | `session_store` | 服务端会话：Cookie 中只放不透明 id，数据存于任意 `cache.Cache` |
 | `csrf` | 双提交令牌；安全方法豁免 |
 | `bearer` | Bearer 令牌认证；身份写入请求扩展 |
@@ -354,9 +354,12 @@ defer insert.finalize()
 insert.execute([@db.Text("ada")])
 ```
 
-SQLite、PostgreSQL 与 MySQL/MariaDB 共享同一个可移植的 `Value` 模型。所有驱动都
-始终绑定参数，绝不拼接值。Redis、缓存 trait（`Lru` 与 `RedisCache`）、类型化行
-解码以及带版本号的 SQL 迁移，共同构成了数据层。
+SQLite 与 PostgreSQL 共享可移植的 `Value` 模型与安全查询构建器
+（`Select`/`Insert`/`Update`/`Delete`）。MySQL/MariaDB 有独立的 `Conn`，
+参数是 `Array[String]`，返回文本行；它不使用 `Value` 或构建器。所有驱动都
+始终绑定参数，绝不拼接值。能力矩阵见 [docs/DATABASE.md](docs/DATABASE.md)。
+Redis、缓存 trait（`Lru` 与 `RedisCache`）、类型化行解码以及带版本号的 SQL
+迁移，共同构成了数据层。
 
 ```moonbit
 let conn = @redis.Conn::connect(host="127.0.0.1", port=6379) catch { _ => return }
@@ -464,9 +467,10 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | HTTP/3（QUIC） | 支持基于 `libquiche` 的 QUIC；已用 `aioquic` 端到端验证 |
 | WebSocket | RFC 6455，含 `permessage-deflate`（RFC 7692） |
 
-只有经过真实客户端测试的版本才会被标记为“支持”。HTTP/2 使用 `curl --http2` 与
-Python 的 `hyper-h2` 验证；HTTP/3 使用 `aioquic`；HTTP/1.x 使用 `curl` 与脚本化
-传输驱动测试。
+只有经过真实客户端测试的版本才会被标记为“支持”。HTTP/2 每次推送都用 `curl --http2` 与
+Python 的 `hyper-h2` 验证；HTTP/3 用 `aioquic` 验证，本地可用，CI 上只有提供
+`libquiche` 的 runner 才会真正跑（裸 runner 上 CI `h3` job 会直接绿，因此对 HTTP/3
+不构成证明）；HTTP/1.x 使用 `curl` 与脚本化传输驱动测试。
 
 ---
 
@@ -498,8 +502,7 @@ Python 的 `hyper-h2` 验证；HTTP/3 使用 `aioquic`；HTTP/1.x 使用 `curl` 
 
 分层是单向的：`http` 不知道 `web`；`web` 不知道 `server`；只有 `server` 打开
 套接字。任何指向上一层的导入都会在评审中被拦截。纯包（`http`、`router`、
-`http2`、`util` 以及 `files`/`ws`/`sse` 编解码器）可编译到 `wasm-gc`；服务端仅
-支持 native。
+`http2`、`util` 以及 `files`/`sse` 编解码器）可编译到 `wasm`；`ws` 依赖 `util/deflate`（zlib）只能 native，服务端仅支持 native。
 
 ---
 
@@ -520,7 +523,7 @@ Python 的 `hyper-h2` 验证；HTTP/3 使用 `aioquic`；HTTP/1.x 使用 `curl` 
 | `middleware/` | 日志、CORS、gzip、会话、会话存储、安全响应头、CSRF、Bearer 认证 | http、web、util、cache |
 | `observe/` | 指标注册表，含 Prometheus 文本、OTLP 导出与指标中间件 | web |
 | `db/` | SQL：基于 `dlopen` 的 SQLite 驱动、可移植 `Value`、事务、连接池、类型化行、迁移 | 标准库 + C 桩 |
-| `db/postgres/` | PostgreSQL 线协议：MD5 与 SCRAM-SHA-256 认证、简单查询、SQLSTATE 错误 | 标准库 |
+| `db/postgres/` | PostgreSQL 线协议：MD5 与 SCRAM-SHA-256 认证、简单查询与扩展查询、SQLSTATE 错误 | 标准库 |
 | `db/mysql/` | 通过 `dlopen` 的 `libmariadb` 连接 MySQL/MariaDB；文本协议，值始终转义 | 标准库 + C 桩 |
 | `redis/` | 纯 MoonBit 的 Redis 客户端：RESP 编解码、类型化命令、连接池 | 标准库 |
 | `cache/` | 缓存 trait，含带容量上限的 LRU 与 Redis 后端，以及 `get_or_load` | redis |
@@ -528,7 +531,7 @@ Python 的 `hyper-h2` 验证；HTTP/3 使用 `aioquic`；HTTP/1.x 使用 `curl` 
 | `template/` | 默认转义的 HTML 渲染 | 仅标准库 |
 | `client/` | 带连接池、重定向与 Cookie 的 HTTP 客户端 | 标准库 |
 | `quic/` | 基于 QUIC 的 HTTP/3：`libquiche` 绑定与自包含 UDP 套接字 | 运行时依赖 libquiche |
-| `integrations/` | 那些不能相互导入的层之间的接缝 | db、web |
+| `integrations/` | 那些不能相互导入的层之间的接缝，把驱动与连接池错误映射为 HTTP | db、db/mysql、db/postgres、web |
 
 每个包都有一个由 `moon doc` 渲染的 `README.mbt.md`——这是了解该包公开接口的第
 一站。
@@ -546,6 +549,7 @@ Python 的 `hyper-h2` 验证；HTTP/3 使用 `aioquic`；HTTP/1.x 使用 `curl` 
 | `examples/h2` | 明文 HTTP/2 与多路复用 |
 | `examples/h3` | 基于 QUIC 的 HTTP/3 |
 | `examples/storage` | 以 `&Storage` 依赖注入的对象存储 |
+| `examples/demo-notes` | 只用公开 API 搭建的会话登录、HTML 页面与路由组下的 JSON API |
 
 用 `moon run examples/<name> --target native` 运行任一示例。
 
@@ -554,10 +558,10 @@ Python 的 `hyper-h2` 验证；HTTP/3 使用 `aioquic`；HTTP/1.x 使用 `curl` 
 ## 测试与质量门禁
 
 ```bash
-moon test   --target native            # 681 个测试
+moon test   --target native            # 787 个测试
 moon test   --target native --release
 moon check  --target native --deny-warn
-moon check  --target wasm-gc --deny-warn
+moon check  --target wasm --deny-warn
 moon fmt --check
 ```
 
@@ -569,8 +573,9 @@ CI 强制的远不止单元测试：
   在尴尬边界处切分的输入（必须返回 `Incomplete`，绝不给出错误答案）。
 - **脚本化传输。** 使用内存字节队列驱动真实的连接循环，覆盖长连接、流水线、
   分块请求体与 `400` 处理。
-- **互操作任务。** HTTP/2 使用 `curl` 与 `hyper-h2`，HTTP/3 使用 `aioquic`，
-  WebSocket 使用 Python 的 `websockets` 库。
+- **互操作任务。** HTTP/2 使用 `curl` 与 `hyper-h2`，WebSocket 使用 Python 的
+  `websockets` 库，HTTP/3 在 runner 提供 `libquiche`（`SHANHAI_QUICHE_LIB`）时使用
+  `aioquic`；缺少该库时 HTTP/3 任务报告跳过而非通过。
 - **DoS 抗性。** 冒烟脚本打开缓慢滴入的请求头、停滞的请求体与空闲连接，然后断言
   正常请求仍能拿到 `200 OK`。
 
