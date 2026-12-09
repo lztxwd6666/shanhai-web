@@ -245,6 +245,7 @@ pub fn App::route(
   let compiled = @router.Pattern::compile(pattern) catch {
     _ => raise RouteError::BadPattern(pattern~)
   }
+  check_body_limit(body_limit)
   self.push_route(
     verb,
     compiled,
@@ -273,6 +274,7 @@ pub fn App::try_route(
   let compiled : @router.Pattern? = Some(@router.Pattern::compile(pattern)) catch {
     _ => None
   }
+  check_body_limit(body_limit)
   match compiled {
     Some(pattern_ok) =>
       self.push_route(
@@ -888,6 +890,25 @@ pub(all) struct RouteInfo {
   pattern : String
   /// Names of the guards attached, for diagnostics.
   guard_count : Int32
+}
+
+///|
+/// Reject a route body cap that cannot be buffered.
+///
+/// A buffered body is one `FixedArray[Byte]` sized by `Int32`, so a cap past
+/// `Int32::max` can never be honored: `read_body` would truncate the declared
+/// length and read the wrong number of bytes. Failing at registration keeps it
+/// a startup mistake rather than a mysterious short read.
+fn check_body_limit(body_limit : Int64?) -> Unit {
+  match body_limit {
+    Some(n) =>
+      if n > 2147483647L {
+        abort(
+          "route body_limit \{n.to_string()} exceeds the largest bufferable body (2147483647)",
+        )
+      }
+    None => ()
+  }
 }
 
 ///|

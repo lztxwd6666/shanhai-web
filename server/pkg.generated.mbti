@@ -14,6 +14,8 @@ pub let default_body_limit : Int64
 
 pub fn is_h2_preface(Bytes) -> Bool
 
+pub let max_buffered_body : Int64
+
 pub let preface_prefix : String
 
 pub async fn run(@web.App, config~ : Config) -> Unit

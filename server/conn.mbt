@@ -46,6 +46,13 @@ const INITIAL_CAPACITY : Int32 = 16384
 pub let default_body_limit : Int64 = 2L * 1024L * 1024L
 
 ///|
+/// The largest body that can be buffered in one allocation.
+///
+/// A buffered body becomes a `FixedArray[Byte]` sized by `Int32`, so a length
+/// past `Int32::max` cannot be represented and `to_int()` would truncate it.
+pub let max_buffered_body : Int64 = 2147483647L
+
+///|
 pub fn Connection::new(transport : &Transport) -> Connection {
   {
     transport,
@@ -245,6 +252,13 @@ pub async fn Connection::read_body(
   limit~ : Int64 = default_body_limit,
 ) -> Bytes {
   if n > limit {
+    raise @http.BodyError::TooLarge(limit~, got=n)
+  }
+  // `n.to_int()` truncates a 64-bit length to 32 bits, so a route that declared
+  // a body_limit past Int32::max could ask for a 3 GiB body and get a short
+  // read against a garbage-sized buffer. Refuse it as its own error rather
+  // than silently reading the wrong number of bytes.
+  if n > max_buffered_body {
     raise @http.BodyError::TooLarge(limit~, got=n)
   }
   let total = n.to_int()
