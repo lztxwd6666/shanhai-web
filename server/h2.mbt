@@ -391,12 +391,21 @@ async fn lock_write(
 fn request_headers(req : @http2.StreamRequest) -> @http.Headers {
   let headers = @http.Headers::new()
   for field in req.headers {
-    headers.add(field.name, field.value)
+    // Peer input, already decoded from HPACK. A field that cannot go on the
+    // wire is a malformed request, not a framework invariant: `add` aborts, and
+    // an abort here would let one crafted HEADERS frame kill the process. The
+    // reader rejects the header block it can (uppercase, connection-specific);
+    // anything past that is accepted and the serializer drops it, which is the
+    // same treatment http.parse gives a request line field.
+    if @http.valid_field_name(field.name) &&
+      @http.valid_field_value(field.value) {
+      headers.add_unchecked(field.name, field.value)
+    }
   }
   match req.authority {
     Some(authority) =>
-      if !headers.contains("host") {
-        headers.add("Host", authority)
+      if !headers.contains("host") && @http.valid_field_value(authority) {
+        headers.add_unchecked("Host", authority)
       }
     None => ()
   }

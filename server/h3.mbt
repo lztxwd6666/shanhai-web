@@ -347,14 +347,26 @@ fn to_web_request(
       ":path" => target = value
       ":scheme" => scheme = value
       ":authority" => authority = Some(value)
-      _ => if !name.has_prefix(":") { http_headers.add(name, value) }
+      // Peer input from QPACK. `add` aborts on an invalid field, and one
+      // crafted request must not kill the process; a name that cannot go on
+      // the wire is dropped here, and the malformed request surfaces as its
+      // own 400 from the caller's checks.
+      _ =>
+        if !name.has_prefix(":") &&
+          @http.valid_field_name(name) &&
+          @http.valid_field_value(value) {
+          http_headers.add_unchecked(name, value)
+        }
     }
   }
   if verb.length() == 0 || target.length() == 0 || scheme.length() == 0 {
     return None
   }
   match authority {
-    Some(a) => if !http_headers.contains("host") { http_headers.add("Host", a) }
+    Some(a) =>
+      if !http_headers.contains("host") && @http.valid_field_value(a) {
+        http_headers.add_unchecked("Host", a)
+      }
     None => ()
   }
   // A `:method` that is not a valid token is malformed, not GET. Coercing it

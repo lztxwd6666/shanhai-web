@@ -117,12 +117,30 @@ fn error_response(err : Error, service : String, req : Request) -> Response {
 /// is already visible in the access log; the 5xx is the one an operator has to
 /// reconstruct from a log line.
 fn log_if_internal(error : HttpError, service : String, req : Request) -> Unit {
+  match internal_log_line(error, service, req) {
+    Some(line) => eprintln(line)
+    None => ()
+  }
+}
+
+///|
+/// The log line for a 500, or `None` for any other status.
+///
+/// Split out so the classification is testable: an eprintln cannot be captured
+/// in-process, but which errors are logged, and what the line says, can be
+/// asserted. A 4xx is the client's mistake and is already visible in the access
+/// log; the 5xx is the one an operator has to reconstruct.
+fn internal_log_line(
+  error : HttpError,
+  service : String,
+  req : Request,
+) -> String? {
   match error {
     HttpError::Internal(detail) =>
-      eprintln(
+      Some(
         "[shanhai] 500 \{req.verb().text()} \{req.path()} service=\{service}: \{detail}",
       )
-    _ => ()
+    _ => None
   }
 }
 

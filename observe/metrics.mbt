@@ -244,7 +244,6 @@ pub fn metrics(registry : Registry) -> @web.Layer {
     let in_flight = "shanhai_requests_in_flight"
     let started = @util.now_millis()
     registry.set(in_flight, registry.gauge_value(in_flight) + 1L)
-    defer registry.set(in_flight, registry.gauge_value(in_flight) - 1L)
     let response = next.call_or_error(req)
     let status = response.inner().status().code
     let class = (status / 100).to_string() + "xx"
@@ -253,21 +252,25 @@ pub fn metrics(registry : Registry) -> @web.Layer {
       labels="method=\"\{req.verb().text()}\",status=\"\{class}\"",
     )
     // A streaming body runs after this layer returns: the producer is pumped by
-    // the driver once the head is written. Timing it here would record the time
-    // to build the response — a few microseconds — while a ten-minute SSE
-    // stream looked instantaneous, and in-flight would fall to zero the moment
-    // the stream started. Wrap the producer instead, so the observation covers
-    // the body's real lifetime. A buffered response is measured now, as before.
+    // the driver once the head is written. Both the duration and the in-flight
+    // gauge must follow the body, not the head. Recording them here would make
+    // a ten-minute SSE stream look instantaneous and would drop in-flight to
+    // zero the moment the stream started.
     match response.take_stream() {
       None => {
+        registry.set(in_flight, registry.gauge_value(in_flight) - 1L)
         record_duration(registry, started)
         response
       }
       Some(produce) =>
         response.with_stream(async fn(sink) {
-          // Record on both the normal and the raised path: defer runs as the
-          // producer unwinds, and nothing here changes the error's type.
-          defer record_duration(registry, started)
+          // Decrement and record on both the normal and the raised path: defer
+          // runs as the producer unwinds, and nothing here changes the error's
+          // type.
+          defer {
+            registry.set(in_flight, registry.gauge_value(in_flight) - 1L)
+            record_duration(registry, started)
+          }
           produce(sink)
         })
     }

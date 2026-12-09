@@ -29,7 +29,11 @@ pub fn Request::new(
   // host (host confusion, cache poisoning).
   match absolute_authority(target) {
     Some(authority) =>
-      if authority.length() > 0 {
+      // The authority comes from the request target, so it is peer input.
+      // `set` aborts on an invalid value; a target carrying a control byte must
+      // be a 400, not a process abort. Such a target later fails the
+      // canonicalizer and is answered as a malformed request.
+      if authority.length() > 0 && valid_field_value(authority) {
         headers.set("Host", authority)
       }
     None => ()

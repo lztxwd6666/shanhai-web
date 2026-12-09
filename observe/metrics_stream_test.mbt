@@ -1,9 +1,9 @@
 ///|
-/// A streaming response must be timed over the body's real lifetime, not the
-/// moment the head was built. Before this, metrics recorded the time to return
-/// a `Response::stream` — a few microseconds — so a ten-minute SSE stream
-/// looked instantaneous, and in-flight fell to zero as the stream started.
-async test "the metrics layer times a streaming body, not the head" {
+/// A streaming response keeps the in-flight gauge at 1 and records no duration
+/// until the producer has finished. Both were measured at the head before: a
+/// ten-minute SSE stream looked instantaneous, and in-flight fell to zero the
+/// moment the stream started.
+async test "the metrics layer follows a streaming body, not its head" {
   let registry = Registry::new()
   let layer = metrics(registry)
   let req = @web.Request::new(
@@ -16,26 +16,35 @@ async test "the metrics layer times a streaming body, not the head" {
     ),
     [],
   )
+  let gauge_at_produce : Ref[Int64] = Ref(-1L)
   let next = @web.Service::new("sse", _r => {
     @web.Response::stream(async fn(sink) {
-      // The body is produced here, after the layer returns.
+      // The producer runs after the layer returned. Read the gauge from here:
+      // it must still be 1, not 0.
+      gauge_at_produce.val = registry.gauge_value("shanhai_requests_in_flight")
       @web.BodySink::write(sink, b"data: 1\n\n")
       @web.BodySink::end(sink)
     })
   })
   let response = (layer.func)(req, next)
-  // The layer must hand back a streaming response, not a buffered one.
   assert_true(response.is_streaming())
-  // The latency is recorded when the producer runs, so it is not yet on the
-  // registry: the head coming back recorded no duration.
+  // The head came back without recording anything.
+  assert_true(
+    registry.histogram("shanhai_request_duration_ms") is None,
+    msg="a streaming head must not record a duration",
+  )
   let sink = @web.BufferSink::new()
   match response.take_stream() {
     Some(produce) => produce(sink)
     None => fail("the layer dropped the stream")
   }
   assert_eq(sink.bytes(), b"data: 1\n\n")
-  // After the producer ran, exactly one observation exists. Every observation
-  // lands in exactly one bucket, so the sum over the buckets is the count.
+  assert_true(
+    gauge_at_produce.val == 1L,
+    msg="in-flight must stay 1 while the body is being produced",
+  )
+  // After the producer finished: the gauge dropped and one duration recorded.
+  assert_eq(registry.gauge_value("shanhai_requests_in_flight"), 0L)
   match registry.histogram("shanhai_request_duration_ms") {
     Some(counts) => {
       let mut observed = 0
