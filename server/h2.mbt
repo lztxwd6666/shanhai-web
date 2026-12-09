@@ -156,10 +156,26 @@ pub async fn serve_h2_with_prefix(
               conn, transport, req, window_cond, write_lock, cap,
             ) {
             None => {
+              // Over the route's cap. Answer 413 like HTTP/1.x and HTTP/3,
+              // instead of only resetting the stream (which told the client
+              // nothing). Write the response, then reset to stop the rest of
+              // the body: RFC 9113 §8.1 permits a response before the request
+              // is complete; NO_ERROR is the code for "done, stop sending".
               lock_write(
                 write_lock,
                 transport,
-                @http2.rst_stream_frame(req.stream_id, @http2.error_cancel()),
+                @http2.encode_response(
+                  req.stream_id,
+                  413,
+                  [],
+                  @utf8.encode("payload too large"),
+                  max_frame_size=conn.max_frame_size(),
+                ),
+              )
+              lock_write(
+                write_lock,
+                transport,
+                @http2.rst_stream_frame(req.stream_id, @http2.error_no_error()),
               )
               conn.finish_stream(req.stream_id)
             }
