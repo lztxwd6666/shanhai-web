@@ -57,19 +57,28 @@ pub(all) suberror UpgradeError {
 }
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum CloseState {
+  Open
+  Closing
+  Closed
+}
+
 pub(all) struct Conn {
   read : async (Int32) -> Bytes?
   write : async (Bytes) -> Unit
   limits : Limits
   mut fragment : @buffer.Buffer
   mut fragment_opcode : Opcode?
-  mut closed : Bool
+  mut close_state : CloseState
   max_message : Int32
   mut deflate : PerMessageDeflate?
   mut fragment_compressed : Bool
   mut pending : @buffer.Buffer
   write_lock : @async.Mutex
   mut last_pong_ms : Int64
+  mut ping_seq : Int32
+  mut awaiting_pong : Int32?
 }
 pub async fn Conn::close(Self) -> Unit
 pub fn Conn::enable_deflate(Self, config~ : PerMessageDeflate) -> Unit
@@ -80,6 +89,10 @@ pub async fn Conn::recv(Self) -> Message?
 pub async fn Conn::send_binary(Self, BytesView) -> Unit
 pub async fn Conn::send_text(Self, StringView) -> Unit
 pub async fn Conn::send_text_compressed(Self, StringView) -> Unit
+pub fn Conn::state(Self) -> CloseState
+pub async fn Conn::try_send_binary(Self, BytesView) -> SendOutcome
+pub async fn Conn::try_send_text(Self, StringView) -> SendOutcome
+pub async fn Conn::try_send_text_compressed(Self, StringView) -> SendOutcome
 
 pub(all) enum Decoded {
   Frame(Frame, Int32)
@@ -104,7 +117,9 @@ pub(all) struct Message {
   payload : Bytes
   compressed : Bool
 }
+pub fn Message::bytes(Self) -> Bytes
 pub fn Message::is_compressed(Self) -> Bool
+pub fn Message::text(Self) -> String?
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Opcode {
@@ -122,6 +137,12 @@ pub fn Opcode::of(Int32) -> Self?
 #derive(Eq, @debug.Debug)
 pub(all) struct PerMessageDeflate {
   server_no_context_takeover : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SendOutcome {
+  Sent
+  Disconnected
 }
 
 // Type aliases

@@ -12,7 +12,8 @@ pub(all) struct Conn {
   /// Partial message being assembled across `Continuation` frames.
   mut fragment : @buffer.Buffer
   mut fragment_opcode : Opcode?
-  mut closed : Bool
+  /// The close handshake state (RFC 6455 §7.1.1–§7.1.4).
+  mut close_state : CloseState
   /// Cap on a reassembled message; a peer that sends fragments forever would
   /// otherwise allocate without bound.
   max_message : Int32
@@ -30,8 +31,44 @@ pub(all) struct Conn {
   /// application task sends a message, and two interleaved frames would corrupt
   /// the wire.
   write_lock : @async.Mutex
-  /// When the last Pong was received, in milliseconds since the epoch.
+  /// When the last matching Pong was received, in milliseconds since the epoch.
   mut last_pong_ms : Int64
+  /// The sequence number carried by the last Ping sent. A Pong only counts as a
+  /// liveness signal when its payload echoes this number (RFC 6455 §5.5.3).
+  mut ping_seq : Int32
+  /// The sequence awaiting a matching Pong, or `None` when none is outstanding.
+  mut awaiting_pong : Int32?
+}
+
+///|
+/// The close handshake state (RFC 6455 §7.1.1–§7.1.4).
+///
+/// A boolean cannot express the handshake: after sending a Close the endpoint is
+/// *closing* — no more data frames may be sent — but the connection is not
+/// *closed* until the peer's Close arrives. Each state has different write
+/// rules, so the type says which one applies.
+#derive(Eq, Debug)
+pub(all) enum CloseState {
+  /// No Close frame has been sent or received; data frames may flow.
+  Open
+  /// A Close frame was sent; the endpoint waits for the peer's Close.
+  Closing
+  /// The handshake completed (or the transport failed); no frame may be sent.
+  Closed
+}
+
+///|
+/// Whether a frame reached the transport.
+///
+/// `write` is a callback that may raise on a broken socket; without an outcome
+/// a sender could not tell a delivered message from a dropped one. `send_*`
+/// keeps its 1.x `Unit` signature; `try_send_*` reports this instead.
+#derive(Eq, Debug)
+pub(all) enum SendOutcome {
+  /// The encoded frame was handed to the transport.
+  Sent
+  /// The connection is closing/closed, or the transport raised. Stop sending.
+  Disconnected
 }
 
 ///|
@@ -48,23 +85,58 @@ pub fn Conn::new(
     limits,
     fragment: @buffer.Buffer(),
     fragment_opcode: None,
-    closed: false,
+    close_state: Open,
     max_message,
     deflate: None,
     fragment_compressed: false,
     pending: @buffer.Buffer(),
     write_lock: @async.Mutex::Mutex(),
     last_pong_ms: @util.now_millis(),
+    ping_seq: 0,
+    awaiting_pong: None,
   }
 }
 
 ///|
-/// Write one frame under the connection lock.
-async fn Conn::write_frame(self : Conn, frame : Frame) -> Unit {
+/// The current close-handshake state.
+pub fn Conn::state(self : Conn) -> CloseState {
+  self.close_state
+}
+
+///|
+/// Write one frame under the connection lock, raising when the transport fails.
+async fn Conn::write_frame(self : Conn, frame : Frame) -> Unit raise {
   self.write_lock.acquire()
   defer self.write_lock.release()
-  (self.write)(encode(frame)) catch {
-    _ => ()
+  (self.write)(encode(frame))
+}
+
+///|
+/// Write one frame, discarding a transport failure.
+///
+/// Used only for frames whose delivery is best-effort: a Pong answer while the
+/// peer is already gone, or the second Close of a handshake that is over either
+/// way. Application data goes through `try_write_frame` so the failure is
+/// visible.
+async fn Conn::write_frame_quiet(self : Conn, frame : Frame) -> Unit {
+  self.write_frame(frame) catch { _ => () }
+}
+
+///|
+/// Write an application frame, reporting whether it reached the transport.
+///
+/// A data frame is refused once the close handshake has started: RFC 6455
+/// §5.5.1 forbids sending data after a Close frame.
+async fn Conn::try_write_frame(self : Conn, frame : Frame) -> SendOutcome {
+  match self.close_state {
+    Open => ()
+    Closing | Closed => return Disconnected
+  }
+  try {
+    self.write_frame(frame)
+    Sent
+  } catch {
+    _ => Disconnected
   }
 }
 
@@ -78,12 +150,33 @@ pub(all) struct Message {
 }
 
 ///|
+/// The message payload as text, or `None` when it is not valid UTF-8.
+///
+/// `recv` already rejects a Text message whose bytes are not UTF-8 with a 1007
+/// close (RFC 6455 §5.6), so for a Text message this is always `Some`. A Binary
+/// message is never validated, so a binary payload that happens to be valid
+/// UTF-8 decodes to `Some`; use `opcode` (or `bytes`) when the distinction
+/// matters.
+pub fn Message::text(self : Message) -> String? {
+  Some(@utf8.decode(self.payload)) catch { _ => None }
+}
+
+///|
+/// The message payload as bytes, whatever the opcode.
+///
+/// A `Bytes` is immutable and the payload is never shared with the transport
+/// buffer, so this is a plain accessor rather than a copy.
+pub fn Message::bytes(self : Message) -> Bytes {
+  self.payload
+}
+
+///|
 /// Read one complete application message, answering control frames internally.
 ///
 /// Ping is answered with Pong; Close ends the connection (after echoing the
 /// close frame). Returns `None` when the peer closes.
 pub async fn Conn::recv(self : Conn) -> Message? {
-  if self.closed {
+  if self.close_state is Closed {
     return None
   }
   // Start with bytes a previous call read but did not decode: a TCP segment
@@ -106,9 +199,38 @@ pub async fn Conn::recv(self : Conn) -> Message? {
       let view = buf.to_bytes()[pos:]
       let decoded = decode(view, is_client=true, limits=self.limits) catch {
         FrameError::Incomplete => Decoded::NeedMore
-        FrameError::MaskingMismatch =>
+        // RFC 6455 §7.4.1: a frame that violates the framing rules is a
+        // protocol error (1002); a payload over the limit is "message too big"
+        // (1009). The peer must be told which rule it broke, so the connection
+        // fails with the matching close code instead of closing normally.
+        FrameError::TooLarge(..) => {
+          self.fail(1009)
+          raise Failure("frame exceeds the payload limit")
+        }
+        FrameError::MaskingMismatch => {
+          self.fail(1002)
           raise Failure("client sent an unmasked frame")
-        _err => raise Failure("frame decode failed")
+        }
+        FrameError::ReservedBits(_) => {
+          self.fail(1002)
+          raise Failure("reserved bit set without an extension")
+        }
+        FrameError::BadOpcode(_) => {
+          self.fail(1002)
+          raise Failure("unknown opcode")
+        }
+        FrameError::ControlTooLarge(_) => {
+          self.fail(1002)
+          raise Failure("control frame payload over 125 bytes")
+        }
+        FrameError::FragmentedControl => {
+          self.fail(1002)
+          raise Failure("fragmented control frame")
+        }
+        FrameError::UnexpectedEof => {
+          self.fail(1002)
+          raise Failure("connection ended inside a frame")
+        }
       }
       match decoded {
         Decoded::NeedMore => need_more = true
@@ -125,9 +247,24 @@ pub async fn Conn::recv(self : Conn) -> Message? {
                 opcode: Pong,
                 payload: frame.payload,
               }
-              self.write_frame(pong)
+              // Best-effort: a Pong has no delivery guarantee of its own, and a
+              // failed answer surfaces on the next application send.
+              self.write_frame_quiet(pong)
             }
-            Pong => self.last_pong_ms = @util.now_millis()
+            Pong =>
+              // RFC 6455 §5.5.3: a Pong carries back the Ping's application
+              // data, so only the Pong that answers the outstanding Ping proves
+              // the peer is alive. An unsolicited or stale Pong must not reset
+              // the liveness clock, or a peer could stay "alive" without ever
+              // answering.
+              match self.awaiting_pong {
+                Some(seq) =>
+                  if pong_echoes(frame.payload, seq) {
+                    self.awaiting_pong = None
+                    self.last_pong_ms = @util.now_millis()
+                  }
+                None => ()
+              }
             Close =>
               // RFC 6455 §7.1.6: a close payload is a 2-byte code plus an
               // optional UTF-8 reason. An empty payload is legal; one byte is
@@ -143,8 +280,10 @@ pub async fn Conn::recv(self : Conn) -> Message? {
                     opcode: Close,
                     payload,
                   }
-                  self.write_frame(reply)
-                  self.closed = true
+                  // §5.5.1: the reply is owed even when this side started the
+                  // handshake, and it is the last frame either side sends.
+                  self.write_frame_quiet(reply)
+                  self.close_state = Closed
                   done = true
                   need_more = true
                 }
@@ -162,6 +301,7 @@ pub async fn Conn::recv(self : Conn) -> Message? {
                 if self.deflate is Some(_) {
                   self.fragment_compressed = true
                 } else {
+                  self.fail(1002)
                   raise Failure(
                     "RSV1 set but permessage-deflate is not enabled",
                   )
@@ -182,6 +322,7 @@ pub async fn Conn::recv(self : Conn) -> Message? {
               // peer should not be able to steer an arbitrary payload into a
               // message nobody started.
               guard self.fragment_opcode is Some(_) else {
+                self.fail(1002)
                 raise Failure("continuation frame without a started message")
               }
               self.fragment.write_bytesview(frame.payload)
@@ -254,16 +395,17 @@ async fn Conn::finish_message(
 }
 
 ///|
-/// Send a Close frame with `code` and mark the connection closed.
+/// Send a Close frame with `code` and begin the close handshake.
 ///
 /// Used when the peer's input is a protocol error: the close code tells the peer
 /// which rule it broke, which is what the spec requires instead of a silent
-/// disconnect.
+/// disconnect. The state moves to `Closing`; only the peer's Close (or a
+/// transport failure) moves it to `Closed`.
 async fn Conn::fail(self : Conn, code : Int32) -> Unit {
-  if self.closed {
+  if self.close_state is Closed {
     return
   }
-  self.closed = true
+  self.close_state = Closing
   let frame : Frame = {
     fin: true,
     rsv1: false,
@@ -272,7 +414,35 @@ async fn Conn::fail(self : Conn, code : Int32) -> Unit {
     opcode: Close,
     payload: close_payload(code),
   }
-  self.write_frame(frame)
+  self.write_frame_quiet(frame)
+}
+
+///|
+/// Whether a Pong payload echoes the Ping sequence number.
+///
+/// The Ping payload is the 4-byte big-endian sequence; a peer must send it back
+/// unchanged (RFC 6455 §5.5.3). A Pong with any other payload is not an answer
+/// to the outstanding Ping.
+fn pong_echoes(payload : Bytes, seq : Int32) -> Bool {
+  if payload.length() != 4 {
+    return false
+  }
+  let echoed = (payload[0].to_uint().reinterpret_as_int() << 24) |
+    (payload[1].to_uint().reinterpret_as_int() << 16) |
+    (payload[2].to_uint().reinterpret_as_int() << 8) |
+    payload[3].to_uint().reinterpret_as_int()
+  echoed == seq
+}
+
+///|
+/// A 4-byte big-endian Ping payload carrying `seq`.
+fn ping_payload(seq : Int32) -> Bytes {
+  let out : FixedArray[Byte] = FixedArray::make(4, b'\x00')
+  out[0] = ((seq >> 24) & 0xFF).to_byte()
+  out[1] = ((seq >> 16) & 0xFF).to_byte()
+  out[2] = ((seq >> 8) & 0xFF).to_byte()
+  out[3] = (seq & 0xFF).to_byte()
+  Bytes::from_array(out)
 }
 
 ///|
@@ -378,8 +548,12 @@ fn is_valid_utf8(bytes : BytesView) -> Bool {
 
 ///|
 /// Reject a fragmented message that grew past the cap.
-fn Conn::check_message_size(self : Conn) -> Unit raise {
+///
+/// RFC 6455 §7.4.1: a message larger than the endpoint is willing to process is
+/// a 1009 close, not a bare failure.
+async fn Conn::check_message_size(self : Conn) -> Unit raise {
   if self.fragment.length() > self.max_message {
+    self.fail(1009)
     raise Failure(
       "websocket message exceeds \{self.max_message} bytes across fragments",
     )
@@ -388,7 +562,23 @@ fn Conn::check_message_size(self : Conn) -> Unit raise {
 
 ///|
 /// Send a text message.
+///
+/// Keeps the 1.x `Unit` signature. A transport failure is not raised here (an
+/// existing handler must keep compiling and running); use `try_send_text` when
+/// the caller needs to know whether the message reached the peer.
 pub async fn Conn::send_text(self : Conn, text : StringView) -> Unit {
+  ignore(self.try_send_text(text))
+}
+
+///|
+/// Send a text message and report whether it reached the transport.
+///
+/// Reports `Disconnected` when the close handshake has started or the transport
+/// raises, so a producer can stop instead of writing into a dead connection.
+pub async fn Conn::try_send_text(
+  self : Conn,
+  text : StringView,
+) -> SendOutcome {
   let frame : Frame = {
     fin: true,
     rsv1: false,
@@ -397,12 +587,23 @@ pub async fn Conn::send_text(self : Conn, text : StringView) -> Unit {
     opcode: Text,
     payload: @utf8.encode(text),
   }
-  self.write_frame(frame)
+  self.try_write_frame(frame)
 }
 
 ///|
 /// Send a binary message.
+///
+/// Keeps the 1.x `Unit` signature; see `try_send_binary` for the outcome.
 pub async fn Conn::send_binary(self : Conn, data : BytesView) -> Unit {
+  ignore(self.try_send_binary(data))
+}
+
+///|
+/// Send a binary message and report whether it reached the transport.
+pub async fn Conn::try_send_binary(
+  self : Conn,
+  data : BytesView,
+) -> SendOutcome {
   let frame : Frame = {
     fin: true,
     rsv1: false,
@@ -411,30 +612,44 @@ pub async fn Conn::send_binary(self : Conn, data : BytesView) -> Unit {
     opcode: Binary,
     payload: data.to_owned(),
   }
-  self.write_frame(frame)
+  self.try_write_frame(frame)
 }
 
 ///|
-/// Send a ping.
+/// Send a ping carrying a fresh sequence number.
+///
+/// The payload is the 4-byte big-endian sequence, which the peer must echo in
+/// its Pong (RFC 6455 §5.5.3). The Pong is only accepted as an answer when it
+/// echoes this number, so a stale Pong cannot keep a dead connection alive.
 pub async fn Conn::ping(self : Conn) -> Unit {
+  self.ping_seq = self.ping_seq + 1
+  let seq = self.ping_seq
+  self.awaiting_pong = Some(seq)
   let frame : Frame = {
     fin: true,
     rsv1: false,
     rsv2: false,
     rsv3: false,
     opcode: Ping,
-    payload: b"",
+    payload: ping_payload(seq),
   }
-  self.write_frame(frame)
+  // A Ping is best-effort like a Pong: the keepalive loop notices a dead
+  // transport on the next Pong deadline and fails the connection then.
+  self.write_frame_quiet(frame)
 }
 
 ///|
-/// Send a close frame with the standard 1000 (normal) status.
+/// Send a close frame with the standard 1000 (normal) status and enter the
+/// closing state.
+///
+/// RFC 6455 §7.1.2: the endpoint is *closing* until the peer's Close arrives;
+/// `recv` performs that step and moves the state to `Closed`. Data frames are
+/// refused in between.
 pub async fn Conn::close(self : Conn) -> Unit {
-  if self.closed {
+  if self.close_state is Closing || self.close_state is Closed {
     return
   }
-  self.closed = true
+  self.close_state = Closing
   let frame : Frame = {
     fin: true,
     rsv1: false,
@@ -443,7 +658,7 @@ pub async fn Conn::close(self : Conn) -> Unit {
     opcode: Close,
     payload: b"\x03\xe8",
   }
-  self.write_frame(frame)
+  self.write_frame_quiet(frame)
 }
 
 ///|
@@ -457,15 +672,23 @@ pub async fn Conn::keepalive(
   interval_ms~ : Int32 = 30_000,
 ) -> Unit {
   for ;; {
-    if self.closed {
+    // Any state but open means the handshake has started; pinging a closing
+    // peer is pointless and the loop must not depend on a flag it can miss.
+    if self.close_state is Open {
+      ()
+    } else {
       return
     }
     self.ping()
     @async.sleep(interval_ms)
-    if self.closed {
+    if self.close_state is Open {
+      ()
+    } else {
       return
     }
-    if @util.now_millis() - self.last_pong_ms > interval_ms.to_int64() * 2L {
+    // A matching Pong clears the outstanding sequence; no answer inside two
+    // intervals means the peer is gone.
+    if self.awaiting_pong is Some(_) {
       self.fail(1001)
       return
     }
@@ -502,6 +725,15 @@ pub fn Message::is_compressed(self : Message) -> Bool {
 /// A message that does not shrink is sent plain, with RSV1 clear, so the peer
 /// decodes it without the extension path.
 pub async fn Conn::send_text_compressed(self : Conn, text : StringView) -> Unit {
+  ignore(self.try_send_text_compressed(text))
+}
+
+///|
+/// Send a compressed-capable text message and report whether it was delivered.
+pub async fn Conn::try_send_text_compressed(
+  self : Conn,
+  text : StringView,
+) -> SendOutcome {
   let bytes = @utf8.encode(text)
   let (payload, compressed) = match self.deflate {
     Some(config) =>
@@ -519,7 +751,7 @@ pub async fn Conn::send_text_compressed(self : Conn, text : StringView) -> Unit 
     opcode: Text,
     payload,
   }
-  self.write_frame(frame)
+  self.try_write_frame(frame)
 }
 
 ///|
