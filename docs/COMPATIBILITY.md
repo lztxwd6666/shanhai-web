@@ -80,8 +80,9 @@ Two toolchain facts that have already shaped the API:
 
 Shanhai deliberately has no third-party dependencies, which removes the usual
 "which version of what" problem. The cost is that features the ecosystem
-provides elsewhere (templates, auth, ORM) must be built here, and the roadmap
-sequences them.
+provides elsewhere (templates, auth, a macro-driven ORM) must be built here, and
+the roadmap sequences them. The `db.Table` / `db/postgres.PgTable` typed CRUD
+layer covers the common per-table operations without being an ORM.
 
 If you are building a package that depends on Shanhai:
 

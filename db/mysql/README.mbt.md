@@ -37,17 +37,29 @@ distinguishes "no result set" from a failed `mysql_store_result`.
 
 ## Timeouts
 
-`Conn::open` sets `MYSQL_OPT_CONNECT_TIMEOUT` (default 5 s) and
-`MYSQL_OPT_READ/WRITE_TIMEOUT` (default 30 s). Without them a dead server holds
-the single-threaded event loop until the OS TCP timeout.
+`Conn::open` sets `MYSQL_OPT_CONNECT_TIMEOUT`, `MYSQL_OPT_READ_TIMEOUT`, and
+`MYSQL_OPT_WRITE_TIMEOUT`, all defaulting to 5 s. Without them a dead server
+holds the calling thread until the OS TCP timeout. A query that legitimately
+runs longer than 5 s must pass `read_timeout_ms` explicitly.
+
+## Runtime model
+
+This driver is **synchronous**: every call blocks the calling thread in
+`libmariadb`, and there is no pool or async wrapper in this package. It must
+not be used on a high-concurrency request path — a slow server stalls the
+worker, not just the request. Use `db/postgres` (async) for request paths.
 
 ## Limitations
 
 - Values come back as text; type information is not read from the wire. Parse
   with the typed accessors (`as_int`, `as_bool`, ...) when the column type is
   known.
-- Binary columns are not distinguishable from text in this API; `query` decodes
-  with UTF-8.
+- **Binary columns cannot be read through this driver.** The text protocol has
+  no lossless binary representation, so a column whose bytes are not valid
+  UTF-8 raises `MysqlError::Decode(column~)` rather than silently replacing the
+  bytes with U+FFFD. To read binary data, cast it to hex in the query
+  (`SELECT HEX(blob_col)`) and decode the hex on the client, or use a driver
+  with the binary protocol.
 - `NO_BACKSLASH_ESCAPES` changes what `mysql_real_escape_string` produces. Do
   not enable it on the session used by this driver; the server's default mode
   is expected.

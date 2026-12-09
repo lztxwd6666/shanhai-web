@@ -125,3 +125,38 @@ test "a quote in a parameter cannot break out" {
   assert_eq(rows[0][0], Some(payload))
   let _ = conn.execute("DROP TABLE shanhai_inj", []) catch { _ => 0L }
 }
+
+///|
+/// A binary column whose bytes are not valid UTF-8 must raise, not become
+/// U+FFFD text. The text protocol cannot carry binary losslessly, so the
+/// driver says so instead of corrupting the value silently.
+test "non-UTF-8 column bytes raise Decode instead of U+FFFD" {
+  let conn = match local_conn() {
+    Some(c) => c
+    None => return
+  }
+  defer conn.close()
+  // `_binary` marks the value binary in this statement; the driver reads the
+  // column back through the text result, where 0xFF is not valid UTF-8.
+  let refused = try {
+    let _ = conn.query("SELECT CAST(_binary'\\xff' AS BINARY)", [])
+    false
+  } catch {
+    // The column index names where the bad value was, not a sentence.
+    MysqlError::Decode(column~) if column == 0 => true
+    _ => false
+  }
+  assert_true(refused)
+}
+
+///|
+/// Valid UTF-8 through the same path still decodes normally.
+test "valid text is not refused by the binary check" {
+  let conn = match local_conn() {
+    Some(c) => c
+    None => return
+  }
+  defer conn.close()
+  let rows = conn.query("SELECT 'héllo'", []) catch { _ => fail("query") }
+  assert_eq(rows[0][0], Some("héllo"))
+}

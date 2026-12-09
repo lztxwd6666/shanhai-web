@@ -354,9 +354,12 @@ defer insert.finalize()
 insert.execute([@db.Text("ada")])
 ```
 
-SQLite、PostgreSQL 与 MySQL/MariaDB 共享同一个可移植的 `Value` 模型。所有驱动都
-始终绑定参数，绝不拼接值。Redis、缓存 trait（`Lru` 与 `RedisCache`）、类型化行
-解码以及带版本号的 SQL 迁移，共同构成了数据层。
+SQLite 与 PostgreSQL 共享可移植的 `Value` 模型与安全查询构建器
+（`Select`/`Insert`/`Update`/`Delete`）。MySQL/MariaDB 有独立的 `Conn`，
+参数是 `Array[String]`，返回文本行；它不使用 `Value` 或构建器。所有驱动都
+始终绑定参数，绝不拼接值。能力矩阵见 [docs/DATABASE.md](docs/DATABASE.md)。
+Redis、缓存 trait（`Lru` 与 `RedisCache`）、类型化行解码以及带版本号的 SQL
+迁移，共同构成了数据层。
 
 ```moonbit
 let conn = @redis.Conn::connect(host="127.0.0.1", port=6379) catch { _ => return }

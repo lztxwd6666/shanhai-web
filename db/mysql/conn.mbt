@@ -18,6 +18,11 @@ pub struct Conn {
 
 ///|
 /// Connect to a MySQL/MariaDB server.
+///
+/// Every call is synchronous: the C client blocks the calling thread. The
+/// read/write defaults are deliberately short (5 s) so a dead server cannot
+/// pin a request thread; a caller with a legitimately long query passes
+/// `read_timeout_ms` explicitly.
 pub fn Conn::open(
   host~ : String = "127.0.0.1",
   port~ : Int32 = 3306,
@@ -25,8 +30,8 @@ pub fn Conn::open(
   password~ : String,
   database~ : String,
   connect_timeout_ms~ : Int32 = 5000,
-  read_timeout_ms~ : Int32 = 30000,
-  write_timeout_ms~ : Int32 = 30000,
+  read_timeout_ms~ : Int32 = 5000,
+  write_timeout_ms~ : Int32 = 5000,
 ) -> Conn raise MysqlError {
   if !available() {
     raise MysqlError::Unavailable
@@ -157,7 +162,14 @@ pub fn Conn::query(
       } else {
         let buf = Bytes::from_array(FixedArray::make(n + 1, b'\x00'))
         let copied = sh_mysql_value(c, buf, n + 1)
-        row.push(Some(@utf8.decode_lossy(buf[:copied])))
+        // Decode losslessly: a binary column has no text form, and replacing
+        // the invalid bytes with U+FFFD would corrupt it silently. The text
+        // protocol cannot carry it, so the caller gets an error naming the
+        // column instead.
+        let text = @utf8.decode(buf[:copied]) catch {
+          _ => raise MysqlError::Decode(column=c)
+        }
+        row.push(Some(text))
       }
     }
     rows.push(row)

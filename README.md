@@ -364,10 +364,13 @@ defer insert.finalize()
 insert.execute([@db.Text("ada")])
 ```
 
-SQLite, PostgreSQL, and MySQL/MariaDB share one portable `Value` model. Values
-are always bound, never interpolated, in every driver. Redis, a cache trait
-(`Lru` and `RedisCache`), typed row decoding, and versioned SQL migrations round
-out the data layer.
+SQLite and PostgreSQL share the portable `Value` model and the safe query
+builder (`Select`/`Insert`/`Update`/`Delete`). MySQL/MariaDB has its own `Conn`
+that takes `Array[String]` parameters and returns text rows; it does not use
+`Value` or the builder. Values are always bound, never interpolated, in every
+driver. See [docs/DATABASE.md](docs/DATABASE.md) for the capability matrix.
+Redis, a cache trait (`Lru` and `RedisCache`), typed row decoding, and
+versioned SQL migrations round out the data layer.
 
 ```moonbit
 let conn = @redis.Conn::connect(host="127.0.0.1", port=6379) catch { _ => return }

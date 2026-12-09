@@ -5,6 +5,19 @@ through its text protocol.** The design goal is production correctness —
 parameterized SQL, bounded pools, explicit transactions, and errors that say
 what happened — not a query DSL.
 
+## Runtime model: sync vs async
+
+**`db` (SQLite) and `db/mysql` are synchronous.** Every call blocks the calling
+thread, and there is no async wrapper. They must not be used on a
+high-concurrency request path: one slow query or one locked database stalls the
+worker, not just the request. The SQLite busy timeout defaults to 5 s and the
+MySQL connect/read/write timeouts default to 5 s, so a dead server fails rather
+than hanging forever, but a blocking call is still blocking.
+
+**`db/postgres` is asynchronous** and is the driver to use on request paths.
+Its pool and transactions are async; its `statement_timeout` bounds server-side
+work.
+
 ## Packages
 
 | Package | Transport | Runtime |
@@ -23,11 +36,31 @@ escapes and quotes values in the text protocol. The `Select`/`Insert`/`Update`/
 caller-supplied text that reaches SQL is an identifier, validated as
 `[A-Za-z_][A-Za-z0-9_]*` (dotted segments allowed).
 
-**One portable value model.** `db.Value` is `Null`, `Integer(Int64)`,
-`Real(Double)`, `Text`, or `Blob`. SQLite and PostgreSQL map their common types
-onto it; MySQL returns text and leaves the final conversion to the typed
-accessors. `as_int` refuses non-integral, NaN, infinite, and out-of-range reals
-instead of truncating.
+**One portable value model, shared by SQLite and PostgreSQL.** `db.Value` is
+`Null`, `Integer(Int64)`, `Real(Double)`, `Text`, or `Blob`. SQLite and
+PostgreSQL map their common types onto it; MySQL does not use `Value` at all
+(see the capability matrix). `as_int` refuses non-integral, NaN, infinite, and
+out-of-range reals instead of truncating.
+
+## Capability matrix
+
+The three drivers do not share one abstraction. What each one accepts and
+returns:
+
+| Capability | `db` (SQLite) | `db/postgres` | `db/mysql` |
+|---|---|---|---|
+| Parameter type | `db.Value` | `db.Value` via `Param::of_value`, or `Param` directly | `Array[String]` (text only) |
+| Returns typed rows | yes, `db.Row` with `Value` | yes, `db.Row` with `Value` | no, positional `Array[Array[String?]]` |
+| Query builder (`Select`/`Insert`/`Update`/`Delete`) | yes, `?` placeholders | yes, `$n` placeholders | no (a `Sql` with `?` placeholders can be passed to `Conn::interpolate`, but the values must already be strings) |
+| Typed CRUD (`Table`) | `db.Table` | `db/postgres.PgTable` | no |
+| Binary columns | `Blob` | `Blob` (`bytea`) | no; `Decode` error, cast to hex |
+| Transactions helper | yes, sync | yes, async with savepoints | no, issue SQL |
+| Pool | yes, sync | yes, async | no |
+| Runtime | synchronous | asynchronous | synchronous |
+
+`db/postgres` is the only driver with an async runtime. `db` and `db/mysql`
+block the calling thread and must not be used on a high-concurrency request
+path (see "Runtime model" above).
 
 **Rows keep their columns.** `db.Row` is ordered and duplicate-safe: `get`
 returns the first match, `get_all` returns every match, `at` reads by index.
@@ -99,8 +132,10 @@ deploys.
   by the caller.
 - NULL is distinguished from the empty string.
 - Connect/read/write timeouts are set at connect.
-- Values are text; binary columns are not distinguishable. `NO_BACKSLASH_ESCAPES`
-  is unsupported.
+- Values are text; `bytea` and other binary columns cannot be read through the
+  text protocol. A column that is not valid UTF-8 raises
+  `MysqlError::Decode(column~)` instead of being replaced with U+FFFD; cast the
+  column to hex in the query to read it. `NO_BACKSLASH_ESCAPES` is unsupported.
 - No pool or transaction helper; prefer PostgreSQL for new networked
   deployments.
 
