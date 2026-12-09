@@ -838,10 +838,8 @@ pub async fn App::handle_resolved(
 /// is returned rather than retried.
 pub fn App::lookup(self : App, req : Request) -> Resolved {
   match req.verb() {
-    @http.Method::Head => self.resolve_verbs(req, [
-      @http.Method::Head,
-      @http.Method::Get,
-    ])
+    @http.Method::Head =>
+      self.resolve_verbs(req, [@http.Method::Head, @http.Method::Get])
     v => self.resolve(req, v)
   }
 }

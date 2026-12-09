@@ -91,9 +91,7 @@ async test "HEAD on a POST-only path is 405 with POST allowed" {
 /// An explicit HEAD route still wins over the GET fallback.
 async test "an explicit HEAD route still wins" {
   let app = App::new()
-  let app = app.get("/x", _ => Response::text("get")) catch {
-    _ => fail("get")
-  }
+  let app = app.get("/x", _ => Response::text("get")) catch { _ => fail("get") }
   let app = app.route(@http.Method::Head, "/x", _ => {
     Response::new(200).header("X-From", "head")
   }) catch {
