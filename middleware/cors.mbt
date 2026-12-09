@@ -97,7 +97,7 @@ pub fn cors(config~ : CorsConfig) -> @web.Layer {
       } else {
         r
       }
-      let r = if origin is Some(_) { r.header("Vary", "Origin") } else { r }
+      let r = if origin is Some(_) { r.vary("Origin") } else { r }
       return r
     }
     let response = next.call_or_error(req)
@@ -114,7 +114,7 @@ pub fn cors(config~ : CorsConfig) -> @web.Layer {
       response
     }
     if origin is Some(_) {
-      response.header("Vary", "Origin")
+      response.vary("Origin")
     } else {
       response
     }

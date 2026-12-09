@@ -49,11 +49,17 @@ fn needs_token(verb : @http.Method) -> Bool {
 pub fn csrf(config~ : CsrfConfig = CsrfConfig::default()) -> @web.Layer {
   @web.Layer::new("csrf", (req, next) => {
     let existing = @http.parse_request(req.header("cookie").unwrap_or(""))
+    // Match the session middleware: the first occurrence of a name wins. The
+    // two used to disagree (session took the first, this took the last), so a
+    // client that sent two same-named cookies — an old and a new value, or an
+    // injected one — had the two security components read different values.
     let mut current : String? = None
+    let mut seen = false
     for pair in existing {
       let (k, v) = pair
-      if k == config.cookie {
+      if k == config.cookie && !seen {
         current = Some(v)
+        seen = true
       }
     }
     if needs_token(req.verb()) {

@@ -109,7 +109,7 @@ pub fn compress(
     // A streaming body is passed through untouched: compressing it would
     // require buffering the whole thing, which defeats streaming.
     if response.is_streaming() {
-      return response.header("Vary", "Accept-Encoding")
+      return response.vary("Accept-Encoding")
     }
     let body = response.inner().body().bytes_of()
     // Do not re-encode an already-encoded body: overwriting Content-Encoding
@@ -132,7 +132,7 @@ pub fn compress(
       !status.allows_body() ||
       body.length() < config.min_size {
       // Still advertise that the response varies by encoding.
-      return response.header("Vary", "Accept-Encoding")
+      return response.vary("Accept-Encoding")
     }
     let compressed = @gzip.compress(body)
     let out = @web.Response::wrap(
@@ -163,7 +163,7 @@ pub fn compress(
     }
     acc
     .header("Content-Encoding", "gzip")
-    .header("Vary", "Accept-Encoding")
+    .vary("Accept-Encoding")
     .header("Content-Length", compressed.length().to_string())
   })
 }

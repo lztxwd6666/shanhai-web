@@ -97,6 +97,56 @@ pub fn Response::set_cookie(self : Response, cookie : String) -> Response {
 }
 
 ///|
+/// Add a dimension to `Vary`, merging into any existing field.
+///
+/// `header()` appends, so two middlewares that each set `Vary` (compress adds
+/// `Accept-Encoding`, CORS adds `Origin`) produced two `Vary` fields. RFC 9110
+/// §12.5.5 lets a recipient combine them, so it was not a correctness bug, but
+/// a cache sees a messier key. Merging keeps one comma-separated field, and is
+/// a no-op when the dimension is already listed.
+pub fn Response::vary(self : Response, dimension : String) -> Response {
+  let existing = self.inner.headers().get("Vary")
+  let merged = match existing {
+    None => dimension
+    Some(text) =>
+      if varies_by(text, dimension) {
+        return self
+      } else {
+        text + ", " + dimension
+      }
+  }
+  // Build the new header list from the old one, replacing every `Vary`, then
+  // keep the body and status as they were.
+  let headers = @http.Headers::new()
+  self
+  .inner()
+  .headers()
+  .each(fn(name, value) {
+    if !@http.ascii_eq_ignore_case(name, "Vary") {
+      headers.add(name, value)
+    }
+  })
+  headers.add("Vary", merged)
+  let inner = @http.Response::new(self.inner.status()).with_headers(headers)
+  let inner = match self.inner.body() {
+    @http.Body::Empty => inner
+    @http.Body::Bytes(b) => inner.with_body(b)
+  }
+  { ..self, inner }
+}
+
+///|
+/// Whether a `Vary` field value already lists `dimension`, case-insensitively.
+fn varies_by(field : StringView, dimension : String) -> Bool {
+  for part in field.split(",") {
+    if @http.ascii_eq_ignore_case(part.trim(), dimension) {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// The value `Content-Length` will carry on the wire, or `None` when the body
 /// length is unknown.
 ///
