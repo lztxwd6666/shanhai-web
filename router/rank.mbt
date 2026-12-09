@@ -67,7 +67,9 @@ pub fn[T] rank_by_static_prefix(
 test "more leading static segments wins" {
   let a = Pattern::compile("/{a}/x") catch { _ => fail("compile") }
   let b = Pattern::compile("/users/{id}") catch { _ => fail("compile") }
-  let ranked = rank_by_static_prefix([a, b], prefix_of=p => p.static_prefix_len())
+  let ranked = rank_by_static_prefix([a, b], prefix_of=p => {
+    p.static_prefix_len()
+  })
   assert_eq(ranked[0].source(), "/users/{id}")
   assert_eq(ranked[1].source(), "/{a}/x")
 }
@@ -76,7 +78,9 @@ test "more leading static segments wins" {
 test "equal prefixes keep registration order" {
   let a = Pattern::compile("/a/{x}") catch { _ => fail("compile") }
   let b = Pattern::compile("/a/{y}") catch { _ => fail("compile") }
-  let ranked = rank_by_static_prefix([a, b], prefix_of=p => p.static_prefix_len())
+  let ranked = rank_by_static_prefix([a, b], prefix_of=p => {
+    p.static_prefix_len()
+  })
   assert_eq(ranked[0].source(), "/a/{x}")
   assert_eq(ranked[1].source(), "/a/{y}")
 }
@@ -85,7 +89,9 @@ test "equal prefixes keep registration order" {
 test "already ranked input is returned in the same order" {
   let a = Pattern::compile("/users/{id}") catch { _ => fail("compile") }
   let b = Pattern::compile("/{a}/x") catch { _ => fail("compile") }
-  let ranked = rank_by_static_prefix([a, b], prefix_of=p => p.static_prefix_len())
+  let ranked = rank_by_static_prefix([a, b], prefix_of=p => {
+    p.static_prefix_len()
+  })
   assert_eq(ranked[0].source(), "/users/{id}")
   assert_eq(ranked[1].source(), "/{a}/x")
 }

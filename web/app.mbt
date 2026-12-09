@@ -550,14 +550,21 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
   // accept; a route the caller is not authorized for must not leak its
   // existence through `Allow` or through a different status.
   //
-  // Use the indexes instead of scanning every route: the static bucket for
-  // this exact path already holds the only static routes that can match, and a
-  // dynamic candidate is filtered by the shape count before it is tried.
+  // Everything for the *requested* verb was already candidate-tested above:
+  // its static routes by `accepts`, its dynamic routes by `match_path` plus
+  // `accepts_with`. Reaching this point means all of them were rejected, so
+  // they can contribute neither an `Allow` entry nor a second guard call —
+  // re-running them was what doubled a rate-limit guard's accounting on every
+  // 404/405. Only the other verbs' buckets still need a match and one guard
+  // check each.
   let allowed = []
   let mut any_pattern = false
   // Reuse the bucket the lookup already fetched: hashing the path again would
   // cost a second full scan of a long target on every 404/405.
   for route in static_bucket {
+    if route.verb == verb {
+      continue
+    }
     if route.accepts(req) {
       any_pattern = true
       add_allow(allowed, route.verb.text())
@@ -567,6 +574,10 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
     match self.dynamic_index.get(key_index) {
       Some(bucket) =>
         for route in bucket {
+          if route.verb == verb {
+            // Evaluated in the resolve pass; a rejection there is final.
+            continue
+          }
           if !route.pattern.has_catch_all() &&
             route.pattern.segment_count() != segment_count {
             continue
