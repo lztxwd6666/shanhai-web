@@ -28,6 +28,7 @@ pub fn Conn::close(Self) -> Unit
 pub fn Conn::drain(Self) -> Bytes
 pub fn Conn::feed(Self, BytesView) -> Unit raise TlsError
 pub fn Conn::handshake(Self) -> Step
+pub fn Conn::has_peer_cert(Self) -> Bool
 pub fn Conn::new(Context) -> Self raise TlsError
 pub fn Conn::read_some(Self, Int32) -> Bytes? raise TlsError
 pub fn Conn::shutdown(Self) -> Bool
@@ -37,10 +38,20 @@ pub fn Conn::write_some(Self, BytesView) -> Int32 raise TlsError
 pub struct Context {
   mut handle : Int64
 }
+pub fn Context::add_sni_cert(Self, name~ : String, cert_path~ : String, key_path~ : String) -> Unit raise TlsError
 pub fn Context::close(Self) -> Unit
 pub fn Context::enable_h2(Self) -> Unit raise TlsError
 pub fn Context::min_version(Self) -> Int32
 pub fn Context::new(String, String) -> Self raise TlsError
+pub fn Context::require_client_cert(Self, ca_file? : String) -> Unit raise TlsError
+pub fn Context::verify_mode(Self) -> Int32
+
+pub(all) struct SniCert {
+  name : String
+  cert_path : String
+  key_path : String
+}
+pub fn SniCert::new(name~ : String, cert_path~ : String, key_path~ : String) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Step {

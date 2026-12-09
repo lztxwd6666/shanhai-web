@@ -22,7 +22,7 @@ pub async fn run(@web.App, config~ : Config) -> Unit
 
 pub async fn run_h3(@web.App, String, String, config~ : Config) -> Unit
 
-pub async fn run_tls(@web.App, String, String, config~ : Config) -> Unit
+pub async fn run_tls(@web.App, String, String, config~ : Config, sni? : @tls.SniCert, mtls_ca? : String) -> Unit
 
 pub async fn run_with(@web.App, config~ : Config) -> Unit raise StartError
 
@@ -143,7 +143,7 @@ pub struct TlsTransport {
 pub fn TlsTransport::alpn_selected(Self) -> String?
 pub fn TlsTransport::close_conn(Self) -> Unit
 pub async fn TlsTransport::close_gracefully(Self) -> Unit
-pub async fn TlsTransport::new(&Transport, @tls.Context, handshake_timeout_ms? : Int32) -> Self raise TlsTransportError
+pub async fn TlsTransport::new(&Transport, @tls.Context, handshake_timeout_ms? : Int32, require_client_cert? : Bool) -> Self raise TlsTransportError
 pub async fn TlsTransport::read_plain(Self, max_len~ : Int32) -> Bytes? raise TlsTransportError
 pub fn TlsTransport::version(Self) -> String
 pub async fn TlsTransport::write_plain(Self, BytesView) -> Unit raise TlsTransportError

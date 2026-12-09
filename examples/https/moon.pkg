@@ -3,7 +3,9 @@ warnings = "-test_unqualified_package"
 supported_targets = "-all+native"
 
 import {
+  "moonbitlang/core/env",
   "shanhai/shanhai/server",
+  "shanhai/shanhai/server/tls",
   "shanhai/shanhai/web",
 }
 

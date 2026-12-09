@@ -26,11 +26,13 @@ typedef struct ssl_st SSL;
 typedef struct ssl_method_st SSL_METHOD;
 typedef struct bio_st BIO;
 typedef struct bio_method_st BIO_METHOD;
+typedef struct x509_st X509;
 
 #define SSL_FILETYPE_PEM 1
 #define SSL_CTRL_PENDING 10
 #define SSL_CTRL_SET_MIN_PROTO_VERSION 123
 #define SSL_CTRL_GET_MIN_PROTO_VERSION 130
+#define SSL_CTRL_GET_VERIFY_MODE 167
 #define TLS1_2_VERSION 0x0303
 /* SSL_OP_BIT(n) is (1UL << n); SSL_OP_NO_COMPRESSION is bit 17, and
  * SSL_OP_NO_RENEGOTIATION is bit 30 (OpenSSL >= 1.1.1). Both are read with
@@ -77,6 +79,17 @@ static BIO *(*p_SSL_get_rbio)(const SSL *);
 static BIO *(*p_SSL_get_wbio)(const SSL *);
 static int (*p_SSL_get_version)(const SSL *);
 static long (*p_SSL_CTX_ctrl)(SSL_CTX *, int, long, void *);
+static void (*p_SSL_CTX_set_verify)(SSL_CTX *, int, int (*)(int, void *));
+static int (*p_SSL_CTX_load_verify_locations)(SSL_CTX *, const char *, const char *);
+static int (*p_SSL_CTX_get_verify_mode)(const SSL_CTX *);
+static int (*p_SSL_verify_client_post_handshake)(SSL *);
+static X509 *(*p_SSL_get_peer_certificate)(const SSL *);
+static void (*p_X509_free)(X509 *);
+static void (*p_SSL_CTX_set_post_handshake_auth)(SSL_CTX *, int);
+static const char *(*p_SSL_get_servername)(const SSL *, int);
+static int (*p_SSL_CTX_set_cert_cb)(SSL_CTX *, int (*)(SSL *, void *), void *);
+static int (*p_SSL_use_certificate_file)(SSL *, const char *, int);
+static int (*p_SSL_use_PrivateKey_file)(SSL *, const char *, int);
 static long (*p_SSL_CTX_set_options)(SSL_CTX *, unsigned long);
 static int (*p_SSL_CTX_set_cipher_list)(SSL_CTX *, const char *);
 static int (*p_SSL_CTX_set_ciphersuites)(SSL_CTX *, const char *);
@@ -152,6 +165,29 @@ int shanhai_tls_load(void) {
    * library without it still serves, and the MoonBit side reports the
    * policy as unavailable instead of failing the handshake. */
   p_SSL_CTX_ctrl = dlsym(libssl, "SSL_CTX_ctrl");
+  /* Optional: mTLS is refused when the library cannot verify a client chain. */
+  p_SSL_CTX_set_verify = dlsym(libssl, "SSL_CTX_set_verify");
+  p_SSL_CTX_get_verify_mode = dlsym(libssl, "SSL_CTX_get_verify_mode");
+  p_SSL_verify_client_post_handshake =
+    dlsym(libssl, "SSL_verify_client_post_handshake");
+  p_SSL_get_peer_certificate = dlsym(libssl, "SSL_get_peer_certificate");
+  if (!p_SSL_get_peer_certificate) {
+    p_SSL_get_peer_certificate = dlsym(libssl, "SSL_get1_peer_certificate");
+  }
+  p_X509_free = dlsym(libssl, "X509_free");
+  p_SSL_CTX_set_post_handshake_auth =
+    dlsym(libssl, "SSL_CTX_set_post_handshake_auth");
+  p_SSL_CTX_load_verify_locations =
+    dlsym(libssl, "SSL_CTX_load_verify_locations");
+  /* Optional: SNI needs the per-connection name and a certificate callback. */
+  p_SSL_get_servername = dlsym(libssl, "SSL_get_servername");
+  p_SSL_CTX_set_cert_cb = dlsym(libssl, "SSL_CTX_set_cert_cb");
+  p_SSL_use_certificate_file = dlsym(libssl, "SSL_use_certificate_file");
+  p_SSL_use_PrivateKey_file = dlsym(libssl, "SSL_use_PrivateKey_file");
+  if (!p_SSL_get_servername) {
+    /* Older symbol name on some builds. */
+    p_SSL_get_servername = dlsym(libssl, "SSL_CTX_get_servername");
+  }
   p_SSL_CTX_set_options = dlsym(libssl, "SSL_CTX_set_options");
   p_SSL_CTX_set_cipher_list = dlsym(libssl, "SSL_CTX_set_cipher_list");
   p_SSL_CTX_set_ciphersuites = dlsym(libssl, "SSL_CTX_set_ciphersuites");
@@ -255,6 +291,154 @@ int shanhai_tls_ctx_min_version(int64_t ctx) {
   long v = p_SSL_CTX_ctrl((SSL_CTX *)(intptr_t)ctx,
                           SSL_CTRL_GET_MIN_PROTO_VERSION, 0, 0);
   return (int)v;
+}
+
+/* Declared later, next to the other byte-range helpers. */
+static int copy_range(char *dst, size_t cap, uint8_t *bytes, int32_t offset, int32_t len);
+
+/* Mutual TLS ---------------------------------------------------------------
+ *
+ * A server that requires a client certificate must (a) tell OpenSSL to verify
+ * it and fail the handshake when it is absent or untrusted, and (b) know which
+ * CA to trust. Both live on the context, so every connection inherits them.
+ * Returns SH_OK, or SH_ABI_FAIL when the loaded libssl lacks the entry points.
+ */
+int shanhai_tls_ctx_require_client_cert(
+  int64_t ctx, uint8_t *ca, int32_t ca_off, int32_t ca_len
+) {
+  if (!ctx) { set_error("null ctx"); return SH_ARG_FAIL; }
+  char ca_file[4096];
+  ca_file[0] = 0;
+  if (ca && ca_len > 0 && !copy_range(ca_file, sizeof(ca_file), ca, ca_off, ca_len)) {
+    set_error("ca path too long");
+    return SH_ARG_FAIL;
+  }
+  if (!p_SSL_CTX_set_verify || !p_SSL_CTX_load_verify_locations) {
+    char msg[96];
+    /* Name which one is missing: "unavailable" alone sent me hunting. */
+    const char *which = !p_SSL_CTX_set_verify
+      ? "SSL_CTX_set_verify" : "SSL_CTX_load_verify_locations";
+    strcpy(msg, "missing ");
+    strcat(msg, which);
+    set_error(msg);
+    return SH_ABI_FAIL;
+  }
+  if (ca_file && ca_file[0] &&
+      p_SSL_CTX_load_verify_locations((SSL_CTX *)(intptr_t)ctx, ca_file, 0) != 1) {
+    set_error("load_verify_locations");
+    return SH_CTX_FAIL;
+  }
+  /* SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT == 0x01 | 0x02 */
+  p_SSL_CTX_set_verify((SSL_CTX *)(intptr_t)ctx, 0x03, 0);
+  return SH_OK;
+}
+
+
+/* SNI: one context, several certificates ------------------------------------
+ *
+ * A host that answers for more than one name needs a certificate per name.
+ * OpenSSL's per-connection hook is the certificate callback: it runs after the
+ * ClientHello, when the requested name is known, and may replace the
+ * certificate the context would otherwise use.
+ *
+ * The table is process-wide and append-only. A registration happens at
+ * startup, before the context accepts, so no lock is needed.
+ */
+#define SNI_MAX_ENTRIES 16
+
+typedef struct {
+  char name[256];
+  char cert[1024];
+  char key[1024];
+} sni_entry;
+
+static sni_entry sni_table[SNI_MAX_ENTRIES];
+static int sni_count = 0;
+
+static int sni_cert_cb(SSL *ssl, void *arg) {
+  (void)arg;
+  if (!p_SSL_get_servername || !p_SSL_use_certificate_file ||
+      !p_SSL_use_PrivateKey_file) {
+    return 1; /* let the default certificate stand */
+  }
+  /* TLSEXT_NAMETYPE_host_name == 0 */
+  const char *requested = p_SSL_get_servername(ssl, 0);
+  if (!requested) return 1;
+  for (int i = 0; i < sni_count; i++) {
+    if (strcmp(sni_table[i].name, requested) == 0) {
+      if (p_SSL_use_certificate_file(ssl, sni_table[i].cert, SSL_FILETYPE_PEM) != 1) {
+        set_error("sni certificate");
+        return 0;
+      }
+      if (p_SSL_use_PrivateKey_file(ssl, sni_table[i].key, SSL_FILETYPE_PEM) != 1) {
+        set_error("sni private key");
+        return 0;
+      }
+      return 1;
+    }
+  }
+  /* No entry: the default certificate answers, which is what a client that
+   * asked for an unknown name expects. */
+  return 1;
+}
+
+/* Register a name's certificate. Returns SH_OK, SH_ARG_FAIL when the table is
+ * full, or SH_ABI_FAIL when the library cannot do SNI. */
+int shanhai_tls_ctx_add_sni(
+  int64_t ctx, uint8_t *name, int32_t name_off, int32_t name_len,
+  uint8_t *cert, int32_t cert_off, int32_t cert_len,
+  uint8_t *key, int32_t key_off, int32_t key_len
+) {
+  if (!ctx) { set_error("null ctx"); return SH_ARG_FAIL; }
+  if (!p_SSL_CTX_set_cert_cb) {
+    set_error("SNI unavailable");
+    return SH_ABI_FAIL;
+  }
+  if (sni_count >= SNI_MAX_ENTRIES) {
+    set_error("SNI table full");
+    return SH_ARG_FAIL;
+  }
+  sni_entry *e = &sni_table[sni_count];
+  if (!copy_range(e->name, sizeof(e->name), name, name_off, name_len) ||
+      !copy_range(e->cert, sizeof(e->cert), cert, cert_off, cert_len) ||
+      !copy_range(e->key, sizeof(e->key), key, key_off, key_len)) {
+    set_error("SNI entry too long");
+    return SH_ARG_FAIL;
+  }
+  sni_count++;
+  int rc = p_SSL_CTX_set_cert_cb((SSL_CTX *)(intptr_t)ctx, sni_cert_cb, 0);
+  if (rc <= 0) {
+    /* SSL_CTX_set_cert_cb returns void in some OpenSSL builds and int in
+     * others; a void build leaves the register with undefined content, so a
+     * failure here is not evidence the registration failed. Treat it as
+     * registered and let the handshake report a real problem. */
+    set_error("");
+    return SH_OK;
+  }
+  return SH_OK;
+}
+
+/* 1 when the handshake carried a client certificate, 0 when it did not.
+ *
+ * TLS 1.3 changed when this can be checked: SSL_VERIFY_FAIL_IF_NO_PEER_CERT
+ * makes OpenSSL send CertificateRequest but, unlike TLS 1.2, it does not
+ * always abort an anonymous client. A server that requires a client
+ * certificate therefore checks here after the handshake and drops the
+ * connection itself.
+ */
+int shanhai_tls_conn_has_peer_cert(int64_t ssl) {
+  if (!ssl) return 0;
+  if (!p_SSL_get_peer_certificate) return 1; /* cannot tell: do not refuse */
+  X509 *cert = p_SSL_get_peer_certificate((const SSL *)(intptr_t)ssl);
+  if (!cert) return 0;
+  if (p_X509_free) p_X509_free(cert);
+  return 1;
+}
+
+/* The verify mode the context carries: 1 = PEER, 3 = PEER|FAIL_IF_NO_CERT. */
+int shanhai_tls_ctx_verify_mode(int64_t ctx) {
+  if (!ctx || !p_SSL_CTX_get_verify_mode) return -1;
+  return p_SSL_CTX_get_verify_mode((const SSL_CTX *)(intptr_t)ctx);
 }
 
 /* Context ------------------------------------------------------------------ */

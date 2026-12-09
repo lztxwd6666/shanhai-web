@@ -429,6 +429,8 @@ pub async fn run_tls(
   cert_path : String,
   key_path : String,
   config~ : Config,
+  sni? : @tls.SniCert,
+  mtls_ca? : String,
 ) -> Unit {
   let ctx = @tls.Context::new(cert_path, key_path) catch {
     @tls.TlsError::BadCredentials(msg) =>
@@ -436,6 +438,42 @@ pub async fn run_tls(
     @tls.TlsError::OpenSslUnavailable =>
       raise StartError("OpenSSL is not available on this host")
     _ => raise StartError("cannot initialise TLS")
+  }
+  // A second hostname's certificate, selected by SNI at handshake time.
+  match sni {
+    Some(entry) =>
+      ctx.add_sni_cert(
+        name=entry.name,
+        cert_path=entry.cert_path,
+        key_path=entry.key_path,
+      ) catch {
+        @tls.TlsError::BadCredentials(m) =>
+          raise StartError("cannot add SNI certificate: \{m}")
+        @tls.TlsError::OpenSslUnavailable =>
+          raise StartError("SNI needs OpenSSL")
+        @tls.TlsError::Protocol(m) =>
+          raise StartError("cannot add SNI certificate: \{m}")
+      }
+    None => ()
+  }
+  // A CA file turns on mutual TLS: a client without a certificate signed by it
+  // cannot complete the handshake.
+  match mtls_ca {
+    Some(ca) =>
+      ctx.require_client_cert(ca_file=ca) catch {
+        @tls.TlsError::Protocol(m) =>
+          raise StartError("cannot enable client verification: \{m}")
+        @tls.TlsError::BadCredentials(m) =>
+          raise StartError("client verification: \{m}")
+        @tls.TlsError::OpenSslUnavailable =>
+          raise StartError("client verification needs OpenSSL")
+      }
+    None => ()
+  }
+  // Mutual TLS is a silent failure if the mode did not stick: a client with no
+  // certificate would still be served. A startup check turns that into an error.
+  if mtls_ca is Some(_) && ctx.verify_mode() != 3 {
+    raise StartError("client verification did not take effect")
   }
   if config.http2 {
     // A host OpenSSL too old for ALPN can still serve HTTP/1.1. Degrading is
@@ -474,6 +512,7 @@ pub async fn run_tls(
           socket,
           ctx,
           handshake_timeout_ms=config.head_timeout_ms,
+          require_client_cert=mtls_ca is Some(_),
         ) catch {
           _ => return
         }

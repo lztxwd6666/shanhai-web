@@ -217,8 +217,17 @@ jobs:
       # raises when the alert was not received, which is the assertion.
       - name: Build
         run: moon build examples/https --target native --release --target-dir _build/https_example
+      - name: SNI and mutual TLS
+        # A context with a per-name certificate answers each name with its own;
+        # a context with a client CA refuses an anonymous client. Both drive a
+        # real openssl s_client.
+        run: |
+          SHANHAI_HTTPS_BIN=_build/https_example/native/release/build/examples/https/https.exe \
+            python3 scripts/load/tls_sni_mtls.py
       - name: Close is orderly
-        run: python3 scripts/load/tls_close_notify.py
+        run: |
+          SHANHAI_HTTPS_BIN=_build/https_example/native/release/build/examples/https/https.exe \
+            python3 scripts/load/tls_close_notify.py
 
   storage-example:
     name: Storage example (route factory)

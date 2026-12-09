@@ -41,6 +41,7 @@ pub async fn TlsTransport::new(
   socket : &Transport,
   ctx : @tls.Context,
   handshake_timeout_ms~ : Int32 = 10_000,
+  require_client_cert~ : Bool = false,
 ) -> TlsTransport raise TlsTransportError {
   let tls = @tls.Conn::new(ctx) catch {
     @tls.TlsError::BadCredentials(m) => raise HandshakeFailed(m)
@@ -74,6 +75,13 @@ pub async fn TlsTransport::new(
       tls.close()
       raise HandshakeFailed("handshake failed")
     }
+  }
+  // TLS 1.3 sends CertificateRequest but does not abort an anonymous client
+  // reliably, so a context that requires mutual TLS is enforced here: a
+  // handshake with no client certificate is dropped, not served.
+  if require_client_cert && !tls.has_peer_cert() {
+    tls.close()
+    raise HandshakeFailed("client certificate required")
   }
   transport
 }

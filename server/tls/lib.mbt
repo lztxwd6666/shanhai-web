@@ -109,6 +109,108 @@ pub fn Context::enable_h2(self : Context) -> Unit raise TlsError {
 }
 
 ///|
+/// A second hostname and its certificate, for SNI.
+pub(all) struct SniCert {
+  name : String
+  cert_path : String
+  key_path : String
+}
+
+///|
+pub fn SniCert::new(
+  name~ : String,
+  cert_path~ : String,
+  key_path~ : String,
+) -> SniCert {
+  { name, cert_path, key_path }
+}
+
+///|
+/// Whether the handshake carried a client certificate.
+///
+/// TLS 1.3 sends CertificateRequest but does not always abort an anonymous
+/// client the way TLS 1.2 did, so a server that requires mutual TLS checks here
+/// after the handshake.
+pub fn Conn::has_peer_cert(self : Conn) -> Bool {
+  shanhai_tls_conn_has_peer_cert(self.handle) == 1
+}
+
+///|
+/// The context's client-certificate verification mode, for a startup check.
+///
+/// 3 means "ask for a certificate and fail when none is sent"; 0 means the
+/// server treats every client as anonymous. Exposed so a deployment can assert
+/// that mutual TLS is actually on before it accepts a request.
+pub fn Context::verify_mode(self : Context) -> Int32 {
+  if self.handle == 0L {
+    -1
+  } else {
+    shanhai_tls_ctx_verify_mode(self.handle)
+  }
+}
+
+///|
+/// Require a client certificate signed by the CA in `ca_file`.
+///
+/// A service that authenticates its callers by certificate (a service mesh, an
+/// internal API) needs this; without it every client was anonymous. The
+/// handshake fails when the client sends no certificate or one the CA did not
+/// sign, so a handler only ever sees authenticated peers.
+///
+/// An empty `ca_file` keeps OpenSSL's default trust store.
+///|
+/// Answer for `name` with its own certificate.
+///
+/// A host serving several names (a shared box, a wildcard-less multi-tenant
+/// deployment) needs a certificate per name; without SNI every client received
+/// the one default certificate and the handshake failed for the others. The
+/// client's requested name selects the entry at handshake time; an unknown name
+/// falls back to the context's default certificate.
+pub fn Context::add_sni_cert(
+  self : Context,
+  name~ : String,
+  cert_path~ : String,
+  key_path~ : String,
+) -> Unit raise TlsError {
+  if self.handle == 0L {
+    raise TlsError::Protocol("context is closed")
+  }
+  let n = @utf8.encode(name)
+  let c = @utf8.encode(cert_path)
+  let k = @utf8.encode(key_path)
+  let rc = shanhai_tls_ctx_add_sni(
+    self.handle,
+    n,
+    0,
+    n.length(),
+    c,
+    0,
+    c.length(),
+    k,
+    0,
+    k.length(),
+  )
+  if rc != 0 {
+    raise TlsError::Protocol("cannot add SNI certificate: " + last_error())
+  }
+}
+
+///|
+pub fn Context::require_client_cert(
+  self : Context,
+  ca_file~ : String = "",
+) -> Unit raise TlsError {
+  if self.handle == 0L {
+    raise TlsError::Protocol("context is closed")
+  }
+  let ca = @utf8.encode(ca_file)
+  let rc = shanhai_tls_ctx_require_client_cert(self.handle, ca, 0, ca.length())
+  if rc != 0 {
+    raise TlsError::Protocol("client verification unavailable: " + last_error())
+  }
+}
+
+///|
 /// A TLS server connection over memory BIOs.
 pub struct Conn {
   mut handle : Int64
@@ -356,6 +458,36 @@ extern "C" fn shanhai_tls_version(
 
 ///|
 extern "C" fn shanhai_tls_ctx_set_alpn_h2(ctx : Int64) -> Int32 = "shanhai_tls_ctx_set_alpn_h2"
+
+///|
+#borrow(name, cert, key)
+extern "C" fn shanhai_tls_ctx_add_sni(
+  ctx : Int64,
+  name : Bytes,
+  name_off : Int32,
+  name_len : Int32,
+  cert : Bytes,
+  cert_off : Int32,
+  cert_len : Int32,
+  key : Bytes,
+  key_off : Int32,
+  key_len : Int32,
+) -> Int32 = "shanhai_tls_ctx_add_sni"
+
+///|
+extern "C" fn shanhai_tls_ctx_verify_mode(ctx : Int64) -> Int32 = "shanhai_tls_ctx_verify_mode"
+
+///|
+extern "C" fn shanhai_tls_conn_has_peer_cert(conn : Int64) -> Int32 = "shanhai_tls_conn_has_peer_cert"
+
+///|
+#borrow(ca)
+extern "C" fn shanhai_tls_ctx_require_client_cert(
+  ctx : Int64,
+  ca : Bytes,
+  ca_off : Int32,
+  ca_len : Int32,
+) -> Int32 = "shanhai_tls_ctx_require_client_cert"
 
 ///|
 #borrow(buf)
