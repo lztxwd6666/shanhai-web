@@ -1,0 +1,10 @@
+warnings = "-test_unqualified_package"
+
+supported_targets = "-all+native"
+
+import {
+  "moonbitlang/core/env",
+  "shanhai/shanhai/http",
+}
+
+pkgtype(kind: "executable")

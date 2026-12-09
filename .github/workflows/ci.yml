@@ -29,6 +29,25 @@ jobs:
       - name: Typecheck (deny warnings)
         run: moon check --target native --deny-warn
 
+      - name: Documentation contract gate
+        # Two contracts are written in the docs and lost silently when the
+        # declaration drifts: `Handler` carries `raise` (MoonBit infers the
+        # effect, so nothing fails to compile without it) and peer header paths
+        # use `add_unchecked` (Headers::add aborts, so a crafted frame would
+        # kill the process). A unit test cannot see either, so this checks the
+        # declarations directly. See scripts/ci/contract_gate.py.
+        run: python3 scripts/ci/contract_gate.py
+
+      - name: Header validation probe
+        # `Headers::add` aborts on a field that cannot go on the wire, which a
+        # MoonBit test cannot observe (an abort is a process exit, not a
+        # catchable error). Without this, deleting the validation left every
+        # unit test green. See scripts/ci/header_abort_test.py.
+        run: |
+          moon build scripts/ci/header_probe --target native --deny-warn
+          SHANHAI_HEADER_PROBE=_build/native/debug/build/scripts/ci/header_probe/header_probe.exe \
+            python3 scripts/ci/header_abort_test.py
+
       - name: Typecheck pure packages on wasm
         run: moon check --target wasm --deny-warn
 

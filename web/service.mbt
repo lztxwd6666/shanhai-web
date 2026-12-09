@@ -6,7 +6,13 @@
 /// does. Instead one shape is used everywhere — `async (Request) -> Response` —
 /// and extraction happens through explicit accessors (`req.json()`, `req.query()`)
 /// or through typed wrappers that call those accessors.
-pub type Handler = async (Request) -> Response
+///
+/// The `raise` is part of the contract: a handler may raise, and
+/// `Service::call_or_error` is where that becomes a response. Dropping it from
+/// this line is a silent regression — every handler still compiles, because
+/// MoonBit infers the effect, so the only symptom is that the type stops
+/// describing what the docs promise. `web/handler_contract_test.mbt` pins it.
+pub type Handler = async (Request) -> Response raise
 
 ///|
 /// A service is a handler plus a stable name used for logging and debugging.

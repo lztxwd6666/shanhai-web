@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Fail when a documented type contract drifts from the declaration.
+
+Two contracts in this repository are written in the docs and easy to lose by
+accident, because losing them is silent: MoonBit infers effects, so a handler
+still compiles and every test still passes when `raise` is dropped from the
+`Handler` type — the only symptom is that the type no longer says what the
+docs say.
+
+The `Handler` line was dropped three times during the audit that introduced
+this file, each time by an edit that rewrote the file from a stale copy. A unit
+test cannot catch it (an inferred effect makes both spellings assignable in the
+same direction), so the guard is a text check on the declaration itself.
+
+Run: python3 scripts/ci/contract_gate.py
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def read(rel: str) -> str:
+    return (ROOT / rel).read_text()
+
+
+def check_handler_raises() -> list[str]:
+    """`Handler` must carry `raise`; README and EXTRACTORS.md say it does."""
+    problems = []
+    decl = re.search(r"^pub type Handler = (.+)$", read("web/service.mbt"), re.M)
+    if decl is None:
+        return ["web/service.mbt: no `pub type Handler` declaration"]
+    if not decl.group(1).strip().endswith("raise"):
+        problems.append(
+            "web/service.mbt: `pub type Handler` must end with `raise` "
+            f"(found: {decl.group(1).strip()})"
+        )
+    for doc in ("README.md", "docs/EXTRACTORS.md"):
+        if "Response raise" not in read(doc):
+            problems.append(f"{doc}: no longer states the handler carries `raise`")
+    return problems
+
+
+def check_peer_header_paths() -> list[str]:
+    """Peer header fields must not reach an aborting `Headers::add`.
+
+    `Headers::add` aborts on a field that cannot go on the wire, which is right
+    for a handler and fatal for a peer: one crafted HEADERS frame would kill the
+    process. Every path that turns decoded wire fields into a `Headers` must
+    validate first and use `add_unchecked`.
+    """
+    problems = []
+    for rel in ("server/h2.mbt", "server/h3.mbt", "http/parse.mbt"):
+        text = read(rel)
+        if "add_unchecked" not in text:
+            problems.append(
+                f"{rel}: peer header path must use `add_unchecked`, not `add`"
+            )
+    return problems
+
+
+def check_transport_has_peer_addr() -> list[str]:
+    """`Transport` must expose the peer address; middleware depends on it."""
+    problems = []
+    if "fn peer_addr" not in read("server/transport.mbt"):
+        problems.append("server/transport.mbt: `Transport` must declare `peer_addr`")
+    if "Request::peer_addr" not in read("web/request.mbt"):
+        problems.append("web/request.mbt: `Request` must expose `peer_addr`")
+    return problems
+
+
+def main() -> int:
+    problems: list[str] = []
+    problems += check_handler_raises()
+    problems += check_peer_header_paths()
+    problems += check_transport_has_peer_addr()
+    if problems:
+        print("contract gate: FAILED", file=sys.stderr)
+        for p in problems:
+            print(f"  {p}", file=sys.stderr)
+        return 1
+    print("contract gate: ok")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
