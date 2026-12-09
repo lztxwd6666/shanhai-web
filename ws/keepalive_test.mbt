@@ -101,9 +101,7 @@ async test "only a matching pong keeps the connection alive" {
   let q = KaQueue::new([ka_frame(Pong, b"\x00\x00\x00\x63")])
   let conn = ka_conn(q)
   @async.with_task_group(group => {
-    group.spawn_bg(no_wait=true, () => {
-      ignore(conn.recv()) catch { _ => () }
-    })
+    group.spawn_bg(no_wait=true, () => ignore(conn.recv()) catch { _ => () })
     group.spawn_bg(no_wait=true, () => conn.keepalive(interval_ms=20))
     @async.sleep(200)
     group.return_immediately()

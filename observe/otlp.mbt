@@ -17,8 +17,6 @@ pub(all) struct ExporterConfig {
   service_name : String
   /// Headers to send (an auth token, for example).
   headers : Array[(String, String)]
-  /// How many points a histogram may carry before bounds are dropped.
-  max_points : Int32
 }
 
 ///|
@@ -26,7 +24,7 @@ pub fn ExporterConfig::new(
   endpoint~ : String,
   service_name~ : String = "shanhai",
 ) -> ExporterConfig {
-  { endpoint, service_name, headers: [], max_points: 1000, }
+  { endpoint, service_name, headers: [], }
 }
 
 ///|
@@ -48,18 +46,34 @@ pub fn encode_otlp(
   registry : Registry,
   service_name~ : String,
   now_unix_nano~ : Int64,
+  start_unix_nano? : Int64,
 ) -> String {
+  // A data point's `startTimeUnixNano` is the start of the interval its value
+  // covers, not 0: a collector computes a rate from (value, time-start), and a
+  // zero start reads as "never began". When the caller does not know it (a
+  // counter created earlier), the export time is the honest lower bound.
+  let start = match start_unix_nano {
+    Some(t) if t > 0L && t <= now_unix_nano => t
+    _ => now_unix_nano
+  }
   let points = []
   for c in registry.counters {
     points.push(
-      sum_point(c.name, c.labels, c.value, now_unix_nano, monotonic="sum"),
+      sum_point(
+        c.name,
+        c.labels,
+        c.value,
+        start,
+        now_unix_nano,
+        monotonic="sum",
+      ),
     )
   }
   for g in registry.gauges {
     points.push(gauge_point(g.name, g.labels, g.value, now_unix_nano))
   }
   for h in registry.histograms {
-    points.push(histogram_point(h, now_unix_nano))
+    points.push(histogram_point(h, start, now_unix_nano))
   }
   let metrics = []
   for p in points {
@@ -158,6 +172,7 @@ fn sum_point(
   name : String,
   labels : String,
   value : UInt64,
+  start_unix_nano : Int64,
   now_unix_nano : Int64,
   monotonic~ : String,
 ) -> (String, Map[String, @json.Json]) {
@@ -165,7 +180,7 @@ fn sum_point(
   let dp = @json.Json::object(
     Map([
       ("attributes", attribute_set(labels)),
-      ("startTimeUnixNano", @json.Json::string("0")),
+      ("startTimeUnixNano", @json.Json::string(start_unix_nano.to_string())),
       // A uint64 becomes a decimal **string** in OTLP JSON so no client loses
       // precision on a value above 2^53.
       ("timeUnixNano", @json.Json::string(now_unix_nano.to_string())),
@@ -219,6 +234,7 @@ fn gauge_point(
 /// and `explicitBounds`, plus `count` and `sum`.
 fn histogram_point(
   h : Histogram,
+  start_unix_nano : Int64,
   now_unix_nano : Int64,
 ) -> (String, Map[String, @json.Json]) {
   // OTLP bucket counts are **non-cumulative**, unlike Prometheus. The registry
@@ -234,7 +250,7 @@ fn histogram_point(
   let dp = @json.Json::object(
     Map([
       ("attributes", attribute_set(h.labels)),
-      ("startTimeUnixNano", @json.Json::string("0")),
+      ("startTimeUnixNano", @json.Json::string(start_unix_nano.to_string())),
       ("timeUnixNano", @json.Json::string(now_unix_nano.to_string())),
       ("count", @json.Json::string(h.total.to_string())),
       ("sum", @json.Json::number(h.sum.to_double())),
@@ -312,10 +328,12 @@ pub async fn export_metrics(
   registry : Registry,
   config~ : ExporterConfig,
 ) -> Unit raise ExportError {
+  let now = now_unix_nano()
   let body = encode_otlp(
     registry,
     service_name=config.service_name,
-    now_unix_nano=now_unix_nano(),
+    now_unix_nano=now,
+    start_unix_nano=now,
   )
   let payload = @utf8.encode(body)
   let headers : Map[@net.CaseInsensitiveString, String] = Map([])
@@ -382,4 +400,40 @@ test "otlp carries the service name" {
   let body = encode_otlp(r, service_name="orders-api", now_unix_nano=1L)
   assert_true(body.contains("\"key\":\"service.name\""))
   assert_true(body.contains("\"stringValue\":\"orders-api\""))
+}
+
+///|
+test "startTimeUnixNano is a real interval start, not zero" {
+  // W19: a collector computes a rate from (value, time - start); a zero start
+  // reads as "the interval never began". The start must be a real timestamp no
+  // later than the export time.
+  let r = Registry::new()
+  r.inc("hits")
+  r.observe("lat", 3L)
+  let body = encode_otlp(
+    r,
+    service_name="test",
+    now_unix_nano=2000L,
+    start_unix_nano=1000L,
+  )
+  assert_false(body.contains("\"startTimeUnixNano\":\"0\""), msg=body)
+  assert_true(body.contains("\"startTimeUnixNano\":\"1000\""), msg=body)
+  assert_true(body.contains("\"timeUnixNano\":\"2000\""), msg=body)
+}
+
+///|
+test "a missing or future start falls back to the export time" {
+  let r = Registry::new()
+  r.inc("hits")
+  let body = encode_otlp(r, service_name="t", now_unix_nano=500L)
+  assert_true(body.contains("\"startTimeUnixNano\":\"500\""), msg=body)
+  assert_false(body.contains("\"startTimeUnixNano\":\"0\""), msg=body)
+  // A start after the export time is nonsense and must not be emitted.
+  let body2 = encode_otlp(
+    r,
+    service_name="t",
+    now_unix_nano=500L,
+    start_unix_nano=900L,
+  )
+  assert_true(body2.contains("\"startTimeUnixNano\":\"500\""), msg=body2)
 }

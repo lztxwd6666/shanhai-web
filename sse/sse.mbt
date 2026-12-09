@@ -296,7 +296,9 @@ pub async fn Stream::run(
   heartbeat_interval_ms~ : Int32 = 15_000,
 ) -> Unit {
   if heartbeat_interval_ms <= 0 {
-    producer(self) catch { _ => () }
+    producer(self) catch {
+      _ => ()
+    }
     return
   }
   @async.with_task_group(group => {
@@ -316,7 +318,9 @@ pub async fn Stream::run(
     })
     // The producer runs in the group body: when it returns the group ends and
     // cancels the heartbeat task.
-    producer(self) catch { _ => () }
+    producer(self) catch {
+      _ => ()
+    }
     group.return_immediately()
   })
 }

@@ -57,7 +57,7 @@ fn first_close_code(q : CodeQueue) -> Int32 raise {
 async fn close_code_for(
   frame : Bytes,
   max_message~ : Int32 = 4 * 1024 * 1024,
-) -> Int32 raise {
+) -> Int32 {
   let q = CodeQueue::new([frame])
   let conn = Conn::new(
     read=async fn(_max) {

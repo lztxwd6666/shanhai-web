@@ -30,6 +30,7 @@ pub fn Conn::feed(Self, BytesView) -> Unit raise TlsError
 pub fn Conn::handshake(Self) -> Step
 pub fn Conn::new(Context) -> Self raise TlsError
 pub fn Conn::read_some(Self, Int32) -> Bytes? raise TlsError
+pub fn Conn::shutdown(Self) -> Bool
 pub fn Conn::version(Self) -> String
 pub fn Conn::write_some(Self, BytesView) -> Int32 raise TlsError
 
@@ -38,6 +39,7 @@ pub struct Context {
 }
 pub fn Context::close(Self) -> Unit
 pub fn Context::enable_h2(Self) -> Unit raise TlsError
+pub fn Context::min_version(Self) -> Int32
 pub fn Context::new(String, String) -> Self raise TlsError
 
 #derive(Eq, @debug.Debug)

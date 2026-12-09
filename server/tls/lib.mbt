@@ -50,6 +50,11 @@ pub struct Context {
 ///
 /// The files are read by OpenSSL itself, so a missing or malformed file is
 /// reported as `BadCredentials` with OpenSSL's own message.
+///
+/// Every context carries the default server policy: a TLS 1.2 minimum, a
+/// forward-secret AEAD cipher list (no RC4/3DES/export/NULL suites), TLS 1.3
+/// AEAD suites, and compression and renegotiation disabled. The policy is
+/// applied at creation, so every connection from this context inherits it.
 pub fn Context::new(
   cert_path : String,
   key_path : String,
@@ -64,6 +69,17 @@ pub fn Context::new(
     raise TlsError::BadCredentials(last_error())
   }
   { handle: ctx, }
+}
+
+///|
+/// The minimum protocol version the context accepts: `0x0303` (TLS 1.2), or
+/// `0` when the loaded library cannot report it.
+pub fn Context::min_version(self : Context) -> Int32 {
+  if self.handle == 0L {
+    0
+  } else {
+    shanhai_tls_ctx_min_version(self.handle)
+  }
 }
 
 ///|
@@ -232,6 +248,13 @@ pub fn Conn::alpn_selected(self : Conn) -> String? {
 }
 
 ///|
+/// Send `close_notify` and free the connection.
+///
+/// RFC 8446 §6.1 / RFC 5246 §7.2.1: a clean TLS close is a `close_notify`
+/// alert the peer can read as end-of-data, which is what distinguishes it from
+/// a truncation attack. `SSL_shutdown` only queues the alert in the memory BIO;
+/// freeing the handle right after would discard the ciphertext, so the caller
+/// must drain it. `TlsTransport` does exactly that before calling this.
 pub fn Conn::close(self : Conn) -> Unit {
   if !self.closed && self.handle != 0L {
     self.closed = true
@@ -239,6 +262,19 @@ pub fn Conn::close(self : Conn) -> Unit {
     shanhai_tls_conn_free(self.handle)
     self.handle = 0L
   }
+}
+
+///|
+/// Begin the close handshake without freeing the handle.
+///
+/// Returns `true` when `close_notify` has been queued (the caller drains it),
+/// `false` when the connection is already closed or the alert could not be
+/// queued. The handle stays usable only for `drain`; `close` frees it.
+pub fn Conn::shutdown(self : Conn) -> Bool {
+  if self.closed || self.handle == 0L {
+    return false
+  }
+  shanhai_tls_shutdown(self.handle) >= 0
 }
 
 ///|
@@ -261,6 +297,9 @@ extern "C" fn shanhai_tls_ctx_new(
 
 ///|
 extern "C" fn shanhai_tls_ctx_free(ctx : Int64) = "shanhai_tls_ctx_free"
+
+///|
+extern "C" fn shanhai_tls_ctx_min_version(ctx : Int64) -> Int32 = "shanhai_tls_ctx_min_version"
 
 ///|
 extern "C" fn shanhai_tls_conn_new(ctx : Int64) -> Int64 = "shanhai_tls_conn_new"

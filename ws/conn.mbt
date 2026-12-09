@@ -105,7 +105,7 @@ pub fn Conn::state(self : Conn) -> CloseState {
 
 ///|
 /// Write one frame under the connection lock, raising when the transport fails.
-async fn Conn::write_frame(self : Conn, frame : Frame) -> Unit raise {
+async fn Conn::write_frame(self : Conn, frame : Frame) -> Unit {
   self.write_lock.acquire()
   defer self.write_lock.release()
   (self.write)(encode(frame))
@@ -119,7 +119,9 @@ async fn Conn::write_frame(self : Conn, frame : Frame) -> Unit raise {
 /// way. Application data goes through `try_write_frame` so the failure is
 /// visible.
 async fn Conn::write_frame_quiet(self : Conn, frame : Frame) -> Unit {
-  self.write_frame(frame) catch { _ => () }
+  self.write_frame(frame) catch {
+    _ => ()
+  }
 }
 
 ///|
@@ -158,7 +160,9 @@ pub(all) struct Message {
 /// UTF-8 decodes to `Some`; use `opcode` (or `bytes`) when the distinction
 /// matters.
 pub fn Message::text(self : Message) -> String? {
-  Some(@utf8.decode(self.payload)) catch { _ => None }
+  Some(@utf8.decode(self.payload)) catch {
+    _ => None
+  }
 }
 
 ///|
@@ -551,7 +555,7 @@ fn is_valid_utf8(bytes : BytesView) -> Bool {
 ///
 /// RFC 6455 §7.4.1: a message larger than the endpoint is willing to process is
 /// a 1009 close, not a bare failure.
-async fn Conn::check_message_size(self : Conn) -> Unit raise {
+async fn Conn::check_message_size(self : Conn) -> Unit {
   if self.fragment.length() > self.max_message {
     self.fail(1009)
     raise Failure(
@@ -575,10 +579,7 @@ pub async fn Conn::send_text(self : Conn, text : StringView) -> Unit {
 ///
 /// Reports `Disconnected` when the close handshake has started or the transport
 /// raises, so a producer can stop instead of writing into a dead connection.
-pub async fn Conn::try_send_text(
-  self : Conn,
-  text : StringView,
-) -> SendOutcome {
+pub async fn Conn::try_send_text(self : Conn, text : StringView) -> SendOutcome {
   let frame : Frame = {
     fin: true,
     rsv1: false,

@@ -450,9 +450,20 @@ pub async fn run_tls(
       @async.protect_from_cancel(async fn() {
         let plain = TcpTransport::new(tcp)
         let socket : &Transport = plain
-        let tls = TlsTransport::new(socket, ctx) catch { _ => return }
+        let tls = TlsTransport::new(
+          socket,
+          ctx,
+          handshake_timeout_ms=config.head_timeout_ms,
+        ) catch {
+          _ => return
+        }
         let tls_ref : &Transport = tls
-        defer tls.close_conn()
+        // Shielded from cancellation: the close_notify flush is a write, and a
+        // cancelled write would truncate the alert the peer needs to see an
+        // orderly close.
+        defer (@async.protect_from_cancel(async fn() { tls.close_gracefully() }) catch {
+          _ => ()
+        })
         let alpn = tls.alpn_selected()
         // Dispatch on the negotiated protocol. `h2` is a binary framing layer
         // entirely unlike HTTP/1.x, so it gets its own driver rather than a

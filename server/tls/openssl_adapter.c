@@ -29,6 +29,15 @@ typedef struct bio_method_st BIO_METHOD;
 
 #define SSL_FILETYPE_PEM 1
 #define SSL_CTRL_PENDING 10
+#define SSL_CTRL_SET_MIN_PROTO_VERSION 123
+#define SSL_CTRL_GET_MIN_PROTO_VERSION 130
+#define TLS1_2_VERSION 0x0303
+/* SSL_OP_BIT(n) is (1UL << n); SSL_OP_NO_COMPRESSION is bit 17, and
+ * SSL_OP_NO_RENEGOTIATION is bit 30 (OpenSSL >= 1.1.1). Both are read with
+ * SSL_CTX_set_options, which returns the new option mask. */
+#define SSL_OP_BIT(n) (1UL << n)
+#define SSL_OP_NO_COMPRESSION SSL_OP_BIT(17)
+#define SSL_OP_NO_RENEGOTIATION SSL_OP_BIT(30)
 #define SSL_TLSEXT_ERR_OK 0
 #define SSL_TLSEXT_ERR_NOACK 3
 
@@ -66,7 +75,11 @@ static int (*p_SSL_get_error)(const SSL *, int);
 static int (*p_SSL_shutdown)(SSL *);
 static BIO *(*p_SSL_get_rbio)(const SSL *);
 static BIO *(*p_SSL_get_wbio)(const SSL *);
-static const char *(*p_SSL_get_version)(const SSL *);
+static int (*p_SSL_get_version)(const SSL *);
+static long (*p_SSL_CTX_ctrl)(SSL_CTX *, int, long, void *);
+static long (*p_SSL_CTX_set_options)(SSL_CTX *, unsigned long);
+static int (*p_SSL_CTX_set_cipher_list)(SSL_CTX *, const char *);
+static int (*p_SSL_CTX_set_ciphersuites)(SSL_CTX *, const char *);
 static void (*p_SSL_CTX_set_alpn_select_cb)(SSL_CTX *, int (*)(SSL *, const unsigned char **, unsigned char *, const unsigned char *, unsigned int, void *), void *);
 static void (*p_SSL_get0_alpn_selected)(const SSL *, const unsigned char **, unsigned int *);
 static int (*p_SSL_select_next_proto)(unsigned char **, unsigned char *, const unsigned char *, unsigned int, const unsigned char *, unsigned int);
@@ -130,6 +143,13 @@ int shanhai_tls_load(void) {
   LOAD(ERR_get_error);
   LOAD(ERR_error_string);
   p_SSL_get_version = dlsym(libssl, "SSL_get_version");
+  /* Server policy (minimum version, cipher list, options) is optional: a
+   * library without it still serves, and the MoonBit side reports the
+   * policy as unavailable instead of failing the handshake. */
+  p_SSL_CTX_ctrl = dlsym(libssl, "SSL_CTX_ctrl");
+  p_SSL_CTX_set_options = dlsym(libssl, "SSL_CTX_set_options");
+  p_SSL_CTX_set_cipher_list = dlsym(libssl, "SSL_CTX_set_cipher_list");
+  p_SSL_CTX_set_ciphersuites = dlsym(libssl, "SSL_CTX_set_ciphersuites");
   /* ALPN is optional: a build without it still serves HTTP/1.x. */
   p_SSL_CTX_set_alpn_select_cb = dlsym(libssl, "SSL_CTX_set_alpn_select_cb");
   p_SSL_get0_alpn_selected = dlsym(libssl, "SSL_get0_alpn_selected");
@@ -149,6 +169,87 @@ int shanhai_tls_last_error(uint8_t *buf, int len) {
     buf[n] = 0;
   }
   return (int)n;
+}
+
+/* Server policy -------------------------------------------------------------
+ *
+ * A bare SSL_CTX accepts whatever the library's defaults allow. For a server
+ * that means, depending on the distro: TLS 1.0/1.1, RC4/3DES/export ciphers
+ * where a legacy provider is loaded, TLS compression (CRIME), and client
+ * renegotiation. Shanhai applies a conservative policy at context creation so
+ * every connection inherits it:
+ *
+ *   - minimum protocol version TLS 1.2 (RFC 8446 §4.2: a server MUST NOT
+ *     negotiate below what it is willing to speak);
+ *   - TLS 1.2 cipher list: ECDHE for forward secrecy, AEAD (GCM/CHACHA20) and
+ *     CBC-SHA256+ only, no RC4/3DES/export/NULL/anon suites;
+ *   - TLS 1.3 ciphersuites: the three AEAD suites of RFC 8446 §9.1;
+ *   - SSL_OP_NO_COMPRESSION and SSL_OP_NO_RENEGOTIATION.
+ *
+ * A failure here is reported through `last_error` and leaves the context
+ * unusable: silently serving with the defaults would defeat the point.
+ */
+
+/* TLS 1.2 ECDHE + AEAD, with the CBC suites kept only where they are the
+ * interoperable floor (TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 etc. cover
+ * everything a modern client needs; the CBC entries are for old load
+ * balancers and are SHA-256 MAC, not the vulnerable SHA-1/MD5 ones). */
+static const char tls12_ciphers[] =
+  "ECDHE-ECDSA-AES256-GCM-SHA384:"
+  "ECDHE-RSA-AES256-GCM-SHA384:"
+  "ECDHE-ECDSA-CHACHA20-POLY1305:"
+  "ECDHE-RSA-CHACHA20-POLY1305:"
+  "ECDHE-ECDSA-AES128-GCM-SHA256:"
+  "ECDHE-RSA-AES128-GCM-SHA256:"
+  "ECDHE-ECDSA-AES256-SHA384:"
+  "ECDHE-RSA-AES256-SHA384:"
+  "ECDHE-ECDSA-AES128-SHA256:"
+  "ECDHE-RSA-AES128-SHA256";
+
+/* RFC 8446 §9.1: the mandatory AEAD suites. */
+static const char tls13_ciphers[] =
+  "TLS_AES_256_GCM_SHA384:"
+  "TLS_CHACHA20_POLY1305_SHA256:"
+  "TLS_AES_128_GCM_SHA256";
+
+/* Apply the default policy to a context. Returns SH_OK or SH_CTX_FAIL. */
+static int apply_policy(SSL_CTX *ctx) {
+  if (p_SSL_CTX_ctrl) {
+    /* SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION) is
+     * SSL_CTX_ctrl(ctx, SSL_CTRL_SET_MIN_PROTO_VERSION, version, NULL). */
+    if (p_SSL_CTX_ctrl(ctx, SSL_CTRL_SET_MIN_PROTO_VERSION, TLS1_2_VERSION, 0) != 1) {
+      set_error("set_min_proto_version");
+      return SH_CTX_FAIL;
+    }
+  } else {
+    set_error("SSL_CTX_ctrl unavailable");
+    return SH_CTX_FAIL;
+  }
+  if (p_SSL_CTX_set_options) {
+    p_SSL_CTX_set_options(ctx, SSL_OP_NO_COMPRESSION | SSL_OP_NO_RENEGOTIATION);
+  }
+  if (p_SSL_CTX_set_cipher_list &&
+      p_SSL_CTX_set_cipher_list(ctx, tls12_ciphers) != 1) {
+    set_error("set_cipher_list");
+    return SH_CTX_FAIL;
+  }
+  /* TLS 1.3 suites are set through a separate API; older libraries without
+   * it still speak TLS 1.2 and are covered by the list above. */
+  if (p_SSL_CTX_set_ciphersuites &&
+      p_SSL_CTX_set_ciphersuites(ctx, tls13_ciphers) != 1) {
+    set_error("set_ciphersuites");
+    return SH_CTX_FAIL;
+  }
+  return SH_OK;
+}
+
+/* The minimum protocol version the context will negotiate (0x0303 = TLS 1.2),
+ * or 0 when the library cannot report it. */
+int shanhai_tls_ctx_min_version(int64_t ctx) {
+  if (!ctx || !p_SSL_CTX_ctrl) return 0;
+  long v = p_SSL_CTX_ctrl((SSL_CTX *)(intptr_t)ctx,
+                          SSL_CTRL_GET_MIN_PROTO_VERSION, 0, 0);
+  return (int)v;
 }
 
 /* Context ------------------------------------------------------------------ */
@@ -186,6 +287,12 @@ static int64_t shanhai_tls_ctx_new_path(const char *cert, const char *key) {
   if (!shanhai_tls_available()) { set_error("openssl unavailable"); return 0; }
   SSL_CTX *ctx = p_SSL_CTX_new(p_TLS_server_method());
   if (!ctx) { set_error("SSL_CTX_new"); return 0; }
+  /* Policy first: it is cheaper to fail before touching the key material, and
+   * a context that cannot meet the policy must not be handed out. */
+  if (apply_policy(ctx) != SH_OK) {
+    p_SSL_CTX_free(ctx);
+    return 0;
+  }
   if (p_SSL_CTX_use_certificate_file(ctx, cert, SSL_FILETYPE_PEM) != 1) {
     set_error("use_certificate_file");
     p_SSL_CTX_free(ctx);

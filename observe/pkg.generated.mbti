@@ -7,7 +7,7 @@ import {
 }
 
 // Values
-pub fn encode_otlp(Registry, service_name~ : String, now_unix_nano~ : Int64) -> String
+pub fn encode_otlp(Registry, service_name~ : String, now_unix_nano~ : Int64, start_unix_nano? : Int64) -> String
 
 pub async fn export_metrics(Registry, config~ : ExporterConfig) -> Unit raise ExportError
 
@@ -35,7 +35,6 @@ pub(all) struct ExporterConfig {
   endpoint : String
   service_name : String
   headers : Array[(String, String)]
-  max_points : Int32
 }
 pub fn ExporterConfig::new(endpoint~ : String, service_name? : String) -> Self
 

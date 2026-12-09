@@ -42,3 +42,16 @@ async test "handshake waits for client bytes" {
   assert_eq(conn.handshake(), @tls.Step::NeedMore)
   assert_eq(conn.drain().length(), 0)
 }
+
+///|
+test "the server context enforces TLS 1.2 as its minimum version" {
+  // T2: every context carries the policy, so any connection from it can only
+  // negotiate TLS 1.2 or newer.
+  let ctx = @tls.Context::new(
+    "server/tls/test_fixtures/cert.pem", "server/tls/test_fixtures/key.pem",
+  ) catch {
+    _ => fail("context failed")
+  }
+  defer ctx.close()
+  assert_eq(ctx.min_version(), 0x0303)
+}

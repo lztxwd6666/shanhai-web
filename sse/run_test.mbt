@@ -149,16 +149,17 @@ async test "run emits heartbeats while the producer is idle" {
     }
   }
   assert_eq(events, 1)
-  assert_true(heartbeats >= 2, msg="heartbeats=\{heartbeats.to_string()} chunks=\{sink.chunks.length().to_string()}")
+  assert_true(
+    heartbeats >= 2,
+    msg="heartbeats=\{heartbeats.to_string()} chunks=\{sink.chunks.length().to_string()}",
+  )
 }
 
 ///|
 async test "run returns when the producer finishes" {
   let sink = ChunkSink::new()
   let stream = Stream::new(sink)
-  let producer = async fn(s : Stream) {
-    s.send(Event::new(data="only"))
-  }
+  let producer = async fn(s : Stream) { s.send(Event::new(data="only")) }
   @async.with_timeout(1_000, async fn() {
     stream.run(producer, heartbeat_interval_ms=20)
   }) catch {

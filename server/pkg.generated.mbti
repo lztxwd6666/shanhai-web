@@ -48,6 +48,7 @@ pub fn StartError::to_string(Self) -> String
 #derive(@debug.Debug)
 pub(all) suberror TlsTransportError {
   HandshakeFailed(String)
+  HandshakeTimeout
   Record(String)
   Closed
 }
@@ -142,8 +143,10 @@ pub struct TlsTransport {
 }
 pub fn TlsTransport::alpn_selected(Self) -> String?
 pub fn TlsTransport::close_conn(Self) -> Unit
-pub async fn TlsTransport::new(&Transport, @tls.Context) -> Self raise TlsTransportError
+pub async fn TlsTransport::close_gracefully(Self) -> Unit
+pub async fn TlsTransport::new(&Transport, @tls.Context, handshake_timeout_ms? : Int32) -> Self raise TlsTransportError
 pub async fn TlsTransport::read_plain(Self, max_len~ : Int32) -> Bytes? raise TlsTransportError
+pub fn TlsTransport::version(Self) -> String
 pub async fn TlsTransport::write_plain(Self, BytesView) -> Unit raise TlsTransportError
 pub impl Transport for TlsTransport
 

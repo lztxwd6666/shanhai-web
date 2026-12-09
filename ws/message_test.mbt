@@ -92,7 +92,7 @@ test "text() is None for invalid UTF-8" {
 
 ///|
 test "text() accepts multi-byte and empty payloads" {
-  let empty : Message = { opcode: Text, payload: b"", compressed: false }
+  let empty : Message = { opcode: Text, payload: b"", compressed: false, }
   assert_eq(empty.text(), Some(""))
   let astral : Message = {
     opcode: Text,
@@ -112,7 +112,7 @@ test "the documented handler shape type-checks" {
       _ => return @web.Response::text("bad").status(400)
     }
     let deflate = @ws.negotiate(req)
-    @ws.accept(req, key, deflate?=deflate, async fn(conn) {
+    @ws.accept(req, key, deflate?, async fn(conn) {
       while conn.recv() is Some(message) {
         let text = message.text().unwrap_or("")
         conn.send_text("echo: " + text)
