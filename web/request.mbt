@@ -212,7 +212,7 @@ pub fn Request::with_header(
     headers~,
     body=self.inner.body(),
   )
-  { ..self, inner }
+  { ..self, inner, }
 }
 
 ///|

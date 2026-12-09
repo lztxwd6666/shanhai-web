@@ -17,6 +17,8 @@ pub fn evaluate(Combinator, Array[&Guard], Request) -> Bool
 
 pub fn[T : Extractor] extract(Request) -> T raise
 
+pub fn is_valid_group_prefix(String) -> Bool
+
 pub fn map_error(Error) -> HttpError?
 
 pub fn register_error_mapper((Error) -> HttpError?) -> Unit

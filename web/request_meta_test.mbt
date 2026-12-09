@@ -22,13 +22,7 @@ async test "Request::cookie reads the first occurrence" {
   let headers = @http.Headers::new()
   headers.add("Cookie", "a=1; sid=first; sid=second; b=2")
   let req = Request::new(
-    @http.Request::new(
-      verb=Get,
-      target="/",
-      version=Http11,
-      headers~,
-      body=b"",
-    ),
+    @http.Request::new(verb=Get, target="/", version=Http11, headers~, body=b""),
     [],
   )
   assert_eq(req.cookie("sid"), Some("first"))
