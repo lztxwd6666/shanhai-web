@@ -37,9 +37,17 @@ distinguishes "no result set" from a failed `mysql_store_result`.
 
 ## Timeouts
 
-`Conn::open` sets `MYSQL_OPT_CONNECT_TIMEOUT` (default 5 s) and
-`MYSQL_OPT_READ/WRITE_TIMEOUT` (default 30 s). Without them a dead server holds
-the single-threaded event loop until the OS TCP timeout.
+`Conn::open` sets `MYSQL_OPT_CONNECT_TIMEOUT`, `MYSQL_OPT_READ_TIMEOUT`, and
+`MYSQL_OPT_WRITE_TIMEOUT`, all defaulting to 5 s. Without them a dead server
+holds the calling thread until the OS TCP timeout. A query that legitimately
+runs longer than 5 s must pass `read_timeout_ms` explicitly.
+
+## Runtime model
+
+This driver is **synchronous**: every call blocks the calling thread in
+`libmariadb`, and there is no pool or async wrapper in this package. It must
+not be used on a high-concurrency request path — a slow server stalls the
+worker, not just the request. Use `db/postgres` (async) for request paths.
 
 ## Limitations
 
@@ -58,5 +66,3 @@ the single-threaded event loop until the OS TCP timeout.
 - No connection pool and no transactions helper in this package; use
   `execute("START TRANSACTION")` / `execute("COMMIT")` explicitly, or prefer
   `db/postgres` for new networked deployments.
-- **Synchronous.** Every call blocks the caller's thread; this driver must not
-  be used on a high-concurrency request path. Use `db/postgres` (async) there.

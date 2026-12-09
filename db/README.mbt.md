@@ -4,6 +4,12 @@ A SQL data-access layer that speaks each database's own wire protocol or C
 ABI, with no third-party MoonBit dependency. SQLite and PostgreSQL are
 first-class; MySQL/MariaDB is supported through its text protocol.
 
+> **Runtime model.** This package and `db/mysql` are **synchronous**: a call
+> blocks the calling thread, and the SQLite busy timeout defaults to 5 s.
+> Neither must be used on a high-concurrency request path — a slow or locked
+> database stalls the worker. `db/postgres` is the asynchronous driver and is
+> the one to use there.
+
 ## SQLite
 
 `libsqlite3` is resolved with `dlopen` at first use: no headers at build time,

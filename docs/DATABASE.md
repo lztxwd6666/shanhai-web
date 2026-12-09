@@ -5,6 +5,19 @@ through its text protocol.** The design goal is production correctness —
 parameterized SQL, bounded pools, explicit transactions, and errors that say
 what happened — not a query DSL.
 
+## Runtime model: sync vs async
+
+**`db` (SQLite) and `db/mysql` are synchronous.** Every call blocks the calling
+thread, and there is no async wrapper. They must not be used on a
+high-concurrency request path: one slow query or one locked database stalls the
+worker, not just the request. The SQLite busy timeout defaults to 5 s and the
+MySQL connect/read/write timeouts default to 5 s, so a dead server fails rather
+than hanging forever, but a blocking call is still blocking.
+
+**`db/postgres` is asynchronous** and is the driver to use on request paths.
+Its pool and transactions are async; its `statement_timeout` bounds server-side
+work.
+
 ## Packages
 
 | Package | Transport | Runtime |

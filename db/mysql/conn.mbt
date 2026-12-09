@@ -18,6 +18,11 @@ pub struct Conn {
 
 ///|
 /// Connect to a MySQL/MariaDB server.
+///
+/// Every call is synchronous: the C client blocks the calling thread. The
+/// read/write defaults are deliberately short (5 s) so a dead server cannot
+/// pin a request thread; a caller with a legitimately long query passes
+/// `read_timeout_ms` explicitly.
 pub fn Conn::open(
   host~ : String = "127.0.0.1",
   port~ : Int32 = 3306,
@@ -25,8 +30,8 @@ pub fn Conn::open(
   password~ : String,
   database~ : String,
   connect_timeout_ms~ : Int32 = 5000,
-  read_timeout_ms~ : Int32 = 30000,
-  write_timeout_ms~ : Int32 = 30000,
+  read_timeout_ms~ : Int32 = 5000,
+  write_timeout_ms~ : Int32 = 5000,
 ) -> Conn raise MysqlError {
   if !available() {
     raise MysqlError::Unavailable
