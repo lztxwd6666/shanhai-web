@@ -76,9 +76,7 @@ pub async fn Service::call_or_error(self : Service, req : Request) -> Response {
             // extractor reads a streamed payload (`Payload::read_all`). It is
             // a client error — an over-cap or malformed body — not a 500.
             @http.BodyError::TooLarge(limit~, got~) =>
-              Response::from_error(
-                HttpError::PayloadTooLarge(limit~, got~),
-              )
+              Response::from_error(HttpError::PayloadTooLarge(limit~, got~))
             @http.BodyError::BadLength(_) | @http.BodyError::BadChunkSize(_) =>
               Response::from_error(
                 HttpError::BadRequest("malformed request body framing"),

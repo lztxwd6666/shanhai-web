@@ -186,6 +186,7 @@ pub struct Headers {
   values : Array[String]
 }
 pub fn Headers::add(Self, String, String) -> Unit
+pub fn Headers::add_unchecked(Self, String, String) -> Unit
 pub fn Headers::contains(Self, StringView) -> Bool
 pub fn Headers::copy(Self) -> Self
 pub fn Headers::each(Self, (String, String) -> Unit) -> Unit

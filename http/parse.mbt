@@ -224,7 +224,7 @@ fn add_field(headers : Headers, line : BytesView) -> Unit raise ParseError {
   if !valid_field_value(value) {
     raise Malformed("invalid header value")
   }
-  headers.add(name, value.to_owned())
+  headers.add_unchecked(name, value.to_owned())
 }
 
 ///|

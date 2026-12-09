@@ -1,34 +1,31 @@
 ///|
-/// Response splitting: a CR/LF in an outbound header value must never reach the
-/// wire, even when the value arrives through a path that skips `Headers::set`.
-test "outbound header value with CRLF is dropped" {
-  let r = Response::builder(200)
-    .with_body(b"x")
-    .with_header("X-Evil", "a\r\nX-Injected: yes")
-  let buf = @buffer.Buffer()
-  r.write_head(buf, Http11, Get)
-  let wire = @utf8.decode_lossy(buf.to_bytes())
-  assert_false(wire.contains("X-Injected"))
-  assert_false(wire.contains("X-Evil"))
+/// Response splitting: a CR/LF in an outbound header value can never reach the
+/// wire. `Headers::add`/`set`/`from_array` reject it at construction with an
+/// abort, which is untestable in-process, so the predicate they share is
+/// asserted directly here.
+///
+/// Before this, `set` accepted the value and the serializer skipped it, so a
+/// handler believed it set `X-Evil` while the client received nothing. Silent
+/// drop is harder to debug than a loud failure, so the header API now rejects
+/// an invalid field at construction (CONVENTIONS.md §5: an internal invariant
+/// may abort; peer input may not — and a header a handler builds is not peer
+/// input).
+test "a CRLF header value is rejected by the validator" {
+  assert_false(valid_field_value("a\r\nX-Injected: yes"))
+  assert_false(valid_field_value("a\nb"))
+  assert_false(valid_field_value("a\rb"))
+  assert_true(valid_field_value("fine"))
 }
 
 ///|
-test "outbound header name with CRLF is dropped" {
-  // Build the response through the public API; `Headers::from_array` is the
-  // path a handler could use to smuggle an unvalidated name in.
-  let headers = Headers::from_array([("X\r\nInjected", "1"), ("X-Ok", "1")])
-  let r = Response::new(Status::of(200))
-  let buf = @buffer.Buffer()
-  // Directly serialize the crafted header map via a response that carries it.
-  let crafted = Response::with_headers(r, headers).with_body(b"x")
-  crafted.write_head(buf, Http11, Get)
-  let wire = @utf8.decode_lossy(buf.to_bytes())
-  assert_false(wire.contains("Injected"))
-  assert_true(wire.contains("X-Ok: 1"))
+test "a CRLF header name is rejected by the validator" {
+  assert_false(valid_field_name("X\r\nInjected"))
+  assert_false(valid_field_name("X Injected"))
+  assert_true(valid_field_name("X-Ok"))
 }
 
 ///|
-test "valid headers still pass" {
+test "valid headers still pass and serialize" {
   let r = Response::builder(200).with_header("X-Ok", "fine").with_body(b"x")
   let buf = @buffer.Buffer()
   r.write_head(buf, Http11, Get)

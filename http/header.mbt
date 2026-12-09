@@ -69,11 +69,20 @@ pub fn Headers::new() -> Headers {
 }
 
 ///|
+/// Build a header set from name/value pairs.
+///
+/// Every field is validated, because this is the other path a handler could
+/// use to smuggle an invalid name or a CR/LF-bearing value past `set`: the
+/// serializer would drop it silently, so the handler would think it sent a
+/// header the client never receives.
 pub fn Headers::from_array(fields : Array[(String, String)]) -> Headers {
   let names = []
   let values = []
   for f in fields {
     let (name, value) = f
+    if !valid_field_name(name) || !valid_field_value(value) {
+      abort("Headers::from_array: invalid field \{name}")
+    }
     names.push(name)
     values.push(value)
   }
@@ -88,7 +97,34 @@ pub fn Headers::copy(self : Headers) -> Headers {
 
 ///|
 /// Append a field. The name is stored verbatim; lookups are case-insensitive.
+///
+/// A field name or value that cannot go on the wire is a programming error:
+/// the serializer would skip it, so the handler believes it set a header that
+/// the client never receives. That silent drop is the bug this guard removes.
+/// Per CONVENTIONS.md §5, an internal invariant may abort while peer input may
+/// not — and a header a handler builds is not peer input. The parser, which
+/// does receive peer bytes, validates first and calls `add_unchecked`.
 pub fn Headers::add(self : Headers, name : String, value : String) -> Unit {
+  if !valid_field_name(name) || !valid_field_value(value) {
+    abort(
+      "Headers::add: invalid field (\{name}: value of \{value.length()} bytes)",
+    )
+  }
+  self.names.push(name)
+  self.values.push(value)
+}
+
+///|
+/// Append a field without validating it.
+///
+/// Only the HTTP parser uses this: it has already rejected a bad name and
+/// value with a typed `ParseError`, which is the correct outcome for peer
+/// input. Every other caller goes through `add`.
+pub fn Headers::add_unchecked(
+  self : Headers,
+  name : String,
+  value : String,
+) -> Unit {
   self.names.push(name)
   self.values.push(value)
 }
@@ -96,6 +132,11 @@ pub fn Headers::add(self : Headers, name : String, value : String) -> Unit {
 ///|
 /// Replace every field with this name, or append when none exists.
 pub fn Headers::set(self : Headers, name : String, value : String) -> Unit {
+  if !valid_field_name(name) || !valid_field_value(value) {
+    abort(
+      "Headers::set: invalid field (\{name}: value of \{value.length()} bytes)",
+    )
+  }
   let kept_names = []
   let kept_values = []
   let mut replaced = false

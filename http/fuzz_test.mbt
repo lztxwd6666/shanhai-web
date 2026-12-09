@@ -148,7 +148,9 @@ test "fuzz: framing_of is total over random headers" {
         2 => "Connection"
         _ => "Content-Type"
       }
-      headers.add(name, @utf8.decode_lossy(random_bytes(rng, 24)))
+      // Deliberately unchecked: this fuzz feeds arbitrary bytes to the
+      // framing reader, which must stay total even on a hostile field.
+      headers.add_unchecked(name, @utf8.decode_lossy(random_bytes(rng, 24)))
     }
     ignore(framing_of(headers, is_request=true)) catch {
       _ => ()
