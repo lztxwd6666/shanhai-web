@@ -215,10 +215,15 @@ pub fn Response::write_head_with(
   // which it has a clock. A cache and a client both use it (age calculation,
   // clock skew), so its absence is a protocol defect, not a style choice. A
   // handler that supplied its own `Date` wins; this only fills the gap.
-  if !self.headers.contains("Date") {
-    buf.write_string_utf8("Date: ")
-    buf.write_string_utf8(format_http_date(@util.now_millis() / 1000L))
-    buf.write_string_utf8("\r\n")
+  // `date_header` owns the status rule; it is shared with the h2/h3 drivers.
+  match date_header(self.status.code) {
+    Some(date) =>
+      if !self.headers.contains("Date") {
+        buf.write_string_utf8("Date: ")
+        buf.write_string_utf8(date)
+        buf.write_string_utf8("\r\n")
+      }
+    None => ()
   }
   // A bodyless status must not claim a length. RFC 9110 §8.6 forbids a
   // Content-Length on 1xx/204, and 304 has no content whose length could be

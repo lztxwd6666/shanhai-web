@@ -76,7 +76,7 @@ pub struct Headers {
 
 ///|
 pub fn Headers::new() -> Headers {
-  { names: [], values: [], index: None }
+  { names: [], values: [], index: None, }
 }
 
 ///|
@@ -129,7 +129,7 @@ pub fn Headers::from_array(fields : Array[(String, String)]) -> Headers {
     names.push(name)
     values.push(value)
   }
-  { names, values, index: None }
+  { names, values, index: None, }
 }
 
 ///|

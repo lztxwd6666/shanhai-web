@@ -428,16 +428,20 @@ fn h3_response_head(
   for cookie in response.cookies() {
     headers.push(("set-cookie", cookie))
   }
-  // Date is a MUST for non-1xx responses (RFC 9110 §6.6.1); the HTTP/1.x
-  // serializer adds it, HTTP/3 builds its own field list.
+  // Date is a MUST for non-1xx responses (RFC 9110 §6.6.1); the rule and the
+  // value live in `http.date_header`, shared with the HTTP/1.x and HTTP/2
+  // serializers. HTTP/3 builds its own field list.
   let mut has_date = false
   for h in headers {
     if h.0 == "date" {
       has_date = true
     }
   }
-  if status_takes_date(status) && !has_date {
-    headers.push(("date", current_date_value()))
+  if !has_date {
+    match @http.date_header(status) {
+      Some(value) => headers.push(("date", value))
+      None => ()
+    }
   }
   (headers, status)
 }

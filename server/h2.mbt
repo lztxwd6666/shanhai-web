@@ -454,16 +454,21 @@ fn response_head(response : @web.Response) -> (Int32, Array[@http2.Field]) {
   for cookie in response.cookies() {
     fields.push(@http2.Field::{ name: "set-cookie", value: cookie, })
   }
-  // Date is a MUST for non-1xx responses (RFC 9110 §6.6.1). The HTTP/1.x
-  // serializer adds it; HTTP/2 has its own field list, so it is added here.
+  // Date is a MUST for non-1xx responses (RFC 9110 §6.6.1); the rule and the
+  // value live in `http.date_header`, shared with the HTTP/1.x and HTTP/3
+  // serializers. HTTP/2 has its own field list, so it adds the field here.
   let mut has_date = false
   for f in fields {
     if @util.eq_ignore_case(f.name, "date") {
       has_date = true
     }
   }
-  if status_takes_date(status) && !has_date {
-    fields.push(@http2.Field::{ name: "date", value: current_date_value(), })
+  if !has_date {
+    match @http.date_header(status) {
+      Some(value) =>
+        fields.push(@http2.Field::{ name: "date", value })
+      None => ()
+    }
   }
   (status, fields)
 }
