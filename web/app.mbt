@@ -42,8 +42,24 @@ pub fn Route::new(
 ///|
 /// Whether every guard on this route accepts the request.
 fn Route::accepts(self : Route, req : Request) -> Bool {
+  self.accepts_with(req, [])
+}
+
+///|
+/// Whether every guard accepts a request that matched this route with `params`.
+///
+/// The captures are attached before the guards run, so a guard that has to
+/// check "only the owner of this resource" can read `req.param("id")`. They
+/// used to run during `resolve`, before `with_params`, so the handler saw the
+/// captures and the guard did not — a per-resource guard could not be written.
+fn Route::accepts_with(
+  self : Route,
+  req : Request,
+  params : Array[(String, String)],
+) -> Bool {
+  let guarded = if params.is_empty() { req } else { req.with_params(params) }
   for g in self.guards {
-    if !g.check(req) {
+    if !g.check(guarded) {
       return false
     }
   }
@@ -534,7 +550,7 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
           continue
         }
         match route.pattern.match_path(path, decode=decode_param) {
-          Some(params) if route.accepts(req) =>
+          Some(params) if route.accepts_with(req, params) =>
             if captures_are_valid(route, params) {
               return Resolved::Found(route.service, params, route.layers)
             } else {
