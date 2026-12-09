@@ -114,7 +114,7 @@ pub fn RouteGroup::route(
   body_limit? : Int64,
 ) -> RouteGroup raise {
   let compiled = @router.Pattern::compile(join_group_path(self.prefix, pattern)) catch {
-    _ => raise HttpError::Internal("invalid route pattern: \{pattern}")
+    _ => raise RouteError::BadPattern(pattern~)
   }
   let all_guards : Array[&Guard] = []
   for g in self.guards {

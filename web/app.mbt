@@ -1,4 +1,17 @@
 ///|
+/// A route registration error.
+///
+/// Registration happens at startup, before any request exists, so a bad
+/// pattern is not an HTTP response — reusing `HttpError::Internal` for it meant
+/// a startup failure carried a type whose only purpose is to become a 500.
+/// CONVENTIONS.md §5 asks for one suberror per boundary; this is that boundary.
+#derive(Debug)
+pub(all) suberror RouteError {
+  /// A pattern that does not compile as a route.
+  BadPattern(pattern~ : String)
+}
+
+///|
 /// A route registration: method + pattern + service.
 pub struct Route {
   verb : @http.Method
@@ -232,7 +245,7 @@ pub fn App::route(
   body_limit? : Int64,
 ) -> App raise {
   let compiled = @router.Pattern::compile(pattern) catch {
-    _ => raise HttpError::Internal("invalid route pattern: \{pattern}")
+    _ => raise RouteError::BadPattern(pattern~)
   }
   self.push_route(
     verb,
@@ -306,9 +319,8 @@ pub fn App::check(self : App) -> Unit raise {
   // not pay for it and a check-only caller sees the final shape.
   self.ensure_ranked()
   if !self.invalid.is_empty() {
-    raise HttpError::Internal(
-      "invalid route patterns: " + self.invalid.join(", "),
-    )
+    // Report the first bad pattern; the full list is in invalid_patterns().
+    raise RouteError::BadPattern(pattern=self.invalid[0])
   }
 }
 

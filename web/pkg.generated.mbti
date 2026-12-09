@@ -38,6 +38,11 @@ pub(all) suberror HttpError {
   Internal(String)
 }
 
+#derive(@debug.Debug)
+pub(all) suberror RouteError {
+  BadPattern(pattern~ : String)
+}
+
 // Types and methods
 pub struct App {
   routes : Array[Route]
