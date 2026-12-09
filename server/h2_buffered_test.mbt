@@ -17,6 +17,11 @@ fn BufferedTransport::new(input : Bytes) -> BufferedTransport {
 }
 
 ///|
+pub impl Transport for BufferedTransport with fn peer_addr(_self) {
+  None
+}
+
+///|
 pub impl Transport for BufferedTransport with fn read_some(self, max_len~) {
   let remaining = self.input.length() - self.pos
   if remaining <= 0 {

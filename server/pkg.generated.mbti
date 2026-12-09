@@ -102,6 +102,7 @@ pub fn Connection::close(Self) -> Unit
 pub async fn Connection::fill(Self) -> Bool
 pub fn Connection::new(&Transport) -> Self
 pub fn Connection::peek(Self) -> Bytes
+pub fn Connection::peer_addr(Self) -> String?
 pub async fn Connection::read_body(Self, Int64, limit? : Int64) -> Bytes
 pub async fn Connection::read_chunked(Self, limit? : Int64) -> Bytes
 pub async fn Connection::read_head(Self, limits? : @http.Limits) -> HeadOutcome
@@ -155,5 +156,6 @@ pub(open) trait Transport {
   async fn read_some(Self, max_len~ : Int32) -> Bytes?
   async fn write_all(Self, BytesView) -> Unit
   fn close(Self) -> Unit
+  fn peer_addr(Self) -> String?
 }
 pub impl Transport for @socket.Tcp

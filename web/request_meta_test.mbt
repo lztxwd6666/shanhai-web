@@ -54,3 +54,24 @@ async test "Request::with_header keeps everything else" {
   // The original request is untouched.
   assert_eq(req.header("Host"), Some("old.example"))
 }
+
+///|
+/// The peer address comes from the transport, through the extensions. It did
+/// not exist at all, so a rate limiter, an audit log, or a per-IP policy had no
+/// way to see the client.
+async test "Request::peer_addr reads what the driver stored" {
+  let req = Request::new(
+    @http.Request::new(
+      verb=Get,
+      target="/",
+      version=Http11,
+      headers=@http.Headers::new(),
+      body=b"",
+    ),
+    [],
+  )
+  // Nothing stored yet: a transport that cannot report an address.
+  assert_eq(req.peer_addr(), None)
+  req.extensions().set(PEER_ADDR_KEY, "203.0.113.7:54321")
+  assert_eq(req.peer_addr(), Some("203.0.113.7:54321"))
+}

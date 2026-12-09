@@ -7,6 +7,11 @@
 struct TrickleTransport {}
 
 ///|
+pub impl Transport for TrickleTransport with fn peer_addr(_self) {
+  None
+}
+
+///|
 pub impl Transport for TrickleTransport with fn read_some(_self, max_len~) {
   ignore(max_len)
   @async.pause()

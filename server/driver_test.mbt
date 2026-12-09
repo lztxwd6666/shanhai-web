@@ -112,6 +112,11 @@ fn DripTransport::new(input : Bytes) -> DripTransport {
 }
 
 ///|
+pub impl Transport for DripTransport with fn peer_addr(_self) {
+  None
+}
+
+///|
 pub impl Transport for DripTransport with fn read_some(self, max_len~) {
   ignore(max_len)
   if self.pos >= self.input.length() {

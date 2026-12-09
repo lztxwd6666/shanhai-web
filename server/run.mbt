@@ -193,6 +193,11 @@ pub impl Transport for TcpTransport with fn close(self) {
 }
 
 ///|
+pub impl Transport for TcpTransport with fn peer_addr(self) {
+  Some(@socket.Tcp::remote_addr(self.tcp).to_string())
+}
+
+///|
 /// Drive one connection: read heads, read bodies, dispatch, write, repeat.
 ///
 /// Keep-alive follows HTTP/1.1 semantics: persistent unless the peer asked to
@@ -332,6 +337,11 @@ pub async fn serve_connection(
         }
       }
       @web.Request::new(request.with_body(body), [])
+    }
+    // The peer's address, for a rate limiter, an audit log, or a per-IP policy.
+    match conn.peer_addr() {
+      Some(addr) => web_req.extensions().set(@web.PEER_ADDR_KEY, addr)
+      None => ()
     }
     // Reuse the resolution done above; resolving again would run guards twice.
     let response = app.handle_resolved(web_req, matched)

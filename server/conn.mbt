@@ -64,6 +64,12 @@ pub fn Connection::new(transport : &Transport) -> Connection {
 }
 
 ///|
+/// The peer's address, when the transport can report it.
+pub fn Connection::peer_addr(self : Connection) -> String? {
+  self.transport.peer_addr()
+}
+
+///|
 /// Build a connection whose buffer already contains bytes read from the socket.
 ///
 /// Protocol detection has to look at the first bytes before choosing a driver;

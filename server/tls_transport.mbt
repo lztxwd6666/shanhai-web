@@ -262,6 +262,12 @@ pub fn TlsTransport::alpn_selected(self : TlsTransport) -> String? {
 }
 
 ///|
+pub impl Transport for TlsTransport with fn peer_addr(self) {
+  // TLS sits on top of the socket: the client address is the socket's.
+  self.socket.peer_addr()
+}
+
+///|
 pub impl Transport for TlsTransport with fn read_some(self, max_len~) {
   self.read_plain(max_len~)
 }

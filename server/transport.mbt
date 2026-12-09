@@ -7,6 +7,10 @@ pub(open) trait Transport {
   async fn read_some(self : Self, max_len~ : Int32) -> Bytes?
   async fn write_all(self : Self, data : BytesView) -> Unit
   fn close(self : Self) -> Unit
+  /// The peer's address as `ip:port`, or `None` when the transport cannot say
+  /// (a test pipe, a mesh link). A middleware that rate-limits, logs, or audits
+  /// by client needs this; it did not exist, so those were impossible.
+  fn peer_addr(self : Self) -> String?
 }
 
 ///|
@@ -32,6 +36,11 @@ pub impl Transport for @socket.Tcp with fn write_all(self, data) {
 ///|
 pub impl Transport for @socket.Tcp with fn close(self) {
   @socket.Tcp::close(self)
+}
+
+///|
+pub impl Transport for @socket.Tcp with fn peer_addr(self) {
+  Some(@socket.Tcp::remote_addr(self).to_string())
 }
 
 ///|

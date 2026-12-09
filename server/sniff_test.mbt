@@ -11,6 +11,11 @@ struct Chunked {
 }
 
 ///|
+pub impl Transport for Chunked with fn peer_addr(_self) {
+  None
+}
+
+///|
 pub impl Transport for Chunked with fn read_some(self, max_len~) {
   let remaining = self.data.length() - self.pos
   if remaining <= 0 {

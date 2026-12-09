@@ -16,6 +16,11 @@ fn StallAfter::new(prefix : Bytes) -> StallAfter {
 }
 
 ///|
+pub impl Transport for StallAfter with fn peer_addr(_self) {
+  None
+}
+
+///|
 pub impl Transport for StallAfter with fn read_some(self, max_len~) {
   if !self.sent {
     self.sent = true

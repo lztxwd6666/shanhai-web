@@ -20,6 +20,11 @@ fn BlockingWrite::new() -> BlockingWrite {
 }
 
 ///|
+impl Transport for BlockingWrite with fn peer_addr(_self) {
+  None
+}
+
+///|
 impl Transport for BlockingWrite with fn read_some(self, max_len~) {
   ignore(self)
   ignore(max_len)

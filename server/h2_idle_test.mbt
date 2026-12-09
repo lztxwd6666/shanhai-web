@@ -18,6 +18,11 @@ fn StalledTransport::new(prefix : Bytes) -> StalledTransport {
 }
 
 ///|
+pub impl Transport for StalledTransport with fn peer_addr(_self) {
+  None
+}
+
+///|
 pub impl Transport for StalledTransport with fn read_some(self, max_len~) {
   ignore(max_len)
   if !self.served {

@@ -13,6 +13,11 @@ fn H2Script::new(input : Bytes) -> H2Script {
 }
 
 ///|
+impl Transport for H2Script with fn peer_addr(_self) {
+  None
+}
+
+///|
 impl Transport for H2Script with fn read_some(self, max_len~) {
   if self.pos < self.input.length() {
     let end = if self.pos + max_len < self.input.length() {

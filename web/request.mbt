@@ -259,6 +259,21 @@ pub fn Request::body(self : Request) -> Bytes raise {
 }
 
 ///|
+/// The peer's address as `ip:port`, when the transport can report it.
+///
+/// A rate limiter, an audit log, or a per-IP policy needs this and it did not
+/// exist: the transport trait now exposes `peer_addr`, and the driver stows the
+/// value in the request extensions under this key. `None` for a transport that
+/// cannot know (a TLS wrapper without a socket, a test pipe).
+pub fn Request::peer_addr(self : Request) -> String? {
+  self.extensions.get(PEER_ADDR_KEY)
+}
+
+///|
+/// The extensions key the driver stores the peer address under.
+pub const PEER_ADDR_KEY : String = "shanhai.peer-addr"
+
+///|
 /// Request-scoped extensions (middleware data).
 pub fn Request::extensions(self : Request) -> @util.Extensions {
   self.extensions

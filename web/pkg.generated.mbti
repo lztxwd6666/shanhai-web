@@ -11,6 +11,8 @@ import {
 }
 
 // Values
+pub const PEER_ADDR_KEY : String = "shanhai.peer-addr"
+
 pub fn canonicalize_path(String) -> CanonicalPath
 
 pub fn evaluate(Combinator, Array[&Guard], Request) -> Bool
@@ -174,6 +176,7 @@ pub fn[T : FromParam] Request::param_typed(Self, String) -> T raise
 pub fn Request::params(Self) -> Array[(String, String)]
 pub fn Request::path(Self) -> String
 pub fn Request::path_param(Self, StringView) -> String raise
+pub fn Request::peer_addr(Self) -> String?
 pub fn Request::query(Self) -> @http.Query raise
 pub fn Request::query_int(Self, StringView) -> Int64?
 pub fn Request::query_or(Self, StringView, String) -> String

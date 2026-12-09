@@ -18,6 +18,11 @@ fn ScriptedTransport::new(input : Bytes) -> ScriptedTransport {
 }
 
 ///|
+pub impl Transport for ScriptedTransport with fn peer_addr(_self) {
+  None
+}
+
+///|
 pub impl Transport for ScriptedTransport with fn read_some(self, max_len~) {
   let remaining = self.input.length() - self.pos
   if remaining <= 0 {

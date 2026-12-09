@@ -29,6 +29,11 @@ fn SilentTransport::new() -> SilentTransport {
 }
 
 ///|
+pub impl Transport for SilentTransport with fn peer_addr(_self) {
+  None
+}
+
+///|
 pub impl Transport for SilentTransport with fn read_some(_self, max_len~) {
   ignore(max_len)
   // No data, no EOF: the deadline must fire.
