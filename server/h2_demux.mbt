@@ -75,3 +75,20 @@ fn Demux::hold(
   }
   self.bodies[stream_id] = b
 }
+
+///|
+/// A request body that is read incrementally from HTTP/2 DATA frames.
+///
+/// Chunks wait in `queue` until the handler reads them; seeding it from a body
+/// that arrived before its head was served, and the `ended` flag, are set by
+/// the driver.
+priv struct H2Body {
+  mut queue : @buffer.Buffer
+  mut ended : Bool
+  mut overflow : Bool
+}
+
+///|
+fn H2Body::new() -> H2Body {
+  { queue: @buffer.Buffer(), ended: false, overflow: false, }
+}

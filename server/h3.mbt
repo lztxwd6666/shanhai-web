@@ -169,6 +169,10 @@ priv struct PendingRequest {
   /// Set when the accumulated body exceeded `cap`; the request is answered
   /// 413 when it finishes.
   mut overflow : Bool
+  /// Set when the matched route declared `streaming=true`. HTTP/3 buffers the
+  /// body and has no incremental payload yet; answering 501 is honest, where
+  /// quietly handing the handler a buffered body would break its contract.
+  streaming : Bool
 }
 
 ///|
@@ -229,6 +233,7 @@ async fn serve_ready(app : @web.App, state : H3Connection) -> Unit {
           body: @buffer.Buffer(),
           cap: h3_body_cap(app, headers),
           overflow: false,
+          streaming: h3_is_streaming(app, headers),
         }
       Some(@quic.Event::Data(stream_id~)) =>
         match state.pending.get(stream_id) {
@@ -251,6 +256,7 @@ async fn serve_ready(app : @web.App, state : H3Connection) -> Unit {
         match state.pending.get(stream_id) {
           Some(p) => {
             let overflow = p.overflow
+            let streaming = p.streaming
             let assembled = if overflow {
               None
             } else {
@@ -261,6 +267,17 @@ async fn serve_ready(app : @web.App, state : H3Connection) -> Unit {
               state.conn.send_response(
                 stream_id,
                 [(":status", "413")],
+                fin=true,
+              ) catch {
+                _ => ()
+              }
+            } else if streaming {
+              // A route asked to read its body incrementally. This driver
+              // buffers, so silently handing the handler a buffered body would
+              // break its contract; say the capability is absent instead.
+              state.conn.send_response(
+                stream_id,
+                [(":status", "501")],
                 fin=true,
               ) catch {
                 _ => ()
@@ -398,6 +415,16 @@ fn h3_body_cap(app : @web.App, headers : Array[(String, String)]) -> Int64 {
         None => default_body_limit
       }
     None => default_body_limit
+  }
+}
+
+///|
+/// Whether the matched route reads its body incrementally. The HTTP/3 driver
+/// buffers, so such a route is answered 501 rather than silently buffered.
+fn h3_is_streaming(app : @web.App, headers : Array[(String, String)]) -> Bool {
+  match to_web_request(headers, b"") {
+    Some(request) => app.lookup(request).is_streaming()
+    None => false
   }
 }
 
