@@ -61,11 +61,54 @@ fn is_ows(c : UInt16) -> Bool {
 pub struct Headers {
   names : Array[String]
   values : Array[String]
+  /// Lowercased name -> the indexes of its values in `names`/`values`.
+  ///
+  /// Built on the first lookup and updated by `add`/`add_unchecked` (an append
+  /// leaves every existing index valid). `set` and `remove` rebuild the arrays,
+  /// so they drop it. A request head asks `get`/`contains` several times (framing,
+  /// expect, connection, content type), so a linear scan per question made the
+  /// cost quadratic in the number of fields.
+  ///
+  /// White-box only: not part of the public surface, and a struct literal with
+  /// only `names`/`values` still constructs a valid header set.
+  mut index : Map[String, Array[Int32]]?
 }
 
 ///|
 pub fn Headers::new() -> Headers {
-  { names: [], values: [], }
+  { names: [], values: [], index: None }
+}
+
+///|
+/// Build the index from the current arrays, or return the existing one.
+fn Headers::index_of(self : Headers) -> Map[String, Array[Int32]] {
+  match self.index {
+    Some(index) => index
+    None => {
+      let index : Map[String, Array[Int32]] = Map([])
+      for i in 0..<self.names.length() {
+        let key = @util.to_lower(self.names[i])
+        let slots = match index.get(key) {
+          Some(slots) => slots
+          None => []
+        }
+        slots.push(i)
+        index[key] = slots
+      }
+      self.index = Some(index)
+      index
+    }
+  }
+}
+
+///|
+/// The slots for `name` in insertion order, or an empty array.
+fn Headers::slots(self : Headers, name : StringView) -> Array[Int32] {
+  let index = self.index_of()
+  match index.get(@util.to_lower(name)) {
+    Some(slots) => slots
+    None => []
+  }
 }
 
 ///|
@@ -86,13 +129,19 @@ pub fn Headers::from_array(fields : Array[(String, String)]) -> Headers {
     names.push(name)
     values.push(value)
   }
-  { names, values, }
+  { names, values, index: None }
 }
 
 ///|
 /// A copy of the header set.
 pub fn Headers::copy(self : Headers) -> Headers {
-  { names: self.names.copy(), values: self.values.copy(), }
+  {
+    names: self.names.copy(),
+    values: self.values.copy(),
+    // The index is an accelerator over mutable arrays; the copy rebuilds its
+    // own on first use rather than aliasing one.
+    index: None,
+  }
 }
 
 ///|
@@ -110,8 +159,30 @@ pub fn Headers::add(self : Headers, name : String, value : String) -> Unit {
       "Headers::add: invalid field (\{name}: value of \{value.length()} bytes)",
     )
   }
+  self.push(name, value)
+}
+
+///|
+/// Append a field and keep an existing index in step.
+///
+/// An append is the one mutation that leaves every other slot's position
+/// unchanged, so the index (if it exists) is updated instead of dropped.
+fn Headers::push(self : Headers, name : String, value : String) -> Unit {
+  let slot = self.names.length()
   self.names.push(name)
   self.values.push(value)
+  match self.index {
+    Some(index) => {
+      let key = @util.to_lower(name)
+      let slots = match index.get(key) {
+        Some(slots) => slots
+        None => []
+      }
+      slots.push(slot)
+      index[key] = slots
+    }
+    None => ()
+  }
 }
 
 ///|
@@ -125,8 +196,7 @@ pub fn Headers::add_unchecked(
   name : String,
   value : String,
 ) -> Unit {
-  self.names.push(name)
-  self.values.push(value)
+  self.push(name, value)
 }
 
 ///|
@@ -165,27 +235,25 @@ pub fn Headers::set(self : Headers, name : String, value : String) -> Unit {
     self.names.push(kept_names[i])
     self.values.push(kept_values[i])
   }
+  // The rebuild renumbered every slot.
+  self.index = None
 }
 
 ///|
 /// Get the first value for a name, case-insensitively.
 pub fn Headers::get(self : Headers, name : StringView) -> String? {
-  for i in 0..<self.names.length() {
-    if ascii_eq_ignore_case(self.names[i], name) {
-      return Some(self.values[i])
-    }
+  match self.slots(name) {
+    [] => None
+    slots => Some(self.values[slots[0]])
   }
-  None
 }
 
 ///|
 /// Get every value for a name, in insertion order.
 pub fn Headers::get_all(self : Headers, name : StringView) -> Array[String] {
   let out = []
-  for i in 0..<self.names.length() {
-    if ascii_eq_ignore_case(self.names[i], name) {
-      out.push(self.values[i])
-    }
+  for slot in self.slots(name) {
+    out.push(self.values[slot])
   }
   out
 }
@@ -210,6 +278,8 @@ pub fn Headers::remove(self : Headers, name : StringView) -> Int32 {
     self.names.push(kept_names[i])
     self.values.push(kept_values[i])
   }
+  // The rebuild renumbered every slot.
+  self.index = None
   removed
 }
 

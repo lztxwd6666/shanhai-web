@@ -184,6 +184,7 @@ pub(all) enum Framing {
 pub struct Headers {
   names : Array[String]
   values : Array[String]
+  mut index : Map[String, Array[Int32]]?
 }
 pub fn Headers::add(Self, String, String) -> Unit
 pub fn Headers::add_unchecked(Self, String, String) -> Unit
