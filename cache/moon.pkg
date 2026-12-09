@@ -4,6 +4,7 @@ supported_targets = "-all+native"
 
 import {
   "moonbitlang/core/async",
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/encoding/base64",
   "moonbitlang/core/ref",
   "shanhai/shanhai/redis",

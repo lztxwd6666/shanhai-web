@@ -173,14 +173,20 @@ pub fn last_event_id(req : @web.Request) -> String? {
 /// server's chunked writer, so this type exists for drivers that can flush.
 /// Its contract: `send` writes one complete event as a single `write` call,
 /// `keep_alive` writes a comment event, and `finish` ends the stream.
+///
+/// A `Stream` is shared: an application producer and the heartbeat run in
+/// separate tasks over the same sink. `BodySink::write` may suspend mid-write,
+/// so every write takes the internal lock; without it two events' bytes
+/// interleave on the wire and the client parses a malformed event.
 pub struct Stream {
   sink : &@web.BodySink
+  write_lock : @async.Mutex
 }
 
 ///|
 /// Build an SSE stream over a body sink.
 pub fn Stream::new(sink : &@web.BodySink) -> Stream {
-  { sink, }
+  { sink, write_lock: @async.Mutex::Mutex(), }
 }
 
 ///|
@@ -228,6 +234,8 @@ pub async fn Stream::send(self : Stream, event : Event) -> Unit {
 /// on those protocols `Disconnected` is not observable and this reports `Sent`
 /// even after the peer is gone. Fixing that needs a change in `server`.
 pub async fn Stream::try_send(self : Stream, event : Event) -> SendOutcome {
+  self.write_lock.acquire()
+  defer self.write_lock.release()
   let ok = try {
     self.sink.write(@utf8.encode(event.encode()))
     true
@@ -250,6 +258,8 @@ pub async fn Stream::keep_alive(self : Stream) -> Unit {
 ///|
 /// Send a keep-alive comment and report whether it reached the sink.
 pub async fn Stream::try_keep_alive(self : Stream) -> SendOutcome {
+  self.write_lock.acquire()
+  defer self.write_lock.release()
   let ok = try {
     self.sink.write(@utf8.encode(Event::ping(comment="keep-alive").encode()))
     true
@@ -261,6 +271,58 @@ pub async fn Stream::try_keep_alive(self : Stream) -> SendOutcome {
   } else {
     Disconnected
   }
+}
+
+///|
+/// Run a producer over this stream with automatic heartbeats.
+///
+/// A browser `EventSource` reconnects when the connection drops, but a
+/// connection that dies silently behind a proxy is never noticed without
+/// traffic. The WHATWG wire format has no in-band ping, so the keep-alive is a
+/// comment line (`: keep-alive\n\n`), which every client ignores.
+///
+/// The loop:
+/// - runs `producer(self)` in a child task;
+/// - emits a heartbeat every `heartbeat_interval_ms` while it runs
+///   (`0` disables heartbeats);
+/// - ends as soon as a heartbeat write reports `Disconnected`, even when the
+///   producer itself ignores send outcomes, and cancels the producer then.
+///
+/// The producer ends the run by returning; a producer that wants to stop early
+/// can simply return after observing `Disconnected` from `try_send`.
+pub async fn Stream::run(
+  self : Stream,
+  producer : async (Stream) -> Unit,
+  heartbeat_interval_ms~ : Int32 = 15_000,
+) -> Unit {
+  if heartbeat_interval_ms <= 0 {
+    producer(self) catch {
+      _ => ()
+    }
+    return
+  }
+  @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, () => {
+      for ;; {
+        @async.sleep(heartbeat_interval_ms)
+        match self.try_keep_alive() {
+          Sent => ()
+          Disconnected => {
+            // The peer is gone. Cancel the producer instead of leaving it to
+            // write into a dead connection forever.
+            group.return_immediately()
+            return
+          }
+        }
+      }
+    })
+    // The producer runs in the group body: when it returns the group ends and
+    // cancels the heartbeat task.
+    producer(self) catch {
+      _ => ()
+    }
+    group.return_immediately()
+  })
 }
 
 ///|

@@ -6,16 +6,19 @@
 /// loop. `serve` is that loop, written once so an application does not have to
 /// re-derive it.
 ///
-/// ```moonbit nocheck
-/// app.get("/chat", req => {
-///   let key = @ws.validate(req) catch { _ => return @web.Response::text("bad").status(400) }
+/// ```moonbit
+/// fn chat(req : @web.Request) -> @web.Response {
+///   let key = @ws.validate(req) catch {
+///     _ => return @web.Response::text("bad").status(400)
+///   }
 ///   let deflate = @ws.negotiate(req)
-///   @ws.accept(req, key, deflate~, async fn(conn) {
+///   @ws.accept(req, key, deflate?=deflate, async fn(conn) {
 ///     while conn.recv() is Some(message) {
-///       conn.send_text("echo: " + message.text())
+///       let text = message.text().unwrap_or("")
+///       conn.send_text("echo: " + text)
 ///     }
 ///   })
-/// })
+/// }
 /// ```
 
 ///|

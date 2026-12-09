@@ -2,6 +2,7 @@
 package "shanhai/shanhai/sse"
 
 import {
+  "moonbitlang/core/async",
   "moonbitlang/core/debug",
   "shanhai/shanhai/http",
   "shanhai/shanhai/web",
@@ -34,10 +35,12 @@ pub(all) enum SendOutcome {
 
 pub struct Stream {
   sink : &@web.BodySink
+  write_lock : @async.Mutex
 }
 pub async fn Stream::finish(Self) -> Unit
 pub async fn Stream::keep_alive(Self) -> Unit
 pub fn Stream::new(&@web.BodySink) -> Self
+pub async fn Stream::run(Self, async (Self) -> Unit, heartbeat_interval_ms? : Int32) -> Unit
 pub async fn Stream::send(Self, Event) -> Unit
 pub async fn Stream::try_keep_alive(Self) -> SendOutcome
 pub async fn Stream::try_send(Self, Event) -> SendOutcome

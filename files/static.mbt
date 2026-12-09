@@ -47,9 +47,14 @@ pub fn files(config : FilesConfig, prefix~ : String = "/") -> @web.Handler {
     }
     let full = join_path(config.root, safe)
     // `sanitize` is lexical; a symlink inside the root can still resolve
-    // outside it. Verify the resolved path is contained before touching it.
-    guard contained_in(config.root, full) else {
-      return @web.Response::text("forbidden").status(403)
+    // outside it. Verify the resolved path before touching it: an escape is
+    // forbidden, and a path that cannot be resolved (a dangling link, a
+    // permission failure) is not served at all — never handed to the OS on the
+    // strength of an unverifiable path.
+    match contained_in(config.root, full) {
+      Inside => ()
+      Outside => return @web.Response::text("forbidden").status(403)
+      Unresolvable => return @web.Response::text("not found").status(404)
     }
     let kind = @fs.kind(full) catch {
       _ => return @web.Response::text("not found").status(404)
@@ -61,8 +66,11 @@ pub fn files(config : FilesConfig, prefix~ : String = "/") -> @web.Handler {
           let candidate = join_path(full, name)
           let exists = @fs.exists(candidate) catch { _ => false }
           if exists {
-            guard contained_in(config.root, candidate) else {
-              return @web.Response::text("forbidden").status(403)
+            match contained_in(config.root, candidate) {
+              Inside => ()
+              Outside => return @web.Response::text("forbidden").status(403)
+              Unresolvable =>
+                return @web.Response::text("not found").status(404)
             }
             return serve_file(config, candidate, req)
           }
@@ -80,25 +88,41 @@ pub fn files(config : FilesConfig, prefix~ : String = "/") -> @web.Handler {
 }
 
 ///|
+/// The containment verdict for a resolved path.
+priv enum Containment {
+  /// The path resolves inside the root (or is the root).
+  Inside
+  /// The path resolves outside the root: a symlink escape. Forbidden.
+  Outside
+  /// The path cannot be resolved at all (dangling link, permission error).
+  /// It is not served; the caller answers 404 because there is nothing there.
+  Unresolvable
+}
+
+///|
 /// Whether `path` resolves to the root itself or a path beneath it.
 ///
 /// Both sides are resolved with `realpath`, so a symbolic link inside the root
-/// that points outside it is rejected. A path that cannot be resolved is not
-/// trusted (returns false).
-async fn contained_in(root : String, path : String) -> Bool {
-  let root_real = @fs.realpath(root) catch { _ => return true }
-  // A path that cannot be resolved (a missing file, or a dangling link) is left
-  // to the next step, which answers 404. Only a resolvable path is compared.
-  let path_real = @fs.realpath(path) catch { _ => return true }
+/// that points outside it is rejected. The three verdicts are distinct on
+/// purpose: a real escape is a security event (403), while a path that cannot
+/// be resolved is not served at all (404). The old check returned `true` on a
+/// resolution failure, which was fail-open.
+async fn contained_in(root : String, path : String) -> Containment {
+  let root_real = @fs.realpath(root) catch { _ => return Unresolvable }
+  let path_real = @fs.realpath(path) catch { _ => return Unresolvable }
   if path_real == root_real {
-    return true
+    return Inside
   }
   let prefix = if root_real.has_suffix("/") {
     root_real
   } else {
     root_real + "/"
   }
-  path_real.has_prefix(prefix)
+  if path_real.has_prefix(prefix) {
+    Inside
+  } else {
+    Outside
+  }
 }
 
 ///|
@@ -246,14 +270,18 @@ fn strip_prefix(path : StringView, prefix : StringView) -> String {
   if prefix == "/" {
     return path.to_owned()
   }
-  if path.has_prefix(prefix) {
+  // A mount prefix matches only at a segment boundary: `/staticfoo` is a
+  // sibling of `/static`, not a child. Stripping on any string prefix served
+  // it as `/static/foo`.
+  if path.length() == prefix.length() && path == prefix {
+    return "/"
+  }
+  if path.has_prefix(prefix) && path.length() > prefix.length() {
     let rest = path[prefix.length():]
-    if rest.length() == 0 {
-      "/"
-    } else if rest.has_prefix("/") {
+    if rest.has_prefix("/") {
       rest.to_owned()
     } else {
-      "/" + rest.to_owned()
+      path.to_owned()
     }
   } else {
     path.to_owned()
@@ -366,6 +394,17 @@ test "strip prefix" {
   assert_eq(strip_prefix("/static/a.css", "/static"), "/a.css")
   assert_eq(strip_prefix("/static", "/static"), "/")
   assert_eq(strip_prefix("/a.css", "/"), "/a.css")
+}
+
+///|
+test "strip prefix respects the segment boundary" {
+  // W18: a sibling path that merely shares the prefix text is not under the
+  // mount. Old code stripped on any string prefix and served /staticfoo as
+  // /static/foo.
+  assert_eq(strip_prefix("/staticfoo/a.css", "/static"), "/staticfoo/a.css")
+  assert_eq(strip_prefix("/statics", "/static"), "/statics")
+  assert_eq(strip_prefix("/api/v10/users", "/api/v1"), "/api/v10/users")
+  assert_eq(strip_prefix("/api/v1/users", "/api/v1"), "/users")
 }
 
 ///|

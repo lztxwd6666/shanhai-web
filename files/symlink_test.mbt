@@ -76,3 +76,34 @@ async test "a symlink that stays inside the root is served" {
     _ => ()
   }
 }
+
+///|
+async test "a dangling symlink is not served" {
+  // W17: `realpath` fails on a dangling link. The old containment check
+  // returned true on that failure and handed the path to the OS; fail-closed
+  // refuses to serve it (404: there is no resource).
+  let root = @fs.tmpdir(prefix="shanhai-dangling-")
+  @fs.mkdir(root, recursive=true) catch {
+    _ => ()
+  }
+  let link = root + "/dangling.txt"
+  @fs.symlink(target=root + "/does-not-exist.txt", link)
+  let handler = files(FilesConfig::new(root))
+  let res = handler(symlink_req("/dangling.txt"))
+  assert_eq(res.inner().status().code, 404)
+  @fs.remove(link) catch {
+    _ => ()
+  }
+}
+
+///|
+async test "a missing file is a 404, not a 403" {
+  // Absence is not a security event: a plain missing path stays 404.
+  let root = @fs.tmpdir(prefix="shanhai-missing-")
+  @fs.mkdir(root, recursive=true) catch {
+    _ => ()
+  }
+  let handler = files(FilesConfig::new(root))
+  let res = handler(symlink_req("/nope.txt"))
+  assert_eq(res.inner().status().code, 404)
+}
