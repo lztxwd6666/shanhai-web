@@ -7,7 +7,7 @@ async test "a nested group trims a trailing slash" {
   let base = App::new()
   let outer = base.group("/outer")
   let inner = outer.group("/v1/")
-  let app = (inner.try_get("/ping", _ => Response::text("pong"))).done()
+  let app = inner.try_get("/ping", _ => Response::text("pong")).done()
   assert_true(
     app.invalid_patterns().is_empty(),
     msg="a trailing slash in a nested prefix must not produce an invalid pattern",
@@ -23,7 +23,7 @@ async test "a nested group trims a trailing slash" {
     ),
     [],
   )
-  assert_eq((app.handle(req)).inner().status().code, 200)
+  assert_eq(app.handle(req).inner().status().code, 200)
 }
 
 ///|

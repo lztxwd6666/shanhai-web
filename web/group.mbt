@@ -86,7 +86,9 @@ fn normalize_group_prefix(prefix : String) -> String {
       abort("route group prefix must start with '/': \{prefix}")
     }
     if prefix.contains("?") || prefix.contains("#") {
-      abort("route group prefix must not contain a query or fragment: \{prefix}")
+      abort(
+        "route group prefix must not contain a query or fragment: \{prefix}",
+      )
     }
   }
   let mut out = prefix

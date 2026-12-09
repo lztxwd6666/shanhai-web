@@ -86,6 +86,21 @@ fn app_for(port : Int32) -> @web.App {
 }
 
 ///|
+/// The port base for this test run.
+///
+/// The tests used a fixed 18091-18106. Several worktrees can run the suite at
+/// once, and two runs that bind the same fixed port race: one test talks to the
+/// other run's server and fails on an assertion unrelated to the code under
+/// test. `SHANHAI_TEST_PORT_BASE` lets a runner (or a parallel worktree) pick a
+/// distinct range; the default keeps a bare run unchanged.
+fn port_base() -> Int32 {
+  match @env.get_env_var("SHANHAI_TEST_PORT_BASE") {
+    Some(text) => @string.parse_int(text) catch { _ => 18000 }
+    None => 18000
+  }
+}
+
+///|
 /// Run `body` against a server on `port` in the same task group, cancelling the
 /// server when the body returns.
 async fn with_server(port : Int32, body : async () -> Unit) -> Unit {
@@ -143,7 +158,7 @@ async fn wait_for(port : Int32) -> Unit {
 
 ///|
 async test "client gets a body from a live server" {
-  let port = 18091
+  let port = port_base() + 91
   with_server(port, async fn() {
     let client = Client::new()
     defer client.close()
@@ -159,7 +174,7 @@ async test "client gets a body from a live server" {
 
 ///|
 async test "client follows a relative redirect" {
-  let port = 18092
+  let port = port_base() + 92
   with_server(port, async fn() {
     let client = Client::new()
     defer client.close()
@@ -179,7 +194,7 @@ async test "client follows a relative redirect" {
 
 ///|
 async test "client keeps a cookie and sends it back" {
-  let port = 18093
+  let port = port_base() + 93
   with_server(port, async fn() {
     let client = Client::new()
     defer client.close()
@@ -200,7 +215,7 @@ async test "client keeps a cookie and sends it back" {
 
 ///|
 async test "client posts a body" {
-  let port = 18094
+  let port = port_base() + 94
   with_server(port, async fn() {
     let client = Client::new()
     defer client.close()
@@ -217,7 +232,7 @@ async test "client posts a body" {
 
 ///|
 async test "a pooled connection is reused" {
-  let port = 18095
+  let port = port_base() + 95
   with_server(port, async fn() {
     let client = Client::new()
     defer client.close()
@@ -240,7 +255,7 @@ async test "a pooled connection is reused" {
 /// A `..` segment in a relative redirect is applied before the request is sent,
 /// so `/nested/up` + `../hello` reaches `/hello`, not `/nested/../hello`.
 async test "a dot-dot relative redirect is resolved" {
-  let port = 18106
+  let port = port_base() + 106
   with_server(port, async fn() {
     let client = Client::new()
     defer client.close()
@@ -261,7 +276,7 @@ async test "a dot-dot relative redirect is resolved" {
 ///|
 /// A response over the cap is rejected instead of buffered without bound.
 async test "client rejects a response body over the cap" {
-  let port = 18101
+  let port = port_base() + 101
   with_server(port, async fn() {
     let url = "http://127.0.0.1:\{port.to_string()}/big"
     let client = Client::new().max_body_bytes(1024L)
@@ -283,7 +298,7 @@ async test "client rejects a response body over the cap" {
 /// redirect endpoint arrives as a bodyless `GET` (RFC 9110 §15.4.4). A `POST`
 /// to `/hello` would be a 405; a rewritten `GET` is a 200.
 async test "a 303 redirect rewrites post to get" {
-  let port = 18103
+  let port = port_base() + 103
   with_server(port, async fn() {
     let client = Client::new()
     defer client.close()
