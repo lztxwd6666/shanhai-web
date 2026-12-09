@@ -127,8 +127,13 @@ a value.
 ## What is deliberately missing
 
 - **Proc macros.** MoonBit has none; routes are registered in code.
-- **ORM.** A query builder or entity mapper would need macro support MoonBit does
-  not have; typed row decoding over `db.Value` is the substitute that shipped.
+- **A macro-driven ORM.** MoonBit has no proc macros, so an entity mapper that
+  derives columns from a struct cannot exist. What ships instead is a typed
+  CRUD layer (`db.Table`, `db/postgres.PgTable`): the caller names the table,
+  key column, columns, and decoder once, and gets `find`/`list`/`count`/
+  `insert`/`update`/`delete` with validated identifiers and bound values. That
+  is typed CRUD over the query builder, not an ORM — no lazy loading, no
+  identity map, no relation graph.
 - **OpenAPI generation.** Route metadata is available through `App::routes()`,
   but a document generator is not part of the framework.
 

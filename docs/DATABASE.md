@@ -36,11 +36,31 @@ escapes and quotes values in the text protocol. The `Select`/`Insert`/`Update`/
 caller-supplied text that reaches SQL is an identifier, validated as
 `[A-Za-z_][A-Za-z0-9_]*` (dotted segments allowed).
 
-**One portable value model.** `db.Value` is `Null`, `Integer(Int64)`,
-`Real(Double)`, `Text`, or `Blob`. SQLite and PostgreSQL map their common types
-onto it; MySQL returns text and leaves the final conversion to the typed
-accessors. `as_int` refuses non-integral, NaN, infinite, and out-of-range reals
-instead of truncating.
+**One portable value model, shared by SQLite and PostgreSQL.** `db.Value` is
+`Null`, `Integer(Int64)`, `Real(Double)`, `Text`, or `Blob`. SQLite and
+PostgreSQL map their common types onto it; MySQL does not use `Value` at all
+(see the capability matrix). `as_int` refuses non-integral, NaN, infinite, and
+out-of-range reals instead of truncating.
+
+## Capability matrix
+
+The three drivers do not share one abstraction. What each one accepts and
+returns:
+
+| Capability | `db` (SQLite) | `db/postgres` | `db/mysql` |
+|---|---|---|---|
+| Parameter type | `db.Value` | `db.Value` via `Param::of_value`, or `Param` directly | `Array[String]` (text only) |
+| Returns typed rows | yes, `db.Row` with `Value` | yes, `db.Row` with `Value` | no, positional `Array[Array[String?]]` |
+| Query builder (`Select`/`Insert`/`Update`/`Delete`) | yes, `?` placeholders | yes, `$n` placeholders | no (a `Sql` with `?` placeholders can be passed to `Conn::interpolate`, but the values must already be strings) |
+| Typed CRUD (`Table`) | `db.Table` | `db/postgres.PgTable` | no |
+| Binary columns | `Blob` | `Blob` (`bytea`) | no; `Decode` error, cast to hex |
+| Transactions helper | yes, sync | yes, async with savepoints | no, issue SQL |
+| Pool | yes, sync | yes, async | no |
+| Runtime | synchronous | asynchronous | synchronous |
+
+`db/postgres` is the only driver with an async runtime. `db` and `db/mysql`
+block the calling thread and must not be used on a high-concurrency request
+path (see "Runtime model" above).
 
 **Rows keep their columns.** `db.Row` is ordered and duplicate-safe: `get`
 returns the first match, `get_all` returns every match, `at` reads by index.
