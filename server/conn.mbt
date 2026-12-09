@@ -220,7 +220,10 @@ pub async fn Connection::read_head(
           if self.available().length() == 0 {
             return HeadOutcome::Closed
           } else {
-            raise @http.ParseError::Malformed("unexpected EOF in request head")
+            // EOF is an I/O condition, not a verdict on the bytes: the parser
+            // variant lets the driver close quietly instead of writing a 400
+            // into a socket the peer has already shut down.
+            raise @http.ParseError::UnexpectedEof
           }
         }
       }
