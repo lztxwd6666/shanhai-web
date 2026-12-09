@@ -67,6 +67,7 @@ pub fn App::patch(Self, String, async (Request) -> Response, guards? : Array[&Gu
 pub fn App::post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn App::put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn App::resolve(Self, Request, @http.Method) -> Resolved
+pub fn App::resolve_verbs(Self, Request, Array[@http.Method]) -> Resolved
 pub fn App::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn App::route_count(Self) -> Int32
 pub fn App::routes(Self) -> Array[RouteInfo]

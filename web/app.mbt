@@ -479,22 +479,40 @@ pub fn App::fallback(self : App, service : Service) -> App {
 }
 
 ///|
-/// Resolve a request against the routes.
-///
-/// Precedence follows actix-web: static-only patterns match first (in
-/// registration order), then dynamic patterns ranked by longest static prefix
-/// and then registration order. A route whose guards reject falls through to the
-/// next candidate, so a `/users/me` static route is never shadowed by an earlier
-/// `/users/{id}`. A path that matches one or more routes but none for the
-/// request's method yields 405 with an `Allow` header.
+/// Resolve a request against the routes for one method.
 pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved {
+  self.resolve_verbs(req, [verb])
+}
+
+///|
+/// Resolve a request against several acceptable methods, in preference order.
+///
+/// This is one pass over the indexes for the whole list. HEAD uses it to search
+/// its own routes and the GET fallback (RFC 9110 §9.3.2) without a second
+/// canonicalization, a second scan of every dynamic bucket, or a second run of
+/// a route's guards — the old `resolve(Head)` then `resolve(Get)` did all three
+/// on a miss.
+///
+/// Precedence across the list: static patterns first, then dynamic routes by
+/// longest static prefix. A static route for a lower-preference verb therefore
+/// beats a dynamic route for a higher-preference one, which keeps
+/// `GET /users/me` over `HEAD /users/{id}`. A static route registered for both
+/// verbs is answered by the first verb in `verbs`, so an explicit HEAD handler
+/// still wins over the GET fallback.
+///
+/// A path that matches one or more routes but none for an acceptable method
+/// yields 405 with an `Allow` header.
+pub fn App::resolve_verbs(
+  self : App,
+  req : Request,
+  verbs : Array[@http.Method],
+) -> Resolved {
   // Registration appends to the dynamic buckets; rank them once, on first use.
   self.ensure_ranked()
   let path = match req.canonical_path_result() {
     Canonical(path) => path
     Malformed => return Resolved::BadRequest
   }
-  let key = verb_key(verb)
   // Count the path's segments once. A pattern without a catch-all can only
   // match one shape, so every candidate with a different count is rejected in
   // O(1) instead of walking the path itself.
@@ -507,51 +525,57 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
     Some(bucket) => bucket
     None => []
   }
-  for route in static_bucket {
-    if route.verb != verb {
-      // Every `Extension` method shares one `verb_key`, so the bucket can hold
-      // another custom method's route. The key is only a bucket; the verb
-      // equality is what decides.
-      continue
-    }
-    // The bucket is keyed by the canonical spelling, so the pattern necessarily
-    // matches; only captures (none, for a static route) and guards remain.
-    if route.accepts(req) {
-      return Resolved::Found(route.service, [], route.layers)
+  for verb in verbs {
+    for route in static_bucket {
+      if route.verb != verb {
+        // Every `Extension` method shares one `verb_key`, so the bucket can
+        // hold another custom method's route. The key is only a bucket; the
+        // verb equality is what decides.
+        continue
+      }
+      // The bucket is keyed by the canonical spelling, so the pattern
+      // necessarily matches; only captures (none, for a static route) and
+      // guards remain.
+      if route.accepts(req) {
+        return Resolved::Found(route.service, [], route.layers)
+      }
     }
   }
-  // Dynamic routes for this verb, pre-ranked by longest static prefix.
-  match self.dynamic_index.get(key) {
-    Some(bucket) =>
-      for route in bucket {
-        if route.verb != verb {
-          continue
+  // Dynamic routes, pre-ranked by longest static prefix.
+  for verb in verbs {
+    match self.dynamic_index.get(verb_key(verb)) {
+      Some(bucket) =>
+        for route in bucket {
+          if route.verb != verb {
+            continue
+          }
+          if !route.pattern.has_catch_all() &&
+            route.pattern.segment_count() != segment_count {
+            continue
+          }
+          match route.pattern.match_path(path, decode=decode_param) {
+            Some(params) if route.accepts_with(req, params) =>
+              if captures_are_valid(route, params) {
+                return Resolved::Found(route.service, params, route.layers)
+              } else {
+                // A capture that decodes to a separator or control character
+                // is not a route miss: the target named no single segment.
+                // Answering 404 would silently hide a malformed (or hostile)
+                // target.
+                return Resolved::BadRequest
+              }
+            _ => ()
+          }
         }
-        if !route.pattern.has_catch_all() &&
-          route.pattern.segment_count() != segment_count {
-          continue
-        }
-        match route.pattern.match_path(path, decode=decode_param) {
-          Some(params) if route.accepts_with(req, params) =>
-            if captures_are_valid(route, params) {
-              return Resolved::Found(route.service, params, route.layers)
-            } else {
-              // A capture that decodes to a separator or control character is
-              // not a route miss: the target named no single segment. Answering
-              // 404 would silently hide a malformed (or hostile) target.
-              return Resolved::BadRequest
-            }
-          _ => ()
-        }
-      }
-    None => ()
+      None => ()
+    }
   }
   // A path that matches some pattern is 405 only for routes whose guards
   // accept; a route the caller is not authorized for must not leak its
   // existence through `Allow` or through a different status.
   //
-  // Everything for the *requested* verb was already candidate-tested above:
-  // its static routes by `accepts`, its dynamic routes by `match_path` plus
+  // Everything for the acceptable methods was already candidate-tested above:
+  // static routes by `accepts`, dynamic routes by `match_path` plus
   // `accepts_with`. Reaching this point means all of them were rejected, so
   // they can contribute neither an `Allow` entry nor a second guard call —
   // re-running them was what doubled a rate-limit guard's accounting on every
@@ -562,7 +586,7 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
   // Reuse the bucket the lookup already fetched: hashing the path again would
   // cost a second full scan of a long target on every 404/405.
   for route in static_bucket {
-    if route.verb == verb {
+    if is_acceptable(verbs, route.verb) {
       continue
     }
     if route.accepts(req) {
@@ -574,7 +598,7 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
     match self.dynamic_index.get(key_index) {
       Some(bucket) =>
         for route in bucket {
-          if route.verb == verb {
+          if is_acceptable(verbs, route.verb) {
             // Evaluated in the resolve pass; a rejection there is final.
             continue
           }
@@ -598,6 +622,17 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
   } else {
     Resolved::NotFound
   }
+}
+
+///|
+/// Whether `verb` is one of the methods this resolve pass may answer.
+fn is_acceptable(verbs : Array[@http.Method], verb : @http.Method) -> Bool {
+  for v in verbs {
+    if v == verb {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -798,19 +833,15 @@ pub async fn App::handle_resolved(
 ///
 /// Separate from `handle` because the driver needs the decision *before* it
 /// reads the body: a route that streams its input must not be handed a buffered
-/// body first. An explicit HEAD route wins, otherwise HEAD falls back to GET
-/// (RFC 9110 §9.3.2).
+/// body first. HEAD searches its own routes and the GET fallback in one pass
+/// (RFC 9110 §9.3.2); a malformed target is malformed for every method, so it
+/// is returned rather than retried.
 pub fn App::lookup(self : App, req : Request) -> Resolved {
   match req.verb() {
-    @http.Method::Head =>
-      match self.resolve(req, @http.Method::Head) {
-        // A malformed target is malformed for every method: do not retry it as
-        // GET, which would only re-canonicalize the same bad input.
-        Resolved::BadRequest => Resolved::BadRequest
-        Resolved::NotFound | Resolved::MethodNotAllowed(_) =>
-          self.resolve(req, @http.Method::Get)
-        found => found
-      }
+    @http.Method::Head => self.resolve_verbs(req, [
+      @http.Method::Head,
+      @http.Method::Get,
+    ])
     v => self.resolve(req, v)
   }
 }

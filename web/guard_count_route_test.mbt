@@ -31,7 +31,11 @@ pub impl Guard for CountingAllowGuard with fn check(self, _req) {
 
 ///|
 /// One request through the app with a given verb.
-async fn r2_request(app : App, verb : @http.Method, target : String) -> Response {
+async fn r2_request(
+  app : App,
+  verb : @http.Method,
+  target : String,
+) -> Response {
   app.handle(
     Request::new(
       @http.Request::new(
