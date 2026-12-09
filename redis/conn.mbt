@@ -218,9 +218,19 @@ pub fn Pool::new(
 
 ///|
 /// Take a connection, opening one when the pool has room.
+///
+/// A connection that closed while idle is dropped rather than handed out: it
+/// frees its slot and the pool tries again, the same rule the SQLite and
+/// PostgreSQL pools apply.
 pub async fn Pool::acquire(self : Pool) -> Conn raise PoolError {
   match self.idle.pop() {
-    Some(conn) => conn
+    Some(conn) =>
+      if conn.closed {
+        self.live = self.live - 1
+        Pool::acquire(self)
+      } else {
+        conn
+      }
     None =>
       if self.live >= self.max_size {
         raise PoolError::Exhausted
@@ -241,7 +251,14 @@ pub async fn Pool::acquire(self : Pool) -> Conn raise PoolError {
 
 ///|
 /// Return a connection.
+///
+/// A closed connection is dropped rather than stored: storing it would hand a
+/// dead handle to the next borrower.
 pub fn Pool::release(self : Pool, conn : Conn) -> Unit {
+  if conn.closed {
+    self.live = if self.live > 0 { self.live - 1 } else { 0 }
+    return
+  }
   if self.idle.length() < self.max_size {
     self.idle.push(conn)
   } else {
