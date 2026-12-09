@@ -119,7 +119,12 @@ pub async fn serve_forever(
         let (is_h2, prefix) = sniffed
         let conn = Connection::with_prefix(transport, prefix)
         if is_h2 {
-          serve_h2_with_prefix(app, transport, prefix)
+          serve_h2_with_prefix(
+            app,
+            transport,
+            prefix,
+            idle_timeout_ms=config.idle_timeout_ms,
+          )
         } else {
           serve_connection(app, conn, config)
         }

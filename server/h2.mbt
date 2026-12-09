@@ -24,6 +24,7 @@ pub async fn serve_h2_with_prefix(
   app : @web.App,
   transport : &Transport,
   prefix : Bytes,
+  idle_timeout_ms~ : Int32 = 15_000,
 ) -> Unit {
   let conn = @http2.Http2Conn::new()
   if prefix.length() > 0 {
@@ -107,7 +108,21 @@ pub async fn serve_h2_with_prefix(
           if conn.buffered() < buffered_before {
             continue
           } else {
-            let chunk = transport.read_some(max_len=16384) catch { _ => return }
+            // An idle H2 connection used to wait forever: with no read
+            // deadline a peer that opened the connection and then said
+            // nothing held a slot for the life of the process, and a shutdown
+            // that waits for in-flight work waited for it too. The same
+            // `idle_timeout_ms` HTTP/1.x uses closes it.
+            let chunk = @async.with_timeout_opt(idle_timeout_ms, async fn() {
+              transport.read_some(max_len=16384)
+            }) catch {
+              _ => return
+            }
+            let chunk = match chunk {
+              Some(c) => c
+              // Timed out: the peer is idle, close quietly.
+              None => return
+            }
             match chunk {
               None => return
               Some(data) =>
