@@ -109,9 +109,18 @@ pub fn Request::query_string(self : Request) -> String? {
 
 ///|
 /// Parse the query string into a decoded `Query`.
+///
+/// A malformed query (`?a=%ZZ`) is the client's mistake, so it becomes a 400
+/// rather than propagating the codec's `UriError`, which the service boundary
+/// would turn into a 500.
 pub fn Request::query(self : Request) -> @http.Query raise {
   let raw = self.inner.query_string().unwrap_or("")
-  @http.Query::parse(raw)
+  @http.Query::parse(raw) catch {
+    @http.UriError::BadEscape(_) =>
+      raise HttpError::BadRequest("malformed percent escape in query")
+    @http.UriError::BadUtf8 =>
+      raise HttpError::BadRequest("query is not valid UTF-8")
+  }
 }
 
 ///|

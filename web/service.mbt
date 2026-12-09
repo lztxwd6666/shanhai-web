@@ -72,6 +72,21 @@ pub async fn Service::call_or_error(self : Service, req : Request) -> Response {
         None =>
           match err {
             HttpError::_ as e => Response::from_error(e)
+            // A body codec error reaches the boundary when a handler or
+            // extractor reads a streamed payload (`Payload::read_all`). It is
+            // a client error — an over-cap or malformed body — not a 500.
+            @http.BodyError::TooLarge(limit~, got~) =>
+              Response::from_error(
+                HttpError::PayloadTooLarge(limit~, got~),
+              )
+            @http.BodyError::BadLength(_) | @http.BodyError::BadChunkSize(_) =>
+              Response::from_error(
+                HttpError::BadRequest("malformed request body framing"),
+              )
+            @http.BodyError::ConflictingFraming(_) =>
+              Response::from_error(
+                HttpError::BadRequest("conflicting request body framing"),
+              )
             _ => Response::from_error(HttpError::Internal(err.to_string()))
           }
       }
