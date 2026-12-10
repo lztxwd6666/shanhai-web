@@ -223,6 +223,21 @@ pub fn write_predicate() -> Unit raise {
 }
 
 ///|
+/// README: returning the inserted row, and an all-default insert.
+pub fn insert_returning() -> Unit raise {
+  let insert = @db.Insert::new("users")
+    .set(["name"], [@db.Text("ada")])
+    .returning_columns(["id", "created_at"])
+    .to_sql()
+  let audit = @db.Insert::new("audit")
+    .default_values()
+    .returning_columns(["id"])
+    .to_sql()
+  ignore(insert)
+  ignore(audit)
+}
+
+///|
 /// README: streaming response.
 pub fn streaming() -> @web.Response {
   @web.Response::stream(async fn(sink) {

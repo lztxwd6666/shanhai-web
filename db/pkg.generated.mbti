@@ -109,10 +109,13 @@ pub struct Insert {
   table : String
   columns : Array[String]
   rows : Array[Array[Value]]
-  returning : String?
+  returning : Array[String]
+  use_default_values : Bool
 }
+pub fn Insert::default_values(Self) -> Self
 pub fn Insert::new(String) -> Self
 pub fn Insert::returning(Self, String) -> Self
+pub fn Insert::returning_columns(Self, Array[String]) -> Self
 pub fn Insert::row(Self, Array[Value]) -> Self
 pub fn Insert::set(Self, Array[String], Array[Value]) -> Self
 pub fn Insert::to_sql(Self, style? : Placeholder) -> Sql raise DbError

@@ -20,6 +20,8 @@ pub fn extractors(@web.Request) -> Unit raise
 
 pub fn guarded(@web.App) -> @web.App raise
 
+pub fn insert_returning() -> Unit raise
+
 pub fn instrumentation(@web.App, @observe.Registry) -> @web.App
 
 pub fn introspection(@web.App) -> Array[String]
