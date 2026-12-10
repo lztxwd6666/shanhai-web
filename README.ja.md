@@ -4,7 +4,7 @@
 
 [![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
-[![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm--gc-lightgrey)](docs/COMPATIBILITY.md)
+[![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm-lightgrey)](docs/COMPATIBILITY.md)
 [![tests](https://img.shields.io/badge/tests-1160%20passing-brightgreen)](#テストと品質ゲート)
 
 [English](README.md) · [简体中文](README.zh.md) · **日本語**
@@ -63,7 +63,7 @@ MoonBit には非同期ランタイムと HTTP クライアントがあります
 
 - **スタックを自分で持つ。** フレームワークの核心的な価値はプロトコルの振る舞いにあります。そのため Shanhai は HTTP/1.1 コーデック、ルーター、WebSocket フレーミング、HTTP/2（HPACK）、TLS バインディング、圧縮ネゴシエーションを自前で実装します。正しさは他者のインターフェース変更に依存しません。
 - **純粋なコーデック、IO とは分離。** `http`、`router`、`ws`、`sse`、`http2` はソケットを開きません。同じパーサが TCP、TLS、テストのために働き、どのパーサもバイト配列に対して検証できます。
-- **既定で安全。** すべてのリクエストに期限があり、すべてのボディにサイズ上限があり、すべてのヘッダに個数上限があり、セキュリティヘッダは既定で有効です。
+- **既定で安全。** すべてのリクエストに期限があり、すべてのボディにサイズ上限があり、すべてのヘッダに個数上限があり、セキュリティヘッダは `wrap(@middleware.security_headers())` を 1 回足すだけで有効になります（自動ではインストールされません）。
 - **正直な一つのサーフェス。** 文書化された機能は、実在しテストされた機能です。CI が README のすべてのコードブロックをコンパイルするので、ドキュメントと API は乖離しません。
 
 ---
@@ -138,7 +138,7 @@ import {
 | `/users/{id}` | 空でない 1 セグメント | `id` |
 | `/files/{path:*}` | `/files/` 以降すべて | `path` |
 
-優先順位は actix-web と同じです。**静的パターンが先**、次に先頭の静的プレフィックス長で動的パターンを並べ、同じプレフィックス長では登録順で決まります。したがって、先に登録された同プレフィックスのキャッチオールは後から登録された動的ルートを不可達にし（`App::check` が起動時に拒否します）、後に登録されたキャッチオールは先のルートが扱わないパスだけを扱います。静的ルートは、登録順にかかわらず、キャッチオールに覆われることはありません。
+優先順位は actix-web と同じです。**静的パターンが先**、次に先頭の静的プレフィックス長で動的パターンを並べ、同じプレフィックス長では登録順で決まります。ガードのないキャッチオールを先に登録すると、同プレフィックスの動的ルートは不可達になります（`App::check` が起動時に拒否します）。後に登録した場合は、先のルートが扱わないパスだけを扱います。ガード付きのルートはリクエストを拒否し得るため、後から登録されたルートを確実に覆うことはなく、`App::check` はその登録を受け入れます。静的ルートは、登録順にかかわらず、キャッチオールに覆われることはありません。
 
 ```moonbit
 let app = @web.App::new()
@@ -196,7 +196,7 @@ let app = app.get("/users/{id}", req => {
 }) catch { _ => return }
 ```
 
-`HttpError` は 400/401/403/404/405/413/500 に写像されます。500 の詳細はログに記録され、クライアントには決して送られません。
+`HttpError` の固定バリアントは 400/401/403/404/405/413/500 に写像されます。`HttpError::Status(code, message)` は任意のステータス（例えば 415 や 422）を運ぶため、固定リストがすべてではありません。500 の詳細はログに記録され、クライアントには決して送られません。
 
 ### ストリーミング
 
@@ -213,7 +213,7 @@ let app = app.route(@http.Method::Post, "/upload", req => {
 }, streaming=true) catch { _ => return }
 ```
 
-ドライバはボディを読む前に判断するので、ストリーミングルートはバッファコピーの代償を払いません。レスポンスボディのストリーミングは `Response::stream` で、SSE パッケージはその上に構築されています。
+ドライバはボディを読む前に判断するので、ストリーミングルートはバッファコピーの代償を払いません。レスポンスボディは `Response::stream(producer, length=…)` でストリーミングします。省略可能な `length` を渡すとチャンクではなく `Content-Length` でフレーミングされ（`Response::stream_length` で読み戻せます）、SSE パッケージは producer が受け取る sink の上に構築されています。
 
 ### ミドルウェア
 
@@ -251,6 +251,29 @@ let layer = @web.Layer::new("request-id", (req, next) => {
 })
 ```
 
+### ローカライズ
+
+`i18n` は `Accept-Language` をカタログとネゴシエートし、選ばれたロケールをリクエストに保持し、共有キャッシュが言語を混在させないようレスポンスにラベルを付けます。
+
+```moonbit
+let catalog = @i18n.Catalog::new(
+  default="en",
+  locales=[
+    ("en", [("hello", "Hello")]),
+    ("zh", [("hello", "你好")]),
+  ],
+) catch {
+  _ => return
+}
+let app = app.wrap(@i18n.layer(catalog))
+app.get("/hello", req => {
+  let locale = catalog.locale_of(req)
+  @web.Response::text(catalog.message(locale, "hello").unwrap_or("Hello"))
+})
+```
+
+このレイヤーは、処理するすべての応答（送出されたエラーやルーターが合成した 404/405/400 を含む）に `Vary: Accept-Language` と `Content-Language` を付けます。外側のセッションや設定レイヤーが `@i18n.set_locale` で明示したロケールはヘッダーより優先されます。ネゴシエーションが 406 を返すことはありません。空・不正・すべて拒否されたヘッダーは既定のロケールになります。`Catalog::message` はどのテーブルにもキーがない場合、キーではなく `None` を返します。複数形はキーの選択（`item_one` / `item_other`）で表現し、CLDR の書式化や補間エンジンはありません。
+
 ### 静的ファイル
 
 ```moonbit
@@ -260,7 +283,37 @@ let app = app.get("/static/{path:*}", @files.files(
 )) catch { _ => return }
 ```
 
-レンジ、`ETag`/`Last-Modified` 条件付きリクエスト、ディレクトリインデックス、MIME テーブル、トラバーサル対策を含みます。`..` セグメントはパーセントデコード後に拒否され、バックスラッシュと NUL バイトも同様です。
+レンジ、`ETag`/`Last-Modified` 条件付きリクエスト、ディレクトリインデックス、MIME テーブル、トラバーサル対策を含みます。`..` セグメントはパーセントデコード後に拒否され、バックスラッシュと NUL バイトも同様です。`FilesConfig.stream_threshold`（既定 1 MiB）を超えるファイルはバッファせず 64 KiB 単位でストリーミングされ、閾値より長いレンジもストリーミングされます。ストリーミング応答は圧縮されません。
+
+### 埋め込みリソース
+
+リソースをバイナリの隣に置くのではなく、バイナリにコンパイルします。`scripts/resource_pack` はソースディレクトリを、`Pack` を構築する `generated*.mbt` ソースへ変換します。そのバイトと識別子は成果物とともに運ばれます。
+
+```moonbit
+let app = app.get(
+  "/assets/{path:*}",
+  @resource.pack_handler(assets, prefix="/assets"),
+) catch { _ => return }
+println(assets.digest())            // このビルドのリソース識別子
+let css = assets.get("app.css")     // Entry?（内容とコンテンツタイプ）
+```
+
+生成器はリポジトリ内のツールで、ソースディレクトリと出力先に対して実行します。
+
+```sh
+sh scripts/resource_pack.sh examples/resource_demo/assets examples/resource_demo
+```
+
+`Entry::new` は各エントリの内容ダイジェストを導出し、`Pack::new` はエントリを並べて 1 つのパックダイジェストを計算します。したがって `Pack::get` は O(log n) の検索、`Pack::digest` は O(1) です。CI はビルドのたびにサンプルのパックを再生成し、古い、または手で編集された `generated*.mbt` はフォーマットゲートを失敗させます。
+
+パス sanitize、未ヒット、ETag、条件付きリクエスト、単一レンジでは `files()` と同じですが、次の違いを意図的に宣言します。
+
+- `Last-Modified` なし：コンパイル済みバイトに更新時刻はないため、`If-Modified-Since` と `If-Unmodified-Since` は無視されます。
+- マルチパート `Range` リクエストは完全な `200` ボディにフォールバックします（`multipart/byteranges` は生成しません）。`files` は `206` マルチパートを返します。
+- ディレクトリインデックスや一覧はありません。どのエントリも指さないパスは `404` です。
+- GET/HEAD 以外のメソッドは、ハンドラ層で `Allow: GET, HEAD` 付きの `405` です。
+
+埋め込みパックは小さく保ってください（生成器は 1 リソース 2 MiB、パック 8 MiB、エントリ数 4000 を上限とし、合計約 1 MiB を目安にします）。それを超える場合は `files()` でディスクから配信してください。
 
 ### WebSocket
 
@@ -304,7 +357,7 @@ let store_config = @middleware.SessionStoreConfig::default().ttl(3600L).unwrap_o
 app.wrap(@middleware.session_store(cache, config=store_config))
 ```
 
-`SessionStoreConfig::ttl` は正の寿命だけを受け付けます。`session_store` は、そのリクエストが読み込まれたセッションの `SESSION_ID_KEY` も設定します。これは**読み込み時の識別子であり、書き込み後は古くなります**（id はローテーションされます）。bearer 相当の資格情報なので**決してログに記録しないでください**。ログアウトはレコードを削除し、Cookie を消去します。
+`SessionStoreConfig::ttl` は正の寿命だけを受け付けます。`session_store` は、そのリクエストが読み込まれたセッションの `SESSION_ID_KEY` も設定します。これは**読み込み時の識別子であり、書き込み後は古くなります**（id はローテーションされます）。bearer 相当の資格情報なので**決してログに記録しないでください**。ログアウトはレコードの削除（`revoke_session`）と、`Max-Age=0` の `Set-Cookie` による Cookie の消去の両方を行わなければなりません。ミドルウェアは失効時に Cookie を消去せず、以下のスニペットも失効だけを行います。
 
 ```moonbit
 match req.extensions().get(@middleware.SESSION_ID_KEY) {
@@ -343,13 +396,7 @@ defer insert.finalize()
 insert.execute([@db.Text("ada")])
 ```
 
-SQLite と PostgreSQL は移植可能な `Value` モデルと安全なクエリビルダ
-（`Select`/`Insert`/`Update`/`Delete`）を共有します。MySQL/MariaDB は独自の
-`Conn` を持ち、パラメータは `Array[String]`、結果はテキスト行です。`Value` も
-ビルダも使いません。どのドライバでも値は常にバインドされ、決して文字列連結
-されません。能力マトリクスは [docs/DATABASE.md](docs/DATABASE.md) を参照して
-ください。Redis、キャッシュ trait（`Lru` と `RedisCache`）、型付き行デコード、
-バージョン付き SQL マイグレーションがデータ層を完成させます。
+SQLite と PostgreSQL は移植可能な `Value` モデルを共有し、パラメータをバインドします。MySQL/MariaDB は独自の `Conn` を持ち、パラメータは `Array[String]`、結果はテキスト行で、値はクライアント側でエスケープして SQL に埋め込みます。`Value` もクエリビルダも使いません。能力マトリクスは [docs/DATABASE.md](docs/DATABASE.md) を参照してください。Redis、キャッシュ trait（`Lru` と `RedisCache`）、型付き行デコード、バージョン付き SQL マイグレーションがデータ層を完成させます。
 
 ```moonbit
 let conn = @redis.Conn::connect(host="127.0.0.1", port=6379) catch { _ => return }
@@ -454,7 +501,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | 最大接続数 | 1024 | `server.Config` |
 | gzip 閾値 | 512 バイト | `middleware.CompressConfig` |
 
-上限を超えるボディはバッファ前に `413` になります。完了しないヘッドは `431`（期限下では `408`）です。`Content-Length` と `Transfer-Encoding` の両方でフレーミングされたメッセージは拒否されます。この曖昧さがリクエストスマグリングです。
+上限を超えるボディはバッファ前に `413` になります。サイズ上限を超えるヘッドは `431`、期限を過ぎても完了しないヘッドは `408` です（何もバッファされていなければ静かにクローズされます）。`Content-Length` と `Transfer-Encoding` の両方でフレーミングされたメッセージは拒否されます。この曖昧さがリクエストスマグリングです。
 
 ---
 
@@ -468,7 +515,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | HTTP/3（QUIC） | `libquiche` 経由の QUIC に対応。`aioquic` でエンドツーエンド検証済み |
 | WebSocket | RFC 6455。`permessage-deflate`（RFC 7692）を含む |
 
-対応と表示するのは、実クライアントに対するテストがあるバージョンだけです。HTTP/2 は毎回のプッシュで `curl --http2` と Python の `hyper-h2`、HTTP/3 は `aioquic` で検証します（ローカルでは実行可能。CI では `libquiche` を用意したランナーのみが実際に実行し、用意のないランナーでは `h3` ジョブが緑のまま終わるため HTTP/3 の証明にはなりません）。HTTP/1.x は `curl` とスクリプト化トランスポートのドライバテストで検証しています。
+対応と表示するのは、実クライアントに対するテストがあるバージョンだけです。HTTP/2 は毎回のプッシュで `curl --http2` と Python の `hyper-h2`、HTTP/3 は `aioquic` で検証します（ローカルでは実行可能。CI では `libquiche` を用意したランナーのみが実際に実行し、用意のないランナーでは `h3` ジョブが緑のまま終わるため HTTP/3 の証明にはなりません）。HTTP/1.x はスクリプト化トランスポートのドライバテストと生ソケットの DoS ハーネスで検証しています。`curl` は HTTP/2（TLS + ALPN）のパスでのみ使います。
 
 ---
 
@@ -498,7 +545,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
         └────────────────────────┘      └───────────────────────┘
 ```
 
-階層は一方向です。`http` は `web` を知らず、`web` は `server` を知らず、ソケットを開くのは `server` だけです。上方向へのインポートはレビューで遮られます。純粋なパッケージ（`http`、`router`、`http2`、`util`、`validation`、および `files`/`sse` のコーデック）は `wasm` にコンパイルできます。`ws` は `util/deflate`（zlib）に依存するため native 専用で、サーバーも native 専用です。
+階層は一方向です。`http` は `web` を知らず、`web` は `server` を知らず、ソケットを開くのは `server` だけです。上方向へのインポートはレビューで遮られます。純粋なパッケージ（`http`、`router`、`util`、`files`、`sse`、`template`、`http2`、`validation`、`web`、`i18n`、`resource`）は `wasm` にコンパイルできます。`ws` は `util/deflate`（zlib）に依存するため native 専用で、サーバーも native 専用です。
 
 ---
 
@@ -506,29 +553,29 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 
 | パッケージ | 内容 | 依存 |
 |---|---|---|
-| `http/` | HTTP/1.x ワイヤー型と純粋なコーデック：メソッド、ステータス、ヘッダ、ヘッド解析、ボディフレーミング、チャンク、HTTP 日付、Cookie、フォーム、マルチパート、パーセントエンコード、クエリ文字列 | 標準ライブラリのみ |
-| `http2/` | HTTP/2 ワイヤープロトコル：HPACK（静的 + 動的 + Huffman）、フレーミング、フロー制御、ストリーム状態 | 標準ライブラリのみ |
+| `http/` | HTTP/1.x ワイヤー型と純粋なコーデック：メソッド、ステータス、ヘッダ、ヘッド解析、ボディフレーミング、チャンク、HTTP 日付、Cookie、フォーム、マルチパート、パーセントエンコード、クエリ文字列 | util |
+| `http2/` | HTTP/2 ワイヤープロトコル：HPACK（静的 + 動的 + Huffman）、フレーミング、フロー制御、ストリーム状態 | util |
 | `router/` | パターンコンパイル（`/users/{id}`、`/files/{path:*}`）と優先順位付きルートテーブル | 標準ライブラリのみ |
 | `util/` | 時計、ランダムトークン、SHA-1/256、HMAC、PBKDF2、scrypt、パスワードハッシュ、deflate、リクエストスコープ拡張 | 標準ライブラリのみ |
 | `web/` | フレームワーク層：`App`、`Route`、`Service`、`Layer`、エクストラクタ、ガード、`HttpError`、`Response` | http、router、util |
-| `server/` | 非同期 TCP/TLS 受け付けループと HTTP ドライバ（1.x、2、3）。キープアライブ、パイプライン、制限 | http、http2、quic、web、server/tls |
-| `server/tls` | サーバー側 TLS：メモリ BIO で駆動する自己完結の OpenSSL バインディング | 標準ライブラリ + C スタブ |
+| `server/` | 非同期 TCP/TLS 受け付けループと HTTP ドライバ（1.x、2、3）。キープアライブ、パイプライン、制限 | http、http2、quic、web、server/tls、util |
+| `server/tls` | サーバー側 TLS：メモリ BIO で駆動する自己完結の OpenSSL バインディング | http + C スタブ |
 | `files/` | 静的ファイル配信：レンジ、ETag、条件付きリクエスト、一覧、トラバーサル対策 | http、web、util |
 | `resource/` | 埋め込みリソースパック：エントリ表、ビルドダイジェスト、`files` の意味論を再利用するハンドラ | files、http、web、util |
 | `ws/` | WebSocket：フレームコーデック、ハンドシェイク、メッセージ組み立て、ping/pong、クローズ、`permessage-deflate` | http、web、util |
 | `sse/` | Server-Sent Events フレーミングとストリーミングライター | http、web |
 | `middleware/` | ログ、CORS、gzip、セッション、セッションストア、セキュリティヘッダ、CSRF、Bearer 認証 | http、web、util、cache |
-| `observe/` | メトリクスレジストリ（Prometheus テキスト、OTLP エクスポート、メトリクスミドルウェア）と、有界スパンバッファを備えた W3C/OTLP トレーシング | web |
+| `observe/` | メトリクスレジストリ（Prometheus テキスト、OTLP エクスポート、メトリクスミドルウェア）と、有界スパンバッファを備えた W3C/OTLP トレーシング | web、util |
 | `i18n/` | `Accept-Language` ネゴシエーション、フォールバック付きメッセージカタログ、リクエストスコープのロケールレイヤー | http、web、util |
-| `db/` | SQL：`dlopen` SQLite ドライバ、移植可能な `Value`、トランザクション、プール、型付き行、マイグレーション | 標準ライブラリ + C スタブ |
-| `db/postgres/` | PostgreSQL ワイヤープロトコル：MD5 と SCRAM-SHA-256 認証、シンプルクエリと拡張クエリ、SQLSTATE エラー | 標準ライブラリ |
+| `db/` | SQL：`dlopen` SQLite ドライバ、移植可能な `Value`、トランザクション、プール、型付き行、マイグレーション | util + C スタブ |
+| `db/postgres/` | PostgreSQL ワイヤープロトコル：MD5 と SCRAM-SHA-256 認証、シンプルクエリと拡張クエリ、SQLSTATE エラー | db、util |
 | `db/mysql/` | `dlopen` した `libmariadb` 経由の MySQL/MariaDB。テキストプロトコル、値は常にエスケープ | 標準ライブラリ + C スタブ |
 | `redis/` | 純粋 MoonBit の Redis クライアント：RESP コーデック、型付きコマンド、プール | 標準ライブラリ |
-| `cache/` | 容量上限付き LRU と Redis バックエンド、`get_or_load` を備えたキャッシュ trait | redis |
-| `storage/` | オブジェクトストレージ：ローカルバックエンドと S3 クライアント（SigV4、マルチパート、署名付き URL） | util |
+| `cache/` | 容量上限付き LRU と Redis バックエンド、`get_or_load` を備えたキャッシュ trait | redis、util |
+| `storage/` | オブジェクトストレージ：ローカルバックエンドと S3 クライアント（SigV4、マルチパート、署名付き URL） | http、util |
 | `template/` | 既定でエスケープする HTML レンダリング | 標準ライブラリのみ |
 | `validation/` | プレーンな関数としての値ルール：`Violation` レコードとバージョン付き `422` エンベロープ | 標準ライブラリのみ |
-| `client/` | プーリング、リダイレクト、Cookie を備えた HTTP クライアント | 標準ライブラリ |
+| `client/` | プーリング、リダイレクト、Cookie を備えた HTTP クライアント | util |
 | `quic/` | QUIC 上の HTTP/3：`libquiche` バインディングと自己完結の UDP ソケット | 実行時に libquiche |
 | `integrations/` | 互いにインポートできない層の間の継ぎ目。ドライバとプールのエラーを HTTP へ写像する | db、db/mysql、db/postgres、web |
 
@@ -546,8 +593,10 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | `examples/websocket` | `permessage-deflate` 付きエコーサーバー |
 | `examples/h2` | 平文 HTTP/2 と多重化 |
 | `examples/h3` | QUIC 上の HTTP/3 |
+| `examples/vhost` | 仮想ホスト：1 つの TLS リスナーで 2 つの名前を提供し、ホストごとの証明書（SNI）と `HostGuard` ルートグループを使う |
 | `examples/storage` | `&Storage` 依存を注入したオブジェクトストレージ |
 | `examples/demo-notes` | 公開 API だけで組んだセッションログイン、HTML ページ、ルートグループ配下の JSON API |
+| `examples/resource_demo` | バイナリに埋め込んだアセットを `pack_handler` で配信し、`verify` モードを持つ |
 
 `moon run examples/<name> --target native` で実行できます。
 
