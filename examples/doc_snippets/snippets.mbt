@@ -599,3 +599,29 @@ pub fn localized_signup(
     422,
   )
 }
+
+///|
+/// README: read an embedded resource by name and report the pack identity.
+///
+/// `items()` enumerates the build manifest, `get` is an O(log n) lookup that
+/// tolerates one leading slash, and `digest` is the whole-pack identity a
+/// cache key or a release version can use.
+pub fn resource_pack_shared_lookup(
+  pack : @resource.Pack,
+) -> (Bytes?, String, Int32) {
+  let bytes = match pack.get("/index.html") {
+    Some(entry) => Some(entry.content)
+    None => None
+  }
+  (bytes, pack.digest(), pack.items().length())
+}
+
+///|
+/// README: mount an embedded pack under `/assets`.
+pub fn embedded_assets(app : @web.App, pack : @resource.Pack) -> @web.App {
+  app.try_route(
+    @http.Method::Get,
+    "/assets/{path:*}",
+    @resource.pack_handler(pack, prefix="/assets"),
+  )
+}

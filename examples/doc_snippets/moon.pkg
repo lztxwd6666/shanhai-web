@@ -15,6 +15,7 @@ import {
   "shanhai/shanhai/db/postgres" @pg,
   "shanhai/shanhai/integrations",
   "shanhai/shanhai/files",
+  "shanhai/shanhai/resource",
   "shanhai/shanhai/ws",
   "shanhai/shanhai/sse",
   "shanhai/shanhai/observe",

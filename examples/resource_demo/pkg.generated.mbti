@@ -1,0 +1,17 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/examples/resource_demo"
+
+import {
+  "shanhai/shanhai/resource",
+}
+
+// Values
+pub let assets : @resource.Pack
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
