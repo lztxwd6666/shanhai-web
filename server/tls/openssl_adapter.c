@@ -113,9 +113,23 @@ static void set_error(const char *where) {
 
 int shanhai_tls_load(void) {
   if (loaded >= 0) return loaded;
-  libssl = dlopen("libssl.so.3", RTLD_LAZY | RTLD_GLOBAL);
-  if (!libssl) libssl = dlopen("libssl.so.1.1", RTLD_LAZY | RTLD_GLOBAL);
-  if (!libssl) libssl = dlopen("libssl.so", RTLD_LAZY | RTLD_GLOBAL);
+  /* Linux candidates first, unchanged; then macOS. macOS ships LibreSSL at
+     /usr/lib/libssl.dylib, which is not OpenSSL 3, so the Homebrew keg paths
+     come before the bare name. openssl@3 is keg-only. */
+  static const char *const candidates[] = {
+    "libssl.so.3",
+    "libssl.so.1.1",
+    "libssl.so",
+    "/opt/homebrew/opt/openssl@3/lib/libssl.dylib",
+    "/usr/local/opt/openssl@3/lib/libssl.dylib",
+    "/opt/homebrew/lib/libssl.dylib",
+    "/usr/local/lib/libssl.dylib",
+    "libssl.dylib",
+  };
+  for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
+    libssl = dlopen(candidates[i], RTLD_LAZY | RTLD_GLOBAL);
+    if (libssl) break;
+  }
   if (!libssl) { loaded = SH_LOAD_FAIL; return loaded; }
   LOAD(TLS_server_method);
   LOAD(SSL_CTX_new);
