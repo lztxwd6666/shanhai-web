@@ -391,12 +391,15 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
   ./my-service
 ```
 
-| 変数 | 意味 |
-|---|---|
-| `SHANHAI_HOST` / `SHANHAI_PORT` | バインドアドレス |
-| `SHANHAI_MAX_CONNECTIONS` | 接続数上限 |
-| `SHANHAI_HEAD_TIMEOUT_MS` / `SHANHAI_BODY_TIMEOUT_MS` / `SHANHAI_IDLE_TIMEOUT_MS` | 3 つの期限 |
-| `SHANHAI_REUSE_PORT` | `1` でプロセス間のポート共有 |
+| 変数 | 意味 | 許容範囲 |
+|---|---|---|
+| `SHANHAI_HOST` | バインドアドレス | 空でない任意の文字列 |
+| `SHANHAI_PORT` | バインドポート | `1..65535` |
+| `SHANHAI_MAX_CONNECTIONS` | 接続数上限 | `>= 1` |
+| `SHANHAI_HEAD_TIMEOUT_MS` | ヘッド期限 | `>= 1` |
+| `SHANHAI_BODY_TIMEOUT_MS` | ボディ期限 | `>= 1` |
+| `SHANHAI_IDLE_TIMEOUT_MS` | keep-alive アイドル期限 | `>= 1` |
+| `SHANHAI_REUSE_PORT` | プロセス間のポート共有 | `1` または `true`。それ以外は false |
 
 **ワーカー。** MoonBit の非同期ランタイムはシングルスレッドかつ協調的で、1 プロセスが 1 コアを使います。`SHANHAI_REUSE_PORT=1` で N 個のプロセスが同じポートにバインドし、カーネルが接続を分散します。共有状態もロックも不要です。コアごとに 1 プロセスを実行してください。
 

@@ -64,7 +64,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 4b | Multiple workers | **done** (process-per-port) — `Config::reuse_port` sets `SO_REUSEPORT` so N processes share the port and the kernel distributes connections. No shared state, which is why it is the shipped option; a shared listener would need a lock the single-threaded runtime does not provide |
 | 4c | Structured logging | **done** — `LoggerConfig::json()` emits one JSON object per request with method, path, status, duration, bytes, request id |
 | 4d | Metrics expansion | **done** — latency histogram (`shanhai_request_duration_ms`) with fixed 1 ms–5 s buckets and cumulative `_bucket`/`_sum`/`_count` rendering |
-| 4e | Configuration | **done** — `Config::from_env`: `SHANHAI_HOST`, `SHANHAI_PORT`, `SHANHAI_MAX_CONNECTIONS`, the three timeouts, and `SHANHAI_REUSE_PORT` |
+| 4e | Configuration | **done** — `Config::from_env`: `SHANHAI_HOST`, `SHANHAI_PORT`, `SHANHAI_MAX_CONNECTIONS`, the three timeouts, and `SHANHAI_REUSE_PORT`, with range validation that rejects a port outside `1..65535` and a non-positive connection cap or timeout with a `StartError` before the listener is bound |
 | 4f | OpenTelemetry export | **done** — `observe.encode_otlp` / `observe.export_metrics`: OTLP/HTTP JSON for sums, gauges, and explicit-bounds histograms, with 64-bit fields encoded as JSON strings and a resource carrying `service.name`. Validated end to end against an HTTP collector stub in `scripts/load/otlp_check.py` |
 
 ## Phase 5 — Protocol breadth: HTTP/1.0 through HTTP/3
