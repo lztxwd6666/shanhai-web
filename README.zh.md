@@ -527,6 +527,7 @@ Python 的 `hyper-h2` 验证；HTTP/3 用 `aioquic` 验证，本地可用，CI �
 | `sse/` | Server-Sent Events 分帧与流式写入器 | http、web |
 | `middleware/` | 日志、CORS、gzip、会话、会话存储、安全响应头、CSRF、Bearer 认证 | http、web、util、cache |
 | `observe/` | 指标注册表，含 Prometheus 文本、OTLP 导出与指标中间件 | web |
+| `i18n/` | `Accept-Language` 协商、带回退的消息目录与请求作用域的语言层 | http、web、util |
 | `db/` | SQL：基于 `dlopen` 的 SQLite 驱动、可移植 `Value`、事务、连接池、类型化行、迁移 | 标准库 + C 桩 |
 | `db/postgres/` | PostgreSQL 线协议：MD5 与 SCRAM-SHA-256 认证、简单查询与扩展查询、SQLSTATE 错误 | 标准库 |
 | `db/mysql/` | 通过 `dlopen` 的 `libmariadb` 连接 MySQL/MariaDB；文本协议，值始终转义 | 标准库 + C 桩 |

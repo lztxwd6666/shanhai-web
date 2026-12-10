@@ -16,6 +16,7 @@ import {
   "shanhai/shanhai/ws",
   "shanhai/shanhai/sse",
   "shanhai/shanhai/observe",
+  "shanhai/shanhai/i18n",
   "shanhai/shanhai/storage",
   "shanhai/shanhai/redis",
   "shanhai/shanhai/client",

@@ -1,0 +1,44 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/i18n"
+
+import {
+  "moonbitlang/core/debug",
+  "shanhai/shanhai/web",
+}
+
+// Values
+pub const LOCALE_KEY : String = "i18n.locale"
+
+pub fn layer(Catalog) -> @web.Layer
+
+pub fn set_locale(@web.Request, LanguageTag) -> Unit
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror I18nError {
+  InvalidLanguageTag(String)
+  MissingDefault(String)
+  DuplicateMessage(locale~ : String, key~ : String)
+}
+
+// Types and methods
+pub struct Catalog {
+  // private fields
+}
+pub fn Catalog::default_locale(Self) -> LanguageTag
+pub fn Catalog::locale_of(Self, @web.Request) -> LanguageTag
+pub fn Catalog::locales(Self) -> Array[LanguageTag]
+pub fn Catalog::message(Self, LanguageTag, String) -> String?
+pub fn Catalog::negotiate(Self, StringView) -> LanguageTag
+pub fn Catalog::new(default~ : String, locales~ : Array[(String, Array[(String, String)])]) -> Self raise I18nError
+
+#derive(Eq, @debug.Debug)
+pub struct LanguageTag {
+  // private fields
+}
+pub fn LanguageTag::parse(StringView) -> Self?
+pub fn LanguageTag::text(Self) -> String
+
+// Type aliases
+
+// Traits
