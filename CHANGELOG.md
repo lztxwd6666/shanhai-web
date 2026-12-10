@@ -5,6 +5,32 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — server-side sessions can be revoked and given a lifetime
+
+`middleware` gains three public items; the `Cache` trait, the cache record
+format, and both cookie formats are unchanged.
+
+- **`revoke_session(cache, sid)`** deletes a session record, so the id stops
+  resolving on the next request. It applies the same shape check the loader
+  applies, so a malformed id is ignored rather than used as a cache key. The
+  delete is best effort and inherits the cache's guarantees: an in-process LRU
+  revokes only within its process, so a multi-process deployment needs a shared
+  backend such as Redis.
+- **`SESSION_ID_KEY`** (`"session-id"`) is set on the request extensions by
+  `session_store` when the presented cookie carried a well-formed id that
+  resolved to a live record. The signed `session` backend never sets it. The
+  value is the id the request was loaded under, not the id a write creates, so
+  it goes stale when the same request writes a new session. It is a
+  bearer-equivalent credential: never log it, never serialize it.
+- **`SessionStoreConfig::ttl(seconds)`** sets the server-side lifetime and
+  returns `None` for zero or a negative value. `SessionStoreConfig::default()`
+  is unchanged at 3600 seconds. The cookie's `Max-Age` is derived through the
+  same check, so a public configuration can never emit `Max-Age <= 0` (which a
+  browser reads as "delete now") alongside a cache record that never expires.
+
+A logout is now the two public calls plus a clearing cookie:
+`SESSION_ID_KEY` -> `revoke_session` -> a `Set-Cookie` with `Max-Age=0`.
+
 ### Added — the scripted transport is public
 
 `server.ScriptedTransport` is now a public production type, not a private

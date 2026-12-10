@@ -323,6 +323,28 @@ app.wrap(@middleware.session(config=config))
 状态。需要更大或可吊销的会话时，改用基于 LRU 或 Redis 缓存的 `session_store`，
 并同时把 `security_headers`、`csrf`、`bearer` 加入中间件栈。
 
+```moonbit
+let store_config = @middleware.SessionStoreConfig::default().ttl(3600L).unwrap_or(
+  @middleware.SessionStoreConfig::default(),
+)
+app.wrap(@middleware.session_store(cache, config=store_config))
+```
+
+`SessionStoreConfig::ttl` 只接受正的寿命。`session_store` 还会为“请求加载时所在
+的会话”设置 `SESSION_ID_KEY`：它是**加载时身份，写入后即陈旧**（id 会轮换），且
+等价于 bearer 凭证，**绝不记录日志**。注销时删除记录并清除 Cookie：
+
+```moonbit
+match req.extensions().get(@middleware.SESSION_ID_KEY) {
+  Some(sid) => @middleware.revoke_session(cache, sid)
+  None => ()
+}
+```
+
+撤销是**尽力而为**的，可靠性取决于背后的缓存：进程内 LRU 只在自身进程内生效，
+需要让所有进程都看到撤销时，应使用 Redis 等共享后端。空闲超时与单用户会话列表
+属于应用自身的状态，以不透明载荷中的应用登录 id 为键，而不是以轮换的会话 id 为键。
+
 密码哈希位于 `util`：
 
 ```moonbit
