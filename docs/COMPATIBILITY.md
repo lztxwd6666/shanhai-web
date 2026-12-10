@@ -64,7 +64,7 @@ that let one resource be reached by two spellings.
 |---|---|
 | `native` (linux, macos) | supported; the test suite runs here |
 | `native` (windows) | not tested; the TLS binding is unix-only (`dlopen`) |
-| `wasm` | the pure packages compile (`http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `web`, `i18n`); no sockets. `ws` and the server are native-only |
+| `wasm` | the pure packages compile (`http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `i18n`); no sockets. `ws` and the server are native-only |
 | `js` | not tested |
 | `wasm-gc` | not built: `moon.mod` declares `supported_targets = "+native+wasm"`, so a `--target wasm-gc` check is a no-op |
 

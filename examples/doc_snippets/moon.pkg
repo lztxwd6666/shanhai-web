@@ -21,5 +21,7 @@ import {
   "shanhai/shanhai/redis",
   "shanhai/shanhai/client",
   "shanhai/shanhai/util",
+  "shanhai/shanhai/validation",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
 }

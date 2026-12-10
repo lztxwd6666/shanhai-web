@@ -45,6 +45,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 2d | Route introspection | **done** — `App::routes()` returns method, pattern, guard count |
 | 2e | Typed handler adapters | **done** — `Request::param_typed[T]` via a `FromParam` trait (String/Int64/Int32/Bool), so a path segment is parsed and validated in one step and a bad value is a 400. A generic `Handler<Args>` stays blocked by the language (no bound generic function types) |
 | 2f | Streaming multipart | moved to Phase 3 (needs a streaming body) |
+| 2g | Value validation | **done** — `validation/`, a pure leaf package with two public items: `Violation` (`path`/`code`/`args`) and `errors_to_json(errors, message?)`, which renders a versioned `422` envelope. Rules are plain functions aggregated with `Array::filter_map`; no schema DSL, no automatic execution, no `HttpError` variant. See `docs/EXTRACTORS.md` |
 
 ## Phase 3 — Streaming and backpressure
 

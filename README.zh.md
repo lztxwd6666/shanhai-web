@@ -507,7 +507,7 @@ Python 的 `hyper-h2` 验证；HTTP/3 用 `aioquic` 验证，本地可用，CI �
 
 分层是单向的：`http` 不知道 `web`；`web` 不知道 `server`；只有 `server` 打开
 套接字。任何指向上一层的导入都会在评审中被拦截。纯包（`http`、`router`、
-`http2`、`util` 以及 `files`/`sse` 编解码器）可编译到 `wasm`；`ws` 依赖 `util/deflate`（zlib）只能 native，服务端仅支持 native。
+`http2`、`util`、`validation` 以及 `files`/`sse` 编解码器）可编译到 `wasm`；`ws` 依赖 `util/deflate`（zlib）只能 native，服务端仅支持 native。
 
 ---
 
@@ -535,6 +535,7 @@ Python 的 `hyper-h2` 验证；HTTP/3 用 `aioquic` 验证，本地可用，CI �
 | `cache/` | 缓存 trait，含带容量上限的 LRU 与 Redis 后端，以及 `get_or_load` | redis |
 | `storage/` | 对象存储：本地后端与 S3 客户端（SigV4、分片上传、预签名 URL） | util |
 | `template/` | 默认转义的 HTML 渲染 | 仅标准库 |
+| `validation/` | 以普通函数表达的值规则：`Violation` 记录与版本化的 `422` 信封 | 仅标准库 |
 | `client/` | 带连接池、重定向与 Cookie 的 HTTP 客户端 | 标准库 |
 | `quic/` | 基于 QUIC 的 HTTP/3：`libquiche` 绑定与自包含 UDP 套接字 | 运行时依赖 libquiche |
 | `integrations/` | 那些不能相互导入的层之间的接缝，把驱动与连接池错误映射为 HTTP | db、db/mysql、db/postgres、web |
