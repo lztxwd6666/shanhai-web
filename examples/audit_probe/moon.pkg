@@ -1,8 +1,0 @@
-supported_targets = "-all+native"
-
-import {
-  "moonbitlang/core/async",
-  "shanhai/shanhai/files",
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/web",
-}
