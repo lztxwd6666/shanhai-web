@@ -246,9 +246,10 @@ pub fn metrics(registry : Registry) -> @web.Layer {
     registry.set(in_flight, registry.gauge_value(in_flight) + 1L)
     defer registry.set(in_flight, registry.gauge_value(in_flight) - 1L)
     let response = next.call_or_error(req)
-    // Wall-clock elapsed. There is no monotonic clock in the runtime, so a
-    // backward clock step could make this negative; clamp it rather than record
-    // a bogus bucket. (A real monotonic source is a follow-up.)
+    // Wall-clock elapsed. The runtime does expose an elapsed-only clock
+    // (`@async.now`), but its absolute epoch is undefined, and this metric is
+    // defined in wall-clock milliseconds. A backward clock step could make the
+    // difference negative; clamp it rather than record a bogus bucket.
     let raw_elapsed = @util.now_millis() - started
     let elapsed = if raw_elapsed < 0L { 0L } else { raw_elapsed }
     let status = response.inner().status().code
