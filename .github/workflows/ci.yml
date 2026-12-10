@@ -20,6 +20,27 @@ jobs:
       - name: Install MoonBit
         uses: moonbit-community/setup-moonbit@main
 
+      - name: Cache the MoonBit registry index
+        # The toolchain (~/.moon/bin, ~/.moon/lib, ~/.moon/include) is already
+        # cached by setup-moonbit keyed by the upstream archive checksum. This
+        # step runs after it and caches only the registry index, so it can
+        # never replace the installed toolchain with a stale copy. `moon
+        # update` then refreshes the index incrementally.
+        #
+        # _build is deliberately not cached: moon decides freshness from source
+        # mtimes, and a fresh checkout refreshes every source timestamp, so
+        # restored artifacts would be recompiled anyway while still paying the
+        # upload and restore cost (about 1.5 GB on Linux after the release
+        # pass).
+        #
+        # The key follows the package manifests; restore-keys falls back to the
+        # previous cache when they change.
+        uses: actions/cache@v4
+        with:
+          path: ~/.moon/registry
+          key: ${{ runner.os }}-moon-${{ hashFiles('moon.mod', '**/moon.pkg') }}
+          restore-keys: ${{ runner.os }}-moon-
+
       - name: Toolchain version
         run: moon version --all
 
@@ -100,6 +121,13 @@ jobs:
         run: moon test --target native
 
       - name: Tests (release)
+        # Release-mode tests run on Linux only: the Linux leg of this matrix
+        # covers them, while macOS spends roughly twice the compile time
+        # producing them without adding platform signal. macOS is covered by
+        # the debug run above, which is the one that exercises platform-specific
+        # compilation and native-library loading paths (it is what caught a
+        # dlopen that only tried `.so`).
+        if: runner.os == 'Linux'
         run: moon test --target native --release
 
   otlp:
