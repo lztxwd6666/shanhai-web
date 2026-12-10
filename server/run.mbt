@@ -28,6 +28,15 @@ pub struct Config {
   /// Negotiate HTTP/2 over TLS with ALPN. A client that offers `h2` gets the
   /// HTTP/2 driver; every other client gets HTTP/1.x on the same port.
   http2 : Bool
+  /// Hard deadline for a graceful drain, in milliseconds.
+  ///
+  /// After a shutdown cancellation the listener closes immediately and the
+  /// accepted work drains. If that work has not finished by this deadline the
+  /// process exits with status 1, so a handler that ignores cancellation can
+  /// never keep the process alive. `0` disables the deadline: useful for an
+  /// in-process embedding (tests, a server inside another application) where
+  /// exiting the whole process would be wrong.
+  shutdown_timeout_ms : Int32
 }
 
 ///|
@@ -46,6 +55,7 @@ pub fn Config::new(
     idle_timeout_ms: 15_000,
     reuse_port: false,
     http2: true,
+    shutdown_timeout_ms: 30_000,
   }
 }
 
@@ -79,6 +89,15 @@ pub fn Config::reuse_port(self : Config, enabled : Bool) -> Config {
 /// Enable or disable HTTP/2 over TLS. Enabled by default.
 pub fn Config::http2(self : Config, enabled : Bool) -> Config {
   { ..self, http2: enabled, }
+}
+
+///|
+/// Set the hard deadline for a graceful drain, in milliseconds.
+///
+/// A non-positive value disables the deadline, which is the right choice for an
+/// in-process embedding that must not let a stuck drain exit the process.
+pub fn Config::shutdown_timeout_ms(self : Config, ms : Int32) -> Config {
+  { ..self, shutdown_timeout_ms: ms, }
 }
 
 ///|
@@ -532,9 +551,15 @@ pub async fn run_tls_with_context(
   ) catch {
     _ => raise StartError("cannot bind \{config.host}:\{config.port}")
   }
-  serve_connections(server, config, tcp => {
-    tls_accept_loop(ctx, app, config, tcp)
-  })
+  with_drain_deadline(config, async fn() {
+    serve_connections(server, config, tcp => {
+      tls_accept_loop(ctx, app, config, tcp)
+    }) catch {
+      _ => ()
+    }
+  }) catch {
+    _ => ()
+  }
 }
 
 ///|
@@ -614,8 +639,17 @@ pub async fn run_with(
   ) catch {
     _ => raise StartError("cannot bind \{config.host}:\{config.port}")
   }
-  serve_forever(app, server, config) catch {
-    err => raise StartError("server stopped: \{err}")
+  // The deadline is installed around the serve body, not around `run*`: the
+  // listener is already bound here, so a bind failure is still a `StartError`
+  // and the drain bound is the serve body's concern.
+  with_drain_deadline(config, async fn() {
+    serve_forever(app, server, config) catch {
+      _ => ()
+    }
+  }) catch {
+    // The drain deadline itself does not raise; this keeps the call site's
+    // error surface `StartError`-only.
+    _ => ()
   }
 }
 

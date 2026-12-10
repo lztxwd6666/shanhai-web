@@ -74,6 +74,7 @@ pub struct Config {
   idle_timeout_ms : Int32
   reuse_port : Bool
   http2 : Bool
+  shutdown_timeout_ms : Int32
 }
 pub fn Config::body_timeout_ms(Self, Int32) -> Self
 pub fn Config::from_env(base~ : Self) -> Self raise StartError
@@ -84,6 +85,7 @@ pub fn Config::limits(Self, @http.Limits) -> Self
 pub fn Config::max_connections(Self, Int32) -> Self
 pub fn Config::new(host? : String, port? : Int32) -> Self
 pub fn Config::reuse_port(Self, Bool) -> Self
+pub fn Config::shutdown_timeout_ms(Self, Int32) -> Self
 
 pub struct Conn {
   transport : &Transport

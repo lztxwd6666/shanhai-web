@@ -36,6 +36,54 @@ test "absent variables keep the defaults" {
 }
 
 ///|
+/// `SHANHAI_SHUTDOWN_TIMEOUT_MS` is the one deadline where 0 is valid: it
+/// disables the hard drain deadline instead of expiring immediately.
+test "shutdown timeout accepts zero and a positive value" {
+  clear_env()
+  @env.set_env_var("SHANHAI_SHUTDOWN_TIMEOUT_MS", "0")
+  let zero = Config::from_env(base=Config::new()) catch {
+    _ => fail("shutdown timeout 0 was rejected")
+  }
+  @env.unset_env_var("SHANHAI_SHUTDOWN_TIMEOUT_MS")
+  assert_eq(zero.shutdown_timeout_ms, 0)
+  @env.set_env_var("SHANHAI_SHUTDOWN_TIMEOUT_MS", "1234")
+  let positive = Config::from_env(base=Config::new()) catch {
+    _ => fail("shutdown timeout 1234 was rejected")
+  }
+  @env.unset_env_var("SHANHAI_SHUTDOWN_TIMEOUT_MS")
+  assert_eq(positive.shutdown_timeout_ms, 1234)
+}
+
+///|
+test "a negative shutdown timeout is rejected naming the variable" {
+  clear_env()
+  @env.set_env_var("SHANHAI_SHUTDOWN_TIMEOUT_MS", "-1")
+  let msg = from_env_error(Config::new())
+  @env.unset_env_var("SHANHAI_SHUTDOWN_TIMEOUT_MS")
+  assert_eq(msg, "SHANHAI_SHUTDOWN_TIMEOUT_MS must not be negative")
+}
+
+///|
+test "a non-numeric shutdown timeout names the variable" {
+  clear_env()
+  @env.set_env_var("SHANHAI_SHUTDOWN_TIMEOUT_MS", "http")
+  let msg = from_env_error(Config::new())
+  @env.unset_env_var("SHANHAI_SHUTDOWN_TIMEOUT_MS")
+  assert_eq(msg, "SHANHAI_SHUTDOWN_TIMEOUT_MS is not a number: http")
+}
+
+///|
+test "the shutdown timeout defaults to 30 seconds" {
+  clear_env()
+  assert_eq(Config::new().shutdown_timeout_ms, 30_000)
+  let c = Config::from_env(base=Config::new()) catch {
+    _ => fail("absent shutdown timeout was rejected")
+  }
+  assert_eq(c.shutdown_timeout_ms, 30_000)
+  assert_eq(Config::new().shutdown_timeout_ms(0).shutdown_timeout_ms, 0)
+}
+
+///|
 /// Unset every variable `Config::from_env` reads, so a test starts from a known
 /// environment regardless of what ran before it.
 fn clear_env() -> Unit {
@@ -46,6 +94,7 @@ fn clear_env() -> Unit {
   @env.unset_env_var("SHANHAI_BODY_TIMEOUT_MS")
   @env.unset_env_var("SHANHAI_IDLE_TIMEOUT_MS")
   @env.unset_env_var("SHANHAI_REUSE_PORT")
+  @env.unset_env_var("SHANHAI_SHUTDOWN_TIMEOUT_MS")
 }
 
 ///|
@@ -171,7 +220,7 @@ test "reuse_port accepts only 1 and true" {
 }
 
 ///|
-test "absent variables keep defaults for all seven" {
+test "absent variables keep defaults for all eight" {
   clear_env()
   let base = Config::new(host="10.0.0.1", port=1234)
     .max_connections(7)
@@ -179,6 +228,7 @@ test "absent variables keep defaults for all seven" {
     .body_timeout_ms(22)
     .idle_timeout_ms(33)
     .reuse_port(true)
+    .shutdown_timeout_ms(44)
   let c = Config::from_env(base~) catch {
     _ => fail("absent variables were rejected")
   }
@@ -189,6 +239,7 @@ test "absent variables keep defaults for all seven" {
   assert_eq(c.body_timeout_ms, 22)
   assert_eq(c.idle_timeout_ms, 33)
   assert_eq(c.reuse_port, true)
+  assert_eq(c.shutdown_timeout_ms, 44)
 }
 
 ///|
