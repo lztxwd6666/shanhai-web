@@ -5,6 +5,13 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — coverage baseline recorded the real number
+
+`scripts/ci/coverage-baseline.txt` listed `web 84.8`, but a clean checkout of
+`befe6c5` measures 81.9, so the coverage gate failed before any change was
+made. The baseline now records 81.9. Raising it back is a separate change that
+must add tests. No code change.
+
 ### Fixed — documentation corrected against the code
 
 No behavior change; the docs now say what the code does. Found by a
