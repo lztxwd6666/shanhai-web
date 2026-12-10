@@ -424,14 +424,9 @@ pub async fn run_tls(
       _ => ()
     }
   }
-  // Parity with the plaintext path: an invalid route pattern must surface
+  // Parity with the plaintext path: a bad route registration must surface
   // before the port opens, not as a silent 404 later.
-  app.check() catch {
-    _ =>
-      raise StartError(
-        "invalid route patterns: " + app.invalid_patterns().join(", "),
-      )
-  }
+  require_valid_routes(app)
   let addr = @socket.Addr::parse("\{config.host}:\{config.port}") catch {
     _ => raise StartError("bad listen address: \{config.host}:\{config.port}")
   }
@@ -484,20 +479,30 @@ pub(all) suberror StartError {
 }
 
 ///|
+/// Reject a route table that cannot be served, before the port opens.
+///
+/// `App::check` raises `HttpError::Internal` with the diagnostic: invalid
+/// patterns first, then unreachable registrations. Forward that text verbatim;
+/// rebuilding the message here would report a new failure reason as if it were
+/// an invalid pattern.
+fn require_valid_routes(app : @web.App) -> Unit raise StartError {
+  app.check() catch {
+    @web.HttpError::Internal(message) => raise StartError(message)
+    err => raise StartError(err.to_string())
+  }
+}
+
+///|
 /// Listen and serve plaintext, raising `StartError` for bind problems so a main
 /// function can report them rather than dying inside the runtime.
 pub async fn run_with(
   app : @web.App,
   config~ : Config,
 ) -> Unit raise StartError {
-  // A pattern registered with `try_route` may be invalid; surface it before the
-  // port opens rather than as a silent 404 later.
-  app.check() catch {
-    _ =>
-      raise StartError(
-        "invalid route patterns: " + app.invalid_patterns().join(", "),
-      )
-  }
+  // A pattern registered with `try_route` may be invalid, or a registration
+  // may never receive a request; surface either before the port opens rather
+  // than as a silent 404 later.
+  require_valid_routes(app)
   let addr = @socket.Addr::parse("\{config.host}:\{config.port}") catch {
     _ => raise StartError("bad listen address: \{config.host}:\{config.port}")
   }

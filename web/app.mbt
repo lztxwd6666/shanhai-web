@@ -287,8 +287,9 @@ pub fn App::invalid_patterns(self : App) -> Array[String] {
 }
 
 ///|
-/// Fail if any route pattern was invalid. The server calls this before it
-/// starts accepting, so a typo is a startup error rather than a silent 404.
+/// Fail if any route registration is invalid or provably unreachable. The
+/// server calls this before it starts accepting, so a routing mistake is a
+/// startup error rather than a silent 404.
 pub fn App::check(self : App) -> Unit raise {
   // Registration ends here for a server; rank once so the first request does
   // not pay for it and a check-only caller sees the final shape.
@@ -297,6 +298,10 @@ pub fn App::check(self : App) -> Unit raise {
     raise HttpError::Internal(
       "invalid route patterns: " + self.invalid.join(", "),
     )
+  }
+  match self.shadowed_message() {
+    Some(message) => raise HttpError::Internal(message)
+    None => ()
   }
 }
 

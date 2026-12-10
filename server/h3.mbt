@@ -27,12 +27,7 @@ pub async fn run_h3(
       "HTTP/3 requires libquiche (set SHANHAI_QUICHE_LIB or install it)",
     )
   }
-  app.check() catch {
-    _ =>
-      raise StartError(
-        "invalid route patterns: " + app.invalid_patterns().join(", "),
-      )
-  }
+  require_valid_routes(app)
   let qconfig = @quic.Config::new(
     cert_path~,
     key_path~,

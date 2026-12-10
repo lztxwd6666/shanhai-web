@@ -24,8 +24,10 @@ description: Shanhai route pattern syntax, matching precedence, and route-table 
 
 1. Static-only patterns are tried first, in registration order.
 2. Patterns with dynamic segments follow, ordered by the length of their leading
-   static prefix (longer first), then registration order.
-3. Catch-alls therefore lose to every other route on the same prefix.
+   static prefix (longer first); among ties, registration order decides.
+3. A catch-all registered before a same-prefix dynamic route makes that route
+   unreachable, which `App::check` rejects at startup; registered after one, it
+   serves only the paths the earlier route does not match.
 
 This matches actix-web's `ResourceDef` ordering closely enough that routes ported
 from actix keep their meaning.

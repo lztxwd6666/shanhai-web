@@ -157,9 +157,12 @@ import {
 | `/files/{path:*}` | everything after `/files/` | `path` |
 
 Precedence is actix-web's: **static patterns first**, then dynamic patterns by
-the length of their leading static prefix, then registration order. A catch-all
-therefore loses to everything else, and a static route is never shadowed by a
-wildcard registered earlier.
+the length of their leading static prefix; among dynamic patterns with the same
+leading static prefix, registration order decides. A catch-all registered before
+a same-prefix dynamic route makes that route unreachable (`App::check` rejects
+the registration at startup); registered after one, it serves only the paths the
+earlier route does not match. A static route is never shadowed by a wildcard,
+whichever of the two was registered first.
 
 ```moonbit
 let app = @web.App::new()
