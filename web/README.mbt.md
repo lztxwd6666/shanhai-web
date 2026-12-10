@@ -13,6 +13,9 @@ The framework layer. This is the package applications import.
   raise the right status (`400` malformed, `413` too large, `415` wrong type).
 - `App::routes` — registered method/pattern pairs for startup logs and schema
   generation.
+- `App::check` / `App::invalid_patterns` — the startup check that rejects an
+  unreachable or shadowed registration before the server binds, so a typo in a
+  route pattern fails at boot rather than at the first request.
 - `App::group` / `RouteGroup` — a path prefix, middleware, and guards shared by
   the routes registered through it.
 

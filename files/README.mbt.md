@@ -32,8 +32,9 @@ does not grow with the size of the file. The threshold defaults to one mebibyte.
 let config = { ..FilesConfig::new("/srv/www"), stream_threshold: 0L, }
 ```
 
-`stream_threshold` is the first size that streams: a body of exactly the
-threshold is still buffered. Zero streams every non-empty body.
+`stream_threshold` is the largest size that is still buffered: a body of
+exactly the threshold is buffered, and one byte more streams. Zero streams
+every non-empty body.
 
 The length of a streamed body travels in the response, not in a header, and the
 driver turns it into `Content-Length`. A `HEAD` of a large file therefore
