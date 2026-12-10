@@ -5,7 +5,7 @@
 [![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm--gc-lightgrey)](docs/COMPATIBILITY.md)
-[![tests](https://img.shields.io/badge/tests-787%20passing-brightgreen)](#测试与质量门禁)
+[![tests](https://img.shields.io/badge/tests-1160%20passing-brightgreen)](#测试与质量门禁)
 
 [English](README.md) · **简体中文** · [日本語](README.ja.md)
 
@@ -558,6 +558,7 @@ Python 的 `hyper-h2` 验证；HTTP/3 用 `aioquic` 验证，本地可用，CI �
 | `server/` | 异步 TCP/TLS 接受循环与 HTTP 驱动（1.x、2、3），含长连接、流水线与各项限制 | http、http2、quic、web、server/tls |
 | `server/tls` | 服务端 TLS：基于内存 BIO 的自包含 OpenSSL 绑定 | 标准库 + C 桩 |
 | `files/` | 静态文件服务：范围请求、ETag、条件请求、目录列表、穿越防护 | http、web、util |
+| `resource/` | 内嵌资源包：条目表、构建摘要，以及复用 `files` 语义的 handler | files、http、web、util |
 | `ws/` | WebSocket：分帧编解码、握手、消息重组、ping/pong、关闭、`permessage-deflate` | http、web、util |
 | `sse/` | Server-Sent Events 分帧与流式写入器 | http、web |
 | `middleware/` | 日志、CORS、gzip、会话、会话存储、安全响应头、CSRF、Bearer 认证 | http、web、util、cache |
@@ -600,7 +601,7 @@ Python 的 `hyper-h2` 验证；HTTP/3 用 `aioquic` 验证，本地可用，CI �
 ## 测试与质量门禁
 
 ```bash
-moon test   --target native            # 787 个测试
+moon test   --target native            # 1160 个测试
 moon test   --target native --release
 moon check  --target native --deny-warn
 moon check  --target wasm --deny-warn

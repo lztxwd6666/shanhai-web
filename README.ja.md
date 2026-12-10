@@ -5,7 +5,7 @@
 [![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm--gc-lightgrey)](docs/COMPATIBILITY.md)
-[![tests](https://img.shields.io/badge/tests-787%20passing-brightgreen)](#テストと品質ゲート)
+[![tests](https://img.shields.io/badge/tests-1160%20passing-brightgreen)](#テストと品質ゲート)
 
 [English](README.md) · [简体中文](README.zh.md) · **日本語**
 
@@ -514,6 +514,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | `server/` | 非同期 TCP/TLS 受け付けループと HTTP ドライバ（1.x、2、3）。キープアライブ、パイプライン、制限 | http、http2、quic、web、server/tls |
 | `server/tls` | サーバー側 TLS：メモリ BIO で駆動する自己完結の OpenSSL バインディング | 標準ライブラリ + C スタブ |
 | `files/` | 静的ファイル配信：レンジ、ETag、条件付きリクエスト、一覧、トラバーサル対策 | http、web、util |
+| `resource/` | 埋め込みリソースパック：エントリ表、ビルドダイジェスト、`files` の意味論を再利用するハンドラ | files、http、web、util |
 | `ws/` | WebSocket：フレームコーデック、ハンドシェイク、メッセージ組み立て、ping/pong、クローズ、`permessage-deflate` | http、web、util |
 | `sse/` | Server-Sent Events フレーミングとストリーミングライター | http、web |
 | `middleware/` | ログ、CORS、gzip、セッション、セッションストア、セキュリティヘッダ、CSRF、Bearer 認証 | http、web、util、cache |
@@ -555,7 +556,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 ## テストと品質ゲート
 
 ```bash
-moon test   --target native            # 787 テスト
+moon test   --target native            # 1160 テスト
 moon test   --target native --release
 moon check  --target native --deny-warn
 moon check  --target wasm --deny-warn
