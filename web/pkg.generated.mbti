@@ -155,6 +155,7 @@ pub fn Request::canonical_path_result(Self) -> CanonicalPath
 pub fn Request::extensions(Self) -> @util.Extensions
 pub fn Request::form(Self) -> @http.Form raise
 pub fn Request::header(Self, StringView) -> String?
+pub fn Request::host(Self) -> String?
 pub fn Request::inner(Self) -> @http.Request
 pub fn[T : @json.FromJson] Request::json(Self) -> T raise
 pub fn Request::multipart(Self, limits? : @http.MultipartLimits) -> Array[@http.Part] raise

@@ -5,6 +5,29 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Changed — `HostGuard` compares host identities
+
+- `HostGuard` used to compare the raw `Host` field, so it was case-sensitive
+  and matched `example.com:8443` only by truncating at the first colon: every
+  other spelling (`Example.COM:8443`, `example.com.`, `[::1]:8443`) failed to
+  match, and a request to a host with a port was matched by truncating
+  `host:port` blindly. The request host and the configured host are now both
+  reduced to a host identity (`http.normalize_host`), so the case, the port and
+  one trailing dot do not matter and an IPv6 literal keeps its brackets.
+- **Migration:** a route that relied on the old exact match — or on the old
+  truncation, which accepted `example.com:8443` for the guard `example.com`
+  and also accepted `example.com:evil` for it — now matches only the
+  identities. The `Host` field itself is unchanged, so `req.header("host")`
+  still returns what the peer sent.
+
+### Added — `web.Request::host`
+
+- `Request::host()` returns the host identity of a request: ASCII lower case,
+  without the port and without one trailing dot, with the brackets of an IPv6
+  literal kept. It is `None` when the request names no usable host. A handler
+  that serves several virtual hosts reads this instead of parsing the `Host`
+  field.
+
 ### Fixed — the authority of a request wins over its `Host` field
 
 - HTTP/2 and HTTP/3 kept the received `Host` field when it was present and
