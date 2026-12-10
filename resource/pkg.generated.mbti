@@ -1,0 +1,27 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/resource"
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct Entry {
+  path : String
+  content_type : String
+  content : Bytes
+  content_digest : String
+}
+pub fn Entry::new(String, String, Bytes) -> Self
+
+pub struct Pack {
+  // private fields
+}
+pub fn Pack::digest(Self) -> String
+pub fn Pack::get(Self, StringView) -> Entry?
+pub fn Pack::items(Self) -> Array[Entry]
+pub fn Pack::new(Array[Entry]) -> Self
+
+// Type aliases
+
+// Traits
