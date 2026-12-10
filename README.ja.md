@@ -486,6 +486,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | `sse/` | Server-Sent Events フレーミングとストリーミングライター | http、web |
 | `middleware/` | ログ、CORS、gzip、セッション、セッションストア、セキュリティヘッダ、CSRF、Bearer 認証 | http、web、util、cache |
 | `observe/` | Prometheus テキスト、OTLP エクスポート、メトリクスミドルウェアを備えたメトリクスレジストリ | web |
+| `i18n/` | `Accept-Language` ネゴシエーション、フォールバック付きメッセージカタログ、リクエストスコープのロケールレイヤー | http、web、util |
 | `db/` | SQL：`dlopen` SQLite ドライバ、移植可能な `Value`、トランザクション、プール、型付き行、マイグレーション | 標準ライブラリ + C スタブ |
 | `db/postgres/` | PostgreSQL ワイヤープロトコル：MD5 と SCRAM-SHA-256 認証、シンプルクエリと拡張クエリ、SQLSTATE エラー | 標準ライブラリ |
 | `db/mysql/` | `dlopen` した `libmariadb` 経由の MySQL/MariaDB。テキストプロトコル、値は常にエスケープ | 標準ライブラリ + C スタブ |

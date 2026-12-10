@@ -284,6 +284,38 @@ let layer = @web.Layer::new("request-id", (req, next) => {
 })
 ```
 
+### Localization
+
+`i18n` negotiates `Accept-Language` against a catalog, keeps the chosen locale
+in the request, and labels the response so a shared cache does not mix
+languages.
+
+```moonbit
+let catalog = @i18n.Catalog::new(
+  default="en",
+  locales=[
+    ("en", [("hello", "Hello")]),
+    ("zh", [("hello", "你好")]),
+  ],
+) catch {
+  _ => return
+}
+let app = app.wrap(@i18n.layer(catalog))
+app.get("/hello", req => {
+  let locale = catalog.locale_of(req)
+  @web.Response::text(catalog.message(locale, "hello").unwrap_or("Hello"))
+})
+```
+
+The layer adds `Vary: Accept-Language` and `Content-Language` to every answer
+it handles, including raised errors and router-synthesized 404/405/400. An
+explicit locale set by an outer session or preference layer via
+`@i18n.set_locale` wins over the header. Negotiation never answers 406: an
+empty, malformed, or entirely refused header yields the default locale, and
+`Catalog::message` returns `None` (not the key) when no table defines it.
+Plural forms are key choices (`item_one` / `item_other`); there is no CLDR
+formatting or interpolation engine.
+
 ### Static files
 
 ```moonbit
@@ -549,6 +581,7 @@ serving path.
 | `sse/` | Server-Sent Events framing and a streaming writer | http, web |
 | `middleware/` | logging, CORS, gzip, sessions, session store, security headers, CSRF, bearer auth | http, web, util, cache |
 | `observe/` | metrics registry with Prometheus text, OTLP export, and a metrics middleware | web |
+| `i18n/` | `Accept-Language` negotiation, a message catalog with fallback, and a request-scoped locale layer | http, web, util |
 | `db/` | SQL: `dlopen` SQLite driver, portable `Value`, ordered `Row`, bounded pool, safe query builder, typed `Table` CRUD, checksummed migrations | stdlib + C stub |
 | `db/postgres/` | PostgreSQL protocol v3: SCRAM-SHA-256, extended query with `$n` parameters, typed named rows, transactions/savepoints, bounded async pool, TLS, SQLSTATE errors | stdlib |
 | `db/mysql/` | MySQL/MariaDB over `dlopen`'d `libmariadb`; text protocol, NULL distinct from `''`, connect/read/write timeouts | stdlib + C stub |

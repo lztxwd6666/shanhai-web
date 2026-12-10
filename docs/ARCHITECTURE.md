@@ -31,6 +31,7 @@ server ──> web ──> http ──> util
   ├──> ws    ──> http, web, util, util/deflate
   ├──> sse   ──> http, web
   ├──> middleware ──> http, web, util, cache
+  ├──> i18n     ──> http, web, util
   └──> observe ──> web, util
 ```
 

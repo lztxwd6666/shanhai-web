@@ -348,3 +348,18 @@ pub async fn scripted_transport() -> Unit {
   println(written.length())
   println(scripted.is_closed())
 }
+
+///|
+/// README: language negotiation and a message catalog.
+pub fn i18n_usage() -> @web.App raise {
+  let catalog = @i18n.Catalog::new(default="en", locales=[
+    ("en", [("hello", "Hello")]),
+    ("zh", [("hello", "你好")]),
+  ])
+  let app = @web.App::new()
+  let app = app.get("/hello", req => {
+    let locale = catalog.locale_of(req)
+    @web.Response::text(catalog.message(locale, "hello").unwrap_or("Hello"))
+  })
+  app.wrap(@i18n.layer(catalog))
+}

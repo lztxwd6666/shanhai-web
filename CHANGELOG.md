@@ -5,6 +5,36 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — `i18n`: language negotiation and message catalogs
+
+`i18n/` adds request-scoped localization. `Catalog::new(default~, locales~)`
+validates every tag and message table at startup and raises `I18nError`
+(`InvalidLanguageTag`, `MissingDefault`, `DuplicateMessage`).
+`Catalog::negotiate` orders `Accept-Language` by RFC 9110 weight, supports
+`q=0` refusal and the `*` wildcard, and never answers 406: an empty, malformed,
+or fully refused header yields the default locale. `Catalog::message` looks a
+key up along the locale's truncation chain, then the default's, and returns
+`None` for a missing key rather than the key itself.
+
+`i18n.layer(catalog)` stores the negotiated locale in the request extensions
+(`LOCALE_KEY`), appends `Vary: Accept-Language`, and appends
+`Content-Language` for body-carrying responses. An outer layer or handler that
+calls `set_locale` keeps precedence, and a locale chosen inside the handler is
+what labels the response. `Catalog::locale_of` merges every
+`Accept-Language` field instead of reading only the first.
+
+`Catalog::message` is key-only by contract (X10): it takes `(locale, key)` and
+returns the complete string. There is no `args` parameter, no interpolation,
+and no `Map[String, Json]`; machine parameters stay in the validation 422
+envelope. An application that needs server-side interpolation supplies its own
+`(code, args, locale) -> String` translator.
+
+The package carries no CLDR plural, date, or number rules — a plural is a key
+choice (`item_one` / `item_other`). It has no file loader or embedded
+resources: `Catalog::new` takes in-memory entries. Locale state lives only in
+the request, never in a process-level global. `i18n` compiles on native and
+wasm.
+
 ### Added — the scripted transport is public
 
 `server.ScriptedTransport` is now a public production type, not a private

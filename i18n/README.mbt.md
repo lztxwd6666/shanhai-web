@@ -9,10 +9,43 @@ another. This package owns that negotiation, the message lookup behind it, and
 the response headers — without a process-level current locale.
 
 ```moonbit nocheck
-///|
-let tag = @i18n.LanguageTag::parse(" ZH-Hant-TW ")
-// Some(tag); tag.text() == "zh-hant-tw"
+let catalog = @i18n.Catalog::new(
+  default="en",
+  locales=[
+    ("en", [("hello", "Hello")]),
+    ("zh", [("hello", "你好")]),
+  ],
+)
+let app = app.wrap(@i18n.layer(catalog))
+app.get("/hello", req => {
+  let locale = catalog.locale_of(req)
+  @web.Response::text(catalog.message(locale, "hello").unwrap_or("Hello"))
+})
 ```
+
+## Public surface
+
+- `LanguageTag` — a validated, normalized tag. `LanguageTag::parse` returns
+  `None` on malformed input; `LanguageTag::text` returns the normalized text.
+- `I18nError` — catalog construction failures: `InvalidLanguageTag(String)`,
+  `MissingDefault(String)`, `DuplicateMessage(locale~, key~)`.
+- `Catalog` — an immutable catalog. `Catalog::new(default~, locales~)`
+  validates tags, appends repeated blocks for one locale, rejects duplicate
+  keys, and requires the default to be among the locales.
+  `Catalog::default_locale`, `Catalog::locales` (construction order, a copy),
+  `Catalog::negotiate`, and `Catalog::message` read it.
+- `Catalog::locale_of(req)` — the request's locale: the explicit extension
+  value when it parses, otherwise negotiation over every `Accept-Language`
+  field.
+- `set_locale(req, locale)` — record an explicit locale; an outer session or
+  preference layer calls this before the negotiation layer, which never
+  overwrites it.
+- `LOCALE_KEY` — the extension key (`"i18n.locale"`) for middleware that only
+  has a `Request`.
+- `layer(catalog)` — the middleware. It fills an absent extension, appends
+  `Vary: Accept-Language` unless present, and appends `Content-Language`
+  unless the handler set it or the status is bodyless. Error responses and
+  router-synthesized 404/405/400 go through the same path.
 
 ## Language tags
 
@@ -27,6 +60,20 @@ bad tag usually comes from a client, and callers decide whether that is fatal.
 For a tag that never reached a request (configuration, a CLI), `None` is a
 startup error the application reports.
 
+## Negotiation contract
+
+- Ranges are ordered by RFC 9110 weight; equal weights keep field order.
+  `q=0` refuses its tag and everything more specific, one-way: `en;q=0`
+  refuses `en-GB`, but `en-GB;q=0` does not refuse `en`.
+- A concrete range takes an exact catalog tag, then the longest catalog tag it
+  extends (`en-GB` falls back to `en`), then the first catalog tag that extends
+  it (`en` selects `en-GB`).
+- `*` picks among tags no positive concrete range claimed, preferring the
+  default. `*;q=0` refuses nothing; it only means "no positive choice".
+- The result is always one of `locales()`, so negotiation never answers 406.
+- `Catalog::message` truncates the locale to its base language, then does the
+  same for the default; a missing key returns `None`, never the key.
+
 ## Limits
 
 - No CLDR plural rules, number/date formatting, or time zones. A plural is a
@@ -35,3 +82,7 @@ startup error the application reports.
   in-memory entries; loading them is the application's job.
 - No process-level or thread-level current locale. Cooperative async interleaves
   requests on one thread, so language state lives in the request's extensions.
+- Protocol-level rejections the server writes before entering the app (for
+  example a malformed request line) carry no `Vary` or `Content-Language`.
+  Neither do the framework's own 413/500 bodies: install the layer and set
+  `Content-Language` in the handler if a body must be translated.

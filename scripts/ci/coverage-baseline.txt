@@ -16,6 +16,7 @@ examples/websocket 0.0
 files 74.9
 http 85.2
 http2 67.2
+i18n 95.9
 integrations 81.2
 middleware 81.1
 observe 81.9
