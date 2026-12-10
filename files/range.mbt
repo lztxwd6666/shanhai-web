@@ -30,7 +30,8 @@ pub(all) enum Spec {
 /// request may list at most `max_ranges` ranges (otherwise `0-` repeated N times
 /// is N full-file reads), and the resolved ranges together may not cover more
 /// than `max_overhead` times the file. Either excess yields `None`, which the
-/// caller answers with the full `200` — the spec's allowed fallback.
+/// `files` and `resource` handlers answer with `416` rather than reading the
+/// file.
 pub fn parse(
   value : StringView,
   length : Int64,

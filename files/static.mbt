@@ -23,7 +23,8 @@ pub(all) struct FilesConfig {
   /// A body longer than this is streamed: the file is read in chunks and
   /// written to the peer as it arrives, so the memory one request holds does
   /// not grow with the size of the file. A body of exactly this size is still
-  /// buffered, so the threshold is the first size that streams.
+  /// buffered: the threshold is the largest body that is buffered, and one
+  /// byte more is the first that streams.
   ///
   /// Zero streams every non-empty body. Raising it keeps small files in
   /// memory, which is what a compressible text resource wants: a streamed
