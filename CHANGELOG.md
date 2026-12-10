@@ -5,6 +5,25 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — a 5xx access-log line carries the error detail
+
+The access log now says why a request failed. When a handler raises an error
+that becomes a 5xx response, `web` records the log-only detail in the request
+extensions, under the new `@web.ERROR_DETAIL_KEY`; `middleware`'s logger reads
+it back and appends `error=<detail>` to a text line or `"error":"<detail>"` to
+a JSON line. The detail is escaped, so it cannot break the line, and it never
+enters the response body or a response header. This makes the long-standing
+README claim that the detail of a 500 is logged true. `log_detail` and the
+`logger_with_emit` sink are private; the middleware's public surface is
+unchanged.
+
+### Fixed — `LoggerConfig::include_request_id` now does something
+
+The flag was declared and never read. It now decides whether the logger reads
+`request-id` from the request extensions at all, and an empty id counts as
+absent, so a user layer that writes `""` on entropy failure no longer produces
+`id=` with nothing after it.
+
 ### Added — the scripted transport is public
 
 `server.ScriptedTransport` is now a public production type, not a private
