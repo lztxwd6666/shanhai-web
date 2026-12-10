@@ -47,6 +47,12 @@ that let one resource be reached by two spellings.
 - **`405 Allow`** lists `HEAD` (when `GET` is present) and `OPTIONS`.
 - **An explicit `OPTIONS` route** keeps its status, headers, and body; the
   framework no longer rewrites it to `204`.
+- **Out-of-range `SHANHAI_*` values are startup errors.** `Config::from_env`
+  rejects `SHANHAI_PORT` outside `1..65535`, and `SHANHAI_MAX_CONNECTIONS` or
+  any of the three timeouts below `1`, with a `StartError` naming the variable
+  and the constraint, before any listener is bound. Previously a zero timeout
+  expired every request immediately and a non-positive connection cap aborted
+  the process.
 - **Session cookies** carry `iat`/`exp` inside an HMAC-SHA256 signature; the
   previous format is rejected, so existing sessions re-authenticate.
 - **Compression** leaves `206`, `no-transform`, and already-encoded bodies alone

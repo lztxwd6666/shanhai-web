@@ -2,8 +2,8 @@
 /// Configuration from the environment.
 ///
 /// A packaged service is configured by its environment, not by editing source.
-/// The variables are the four that actually change between deployments; the
-/// limits and timeouts keep their code defaults unless overridden.
+/// Only the variables below actually change between deployments; the limits
+/// and timeouts keep their code defaults unless overridden.
 ///
 /// | Variable | Meaning |
 /// |---|---|
@@ -21,23 +21,24 @@ pub fn Config::from_env(base~ : Config) -> Config raise StartError {
     _ => ()
   }
   match @env.get_env_var("SHANHAI_PORT") {
-    Some(v) =>
-      config = {
-        ..config,
-        port: @string.parse_int(v) catch {
-          _ => raise StartError("SHANHAI_PORT is not a number: " + v)
-        },
+    Some(v) => {
+      let port = @string.parse_int(v) catch {
+        _ => raise StartError("SHANHAI_PORT is not a number: " + v)
       }
+      config = { ..config, port: require_port(port), }
+    }
     None => ()
   }
   match @env.get_env_var("SHANHAI_MAX_CONNECTIONS") {
-    Some(v) =>
+    Some(v) => {
+      let n = @string.parse_int(v) catch {
+        _ => raise StartError("SHANHAI_MAX_CONNECTIONS is not a number: " + v)
+      }
       config = {
         ..config,
-        max_connections: @string.parse_int(v) catch {
-          _ => raise StartError("SHANHAI_MAX_CONNECTIONS is not a number: " + v)
-        },
+        max_connections: require_positive("SHANHAI_MAX_CONNECTIONS", n),
       }
+    }
     None => ()
   }
   config = with_env_ms(config, "SHANHAI_HEAD_TIMEOUT_MS", fn(c, ms) {
@@ -63,13 +64,39 @@ fn with_env_ms(
   apply : (Config, Int32) -> Config,
 ) -> Config raise StartError {
   match @env.get_env_var(key) {
-    Some(v) =>
-      apply(
-        config,
-        @string.parse_int(v) catch {
-          _ => raise StartError(key + " is not a number: " + v)
-        },
-      )
+    Some(v) => {
+      let ms = @string.parse_int(v) catch {
+        _ => raise StartError(key + " is not a number: " + v)
+      }
+      apply(config, require_positive(key, ms))
+    }
     None => config
   }
+}
+
+///|
+/// The smallest TCP port a listener can bind.
+const MIN_PORT : Int32 = 1
+
+///|
+/// The largest TCP port a listener can bind.
+const MAX_PORT : Int32 = 65535
+
+///|
+/// Reject a port outside `1..=65535` before it reaches the socket layer.
+fn require_port(value : Int32) -> Int32 raise StartError {
+  if value < MIN_PORT || value > MAX_PORT {
+    raise StartError("SHANHAI_PORT must be between 1 and 65535")
+  }
+  value
+}
+
+///|
+/// Reject a zero or negative count or deadline; @async aborts on a semaphore of
+/// size zero and expires a timer immediately on a non-positive duration.
+fn require_positive(name : String, value : Int32) -> Int32 raise StartError {
+  if value < 1 {
+    raise StartError(name + " must be positive")
+  }
+  value
 }

@@ -16,6 +16,16 @@ response bytes with no socket. The fields stay private, and the fake now
 compiles in the same package as `Transport`, so a trait change can no longer
 leave copies silently behind.
 
+### Fixed — `SHANHAI_*` ranges are validated at startup
+
+`Config::from_env` now rejects out-of-range values before any listener is
+created: `SHANHAI_PORT` must be in `1..65535`, and
+`SHANHAI_MAX_CONNECTIONS` and the three timeout variables must be `>= 1`. The
+error is a `StartError` naming the variable and the constraint. A zero or
+negative value used to abort the process in the semaphore or expire every
+request immediately. Parsing rules, the `SHANHAI_REUSE_PORT` semantics, and the
+malformed-value messages are unchanged.
+
 ### Fixed — coverage baseline recorded the real number
 
 `scripts/ci/coverage-baseline.txt` listed `web 84.8`, but a clean checkout of
