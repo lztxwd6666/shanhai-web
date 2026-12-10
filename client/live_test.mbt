@@ -71,14 +71,6 @@ fn app_for(port : Int32) -> @web.App {
   }) catch {
     _ => app
   }
-  let app = app.post("/echo", req => @web.Response::bytes(req.body())) catch {
-    _ => app
-  }
-  let app = app.get("/echo-cookie", req => {
-    @web.Response::text(req.header("cookie").unwrap_or("none"))
-  }) catch {
-    _ => app
-  }
   let app = app.get("/nested/up", _ => @web.Response::redirect("../hello")) catch {
     _ => app
   }

@@ -5,6 +5,27 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Changed — unreachable route registrations fail at startup
+
+`App::check()` now rejects a registration that an earlier registration without
+guards provably covers. Every server entry point calls `check()` before binding
+a port, so an app with such a registration no longer starts. The message names
+the shadowed pattern and the earlier one:
+
+    unreachable route registrations: GET /f/{x} is unreachable: /f/{p:*} (registered earlier, no guards) matches every request it would
+
+The analysis is deliberately conservative. For static routes it requires the
+same verb and canonical path. For dynamic routes it requires the same verb, the
+same leading static prefix, and either a catch-all in the earlier pattern or
+the same segment kinds. A guard on the earlier route makes it ineligible as a
+shadower, so guarded-to-public fallbacks keep working; a guarded route can still
+be reported when an earlier unguarded one covers it.
+
+Fix an app that trips this by deleting the later registration, registering the
+more specific route first, or adding a guard to the earlier one. The client
+integration fixture registered `GET /echo-cookie` and `POST /echo` twice; the
+duplicates are removed.
+
 ### Fixed — coverage baseline recorded the real number
 
 `scripts/ci/coverage-baseline.txt` listed `web 84.8`, but a clean checkout of
