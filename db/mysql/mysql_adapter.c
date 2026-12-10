@@ -66,9 +66,25 @@ static void set_error(const char *fallback) {
 
 int sh_mysql_load(void) {
   if (load_state >= 0) return load_state;
-  lib = dlopen("libmariadb.so.3", RTLD_LAZY | RTLD_GLOBAL);
-  if (!lib) lib = dlopen("libmysqlclient.so.21", RTLD_LAZY | RTLD_GLOBAL);
-  if (!lib) lib = dlopen("libmysqlclient.so", RTLD_LAZY | RTLD_GLOBAL);
+  /* Linux candidates first, unchanged; then macOS. Homebrew's
+     mariadb-connector-c is keg-only, hence the /opt/homebrew/opt and
+     /usr/local/opt paths; the plain prefix paths cover a linked `mariadb`
+     install. */
+  static const char *const candidates[] = {
+    "libmariadb.so.3",
+    "libmysqlclient.so.21",
+    "libmysqlclient.so",
+    "libmariadb.dylib",
+    "libmysqlclient.dylib",
+    "/opt/homebrew/opt/mariadb-connector-c/lib/libmariadb.dylib",
+    "/usr/local/opt/mariadb-connector-c/lib/libmariadb.dylib",
+    "/opt/homebrew/lib/libmariadb.dylib",
+    "/usr/local/lib/libmariadb.dylib",
+  };
+  for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
+    lib = dlopen(candidates[i], RTLD_LAZY | RTLD_GLOBAL);
+    if (lib) break;
+  }
   if (!lib) { load_state = 1; return 1; }
   LOAD(mysql_init, "mysql_init");
   LOAD(mysql_real_connect, "mysql_real_connect");

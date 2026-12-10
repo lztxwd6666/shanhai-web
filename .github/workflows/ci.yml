@@ -26,6 +26,22 @@ jobs:
       - name: Registry index
         run: moon update
 
+      - name: Native libraries (macOS)
+        # The SQLite, MySQL, and TLS adapters resolve their C library at first
+        # use with dlopen(). macOS ships SQLite and LibreSSL, but no OpenSSL 3
+        # and no MariaDB client. Both Homebrew formulae are keg-only, so their
+        # lib directories go on the dynamic loader path for the test binaries;
+        # the adapters also try the absolute keg paths directly. LibreSSL is
+        # not usable here: its symbol set is not OpenSSL 3's.
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          brew install mariadb-connector-c openssl@3
+          {
+            echo "DYLD_LIBRARY_PATH=$(brew --prefix openssl@3)/lib:$(brew --prefix mariadb-connector-c)/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+          } >> "$GITHUB_ENV"
+
       - name: Typecheck (deny warnings)
         run: moon check --target native --deny-warn
 
