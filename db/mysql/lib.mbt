@@ -22,6 +22,19 @@ pub fn last_error() -> String {
 }
 
 ///|
+/// How the C binding loaded libmariadb:
+/// - `0`: loaded, and every required symbol resolved;
+/// - `1`: no candidate library exists on this host;
+/// - `2`: a library was found but a required symbol is missing.
+///
+/// Tests use `1` to skip when the library is simply not installed, while a
+/// host whose library is present but unusable (status `2`) still fails: that
+/// is an ABI problem, not an absent dependency.
+pub fn load_status() -> Int32 {
+  sh_mysql_load()
+}
+
+///|
 /// MySQL errors.
 #derive(Debug)
 pub(all) suberror MysqlError {
@@ -39,10 +52,20 @@ pub(all) suberror MysqlError {
 extern "C" fn sh_mysql_available() -> Int32 = "sh_mysql_available"
 
 ///|
+extern "C" fn sh_mysql_load() -> Int32 = "sh_mysql_load"
+
+///|
 #borrow(buf)
 extern "C" fn sh_mysql_last_error(buf : Bytes, len : Int32) -> Int32 = "sh_mysql_last_error"
 
 ///|
+/// The driver needs libmariadb on the host. Linux CI installs it, while the
+/// macOS runner has no MariaDB client at all, so the test skips there. A
+/// library that is found but missing a required symbol (load status 2) is a
+/// real ABI defect and still fails.
 test "mariadb loadable" {
+  if load_status() == 1 {
+    return
+  }
   assert_true(available(), msg="libmariadb not loadable: \{last_error()}")
 }

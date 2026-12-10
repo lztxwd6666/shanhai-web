@@ -28,6 +28,19 @@ pub fn last_error() -> String {
 }
 
 ///|
+/// How the C binding loaded OpenSSL:
+/// - `0`: loaded, and every required symbol resolved;
+/// - `1`: no candidate library exists on this host;
+/// - `2`: a library was found but a required symbol is missing.
+///
+/// Tests use `1` to skip when the library is simply not installed, while a
+/// host whose library is present but unusable (status `2`) still fails: that
+/// is an ABI problem, not an absent dependency.
+pub fn load_status() -> Int32 {
+  shanhai_tls_load()
+}
+
+///|
 /// TLS errors.
 #derive(Debug)
 pub(all) suberror TlsError {
@@ -302,6 +315,9 @@ pub fn Conn::close(self : Conn) -> Unit {
 extern "C" fn shanhai_tls_available() -> Int32 = "shanhai_tls_available"
 
 ///|
+extern "C" fn shanhai_tls_load() -> Int32 = "shanhai_tls_load"
+
+///|
 #borrow(buf)
 extern "C" fn shanhai_tls_last_error(buf : Bytes, len : Int32) -> Int32 = "shanhai_tls_last_error"
 
@@ -399,6 +415,15 @@ extern "C" fn shanhai_tls_alpn_selected(
 ) -> Int32 = "shanhai_tls_alpn_selected"
 
 ///|
+/// The test's premise is that the host has a loadable OpenSSL: Linux CI has
+/// OpenSSL 3, and the assertions below run there. The macOS runner ships only
+/// LibreSSL, not OpenSSL 3, and has no Homebrew keg unless the CI install step
+/// succeeds; a host where no candidate library loads skips here. A library
+/// that is found but missing a required symbol (load status 2) is a real ABI
+/// defect and still fails.
 test "openssl loadable" {
+  if load_status() == 1 {
+    return
+  }
   assert_true(available(), msg="OpenSSL not loadable on this host")
 }

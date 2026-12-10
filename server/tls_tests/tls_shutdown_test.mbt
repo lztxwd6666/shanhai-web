@@ -1,6 +1,9 @@
 ///|
 /// Cancelling `run_tls` must close its listener promptly, not after the last
 /// accepted connection ends.
+///
+/// The test needs OpenSSL 3 on the host; `openssl_missing` (tls_test.mbt)
+/// explains when it skips instead of failing.
 
 ///|
 /// The numeric port of a socket address.
@@ -25,6 +28,9 @@ async fn tls_connect_ok(addr : @socket.Addr) -> Bool {
 
 ///|
 async test "cancelling run_tls releases the listener" {
+  if openssl_missing() {
+    return
+  }
   // Reserve a port, then hand it to run_tls: a fixed port is needed to prove
   // that the same address can be bound again after cancellation.
   let probe_addr = @socket.Addr::parse("127.0.0.1:0") catch {
