@@ -126,6 +126,44 @@ let sql = Insert::new("audit")
 `default_values` cannot be combined with `set` or `row`; mixing them is a
 `DbError::Invalid`.
 
+### Guarded writes
+
+`update_where` and `delete_where` write through a predicate and report how
+many rows changed:
+
+```moonbit nocheck
+///|
+let changed = users.update_where(
+  conn,
+  [("name", Text("ada")), ("version", Integer(2L))],
+  [Eq("id", Integer(1L)), Eq("version", Integer(1L))],
+)
+// 1 on the first write, 0 once someone else has moved the version on
+```
+
+The affected-row count is what an optimistic lock asks. Both methods refuse an
+empty predicate list, because an unguarded write rewrites the whole table.
+`update` and `delete` remain as shorthands for a single primary-key
+predicate.
+
+`insert_get` returns the inserted row itself, so a server-generated key and
+every DEFAULT column come back without a second query:
+
+```moonbit nocheck
+///|
+let user = users.insert_get(conn, [("name", Text("ada"))]) // User
+```
+
+`insert_get` needs SQLite 3.35 or newer (2021), the version that added
+`RETURNING`. `libsqlite3` is loaded at run time, so an older host reports the
+error when the statement runs rather than at build time; the `insert` path
+does not use `RETURNING` and keeps working.
+
+`Table::new` now refuses a qualified column name such as `users.id`: the
+decoder reads a column by its bare name, so a qualified one could be written
+but never read back. The table name may still be schema-qualified
+(`public.users`).
+
 ## PostgreSQL
 
 `db/postgres` implements protocol v3 in MoonBit over the async socket; no

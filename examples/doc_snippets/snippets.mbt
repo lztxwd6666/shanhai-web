@@ -238,6 +238,31 @@ pub fn insert_returning() -> Unit raise {
 }
 
 ///|
+/// README: a guarded write that reports how many rows changed.
+pub fn guarded_write() -> Unit raise {
+  let conn = @db.Conn::memory()
+  defer conn.close()
+  conn.exec(
+    "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, version INTEGER)",
+  )
+  let users = @db.Table::new(
+    name="users",
+    id_column="id",
+    columns=["id", "name", "version"],
+    decode=fn(_row : @db.Row) -> @db.Value? { None },
+  )
+  let changed = users.update_where(
+    conn,
+    [("name", @db.Text("ada")), ("version", @db.Integer(2L))],
+    [
+      @db.Predicate::Eq("id", @db.Integer(1L)),
+      @db.Predicate::Eq("version", @db.Integer(1L)),
+    ],
+  )
+  ignore(changed)
+}
+
+///|
 /// README: streaming response.
 pub fn streaming() -> @web.Response {
   @web.Response::stream(async fn(sink) {

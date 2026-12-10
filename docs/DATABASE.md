@@ -30,6 +30,14 @@ caller-supplied text that reaches SQL is an identifier, validated as
 express. The read side keeps its ten `Select::where_*` builders; a predicate
 only reaches `Update::where_pred` and `Delete::where_pred`.
 
+**The typed tables guard their writes.** `Table::update_where` and
+`Table::delete_where` refuse an empty predicate list, and they report the
+number of affected rows, which is the answer an optimistic lock asks. The
+bare builders stay unguarded on purpose: `Update::to_sql` and
+`Delete::to_sql` with no condition render a whole-table write, and that is a
+dangerous way to use them. A batch job that means to touch every row should
+say so through the table layer, which will not let it happen by accident.
+
 **One portable value model.** `db.Value` is `Null`, `Integer(Int64)`,
 `Real(Double)`, `Text`, or `Blob`. SQLite and PostgreSQL map their common types
 onto it; MySQL returns text and leaves the final conversion to the typed
@@ -118,6 +126,9 @@ deploys.
 - Live tests: PostgreSQL 16 and MariaDB when reachable, overridable with
   `SHANHAI_PG_*` and `SHANHAI_MYSQL_*`. A missing server skips loudly (the test
   count does not lie); a protocol failure fails the run.
+- SQLite: `RETURNING` needs 3.35 or newer (2021). `libsqlite3` is loaded at
+  run time, so an older host fails when the statement runs, not at build
+  time. The tests read `sqlite_version()` and skip with a printed reason.
 - CI runs the `db` job with PostgreSQL and MariaDB service containers so the
   live paths execute on every push.
 - Coverage target: 80% per package; `moon check --deny-warn` is a merge gate.

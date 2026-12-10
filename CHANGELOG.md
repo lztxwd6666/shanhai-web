@@ -5,6 +5,32 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — guarded writes on the SQLite typed table
+
+`Table::update_where` and `Table::delete_where` write through a `Predicate`
+and report how many rows changed. The affected-row count is the answer an
+optimistic lock asks: zero means another writer got there first, so a
+read-modify-write can notice that it lost the race instead of overwriting the
+other writer. Both refuse an empty predicate list, because an unguarded write
+rewrites the whole table. `Table::update` and `Table::delete` stay as
+shorthands for a single primary-key predicate, with the same behaviour as
+before.
+
+`Table::insert_get` returns the row the server made, through `RETURNING`, so
+a server-generated key and every DEFAULT column come back without a second
+query. Pass no values for a table whose columns are all generated. It needs
+SQLite 3.35 or newer (2021); `libsqlite3` is loaded at run time, so an older
+host reports the error when the statement runs. The `insert` path does not use
+`RETURNING` and is unaffected.
+
+### Changed — a typed table refuses a qualified column name
+
+`Table::new` now rejects a column name such as `users.id`. The decoder reads a
+column by its bare name and `RETURNING` names a bare column, so a qualified
+name could be written but never read back. The table name may still be
+schema-qualified (`public.users`). A caller that relied on the old, looser
+check has to pass bare column names.
+
 ### Added — multi-column RETURNING and DEFAULT VALUES on INSERT
 
 `Insert::returning_columns` returns several columns from the inserted row, so

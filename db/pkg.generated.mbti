@@ -244,11 +244,14 @@ pub struct Table[T] {
 }
 pub fn[T] Table::count(Self[T], Conn) -> Int64 raise DbError
 pub fn[T] Table::delete(Self[T], Conn, Value) -> Int64 raise DbError
+pub fn[T] Table::delete_where(Self[T], Conn, Array[Predicate]) -> Int64 raise DbError
 pub fn[T] Table::find(Self[T], Conn, Value) -> T? raise DbError
 pub fn[T] Table::insert(Self[T], Conn, Array[(String, Value)]) -> Int64 raise DbError
+pub fn[T] Table::insert_get(Self[T], Conn, Array[(String, Value)]) -> T raise DbError
 pub fn[T] Table::list(Self[T], Conn, limit? : Int32, offset? : Int32) -> Array[T] raise DbError
 pub fn[T] Table::new(name~ : String, id_column~ : String, columns~ : Array[String], decode~ : (Row) -> T?) -> Self[T] raise DbError
 pub fn[T] Table::update(Self[T], Conn, Value, Array[(String, Value)]) -> Int64 raise DbError
+pub fn[T] Table::update_where(Self[T], Conn, Array[(String, Value)], Array[Predicate]) -> Int64 raise DbError
 
 pub struct Update {
   table : String
