@@ -48,10 +48,10 @@ is served by TCP, TLS, or a test harness.
 ## The request lifecycle
 
 ```
-1. accept          server/run.mbt         TcpServer::run_forever
+1. accept          server/accept.mbt      serve_connections (closes the listener before draining)
 2. buffer          server/conn.mbt        Connection::fill
 3. parse head      http/parse.mbt         parse_head -> Request
-4. read body       server/conn.mbt        framing_of + read_body/read_chunked
+4. read body       http/body.mbt + server/conn.mbt  framing_of + read_body/read_chunked
 5. resolve         web/app.mbt            App::resolve -> Resolved
 6. middleware      web/app.mbt            run_layer (outside-in)
 7. handler         user code              async (Request) -> Response
@@ -99,7 +99,7 @@ response at the framework's single conversion point.
 ### Tracing covers dispatch, not accept
 
 `observe.tracing` is an ordinary `Layer`, so a server span covers the middleware
-chain and the handler **dispatch 之后** (after dispatch). The phases before
+chain and the handler **after dispatch**. The phases before
 dispatch — head parsing, routing and guards, body reading, and the
 400/408/413/417/431 early exits — are **pre-dispatch** and produce no span;
 covering them would require the server drivers to pass an arrival time into
@@ -107,7 +107,7 @@ covering them would require the server drivers to pass an arrival time into
 
 Trace context travels in `Request.extensions`, the only request-scoped channel
 the framework has. `Trace::of_request` reads `extensions["traceparent"]` only,
-so the tracing layer must be **logger 外层** (outside the access logger): a
+so the tracing layer must be **outside the access logger**: a
 logger wrapped outside tracing returns `None` instead of silently reporting the
 upstream parent span id. The layer never writes `extensions["request-id"]`;
 that key belongs to logging.

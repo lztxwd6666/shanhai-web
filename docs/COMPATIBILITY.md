@@ -31,6 +31,7 @@ build on.
 | `files`, `ws`, `sse`, `middleware`, `observe` | medium | Feature-complete for Phase 1; extension points will be added. |
 | `db` | medium | SQLite (`dlopen`), PostgreSQL (wire protocol v3), and MySQL/MariaDB (`dlopen`'d `libmariadb`); the `Value` model is stable. |
 | `db/postgres`, `db/mysql`, `redis`, `cache`, `storage`, `template`, `client`, `quic`, `http2` | medium | Shipped and tested; extension points and protocol edge cases will add API. |
+| `i18n`, `resource` | medium | Shipped and tested; extension points will add API. |
 
 ## Behavior changes in 1.0.x
 
@@ -64,7 +65,7 @@ that let one resource be reached by two spellings.
 |---|---|
 | `native` (linux, macos) | supported; the test suite runs here |
 | `native` (windows) | not tested; the TLS binding is unix-only (`dlopen`) |
-| `wasm` | the pure packages compile (`http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `i18n`); no sockets. `ws` and the server are native-only |
+| `wasm` | the pure packages compile (`http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `i18n`, `resource`); no sockets. `ws` and the server are native-only |
 | `js` | not tested |
 | `wasm-gc` | not built: `moon.mod` declares `supported_targets = "+native+wasm"`, so a `--target wasm-gc` check is a no-op |
 
@@ -73,9 +74,8 @@ runtime the server needs is native.
 
 ## MoonBit toolchain
 
-Shanhai tracks the stable toolchain. The minimum is recorded in the README as it
-is verified; a toolchain upgrade that changes behavior is treated as a breaking
-change and gets a `CHANGELOG` note.
+Shanhai tracks the stable toolchain; a toolchain upgrade that changes behavior
+is treated as a breaking change and gets a `CHANGELOG` note.
 
 Two toolchain facts that have already shaped the API:
 

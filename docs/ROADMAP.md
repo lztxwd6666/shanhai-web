@@ -29,7 +29,7 @@ that, not against feature count.
 | Compression | gzip negotiation with q-values | done |
 | Observability | metrics registry + Prometheus text, access log | done |
 | TLS | own OpenSSL binding via memory BIOs, HTTPS e2e verified | done |
-| Tests | 787 tests at the 1.0 snapshot, scripted-transport driver tests | done |
+| Tests | 1160 tests on a clean native run (787 at the original 1.0 snapshot), scripted-transport driver tests | done |
 
 **Exit criteria met:** a service with routes, JSON, static files, HTTPS, CORS,
 sessions, compression, and metrics runs and answers correctly under `curl`;
@@ -44,7 +44,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 2c | `multipart/form-data` (buffered) | **done** — `http/multipart.mbt` + `Request::multipart`; part/filename/content-type metadata, part count / per-part bytes / total bytes limits, 413 on overflow |
 | 2d | Route introspection | **done** — `App::routes()` returns method, pattern, guard count |
 | 2e | Typed handler adapters | **done** — `Request::param_typed[T]` via a `FromParam` trait (String/Int64/Int32/Bool), so a path segment is parsed and validated in one step and a bad value is a 400. A generic `Handler<Args>` stays blocked by the language (no bound generic function types) |
-| 2f | Streaming multipart | moved to Phase 3 (needs a streaming body) |
+| 2f | Streaming multipart | **done** — see 3e (`MultipartReader` over a `Payload`) |
 | 2g | Value validation | **done** — `validation/`, a pure leaf package with two public items: `Violation` (`path`/`code`/`args`) and `errors_to_json(errors, message?)`, which renders a versioned `422` envelope. Rules are plain functions aggregated with `Array::filter_map`; no schema DSL, no automatic execution, no `HttpError` variant. See `docs/EXTRACTORS.md` |
 
 ## Phase 3 — Streaming and backpressure
@@ -55,7 +55,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 3b | Streaming responses | **done** — `Response::stream` + `BodySink` (`BufferSink`, `ChunkedSink`, `RawSink` for HTTP/1.0); the driver pumps the producer after the head |
 | 3c | Timeouts | **done** — head, body, and idle deadlines (`Config`) |
 | 3d | Per-route body limits | **done** — `body_limit=` at registration bounds buffered *and* chunked bodies (`413`), and a streamed payload stops at the same cap. An oversized declared length is refused before `100 Continue` |
-| 3e | Streaming multipart | open — the buffered parser lands first; a streaming one needs boundary scanning across reads |
+| 3e | Streaming multipart | **done** — `web.MultipartReader` scans the boundary across reads and `Request::multipart_stream` yields parts from a `Payload`, buffering one part at a time |
 
 ## Phase 4 — Production operations
 
@@ -65,7 +65,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 4b | Multiple workers | **done** (process-per-port) — `Config::reuse_port` sets `SO_REUSEPORT` so N processes share the port and the kernel distributes connections. No shared state, which is why it is the shipped option; a shared listener would need a lock the single-threaded runtime does not provide |
 | 4c | Structured logging | **done** — `LoggerConfig::json()` emits one JSON object per request with method, path, status, duration, bytes, request id, and the error detail of a 5xx (the detail is log-only: it never enters the response) |
 | 4d | Metrics expansion | **done** — latency histogram (`shanhai_request_duration_ms`) with fixed 1 ms–5 s buckets and cumulative `_bucket`/`_sum`/`_count` rendering |
-| 4e | Configuration | **done** — `Config::from_env`: `SHANHAI_HOST`, `SHANHAI_PORT`, `SHANHAI_MAX_CONNECTIONS`, the three timeouts, and `SHANHAI_REUSE_PORT`, with range validation that rejects a port outside `1..65535` and a non-positive connection cap or timeout with a `StartError` before the listener is bound |
+| 4e | Configuration | **done** — `Config::from_env`: `SHANHAI_HOST`, `SHANHAI_PORT`, `SHANHAI_MAX_CONNECTIONS`, the three timeouts, `SHANHAI_REUSE_PORT`, and `SHANHAI_SHUTDOWN_TIMEOUT_MS` (hard drain deadline, `>= 0`, `0` disables; default 30000), with range validation that rejects a port outside `1..65535` and a non-positive connection cap or timeout with a `StartError` before the listener is bound |
 | 4f | OpenTelemetry export | **done** — `observe.encode_otlp` / `observe.export_metrics`: OTLP/HTTP JSON for sums, gauges, and explicit-bounds histograms, with 64-bit fields encoded as JSON strings and a resource carrying `service.name`. Validated end to end against an HTTP collector stub in `scripts/load/otlp_check.py` |
 | 4g | Distributed tracing | **done** — `observe.tracing` records one server span per dispatched request, joins a strict W3C `traceparent` as a child, samples roots by `sample_ratio`, and buffers spans in a bounded `SpanBuffer`. `observe.encode_otlp_traces` / `observe.export_spans` POST OTLP/HTTP JSON traces; `scripts/load/otlp_check.py` validates both metrics and traces against a collector stub. Pre-dispatch phases (head parsing, routing, body reading, early exits) are outside the span |
 
