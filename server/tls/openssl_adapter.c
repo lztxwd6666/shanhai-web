@@ -17,6 +17,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 #include <dlfcn.h>
 #include <stdint.h>
@@ -31,6 +32,11 @@ typedef struct bio_method_st BIO_METHOD;
 #define SSL_CTRL_PENDING 10
 #define SSL_TLSEXT_ERR_OK 0
 #define SSL_TLSEXT_ERR_NOACK 3
+
+/* OpenSSL's server-name extension controls (openssl/ssl.h). */
+#define SSL_CTRL_SET_TLSEXT_SERVERNAME_CB 53
+#define SSL_CTRL_SET_TLSEXT_SERVERNAME_ARG 54
+#define TLSEXT_NAMETYPE_host_name 0
 
 /* Return codes */
 #define SH_OK 0
@@ -70,6 +76,13 @@ static const char *(*p_SSL_get_version)(const SSL *);
 static void (*p_SSL_CTX_set_alpn_select_cb)(SSL_CTX *, int (*)(SSL *, const unsigned char **, unsigned char *, const unsigned char *, unsigned int, void *), void *);
 static void (*p_SSL_get0_alpn_selected)(const SSL *, const unsigned char **, unsigned int *);
 static int (*p_SSL_select_next_proto)(unsigned char **, unsigned char *, const unsigned char *, unsigned int, const unsigned char *, unsigned int);
+
+/* SNI: optional, so a host whose OpenSSL predates the extension still serves
+ * one certificate for every name. */
+static long (*p_SSL_CTX_callback_ctrl)(SSL_CTX *, int, void (*)(void), void *);
+static long (*p_SSL_CTX_ctrl)(SSL_CTX *, int, long, void *);
+static const char *(*p_SSL_get_servername)(const SSL *, int);
+static int (*p_SSL_set_SSL_CTX)(SSL *, SSL_CTX *);
 
 static BIO_METHOD *(*p_BIO_s_mem)(void);
 static BIO *(*p_BIO_new)(const BIO_METHOD *);
@@ -134,6 +147,13 @@ int shanhai_tls_load(void) {
   p_SSL_CTX_set_alpn_select_cb = dlsym(libssl, "SSL_CTX_set_alpn_select_cb");
   p_SSL_get0_alpn_selected = dlsym(libssl, "SSL_get0_alpn_selected");
   p_SSL_select_next_proto = dlsym(libssl, "SSL_select_next_proto");
+  /* SNI is optional in the same way: without these symbols the context
+   * serves its default certificate for every name, and `add_host` refuses the
+   * registration instead of failing the handshake. */
+  p_SSL_CTX_callback_ctrl = dlsym(libssl, "SSL_CTX_callback_ctrl");
+  p_SSL_CTX_ctrl = dlsym(libssl, "SSL_CTX_ctrl");
+  p_SSL_get_servername = dlsym(libssl, "SSL_get_servername");
+  p_SSL_set_SSL_CTX = dlsym(libssl, "SSL_set_SSL_CTX");
   loaded = SH_OK;
   return loaded;
 }
@@ -154,6 +174,17 @@ int shanhai_tls_last_error(uint8_t *buf, int len) {
 /* Context ------------------------------------------------------------------ */
 
 static int64_t shanhai_tls_ctx_new_path(const char *cert, const char *key);
+
+/* SNI registry -------------------------------------------------------------- */
+
+static void sni_parent_attach(SSL_CTX *ctx);
+static void sni_parent_detach(SSL_CTX *ctx);
+static void sni_set_alpn(SSL_CTX *ctx);
+
+/* Forward declarations of the callbacks the sections below install. */
+static int sni_servername_cb(SSL *ssl, int *ad, void *arg);
+static int alpn_select(SSL *ssl, const unsigned char **out, unsigned char *outlen,
+                       const unsigned char *in, unsigned int inlen, void *arg);
 
 /* Copy a MoonBit byte range into a NUL-terminated stack buffer.
  * Bytes are passed as a plain pointer plus offset/length scalars: that ABI is
@@ -201,11 +232,19 @@ static int64_t shanhai_tls_ctx_new_path(const char *cert, const char *key) {
     p_SSL_CTX_free(ctx);
     return 0;
   }
+  /* The parent context owns the SNI registry: the callback needs the table to
+   * pick a child context, and the children are freed with the parent. */
+  sni_parent_attach(ctx);
   return (int64_t)(intptr_t)ctx;
 }
 
 void shanhai_tls_ctx_free(int64_t ctx) {
-  if (ctx) p_SSL_CTX_free((SSL_CTX *)(intptr_t)ctx);
+  if (!ctx) return;
+  SSL_CTX *c = (SSL_CTX *)(intptr_t)ctx;
+  /* The children first: they are separate contexts with their own
+   * certificates. */
+  sni_parent_detach(c);
+  p_SSL_CTX_free(c);
 }
 
 /* Connection ---------------------------------------------------------------- */
@@ -346,6 +385,9 @@ int shanhai_tls_ctx_set_alpn_h2(int64_t ctx) {
   if (!ctx) { set_error("null ctx"); return SH_ARG_FAIL; }
   if (!p_SSL_CTX_set_alpn_select_cb) { set_error("no ALPN support"); return SH_ABI_FAIL; }
   p_SSL_CTX_set_alpn_select_cb((SSL_CTX *)(intptr_t)ctx, alpn_select, 0);
+  /* A child context replaces the parent's for the connections it serves, so
+   * it needs the same offer: otherwise a virtual host would lose HTTP/2. */
+  sni_set_alpn((SSL_CTX *)(intptr_t)ctx);
   return SH_OK;
 }
 
@@ -360,4 +402,214 @@ int shanhai_tls_alpn_selected(int64_t ssl, uint8_t *buf, int len) {
   if ((int)n > len) n = (unsigned int)len;
   memcpy(buf, data, n);
   return (int)n;
+}
+
+/* SNI -----------------------------------------------------------------------
+ *
+ * One listening socket can serve several names, each with its own
+ * certificate. OpenSSL asks the servername callback which context a handshake
+ * belongs to, and the callback switches the connection to a child context that
+ * holds the certificate for that name.
+ *
+ * The match is exact: the client name and the registered name are compared
+ * with ASCII case folded and one trailing dot ignored. A wildcard would need a
+ * second name-matching implementation next to the framework's, and the
+ * framework's host guard would not agree with it; a wildcard certificate
+ * served as the default is the simpler answer.
+ *
+ * The registry is per context and lives in this process: the table is built
+ * during startup and read-only afterwards, which is what makes it safe to
+ * share the listener between processes with SO_REUSEPORT.
+ */
+
+typedef struct shanhai_sni_entry {
+  char host[256];
+  SSL_CTX *child;
+  struct shanhai_sni_entry *next;
+} shanhai_sni_entry;
+
+typedef struct shanhai_sni_registry {
+  SSL_CTX *ctx;
+  int alpn_enabled;
+  shanhai_sni_entry *entries;
+  struct shanhai_sni_registry *next;
+} shanhai_sni_registry;
+
+static shanhai_sni_registry *sni_registries = 0;
+
+static shanhai_sni_registry *sni_find(SSL_CTX *ctx) {
+  for (shanhai_sni_registry *r = sni_registries; r; r = r->next) {
+    if (r->ctx == ctx) return r;
+  }
+  return 0;
+}
+
+/* Compare two host names the way the framework does: ASCII case folded, one
+ * trailing dot ignored. */
+static int sni_host_equal(const char *a, const char *b) {
+  size_t la = strlen(a);
+  size_t lb = strlen(b);
+  if (la > 0 && a[la - 1] == '.') la--;
+  if (lb > 0 && b[lb - 1] == '.') lb--;
+  if (la != lb) return 0;
+  for (size_t i = 0; i < la; i++) {
+    char ca = a[i];
+    char cb = b[i];
+    if (ca >= 'A' && ca <= 'Z') ca = (char)(ca - 'A' + 'a');
+    if (cb >= 'A' && cb <= 'Z') cb = (char)(cb - 'A' + 'a');
+    if (ca != cb) return 0;
+  }
+  return 1;
+}
+
+/* The servername callback: pick the child context for the name the client
+ * sent. A name that is not registered keeps the default certificate, and so
+ * does a client that sends no name at all. */
+static int sni_servername_cb(SSL *ssl, int *ad, void *arg) {
+  (void)ad;
+  shanhai_sni_registry *reg = (shanhai_sni_registry *)arg;
+  if (!reg || !p_SSL_get_servername || !p_SSL_set_SSL_CTX) return SSL_TLSEXT_ERR_OK;
+  const char *name = p_SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
+  if (!name || !*name) return SSL_TLSEXT_ERR_OK;
+  for (shanhai_sni_entry *e = reg->entries; e; e = e->next) {
+    if (!sni_host_equal(e->host, name)) continue;
+    if (p_SSL_set_SSL_CTX(ssl, e->child) != 1) {
+      set_error("SSL_set_SSL_CTX");
+      return SSL_TLSEXT_ERR_OK;
+    }
+    return SSL_TLSEXT_ERR_OK;
+  }
+  return SSL_TLSEXT_ERR_OK;
+}
+
+/* Register a parent context and install the servername callback on it. */
+static void sni_parent_attach(SSL_CTX *ctx) {
+  if (!p_SSL_CTX_callback_ctrl || !p_SSL_CTX_ctrl) return;
+  shanhai_sni_registry *reg =
+      (shanhai_sni_registry *)calloc(1, sizeof(shanhai_sni_registry));
+  if (!reg) return;
+  reg->ctx = ctx;
+  reg->entries = 0;
+  reg->alpn_enabled = 0;
+  reg->next = sni_registries;
+  sni_registries = reg;
+  p_SSL_CTX_callback_ctrl(ctx, SSL_CTRL_SET_TLSEXT_SERVERNAME_CB,
+                         (void (*)(void))sni_servername_cb, reg);
+  p_SSL_CTX_ctrl(ctx, SSL_CTRL_SET_TLSEXT_SERVERNAME_ARG, 0, reg);
+}
+
+/* Free the children of a parent context and forget it. */
+static void sni_parent_detach(SSL_CTX *ctx) {
+  shanhai_sni_registry **link = &sni_registries;
+  while (*link) {
+    shanhai_sni_registry *reg = *link;
+    if (reg->ctx != ctx) {
+      link = &reg->next;
+      continue;
+    }
+    *link = reg->next;
+    shanhai_sni_entry *e = reg->entries;
+    while (e) {
+      shanhai_sni_entry *next = e->next;
+      if (e->child) p_SSL_CTX_free(e->child);
+      free(e);
+      e = next;
+    }
+    free(reg);
+    return;
+  }
+}
+
+/* Mark the parent as ALPN-enabled and give the same offer to its children:
+ * a child replaces the parent for the connections it serves. */
+static void sni_set_alpn(SSL_CTX *ctx) {
+  shanhai_sni_registry *reg = sni_find(ctx);
+  if (!reg) return;
+  reg->alpn_enabled = 1;
+  for (shanhai_sni_entry *e = reg->entries; e; e = e->next) {
+    if (e->child && p_SSL_CTX_set_alpn_select_cb) {
+      p_SSL_CTX_set_alpn_select_cb(e->child, alpn_select, 0);
+    }
+  }
+}
+
+/* Build the child context that holds one host's certificate. */
+static SSL_CTX *sni_child_ctx(const char *cert, const char *key, int alpn_enabled) {
+  SSL_CTX *ctx = p_SSL_CTX_new(p_TLS_server_method());
+  if (!ctx) { set_error("SSL_CTX_new"); return 0; }
+  if (p_SSL_CTX_use_certificate_file(ctx, cert, SSL_FILETYPE_PEM) != 1) {
+    set_error("use_certificate_file");
+    p_SSL_CTX_free(ctx);
+    return 0;
+  }
+  if (p_SSL_CTX_use_PrivateKey_file(ctx, key, SSL_FILETYPE_PEM) != 1) {
+    set_error("use_PrivateKey_file");
+    p_SSL_CTX_free(ctx);
+    return 0;
+  }
+  if (p_SSL_CTX_check_private_key(ctx) != 1) {
+    set_error("check_private_key");
+    p_SSL_CTX_free(ctx);
+    return 0;
+  }
+  if (alpn_enabled && p_SSL_CTX_set_alpn_select_cb) {
+    p_SSL_CTX_set_alpn_select_cb(ctx, alpn_select, 0);
+  }
+  return ctx;
+}
+
+/* Register a host and its certificate on a parent context.
+ *
+ * Returns SH_OK, SH_ARG_FAIL for a name that cannot be a host or that is
+ * already registered, SH_CTX_FAIL when the certificate cannot be loaded, and
+ * SH_ABI_FAIL when the loaded OpenSSL has no SNI support.
+ */
+int shanhai_tls_ctx_add_host(
+  int64_t parent,
+  uint8_t *host, int32_t host_off, int32_t host_len,
+  uint8_t *cert, int32_t cert_off, int32_t cert_len,
+  uint8_t *key, int32_t key_off, int32_t key_len
+) {
+  if (!parent) { set_error("null ctx"); return SH_ARG_FAIL; }
+  if (!p_SSL_CTX_callback_ctrl || !p_SSL_get_servername || !p_SSL_set_SSL_CTX) {
+    set_error("no SNI support");
+    return SH_ABI_FAIL;
+  }
+  char host_buf[256];
+  if (!copy_range(host_buf, sizeof(host_buf), host, host_off, host_len)) {
+    set_error("bad host name");
+    return SH_ARG_FAIL;
+  }
+  char cert_buf[4096];
+  char key_buf[4096];
+  if (!copy_range(cert_buf, sizeof(cert_buf), cert, cert_off, cert_len)) {
+    set_error("cert path too long");
+    return SH_CTX_FAIL;
+  }
+  if (!copy_range(key_buf, sizeof(key_buf), key, key_off, key_len)) {
+    set_error("key path too long");
+    return SH_CTX_FAIL;
+  }
+  shanhai_sni_registry *reg = sni_find((SSL_CTX *)(intptr_t)parent);
+  if (!reg) { set_error("no SNI registry"); return SH_ARG_FAIL; }
+  for (shanhai_sni_entry *e = reg->entries; e; e = e->next) {
+    if (sni_host_equal(e->host, host_buf)) {
+      set_error("duplicate host");
+      return SH_ARG_FAIL;
+    }
+  }
+  SSL_CTX *child = sni_child_ctx(cert_buf, key_buf, reg->alpn_enabled);
+  if (!child) return SH_CTX_FAIL;
+  shanhai_sni_entry *entry =
+      (shanhai_sni_entry *)calloc(1, sizeof(shanhai_sni_entry));
+  if (!entry) {
+    p_SSL_CTX_free(child);
+    set_error("out of memory");
+    return SH_CTX_FAIL;
+  }
+  memcpy(entry->host, host_buf, strlen(host_buf));
+  entry->child = child;
+  entry->next = reg->entries;
+  reg->entries = entry;
+  return SH_OK;
 }

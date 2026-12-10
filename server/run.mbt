@@ -404,6 +404,9 @@ async fn write_simple(
 /// HTTP/2 on the same port, and one that offers only `http/1.1` (or nothing)
 /// gets HTTP/1.x. This is what makes a single HTTPS port serve both protocols,
 /// which is how every browser expects HTTPS to behave.
+///
+/// This is the plain entry point: it builds a context with one certificate and
+/// delegates to `run_tls_with_context`, which is the one TLS serve body.
 pub async fn run_tls(
   app : @web.App,
   cert_path : String,
@@ -424,6 +427,29 @@ pub async fn run_tls(
       _ => ()
     }
   }
+  run_tls_with_context(app, ctx, config~)
+}
+
+///|
+/// Serve `app` over TLS with a context the caller built.
+///
+/// This is the one TLS serve body: it carries the startup check, the address,
+/// the listener, the accept loop, the in-flight protection and the HTTP/2 or
+/// HTTP/1.x dispatch. `run_tls` builds a default context and delegates here,
+/// so every TLS path has the same cancellation and drain behaviour.
+///
+/// A deployment that serves several hosts registers their certificates with
+/// `@tls.Context::add_host` and starts the server here. The context belongs to
+/// the caller: it is not closed here, and the registered certificates live as
+/// long as it does.
+///
+/// ALPN is the caller's choice: call `@tls.Context::enable_h2` before serving
+/// when the deployment wants HTTP/2 over TLS.
+pub async fn run_tls_with_context(
+  app : @web.App,
+  ctx : @tls.Context,
+  config~ : Config,
+) -> Unit {
   // Parity with the plaintext path: an invalid route pattern must surface
   // before the port opens, not as a silent 404 later.
   app.check() catch {

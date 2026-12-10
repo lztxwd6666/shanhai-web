@@ -5,6 +5,29 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — one TLS certificate per virtual host
+
+- `tls.Context::add_host(host, cert_path, key_path)` registers a certificate
+  for one virtual host. A client that sends that name in the TLS server-name
+  extension gets that certificate; every other name keeps the default one. The
+  name is reduced to a host identity first, so `ALT.LOCALHOST` and
+  `alt.localhost` are one host, a name that cannot be a host is refused, and a
+  host that is already registered is refused as well.
+- `TlsError::BadHost` separates a bad or duplicate host name from a broken
+  certificate file. `TlsError` gained a variant, so an exhaustive `match` on
+  it has to grow an arm.
+- The match is exact — ASCII case folded, one trailing dot ignored, no
+  wildcards. A wildcard certificate is the simpler answer: serve it as the
+  default.
+
+### Added — `server.run_tls_with_context`
+
+- `server.run_tls_with_context(app, ctx, config~)` serves over TLS with a
+  context the caller built. It is the one TLS serve body: `server.run_tls`
+  builds a default context and delegates to it, so every TLS path has the
+  same startup check, accept loop and cancellation behaviour. The context
+  belongs to the caller and is not closed by the server.
+
 ### Changed — `HostGuard` compares host identities
 
 - `HostGuard` used to compare the raw `Host` field, so it was case-sensitive
