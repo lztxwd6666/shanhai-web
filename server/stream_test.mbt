@@ -20,7 +20,7 @@ async test "streamed body is chunked on the wire" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   // The governing header must be in the head, before the blank line. A header
   // written after it lands in the body and the client reads the chunk framing
   // as payload.
@@ -51,7 +51,7 @@ async test "HEAD drops a streamed body" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   assert_false(out.contains("never"))
 }
 
@@ -71,7 +71,7 @@ async test "streamed response carries exactly one Transfer-Encoding" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   let count = out.split("Transfer-Encoding:").count() - 1
   assert_eq(count, 1)
   // TE and CL are mutually exclusive (RFC 9112 §6.1). The driver puts TE in the
@@ -97,7 +97,7 @@ async test "an HTTP/1.0 peer does not receive chunked framing" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   assert_false(out.contains("Transfer-Encoding"))
   assert_true(out.has_suffix("plain"))
 }

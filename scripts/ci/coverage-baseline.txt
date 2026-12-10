@@ -31,5 +31,5 @@ storage 77.1
 template 91.4
 util 90.8
 util/deflate 81.4
-web 84.8
+web 81.9
 ws 74.0

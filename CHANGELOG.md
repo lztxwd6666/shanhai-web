@@ -78,6 +78,72 @@ All notable changes to Shanhai are recorded here. The format follows
   stripped before the authority is written, so the request names
   `victim.example:8080` and the secret does not travel past the request line.
 
+### Added — the scripted transport is public
+
+`server.ScriptedTransport` is now a public production type, not a private
+helper inside a test file. `ScriptedTransport::new(input)` feeds one fixed byte
+sequence, `written()` returns everything the driver wrote so far, and
+`is_closed()` reports whether close propagated to the transport. A test can
+therefore drive the real `serve_connection` loop in-process and assert on the
+response bytes with no socket. The fields stay private, and the fake now
+compiles in the same package as `Transport`, so a trait change can no longer
+leave copies silently behind.
+
+### Fixed — `SHANHAI_*` ranges are validated at startup
+
+`Config::from_env` now rejects out-of-range values before any listener is
+created: `SHANHAI_PORT` must be in `1..65535`, and
+`SHANHAI_MAX_CONNECTIONS` and the three timeout variables must be `>= 1`. The
+error is a `StartError` naming the variable and the constraint. A zero or
+negative value used to abort the process in the semaphore or expire every
+request immediately. Parsing rules, the `SHANHAI_REUSE_PORT` semantics, and the
+malformed-value messages are unchanged.
+
+### Fixed — coverage baseline recorded the real number
+
+`scripts/ci/coverage-baseline.txt` listed `web 84.8`, but a clean checkout of
+`befe6c5` measures 81.9, so the coverage gate failed before any change was
+made. The baseline now records 81.9. Raising it back is a separate change that
+must add tests. No code change.
+
+### Fixed — documentation corrected against the code
+
+No behavior change; the docs now say what the code does. Found by a
+claim-by-claim audit of every README, `docs/`, skill, and package README.
+
+- **Sessions.** The middleware table said `HMAC-SHA1`; the cookie is signed with
+  HMAC-SHA256 and carries a server-checked expiry.
+- **`wasm` target.** The docs advertised `wasm-gc`, but `moon.mod` declares
+  `supported_targets = "+native+wasm"`, so a `--target wasm-gc` check is a
+  no-op. The target is `wasm`; `ws` (zlib) and the server are native-only.
+- **HTTP/2 dispatch.** `docs/PROTOCOL.md` and `http2/README.mbt.md` said streams
+  were served one at a time; each stream is dispatched to its own task and the
+  writes are serialized by a connection lock.
+- **Handler shape.** Several docs wrote `async (Request) -> Response raise`;
+  `Handler` is `async (Request) -> Response`, and a raising closure still
+  satisfies it. `Service::call_or_error` is the single conversion point.
+- **Streaming.** `docs/ARCHITECTURE.md` said the body was `Empty`/`Bytes` only;
+  `Response::stream` and `Response::upgrade` ship.
+- **`util`.** The package README listed `now_secs`/`monotonic_millis`, which do
+  not exist; the clock API is `now_millis`/`now_amz`.
+- **`docs/EXTRACTORS.md`.** A `handler2` adapter was described as "planned"; it
+  is not planned, and `Request::param_typed` is the shipped substitute.
+- **`CONVENTIONS.md`.** The limit list claimed a URL 8 KiB and a path 255-byte
+  cap that the code does not have; the head limit is the only bound on a target.
+- **`examples/hello`.** Its README claimed a 404 route; the example relies on the
+  framework's automatic 404.
+- **Test counts and example lists.** The translated READMEs still said 681
+  tests; all three now say 787. `examples/demo-notes` is in the example table.
+- **HTTP/3 verification.** The docs implied CI proves HTTP/3 with `aioquic`.
+  The CI `h3` job installs no `libquiche`, and `h3_smoke.py` exits `0` when the
+  library is unset, so a bare runner skips the path. The docs now say the check
+  runs locally and on a runner that provides `libquiche`.
+- **Point-in-time records.** `docs/AUDIT-2026-12-08.md` and
+  `docs/REVIEW-2026-12.md` had "待修 / still open" statuses that the code has
+  since fixed (C1–C3, H1–H13, 100-continue, multi-range, WebSocket close codes,
+  chunked re-scan). Their status columns are re-checked and annotated; the
+  original descriptions are kept as history.
+
 ### Added — `try_*` registration helpers and a dogfood example
 
 - `App::try_get`/`try_post`/`try_put`/`try_delete`/`try_patch` and the same five

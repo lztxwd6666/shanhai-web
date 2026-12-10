@@ -10,7 +10,7 @@ version, so a change in behavior is a change in this file.
 | HTTP/1.0 | supported: parsed, keep-alive defaults off, no chunked framing emitted (close-delimited), `Transfer-Encoding` stripped from responses |
 | HTTP/1.1 | supported: chunked, keep-alive, pipelining |
 | HTTP/2 | supported over TLS (ALPN `h2`) and cleartext prior knowledge (h2c): HPACK, multiplexed stream state, flow control, `SETTINGS`/`GOAWAY`/`RST_STREAM` |
-| HTTP/3 (QUIC) | supported over QUIC (libquiche transport + HTTP/3/QPACK), verified end to end with `aioquic`; see the roadmap for the Shanhai/transport split |
+| HTTP/3 (QUIC) | supported over QUIC (libquiche transport + HTTP/3/QPACK), verified end to end with `aioquic` on a host that provides `libquiche`; the CI job exits green without it, so a bare runner does not exercise this path; see the roadmap for the Shanhai/transport split |
 
 A version is only marked supported when it has a test against a real client.
 HTTP/2 is verified with `curl --http2` and Python's `hyper-h2`; HTTP/1.x with
@@ -23,11 +23,14 @@ HTTP/2 is verified with `curl --http2` and Python's `hyper-h2`; HTTP/1.x with
 - The response encoder never adds to the HPACK dynamic table, so it cannot
   desync a client's decoder; the decoder supports the full table because every
   browser uses it.
-- Receive limits: 64 KiB header block, 32 KiB decoded field list, the peer's
-  `SETTINGS_MAX_FRAME_SIZE` (16384 by default).
-- Streams are handled one at a time per connection; interleaved frames are
-  accepted and buffered, and flow control is enforced, but a response completes
-  before the next stream is dispatched.
+- Receive limits: 64 KiB header block, 32 KiB decoded field list, and the
+  `SETTINGS_MAX_FRAME_SIZE` we advertise (16384 by default), which bounds every
+  inbound frame. The peer's `SETTINGS_MAX_FRAME_SIZE` is tracked separately and
+  governs the frames we send.
+- Each stream is dispatched to its own task, so a slow handler does not delay
+  another stream's response; frame production runs off the read loop and the
+  writes are serialized by a connection write lock. Interleaved frames are
+  accepted and buffered, and flow control is enforced per stream.
 
 ## Request head
 

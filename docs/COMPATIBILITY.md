@@ -47,6 +47,12 @@ that let one resource be reached by two spellings.
 - **`405 Allow`** lists `HEAD` (when `GET` is present) and `OPTIONS`.
 - **An explicit `OPTIONS` route** keeps its status, headers, and body; the
   framework no longer rewrites it to `204`.
+- **Out-of-range `SHANHAI_*` values are startup errors.** `Config::from_env`
+  rejects `SHANHAI_PORT` outside `1..65535`, and `SHANHAI_MAX_CONNECTIONS` or
+  any of the three timeouts below `1`, with a `StartError` naming the variable
+  and the constraint, before any listener is bound. Previously a zero timeout
+  expired every request immediately and a non-positive connection cap aborted
+  the process.
 - **Session cookies** carry `iat`/`exp` inside an HMAC-SHA256 signature; the
   previous format is rejected, so existing sessions re-authenticate.
 - **Compression** leaves `206`, `no-transform`, and already-encoded bodies alone
@@ -58,11 +64,11 @@ that let one resource be reached by two spellings.
 |---|---|
 | `native` (linux, macos) | supported; the test suite runs here |
 | `native` (windows) | not tested; the TLS binding is unix-only (`dlopen`) |
-| `wasm-gc` | pure packages compile (`http`, `http2`, `router`, `util`, `files` codecs, `ws`, `sse`, `template`); no sockets |
-| `js` | pure packages compile |
-| `wasm` | not tested |
+| `wasm` | the pure packages compile (`http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `web`); no sockets. `ws` and the server are native-only |
+| `js` | not tested |
+| `wasm-gc` | not built: `moon.mod` declares `supported_targets = "+native+wasm"`, so a `--target wasm-gc` check is a no-op |
 
-`--target all` in CI covers `native` and `wasm-gc` only, because the async
+CI checks `native` always, and `wasm` for the pure packages, because the async
 runtime the server needs is native.
 
 ## MoonBit toolchain

@@ -87,7 +87,7 @@ Four principles shape every design decision:
 | Area | What you get |
 |---|---|
 | **Routing** | Static, `{param}`, and `{path:*}` patterns with actix-web precedence; automatic `405` + `Allow`, `404`, and `OPTIONS` |
-| **Handlers** | One shape, `async (Request) -> Response raise`; extractors as methods (`param`, `param_typed`, `query`, `json`, `form`, `multipart`) |
+| **Handlers** | One shape, `async (Request) -> Response`; extractors as methods (`param`, `param_typed`, `query`, `json`, `form`, `multipart`); a raised `HttpError` maps to the right status |
 | **Responses** | `text`, `html`, `json`, `bytes`, `stream`, redirects, `204`, cookies; one `HttpError` type maps to the right status |
 | **Middleware** | Access logging (text or JSON), CORS, gzip, signed and server-side sessions, security headers, CSRF, bearer auth, metrics |
 | **Protocols** | HTTP/1.0, HTTP/1.1, HTTP/2 (ALPN + h2c), HTTP/3 over QUIC, WebSocket (with `permessage-deflate`), SSE |
@@ -174,9 +174,9 @@ use `let app = app.get(...)` chains.
 
 ### Handlers and extractors
 
-A handler is `async (Request) -> Response raise`. The `raise` is part of the
-type, so raising extractors may be called directly — an error becomes the
-matching status through the framework's single conversion point.
+A handler is `async (Request) -> Response`. Extractors that can fail are called
+inside a `catch` or with `try`, and the framework converts a raised `HttpError`
+to the matching response through its single conversion point.
 
 ```moonbit
 let id = req.param("id")                        // String?
@@ -266,7 +266,7 @@ metrics → handler; the response unwinds in reverse.
 | `logger` | one access-log line per request; `LoggerConfig::json()` emits JSON |
 | `cors` | preflight answering, origin policy, credentials, `Vary` |
 | `compress` | `Accept-Encoding` negotiation (q-values), gzip over a threshold |
-| `session` | signed session cookie (HMAC-SHA1, constant-time verify) |
+| `session` | signed session cookie (HMAC-SHA256, server-checked expiry, constant-time verify) |
 | `session_store` | server-side sessions: an opaque id in the cookie, data in any `cache.Cache` |
 | `csrf` | double-submit token; safe methods exempt |
 | `bearer` | bearer-token auth; the identity lands in the request extensions |
@@ -430,12 +430,15 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
   ./my-service
 ```
 
-| Variable | Meaning |
-|---|---|
-| `SHANHAI_HOST` / `SHANHAI_PORT` | bind address |
-| `SHANHAI_MAX_CONNECTIONS` | connection cap |
-| `SHANHAI_HEAD_TIMEOUT_MS` / `SHANHAI_BODY_TIMEOUT_MS` / `SHANHAI_IDLE_TIMEOUT_MS` | the three deadlines |
-| `SHANHAI_REUSE_PORT` | `1` to share the port across processes |
+| Variable | Meaning | Accepted |
+|---|---|---|
+| `SHANHAI_HOST` | bind address | any non-empty string |
+| `SHANHAI_PORT` | bind port | `1..65535` |
+| `SHANHAI_MAX_CONNECTIONS` | connection cap | `>= 1` |
+| `SHANHAI_HEAD_TIMEOUT_MS` | head deadline | `>= 1` |
+| `SHANHAI_BODY_TIMEOUT_MS` | body deadline | `>= 1` |
+| `SHANHAI_IDLE_TIMEOUT_MS` | keep-alive idle deadline | `>= 1` |
+| `SHANHAI_REUSE_PORT` | share the port across processes | `1` or `true`; any other value is false |
 
 **Workers.** MoonBit's async runtime is single-threaded and cooperative, so one
 process uses one core. `SHANHAI_REUSE_PORT=1` lets N processes bind the same
@@ -482,8 +485,11 @@ under the deadline). A message framed with both `Content-Length` and
 | WebSocket | RFC 6455, including `permessage-deflate` (RFC 7692) |
 
 A version is only marked supported when it has a test against a real client.
-HTTP/2 is checked with `curl --http2` and Python's `hyper-h2`; HTTP/3 with
-`aioquic`; HTTP/1.x with `curl` and the scripted-transport driver tests.
+HTTP/2 is checked with `curl --http2` and Python's `hyper-h2` on every push;
+HTTP/3 with `aioquic`, locally and in CI on a runner that provides
+`libquiche` (the CI `h3` job exits green without it, so a bare runner proves
+nothing about HTTP/3); HTTP/1.x with `curl` and the scripted-transport driver
+tests.
 
 ---
 
@@ -514,10 +520,13 @@ HTTP/2 is checked with `curl --http2` and Python's `hyper-h2`; HTTP/3 with
 ```
 
 Layering is one-directional: `http` knows nothing of `web`; `web` knows nothing
-of `server`; only `server` opens sockets. A package import that points up the
-ladder is a review blocker. Pure packages (`http`, `router`, `http2`, `util`,
-and the `files`/`ws`/`sse` codecs) compile to `wasm-gc`; the server is
-native-only.
+of `server` and learns nothing about which protocol carries a request; only
+`server` opens a listening socket. A package import that points up the ladder is
+a review blocker. The pure packages (`http`, `router`, `util`, `files`, `sse`,
+`template`, `http2`, `web`) compile to `wasm`; `ws` needs `util/deflate` (zlib)
+and stays native, as do the server and the data layer. The outbound clients
+(`redis`, `db/postgres`) open their own connections; they are not on the
+serving path.
 
 ---
 
@@ -564,6 +573,7 @@ look for that package's public surface.
 | `examples/h2` | cleartext HTTP/2 and multiplexing |
 | `examples/h3` | HTTP/3 over QUIC |
 | `examples/storage` | object storage behind a `&Storage` dependency |
+| `examples/demo-notes` | a session login, an HTML page, and a JSON API under a route group, built only from the public API |
 
 Run one with `moon run examples/<name> --target native`.
 
@@ -575,7 +585,7 @@ Run one with `moon run examples/<name> --target native`.
 moon test   --target native            # 787 tests
 moon test   --target native --release
 moon check  --target native --deny-warn
-moon check  --target wasm-gc --deny-warn
+moon check  --target wasm --deny-warn
 moon fmt --check
 ```
 
@@ -589,8 +599,10 @@ CI enforces more than unit tests:
   answer).
 - **Scripted transports.** The real connection loop is driven over an in-memory
   byte queue, covering keep-alive, pipelining, chunked bodies, and `400`s.
-- **Interop jobs.** HTTP/2 with `curl` and `hyper-h2`, HTTP/3 with `aioquic`,
-  WebSocket with the Python `websockets` library.
+- **Interop jobs.** HTTP/2 with `curl` and `hyper-h2`, WebSocket with the
+  Python `websockets` library, HTTP/3 with `aioquic` when the runner provides
+  `libquiche` (`SHANHAI_QUICHE_LIB`); the HTTP/3 job reports a skip, not a
+  pass, when the library is absent.
 - **DoS resistance.** A smoke harness opens trickling heads, stalled bodies, and
   idle connections, then asserts a healthy request still gets `200 OK`.
 

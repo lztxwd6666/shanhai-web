@@ -41,8 +41,13 @@ do match. A path that matches nothing is `404`.
 - **404 from a catch-all shadowing a static route** — static routes always win,
   so check the static pattern for a typo or a trailing slash.
 - **A path parameter cannot contain `/`** — use `{name:*}` for the remainder.
-- **Percent-decoding failures make the match fail silently** — `Pattern::match_path`
-  returns `None` rather than raising; look at the raw target if needed.
+- **A malformed percent escape or a dot segment is a 400, not a 404** — the
+  request path is canonicalized once (`web.canonicalize_path`) before matching;
+  `App::resolve` returns `Resolved::BadRequest` for an undecodable target.
+  `Pattern::match_path` itself takes an already-canonical path and an optional
+  `decode~` hook, and returns `None` for a plain shape mismatch.
+- **Path captures are decoded exactly once** — `/users/%252e%252e` captures
+  `"%2e%2e"`, not `".."`. Do not decode a capture again before using it.
 - **A query string is not part of routing** — only the path is matched.
 
 ## API

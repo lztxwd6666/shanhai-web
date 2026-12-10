@@ -130,6 +130,14 @@ pub struct RawSink {
 pub fn RawSink::new(&Transport) -> Self
 pub impl @web.BodySink for RawSink
 
+pub struct ScriptedTransport {
+  // private fields
+}
+pub fn ScriptedTransport::is_closed(Self) -> Bool
+pub fn ScriptedTransport::new(Bytes) -> Self
+pub fn ScriptedTransport::written(Self) -> Bytes
+pub impl Transport for ScriptedTransport
+
 pub struct TcpTransport {
   tcp : @socket.Tcp
   mut pending : Bytes

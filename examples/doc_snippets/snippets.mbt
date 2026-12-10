@@ -337,3 +337,23 @@ pub async fn client_use() -> Unit {
   println(response.status)
   println(response.text())
 }
+
+///|
+/// README: drive a real HTTP/1.1 connection over a scripted transport.
+pub async fn scripted_transport() -> Unit {
+  let app = @web.App::new()
+  let app = app.get("/", _req => @web.Response::text("hi")) catch {
+    _ => return
+  }
+  let scripted = @server.ScriptedTransport::new(
+    b"GET / HTTP/1.1\r\nHost: a\r\n\r\n",
+  )
+  let transport : &@server.Transport = scripted
+  let conn = @server.Connection::new(transport)
+  @server.serve_connection(app, conn, @server.Config::new()) catch {
+    _ => ()
+  }
+  let written = scripted.written()
+  println(written.length())
+  println(scripted.is_closed())
+}

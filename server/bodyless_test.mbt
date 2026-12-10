@@ -17,7 +17,7 @@ async test "a 204 written by the driver has no body" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   assert_false(out.contains("must not appear"), msg=out)
   // No body framing of any kind on a 204.
   assert_false(out.contains("Content-Length"), msg=out)
@@ -37,7 +37,7 @@ async test "a 304 written by the driver has no body" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   assert_false(out.contains("must not appear"), msg=out)
   assert_false(out.contains("Content-Length"), msg=out)
 }
@@ -60,7 +60,7 @@ async test "a bodyless status does not run a stream producer" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   assert_false(out.contains("leak"), msg=out)
   assert_false(out.contains("chunked"), msg=out)
 }
