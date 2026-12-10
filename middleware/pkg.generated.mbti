@@ -8,6 +8,8 @@ import {
 }
 
 // Values
+pub const SESSION_ID_KEY : String = "session-id"
+
 pub const SESSION_KEY : String = "session"
 
 pub const SESSION_NEW_KEY : String = "session-new"
@@ -27,6 +29,8 @@ pub fn logger(config? : LoggerConfig) -> @web.Layer
 pub fn make_cookie(SessionConfig, String) -> String
 
 pub fn negotiate(StringView) -> String
+
+pub async fn[C : @cache.Cache] revoke_session(C, StringView) -> Unit
 
 pub fn security_headers(config? : SecurityHeaders) -> @web.Layer
 
@@ -126,6 +130,7 @@ pub struct SessionStoreConfig {
   secure : Bool
 }
 pub fn SessionStoreConfig::default() -> Self
+pub fn SessionStoreConfig::ttl(Self, Int64) -> Self?
 
 // Type aliases
 
