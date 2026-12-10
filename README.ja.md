@@ -81,7 +81,7 @@ MoonBit には非同期ランタイムと HTTP クライアントがあります
 | **TLS** | メモリ BIO で駆動する自己完結の OpenSSL バインディング。`dlopen` で解決しビルド時依存なし |
 | **データ** | SQLite、PostgreSQL（SCRAM-SHA-256）、MySQL/MariaDB、Redis、キャッシュ trait（LRU と Redis）、SQL マイグレーション、型付き行 |
 | **ストレージ** | ローカルバックエンドと S3 互換クライアント（SigV4、マルチパート、署名付き URL）を備えた `Storage` trait |
-| **可観測性** | Prometheus メトリクスと OTLP/HTTP エクスポート、レイテンシヒストグラム |
+| **可観測性** | Prometheus メトリクスと OTLP/HTTP エクスポート、レイテンシヒストグラム、W3C traceparent 伝播と OTLP/HTTP トレース |
 | **セキュリティ** | 既定の CSP/HSTS、CSRF ダブルサブミットトークン、Bearer 認証、scrypt パスワードハッシュ、定数時間比較 |
 | **クライアント** | プーリング、リダイレクト、Cookie ジャーを備えた HTTP クライアント |
 | **運用** | グレースフルシャットダウン、ルート単位のボディ上限、タイムアウト、`SO_REUSEPORT` ワーカー、環境変数による設定 |
@@ -359,7 +359,20 @@ app.get("/metrics", _ => @web.Response::text(registry.render_prometheus())) catc
 @observe.export_metrics(registry, config=@observe.ExporterConfig::new(
   endpoint="http://127.0.0.1:4318/v1/metrics",
 ))
+
+// リクエストをトレース：W3C traceparent を引き継ぎ、サーバースパンをバッファ
+let buffer = @observe.SpanBuffer::new()
+app.wrap(@observe.tracing(buffer)).wrap(@middleware.logger())
+@observe.export_spans(buffer.drain(), config=@observe.ExporterConfig::new(
+  endpoint="http://127.0.0.1:4318/v1/traces",
+))
 ```
+
+トレーシングはロガーの外側に wrap します。`Trace::of_request` は tracing 層が
+書いた拡張だけを読むため、ロガーが外側だと `None` になり、誤った親スパンには
+なりません。スパンが覆うのは dispatch 後のミドルウェア連鎖とハンドラだけで、
+dispatch 前の処理（ヘッド解析、ルーティング、ボディ読み取り、400/408/413/417/431
+の早期応答）は trace に含まれません。
 
 アクセスログはリクエストごとに 1 行出力します。
 
@@ -485,7 +498,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | `ws/` | WebSocket：フレームコーデック、ハンドシェイク、メッセージ組み立て、ping/pong、クローズ、`permessage-deflate` | http、web、util |
 | `sse/` | Server-Sent Events フレーミングとストリーミングライター | http、web |
 | `middleware/` | ログ、CORS、gzip、セッション、セッションストア、セキュリティヘッダ、CSRF、Bearer 認証 | http、web、util、cache |
-| `observe/` | Prometheus テキスト、OTLP エクスポート、メトリクスミドルウェアを備えたメトリクスレジストリ | web |
+| `observe/` | メトリクスレジストリ（Prometheus テキスト、OTLP エクスポート、メトリクスミドルウェア）と、有界スパンバッファを備えた W3C/OTLP トレーシング | web |
 | `db/` | SQL：`dlopen` SQLite ドライバ、移植可能な `Value`、トランザクション、プール、型付き行、マイグレーション | 標準ライブラリ + C スタブ |
 | `db/postgres/` | PostgreSQL ワイヤープロトコル：MD5 と SCRAM-SHA-256 認証、シンプルクエリと拡張クエリ、SQLSTATE エラー | 標準ライブラリ |
 | `db/mysql/` | `dlopen` した `libmariadb` 経由の MySQL/MariaDB。テキストプロトコル、値は常にエスケープ | 標準ライブラリ + C スタブ |

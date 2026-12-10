@@ -64,6 +64,22 @@ jobs:
       - name: Tests (release)
         run: moon test --target native --release
 
+  otlp:
+    name: OTLP/HTTP export
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moonbit-community/setup-moonbit@main
+      - run: moon update
+      # Builds the probe and checks both signals against a local collector
+      # stub: metrics (resourceMetrics) and traces (resourceSpans), with ids,
+      # 64-bit fields, and numeric enums in the OTLP proto3 JSON mapping.
+      - name: Build probe
+        run: moon build scripts/otlp_probe --target native --release --target-dir _build/otlp_probe
+      - name: Metrics and traces round trip
+        run: python3 scripts/load/otlp_check.py
+
   db:
     name: database drivers (live)
     runs-on: ubuntu-latest

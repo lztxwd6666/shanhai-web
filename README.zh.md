@@ -92,7 +92,7 @@ MoonBit 已经有异步运行时和 HTTP 客户端，但还没有 Web 框架。�
 | **TLS** | 基于内存 BIO 的自包含 OpenSSL 绑定，通过 `dlopen` 解析——无构建期依赖 |
 | **数据** | SQLite、PostgreSQL（SCRAM-SHA-256）、MySQL/MariaDB；Redis；缓存 trait（LRU + Redis）；SQL 迁移；类型化行 |
 | **存储** | `Storage` trait，提供本地后端与兼容 S3 的客户端（SigV4、分片上传、预签名 URL） |
-| **可观测性** | Prometheus 指标与 OTLP/HTTP 导出；延迟直方图 |
+| **可观测性** | Prometheus 指标与 OTLP/HTTP 导出；延迟直方图；W3C traceparent 传播与 OTLP/HTTP 链路跟踪 |
 | **安全** | 默认 CSP/HSTS、CSRF 双提交令牌、Bearer 认证、scrypt 密码哈希、常量时间比较 |
 | **客户端** | 带连接池、重定向与 Cookie 罐的 HTTP 客户端 |
 | **运维** | 优雅关闭、按路由限制请求体、超时、`SO_REUSEPORT` 多进程、环境变量配置 |
@@ -390,7 +390,19 @@ app.get("/metrics", _ => @web.Response::text(registry.render_prometheus())) catc
 @observe.export_metrics(registry, config=@observe.ExporterConfig::new(
   endpoint="http://127.0.0.1:4318/v1/metrics",
 ))
+
+// 跟踪请求：接续 W3C traceparent 并缓冲服务端 span
+let buffer = @observe.SpanBuffer::new()
+app.wrap(@observe.tracing(buffer)).wrap(@middleware.logger())
+@observe.export_spans(buffer.drain(), config=@observe.ExporterConfig::new(
+  endpoint="http://127.0.0.1:4318/v1/traces",
+))
 ```
+
+tracing 必须在 logger 外层。`Trace::of_request` 只读 tracing 层写入的
+extensions，logger 若在 tracing 外层只会得到 `None`，而不会拿到错误的父
+span。span 只覆盖 dispatch 之后的中间件链与处理器；dispatch 之前的阶段
+（head 解析、路由、请求体读取，以及 400/408/413/417/431 早退）不在 trace 内。
 
 访问日志每个请求输出一行：
 
@@ -526,7 +538,7 @@ Python 的 `hyper-h2` 验证；HTTP/3 用 `aioquic` 验证，本地可用，CI �
 | `ws/` | WebSocket：分帧编解码、握手、消息重组、ping/pong、关闭、`permessage-deflate` | http、web、util |
 | `sse/` | Server-Sent Events 分帧与流式写入器 | http、web |
 | `middleware/` | 日志、CORS、gzip、会话、会话存储、安全响应头、CSRF、Bearer 认证 | http、web、util、cache |
-| `observe/` | 指标注册表，含 Prometheus 文本、OTLP 导出与指标中间件 | web |
+| `observe/` | 指标注册表（Prometheus 文本、OTLP 导出、指标中间件），以及带定容 span 缓冲的 W3C/OTLP 链路跟踪 | web |
 | `db/` | SQL：基于 `dlopen` 的 SQLite 驱动、可移植 `Value`、事务、连接池、类型化行、迁移 | 标准库 + C 桩 |
 | `db/postgres/` | PostgreSQL 线协议：MD5 与 SCRAM-SHA-256 认证、简单查询与扩展查询、SQLSTATE 错误 | 标准库 |
 | `db/mysql/` | 通过 `dlopen` 的 `libmariadb` 连接 MySQL/MariaDB；文本协议，值始终转义 | 标准库 + C 桩 |

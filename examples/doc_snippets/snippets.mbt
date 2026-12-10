@@ -316,6 +316,70 @@ pub async fn otlp_export(registry : @observe.Registry) -> Unit {
 }
 
 ///|
+/// README: tracing middleware outside the logger.
+pub fn tracing_middleware(
+  app : @web.App,
+  buffer : @observe.SpanBuffer,
+) -> @web.App {
+  // Tracing must be outside the logger: `Trace::of_request` reads only the
+  // extensions the tracing layer writes, so a logger wrapped outside tracing
+  // sees None instead of a wrong parent span.
+  app.wrap(@observe.tracing(buffer)).wrap(@mw.logger())
+}
+
+///|
+/// README: a manual child span under the request's server span.
+pub fn manual_child_span(
+  req : @web.Request,
+  buffer : @observe.SpanBuffer,
+) -> Unit {
+  match @observe.Trace::of_request(req) {
+    Some(parent) => {
+      let child = @observe.Span::start(
+        "db.query",
+        parent~,
+        kind=@observe.SpanKind::Client,
+      )
+      match child {
+        Some(child) => {
+          let child = child
+            .attribute(
+              "db.system",
+              @observe.AttributeValue::StringValue("postgres"),
+            )
+            .finish()
+          buffer.push(child)
+        }
+        None => ()
+      }
+    }
+    None => ()
+  }
+}
+
+///|
+/// README: propagate the current trace to an outbound request.
+pub fn outbound_traceparent(req : @web.Request) -> String? {
+  match @observe.Trace::of_request(req) {
+    Some(trace) => Some(trace.to_header())
+    None => None
+  }
+}
+
+///|
+/// README: OTLP traces export.
+pub async fn otlp_traces_export(buffer : @observe.SpanBuffer) -> Unit {
+  @observe.export_spans(
+    buffer.drain(),
+    config=@observe.ExporterConfig::new(
+      endpoint="http://127.0.0.1:4318/v1/traces",
+    ),
+  ) catch {
+    _ => ()
+  }
+}
+
+///|
 /// README: HTTP client.
 pub async fn client_use() -> Unit {
   let client = @client.Client::new()

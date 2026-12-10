@@ -5,6 +5,34 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — distributed tracing
+
+`observe` now carries request-scoped tracing alongside metrics.
+`observe.tracing(buffer, sample_ratio~)` is a `Layer` that joins a strict W3C
+`traceparent` (a single header, lowercase hex, non-zero ids) as a child span or
+starts a sampled root, writes the current context to
+`extensions["traceparent"]`, carries a valid `tracestate` as a comma-joined list,
+and records `http.request.method`, `url.path`, and
+`http.response.status_code` with 5xx mapped to `SpanStatus::Failure`. Sampling
+decides roots only; children inherit the parent's flag and an unsampled request
+still propagates `-00`.
+
+`Trace::parse` / `Trace::to_header` / `Trace::of_request` are the propagation
+codecs; `Span::start` / `Span::attribute` / `Span::finish` build manual child
+spans for integrations; `SpanBuffer` is a bounded drop-new buffer with a
+`dropped()` counter. `encode_otlp_traces` encodes
+`resourceSpans`/`scopeSpans`/`spans` JSON and `export_spans` POSTs a batch to
+the complete traces URL (`.../v1/traces`); metrics and traces share one
+transport. `ExporterConfig.endpoint` remains the complete URL of one signal and
+`max_points` is documented as metrics-only.
+
+The span covers the middleware chain and the handler dispatch 之后 (after
+dispatch): head parsing, routing, body reading, and the 400/408/413/417/431
+early exits are pre-dispatch and outside the trace. Wrap tracing outside the
+logger so `Trace::of_request` can see the server span; tracing never writes
+`extensions["request-id"]`. `scripts/otlp_probe` and `scripts/load/otlp_check.py`
+now exercise both signals, and a CI job runs the OTLP/HTTP round trip.
+
 ### Added — the scripted transport is public
 
 `server.ScriptedTransport` is now a public production type, not a private

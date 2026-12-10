@@ -94,6 +94,22 @@ See [EXTRACTORS.md](EXTRACTORS.md). The short version: `async (Request) ->
 Response`, with extraction as methods; a raised `HttpError` becomes the matching
 response at the framework's single conversion point.
 
+### Tracing covers dispatch, not accept
+
+`observe.tracing` is an ordinary `Layer`, so a server span covers the middleware
+chain and the handler **dispatch 之后** (after dispatch). The phases before
+dispatch — head parsing, routing and guards, body reading, and the
+400/408/413/417/431 early exits — are **pre-dispatch** and produce no span;
+covering them would require the server drivers to pass an arrival time into
+`Request`, which the server dimension owns.
+
+Trace context travels in `Request.extensions`, the only request-scoped channel
+the framework has. `Trace::of_request` reads `extensions["traceparent"]` only,
+so the tracing layer must be **logger 外层** (outside the access logger): a
+logger wrapped outside tracing returns `None` instead of silently reporting the
+upstream parent span id. The layer never writes `extensions["request-id"]`;
+that key belongs to logging.
+
 ### Explicit limits
 
 Every parser takes its limits as a value (`http.Limits`, `ws.Limits`,

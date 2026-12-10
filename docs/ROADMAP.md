@@ -66,6 +66,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 4d | Metrics expansion | **done** — latency histogram (`shanhai_request_duration_ms`) with fixed 1 ms–5 s buckets and cumulative `_bucket`/`_sum`/`_count` rendering |
 | 4e | Configuration | **done** — `Config::from_env`: `SHANHAI_HOST`, `SHANHAI_PORT`, `SHANHAI_MAX_CONNECTIONS`, the three timeouts, and `SHANHAI_REUSE_PORT`, with range validation that rejects a port outside `1..65535` and a non-positive connection cap or timeout with a `StartError` before the listener is bound |
 | 4f | OpenTelemetry export | **done** — `observe.encode_otlp` / `observe.export_metrics`: OTLP/HTTP JSON for sums, gauges, and explicit-bounds histograms, with 64-bit fields encoded as JSON strings and a resource carrying `service.name`. Validated end to end against an HTTP collector stub in `scripts/load/otlp_check.py` |
+| 4g | Distributed tracing | **done** — `observe.tracing` records one server span per dispatched request, joins a strict W3C `traceparent` as a child, samples roots by `sample_ratio`, and buffers spans in a bounded `SpanBuffer`. `observe.encode_otlp_traces` / `observe.export_spans` POST OTLP/HTTP JSON traces; `scripts/load/otlp_check.py` validates both metrics and traces against a collector stub. Pre-dispatch phases (head parsing, routing, body reading, early exits) are outside the span |
 
 ## Phase 5 — Protocol breadth: HTTP/1.0 through HTTP/3
 
