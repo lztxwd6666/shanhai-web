@@ -1,5 +1,12 @@
 # Per-package line coverage baselines, as percentages.
 # Regenerate with: python3 scripts/ci/coverage_gate.py report --write-baseline
+#
+# The numbers are what CI measures, not what a developer machine measures. Two
+# packages have integration tests that need a live service and skip when it is
+# absent: `redis` needs a Redis on 127.0.0.1:6379 and `storage` needs MinIO on
+# 127.0.0.1:9000. The CI coverage job provides neither, so their baselines are
+# the CI-measured numbers. On a machine with those services running the same
+# gate reports more, which is harmless: the gate only punishes drops.
 cache 81.8
 client 85.4
 db 84.1
@@ -22,7 +29,7 @@ integrations 81.2
 middleware 81.1
 observe 81.9
 quic 8.4
-redis 67.0
+redis 44.8
 resource 97.0
 router 77.7
 scripts/bench_harness 0.0
@@ -31,7 +38,7 @@ scripts/resource_pack 55.4
 server 45.2
 server/tls 33.3
 sse 96.0
-storage 77.1
+storage 50.8
 template 91.4
 util 90.8
 util/deflate 81.4
