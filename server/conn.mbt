@@ -391,8 +391,20 @@ pub async fn Connection::write_response(
   // The serializer owns framing and drops a handler-supplied
   // Transfer-Encoding, so the driver is the only source of this field.
   let streaming_body = streamed && write_body
-  if streaming_body && stream_ok {
-    extra.push(("Transfer-Encoding", "chunked"))
+  // A sized stream knows how much it will write. The head then carries the
+  // length and the body needs no chunked coding, which is also what lets a
+  // HEAD report the size of the body a GET would return. A bodyless status
+  // has no length to advertise (RFC 9110 §8.6).
+  let declared = match response.stream_length() {
+    Some(n) if inner.status().allows_body() => Some(n)
+    _ => None
+  }
+  match declared {
+    Some(n) => extra.push(("Content-Length", n.to_string()))
+    None =>
+      if streaming_body && stream_ok {
+        extra.push(("Transfer-Encoding", "chunked"))
+      }
   }
   // HTTP/1.0 has no persistent connections, and this driver closes a 1.0
   // connection after every response (`Request::wants_close` is true by
@@ -427,36 +439,68 @@ pub async fn Connection::write_response(
   match response.take_stream() {
     None => ()
     Some(produce) =>
-      if stream_ok {
-        let sink = ChunkedSink::new(self.transport)
-        // A streaming producer runs unshielded under `handle_cancellation`.
-        // `Some` means it finished on its own, and only then is the terminating
-        // zero chunk written. `None` means shutdown cut it mid-stream: the
-        // client sees the connection close, which is how a truncated chunked
-        // body is distinguished from a complete one (RFC 9112 §7.1).
-        match
-          @async.handle_cancellation(async fn() {
-            produce(sink) catch {
-              _ => ()
-            }
-          }) {
-          None => ()
-          Some(_) =>
-            @async.protect_from_cancel(async fn() {
-              sink.finish() catch {
-                _ => ()
+      match declared {
+        Some(n) => {
+          let sink = SizedSink::new(self.transport, n)
+          // A producer that fails leaves the body short of the length the
+          // head promised, so the connection cannot carry another message.
+          let mut producer_failed = false
+          // A streaming producer runs unshielded under `handle_cancellation`,
+          // like the chunked path: `Some` means it finished on its own,
+          // `None` means shutdown cut it mid-stream.
+          match
+            @async.handle_cancellation(async fn() {
+              produce(sink) catch {
+                _ => producer_failed = true
               }
-            })
+            }) {
+            // Cancelled: the shutdown truncated the stream. The peer sees a
+            // body shorter than `Content-Length` and a closed connection,
+            // which is how a truncated response is recognised.
+            None => ()
+            Some(_) =>
+              if producer_failed || sink.written != n {
+                // The framing is broken: the head promised `n` bytes and the
+                // body is not `n` bytes. Closing the connection is the only
+                // way to tell the peer the response is incomplete; keeping it
+                // open would make the next response look like part of this
+                // body.
+                self.transport.close()
+              }
+          }
         }
-      } else {
-        let sink = RawSink::new(self.transport)
-        ignore(
-          @async.handle_cancellation(async fn() {
-            produce(sink) catch {
-              _ => ()
+        None =>
+          if stream_ok {
+            let sink = ChunkedSink::new(self.transport)
+            // A streaming producer runs unshielded under `handle_cancellation`.
+            // `Some` means it finished on its own, and only then is the terminating
+            // zero chunk written. `None` means shutdown cut it mid-stream: the
+            // client sees the connection close, which is how a truncated chunked
+            // body is distinguished from a complete one (RFC 9112 §7.1).
+            match
+              @async.handle_cancellation(async fn() {
+                produce(sink) catch {
+                  _ => ()
+                }
+              }) {
+              None => ()
+              Some(_) =>
+                @async.protect_from_cancel(async fn() {
+                  sink.finish() catch {
+                    _ => ()
+                  }
+                })
             }
-          }),
-        )
+          } else {
+            let sink = RawSink::new(self.transport)
+            ignore(
+              @async.handle_cancellation(async fn() {
+                produce(sink) catch {
+                  _ => ()
+                }
+              }),
+            )
+          }
       }
   }
 }
@@ -545,5 +589,55 @@ pub impl @web.BodySink for RawSink with fn write(self, data) {
 
 ///|
 pub impl @web.BodySink for RawSink with fn end(_self) {
+
+}
+
+///|
+/// A sink for a stream whose length the response already declared.
+///
+/// The head carries `Content-Length: declared`, so the body must be exactly
+/// that many bytes. Bytes past the declaration are dropped: the peer counts
+/// bytes, and a body longer than the declared length is a framing violation
+/// it cannot recover from. `written` lets the driver notice a body that came
+/// up short.
+///
+/// This sink is deliberately not shared with the HTTP/2 and HTTP/3 drivers:
+/// it writes straight to the transport, which bypasses the HTTP/2 flow
+/// control and the connection write lock.
+priv struct SizedSink {
+  transport : &Transport
+  declared : Int64
+  mut written : Int64
+  mut failed : Bool
+}
+
+///|
+fn SizedSink::new(transport : &Transport, declared : Int64) -> SizedSink {
+  { transport, declared, written: 0, failed: false, }
+}
+
+///|
+impl @web.BodySink for SizedSink with fn write(self, data) {
+  if self.failed || data.length() == 0 {
+    return
+  }
+  let remaining = self.declared - self.written
+  if remaining <= 0 {
+    // Past the declared length: the extra bytes are dropped, and the
+    // mismatch is recorded.
+    self.failed = true
+    return
+  }
+  let available = data.length().to_int64()
+  let take = if available < remaining { available } else { remaining }
+  if take < available {
+    self.failed = true
+  }
+  self.transport.write_all(data[:take.to_int()])
+  self.written = self.written + take
+}
+
+///|
+impl @web.BodySink for SizedSink with fn end(_self) {
 
 }
