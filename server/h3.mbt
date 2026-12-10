@@ -306,15 +306,31 @@ async fn serve_ready(app : @web.App, state : H3Connection) -> Unit {
                     None => {
                       let (headers, status) = h3_response_head(response)
                       if response.is_streaming() {
-                        state.conn.send_response(stream_id, headers, fin=false) catch {
-                          _ => ()
+                        // A HEAD (or a bodyless status) describes the body a
+                        // GET would return; it must not run the producer, and
+                        // the stream ends with the head.
+                        if !should_run_producer(
+                            request.verb(),
+                            response.inner().status(),
+                          ) {
+                          state.conn.send_response(stream_id, headers, fin=true) catch {
+                            _ => ()
+                          }
+                        } else {
+                          state.conn.send_response(
+                            stream_id,
+                            headers,
+                            fin=false,
+                          ) catch {
+                            _ => ()
+                          }
+                          let sink = H3Sink::new(state.conn, stream_id)
+                          match response.take_stream() {
+                            Some(produce) => produce(sink) catch { _ => () }
+                            None => ()
+                          }
+                          sink.finish()
                         }
-                        let sink = H3Sink::new(state.conn, stream_id)
-                        match response.take_stream() {
-                          Some(produce) => produce(sink) catch { _ => () }
-                          None => ()
-                        }
-                        sink.finish()
                       } else {
                         let payload = response.inner().wire_body(request.verb())
                         state.conn.send_response(

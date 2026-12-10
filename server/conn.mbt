@@ -381,10 +381,7 @@ pub async fn Connection::write_response(
   let body = inner.wire_body(verb)
   // A HEAD response and a bodyless status must not run a stream producer
   // either; that is the same rule that empties the fixed body.
-  let write_body = match verb {
-    @http.Method::Head => false
-    _ => inner.status().allows_body()
-  }
+  let write_body = should_run_producer(verb, inner.status())
   // Headers the driver adds at send time must go before the terminating blank
   // line; they are computed here and passed to the serializer.
   let extra : Array[(String, String)] = []

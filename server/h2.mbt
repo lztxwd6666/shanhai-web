@@ -187,7 +187,7 @@ pub async fn serve_h2_with_prefix(
                   // not interrupt it, or an already-dispatched response would be
                   // lost. The shield ends when the response is in hand.
                   let response = @async.protect_from_cancel(async fn() {
-                    dispatch(app, req, body)
+                    dispatch(app, req, body, verb)
                   })
                   // HTTP/2 has no Upgrade dance; a 101 would be invalid.
                   match response.take_upgrade() {
@@ -212,6 +212,25 @@ pub async fn serve_h2_with_prefix(
                   }
                   let (status, fields) = response_head(response)
                   if response.is_streaming() {
+                    // A HEAD (or a bodyless status) describes the body a GET
+                    // would return; it must not run the producer, and the
+                    // stream ends with the head.
+                    if !should_run_producer(verb, response.inner().status()) {
+                      @async.protect_from_cancel(async fn() {
+                        lock_write(
+                          write_lock,
+                          transport,
+                          @http2.encode_headers(
+                            req.stream_id,
+                            status,
+                            fields,
+                            end_stream=true,
+                          ),
+                        )
+                      })
+                      conn.finish_stream(req.stream_id)
+                      return
+                    }
                     // SSE and chunked downloads: head, then one DATA frame per
                     // write (flow-controlled by H2Sink), then END_STREAM. The
                     // head is produced output, so it is protected; the producer
@@ -473,18 +492,17 @@ fn request_headers(req : @http2.StreamRequest) -> @http.Headers {
 
 ///|
 /// Turn an HTTP/2 request into the framework's request and dispatch it.
+///
+/// `verb` is the method the reader already parsed. Passing it in keeps one
+/// parse per request and lets the streaming branch apply the same
+/// HEAD/bodyless rule as the other drivers.
 async fn dispatch(
   app : @web.App,
   req : @http2.StreamRequest,
   body : Bytes,
+  verb : @http.Method,
 ) -> @web.Response {
   let headers = request_headers(req)
-  let verb = match @http.Method::parse(req.verb) {
-    Some(v) => v
-    // Defensive: the reader rejects an invalid method before dispatch, but a
-    // direct caller must not get a silent GET either.
-    None => return @web.Response::text("bad request").status(400)
-  }
   let inner = @http.Request::new(
     verb~,
     target=req.target,
