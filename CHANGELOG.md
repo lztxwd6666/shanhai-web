@@ -5,6 +5,27 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — embedded resource packs
+
+`resource` compiles a directory of assets into the binary. `Entry::new` derives
+each entry's content digest; `Pack::new` copies and sorts the entries and
+computes one pack digest, and `Pack::get` / `Pack::items` / `Pack::digest` read
+it back (O(log n), a copy, and O(1)). `pack_handler(pack, prefix~)` serves a
+pack with the `files` semantics it shares — sanitize (403), 404, ETag and
+conditional requests (304/412), single ranges (206), 416 — while declaring
+what compiled bytes cannot do: no `Last-Modified`, multipart ranges fall back
+to the full `200`, no directory index, and a `405` with `Allow: GET, HEAD` at
+the handler layer.
+
+`scripts/resource_pack` (wrapped by `scripts/resource_pack.sh`) reads a
+repository-relative source directory and emits `generated*.mbt` in a
+`moon fmt` fixed-point shape, deletes stale generated files, and rejects
+symlinks, invalid paths, and packs over 2 MiB per resource, 8 MiB in total, or
+4000 entries. CI regenerates `examples/resource_demo` on every build; the
+formatting gate catches a stale or hand-edited pack. `examples/resource_demo`
+has a `verify` mode that compares the embedded bytes and pack digest against
+the source directory.
+
 <<<<<<< HEAD
 <<<<<<< HEAD
 ### Added — one TLS certificate per virtual host

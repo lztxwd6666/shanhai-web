@@ -28,6 +28,7 @@ server ──> web ──> http ──> util
   ├──> server/tls
   │
   ├──> files ──> http, web, util
+  ├──> resource ──> files, http, web, util
   ├──> ws    ──> http, web, util, util/deflate
   ├──> sse   ──> http, web
   ├──> middleware ──> http, web, util, cache

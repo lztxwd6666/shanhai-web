@@ -11,6 +11,7 @@ examples/h3 0.0
 examples/hello 0.0
 examples/https 0.0
 examples/middleware 0.0
+examples/resource_demo 0.0
 examples/storage 0.0
 examples/websocket 0.0
 files 74.9
@@ -22,9 +23,11 @@ middleware 81.1
 observe 81.9
 quic 8.4
 redis 67.0
+resource 97.0
 router 77.7
 scripts/bench_harness 0.0
 scripts/otlp_probe 0.0
+scripts/resource_pack 55.4
 server 45.2
 server/tls 33.3
 sse 96.0
