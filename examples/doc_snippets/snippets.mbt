@@ -218,6 +218,80 @@ pub fn database_use() -> Unit raise {
 }
 
 ///|
+/// README: write-side predicates for UPDATE and DELETE.
+pub fn write_predicate() -> Unit raise {
+  let update = @db.Update::new("users")
+    .set("deleted_at", @db.Text("now"))
+    .where_pred(@db.Predicate::IsNull("deleted_at"))
+    .to_sql()
+  let delete = @db.Delete::new("sessions")
+    .where_pred(@db.Predicate::Lt("expires_at", @db.Text("2026-01-01")))
+    .to_sql()
+  ignore(update)
+  ignore(delete)
+}
+
+///|
+/// README: returning the inserted row, and an all-default insert.
+pub fn insert_returning() -> Unit raise {
+  let insert = @db.Insert::new("users")
+    .set(["name"], [@db.Text("ada")])
+    .returning_columns(["id", "created_at"])
+    .to_sql()
+  let audit = @db.Insert::new("audit")
+    .default_values()
+    .returning_columns(["id"])
+    .to_sql()
+  ignore(insert)
+  ignore(audit)
+}
+
+///|
+/// README: a guarded write that reports how many rows changed.
+pub fn guarded_write() -> Unit raise {
+  let conn = @db.Conn::memory()
+  defer conn.close()
+  conn.exec(
+    "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, version INTEGER)",
+  )
+  let users = @db.Table::new(
+    name="users",
+    id_column="id",
+    columns=["id", "name", "version"],
+    decode=fn(_row : @db.Row) -> @db.Value? { None },
+  )
+  let changed = users.update_where(
+    conn,
+    [("name", @db.Text("ada")), ("version", @db.Integer(2L))],
+    [
+      @db.Predicate::Eq("id", @db.Integer(1L)),
+      @db.Predicate::Eq("version", @db.Integer(1L)),
+    ],
+  )
+  ignore(changed)
+}
+
+///|
+/// README: a guarded PostgreSQL write that reports how many rows changed.
+pub async fn pg_guarded_write(conn : @pg.Conn) -> Unit {
+  let users = @pg.PgTable::new(
+    name="users",
+    id_column="id",
+    columns=["id", "name", "version"],
+    decode=fn(_row : @db.Row) -> @db.Value? { None },
+  )
+  let changed = users.update_where(
+    conn,
+    [("name", @db.Text("ada")), ("version", @db.Integer(2L))],
+    [
+      @db.Predicate::Eq("id", @db.Text("1")),
+      @db.Predicate::Eq("version", @db.Integer(1L)),
+    ],
+  )
+  ignore(changed)
+}
+
+///|
 /// README: streaming response.
 pub fn streaming() -> @web.Response {
   @web.Response::stream(async fn(sink) {

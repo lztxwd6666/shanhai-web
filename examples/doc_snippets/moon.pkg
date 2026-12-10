@@ -11,6 +11,7 @@ import {
   "shanhai/shanhai/http",
   "shanhai/shanhai/router",
   "shanhai/shanhai/db",
+  "shanhai/shanhai/db/postgres" @pg,
   "shanhai/shanhai/integrations",
   "shanhai/shanhai/files",
   "shanhai/shanhai/ws",

@@ -234,10 +234,39 @@ jobs:
     name: coverage
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      # The same PostgreSQL the `db` job uses. Without it the live paths
+      # skip, and `db/postgres` coverage measures the protocol encoders
+      # instead of the typed table.
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: vben
+          POSTGRES_PASSWORD: vben-local-dev-only
+          POSTGRES_DB: vben_backend
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vben -d vben_backend"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    # Job level, not step level: `moon coverage analyze` runs the instrumented
+    # tests itself, so the report step needs the server too. With the
+    # variables on the test step only, every live PostgreSQL test skipped
+    # while the report was produced and the new typed-table code counted as
+    # uncovered.
+    env:
+      SHANHAI_PG_HOST: 127.0.0.1
+      SHANHAI_PG_PORT: "5432"
+      SHANHAI_PG_USER: vben
+      SHANHAI_PG_PASSWORD: vben-local-dev-only
+      SHANHAI_PG_DATABASE: vben_backend
     steps:
       - uses: actions/checkout@v4
       - uses: moonbit-community/setup-moonbit@main
       - run: moon update
+      - run: moon coverage clean
       - run: moon test --target native --enable-coverage
       - name: Coverage report
         run: |

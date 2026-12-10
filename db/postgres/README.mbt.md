@@ -78,6 +78,58 @@ PEM, host-name checked).
 | SCRAM-SHA-256 | supported, verified against a live PostgreSQL 16 |
 | SCRAM-SHA-256-PLUS (channel binding) | not implemented |
 
+## Typed tables
+
+`PgTable` is the typed layer over this driver. It carries the table name, the
+key column, the selectable columns, and a decoder, and it owns the safe CRUD
+shapes:
+
+```moonbit nocheck
+///|
+let users = PgTable::new(
+  name="users",
+  id_column="id",
+  columns=["id", "name", "version"],
+  decode=decode_user,
+)
+
+///|
+let user = users.find(conn, @db.Text(id)) // User?
+
+///|
+let changed = users.update_where(
+  conn,
+  [("name", @db.Text("ada")), ("version", @db.Integer(2L))],
+  [
+    @db.Predicate::Eq("id", @db.Text(id)),
+    @db.Predicate::Eq("version", @db.Integer(1L)),
+  ],
+)
+// 1 on the first write, 0 once someone else has moved the version on
+```
+
+`update_where` and `delete_where` write through a `@db.Predicate` and report
+how many rows changed. The affected-row count is what an optimistic lock
+asks. Both refuse an empty predicate list, because an unguarded write
+rewrites the whole table.
+
+`insert_get` returns the row the server made, through `RETURNING`:
+
+```moonbit nocheck
+///|
+let user = users.insert_get(conn, [("name", @db.Text("ada"))]) // User
+```
+
+A uuid key comes back as text and is usable as such; `PgTable::insert` still
+decodes the key as an integer, so a table with a non-integer key wants
+`insert_get`.
+
+The PG text protocol sends numeric, uuid, timestamp, and json columns as
+exact text, so a decoder parses them itself. A qualified column name such as
+`users.id` is refused: the decoder reads a column by its bare name, so a
+qualified one could be written but never read back. The table name may still
+be schema-qualified (`public.users`).
+
 ## Not implemented
 
 - Binary result formats (text format is exact; integers and floats are parsed

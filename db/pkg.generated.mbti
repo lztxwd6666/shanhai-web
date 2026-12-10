@@ -98,6 +98,7 @@ pub struct Delete {
 pub fn Delete::new(String) -> Self
 pub fn Delete::to_sql(Self, style? : Placeholder) -> Sql raise DbError
 pub fn Delete::where_eq(Self, String, Value) -> Self
+pub fn Delete::where_pred(Self, Predicate) -> Self
 
 pub(all) enum Direction {
   Asc
@@ -108,10 +109,13 @@ pub struct Insert {
   table : String
   columns : Array[String]
   rows : Array[Array[Value]]
-  returning : String?
+  returning : Array[String]
+  use_default_values : Bool
 }
+pub fn Insert::default_values(Self) -> Self
 pub fn Insert::new(String) -> Self
 pub fn Insert::returning(Self, String) -> Self
+pub fn Insert::returning_columns(Self, Array[String]) -> Self
 pub fn Insert::row(Self, Array[Value]) -> Self
 pub fn Insert::set(Self, Array[String], Array[Value]) -> Self
 pub fn Insert::to_sql(Self, style? : Placeholder) -> Sql raise DbError
@@ -146,6 +150,19 @@ pub fn Pool::live_count(Self) -> Int32
 pub fn Pool::new(path~ : String, max_size? : Int32) -> Self
 pub fn Pool::release(Self, Conn) -> Unit
 pub fn[T] Pool::run(Self, (Conn) -> T raise) -> T raise
+
+pub(all) enum Predicate {
+  Eq(String, Value)
+  Ne(String, Value)
+  Gt(String, Value)
+  Ge(String, Value)
+  Lt(String, Value)
+  Le(String, Value)
+  Like(String, Value)
+  In(String, Array[Value])
+  IsNull(String)
+  IsNotNull(String)
+}
 
 pub struct Row {
   names : Array[String]
@@ -227,11 +244,14 @@ pub struct Table[T] {
 }
 pub fn[T] Table::count(Self[T], Conn) -> Int64 raise DbError
 pub fn[T] Table::delete(Self[T], Conn, Value) -> Int64 raise DbError
+pub fn[T] Table::delete_where(Self[T], Conn, Array[Predicate]) -> Int64 raise DbError
 pub fn[T] Table::find(Self[T], Conn, Value) -> T? raise DbError
 pub fn[T] Table::insert(Self[T], Conn, Array[(String, Value)]) -> Int64 raise DbError
+pub fn[T] Table::insert_get(Self[T], Conn, Array[(String, Value)]) -> T raise DbError
 pub fn[T] Table::list(Self[T], Conn, limit? : Int32, offset? : Int32) -> Array[T] raise DbError
 pub fn[T] Table::new(name~ : String, id_column~ : String, columns~ : Array[String], decode~ : (Row) -> T?) -> Self[T] raise DbError
 pub fn[T] Table::update(Self[T], Conn, Value, Array[(String, Value)]) -> Int64 raise DbError
+pub fn[T] Table::update_where(Self[T], Conn, Array[(String, Value)], Array[Predicate]) -> Int64 raise DbError
 
 pub struct Update {
   table : String
@@ -242,6 +262,7 @@ pub fn Update::new(String) -> Self
 pub fn Update::set(Self, String, Value) -> Self
 pub fn Update::to_sql(Self, style? : Placeholder) -> Sql raise DbError
 pub fn Update::where_eq(Self, String, Value) -> Self
+pub fn Update::where_pred(Self, Predicate) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Value {

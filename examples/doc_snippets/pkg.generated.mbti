@@ -3,6 +3,7 @@ package "shanhai/shanhai/examples/doc_snippets"
 
 import {
   "moonbitlang/core/json",
+  "shanhai/shanhai/db/postgres",
   "shanhai/shanhai/observe",
   "shanhai/shanhai/server",
   "shanhai/shanhai/web",
@@ -21,7 +22,11 @@ pub fn extractors(@web.Request) -> Unit raise
 
 pub fn guarded(@web.App) -> @web.App raise
 
+pub fn guarded_write() -> Unit raise
+
 pub fn i18n_usage() -> @web.App raise
+
+pub fn insert_returning() -> Unit raise
 
 pub fn instrumentation(@web.App, @observe.Registry) -> @web.App
 
@@ -36,6 +41,8 @@ pub fn middleware_stack(@web.App, @observe.Registry) -> @web.App
 pub async fn otlp_export(@observe.Registry) -> Unit
 
 pub fn passwords(String) -> Bool raise
+
+pub async fn pg_guarded_write(@postgres.Conn) -> Unit
 
 pub fn quick_start_routes() -> @web.App
 
@@ -74,6 +81,8 @@ pub fn virtual_hosts(@web.App) -> @web.App
 pub fn websocket(@web.Request) -> @web.Response
 
 pub fn websocket_serve(@web.Request) -> @web.Response
+
+pub fn write_predicate() -> Unit raise
 
 // Errors
 
