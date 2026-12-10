@@ -37,7 +37,7 @@ async test "a streaming route reads the body incrementally" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   assert_true(out.has_suffix("abcd|efgh"))
 }
 
@@ -55,9 +55,7 @@ async test "a buffered route still receives the whole body" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  assert_true(
-    @utf8.decode_lossy(scripted.output.to_bytes()).has_suffix("hello"),
-  )
+  assert_true(@utf8.decode_lossy(scripted.written()).has_suffix("hello"))
 }
 
 ///|
@@ -81,9 +79,7 @@ async test "a streaming route with no body is handed an empty payload" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  assert_true(
-    @utf8.decode_lossy(scripted.output.to_bytes()).has_suffix("stream true"),
-  )
+  assert_true(@utf8.decode_lossy(scripted.written()).has_suffix("stream true"))
 }
 
 ///|
@@ -114,9 +110,7 @@ async test "a streaming route can copy the body without buffering it all" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  assert_true(
-    @utf8.decode_lossy(scripted.output.to_bytes()).has_suffix("hello world"),
-  )
+  assert_true(@utf8.decode_lossy(scripted.written()).has_suffix("hello world"))
 }
 
 ///|
@@ -147,7 +141,7 @@ async test "a streaming route enforces the caller's limit" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  assert_true(@utf8.decode_lossy(scripted.output.to_bytes()).contains("413"))
+  assert_true(@utf8.decode_lossy(scripted.written()).contains("413"))
 }
 
 ///|
@@ -169,7 +163,7 @@ async test "a route body cap rejects an oversized body" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   // RFC 9110 §15.5.4: a body over the cap is 413, not a generic 400.
   assert_true(out.contains("413"), msg=out)
   assert_false(out.contains("ok"))
@@ -194,9 +188,7 @@ async test "a body within the route cap is accepted" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  assert_true(
-    @utf8.decode_lossy(scripted.output.to_bytes()).has_suffix("hello"),
-  )
+  assert_true(@utf8.decode_lossy(scripted.written()).has_suffix("hello"))
 }
 
 ///|
@@ -218,7 +210,7 @@ async test "a route body cap also bounds a chunked body" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   assert_true(out.contains("413"), msg=out)
   assert_false(out.contains("hello"))
 }
@@ -252,7 +244,7 @@ async test "a streaming route's body cap bounds the payload" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   assert_true(out.contains("413"), msg=out)
   assert_false(out.contains("hello world"))
 }
@@ -276,7 +268,7 @@ async test "Expect 100-continue is refused when the head already exceeds the cap
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   // The server must not invite a body it has already decided to reject.
   assert_false(out.contains("100 Continue"), msg=out)
   assert_true(out.contains("413"), msg=out)
@@ -308,7 +300,7 @@ async test "a route body cap larger than the default is honored" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   assert_true(out.contains("200"), msg=out)
   assert_true(out.contains(n.to_string()), msg=out)
 }

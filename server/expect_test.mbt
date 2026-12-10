@@ -14,7 +14,7 @@ async test "100-continue is answered before the body" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   assert_true(out.contains("HTTP/1.1 100 Continue\r\n\r\n"))
   assert_true(out.has_suffix("hi"))
 }
@@ -33,7 +33,7 @@ async test "an unsupported expectation is 417" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   assert_true(out.contains("417"))
   assert_false(out.contains("should not run"))
 }
@@ -52,7 +52,7 @@ async test "an absolute-form request is routed" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   assert_true(out.contains("200 OK"))
   assert_true(out.has_suffix("ok"))
 }

@@ -5,6 +5,17 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — the scripted transport is public
+
+`server.ScriptedTransport` is now a public production type, not a private
+helper inside a test file. `ScriptedTransport::new(input)` feeds one fixed byte
+sequence, `written()` returns everything the driver wrote so far, and
+`is_closed()` reports whether close propagated to the transport. A test can
+therefore drive the real `serve_connection` loop in-process and assert on the
+response bytes with no socket. The fields stay private, and the fake now
+compiles in the same package as `Transport`, so a trait change can no longer
+leave copies silently behind.
+
 ### Fixed — coverage baseline recorded the real number
 
 `scripts/ci/coverage-baseline.txt` listed `web 84.8`, but a clean checkout of

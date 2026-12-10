@@ -25,7 +25,7 @@ async test "chunked body larger than one read completes" {
     _ => ()
   }
   conn.close()
-  let text = @utf8.decode_lossy(scripted.output.to_bytes())
+  let text = @utf8.decode_lossy(scripted.written())
   assert_true(text.has_prefix("HTTP/1.1 200 OK"), msg=text[:80])
   assert_true(text.length() > n, msg="got \{text.length()}")
 }
@@ -54,7 +54,7 @@ async test "multiple chunked pieces reassemble" {
     _ => ()
   }
   conn.close()
-  let text = @utf8.decode_lossy(scripted.output.to_bytes())
+  let text = @utf8.decode_lossy(scripted.written())
   assert_true(text.has_prefix("HTTP/1.1 200 OK"), msg=text[:80])
   assert_true(text.length() > 15000, msg="got \{text.length()}")
 }

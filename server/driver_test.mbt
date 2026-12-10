@@ -9,7 +9,7 @@ async fn drive(app : @web.App, input : Bytes) -> (Bytes, Bool) {
     _ => ()
   }
   conn.close()
-  (scripted.output.to_bytes(), scripted.closed)
+  (scripted.written(), scripted.is_closed())
 }
 
 ///|

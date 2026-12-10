@@ -44,6 +44,8 @@ pub fn response_constructors() -> Array[@web.Response]
 
 pub fn routing() -> Unit
 
+pub async fn scripted_transport() -> Unit
+
 pub fn sessions(@web.App) -> @web.App
 
 pub fn sse_event() -> String
