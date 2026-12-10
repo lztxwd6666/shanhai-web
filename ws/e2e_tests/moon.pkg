@@ -1,0 +1,15 @@
+warnings = "-test_unqualified_package"
+
+// A test-only package: it drives a real `@server.serve_connection` against a
+// `@ws.accept` route, which neither package may depend on in production.
+
+supported_targets = "-all+native"
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/ref",
+  "shanhai/shanhai/server",
+  "shanhai/shanhai/web",
+  "shanhai/shanhai/ws",
+} for "test"

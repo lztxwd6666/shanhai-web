@@ -29,3 +29,23 @@ and `is_closed()` observes close propagation. Because `read_some` never blocks,
 it covers byte-level protocol behaviour and the `Config::limits` head and body
 caps; head, idle, and body timeouts, `max_connections`, `reuse_port`, and
 `http2` need a blocking transport or a real port. It is not a `serve_h2` seam.
+
+## Shutdown
+
+Cancelling the task that runs `run`, `run_with`, `run_tls`, or `run_h3` stops
+the server gracefully:
+
+- the listening socket closes immediately, so new connects are refused;
+- a request that was already accepted finishes: its body read, `100 Continue`,
+  and dispatch are shielded, and a fixed-length response is written in full;
+- a streaming producer stops at its next await. Its chunked body is left
+  unterminated, so the client sees a truncated response rather than a complete
+  one;
+- HTTP/2 sends `GOAWAY(NO_ERROR)` for the streams actually dispatched and waits
+  for their responses; a WebSocket sends Close 1001.
+
+`Config::shutdown_timeout_ms(ms)` (or `SHANHAI_SHUTDOWN_TIMEOUT_MS`) bounds the
+drain. The default is 30 000 ms; `0` disables the deadline, which is what an
+in-process embedding wants. A drain that misses the deadline exits the process
+with status 1, so a handler that ignores cancellation cannot keep the process
+alive.

@@ -40,11 +40,25 @@ pub fn accept(
       Some(config) => conn.enable_deflate(config~)
       None => ()
     }
-    on_open(conn) catch {
-      _ => ()
-    }
-    conn.close() catch {
-      _ => ()
+    // `on_open` is application work. A business error ends the socket
+    // normally (1000); a cancellation is not an error and means the server is
+    // going away, so the peer gets 1001. The close frame is written under
+    // `protect_from_cancel`: the socket is already cancelled, and the whole
+    // point is that this frame still goes out.
+    let outcome = @async.handle_cancellation(async fn() {
+      on_open(conn) catch {
+        _ => ()
+      }
+    })
+    match outcome {
+      Some(_) =>
+        @async.protect_from_cancel(async fn() { conn.close() catch { _ => () } })
+      None =>
+        @async.protect_from_cancel(async fn() {
+          conn.fail(1001) catch {
+            _ => ()
+          }
+        })
     }
   })
 }

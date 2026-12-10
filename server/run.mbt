@@ -28,6 +28,15 @@ pub struct Config {
   /// Negotiate HTTP/2 over TLS with ALPN. A client that offers `h2` gets the
   /// HTTP/2 driver; every other client gets HTTP/1.x on the same port.
   http2 : Bool
+  /// Hard deadline for a graceful drain, in milliseconds.
+  ///
+  /// After a shutdown cancellation the listener closes immediately and the
+  /// accepted work drains. If that work has not finished by this deadline the
+  /// process exits with status 1, so a handler that ignores cancellation can
+  /// never keep the process alive. `0` disables the deadline: useful for an
+  /// in-process embedding (tests, a server inside another application) where
+  /// exiting the whole process would be wrong.
+  shutdown_timeout_ms : Int32
 }
 
 ///|
@@ -46,6 +55,7 @@ pub fn Config::new(
     idle_timeout_ms: 15_000,
     reuse_port: false,
     http2: true,
+    shutdown_timeout_ms: 30_000,
   }
 }
 
@@ -82,6 +92,15 @@ pub fn Config::http2(self : Config, enabled : Bool) -> Config {
 }
 
 ///|
+/// Set the hard deadline for a graceful drain, in milliseconds.
+///
+/// A non-positive value disables the deadline, which is the right choice for an
+/// in-process embedding that must not let a stuck drain exit the process.
+pub fn Config::shutdown_timeout_ms(self : Config, ms : Int32) -> Config {
+  { ..self, shutdown_timeout_ms: ms, }
+}
+
+///|
 pub fn Config::limits(self : Config, limits : @http.Limits) -> Config {
   { ..self, limits, }
 }
@@ -102,34 +121,30 @@ pub async fn serve_forever(
   server : @socket.TcpServer,
   config : Config,
 ) -> Unit {
-  server.run_forever(
-    tcp => {
-      // Graceful shutdown: the runtime cancels task groups cooperatively. A
-      // request already being served is shielded so the response reaches the
-      // client; a connection idle between requests is not, so it ends promptly.
-      let wrapper = TcpTransport::new(tcp)
-      let transport : &Transport = wrapper
-      @async.protect_from_cancel(async fn() {
-        // A plaintext connection may be HTTP/1.x or HTTP/2 with prior knowledge.
-        // The two are distinguishable by the first bytes on the wire: the HTTP/2
-        // preface starts with `PRI * HTTP/2.0`, which is not a valid HTTP/1.x
-        // request line. Detecting it here means one port serves both, with no
-        // separate h2c entry point to configure.
-        let sniffed = sniff_h2(transport) catch { _ => (false, b"") }
-        let (is_h2, prefix) = sniffed
-        let conn = Connection::with_prefix(transport, prefix)
-        if is_h2 {
-          serve_h2_with_prefix(app, transport, prefix)
-        } else {
-          serve_connection(app, conn, config)
-        }
-      }) catch {
+  serve_connections(server, config, tcp => {
+    // The connection closes when its handler ends, including on cancellation
+    // unwind. `serve_connections` never closes a connection socket itself.
+    let wrapper = TcpTransport::new(tcp)
+    let transport : &Transport = wrapper
+    defer Transport::close(wrapper)
+    // A plaintext connection may be HTTP/1.x or HTTP/2 with prior knowledge.
+    // The two are distinguishable by the first bytes on the wire: the HTTP/2
+    // preface starts with `PRI * HTTP/2.0`, which is not a valid HTTP/1.x
+    // request line. Detecting it here means one port serves both, with no
+    // separate h2c entry point to configure.
+    let sniffed = sniff_h2(transport) catch { _ => (false, b"") }
+    let (is_h2, prefix) = sniffed
+    let conn = Connection::with_prefix(transport, prefix)
+    if is_h2 {
+      serve_h2_with_prefix(app, transport, prefix) catch {
         _ => ()
       }
-      Transport::close(wrapper)
-    },
-    max_connections=config.max_connections,
-  )
+    } else {
+      serve_connection(app, conn, config) catch {
+        _ => ()
+      }
+    }
+  })
 }
 
 ///|
@@ -188,11 +203,144 @@ pub impl Transport for TcpTransport with fn close(self) {
 }
 
 ///|
+/// What happened to one accepted request.
+priv enum ServeStep {
+  /// The response is on the wire; the connection may serve another request.
+  Written
+  /// The request was refused, or the write failed; the connection must end.
+  Abandoned
+}
+
+///|
+/// Write a dispatched response and report whether the connection may continue.
+///
+/// This runs outside the request shield: a streaming producer must be able to
+/// observe a shutdown (the fixed-length write protects itself inside
+/// `write_response`, so an accepted response is still not truncated).
+async fn write_step(
+  conn : Connection,
+  response : @web.Response,
+  version : @http.Version,
+  verb : @http.Method,
+) -> ServeStep {
+  conn.write_response(response, version, verb) catch {
+    _ => return ServeStep::Abandoned
+  }
+  ServeStep::Written
+}
+
+///|
+/// The shielded part of one request: read the body, answer `100 Continue`, and
+/// dispatch. The head has already been read, so from here to the handler return
+/// is one unit of accepted work; a shutdown cancellation must not tear it in
+/// half.
+///
+/// Returns the response to write, or `None` when the request was answered
+/// before reaching the handler (a 400/408/413/417 written here).
+async fn dispatch_request(
+  app : @web.App,
+  conn : Connection,
+  config : Config,
+  request : @http.Request,
+  version : @http.Version,
+  verb : @http.Method,
+) -> @web.Response? {
+  // RFC 9112 §3.2: an HTTP/1.1 request must carry exactly one Host field
+  // unless it used absolute-form (whose authority already implies one). A
+  // missing, empty, or duplicated Host is a host-header-injection and
+  // cache-poisoning primitive, so it is a 400 rather than a default.
+  if !host_is_valid(request) {
+    write_simple(conn, 400, "bad request: invalid host", version, verb)
+    return None
+  }
+  // Decide the route *before* touching the body: a streaming route gets the
+  // connection, a buffered route gets the bytes. Reading first would defeat
+  // the point of streaming.
+  let probe = @web.Request::new(request, [])
+  let matched = app.lookup(probe)
+  let streaming = matched.is_streaming()
+  // A route may declare its own cap, smaller or larger than the default; it
+  // applies to the buffered and the streamed body alike.
+  let body_cap = matched.body_limit().unwrap_or(default_body_limit)
+  let framing = @http.framing_of(request.headers(), is_request=true) catch {
+    _ => {
+      write_simple(conn, 400, "bad request framing", version, verb)
+      return None
+    }
+  }
+  // A known length over the cap is decidable from the head alone, so answer
+  // before `100 Continue` invites an upload that would be discarded: the
+  // interim response is the server's promise that it will take the body.
+  // RFC 9110 §10.1.1 explicitly allows a final status instead of 100.
+  if framing is @http.Framing::Length(n) && n > body_cap {
+    write_simple(conn, 413, "payload too large", version, verb)
+    return None
+  }
+  // `Expect: 100-continue` means the client is waiting for permission before
+  // sending the body: answer the interim response first, or the exchange
+  // deadlocks. An unsupported expectation is a 417 without reading anything.
+  match @http.expect_of(request.headers()) {
+    @http.Expect::Continue =>
+      // RFC 9110 §10.1.1: a 1.0 request's expectation is ignored, and the
+      // interim response is HTTP/1.1-only. Reading the body directly is the
+      // correct behavior for a 1.0 peer.
+      if version is @http.Http10 {
+        ()
+      } else {
+        conn.write_raw(@http.continue_response()) catch {
+          _ => return None
+        }
+      }
+    @http.Expect::Unsupported(_) => {
+      write_simple(conn, 417, "expectation failed", version, verb)
+      return None
+    }
+    @http.Expect::None => ()
+  }
+  let web_req = if streaming {
+    @web.Request::new(request, []).with_payload(
+      conn.stream_body(framing, limit=body_cap),
+    )
+  } else {
+    let body = @async.with_timeout(
+      config.body_timeout_ms,
+      async fn() { read_request_body_with(request, framing, conn, body_cap) },
+      error=TimeoutSentinel,
+    ) catch {
+      TimeoutSentinel => {
+        write_simple(conn, 408, "request timeout", version, verb)
+        return None
+      }
+      // One status map for both paths: an over-limit body is 413 whether the
+      // head declared it or the read discovered it, and it is the same
+      // condition `HttpError::PayloadTooLarge` reports from a handler.
+      @http.BodyError::TooLarge(..) => {
+        write_simple(conn, 413, "payload too large", version, verb)
+        return None
+      }
+      _ => {
+        write_simple(conn, 400, "bad request body", version, verb)
+        return None
+      }
+    }
+    @web.Request::new(request.with_body(body), [])
+  }
+  // Reuse the resolution done above; resolving again would run guards twice.
+  Some(app.handle_resolved(web_req, matched))
+}
+
+///|
 /// Drive one connection: read heads, read bodies, dispatch, write, repeat.
 ///
 /// Keep-alive follows HTTP/1.1 semantics: persistent unless the peer asked to
 /// close or the response requires it. A malformed head ends the connection
 /// after a 400.
+///
+/// The head read is not shielded, so a shutdown cancellation ends an idle or
+/// half-read connection immediately. Once a head has been accepted, the body
+/// read and dispatch are shielded, and `write_response` protects the produced
+/// output. After the request boundary, a cancelled connection does not start
+/// another keep-alive request.
 pub async fn serve_connection(
   app : @web.App,
   conn : Connection,
@@ -240,95 +388,33 @@ pub async fn serve_connection(
       HeadOutcome::Closed => return
       HeadOutcome::Ready(r) => r
     }
+    // A request that arrived after the shutdown signal is not served. The head
+    // read is unprotected, so cancellation normally aborts it; this guard
+    // covers a read that completed before the signal was observed.
+    if @async.is_being_cancelled() {
+      return
+    }
     let verb = request.verb()
     let version = request.version()
     let keep_alive = !request.wants_close()
-    // RFC 9112 §3.2: an HTTP/1.1 request must carry exactly one Host field
-    // unless it used absolute-form (whose authority already implies one). A
-    // missing, empty, or duplicated Host is a host-header-injection and
-    // cache-poisoning primitive, so it is a 400 rather than a default.
-    if !host_is_valid(request) {
-      write_simple(conn, 400, "bad request: invalid host", version, verb)
-      return
+    let response = @async.protect_from_cancel(async fn() {
+      dispatch_request(app, conn, config, request, version, verb)
+    })
+    let step = match response {
+      None => ServeStep::Abandoned
+      Some(response) => write_step(conn, response, version, verb)
     }
-    // Decide the route *before* touching the body: a streaming route gets the
-    // connection, a buffered route gets the bytes. Reading first would defeat
-    // the point of streaming.
-    let probe = @web.Request::new(request, [])
-    let matched = app.lookup(probe)
-    let streaming = matched.is_streaming()
-    // A route may declare its own cap, smaller or larger than the default; it
-    // applies to the buffered and the streamed body alike.
-    let body_cap = matched.body_limit().unwrap_or(default_body_limit)
-    let framing = @http.framing_of(request.headers(), is_request=true) catch {
-      _ => {
-        write_simple(conn, 400, "bad request framing", version, verb)
-        return
-      }
-    }
-    // A known length over the cap is decidable from the head alone, so answer
-    // before `100 Continue` invites an upload that would be discarded: the
-    // interim response is the server's promise that it will take the body.
-    // RFC 9110 §10.1.1 explicitly allows a final status instead of 100.
-    if framing is @http.Framing::Length(n) && n > body_cap {
-      write_simple(conn, 413, "payload too large", version, verb)
-      return
-    }
-    // `Expect: 100-continue` means the client is waiting for permission before
-    // sending the body: answer the interim response first, or the exchange
-    // deadlocks. An unsupported expectation is a 417 without reading anything.
-    match @http.expect_of(request.headers()) {
-      @http.Expect::Continue =>
-        // RFC 9110 §10.1.1: a 1.0 request's expectation is ignored, and the
-        // interim response is HTTP/1.1-only. Reading the body directly is the
-        // correct behavior for a 1.0 peer.
-        if version is @http.Http10 {
-          ()
-        } else {
-          conn.write_raw(@http.continue_response()) catch {
-            _ => return
-          }
-        }
-      @http.Expect::Unsupported(_) => {
-        write_simple(conn, 417, "expectation failed", version, verb)
-        return
-      }
-      @http.Expect::None => ()
-    }
-    let web_req = if streaming {
-      @web.Request::new(request, []).with_payload(
-        conn.stream_body(framing, limit=body_cap),
-      )
-    } else {
-      let body = @async.with_timeout(
-        config.body_timeout_ms,
-        async fn() { read_request_body_with(request, framing, conn, body_cap) },
-        error=TimeoutSentinel,
-      ) catch {
-        TimeoutSentinel => {
-          write_simple(conn, 408, "request timeout", version, verb)
-          return
-        }
-        // One status map for both paths: an over-limit body is 413 whether the
-        // head declared it or the read discovered it, and it is the same
-        // condition `HttpError::PayloadTooLarge` reports from a handler.
-        @http.BodyError::TooLarge(..) => {
-          write_simple(conn, 413, "payload too large", version, verb)
-          return
-        }
-        _ => {
-          write_simple(conn, 400, "bad request body", version, verb)
-          return
-        }
-      }
-      @web.Request::new(request.with_body(body), [])
-    }
-    // Reuse the resolution done above; resolving again would run guards twice.
-    let response = app.handle_resolved(web_req, matched)
-    conn.write_response(response, version, verb) catch {
-      _ => return
+    match step {
+      ServeStep::Abandoned => return
+      ServeStep::Written => ()
     }
     if !keep_alive {
+      return
+    }
+    // The boundary is over and the shield is released; in a cancelled task the
+    // next unprotected await would raise anyway. Stop here instead of starting
+    // a request whose response could only be truncated.
+    if @async.is_being_cancelled() {
       return
     }
   }
@@ -434,9 +520,11 @@ pub async fn run_tls(
 /// Serve `app` over TLS with a context the caller built.
 ///
 /// This is the one TLS serve body: it carries the startup check, the address,
-/// the listener, the accept loop, the in-flight protection and the HTTP/2 or
-/// HTTP/1.x dispatch. `run_tls` builds a default context and delegates here,
-/// so every TLS path has the same cancellation and drain behaviour.
+/// the listener, the accept loop and the TLS handshake. `run_tls` builds a
+/// default context and delegates here, so every TLS path has the same
+/// cancellation and drain behaviour. The per-connection work is
+/// `tls_accept_loop`, which dispatches to the same HTTP/2 or HTTP/1.x drivers
+/// as the plaintext path.
 ///
 /// A deployment that serves several hosts registers their certificates with
 /// `@tls.Context::add_host` and starts the server here. The context belongs to
@@ -463,37 +551,49 @@ pub async fn run_tls_with_context(
   ) catch {
     _ => raise StartError("cannot bind \{config.host}:\{config.port}")
   }
-  server.run_forever(
-    tcp => {
-      // Parity with `serve_forever`: an in-flight request is shielded from the
-      // shutdown cancellation, so HTTPS does not truncate responses on SIGTERM
-      // while plaintext drains.
-      @async.protect_from_cancel(async fn() {
-        let plain = TcpTransport::new(tcp)
-        let socket : &Transport = plain
-        let tls = TlsTransport::new(socket, ctx) catch { _ => return }
-        let tls_ref : &Transport = tls
-        defer tls.close_conn()
-        let alpn = tls.alpn_selected()
-        // Dispatch on the negotiated protocol. `h2` is a binary framing layer
-        // entirely unlike HTTP/1.x, so it gets its own driver rather than a
-        // branch inside the HTTP/1.x one.
-        if config.http2 && alpn is Some("h2") {
-          serve_h2(app, tls_ref) catch {
-            _ => ()
-          }
-        } else {
-          let conn = Connection::new(tls_ref)
-          serve_connection(app, conn, config) catch {
-            _ => ()
-          }
-        }
-      }) catch {
-        _ => ()
-      }
-    },
-    max_connections=config.max_connections,
-  )
+  with_drain_deadline(config, async fn() {
+    serve_connections(server, config, tcp => {
+      tls_accept_loop(ctx, app, config, tcp)
+    }) catch {
+      _ => ()
+    }
+  }) catch {
+    _ => ()
+  }
+}
+
+///|
+/// One TLS connection: handshake, then the HTTP/2 or HTTP/1.x driver.
+///
+/// The handshake and the drivers' reads are cancellable; the request boundary
+/// inside `serve_connection` (and the h2 driver) is what shields accepted work.
+/// A shutdown is therefore not held hostage by a peer that connected and went
+/// quiet before completing its handshake.
+async fn tls_accept_loop(
+  ctx : @tls.Context,
+  app : @web.App,
+  config : Config,
+  tcp : @socket.Tcp,
+) -> Unit {
+  let plain = TcpTransport::new(tcp)
+  let socket : &Transport = plain
+  let tls = TlsTransport::new(socket, ctx) catch { _ => return }
+  let tls_ref : &Transport = tls
+  defer tls.close_conn()
+  let alpn = tls.alpn_selected()
+  // Dispatch on the negotiated protocol. `h2` is a binary framing layer
+  // entirely unlike HTTP/1.x, so it gets its own driver rather than a branch
+  // inside the HTTP/1.x one.
+  if config.http2 && alpn is Some("h2") {
+    serve_h2(app, tls_ref) catch {
+      _ => ()
+    }
+  } else {
+    let conn = Connection::new(tls_ref)
+    serve_connection(app, conn, config) catch {
+      _ => ()
+    }
+  }
 }
 
 ///|
@@ -539,8 +639,17 @@ pub async fn run_with(
   ) catch {
     _ => raise StartError("cannot bind \{config.host}:\{config.port}")
   }
-  serve_forever(app, server, config) catch {
-    err => raise StartError("server stopped: \{err}")
+  // The deadline is installed around the serve body, not around `run*`: the
+  // listener is already bound here, so a bind failure is still a `StartError`
+  // and the drain bound is the serve body's concern.
+  with_drain_deadline(config, async fn() {
+    serve_forever(app, server, config) catch {
+      _ => ()
+    }
+  }) catch {
+    // The drain deadline itself does not raise; this keeps the call site's
+    // error surface `StartError`-only.
+    _ => ()
   }
 }
 

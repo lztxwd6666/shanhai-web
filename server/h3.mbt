@@ -47,7 +47,29 @@ pub async fn run_h3(
   ) catch {
     _ => raise StartError("cannot bind UDP \{config.host}:\{config.port}")
   }
-  ignore(config.host)
+  // Every return path releases the UDP port, including the drain deadline's
+  // process exit: once cancelled, this server is gone.
+  defer server.close()
+  // The drain deadline of the server dimension applies to the HTTP/3 loop too.
+  // If a QUIC operation blocks, it is the only bound left.
+  with_drain_deadline(config, async fn() {
+    h3_serve_loop(app, server, qconfig) catch {
+      _ => ()
+    }
+  }) catch {
+    _ => ()
+  }
+}
+
+///|
+/// The UDP receive loop: route datagrams to QUIC connections, run their
+/// timers, and serve the HTTP/3 streams. `run_h3` owns the socket and wraps
+/// this loop in the drain deadline.
+async fn h3_serve_loop(
+  app : @web.App,
+  server : @quic.UdpServer,
+  qconfig : @quic.Config,
+) -> Unit {
   // Connections keyed by the client's destination connection id.
   let conns : Map[String, H3Connection] = Map([])
   // The peer's raw sockaddr per connection, for timer-driven sends when no

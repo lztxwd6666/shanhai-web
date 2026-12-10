@@ -405,10 +405,16 @@ pub async fn Connection::write_response(
   // `write_head` already wrote the blank line that ends the head; writing
   // another would prepend a CRLF to every body and make Content-Length wrong.
   buf.write_bytesview(body)
-  self.transport.write_all(buf.to_bytes())
+  // A head and a fixed-length body are already-produced output: once a request
+  // has been accepted, a shutdown cancellation must not truncate them. The
+  // write is the one protected region of a non-streaming response.
+  @async.protect_from_cancel(async fn() {
+    self.transport.write_all(buf.to_bytes())
+  })
   // A connection takeover (WebSocket, CONNECT) owns the socket from here: the
   // handler reads and writes raw bytes and the HTTP loop does not touch the
-  // connection again.
+  // connection again. It is deliberately outside the shield: a takeover that
+  // cannot see a cancellation would ignore shutdown forever.
   match response.take_upgrade() {
     Some(handler) => {
       let sink = RawSink::new(self.transport)
@@ -426,17 +432,34 @@ pub async fn Connection::write_response(
     Some(produce) =>
       if stream_ok {
         let sink = ChunkedSink::new(self.transport)
-        produce(sink) catch {
-          _ => ()
-        }
-        sink.finish() catch {
-          _ => ()
+        // A streaming producer runs unshielded under `handle_cancellation`.
+        // `Some` means it finished on its own, and only then is the terminating
+        // zero chunk written. `None` means shutdown cut it mid-stream: the
+        // client sees the connection close, which is how a truncated chunked
+        // body is distinguished from a complete one (RFC 9112 §7.1).
+        match
+          @async.handle_cancellation(async fn() {
+            produce(sink) catch {
+              _ => ()
+            }
+          }) {
+          None => ()
+          Some(_) =>
+            @async.protect_from_cancel(async fn() {
+              sink.finish() catch {
+                _ => ()
+              }
+            })
         }
       } else {
         let sink = RawSink::new(self.transport)
-        produce(sink) catch {
-          _ => ()
-        }
+        ignore(
+          @async.handle_cancellation(async fn() {
+            produce(sink) catch {
+              _ => ()
+            }
+          }),
+        )
       }
   }
 }

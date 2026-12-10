@@ -431,6 +431,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | `SHANHAI_BODY_TIMEOUT_MS` | ボディ期限 | `>= 1` |
 | `SHANHAI_IDLE_TIMEOUT_MS` | keep-alive アイドル期限 | `>= 1` |
 | `SHANHAI_REUSE_PORT` | プロセス間のポート共有 | `1` または `true`。それ以外は false |
+| `SHANHAI_SHUTDOWN_TIMEOUT_MS` | グレースフルドレインのハード期限 | `>= 0`。`0` で期限なし（既定 `30000`） |
 
 **ワーカー。** MoonBit の非同期ランタイムはシングルスレッドかつ協調的で、1 プロセスが 1 コアを使います。`SHANHAI_REUSE_PORT=1` で N 個のプロセスが同じポートにバインドし、カーネルが接続を分散します。共有状態もロックも不要です。コアごとに 1 プロセスを実行してください。
 
@@ -516,12 +517,8 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | `ws/` | WebSocket：フレームコーデック、ハンドシェイク、メッセージ組み立て、ping/pong、クローズ、`permessage-deflate` | http、web、util |
 | `sse/` | Server-Sent Events フレーミングとストリーミングライター | http、web |
 | `middleware/` | ログ、CORS、gzip、セッション、セッションストア、セキュリティヘッダ、CSRF、Bearer 認証 | http、web、util、cache |
-<<<<<<< HEAD
-| `observe/` | Prometheus テキスト、OTLP エクスポート、メトリクスミドルウェアを備えたメトリクスレジストリ | web |
-| `i18n/` | `Accept-Language` ネゴシエーション、フォールバック付きメッセージカタログ、リクエストスコープのロケールレイヤー | http、web、util |
-=======
 | `observe/` | メトリクスレジストリ（Prometheus テキスト、OTLP エクスポート、メトリクスミドルウェア）と、有界スパンバッファを備えた W3C/OTLP トレーシング | web |
->>>>>>> worktree-agent-a89d780d069051cd8
+| `i18n/` | `Accept-Language` ネゴシエーション、フォールバック付きメッセージカタログ、リクエストスコープのロケールレイヤー | http、web、util |
 | `db/` | SQL：`dlopen` SQLite ドライバ、移植可能な `Value`、トランザクション、プール、型付き行、マイグレーション | 標準ライブラリ + C スタブ |
 | `db/postgres/` | PostgreSQL ワイヤープロトコル：MD5 と SCRAM-SHA-256 認証、シンプルクエリと拡張クエリ、SQLSTATE エラー | 標準ライブラリ |
 | `db/mysql/` | `dlopen` した `libmariadb` 経由の MySQL/MariaDB。テキストプロトコル、値は常にエスケープ | 標準ライブラリ + C スタブ |

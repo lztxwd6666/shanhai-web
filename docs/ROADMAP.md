@@ -61,7 +61,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 
 | Step | Deliverable | State |
 |---|---|---|
-| 4a | Graceful shutdown | **done** — in-flight requests are shielded from cancellation; idle connections end promptly |
+| 4a | Graceful shutdown | **done** — cancellation closes the listener immediately; accepted requests finish (a streaming producer stops at its next await and truncates instead of pretending to complete); HTTP/2 sends `GOAWAY(NO_ERROR)` limited to the highest dispatched stream; WebSockets send Close 1001; a drain that outlives `shutdown_timeout_ms` (default 30 s, `SHANHAI_SHUTDOWN_TIMEOUT_MS`, `0` disables) exits 1 |
 | 4b | Multiple workers | **done** (process-per-port) — `Config::reuse_port` sets `SO_REUSEPORT` so N processes share the port and the kernel distributes connections. No shared state, which is why it is the shipped option; a shared listener would need a lock the single-threaded runtime does not provide |
 | 4c | Structured logging | **done** — `LoggerConfig::json()` emits one JSON object per request with method, path, status, duration, bytes, request id, and the error detail of a 5xx (the detail is log-only: it never enters the response) |
 | 4d | Metrics expansion | **done** — latency histogram (`shanhai_request_duration_ms`) with fixed 1 ms–5 s buckets and cumulative `_bucket`/`_sum`/`_count` rendering |
@@ -186,7 +186,7 @@ because every later phase builds on them.
 | 0e | Registration ergonomics | **done** — `App::try_route` + `App::check()`, called by the server before it binds |
 | 0f | HEAD/OPTIONS semantics | **done** — HEAD prefers an explicit HEAD route, then falls back to GET; OPTIONS is automatic and runs through middleware |
 | 0g | Request and idle timeouts | **done** — head/body deadlines answer 408; an idle keep-alive connection is closed quietly after `idle_timeout_ms` |
-| 0h | Graceful shutdown | **done** — in-flight requests are shielded from cancellation (`protect_from_cancel`), so a deploy does not truncate a response; idle connections end promptly |
+| 0h | Graceful shutdown | **done** — cancellation closes the listener before the drain, accepted requests are shielded from cancellation (`protect_from_cancel`) so a deploy does not truncate them, and HTTP/2/WebSocket peers get `GOAWAY(NO_ERROR)` / Close 1001 |
 | 0i | DoS / abuse resistance | **done** — the attacks below are answered by deadlines, caps, and a measured smoke test (`scripts/load/`); see [DoS resistance](#dos-resistance) |
 
 **Exit criteria:** every public type in `web/` has at least one non-test call

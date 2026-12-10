@@ -8,6 +8,7 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/env",
+  "moonbitlang/core/ref",
   "moonbitlang/core/string",
   "shanhai/shanhai/http",
   "shanhai/shanhai/http2",
@@ -19,5 +20,4 @@ import {
 
 import {
   "moonbitlang/core/buffer",
-  "moonbitlang/core/ref",
 } for "test"

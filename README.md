@@ -512,6 +512,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | `SHANHAI_BODY_TIMEOUT_MS` | body deadline | `>= 1` |
 | `SHANHAI_IDLE_TIMEOUT_MS` | keep-alive idle deadline | `>= 1` |
 | `SHANHAI_REUSE_PORT` | share the port across processes | `1` or `true`; any other value is false |
+| `SHANHAI_SHUTDOWN_TIMEOUT_MS` | hard deadline for a graceful drain | `>= 0`; `0` disables the deadline (default `30000`) |
 
 **Workers.** MoonBit's async runtime is single-threaded and cooperative, so one
 process uses one core. `SHANHAI_REUSE_PORT=1` lets N processes bind the same
@@ -618,12 +619,8 @@ are not on the serving path.
 | `ws/` | WebSocket: frame codec, handshake, message assembly, ping/pong, close, `permessage-deflate` | http, web, util |
 | `sse/` | Server-Sent Events framing and a streaming writer | http, web |
 | `middleware/` | logging, CORS, gzip, sessions, session store, security headers, CSRF, bearer auth | http, web, util, cache |
-<<<<<<< HEAD
-| `observe/` | metrics registry with Prometheus text, OTLP export, and a metrics middleware | web |
-| `i18n/` | `Accept-Language` negotiation, a message catalog with fallback, and a request-scoped locale layer | http, web, util |
-=======
 | `observe/` | metrics registry with Prometheus text, OTLP export, and a metrics middleware; W3C/OTLP tracing with a bounded span buffer | web |
->>>>>>> worktree-agent-a89d780d069051cd8
+| `i18n/` | `Accept-Language` negotiation, a message catalog with fallback, and a request-scoped locale layer | http, web, util |
 | `db/` | SQL: `dlopen` SQLite driver, portable `Value`, ordered `Row`, bounded pool, safe query builder, typed `Table` CRUD, checksummed migrations | stdlib + C stub |
 | `db/postgres/` | PostgreSQL protocol v3: SCRAM-SHA-256, extended query with `$n` parameters, typed named rows, transactions/savepoints, bounded async pool, TLS, SQLSTATE errors | stdlib |
 | `db/mysql/` | MySQL/MariaDB over `dlopen`'d `libmariadb`; text protocol, NULL distinct from `''`, connect/read/write timeouts | stdlib + C stub |

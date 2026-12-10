@@ -465,6 +465,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | `SHANHAI_BODY_TIMEOUT_MS` | 请求体超时 | `>= 1` |
 | `SHANHAI_IDLE_TIMEOUT_MS` | keep-alive 空闲超时 | `>= 1` |
 | `SHANHAI_REUSE_PORT` | 跨进程共享端口 | `1` 或 `true`；其他值为 false |
+| `SHANHAI_SHUTDOWN_TIMEOUT_MS` | 优雅排空的硬期限 | `>= 0`；`0` 关闭期限（默认 `30000`） |
 
 **工作进程。** MoonBit 的异步运行时是单线程且协作式的，因此一个进程使用一个核。
 `SHANHAI_REUSE_PORT=1` 让 N 个进程绑定同一端口，由内核分发连接——没有共享状态，
@@ -560,12 +561,8 @@ Python 的 `hyper-h2` 验证；HTTP/3 用 `aioquic` 验证，本地可用，CI �
 | `ws/` | WebSocket：分帧编解码、握手、消息重组、ping/pong、关闭、`permessage-deflate` | http、web、util |
 | `sse/` | Server-Sent Events 分帧与流式写入器 | http、web |
 | `middleware/` | 日志、CORS、gzip、会话、会话存储、安全响应头、CSRF、Bearer 认证 | http、web、util、cache |
-<<<<<<< HEAD
-| `observe/` | 指标注册表，含 Prometheus 文本、OTLP 导出与指标中间件 | web |
-| `i18n/` | `Accept-Language` 协商、带回退的消息目录与请求作用域的语言层 | http、web、util |
-=======
 | `observe/` | 指标注册表（Prometheus 文本、OTLP 导出、指标中间件），以及带定容 span 缓冲的 W3C/OTLP 链路跟踪 | web |
->>>>>>> worktree-agent-a89d780d069051cd8
+| `i18n/` | `Accept-Language` 协商、带回退的消息目录与请求作用域的语言层 | http、web、util |
 | `db/` | SQL：基于 `dlopen` 的 SQLite 驱动、可移植 `Value`、事务、连接池、类型化行、迁移 | 标准库 + C 桩 |
 | `db/postgres/` | PostgreSQL 线协议：MD5 与 SCRAM-SHA-256 认证、简单查询与扩展查询、SQLSTATE 错误 | 标准库 |
 | `db/mysql/` | 通过 `dlopen` 的 `libmariadb` 连接 MySQL/MariaDB；文本协议，值始终转义 | 标准库 + C 桩 |

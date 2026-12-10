@@ -6,6 +6,10 @@ warnings = "-test_unqualified_package"
 supported_targets = "-all+native"
 
 import {
-  "shanhai/shanhai/server/tls",
   "moonbitlang/core/async",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/string",
+  "shanhai/shanhai/server",
+  "shanhai/shanhai/server/tls",
+  "shanhai/shanhai/web",
 } for "test"

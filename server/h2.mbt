@@ -40,252 +40,322 @@ pub async fn serve_h2_with_prefix(
   // Response writers wait on this when the peer's flow-control window is
   // exhausted; the reader broadcasts when a WINDOW_UPDATE arrives.
   let window_cond = @async.Cond::Cond()
+  // The highest stream this driver actually dispatched to a handler. GOAWAY
+  // advertises this, not `conn.last_stream_id()`: the state machine advances
+  // the latter when HEADERS arrives, so a stream whose body never finished and
+  // that was never dispatched would be advertised as processed and could not
+  // be retried (RFC 9113 §6.8).
+  let highest_dispatched = @ref.Ref(0)
   // Tasks are tracked so the loop waits for them on shutdown and a connection
   // error does not leave handlers running against a dead socket.
   @async.with_task_group(group => {
     // A response writer that is waiting for a flow-control window must wake
-    // when the connection ends, or the group would wait for it forever.
-    defer {
+    // when the connection ends. This runs after every stream child has
+    // terminated, so a writer still inside the group always sees the
+    // broadcast; a plain `defer` here would run before the children finish.
+    group.add_defer(() => {
       conn.mark_closed()
       window_cond.broadcast()
-    }
-    for ;; {
-      // `next()` returns `None` both when it consumed a frame that produces no
-      // event (SETTINGS, PRIORITY, an unknown extension) and when the buffered
-      // bytes are only part of one. Only the first case may loop without
-      // reading: otherwise a partial frame at the end of a read makes the
-      // driver spin at 100% CPU. A consumed byte is the progress signal.
-      let buffered_before = conn.buffered()
-      let event = conn.next() catch {
-        @http2.Http2Error::Connection(code, _msg) => {
-          // A connection error ends the connection with GOAWAY; the peer needs
-          // the code to know why, and the last stream id tells it what was
-          // processed.
-          lock_write(
-            write_lock,
-            transport,
-            @http2.goaway_frame(conn.last_stream_id(), code),
-          )
-          return
-        }
-        @http2.Http2Error::Stream(stream_id, code, _msg) => {
-          lock_write(
-            write_lock,
-            transport,
-            @http2.rst_stream_frame(stream_id, code),
-          )
-          continue
-        }
-      }
-      if conn.take_settings_to_ack() {
-        lock_write(write_lock, transport, @http2.settings_ack_frame())
-      }
-      match event {
-        None =>
-          // A frame that produces no event (SETTINGS, PRIORITY, an unknown
-          // extension) has already been consumed. If it consumed bytes, parse
-          // what is still buffered before reading, so a client that sends
-          // SETTINGS and HEADERS in one segment is served without another
-          // round trip. If it consumed nothing, the buffer holds a partial
-          // frame and more bytes are required.
-          if conn.buffered() < buffered_before {
+    })
+    // Cancellation is a shutdown request: stop reading, then (below) send
+    // GOAWAY and let the group drain the streams that were already
+    // dispatched. Only the read loop is wrapped, not the task group.
+    let outcome = @async.handle_cancellation(async fn() {
+      for ;; {
+        // `next()` returns `None` both when it consumed a frame that produces no
+        // event (SETTINGS, PRIORITY, an unknown extension) and when the buffered
+        // bytes are only part of one. Only the first case may loop without
+        // reading: otherwise a partial frame at the end of a read makes the
+        // driver spin at 100% CPU. A consumed byte is the progress signal.
+        let buffered_before = conn.buffered()
+        let event = conn.next() catch {
+          @http2.Http2Error::Connection(code, _msg) => {
+            // A connection error ends the connection with GOAWAY; the peer needs
+            // the code to know why, and the last stream id tells it what was
+            // processed.
+            lock_write(
+              write_lock,
+              transport,
+              @http2.goaway_frame(conn.last_stream_id(), code),
+            )
+            return
+          }
+          @http2.Http2Error::Stream(stream_id, code, _msg) => {
+            lock_write(
+              write_lock,
+              transport,
+              @http2.rst_stream_frame(stream_id, code),
+            )
             continue
-          } else {
-            let chunk = transport.read_some(max_len=16384) catch { _ => return }
-            match chunk {
-              None => return
-              Some(data) =>
-                if data.length() == 0 {
-                  return
-                } else {
-                  conn.feed(data)
-                }
-            }
           }
-        Some(@http2.Event::Headers(req)) => {
-          // Resolve the route before reading the body so the matched
-          // `body_limit` applies, as it does on HTTP/1.x. A `:method` that is
-          // not a valid token is malformed: coercing it to GET would let it
-          // reach a GET route under a method the client never sent.
-          let headers = request_headers(req)
-          let verb = match @http.Method::parse(req.verb) {
-            Some(v) => v
-            None => {
-              // Drain the (bounded) body so the stream can be released, then
-              // answer 400 instead of dispatching a GET.
-              ignore(
-                read_request_body(
-                  conn, transport, req, window_cond, write_lock, default_body_limit,
-                ),
-              )
-              lock_write(
-                write_lock,
-                transport,
-                @http2.encode_response(
-                  req.stream_id,
-                  400,
-                  [],
-                  @utf8.encode("bad request"),
-                  max_frame_size=conn.max_frame_size(),
-                ),
-              )
-              conn.finish_stream(req.stream_id)
+        }
+        if conn.take_settings_to_ack() {
+          lock_write(write_lock, transport, @http2.settings_ack_frame())
+        }
+        match event {
+          None =>
+            // A frame that produces no event (SETTINGS, PRIORITY, an unknown
+            // extension) has already been consumed. If it consumed bytes, parse
+            // what is still buffered before reading, so a client that sends
+            // SETTINGS and HEADERS in one segment is served without another
+            // round trip. If it consumed nothing, the buffer holds a partial
+            // frame and more bytes are required.
+            if conn.buffered() < buffered_before {
               continue
-            }
-          }
-          let probe = @web.Request::new(
-            @http.Request::new(
-              verb~,
-              target=req.target,
-              version=@http.Http11,
-              headers~,
-              body=b"",
-            ),
-            [],
-          )
-          let cap = match app.lookup(probe).body_limit() {
-            Some(n) => n
-            None => default_body_limit
-          }
-          match
-            read_request_body(
-              conn, transport, req, window_cond, write_lock, cap,
-            ) {
-            None => {
-              lock_write(
-                write_lock,
-                transport,
-                @http2.rst_stream_frame(req.stream_id, @http2.error_cancel()),
-              )
-              conn.finish_stream(req.stream_id)
-            }
-            Some(body) => {
-              let frame_size = conn.max_frame_size()
-              // Dispatch in its own task: a slow handler must not delay another
-              // stream's response. Only the frame bytes are produced off the loop;
-              // the write is serialized by the lock.
-              group.spawn_bg(no_wait=false, () => {
-                let response = dispatch(app, req, body)
-                // HTTP/2 has no Upgrade dance; a 101 would be invalid.
-                match response.take_upgrade() {
-                  Some(_) => {
-                    lock_write(
-                      write_lock,
-                      transport,
-                      @http2.encode_response(
-                        req.stream_id,
-                        501,
-                        [],
-                        @utf8.encode("upgrade is not supported over HTTP/2"),
-                        max_frame_size=frame_size,
-                      ),
-                    )
-                    conn.finish_stream(req.stream_id)
+            } else {
+              let chunk = transport.read_some(max_len=16384) catch {
+                _ => return
+              }
+              match chunk {
+                None => return
+                Some(data) =>
+                  if data.length() == 0 {
                     return
+                  } else {
+                    conn.feed(data)
                   }
-                  None => ()
-                }
-                let (status, fields) = response_head(response)
-                if response.is_streaming() {
-                  // SSE and chunked downloads: head, then one DATA frame per
-                  // write (flow-controlled by H2Sink), then END_STREAM.
-                  lock_write(
-                    write_lock,
-                    transport,
-                    @http2.encode_headers(
-                      req.stream_id,
-                      status,
-                      fields,
-                      end_stream=false,
-                    ),
-                  )
-                  let sink = H2Sink::new(
+              }
+            }
+          Some(@http2.Event::Headers(req)) => {
+            // Resolve the route before reading the body so the matched
+            // `body_limit` applies, as it does on HTTP/1.x. A `:method` that is
+            // not a valid token is malformed: coercing it to GET would let it
+            // reach a GET route under a method the client never sent.
+            let headers = request_headers(req)
+            let verb = match @http.Method::parse(req.verb) {
+              Some(v) => v
+              None => {
+                // Drain the (bounded) body so the stream can be released, then
+                // answer 400 instead of dispatching a GET.
+                ignore(
+                  read_request_body(
+                    conn, transport, req, window_cond, write_lock, default_body_limit,
+                  ),
+                )
+                lock_write(
+                  write_lock,
+                  transport,
+                  @http2.encode_response(
                     req.stream_id,
-                    conn,
-                    transport,
-                    write_lock,
-                    window_cond,
-                    frame_size,
-                  )
-                  match response.take_stream() {
-                    Some(produce) => produce(sink) catch { _ => () }
+                    400,
+                    [],
+                    @utf8.encode("bad request"),
+                    max_frame_size=conn.max_frame_size(),
+                  ),
+                )
+                conn.finish_stream(req.stream_id)
+                continue
+              }
+            }
+            let probe = @web.Request::new(
+              @http.Request::new(
+                verb~,
+                target=req.target,
+                version=@http.Http11,
+                headers~,
+                body=b"",
+              ),
+              [],
+            )
+            let cap = match app.lookup(probe).body_limit() {
+              Some(n) => n
+              None => default_body_limit
+            }
+            match
+              read_request_body(
+                conn, transport, req, window_cond, write_lock, cap,
+              ) {
+              None => {
+                lock_write(
+                  write_lock,
+                  transport,
+                  @http2.rst_stream_frame(req.stream_id, @http2.error_cancel()),
+                )
+                conn.finish_stream(req.stream_id)
+              }
+              Some(body) => {
+                let frame_size = conn.max_frame_size()
+                // Dispatch in its own task: a slow handler must not delay another
+                // stream's response. Only the frame bytes are produced off the loop;
+                // the write is serialized by the lock.
+                //
+                // Record the stream as dispatched before the task starts: this is
+                // exactly the set GOAWAY may advertise as processed.
+                highest_dispatched.val = req.stream_id
+                group.spawn_bg(no_wait=false, () => {
+                  // The handler is accepted work: a shutdown cancellation must
+                  // not interrupt it, or an already-dispatched response would be
+                  // lost. The shield ends when the response is in hand.
+                  let response = @async.protect_from_cancel(async fn() {
+                    dispatch(app, req, body)
+                  })
+                  // HTTP/2 has no Upgrade dance; a 101 would be invalid.
+                  match response.take_upgrade() {
+                    Some(_) => {
+                      @async.protect_from_cancel(async fn() {
+                        lock_write(
+                          write_lock,
+                          transport,
+                          @http2.encode_response(
+                            req.stream_id,
+                            501,
+                            [],
+                            @utf8.encode("upgrade is not supported over HTTP/2"),
+                            max_frame_size=frame_size,
+                          ),
+                        )
+                        conn.finish_stream(req.stream_id)
+                      })
+                      return
+                    }
                     None => ()
                   }
-                  sink.finish()
-                  conn.finish_stream(req.stream_id)
-                } else {
-                  let body_bytes = response.inner().wire_body(verb)
-                  // Headers first, without END_STREAM when a body follows.
-                  lock_write(
-                    write_lock,
-                    transport,
-                    @http2.encode_headers(
-                      req.stream_id,
-                      status,
-                      fields,
-                      end_stream=body_bytes.length() == 0,
-                    ),
-                  )
-                  if body_bytes.length() > 0 {
-                    // Respect the peer's flow-control window (RFC 9113 §6.9):
-                    // send at most the credit it has granted, and wait for
-                    // WINDOW_UPDATE when it is zero.
-                    let mut offset = 0
-                    while offset < body_bytes.length() {
-                      let credit = conn.send_credit(req.stream_id)
-                      if credit <= 0 {
-                        if conn.is_closed() {
-                          return
-                        }
-                        let _ = @async.with_timeout_opt(1000, async fn() {
-                          window_cond.wait()
-                        })
-                        if conn.is_closed() {
-                          return
-                        }
-                        continue
-                      }
-                      let remaining = body_bytes.length() - offset
-                      let chunk = if credit < remaining {
-                        credit
-                      } else {
-                        remaining
-                      }
-                      let take = if chunk < frame_size {
-                        chunk
-                      } else {
-                        frame_size
-                      }
-                      let last = offset + take == body_bytes.length()
+                  let (status, fields) = response_head(response)
+                  if response.is_streaming() {
+                    // SSE and chunked downloads: head, then one DATA frame per
+                    // write (flow-controlled by H2Sink), then END_STREAM. The
+                    // head is produced output, so it is protected; the producer
+                    // itself runs unshielded so it can observe shutdown.
+                    @async.protect_from_cancel(async fn() {
                       lock_write(
                         write_lock,
                         transport,
-                        @http2.encode_data(
+                        @http2.encode_headers(
                           req.stream_id,
-                          body_bytes[offset:offset + take],
-                          end_stream=last,
+                          status,
+                          fields,
+                          end_stream=false,
                         ),
                       )
-                      conn.consume_send(req.stream_id, take)
-                      offset = offset + take
+                    })
+                    let sink = H2Sink::new(
+                      req.stream_id,
+                      conn,
+                      transport,
+                      write_lock,
+                      window_cond,
+                      frame_size,
+                    )
+                    let produced = match response.take_stream() {
+                      Some(produce) =>
+                        @async.handle_cancellation(async fn() {
+                          produce(sink) catch {
+                            _ => ()
+                          }
+                        })
+                      None => Some(())
                     }
+                    // END_STREAM only for a producer that ran to completion. A
+                    // cancelled one is truncated, and the connection close is
+                    // what tells the peer (writing END_STREAM would claim a
+                    // complete response).
+                    match produced {
+                      Some(_) =>
+                        @async.protect_from_cancel(async fn() { sink.finish() })
+                      None => ()
+                    }
+                    conn.finish_stream(req.stream_id)
+                  } else {
+                    let body_bytes = response.inner().wire_body(verb)
+                    // Headers first, without END_STREAM when a body follows.
+                    // The head is produced output, so it is protected.
+                    @async.protect_from_cancel(async fn() {
+                      lock_write(
+                        write_lock,
+                        transport,
+                        @http2.encode_headers(
+                          req.stream_id,
+                          status,
+                          fields,
+                          end_stream=body_bytes.length() == 0,
+                        ),
+                      )
+                    })
+                    if body_bytes.length() > 0 {
+                      // Respect the peer's flow-control window (RFC 9113 §6.9):
+                      // send at most the credit it has granted, and wait for
+                      // WINDOW_UPDATE when it is zero. The wait is deliberately
+                      // outside the shield: a writer blocked on a window that
+                      // will never grow must observe shutdown, or the group
+                      // could never drain it.
+                      let mut offset = 0
+                      while offset < body_bytes.length() {
+                        let credit = conn.send_credit(req.stream_id)
+                        if credit <= 0 {
+                          if conn.is_closed() {
+                            return
+                          }
+                          let _ = @async.with_timeout_opt(1000, async fn() {
+                            window_cond.wait()
+                          })
+                          if conn.is_closed() {
+                            return
+                          }
+                          continue
+                        }
+                        let remaining = body_bytes.length() - offset
+                        let chunk = if credit < remaining {
+                          credit
+                        } else {
+                          remaining
+                        }
+                        let take = if chunk < frame_size {
+                          chunk
+                        } else {
+                          frame_size
+                        }
+                        let last = offset + take == body_bytes.length()
+                        // Each DATA frame is produced output: protect the write,
+                        // not the window wait above it.
+                        @async.protect_from_cancel(async fn() {
+                          lock_write(
+                            write_lock,
+                            transport,
+                            @http2.encode_data(
+                              req.stream_id,
+                              body_bytes[offset:offset + take],
+                              end_stream=last,
+                            ),
+                          )
+                        })
+                        conn.consume_send(req.stream_id, take)
+                        offset = offset + take
+                      }
+                    }
+                    // Both sides are done: drop the stream so it stops counting
+                    // against the concurrency limit.
+                    conn.finish_stream(req.stream_id)
                   }
-                  // Both sides are done: drop the stream so it stops counting
-                  // against the concurrency limit.
-                  conn.finish_stream(req.stream_id)
-                }
-              })
+                })
+              }
             }
           }
+          Some(@http2.Event::Ping(payload)) =>
+            lock_write(write_lock, transport, @http2.ping_ack_frame(payload))
+          Some(@http2.Event::SettingsAck) => ()
+          Some(@http2.Event::WindowUpdate(..)) => window_cond.broadcast()
+          Some(@http2.Event::Data(..)) => ()
+          Some(@http2.Event::Reset(..)) => ()
+          Some(@http2.Event::Goaway(..)) => return
         }
-        Some(@http2.Event::Ping(payload)) =>
-          lock_write(write_lock, transport, @http2.ping_ack_frame(payload))
-        Some(@http2.Event::SettingsAck) => ()
-        Some(@http2.Event::WindowUpdate(..)) => window_cond.broadcast()
-        Some(@http2.Event::Data(..)) => ()
-        Some(@http2.Event::Reset(..)) => ()
-        Some(@http2.Event::Goaway(..)) => return
       }
+    })
+    match outcome {
+      None => {
+        // Shutdown: wake writers blocked on the flow-control window, then
+        // tell the peer which streams may have been processed (NO_ERROR
+        // distinguishes this from a protocol failure). The write is
+        // protected: it must go out even though this task is cancelled.
+        window_cond.broadcast()
+        @async.protect_from_cancel(async fn() {
+          lock_write(
+            write_lock,
+            transport,
+            @http2.goaway_frame(highest_dispatched.val, @http2.error_no_error()),
+          )
+        })
+      }
+      Some(_) => ()
     }
   })
 }
@@ -379,10 +449,14 @@ async fn lock_write(
   frames : Bytes,
 ) -> Unit {
   lock.acquire()
+  // A cancellation signal is not catchable, so without a `defer` a cancelled
+  // write would skip `release` and leak the lock for the connection's
+  // lifetime. `acquire`/`release` are cancellation-safe, and the defer runs
+  // on the cancellation path too.
+  defer lock.release()
   transport.write_all(frames) catch {
     _ => ()
   }
-  lock.release()
 }
 
 ///|

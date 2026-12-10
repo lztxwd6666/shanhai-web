@@ -5,8 +5,88 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
-<<<<<<< HEAD
-<<<<<<< HEAD
+### Added — distributed tracing
+
+`observe` now carries request-scoped tracing alongside metrics.
+`observe.tracing(buffer, sample_ratio~)` is a `Layer` that joins a strict W3C
+`traceparent` (a single header, lowercase hex, non-zero ids) as a child span or
+starts a sampled root, writes the current context to
+`extensions["traceparent"]`, carries a valid `tracestate` as a comma-joined list,
+and records `http.request.method`, `url.path`, and
+`http.response.status_code` with 5xx mapped to `SpanStatus::Failure`. Sampling
+decides roots only; children inherit the parent's flag and an unsampled request
+still propagates `-00`.
+
+`Trace::parse` / `Trace::to_header` / `Trace::of_request` are the propagation
+codecs; `Span::start` / `Span::attribute` / `Span::finish` build manual child
+spans for integrations; `SpanBuffer` is a bounded drop-new buffer with a
+`dropped()` counter. `encode_otlp_traces` encodes
+`resourceSpans`/`scopeSpans`/`spans` JSON and `export_spans` POSTs a batch to
+the complete traces URL (`.../v1/traces`); metrics and traces share one
+transport. `ExporterConfig.endpoint` remains the complete URL of one signal and
+`max_points` is documented as metrics-only.
+
+The span covers the middleware chain and the handler dispatch 之后 (after
+dispatch): head parsing, routing, body reading, and the 400/408/413/417/431
+early exits are pre-dispatch and outside the trace. Wrap tracing outside the
+logger so `Trace::of_request` can see the server span; tracing never writes
+`extensions["request-id"]`. `scripts/otlp_probe` and `scripts/load/otlp_check.py`
+now exercise both signals, and a CI job runs the OTLP/HTTP round trip.
+
+### Added — server-side sessions can be revoked and given a lifetime
+
+`middleware` gains three public items; the `Cache` trait, the cache record
+format, and both cookie formats are unchanged.
+
+- **`revoke_session(cache, sid)`** deletes a session record, so the id stops
+  resolving on the next request. It applies the same shape check the loader
+  applies, so a malformed id is ignored rather than used as a cache key. The
+  delete is best effort and inherits the cache's guarantees: an in-process LRU
+  revokes only within its process, so a multi-process deployment needs a shared
+  backend such as Redis.
+- **`SESSION_ID_KEY`** (`"session-id"`) is set on the request extensions by
+  `session_store` when the presented cookie carried a well-formed id that
+  resolved to a live record. The signed `session` backend never sets it. The
+  value is the id the request was loaded under, not the id a write creates, so
+  it goes stale when the same request writes a new session. It is a
+  bearer-equivalent credential: never log it, never serialize it.
+- **`SessionStoreConfig::ttl(seconds)`** sets the server-side lifetime and
+  returns `None` for zero or a negative value. `SessionStoreConfig::default()`
+  is unchanged at 3600 seconds. The cookie's `Max-Age` is derived through the
+  same check, so a public configuration can never emit `Max-Age <= 0` (which a
+  browser reads as "delete now") alongside a cache record that never expires.
+
+A logout is now the two public calls plus a clearing cookie:
+`SESSION_ID_KEY` -> `revoke_session` -> a `Set-Cookie` with `Max-Age=0`.
+
+### Changed — graceful shutdown
+
+- Cancelling the task that runs `server.run`, `run_with`, `run_tls`,
+  `run_tls_with_context`, or `run_h3` now closes the listening socket
+  immediately, before the drain. New connections are refused instead of
+  completing into a backlog that will never be served.
+- HTTP/1.x: an accepted request (body read, `100 Continue`, dispatch, and the
+  fixed-length response write) is shielded from the cancellation. A request
+  whose head is read after the signal is dropped, and a streaming producer
+  stops at its next await; its chunked body is left unterminated, so the
+  client sees a truncated response rather than a complete one.
+- HTTP/2: shutdown sends `GOAWAY(NO_ERROR)` whose `last_stream_id` is the
+  highest stream actually dispatched (not the last HEADERS received), then
+  drains the responses that were already dispatched.
+- WebSocket: shutdown sends Close 1001 (going away); a normal handler return
+  still sends Close 1000.
+- `Config::shutdown_timeout_ms(ms)` and `SHANHAI_SHUTDOWN_TIMEOUT_MS` bound
+  the drain. The default is 30 000 ms; `0` disables the deadline. When the
+  deadline fires, the process exits with status 1.
+- `run_h3` releases its UDP socket on every return path.
+
+**Migration:** a process that embeds `run*` in another application (or a test
+fixture) should set `shutdown_timeout_ms(0)`; otherwise a stuck drain exits
+the whole process after 30 s. Streaming clients must treat a closed chunked
+body as truncation, not completion.
+
+
+
 ### Added — one TLS certificate per virtual host
 
 - `tls.Context::add_host(host, cert_path, key_path)` registers a certificate
@@ -209,80 +289,6 @@ Values stay parameters and columns stay identifiers, so a predicate cannot
 become SQL injection. `Predicate` is meant to be constructed and passed, not
 matched on; match it with a wildcard branch, because a later version may add
 variants.
-### Added — a 5xx access-log line carries the error detail
-
-The access log now says why a request failed. When a handler raises an error
-that becomes a 5xx response, `web` records the log-only detail in the request
-extensions, under the new `@web.ERROR_DETAIL_KEY`; `middleware`'s logger reads
-it back and appends `error=<detail>` to a text line or `"error":"<detail>"` to
-a JSON line. The detail is escaped, so it cannot break the line, and it never
-enters the response body or a response header. This makes the long-standing
-README claim that the detail of a 500 is logged true. `log_detail` and the
-`logger_with_emit` sink are private; the middleware's public surface is
-unchanged.
-
-### Fixed — `LoggerConfig::include_request_id` now does something
-
-The flag was declared and never read. It now decides whether the logger reads
-`request-id` from the request extensions at all, and an empty id counts as
-absent, so a user layer that writes `""` on entropy failure no longer produces
-`id=` with nothing after it.
-=======
-### Added — distributed tracing
-
-`observe` now carries request-scoped tracing alongside metrics.
-`observe.tracing(buffer, sample_ratio~)` is a `Layer` that joins a strict W3C
-`traceparent` (a single header, lowercase hex, non-zero ids) as a child span or
-starts a sampled root, writes the current context to
-`extensions["traceparent"]`, carries a valid `tracestate` as a comma-joined list,
-and records `http.request.method`, `url.path`, and
-`http.response.status_code` with 5xx mapped to `SpanStatus::Failure`. Sampling
-decides roots only; children inherit the parent's flag and an unsampled request
-still propagates `-00`.
-
-`Trace::parse` / `Trace::to_header` / `Trace::of_request` are the propagation
-codecs; `Span::start` / `Span::attribute` / `Span::finish` build manual child
-spans for integrations; `SpanBuffer` is a bounded drop-new buffer with a
-`dropped()` counter. `encode_otlp_traces` encodes
-`resourceSpans`/`scopeSpans`/`spans` JSON and `export_spans` POSTs a batch to
-the complete traces URL (`.../v1/traces`); metrics and traces share one
-transport. `ExporterConfig.endpoint` remains the complete URL of one signal and
-`max_points` is documented as metrics-only.
-
-The span covers the middleware chain and the handler dispatch 之后 (after
-dispatch): head parsing, routing, body reading, and the 400/408/413/417/431
-early exits are pre-dispatch and outside the trace. Wrap tracing outside the
-logger so `Trace::of_request` can see the server span; tracing never writes
-`extensions["request-id"]`. `scripts/otlp_probe` and `scripts/load/otlp_check.py`
-now exercise both signals, and a CI job runs the OTLP/HTTP round trip.
->>>>>>> worktree-agent-a89d780d069051cd8
-=======
-### Added — server-side sessions can be revoked and given a lifetime
-
-`middleware` gains three public items; the `Cache` trait, the cache record
-format, and both cookie formats are unchanged.
-
-- **`revoke_session(cache, sid)`** deletes a session record, so the id stops
-  resolving on the next request. It applies the same shape check the loader
-  applies, so a malformed id is ignored rather than used as a cache key. The
-  delete is best effort and inherits the cache's guarantees: an in-process LRU
-  revokes only within its process, so a multi-process deployment needs a shared
-  backend such as Redis.
-- **`SESSION_ID_KEY`** (`"session-id"`) is set on the request extensions by
-  `session_store` when the presented cookie carried a well-formed id that
-  resolved to a live record. The signed `session` backend never sets it. The
-  value is the id the request was loaded under, not the id a write creates, so
-  it goes stale when the same request writes a new session. It is a
-  bearer-equivalent credential: never log it, never serialize it.
-- **`SessionStoreConfig::ttl(seconds)`** sets the server-side lifetime and
-  returns `None` for zero or a negative value. `SessionStoreConfig::default()`
-  is unchanged at 3600 seconds. The cookie's `Max-Age` is derived through the
-  same check, so a public configuration can never emit `Max-Age <= 0` (which a
-  browser reads as "delete now") alongside a cache record that never expires.
-
-A logout is now the two public calls plus a clearing cookie:
-`SESSION_ID_KEY` -> `revoke_session` -> a `Set-Cookie` with `Max-Age=0`.
->>>>>>> worktree-agent-a81a53dd863b212be
 
 ### Added — the scripted transport is public
 

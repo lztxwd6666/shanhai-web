@@ -14,6 +14,7 @@
 /// | `SHANHAI_BODY_TIMEOUT_MS` | body deadline |
 /// | `SHANHAI_IDLE_TIMEOUT_MS` | keep-alive idle deadline |
 /// | `SHANHAI_REUSE_PORT` | `1` to share the port across processes |
+/// | `SHANHAI_SHUTDOWN_TIMEOUT_MS` | hard drain deadline; `0` disables it |
 pub fn Config::from_env(base~ : Config) -> Config raise StartError {
   let mut config = base
   match @env.get_env_var("SHANHAI_HOST") {
@@ -52,6 +53,22 @@ pub fn Config::from_env(base~ : Config) -> Config raise StartError {
   })
   match @env.get_env_var("SHANHAI_REUSE_PORT") {
     Some(v) => config = { ..config, reuse_port: v == "1" || v == "true", }
+    None => ()
+  }
+  match @env.get_env_var("SHANHAI_SHUTDOWN_TIMEOUT_MS") {
+    Some(v) => {
+      let ms = @string.parse_int(v) catch {
+        _ =>
+          raise StartError("SHANHAI_SHUTDOWN_TIMEOUT_MS is not a number: " + v)
+      }
+      // Unlike the other deadlines, zero is meaningful: it disables the hard
+      // deadline instead of expiring immediately. A negative value would make
+      // the watchdog's polling loop nonsensical, so it is rejected.
+      if ms < 0 {
+        raise StartError("SHANHAI_SHUTDOWN_TIMEOUT_MS must not be negative")
+      }
+      config = { ..config, shutdown_timeout_ms: ms, }
+    }
     None => ()
   }
   config
