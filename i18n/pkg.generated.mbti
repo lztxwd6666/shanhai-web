@@ -1,0 +1,22 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/i18n"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct LanguageTag {
+  // private fields
+}
+pub fn LanguageTag::parse(StringView) -> Self?
+pub fn LanguageTag::text(Self) -> String
+
+// Type aliases
+
+// Traits

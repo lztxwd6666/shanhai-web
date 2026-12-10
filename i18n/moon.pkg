@@ -1,0 +1,5 @@
+warnings = "-test_unqualified_package"
+
+import {
+  "shanhai/shanhai/util",
+}
