@@ -9,3 +9,8 @@ import {
   "shanhai/shanhai/redis",
   "shanhai/shanhai/util",
 }
+
+import {
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/buffer",
+} for "test"
