@@ -8,8 +8,23 @@ import {
 // Values
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror I18nError {
+  InvalidLanguageTag(String)
+  MissingDefault(String)
+  DuplicateMessage(locale~ : String, key~ : String)
+}
 
 // Types and methods
+pub struct Catalog {
+  // private fields
+}
+pub fn Catalog::default_locale(Self) -> LanguageTag
+pub fn Catalog::locales(Self) -> Array[LanguageTag]
+pub fn Catalog::message(Self, LanguageTag, String) -> String?
+pub fn Catalog::negotiate(Self, StringView) -> LanguageTag
+pub fn Catalog::new(default~ : String, locales~ : Array[(String, Array[(String, String)])]) -> Self raise I18nError
+
 #derive(Eq, @debug.Debug)
 pub struct LanguageTag {
   // private fields

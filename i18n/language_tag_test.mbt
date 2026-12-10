@@ -3,7 +3,7 @@
 /// used, so the internal representation stays free to change.
 
 ///|
-fn tag(text : String) -> LanguageTag raise {
+fn valid_tag(text : String) -> LanguageTag raise {
   match LanguageTag::parse(text) {
     Some(tag) => tag
     None => fail("expected a valid tag: " + text)
@@ -12,16 +12,16 @@ fn tag(text : String) -> LanguageTag raise {
 
 ///|
 test "parse normalizes case and surrounding whitespace" {
-  assert_eq(tag(" ZH-Hant-TW ").text(), "zh-hant-tw")
-  assert_eq(tag("en-US").text(), "en-us")
-  assert_eq(tag("sr-Latn-RS").text(), "sr-latn-rs")
+  assert_eq(valid_tag(" ZH-Hant-TW ").text(), "zh-hant-tw")
+  assert_eq(valid_tag("en-US").text(), "en-us")
+  assert_eq(valid_tag("sr-Latn-RS").text(), "sr-latn-rs")
 }
 
 ///|
 test "parse accepts script and region forms" {
-  assert_eq(tag("zh-hant").text(), "zh-hant")
-  assert_eq(tag("es-419").text(), "es-419")
-  assert_eq(tag("x-private").text(), "x-private")
+  assert_eq(valid_tag("zh-hant").text(), "zh-hant")
+  assert_eq(valid_tag("es-419").text(), "es-419")
+  assert_eq(valid_tag("x-private").text(), "x-private")
 }
 
 ///|
@@ -69,7 +69,7 @@ test "the wildcard is not a language tag" {
 ///|
 test "parse rejects input over 256 bytes" {
   let at_limit = "aa" + "-aa".repeat(84) // 254 bytes
-  assert_eq(tag(at_limit).text(), at_limit)
+  assert_eq(valid_tag(at_limit).text(), at_limit)
   let too_long = "aa" + "-aa".repeat(85) // 257 bytes
   assert_eq(LanguageTag::parse(too_long), None)
 }
