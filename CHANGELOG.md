@@ -5,6 +5,32 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Changed — graceful shutdown
+
+- Cancelling the task that runs `server.run`, `run_with`, `run_tls`,
+  `run_tls_with_context`, or `run_h3` now closes the listening socket
+  immediately, before the drain. New connections are refused instead of
+  completing into a backlog that will never be served.
+- HTTP/1.x: an accepted request (body read, `100 Continue`, dispatch, and the
+  fixed-length response write) is shielded from the cancellation. A request
+  whose head is read after the signal is dropped, and a streaming producer
+  stops at its next await; its chunked body is left unterminated, so the
+  client sees a truncated response rather than a complete one.
+- HTTP/2: shutdown sends `GOAWAY(NO_ERROR)` whose `last_stream_id` is the
+  highest stream actually dispatched (not the last HEADERS received), then
+  drains the responses that were already dispatched.
+- WebSocket: shutdown sends Close 1001 (going away); a normal handler return
+  still sends Close 1000.
+- `Config::shutdown_timeout_ms(ms)` and `SHANHAI_SHUTDOWN_TIMEOUT_MS` bound
+  the drain. The default is 30 000 ms; `0` disables the deadline. When the
+  deadline fires, the process exits with status 1.
+- `run_h3` releases its UDP socket on every return path.
+
+**Migration:** a process that embeds `run*` in another application (or a test
+fixture) should set `shutdown_timeout_ms(0)`; otherwise a stuck drain exits
+the whole process after 30 s. Streaming clients must treat a closed chunked
+body as truncation, not completion.
+
 ### Added — one TLS certificate per virtual host
 
 - `tls.Context::add_host(host, cert_path, key_path)` registers a certificate

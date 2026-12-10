@@ -400,6 +400,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | `SHANHAI_BODY_TIMEOUT_MS` | ボディ期限 | `>= 1` |
 | `SHANHAI_IDLE_TIMEOUT_MS` | keep-alive アイドル期限 | `>= 1` |
 | `SHANHAI_REUSE_PORT` | プロセス間のポート共有 | `1` または `true`。それ以外は false |
+| `SHANHAI_SHUTDOWN_TIMEOUT_MS` | グレースフルドレインのハード期限 | `>= 0`。`0` で期限なし（既定 `30000`） |
 
 **ワーカー。** MoonBit の非同期ランタイムはシングルスレッドかつ協調的で、1 プロセスが 1 コアを使います。`SHANHAI_REUSE_PORT=1` で N 個のプロセスが同じポートにバインドし、カーネルが接続を分散します。共有状態もロックも不要です。コアごとに 1 プロセスを実行してください。
 

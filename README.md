@@ -442,6 +442,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | `SHANHAI_BODY_TIMEOUT_MS` | body deadline | `>= 1` |
 | `SHANHAI_IDLE_TIMEOUT_MS` | keep-alive idle deadline | `>= 1` |
 | `SHANHAI_REUSE_PORT` | share the port across processes | `1` or `true`; any other value is false |
+| `SHANHAI_SHUTDOWN_TIMEOUT_MS` | hard deadline for a graceful drain | `>= 0`; `0` disables the deadline (default `30000`) |
 
 **Workers.** MoonBit's async runtime is single-threaded and cooperative, so one
 process uses one core. `SHANHAI_REUSE_PORT=1` lets N processes bind the same

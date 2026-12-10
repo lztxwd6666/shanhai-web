@@ -26,7 +26,7 @@ build on.
 | `router` | high | Pattern syntax follows actix-web; precedence is documented. Paths are matched on a canonical (percent-decoded once) form. |
 | `util` | medium | Small helpers; SHA-1/HMAC are protocol-driven and stable. |
 | `web` | **medium** | The framework layer is where the API will still move. |
-| `server` | medium | The driver works; timeouts and graceful shutdown will add API. |
+| `server` | medium | The driver works; timeouts and graceful drain are settled, but the API may still move. |
 | `server/tls` | **experimental** | A hand-rolled OpenSSL binding; expect the `Conn` API to change. |
 | `files`, `ws`, `sse`, `middleware`, `observe` | medium | Feature-complete for Phase 1; extension points will be added. |
 | `db` | medium | SQLite (`dlopen`), PostgreSQL (wire protocol v3), and MySQL/MariaDB (`dlopen`'d `libmariadb`); the `Value` model is stable. |

@@ -431,6 +431,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | `SHANHAI_BODY_TIMEOUT_MS` | 请求体超时 | `>= 1` |
 | `SHANHAI_IDLE_TIMEOUT_MS` | keep-alive 空闲超时 | `>= 1` |
 | `SHANHAI_REUSE_PORT` | 跨进程共享端口 | `1` 或 `true`；其他值为 false |
+| `SHANHAI_SHUTDOWN_TIMEOUT_MS` | 优雅排空的硬期限 | `>= 0`；`0` 关闭期限（默认 `30000`） |
 
 **工作进程。** MoonBit 的异步运行时是单线程且协作式的，因此一个进程使用一个核。
 `SHANHAI_REUSE_PORT=1` 让 N 个进程绑定同一端口，由内核分发连接——没有共享状态，
