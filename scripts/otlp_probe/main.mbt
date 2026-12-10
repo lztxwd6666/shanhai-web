@@ -1,37 +1,118 @@
 ///|
-/// Export a populated registry to an OTLP collector named by
-/// `SHANHAI_OTLP_ENDPOINT`. Used by `scripts/load/otlp_check.py` to validate the
-/// payload against the OTLP JSON shape with a real HTTP round trip.
+/// Export probe payloads to OTLP collectors:
+///
+/// - `SHANHAI_OTLP_ENDPOINT` receives the metrics batch (the registry).
+/// - `SHANHAI_OTLP_TRACES_ENDPOINT` receives the traces batch (a root span and
+///   a child span, so `parentSpanId` is exercised).
+///
+/// Used by `scripts/load/otlp_check.py` to validate both payloads against the
+/// OTLP JSON shape with a real HTTP round trip. Setting neither variable is an
+/// error; setting one exports only that signal.
 async fn main {
-  let endpoint = match @env.get_env_var("SHANHAI_OTLP_ENDPOINT") {
-    Some(v) => v
-    None => {
-      eprintln("SHANHAI_OTLP_ENDPOINT is not set")
-      return
-    }
+  let metrics_endpoint = @env.get_env_var("SHANHAI_OTLP_ENDPOINT")
+  let traces_endpoint = @env.get_env_var("SHANHAI_OTLP_TRACES_ENDPOINT")
+  if metrics_endpoint is None && traces_endpoint is None {
+    eprintln("SHANHAI_OTLP_ENDPOINT is not set")
+    return
   }
-  let registry = @observe.Registry::new()
-  registry.inc("shanhai_requests_total", labels="method=\"GET\",status=\"2xx\"")
-  registry.add(
-    "shanhai_requests_total",
-    41UL,
-    labels="method=\"GET\",status=\"2xx\"",
-  )
-  registry.set("shanhai_connections", 3L)
-  registry.observe("shanhai_request_duration_ms", 3L)
-  registry.observe("shanhai_request_duration_ms", 42L)
-  registry.observe("shanhai_request_duration_ms", 9000L)
-  let config = @observe.ExporterConfig::new(
-    endpoint~,
-    service_name="shanhai-probe",
-  )
-  @observe.export_metrics(registry, config~) catch {
-    err => {
-      match err {
-        @observe.ExportError::Transport(m) => eprintln("export transport: " + m)
-        @observe.ExportError::Encode(m) => eprintln("export encode: " + m)
+  match metrics_endpoint {
+    Some(endpoint) => {
+      let registry = @observe.Registry::new()
+      registry.inc(
+        "shanhai_requests_total",
+        labels="method=\"GET\",status=\"2xx\"",
+      )
+      registry.add(
+        "shanhai_requests_total",
+        41UL,
+        labels="method=\"GET\",status=\"2xx\"",
+      )
+      registry.set("shanhai_connections", 3L)
+      registry.observe("shanhai_request_duration_ms", 3L)
+      registry.observe("shanhai_request_duration_ms", 42L)
+      registry.observe("shanhai_request_duration_ms", 9000L)
+      let config = @observe.ExporterConfig::new(
+        endpoint~,
+        service_name="shanhai-probe",
+      )
+      @observe.export_metrics(registry, config~) catch {
+        err => {
+          report(err)
+          return
+        }
       }
-      return
     }
+    None => ()
+  }
+  match traces_endpoint {
+    Some(endpoint) => {
+      let root = match
+        @observe.Span::start("GET", kind=@observe.SpanKind::Server) {
+        Some(span) => span
+        None => {
+          eprintln("system random unavailable")
+          return
+        }
+      }
+      let root = root
+        .attribute(
+          "http.request.method",
+          @observe.AttributeValue::StringValue("GET"),
+        )
+        .attribute(
+          "url.path",
+          @observe.AttributeValue::StringValue("/orders/42"),
+        )
+        .attribute(
+          "http.response.status_code",
+          @observe.AttributeValue::IntValue(200L),
+        )
+        .finish()
+      let parent : @observe.Trace = {
+        trace_id: root.trace_id,
+        span_id: root.span_id,
+        sampled: root.sampled,
+      }
+      let child = match
+        @observe.Span::start(
+          "db.query",
+          parent~,
+          kind=@observe.SpanKind::Client,
+        ) {
+        Some(span) => span
+        None => {
+          eprintln("system random unavailable")
+          return
+        }
+      }
+      let child = child
+        .attribute(
+          "db.system",
+          @observe.AttributeValue::StringValue("postgres"),
+        )
+        .finish()
+      let config = @observe.ExporterConfig::new(
+        endpoint~,
+        service_name="shanhai-probe",
+      )
+      @observe.export_spans([root, child], config~) catch {
+        err => {
+          report(err)
+          return
+        }
+      }
+    }
+    None => ()
+  }
+}
+
+///|
+/// Print an export error to stderr.
+fn report(err : @observe.ExportError) -> Unit {
+  match err {
+    @observe.ExportError::Transport(message) =>
+      eprintln("export transport: " + message)
+    @observe.ExportError::Encode(message) =>
+      eprintln("export encode: " + message)
   }
 }

@@ -95,7 +95,7 @@ Four principles shape every design decision:
 | **TLS** | Self-contained OpenSSL binding via memory BIOs, resolved with `dlopen` — no build-time dependency |
 | **Data** | SQLite, PostgreSQL (SCRAM-SHA-256), MySQL/MariaDB; Redis; a cache trait (LRU + Redis); SQL migrations; typed rows |
 | **Storage** | `Storage` trait with a local backend and an S3-compatible client (SigV4, multipart, presigned URLs) |
-| **Observability** | Prometheus metrics and OTLP/HTTP export; latency histograms |
+| **Observability** | Prometheus metrics and OTLP/HTTP export; latency histograms; W3C traceparent propagation and OTLP/HTTP traces |
 | **Security** | CSP/HSTS defaults, CSRF double-submit tokens, bearer auth, scrypt password hashing, constant-time compares |
 | **Client** | An HTTP client with pooling, redirects, and a cookie jar |
 | **Ops** | Graceful shutdown, per-route body limits, timeouts, `SO_REUSEPORT` workers, configuration from the environment |
@@ -432,7 +432,19 @@ app.get("/metrics", _ => @web.Response::text(registry.render_prometheus())) catc
 @observe.export_metrics(registry, config=@observe.ExporterConfig::new(
   endpoint="http://127.0.0.1:4318/v1/metrics",
 ))
+
+// Trace requests: join a W3C traceparent and buffer server spans
+let buffer = @observe.SpanBuffer::new()
+app.wrap(@observe.tracing(buffer)).wrap(@middleware.logger())
+@observe.export_spans(buffer.drain(), config=@observe.ExporterConfig::new(
+  endpoint="http://127.0.0.1:4318/v1/traces",
+))
 ```
+
+Tracing must be wrapped outside the logger so `Trace::of_request` can see the
+server span. A span covers the middleware chain and the handler after dispatch;
+pre-dispatch phases and the 400/408/413/417/431 early exits are outside the
+trace.
 
 The access logger emits one line per request:
 
@@ -580,8 +592,12 @@ are not on the serving path.
 | `ws/` | WebSocket: frame codec, handshake, message assembly, ping/pong, close, `permessage-deflate` | http, web, util |
 | `sse/` | Server-Sent Events framing and a streaming writer | http, web |
 | `middleware/` | logging, CORS, gzip, sessions, session store, security headers, CSRF, bearer auth | http, web, util, cache |
+<<<<<<< HEAD
 | `observe/` | metrics registry with Prometheus text, OTLP export, and a metrics middleware | web |
 | `i18n/` | `Accept-Language` negotiation, a message catalog with fallback, and a request-scoped locale layer | http, web, util |
+=======
+| `observe/` | metrics registry with Prometheus text, OTLP export, and a metrics middleware; W3C/OTLP tracing with a bounded span buffer | web |
+>>>>>>> worktree-agent-a89d780d069051cd8
 | `db/` | SQL: `dlopen` SQLite driver, portable `Value`, ordered `Row`, bounded pool, safe query builder, typed `Table` CRUD, checksummed migrations | stdlib + C stub |
 | `db/postgres/` | PostgreSQL protocol v3: SCRAM-SHA-256, extended query with `$n` parameters, typed named rows, transactions/savepoints, bounded async pool, TLS, SQLSTATE errors | stdlib |
 | `db/mysql/` | MySQL/MariaDB over `dlopen`'d `libmariadb`; text protocol, NULL distinct from `''`, connect/read/write timeouts | stdlib + C stub |

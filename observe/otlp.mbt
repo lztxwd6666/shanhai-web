@@ -11,13 +11,15 @@
 /// lose precision in a JSON parser). That detail is the difference between an
 /// exporter a collector accepts and one it rejects.
 pub(all) struct ExporterConfig {
-  /// The collector endpoint, e.g. `http://127.0.0.1:4318/v1/metrics`.
+  /// The complete URL of one OTLP signal, e.g.
+  /// `http://127.0.0.1:4318/v1/metrics` or `.../v1/traces`.
   endpoint : String
   /// The `service.name` resource attribute.
   service_name : String
   /// Headers to send (an auth token, for example).
   headers : Array[(String, String)]
-  /// How many points a histogram may carry before bounds are dropped.
+  /// Metrics only: how many points a histogram may carry before bounds are
+  /// dropped. Ignored by the traces path.
   max_points : Int32
 }
 
@@ -304,19 +306,15 @@ pub fn now_unix_nano() -> Int64 {
 }
 
 ///|
-/// POST the encoded metrics to a collector.
+/// POST one encoded OTLP/HTTP JSON body to a collector.
 ///
-/// OTLP/HTTP expects `Content-Type: application/json`; a collector answers 200
-/// with an empty `ExportMetricsServiceResponse`.
-pub async fn export_metrics(
-  registry : Registry,
-  config~ : ExporterConfig,
+/// Shared by the metrics and traces exporters so the transport rules live in
+/// one place. OTLP/HTTP expects `Content-Type: application/json`; a collector
+/// answers 200 with an empty service response.
+async fn post_otlp(
+  config : ExporterConfig,
+  body : String,
 ) -> Unit raise ExportError {
-  let body = encode_otlp(
-    registry,
-    service_name=config.service_name,
-    now_unix_nano=now_unix_nano(),
-  )
   let payload = @utf8.encode(body)
   let headers : Map[@net.CaseInsensitiveString, String] = Map([])
   headers[@net.CaseInsensitiveString("Content-Type")] = "application/json"
@@ -341,6 +339,23 @@ pub async fn export_metrics(
       "collector answered " + response.code.to_string(),
     )
   }
+}
+
+///|
+/// POST the encoded metrics to a collector.
+///
+/// `config.endpoint` is the complete metrics signal URL
+/// (`.../v1/metrics`); the body is `resourceMetrics` JSON.
+pub async fn export_metrics(
+  registry : Registry,
+  config~ : ExporterConfig,
+) -> Unit raise ExportError {
+  let body = encode_otlp(
+    registry,
+    service_name=config.service_name,
+    now_unix_nano=now_unix_nano(),
+  )
+  post_otlp(config, body)
 }
 
 ///|
