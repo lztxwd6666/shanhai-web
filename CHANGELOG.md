@@ -5,6 +5,24 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — host identity in `http`
+
+- `http.normalize_host(authority)` reduces a `Host` field or an absolute-form
+  authority to one spelling: ASCII lower case, no port, at most one trailing
+  dot removed, the brackets of an IPv6 literal kept. A value that is empty,
+  carries whitespace or a control character, names a userinfo (`user@host`), or
+  contains a `/` is not a host and yields `None`.
+- `http.Request::host()` returns the host identity of a request, computed once
+  when the request is built. It does not follow a later change to the header
+  table.
+
+### Fixed — the userinfo of an absolute-form target
+
+- `http://user:secret@victim.example:8080/x` used to put the whole
+  `user:secret@victim.example:8080` into the `Host` field. The userinfo is
+  stripped before the authority is written, so the request names
+  `victim.example:8080` and the secret does not travel past the request line.
+
 ### Added — `try_*` registration helpers and a dogfood example
 
 - `App::try_get`/`try_post`/`try_put`/`try_delete`/`try_patch` and the same five

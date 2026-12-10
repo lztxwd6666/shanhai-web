@@ -38,3 +38,27 @@ test "origin-form keeps the Host field" {
   assert_eq(req.path(), "/a")
   assert_eq(req.header("host"), Some("example.com"))
 }
+
+///|
+test "an absolute-form authority with userinfo names the target host" {
+  let req = abs_req(
+    "http://user:secret@victim.example:8080/x", "attacker.example",
+  )
+  assert_eq(req.path(), "/x")
+  // The userinfo is not the host, and the secret must not travel further.
+  assert_eq(req.header("host"), Some("victim.example:8080"))
+  assert_eq(req.host(), Some("victim.example"))
+}
+
+///|
+test "an absolute-form authority of only a userinfo keeps the Host field" {
+  let req = abs_req("http://user@example.com/x", "attacker.example")
+  assert_eq(req.header("host"), Some("example.com"))
+  assert_eq(req.host(), Some("example.com"))
+}
+
+///|
+test "an absolute-form authority that names no host keeps the Host field" {
+  let req = abs_req("http://user@/x", "attacker.example")
+  assert_eq(req.header("host"), Some("attacker.example"))
+}
