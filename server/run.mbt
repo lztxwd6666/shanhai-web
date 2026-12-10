@@ -102,36 +102,30 @@ pub async fn serve_forever(
   server : @socket.TcpServer,
   config : Config,
 ) -> Unit {
-  server.run_forever(
-    tcp => {
-      // Shutdown is handled at the request boundary inside `serve_connection`
-      // and `serve_h2`: an accepted request is shielded, while an idle
-      // connection, a read in progress, and a takeover all observe a
-      // cancellation. Shielding the whole connection here would make a
-      // cancelled server wait for every idle peer.
-      let wrapper = TcpTransport::new(tcp)
-      let transport : &Transport = wrapper
-      // A plaintext connection may be HTTP/1.x or HTTP/2 with prior knowledge.
-      // The two are distinguishable by the first bytes on the wire: the HTTP/2
-      // preface starts with `PRI * HTTP/2.0`, which is not a valid HTTP/1.x
-      // request line. Detecting it here means one port serves both, with no
-      // separate h2c entry point to configure.
-      let sniffed = sniff_h2(transport) catch { _ => (false, b"") }
-      let (is_h2, prefix) = sniffed
-      let conn = Connection::with_prefix(transport, prefix)
-      if is_h2 {
-        serve_h2_with_prefix(app, transport, prefix) catch {
-          _ => ()
-        }
-      } else {
-        serve_connection(app, conn, config) catch {
-          _ => ()
-        }
+  serve_connections(server, config, tcp => {
+    // The connection closes when its handler ends, including on cancellation
+    // unwind. `serve_connections` never closes a connection socket itself.
+    let wrapper = TcpTransport::new(tcp)
+    let transport : &Transport = wrapper
+    defer Transport::close(wrapper)
+    // A plaintext connection may be HTTP/1.x or HTTP/2 with prior knowledge.
+    // The two are distinguishable by the first bytes on the wire: the HTTP/2
+    // preface starts with `PRI * HTTP/2.0`, which is not a valid HTTP/1.x
+    // request line. Detecting it here means one port serves both, with no
+    // separate h2c entry point to configure.
+    let sniffed = sniff_h2(transport) catch { _ => (false, b"") }
+    let (is_h2, prefix) = sniffed
+    let conn = Connection::with_prefix(transport, prefix)
+    if is_h2 {
+      serve_h2_with_prefix(app, transport, prefix) catch {
+        _ => ()
       }
-      Transport::close(wrapper)
-    },
-    max_connections=config.max_connections,
-  )
+    } else {
+      serve_connection(app, conn, config) catch {
+        _ => ()
+      }
+    }
+  })
 }
 
 ///|
@@ -507,9 +501,11 @@ pub async fn run_tls(
 /// Serve `app` over TLS with a context the caller built.
 ///
 /// This is the one TLS serve body: it carries the startup check, the address,
-/// the listener, the accept loop, the in-flight protection and the HTTP/2 or
-/// HTTP/1.x dispatch. `run_tls` builds a default context and delegates here,
-/// so every TLS path has the same cancellation and drain behaviour.
+/// the listener, the accept loop and the TLS handshake. `run_tls` builds a
+/// default context and delegates here, so every TLS path has the same
+/// cancellation and drain behaviour. The per-connection work is
+/// `tls_accept_loop`, which dispatches to the same HTTP/2 or HTTP/1.x drivers
+/// as the plaintext path.
 ///
 /// A deployment that serves several hosts registers their certificates with
 /// `@tls.Context::add_host` and starts the server here. The context belongs to
@@ -536,34 +532,43 @@ pub async fn run_tls_with_context(
   ) catch {
     _ => raise StartError("cannot bind \{config.host}:\{config.port}")
   }
-  server.run_forever(
-    tcp => {
-      // Parity with `serve_forever`: the request boundary inside
-      // `serve_connection` (and the h2 driver) is what shields accepted work.
-      // The handshake and an idle read stay cancellable, so a shutdown is not
-      // held hostage by a peer that connected and went quiet.
-      let plain = TcpTransport::new(tcp)
-      let socket : &Transport = plain
-      let tls = TlsTransport::new(socket, ctx) catch { _ => return }
-      let tls_ref : &Transport = tls
-      defer tls.close_conn()
-      let alpn = tls.alpn_selected()
-      // Dispatch on the negotiated protocol. `h2` is a binary framing layer
-      // entirely unlike HTTP/1.x, so it gets its own driver rather than a
-      // branch inside the HTTP/1.x one.
-      if config.http2 && alpn is Some("h2") {
-        serve_h2(app, tls_ref) catch {
-          _ => ()
-        }
-      } else {
-        let conn = Connection::new(tls_ref)
-        serve_connection(app, conn, config) catch {
-          _ => ()
-        }
-      }
-    },
-    max_connections=config.max_connections,
-  )
+  serve_connections(server, config, tcp => {
+    tls_accept_loop(ctx, app, config, tcp)
+  })
+}
+
+///|
+/// One TLS connection: handshake, then the HTTP/2 or HTTP/1.x driver.
+///
+/// The handshake and the drivers' reads are cancellable; the request boundary
+/// inside `serve_connection` (and the h2 driver) is what shields accepted work.
+/// A shutdown is therefore not held hostage by a peer that connected and went
+/// quiet before completing its handshake.
+async fn tls_accept_loop(
+  ctx : @tls.Context,
+  app : @web.App,
+  config : Config,
+  tcp : @socket.Tcp,
+) -> Unit {
+  let plain = TcpTransport::new(tcp)
+  let socket : &Transport = plain
+  let tls = TlsTransport::new(socket, ctx) catch { _ => return }
+  let tls_ref : &Transport = tls
+  defer tls.close_conn()
+  let alpn = tls.alpn_selected()
+  // Dispatch on the negotiated protocol. `h2` is a binary framing layer
+  // entirely unlike HTTP/1.x, so it gets its own driver rather than a branch
+  // inside the HTTP/1.x one.
+  if config.http2 && alpn is Some("h2") {
+    serve_h2(app, tls_ref) catch {
+      _ => ()
+    }
+  } else {
+    let conn = Connection::new(tls_ref)
+    serve_connection(app, conn, config) catch {
+      _ => ()
+    }
+  }
 }
 
 ///|
