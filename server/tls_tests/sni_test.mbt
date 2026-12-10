@@ -1,5 +1,8 @@
 ///|
 /// Server-name registration: one context, one certificate per virtual host.
+///
+/// These tests need OpenSSL 3 on the host; `openssl_missing` (tls_test.mbt)
+/// explains when they skip instead of failing.
 
 ///|
 const DEFAULT_CERT = "server/tls/test_fixtures/cert.pem"
@@ -15,6 +18,9 @@ const ALT_KEY = "server/tls/test_fixtures/alt_key.pem"
 
 ///|
 async test "add_host loads a second certificate" {
+  if openssl_missing() {
+    return
+  }
   let ctx = @tls.Context::new(DEFAULT_CERT, DEFAULT_KEY) catch {
     _ => fail("context failed")
   }
@@ -28,6 +34,9 @@ async test "add_host loads a second certificate" {
 
 ///|
 async test "refuses a duplicate virtual host" {
+  if openssl_missing() {
+    return
+  }
   let ctx = @tls.Context::new(DEFAULT_CERT, DEFAULT_KEY) catch {
     _ => fail("context failed")
   }
@@ -47,6 +56,9 @@ async test "refuses a duplicate virtual host" {
 /// The name is reduced to a host identity before it is registered, so two
 /// spellings of one name are one host.
 async test "a host name is registered after normalization" {
+  if openssl_missing() {
+    return
+  }
   let ctx = @tls.Context::new(DEFAULT_CERT, DEFAULT_KEY) catch {
     _ => fail("context failed")
   }
@@ -64,6 +76,9 @@ async test "a host name is registered after normalization" {
 
 ///|
 async test "rejects a name that cannot match a Host" {
+  if openssl_missing() {
+    return
+  }
   let ctx = @tls.Context::new(DEFAULT_CERT, DEFAULT_KEY) catch {
     _ => fail("context failed")
   }
@@ -78,6 +93,9 @@ async test "rejects a name that cannot match a Host" {
 
 ///|
 async test "a certificate that cannot be loaded is a credentials error" {
+  if openssl_missing() {
+    return
+  }
   let ctx = @tls.Context::new(DEFAULT_CERT, DEFAULT_KEY) catch {
     _ => fail("context failed")
   }
@@ -92,6 +110,9 @@ async test "a certificate that cannot be loaded is a credentials error" {
 
 ///|
 async test "close is idempotent and add_host after close fails" {
+  if openssl_missing() {
+    return
+  }
   let ctx = @tls.Context::new(DEFAULT_CERT, DEFAULT_KEY) catch {
     _ => fail("context failed")
   }

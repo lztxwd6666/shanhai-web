@@ -33,14 +33,29 @@ jobs:
         # lib directories go on the dynamic loader path for the test binaries;
         # the adapters also try the absolute keg paths directly. LibreSSL is
         # not usable here: its symbol set is not OpenSSL 3's.
+        #
+        # Homebrew can be slow or wedge on a runner, and a stuck install used
+        # to hold the whole job until it was cancelled. The install is bounded
+        # to five minutes and its failure is not fatal: the tests that need
+        # these libraries skip on a host where the library is absent.
         if: runner.os == 'macOS'
+        timeout-minutes: 10
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: |
-          brew install mariadb-connector-c openssl@3
-          {
-            echo "DYLD_LIBRARY_PATH=$(brew --prefix openssl@3)/lib:$(brew --prefix mariadb-connector-c)/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
-          } >> "$GITHUB_ENV"
+          if timeout 300 brew install mariadb-connector-c openssl@3; then
+            brew_ok=1
+            echo "Homebrew install succeeded; the native libraries are usable."
+          else
+            brew_ok=0
+            echo "::warning::Homebrew install failed or timed out; native-library tests will skip where the library is absent."
+          fi
+          if [ "$brew_ok" = 1 ]; then
+            {
+              echo "DYLD_LIBRARY_PATH=$(brew --prefix openssl@3)/lib:$(brew --prefix mariadb-connector-c)/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+            } >> "$GITHUB_ENV"
+          fi
 
       - name: Typecheck (deny warnings)
         run: moon check --target native --deny-warn

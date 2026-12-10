@@ -10,6 +10,8 @@ pub fn available() -> Bool
 
 pub fn last_error() -> String
 
+pub fn load_status() -> Int32
+
 // Errors
 #derive(@debug.Debug)
 pub(all) suberror MysqlError {
