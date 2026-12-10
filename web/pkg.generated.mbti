@@ -11,6 +11,8 @@ import {
 }
 
 // Values
+pub const ERROR_DETAIL_KEY : String = "error-detail"
+
 pub fn canonicalize_path(String) -> CanonicalPath
 
 pub fn evaluate(Combinator, Array[&Guard], Request) -> Bool
