@@ -10,6 +10,24 @@ pub const SESSION_KEY : String = "session"
 pub const SESSION_NEW_KEY : String = "session-new"
 
 ///|
+/// The extension key a handler reads the id of the session it was loaded
+/// from.
+///
+/// Set by `session_store` only, and only when the presented cookie carried a
+/// well-formed id that resolved to a live session record. The signed
+/// `session` backend never sets it: a signed cookie has no id to name.
+///
+/// The value is the id this request was loaded under, not the id a write
+/// creates. A handler that also sets `SESSION_NEW_KEY` rotates the id on the
+/// way out and deletes the record this key points to, so the exposed id goes
+/// stale and must not be used to index the session the same request wrote.
+///
+/// It is a bearer-equivalent credential. Never log it, never serialize it.
+/// Per-user session lists belong to the application, keyed by an application
+/// login id kept inside the opaque payload (it survives the rotation).
+pub const SESSION_ID_KEY : String = "session-id"
+
+///|
 /// Session cookie configuration.
 pub struct SessionConfig {
   /// Cookie name.

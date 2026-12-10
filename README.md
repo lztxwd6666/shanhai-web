@@ -368,6 +368,32 @@ only an identifier or non-sensitive state. For larger or revocable sessions, use
 `session_store` over an LRU or Redis cache, and put `security_headers`,
 `csrf`, and `bearer` in the stack as well.
 
+```moonbit
+let store_config = @middleware.SessionStoreConfig::default().ttl(3600L).unwrap_or(
+  @middleware.SessionStoreConfig::default(),
+)
+app.wrap(@middleware.session_store(cache, config=store_config))
+```
+
+`SessionStoreConfig::ttl` accepts only a positive lifetime. `session_store`
+also sets `SESSION_ID_KEY` for the session a request was loaded under: it is
+load-time identity, stale after a write (the id rotates), and it is a
+bearer-equivalent credential, so never log it. A logout revokes the record and
+clears the cookie:
+
+```moonbit
+match req.extensions().get(@middleware.SESSION_ID_KEY) {
+  Some(sid) => @middleware.revoke_session(cache, sid)
+  None => ()
+}
+```
+
+Revocation is best effort and only as reliable as the cache behind it: an
+in-process LRU revokes only within its process, so use a shared backend such as
+Redis when the revoke must be seen by every process. Idle timeouts and per-user
+session lists are the application's own state, keyed by an application login id
+inside the opaque payload, not by the rotating session id.
+
 Password hashing lives in `util`:
 
 ```moonbit

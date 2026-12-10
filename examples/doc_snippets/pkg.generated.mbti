@@ -3,6 +3,7 @@ package "shanhai/shanhai/examples/doc_snippets"
 
 import {
   "moonbitlang/core/json",
+  "shanhai/shanhai/cache",
   "shanhai/shanhai/db/postgres",
   "shanhai/shanhai/observe",
   "shanhai/shanhai/server",
@@ -64,6 +65,8 @@ pub fn routing() -> Unit
 
 pub async fn scripted_transport() -> Unit
 
+pub async fn session_logout(@cache.Lru, @web.Request) -> Unit
+
 pub fn sessions(@web.App) -> @web.App
 
 pub fn sse_event() -> String
@@ -71,6 +74,8 @@ pub fn sse_event() -> String
 pub fn static_files(@web.App) -> @web.App
 
 pub async fn storage_use(Bytes) -> Unit
+
+pub fn store_sessions(@web.App, @cache.Lru) -> @web.App
 
 pub fn streaming() -> @web.Response
 

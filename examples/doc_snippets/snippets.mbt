@@ -356,6 +356,24 @@ pub fn sessions(app : @web.App) -> @web.App {
 }
 
 ///|
+/// README: a server-side session store with a positive lifetime.
+pub fn store_sessions(app : @web.App, cache : @cache.Lru) -> @web.App {
+  let store_config = @mw.SessionStoreConfig::default()
+    .ttl(3600L)
+    .unwrap_or(@mw.SessionStoreConfig::default())
+  app.wrap(@mw.session_store(cache, config=store_config))
+}
+
+///|
+/// README: revoking the session a request was loaded under.
+pub async fn session_logout(cache : @cache.Lru, req : @web.Request) -> Unit {
+  match req.extensions().get(@mw.SESSION_ID_KEY) {
+    Some(sid) => @mw.revoke_session(cache, sid)
+    None => ()
+  }
+}
+
+///|
 /// README: password hashing.
 pub fn passwords(password : String) -> Bool raise {
   let stored = @util.hash_password(password)

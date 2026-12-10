@@ -297,6 +297,24 @@ app.wrap(@middleware.session(config=config))
 
 署名付き Cookie は**署名であって暗号化ではありません**。ペイロードはクライアントに見えるため、識別子か機密でない状態だけを保存してください。より大きく失効可能なセッションには、LRU や Redis キャッシュ上の `session_store` を使い、`security_headers`、`csrf`、`bearer` もスタックに加えます。
 
+```moonbit
+let store_config = @middleware.SessionStoreConfig::default().ttl(3600L).unwrap_or(
+  @middleware.SessionStoreConfig::default(),
+)
+app.wrap(@middleware.session_store(cache, config=store_config))
+```
+
+`SessionStoreConfig::ttl` は正の寿命だけを受け付けます。`session_store` は、そのリクエストが読み込まれたセッションの `SESSION_ID_KEY` も設定します。これは**読み込み時の識別子であり、書き込み後は古くなります**（id はローテーションされます）。bearer 相当の資格情報なので**決してログに記録しないでください**。ログアウトはレコードを削除し、Cookie を消去します。
+
+```moonbit
+match req.extensions().get(@middleware.SESSION_ID_KEY) {
+  Some(sid) => @middleware.revoke_session(cache, sid)
+  None => ()
+}
+```
+
+失効は**ベストエフォート**で、背後にあるキャッシュの信頼性に依存します。プロセス内 LRU はそのプロセス内でしか失効しないため、すべてのプロセスに失効を伝えるには Redis などの共有バックエンドが必要です。アイドルタイムアウトとユーザーごとのセッション一覧はアプリケーション自身の状態で、ローテーションするセッション id ではなく、不透明なペイロード内のアプリケーションログイン id をキーにします。
+
 パスワードハッシュは `util` にあります。
 
 ```moonbit
