@@ -1,0 +1,214 @@
+///|
+/// Generate a resource pack module from a source directory.
+///
+/// Usage: `sh scripts/resource_pack.sh <source-dir> <output-dir>`, both
+/// repository-relative. The source directory is read recursively (hidden files
+/// and directories are skipped), sorted by path, and emitted as
+/// `generated_NN.mbt` files plus a `generated.mbt` aggregate exposing
+/// `pub let assets : @resource.Pack`. Stale `generated*.mbt` files from an
+/// earlier, larger set are deleted first. Any invalid input exits 1.
+async fn main {
+  let argv = @env.args()
+  let args = if argv.length() == 3 { Some((argv[1], argv[2])) } else { None }
+  let (source, output) = match args {
+    Some(pair) => pair
+    None => {
+      eprintln("usage: resource_pack <source-dir> <output-dir>")
+      @env.exit(1)
+    }
+  }
+  if !validate_rel_path(source) || !validate_rel_path(output) {
+    eprintln(
+      "resource_pack: both paths must be repository-relative and contain no empty, dot, or dot-dot segment, no backslash, and no NUL",
+    )
+    @env.exit(1)
+  }
+  let source_kind = @fs.kind(source, follow_symlink=false) catch {
+    _ => @fs.FileKind::Unknown
+  }
+  if source_kind != @fs.FileKind::Directory {
+    eprintln("resource_pack: source is not a directory: \{source}")
+    @env.exit(1)
+  }
+  let output_kind = @fs.kind(output, follow_symlink=false) catch {
+    _ => @fs.FileKind::Unknown
+  }
+  if output_kind != @fs.FileKind::Directory {
+    eprintln("resource_pack: output is not an existing directory: \{output}")
+    @env.exit(1)
+  }
+  let assets = collect_assets(source, "") catch {
+    PackInput(message) => {
+      eprintln("resource_pack: " + message)
+      @env.exit(1)
+    }
+  }
+  if assets.is_empty() {
+    eprintln("resource_pack: the source directory contains no visible files")
+    @env.exit(1)
+  }
+  write_pack(assets, output)
+  println("resource_pack: wrote \{assets.length()} assets to \{output}")
+}
+
+///|
+/// Error type for the collection phase; the message is user-facing.
+priv suberror PackInput {
+  PackInput(String)
+}
+
+///|
+/// Walk `dir` (repository-relative) and collect every visible regular file.
+/// Symlinks, special files, oversize files, too many entries, and a total over
+/// the pack budget are refused; hidden names are skipped silently.
+async fn collect_assets(
+  dir : String,
+  relative : String,
+) -> Array[Asset] raise PackInput {
+  let names = @fs.readdir(
+    dir,
+    include_hidden=false,
+    include_special=false,
+    sort=false,
+  ) catch {
+    _ => raise PackInput("cannot read directory \{dir}")
+  }
+  names.mut_view().stable_sort_by(fn(a, b) { a.compare(b) })
+  let assets = []
+  let mut total : Int64 = 0L
+  for name in names {
+    let full = if relative.length() == 0 {
+      dir + "/" + name
+    } else {
+      dir + "/" + name
+    }
+    let rel = if relative.length() == 0 { name } else { relative + "/" + name }
+    let kind = @fs.kind(full, follow_symlink=false) catch {
+      _ => raise PackInput("cannot stat \{full}")
+    }
+    match kind {
+      @fs.FileKind::SymLink => raise PackInput("refusing symbolic link \{full}")
+      @fs.FileKind::Directory =>
+        for child in collect_assets(full, rel) {
+          assets.push(child)
+        }
+      @fs.FileKind::Regular => {
+        if !validate_rel_path(rel) {
+          raise PackInput("invalid resource path \{rel}")
+        }
+        let size = @fs.file_size(full) catch {
+          _ => raise PackInput("cannot size \{full}")
+        }
+        if size > max_asset_bytes {
+          raise PackInput(
+            "resource " +
+            rel +
+            " is " +
+            size.to_string() +
+            " bytes; the per-resource limit is " +
+            max_asset_bytes.to_string(),
+          )
+        }
+        total = total + size
+        if total > max_total_bytes {
+          raise PackInput(
+            "the pack exceeds " + max_total_bytes.to_string() + " bytes",
+          )
+        }
+        if assets.length() >= max_entries {
+          raise PackInput("more than " + max_entries.to_string() + " resources")
+        }
+        let content = @fs.read_binary(full) catch {
+          _ => raise PackInput("cannot read \{full}")
+        }
+        assets.push({
+          path: rel,
+          content_type: @files.guess_type(rel),
+          content,
+        })
+      }
+      _ => raise PackInput("refusing special file \{full}")
+    }
+  }
+  assets
+}
+
+///|
+/// Remove stale generated files, then write the numbered files and aggregate.
+async fn write_pack(assets : Array[Asset], output : String) -> Unit {
+  let existing = @fs.readdir(
+    output,
+    include_hidden=false,
+    include_special=false,
+    sort=false,
+  ) catch {
+    _ => {
+      eprintln("resource_pack: cannot list \{output}")
+      @env.exit(1)
+    }
+  }
+  for name in existing {
+    if is_generated_name(name) {
+      @fs.remove(output + "/" + name, allow_missing=true) catch {
+        _ => {
+          eprintln("resource_pack: cannot remove stale \{name}")
+          @env.exit(1)
+        }
+      }
+    }
+  }
+  // The aggregate file is regenerated last, so a failure mid-run never leaves
+  // an aggregate that names a missing numbered file.
+  let blocks = []
+  for index, asset in assets {
+    blocks.push(
+      entry_source(index, asset.path, asset.content_type, asset.content),
+    )
+  }
+  let files = split_blocks(blocks)
+  for index, body in files {
+    let name = "generated_" + pad(index, 2) + ".mbt"
+    @fs.write_text(output + "/" + name, generated_header + "\n" + body) catch {
+      _ => {
+        eprintln("resource_pack: cannot write \{name}")
+        @env.exit(1)
+      }
+    }
+  }
+  @fs.write_text(
+    output + "/generated.mbt",
+    generated_header + "\n" + aggregate_source(assets.length()),
+  ) catch {
+    _ => {
+      eprintln("resource_pack: cannot write generated.mbt")
+      @env.exit(1)
+    }
+  }
+}
+
+///|
+/// Pack whole entry blocks into as few files as the line cap allows. Blocks are
+/// never split; a single block over the cap still gets its own file.
+fn split_blocks(blocks : Array[String]) -> Array[String] {
+  let files = []
+  let mut current = @buffer.Buffer()
+  let mut lines = 0
+  for block in blocks {
+    let block_lines = count_lines(block)
+    if lines > 0 && lines + block_lines > max_file_lines {
+      files.push(@utf8.decode_lossy(current.to_bytes()))
+      current = @buffer.Buffer()
+      lines = 0
+    }
+    if lines > 0 {
+      current.write_string_utf8("\n")
+      lines = lines + 1
+    }
+    current.write_string_utf8(block)
+    lines = lines + block_lines
+  }
+  if lines > 0 {
+    files.push(@utf8.decode_lossy(current.to_bytes()))
+  }
+  files
+}

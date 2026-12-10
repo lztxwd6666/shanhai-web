@@ -6,6 +6,7 @@ import {
   "shanhai/shanhai/cache",
   "shanhai/shanhai/db/postgres",
   "shanhai/shanhai/observe",
+  "shanhai/shanhai/resource",
   "shanhai/shanhai/server",
   "shanhai/shanhai/web",
 }
@@ -18,6 +19,8 @@ pub async fn client_use() -> Unit
 pub fn database_use() -> Unit raise
 
 pub fn deployment() -> @server.Config raise
+
+pub fn embedded_assets(@web.App, @resource.Pack) -> @web.App
 
 pub fn extractors(@web.Request) -> Unit raise
 
@@ -58,6 +61,8 @@ pub fn raise_error(@web.Request) -> @web.Response raise
 pub async fn redis_use() -> String?
 
 pub fn request_id_layer() -> @web.Layer
+
+pub fn resource_pack_shared_lookup(@resource.Pack) -> (Bytes?, String, Int32)
 
 pub fn response_constructors() -> Array[@web.Response]
 

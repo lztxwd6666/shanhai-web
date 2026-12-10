@@ -329,6 +329,46 @@ Ranges, `ETag`/`Last-Modified` conditionals, directory index files, a MIME
 table, and traversal protection are included. `..` segments are rejected after
 percent-decoding, along with backslashes and NUL bytes.
 
+### Embedded assets
+
+Compile resources into the binary instead of shipping a directory next to it.
+`scripts/resource_pack` turns a source directory into `generated*.mbt` source
+that builds a `Pack`; its bytes and identity travel with the artifact.
+
+```moonbit
+let app = app.get(
+  "/assets/{path:*}",
+  @resource.pack_handler(assets, prefix="/assets"),
+) catch { _ => return }
+println(assets.digest())            // the build's resource identity
+let css = assets.get("app.css")     // Entry? with content and content-type
+```
+
+The generator is a repository tool, run on the source directory and its output:
+
+```sh
+sh scripts/resource_pack.sh examples/resource_demo/assets examples/resource_demo
+```
+
+`Entry::new` derives each entry's content digest, and `Pack::new` sorts the
+entries and computes one pack digest, so `Pack::get` is an O(log n) lookup and
+`Pack::digest` is O(1). CI regenerates the example's pack on every build; a
+stale or hand-edited `generated*.mbt` fails the formatting gate.
+
+It mirrors `files()` for path sanitizing, misses, ETags, conditional requests,
+and single ranges, but declares these differences on purpose:
+
+- No `Last-Modified`: compiled bytes have no modification time, so
+  `If-Modified-Since` and `If-Unmodified-Since` are ignored.
+- A multipart `Range` request falls back to the full `200` body
+  (`multipart/byteranges` is not generated); `files` answers a `206` multipart.
+- No directory index or listing: a path that names no entry is a `404`.
+- A non-GET/HEAD method is a `405` with `Allow: GET, HEAD` at the handler layer.
+
+Keep an embedded pack small (the generator caps one resource at 2 MiB, the pack
+at 8 MiB, and the entry count at 4000; aim for about 1 MiB in total). Beyond
+that, serve the files from disk with `files()`.
+
 ### WebSockets
 
 ```moonbit
@@ -616,6 +656,7 @@ are not on the serving path.
 | `server/` | the async TCP/TLS accept loop and HTTP drivers (1.x, 2, 3), with keep-alive, pipelining, and limits | http, http2, quic, web, server/tls |
 | `server/tls` | server-side TLS: a self-contained OpenSSL binding driven by memory BIOs | stdlib + C stub |
 | `files/` | static file serving: ranges, ETags, conditionals, listings, traversal protection | http, web, util |
+| `resource/` | embedded resource packs: entry table, build digest, and a handler that reuses the `files` semantics | files, http, web, util |
 | `ws/` | WebSocket: frame codec, handshake, message assembly, ping/pong, close, `permessage-deflate` | http, web, util |
 | `sse/` | Server-Sent Events framing and a streaming writer | http, web |
 | `middleware/` | logging, CORS, gzip, sessions, session store, security headers, CSRF, bearer auth | http, web, util, cache |
@@ -650,6 +691,7 @@ look for that package's public surface.
 | `examples/h3` | HTTP/3 over QUIC |
 | `examples/storage` | object storage behind a `&Storage` dependency |
 | `examples/demo-notes` | a session login, an HTML page, and a JSON API under a route group, built only from the public API |
+| `examples/resource_demo` | assets compiled into the binary and served by `pack_handler`, with a `verify` mode |
 
 Run one with `moon run examples/<name> --target native`.
 

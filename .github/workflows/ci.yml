@@ -38,6 +38,13 @@ jobs:
         # job fails.
         run: moon check examples/doc_snippets --target native --deny-warn
 
+      - name: Resource pack is current
+        # Regenerates the example's embedded pack from its source directory. The
+        # committed generated*.mbt files must be the generator's output; drift
+        # (a stale pack or a hand edit) shows up as a diff in the Formatting
+        # step below rather than as a separate comparison here.
+        run: sh scripts/resource_pack.sh examples/resource_demo/assets examples/resource_demo
+
       - name: Examples type-check
         # `examples/` is in .moonignore so `moon test` does not try to run a
         # program that binds a port. The side effect is that an example is
