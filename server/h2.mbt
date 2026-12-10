@@ -254,6 +254,7 @@ pub async fn serve_h2_with_prefix(
                       write_lock,
                       window_cond,
                       frame_size,
+                      declared=response.stream_length(),
                     )
                     let produced = match response.take_stream() {
                       Some(produce) =>
@@ -540,6 +541,20 @@ fn response_head(response : @web.Response) -> (Int32, Array[@http2.Field]) {
   for cookie in response.cookies() {
     fields.push(@http2.Field::{ name: "set-cookie", value: cookie, })
   }
+  // A sized stream declares its length in the response, not in a header. The
+  // driver synthesizes the field here, so the head and the body cannot
+  // disagree. An existing field wins, so there is never more than one.
+  match response.stream_length() {
+    Some(n) =>
+      if response.inner().status().allows_body() &&
+        !h2_has_content_length(fields) {
+        fields.push(@http2.Field::{
+          name: "content-length",
+          value: n.to_string(),
+        })
+      }
+    None => ()
+  }
   // Date is a MUST for non-1xx responses (RFC 9110 §6.6.1). The HTTP/1.x
   // serializer adds it; HTTP/2 has its own field list, so it is added here.
   let mut has_date = false
@@ -552,6 +567,17 @@ fn response_head(response : @web.Response) -> (Int32, Array[@http2.Field]) {
     fields.push(@http2.Field::{ name: "date", value: current_date_value(), })
   }
   (status, fields)
+}
+
+///|
+/// Whether the field list already carries a `Content-Length`.
+fn h2_has_content_length(fields : Array[@http2.Field]) -> Bool {
+  for f in fields {
+    if @util.eq_ignore_case(f.name, "content-length") {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -568,6 +594,12 @@ struct H2Sink {
   cond : @async.Cond
   frame_size : Int32
   mut ended : Bool
+  /// The length the head declared, when the response declared one.
+  declared : Int64?
+  /// How many body bytes have been written.
+  mut written : Int64
+  /// Whether the producer wrote past the declared length.
+  mut failed : Bool
 }
 
 ///|
@@ -578,8 +610,20 @@ fn H2Sink::new(
   lock : @async.Mutex,
   cond : @async.Cond,
   frame_size : Int32,
+  declared~ : Int64? = None,
 ) -> H2Sink {
-  { stream_id, conn, transport, lock, cond, frame_size, ended: false, }
+  {
+    stream_id,
+    conn,
+    transport,
+    lock,
+    cond,
+    frame_size,
+    ended: false,
+    declared,
+    written: 0,
+    failed: false,
+  }
 }
 
 ///|
@@ -588,6 +632,23 @@ async fn H2Sink::finish(self : H2Sink) -> Unit {
     return
   }
   self.ended = true
+  // The head promised a length and the body does not have it. The stream is
+  // broken, so it is reset: the peer learns the response is incomplete, and
+  // the connection stays usable for the other streams it carries (RFC 9113
+  // §5.1).
+  match self.declared {
+    Some(n) =>
+      if self.written != n || self.failed {
+        lock_write(
+          self.lock,
+          self.transport,
+          @http2.rst_stream_frame(self.stream_id, @http2.error_internal()),
+        )
+        self.conn.finish_stream(self.stream_id)
+        return
+      }
+    None => ()
+  }
   lock_write(
     self.lock,
     self.transport,
@@ -600,8 +661,25 @@ pub impl @web.BodySink for H2Sink with fn write(self, data) {
   if self.ended || data.length() == 0 {
     return
   }
+  // A sized stream must not write past its declared length: the peer counts
+  // the bytes and would read the next frame as part of this body.
+  let mut limit = data.length()
+  match self.declared {
+    Some(n) => {
+      let remaining = n - self.written
+      if remaining <= 0L {
+        self.failed = true
+        return
+      }
+      if remaining < limit.to_int64() {
+        limit = remaining.to_int()
+        self.failed = true
+      }
+    }
+    None => ()
+  }
   let mut offset = 0
-  while offset < data.length() {
+  while offset < limit {
     let credit = self.conn.send_credit(self.stream_id)
     if credit <= 0 {
       if self.conn.is_closed() {
@@ -613,7 +691,7 @@ pub impl @web.BodySink for H2Sink with fn write(self, data) {
       }
       continue
     }
-    let remaining = data.length() - offset
+    let remaining = limit - offset
     let chunk = if credit < remaining { credit } else { remaining }
     let take = if chunk < self.frame_size { chunk } else { self.frame_size }
     lock_write(
@@ -628,6 +706,7 @@ pub impl @web.BodySink for H2Sink with fn write(self, data) {
     self.conn.consume_send(self.stream_id, take)
     offset = offset + take
   }
+  self.written = self.written + limit.to_int64()
 }
 
 ///|

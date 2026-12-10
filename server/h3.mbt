@@ -458,6 +458,17 @@ fn h3_response_head(
   for cookie in response.cookies() {
     headers.push(("set-cookie", cookie))
   }
+  // A sized stream declares its length in the response, not in a header. The
+  // driver synthesizes the field here, so the head and the body cannot
+  // disagree. An existing field wins, so there is never more than one.
+  match response.stream_length() {
+    Some(n) =>
+      if response.inner().status().allows_body() &&
+        !h3_has_content_length(headers) {
+        headers.push(("content-length", n.to_string()))
+      }
+    None => ()
+  }
   // Date is a MUST for non-1xx responses (RFC 9110 §6.6.1); the HTTP/1.x
   // serializer adds it, HTTP/3 builds its own field list.
   let mut has_date = false
@@ -470,6 +481,17 @@ fn h3_response_head(
     headers.push(("date", current_date_value()))
   }
   (headers, status)
+}
+
+///|
+/// Whether the header list already carries a `content-length`.
+fn h3_has_content_length(headers : Array[(String, String)]) -> Bool {
+  for h in headers {
+    if h.0 == "content-length" {
+      return true
+    }
+  }
+  false
 }
 
 ///|
