@@ -3,4 +3,9 @@ warnings = "-test_unqualified_package"
 import {
   "shanhai/shanhai/http",
   "shanhai/shanhai/util",
+  "shanhai/shanhai/web",
 }
+
+import {
+  "moonbitlang/core/async",
+} for "test"

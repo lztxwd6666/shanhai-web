@@ -3,9 +3,15 @@ package "shanhai/shanhai/i18n"
 
 import {
   "moonbitlang/core/debug",
+  "shanhai/shanhai/web",
 }
 
 // Values
+pub const LOCALE_KEY : String = "i18n.locale"
+
+pub fn layer(Catalog) -> @web.Layer
+
+pub fn set_locale(@web.Request, LanguageTag) -> Unit
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -20,6 +26,7 @@ pub struct Catalog {
   // private fields
 }
 pub fn Catalog::default_locale(Self) -> LanguageTag
+pub fn Catalog::locale_of(Self, @web.Request) -> LanguageTag
 pub fn Catalog::locales(Self) -> Array[LanguageTag]
 pub fn Catalog::message(Self, LanguageTag, String) -> String?
 pub fn Catalog::negotiate(Self, StringView) -> LanguageTag
