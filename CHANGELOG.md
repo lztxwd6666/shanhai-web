@@ -5,6 +5,103 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — a streaming response can declare its length
+
+`web.Response::stream` takes an optional `length`, and
+`web.Response::stream_length` reads it back:
+
+```moonbit
+///|
+let res = @web.Response::stream(producer, length=size)
+```
+
+A stream without a length is framed with a chunked coding, so the server
+cannot say anything about the body size before the producer runs. With a
+length, the HTTP/1.x driver frames the body with `Content-Length` instead of a
+chunked coding, and the HTTP/2 and HTTP/3 drivers synthesize the same field.
+The parameter is optional, so every existing call site keeps compiling.
+
+`Response::content_length` is unchanged: it still describes the in-memory
+body, and a stream has none. `stream_length` is a new accessor rather than a
+change to the old one, so nothing that reads `content_length` changes meaning.
+
+`http.Response::write_head_with` no longer derives a second `Content-Length`
+when the driver already supplied one through `extra`. A stream used to be
+framed with the driver's length next to a `Content-Length: 0` from its empty
+in-memory body, and two `Content-Length` fields are a framing conflict
+(RFC 9112 §6.1) and a request-smuggling surface.
+
+### Fixed — a `HEAD` request no longer runs a stream producer
+
+A `HEAD` response describes the body a `GET` would return; the body itself is
+not sent (RFC 9110 §9.3.2). The HTTP/1.x driver already skipped the producer
+for a `HEAD` and for a bodyless status. The HTTP/2 and HTTP/3 drivers ran it
+anyway, so a `HEAD` of a streaming route read the file and sent DATA frames
+the client must not receive. All three drivers now use one rule
+(`should_run_producer`), and a `HEAD` over HTTP/2 ends the stream with
+`END_STREAM` and no DATA frame.
+
+HTTP/3 has no test path in this repository and the CI job for it is skipped
+without libquiche, so the HTTP/3 change is compile-verified only.
+
+### Changed — a broken stream is closed (HTTP/1.x) or reset (HTTP/2)
+
+A response that declared a length promised the peer exactly that many bytes.
+When the body does not match — the producer failed, or the file was truncated
+after its size was taken — the framing is broken:
+
+- HTTP/1.x closes the connection. The next response could not be told apart
+  from the remainder of this one.
+- HTTP/2 resets the stream with `RST_STREAM(INTERNAL_ERROR)` and keeps the
+  connection for its other streams.
+- HTTP/3 has no stream-level failure mode, so a failure there is what it was.
+
+A shutdown that cuts a stream short is not a failure: the connection close is
+what tells the peer the response is incomplete.
+
+### Added — `files` streams a file that is over the size threshold
+
+`FilesConfig` gains a `stream_threshold` field, defaulting to one mebibyte
+(`1048576L`). A body longer than the threshold is no longer read into memory:
+the handler returns a stream whose producer opens the file, reads it in 64 KiB
+chunks, and writes each chunk as it arrives. A body of exactly the threshold
+is still buffered, so a compressible text file keeps being compressed per
+request. Zero streams every non-empty body.
+
+```moonbit
+///|
+let config = { ..FilesConfig::new("/srv/www"), stream_threshold: 0L, }
+```
+
+A `Range` request is streamed the same way when the range is over the
+threshold. A request for several ranges whose parts together are over the
+threshold falls back to the full representation, because a multipart body
+cannot be streamed without knowing its boundary before the first byte, and a
+server may ignore a `Range` (RFC 9110 §14.2).
+
+**This is a breaking change.** `stream_threshold` is a new public field, so
+downstream code that constructs `FilesConfig` with a full literal no longer
+compiles. Code that uses `FilesConfig::new` or the update syntax
+`{ ..config, ... }` is unaffected.
+
+Two consequences are worth knowing:
+
+- A streamed response is not compressed. `middleware.compress` skips streaming
+  responses, so a text file over the threshold is sent uncompressed. Raise the
+  threshold to keep compressible files in memory.
+- The memory below the threshold is still per request: a body just under the
+  threshold costs that much memory per concurrent request.
+
+Two behaviours are known and unchanged:
+
+- The access log records `0` bytes for any streaming response, sized or not.
+  The logger reads `http.Response::content_length`, which describes the
+  in-memory body, and a stream has none.
+- A streamed response carries no `Content-Length` header of its own. The length
+  travels in the response, and the driver synthesizes the field from it.
+  Code that reads `response.inner().headers().get("Content-Length")` gets
+  `None` on the streaming path; the buffered path is unchanged.
+
 ### Added — distributed tracing
 
 `observe` now carries request-scoped tracing alongside metrics.
