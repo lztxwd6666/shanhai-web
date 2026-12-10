@@ -2,5 +2,13 @@ warnings = "-test_unqualified_package"
 
 import {
   "moonbitlang/core/encoding/utf8",
+  "shanhai/shanhai/files",
+  "shanhai/shanhai/http",
   "shanhai/shanhai/util",
+  "shanhai/shanhai/web",
 }
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+} for "test"
