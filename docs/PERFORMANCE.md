@@ -23,7 +23,7 @@ moon build scripts/bench_harness --target native --release --target-dir _build/b
 
 | Case | ns/op | ops/sec |
 |---|---|---|
-| `http.parse_head` (9 headers, 180 B head) | 6,450 | 155k |
+| `http.parse_head` (7 headers, 234 B head) | 6,450 | 155k |
 | `http.header_lookup` (case-insensitive, 3 fields) | 545 | 1.83M |
 | `http.chunked_decode` (11 B body, 2 chunks) | 1,360 | 735k |
 | `router.match_static` (`/api/v1/health`) | 190 | 5.3M |
@@ -33,9 +33,10 @@ moon build scripts/bench_harness --target native --release --target-dir _build/b
 
 `app.resolve` stays at ~500 ns from 10 to 2,000 registered routes: static
 routes are one hash lookup and dynamic routes are bucketed by verb and ranked
-once at registration, so a request does not scan the table.
+once, lazily on first lookup (`ensure_ranked`), not at registration, so a
+request does not scan the table.
 
-The parse cost of a 180-byte head is ~6.5 µs, so parsing is not the bottleneck
+The parse cost of a 234-byte head is ~6.5 µs, so parsing is not the bottleneck
 for any realistic service; JSON decoding and database round-trips dominate.
 
 ## End-to-end throughput
@@ -104,10 +105,10 @@ it, and quoting a synthesized number would be dishonest.
 
 | Cost | Where | Verdict |
 |---|---|---|
-| `Connection::available()` copies the unconsumed bytes | `server/conn.mbt` | Acceptable: bounded by `compact`, so at most one in-flight request plus one 8 KiB read. A zero-copy view cannot outlive `fill()`, which mutates the buffer. |
+| `Connection::available()` copying the unconsumed bytes | `server/conn.mbt` | No longer a cost: it returns a zero-copy `BytesView` over the connection buffer (`FixedArray::unsafe_reinterpret_as_bytes(...).unsafe_view(...)`). Only `consume()` compacts, once per ~16 KiB consumed. |
 | `routes.copy()` per registration | `web/app.mbt` | Startup cost only; 500 routes register in ~2 ms. |
 | One `Service` + closure per middleware per request | `web/app.mbt` `run_layer` | Acceptable for <10 layers; each is a small allocation. |
-| Whole file read into memory for a full-body response | `files/static.mbt` | Acceptable below the read-mode threshold. `Range` requests seek. A large file should stream; that is a known gap. |
+| Whole file read into memory for a full-body response | `files/static.mbt` | Only below `FilesConfig::stream_threshold` (default 1 MiB); a body over the threshold, and a single range over it, are streamed in 64 KiB chunks. The former "known gap" is closed. |
 | Plaintext copied socket → TLS BIO → handler | `server/tls_transport.mbt` | 2–3 copies per read. Acceptable now; batching would help. |
 
 ## A note on `moon test` and examples
