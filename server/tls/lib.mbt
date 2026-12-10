@@ -37,6 +37,8 @@ pub(all) suberror TlsError {
   BadCredentials(String)
   /// The handshake or record layer failed.
   Protocol(String)
+  /// A virtual host name is not a host, or is already registered.
+  BadHost(String)
 }
 
 ///|
@@ -71,6 +73,61 @@ pub fn Context::close(self : Context) -> Unit {
   if self.handle != 0L {
     shanhai_tls_ctx_free(self.handle)
     self.handle = 0L
+  }
+}
+
+///|
+/// Register the certificate of one virtual host.
+///
+/// A client that sends this name in the TLS server-name extension gets this
+/// certificate; every other name keeps the certificate of the context. The
+/// name is matched exactly, with ASCII case folded and one trailing dot
+/// ignored.
+///
+/// The name is reduced to a host identity first (`@http.normalize_host`), so
+/// `ALT.LOCALHOST` and `alt.localhost` are one host, and a name that cannot be
+/// a host (`user@x`) is refused with `BadHost`. A host that is already
+/// registered is refused as well, and a certificate that cannot be loaded is
+/// reported as `BadCredentials`.
+///
+/// The registration is per context and lasts as long as it: `close` frees the
+/// registered certificates with the context, and a closed context accepts no
+/// further host.
+pub fn Context::add_host(
+  self : Context,
+  host : String,
+  cert_path : String,
+  key_path : String,
+) -> Unit raise TlsError {
+  if self.handle == 0L {
+    raise TlsError::BadHost("context is closed")
+  }
+  let name = match @http.normalize_host(host) {
+    Some(normalized) => normalized
+    None => raise TlsError::BadHost("not a host name: " + host)
+  }
+  let name_bytes = @utf8.encode(name)
+  let cert = @utf8.encode(cert_path)
+  let key = @utf8.encode(key_path)
+  let rc = shanhai_tls_ctx_add_host(
+    self.handle,
+    name_bytes,
+    0,
+    name_bytes.length(),
+    cert,
+    0,
+    cert.length(),
+    key,
+    0,
+    key.length(),
+  )
+  match rc {
+    0 => ()
+    // The loaded OpenSSL has no server-name support.
+    2 => raise TlsError::OpenSslUnavailable
+    // The name is not a host, or it is already registered.
+    3 => raise TlsError::BadHost("host already registered: " + name)
+    _ => raise TlsError::BadCredentials(last_error())
   }
 }
 
@@ -261,6 +318,21 @@ extern "C" fn shanhai_tls_ctx_new(
 
 ///|
 extern "C" fn shanhai_tls_ctx_free(ctx : Int64) = "shanhai_tls_ctx_free"
+
+///|
+#borrow(host, cert, key)
+extern "C" fn shanhai_tls_ctx_add_host(
+  ctx : Int64,
+  host : Bytes,
+  host_off : Int32,
+  host_len : Int32,
+  cert : Bytes,
+  cert_off : Int32,
+  cert_len : Int32,
+  key : Bytes,
+  key_off : Int32,
+  key_len : Int32,
+) -> Int32 = "shanhai_tls_ctx_add_host"
 
 ///|
 extern "C" fn shanhai_tls_conn_new(ctx : Int64) -> Int64 = "shanhai_tls_conn_new"

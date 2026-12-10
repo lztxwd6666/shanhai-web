@@ -152,6 +152,23 @@ jobs:
       - name: HTTP/2 smoke
         run: sh scripts/load/http2.sh
 
+  tls-sni:
+    name: TLS server-name certificates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moonbit-community/setup-moonbit@main
+      - run: moon update
+      - name: Build
+        run: moon build examples/vhost --target native --release --target-dir _build/vhost_example
+      # One listener, one certificate per name: the name the client sends in
+      # the TLS server-name extension decides which certificate is presented.
+      # The script also checks that both public TLS entry points stop the
+      # same way.
+      - name: SNI smoke
+        run: python3 scripts/load/tls_sni_smoke.py
+
   websocket:
     name: WebSocket interop
     runs-on: ubuntu-latest

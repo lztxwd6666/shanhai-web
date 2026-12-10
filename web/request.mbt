@@ -145,6 +145,18 @@ pub fn Request::header(self : Request, name : StringView) -> String? {
 }
 
 ///|
+/// The host this request is addressed to, or `None` when it names no usable
+/// host.
+///
+/// The value is the host identity: ASCII lower case, without the port and
+/// without one trailing dot, with the brackets of an IPv6 literal kept. A
+/// handler that has to know which virtual host it is serving reads this
+/// instead of parsing the `Host` field itself.
+pub fn Request::host(self : Request) -> String? {
+  self.inner.host()
+}
+
+///|
 /// A route parameter captured by the matched pattern.
 pub fn Request::param(self : Request, name : StringView) -> String? {
   for pair in self.params {

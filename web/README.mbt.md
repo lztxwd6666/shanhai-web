@@ -78,3 +78,43 @@ outside the handler.
 the app-wide stack, without the group's layers. Per-prefix 404 middleware would
 need a prefix scan on every resolve; register that behavior globally instead.
 
+## Virtual hosts
+
+One listener can serve several hosts. A `HostGuard` on a route group answers
+only the requests that name that host; every other host gets a 404 from the
+group's routes and reaches the rest of the app.
+
+```moonbit nocheck
+///|
+let app = App::new()
+
+///|
+let shop = app.group("", guards=[HostGuard::{ host: "shop.example", }])
+
+///|
+let shop = shop.get("/catalog", catalog) catch { ... }
+
+///|
+let blog = shop.done().group("", guards=[HostGuard::{ host: "blog.example", }])
+
+///|
+let blog = blog.get("/posts", posts) catch { ... }
+
+///|
+let app = blog.done()
+```
+
+The guard compares host identities, not the raw `Host` field: the case, the
+port, and one trailing dot do not matter, so `Shop.Example:8443` and
+`shop.example.` reach the same group. An IPv6 literal keeps its brackets, so
+the guard is `[::1]`.
+
+A handler reads the host it was routed by with `Request::host()`, which returns
+the same identity (`shop.example`), or `None` when the request names no usable
+host.
+
+**Limit:** a request for a host that is not served is a 404, not a 421, and the
+host is not part of the route key: every host's routes are scanned in
+registration order. A deployment that needs a different certificate per host
+registers the certificates with `tls.Context::add_host` and starts the server
+with `server.run_tls_with_context`.

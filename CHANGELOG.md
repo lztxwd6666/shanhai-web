@@ -5,6 +5,79 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — one TLS certificate per virtual host
+
+- `tls.Context::add_host(host, cert_path, key_path)` registers a certificate
+  for one virtual host. A client that sends that name in the TLS server-name
+  extension gets that certificate; every other name keeps the default one. The
+  name is reduced to a host identity first, so `ALT.LOCALHOST` and
+  `alt.localhost` are one host, a name that cannot be a host is refused, and a
+  host that is already registered is refused as well.
+- `TlsError::BadHost` separates a bad or duplicate host name from a broken
+  certificate file. `TlsError` gained a variant, so an exhaustive `match` on
+  it has to grow an arm.
+- The match is exact — ASCII case folded, one trailing dot ignored, no
+  wildcards. A wildcard certificate is the simpler answer: serve it as the
+  default.
+
+### Added — `server.run_tls_with_context`
+
+- `server.run_tls_with_context(app, ctx, config~)` serves over TLS with a
+  context the caller built. It is the one TLS serve body: `server.run_tls`
+  builds a default context and delegates to it, so every TLS path has the
+  same startup check, accept loop and cancellation behaviour. The context
+  belongs to the caller and is not closed by the server.
+
+### Changed — `HostGuard` compares host identities
+
+- `HostGuard` used to compare the raw `Host` field, so it was case-sensitive
+  and matched `example.com:8443` only by truncating at the first colon: every
+  other spelling (`Example.COM:8443`, `example.com.`, `[::1]:8443`) failed to
+  match, and a request to a host with a port was matched by truncating
+  `host:port` blindly. The request host and the configured host are now both
+  reduced to a host identity (`http.normalize_host`), so the case, the port and
+  one trailing dot do not matter and an IPv6 literal keeps its brackets.
+- **Migration:** a route that relied on the old exact match — or on the old
+  truncation, which accepted `example.com:8443` for the guard `example.com`
+  and also accepted `example.com:evil` for it — now matches only the
+  identities. The `Host` field itself is unchanged, so `req.header("host")`
+  still returns what the peer sent.
+
+### Added — `web.Request::host`
+
+- `Request::host()` returns the host identity of a request: ASCII lower case,
+  without the port and without one trailing dot, with the brackets of an IPv6
+  literal kept. It is `None` when the request names no usable host. A handler
+  that serves several virtual hosts reads this instead of parsing the `Host`
+  field.
+
+### Fixed — the authority of a request wins over its `Host` field
+
+- HTTP/2 and HTTP/3 kept the received `Host` field when it was present and
+  dropped `:authority`, the other way round from HTTP/1.1, whose absolute-form
+  target already overrode `Host`. RFC 9113 §8.3.1 says `:authority` names the
+  target, so it now replaces the `Host` field instead of losing to it. The
+  mapping is one function for both protocols, and HTTP/1.1 keeps its own
+  priority: the authority of the request-target, then `Host`.
+
+### Added — host identity in `http`
+
+- `http.normalize_host(authority)` reduces a `Host` field or an absolute-form
+  authority to one spelling: ASCII lower case, no port, at most one trailing
+  dot removed, the brackets of an IPv6 literal kept. A value that is empty,
+  carries whitespace or a control character, names a userinfo (`user@host`), or
+  contains a `/` is not a host and yields `None`.
+- `http.Request::host()` returns the host identity of a request, computed once
+  when the request is built. It does not follow a later change to the header
+  table.
+
+### Fixed — the userinfo of an absolute-form target
+
+- `http://user:secret@victim.example:8080/x` used to put the whole
+  `user:secret@victim.example:8080` into the `Host` field. The userinfo is
+  stripped before the authority is written, so the request names
+  `victim.example:8080` and the secret does not travel past the request line.
+
 ### Added — the scripted transport is public
 
 `server.ScriptedTransport` is now a public production type, not a private

@@ -43,25 +43,25 @@ pub impl Guard for HeaderGuard with fn check(self, req) {
 }
 
 ///|
-/// A guard that matches on the `Host` header (with or without a port).
+/// A guard that matches the host of the request.
+///
+/// Both the request and the configured host are reduced to a host identity
+/// first (`@http.normalize_host`), so `Example.COM:8443`, `example.com.` and
+/// `example.com` name one host, and `[::1]:8443` matches the guard `[::1]`.
+/// A request that names no usable host is rejected.
+///
+/// This changed in 0.x: the guard used to compare the raw `Host` field, so it
+/// was case-sensitive and matched `example.com:8443` only by truncating at
+/// the first colon, which broke on every other spelling.
 pub(all) struct HostGuard {
   host : String
 }
 
 ///|
 pub impl Guard for HostGuard with fn check(self, req) {
-  match req.header("host") {
-    Some(actual) =>
-      if actual == self.host {
-        true
-      } else {
-        // Strip a port from `host:port`.
-        match actual.find(":") {
-          Some(i) => actual[:i] == self.host
-          None => false
-        }
-      }
-    None => false
+  match (req.host(), @http.normalize_host(self.host)) {
+    (Some(actual), Some(expected)) => actual == expected
+    _ => false
   }
 }
 

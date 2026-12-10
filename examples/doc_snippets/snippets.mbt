@@ -155,6 +155,15 @@ pub fn guarded(app : @web.App) -> @web.App raise {
 }
 
 ///|
+/// README: virtual hosts, one listener serving several names.
+pub fn virtual_hosts(app : @web.App) -> @web.App {
+  let shop : &@web.Guard = @web.HostGuard::{ host: "shop.example", }
+  let group = app.group("", guards=[shop])
+  let group = group.try_get("/catalog", _ => @web.Response::text("catalog"))
+  group.done()
+}
+
+///|
 /// docs/PROTOCOL.md / README: routing and patterns.
 pub fn routing() -> Unit {
   let p = @router.Pattern::compile("/users/{id}/posts/{rest:*}") catch {

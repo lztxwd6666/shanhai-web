@@ -62,6 +62,8 @@ pub async fn tls_start(@web.App) -> Unit
 
 pub fn typed_param(@web.Request) -> @web.Response raise
 
+pub fn virtual_hosts(@web.App) -> @web.App
+
 pub fn websocket(@web.Request) -> @web.Response
 
 pub fn websocket_serve(@web.Request) -> @web.Response
