@@ -5,6 +5,28 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — guarded writes and `insert_get` on the PostgreSQL typed table
+
+`PgTable::update_where` and `PgTable::delete_where` write through a
+`@db.Predicate` and report how many rows changed, so a read-modify-write can
+notice that it lost a race instead of overwriting the other writer. Both
+refuse an empty predicate list. `PgTable::update` and `PgTable::delete` stay
+as shorthands for a single primary-key predicate.
+
+`PgTable::insert_get` returns the row the server made, through `RETURNING`.
+This is the way to write a table whose key is not an integer: `PgTable::insert`
+decodes the key with `as_int`, so a uuid key failed to decode there.
+`PgTable::insert` is unchanged.
+
+`PgTable::new` now refuses a qualified column name such as `users.id`: the
+decoder reads a column by its bare name and `RETURNING` names a bare column,
+so a qualified name could be written but never read back. The table name may
+still be schema-qualified (`public.users`).
+
+The `coverage` CI job now runs against a `postgres:16` service, the same one
+the `db` job uses, so the live PostgreSQL paths are measured instead of
+skipped.
+
 ### Added — guarded writes on the SQLite typed table
 
 `Table::update_where` and `Table::delete_where` write through a `Predicate`

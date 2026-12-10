@@ -263,6 +263,26 @@ pub fn guarded_write() -> Unit raise {
 }
 
 ///|
+/// README: a guarded PostgreSQL write that reports how many rows changed.
+pub async fn pg_guarded_write(conn : @pg.Conn) -> Unit {
+  let users = @pg.PgTable::new(
+    name="users",
+    id_column="id",
+    columns=["id", "name", "version"],
+    decode=fn(_row : @db.Row) -> @db.Value? { None },
+  )
+  let changed = users.update_where(
+    conn,
+    [("name", @db.Text("ada")), ("version", @db.Integer(2L))],
+    [
+      @db.Predicate::Eq("id", @db.Text("1")),
+      @db.Predicate::Eq("version", @db.Integer(1L)),
+    ],
+  )
+  ignore(changed)
+}
+
+///|
 /// README: streaming response.
 pub fn streaming() -> @web.Response {
   @web.Response::stream(async fn(sink) {

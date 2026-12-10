@@ -37,6 +37,14 @@ bare builders stay unguarded on purpose: `Update::to_sql` and
 `Delete::to_sql` with no condition render a whole-table write, and that is a
 dangerous way to use them. A batch job that means to touch every row should
 say so through the table layer, which will not let it happen by accident.
+`PgTable::update_where` and `PgTable::delete_where` behave the same way.
+
+**An insert can hand back the row it made.** `insert_get` on either typed
+table returns the inserted row through `RETURNING`, so a server-generated key
+and every DEFAULT column come back without a second query. On PostgreSQL
+that is how a uuid key comes back: the text protocol sends it as exact text,
+and `PgTable::insert`, which decodes the key as an integer, is not the right
+call for such a table.
 
 **One portable value model.** `db.Value` is `Null`, `Integer(Int64)`,
 `Real(Double)`, `Text`, or `Blob`. SQLite and PostgreSQL map their common types

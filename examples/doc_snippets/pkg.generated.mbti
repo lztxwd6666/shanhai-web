@@ -2,6 +2,7 @@
 package "shanhai/shanhai/examples/doc_snippets"
 
 import {
+  "shanhai/shanhai/db/postgres",
   "shanhai/shanhai/observe",
   "shanhai/shanhai/server",
   "shanhai/shanhai/web",
@@ -35,6 +36,8 @@ pub fn middleware_stack(@web.App, @observe.Registry) -> @web.App
 pub async fn otlp_export(@observe.Registry) -> Unit
 
 pub fn passwords(String) -> Bool raise
+
+pub async fn pg_guarded_write(@postgres.Conn) -> Unit
 
 pub fn quick_start_routes() -> @web.App
 
