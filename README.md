@@ -4,7 +4,7 @@
 
 [![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
-[![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm--gc-lightgrey)](docs/COMPATIBILITY.md)
+[![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm-lightgrey)](docs/COMPATIBILITY.md)
 [![tests](https://img.shields.io/badge/tests-1160%20passing-brightgreen)](#testing-and-quality-gates)
 
 **English** · [简体中文](README.zh.md) · [日本語](README.ja.md)
@@ -76,7 +76,9 @@ Four principles shape every design decision:
   never open a socket. The same parser serves TCP, TLS, and tests, and every
   parser can be checked against a byte array.
 - **Safe by default.** Every request has a deadline, every body has a size cap,
-  every header has a count cap, and security headers ship on by default.
+  every header has a count cap, and security headers are one
+  `wrap(@middleware.security_headers())` away (they are not installed
+  automatically).
 - **One honest surface.** A documented feature is a real, tested feature. CI
   compiles every README snippet, so the docs cannot drift from the API.
 
@@ -158,11 +160,13 @@ import {
 
 Precedence is actix-web's: **static patterns first**, then dynamic patterns by
 the length of their leading static prefix; among dynamic patterns with the same
-leading static prefix, registration order decides. A catch-all registered before
-a same-prefix dynamic route makes that route unreachable (`App::check` rejects
-the registration at startup); registered after one, it serves only the paths the
-earlier route does not match. A static route is never shadowed by a wildcard,
-whichever of the two was registered first.
+leading static prefix, registration order decides. An unguarded catch-all
+registered before a same-prefix dynamic route makes that route unreachable
+(`App::check` rejects the registration at startup); registered after one, it
+serves only the paths the earlier route does not match. A guarded route may
+reject a request, so it never provably shadows a later one and `App::check`
+accepts it. A static route is never shadowed by a wildcard, whichever of the two
+was registered first.
 
 ```moonbit
 let app = @web.App::new()
@@ -224,8 +228,10 @@ let app = app.get("/users/{id}", req => {
 }) catch { _ => return }
 ```
 
-`HttpError` maps to 400/401/403/404/405/413/500. The detail of a 500 is logged,
-never sent to the client.
+`HttpError` maps to 400/401/403/404/405/413/500 for its fixed variants;
+`HttpError::Status(code, message)` carries any status (for example 415 or 422),
+so the fixed list is not the whole set. The detail of a 500 is logged, never
+sent to the client.
 
 ### Streaming
 
@@ -243,8 +249,10 @@ let app = app.route(@http.Method::Post, "/upload", req => {
 ```
 
 The driver decides before reading the body, so a streaming route never pays for
-a buffered copy. `Response::stream` streams a response body; the SSE package is
-built on it.
+a buffered copy. `Response::stream(producer, length=…)` streams a response body;
+the optional `length` frames it with `Content-Length` instead of chunked (read
+back with `Response::stream_length`), and the SSE package is built on the sink
+the producer receives.
 
 ### Middleware
 
@@ -327,7 +335,10 @@ let app = app.get("/static/{path:*}", @files.files(
 
 Ranges, `ETag`/`Last-Modified` conditionals, directory index files, a MIME
 table, and traversal protection are included. `..` segments are rejected after
-percent-decoding, along with backslashes and NUL bytes.
+percent-decoding, along with backslashes and NUL bytes. A file larger than
+`FilesConfig.stream_threshold` (default 1 MiB) is streamed in 64 KiB chunks
+instead of buffered, and a range longer than the threshold is streamed too; a
+streamed response is not compressed.
 
 ### Embedded assets
 
@@ -418,8 +429,10 @@ app.wrap(@middleware.session_store(cache, config=store_config))
 `SessionStoreConfig::ttl` accepts only a positive lifetime. `session_store`
 also sets `SESSION_ID_KEY` for the session a request was loaded under: it is
 load-time identity, stale after a write (the id rotates), and it is a
-bearer-equivalent credential, so never log it. A logout revokes the record and
-clears the cookie:
+bearer-equivalent credential, so never log it. A logout must both revoke the
+record (`revoke_session`) and clear the cookie itself with a `Set-Cookie` that
+carries `Max-Age=0`; the middleware does not clear a cookie on revoke, and the
+snippet below only revokes:
 
 ```moonbit
 match req.extensions().get(@middleware.SESSION_ID_KEY) {
@@ -465,10 +478,11 @@ defer insert.finalize()
 insert.execute([@db.Text("ada")])
 ```
 
-SQLite, PostgreSQL, and MySQL/MariaDB share one portable `Value` model. Values
-are always bound, never interpolated, in every driver. Redis, a cache trait
-(`Lru` and `RedisCache`), typed row decoding, and versioned SQL migrations round
-out the data layer.
+SQLite and PostgreSQL share the portable `Value` model and bind parameters;
+MySQL/MariaDB has its own `Conn`, whose parameters are `Array[String]` and whose
+values are escaped and interpolated client-side. It does not use `Value` or the
+query builder. Redis, a cache trait (`Lru` and `RedisCache`), typed row
+decoding, and versioned SQL migrations round out the data layer.
 
 ```moonbit
 let conn = @redis.Conn::connect(host="127.0.0.1", port=6379) catch { _ => return }
@@ -582,9 +596,10 @@ Every parser takes an explicit limit; defaults live in one place per package.
 A body larger than its limit is `413` before it is buffered. The same cap
 applies to a chunked body and to a streamed payload, and a route can lower (or
 raise) it with `body_limit=` at registration; a declared length over the cap is
-refused before `100 Continue`. A head that never completes is `431` (or `408`
-under the deadline). A message framed with both `Content-Length` and
-`Transfer-Encoding` is rejected — that ambiguity is request smuggling.
+refused before `100 Continue`. A head over its size cap is `431`; a head that
+stalls past the deadline is `408` (or a silent close if nothing was buffered). A
+message framed with both `Content-Length` and `Transfer-Encoding` is rejected —
+that ambiguity is request smuggling.
 
 ---
 
@@ -602,8 +617,9 @@ A version is only marked supported when it has a test against a real client.
 HTTP/2 is checked with `curl --http2` and Python's `hyper-h2` on every push;
 HTTP/3 with `aioquic`, locally and in CI on a runner that provides
 `libquiche` (the CI `h3` job exits green without it, so a bare runner proves
-nothing about HTTP/3); HTTP/1.x with `curl` and the scripted-transport driver
-tests.
+nothing about HTTP/3); HTTP/1.x with the scripted-transport driver tests and
+the raw-socket DoS harness. `curl` is used only for the HTTP/2 (TLS + ALPN)
+path.
 
 ---
 
@@ -637,8 +653,9 @@ Layering is one-directional: `http` knows nothing of `web`; `web` knows nothing
 of `server` and learns nothing about which protocol carries a request; only
 `server` opens a listening socket. A package import that points up the ladder is
 a review blocker. The pure packages (`http`, `router`, `util`, `files`, `sse`,
-`template`, `http2`, `validation`, `web`) compile to `wasm`; `ws` needs
-`util/deflate` (zlib) and stays native, as do the server and the data layer.
+`template`, `http2`, `validation`, `web`, `i18n`, `resource`) compile to `wasm`;
+`ws` needs `util/deflate` (zlib) and stays native, as do the server and the data
+layer.
 The outbound clients (`redis`, `db/postgres`) open their own connections; they
 are not on the serving path.
 
@@ -648,29 +665,29 @@ are not on the serving path.
 
 | Package | What it is | Depends on |
 |---|---|---|
-| `http/` | HTTP/1.x wire types and pure codecs: methods, statuses, headers, head parsing, body framing, chunked coding, HTTP-date, cookies, forms, multipart, percent coding, query strings | stdlib only |
-| `http2/` | HTTP/2 wire protocol: HPACK (static + dynamic + Huffman), framing, flow control, stream state | stdlib only |
+| `http/` | HTTP/1.x wire types and pure codecs: methods, statuses, headers, head parsing, body framing, chunked coding, HTTP-date, cookies, forms, multipart, percent coding, query strings | util |
+| `http2/` | HTTP/2 wire protocol: HPACK (static + dynamic + Huffman), framing, flow control, stream state | util |
 | `router/` | Pattern compilation (`/users/{id}`, `/files/{path:*}`) and a precedence-aware route table | stdlib only |
 | `util/` | clock, random tokens, SHA-1/256, HMAC, PBKDF2, scrypt, password hashing, deflate, request-scoped extensions | stdlib only |
 | `web/` | the framework layer: `App`, `Route`, `Service`, `Layer`, extractors, guards, `HttpError`, `Response` | http, router, util |
-| `server/` | the async TCP/TLS accept loop and HTTP drivers (1.x, 2, 3), with keep-alive, pipelining, and limits | http, http2, quic, web, server/tls |
-| `server/tls` | server-side TLS: a self-contained OpenSSL binding driven by memory BIOs | stdlib + C stub |
+| `server/` | the async TCP/TLS accept loop and HTTP drivers (1.x, 2, 3), with keep-alive, pipelining, and limits | http, http2, quic, web, server/tls, util |
+| `server/tls` | server-side TLS: a self-contained OpenSSL binding driven by memory BIOs | http + C stub |
 | `files/` | static file serving: ranges, ETags, conditionals, listings, traversal protection | http, web, util |
 | `resource/` | embedded resource packs: entry table, build digest, and a handler that reuses the `files` semantics | files, http, web, util |
 | `ws/` | WebSocket: frame codec, handshake, message assembly, ping/pong, close, `permessage-deflate` | http, web, util |
 | `sse/` | Server-Sent Events framing and a streaming writer | http, web |
 | `middleware/` | logging, CORS, gzip, sessions, session store, security headers, CSRF, bearer auth | http, web, util, cache |
-| `observe/` | metrics registry with Prometheus text, OTLP export, and a metrics middleware; W3C/OTLP tracing with a bounded span buffer | web |
+| `observe/` | metrics registry with Prometheus text, OTLP export, and a metrics middleware; W3C/OTLP tracing with a bounded span buffer | web, util |
 | `i18n/` | `Accept-Language` negotiation, a message catalog with fallback, and a request-scoped locale layer | http, web, util |
-| `db/` | SQL: `dlopen` SQLite driver, portable `Value`, ordered `Row`, bounded pool, safe query builder, typed `Table` CRUD, checksummed migrations | stdlib + C stub |
-| `db/postgres/` | PostgreSQL protocol v3: SCRAM-SHA-256, extended query with `$n` parameters, typed named rows, transactions/savepoints, bounded async pool, TLS, SQLSTATE errors | stdlib |
+| `db/` | SQL: `dlopen` SQLite driver, portable `Value`, ordered `Row`, bounded pool, safe query builder, typed `Table` CRUD, checksummed migrations | util + C stub |
+| `db/postgres/` | PostgreSQL protocol v3: SCRAM-SHA-256, extended query with `$n` parameters, typed named rows, transactions/savepoints, bounded async pool, TLS, SQLSTATE errors | db, util |
 | `db/mysql/` | MySQL/MariaDB over `dlopen`'d `libmariadb`; text protocol, NULL distinct from `''`, connect/read/write timeouts | stdlib + C stub |
 | `redis/` | Redis client in pure MoonBit: RESP codec, typed commands, a pool | stdlib |
-| `cache/` | a cache trait with a bounded LRU and a Redis backend, plus `get_or_load` | redis |
-| `storage/` | object storage: a local backend and an S3 client with SigV4, multipart, presigned URLs | util |
+| `cache/` | a cache trait with a bounded LRU and a Redis backend, plus `get_or_load` | redis, util |
+| `storage/` | object storage: a local backend and an S3 client with SigV4, multipart, presigned URLs | http, util |
 | `template/` | HTML rendering that escapes by default | stdlib only |
 | `validation/` | value rules as plain functions: the `Violation` record and a versioned `422` envelope | stdlib only |
-| `client/` | an HTTP client with pooling, redirects, and cookies | stdlib |
+| `client/` | an HTTP client with pooling, redirects, and cookies | util |
 | `quic/` | HTTP/3 over QUIC: a `libquiche` binding plus a self-contained UDP socket | libquiche at run time |
 | `integrations/` | the seam between layers that must not import each other; maps driver and pool errors to HTTP | db, db/mysql, db/postgres, web |
 
@@ -689,6 +706,7 @@ look for that package's public surface.
 | `examples/websocket` | an echo server with `permessage-deflate` |
 | `examples/h2` | cleartext HTTP/2 and multiplexing |
 | `examples/h3` | HTTP/3 over QUIC |
+| `examples/vhost` | virtual hosts: two names on one TLS listener, per-host certificate (SNI), and a `HostGuard` route group |
 | `examples/storage` | object storage behind a `&Storage` dependency |
 | `examples/demo-notes` | a session login, an HTML page, and a JSON API under a route group, built only from the public API |
 | `examples/resource_demo` | assets compiled into the binary and served by `pack_handler`, with a `verify` mode |

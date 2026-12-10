@@ -4,7 +4,7 @@
 
 [![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
-[![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm--gc-lightgrey)](docs/COMPATIBILITY.md)
+[![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm-lightgrey)](docs/COMPATIBILITY.md)
 [![tests](https://img.shields.io/badge/tests-1160%20passing-brightgreen)](#测试与质量门禁)
 
 [English](README.md) · **简体中文** · [日本語](README.ja.md)
@@ -73,7 +73,8 @@ MoonBit 已经有异步运行时和 HTTP 客户端，但还没有 Web 框架。�
   套接字。同一套解析器服务于 TCP、TLS 与测试，每个解析器都能用一段字节数组
   验证。
 - **默认即安全。** 每个请求都有超时，每个请求体都有大小上限，每种头部都有数量
-  上限，安全响应头默认开启。
+  上限，安全响应头只需加上一次 `wrap(@middleware.security_headers())` 即可启用
+  （不会自动安装）。
 - **只暴露诚实的接口。** 写进文档的功能都是真实且有测试的功能。CI 会编译
   README 中的每个代码片段，因此文档不会与 API 脱节。
 
@@ -153,10 +154,10 @@ import {
 | `/files/{path:*}` | `/files/` 之后的全部内容 | `path` |
 
 优先级遵循 actix-web：**静态模式优先**，其次按前导静态前缀长度对动态模式排序；
-前导静态前缀相同的动态模式由注册顺序决定。因此，先注册的同前缀通配路由会让
-后注册的动态路由不可达（`App::check` 在启动时拒绝该注册），而后注册的通配
-路由只服务更早路由不匹配的路径。静态路由不会被通配路由遮蔽，无论两者谁先
-注册。
+前导静态前缀相同的动态模式由注册顺序决定。无守卫的通配路由先注册时，会让同前缀
+的动态路由不可达（`App::check` 在启动时拒绝该注册）；后注册时，它只服务更早路由
+不匹配的路径。带守卫的路由可能拒绝请求，因此它从不能证明会遮蔽后注册的路由，
+`App::check` 也会接受该注册。静态路由不会被通配路由遮蔽，无论两者谁先注册。
 
 ```moonbit
 let app = @web.App::new()
@@ -216,8 +217,7 @@ let app = app.get("/users/{id}", req => {
 }) catch { _ => return }
 ```
 
-`HttpError` 映射到 400/401/403/404/405/413/500。500 的细节会写入日志，绝不会发送
-给客户端。
+`HttpError` 的固定变体映射到 400/401/403/404/405/413/500；`HttpError::Status(code, message)` 可携带任意状态码（例如 415 或 422），因此固定列表并非全部。500 的细节会写入日志，绝不会发送给客户端。
 
 ### 流式处理
 
@@ -235,7 +235,9 @@ let app = app.route(@http.Method::Post, "/upload", req => {
 ```
 
 驱动层会在读取请求体之前做出判断，因此流式路由无需为缓冲副本付出代价。
-`Response::stream` 用于流式响应体，SSE 包便构建在其上。
+`Response::stream(producer, length=…)` 用于流式响应体；可选的 `length` 让它以
+`Content-Length`（而非分块编码）定界（可用 `Response::stream_length` 读回），
+SSE 包便构建在生产者收到的 sink 之上。
 
 ### 中间件
 
@@ -275,6 +277,35 @@ let layer = @web.Layer::new("request-id", (req, next) => {
 })
 ```
 
+### 本地化
+
+`i18n` 会依据 `Accept-Language` 与消息目录协商语言，把选中的区域设置保存在请求
+中，并为响应打上标记，避免共享缓存混用不同语言。
+
+```moonbit
+let catalog = @i18n.Catalog::new(
+  default="en",
+  locales=[
+    ("en", [("hello", "Hello")]),
+    ("zh", [("hello", "你好")]),
+  ],
+) catch {
+  _ => return
+}
+let app = app.wrap(@i18n.layer(catalog))
+app.get("/hello", req => {
+  let locale = catalog.locale_of(req)
+  @web.Response::text(catalog.message(locale, "hello").unwrap_or("Hello"))
+})
+```
+
+该层会为它处理的每个响应（包括抛出的错误以及路由合成的 404/405/400）加上
+`Vary: Accept-Language` 与 `Content-Language`。外层会话或偏好层通过
+`@i18n.set_locale` 显式设置的语言优先于请求头。协商从不会返回 406：空、格式错误
+或全部被拒绝的请求头都会得到默认语言；当没有任何消息表定义某个键时，
+`Catalog::message` 返回 `None`（而不是键本身）。复数形式通过键的选择表达
+（`item_one` / `item_other`）；没有 CLDR 格式化或插值引擎。
+
 ### 静态文件
 
 ```moonbit
@@ -285,7 +316,46 @@ let app = app.get("/static/{path:*}", @files.files(
 ```
 
 内置范围请求、`ETag`/`Last-Modified` 条件请求、目录索引文件、MIME 表以及目录穿越
-防护。`..` 路径段会在百分号解码之后被拒绝，反斜杠与 NUL 字节同样被拒绝。
+防护。`..` 路径段会在百分号解码之后被拒绝，反斜杠与 NUL 字节同样被拒绝。超过
+`FilesConfig.stream_threshold`（默认 1 MiB）的文件会按 64 KiB 分块流式发送，而
+不是先缓冲；长度超过该阈值的范围请求同样流式发送；流式响应不做压缩。
+
+### 内嵌资源
+
+把资源编译进二进制，而不是在二进制旁边附带目录。`scripts/resource_pack` 把源
+目录转换成构建 `Pack` 的 `generated*.mbt` 源码；其字节与标识随产物一起发布。
+
+```moonbit
+let app = app.get(
+  "/assets/{path:*}",
+  @resource.pack_handler(assets, prefix="/assets"),
+) catch { _ => return }
+println(assets.digest())            // 本次构建的资源标识
+let css = assets.get("app.css")     // Entry?，含内容与内容类型
+```
+
+生成器是仓库内的工具，对源目录运行并输出到目标目录：
+
+```sh
+sh scripts/resource_pack.sh examples/resource_demo/assets examples/resource_demo
+```
+
+`Entry::new` 会推导每个条目的内容摘要，`Pack::new` 对条目排序并计算一个包摘要，
+因此 `Pack::get` 是 O(log n) 查找，`Pack::digest` 是 O(1)。CI 每次构建都会重新
+生成示例的包；陈旧或被手工修改的 `generated*.mbt` 会导致格式化门禁失败。
+
+它在路径清洗、未命中、ETag、条件请求与单范围请求上与 `files()` 一致，但有意
+声明以下差异：
+
+- 没有 `Last-Modified`：编译后的字节没有修改时间，因此忽略
+  `If-Modified-Since` 与 `If-Unmodified-Since`。
+- 多范围 `Range` 请求退化为完整的 `200` 响应体（不生成 `multipart/byteranges`）；
+  `files` 会返回 `206` 多范围响应。
+- 没有目录索引或目录列表：路径不指向任何条目时返回 `404`。
+- 非 GET/HEAD 方法在 handler 层返回 `405`，并带 `Allow: GET, HEAD`。
+
+内嵌包应保持较小（生成器限制单个资源 2 MiB、整包 8 MiB、条目数 4000；建议总量
+约 1 MiB）。超过这些限制时，请用 `files()` 从磁盘提供文件。
 
 ### WebSocket
 
@@ -334,7 +404,9 @@ app.wrap(@middleware.session_store(cache, config=store_config))
 
 `SessionStoreConfig::ttl` 只接受正的寿命。`session_store` 还会为“请求加载时所在
 的会话”设置 `SESSION_ID_KEY`：它是**加载时身份，写入后即陈旧**（id 会轮换），且
-等价于 bearer 凭证，**绝不记录日志**。注销时删除记录并清除 Cookie：
+等价于 bearer 凭证，**绝不记录日志**。注销必须同时删除记录（`revoke_session`）并
+自行用带 `Max-Age=0` 的 `Set-Cookie` 清除 Cookie；中间件不会在撤销时清除 Cookie，
+下面的片段也只做撤销：
 
 ```moonbit
 match req.extensions().get(@middleware.SESSION_ID_KEY) {
@@ -378,10 +450,9 @@ defer insert.finalize()
 insert.execute([@db.Text("ada")])
 ```
 
-SQLite 与 PostgreSQL 共享可移植的 `Value` 模型与安全查询构建器
-（`Select`/`Insert`/`Update`/`Delete`）。MySQL/MariaDB 有独立的 `Conn`，
-参数是 `Array[String]`，返回文本行；它不使用 `Value` 或构建器。所有驱动都
-始终绑定参数，绝不拼接值。能力矩阵见 [docs/DATABASE.md](docs/DATABASE.md)。
+SQLite 与 PostgreSQL 共享可移植的 `Value` 模型并绑定参数；MySQL/MariaDB 有独立
+的 `Conn`，参数是 `Array[String]`，返回文本行，值在客户端转义后拼接进 SQL。它
+不使用 `Value` 或查询构建器。能力矩阵见 [docs/DATABASE.md](docs/DATABASE.md)。
 Redis、缓存 trait（`Lru` 与 `RedisCache`）、类型化行解码以及带版本号的 SQL
 迁移，共同构成了数据层。
 
@@ -491,9 +562,9 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | 最大连接数 | 1024 | `server.Config` |
 | gzip 阈值 | 512 字节 | `middleware.CompressConfig` |
 
-超过限制的请求体在缓冲前即返回 `413`。始终无法完成的请求头返回 `431`
-（或超时下的 `408`）。同时带有 `Content-Length` 与 `Transfer-Encoding` 的消息
-会被拒绝——这种歧义正是请求走私。
+超过限制的请求体在缓冲前即返回 `413`。请求头超过大小上限返回 `431`；超过期限仍
+未完成的请求头返回 `408`（若尚未缓冲任何字节则静默关闭）。同时带有
+`Content-Length` 与 `Transfer-Encoding` 的消息会被拒绝——这种歧义正是请求走私。
 
 ---
 
@@ -510,7 +581,8 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 只有经过真实客户端测试的版本才会被标记为“支持”。HTTP/2 每次推送都用 `curl --http2` 与
 Python 的 `hyper-h2` 验证；HTTP/3 用 `aioquic` 验证，本地可用，CI 上只有提供
 `libquiche` 的 runner 才会真正跑（裸 runner 上 CI `h3` job 会直接绿，因此对 HTTP/3
-不构成证明）；HTTP/1.x 使用 `curl` 与脚本化传输驱动测试。
+不构成证明）；HTTP/1.x 使用脚本化传输驱动测试与基于原始套接字的 DoS 测试脚本；
+`curl` 仅用于 HTTP/2（TLS + ALPN）路径。
 
 ---
 
@@ -541,8 +613,9 @@ Python 的 `hyper-h2` 验证；HTTP/3 用 `aioquic` 验证，本地可用，CI �
 ```
 
 分层是单向的：`http` 不知道 `web`；`web` 不知道 `server`；只有 `server` 打开
-套接字。任何指向上一层的导入都会在评审中被拦截。纯包（`http`、`router`、
-`http2`、`util`、`validation` 以及 `files`/`sse` 编解码器）可编译到 `wasm`；`ws` 依赖 `util/deflate`（zlib）只能 native，服务端仅支持 native。
+套接字。任何指向上一层的导入都会在评审中被拦截。纯包（`http`、`router`、`util`、
+`files`、`sse`、`template`、`http2`、`validation`、`web`、`i18n`、`resource`）
+可编译到 `wasm`；`ws` 依赖 `util/deflate`（zlib）只能 native，服务端仅支持 native。
 
 ---
 
@@ -550,29 +623,29 @@ Python 的 `hyper-h2` 验证；HTTP/3 用 `aioquic` 验证，本地可用，CI �
 
 | 包 | 内容 | 依赖 |
 |---|---|---|
-| `http/` | HTTP/1.x 线类型与纯编解码：方法、状态、头部、请求头解析、请求体定界、分块编码、HTTP 日期、Cookie、表单、multipart、百分号编码、查询串 | 仅标准库 |
-| `http2/` | HTTP/2 线协议：HPACK（静态 + 动态 + Huffman）、分帧、流控、流状态 | 仅标准库 |
+| `http/` | HTTP/1.x 线类型与纯编解码：方法、状态、头部、请求头解析、请求体定界、分块编码、HTTP 日期、Cookie、表单、multipart、百分号编码、查询串 | util |
+| `http2/` | HTTP/2 线协议：HPACK（静态 + 动态 + Huffman）、分帧、流控、流状态 | util |
 | `router/` | 模式编译（`/users/{id}`、`/files/{path:*}`）与带优先级的路由表 | 仅标准库 |
 | `util/` | 时钟、随机令牌、SHA-1/256、HMAC、PBKDF2、scrypt、密码哈希、deflate、请求级扩展 | 仅标准库 |
 | `web/` | 框架层：`App`、`Route`、`Service`、`Layer`、提取器、守卫、`HttpError`、`Response` | http、router、util |
-| `server/` | 异步 TCP/TLS 接受循环与 HTTP 驱动（1.x、2、3），含长连接、流水线与各项限制 | http、http2、quic、web、server/tls |
-| `server/tls` | 服务端 TLS：基于内存 BIO 的自包含 OpenSSL 绑定 | 标准库 + C 桩 |
+| `server/` | 异步 TCP/TLS 接受循环与 HTTP 驱动（1.x、2、3），含长连接、流水线与各项限制 | http、http2、quic、web、server/tls、util |
+| `server/tls` | 服务端 TLS：基于内存 BIO 的自包含 OpenSSL 绑定 | http + C 桩 |
 | `files/` | 静态文件服务：范围请求、ETag、条件请求、目录列表、穿越防护 | http、web、util |
 | `resource/` | 内嵌资源包：条目表、构建摘要，以及复用 `files` 语义的 handler | files、http、web、util |
 | `ws/` | WebSocket：分帧编解码、握手、消息重组、ping/pong、关闭、`permessage-deflate` | http、web、util |
 | `sse/` | Server-Sent Events 分帧与流式写入器 | http、web |
 | `middleware/` | 日志、CORS、gzip、会话、会话存储、安全响应头、CSRF、Bearer 认证 | http、web、util、cache |
-| `observe/` | 指标注册表（Prometheus 文本、OTLP 导出、指标中间件），以及带定容 span 缓冲的 W3C/OTLP 链路跟踪 | web |
+| `observe/` | 指标注册表（Prometheus 文本、OTLP 导出、指标中间件），以及带定容 span 缓冲的 W3C/OTLP 链路跟踪 | web、util |
 | `i18n/` | `Accept-Language` 协商、带回退的消息目录与请求作用域的语言层 | http、web、util |
-| `db/` | SQL：基于 `dlopen` 的 SQLite 驱动、可移植 `Value`、事务、连接池、类型化行、迁移 | 标准库 + C 桩 |
-| `db/postgres/` | PostgreSQL 线协议：MD5 与 SCRAM-SHA-256 认证、简单查询与扩展查询、SQLSTATE 错误 | 标准库 |
+| `db/` | SQL：基于 `dlopen` 的 SQLite 驱动、可移植 `Value`、事务、连接池、类型化行、迁移 | util + C 桩 |
+| `db/postgres/` | PostgreSQL 线协议：MD5 与 SCRAM-SHA-256 认证、简单查询与扩展查询、SQLSTATE 错误 | db、util |
 | `db/mysql/` | 通过 `dlopen` 的 `libmariadb` 连接 MySQL/MariaDB；文本协议，值始终转义 | 标准库 + C 桩 |
 | `redis/` | 纯 MoonBit 的 Redis 客户端：RESP 编解码、类型化命令、连接池 | 标准库 |
-| `cache/` | 缓存 trait，含带容量上限的 LRU 与 Redis 后端，以及 `get_or_load` | redis |
-| `storage/` | 对象存储：本地后端与 S3 客户端（SigV4、分片上传、预签名 URL） | util |
+| `cache/` | 缓存 trait，含带容量上限的 LRU 与 Redis 后端，以及 `get_or_load` | redis、util |
+| `storage/` | 对象存储：本地后端与 S3 客户端（SigV4、分片上传、预签名 URL） | http、util |
 | `template/` | 默认转义的 HTML 渲染 | 仅标准库 |
 | `validation/` | 以普通函数表达的值规则：`Violation` 记录与版本化的 `422` 信封 | 仅标准库 |
-| `client/` | 带连接池、重定向与 Cookie 的 HTTP 客户端 | 标准库 |
+| `client/` | 带连接池、重定向与 Cookie 的 HTTP 客户端 | util |
 | `quic/` | 基于 QUIC 的 HTTP/3：`libquiche` 绑定与自包含 UDP 套接字 | 运行时依赖 libquiche |
 | `integrations/` | 那些不能相互导入的层之间的接缝，把驱动与连接池错误映射为 HTTP | db、db/mysql、db/postgres、web |
 
@@ -591,8 +664,10 @@ Python 的 `hyper-h2` 验证；HTTP/3 用 `aioquic` 验证，本地可用，CI �
 | `examples/websocket` | 带 `permessage-deflate` 的回显服务器 |
 | `examples/h2` | 明文 HTTP/2 与多路复用 |
 | `examples/h3` | 基于 QUIC 的 HTTP/3 |
+| `examples/vhost` | 虚拟主机：一个 TLS 监听器上提供两个域名、按域名选择证书（SNI），以及带 `HostGuard` 的路由组 |
 | `examples/storage` | 以 `&Storage` 依赖注入的对象存储 |
 | `examples/demo-notes` | 只用公开 API 搭建的会话登录、HTML 页面与路由组下的 JSON API |
+| `examples/resource_demo` | 编译进二进制的资源，由 `pack_handler` 提供，并带 `verify` 模式 |
 
 用 `moon run examples/<name> --target native` 运行任一示例。
 
