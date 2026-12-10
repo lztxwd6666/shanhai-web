@@ -176,7 +176,8 @@ has its own `Conn`; see its README.
 
 ## Migrations
 
-`db.migrate` applies versioned SQL steps in order, one transaction per step.
+`db.run` applies versioned SQL steps in order, one transaction per step.
 Each row records the SHA-256 of the SQL it ran, so editing an applied migration
 is a `Modified` error instead of silent drift; a pre-checksum table is upgraded
-and backfilled in place.
+and backfilled in place. (`db.order` sorts and validates the list without
+touching the database.)

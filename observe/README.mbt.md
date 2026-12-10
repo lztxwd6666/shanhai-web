@@ -25,7 +25,7 @@ trace context across processes:
 ```moonbit nocheck
 let buffer = SpanBuffer::new()
 
-// Tracing must be **logger 外层** (outside the logger): wrap it first.
+// Tracing must be **outside the logger**: wrap it first.
 // `Trace::of_request` reads only the extensions the tracing layer wrote, so a
 // logger wrapped outside tracing sees None instead of a wrong parent span.
 let app = app.wrap(tracing(buffer)).wrap(logger())
@@ -47,9 +47,9 @@ let spans = buffer.drain()
 - `encode_otlp_traces` is a pure OTLP/HTTP JSON encoder; `export_spans` POSTs a
   batch to the complete traces URL (`.../v1/traces`).
 
-The span covers the middleware chain and the handler **dispatch 之后** (after
-dispatch). The server phases before dispatch — head parsing, routing, body
-reading, and the 400/408/413/417/431 early exits — are **pre-dispatch** and
-never appear in a trace. Span names use the request method because the matched
+The span covers the middleware chain and the handler **after dispatch**. The
+server phases before dispatch — head parsing, routing, body reading, and the
+400/408/413/417/431 early exits — are **pre-dispatch** and never appear in a
+trace. Span names use the request method because the matched
 route template is not visible to middleware; the concrete path is the
 `url.path` attribute.
