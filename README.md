@@ -159,8 +159,8 @@ import {
 | `/files/{path:*}` | everything after `/files/` | `path` |
 
 Precedence is actix-web's: **static patterns first**, then dynamic patterns by
-the length of their leading static prefix; among dynamic patterns with the same
-leading static prefix, registration order decides. An unguarded catch-all
+the number of their leading static segments; among dynamic patterns with the
+same leading static prefix, registration order decides. An unguarded catch-all
 registered before a same-prefix dynamic route makes that route unreachable
 (`App::check` rejects the registration at startup); registered after one, it
 serves only the paths the earlier route does not match. A guarded route may
@@ -230,8 +230,9 @@ let app = app.get("/users/{id}", req => {
 
 `HttpError` maps to 400/401/403/404/405/413/500 for its fixed variants;
 `HttpError::Status(code, message)` carries any status (for example 415 or 422),
-so the fixed list is not the whole set. The detail of a 500 is logged, never
-sent to the client.
+so the fixed list is not the whole set. `Internal` logs its detail and sends
+only "internal server error"; the `Status` message is sent to the client as
+given, so do not put internals in a 5xx `Status`.
 
 ### Streaming
 
@@ -315,8 +316,9 @@ app.get("/hello", req => {
 })
 ```
 
-The layer adds `Vary: Accept-Language` and `Content-Language` to every answer
-it handles, including raised errors and router-synthesized 404/405/400. An
+The layer adds `Vary: Accept-Language` to every answer it handles, including
+raised errors and router-synthesized 404/405/400, and `Content-Language` to
+every one that carries a body (204 and 304 do not). An
 explicit locale set by an outer session or preference layer via
 `@i18n.set_locale` wins over the header. Negotiation never answers 406: an
 empty, malformed, or entirely refused header yields the default locale, and

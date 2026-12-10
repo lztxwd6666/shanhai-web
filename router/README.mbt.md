@@ -21,5 +21,5 @@ match p.match_path("/users/42/posts/a/b") {
 | `/files/{path:*}` | `/files/` and everything under it | `path` |
 
 `Table` adds precedence: static routes win over dynamic ones, and among dynamic
-routes the one with the longer static prefix wins. Registration order breaks
-remaining ties.
+routes the one with more leading static segments wins. Registration order
+breaks remaining ties.

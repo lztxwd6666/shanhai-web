@@ -81,8 +81,11 @@ jobs:
       - name: Typecheck (deny warnings)
         run: moon check --target native --deny-warn
 
-      - name: Typecheck pure packages on wasm-gc
-        run: moon check --target wasm-gc --deny-warn
+      - name: Typecheck pure packages on wasm
+        # `--target wasm` is the target the module declares in
+        # `supported_targets`; `--target wasm-gc` resolves to nothing and
+        # finishes with "no work to do", so it would be a silent no-op gate.
+        run: moon check --target wasm --deny-warn
 
       - name: Documentation snippets compile
         # Every code block in README.md and docs/ is mirrored here. If a snippet

@@ -19,9 +19,10 @@ let html = get_or_load(cache, "page:home", ttl_s=30L, async fn() {
 | `Lru` | one process, bounded memory, no network hop |
 | `RedisCache` | several processes or hosts sharing state |
 
-`RedisCache` prefixes every key with `<prefix>:v1:`. Bumping the version in
-`RedisCache::new(prefix=...)` invalidates a deployment's entries without a
-`FLUSHDB`, which matters when the Redis is shared.
+`RedisCache` prefixes every key with `<prefix>:v1:`. The version is compiled
+in, so a deployment can only change it by editing the package; the prefix is
+the per-deployment knob. When that version is bumped, every entry becomes
+unreachable without a `FLUSHDB`, which matters when the Redis is shared.
 
 ## Semantics
 

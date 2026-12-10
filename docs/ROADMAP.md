@@ -55,7 +55,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 3b | Streaming responses | **done** — `Response::stream` + `BodySink` (`BufferSink`, `ChunkedSink`, `RawSink` for HTTP/1.0); the driver pumps the producer after the head |
 | 3c | Timeouts | **done** — head, body, and idle deadlines (`Config`) |
 | 3d | Per-route body limits | **done** — `body_limit=` at registration bounds buffered *and* chunked bodies (`413`), and a streamed payload stops at the same cap. An oversized declared length is refused before `100 Continue` |
-| 3e | Streaming multipart | **done** — `web.MultipartReader` scans the boundary across reads and `Request::multipart_stream` yields parts from a `Payload`, buffering one part at a time |
+| 3e | Streaming multipart | **done** — `web.MultipartReader::next` yields one part at a time from a `Payload`, scanning the boundary across reads; `Request::multipart_stream` is a convenience that drains it into `Array[Part]`, bounded by `MultipartLimits` |
 
 ## Phase 4 — Production operations
 
@@ -153,7 +153,7 @@ ship**; [DATABASE.md](DATABASE.md) records the shape and the open edges.
 | 6e | PostgreSQL wire protocol | **done** — `db/postgres`: startup, MD5, SCRAM-SHA-256, simple query, extended query with `$n` parameters, named typed rows (common OIDs), transactions with savepoints, bounded async pool, TLS via `SSLRequest`, message caps, server-side `statement_timeout`. Verified against a live PostgreSQL 16. **Open:** binary result formats, prepared-statement cache, channel binding |
 | 6f | Postgres SCRAM-SHA-256, type OIDs, TLS | **done** — SCRAM pinned to independent vectors; common OIDs map to `Value`; TLS uses the standard-library async client with `Disable`/`Prefer`/`Require`/`VerifyFull`. **Open:** SCRAM-SHA-256-PLUS channel binding |
 | 6g | MySQL/MariaDB driver | **done** — `db/mysql` binds `libmariadb` with `dlopen`; text protocol with `mysql_real_escape_string`. NULL is distinct from `''`; connect/read/write timeouts; result-set errors surface instead of truncating. **Open:** typed/binary results and a pool (text protocol limitation) |
-| 6h | migrations + server-side session store | **done** — `db.migrate`: versioned, ordered, one-transaction-per-step SQL migrations with `schema_migrations`, SHA-256 checksums, in-place upgrade of a pre-checksum table, and idempotent re-runs. Server-side sessions ship (`middleware.session_store` over `cache.Cache`, Phase 7f) |
+| 6h | migrations + server-side session store | **done** — `@db.run`: versioned, ordered, one-transaction-per-step SQL migrations with `schema_migrations`, SHA-256 checksums, in-place upgrade of a pre-checksum table, and idempotent re-runs. Server-side sessions ship (`middleware.session_store` over `cache.Cache`, Phase 7f) |
 
 Ordering rationale: the pool and cache shape everything else, so they come
 before the second and third SQL drivers; Redis before Postgres because the

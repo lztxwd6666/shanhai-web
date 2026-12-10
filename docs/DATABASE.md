@@ -103,6 +103,11 @@ Editing an applied migration is a `Modified` error; a pre-checksum table is
 upgraded and backfilled. Forward-only: a production rollback is a deploy
 decision, not an automatic one.
 
+`@db/postgres.migrate` applies the same `Array[@db.Migration]` over a
+PostgreSQL `Conn` under the same rules, splitting statements with the
+PostgreSQL-aware splitter. Use it rather than `@db.run` when the connection is
+PostgreSQL.
+
 **Concurrency:** the SQLite runner is intended for one writer at a time. Run
 migrations from a single deployment job, not from every instance. PostgreSQL
 advisory locks and MySQL `GET_LOCK` are the natural next step for multi-runner

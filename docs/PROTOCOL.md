@@ -14,7 +14,8 @@ version, so a change in behavior is a change in this file.
 
 A version is only marked supported when it has a test against a real client.
 HTTP/2 is verified with `curl --http2` and Python's `hyper-h2`; HTTP/1.x with
-`curl` and the scripted-transport driver tests.
+the scripted-transport driver tests and the raw-socket DoS harness. `curl` is
+used only for the HTTP/2 (TLS + ALPN) path.
 
 ## HTTP/2
 

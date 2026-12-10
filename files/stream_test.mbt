@@ -180,8 +180,8 @@ async test "a file below the threshold stays buffered" {
 }
 
 ///|
-/// The threshold is the first size that streams: a file of exactly the
-/// threshold is still buffered.
+/// The threshold is the largest size that is buffered: a file of exactly the
+/// threshold is still buffered, and one byte more streams.
 async test "a file exactly at the threshold stays buffered" {
   let dir = stream_fixture_dir()
   let size = 1024L
