@@ -198,6 +198,11 @@ pub fn Response::write_head_with(
     buf.write_string_utf8("\r\n")
   })
   let mut extra_streamed = false
+  // A driver that knows the body length puts `Content-Length` in `extra`.
+  // The derived length below is for a body that is already in memory, so a
+  // stream would otherwise be framed twice: `Content-Length: 5` from the
+  // driver next to `Content-Length: 0` from the empty in-memory body.
+  let mut extra_has_length = false
   for pair in extra {
     let (name, value) = pair
     if !valid_field_name(name) || !valid_field_value(value) {
@@ -205,6 +210,9 @@ pub fn Response::write_head_with(
     }
     if ascii_eq_ignore_case(name, "Transfer-Encoding") {
       extra_streamed = true
+    }
+    if ascii_eq_ignore_case(name, "Content-Length") {
+      extra_has_length = true
     }
     buf.write_string_utf8(name)
     buf.write_string_utf8(": ")
@@ -225,10 +233,12 @@ pub fn Response::write_head_with(
   // advertised. `Status::allows_body` is the single source of that rule.
   match self.content_length() {
     Some(len) =>
-      if self.status.allows_body() && !extra_streamed {
+      if self.status.allows_body() && !extra_streamed && !extra_has_length {
         // Both forms must never be sent together (RFC 9112 §6.1). A streamed
         // body carries `Transfer-Encoding` in `extra`, which the old check on
         // `self.headers` could not see, so it also wrote `Content-Length: 0`.
+        // A driver-supplied length is the same case: the driver already
+        // declared the real length, so the derived one is dropped.
         buf.write_string_utf8("Content-Length: ")
         buf.write_string_utf8(len.to_string())
         buf.write_string_utf8("\r\n")
