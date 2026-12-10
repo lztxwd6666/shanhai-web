@@ -17,7 +17,7 @@ async test "HTTP/1.0 does not receive an interim 100 Continue" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   assert_false(out.contains("100 Continue"), msg=out)
   assert_true(out.has_prefix("HTTP/1.0 200"), msg=out)
 }

@@ -26,7 +26,5 @@ async test "an in-flight response survives cancellation" {
     @async.sleep(1)
     group.return_immediately()
   })
-  assert_true(
-    @utf8.decode_lossy(scripted.output.to_bytes()).contains("finished"),
-  )
+  assert_true(@utf8.decode_lossy(scripted.written()).contains("finished"))
 }

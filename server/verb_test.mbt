@@ -20,7 +20,7 @@ async test "a PUT request reaches a PUT route through the driver" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let text = @utf8.decode_lossy(scripted.output.to_bytes())
+  let text = @utf8.decode_lossy(scripted.written())
   assert_true(text.has_prefix("HTTP/1.1 204"))
 }
 
@@ -36,7 +36,7 @@ async test "a multi-byte body is written in full" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let text = @utf8.decode_lossy(scripted.output.to_bytes())
+  let text = @utf8.decode_lossy(scripted.written())
   // The body is exactly `hello, 山海` (13 bytes). A stray CRLF before it, or a
   // dropped final byte, makes Content-Length disagree with the wire body.
   assert_true(text.has_suffix("\r\n\r\nhello, 山海"))
@@ -62,7 +62,7 @@ async test "set-cookie is a header, not body bytes" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   let head = match out.find("\r\n\r\n") {
     Some(i) => out[:i]
     None => out
@@ -84,7 +84,7 @@ async test "an HTTP/1.0 request gets a 1.0 response and no chunked framing" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let text = @utf8.decode_lossy(scripted.output.to_bytes())
+  let text = @utf8.decode_lossy(scripted.written())
   assert_true(text.has_prefix("HTTP/1.0 200 OK\r\n"))
   assert_false(text.contains("Transfer-Encoding"))
   assert_true(text.has_suffix("\r\n\r\nold"))
