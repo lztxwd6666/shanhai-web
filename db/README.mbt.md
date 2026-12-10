@@ -75,6 +75,26 @@ Every value is a parameter. The only caller text that reaches SQL is an
 identifier, validated as `[A-Za-z_][A-Za-z0-9_]*` (dotted segments allowed);
 an injection-shaped name is a `DbError::Invalid`, not a statement.
 
+### Write-side predicates
+
+`Update` and `Delete` accept a `Predicate` when `=` is not enough:
+
+```moonbit nocheck
+///|
+let sql = Update::new("users")
+  .set("deleted_at", Text("now"))
+  .where_pred(IsNull("deleted_at"))
+  .to_sql()
+// UPDATE users SET deleted_at = ? WHERE deleted_at IS NULL
+```
+
+`Predicate` has ten operators: `Eq`, `Ne`, `Gt`, `Ge`, `Lt`, `Le`, `Like`,
+`In`, `IsNull`, `IsNotNull`. Values stay parameters and columns stay
+identifiers, so a predicate cannot become SQL injection. Several predicates on
+one statement combine with `AND`. The read side keeps its own ten
+`Select::where_*` builders; a predicate is the write-side vocabulary, which
+used to be `=` alone.
+
 ## PostgreSQL
 
 `db/postgres` implements protocol v3 in MoonBit over the async socket; no

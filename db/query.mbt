@@ -526,6 +526,15 @@ pub fn Update::where_eq(
 }
 
 ///|
+/// Add a write-side predicate. Conditions combine with `AND`.
+pub fn Update::where_pred(self : Update, predicate : Predicate) -> Update {
+  {
+    ..self,
+    conditions: append(self.conditions, predicate_to_condition(predicate)),
+  }
+}
+
+///|
 pub fn Update::to_sql(
   self : Update,
   style~ : Placeholder = Question,
@@ -572,6 +581,15 @@ pub fn Delete::where_eq(
   {
     ..self,
     conditions: append(self.conditions, { column, op: "=", values: [value], }),
+  }
+}
+
+///|
+/// Add a write-side predicate. Conditions combine with `AND`.
+pub fn Delete::where_pred(self : Delete, predicate : Predicate) -> Delete {
+  {
+    ..self,
+    conditions: append(self.conditions, predicate_to_condition(predicate)),
   }
 }
 

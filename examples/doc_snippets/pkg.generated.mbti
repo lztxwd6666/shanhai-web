@@ -66,6 +66,8 @@ pub fn websocket(@web.Request) -> @web.Response
 
 pub fn websocket_serve(@web.Request) -> @web.Response
 
+pub fn write_predicate() -> Unit raise
+
 // Errors
 
 // Types and methods

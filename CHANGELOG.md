@@ -5,6 +5,25 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — write-side predicates for UPDATE and DELETE
+
+`db.Predicate` is a closed set of ten write-side operators: `Eq`, `Ne`, `Gt`,
+`Ge`, `Lt`, `Le`, `Like`, `In`, `IsNull`, `IsNotNull`. `Update::where_pred` and
+`Delete::where_pred` take one, and several on the same statement combine with
+`AND`.
+
+The write side used to have exactly one operator, `where_eq`, so a soft delete
+(`deleted_at IS NULL`), a lease guard (`expires_at < ?`), and a
+compare-and-set all had to fall back to hand-written SQL, losing the
+identifier validation and parameter binding the builder provides. The read
+side is unchanged: `Select` keeps its ten `where_*` builders, and a predicate
+is not a second read vocabulary.
+
+Values stay parameters and columns stay identifiers, so a predicate cannot
+become SQL injection. `Predicate` is meant to be constructed and passed, not
+matched on; match it with a wildcard branch, because a later version may add
+variants.
+
 ### Added — the scripted transport is public
 
 `server.ScriptedTransport` is now a public production type, not a private

@@ -23,6 +23,13 @@ escapes and quotes values in the text protocol. The `Select`/`Insert`/`Update`/
 caller-supplied text that reaches SQL is an identifier, validated as
 `[A-Za-z_][A-Za-z0-9_]*` (dotted segments allowed).
 
+**Writes have their own predicate vocabulary.** `Update` and `Delete` take a
+`Predicate` — `Eq`, `Ne`, `Gt`, `Ge`, `Lt`, `Le`, `Like`, `In`, `IsNull`,
+`IsNotNull` — because a soft delete (`deleted_at IS NULL`), a range guard
+(`expires_at < ?`), and a compare-and-set are all writes that `=` alone cannot
+express. The read side keeps its ten `Select::where_*` builders; a predicate
+only reaches `Update::where_pred` and `Delete::where_pred`.
+
 **One portable value model.** `db.Value` is `Null`, `Integer(Int64)`,
 `Real(Double)`, `Text`, or `Blob`. SQLite and PostgreSQL map their common types
 onto it; MySQL returns text and leaves the final conversion to the typed

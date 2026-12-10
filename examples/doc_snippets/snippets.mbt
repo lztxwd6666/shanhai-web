@@ -209,6 +209,20 @@ pub fn database_use() -> Unit raise {
 }
 
 ///|
+/// README: write-side predicates for UPDATE and DELETE.
+pub fn write_predicate() -> Unit raise {
+  let update = @db.Update::new("users")
+    .set("deleted_at", @db.Text("now"))
+    .where_pred(@db.Predicate::IsNull("deleted_at"))
+    .to_sql()
+  let delete = @db.Delete::new("sessions")
+    .where_pred(@db.Predicate::Lt("expires_at", @db.Text("2026-01-01")))
+    .to_sql()
+  ignore(update)
+  ignore(delete)
+}
+
+///|
 /// README: streaming response.
 pub fn streaming() -> @web.Response {
   @web.Response::stream(async fn(sink) {
