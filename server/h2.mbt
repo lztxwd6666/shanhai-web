@@ -393,13 +393,7 @@ fn request_headers(req : @http2.StreamRequest) -> @http.Headers {
   for field in req.headers {
     headers.add(field.name, field.value)
   }
-  match req.authority {
-    Some(authority) =>
-      if !headers.contains("host") {
-        headers.add("Host", authority)
-      }
-    None => ()
-  }
+  apply_authority(headers, req.authority)
   headers
 }
 

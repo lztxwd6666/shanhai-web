@@ -353,10 +353,7 @@ fn to_web_request(
   if verb.length() == 0 || target.length() == 0 || scheme.length() == 0 {
     return None
   }
-  match authority {
-    Some(a) => if !http_headers.contains("host") { http_headers.add("Host", a) }
-    None => ()
-  }
+  apply_authority(http_headers, authority)
   // A `:method` that is not a valid token is malformed, not GET. Coercing it
   // would let the request reach a GET route under a method the client never
   // sent (RFC 9110 §9).

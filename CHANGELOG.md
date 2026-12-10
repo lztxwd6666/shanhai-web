@@ -5,6 +5,15 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — the authority of a request wins over its `Host` field
+
+- HTTP/2 and HTTP/3 kept the received `Host` field when it was present and
+  dropped `:authority`, the other way round from HTTP/1.1, whose absolute-form
+  target already overrode `Host`. RFC 9113 §8.3.1 says `:authority` names the
+  target, so it now replaces the `Host` field instead of losing to it. The
+  mapping is one function for both protocols, and HTTP/1.1 keeps its own
+  priority: the authority of the request-target, then `Host`.
+
 ### Added — host identity in `http`
 
 - `http.normalize_host(authority)` reduces a `Host` field or an absolute-form
