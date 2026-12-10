@@ -3,7 +3,17 @@
 All notable changes to Shanhai are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow SemVer.
 
-## Unreleased
+## 1.1.0 — 2026-12-11
+
+This release closes the gaps that separated 1.0 from a framework you would run
+behind production traffic: localization, validation, embedded resource packs,
+distributed tracing, server-side session revocation, typed-table writes with
+migrations on both SQLite and PostgreSQL, graceful shutdown, and streaming for
+both responses and static files. No public signature breaks: the one change a
+1.0 deployment must plan for is the session cookie, which now carries
+`iat`/`exp` inside its HMAC-SHA256 signature, so the old `payload.sig` format is
+rejected and existing sessions re-authenticate once. Each behavior change below
+names what it affects.
 
 ### Added — a streaming response can declare its length
 

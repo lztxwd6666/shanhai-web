@@ -2,7 +2,7 @@
 
 **A batteries-included web framework for [MoonBit](https://www.moonbitlang.com/), modeled on [actix-web](https://actix.rs/).**
 
-[![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-1.1.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm-lightgrey)](docs/COMPATIBILITY.md)
 [![tests](https://img.shields.io/badge/tests-1160%20passing-brightgreen)](#testing-and-quality-gates)

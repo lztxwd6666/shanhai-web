@@ -1,6 +1,6 @@
 # Compatibility and versioning
 
-Shanhai is at 1.0. This file says what that promise covers, so users can decide
+Shanhai is at 1.1. This file says what that promise covers, so users can decide
 whether to depend on it and what a release costs them.
 
 ## Version policy
@@ -33,7 +33,7 @@ build on.
 | `db/postgres`, `db/mysql`, `redis`, `cache`, `storage`, `template`, `client`, `quic`, `http2` | medium | Shipped and tested; extension points and protocol edge cases will add API. |
 | `i18n`, `resource` | medium | Shipped and tested; extension points will add API. |
 
-## Behavior changes in 1.0.x
+## Behavior changes in 1.x
 
 These are observable and intentional; they close routing and framing defects
 that let one resource be reached by two spellings.
@@ -91,6 +91,6 @@ sequences them.
 
 If you are building a package that depends on Shanhai:
 
-- Depend on a minor range (`1.0`), not an exact version.
+- Depend on a minor range (`1`), not an exact version.
 - Treat `web` as moving; pin exactly if you need stability.
 - The `http` types are the safest public contract to build on.
