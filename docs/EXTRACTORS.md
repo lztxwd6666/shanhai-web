@@ -80,6 +80,72 @@ still satisfies `Handler`, because MoonBit infers the effect), and
 `Service::call_or_error` turns any error that does escape into the matching
 response.
 
+## Validation
+
+`validation` is a pure leaf package: value rules are plain functions, and
+`Array::filter_map` already returns every failure in declaration order, so the
+package is two public items — `Violation` and `errors_to_json`.
+
+The contract is two-stage:
+
+1. **The body is decoded first.** `req.json()` answers `400` when the body is
+   not UTF-8, is not JSON, or does not match the shape of the target type.
+   That path is unchanged: a shape failure is one `400` with no field detail.
+2. **A decoded value is checked by rules.** A value that decoded cleanly can
+   still violate a domain rule; that is a `422` envelope, and it carries
+   *every* violation at once.
+
+To aggregate `missing` and other structural failures, decode into
+`Map[String, @json.Json]`: the JSON object is the decoded value, and a rule
+can inspect a key's presence. A typed DTO can only run **value** rules,
+because its shape has already been enforced by the decoder.
+
+```moonbit
+let rules : Array[(Map[String, @json.Json]) -> @validation.Violation?] = [
+  fn(body) {
+    if body.get("age") is None {
+      Some(@validation.Violation::{ path: ["age"], code: "missing", args: Map([]) })
+    } else {
+      None
+    }
+  },
+]
+
+let errors = rules.filter_map(fn(rule) { rule(body) })
+@web.Response::json(@validation.errors_to_json(errors)).status(422)
+```
+
+A `Violation` is `path` (unescaped RFC 6901 tokens, `[]` for the root),
+`code` (an append-only ASCII token: `missing`, `length`, `range`, `one_of`,
+`pattern`, `cross_field`), and `args` (structured detail). The envelope
+renders `path` as a JSON Pointer and is versioned:
+
+```json
+{"schema_version":1,"errors":[{"path":"/age","code":"missing","args":{}}]}
+```
+
+Numbers in `args` are JSON numbers up to 2^53; an exact integer above that is
+a decimal string (which is also what `@json.to_json(Int64)` produces). If the
+server wants a sentence next to the code, pass `message=`: the closure returns
+`String?`, and returning `None` leaves the envelope byte-for-byte neutral.
+Locale is captured by the closure; the package does not know what a locale is.
+
+```moonbit
+let translate = fn(error : @validation.Violation) -> String? {
+  if locale == "zh" && error.code == "length" {
+    Some("长度超出上限")
+  } else {
+    None
+  }
+}
+@web.Response::json(@validation.errors_to_json(errors, message=translate)).status(422)
+```
+
+The framework does not run rules for you: `Route` carries no schema metadata,
+and a global middleware would need global state, which the SO_REUSEPORT
+multi-process model rules out. `HttpError` gains no variant; the `422` is
+`Response::json(...).status(422)`.
+
 ## Multiple extractors in one handler
 
 Extract them sequentially; each is a cheap accessor on the already-parsed request:

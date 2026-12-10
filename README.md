@@ -523,10 +523,10 @@ Layering is one-directional: `http` knows nothing of `web`; `web` knows nothing
 of `server` and learns nothing about which protocol carries a request; only
 `server` opens a listening socket. A package import that points up the ladder is
 a review blocker. The pure packages (`http`, `router`, `util`, `files`, `sse`,
-`template`, `http2`, `web`) compile to `wasm`; `ws` needs `util/deflate` (zlib)
-and stays native, as do the server and the data layer. The outbound clients
-(`redis`, `db/postgres`) open their own connections; they are not on the
-serving path.
+`template`, `http2`, `validation`, `web`) compile to `wasm`; `ws` needs
+`util/deflate` (zlib) and stays native, as do the server and the data layer.
+The outbound clients (`redis`, `db/postgres`) open their own connections; they
+are not on the serving path.
 
 ---
 
@@ -553,6 +553,7 @@ serving path.
 | `cache/` | a cache trait with a bounded LRU and a Redis backend, plus `get_or_load` | redis |
 | `storage/` | object storage: a local backend and an S3 client with SigV4, multipart, presigned URLs | util |
 | `template/` | HTML rendering that escapes by default | stdlib only |
+| `validation/` | value rules as plain functions: the `Violation` record and a versioned `422` envelope | stdlib only |
 | `client/` | an HTTP client with pooling, redirects, and cookies | stdlib |
 | `quic/` | HTTP/3 over QUIC: a `libquiche` binding plus a self-contained UDP socket | libquiche at run time |
 | `integrations/` | the seam between layers that must not import each other; maps driver and pool errors to HTTP | db, db/mysql, db/postgres, web |

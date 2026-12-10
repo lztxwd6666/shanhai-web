@@ -2,6 +2,7 @@
 package "shanhai/shanhai/examples/doc_snippets"
 
 import {
+  "moonbitlang/core/json",
   "shanhai/shanhai/observe",
   "shanhai/shanhai/server",
   "shanhai/shanhai/web",
@@ -23,6 +24,8 @@ pub fn guarded(@web.App) -> @web.App raise
 pub fn instrumentation(@web.App, @observe.Registry) -> @web.App
 
 pub fn introspection(@web.App) -> Array[String]
+
+pub fn localized_signup(Map[String, @json.Json], String) -> @web.Response
 
 pub fn metrics_route(@observe.Registry) -> async (@web.Request) -> @web.Response
 
@@ -61,6 +64,8 @@ pub fn streaming_body(@web.App) -> @web.App
 pub async fn tls_start(@web.App) -> Unit
 
 pub fn typed_param(@web.Request) -> @web.Response raise
+
+pub fn validated_signup(Map[String, @json.Json]) -> @web.Response
 
 pub fn websocket(@web.Request) -> @web.Response
 

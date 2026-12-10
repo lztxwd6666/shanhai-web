@@ -85,8 +85,9 @@ dependency is the MoonBit standard library (`moonbitlang/core`).
   required for every parser.
 - `moon test --target native` must pass; `moon check --target wasm --deny-warn`
   must stay clean for the pure packages (`http`, `http2`, `router`, `util`,
-  `files`, `sse`, `template`, `web`). `moon test --target wasm` has no test
-  entry today, and async packages are native-only by design.
+  `files`, `sse`, `template`, `validation`, `web`). `moon test --target wasm`
+  has a real test entry for those packages (447 tests pass at the 1.0
+  snapshot), and async packages are native-only by design.
 - Every example under `examples/` must pass
   `moon check <example> --target native --deny-warn`. `examples/` is in
   `.moonignore` so the test runner never executes a port-binding `main`, which

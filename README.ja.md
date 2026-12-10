@@ -466,7 +466,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
         └────────────────────────┘      └───────────────────────┘
 ```
 
-階層は一方向です。`http` は `web` を知らず、`web` は `server` を知らず、ソケットを開くのは `server` だけです。上方向へのインポートはレビューで遮られます。純粋なパッケージ（`http`、`router`、`http2`、`util`、および `files`/`sse` のコーデック）は `wasm` にコンパイルできます。`ws` は `util/deflate`（zlib）に依存するため native 専用で、サーバーも native 専用です。
+階層は一方向です。`http` は `web` を知らず、`web` は `server` を知らず、ソケットを開くのは `server` だけです。上方向へのインポートはレビューで遮られます。純粋なパッケージ（`http`、`router`、`http2`、`util`、`validation`、および `files`/`sse` のコーデック）は `wasm` にコンパイルできます。`ws` は `util/deflate`（zlib）に依存するため native 専用で、サーバーも native 専用です。
 
 ---
 
@@ -493,6 +493,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | `cache/` | 容量上限付き LRU と Redis バックエンド、`get_or_load` を備えたキャッシュ trait | redis |
 | `storage/` | オブジェクトストレージ：ローカルバックエンドと S3 クライアント（SigV4、マルチパート、署名付き URL） | util |
 | `template/` | 既定でエスケープする HTML レンダリング | 標準ライブラリのみ |
+| `validation/` | プレーンな関数としての値ルール：`Violation` レコードとバージョン付き `422` エンベロープ | 標準ライブラリのみ |
 | `client/` | プーリング、リダイレクト、Cookie を備えた HTTP クライアント | 標準ライブラリ |
 | `quic/` | QUIC 上の HTTP/3：`libquiche` バインディングと自己完結の UDP ソケット | 実行時に libquiche |
 | `integrations/` | 互いにインポートできない層の間の継ぎ目。ドライバとプールのエラーを HTTP へ写像する | db、db/mysql、db/postgres、web |

@@ -5,6 +5,29 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — validation
+
+A new pure leaf package `validation/` turns "which rule did this value break"
+into a stable record and a versioned wire envelope, without adding a schema
+DSL, an automatic execution hook, or an `HttpError` variant.
+
+- `validation.Violation` is `path` (unescaped RFC 6901 tokens, `[]` for the
+  root), `code` (an append-only ASCII token: `missing`, `length`, `range`,
+  `one_of`, `pattern`, `cross_field`), and `args`
+  (`Map[String, @json.Json]`).
+- `validation.errors_to_json(errors, message?)` renders
+  `{"schema_version":1,"errors":[{"path":"/age","code":"missing","args":{}}]}`.
+  `path` is escaped as a JSON Pointer; `message` is an optional translator
+  closure whose `None` leaves the envelope byte-for-byte neutral.
+- Rules are plain functions; `Array::filter_map` already aggregates them in
+  declaration order. A handler answers with
+  `Response::json(errors_to_json(errors)).status(422)`.
+
+Decoding is still two-stage and unchanged: a malformed body, or one whose
+shape does not match a typed DTO, is the framework's single `400`; a decoded
+value that breaks a rule is a `422` envelope. `web`'s runtime is unchanged; it
+imports `validation` for its tests only.
+
 ### Added — the scripted transport is public
 
 `server.ScriptedTransport` is now a public production type, not a private

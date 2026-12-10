@@ -348,3 +348,74 @@ pub async fn scripted_transport() -> Unit {
   println(written.length())
   println(scripted.is_closed())
 }
+
+///|
+/// docs/EXTRACTORS.md: aggregate every rejection into one 422 envelope.
+pub fn validated_signup(body : Map[String, @json.Json]) -> @web.Response {
+  let rules : Array[(Map[String, @json.Json]) -> @validation.Violation?] = [
+    fn(body) {
+      if body.get("age") is None {
+        Some(@validation.Violation::{
+          path: ["age"],
+          code: "missing",
+          args: Map([]),
+        })
+      } else {
+        None
+      }
+    },
+    fn(body) {
+      match body.get("name") {
+        Some(@json.Json::String(name)) if name.length() > 10 =>
+          Some(@validation.Violation::{
+            path: ["name"],
+            code: "length",
+            args: Map([("max", @json.Json::number(10.0))]),
+          })
+        _ => None
+      }
+    },
+  ]
+  let errors = rules.filter_map(fn(rule) { rule(body) })
+  @web.Response::json(@validation.errors_to_json(errors)).status(422)
+}
+
+///|
+/// docs/EXTRACTORS.md: one optional translator closure, locale captured by
+/// the application; returning `None` leaves the envelope neutral.
+pub fn localized_signup(
+  body : Map[String, @json.Json],
+  locale : String,
+) -> @web.Response {
+  let errors = match body.get("name") {
+    Some(@json.Json::String(name)) if name.length() > 10 =>
+      [
+        @validation.Violation::{
+          path: ["name"],
+          code: "length",
+          args: Map([("max", @json.Json::number(10.0))]),
+        },
+      ]
+    _ => []
+  }
+  let translate = fn(error : @validation.Violation) -> String? {
+    match locale {
+      "zh" =>
+        if error.code == "length" {
+          Some("长度超出上限")
+        } else {
+          None
+        }
+      "ja" =>
+        if error.code == "length" {
+          Some("長さが上限を超えています")
+        } else {
+          None
+        }
+      _ => None
+    }
+  }
+  @web.Response::json(@validation.errors_to_json(errors, message=translate)).status(
+    422,
+  )
+}
