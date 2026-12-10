@@ -12,7 +12,7 @@ what happened — not a query DSL.
 | `db` | SQLite via `dlopen`'d `libsqlite3` | synchronous |
 | `db/postgres` | PostgreSQL protocol v3 in MoonBit | asynchronous |
 | `db/mysql` | MySQL text protocol via `dlopen`'d `libmariadb` | synchronous |
-| `db.migrate` | versioned SQL steps over `db.Conn` | synchronous |
+| `db` (migrations: `migrate.mbt`, `@db.run`/`@db.Migration`) | versioned SQL steps over `db.Conn` | synchronous |
 
 ## Design principles
 
@@ -62,8 +62,10 @@ manual reset, and a reset failure never masks the original error.
 
 **Connections are bounded.** SQLite `Pool` and PostgreSQL `Pool` track live
 connections, not just idle ones. They raise `Exhausted` at the cap rather than
-blocking the single-threaded event loop, drop closed or in-transaction
-connections on release, and refuse acquisition after `close`.
+blocking the single-threaded event loop, drop closed connections on release
+(the PostgreSQL pool also drops a connection left in a transaction or error
+state; the SQLite pool has no transaction-status field, so it only checks
+`closed`), and refuse acquisition after `close`.
 
 **Time is bounded.** SQLite sets `busy_timeout`; PostgreSQL sets a server-side
 `statement_timeout`; MySQL sets connect/read/write timeouts. A slow or dead
@@ -94,7 +96,7 @@ server cannot hold the process forever.
 
 ## Migrations
 
-`db.migrate` sorts by version, rejects duplicates before touching the
+`@db.run` sorts by version, rejects duplicates before touching the
 database, and applies each step in its own transaction. `schema_migrations`
 records `version`, `name`, `checksum` (SHA-256 of the SQL), and `applied_at`.
 Editing an applied migration is a `Modified` error; a pre-checksum table is
@@ -113,8 +115,9 @@ deploys.
   `VerifyFull` with system or custom roots.
 - Extended protocol with `$1..$n` parameters and typed named rows.
 - Message size capped at 64 MiB; a larger declared frame is a protocol error.
-- Patches, `COPY`, `LISTEN`/`NOTIFY`, binary result formats, SCRAM channel
-  binding, and cross-request prepared-statement caching are not implemented.
+- `COPY`, `LISTEN`/`NOTIFY`, streaming replication, binary result formats,
+  SCRAM channel binding, and cross-request prepared-statement caching are not
+  implemented.
 
 ## MySQL/MariaDB specifics
 
@@ -139,4 +142,8 @@ deploys.
   time. The tests read `sqlite_version()` and skip with a printed reason.
 - CI runs the `db` job with PostgreSQL and MariaDB service containers so the
   live paths execute on every push.
-- Coverage target: 80% per package; `moon check --deny-warn` is a merge gate.
+- Coverage is a regression gate, not a flat 80%: CI fails when a package drops
+  more than 0.5 pp below `scripts/ci/coverage-baseline.txt`. Several packages
+  sit well under 80% (`db/postgres` 41.4, `db/mysql` 16.5, `server/tls` 33.3,
+  `quic` 8.4), which a flat 80% gate does not permit. `moon check --deny-warn`
+  is a merge gate.

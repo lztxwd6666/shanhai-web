@@ -20,10 +20,13 @@ web/           App, Route, Service, Layer, extractors, guards, HttpError
 server/        async TCP/TLS accept loop + HTTP/1.x, 2, 3 drivers
 server/tls/    server-side TLS (own OpenSSL binding, memory BIOs)
 files/         static files: ranges, ETags, conditionals, listings
+resource/      embedded asset packs: entry table, build digest, files-style handler
 ws/            WebSocket frames, handshake, message assembly, permessage-deflate
 sse/           Server-Sent Events
 middleware/    logger, CORS, compression, sessions, session store, security headers, CSRF, bearer
-observe/       metrics registry + Prometheus text + OTLP export
+observe/       metrics registry + Prometheus text, OTLP export, W3C/OTLP tracing with a bounded span buffer
+i18n/          Accept-Language negotiation, message catalog, locale layer
+validation/    value rules, Violation, versioned 422 envelope
 db/            SQLite driver, portable Value, pool, query builder, migrations
 db/postgres/   PostgreSQL protocol v3 (async)
 db/mysql/      MySQL/MariaDB over libmariadb

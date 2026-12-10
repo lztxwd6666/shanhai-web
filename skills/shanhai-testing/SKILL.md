@@ -28,7 +28,7 @@ moon coverage analyze -p shanhai/shanhai/<package> -- -f caret
 ```moonbit
 test "chunked decode incomplete" {
   match @http.decode_chunked(b"5\r\nhel", max_body=1024) {
-    @http.Chunked::Incomplete => ()
+    @http.Chunked::Incomplete(_, _) => ()
     @http.Chunked::Done(_, _) => fail("expected incomplete")
   }
 }
