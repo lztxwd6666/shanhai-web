@@ -18,7 +18,29 @@ pub(all) struct FilesConfig {
   etags : Bool
   /// Whether to emit `Last-Modified`.
   last_modified : Bool
+  /// The largest body that is buffered in memory.
+  ///
+  /// A body longer than this is streamed: the file is read in chunks and
+  /// written to the peer as it arrives, so the memory one request holds does
+  /// not grow with the size of the file. A body of exactly this size is still
+  /// buffered, so the threshold is the first size that streams.
+  ///
+  /// Zero streams every non-empty body. Raising it keeps small files in
+  /// memory, which is what a compressible text resource wants: a streamed
+  /// response is sent as it is, without a per-request gzip.
+  stream_threshold : Int64
 }
+
+///|
+/// The default streaming threshold: one mebibyte.
+const DEFAULT_STREAM_THRESHOLD : Int64 = 1048576L
+
+///|
+/// The number of bytes a streamed file is read in at a time.
+///
+/// 64 KiB keeps the memory one request holds small while the syscall count
+/// stays low.
+const CHUNK_SIZE : Int64 = 65536L
 
 ///|
 pub fn FilesConfig::new(root : String) -> FilesConfig {
@@ -29,6 +51,7 @@ pub fn FilesConfig::new(root : String) -> FilesConfig {
     ranges: true,
     etags: true,
     last_modified: true,
+    stream_threshold: DEFAULT_STREAM_THRESHOLD,
   }
 }
 
@@ -171,6 +194,12 @@ async fn serve_file(
         Some(ranges) =>
           if ranges.length() == 1 {
             let range = ranges[0]
+            let length = range.end - range.start
+            if length > config.stream_threshold {
+              // A range longer than the threshold is streamed, so the file is
+              // read in chunks instead of being held in memory.
+              return stream_range(response, path, range, size)
+            }
             let data = read_slice(path, range.start, range.end) catch {
               _ => return @web.Response::text("read error").status(500)
             }
@@ -181,32 +210,40 @@ async fn serve_file(
               .header("Content-Length", data.length().to_string())
             return with_body(ranged, data)
           } else if ranges.length() > 1 {
-            // Multiple ranges: answer `multipart/byteranges` (RFC 9110 §14.6)
-            // rather than silently downgrading to the whole file, which would
-            // waste the bandwidth the client asked to save.
-            let built = multipart_byteranges(path, ranges, size) catch {
-              _ => return @web.Response::text("read error").status(500)
-            }
-            let (body, boundary) = built
-            // Drop the file's own Content-Type first: `with_body` appends, and
-            // `Headers::get` returns the first match, so leaving it would make
-            // the response claim `text/plain`.
-            let ranged = response.status(206)
-            let ranged = @web.Response::wrap(
-              ranged
-              .inner()
-              .with_headers(
-                drop_headers(ranged.inner().headers(), ["content-type"]),
-              ),
-            )
-            let ranged = ranged
-              .header(
-                "Content-Type",
-                "multipart/byteranges; boundary=" + boundary,
+            let length = total_length(ranges)
+            if length <= config.stream_threshold {
+              // Multiple ranges: answer `multipart/byteranges` (RFC 9110 §14.6)
+              // rather than silently downgrading to the whole file, which would
+              // waste the bandwidth the client asked to save.
+              let built = multipart_byteranges(path, ranges, size) catch {
+                _ => return @web.Response::text("read error").status(500)
+              }
+              let (body, boundary) = built
+              // Drop the file's own Content-Type first: `with_body` appends, and
+              // `Headers::get` returns the first match, so leaving it would make
+              // the response claim `text/plain`.
+              let ranged = response.status(206)
+              let ranged = @web.Response::wrap(
+                ranged
+                .inner()
+                .with_headers(
+                  drop_headers(ranged.inner().headers(), ["content-type"]),
+                ),
               )
-              .header("Accept-Ranges", "bytes")
-              .header("Content-Length", body.length().to_string())
-            return with_body(ranged, body)
+              let ranged = ranged
+                .header(
+                  "Content-Type",
+                  "multipart/byteranges; boundary=" + boundary,
+                )
+                .header("Accept-Ranges", "bytes")
+                .header("Content-Length", body.length().to_string())
+              return with_body(ranged, body)
+            }
+            // The requested parts together are longer than the threshold.
+            // Streaming them would need the multipart boundary before the
+            // first byte, so the whole representation is sent instead — a
+            // server may ignore a Range (RFC 9110 §14.2). The full file is
+            // streamed too when it is over the threshold.
           }
         None =>
           return @web.Response::new(416).header(
@@ -216,10 +253,89 @@ async fn serve_file(
       }
     }
   }
+  if size > config.stream_threshold {
+    return stream_whole(response, path, size)
+  }
   let bytes = @fs.read_binary(path) catch {
     _ => return @web.Response::text("read error").status(500)
   }
   with_body(response.header("Accept-Ranges", "bytes"), bytes)
+}
+
+///|
+/// The number of bytes the given ranges cover in total.
+fn total_length(ranges : Array[ByteRange]) -> Int64 {
+  let mut total = 0L
+  for range in ranges {
+    total = total + (range.end - range.start)
+  }
+  total
+}
+
+///|
+/// The whole file, streamed in chunks.
+fn stream_whole(
+  response : @web.Response,
+  path : String,
+  size : Int64,
+) -> @web.Response {
+  stream_file(response, path, 0L, size).header("Accept-Ranges", "bytes")
+}
+
+///|
+/// One range of a file, streamed in chunks.
+fn stream_range(
+  response : @web.Response,
+  path : String,
+  range : ByteRange,
+  size : Int64,
+) -> @web.Response {
+  stream_file(response, path, range.start, range.end - range.start)
+  .status(206)
+  .header("Content-Range", content_range(range, size))
+  .header("Accept-Ranges", "bytes")
+}
+
+///|
+/// A response that streams `[start, start + length)` of a file.
+///
+/// The producer opens the file itself and closes it on every exit. A handle
+/// opened by the handler would have to outlive the handler, and then every
+/// path that abandons the response — a cancellation, a dropped response, a
+/// HEAD — would have to close it. A leaked handle is invisible until the
+/// process runs out of them.
+///
+/// The length travels in the response, not in a header: the driver
+/// synthesizes `Content-Length` from it, and a header of its own would put
+/// two lengths on the wire.
+fn stream_file(
+  response : @web.Response,
+  path : String,
+  start : Int64,
+  length : Int64,
+) -> @web.Response {
+  let producer = async fn(sink) {
+    let file = @fs.open(path, mode=@fs.ReadOnly) catch { _ => return }
+    defer file.close()
+    let view = file.at(start)
+    let mut remaining = length
+    while remaining > 0 {
+      let want = if remaining < CHUNK_SIZE { remaining } else { CHUNK_SIZE }
+      // A file that was truncated or replaced since the size was taken makes
+      // the read fail. The body then comes up short of its declared length,
+      // and the driver closes the connection.
+      let chunk = view.read_exactly(want.to_int()) catch { _ => break }
+      @web.BodySink::write(sink, chunk)
+      remaining = remaining - chunk.length().to_int64()
+    }
+    @web.BodySink::end(sink)
+  }
+  let mut out = @web.Response::stream(producer, length~)
+  response
+  .inner()
+  .headers()
+  .each(fn(name, value) { out = out.header(name, value) })
+  out
 }
 
 ///|

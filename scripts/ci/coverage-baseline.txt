@@ -14,7 +14,7 @@ examples/middleware 0.0
 examples/resource_demo 0.0
 examples/storage 0.0
 examples/websocket 0.0
-files 74.9
+files 76.3
 http 85.2
 http2 67.2
 i18n 95.9

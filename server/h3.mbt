@@ -306,15 +306,31 @@ async fn serve_ready(app : @web.App, state : H3Connection) -> Unit {
                     None => {
                       let (headers, status) = h3_response_head(response)
                       if response.is_streaming() {
-                        state.conn.send_response(stream_id, headers, fin=false) catch {
-                          _ => ()
+                        // A HEAD (or a bodyless status) describes the body a
+                        // GET would return; it must not run the producer, and
+                        // the stream ends with the head.
+                        if !should_run_producer(
+                            request.verb(),
+                            response.inner().status(),
+                          ) {
+                          state.conn.send_response(stream_id, headers, fin=true) catch {
+                            _ => ()
+                          }
+                        } else {
+                          state.conn.send_response(
+                            stream_id,
+                            headers,
+                            fin=false,
+                          ) catch {
+                            _ => ()
+                          }
+                          let sink = H3Sink::new(state.conn, stream_id)
+                          match response.take_stream() {
+                            Some(produce) => produce(sink) catch { _ => () }
+                            None => ()
+                          }
+                          sink.finish()
                         }
-                        let sink = H3Sink::new(state.conn, stream_id)
-                        match response.take_stream() {
-                          Some(produce) => produce(sink) catch { _ => () }
-                          None => ()
-                        }
-                        sink.finish()
                       } else {
                         let payload = response.inner().wire_body(request.verb())
                         state.conn.send_response(
@@ -442,6 +458,17 @@ fn h3_response_head(
   for cookie in response.cookies() {
     headers.push(("set-cookie", cookie))
   }
+  // A sized stream declares its length in the response, not in a header. The
+  // driver synthesizes the field here, so the head and the body cannot
+  // disagree. An existing field wins, so there is never more than one.
+  match response.stream_length() {
+    Some(n) =>
+      if response.inner().status().allows_body() &&
+        !h3_has_content_length(headers) {
+        headers.push(("content-length", n.to_string()))
+      }
+    None => ()
+  }
   // Date is a MUST for non-1xx responses (RFC 9110 §6.6.1); the HTTP/1.x
   // serializer adds it, HTTP/3 builds its own field list.
   let mut has_date = false
@@ -454,6 +481,17 @@ fn h3_response_head(
     headers.push(("date", current_date_value()))
   }
   (headers, status)
+}
+
+///|
+/// Whether the header list already carries a `content-length`.
+fn h3_has_content_length(headers : Array[(String, String)]) -> Bool {
+  for h in headers {
+    if h.0 == "content-length" {
+      return true
+    }
+  }
+  false
 }
 
 ///|
