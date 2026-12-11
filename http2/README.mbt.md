@@ -59,9 +59,9 @@ HTTP/2 over TLS (ALPN `h2`) and cleartext with prior knowledge are verified end
 to end against `curl --http2` and the `h2` (hyper-h2) Python client. See
 `scripts/load/http2.sh`.
 
-Streams are served one at a time per connection. The protocol allows
-multiplexing, and the state machine accepts interleaved frames, but a response
-is completed before the next request on that connection is dispatched. Flow
-control and concurrency limits are still enforced, so a client cannot stall or
-overrun the server; what is deferred is true concurrent dispatch, which needs a
-second execution model inside `App` and is tracked in the roadmap.
+Each stream is dispatched to its own task (`server/h2.mbt`), so a slow handler
+does not delay another stream on the same connection: the reader keeps protocol
+state serial and each task writes its frame sequence under a connection mutex.
+Verified by `scripts/load/h2_concurrency.py`, which asserts a fast stream
+completes before an earlier slow one. Flow control and concurrency limits are
+enforced per stream and per connection.

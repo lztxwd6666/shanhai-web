@@ -1,4 +1,41 @@
 ///|
+/// The instrumentation scope name every Shanhai signal declares.
+let scope_name : String = "shanhai"
+
+///|
+/// The scope version. It describes the exporter, not the framework, so the two
+/// move independently.
+let scope_version : String = "0.1.0"
+
+///|
+/// The OTLP `resource` object: the attributes every signal carries.
+///
+/// Metrics and traces send the same resource, so its shape — including the
+/// `service.name` attribute — is built here once.
+fn resource_json(service_name : String) -> @json.Json {
+  @json.Json::object(
+    Map([
+      (
+        "attributes",
+        @json.Json::array([
+          @json.Json::object(
+            Map([
+              ("key", @json.Json::string("service.name")),
+              (
+                "value",
+                @json.Json::object(
+                  Map([("stringValue", @json.Json::string(service_name))]),
+                ),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    ]),
+  )
+}
+
+///|
 /// OpenTelemetry OTLP export.
 ///
 /// The registry is plain data, so exporting is an encoder plus an HTTP POST, not
@@ -11,12 +48,16 @@
 /// lose precision in a JSON parser). That detail is the difference between an
 /// exporter a collector accepts and one it rejects.
 pub(all) struct ExporterConfig {
-  /// The collector endpoint, e.g. `http://127.0.0.1:4318/v1/metrics`.
+  /// The complete URL of one OTLP signal, e.g.
+  /// `http://127.0.0.1:4318/v1/metrics` or `.../v1/traces`.
   endpoint : String
   /// The `service.name` resource attribute.
   service_name : String
   /// Headers to send (an auth token, for example).
   headers : Array[(String, String)]
+  /// Metrics only: how many points a histogram may carry before bounds are
+  /// dropped. Ignored by the traces path.
+  max_points : Int32
 }
 
 ///|
@@ -24,7 +65,7 @@ pub fn ExporterConfig::new(
   endpoint~ : String,
   service_name~ : String = "shanhai",
 ) -> ExporterConfig {
-  { endpoint, service_name, headers: [], }
+  { endpoint, service_name, headers: [], max_points: 1000, }
 }
 
 ///|
@@ -94,23 +135,10 @@ pub fn encode_otlp(
     let merged = merge(map, body)
     metrics.push(@json.Json::object(merged))
   }
-  let resource_attributes = @json.Json::array([
-    @json.Json::object(
-      Map([
-        ("key", @json.Json::string("service.name")),
-        (
-          "value",
-          @json.Json::object(
-            Map([("stringValue", @json.Json::string(service_name))]),
-          ),
-        ),
-      ]),
-    ),
-  ])
   let scope = @json.Json::object(
     Map([
-      ("name", @json.Json::string("shanhai")),
-      ("version", @json.Json::string("0.1.0")),
+      ("name", @json.Json::string(scope_name)),
+      ("version", @json.Json::string(scope_version)),
       (
         "scopeMetrics",
         @json.Json::array([
@@ -126,10 +154,7 @@ pub fn encode_otlp(
         @json.Json::array([
           @json.Json::object(
             Map([
-              (
-                "resource",
-                @json.Json::object(Map([("attributes", resource_attributes)])),
-              ),
+              ("resource", resource_json(service_name)),
               ("scopeMetrics", scope.get_scope_metrics()),
             ]),
           ),
@@ -331,21 +356,15 @@ pub fn now_unix_nano() -> Int64 {
 }
 
 ///|
-/// POST the encoded metrics to a collector.
+/// POST one encoded OTLP/HTTP JSON body to a collector.
 ///
-/// OTLP/HTTP expects `Content-Type: application/json`; a collector answers 200
-/// with an empty `ExportMetricsServiceResponse`.
-pub async fn export_metrics(
-  registry : Registry,
-  config~ : ExporterConfig,
+/// Shared by the metrics and traces exporters so the transport rules live in
+/// one place. OTLP/HTTP expects `Content-Type: application/json`; a collector
+/// answers 200 with an empty service response.
+async fn post_otlp(
+  config : ExporterConfig,
+  body : String,
 ) -> Unit raise ExportError {
-  let now = now_unix_nano()
-  let body = encode_otlp(
-    registry,
-    service_name=config.service_name,
-    now_unix_nano=now,
-    start_unix_nano=now,
-  )
   let payload = @utf8.encode(body)
   let headers : Map[@net.CaseInsensitiveString, String] = Map([])
   headers[@net.CaseInsensitiveString("Content-Type")] = "application/json"
@@ -370,6 +389,23 @@ pub async fn export_metrics(
       "collector answered " + response.code.to_string(),
     )
   }
+}
+
+///|
+/// POST the encoded metrics to a collector.
+///
+/// `config.endpoint` is the complete metrics signal URL
+/// (`.../v1/metrics`); the body is `resourceMetrics` JSON.
+pub async fn export_metrics(
+  registry : Registry,
+  config~ : ExporterConfig,
+) -> Unit raise ExportError {
+  let body = encode_otlp(
+    registry,
+    service_name=config.service_name,
+    now_unix_nano=now_unix_nano(),
+  )
+  post_otlp(config, body)
 }
 
 ///|

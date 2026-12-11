@@ -25,12 +25,6 @@ pub fn Lru::new(capacity~ : Int32 = 1024) -> Lru {
 }
 
 ///|
-/// Wall-clock seconds since the epoch.
-fn now_seconds() -> Int64 {
-  @util.now_millis() / 1000L
-}
-
-///|
 fn Lru::tick(self : Lru) -> Int64 {
   self.clock = self.clock + 1L
   self.clock
@@ -41,7 +35,7 @@ pub impl Cache for Lru with fn get(self, key) {
   match self.entries.get(key) {
     None => None
     Some(entry) =>
-      if entry.expires_at != 0L && entry.expires_at <= now_seconds() {
+      if entry.expires_at != 0L && entry.expires_at <= @util.now_secs() {
         self.entries.remove(key)
         None
       } else {
@@ -58,7 +52,7 @@ pub impl Cache for Lru with fn set(self, key, value, ttl_s~) {
   // code added `ttl_s` to the tick counter, so a "3600 second" session lived
   // 3600 cache operations — minutes under load, or forever on an idle server —
   // while the Redis backend honoured real seconds.
-  let expires_at = if ttl_s <= 0L { 0L } else { now_seconds() + ttl_s }
+  let expires_at = if ttl_s <= 0L { 0L } else { @util.now_secs() + ttl_s }
   let now = self.tick()
   match self.entries.get(key) {
     Some(entry) => {

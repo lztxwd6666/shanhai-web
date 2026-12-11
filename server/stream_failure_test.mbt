@@ -52,7 +52,7 @@ async test "a failed chunked producer does not write the terminating chunk" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = scripted.output.to_bytes()
+  let out = scripted.written()
   // The bytes produced before the failure are on the wire...
   assert_true(@utf8.decode_lossy(out).contains("partial"))
   // ...but the transfer is not declared complete.
@@ -79,7 +79,7 @@ async test "a producer that returns normally still ends the chunked body" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = scripted.output.to_bytes()
+  let out = scripted.written()
   assert_true(@utf8.decode_lossy(out).contains("partial"))
   assert_true(has_zero_chunk(out), msg="no terminating zero chunk on success")
 }

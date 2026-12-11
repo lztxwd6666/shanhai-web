@@ -2,7 +2,11 @@
 package "shanhai/shanhai/examples/doc_snippets"
 
 import {
+  "moonbitlang/core/json",
+  "shanhai/shanhai/cache",
+  "shanhai/shanhai/db/postgres",
   "shanhai/shanhai/observe",
+  "shanhai/shanhai/resource",
   "shanhai/shanhai/server",
   "shanhai/shanhai/web",
 }
@@ -16,13 +20,25 @@ pub fn database_use() -> Unit raise
 
 pub fn deployment() -> @server.Config raise
 
+pub fn embedded_assets(@web.App, @resource.Pack) -> @web.App
+
 pub fn extractors(@web.Request) -> Unit raise
 
 pub fn guarded(@web.App) -> @web.App raise
 
+pub fn guarded_write() -> Unit raise
+
+pub fn i18n_usage() -> @web.App raise
+
+pub fn insert_returning() -> Unit raise
+
 pub fn instrumentation(@web.App, @observe.Registry) -> @web.App
 
 pub fn introspection(@web.App) -> Array[String]
+
+pub fn localized_signup(Map[String, @json.Json], String) -> @web.Response
+
+pub fn manual_child_span(@web.Request, @observe.SpanBuffer) -> Unit
 
 pub fn metrics_route(@observe.Registry) -> async (@web.Request) -> @web.Response
 
@@ -30,7 +46,13 @@ pub fn middleware_stack(@web.App, @observe.Registry) -> @web.App
 
 pub async fn otlp_export(@observe.Registry) -> Unit
 
+pub async fn otlp_traces_export(@observe.SpanBuffer) -> Unit
+
+pub fn outbound_traceparent(@web.Request) -> String?
+
 pub fn passwords(String) -> Bool raise
+
+pub async fn pg_guarded_write(@postgres.Conn) -> Unit
 
 pub fn quick_start_routes() -> @web.App
 
@@ -40,9 +62,15 @@ pub async fn redis_use() -> String?
 
 pub fn request_id_layer() -> @web.Layer
 
+pub fn resource_pack_shared_lookup(@resource.Pack) -> (Bytes?, String, Int32)
+
 pub fn response_constructors() -> Array[@web.Response]
 
 pub fn routing() -> Unit
+
+pub async fn scripted_transport() -> Unit
+
+pub async fn session_logout(@cache.Lru, @web.Request) -> Unit
 
 pub fn sessions(@web.App) -> @web.App
 
@@ -52,17 +80,27 @@ pub fn static_files(@web.App) -> @web.App
 
 pub async fn storage_use(Bytes) -> Unit
 
+pub fn store_sessions(@web.App, @cache.Lru) -> @web.App
+
 pub fn streaming() -> @web.Response
 
 pub fn streaming_body(@web.App) -> @web.App
 
 pub async fn tls_start(@web.App) -> Unit
 
+pub fn tracing_middleware(@web.App, @observe.SpanBuffer) -> @web.App
+
 pub fn typed_param(@web.Request) -> @web.Response raise
+
+pub fn validated_signup(Map[String, @json.Json]) -> @web.Response
+
+pub fn virtual_hosts(@web.App) -> @web.App
 
 pub fn websocket(@web.Request) -> @web.Response
 
 pub fn websocket_serve(@web.Request) -> @web.Response
+
+pub fn write_predicate() -> Unit raise
 
 // Errors
 

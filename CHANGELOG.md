@@ -5,6 +5,530 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — one implementation per duplicated rule
+
+Four rules had two copies each, and each pair could drift apart:
+
+- `util.escape_html` — `template` and `files` both escaped the same five
+  characters. `template.escape_html` keeps its signature and delegates, so no
+  call site changes.
+- `util.strip_mount_prefix` — `files` and `resource` both stripped a mount
+  prefix, with a parity test pinning the two copies together.
+- `util.now_secs` — `cache`, `middleware.session`, `http.Response`, and
+  `server` each turned epoch milliseconds into seconds.
+- `db.column_name_error` — `db` and `db/postgres` each validated a column name;
+  each driver now maps the message onto its own error type.
+
+### Changed — internal duplicates removed
+
+No public surface: the `db/postgres` wire codec is one `write_i32`/`read_i32`
+pair instead of three private copies and four inlined shift chains, `observe`
+encodes the OTLP `resource` once, `client` asks `@http.Method` whether a verb is
+idempotent, and the two load scripts share `scripts/load/common.py`.
+
+## 1.1.0 — 2026-12-11
+
+This release closes the gaps that separated 1.0 from a framework you would run
+behind production traffic: localization, validation, embedded resource packs,
+distributed tracing, server-side session revocation, typed-table writes with
+migrations on both SQLite and PostgreSQL, graceful shutdown, and streaming for
+both responses and static files. No public signature breaks: the one change a
+1.0 deployment must plan for is the session cookie, which now carries
+`iat`/`exp` inside its HMAC-SHA256 signature, so the old `payload.sig` format is
+rejected and existing sessions re-authenticate once. Each behavior change below
+names what it affects.
+
+### Added — a streaming response can declare its length
+
+`web.Response::stream` takes an optional `length`, and
+`web.Response::stream_length` reads it back:
+
+```moonbit
+///|
+let res = @web.Response::stream(producer, length=size)
+```
+
+A stream without a length is framed with a chunked coding, so the server
+cannot say anything about the body size before the producer runs. With a
+length, the HTTP/1.x driver frames the body with `Content-Length` instead of a
+chunked coding, and the HTTP/2 and HTTP/3 drivers synthesize the same field.
+The parameter is optional, so every existing call site keeps compiling.
+
+`Response::content_length` is unchanged: it still describes the in-memory
+body, and a stream has none. `stream_length` is a new accessor rather than a
+change to the old one, so nothing that reads `content_length` changes meaning.
+
+`http.Response::write_head_with` no longer derives a second `Content-Length`
+when the driver already supplied one through `extra`. A stream used to be
+framed with the driver's length next to a `Content-Length: 0` from its empty
+in-memory body, and two `Content-Length` fields are a framing conflict
+(RFC 9112 §6.1) and a request-smuggling surface.
+
+### Fixed — a `HEAD` request no longer runs a stream producer
+
+A `HEAD` response describes the body a `GET` would return; the body itself is
+not sent (RFC 9110 §9.3.2). The HTTP/1.x driver already skipped the producer
+for a `HEAD` and for a bodyless status. The HTTP/2 and HTTP/3 drivers ran it
+anyway, so a `HEAD` of a streaming route read the file and sent DATA frames
+the client must not receive. All three drivers now use one rule
+(`should_run_producer`), and a `HEAD` over HTTP/2 ends the stream with
+`END_STREAM` and no DATA frame.
+
+HTTP/3 has no test path in this repository and the CI job for it is skipped
+without libquiche, so the HTTP/3 change is compile-verified only.
+
+### Changed — a broken stream is closed (HTTP/1.x) or reset (HTTP/2)
+
+A response that declared a length promised the peer exactly that many bytes.
+When the body does not match — the producer failed, or the file was truncated
+after its size was taken — the framing is broken:
+
+- HTTP/1.x closes the connection. The next response could not be told apart
+  from the remainder of this one.
+- HTTP/2 resets the stream with `RST_STREAM(INTERNAL_ERROR)` and keeps the
+  connection for its other streams.
+- HTTP/3 has no stream-level failure mode, so a failure there is what it was.
+
+A shutdown that cuts a stream short is not a failure: the connection close is
+what tells the peer the response is incomplete.
+
+### Added — `files` streams a file that is over the size threshold
+
+`FilesConfig` gains a `stream_threshold` field, defaulting to one mebibyte
+(`1048576L`). A body longer than the threshold is no longer read into memory:
+the handler returns a stream whose producer opens the file, reads it in 64 KiB
+chunks, and writes each chunk as it arrives. A body of exactly the threshold
+is still buffered, so a compressible text file keeps being compressed per
+request. Zero streams every non-empty body.
+
+```moonbit
+///|
+let config = { ..FilesConfig::new("/srv/www"), stream_threshold: 0L, }
+```
+
+A `Range` request is streamed the same way when the range is over the
+threshold. A request for several ranges whose parts together are over the
+threshold falls back to the full representation, because a multipart body
+cannot be streamed without knowing its boundary before the first byte, and a
+server may ignore a `Range` (RFC 9110 §14.2).
+
+**This is a breaking change.** `stream_threshold` is a new public field, so
+downstream code that constructs `FilesConfig` with a full literal no longer
+compiles. Code that uses `FilesConfig::new` or the update syntax
+`{ ..config, ... }` is unaffected.
+
+Two consequences are worth knowing:
+
+- A streamed response is not compressed. `middleware.compress` skips streaming
+  responses, so a text file over the threshold is sent uncompressed. Raise the
+  threshold to keep compressible files in memory.
+- The memory below the threshold is still per request: a body just under the
+  threshold costs that much memory per concurrent request.
+
+Two behaviours are known and unchanged:
+
+- The access log records `0` bytes for any streaming response, sized or not.
+  The logger reads `http.Response::content_length`, which describes the
+  in-memory body, and a stream has none.
+- A streamed response carries no `Content-Length` header of its own. The length
+  travels in the response, and the driver synthesizes the field from it.
+  Code that reads `response.inner().headers().get("Content-Length")` gets
+  `None` on the streaming path; the buffered path is unchanged.
+
+### Added — embedded resource packs
+
+`resource` compiles a directory of assets into the binary. `Entry::new` derives
+each entry's content digest; `Pack::new` copies and sorts the entries and
+computes one pack digest, and `Pack::get` / `Pack::items` / `Pack::digest` read
+it back (O(log n), a copy, and O(1)). `pack_handler(pack, prefix~)` serves a
+pack with the `files` semantics it shares — sanitize (403), 404, ETag and
+conditional requests (304/412), single ranges (206), 416 — while declaring
+what compiled bytes cannot do: no `Last-Modified`, multipart ranges fall back
+to the full `200`, no directory index, and a `405` with `Allow: GET, HEAD` at
+the handler layer.
+
+`scripts/resource_pack` (wrapped by `scripts/resource_pack.sh`) reads a
+repository-relative source directory and emits `generated*.mbt` in a
+`moon fmt` fixed-point shape, deletes stale generated files, and rejects
+symlinks, invalid paths, and packs over 2 MiB per resource, 8 MiB in total, or
+4000 entries. CI regenerates `examples/resource_demo` on every build; the
+formatting gate catches a stale or hand-edited pack. `examples/resource_demo`
+has a `verify` mode that compares the embedded bytes and pack digest against
+the source directory.
+
+
+### Added — distributed tracing
+
+`observe` now carries request-scoped tracing alongside metrics.
+`observe.tracing(buffer, sample_ratio~)` is a `Layer` that joins a strict W3C
+`traceparent` (a single header, lowercase hex, non-zero ids) as a child span or
+starts a sampled root, writes the current context to
+`extensions["traceparent"]`, carries a valid `tracestate` as a comma-joined list,
+and records `http.request.method`, `url.path`, and
+`http.response.status_code` with 5xx mapped to `SpanStatus::Failure`. Sampling
+decides roots only; children inherit the parent's flag and an unsampled request
+still propagates `-00`.
+
+`Trace::parse` / `Trace::to_header` / `Trace::of_request` are the propagation
+codecs; `Span::start` / `Span::attribute` / `Span::finish` build manual child
+spans for integrations; `SpanBuffer` is a bounded drop-new buffer with a
+`dropped()` counter. `encode_otlp_traces` encodes
+`resourceSpans`/`scopeSpans`/`spans` JSON and `export_spans` POSTs a batch to
+the complete traces URL (`.../v1/traces`); metrics and traces share one
+transport. `ExporterConfig.endpoint` remains the complete URL of one signal and
+`max_points` is documented as metrics-only.
+
+The span covers the middleware chain and the handler dispatch 之后 (after
+dispatch): head parsing, routing, body reading, and the 400/408/413/417/431
+early exits are pre-dispatch and outside the trace. Wrap tracing outside the
+logger so `Trace::of_request` can see the server span; tracing never writes
+`extensions["request-id"]`. `scripts/otlp_probe` and `scripts/load/otlp_check.py`
+now exercise both signals, and a CI job runs the OTLP/HTTP round trip.
+
+### Added — server-side sessions can be revoked and given a lifetime
+
+`middleware` gains three public items; the `Cache` trait, the cache record
+format, and both cookie formats are unchanged.
+
+- **`revoke_session(cache, sid)`** deletes a session record, so the id stops
+  resolving on the next request. It applies the same shape check the loader
+  applies, so a malformed id is ignored rather than used as a cache key. The
+  delete is best effort and inherits the cache's guarantees: an in-process LRU
+  revokes only within its process, so a multi-process deployment needs a shared
+  backend such as Redis.
+- **`SESSION_ID_KEY`** (`"session-id"`) is set on the request extensions by
+  `session_store` when the presented cookie carried a well-formed id that
+  resolved to a live record. The signed `session` backend never sets it. The
+  value is the id the request was loaded under, not the id a write creates, so
+  it goes stale when the same request writes a new session. It is a
+  bearer-equivalent credential: never log it, never serialize it.
+- **`SessionStoreConfig::ttl(seconds)`** sets the server-side lifetime and
+  returns `None` for zero or a negative value. `SessionStoreConfig::default()`
+  is unchanged at 3600 seconds. The cookie's `Max-Age` is derived through the
+  same check, so a public configuration can never emit `Max-Age <= 0` (which a
+  browser reads as "delete now") alongside a cache record that never expires.
+
+A logout is now the two public calls plus a clearing cookie:
+`SESSION_ID_KEY` -> `revoke_session` -> a `Set-Cookie` with `Max-Age=0`.
+
+### Changed — graceful shutdown
+
+- Cancelling the task that runs `server.run`, `run_with`, `run_tls`,
+  `run_tls_with_context`, or `run_h3` now closes the listening socket
+  immediately, before the drain. New connections are refused instead of
+  completing into a backlog that will never be served.
+- HTTP/1.x: an accepted request (body read, `100 Continue`, dispatch, and the
+  fixed-length response write) is shielded from the cancellation. A request
+  whose head is read after the signal is dropped, and a streaming producer
+  stops at its next await; its chunked body is left unterminated, so the
+  client sees a truncated response rather than a complete one.
+- HTTP/2: shutdown sends `GOAWAY(NO_ERROR)` whose `last_stream_id` is the
+  highest stream actually dispatched (not the last HEADERS received), then
+  drains the responses that were already dispatched.
+- WebSocket: shutdown sends Close 1001 (going away); a normal handler return
+  still sends Close 1000.
+- `Config::shutdown_timeout_ms(ms)` and `SHANHAI_SHUTDOWN_TIMEOUT_MS` bound
+  the drain. The default is 30 000 ms; `0` disables the deadline. When the
+  deadline fires, the process exits with status 1.
+- `run_h3` releases its UDP socket on every return path.
+
+**Migration:** a process that embeds `run*` in another application (or a test
+fixture) should set `shutdown_timeout_ms(0)`; otherwise a stuck drain exits
+the whole process after 30 s. Streaming clients must treat a closed chunked
+body as truncation, not completion.
+
+
+
+### Added — one TLS certificate per virtual host
+
+- `tls.Context::add_host(host, cert_path, key_path)` registers a certificate
+  for one virtual host. A client that sends that name in the TLS server-name
+  extension gets that certificate; every other name keeps the default one. The
+  name is reduced to a host identity first, so `ALT.LOCALHOST` and
+  `alt.localhost` are one host, a name that cannot be a host is refused, and a
+  host that is already registered is refused as well.
+- `TlsError::BadHost` separates a bad or duplicate host name from a broken
+  certificate file. `TlsError` gained a variant, so an exhaustive `match` on
+  it has to grow an arm.
+- The match is exact — ASCII case folded, one trailing dot ignored, no
+  wildcards. A wildcard certificate is the simpler answer: serve it as the
+  default.
+
+### Added — `server.run_tls_with_context`
+
+- `server.run_tls_with_context(app, ctx, config~)` serves over TLS with a
+  context the caller built. It is the one TLS serve body: `server.run_tls`
+  builds a default context and delegates to it, so every TLS path has the
+  same startup check, accept loop and cancellation behaviour. The context
+  belongs to the caller and is not closed by the server.
+
+### Changed — `HostGuard` compares host identities
+
+- `HostGuard` used to compare the raw `Host` field, so it was case-sensitive
+  and matched `example.com:8443` only by truncating at the first colon: every
+  other spelling (`Example.COM:8443`, `example.com.`, `[::1]:8443`) failed to
+  match, and a request to a host with a port was matched by truncating
+  `host:port` blindly. The request host and the configured host are now both
+  reduced to a host identity (`http.normalize_host`), so the case, the port and
+  one trailing dot do not matter and an IPv6 literal keeps its brackets.
+- **Migration:** a route that relied on the old exact match — or on the old
+  truncation, which accepted `example.com:8443` for the guard `example.com`
+  and also accepted `example.com:evil` for it — now matches only the
+  identities. The `Host` field itself is unchanged, so `req.header("host")`
+  still returns what the peer sent.
+
+### Added — `web.Request::host`
+
+- `Request::host()` returns the host identity of a request: ASCII lower case,
+  without the port and without one trailing dot, with the brackets of an IPv6
+  literal kept. It is `None` when the request names no usable host. A handler
+  that serves several virtual hosts reads this instead of parsing the `Host`
+  field.
+
+### Fixed — the authority of a request wins over its `Host` field
+
+- HTTP/2 and HTTP/3 kept the received `Host` field when it was present and
+  dropped `:authority`, the other way round from HTTP/1.1, whose absolute-form
+  target already overrode `Host`. RFC 9113 §8.3.1 says `:authority` names the
+  target, so it now replaces the `Host` field instead of losing to it. The
+  mapping is one function for both protocols, and HTTP/1.1 keeps its own
+  priority: the authority of the request-target, then `Host`.
+
+### Added — host identity in `http`
+
+- `http.normalize_host(authority)` reduces a `Host` field or an absolute-form
+  authority to one spelling: ASCII lower case, no port, at most one trailing
+  dot removed, the brackets of an IPv6 literal kept. A value that is empty,
+  carries whitespace or a control character, names a userinfo (`user@host`), or
+  contains a `/` is not a host and yields `None`.
+- `http.Request::host()` returns the host identity of a request, computed once
+  when the request is built. It does not follow a later change to the header
+  table.
+
+### Fixed — the userinfo of an absolute-form target
+
+- `http://user:secret@victim.example:8080/x` used to put the whole
+  `user:secret@victim.example:8080` into the `Host` field. The userinfo is
+  stripped before the authority is written, so the request names
+  `victim.example:8080` and the secret does not travel past the request line.
+### Added — `i18n`: language negotiation and message catalogs
+
+`i18n/` adds request-scoped localization. `Catalog::new(default~, locales~)`
+validates every tag and message table at startup and raises `I18nError`
+(`InvalidLanguageTag`, `MissingDefault`, `DuplicateMessage`).
+`Catalog::negotiate` orders `Accept-Language` by RFC 9110 weight, supports
+`q=0` refusal and the `*` wildcard, and never answers 406: an empty, malformed,
+or fully refused header yields the default locale. `Catalog::message` looks a
+key up along the locale's truncation chain, then the default's, and returns
+`None` for a missing key rather than the key itself.
+
+`i18n.layer(catalog)` stores the negotiated locale in the request extensions
+(`LOCALE_KEY`), appends `Vary: Accept-Language`, and appends
+`Content-Language` for body-carrying responses. An outer layer or handler that
+calls `set_locale` keeps precedence, and a locale chosen inside the handler is
+what labels the response. `Catalog::locale_of` merges every
+`Accept-Language` field instead of reading only the first.
+
+`Catalog::message` is key-only by contract (X10): it takes `(locale, key)` and
+returns the complete string. There is no `args` parameter, no interpolation,
+and no `Map[String, Json]`; machine parameters stay in the validation 422
+envelope. An application that needs server-side interpolation supplies its own
+`(code, args, locale) -> String` translator.
+
+The package carries no CLDR plural, date, or number rules — a plural is a key
+choice (`item_one` / `item_other`). It has no file loader or embedded
+resources: `Catalog::new` takes in-memory entries. Locale state lives only in
+the request, never in a process-level global. `i18n` compiles on native and
+wasm.
+### Added — validation
+
+A new pure leaf package `validation/` turns "which rule did this value break"
+into a stable record and a versioned wire envelope, without adding a schema
+DSL, an automatic execution hook, or an `HttpError` variant.
+
+- `validation.Violation` is `path` (unescaped RFC 6901 tokens, `[]` for the
+  root), `code` (an append-only ASCII token: `missing`, `length`, `range`,
+  `one_of`, `pattern`, `cross_field`), and `args`
+  (`Map[String, @json.Json]`).
+- `validation.errors_to_json(errors, message?)` renders
+  `{"schema_version":1,"errors":[{"path":"/age","code":"missing","args":{}}]}`.
+  `path` is escaped as a JSON Pointer; `message` is an optional translator
+  closure whose `None` leaves the envelope byte-for-byte neutral.
+- Rules are plain functions; `Array::filter_map` already aggregates them in
+  declaration order. A handler answers with
+  `Response::json(errors_to_json(errors)).status(422)`.
+
+Decoding is still two-stage and unchanged: a malformed body, or one whose
+shape does not match a typed DTO, is the framework's single `400`; a decoded
+value that breaks a rule is a `422` envelope. `web`'s runtime is unchanged; it
+imports `validation` for its tests only.
+### Added — guarded writes and `insert_get` on the PostgreSQL typed table
+
+`PgTable::update_where` and `PgTable::delete_where` write through a
+`@db.Predicate` and report how many rows changed, so a read-modify-write can
+notice that it lost a race instead of overwriting the other writer. Both
+refuse an empty predicate list. `PgTable::update` and `PgTable::delete` stay
+as shorthands for a single primary-key predicate.
+
+`PgTable::insert_get` returns the row the server made, through `RETURNING`.
+This is the way to write a table whose key is not an integer: `PgTable::insert`
+decodes the key with `as_int`, so a uuid key failed to decode there.
+`PgTable::insert` is unchanged.
+
+`PgTable::new` now refuses a qualified column name such as `users.id`: the
+decoder reads a column by its bare name and `RETURNING` names a bare column,
+so a qualified name could be written but never read back. The table name may
+still be schema-qualified (`public.users`).
+
+The `coverage` CI job now runs against a `postgres:16` service, the same one
+the `db` job uses, so the live PostgreSQL paths are measured instead of
+skipped.
+
+### Added — guarded writes on the SQLite typed table
+
+`Table::update_where` and `Table::delete_where` write through a `Predicate`
+and report how many rows changed. The affected-row count is the answer an
+optimistic lock asks: zero means another writer got there first, so a
+read-modify-write can notice that it lost the race instead of overwriting the
+other writer. Both refuse an empty predicate list, because an unguarded write
+rewrites the whole table. `Table::update` and `Table::delete` stay as
+shorthands for a single primary-key predicate, with the same behaviour as
+before.
+
+`Table::insert_get` returns the row the server made, through `RETURNING`, so
+a server-generated key and every DEFAULT column come back without a second
+query. Pass no values for a table whose columns are all generated. It needs
+SQLite 3.35 or newer (2021); `libsqlite3` is loaded at run time, so an older
+host reports the error when the statement runs. The `insert` path does not use
+`RETURNING` and is unaffected.
+
+### Changed — a typed table refuses a qualified column name
+
+`Table::new` now rejects a column name such as `users.id`. The decoder reads a
+column by its bare name and `RETURNING` names a bare column, so a qualified
+name could be written but never read back. The table name may still be
+schema-qualified (`public.users`). A caller that relied on the old, looser
+check has to pass bare column names.
+
+### Added — multi-column RETURNING and DEFAULT VALUES on INSERT
+
+`Insert::returning_columns` returns several columns from the inserted row, so
+a server-generated key, a default, and a timestamp come back in one round
+trip instead of a follow-up SELECT. `Insert::returning` is the one-column
+shorthand and behaves exactly as before.
+
+`Insert::default_values` renders `INSERT INTO t DEFAULT VALUES`. A table whose
+every column is generated by the server has no column list to insert, and
+`Insert::to_sql` used to reject that shape outright, so the only way to write
+such a row was raw SQL. `default_values` cannot be combined with `set` or
+`row`; mixing them is a `DbError::Invalid`.
+
+### Added — write-side predicates for UPDATE and DELETE
+
+`db.Predicate` is a closed set of ten write-side operators: `Eq`, `Ne`, `Gt`,
+`Ge`, `Lt`, `Le`, `Like`, `In`, `IsNull`, `IsNotNull`. `Update::where_pred` and
+`Delete::where_pred` take one, and several on the same statement combine with
+`AND`.
+
+The write side used to have exactly one operator, `where_eq`, so a soft delete
+(`deleted_at IS NULL`), a lease guard (`expires_at < ?`), and a
+compare-and-set all had to fall back to hand-written SQL, losing the
+identifier validation and parameter binding the builder provides. The read
+side is unchanged: `Select` keeps its ten `where_*` builders, and a predicate
+is not a second read vocabulary.
+
+Values stay parameters and columns stay identifiers, so a predicate cannot
+become SQL injection. `Predicate` is meant to be constructed and passed, not
+matched on; match it with a wildcard branch, because a later version may add
+variants.
+
+### Added — the scripted transport is public
+
+`server.ScriptedTransport` is now a public production type, not a private
+helper inside a test file. `ScriptedTransport::new(input)` feeds one fixed byte
+sequence, `written()` returns everything the driver wrote so far, and
+`is_closed()` reports whether close propagated to the transport. A test can
+therefore drive the real `serve_connection` loop in-process and assert on the
+response bytes with no socket. The fields stay private, and the fake now
+compiles in the same package as `Transport`, so a trait change can no longer
+leave copies silently behind.
+
+### Changed — unreachable route registrations fail at startup
+
+`App::check()` now rejects a registration that an earlier registration without
+guards provably covers. Every server entry point calls `check()` before binding
+a port, so an app with such a registration no longer starts. The message names
+the shadowed pattern and the earlier one:
+
+    unreachable route registrations: GET /f/{x} is unreachable: /f/{p:*} (registered earlier, no guards) matches every request it would
+
+The analysis is deliberately conservative. For static routes it requires the
+same verb and canonical path. For dynamic routes it requires the same verb, the
+same leading static prefix, and either a catch-all in the earlier pattern or
+the same segment kinds. A guard on the earlier route makes it ineligible as a
+shadower, so guarded-to-public fallbacks keep working; a guarded route can still
+be reported when an earlier unguarded one covers it.
+
+Fix an app that trips this by deleting the later registration, registering the
+more specific route first, or adding a guard to the earlier one. The client
+integration fixture registered `GET /echo-cookie` and `POST /echo` twice; the
+duplicates are removed.
+
+### Fixed — `SHANHAI_*` ranges are validated at startup
+
+`Config::from_env` now rejects out-of-range values before any listener is
+created: `SHANHAI_PORT` must be in `1..65535`, and
+`SHANHAI_MAX_CONNECTIONS` and the three timeout variables must be `>= 1`. The
+error is a `StartError` naming the variable and the constraint. A zero or
+negative value used to abort the process in the semaphore or expire every
+request immediately. Parsing rules, the `SHANHAI_REUSE_PORT` semantics, and the
+malformed-value messages are unchanged.
+
+### Fixed — coverage baseline recorded the real number
+
+`scripts/ci/coverage-baseline.txt` listed `web 84.8`, but a clean checkout of
+`befe6c5` measures 81.9, so the coverage gate failed before any change was
+made. The baseline now records 81.9. Raising it back is a separate change that
+must add tests. No code change.
+
+### Fixed — documentation corrected against the code
+
+No behavior change; the docs now say what the code does. Found by a
+claim-by-claim audit of every README, `docs/`, skill, and package README.
+
+- **Sessions.** The middleware table said `HMAC-SHA1`; the cookie is signed with
+  HMAC-SHA256 and carries a server-checked expiry.
+- **`wasm` target.** The docs advertised `wasm-gc`, but `moon.mod` declares
+  `supported_targets = "+native+wasm"`, so a `--target wasm-gc` check is a
+  no-op. The target is `wasm`; `ws` (zlib) and the server are native-only.
+- **HTTP/2 dispatch.** `docs/PROTOCOL.md` and `http2/README.mbt.md` said streams
+  were served one at a time; each stream is dispatched to its own task and the
+  writes are serialized by a connection lock.
+- **Handler shape.** Several docs wrote `async (Request) -> Response raise`;
+  `Handler` is `async (Request) -> Response`, and a raising closure still
+  satisfies it. `Service::call_or_error` is the single conversion point.
+- **Streaming.** `docs/ARCHITECTURE.md` said the body was `Empty`/`Bytes` only;
+  `Response::stream` and `Response::upgrade` ship.
+- **`util`.** The package README listed `now_secs`/`monotonic_millis`, which do
+  not exist; the clock API is `now_millis`/`now_amz`.
+- **`docs/EXTRACTORS.md`.** A `handler2` adapter was described as "planned"; it
+  is not planned, and `Request::param_typed` is the shipped substitute.
+- **`CONVENTIONS.md`.** The limit list claimed a URL 8 KiB and a path 255-byte
+  cap that the code does not have; the head limit is the only bound on a target.
+- **`examples/hello`.** Its README claimed a 404 route; the example relies on the
+  framework's automatic 404.
+- **Test counts and example lists.** The translated READMEs still said 681
+  tests; all three now say 787. `examples/demo-notes` is in the example table.
+- **HTTP/3 verification.** The docs implied CI proves HTTP/3 with `aioquic`.
+  The CI `h3` job installs no `libquiche`, and `h3_smoke.py` exits `0` when the
+  library is unset, so a bare runner skips the path. The docs now say the check
+  runs locally and on a runner that provides `libquiche`.
+- **Point-in-time records.** `docs/AUDIT-2026-12-08.md` and
+  `docs/REVIEW-2026-12.md` had "待修 / still open" statuses that the code has
+  since fixed (C1–C3, H1–H13, 100-continue, multi-range, WebSocket close codes,
+  chunked re-scan). Their status columns are re-checked and annotated; the
+  original descriptions are kept as history.
+
 ### Added — `try_*` registration helpers and a dogfood example
 
 - `App::try_get`/`try_post`/`try_put`/`try_delete`/`try_patch` and the same five

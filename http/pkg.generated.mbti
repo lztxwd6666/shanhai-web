@@ -47,6 +47,8 @@ pub fn is_token(StringView) -> Bool
 
 pub fn is_token_char(Char) -> Bool
 
+pub fn normalize_host(StringView) -> String?
+
 pub fn parse(BytesView, StringView, limits? : MultipartLimits) -> Array[Part] raise MultipartError
 
 pub fn parse_head(BytesView, limits~ : Limits) -> Parsed raise ParseError
@@ -264,10 +266,12 @@ pub struct Request {
   body : Bytes
   path : String
   query : String?
+  host : String?
 }
 pub fn Request::body(Self) -> Bytes
 pub fn Request::header(Self, StringView) -> String?
 pub fn Request::headers(Self) -> Headers
+pub fn Request::host(Self) -> String?
 pub fn Request::new(verb~ : Method, target~ : String, version~ : Version, headers~ : Headers, body~ : Bytes) -> Self
 pub fn Request::path(Self) -> String
 pub fn Request::query_string(Self) -> String?

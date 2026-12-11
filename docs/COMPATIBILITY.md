@@ -1,6 +1,6 @@
 # Compatibility and versioning
 
-Shanhai is at 1.0. This file says what that promise covers, so users can decide
+Shanhai is at 1.1. This file says what that promise covers, so users can decide
 whether to depend on it and what a release costs them.
 
 ## Version policy
@@ -26,13 +26,14 @@ build on.
 | `router` | high | Pattern syntax follows actix-web; precedence is documented. Paths are matched on a canonical (percent-decoded once) form. |
 | `util` | medium | Small helpers; SHA-1/HMAC are protocol-driven and stable. |
 | `web` | **medium** | The framework layer is where the API will still move. |
-| `server` | medium | The driver works; timeouts and graceful shutdown will add API. |
+| `server` | medium | The driver works; timeouts and graceful drain are settled, but the API may still move. |
 | `server/tls` | **experimental** | A hand-rolled OpenSSL binding; expect the `Conn` API to change. |
 | `files`, `ws`, `sse`, `middleware`, `observe` | medium | Feature-complete for Phase 1; extension points will be added. |
 | `db` | medium | SQLite (`dlopen`), PostgreSQL (wire protocol v3), and MySQL/MariaDB (`dlopen`'d `libmariadb`); the `Value` model is stable. |
 | `db/postgres`, `db/mysql`, `redis`, `cache`, `storage`, `template`, `client`, `quic`, `http2` | medium | Shipped and tested; extension points and protocol edge cases will add API. |
+| `i18n`, `resource` | medium | Shipped and tested; extension points will add API. |
 
-## Behavior changes in 1.0.x
+## Behavior changes in 1.x
 
 These are observable and intentional; they close routing and framing defects
 that let one resource be reached by two spellings.
@@ -47,6 +48,12 @@ that let one resource be reached by two spellings.
 - **`405 Allow`** lists `HEAD` (when `GET` is present) and `OPTIONS`.
 - **An explicit `OPTIONS` route** keeps its status, headers, and body; the
   framework no longer rewrites it to `204`.
+- **Out-of-range `SHANHAI_*` values are startup errors.** `Config::from_env`
+  rejects `SHANHAI_PORT` outside `1..65535`, and `SHANHAI_MAX_CONNECTIONS` or
+  any of the three timeouts below `1`, with a `StartError` naming the variable
+  and the constraint, before any listener is bound. Previously a zero timeout
+  expired every request immediately and a non-positive connection cap aborted
+  the process.
 - **Session cookies** carry `iat`/`exp` inside an HMAC-SHA256 signature; the
   previous format is rejected, so existing sessions re-authenticate.
 - **Compression** leaves `206`, `no-transform`, and already-encoded bodies alone
@@ -58,18 +65,17 @@ that let one resource be reached by two spellings.
 |---|---|
 | `native` (linux, macos) | supported; the test suite runs here |
 | `native` (windows) | not tested; the TLS binding is unix-only (`dlopen`) |
-| `wasm` | pure packages compile (`http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `web`); `ws` and the server are native-only |
-| `js` | pure packages compile |
-| `wasm` | not tested |
+| `wasm` | the pure packages compile (`http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `i18n`, `resource`); no sockets. `ws` and the server are native-only |
+| `js` | not tested |
+| `wasm-gc` | not built: `moon.mod` declares `supported_targets = "+native+wasm"`, so a `--target wasm-gc` check is a no-op |
 
-`--target all` in CI covers `native` and `wasm` only, because the async
+CI checks `native` always, and `wasm` for the pure packages, because the async
 runtime the server needs is native.
 
 ## MoonBit toolchain
 
-Shanhai tracks the stable toolchain. The minimum is recorded in the README as it
-is verified; a toolchain upgrade that changes behavior is treated as a breaking
-change and gets a `CHANGELOG` note.
+Shanhai tracks the stable toolchain; a toolchain upgrade that changes behavior
+is treated as a breaking change and gets a `CHANGELOG` note.
 
 Two toolchain facts that have already shaped the API:
 
@@ -80,12 +86,11 @@ Two toolchain facts that have already shaped the API:
 
 Shanhai deliberately has no third-party dependencies, which removes the usual
 "which version of what" problem. The cost is that features the ecosystem
-provides elsewhere (templates, auth, a macro-driven ORM) must be built here, and
-the roadmap sequences them. The `db.Table` / `db/postgres.PgTable` typed CRUD
-layer covers the common per-table operations without being an ORM.
+provides elsewhere (templates, auth, ORM) must be built here, and the roadmap
+sequences them.
 
 If you are building a package that depends on Shanhai:
 
-- Depend on a minor range (`1.0`), not an exact version.
+- Depend on a minor range (`1`), not an exact version.
 - Treat `web` as moving; pin exactly if you need stability.
 - The `http` types are the safest public contract to build on.

@@ -25,7 +25,7 @@ upstreaming it separately.
 ```bash
 moon fmt --check
 moon check --target native --deny-warn
-moon check --target wasm-gc --deny-warn
+moon check --target wasm --deny-warn
 moon test  --target native
 moon test  --target native --release
 sh scripts/benchmark.sh     # if you touched a codec or the router

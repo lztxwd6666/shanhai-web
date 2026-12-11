@@ -155,6 +155,15 @@ pub fn guarded(app : @web.App) -> @web.App raise {
 }
 
 ///|
+/// README: virtual hosts, one listener serving several names.
+pub fn virtual_hosts(app : @web.App) -> @web.App {
+  let shop : &@web.Guard = @web.HostGuard::{ host: "shop.example", }
+  let group = app.group("", guards=[shop])
+  let group = group.try_get("/catalog", _ => @web.Response::text("catalog"))
+  group.done()
+}
+
+///|
 /// docs/PROTOCOL.md / README: routing and patterns.
 pub fn routing() -> Unit {
   let p = @router.Pattern::compile("/users/{id}/posts/{rest:*}") catch {
@@ -207,6 +216,80 @@ pub fn database_use() -> Unit raise {
   defer select.finalize()
   let row = select.first([@db.Text("ada")])
   ignore(row)
+}
+
+///|
+/// README: write-side predicates for UPDATE and DELETE.
+pub fn write_predicate() -> Unit raise {
+  let update = @db.Update::new("users")
+    .set("deleted_at", @db.Text("now"))
+    .where_pred(@db.Predicate::IsNull("deleted_at"))
+    .to_sql()
+  let delete = @db.Delete::new("sessions")
+    .where_pred(@db.Predicate::Lt("expires_at", @db.Text("2026-01-01")))
+    .to_sql()
+  ignore(update)
+  ignore(delete)
+}
+
+///|
+/// README: returning the inserted row, and an all-default insert.
+pub fn insert_returning() -> Unit raise {
+  let insert = @db.Insert::new("users")
+    .set(["name"], [@db.Text("ada")])
+    .returning_columns(["id", "created_at"])
+    .to_sql()
+  let audit = @db.Insert::new("audit")
+    .default_values()
+    .returning_columns(["id"])
+    .to_sql()
+  ignore(insert)
+  ignore(audit)
+}
+
+///|
+/// README: a guarded write that reports how many rows changed.
+pub fn guarded_write() -> Unit raise {
+  let conn = @db.Conn::memory()
+  defer conn.close()
+  conn.exec(
+    "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, version INTEGER)",
+  )
+  let users = @db.Table::new(
+    name="users",
+    id_column="id",
+    columns=["id", "name", "version"],
+    decode=fn(_row : @db.Row) -> @db.Value? { None },
+  )
+  let changed = users.update_where(
+    conn,
+    [("name", @db.Text("ada")), ("version", @db.Integer(2L))],
+    [
+      @db.Predicate::Eq("id", @db.Integer(1L)),
+      @db.Predicate::Eq("version", @db.Integer(1L)),
+    ],
+  )
+  ignore(changed)
+}
+
+///|
+/// README: a guarded PostgreSQL write that reports how many rows changed.
+pub async fn pg_guarded_write(conn : @pg.Conn) -> Unit {
+  let users = @pg.PgTable::new(
+    name="users",
+    id_column="id",
+    columns=["id", "name", "version"],
+    decode=fn(_row : @db.Row) -> @db.Value? { None },
+  )
+  let changed = users.update_where(
+    conn,
+    [("name", @db.Text("ada")), ("version", @db.Integer(2L))],
+    [
+      @db.Predicate::Eq("id", @db.Text("1")),
+      @db.Predicate::Eq("version", @db.Integer(1L)),
+    ],
+  )
+  ignore(changed)
 }
 
 ///|
@@ -274,6 +357,24 @@ pub fn sessions(app : @web.App) -> @web.App {
 }
 
 ///|
+/// README: a server-side session store with a positive lifetime.
+pub fn store_sessions(app : @web.App, cache : @cache.Lru) -> @web.App {
+  let store_config = @mw.SessionStoreConfig::default()
+    .ttl(3600L)
+    .unwrap_or(@mw.SessionStoreConfig::default())
+  app.wrap(@mw.session_store(cache, config=store_config))
+}
+
+///|
+/// README: revoking the session a request was loaded under.
+pub async fn session_logout(cache : @cache.Lru, req : @web.Request) -> Unit {
+  match req.extensions().get(@mw.SESSION_ID_KEY) {
+    Some(sid) => @mw.revoke_session(cache, sid)
+    None => ()
+  }
+}
+
+///|
 /// README: password hashing.
 pub fn passwords(password : String) -> Bool raise {
   let stored = @util.hash_password(password)
@@ -317,6 +418,70 @@ pub async fn otlp_export(registry : @observe.Registry) -> Unit {
 }
 
 ///|
+/// README: tracing middleware outside the logger.
+pub fn tracing_middleware(
+  app : @web.App,
+  buffer : @observe.SpanBuffer,
+) -> @web.App {
+  // Tracing must be outside the logger: `Trace::of_request` reads only the
+  // extensions the tracing layer writes, so a logger wrapped outside tracing
+  // sees None instead of a wrong parent span.
+  app.wrap(@observe.tracing(buffer)).wrap(@mw.logger())
+}
+
+///|
+/// README: a manual child span under the request's server span.
+pub fn manual_child_span(
+  req : @web.Request,
+  buffer : @observe.SpanBuffer,
+) -> Unit {
+  match @observe.Trace::of_request(req) {
+    Some(parent) => {
+      let child = @observe.Span::start(
+        "db.query",
+        parent~,
+        kind=@observe.SpanKind::Client,
+      )
+      match child {
+        Some(child) => {
+          let child = child
+            .attribute(
+              "db.system",
+              @observe.AttributeValue::StringValue("postgres"),
+            )
+            .finish()
+          buffer.push(child)
+        }
+        None => ()
+      }
+    }
+    None => ()
+  }
+}
+
+///|
+/// README: propagate the current trace to an outbound request.
+pub fn outbound_traceparent(req : @web.Request) -> String? {
+  match @observe.Trace::of_request(req) {
+    Some(trace) => Some(trace.to_header())
+    None => None
+  }
+}
+
+///|
+/// README: OTLP traces export.
+pub async fn otlp_traces_export(buffer : @observe.SpanBuffer) -> Unit {
+  @observe.export_spans(
+    buffer.drain(),
+    config=@observe.ExporterConfig::new(
+      endpoint="http://127.0.0.1:4318/v1/traces",
+    ),
+  ) catch {
+    _ => ()
+  }
+}
+
+///|
 /// README: HTTP client.
 pub async fn client_use() -> Unit {
   let client = @client.Client::new()
@@ -328,4 +493,136 @@ pub async fn client_use() -> Unit {
   }
   println(response.status)
   println(response.text())
+}
+
+///|
+/// README: drive a real HTTP/1.1 connection over a scripted transport.
+pub async fn scripted_transport() -> Unit {
+  let app = @web.App::new()
+  let app = app.get("/", _req => @web.Response::text("hi")) catch {
+    _ => return
+  }
+  let scripted = @server.ScriptedTransport::new(
+    b"GET / HTTP/1.1\r\nHost: a\r\n\r\n",
+  )
+  let transport : &@server.Transport = scripted
+  let conn = @server.Connection::new(transport)
+  @server.serve_connection(app, conn, @server.Config::new()) catch {
+    _ => ()
+  }
+  let written = scripted.written()
+  println(written.length())
+  println(scripted.is_closed())
+}
+
+///|
+/// README: language negotiation and a message catalog.
+pub fn i18n_usage() -> @web.App raise {
+  let catalog = @i18n.Catalog::new(default="en", locales=[
+    ("en", [("hello", "Hello")]),
+    ("zh", [("hello", "你好")]),
+  ])
+  let app = @web.App::new()
+  let app = app.get("/hello", req => {
+    let locale = catalog.locale_of(req)
+    @web.Response::text(catalog.message(locale, "hello").unwrap_or("Hello"))
+  })
+  app.wrap(@i18n.layer(catalog))
+}
+
+///|
+/// docs/EXTRACTORS.md: aggregate every rejection into one 422 envelope.
+pub fn validated_signup(body : Map[String, @json.Json]) -> @web.Response {
+  let rules : Array[(Map[String, @json.Json]) -> @validation.Violation?] = [
+    fn(body) {
+      if body.get("age") is None {
+        Some(@validation.Violation::{
+          path: ["age"],
+          code: "missing",
+          args: Map([]),
+        })
+      } else {
+        None
+      }
+    },
+    fn(body) {
+      match body.get("name") {
+        Some(@json.Json::String(name)) if name.length() > 10 =>
+          Some(@validation.Violation::{
+            path: ["name"],
+            code: "length",
+            args: Map([("max", @json.Json::number(10.0))]),
+          })
+        _ => None
+      }
+    },
+  ]
+  let errors = rules.filter_map(fn(rule) { rule(body) })
+  @web.Response::json(@validation.errors_to_json(errors)).status(422)
+}
+
+///|
+/// docs/EXTRACTORS.md: one optional translator closure, locale captured by
+/// the application; returning `None` leaves the envelope neutral.
+pub fn localized_signup(
+  body : Map[String, @json.Json],
+  locale : String,
+) -> @web.Response {
+  let errors = match body.get("name") {
+    Some(@json.Json::String(name)) if name.length() > 10 =>
+      [
+        @validation.Violation::{
+          path: ["name"],
+          code: "length",
+          args: Map([("max", @json.Json::number(10.0))]),
+        },
+      ]
+    _ => []
+  }
+  let translate = fn(error : @validation.Violation) -> String? {
+    match locale {
+      "zh" =>
+        if error.code == "length" {
+          Some("长度超出上限")
+        } else {
+          None
+        }
+      "ja" =>
+        if error.code == "length" {
+          Some("長さが上限を超えています")
+        } else {
+          None
+        }
+      _ => None
+    }
+  }
+  @web.Response::json(@validation.errors_to_json(errors, message=translate)).status(
+    422,
+  )
+}
+
+///|
+/// README: read an embedded resource by name and report the pack identity.
+///
+/// `items()` enumerates the build manifest, `get` is an O(log n) lookup that
+/// tolerates one leading slash, and `digest` is the whole-pack identity a
+/// cache key or a release version can use.
+pub fn resource_pack_shared_lookup(
+  pack : @resource.Pack,
+) -> (Bytes?, String, Int32) {
+  let bytes = match pack.get("/index.html") {
+    Some(entry) => Some(entry.content)
+    None => None
+  }
+  (bytes, pack.digest(), pack.items().length())
+}
+
+///|
+/// README: mount an embedded pack under `/assets`.
+pub fn embedded_assets(app : @web.App, pack : @resource.Pack) -> @web.App {
+  app.try_route(
+    @http.Method::Get,
+    "/assets/{path:*}",
+    @resource.pack_handler(pack, prefix="/assets"),
+  )
 }

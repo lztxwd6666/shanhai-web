@@ -13,16 +13,29 @@ Repository layout:
 
 ```
 http/          wire types + pure codecs (method, status, headers, URI, body, date)
+http2/         HTTP/2 wire protocol: HPACK, framing, flow control
 router/        pattern compiler and precedence table
-util/          clock, random tokens, SHA-1, HMAC, extensions
+util/          clock, random tokens, SHA-1/256, HMAC, PBKDF2/scrypt, deflate
 web/           App, Route, Service, Layer, extractors, guards, HttpError
-server/        async TCP accept loop + HTTP driver
+server/        async TCP/TLS accept loop + HTTP/1.x, 2, 3 drivers
 server/tls/    server-side TLS (own OpenSSL binding, memory BIOs)
 files/         static files: ranges, ETags, conditionals, listings
-ws/            WebSocket frames, handshake, message assembly
+resource/      embedded asset packs: entry table, build digest, files-style handler
+ws/            WebSocket frames, handshake, message assembly, permessage-deflate
 sse/           Server-Sent Events
-middleware/    logger, CORS, compression, sessions
-observe/       metrics registry + Prometheus text
+middleware/    logger, CORS, compression, sessions, session store, security headers, CSRF, bearer
+observe/       metrics registry + Prometheus text, OTLP export, W3C/OTLP tracing with a bounded span buffer
+i18n/          Accept-Language negotiation, message catalog, locale layer
+validation/    value rules, Violation, versioned 422 envelope
+db/            SQLite driver, portable Value, pool, query builder, migrations
+db/postgres/   PostgreSQL protocol v3 (async)
+db/mysql/      MySQL/MariaDB over libmariadb
+redis/ cache/  RESP client and a cache trait (LRU + Redis)
+storage/       local and S3-compatible object storage
+template/      HTML rendering that escapes by default
+client/        HTTP client with pooling, redirects, cookies
+quic/          HTTP/3 over QUIC (libquiche binding)
+integrations/  error mappers for layers that must not import each other
 ```
 
 ## Quick start
@@ -52,7 +65,8 @@ pkgtype(kind: "executable")
 
 ## Core model
 
-- One handler shape everywhere: `async (Request) -> Response raise`.
+- One handler shape everywhere: `async (Request) -> Response`. A raised
+  `HttpError` is mapped to the matching status by `Service::call_or_error`.
 - There is no `Handler<Args>` type class: MoonBit has no associated types, no
   generic traits, and no impls for function types. Extract with methods on
   `Request` instead (see `docs/EXTRACTORS.md` in the repo).
@@ -83,7 +97,9 @@ let app = app
   .wrap(@observe.metrics(registry))
 ```
 
-First `wrap` call is the outermost layer, as in actix-web.
+First `wrap` call is the outermost layer. Note this is the **opposite** of
+actix-web, where the last `wrap` is outermost; a stack copied from actix runs in
+reverse, which silently inverts a security stack.
 
 ## TLS
 

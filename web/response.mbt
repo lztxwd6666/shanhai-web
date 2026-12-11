@@ -7,6 +7,16 @@ pub struct Response {
   /// transport-independent `http.Response` so the wire type stays free of
   /// function values and the driver has nothing to look up.
   stream : (async (&BodySink) -> Unit)?
+  /// The length of a streamed body, when the producer knows it.
+  ///
+  /// `None` means "unknown": the driver then frames the body with a chunked
+  /// coding (or closes the connection). `Some(n)` lets the driver declare
+  /// `Content-Length: n` without reading the body first, which is what a
+  /// file server needs to answer a HEAD without buffering the file.
+  ///
+  /// This is deliberately not `Response::content_length`: that accessor
+  /// describes the in-memory body, and a stream has none.
+  stream_length : Int64?
   /// A connection takeover after the head is written: the handler that answers
   /// `101 Switching Protocols` (WebSocket) or `200` + `CONNECT` receives the
   /// raw byte stream and owns it until it returns.
@@ -18,7 +28,7 @@ pub struct Response {
 
 ///|
 pub fn Response::wrap(inner : @http.Response) -> Response {
-  { inner, cookies: [], stream: None, upgrade: None, }
+  { inner, cookies: [], stream: None, stream_length: None, upgrade: None, }
 }
 
 ///|
@@ -185,16 +195,38 @@ pub fn Response::permanent_redirect(location : String) -> Response {
 ///|
 /// A response whose body is produced after the head is written.
 ///
-/// The producer receives the server's sink and writes chunks to it; the server
-/// uses chunked transfer coding because the length is unknown. This is what
-/// makes Server-Sent Events and chunked downloads real rather than buffered.
-pub fn Response::stream(producer : async (&BodySink) -> Unit) -> Response {
+/// The producer receives the server's sink and writes chunks to it. Without
+/// `length` the server does not know how much the producer will write, so it
+/// uses a chunked transfer coding (and closes the connection on HTTP/1.0).
+/// This is what makes Server-Sent Events and chunked downloads real rather
+/// than buffered.
+///
+/// `length` declares the exact number of bytes the producer will write. The
+/// server then frames the body with `Content-Length` instead of a chunked
+/// coding, which is what a `HEAD` request needs: it can report the length of
+/// the body a `GET` would return without running the producer at all.
+pub fn Response::stream(
+  producer : async (&BodySink) -> Unit,
+  length? : Int64,
+) -> Response {
   {
     inner: @http.Response::builder(200),
     cookies: [],
     stream: Some(producer),
+    stream_length: length,
     upgrade: None,
   }
+}
+
+///|
+/// The declared length of a streamed body, in bytes.
+///
+/// `None` for a response that is not streaming and for a stream whose length
+/// is unknown. The drivers read this to decide between a length-framed and a
+/// chunked-framed body; `Response::content_length` cannot answer that,
+/// because a stream has no in-memory body.
+pub fn Response::stream_length(self : Response) -> Int64? {
+  self.stream_length
 }
 
 ///|

@@ -22,7 +22,9 @@ pub async fn run(@web.App, config~ : Config) -> Unit
 
 pub async fn run_h3(@web.App, String, String, config~ : Config) -> Unit
 
-pub async fn run_tls(@web.App, String, String, config~ : Config, sni? : @tls.SniCert, mtls_ca? : String) -> Unit
+pub async fn run_tls(@web.App, String, String, config~ : Config) -> Unit
+
+pub async fn run_tls_with_context(@web.App, @tls.Context, config~ : Config) -> Unit
 
 pub async fn run_with(@web.App, config~ : Config) -> Unit raise StartError
 
@@ -71,6 +73,7 @@ pub struct Config {
   idle_timeout_ms : Int32
   reuse_port : Bool
   http2 : Bool
+  shutdown_timeout_ms : Int32
 }
 pub fn Config::body_timeout_ms(Self, Int32) -> Self
 pub fn Config::from_env(base~ : Self) -> Self raise StartError
@@ -81,6 +84,7 @@ pub fn Config::limits(Self, @http.Limits) -> Self
 pub fn Config::max_connections(Self, Int32) -> Self
 pub fn Config::new(host? : String, port? : Int32) -> Self
 pub fn Config::reuse_port(Self, Bool) -> Self
+pub fn Config::shutdown_timeout_ms(Self, Int32) -> Self
 
 pub struct Conn {
   transport : &Transport
@@ -127,6 +131,14 @@ pub struct RawSink {
 }
 pub fn RawSink::new(&Transport) -> Self
 pub impl @web.BodySink for RawSink
+
+pub struct ScriptedTransport {
+  // private fields
+}
+pub fn ScriptedTransport::is_closed(Self) -> Bool
+pub fn ScriptedTransport::new(Bytes) -> Self
+pub fn ScriptedTransport::written(Self) -> Bytes
+pub impl Transport for ScriptedTransport
 
 pub struct TcpTransport {
   tcp : @socket.Tcp

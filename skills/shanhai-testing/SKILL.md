@@ -28,7 +28,7 @@ moon coverage analyze -p shanhai/shanhai/<package> -- -f caret
 ```moonbit
 test "chunked decode incomplete" {
   match @http.decode_chunked(b"5\r\nhel", max_body=1024) {
-    @http.Chunked::Incomplete => ()
+    @http.Chunked::Incomplete(_, _) => ()
     @http.Chunked::Done(_, _) => fail("expected incomplete")
   }
 }
@@ -44,18 +44,26 @@ test "chunked decode incomplete" {
 
 ### Server (`server`)
 
-Use a scripted transport instead of a socket (see `server/driver_test.mbt`):
+Use `@server.ScriptedTransport` instead of a socket. It is defined in
+`server/scripted_transport.mbt`; pass it a fixed request byte sequence, wrap it
+in `@server.Connection`, and drive the real `@server.serve_connection`:
 
 ```moonbit
-struct ScriptedTransport { /* input, pos, output, closed */ }
-pub impl Transport for ScriptedTransport with fn read_some(self, max_len~) { ... }
-pub impl Transport for ScriptedTransport with fn write_all(self, data) { ... }
-pub impl Transport for ScriptedTransport with fn close(self) { ... }
+let scripted = @server.ScriptedTransport::new(b"GET / HTTP/1.1\r\nHost: a\r\n\r\n")
+let transport : &@server.Transport = scripted
+let conn = @server.Connection::new(transport)
+@server.serve_connection(app, conn, @server.Config::new()) catch {
+  _ => ()
+}
+let response_bytes = scripted.written() // everything written so far
+let closed = scripted.is_closed()       // close propagated to the transport
 ```
 
-Drive the real `serve_connection` and assert on the bytes written. This covers
-keep-alive, pipelining, chunked bodies, and error responses without network
-flakiness.
+Assert on `written()`. This covers keep-alive, pipelining, chunked bodies, the
+header and body limits, and error responses without network flakiness. Because
+`read_some` never blocks, it does not cover head, idle, or body timeouts,
+`max_connections`, `reuse_port`, or `http2`; those need a blocking `Transport`
+or a real socket. It is not a `serve_h2` seam.
 
 ### TLS (`server/tls_tests`)
 

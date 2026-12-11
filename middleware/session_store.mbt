@@ -28,12 +28,45 @@ pub fn SessionStoreConfig::default() -> SessionStoreConfig {
 }
 
 ///|
+/// Set the server-side lifetime in seconds.
+///
+/// Only a positive lifetime is accepted; `None` comes back for zero or a
+/// negative value. The cache contract reads `ttl_s <= 0` as "never expires"
+/// while a browser reads `Max-Age <= 0` as "delete now", so a non-positive
+/// lifetime would leave a record nothing can reclaim. A public configuration
+/// therefore always has a positive lifetime.
+pub fn SessionStoreConfig::ttl(
+  self : SessionStoreConfig,
+  seconds : Int64,
+) -> SessionStoreConfig? {
+  if seconds > 0L {
+    Some({ ..self, ttl_s: seconds, })
+  } else {
+    None
+  }
+}
+
+///|
 /// The cache key for a session id.
 ///
 /// Namespacing keeps a client-chosen id from colliding with an application
 /// cache entry in a store both share.
 fn store_key(sid : StringView) -> String {
   "shanhai:sid:" + sid.to_owned()
+}
+
+///|
+/// The cookie's `Max-Age` for a configured lifetime.
+///
+/// The value is the server-side lifetime, and it is only sent when it is
+/// positive: `Max-Age=0` tells the browser to delete the cookie now, which
+/// would end a session the server still holds.
+fn cookie_max_age(ttl_s : Int64) -> Int64? {
+  if ttl_s > 0L {
+    Some(ttl_s)
+  } else {
+    None
+  }
 }
 
 ///|
@@ -63,6 +96,9 @@ pub fn[C : @cache.Cache] session_store(
       let loaded = cache.get(store_key(sid)) catch { _ => None }
       if loaded is Some(bytes) {
         req.extensions().set(SESSION_KEY, @utf8.decode_lossy(bytes))
+        // The id names the session this request was loaded under. A handler
+        // that writes a new session rotates it, so the exposed id goes stale.
+        req.extensions().set(SESSION_ID_KEY, sid)
       }
     }
     let response = next.call_or_error(req)
@@ -97,7 +133,7 @@ pub fn[C : @cache.Cache] session_store(
         path: Some("/"),
         domain: None,
         expires: None,
-        max_age: Some(config.ttl_s),
+        max_age: cookie_max_age(config.ttl_s),
         secure: config.secure,
         http_only: true,
         same_site: Some("Lax"),
@@ -120,6 +156,26 @@ fn valid_session_id(id : StringView) -> Bool {
     }
   }
   true
+}
+
+///|
+/// Delete a server-side session, so its id stops resolving.
+///
+/// The id must have the shape this middleware mints; anything else is
+/// ignored, so a client-chosen id can never reach an unrelated cache entry.
+/// The delete is best effort and inherits the cache's own guarantees: an
+/// in-process LRU revokes only within its process, so a multi-process
+/// deployment needs a shared backend (Redis) for a revoke to be seen
+/// everywhere.
+pub async fn[C : @cache.Cache] revoke_session(
+  cache : C,
+  sid : StringView,
+) -> Unit {
+  if valid_session_id(sid) {
+    cache.delete(store_key(sid)) catch {
+      _ => ()
+    }
+  }
 }
 
 ///|

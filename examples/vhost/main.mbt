@@ -1,0 +1,137 @@
+///|
+/// A TLS server that serves two names on one port.
+///
+/// The default certificate answers every name. `alt.localhost` gets a
+/// certificate of its own through the TLS server-name extension (SNI), and a
+/// route group behind a `HostGuard` answers only the requests that name it.
+///
+/// | Variable | Meaning |
+/// |---|---|
+/// | `VHOST_MODE` | `context` (the SNI table) or `default` (one certificate) |
+/// | `VHOST_PORT` | bind port |
+/// | `VHOST_HOST` | bind address |
+/// | `VHOST_CERT` / `VHOST_KEY` | the default certificate |
+/// | `VHOST_ALT_CERT` / `VHOST_ALT_KEY` | the certificate of the second host |
+/// | `VHOST_ALT_HOST` | the name of the second host |
+async fn main {
+  let app = @web.App::new()
+  let app = app.get("/", req => {
+    @web.Response::text("host=" + req.host().unwrap_or("none"))
+  }) catch {
+    err => {
+      eprintln("route registration failed: \{err}")
+      return
+    }
+  }
+  // The second host is a route group behind a host guard: the route answers
+  // only the requests that name it, and every other name gets a 404.
+  let alt : &@web.Guard = @web.HostGuard::{ host: alt_host(), }
+  let group = app.group("/alt", guards=[alt])
+  let group = group.try_get("/", _ => @web.Response::text("alt host"))
+  let app = group.done()
+  // A slow route, so a client can see the server write in two parts.
+  let app = app.get(
+    "/slow",
+    _ => {
+      @web.Response::stream(async fn(sink) {
+        @web.BodySink::write(sink, b"started")
+        @async.sleep(500)
+        @web.BodySink::write(sink, b"finished")
+        @web.BodySink::end(sink)
+      })
+    },
+    streaming=true,
+  ) catch {
+    err => {
+      eprintln("route registration failed: \{err}")
+      return
+    }
+  }
+  let port = env_port()
+  let config = @server.Config::new(host=env_host(), port~)
+  let cert = env_or("VHOST_CERT", "server/tls/test_fixtures/cert.pem")
+  let key = env_or("VHOST_KEY", "server/tls/test_fixtures/key.pem")
+  if env_or("VHOST_MODE", "default") == "context" {
+    serve_with_context(app, config, cert, key)
+  } else {
+    @server.run_tls(app, cert, key, config~) catch {
+      err => eprintln("server error: \{err}")
+    }
+  }
+}
+
+///|
+/// Serve with a context that carries a second certificate.
+async fn serve_with_context(
+  app : @web.App,
+  config : @server.Config,
+  cert : String,
+  key : String,
+) -> Unit {
+  let ctx = @tls.Context::new(cert, key) catch {
+    @tls.TlsError::BadCredentials(msg) => {
+      eprintln("bad TLS credentials: \{msg}")
+      return
+    }
+    @tls.TlsError::OpenSslUnavailable => {
+      eprintln("OpenSSL is not available on this host")
+      return
+    }
+    _ => {
+      eprintln("cannot initialise TLS")
+      return
+    }
+  }
+  ctx.add_host(
+    alt_host(),
+    env_or("VHOST_ALT_CERT", "server/tls/test_fixtures/alt_cert.pem"),
+    env_or("VHOST_ALT_KEY", "server/tls/test_fixtures/alt_key.pem"),
+  ) catch {
+    @tls.TlsError::BadHost(msg) => {
+      eprintln("cannot register the second host: \{msg}")
+      return
+    }
+    @tls.TlsError::BadCredentials(msg) => {
+      eprintln("bad TLS credentials: \{msg}")
+      return
+    }
+    _ => {
+      eprintln("cannot register the second host")
+      return
+    }
+  }
+  // HTTP/2 over TLS is the caller's choice: the context is built here, so the
+  // ALPN offer is set here too.
+  ctx.enable_h2() catch {
+    _ => ()
+  }
+  @server.run_tls_with_context(app, ctx, config~) catch {
+    err => eprintln("server error: \{err}")
+  }
+}
+
+///|
+fn alt_host() -> String {
+  env_or("VHOST_ALT_HOST", "alt.localhost")
+}
+
+///|
+fn env_or(name : String, fallback : String) -> String {
+  match @env.get_env_var(name) {
+    Some(value) if value.length() > 0 => value
+    _ => fallback
+  }
+}
+
+///|
+fn env_host() -> String {
+  env_or("VHOST_HOST", "127.0.0.1")
+}
+
+///|
+fn env_port() -> Int32 {
+  match @env.get_env_var("VHOST_PORT") {
+    Some(value) => @string.parse_int(value) catch { _ => 8443 }
+    None => 8443
+  }
+}

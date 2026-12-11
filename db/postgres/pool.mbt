@@ -110,23 +110,15 @@ pub fn Pool::release(self : Pool, conn : Conn) -> Unit {
 
 ///|
 /// Run `body` with a connection, returning it afterwards and yielding its value.
+///
+/// A body that raises releases the connection on the way out; the connection is
+/// not closed, because `release` decides that from its own state.
 pub async fn[T] Pool::run(self : Pool, body : async (Conn) -> T) -> T {
-  let conn = self.acquire() catch {
-    PoolError::Open(e) => raise PoolError::Open(e)
-    PoolError::Exhausted => raise PoolError::Exhausted
-    PoolError::Closed => raise PoolError::Closed
-  }
-  let outcome : Result[T, Error] = Ok(body(conn)) catch { e => Err(e) }
-  match outcome {
-    Ok(value) => {
-      self.release(conn)
-      value
-    }
-    Err(e) => {
-      self.release(conn)
-      raise e
-    }
-  }
+  let conn = self.acquire()
+  errdefer self.release(conn)
+  let value = body(conn)
+  self.release(conn)
+  value
 }
 
 ///|

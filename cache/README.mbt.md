@@ -19,17 +19,19 @@ let html = get_or_load(cache, "page:home", ttl_s=30L, async fn() {
 | `Lru` | one process, bounded memory, no network hop |
 | `RedisCache` | several processes or hosts sharing state |
 
-`RedisCache` prefixes every key with `<prefix>:v1:`. Bumping the version in
-`RedisCache::new(prefix=...)` invalidates a deployment's entries without a
-`FLUSHDB`, which matters when the Redis is shared.
+`RedisCache` prefixes every key with `<prefix>:v1:`. The version is compiled
+in, so a deployment can only change it by editing the package; the prefix is
+the per-deployment knob. When that version is bumped, every entry becomes
+unreachable without a `FLUSHDB`, which matters when the Redis is shared.
 
 ## Semantics
 
 - `get` returns `None` on a miss; `set` takes a TTL in seconds (`0` = no expiry).
 - `get_or_load` runs the loader only on a miss. Stampede protection across
   processes is a lock, not a cache concern; `@redis.set_nx_px` is the primitive.
-- `Lru` is bounded by entry count and evicts least-recently-used. Its TTL is a
-  logical tick, so use Redis when wall-clock expiry matters.
+- `Lru` is bounded by entry count and evicts least-recently-used. Its TTL is
+  wall-clock seconds, the same unit the `Cache` contract and the Redis backend
+  use, so a `3600` second entry really expires after an hour of wall time.
 
 ## Wiring it into a handler
 

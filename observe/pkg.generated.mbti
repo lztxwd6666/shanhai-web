@@ -9,13 +9,19 @@ import {
 // Values
 pub fn encode_otlp(Registry, service_name~ : String, now_unix_nano~ : Int64, start_unix_nano? : Int64) -> String
 
+pub fn encode_otlp_traces(Array[Span], service_name~ : String) -> String
+
 pub async fn export_metrics(Registry, config~ : ExporterConfig) -> Unit raise ExportError
+
+pub async fn export_spans(Array[Span], config~ : ExporterConfig) -> Unit raise ExportError
 
 pub let latency_buckets : Array[Int64]
 
 pub fn metrics(Registry) -> @web.Layer
 
 pub fn now_unix_nano() -> Int64
+
+pub fn tracing(SpanBuffer, sample_ratio? : Double) -> @web.Layer
 
 // Errors
 #derive(@debug.Debug)
@@ -25,6 +31,11 @@ pub(all) suberror ExportError {
 }
 
 // Types and methods
+pub(all) enum AttributeValue {
+  StringValue(String)
+  IntValue(Int64)
+}
+
 pub struct Counter {
   name : String
   labels : String
@@ -35,6 +46,7 @@ pub(all) struct ExporterConfig {
   endpoint : String
   service_name : String
   headers : Array[(String, String)]
+  max_points : Int32
 }
 pub fn ExporterConfig::new(endpoint~ : String, service_name? : String) -> Self
 
@@ -68,6 +80,55 @@ pub fn Registry::new() -> Self
 pub fn Registry::observe(Self, String, Int64, labels? : String, bounds? : Array[Int64]) -> Unit
 pub fn Registry::render_prometheus(Self) -> String
 pub fn Registry::set(Self, String, Int64, labels? : String) -> Unit
+
+pub(all) struct Span {
+  trace_id : String
+  span_id : String
+  parent_span_id : String
+  name : String
+  kind : SpanKind
+  sampled : Bool
+  start_unix_nano : Int64
+  end_unix_nano : Int64
+  attributes : Array[(String, AttributeValue)]
+  status : SpanStatus
+}
+pub fn Span::attribute(Self, String, AttributeValue) -> Self
+pub fn Span::finish(Self, status? : SpanStatus) -> Self
+pub fn Span::start(String, parent? : Trace, sample_ratio? : Double, kind? : SpanKind) -> Self?
+
+pub struct SpanBuffer {
+  mut spans : Array[Span]
+  capacity : Int32
+  mut dropped : UInt64
+}
+pub fn SpanBuffer::drain(Self) -> Array[Span]
+pub fn SpanBuffer::dropped(Self) -> UInt64
+pub fn SpanBuffer::new(capacity? : Int32) -> Self
+pub fn SpanBuffer::push(Self, Span) -> Unit
+
+pub(all) enum SpanKind {
+  Unspecified
+  Internal
+  Server
+  Client
+  Producer
+  Consumer
+}
+
+pub(all) enum SpanStatus {
+  Unset
+  Failure
+}
+
+pub(all) struct Trace {
+  trace_id : String
+  span_id : String
+  sampled : Bool
+}
+pub fn Trace::of_request(@web.Request) -> Self?
+pub fn Trace::parse(String) -> Self?
+pub fn Trace::to_header(Self) -> String
 
 // Type aliases
 

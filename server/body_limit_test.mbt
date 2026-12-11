@@ -26,7 +26,7 @@ async test "an h1 body over the route cap is 413" {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  let out = @utf8.decode_lossy(scripted.output.to_bytes())
+  let out = @utf8.decode_lossy(scripted.written())
   assert_true(out.contains("413"), msg=out)
   assert_false(
     out.contains("\r\n\r\nok"),

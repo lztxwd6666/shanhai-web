@@ -60,18 +60,7 @@ pub fn escape(context : Context, s : StringView) -> String {
 ///
 /// This is the rule for `Context::Html`; `Piece::Value` uses it.
 pub fn escape_html(s : StringView) -> String {
-  let out = @buffer.Buffer()
-  for c in s {
-    match c {
-      '<' => out.write_string_utf8("&lt;")
-      '>' => out.write_string_utf8("&gt;")
-      '&' => out.write_string_utf8("&amp;")
-      '"' => out.write_string_utf8("&quot;")
-      '\'' => out.write_string_utf8("&#39;")
-      _ => out.write_char_utf8(c)
-    }
-  }
-  @utf8.decode_lossy(out.to_bytes())
+  @util.escape_html(s)
 }
 
 ///|

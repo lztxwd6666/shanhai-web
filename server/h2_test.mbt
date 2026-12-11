@@ -73,6 +73,36 @@ fn h2_preface_and_headers() -> Bytes {
 }
 
 ///|
+/// A request frame that names the target twice: once with `:authority` and
+/// once with a conflicting `host` field.
+fn h2_preface_and_conflicting_host() -> Bytes {
+  let out = @buffer.Buffer()
+  out.write_bytesview(@http2.client_preface())
+  @http2.encode_frame(
+    out,
+    @http2.FrameType::Settings,
+    0,
+    0,
+    @http2.encode_settings([]),
+  )
+  let block = @http2.encode_fields([
+    @http2.Field::{ name: ":method", value: "GET", },
+    @http2.Field::{ name: ":scheme", value: "http", },
+    @http2.Field::{ name: ":path", value: "/", },
+    @http2.Field::{ name: ":authority", value: "victim.example", },
+    @http2.Field::{ name: "host", value: "attacker.example", },
+  ])
+  @http2.encode_frame(
+    out,
+    @http2.FrameType::Headers,
+    @http2.flag_end_headers() | @http2.flag_end_stream(),
+    1,
+    block,
+  )
+  out.to_bytes()
+}
+
+///|
 /// Count DATA payload bytes in a frame stream.
 fn data_bytes_of(frames : Bytes) -> Int32 {
   let mut pos = 0
@@ -92,6 +122,28 @@ fn data_bytes_of(frames : Bytes) -> Int32 {
     }
   }
   total
+}
+
+///|
+/// The DATA payload of a frame stream, as text.
+fn data_body_of(frames : Bytes) -> String {
+  let out = @buffer.Buffer()
+  let mut pos = 0
+  while pos < frames.length() {
+    let parsed = @http2.parse_frame(frames[pos:], max_frame_size=1_000_000) catch {
+      _ => break
+    }
+    match parsed {
+      @http2.Parsed::Incomplete => break
+      @http2.Parsed::Frame(frame, used) => {
+        if frame.header.kind is @http2.FrameType::Data {
+          out.write_bytesview(frame.payload)
+        }
+        pos = pos + used
+      }
+    }
+  }
+  @utf8.decode_lossy(out.to_bytes())
 }
 
 ///|
@@ -134,4 +186,18 @@ async test "a small response is written in full" {
   }
   let out = drive_h2(app, H2Script::new(h2_preface_and_headers()))
   assert_eq(data_bytes_of(out), 5)
+}
+
+///|
+/// The `:authority` names the target, so it wins over a conflicting `Host`
+/// field (RFC 9113 §8.3.1).
+async test ":authority wins over a conflicting Host field" {
+  let app = @web.App::new()
+  let app = app.get("/", req => {
+    @web.Response::text(req.header("host").unwrap_or("none"))
+  }) catch {
+    _ => fail("route")
+  }
+  let out = drive_h2(app, H2Script::new(h2_preface_and_conflicting_host()))
+  assert_eq(data_body_of(out), "victim.example")
 }

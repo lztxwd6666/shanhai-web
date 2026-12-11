@@ -182,7 +182,7 @@ pub fn parse_row_description(payload : BytesView) -> Array[Field] raise PgError 
     guard pos + 18 <= payload.length() else {
       raise Protocol("RowDescription field truncated")
     }
-    let type_oid = read_i32_be(payload, pos + 6)
+    let type_oid = read_i32(payload, pos + 6)
     let format = (payload[pos + 16].to_int() << 8) | payload[pos + 17].to_int()
     pos = pos + 18
     out.push({ name, type_oid, format, })
@@ -191,25 +191,9 @@ pub fn parse_row_description(payload : BytesView) -> Array[Field] raise PgError 
 }
 
 ///|
-fn write_i32(out : @buffer.Buffer, value : Int32) -> Unit {
-  out.write_byte(((value >> 24) & 0xFF).to_byte())
-  out.write_byte(((value >> 16) & 0xFF).to_byte())
-  out.write_byte(((value >> 8) & 0xFF).to_byte())
-  out.write_byte((value & 0xFF).to_byte())
-}
-
-///|
 fn write_value(out : @buffer.Buffer, bytes : Bytes) -> Unit {
   write_i32(out, bytes.length())
   out.write_bytesview(bytes)
-}
-
-///|
-fn read_i32_be(data : BytesView, off : Int32) -> Int32 {
-  (data[off].to_int() << 24) |
-  (data[off + 1].to_int() << 16) |
-  (data[off + 2].to_int() << 8) |
-  data[off + 3].to_int()
 }
 
 ///|

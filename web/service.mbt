@@ -65,6 +65,14 @@ pub fn Service::name(self : Service) -> String {
 }
 
 ///|
+/// The request-extension key where web records the log-only detail of a 5xx.
+///
+/// The detail never reaches the client: it lives in the request extensions,
+/// which only in-process middleware can read. `@shanhai/middleware`'s logger
+/// is the reader that turns it into a log line.
+pub const ERROR_DETAIL_KEY : String = "error-detail"
+
+///|
 /// Convert a raised error into a response. This is the single place handler
 /// errors become responses; middleware and the server both use it.
 ///
@@ -75,77 +83,54 @@ pub fn Service::name(self : Service) -> String {
 /// comment promised "details are logged, never sent" while nothing logged.
 pub async fn Service::call_or_error(self : Service, req : Request) -> Response {
   self.call(req) catch {
-    err => error_response(err, self.name, req)
-  }
-}
-
-///|
-/// The shared error-to-response conversion for a handler failure.
-fn error_response(err : Error, service : String, req : Request) -> Response {
-  // A registered mapper gets first refusal; this is how a driver or a
-  // middleware package puts its own error type on the HTTP status scale
-  // without `web` importing it.
-  match map_error(err) {
-    Some(mapped) => {
-      log_if_internal(mapped, service, req)
+    err => {
+      let mapped = match map_error(err) {
+        Some(mapped) => mapped
+        None =>
+          match err {
+            HttpError::_ as e => e
+            // A body codec error reaches the boundary when a handler or
+            // extractor reads a streamed payload (`Payload::read_all`). It is
+            // a client error — an over-cap or malformed body — not a 500.
+            @http.BodyError::TooLarge(limit~, got~) =>
+              HttpError::PayloadTooLarge(limit~, got~)
+            @http.BodyError::BadLength(_) | @http.BodyError::BadChunkSize(_) =>
+              HttpError::BadRequest("malformed request body framing")
+            @http.BodyError::ConflictingFraming(_) =>
+              HttpError::BadRequest("conflicting request body framing")
+            _ => HttpError::Internal(err.to_string())
+          }
+      }
+      // The log-only detail of a server-side failure. It is recorded before
+      // the response is built and never becomes part of it: `Internal` drops
+      // its detail on the way to the wire, and the extension bag is invisible
+      // to the client. The logger middleware reads it back for 5xx.
+      match log_detail(mapped) {
+        Some(detail) => req.extensions().set(ERROR_DETAIL_KEY, detail)
+        None => ()
+      }
       Response::from_error(mapped)
     }
-    None =>
-      match err {
-        HttpError::_ as e => {
-          log_if_internal(e, service, req)
-          Response::from_error(e)
-        }
-        // A body codec error reaches the boundary when a handler or
-        // extractor reads a streamed payload (`Payload::read_all`). It is
-        // a client error — an over-cap or malformed body — not a 500.
-        @http.BodyError::TooLarge(limit~, got~) =>
-          Response::from_error(HttpError::PayloadTooLarge(limit~, got~))
-        @http.BodyError::BadLength(_) | @http.BodyError::BadChunkSize(_) =>
-          Response::from_error(
-            HttpError::BadRequest("malformed request body framing"),
-          )
-        @http.BodyError::ConflictingFraming(_) =>
-          Response::from_error(
-            HttpError::BadRequest("conflicting request body framing"),
-          )
-        _ => {
-          let internal = HttpError::Internal(err.to_string())
-          log_if_internal(internal, service, req)
-          Response::from_error(internal)
-        }
-      }
   }
 }
 
 ///|
-/// Log the detail of a 500, and nothing else. A 4xx is the client's mistake and
-/// is already visible in the access log; the 5xx is the one an operator has to
-/// reconstruct from a log line.
-fn log_if_internal(error : HttpError, service : String, req : Request) -> Unit {
-  match internal_log_line(error, service, req) {
-    Some(line) => eprintln(line)
-    None => ()
-  }
-}
-
-///|
-/// The log line for a 500, or `None` for any other status.
+/// The detail of an error worth logging, or `None` when there is none.
 ///
-/// Split out so the classification is testable: an eprintln cannot be captured
-/// in-process, but which errors are logged, and what the line says, can be
-/// asserted. A 4xx is the client's mistake and is already visible in the access
-/// log; the 5xx is the one an operator has to reconstruct.
-fn internal_log_line(
-  error : HttpError,
-  service : String,
-  req : Request,
-) -> String? {
+/// Only a server-side failure has one: a 4xx is the client's mistake and its
+/// message is already the response body, so there is nothing extra to say.
+/// A `Status` of 5xx or more does have a detail, and the message it carries
+/// is the response body by contract, so the log repeats it rather than
+/// revealing something new.
+fn log_detail(error : HttpError) -> String? {
   match error {
-    HttpError::Internal(detail) =>
-      Some(
-        "[shanhai] 500 \{req.verb().text()} \{req.path()} service=\{service}: \{detail}",
-      )
+    HttpError::Internal(detail) => Some(detail)
+    HttpError::Status(code~, message~) =>
+      if code >= 500 {
+        Some(message)
+      } else {
+        None
+      }
     _ => None
   }
 }

@@ -10,11 +10,12 @@ version, so a change in behavior is a change in this file.
 | HTTP/1.0 | supported: parsed, keep-alive defaults off, no chunked framing emitted (close-delimited), `Transfer-Encoding` stripped from responses |
 | HTTP/1.1 | supported: chunked, keep-alive, pipelining |
 | HTTP/2 | supported over TLS (ALPN `h2`) and cleartext prior knowledge (h2c): HPACK, multiplexed stream state, flow control, `SETTINGS`/`GOAWAY`/`RST_STREAM` |
-| HTTP/3 (QUIC) | supported over QUIC (libquiche transport + HTTP/3/QPACK), verified end to end with `aioquic`; see the roadmap for the Shanhai/transport split |
+| HTTP/3 (QUIC) | supported over QUIC (libquiche transport + HTTP/3/QPACK), verified end to end with `aioquic` on a host that provides `libquiche`; the CI job exits green without it, so a bare runner does not exercise this path; see the roadmap for the Shanhai/transport split |
 
 A version is only marked supported when it has a test against a real client.
 HTTP/2 is verified with `curl --http2` and Python's `hyper-h2`; HTTP/1.x with
-`curl` and the scripted-transport driver tests.
+the scripted-transport driver tests and the raw-socket DoS harness. `curl` is
+used only for the HTTP/2 (TLS + ALPN) path.
 
 ## HTTP/2
 
@@ -23,16 +24,21 @@ HTTP/2 is verified with `curl --http2` and Python's `hyper-h2`; HTTP/1.x with
 - The response encoder never adds to the HPACK dynamic table, so it cannot
   desync a client's decoder; the decoder supports the full table because every
   browser uses it.
-- Receive limits: 64 KiB header block, 32 KiB decoded field list, the peer's
-  `SETTINGS_MAX_FRAME_SIZE` (16384 by default).
-- Streams are handled one at a time per connection; interleaved frames are
-  accepted and buffered, and flow control is enforced, but a response completes
-  before the next stream is dispatched.
+- Receive limits: 64 KiB header block, 32 KiB decoded field list, and the
+  `SETTINGS_MAX_FRAME_SIZE` we advertise (16384 by default), which bounds every
+  inbound frame. The peer's `SETTINGS_MAX_FRAME_SIZE` is tracked separately and
+  governs the frames we send.
+- Each stream is dispatched to its own task, so a slow handler does not delay
+  another stream's response; frame production runs off the read loop and the
+  writes are serialized by a connection write lock. Interleaved frames are
+  accepted and buffered, and flow control is enforced per stream.
 
 ## Request head
 
 - Request line: `METHOD SP request-target SP HTTP-version CRLF`.
-- Accepted versions: `HTTP/1.0`, `HTTP/1.1`. Anything else is a `505`.
+- Accepted versions: `HTTP/1.0`, `HTTP/1.1`. Anything else is a `400`: the
+  parser raises `UnsupportedVersion`, and the server maps every non-`TooLarge`
+  parse error to `400`.
 - The keep-alive default is version-based: persistent for 1.1, non-persistent
   for 1.0 unless `Connection: keep-alive` is present.
 - `request-target` is split at the first `?`; a fragment is discarded. The path
@@ -62,8 +68,8 @@ tracking a state machine.
 
 - `Content-Length` and `Transfer-Encoding` together are **rejected**. This is
   the request-smuggling ambiguity, not a compatibility case.
-- `Transfer-Encoding: chunked` is decoded; any other transfer coding is
-  `501`-class (reported as a framing conflict for requests).
+- `Transfer-Encoding: chunked` is decoded; any other transfer coding on a
+  request is a framing conflict answered `400`.
 - A response without either header, when it must be delimited, is chunked to a
   1.1 peer.
 - Body size is capped before buffering (`413`).
@@ -84,7 +90,7 @@ tracking a state machine.
 - `Content-Length` is emitted automatically only when it is known and no framing
   header was supplied.
 - `HEAD` responses carry the head a `GET` would, with no body.
-- 1xx, 204, and 304 responses never carry a body, a `Content-Length`, a
+- 1xx, 204, 205, and 304 responses never carry a body, a `Content-Length`, a
   `Transfer-Encoding`, or a running stream producer. The rule lives in
   `Response::wire_body` and is shared by the HTTP/1.x and HTTP/2 drivers.
 - Every response carries `Date` unless a handler supplied one (RFC 9110 §6.6.1).
@@ -97,9 +103,10 @@ tracking a state machine.
 ## Range requests
 
 - A `Range` header lists at most 16 ranges, and the resolved ranges together
-  cover at most 4x the representation. A request over either cap falls back to
-  the full `200` resource, so repeated or overlapping ranges cannot amplify
-  into many full-file reads (RFC 9110 §14.2).
+  cover at most 4x the representation. A request over either cap is answered
+  `416` (the parse returns `None`, and both `files` and `resource` map `None`
+  to `416`), so repeated or overlapping ranges cannot amplify into many
+  full-file reads (RFC 9110 §14.2).
 
 ## Conditional requests
 
@@ -126,6 +133,14 @@ tracking a state machine.
 - A received `Close` frame is validated (§5.5.1, §7.1.6): empty is legal, a
   one-byte payload is a protocol error, codes `1005`/`1006`/`1015` are refused,
   and the reason must be UTF-8. A protocol error answers `1002`.
+
+## Shutdown
+
+- On cancellation the server stops accepting new connections. HTTP/2 sends
+  `GOAWAY(NO_ERROR)` and drains only the streams already dispatched; a
+  WebSocket is closed with code `1001`.
+- The drain is bounded by `Config::shutdown_timeout_ms` (default 30000 ms);
+  `0` disables the deadline.
 
 ## TLS
 

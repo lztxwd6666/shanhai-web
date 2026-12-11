@@ -1,0 +1,24 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/validation"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn errors_to_json(Array[Violation], message? : (Violation) -> String?) -> @json.Json
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct Violation {
+  path : Array[String]
+  code : String
+  args : Map[String, @json.Json]
+}
+
+// Type aliases
+
+// Traits

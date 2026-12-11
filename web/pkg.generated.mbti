@@ -11,6 +11,8 @@ import {
 }
 
 // Values
+pub const ERROR_DETAIL_KEY : String = "error-detail"
+
 pub const PEER_ADDR_KEY : String = "shanhai.peer-addr"
 
 pub fn canonicalize_path(String) -> CanonicalPath
@@ -166,6 +168,7 @@ pub fn Request::cookie(Self, StringView) -> String?
 pub fn Request::extensions(Self) -> @util.Extensions
 pub fn Request::form(Self) -> @http.Form raise
 pub fn Request::header(Self, StringView) -> String?
+pub fn Request::host(Self) -> String?
 pub fn Request::inner(Self) -> @http.Request
 pub fn[T : @json.FromJson] Request::json(Self) -> T raise
 pub fn Request::multipart(Self, limits? : @http.MultipartLimits) -> Array[@http.Part] raise
@@ -201,6 +204,7 @@ pub struct Response {
   inner : @http.Response
   cookies : Array[String]
   stream : (async (&BodySink) -> Unit)?
+  stream_length : Int64?
   upgrade : (async (&BodySink, async () -> Bytes?) -> Unit)?
 }
 pub fn Response::bytes(Bytes) -> Self
@@ -219,7 +223,8 @@ pub fn Response::permanent_redirect(String) -> Self
 pub fn Response::redirect(String) -> Self
 pub fn Response::set_cookie(Self, String) -> Self
 pub fn Response::status(Self, Int32) -> Self
-pub fn Response::stream(async (&BodySink) -> Unit) -> Self
+pub fn Response::stream(async (&BodySink) -> Unit, length? : Int64) -> Self
+pub fn Response::stream_length(Self) -> Int64?
 pub fn Response::take_stream(Self) -> (async (&BodySink) -> Unit)?
 pub fn Response::take_upgrade(Self) -> (async (&BodySink, async () -> Bytes?) -> Unit)?
 pub fn Response::text(StringView) -> Self

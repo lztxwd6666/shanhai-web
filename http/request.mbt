@@ -12,6 +12,8 @@ pub struct Request {
   body : Bytes
   path : String
   query : String?
+  /// The host identity, computed once when the request was built.
+  host : String?
 }
 
 ///|
@@ -28,17 +30,24 @@ pub fn Request::new(
   // Host instead lets a forwarding layer and the origin disagree about the
   // host (host confusion, cache poisoning).
   match absolute_authority(target) {
-    Some(authority) =>
-      // The authority comes from the request target, so it is peer input.
-      // `set` aborts on an invalid value; a target carrying a control byte must
-      // be a 400, not a process abort. Such a target later fails the
-      // canonicalizer and is answered as a malformed request.
-      if authority.length() > 0 && valid_field_value(authority) {
-        headers.set("Host", authority)
+    Some(authority) => {
+      // The userinfo is not part of the host: `http://user:secret@victim/x`
+      // names the host `victim`, and the password must not travel past the
+      // request line.
+      let host = strip_userinfo(authority)
+      // The authority is peer input: `set` aborts on an invalid value, and a
+      // target carrying a control byte must be a 400, not a process abort.
+      if host.length() > 0 && valid_field_value(host) {
+        headers.set("Host", host.to_owned())
       }
+    }
     None => ()
   }
-  { verb, target, version, headers, body, path, query, }
+  let host = match headers.get("Host") {
+    Some(value) => normalize_host(value)
+    None => None
+  }
+  { verb, target, version, headers, body, path, query, host, }
 }
 
 ///|
@@ -101,6 +110,19 @@ fn absolute_authority(target : StringView) -> String? {
     (None, None) => after.length()
   }
   Some(after[:end].to_owned())
+}
+
+///|
+/// The authority without its userinfo: everything after the last `@`.
+///
+/// The userinfo of an absolute-form target is not the host. Splitting on the
+/// last `@` keeps the host of a target that names the user with an `@`, the
+/// way a URL parser does.
+fn strip_userinfo(authority : StringView) -> StringView {
+  match authority.rev_find("@") {
+    Some(i) => authority[i + 1:]
+    None => authority
+  }
 }
 
 ///|
@@ -177,6 +199,18 @@ pub fn Request::version(self : Request) -> Version {
 ///|
 pub fn Request::header(self : Request, name : StringView) -> String? {
   self.headers.get(name)
+}
+
+///|
+/// The host this request is addressed to, or `None` when it names no usable
+/// host.
+///
+/// The value is the host identity: ASCII lower case, without the port and
+/// without one trailing dot, with the brackets of an IPv6 literal kept. It is
+/// computed once, when the request is built, so it does not follow a later
+/// change to the header table.
+pub fn Request::host(self : Request) -> String? {
+  self.host
 }
 
 ///|

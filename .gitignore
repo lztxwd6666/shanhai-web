@@ -8,3 +8,5 @@ target
 coverage/
 .claude/
 moonbit_coverage_*.txt
+__pycache__/
+*.pyc

@@ -83,8 +83,11 @@ dependency is the MoonBit standard library (`moonbitlang/core`).
   not only on the parsed struct.
 - Fuzz-ish tests (random chunking, truncated input, duplicate headers) are
   required for every parser.
-- `moon test --target native` and `moon test --target wasm` must pass for
-  pure packages; async packages are native-only by design.
+- `moon test --target native` must pass; `moon check --target wasm --deny-warn`
+  must stay clean for the pure packages (`http`, `http2`, `router`, `util`,
+  `files`, `sse`, `template`, `validation`, `web`, `i18n`, `resource`). `moon
+  test --target wasm` runs the pure packages' tests, and async packages are
+  native-only by design.
 - Every example under `examples/` must pass
   `moon check <example> --target native --deny-warn`. `examples/` is in
   `.moonignore` so the test runner never executes a port-binding `main`, which
@@ -96,7 +99,9 @@ dependency is the MoonBit standard library (`moonbitlang/core`).
 - No allocation in the parse hot path beyond the output value.
 - Reuse buffers across requests; never allocate per header line.
 - Default limits are constants in one place per package and are documented:
-  head 16 KiB / 100 fields, body 2 MiB default, URL 8 KiB, path 255 bytes.
+  head 16 KiB / 100 fields, header line 8 KiB, body 2 MiB default. A request
+  target is bounded by the head limit; there is no separate URL or path byte
+  cap today.
 - Benchmark every pure codec with `moon bench` before claiming it is done.
 
 ## 8. Security defaults

@@ -216,6 +216,18 @@ pub fn Request::with_header(
 }
 
 ///|
+/// The host this request is addressed to, or `None` when it names no usable
+/// host.
+///
+/// The value is the host identity: ASCII lower case, without the port and
+/// without one trailing dot, with the brackets of an IPv6 literal kept. A
+/// handler that has to know which virtual host it is serving reads this
+/// instead of parsing the `Host` field itself.
+pub fn Request::host(self : Request) -> String? {
+  self.inner.host()
+}
+
+///|
 /// A route parameter captured by the matched pattern.
 pub fn Request::param(self : Request, name : StringView) -> String? {
   for pair in self.params {
@@ -330,7 +342,7 @@ pub fn canonicalize_path(path : String) -> CanonicalPath {
       out.write_byte(b'/')
     }
     first = false
-    out.write_string_utf8(encode_unreserved(text))
+    out.write_string_utf8(@percent.encode(text))
     true
   }
   while i <= bytes.length() {
@@ -396,34 +408,6 @@ fn decode_segment(raw : Bytes) -> String raise {
     }
   }
   text
-}
-
-///|
-/// Re-encode a decoded segment, keeping only the unreserved characters as
-/// themselves (RFC 3986 §2.3).
-fn encode_unreserved(text : String) -> String {
-  let out = @buffer.Buffer()
-  let digits = "0123456789ABCDEF"
-  for byte in @utf8.encode(text) {
-    let b = byte.to_int()
-    let keep = (b >= 'a' && b <= 'z') ||
-      (b >= 'A' && b <= 'Z') ||
-      (b >= '0' && b <= '9') ||
-      b == '-' ||
-      b == '.' ||
-      b == '_' ||
-      b == '~'
-    if keep {
-      out.write_byte(byte)
-    } else {
-      out.write_byte(b'%')
-      out.write_byte(digits[b / 16].to_byte())
-      out.write_byte(digits[b % 16].to_byte())
-    }
-  }
-  @utf8.decode(out.to_bytes()) catch {
-    _ => ""
-  }
 }
 
 ///|

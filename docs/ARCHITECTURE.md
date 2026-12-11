@@ -21,22 +21,26 @@ Two constraints shaped every decision:
 ## Layer graph
 
 ```
-server ──> web ──> http
+server ──> web ──> http ──> util
   │         │        ^
   │         ├──> router
   │         └──> util
   ├──> server/tls
   │
   ├──> files ──> http, web, util
-  ├──> ws    ──> http, web, util
+  ├──> resource ──> files, http, web, util
+  ├──> ws    ──> http, web, util, util/deflate
   ├──> sse   ──> http, web
-  ├──> middleware ──> http, web, util
-  └──> observe ──> web
+  ├──> middleware ──> http, web, util, cache
+  ├──> i18n     ──> http, web, util
+  └──> observe ──> web, util
 ```
 
-`http` has no Shanhai dependencies. `web` depends on `http`, `router`, `util`.
-`server` is the only package that opens sockets, and it depends on `web` (to
-call handlers) and `server/tls` (to wrap sockets).
+`http` depends only on `util`, the shared base. `web` depends on `http`,
+`router`, `util`. `server` is the only package that opens a listening socket,
+and it depends on `web` (to call handlers) and `server/tls` (to wrap sockets).
+The outbound clients (`redis`, `db/postgres`) open their own connections; they
+are not on the serving path.
 
 Extras depend on `web`, never on `server`, so a handler is a handler whether it
 is served by TCP, TLS, or a test harness.
@@ -44,10 +48,10 @@ is served by TCP, TLS, or a test harness.
 ## The request lifecycle
 
 ```
-1. accept          server/run.mbt         TcpServer::run_forever
+1. accept          server/accept.mbt      serve_connections (closes the listener before draining)
 2. buffer          server/conn.mbt        Connection::fill
 3. parse head      http/parse.mbt         parse_head -> Request
-4. read body       server/conn.mbt        framing_of + read_body/read_chunked
+4. read body       http/body.mbt + server/conn.mbt  framing_of + read_body/read_chunked
 5. resolve         web/app.mbt            App::resolve -> Resolved
 6. middleware      web/app.mbt            run_layer (outside-in)
 7. handler         user code              async (Request) -> Response
@@ -89,7 +93,24 @@ one-liner over a fixed array.
 ### One handler shape
 
 See [EXTRACTORS.md](EXTRACTORS.md). The short version: `async (Request) ->
-Response raise`, with extraction as methods.
+Response`, with extraction as methods; a raised `HttpError` becomes the matching
+response at the framework's single conversion point.
+
+### Tracing covers dispatch, not accept
+
+`observe.tracing` is an ordinary `Layer`, so a server span covers the middleware
+chain and the handler **after dispatch**. The phases before
+dispatch — head parsing, routing and guards, body reading, and the
+400/408/413/417/431 early exits — are **pre-dispatch** and produce no span;
+covering them would require the server drivers to pass an arrival time into
+`Request`, which the server dimension owns.
+
+Trace context travels in `Request.extensions`, the only request-scoped channel
+the framework has. `Trace::of_request` reads `extensions["traceparent"]` only,
+so the tracing layer must be **outside the access logger**: a
+logger wrapped outside tracing returns `None` instead of silently reporting the
+upstream parent span id. The layer never writes `extensions["request-id"]`;
+that key belongs to logging.
 
 ### Explicit limits
 
@@ -99,10 +120,11 @@ lower a limit per route without a new server.
 
 ### The server owns streaming
 
-Handlers return a complete `Response`. A response body is `Empty` or `Bytes`
-today; Phase 3 adds a `Stream` variant that receives a `BodySink`. Keeping
-streaming out of the handler type means every handler is trivially testable, and
-the server alone decides when to flush.
+Handlers return a `Response`. The body is either the fixed bytes it carries or,
+for a streaming response, a producer the server runs after the head is written
+(`Response::stream` + `BodySink`; `Response::upgrade` for a protocol takeover).
+Keeping the producer out of the handler's return value means every handler is
+trivially testable, and the server alone decides when to flush.
 
 ### TLS is Shanhai's
 

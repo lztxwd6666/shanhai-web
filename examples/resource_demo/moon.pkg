@@ -1,0 +1,14 @@
+warnings = "-test_unqualified_package"
+
+supported_targets = "-all+native"
+
+import {
+  "shanhai/shanhai/resource",
+  "shanhai/shanhai/server",
+  "shanhai/shanhai/web",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")

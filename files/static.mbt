@@ -18,7 +18,30 @@ pub(all) struct FilesConfig {
   etags : Bool
   /// Whether to emit `Last-Modified`.
   last_modified : Bool
+  /// The largest body that is buffered in memory.
+  ///
+  /// A body longer than this is streamed: the file is read in chunks and
+  /// written to the peer as it arrives, so the memory one request holds does
+  /// not grow with the size of the file. A body of exactly this size is still
+  /// buffered: the threshold is the largest body that is buffered, and one
+  /// byte more is the first that streams.
+  ///
+  /// Zero streams every non-empty body. Raising it keeps small files in
+  /// memory, which is what a compressible text resource wants: a streamed
+  /// response is sent as it is, without a per-request gzip.
+  stream_threshold : Int64
 }
+
+///|
+/// The default streaming threshold: one mebibyte.
+const DEFAULT_STREAM_THRESHOLD : Int64 = 1048576L
+
+///|
+/// The number of bytes a streamed file is read in at a time.
+///
+/// 64 KiB keeps the memory one request holds small while the syscall count
+/// stays low.
+const CHUNK_SIZE : Int64 = 65536L
 
 ///|
 pub fn FilesConfig::new(root : String) -> FilesConfig {
@@ -29,6 +52,7 @@ pub fn FilesConfig::new(root : String) -> FilesConfig {
     ranges: true,
     etags: true,
     last_modified: true,
+    stream_threshold: DEFAULT_STREAM_THRESHOLD,
   }
 }
 
@@ -40,7 +64,7 @@ pub fn FilesConfig::new(root : String) -> FilesConfig {
 pub fn files(config : FilesConfig, prefix~ : String = "/") -> @web.Handler {
   async fn(req) {
     let path = req.path()
-    let rel = strip_prefix(path, prefix)
+    let rel = @util.strip_mount_prefix(path, prefix)
     let safe = match sanitize(rel) {
       Some(p) => p
       None => return @web.Response::text("forbidden").status(403)
@@ -195,6 +219,12 @@ async fn serve_file(
         Some(ranges) =>
           if ranges.length() == 1 {
             let range = ranges[0]
+            let length = range.end - range.start
+            if length > config.stream_threshold {
+              // A range longer than the threshold is streamed, so the file is
+              // read in chunks instead of being held in memory.
+              return stream_range(response, path, range, size)
+            }
             let data = read_slice(path, range.start, range.end) catch {
               _ => return @web.Response::text("read error").status(500)
             }
@@ -205,32 +235,40 @@ async fn serve_file(
               .header("Content-Length", data.length().to_string())
             return with_body(ranged, data)
           } else if ranges.length() > 1 {
-            // Multiple ranges: answer `multipart/byteranges` (RFC 9110 §14.6)
-            // rather than silently downgrading to the whole file, which would
-            // waste the bandwidth the client asked to save.
-            let built = multipart_byteranges(path, ranges, size) catch {
-              _ => return @web.Response::text("read error").status(500)
-            }
-            let (body, boundary) = built
-            // Drop the file's own Content-Type first: `with_body` appends, and
-            // `Headers::get` returns the first match, so leaving it would make
-            // the response claim `text/plain`.
-            let ranged = response.status(206)
-            let ranged = @web.Response::wrap(
-              ranged
-              .inner()
-              .with_headers(
-                drop_headers(ranged.inner().headers(), ["content-type"]),
-              ),
-            )
-            let ranged = ranged
-              .header(
-                "Content-Type",
-                "multipart/byteranges; boundary=" + boundary,
+            let length = total_length(ranges)
+            if length <= config.stream_threshold {
+              // Multiple ranges: answer `multipart/byteranges` (RFC 9110 §14.6)
+              // rather than silently downgrading to the whole file, which would
+              // waste the bandwidth the client asked to save.
+              let built = multipart_byteranges(path, ranges, size) catch {
+                _ => return @web.Response::text("read error").status(500)
+              }
+              let (body, boundary) = built
+              // Drop the file's own Content-Type first: `with_body` appends, and
+              // `Headers::get` returns the first match, so leaving it would make
+              // the response claim `text/plain`.
+              let ranged = response.status(206)
+              let ranged = @web.Response::wrap(
+                ranged
+                .inner()
+                .with_headers(
+                  drop_headers(ranged.inner().headers(), ["content-type"]),
+                ),
               )
-              .header("Accept-Ranges", "bytes")
-              .header("Content-Length", body.length().to_string())
-            return with_body(ranged, body)
+              let ranged = ranged
+                .header(
+                  "Content-Type",
+                  "multipart/byteranges; boundary=" + boundary,
+                )
+                .header("Accept-Ranges", "bytes")
+                .header("Content-Length", body.length().to_string())
+              return with_body(ranged, body)
+            }
+            // The requested parts together are longer than the threshold.
+            // Streaming them would need the multipart boundary before the
+            // first byte, so the whole representation is sent instead — a
+            // server may ignore a Range (RFC 9110 §14.2). The full file is
+            // streamed too when it is over the threshold.
           }
         None =>
           return @web.Response::new(416).header(
@@ -240,10 +278,89 @@ async fn serve_file(
       }
     }
   }
+  if size > config.stream_threshold {
+    return stream_whole(response, path, size)
+  }
   let bytes = @fs.read_binary(path) catch {
     _ => return @web.Response::text("read error").status(500)
   }
   with_body(response.header("Accept-Ranges", "bytes"), bytes)
+}
+
+///|
+/// The number of bytes the given ranges cover in total.
+fn total_length(ranges : Array[ByteRange]) -> Int64 {
+  let mut total = 0L
+  for range in ranges {
+    total = total + (range.end - range.start)
+  }
+  total
+}
+
+///|
+/// The whole file, streamed in chunks.
+fn stream_whole(
+  response : @web.Response,
+  path : String,
+  size : Int64,
+) -> @web.Response {
+  stream_file(response, path, 0L, size).header("Accept-Ranges", "bytes")
+}
+
+///|
+/// One range of a file, streamed in chunks.
+fn stream_range(
+  response : @web.Response,
+  path : String,
+  range : ByteRange,
+  size : Int64,
+) -> @web.Response {
+  stream_file(response, path, range.start, range.end - range.start)
+  .status(206)
+  .header("Content-Range", content_range(range, size))
+  .header("Accept-Ranges", "bytes")
+}
+
+///|
+/// A response that streams `[start, start + length)` of a file.
+///
+/// The producer opens the file itself and closes it on every exit. A handle
+/// opened by the handler would have to outlive the handler, and then every
+/// path that abandons the response — a cancellation, a dropped response, a
+/// HEAD — would have to close it. A leaked handle is invisible until the
+/// process runs out of them.
+///
+/// The length travels in the response, not in a header: the driver
+/// synthesizes `Content-Length` from it, and a header of its own would put
+/// two lengths on the wire.
+fn stream_file(
+  response : @web.Response,
+  path : String,
+  start : Int64,
+  length : Int64,
+) -> @web.Response {
+  let producer = async fn(sink) {
+    let file = @fs.open(path, mode=@fs.ReadOnly) catch { _ => return }
+    defer file.close()
+    let view = file.at(start)
+    let mut remaining = length
+    while remaining > 0 {
+      let want = if remaining < CHUNK_SIZE { remaining } else { CHUNK_SIZE }
+      // A file that was truncated or replaced since the size was taken makes
+      // the read fail. The body then comes up short of its declared length,
+      // and the driver closes the connection.
+      let chunk = view.read_exactly(want.to_int()) catch { _ => break }
+      @web.BodySink::write(sink, chunk)
+      remaining = remaining - chunk.length().to_int64()
+    }
+    @web.BodySink::end(sink)
+  }
+  let mut out = @web.Response::stream(producer, length~)
+  response
+  .inner()
+  .headers()
+  .each(fn(name, value) { out = out.header(name, value) })
+  out
 }
 
 ///|
@@ -262,30 +379,6 @@ fn with_body(response : @web.Response, data : Bytes) -> @web.Response {
     out = out.set_cookie(cookie)
   }
   out
-}
-
-///|
-/// Strip a mount prefix from the request path; always yields a leading `/`.
-fn strip_prefix(path : StringView, prefix : StringView) -> String {
-  if prefix == "/" {
-    return path.to_owned()
-  }
-  // A mount prefix matches only at a segment boundary: `/staticfoo` is a
-  // sibling of `/static`, not a child. Stripping on any string prefix served
-  // it as `/static/foo`.
-  if path.length() == prefix.length() && path == prefix {
-    return "/"
-  }
-  if path.has_prefix(prefix) && path.length() > prefix.length() {
-    let rest = path[prefix.length():]
-    if rest.has_prefix("/") {
-      rest.to_owned()
-    } else {
-      path.to_owned()
-    }
-  } else {
-    path.to_owned()
-  }
 }
 
 ///|
@@ -351,28 +444,11 @@ async fn directory_listing(_root : String, dir : String) -> @web.Response {
     out.write_string_utf8("<li><a href=\"")
     out.write_string_utf8(@percent.encode(name))
     out.write_string_utf8("\">")
-    out.write_string_utf8(escape_html(name))
+    out.write_string_utf8(@util.escape_html(name))
     out.write_string_utf8("</a></li>")
   }
   out.write_string_utf8("</ul>")
   @web.Response::html(@utf8.decode_lossy(out.to_bytes()))
-}
-
-///|
-/// Minimal HTML escaping for directory listings.
-fn escape_html(s : StringView) -> String {
-  let out = @buffer.Buffer()
-  for c in s {
-    match c {
-      '<' => out.write_string_utf8("&lt;")
-      '>' => out.write_string_utf8("&gt;")
-      '&' => out.write_string_utf8("&amp;")
-      '"' => out.write_string_utf8("&quot;")
-      '\'' => out.write_string_utf8("&#39;")
-      _ => out.write_char_utf8(c)
-    }
-  }
-  @utf8.decode_lossy(out.to_bytes())
 }
 
 ///|
@@ -387,24 +463,6 @@ test "sanitize rejects traversal" {
 test "sanitize accepts normal" {
   assert_eq(sanitize("/css/app.css"), Some("css/app.css"))
   assert_eq(sanitize("index.html"), Some("index.html"))
-}
-
-///|
-test "strip prefix" {
-  assert_eq(strip_prefix("/static/a.css", "/static"), "/a.css")
-  assert_eq(strip_prefix("/static", "/static"), "/")
-  assert_eq(strip_prefix("/a.css", "/"), "/a.css")
-}
-
-///|
-test "strip prefix respects the segment boundary" {
-  // W18: a sibling path that merely shares the prefix text is not under the
-  // mount. Old code stripped on any string prefix and served /staticfoo as
-  // /static/foo.
-  assert_eq(strip_prefix("/staticfoo/a.css", "/static"), "/staticfoo/a.css")
-  assert_eq(strip_prefix("/statics", "/static"), "/statics")
-  assert_eq(strip_prefix("/api/v10/users", "/api/v1"), "/api/v10/users")
-  assert_eq(strip_prefix("/api/v1/users", "/api/v1"), "/users")
 }
 
 ///|

@@ -27,12 +27,7 @@ pub async fn run_h3(
       "HTTP/3 requires libquiche (set SHANHAI_QUICHE_LIB or install it)",
     )
   }
-  app.check() catch {
-    _ =>
-      raise StartError(
-        "invalid route patterns: " + app.invalid_patterns().join(", "),
-      )
-  }
+  require_valid_routes(app)
   let qconfig = @quic.Config::new(
     cert_path~,
     key_path~,
@@ -52,7 +47,29 @@ pub async fn run_h3(
   ) catch {
     _ => raise StartError("cannot bind UDP \{config.host}:\{config.port}")
   }
-  ignore(config.host)
+  // Every return path releases the UDP port, including the drain deadline's
+  // process exit: once cancelled, this server is gone.
+  defer server.close()
+  // The drain deadline of the server dimension applies to the HTTP/3 loop too.
+  // If a QUIC operation blocks, it is the only bound left.
+  with_drain_deadline(config, async fn() {
+    h3_serve_loop(app, server, qconfig) catch {
+      _ => ()
+    }
+  }) catch {
+    _ => ()
+  }
+}
+
+///|
+/// The UDP receive loop: route datagrams to QUIC connections, run their
+/// timers, and serve the HTTP/3 streams. `run_h3` owns the socket and wraps
+/// this loop in the drain deadline.
+async fn h3_serve_loop(
+  app : @web.App,
+  server : @quic.UdpServer,
+  qconfig : @quic.Config,
+) -> Unit {
   // Connections keyed by the client's destination connection id.
   let conns : Map[String, H3Connection] = Map([])
   // The peer's raw sockaddr per connection, for timer-driven sends when no
@@ -162,6 +179,9 @@ priv struct H3Connection {
 ///|
 /// A request whose body is still arriving.
 priv struct PendingRequest {
+  /// Whether the matched route reads its body incrementally. The QUIC binding
+  /// has no incremental read, so the driver refuses such a route.
+  streaming : Bool
   headers : Array[(String, String)]
   body : @buffer.Buffer
   /// The matched route's body cap (or the server default).
@@ -169,10 +189,6 @@ priv struct PendingRequest {
   /// Set when the accumulated body exceeded `cap`; the request is answered
   /// 413 when it finishes.
   mut overflow : Bool
-  /// Set when the matched route declared `streaming=true`. HTTP/3 buffers the
-  /// body and has no incremental payload yet; answering 501 is honest, where
-  /// quietly handing the handler a buffered body would break its contract.
-  streaming : Bool
 }
 
 ///|
@@ -263,21 +279,21 @@ async fn serve_ready(app : @web.App, state : H3Connection) -> Unit {
               to_web_request(p.headers, p.body.to_bytes())
             }
             state.pending.remove(stream_id)
-            if overflow {
+            if streaming {
+              // `streaming=true` asks for an incremental body; the QUIC
+              // binding reads whole streams, so buffering silently would be
+              // a different contract than HTTP/1.x honours. Refuse it.
               state.conn.send_response(
                 stream_id,
-                [(":status", "413")],
+                [(":status", "501")],
                 fin=true,
               ) catch {
                 _ => ()
               }
-            } else if streaming {
-              // A route asked to read its body incrementally. This driver
-              // buffers, so silently handing the handler a buffered body would
-              // break its contract; say the capability is absent instead.
+            } else if overflow {
               state.conn.send_response(
                 stream_id,
-                [(":status", "501")],
+                [(":status", "413")],
                 fin=true,
               ) catch {
                 _ => ()
@@ -306,24 +322,40 @@ async fn serve_ready(app : @web.App, state : H3Connection) -> Unit {
                     None => {
                       let (headers, status) = h3_response_head(response)
                       if response.is_streaming() {
-                        state.conn.send_response(stream_id, headers, fin=false) catch {
-                          _ => ()
-                        }
-                        let sink = H3Sink::new(state.conn, stream_id)
-                        // A producer that raises mid-body leaves the response
-                        // incomplete. Do not send the FIN: FIN would tell the
-                        // client the truncated body is complete. Leaving the
-                        // stream open is what marks it short.
-                        let mut ok = true
-                        match response.take_stream() {
-                          Some(produce) =>
-                            produce(sink) catch {
-                              _ => ok = false
-                            }
-                          None => ()
-                        }
-                        if ok {
-                          sink.finish()
+                        // A HEAD (or a bodyless status) describes the body a
+                        // GET would return; it must not run the producer, and
+                        // the stream ends with the head.
+                        if !should_run_producer(
+                            request.verb(),
+                            response.inner().status(),
+                          ) {
+                          state.conn.send_response(stream_id, headers, fin=true) catch {
+                            _ => ()
+                          }
+                        } else {
+                          state.conn.send_response(
+                            stream_id,
+                            headers,
+                            fin=false,
+                          ) catch {
+                            _ => ()
+                          }
+                          let sink = H3Sink::new(state.conn, stream_id)
+                          // A producer that raises mid-body leaves the
+                          // response incomplete. Do not send the FIN: FIN
+                          // would tell the client the truncated body is
+                          // complete. Leaving the stream open marks it short.
+                          let mut ok = true
+                          match response.take_stream() {
+                            Some(produce) =>
+                              produce(sink) catch {
+                                _ => ok = false
+                              }
+                            None => ()
+                          }
+                          if ok {
+                            sink.finish()
+                          }
                         }
                       } else {
                         let payload = response.inner().wire_body(request.verb())
@@ -374,10 +406,9 @@ fn to_web_request(
       ":path" => target = value
       ":scheme" => scheme = value
       ":authority" => authority = Some(value)
-      // Peer input from QPACK. `add` aborts on an invalid field, and one
-      // crafted request must not kill the process; a name that cannot go on
-      // the wire is dropped here, and the malformed request surfaces as its
-      // own 400 from the caller's checks.
+      // Peer input from QPACK. `add` aborts on a field that cannot go on the
+      // wire, and one crafted request must not kill the process; a field that
+      // is not a valid token is dropped and the request fails its own checks.
       _ =>
         if !name.has_prefix(":") &&
           @http.valid_field_name(name) &&
@@ -389,13 +420,7 @@ fn to_web_request(
   if verb.length() == 0 || target.length() == 0 || scheme.length() == 0 {
     return None
   }
-  match authority {
-    Some(a) =>
-      if !http_headers.contains("host") && @http.valid_field_value(a) {
-        http_headers.add_unchecked("Host", a)
-      }
-    None => ()
-  }
+  apply_authority(http_headers, authority)
   // A `:method` that is not a valid token is malformed, not GET. Coercing it
   // would let the request reach a GET route under a method the client never
   // sent (RFC 9110 §9).
@@ -427,16 +452,6 @@ fn h3_body_cap(app : @web.App, headers : Array[(String, String)]) -> Int64 {
         None => default_body_limit
       }
     None => default_body_limit
-  }
-}
-
-///|
-/// Whether the matched route reads its body incrementally. The HTTP/3 driver
-/// buffers, so such a route is answered 501 rather than silently buffered.
-fn h3_is_streaming(app : @web.App, headers : Array[(String, String)]) -> Bool {
-  match to_web_request(headers, b"") {
-    Some(request) => app.lookup(request).is_streaming()
-    None => false
   }
 }
 
@@ -477,9 +492,19 @@ fn h3_response_head(
   for cookie in response.cookies() {
     headers.push(("set-cookie", cookie))
   }
-  // Date is a MUST for non-1xx responses (RFC 9110 §6.6.1); the rule and the
-  // value live in `http.date_header`, shared with the HTTP/1.x and HTTP/2
-  // serializers. HTTP/3 builds its own field list.
+  // A sized stream declares its length in the response, not in a header. The
+  // driver synthesizes the field here, so the head and the body cannot
+  // disagree. An existing field wins, so there is never more than one.
+  match response.stream_length() {
+    Some(n) =>
+      if response.inner().status().allows_body() &&
+        !h3_has_content_length(headers) {
+        headers.push(("content-length", n.to_string()))
+      }
+    None => ()
+  }
+  // Date is a MUST for non-1xx responses (RFC 9110 §6.6.1); the HTTP/1.x
+  // serializer adds it, HTTP/3 builds its own field list.
   let mut has_date = false
   for h in headers {
     if h.0 == "date" {
@@ -493,6 +518,26 @@ fn h3_response_head(
     }
   }
   (headers, status)
+}
+
+///|
+/// Whether the header list already carries a `content-length`.
+fn h3_is_streaming(app : @web.App, headers : Array[(String, String)]) -> Bool {
+  match to_web_request(headers, b"") {
+    Some(request) => app.lookup(request).is_streaming()
+    None => false
+  }
+}
+
+///|
+/// Whether the header list already carries a `content-length`.
+fn h3_has_content_length(headers : Array[(String, String)]) -> Bool {
+  for h in headers {
+    if h.0 == "content-length" {
+      return true
+    }
+  }
+  false
 }
 
 ///|

@@ -5,19 +5,6 @@ through its text protocol.** The design goal is production correctness —
 parameterized SQL, bounded pools, explicit transactions, and errors that say
 what happened — not a query DSL.
 
-## Runtime model: sync vs async
-
-**`db` (SQLite) and `db/mysql` are synchronous.** Every call blocks the calling
-thread, and there is no async wrapper. They must not be used on a
-high-concurrency request path: one slow query or one locked database stalls the
-worker, not just the request. The SQLite busy timeout defaults to 5 s and the
-MySQL connect/read/write timeouts default to 5 s, so a dead server fails rather
-than hanging forever, but a blocking call is still blocking.
-
-**`db/postgres` is asynchronous** and is the driver to use on request paths.
-Its pool and transactions are async; its `statement_timeout` bounds server-side
-work.
-
 ## Packages
 
 | Package | Transport | Runtime |
@@ -25,7 +12,7 @@ work.
 | `db` | SQLite via `dlopen`'d `libsqlite3` | synchronous |
 | `db/postgres` | PostgreSQL protocol v3 in MoonBit | asynchronous |
 | `db/mysql` | MySQL text protocol via `dlopen`'d `libmariadb` | synchronous |
-| `db.migrate` | versioned SQL steps over `db.Conn` | synchronous |
+| `db` (migrations: `migrate.mbt`, `@db.run`/`@db.Migration`) | versioned SQL steps over `db.Conn` | synchronous |
 
 ## Design principles
 
@@ -36,31 +23,34 @@ escapes and quotes values in the text protocol. The `Select`/`Insert`/`Update`/
 caller-supplied text that reaches SQL is an identifier, validated as
 `[A-Za-z_][A-Za-z0-9_]*` (dotted segments allowed).
 
-**One portable value model, shared by SQLite and PostgreSQL.** `db.Value` is
-`Null`, `Integer(Int64)`, `Real(Double)`, `Text`, or `Blob`. SQLite and
-PostgreSQL map their common types onto it; MySQL does not use `Value` at all
-(see the capability matrix). `as_int` refuses non-integral, NaN, infinite, and
-out-of-range reals instead of truncating.
+**Writes have their own predicate vocabulary.** `Update` and `Delete` take a
+`Predicate` — `Eq`, `Ne`, `Gt`, `Ge`, `Lt`, `Le`, `Like`, `In`, `IsNull`,
+`IsNotNull` — because a soft delete (`deleted_at IS NULL`), a range guard
+(`expires_at < ?`), and a compare-and-set are all writes that `=` alone cannot
+express. The read side keeps its ten `Select::where_*` builders; a predicate
+only reaches `Update::where_pred` and `Delete::where_pred`.
 
-## Capability matrix
+**The typed tables guard their writes.** `Table::update_where` and
+`Table::delete_where` refuse an empty predicate list, and they report the
+number of affected rows, which is the answer an optimistic lock asks. The
+bare builders stay unguarded on purpose: `Update::to_sql` and
+`Delete::to_sql` with no condition render a whole-table write, and that is a
+dangerous way to use them. A batch job that means to touch every row should
+say so through the table layer, which will not let it happen by accident.
+`PgTable::update_where` and `PgTable::delete_where` behave the same way.
 
-The three drivers do not share one abstraction. What each one accepts and
-returns:
+**An insert can hand back the row it made.** `insert_get` on either typed
+table returns the inserted row through `RETURNING`, so a server-generated key
+and every DEFAULT column come back without a second query. On PostgreSQL
+that is how a uuid key comes back: the text protocol sends it as exact text,
+and `PgTable::insert`, which decodes the key as an integer, is not the right
+call for such a table.
 
-| Capability | `db` (SQLite) | `db/postgres` | `db/mysql` |
-|---|---|---|---|
-| Parameter type | `db.Value` | `db.Value` via `Param::of_value`, or `Param` directly | `Array[String]` (text only) |
-| Returns typed rows | yes, `db.Row` with `Value` | yes, `db.Row` with `Value` | no, positional `Array[Array[String?]]` |
-| Query builder (`Select`/`Insert`/`Update`/`Delete`) | yes, `?` placeholders | yes, `$n` placeholders | no (a `Sql` with `?` placeholders can be passed to `Conn::interpolate`, but the values must already be strings) |
-| Typed CRUD (`Table`) | `db.Table` | `db/postgres.PgTable` | no |
-| Binary columns | `Blob` | `Blob` (`bytea`) | no; `Decode` error, cast to hex |
-| Transactions helper | yes, sync | yes, async with savepoints | no, issue SQL |
-| Pool | yes, sync | yes, async | no |
-| Runtime | synchronous | asynchronous | synchronous |
-
-`db/postgres` is the only driver with an async runtime. `db` and `db/mysql`
-block the calling thread and must not be used on a high-concurrency request
-path (see "Runtime model" above).
+**One portable value model.** `db.Value` is `Null`, `Integer(Int64)`,
+`Real(Double)`, `Text`, or `Blob`. SQLite and PostgreSQL map their common types
+onto it; MySQL returns text and leaves the final conversion to the typed
+accessors. `as_int` refuses non-integral, NaN, infinite, and out-of-range reals
+instead of truncating.
 
 **Rows keep their columns.** `db.Row` is ordered and duplicate-safe: `get`
 returns the first match, `get_all` returns every match, `at` reads by index.
@@ -72,8 +62,10 @@ manual reset, and a reset failure never masks the original error.
 
 **Connections are bounded.** SQLite `Pool` and PostgreSQL `Pool` track live
 connections, not just idle ones. They raise `Exhausted` at the cap rather than
-blocking the single-threaded event loop, drop closed or in-transaction
-connections on release, and refuse acquisition after `close`.
+blocking the single-threaded event loop, drop closed connections on release
+(the PostgreSQL pool also drops a connection left in a transaction or error
+state; the SQLite pool has no transaction-status field, so it only checks
+`closed`), and refuse acquisition after `close`.
 
 **Time is bounded.** SQLite sets `busy_timeout`; PostgreSQL sets a server-side
 `statement_timeout`; MySQL sets connect/read/write timeouts. A slow or dead
@@ -104,12 +96,17 @@ server cannot hold the process forever.
 
 ## Migrations
 
-`db.migrate` sorts by version, rejects duplicates before touching the
+`@db.run` sorts by version, rejects duplicates before touching the
 database, and applies each step in its own transaction. `schema_migrations`
 records `version`, `name`, `checksum` (SHA-256 of the SQL), and `applied_at`.
 Editing an applied migration is a `Modified` error; a pre-checksum table is
 upgraded and backfilled. Forward-only: a production rollback is a deploy
 decision, not an automatic one.
+
+`@db/postgres.migrate` applies the same `Array[@db.Migration]` over a
+PostgreSQL `Conn` under the same rules, splitting statements with the
+PostgreSQL-aware splitter. Use it rather than `@db.run` when the connection is
+PostgreSQL.
 
 **Concurrency:** the SQLite runner is intended for one writer at a time. Run
 migrations from a single deployment job, not from every instance. PostgreSQL
@@ -123,8 +120,9 @@ deploys.
   `VerifyFull` with system or custom roots.
 - Extended protocol with `$1..$n` parameters and typed named rows.
 - Message size capped at 64 MiB; a larger declared frame is a protocol error.
-- Patches, `COPY`, `LISTEN`/`NOTIFY`, binary result formats, SCRAM channel
-  binding, and cross-request prepared-statement caching are not implemented.
+- `COPY`, `LISTEN`/`NOTIFY`, streaming replication, binary result formats,
+  SCRAM channel binding, and cross-request prepared-statement caching are not
+  implemented.
 
 ## MySQL/MariaDB specifics
 
@@ -132,10 +130,8 @@ deploys.
   by the caller.
 - NULL is distinguished from the empty string.
 - Connect/read/write timeouts are set at connect.
-- Values are text; `bytea` and other binary columns cannot be read through the
-  text protocol. A column that is not valid UTF-8 raises
-  `MysqlError::Decode(column~)` instead of being replaced with U+FFFD; cast the
-  column to hex in the query to read it. `NO_BACKSLASH_ESCAPES` is unsupported.
+- Values are text; binary columns are not distinguishable. `NO_BACKSLASH_ESCAPES`
+  is unsupported.
 - No pool or transaction helper; prefer PostgreSQL for new networked
   deployments.
 
@@ -146,6 +142,13 @@ deploys.
 - Live tests: PostgreSQL 16 and MariaDB when reachable, overridable with
   `SHANHAI_PG_*` and `SHANHAI_MYSQL_*`. A missing server skips loudly (the test
   count does not lie); a protocol failure fails the run.
+- SQLite: `RETURNING` needs 3.35 or newer (2021). `libsqlite3` is loaded at
+  run time, so an older host fails when the statement runs, not at build
+  time. The tests read `sqlite_version()` and skip with a printed reason.
 - CI runs the `db` job with PostgreSQL and MariaDB service containers so the
   live paths execute on every push.
-- Coverage target: 80% per package; `moon check --deny-warn` is a merge gate.
+- Coverage is a regression gate, not a flat 80%: CI fails when a package drops
+  more than 0.5 pp below `scripts/ci/coverage-baseline.txt`. Several packages
+  sit well under 80% (`db/postgres` 41.4, `db/mysql` 16.5, `server/tls` 33.3,
+  `quic` 8.4), which a flat 80% gate does not permit. `moon check --deny-warn`
+  is a merge gate.

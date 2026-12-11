@@ -1,6 +1,14 @@
 ///|
 /// HTTPS in the smallest form Shanhai supports: one route, a PEM certificate,
 /// and a PEM key.
+///
+/// A deployment that serves several host names registers each with
+/// `@tls.Context::add_host` and starts the server with `run_tls_with_context`.
+/// The environment does that here so the example covers SNI and mutual TLS:
+///
+/// - `SHANHAI_SNI_NAME` / `SHANHAI_SNI_CERT` / `SHANHAI_SNI_KEY` add a second
+///   host's certificate;
+/// - `SHANHAI_MTLS_CA` requires a client certificate signed by that CA.
 async fn main {
   let app = @web.App::new()
   let app = app.get("/", _req => @web.Response::text("hello over TLS")) catch {
@@ -23,29 +31,56 @@ async fn main {
       return
     }
   }
-  // Optional SNI and mutual-TLS settings, so the same example exercises both.
-  // A real deployment reads these from its own configuration; the names are the
-  // ones scripts/load/tls_sni_mtls.py sets.
-  let sni = match @env.get_env_var("SHANHAI_SNI_NAME") {
-    Some(name) =>
-      Some(
-        @tls.SniCert::new(
-          name~,
-          cert_path=@env.get_env_var("SHANHAI_SNI_CERT").unwrap_or(""),
-          key_path=@env.get_env_var("SHANHAI_SNI_KEY").unwrap_or(""),
-        ),
-      )
-    None => None
-  }
-  let mtls_ca = @env.get_env_var("SHANHAI_MTLS_CA")
-  @server.run_tls(
-    app,
-    "server/tls/test_fixtures/cert.pem",
-    "server/tls/test_fixtures/key.pem",
-    config~,
-    sni?,
-    mtls_ca?,
+  let ctx = @tls.Context::new(
+    "server/tls/test_fixtures/cert.pem", "server/tls/test_fixtures/key.pem",
   ) catch {
+    @tls.TlsError::BadCredentials(m) => {
+      eprintln("bad TLS credentials: \{m}")
+      return
+    }
+    @tls.TlsError::OpenSslUnavailable => {
+      eprintln("OpenSSL is not available on this host")
+      return
+    }
+    _ => {
+      eprintln("cannot initialise TLS")
+      return
+    }
+  }
+  defer ctx.close()
+  match @env.get_env_var("SHANHAI_SNI_NAME") {
+    Some(name) =>
+      ctx.add_host(
+        name,
+        @env.get_env_var("SHANHAI_SNI_CERT").unwrap_or(""),
+        @env.get_env_var("SHANHAI_SNI_KEY").unwrap_or(""),
+      ) catch {
+        @tls.TlsError::BadHost(m) => {
+          eprintln("bad SNI host: \{m}")
+          return
+        }
+        _ => {
+          eprintln("cannot add SNI certificate")
+          return
+        }
+      }
+    None => ()
+  }
+  match @env.get_env_var("SHANHAI_MTLS_CA") {
+    Some(ca) =>
+      ctx.require_client_cert(ca_file=ca) catch {
+        @tls.TlsError::Protocol(m) => {
+          eprintln("cannot enable client verification: \{m}")
+          return
+        }
+        _ => {
+          eprintln("cannot enable client verification")
+          return
+        }
+      }
+    None => ()
+  }
+  @server.run_tls_with_context(app, ctx, config~) catch {
     @server.StartError(m) => eprintln("server error: \{m}")
     err => eprintln("server error: \{err.to_string()}")
   }

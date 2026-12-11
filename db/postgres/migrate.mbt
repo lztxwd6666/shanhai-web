@@ -1,7 +1,7 @@
 ///|
 /// Schema migrations for PostgreSQL.
 ///
-/// Same rules as `db.migrate`: ordered by version, one transaction per step,
+/// Same rules as `@db.run`: ordered by version, one transaction per step,
 /// SHA-256 checksum per applied step, and a refusal to re-run changed SQL.
 /// Statements are split with the PostgreSQL-aware splitter, so a migration
 /// file may hold several statements while still executing them one at a time.

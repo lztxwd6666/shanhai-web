@@ -39,6 +39,7 @@ pub(all) struct FilesConfig {
   ranges : Bool
   etags : Bool
   last_modified : Bool
+  stream_threshold : Int64
 }
 pub fn FilesConfig::new(String) -> Self
 

@@ -38,7 +38,9 @@ Shanhai owns:
 `libquiche` is resolved with `dlopen` at first use:
 
 1. `$SHANHAI_QUICHE_LIB`, when set (an absolute path);
-2. `libquiche.so`, `libquiche.so.0`, or `libquiche.dylib` on the loader path.
+2. `libquiche.so` or `libquiche.so.0` on the loader path. (The adapter
+   tries no `.dylib` name; on macOS set `SHANHAI_QUICHE_LIB` to the
+   library's absolute path.)
 
 A host without it still serves HTTP/1.x and HTTP/2; `server.run_h3` reports a
 clear `StartError` instead of silently narrowing the protocol set. `available()`

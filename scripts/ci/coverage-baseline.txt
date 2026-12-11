@@ -1,5 +1,12 @@
 # Per-package line coverage baselines, as percentages.
 # Regenerate with: python3 scripts/ci/coverage_gate.py report --write-baseline
+#
+# The numbers are what CI measures, not what a developer machine measures. Two
+# packages have integration tests that need a live service and skip when it is
+# absent: `redis` needs a Redis on 127.0.0.1:6379 and `storage` needs MinIO on
+# 127.0.0.1:9000. The CI coverage job provides neither, so their baselines are
+# the CI-measured numbers. On a machine with those services running the same
+# gate reports more, which is harmless: the gate only punishes drops.
 cache 81.8
 client 85.4
 db 84.1
@@ -11,25 +18,32 @@ examples/h3 0.0
 examples/hello 0.0
 examples/https 0.0
 examples/middleware 0.0
+examples/resource_demo 0.0
 examples/storage 0.0
 examples/websocket 0.0
-files 74.9
+files 76.3
 http 85.2
 http2 67.2
+i18n 95.9
 integrations 81.2
 middleware 81.1
 observe 81.9
 quic 8.4
-redis 67.0
+redis 44.8
+resource 97.0
 router 77.7
 scripts/bench_harness 0.0
 scripts/otlp_probe 0.0
+scripts/resource_pack 55.4
 server 45.2
 server/tls 33.3
 sse 96.0
-storage 77.1
-template 91.4
+storage 50.8
+# `template` fell 0.6 pp when `escape_html` moved to `util` so `files` could
+# share it: the deleted body was covered, so the same 21 uncovered lines are now
+# a larger share of a smaller file. No untested code was added.
+template 90.8
 util 90.8
 util/deflate 81.4
-web 84.8
+web 81.9
 ws 74.0

@@ -23,9 +23,11 @@ description: Shanhai route pattern syntax, matching precedence, and route-table 
 ## Precedence
 
 1. Static-only patterns are tried first, in registration order.
-2. Patterns with dynamic segments follow, ordered by the length of their leading
-   static prefix (longer first), then registration order.
-3. Catch-alls therefore lose to every other route on the same prefix.
+2. Patterns with dynamic segments follow, ordered by the number of their leading
+   static segments (more first); among ties, registration order decides.
+3. A catch-all registered before a same-prefix dynamic route makes that route
+   unreachable, which `App::check` rejects at startup; registered after one, it
+   serves only the paths the earlier route does not match.
 
 This matches actix-web's `ResourceDef` ordering closely enough that routes ported
 from actix keep their meaning.
@@ -41,8 +43,13 @@ do match. A path that matches nothing is `404`.
 - **404 from a catch-all shadowing a static route** — static routes always win,
   so check the static pattern for a typo or a trailing slash.
 - **A path parameter cannot contain `/`** — use `{name:*}` for the remainder.
-- **Percent-decoding failures make the match fail silently** — `Pattern::match_path`
-  returns `None` rather than raising; look at the raw target if needed.
+- **A malformed percent escape or a dot segment is a 400, not a 404** — the
+  request path is canonicalized once (`web.canonicalize_path`) before matching;
+  `App::resolve` returns `Resolved::BadRequest` for an undecodable target.
+  `Pattern::match_path` itself takes an already-canonical path and an optional
+  `decode~` hook, and returns `None` for a plain shape mismatch.
+- **Path captures are decoded exactly once** — `/users/%252e%252e` captures
+  `"%2e%2e"`, not `".."`. Do not decode a capture again before using it.
 - **A query string is not part of routing** — only the path is matched.
 
 ## API

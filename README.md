@@ -2,10 +2,10 @@
 
 **A batteries-included web framework for [MoonBit](https://www.moonbitlang.com/), modeled on [actix-web](https://actix.rs/).**
 
-[![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-1.1.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
-[![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm--gc-lightgrey)](docs/COMPATIBILITY.md)
-[![tests](https://img.shields.io/badge/tests-787%20passing-brightgreen)](#testing-and-quality-gates)
+[![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm-lightgrey)](docs/COMPATIBILITY.md)
+[![tests](https://img.shields.io/badge/tests-1160%20passing-brightgreen)](#testing-and-quality-gates)
 
 **English** · [简体中文](README.zh.md) · [日本語](README.ja.md)
 
@@ -76,7 +76,9 @@ Four principles shape every design decision:
   never open a socket. The same parser serves TCP, TLS, and tests, and every
   parser can be checked against a byte array.
 - **Safe by default.** Every request has a deadline, every body has a size cap,
-  every header has a count cap, and security headers ship on by default.
+  every header has a count cap, and security headers are one
+  `wrap(@middleware.security_headers())` away (they are not installed
+  automatically).
 - **One honest surface.** A documented feature is a real, tested feature. CI
   compiles every README snippet, so the docs cannot drift from the API.
 
@@ -87,7 +89,7 @@ Four principles shape every design decision:
 | Area | What you get |
 |---|---|
 | **Routing** | Static, `{param}`, and `{path:*}` patterns with actix-web precedence; automatic `405` + `Allow`, `404`, and `OPTIONS` |
-| **Handlers** | One shape, `async (Request) -> Response` (may raise; the framework maps the error); extractors as methods (`param`, `param_typed`, `query`, `json`, `form`, `multipart`) |
+| **Handlers** | One shape, `async (Request) -> Response`; extractors as methods (`param`, `param_typed`, `query`, `json`, `form`, `multipart`); a raised `HttpError` maps to the right status |
 | **Responses** | `text`, `html`, `json`, `bytes`, `stream`, redirects, `204`, cookies; one `HttpError` type maps to the right status |
 | **Middleware** | Access logging (text or JSON), CORS, gzip, signed and server-side sessions, security headers, CSRF, bearer auth, metrics |
 | **Protocols** | HTTP/1.0, HTTP/1.1, HTTP/2 (ALPN + h2c), HTTP/3 over QUIC, WebSocket (with `permessage-deflate`), SSE |
@@ -95,7 +97,7 @@ Four principles shape every design decision:
 | **TLS** | Self-contained OpenSSL binding via memory BIOs, resolved with `dlopen` — no build-time dependency |
 | **Data** | SQLite, PostgreSQL (SCRAM-SHA-256), MySQL/MariaDB; Redis; a cache trait (LRU + Redis); SQL migrations; typed rows |
 | **Storage** | `Storage` trait with a local backend and an S3-compatible client (SigV4, multipart, presigned URLs) |
-| **Observability** | Prometheus metrics and OTLP/HTTP export; latency histograms |
+| **Observability** | Prometheus metrics and OTLP/HTTP export; latency histograms; W3C traceparent propagation and OTLP/HTTP traces |
 | **Security** | CSP/HSTS defaults, CSRF double-submit tokens, bearer auth, scrypt password hashing, constant-time compares |
 | **Client** | An HTTP client with pooling, redirects, and a cookie jar |
 | **Ops** | Graceful shutdown, per-route body limits, timeouts, `SO_REUSEPORT` workers, configuration from the environment |
@@ -157,9 +159,14 @@ import {
 | `/files/{path:*}` | everything after `/files/` | `path` |
 
 Precedence is actix-web's: **static patterns first**, then dynamic patterns by
-the length of their leading static prefix, then registration order. A catch-all
-therefore loses to everything else, and a static route is never shadowed by a
-wildcard registered earlier.
+the number of their leading static segments; among dynamic patterns with the
+same leading static prefix, registration order decides. An unguarded catch-all
+registered before a same-prefix dynamic route makes that route unreachable
+(`App::check` rejects the registration at startup); registered after one, it
+serves only the paths the earlier route does not match. A guarded route may
+reject a request, so it never provably shadows a later one and `App::check`
+accepts it. A static route is never shadowed by a wildcard, whichever of the two
+was registered first.
 
 ```moonbit
 let app = @web.App::new()
@@ -174,17 +181,15 @@ use `let app = app.get(...)` chains.
 
 ### Handlers and extractors
 
-A handler is `async (Request) -> Response`, and it **may raise**: an error it
-raises becomes the matching status through the framework's single conversion
-point (`Service::call_or_error`), so a raising extractor may be called directly.
+A handler is `async (Request) -> Response`, and it **may raise**: the framework
+converts a raised `HttpError` to the matching response through its single
+conversion point, `Service::call_or_error`. Extractors that can fail are called
+inside a `catch` or with `try`.
 
-> The `raise` is not written in the `Handler` alias itself. MoonBit infers the
-> effect, and the formatter (`moon fmt`) rewrites `pub type Handler = async
-> (Request) -> Response raise` to drop the `raise` — a formatter cannot be
-> asked to preserve a spelling it normalizes away. The contract is the same:
-> a handler that raises still compiles and its error still reaches
-> `call_or_error`. `scripts/ci/contract_gate.py` checks that the docs and the
-> declaration agree.
+> The `raise` is not spelled in the `Handler` alias itself: `moon fmt` normalizes
+> the declaration and drops it, and MoonBit infers the effect anyway. The
+> contract is unchanged — a handler that raises still compiles, and its error
+> still becomes a response.
 
 ```moonbit
 let id = req.param("id")                        // String?
@@ -229,8 +234,11 @@ let app = app.get("/users/{id}", req => {
 }) catch { _ => return }
 ```
 
-`HttpError` maps to 400/401/403/404/405/413/500. The detail of a 500 is logged,
-never sent to the client.
+`HttpError` maps to 400/401/403/404/405/413/500 for its fixed variants;
+`HttpError::Status(code, message)` carries any status (for example 415 or 422),
+so the fixed list is not the whole set. `Internal` logs its detail and sends
+only "internal server error"; the `Status` message is sent to the client as
+given, so do not put internals in a 5xx `Status`.
 
 ### Streaming
 
@@ -248,18 +256,19 @@ let app = app.route(@http.Method::Post, "/upload", req => {
 ```
 
 The driver decides before reading the body, so a streaming route never pays for
-a buffered copy. `Response::stream` streams a response body; the SSE package is
-built on it.
+a buffered copy. `Response::stream(producer, length=…)` streams a response body;
+the optional `length` frames it with `Content-Length` instead of chunked (read
+back with `Response::stream_length`), and the SSE package is built on the sink
+the producer receives.
 
 ### Middleware
 
 A middleware is a `Layer`: a name plus `async (Request, Service) -> Response`.
-The **first** `wrap` is the outermost layer, so the stack reads top-to-bottom
-in registration order.
+**The first `wrap` is the outermost layer**, so the stack reads in registration
+order.
 
 > This is the opposite of actix-web, where the last `wrap` is outermost. A stack
-> copied from actix therefore runs in reverse; reorder it, or name the two
-> directions in a comment.
+> copied from actix runs in reverse; reorder it.
 
 ```moonbit
 let app = app
@@ -279,7 +288,7 @@ metrics → handler; the response unwinds in reverse.
 | `logger` | one access-log line per request; `LoggerConfig::json()` emits JSON |
 | `cors` | preflight answering, origin policy, credentials, `Vary` |
 | `compress` | `Accept-Encoding` negotiation (q-values), gzip over a threshold |
-| `session` | signed session cookie (HMAC-SHA1, constant-time verify) |
+| `session` | signed session cookie (HMAC-SHA256, server-checked expiry, constant-time verify) |
 | `session_store` | server-side sessions: an opaque id in the cookie, data in any `cache.Cache` |
 | `csrf` | double-submit token; safe methods exempt |
 | `bearer` | bearer-token auth; the identity lands in the request extensions |
@@ -294,6 +303,39 @@ let layer = @web.Layer::new("request-id", (req, next) => {
 })
 ```
 
+### Localization
+
+`i18n` negotiates `Accept-Language` against a catalog, keeps the chosen locale
+in the request, and labels the response so a shared cache does not mix
+languages.
+
+```moonbit
+let catalog = @i18n.Catalog::new(
+  default="en",
+  locales=[
+    ("en", [("hello", "Hello")]),
+    ("zh", [("hello", "你好")]),
+  ],
+) catch {
+  _ => return
+}
+let app = app.wrap(@i18n.layer(catalog))
+app.get("/hello", req => {
+  let locale = catalog.locale_of(req)
+  @web.Response::text(catalog.message(locale, "hello").unwrap_or("Hello"))
+})
+```
+
+The layer adds `Vary: Accept-Language` to every answer it handles, including
+raised errors and router-synthesized 404/405/400, and `Content-Language` to
+every one that carries a body (204 and 304 do not). An
+explicit locale set by an outer session or preference layer via
+`@i18n.set_locale` wins over the header. Negotiation never answers 406: an
+empty, malformed, or entirely refused header yields the default locale, and
+`Catalog::message` returns `None` (not the key) when no table defines it.
+Plural forms are key choices (`item_one` / `item_other`); there is no CLDR
+formatting or interpolation engine.
+
 ### Static files
 
 ```moonbit
@@ -305,14 +347,50 @@ let app = app.get("/static/{path:*}", @files.files(
 
 Ranges, `ETag`/`Last-Modified` conditionals, directory index files, a MIME
 table, and traversal protection are included. `..` segments are rejected after
-percent-decoding, along with backslashes and NUL bytes.
+percent-decoding, along with backslashes and NUL bytes. A file larger than
+`FilesConfig.stream_threshold` (default 1 MiB) is streamed in 64 KiB chunks
+instead of buffered, and a range longer than the threshold is streamed too; a
+streamed response is not compressed.
 
-**Limits.** A `Range` request seeks and reads only the requested slice, but a
-full-body request (`GET /static/big.iso` with no `Range`) reads the whole file
-into memory: the handler returns a buffered `Response`, and the 2 MiB request
-cap does not bound a response. For a large file served whole, mount it behind a
-reverse proxy, or add a streaming route that copies the file through
-`Response::stream`. This is a known gap, not a silent one.
+### Embedded assets
+
+Compile resources into the binary instead of shipping a directory next to it.
+`scripts/resource_pack` turns a source directory into `generated*.mbt` source
+that builds a `Pack`; its bytes and identity travel with the artifact.
+
+```moonbit
+let app = app.get(
+  "/assets/{path:*}",
+  @resource.pack_handler(assets, prefix="/assets"),
+) catch { _ => return }
+println(assets.digest())            // the build's resource identity
+let css = assets.get("app.css")     // Entry? with content and content-type
+```
+
+The generator is a repository tool, run on the source directory and its output:
+
+```sh
+sh scripts/resource_pack.sh examples/resource_demo/assets examples/resource_demo
+```
+
+`Entry::new` derives each entry's content digest, and `Pack::new` sorts the
+entries and computes one pack digest, so `Pack::get` is an O(log n) lookup and
+`Pack::digest` is O(1). CI regenerates the example's pack on every build; a
+stale or hand-edited `generated*.mbt` fails the formatting gate.
+
+It mirrors `files()` for path sanitizing, misses, ETags, conditional requests,
+and single ranges, but declares these differences on purpose:
+
+- No `Last-Modified`: compiled bytes have no modification time, so
+  `If-Modified-Since` and `If-Unmodified-Since` are ignored.
+- A multipart `Range` request falls back to the full `200` body
+  (`multipart/byteranges` is not generated); `files` answers a `206` multipart.
+- No directory index or listing: a path that names no entry is a `404`.
+- A non-GET/HEAD method is a `405` with `Allow: GET, HEAD` at the handler layer.
+
+Keep an embedded pack small (the generator caps one resource at 2 MiB, the pack
+at 8 MiB, and the entry count at 4000; aim for about 1 MiB in total). Beyond
+that, serve the files from disk with `files()`.
 
 ### WebSockets
 
@@ -353,6 +431,34 @@ only an identifier or non-sensitive state. For larger or revocable sessions, use
 `session_store` over an LRU or Redis cache, and put `security_headers`,
 `csrf`, and `bearer` in the stack as well.
 
+```moonbit
+let store_config = @middleware.SessionStoreConfig::default().ttl(3600L).unwrap_or(
+  @middleware.SessionStoreConfig::default(),
+)
+app.wrap(@middleware.session_store(cache, config=store_config))
+```
+
+`SessionStoreConfig::ttl` accepts only a positive lifetime. `session_store`
+also sets `SESSION_ID_KEY` for the session a request was loaded under: it is
+load-time identity, stale after a write (the id rotates), and it is a
+bearer-equivalent credential, so never log it. A logout must both revoke the
+record (`revoke_session`) and clear the cookie itself with a `Set-Cookie` that
+carries `Max-Age=0`; the middleware does not clear a cookie on revoke, and the
+snippet below only revokes:
+
+```moonbit
+match req.extensions().get(@middleware.SESSION_ID_KEY) {
+  Some(sid) => @middleware.revoke_session(cache, sid)
+  None => ()
+}
+```
+
+Revocation is best effort and only as reliable as the cache behind it: an
+in-process LRU revokes only within its process, so use a shared backend such as
+Redis when the revoke must be seen by every process. Idle timeouts and per-user
+session lists are the application's own state, keyed by an application login id
+inside the opaque payload, not by the rotating session id.
+
 Password hashing lives in `util`:
 
 ```moonbit
@@ -384,13 +490,11 @@ defer insert.finalize()
 insert.execute([@db.Text("ada")])
 ```
 
-SQLite and PostgreSQL share the portable `Value` model and the safe query
-builder (`Select`/`Insert`/`Update`/`Delete`). MySQL/MariaDB has its own `Conn`
-that takes `Array[String]` parameters and returns text rows; it does not use
-`Value` or the builder. Values are always bound, never interpolated, in every
-driver. See [docs/DATABASE.md](docs/DATABASE.md) for the capability matrix.
-Redis, a cache trait (`Lru` and `RedisCache`), typed row decoding, and
-versioned SQL migrations round out the data layer.
+SQLite and PostgreSQL share the portable `Value` model and bind parameters;
+MySQL/MariaDB has its own `Conn`, whose parameters are `Array[String]` and whose
+values are escaped and interpolated client-side. It does not use `Value` or the
+query builder. Redis, a cache trait (`Lru` and `RedisCache`), typed row
+decoding, and versioned SQL migrations round out the data layer.
 
 ```moonbit
 let conn = @redis.Conn::connect(host="127.0.0.1", port=6379) catch { _ => return }
@@ -420,7 +524,19 @@ app.get("/metrics", _ => @web.Response::text(registry.render_prometheus())) catc
 @observe.export_metrics(registry, config=@observe.ExporterConfig::new(
   endpoint="http://127.0.0.1:4318/v1/metrics",
 ))
+
+// Trace requests: join a W3C traceparent and buffer server spans
+let buffer = @observe.SpanBuffer::new()
+app.wrap(@observe.tracing(buffer)).wrap(@middleware.logger())
+@observe.export_spans(buffer.drain(), config=@observe.ExporterConfig::new(
+  endpoint="http://127.0.0.1:4318/v1/traces",
+))
 ```
+
+Tracing must be wrapped outside the logger so `Trace::of_request` can see the
+server span. A span covers the middleware chain and the handler after dispatch;
+pre-dispatch phases and the 400/408/413/417/431 early exits are outside the
+trace.
 
 The access logger emits one line per request:
 
@@ -453,12 +569,16 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
   ./my-service
 ```
 
-| Variable | Meaning |
-|---|---|
-| `SHANHAI_HOST` / `SHANHAI_PORT` | bind address |
-| `SHANHAI_MAX_CONNECTIONS` | connection cap |
-| `SHANHAI_HEAD_TIMEOUT_MS` / `SHANHAI_BODY_TIMEOUT_MS` / `SHANHAI_IDLE_TIMEOUT_MS` | the three deadlines |
-| `SHANHAI_REUSE_PORT` | `1` to share the port across processes |
+| Variable | Meaning | Accepted |
+|---|---|---|
+| `SHANHAI_HOST` | bind address | any non-empty string |
+| `SHANHAI_PORT` | bind port | `1..65535` |
+| `SHANHAI_MAX_CONNECTIONS` | connection cap | `>= 1` |
+| `SHANHAI_HEAD_TIMEOUT_MS` | head deadline | `>= 1` |
+| `SHANHAI_BODY_TIMEOUT_MS` | body deadline | `>= 1` |
+| `SHANHAI_IDLE_TIMEOUT_MS` | keep-alive idle deadline | `>= 1` |
+| `SHANHAI_REUSE_PORT` | share the port across processes | `1` or `true`; any other value is false |
+| `SHANHAI_SHUTDOWN_TIMEOUT_MS` | hard deadline for a graceful drain | `>= 0`; `0` disables the deadline (default `30000`) |
 
 **Workers.** MoonBit's async runtime is single-threaded and cooperative, so one
 process uses one core. `SHANHAI_REUSE_PORT=1` lets N processes bind the same
@@ -488,9 +608,10 @@ Every parser takes an explicit limit; defaults live in one place per package.
 A body larger than its limit is `413` before it is buffered. The same cap
 applies to a chunked body and to a streamed payload, and a route can lower (or
 raise) it with `body_limit=` at registration; a declared length over the cap is
-refused before `100 Continue`. A head that never completes is `431` (or `408`
-under the deadline). A message framed with both `Content-Length` and
-`Transfer-Encoding` is rejected — that ambiguity is request smuggling.
+refused before `100 Continue`. A head over its size cap is `431`; a head that
+stalls past the deadline is `408` (or a silent close if nothing was buffered). A
+message framed with both `Content-Length` and `Transfer-Encoding` is rejected —
+that ambiguity is request smuggling.
 
 ---
 
@@ -505,8 +626,12 @@ under the deadline). A message framed with both `Content-Length` and
 | WebSocket | RFC 6455, including `permessage-deflate` (RFC 7692) |
 
 A version is only marked supported when it has a test against a real client.
-HTTP/2 is checked with `curl --http2` and Python's `hyper-h2`; HTTP/3 with
-`aioquic`; HTTP/1.x with `curl` and the scripted-transport driver tests.
+HTTP/2 is checked with `curl --http2` and Python's `hyper-h2` on every push;
+HTTP/3 with `aioquic`, locally and in CI on a runner that provides
+`libquiche` (the CI `h3` job exits green without it, so a bare runner proves
+nothing about HTTP/3); HTTP/1.x with the scripted-transport driver tests and
+the raw-socket DoS harness. `curl` is used only for the HTTP/2 (TLS + ALPN)
+path.
 
 ---
 
@@ -537,11 +662,14 @@ HTTP/2 is checked with `curl --http2` and Python's `hyper-h2`; HTTP/3 with
 ```
 
 Layering is one-directional: `http` knows nothing of `web`; `web` knows nothing
-of `server`; only `server` opens sockets. A package import that points up the
-ladder is a review blocker. Pure packages (`http`, `router`, `http2`, `util`,
-and the `files`/`sse` codecs) compile to `wasm`; `ws` needs `util/deflate`
-(zlib) and stays native, as does the server.
-native-only.
+of `server` and learns nothing about which protocol carries a request; only
+`server` opens a listening socket. A package import that points up the ladder is
+a review blocker. The pure packages (`http`, `router`, `util`, `files`, `sse`,
+`template`, `http2`, `validation`, `web`, `i18n`, `resource`) compile to `wasm`;
+`ws` needs `util/deflate` (zlib) and stays native, as do the server and the data
+layer.
+The outbound clients (`redis`, `db/postgres`) open their own connections; they
+are not on the serving path.
 
 ---
 
@@ -549,26 +677,29 @@ native-only.
 
 | Package | What it is | Depends on |
 |---|---|---|
-| `http/` | HTTP/1.x wire types and pure codecs: methods, statuses, headers, head parsing, body framing, chunked coding, HTTP-date, cookies, forms, multipart, percent coding, query strings | stdlib only |
-| `http2/` | HTTP/2 wire protocol: HPACK (static + dynamic + Huffman), framing, flow control, stream state | stdlib only |
+| `http/` | HTTP/1.x wire types and pure codecs: methods, statuses, headers, head parsing, body framing, chunked coding, HTTP-date, cookies, forms, multipart, percent coding, query strings | util |
+| `http2/` | HTTP/2 wire protocol: HPACK (static + dynamic + Huffman), framing, flow control, stream state | util |
 | `router/` | Pattern compilation (`/users/{id}`, `/files/{path:*}`) and a precedence-aware route table | stdlib only |
 | `util/` | clock, random tokens, SHA-1/256, HMAC, PBKDF2, scrypt, password hashing, deflate, request-scoped extensions | stdlib only |
 | `web/` | the framework layer: `App`, `Route`, `Service`, `Layer`, extractors, guards, `HttpError`, `Response` | http, router, util |
-| `server/` | the async TCP/TLS accept loop and HTTP drivers (1.x, 2, 3), with keep-alive, pipelining, and limits | http, http2, quic, web, server/tls |
-| `server/tls` | server-side TLS: a self-contained OpenSSL binding driven by memory BIOs | stdlib + C stub |
+| `server/` | the async TCP/TLS accept loop and HTTP drivers (1.x, 2, 3), with keep-alive, pipelining, and limits | http, http2, quic, web, server/tls, util |
+| `server/tls` | server-side TLS: a self-contained OpenSSL binding driven by memory BIOs | http + C stub |
 | `files/` | static file serving: ranges, ETags, conditionals, listings, traversal protection | http, web, util |
+| `resource/` | embedded resource packs: entry table, build digest, and a handler that reuses the `files` semantics | files, http, web, util |
 | `ws/` | WebSocket: frame codec, handshake, message assembly, ping/pong, close, `permessage-deflate` | http, web, util |
 | `sse/` | Server-Sent Events framing and a streaming writer | http, web |
 | `middleware/` | logging, CORS, gzip, sessions, session store, security headers, CSRF, bearer auth | http, web, util, cache |
-| `observe/` | metrics registry with Prometheus text, OTLP export, and a metrics middleware | web |
-| `db/` | SQL: `dlopen` SQLite driver, portable `Value`, ordered `Row`, bounded pool, safe query builder, typed `Table` CRUD, checksummed migrations | stdlib + C stub |
-| `db/postgres/` | PostgreSQL protocol v3: SCRAM-SHA-256, extended query with `$n` parameters, typed named rows, transactions/savepoints, bounded async pool, TLS, SQLSTATE errors | stdlib |
+| `observe/` | metrics registry with Prometheus text, OTLP export, and a metrics middleware; W3C/OTLP tracing with a bounded span buffer | web, util |
+| `i18n/` | `Accept-Language` negotiation, a message catalog with fallback, and a request-scoped locale layer | http, web, util |
+| `db/` | SQL: `dlopen` SQLite driver, portable `Value`, ordered `Row`, bounded pool, safe query builder, typed `Table` CRUD, checksummed migrations | util + C stub |
+| `db/postgres/` | PostgreSQL protocol v3: SCRAM-SHA-256, extended query with `$n` parameters, typed named rows, transactions/savepoints, bounded async pool, TLS, SQLSTATE errors | db, util |
 | `db/mysql/` | MySQL/MariaDB over `dlopen`'d `libmariadb`; text protocol, NULL distinct from `''`, connect/read/write timeouts | stdlib + C stub |
 | `redis/` | Redis client in pure MoonBit: RESP codec, typed commands, a pool | stdlib |
-| `cache/` | a cache trait with a bounded LRU and a Redis backend, plus `get_or_load` | redis |
-| `storage/` | object storage: a local backend and an S3 client with SigV4, multipart, presigned URLs | util |
+| `cache/` | a cache trait with a bounded LRU and a Redis backend, plus `get_or_load` | redis, util |
+| `storage/` | object storage: a local backend and an S3 client with SigV4, multipart, presigned URLs | http, util |
 | `template/` | HTML rendering that escapes by default | stdlib only |
-| `client/` | an HTTP client with pooling, redirects, and cookies | stdlib |
+| `validation/` | value rules as plain functions: the `Violation` record and a versioned `422` envelope | stdlib only |
+| `client/` | an HTTP client with pooling, redirects, and cookies | util |
 | `quic/` | HTTP/3 over QUIC: a `libquiche` binding plus a self-contained UDP socket | libquiche at run time |
 | `integrations/` | the seam between layers that must not import each other; maps driver and pool errors to HTTP | db, db/mysql, db/postgres, web |
 
@@ -587,7 +718,10 @@ look for that package's public surface.
 | `examples/websocket` | an echo server with `permessage-deflate` |
 | `examples/h2` | cleartext HTTP/2 and multiplexing |
 | `examples/h3` | HTTP/3 over QUIC |
+| `examples/vhost` | virtual hosts: two names on one TLS listener, per-host certificate (SNI), and a `HostGuard` route group |
 | `examples/storage` | object storage behind a `&Storage` dependency |
+| `examples/demo-notes` | a session login, an HTML page, and a JSON API under a route group, built only from the public API |
+| `examples/resource_demo` | assets compiled into the binary and served by `pack_handler`, with a `verify` mode |
 
 Run one with `moon run examples/<name> --target native`.
 
@@ -596,7 +730,7 @@ Run one with `moon run examples/<name> --target native`.
 ## Testing and quality gates
 
 ```bash
-moon test   --target native            # 787 tests
+moon test   --target native            # 1160 tests
 moon test   --target native --release
 moon check  --target native --deny-warn
 moon check  --target wasm --deny-warn
@@ -613,8 +747,10 @@ CI enforces more than unit tests:
   answer).
 - **Scripted transports.** The real connection loop is driven over an in-memory
   byte queue, covering keep-alive, pipelining, chunked bodies, and `400`s.
-- **Interop jobs.** HTTP/2 with `curl` and `hyper-h2`, HTTP/3 with `aioquic`,
-  WebSocket with the Python `websockets` library.
+- **Interop jobs.** HTTP/2 with `curl` and `hyper-h2`, WebSocket with the
+  Python `websockets` library, HTTP/3 with `aioquic` when the runner provides
+  `libquiche` (`SHANHAI_QUICHE_LIB`); the HTTP/3 job reports a skip, not a
+  pass, when the library is absent.
 - **DoS resistance.** A smoke harness opens trickling heads, stalled bodies, and
   idle connections, then asserts a healthy request still gets `200 OK`.
 

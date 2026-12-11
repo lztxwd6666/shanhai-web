@@ -22,7 +22,14 @@ fn local_conn() -> Conn? {
 }
 
 ///|
+/// The black-box check that the native library loads. libmariadb is a host
+/// dependency: Linux CI has it, the macOS runner has no MariaDB client, so the
+/// test skips there. A library that is present but missing a required symbol
+/// (load status 2) is a real ABI defect and still fails.
 test "dll loads" {
+  if load_status() == 1 {
+    return
+  }
   assert_true(available(), msg=last_error())
 }
 

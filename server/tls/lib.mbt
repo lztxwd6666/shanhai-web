@@ -28,6 +28,19 @@ pub fn last_error() -> String {
 }
 
 ///|
+/// How the C binding loaded OpenSSL:
+/// - `0`: loaded, and every required symbol resolved;
+/// - `1`: no candidate library exists on this host;
+/// - `2`: a library was found but a required symbol is missing.
+///
+/// Tests use `1` to skip when the library is simply not installed, while a
+/// host whose library is present but unusable (status `2`) still fails: that
+/// is an ABI problem, not an absent dependency.
+pub fn load_status() -> Int32 {
+  shanhai_tls_load()
+}
+
+///|
 /// TLS errors.
 #derive(Debug)
 pub(all) suberror TlsError {
@@ -37,6 +50,8 @@ pub(all) suberror TlsError {
   BadCredentials(String)
   /// The handshake or record layer failed.
   Protocol(String)
+  /// A virtual host name is not a host, or is already registered.
+  BadHost(String)
 }
 
 ///|
@@ -91,6 +106,61 @@ pub fn Context::close(self : Context) -> Unit {
 }
 
 ///|
+/// Register the certificate of one virtual host.
+///
+/// A client that sends this name in the TLS server-name extension gets this
+/// certificate; every other name keeps the certificate of the context. The
+/// name is matched exactly, with ASCII case folded and one trailing dot
+/// ignored.
+///
+/// The name is reduced to a host identity first (`@http.normalize_host`), so
+/// `ALT.LOCALHOST` and `alt.localhost` are one host, and a name that cannot be
+/// a host (`user@x`) is refused with `BadHost`. A host that is already
+/// registered is refused as well, and a certificate that cannot be loaded is
+/// reported as `BadCredentials`.
+///
+/// The registration is per context and lasts as long as it: `close` frees the
+/// registered certificates with the context, and a closed context accepts no
+/// further host.
+pub fn Context::add_host(
+  self : Context,
+  host : String,
+  cert_path : String,
+  key_path : String,
+) -> Unit raise TlsError {
+  if self.handle == 0L {
+    raise TlsError::BadHost("context is closed")
+  }
+  let name = match @http.normalize_host(host) {
+    Some(normalized) => normalized
+    None => raise TlsError::BadHost("not a host name: " + host)
+  }
+  let name_bytes = @utf8.encode(name)
+  let cert = @utf8.encode(cert_path)
+  let key = @utf8.encode(key_path)
+  let rc = shanhai_tls_ctx_add_host(
+    self.handle,
+    name_bytes,
+    0,
+    name_bytes.length(),
+    cert,
+    0,
+    cert.length(),
+    key,
+    0,
+    key.length(),
+  )
+  match rc {
+    0 => ()
+    // The loaded OpenSSL has no server-name support.
+    2 => raise TlsError::OpenSslUnavailable
+    // The name is not a host, or it is already registered.
+    3 => raise TlsError::BadHost("host already registered: " + name)
+    _ => raise TlsError::BadCredentials(last_error())
+  }
+}
+
+///|
 /// Offer ALPN "h2" then "http/1.1" on every connection from this context.
 ///
 /// ALPN is how a TLS client and server agree on HTTP/2 versus HTTP/1.1 before
@@ -109,33 +179,6 @@ pub fn Context::enable_h2(self : Context) -> Unit raise TlsError {
 }
 
 ///|
-/// A second hostname and its certificate, for SNI.
-pub(all) struct SniCert {
-  name : String
-  cert_path : String
-  key_path : String
-}
-
-///|
-pub fn SniCert::new(
-  name~ : String,
-  cert_path~ : String,
-  key_path~ : String,
-) -> SniCert {
-  { name, cert_path, key_path, }
-}
-
-///|
-/// Whether the handshake carried a client certificate.
-///
-/// TLS 1.3 sends CertificateRequest but does not always abort an anonymous
-/// client the way TLS 1.2 did, so a server that requires mutual TLS checks here
-/// after the handshake.
-pub fn Conn::has_peer_cert(self : Conn) -> Bool {
-  shanhai_tls_conn_has_peer_cert(self.handle) == 1
-}
-
-///|
 /// The context's client-certificate verification mode, for a startup check.
 ///
 /// 3 means "ask for a certificate and fail when none is sent"; 0 means the
@@ -150,6 +193,16 @@ pub fn Context::verify_mode(self : Context) -> Int32 {
 }
 
 ///|
+/// Whether the handshake carried a client certificate.
+///
+/// TLS 1.3 sends CertificateRequest but does not reliably abort an anonymous
+/// client the way TLS 1.2 did, so a server that requires mutual TLS checks here
+/// after the handshake and drops the connection itself.
+pub fn Conn::has_peer_cert(self : Conn) -> Bool {
+  shanhai_tls_conn_has_peer_cert(self.handle) == 1
+}
+
+///|
 /// Require a client certificate signed by the CA in `ca_file`.
 ///
 /// A service that authenticates its callers by certificate (a service mesh, an
@@ -158,43 +211,6 @@ pub fn Context::verify_mode(self : Context) -> Int32 {
 /// sign, so a handler only ever sees authenticated peers.
 ///
 /// An empty `ca_file` keeps OpenSSL's default trust store.
-
-///|
-/// Answer for `name` with its own certificate.
-///
-/// A host serving several names (a shared box, a wildcard-less multi-tenant
-/// deployment) needs a certificate per name; without SNI every client received
-/// the one default certificate and the handshake failed for the others. The
-/// client's requested name selects the entry at handshake time; an unknown name
-/// falls back to the context's default certificate.
-pub fn Context::add_sni_cert(
-  self : Context,
-  name~ : String,
-  cert_path~ : String,
-  key_path~ : String,
-) -> Unit raise TlsError {
-  if self.handle == 0L {
-    raise TlsError::Protocol("context is closed")
-  }
-  let n = @utf8.encode(name)
-  let c = @utf8.encode(cert_path)
-  let k = @utf8.encode(key_path)
-  let rc = shanhai_tls_ctx_add_sni(
-    self.handle,
-    n,
-    0,
-    n.length(),
-    c,
-    0,
-    c.length(),
-    k,
-    0,
-    k.length(),
-  )
-  if rc != 0 {
-    raise TlsError::Protocol("cannot add SNI certificate: " + last_error())
-  }
-}
 
 ///|
 pub fn Context::require_client_cert(
@@ -384,6 +400,9 @@ pub fn Conn::shutdown(self : Conn) -> Bool {
 extern "C" fn shanhai_tls_available() -> Int32 = "shanhai_tls_available"
 
 ///|
+extern "C" fn shanhai_tls_load() -> Int32 = "shanhai_tls_load"
+
+///|
 #borrow(buf)
 extern "C" fn shanhai_tls_last_error(buf : Bytes, len : Int32) -> Int32 = "shanhai_tls_last_error"
 
@@ -403,6 +422,21 @@ extern "C" fn shanhai_tls_ctx_free(ctx : Int64) = "shanhai_tls_ctx_free"
 
 ///|
 extern "C" fn shanhai_tls_ctx_min_version(ctx : Int64) -> Int32 = "shanhai_tls_ctx_min_version"
+
+///|
+#borrow(host, cert, key)
+extern "C" fn shanhai_tls_ctx_add_host(
+  ctx : Int64,
+  host : Bytes,
+  host_off : Int32,
+  host_len : Int32,
+  cert : Bytes,
+  cert_off : Int32,
+  cert_len : Int32,
+  key : Bytes,
+  key_off : Int32,
+  key_len : Int32,
+) -> Int32 = "shanhai_tls_ctx_add_host"
 
 ///|
 extern "C" fn shanhai_tls_conn_new(ctx : Int64) -> Int64 = "shanhai_tls_conn_new"
@@ -461,19 +495,6 @@ extern "C" fn shanhai_tls_version(
 extern "C" fn shanhai_tls_ctx_set_alpn_h2(ctx : Int64) -> Int32 = "shanhai_tls_ctx_set_alpn_h2"
 
 ///|
-#borrow(name, cert, key)
-extern "C" fn shanhai_tls_ctx_add_sni(
-  ctx : Int64,
-  name : Bytes,
-  name_off : Int32,
-  name_len : Int32,
-  cert : Bytes,
-  cert_off : Int32,
-  cert_len : Int32,
-  key : Bytes,
-  key_off : Int32,
-  key_len : Int32,
-) -> Int32 = "shanhai_tls_ctx_add_sni"
 
 ///|
 extern "C" fn shanhai_tls_ctx_verify_mode(ctx : Int64) -> Int32 = "shanhai_tls_ctx_verify_mode"
@@ -499,6 +520,15 @@ extern "C" fn shanhai_tls_alpn_selected(
 ) -> Int32 = "shanhai_tls_alpn_selected"
 
 ///|
+/// The test's premise is that the host has a loadable OpenSSL: Linux CI has
+/// OpenSSL 3, and the assertions below run there. The macOS runner ships only
+/// LibreSSL, not OpenSSL 3, and has no Homebrew keg unless the CI install step
+/// succeeds; a host where no candidate library loads skips here. A library
+/// that is found but missing a required symbol (load status 2) is a real ABI
+/// defect and still fails.
 test "openssl loadable" {
+  if load_status() == 1 {
+    return
+  }
   assert_true(available(), msg="OpenSSL not loadable on this host")
 }

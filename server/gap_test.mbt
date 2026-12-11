@@ -12,7 +12,7 @@ async fn gap_drive(app : @web.App, input : Bytes) -> Bytes {
   serve_connection(app, conn, Config::new()) catch {
     _ => ()
   }
-  scripted.output.to_bytes()
+  scripted.written()
 }
 
 ///|

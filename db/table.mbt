@@ -13,6 +13,38 @@ pub struct Table[T] {
 }
 
 ///|
+/// Why `name` is not usable as a column name, or `None` when it is.
+///
+/// The rule: a plain identifier that names one column. A qualified name such
+/// as `users.id` can be written but never read back, because the decoder reads
+/// a column by its bare name and `RETURNING` names a bare column. Each driver
+/// maps the message onto its own error type, so SQLite and PostgreSQL accept
+/// exactly the same set of column names.
+pub fn column_name_error(name : String) -> String? {
+  if !is_identifier(name) {
+    Some("not a plain SQL identifier: " + name)
+  } else if name.contains(".") {
+    Some("column name must not be qualified: " + name)
+  } else {
+    None
+  }
+}
+
+///|
+/// A column name must be a bare name.
+///
+/// The decoder reads a column by its bare name and `RETURNING` names a bare
+/// column, so a qualified name such as `users.id` can be written but never
+/// read back. The table name stays free to be schema-qualified
+/// (`public.users`).
+fn check_column_name(name : String) -> Unit raise DbError {
+  match column_name_error(name) {
+    Some(message) => raise DbError::Invalid(message)
+    None => ()
+  }
+}
+
+///|
 /// Build a table description. Identifiers are validated here so a bad name
 /// fails at startup rather than on the first request.
 pub fn[T] Table::new(
@@ -22,9 +54,9 @@ pub fn[T] Table::new(
   decode~ : (Row) -> T?,
 ) -> Table[T] raise DbError {
   check_identifier(name)
-  check_identifier(id_column)
+  check_column_name(id_column)
   for column in columns {
-    check_identifier(column)
+    check_column_name(column)
   }
   { name, id_column, columns, decode, }
 }
@@ -128,18 +160,67 @@ pub fn[T] Table::insert(
 }
 
 ///|
-/// Update one row by primary key and return the number of changed rows.
-pub fn[T] Table::update(
+/// Insert one row and return the row the server made.
+///
+/// The row comes back through `RETURNING`, so a server-generated key and
+/// every DEFAULT column are visible without a second query. Pass no values
+/// for a table whose columns are all generated. Needs SQLite 3.35 or newer.
+pub fn[T] Table::insert_get(
   self : Table[T],
   conn : Conn,
-  id : Value,
   values : Array[(String, Value)],
+) -> T raise DbError {
+  if self.columns.length() == 0 {
+    raise DbError::Invalid("table has no columns to return")
+  }
+  let columns = []
+  let params = []
+  for entry in values {
+    columns.push(entry.0)
+    params.push(entry.1)
+  }
+  let mut insert = Insert::new(self.name).returning_columns(self.columns)
+  if columns.length() == 0 {
+    insert = insert.default_values()
+  } else {
+    insert = insert.set(columns, params)
+  }
+  let sql = insert.to_sql()
+  let stmt = conn.prepare(sql.text)
+  defer stmt.finalize()
+  match stmt.first(sql.params) {
+    Some(row) =>
+      match (self.decode)(row) {
+        Some(value) => value
+        None => raise DbError::Decode("row did not decode for " + self.name)
+      }
+    None => raise DbError::Decode("insert returned no row")
+  }
+}
+
+///|
+/// Update the rows matching every predicate and return how many changed.
+///
+/// The affected-row count is the answer an optimistic lock asks: zero means
+/// another writer got there first. An empty predicate list is refused, since
+/// an unguarded update rewrites the whole table.
+pub fn[T] Table::update_where(
+  self : Table[T],
+  conn : Conn,
+  values : Array[(String, Value)],
+  predicates : Array[Predicate],
 ) -> Int64 raise DbError {
+  if predicates.length() == 0 {
+    raise DbError::Invalid("update_where requires at least one predicate")
+  }
   let mut update = Update::new(self.name)
   for entry in values {
     update = update.set(entry.0, entry.1)
   }
-  let sql = update.where_eq(self.id_column, id).to_sql()
+  for predicate in predicates {
+    update = update.where_pred(predicate)
+  }
+  let sql = update.to_sql()
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
   stmt.execute(sql.params)
@@ -147,15 +228,51 @@ pub fn[T] Table::update(
 }
 
 ///|
+/// Delete the rows matching every predicate and return how many were
+/// removed.
+///
+/// An empty predicate list is refused, since an unguarded delete empties the
+/// whole table.
+pub fn[T] Table::delete_where(
+  self : Table[T],
+  conn : Conn,
+  predicates : Array[Predicate],
+) -> Int64 raise DbError {
+  if predicates.length() == 0 {
+    raise DbError::Invalid("delete_where requires at least one predicate")
+  }
+  let mut delete = Delete::new(self.name)
+  for predicate in predicates {
+    delete = delete.where_pred(predicate)
+  }
+  let sql = delete.to_sql()
+  let stmt = conn.prepare(sql.text)
+  defer stmt.finalize()
+  stmt.execute(sql.params)
+  conn.changes()
+}
+
+///|
+/// Update one row by primary key and return the number of changed rows.
+///
+/// A shorthand for `update_where` with a single primary-key predicate.
+pub fn[T] Table::update(
+  self : Table[T],
+  conn : Conn,
+  id : Value,
+  values : Array[(String, Value)],
+) -> Int64 raise DbError {
+  self.update_where(conn, values, [Predicate::Eq(self.id_column, id)])
+}
+
+///|
 /// Delete one row by primary key and return the number of removed rows.
+///
+/// A shorthand for `delete_where` with a single primary-key predicate.
 pub fn[T] Table::delete(
   self : Table[T],
   conn : Conn,
   id : Value,
 ) -> Int64 raise DbError {
-  let sql = Delete::new(self.name).where_eq(self.id_column, id).to_sql()
-  let stmt = conn.prepare(sql.text)
-  defer stmt.finalize()
-  stmt.execute(sql.params)
-  conn.changes()
+  self.delete_where(conn, [Predicate::Eq(self.id_column, id)])
 }

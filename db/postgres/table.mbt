@@ -13,6 +13,20 @@ pub struct PgTable[T] {
 }
 
 ///|
+/// A column name must be a bare name.
+///
+/// The decoder reads a column by its bare name and `RETURNING` names a bare
+/// column, so a qualified name such as `users.id` can be written but never
+/// read back. The table name stays free to be schema-qualified
+/// (`public.users`).
+fn check_column_name(name : String) -> Unit raise PgError {
+  match @db.column_name_error(name) {
+    Some(message) => raise Invalid(message)
+    None => ()
+  }
+}
+
+///|
 /// Build a table description, validating every identifier up front.
 pub fn[T] PgTable::new(
   name~ : String,
@@ -23,13 +37,9 @@ pub fn[T] PgTable::new(
   guard @db.is_valid_identifier(name) else {
     raise Invalid("not a plain SQL identifier: " + name)
   }
-  guard @db.is_valid_identifier(id_column) else {
-    raise Invalid("not a plain SQL identifier: " + id_column)
-  }
+  check_column_name(id_column)
   for column in columns {
-    guard @db.is_valid_identifier(column) else {
-      raise Invalid("not a plain SQL identifier: " + column)
-    }
+    check_column_name(column)
   }
   { name, id_column, columns, decode, }
 }
@@ -146,34 +156,154 @@ pub async fn[T] PgTable::insert(
 }
 
 ///|
+/// The statement that inserts a row and returns the columns the caller asked
+/// for.
+///
+/// Split out of `insert_get` so the text can be pinned without a server.
+fn insert_get_sql(
+  table : String,
+  columns : Array[String],
+  values : Array[(String, @db.Value)],
+) -> @db.Sql raise PgError {
+  if columns.length() == 0 {
+    raise Invalid("table has no columns to return")
+  }
+  let names = []
+  let params = []
+  for entry in values {
+    names.push(entry.0)
+    params.push(entry.1)
+  }
+  let mut insert = @db.Insert::new(table).returning_columns(columns)
+  if names.length() == 0 {
+    insert = insert.default_values()
+  } else {
+    insert = insert.set(names, params)
+  }
+  insert.to_sql(style=@db.Dollar) catch {
+    e => raise Invalid(e.to_string())
+  }
+}
+
+///|
+/// The statement that updates the rows matching every predicate.
+///
+/// Split out of `update_where` so the text can be pinned without a server.
+fn update_where_sql(
+  table : String,
+  values : Array[(String, @db.Value)],
+  predicates : Array[@db.Predicate],
+) -> @db.Sql raise PgError {
+  let mut update = @db.Update::new(table)
+  for entry in values {
+    update = update.set(entry.0, entry.1)
+  }
+  for predicate in predicates {
+    update = update.where_pred(predicate)
+  }
+  update.to_sql(style=@db.Dollar) catch {
+    e => raise Invalid(e.to_string())
+  }
+}
+
+///|
+/// The statement that deletes the rows matching every predicate.
+///
+/// Split out of `delete_where` so the text can be pinned without a server.
+fn delete_where_sql(
+  table : String,
+  predicates : Array[@db.Predicate],
+) -> @db.Sql raise PgError {
+  let mut delete = @db.Delete::new(table)
+  for predicate in predicates {
+    delete = delete.where_pred(predicate)
+  }
+  delete.to_sql(style=@db.Dollar) catch {
+    e => raise Invalid(e.to_string())
+  }
+}
+
+///|
+/// Insert one row and return the row the server made.
+///
+/// The row comes back through `RETURNING`, so a server-generated key -- a
+/// uuid, not only an integer -- and every DEFAULT column are visible without
+/// a second query. Pass no values for a table whose columns are all
+/// generated.
+pub async fn[T] PgTable::insert_get(
+  self : PgTable[T],
+  conn : Conn,
+  values : Array[(String, @db.Value)],
+) -> T raise PgError {
+  let sql = insert_get_sql(self.name, self.columns, values)
+  let rows = conn.query_rows(sql.text, params_of(sql.params))
+  if rows.length() == 0 {
+    raise Decode("insert returned no row")
+  }
+  match (self.decode)(rows[0]) {
+    Some(value) => value
+    None => raise Decode("row did not decode for " + self.name)
+  }
+}
+
+///|
+/// Update the rows matching every predicate and return how many changed.
+///
+/// The affected-row count is the answer an optimistic lock asks: zero means
+/// another writer got there first. An empty predicate list is refused, since
+/// an unguarded update rewrites the whole table.
+pub async fn[T] PgTable::update_where(
+  self : PgTable[T],
+  conn : Conn,
+  values : Array[(String, @db.Value)],
+  predicates : Array[@db.Predicate],
+) -> Int32 raise PgError {
+  if predicates.length() == 0 {
+    raise Invalid("update_where requires at least one predicate")
+  }
+  let sql = update_where_sql(self.name, values, predicates)
+  conn.execute_params(sql.text, params_of(sql.params))
+}
+
+///|
+/// Delete the rows matching every predicate and return how many were
+/// removed.
+///
+/// An empty predicate list is refused, since an unguarded delete empties the
+/// whole table.
+pub async fn[T] PgTable::delete_where(
+  self : PgTable[T],
+  conn : Conn,
+  predicates : Array[@db.Predicate],
+) -> Int32 raise PgError {
+  if predicates.length() == 0 {
+    raise Invalid("delete_where requires at least one predicate")
+  }
+  let sql = delete_where_sql(self.name, predicates)
+  conn.execute_params(sql.text, params_of(sql.params))
+}
+
+///|
 /// Update one row by primary key and return the affected-row count.
+///
+/// A shorthand for `update_where` with a single primary-key predicate.
 pub async fn[T] PgTable::update(
   self : PgTable[T],
   conn : Conn,
   id : @db.Value,
   values : Array[(String, @db.Value)],
 ) -> Int32 raise PgError {
-  let mut update = @db.Update::new(self.name)
-  for entry in values {
-    update = update.set(entry.0, entry.1)
-  }
-  let sql = update.where_eq(self.id_column, id).to_sql(style=@db.Dollar) catch {
-      e => raise Invalid(e.to_string())
-    }
-  conn.execute_params(sql.text, params_of(sql.params))
+  self.update_where(conn, values, [@db.Predicate::Eq(self.id_column, id)])
 }
 
 ///|
 /// Delete one row by primary key and return the affected-row count.
+///
+/// A shorthand for `delete_where` with a single primary-key predicate.
 pub async fn[T] PgTable::delete(
   self : PgTable[T],
   conn : Conn,
   id : @db.Value,
 ) -> Int32 raise PgError {
-  let sql = @db.Delete::new(self.name)
-    .where_eq(self.id_column, id)
-    .to_sql(style=@db.Dollar) catch {
-      e => raise Invalid(e.to_string())
-    }
-  conn.execute_params(sql.text, params_of(sql.params))
+  self.delete_where(conn, [@db.Predicate::Eq(self.id_column, id)])
 }

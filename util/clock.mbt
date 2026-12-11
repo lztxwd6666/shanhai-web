@@ -12,9 +12,18 @@ pub fn now_millis() -> Int64 {
 }
 
 ///|
+/// Seconds since the Unix epoch.
+///
+/// Cookie expiry, cache TTLs, and the `Date`/`Last-Modified` headers all work
+/// in whole seconds, so this is the one place the division happens.
+pub fn now_secs() -> Int64 {
+  now_millis() / 1000L
+}
+
+///|
 test "clock is plausible" {
   // Sanity: after 2020-01-01 and before 2200.
-  let t = now_millis() / 1000L
+  let t = now_secs()
   assert_true(t > 1577836800L)
   assert_true(t < 7258118400L)
 }
@@ -25,7 +34,7 @@ test "clock is plausible" {
 /// SigV4 signs the exact text, so this is derived from the epoch rather than
 /// from a locale-dependent formatter.
 pub fn now_amz() -> String {
-  amz_of(now_millis() / 1000L)
+  amz_of(now_secs())
 }
 
 ///|

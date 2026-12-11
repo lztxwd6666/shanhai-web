@@ -22,6 +22,135 @@ fn body_text(response : Response) -> String {
 }
 
 ///|
+/// A request with a method of its own.
+async fn call_verb(
+  app : App,
+  verb : @http.Method,
+  path : String,
+  headers : @http.Headers,
+) -> Response {
+  app.handle(
+    Request::new(
+      @http.Request::new(
+        verb~,
+        target=path,
+        version=@http.Http11,
+        headers~,
+        body=b"",
+      ),
+      [],
+    ),
+  )
+}
+
+///|
+/// A request with a `Host` field.
+fn host_headers(host : String) -> @http.Headers {
+  let headers = @http.Headers::new()
+  headers.add("Host", host)
+  headers
+}
+
+///|
+/// Two virtual hosts, each behind a `HostGuard`, plus a host that is not
+/// served at all.
+fn vhost_app() -> App raise {
+  let app = App::new()
+  let a : &Guard = HostGuard::{ host: "a.example", }
+  let b : &Guard = HostGuard::{ host: "b.example", }
+  let group_a = app.group("", guards=[a])
+  let group_a = group_a.get("/", _ => Response::text("a")) catch {
+    _ => fail("a get")
+  }
+  let group_a = group_a.post("/", _ => Response::text("a post")) catch {
+    _ => fail("a post")
+  }
+  let group_b = group_a.done().group("", guards=[b])
+  let group_b = group_b.get("/", _ => Response::text("b")) catch {
+    _ => fail("b get")
+  }
+  group_b.done()
+}
+
+///|
+/// A virtual host answers only the requests that name it.
+async test "virtual hosts answer only their own Host" {
+  let app = vhost_app()
+  assert_eq(body_text(call(app, "/", host_headers("a.example"))), "a")
+  assert_eq(body_text(call(app, "/", host_headers("b.example"))), "b")
+  // A host that is not served is a miss, not another host's answer.
+  assert_eq(
+    call(app, "/", host_headers("c.example")).inner().status().code,
+    404,
+  )
+}
+
+///|
+/// The spelling of the host does not decide which virtual host answers.
+async test "a virtual host answers every spelling of its name" {
+  let app = vhost_app()
+  assert_eq(body_text(call(app, "/", host_headers("A.EXAMPLE:8443"))), "a")
+  assert_eq(body_text(call(app, "/", host_headers("a.example."))), "a")
+}
+
+///|
+/// The handler reads the same host the guard matched.
+async test "a handler reads the host identity it was routed by" {
+  let app = App::new()
+  let a : &Guard = HostGuard::{ host: "a.example", }
+  let group = app.group("", guards=[a])
+  let group = group.get("/", req => Response::text(req.host().unwrap_or("none"))) catch {
+    _ => fail("route")
+  }
+  let app = group.done()
+  assert_eq(
+    body_text(call(app, "/", host_headers("A.EXAMPLE:8443"))),
+    "a.example",
+  )
+}
+
+///|
+/// A method that another virtual host serves must not leak into this one.
+async test "method mismatch does not leak another virtual host verbs" {
+  let app = vhost_app()
+  let put = call_verb(app, @http.Method::Put, "/", host_headers("a.example"))
+  assert_eq(put.inner().status().code, 405)
+  let allow = match put.inner().headers().get("allow") {
+    Some(v) => v
+    None => fail("missing Allow")
+  }
+  assert_eq(allow, "GET, POST, HEAD, OPTIONS")
+  let put_b = call_verb(app, @http.Method::Put, "/", host_headers("b.example"))
+  assert_eq(put_b.inner().status().code, 405)
+  let allow_b = match put_b.inner().headers().get("allow") {
+    Some(v) => v
+    None => fail("missing Allow")
+  }
+  assert_eq(allow_b, "GET, HEAD, OPTIONS")
+  // A host that is not served at all is a 404, not a 405.
+  assert_eq(
+    call_verb(app, @http.Method::Put, "/", host_headers("c.example"))
+    .inner()
+    .status().code,
+    404,
+  )
+}
+
+///|
+/// An IPv6 literal in brackets is a host of its own.
+async test "a virtual host serves an IPv6 literal" {
+  let app = App::new()
+  let loopback : &Guard = HostGuard::{ host: "[::1]", }
+  let group = app.group("", guards=[loopback])
+  let group = group.get("/", _ => Response::text("loopback")) catch {
+    _ => fail("route")
+  }
+  let app = group.done()
+  assert_eq(body_text(call(app, "/", host_headers("[::1]:8443"))), "loopback")
+  assert_eq(call(app, "/", host_headers("::1")).inner().status().code, 404)
+}
+
+///|
 async test "a failing guard makes the route invisible" {
   let app = App::new()
   let guarded : &Guard = HeaderGuard::new("X-Secret", value="s3")

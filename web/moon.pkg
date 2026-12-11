@@ -14,3 +14,7 @@ import {
   "shanhai/shanhai/router",
   "shanhai/shanhai/util",
 }
+
+import {
+  "shanhai/shanhai/validation",
+} for "test"

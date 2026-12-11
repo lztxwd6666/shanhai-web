@@ -13,6 +13,24 @@ pub const SESSION_KEY : String = "session"
 pub const SESSION_NEW_KEY : String = "session-new"
 
 ///|
+/// The extension key a handler reads the id of the session it was loaded
+/// from.
+///
+/// Set by `session_store` only, and only when the presented cookie carried a
+/// well-formed id that resolved to a live session record. The signed
+/// `session` backend never sets it: a signed cookie has no id to name.
+///
+/// The value is the id this request was loaded under, not the id a write
+/// creates. A handler that also sets `SESSION_NEW_KEY` rotates the id on the
+/// way out and deletes the record this key points to, so the exposed id goes
+/// stale and must not be used to index the session the same request wrote.
+///
+/// It is a bearer-equivalent credential. Never log it, never serialize it.
+/// Per-user session lists belong to the application, keyed by an application
+/// login id kept inside the opaque payload (it survives the rotation).
+pub const SESSION_ID_KEY : String = "session-id"
+
+///|
 /// Session cookie configuration.
 pub struct SessionConfig {
   /// Cookie name.
@@ -54,12 +72,6 @@ pub fn SessionConfig::max_age(
 const MAX_CLOCK_SKEW_S : Int64 = 300L
 
 ///|
-/// Seconds since the Unix epoch.
-fn now_secs() -> Int64 {
-  @util.now_millis() / 1000L
-}
-
-///|
 /// Serialize a session value as `issue.expiry.payload.signature`.
 ///
 /// The signature is HMAC-SHA256 over `issue.expiry.payload`, rendered as hex.
@@ -70,7 +82,7 @@ fn now_secs() -> Int64 {
 /// This is a *signed*, not encrypted, cookie: the payload is visible to the
 /// client, so the value must not contain secrets.
 pub fn sign_cookie(config : SessionConfig, value : BytesView) -> String {
-  sign_cookie_at(config, value, now_secs())
+  sign_cookie_at(config, value, @util.now_secs())
 }
 
 ///|
@@ -110,7 +122,7 @@ fn parse_secs(text : StringView) -> Int64? {
 /// the timestamps, the last dot precedes the hex signature. The payload itself
 /// may contain dots (`.` is unreserved and is not percent-escaped).
 pub fn verify_cookie(config : SessionConfig, raw : StringView) -> Bytes? {
-  verify_cookie_at(config, raw, now_secs())
+  verify_cookie_at(config, raw, @util.now_secs())
 }
 
 ///|
