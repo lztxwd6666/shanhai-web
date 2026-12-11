@@ -83,7 +83,7 @@ static int (*p_SSL_get_error)(const SSL *, int);
 static int (*p_SSL_shutdown)(SSL *);
 static BIO *(*p_SSL_get_rbio)(const SSL *);
 static BIO *(*p_SSL_get_wbio)(const SSL *);
-static int (*p_SSL_get_version)(const SSL *);
+static const char *(*p_SSL_get_version)(const SSL *);
 static long (*p_SSL_CTX_ctrl)(SSL_CTX *, int, long, void *);
 static void (*p_SSL_CTX_set_verify)(SSL_CTX *, int, int (*)(int, void *));
 static int (*p_SSL_CTX_load_verify_locations)(SSL_CTX *, const char *, const char *);
@@ -105,7 +105,7 @@ static int (*p_SSL_select_next_proto)(unsigned char **, unsigned char *, const u
 
 /* SNI: optional, so a host whose OpenSSL predates the extension still serves
  * one certificate for every name. */
-static long (*p_SSL_CTX_callback_ctrl)(SSL_CTX *, int, void (*)(void), void *);
+static long (*p_SSL_CTX_callback_ctrl)(SSL_CTX *, int, void (*)(void));
 static long (*p_SSL_CTX_ctrl)(SSL_CTX *, int, long, void *);
 static const char *(*p_SSL_get_servername)(const SSL *, int);
 static int (*p_SSL_set_SSL_CTX)(SSL *, SSL_CTX *);
@@ -554,7 +554,8 @@ int shanhai_tls_shutdown(int64_t ssl) {
 }
 
 int shanhai_tls_version(int64_t ssl, uint8_t *buf, int len) {
-  const char *v = p_SSL_get_version ? p_SSL_get_version((SSL *)(intptr_t)ssl) : 0;
+  const char *v = NULL;
+  if (p_SSL_get_version) v = p_SSL_get_version((SSL *)(intptr_t)ssl);
   if (!v) v = "unknown";
   size_t n = strlen(v);
   if ((int)n > len - 1) n = (size_t)(len - 1);
@@ -716,7 +717,7 @@ static void sni_parent_attach(SSL_CTX *ctx) {
   reg->next = sni_registries;
   sni_registries = reg;
   p_SSL_CTX_callback_ctrl(ctx, SSL_CTRL_SET_TLSEXT_SERVERNAME_CB,
-                         (void (*)(void))sni_servername_cb, reg);
+                         (void (*)(void))sni_servername_cb);
   p_SSL_CTX_ctrl(ctx, SSL_CTRL_SET_TLSEXT_SERVERNAME_ARG, 0, reg);
 }
 
