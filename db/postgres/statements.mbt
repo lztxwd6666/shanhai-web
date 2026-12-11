@@ -198,6 +198,15 @@ pub fn is_single_statement(sql : String) -> Bool {
 }
 
 ///|
+test "the single-statement guard rejects a second statement" {
+  assert_true(is_single_statement("select 1"))
+  assert_true(is_single_statement("select 1;"))
+  assert_true(is_single_statement("select 1;  "))
+  assert_false(is_single_statement("select 1; select 2;"))
+  assert_false(is_single_statement("select 1; select 2"))
+}
+
+///|
 test "a semicolon inside a literal is not a statement separator" {
   let parts = split_statements("SELECT ';' AS semi")
   assert_eq(parts.length(), 1)

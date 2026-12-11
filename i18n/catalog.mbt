@@ -134,11 +134,9 @@ fn Catalog::select(
 ) -> LanguageTag? {
   match range.tag {
     Some(t) => {
-      for locale in self.order {
-        if !is_refused(locale.text(), ranges) && locale.text() == t {
-          return Some(locale)
-        }
-      }
+      // The longest catalog tag that prefixes the range is also the exact
+      // match when one exists, so a separate exact-match pass would only
+      // repeat this one.
       let mut longest : LanguageTag? = None
       for locale in self.order {
         let text = locale.text()

@@ -580,27 +580,11 @@ fn value_of(type_oid : Int32, cell : String?) -> @db.Value {
 }
 
 ///|
-/// Whether a semicolon-containing statement is a single statement, i.e. the
-/// only semicolon is the last character (allowing trailing whitespace).
-fn ends_with_single_statement(sql : String) -> Bool {
-  is_single_statement(sql)
-}
-
-///|
 test "command counts parse from completion tags" {
   assert_eq(parse_command_count("INSERT 0 3"), 3)
   assert_eq(parse_command_count("UPDATE 5"), 5)
   assert_eq(parse_command_count("DELETE 0"), 0)
   assert_eq(parse_command_count("CREATE TABLE"), 0)
-}
-
-///|
-test "statement guard rejects a second statement" {
-  assert_true(ends_with_single_statement("select 1"))
-  assert_true(ends_with_single_statement("select 1;"))
-  assert_true(ends_with_single_statement("select 1;  "))
-  assert_false(ends_with_single_statement("select 1; select 2;"))
-  assert_false(ends_with_single_statement("select 1; select 2"))
 }
 
 ///|
