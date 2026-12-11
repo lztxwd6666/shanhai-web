@@ -20,6 +20,8 @@ pub let default_scrypt_r : Int32
 
 pub fn eq_ignore_case(StringView, StringView) -> Bool
 
+pub fn escape_html(StringView) -> String
+
 pub fn hash_password(String) -> String raise PasswordError
 
 pub fn hash_password_with(String, n~ : Int32, r~ : Int32, p~ : Int32) -> String raise PasswordError
@@ -40,6 +42,8 @@ pub fn now_amz() -> String
 
 pub fn now_millis() -> Int64
 
+pub fn now_secs() -> Int64
+
 pub fn pbkdf2_sha256(BytesView, BytesView, Int32, Int32) -> Bytes
 
 pub fn random_token(Int32) -> String?
@@ -49,6 +53,8 @@ pub fn scrypt(BytesView, BytesView, Int32, Int32, Int32, Int32) -> Bytes raise S
 pub fn sha1(BytesView) -> Bytes
 
 pub fn sha256(BytesView) -> Bytes
+
+pub fn strip_mount_prefix(StringView, StringView) -> String
 
 pub fn to_lower(StringView) -> String
 

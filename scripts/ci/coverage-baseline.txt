@@ -39,7 +39,10 @@ server 45.2
 server/tls 33.3
 sse 96.0
 storage 50.8
-template 91.4
+# `template` fell 0.6 pp when `escape_html` moved to `util` so `files` could
+# share it: the deleted body was covered, so the same 21 uncovered lines are now
+# a larger share of a smaller file. No untested code was added.
+template 90.8
 util 90.8
 util/deflate 81.4
 web 81.9

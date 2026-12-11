@@ -39,48 +39,10 @@ import sys
 import time
 from pathlib import Path
 
+from common import default_binary, free_port, wait_for_port
+
 KIB = 1024
 REQUEST = b"GET / HTTP/1.1\r\nHost: bench\r\nConnection: keep-alive\r\n\r\n"
-
-
-def repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]
-
-
-def default_binary() -> Path:
-    return (
-        repo_root()
-        / "_build"
-        / "bench_hello"
-        / "native"
-        / "release"
-        / "build"
-        / "examples"
-        / "hello"
-        / "hello.exe"
-    )
-
-
-def free_port(host: str) -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind((host, 0))
-        return sock.getsockname()[1]
-
-
-def wait_for_port(host: str, port: int, proc: subprocess.Popen[bytes],
-                  deadline_s: float = 15.0) -> None:
-    end = time.monotonic() + deadline_s
-    while time.monotonic() < end:
-        if proc.poll() is not None:
-            raise SystemExit(
-                f"server exited before listening (status {proc.returncode})"
-            )
-        try:
-            socket.create_connection((host, port), timeout=0.5).close()
-            return
-        except OSError:
-            time.sleep(0.02)
-    raise SystemExit(f"server did not listen on {host}:{port} within {deadline_s}s")
 
 
 def rss_kib(pid: int) -> int:

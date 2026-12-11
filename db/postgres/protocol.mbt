@@ -35,6 +35,29 @@ pub(all) struct Message {
 ///|
 /// Prefix a message with its type byte and 4-byte length.
 ///
+
+///|
+/// Write a 32-bit big-endian integer.
+///
+/// Every length field in the protocol (message length, value length, column
+/// count, OID, row limit) is this encoding, so it has one implementation.
+fn write_i32(out : @buffer.Buffer, value : Int32) -> Unit {
+  out.write_byte(((value >> 24) & 0xFF).to_byte())
+  out.write_byte(((value >> 16) & 0xFF).to_byte())
+  out.write_byte(((value >> 8) & 0xFF).to_byte())
+  out.write_byte((value & 0xFF).to_byte())
+}
+
+///|
+/// Read a 32-bit big-endian integer at `off`.
+fn read_i32(data : BytesView, off : Int32) -> Int32 {
+  (data[off].to_int() << 24) |
+  (data[off + 1].to_int() << 16) |
+  (data[off + 2].to_int() << 8) |
+  data[off + 3].to_int()
+}
+
+///|
 /// The length includes itself but not the type byte, per the protocol.
 pub fn encode_message(
   out : @buffer.Buffer,
@@ -43,10 +66,7 @@ pub fn encode_message(
 ) -> Unit {
   out.write_byte(kind)
   let len = payload.length() + 4
-  out.write_byte(((len >> 24) & 0xFF).to_byte())
-  out.write_byte(((len >> 16) & 0xFF).to_byte())
-  out.write_byte(((len >> 8) & 0xFF).to_byte())
-  out.write_byte((len & 0xFF).to_byte())
+  write_i32(out, len)
   out.write_bytesview(payload)
 }
 
@@ -69,10 +89,7 @@ pub fn encode_startup(params : Array[(String, String)]) -> Bytes {
   body.write_byte(0)
   let out = @buffer.Buffer()
   let len = body.length() + 4
-  out.write_byte(((len >> 24) & 0xFF).to_byte())
-  out.write_byte(((len >> 16) & 0xFF).to_byte())
-  out.write_byte(((len >> 8) & 0xFF).to_byte())
-  out.write_byte((len & 0xFF).to_byte())
+  write_i32(out, len)
   out.write_bytesview(body.to_bytes())
   out.to_bytes()
 }
@@ -96,10 +113,7 @@ pub let max_message_bytes : Int32 = 64 * 1024 * 1024
 /// for more bytes: the server declaring four bytes and sending one is broken.
 pub fn parse_message(data : BytesView) -> Parsed raise PgError {
   guard data.length() >= 5 else { return Parsed::Incomplete }
-  let len = (data[1].to_int() << 24) |
-    (data[2].to_int() << 16) |
-    (data[3].to_int() << 8) |
-    data[4].to_int()
+  let len = read_i32(data, 1)
   guard len >= 4 else { raise Protocol("message length below 4") }
   // A declared length is attacker-controlled from the server side (or a
   // corrupted peer); refuse to buffer a frame larger than the cap instead of
@@ -127,10 +141,7 @@ pub fn parse_data_row(payload : BytesView) -> Array[String?] raise PgError {
     guard pos + 4 <= payload.length() else {
       raise Protocol("DataRow truncated")
     }
-    let len = (payload[pos].to_int() << 24) |
-      (payload[pos + 1].to_int() << 16) |
-      (payload[pos + 2].to_int() << 8) |
-      payload[pos + 3].to_int()
+    let len = read_i32(payload, pos)
     pos = pos + 4
     if len == -1 {
       out.push(None)

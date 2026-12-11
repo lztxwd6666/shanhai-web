@@ -56,27 +56,14 @@ pub fn encode_otlp_traces(
     }
     encoded.push(@json.Json::object(body))
   }
-  let resource_attributes = @json.Json::array([
-    @json.Json::object(
-      Map([
-        ("key", @json.Json::string("service.name")),
-        (
-          "value",
-          @json.Json::object(
-            Map([("stringValue", @json.Json::string(service_name))]),
-          ),
-        ),
-      ]),
-    ),
-  ])
   let scope_spans = @json.Json::object(
     Map([
       (
         "scope",
         @json.Json::object(
           Map([
-            ("name", @json.Json::string("shanhai")),
-            ("version", @json.Json::string("0.1.0")),
+            ("name", @json.Json::string(scope_name)),
+            ("version", @json.Json::string(scope_version)),
           ]),
         ),
       ),
@@ -90,10 +77,7 @@ pub fn encode_otlp_traces(
         @json.Json::array([
           @json.Json::object(
             Map([
-              (
-                "resource",
-                @json.Json::object(Map([("attributes", resource_attributes)])),
-              ),
+              ("resource", resource_json(service_name)),
               ("scopeSpans", @json.Json::array([scope_spans])),
             ]),
           ),

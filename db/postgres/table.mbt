@@ -20,11 +20,9 @@ pub struct PgTable[T] {
 /// read back. The table name stays free to be schema-qualified
 /// (`public.users`).
 fn check_column_name(name : String) -> Unit raise PgError {
-  guard @db.is_valid_identifier(name) else {
-    raise Invalid("not a plain SQL identifier: " + name)
-  }
-  guard !name.contains(".") else {
-    raise Invalid("column name must not be qualified: " + name)
+  match @db.column_name_error(name) {
+    Some(message) => raise Invalid(message)
+    None => ()
   }
 }
 

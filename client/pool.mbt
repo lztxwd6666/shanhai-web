@@ -80,13 +80,14 @@ pub fn Client::tls_root(self : Client, pem_file : String) -> Client {
 
 ///|
 /// Whether a method may be retried without risking a duplicate side effect.
+///
+/// The rule lives on `@http.Method`; an unknown verb (a `PROPFIND` off a
+/// string) is not idempotent, which matches the previous string list.
 fn is_idempotent(verb : String) -> Bool {
-  verb == "GET" ||
-  verb == "HEAD" ||
-  verb == "PUT" ||
-  verb == "DELETE" ||
-  verb == "OPTIONS" ||
-  verb == "TRACE"
+  match @http.Method::parse(verb) {
+    Some(parsed) => parsed.is_idempotent()
+    None => false
+  }
 }
 
 ///|

@@ -2,13 +2,20 @@
 
 Small, dependency-free utilities shared by the framework.
 
-- **Clock.** `now_millis()` (epoch milliseconds) and `now_amz()` (an AWS SigV4
-  timestamp). Sub-second timers and monotonic clocks belong to the async
+- **Clock.** `now_millis()` (epoch milliseconds), `now_secs()` (epoch seconds,
+  the unit cookies, cache TTLs, and HTTP dates use), and `now_amz()` (an AWS
+  SigV4 timestamp). Sub-second timers and monotonic clocks belong to the async
   runtime, not this package.
 - **Random.** `crypto_random(n)` returns platform-provided random bytes (never a
   weak PRNG); `random_token(n)` returns a URL-safe token.
 - **Case.** `eq_ignore_case`, `to_lower` — ASCII only, which is all HTTP tokens
   need.
+- **HTML escaping.** `escape_html` — the five characters that end a text node or
+  an attribute value. `template` applies it to every value and `files` to the
+  names in a directory listing, so the rule has one implementation.
+- **Mount prefixes.** `strip_mount_prefix` — the rule both static handlers use:
+  `/static/a.css` under `/static` is `/a.css`, the bare prefix is `/`, and a
+  path outside the prefix is returned unchanged.
 - **SHA-1 and HMAC-SHA1.** Incremental and one-shot. SHA-1 is here for the
   WebSocket handshake, not for password hashing or session signing (sessions
   use HMAC-SHA256).

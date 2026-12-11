@@ -69,12 +69,6 @@ pub fn SessionConfig::max_age(
 const MAX_CLOCK_SKEW_S : Int64 = 300L
 
 ///|
-/// Seconds since the Unix epoch.
-fn now_secs() -> Int64 {
-  @util.now_millis() / 1000L
-}
-
-///|
 /// Serialize a session value as `issue.expiry.payload.signature`.
 ///
 /// The signature is HMAC-SHA256 over `issue.expiry.payload`, rendered as hex.
@@ -85,7 +79,7 @@ fn now_secs() -> Int64 {
 /// This is a *signed*, not encrypted, cookie: the payload is visible to the
 /// client, so the value must not contain secrets.
 pub fn sign_cookie(config : SessionConfig, value : BytesView) -> String {
-  sign_cookie_at(config, value, now_secs())
+  sign_cookie_at(config, value, @util.now_secs())
 }
 
 ///|
@@ -125,7 +119,7 @@ fn parse_secs(text : StringView) -> Int64? {
 /// the timestamps, the last dot precedes the hex signature. The payload itself
 /// may contain dots (`.` is unreserved and is not percent-escaped).
 pub fn verify_cookie(config : SessionConfig, raw : StringView) -> Bytes? {
-  verify_cookie_at(config, raw, now_secs())
+  verify_cookie_at(config, raw, @util.now_secs())
 }
 
 ///|

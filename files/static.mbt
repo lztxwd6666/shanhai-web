@@ -64,7 +64,7 @@ pub fn FilesConfig::new(root : String) -> FilesConfig {
 pub fn files(config : FilesConfig, prefix~ : String = "/") -> @web.Handler {
   async fn(req) {
     let path = req.path()
-    let rel = strip_prefix(path, prefix)
+    let rel = @util.strip_mount_prefix(path, prefix)
     let safe = match sanitize(rel) {
       Some(p) => p
       None => return @web.Response::text("forbidden").status(403)
@@ -358,26 +358,6 @@ fn with_body(response : @web.Response, data : Bytes) -> @web.Response {
 }
 
 ///|
-/// Strip a mount prefix from the request path; always yields a leading `/`.
-fn strip_prefix(path : StringView, prefix : StringView) -> String {
-  if prefix == "/" {
-    return path.to_owned()
-  }
-  if path.has_prefix(prefix) {
-    let rest = path[prefix.length():]
-    if rest.length() == 0 {
-      "/"
-    } else if rest.has_prefix("/") {
-      rest.to_owned()
-    } else {
-      "/" + rest.to_owned()
-    }
-  } else {
-    path.to_owned()
-  }
-}
-
-///|
 /// Reject any path that could escape the root.
 ///
 /// Rules: no `..` segments, no backslashes, no NUL bytes, and no absolute paths
@@ -440,28 +420,11 @@ async fn directory_listing(_root : String, dir : String) -> @web.Response {
     out.write_string_utf8("<li><a href=\"")
     out.write_string_utf8(@percent.encode(name))
     out.write_string_utf8("\">")
-    out.write_string_utf8(escape_html(name))
+    out.write_string_utf8(@util.escape_html(name))
     out.write_string_utf8("</a></li>")
   }
   out.write_string_utf8("</ul>")
   @web.Response::html(@utf8.decode_lossy(out.to_bytes()))
-}
-
-///|
-/// Minimal HTML escaping for directory listings.
-fn escape_html(s : StringView) -> String {
-  let out = @buffer.Buffer()
-  for c in s {
-    match c {
-      '<' => out.write_string_utf8("&lt;")
-      '>' => out.write_string_utf8("&gt;")
-      '&' => out.write_string_utf8("&amp;")
-      '"' => out.write_string_utf8("&quot;")
-      '\'' => out.write_string_utf8("&#39;")
-      _ => out.write_char_utf8(c)
-    }
-  }
-  @utf8.decode_lossy(out.to_bytes())
 }
 
 ///|
@@ -476,13 +439,6 @@ test "sanitize rejects traversal" {
 test "sanitize accepts normal" {
   assert_eq(sanitize("/css/app.css"), Some("css/app.css"))
   assert_eq(sanitize("index.html"), Some("index.html"))
-}
-
-///|
-test "strip prefix" {
-  assert_eq(strip_prefix("/static/a.css", "/static"), "/a.css")
-  assert_eq(strip_prefix("/static", "/static"), "/")
-  assert_eq(strip_prefix("/a.css", "/"), "/a.css")
 }
 
 ///|

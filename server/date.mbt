@@ -13,5 +13,5 @@ pub fn status_takes_date(code : Int32) -> Bool {
 ///
 /// Wall-clock is correct here: `Date` is civil time, not elapsed time.
 pub fn current_date_value() -> String {
-  @http.format_http_date(@util.now_millis() / 1000L)
+  @http.format_http_date(@util.now_secs())
 }

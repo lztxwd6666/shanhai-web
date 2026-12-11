@@ -20,7 +20,7 @@ pub fn pack_handler(pack : Pack, prefix~ : String = "/") -> @web.Handler {
           .status(405)
           .header("Allow", "GET, HEAD")
     }
-    let rel = strip_prefix(req.path(), prefix)
+    let rel = @util.strip_mount_prefix(req.path(), prefix)
     let safe = match @files.sanitize(rel) {
       Some(p) => p
       None => return @web.Response::text("forbidden").status(403)
@@ -103,25 +103,3 @@ fn strip_body(response : @web.Response) -> @web.Response {
 }
 
 ///|
-/// Strip a mount prefix from the request path; always yields a leading `/`.
-///
-/// This copies the string-prefix semantics of `files()` (a private helper
-/// there): `/staticfoo` strips `/static` and leaves `/foo`, and the exact
-/// prefix becomes `/`. `parity_test.mbt` pins the two paths together.
-fn strip_prefix(path : StringView, prefix : StringView) -> String {
-  if prefix == "/" {
-    return path.to_owned()
-  }
-  if path.has_prefix(prefix) {
-    let rest = path[prefix.length():]
-    if rest.length() == 0 {
-      "/"
-    } else if rest.has_prefix("/") {
-      rest.to_owned()
-    } else {
-      "/" + rest.to_owned()
-    }
-  } else {
-    path.to_owned()
-  }
-}

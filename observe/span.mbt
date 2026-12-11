@@ -74,7 +74,7 @@ pub fn Span::start(
           } else {
             Some({
               trace_id: parent.trace_id,
-              span_id: hex_of(bytes, 0, 8),
+              span_id: @util.hex(bytes[0:8]),
               parent_span_id: parent.span_id,
               name,
               kind,
@@ -100,8 +100,8 @@ pub fn Span::start(
             return None
           }
           Some({
-            trace_id: hex_of(bytes, 4, 16),
-            span_id: hex_of(bytes, 20, 8),
+            trace_id: @util.hex(bytes[4:20]),
+            span_id: @util.hex(bytes[20:28]),
             parent_span_id: "",
             name,
             kind,
@@ -161,22 +161,6 @@ fn decide_sample(sample_ratio : Double, draw : UInt32) -> Bool {
     sample_ratio
   }
   draw.to_double() < ratio * 4294967296.0
-}
-
-///|
-/// Lowercase hex for `count` bytes starting at `start`.
-fn hex_of(bytes : Bytes, start : Int32, count : Int32) -> String {
-  let digits = "0123456789abcdef"
-  let out = @buffer.Buffer()
-  let end = start + count
-  let mut i = start
-  while i < end {
-    let byte = bytes[i].to_int()
-    out.write_byte(digits[byte / 16].to_byte())
-    out.write_byte(digits[byte % 16].to_byte())
-    i = i + 1
-  }
-  @utf8.decode_lossy(out.to_bytes())
 }
 
 ///|

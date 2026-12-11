@@ -225,7 +225,7 @@ pub fn Response::write_head_with(
   // handler that supplied its own `Date` wins; this only fills the gap.
   if !self.headers.contains("Date") {
     buf.write_string_utf8("Date: ")
-    buf.write_string_utf8(format_http_date(@util.now_millis() / 1000L))
+    buf.write_string_utf8(format_http_date(@util.now_secs()))
     buf.write_string_utf8("\r\n")
   }
   // A bodyless status must not claim a length. RFC 9110 §8.6 forbids a

@@ -328,14 +328,6 @@ async fn Conn::send(
 }
 
 ///|
-fn read_i32(data : BytesView, off : Int32) -> Int32 {
-  (data[off].to_int() << 24) |
-  (data[off + 1].to_int() << 16) |
-  (data[off + 2].to_int() << 8) |
-  data[off + 3].to_int()
-}
-
-///|
 /// Run one SQL statement and return its rows in text form.
 ///
 /// A statement that returns no rows yields an empty array. Multiple statements

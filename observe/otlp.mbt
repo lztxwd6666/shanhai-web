@@ -1,4 +1,41 @@
 ///|
+/// The instrumentation scope name every Shanhai signal declares.
+let scope_name : String = "shanhai"
+
+///|
+/// The scope version. It describes the exporter, not the framework, so the two
+/// move independently.
+let scope_version : String = "0.1.0"
+
+///|
+/// The OTLP `resource` object: the attributes every signal carries.
+///
+/// Metrics and traces send the same resource, so its shape — including the
+/// `service.name` attribute — is built here once.
+fn resource_json(service_name : String) -> @json.Json {
+  @json.Json::object(
+    Map([
+      (
+        "attributes",
+        @json.Json::array([
+          @json.Json::object(
+            Map([
+              ("key", @json.Json::string("service.name")),
+              (
+                "value",
+                @json.Json::object(
+                  Map([("stringValue", @json.Json::string(service_name))]),
+                ),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    ]),
+  )
+}
+
+///|
 /// OpenTelemetry OTLP export.
 ///
 /// The registry is plain data, so exporting is an encoder plus an HTTP POST, not
@@ -73,23 +110,10 @@ pub fn encode_otlp(
     let merged = merge(map, body)
     metrics.push(@json.Json::object(merged))
   }
-  let resource_attributes = @json.Json::array([
-    @json.Json::object(
-      Map([
-        ("key", @json.Json::string("service.name")),
-        (
-          "value",
-          @json.Json::object(
-            Map([("stringValue", @json.Json::string(service_name))]),
-          ),
-        ),
-      ]),
-    ),
-  ])
   let scope = @json.Json::object(
     Map([
-      ("name", @json.Json::string("shanhai")),
-      ("version", @json.Json::string("0.1.0")),
+      ("name", @json.Json::string(scope_name)),
+      ("version", @json.Json::string(scope_version)),
       (
         "scopeMetrics",
         @json.Json::array([
@@ -105,10 +129,7 @@ pub fn encode_otlp(
         @json.Json::array([
           @json.Json::object(
             Map([
-              (
-                "resource",
-                @json.Json::object(Map([("attributes", resource_attributes)])),
-              ),
+              ("resource", resource_json(service_name)),
               ("scopeMetrics", scope.get_scope_metrics()),
             ]),
           ),

@@ -13,6 +13,24 @@ pub struct Table[T] {
 }
 
 ///|
+/// Why `name` is not usable as a column name, or `None` when it is.
+///
+/// The rule: a plain identifier that names one column. A qualified name such
+/// as `users.id` can be written but never read back, because the decoder reads
+/// a column by its bare name and `RETURNING` names a bare column. Each driver
+/// maps the message onto its own error type, so SQLite and PostgreSQL accept
+/// exactly the same set of column names.
+pub fn column_name_error(name : String) -> String? {
+  if !is_identifier(name) {
+    Some("not a plain SQL identifier: " + name)
+  } else if name.contains(".") {
+    Some("column name must not be qualified: " + name)
+  } else {
+    None
+  }
+}
+
+///|
 /// A column name must be a bare name.
 ///
 /// The decoder reads a column by its bare name and `RETURNING` names a bare
@@ -20,9 +38,9 @@ pub struct Table[T] {
 /// read back. The table name stays free to be schema-qualified
 /// (`public.users`).
 fn check_column_name(name : String) -> Unit raise DbError {
-  check_identifier(name)
-  if name.contains(".") {
-    raise DbError::Invalid("column name must not be qualified: " + name)
+  match column_name_error(name) {
+    Some(message) => raise DbError::Invalid(message)
+    None => ()
   }
 }
 

@@ -11,6 +11,8 @@ pub fn available() -> Bool
 
 pub fn checksum_of(String) -> String
 
+pub fn column_name_error(String) -> String?
+
 pub fn is_valid_identifier(String) -> Bool
 
 pub fn last_error() -> String
