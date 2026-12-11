@@ -3,6 +3,29 @@
 All notable changes to Shanhai are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow SemVer.
 
+## Unreleased
+
+### Added — one implementation per duplicated rule
+
+Four rules had two copies each, and each pair could drift apart:
+
+- `util.escape_html` — `template` and `files` both escaped the same five
+  characters. `template.escape_html` keeps its signature and delegates, so no
+  call site changes.
+- `util.strip_mount_prefix` — `files` and `resource` both stripped a mount
+  prefix, with a parity test pinning the two copies together.
+- `util.now_secs` — `cache`, `middleware.session`, `http.Response`, and
+  `server` each turned epoch milliseconds into seconds.
+- `db.column_name_error` — `db` and `db/postgres` each validated a column name;
+  each driver now maps the message onto its own error type.
+
+### Changed — internal duplicates removed
+
+No public surface: the `db/postgres` wire codec is one `write_i32`/`read_i32`
+pair instead of three private copies and four inlined shift chains, `observe`
+encodes the OTLP `resource` once, `client` asks `@http.Method` whether a verb is
+idempotent, and the two load scripts share `scripts/load/common.py`.
+
 ## 1.1.0 — 2026-12-11
 
 This release closes the gaps that separated 1.0 from a framework you would run
