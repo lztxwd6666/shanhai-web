@@ -9,9 +9,13 @@ fn env_or(name : String, fallback : String) -> String {
 
 ///|
 fn local_conn() -> Conn? {
+  let port = @string.parse_int(env_or("SHANHAI_MYSQL_PORT", "3306")) catch {
+    _ => 3306
+  }
   Some(
     Conn::open(
       host=env_or("SHANHAI_MYSQL_HOST", "127.0.0.1"),
+      port~,
       user=env_or("SHANHAI_MYSQL_USER", "root"),
       password=env_or("SHANHAI_MYSQL_PASSWORD", ""),
       database=env_or("SHANHAI_MYSQL_DATABASE", "shanhai_test"),
@@ -143,10 +147,12 @@ test "non-UTF-8 column bytes raise Decode instead of U+FFFD" {
     None => return
   }
   defer conn.close()
-  // `_binary` marks the value binary in this statement; the driver reads the
-  // column back through the text result, where 0xFF is not valid UTF-8.
+  // `x'ff'` is a hex literal that yields the single byte 0xFF. A string
+  // escape like `\xff` does NOT work: MySQL and MariaDB treat an unknown
+  // escape as the character itself, so `'\xff'` is the three-byte text "xff",
+  // which is valid UTF-8 and never exercises the decode path.
   let refused = try {
-    let _ = conn.query("SELECT CAST(_binary'\\xff' AS BINARY)", [])
+    let _ = conn.query("SELECT CAST(x'ff' AS BINARY)", [])
     false
   } catch {
     // The column index names where the bad value was, not a sentence.

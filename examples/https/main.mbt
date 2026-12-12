@@ -48,6 +48,14 @@ async fn main {
     }
   }
   defer ctx.close()
+  // `run_tls_with_context` serves with the context as given; ALPN is the
+  // caller's choice. Without this the server never offers `h2`, so a client
+  // that asks for HTTP/2 silently gets HTTP/1.1.
+  if config.http2 {
+    ctx.enable_h2() catch {
+      _ => ()
+    }
+  }
   match @env.get_env_var("SHANHAI_SNI_NAME") {
     Some(name) =>
       ctx.add_host(
