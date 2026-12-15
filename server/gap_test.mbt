@@ -28,9 +28,7 @@ fn gap_app() -> @web.App raise {
 
 ///|
 async test "an HTTP/1.1 request without Host is 400" {
-  // RFC 9112 §3.2: a server MUST respond 400 to an HTTP/1.1 request that has no
-  // Host field and no absolute-form target. Accepting one silently is a
-  // host-header-injection and cache-poisoning primitive.
+  // RFC 9112 §3.2 applies to every HTTP/1.1 request-target form.
   let app = gap_app()
   let out = @utf8.decode_lossy(gap_drive(app, b"GET /ok HTTP/1.1\r\n\r\n"))
   assert_true(out.has_prefix("HTTP/1.1 400"), msg=out)

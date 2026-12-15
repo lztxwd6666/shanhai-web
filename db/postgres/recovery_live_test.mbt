@@ -126,3 +126,19 @@ async test "a rejected oversized parameter list leaves PostgreSQL available" {
   assert_true(refused)
   assert_eq(conn.query_params("SELECT $1::int", [Int(2L)]), [[Some("2")]])
 }
+
+///|
+async test "a multi-chunk PostgreSQL row preserves its tail and the next query" {
+  guard local_pg() is Some(conn) else { return }
+  defer conn.close()
+  let rows = conn.query_params(
+    "SELECT repeat('z', $1) || '山海' UNION ALL SELECT 'tail'",
+    [Int(262144L)],
+  )
+  assert_eq(rows.length(), 2)
+  let body = rows[0][0].unwrap()
+  assert_eq(body.length(), 262146)
+  assert_true(body.has_suffix("zz山海"))
+  assert_eq(rows[1][0], Some("tail"))
+  assert_eq(conn.query("SELECT 'next'"), [[Some("next")]])
+}

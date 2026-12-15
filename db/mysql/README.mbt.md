@@ -20,7 +20,7 @@ This driver therefore uses `mysql_real_query` and escapes every value with
 `mysql_real_escape_string`, which is the documented safe path for the text
 protocol.
 
-**Parameters are always bound, never interpolated.** `interpolate` substitutes
+**This is client-side quoting, not server-side binding.** `interpolate` substitutes
 each `?` with an escaped, quoted value; a template with a different number of
 placeholders than parameters is an error, not a best guess.
 
@@ -38,9 +38,11 @@ distinguishes "no result set" from a failed `mysql_store_result`.
 ## Timeouts
 
 `Conn::open` sets `MYSQL_OPT_CONNECT_TIMEOUT`, `MYSQL_OPT_READ_TIMEOUT`, and
-`MYSQL_OPT_WRITE_TIMEOUT`, all defaulting to 5 s. Without them a dead server
-holds the calling thread until the OS TCP timeout. A query that legitimately
-runs longer than 5 s must pass `read_timeout_ms` explicitly.
+`MYSQL_OPT_WRITE_TIMEOUT`, all defaulting to 5 s. Public options use positive
+milliseconds; Connector/C uses whole seconds. The driver rounds up (for
+example, `read_timeout_ms=1501` requests 2 seconds). These are client network
+timeouts, not a hard end-to-end query deadline. For longer reads, increase
+`read_timeout_ms` explicitly.
 
 ## Runtime model
 

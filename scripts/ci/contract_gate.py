@@ -40,6 +40,17 @@ def check_quick_start() -> list[str]:
     ]
 
 
+def check_testkit_example() -> list[str]:
+    """The runnable application test users copy must match its compiled mirror."""
+    doc = read("docs/TESTING.md")
+    example = re.search(r'^```moonbit\nasync test "a new widget returns JSON" \{\n(.*?)^\}\n```$', doc, re.M | re.S)
+    snippets = read("examples/doc_snippets/snippets.mbt")
+    compiled = re.search(r"^pub async fn testkit_widget_example\(\) -> Unit \{\n(.*?)^\}$", snippets, re.M | re.S)
+    if example is None or compiled is None or example.group(1) != compiled.group(1):
+        return ["docs/TESTING.md: mirror the TestKit example in examples/doc_snippets"]
+    return []
+
+
 def check_handler_contract() -> list[str]:
     """The docs and the declaration must say the same thing about raising.
 
@@ -108,6 +119,7 @@ def check_transport_has_peer_addr() -> list[str]:
 def main() -> int:
     problems: list[str] = []
     problems += check_quick_start()
+    problems += check_testkit_example()
     problems += check_handler_contract()
     problems += check_peer_header_paths()
     problems += check_transport_has_peer_addr()

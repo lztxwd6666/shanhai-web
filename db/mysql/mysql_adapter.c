@@ -129,9 +129,9 @@ int64_t sh_mysql_connect(
   uint8_t *pass, int32_t pass_off, int32_t pass_len,
   uint8_t *db, int32_t db_off, int32_t db_len,
   int32_t port,
-  int32_t connect_timeout_ms,
-  int32_t read_timeout_ms,
-  int32_t write_timeout_ms
+  int32_t connect_seconds,
+  int32_t read_seconds,
+  int32_t write_seconds
 ) {
   if (sh_mysql_load() != 0) return 0;
   char host_buf[256], user_buf[256], pass_buf[256], db_buf[256];
@@ -144,19 +144,18 @@ int64_t sh_mysql_connect(
   }
   MYSQL *conn = p_mysql_init(0);
   if (!conn) { set_error("mysql_init failed"); return 0; }
-  /* Bound every blocking network phase. Without these a dead server holds the
-     single-threaded event loop until the OS TCP timeout. */
-  if (connect_timeout_ms > 0) {
-    unsigned int v = (unsigned int)connect_timeout_ms;
-    p_mysql_options(conn, 0 /* MYSQL_OPT_CONNECT_TIMEOUT */, &v);
-  }
-  if (read_timeout_ms > 0) {
-    unsigned int v = (unsigned int)read_timeout_ms;
-    p_mysql_options(conn, 11 /* MYSQL_OPT_READ_TIMEOUT */, &v);
-  }
-  if (write_timeout_ms > 0) {
-    unsigned int v = (unsigned int)write_timeout_ms;
-    p_mysql_options(conn, 12 /* MYSQL_OPT_WRITE_TIMEOUT */, &v);
+  /* Connector/C takes unsigned seconds, converted from milliseconds once
+     at the MoonBit boundary. Do not proceed with an unbounded connection
+     when a requested option is unavailable. */
+  unsigned int connect_s = (unsigned int)connect_seconds;
+  unsigned int read_s = (unsigned int)read_seconds;
+  unsigned int write_s = (unsigned int)write_seconds;
+  if (p_mysql_options(conn, 0 /* MYSQL_OPT_CONNECT_TIMEOUT */, &connect_s) ||
+      p_mysql_options(conn, 11 /* MYSQL_OPT_READ_TIMEOUT */, &read_s) ||
+      p_mysql_options(conn, 12 /* MYSQL_OPT_WRITE_TIMEOUT */, &write_s)) {
+    set_error("cannot set MySQL network timeouts");
+    p_mysql_close(conn);
+    return 0;
   }
   if (!p_mysql_real_connect(conn, host_buf, user_buf, pass_buf, db_buf,
                             (unsigned int)port, 0, 0)) {
@@ -164,7 +163,11 @@ int64_t sh_mysql_connect(
     p_mysql_close(conn);
     return 0;
   }
-  p_mysql_set_character_set(conn, "utf8mb4");
+  if (p_mysql_set_character_set(conn, "utf8mb4") != 0) {
+    set_error(p_mysql_error(conn));
+    p_mysql_close(conn);
+    return 0;
+  }
   return (int64_t)(intptr_t)conn;
 }
 

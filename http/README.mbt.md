@@ -33,6 +33,14 @@ nginx / Go and are defined once in `parse.mbt`:
 | `fields` | 100 | header field count |
 | `line` | 8 KiB | a single header line |
 
+## Host
+
+The HTTP/1.x parser checks the received `Host` lines before constructing
+the request. HTTP/1.1 requires exactly one usable host, including for
+absolute-form targets. HTTP/1.0 may omit it. For an absolute HTTP(S) URI,
+the target authority, not the received field, decides the routed host.
+The programmatic `Request::new` constructor is not a wire validator.
+
 ## Cookies
 
 `Cookie` parses both directions: a `Cookie` request header into name/value

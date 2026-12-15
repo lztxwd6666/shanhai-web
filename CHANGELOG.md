@@ -80,6 +80,17 @@ query contains a slash or a question mark (RFC 3986 and RFC 9112).
   that connection retires it rather than handing an unfinished reply to a
   later caller. SQL errors that complete the cycle remain recoverable.
 
+### Fixed — HTTP authority validation and database driver efficiency
+
+- All HTTP/1.1 request forms validate the original Host field before
+  applying the routing authority. Bracketed IP literals remain usable,
+  and HTTP/1.0 may still omit Host.
+- PostgreSQL frame decoding does not repeatedly copy an incomplete body.
+- MariaDB Connector/C receives seconds, not milliseconds, for connection
+  timeouts. Positive fractional seconds round up to its supported granularity.
+- In-process tests distinguish an unsupported upgrade, an invalid limit,
+  bodyless statuses, and a write after a producer has ended.
+
 ### Fixed — observability and integration checks
 
 - Prometheus metrics emit one type declaration per family and group the

@@ -101,3 +101,56 @@ async test "a cooperative producer is cancelled at the request deadline" {
     fail("the producer should exceed the test deadline")
   }
 }
+
+///|
+async test "bodyless statuses never invoke a producer" {
+  let calls = Ref(0)
+  let req = TestRequest::new(@http.Get, "/")
+  for code in [204, 205, 304] {
+    let app = @web.App::new().get("/", _ => {
+      @web.Response::stream(async fn(sink) {
+        calls.val += 1
+        @web.BodySink::write(sink, b"unexpected")
+      }).status(code)
+    })
+    let response = req.send(app, max_response_bytes=0)
+    assert_eq(response.status(), code)
+    assert_eq(response.body(), b"")
+  }
+  assert_eq(calls.val, 0)
+}
+
+///|
+async test "fixture misuse errors are distinct from app responses" {
+  let req = TestRequest::new(@http.Get, "/")
+  let upgraded = Ref(false)
+  let app = @web.App::new().get("/", _ => {
+    @web.Response::new(101).upgrade(fn(_sink, _read) { upgraded.val = true })
+  })
+  let invalid = Ok(req.send(app, timeout_ms=0)) catch { err => Err(err) }
+  guard invalid is Err(TestError::InvalidLimits) else {
+    fail("invalid deadline accepted")
+  }
+  let result = Ok(req.send(app)) catch { err => Err(err) }
+  guard result is Err(TestError::UnsupportedUpgrade) else {
+    fail("protocol upgrade captured in-process")
+  }
+  assert_false(upgraded.val)
+}
+
+///|
+async test "a write after the producer ends is reported without a partial result" {
+  let app = @web.App::new().get("/", _ => {
+    @web.Response::stream(async fn(sink) {
+      @web.BodySink::write(sink, b"first")
+      @web.BodySink::end(sink)
+      @web.BodySink::write(sink, b"second")
+    })
+  })
+  let result = Ok(TestRequest::new(@http.Get, "/").send(app)) catch {
+    err => Err(err)
+  }
+  guard result is Err(TestError::WriteAfterEnd) else {
+    fail("write after end was accepted")
+  }
+}

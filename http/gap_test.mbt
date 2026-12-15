@@ -20,7 +20,7 @@ test "leading OWS of a field value is stripped, not one space" {
   // The value is everything after the colon with OWS removed (RFC 9110 §5.5).
   // A server that only removes one space leaks "\u{20}" or "\t" into the value,
   // and a token comparison then fails against a perfectly valid request.
-  let raw = b"GET / HTTP/1.1\r\nX-Tab:\tvalue\r\nX-Spaces:   value\r\n\r\n"
+  let raw = b"GET / HTTP/1.1\r\nHost: a\r\nX-Tab:\tvalue\r\nX-Spaces:   value\r\n\r\n"
   match parse_head(raw, limits=default_limits) {
     Complete(req, _) => {
       assert_eq(req.header("x-tab"), Some("value"))
@@ -32,7 +32,7 @@ test "leading OWS of a field value is stripped, not one space" {
 
 ///|
 test "trailing OWS of a field value is stripped" {
-  let raw = b"GET / HTTP/1.1\r\nX: value \t \r\n\r\n"
+  let raw = b"GET / HTTP/1.1\r\nHost: a\r\nX: value \t \r\n\r\n"
   match parse_head(raw, limits=default_limits) {
     Complete(req, _) => assert_eq(req.header("x"), Some("value"))
     Incomplete => fail("expected complete")
@@ -42,7 +42,7 @@ test "trailing OWS of a field value is stripped" {
 ///|
 test "a field value containing a horizontal tab is accepted and preserved" {
   // HTAB is allowed inside the value; only leading/trailing OWS is stripped.
-  let raw = b"GET / HTTP/1.1\r\nX: a\tb\r\n\r\n"
+  let raw = b"GET / HTTP/1.1\r\nHost: a\r\nX: a\tb\r\n\r\n"
   match parse_head(raw, limits=default_limits) {
     Complete(req, _) => assert_eq(req.header("x"), Some("a\tb"))
     Incomplete => fail("expected complete")

@@ -77,10 +77,27 @@ pub fn parse_head_from(
   let (request_line, rest) = split_line(head)
   let (verb, target, version) = parse_request_line(request_line)
   let headers = parse_fields(rest, limits~)
-  Parsed::Complete(
-    Request::new(verb~, target~, version~, headers~, body=b""),
-    head_len,
-  )
+  // RFC 9112 §§3.2 and 3.2.2: validate the actual Host lines before
+  // Request::new can replace them with an absolute target's authority.
+  let host_count = headers.slots("Host").length()
+  guard host_count <= 1 && (version is Http10 || host_count == 1) else {
+    raise Malformed("expected a single Host field")
+  }
+  if target[0] != '/' && absolute_authority(target) is Some(authority) {
+    guard strip_userinfo(authority).length() > 0 else {
+      raise Malformed("empty target host")
+    }
+    if headers.get("Host") is Some(raw) && normalize_host(raw) is None {
+      raise Malformed("invalid Host field")
+    }
+  }
+  let request = Request::new(verb~, target~, version~, headers~, body=b"")
+  // For origin-form this reuses the host identity already computed by
+  // Request::new. HTTP/1.0 may omit Host but not supply an invalid value.
+  if request.host() is None && request.header("Host") is Some(_) {
+    raise Malformed("invalid request host")
+  }
+  Parsed::Complete(request, head_len)
 }
 
 ///|
@@ -256,7 +273,7 @@ test "parse incomplete" {
 
 ///|
 test "parse post with extra bytes" {
-  let raw = b"POST /submit HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello"
+  let raw = b"POST /submit HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello"
   match parse_head(raw, limits=default_limits) {
     Complete(req, consumed) => {
       assert_eq(req.verb(), Post)
@@ -330,7 +347,7 @@ test "parse enforces head size" {
 
 ///|
 test "parse strips obsolete folding value's surrounding OWS" {
-  let raw = b"GET / HTTP/1.1\r\nX:   spaced\r\n\r\n"
+  let raw = b"GET / HTTP/1.1\r\nHost: a\r\nX:   spaced\r\n\r\n"
   match parse_head(raw, limits=default_limits) {
     // RFC 9110 §5.5: the leading OWS run is not part of the value.
     Complete(req, _) => assert_eq(req.header("x"), Some("spaced"))

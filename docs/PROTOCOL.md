@@ -72,9 +72,10 @@ interoperability evidence for the deployment.
 - Header names must match the RFC 9110 token grammar. Header values may carry
   HTAB and visible ASCII / obs-text, but no other control character (RFC 9110
   §5.5). Leading and trailing OWS is stripped from a value.
-- An HTTP/1.1 request with an origin-form target must carry exactly one
-  non-empty `Host` field; zero, duplicate, or empty is a `400` (RFC 9112 §3.2).
-  HTTP/1.0 and absolute-form requests are exempt.
+- An HTTP/1.1 request must carry exactly one valid wire `Host` field even
+  when its request target is absolute. For absolute-form, routing takes
+  its authority from the target after that field is validated. HTTP/1.0
+  may omit it. See [RFC 9112 §§3.2 and 3.2.2](https://www.rfc-editor.org/rfc/rfc9112.html#name-request-target).
 
 ### Limits
 

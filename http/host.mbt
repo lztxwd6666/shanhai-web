@@ -10,7 +10,7 @@
 ///
 /// - an empty value, whitespace, a control character, a userinfo `@`, or a `/`
 ///   is not a host;
-/// - a value that starts with `[` is an IPv6 literal: it needs a matching `]`,
+/// - a value that starts with `[` is an IP literal: it needs a matching `]`,
 ///   the brackets are kept, and only a decimal port may follow;
 /// - otherwise there is at most one `:`, and what follows it is a decimal
 ///   port;
@@ -25,14 +25,6 @@ pub fn normalize_host(authority : StringView) -> String? {
   let n = bytes.length()
   if n == 0 {
     return None
-  }
-  for i in 0..<n {
-    let byte = bytes[i]
-    // A Host field is one authority: whitespace, a control character, a
-    // userinfo marker, or a path separator means the value is not one.
-    if byte <= 0x20 || byte == 0x7F || byte == b'@' || byte == b'/' {
-      return None
-    }
   }
   if bytes[0] == b'[' {
     return normalize_bracketed(bytes, n)
@@ -94,13 +86,20 @@ fn normalize_name(bytes : Bytes, start : Int32, end : Int32) -> String? {
   }
   let out = @buffer.Buffer()
   for i in start..<last {
+    if bytes[i] == b'%' {
+      guard i + 2 < last && is_hex(bytes[i + 1]) && is_hex(bytes[i + 2]) else {
+        return None
+      }
+    } else if !is_name_byte(bytes[i]) {
+      return None
+    }
     out.write_byte(fold_lower(bytes[i]))
   }
   Some(@utf8.decode_lossy(out.to_bytes()))
 }
 
 ///|
-/// The host name in `[start, end)`, keeping the brackets of an IPv6 literal.
+/// The host name in `[start, end)`, keeping the brackets of an IP literal.
 fn normalize_bracketed(bytes : Bytes, n : Int32) -> String? {
   let mut close = -1
   for i in 1..<n {
@@ -109,27 +108,7 @@ fn normalize_bracketed(bytes : Bytes, n : Int32) -> String? {
       break
     }
   }
-  if close < 0 {
-    return None
-  }
-  if close == 1 {
-    return None
-  }
-  // The literal is hex digits and colons, and it has to name something.
-  let mut has_digit = false
-  for i in 1..<close {
-    let byte = bytes[i]
-    if byte == b':' {
-      continue
-    }
-    if !is_hex(byte) {
-      return None
-    }
-    has_digit = true
-  }
-  if !has_digit {
-    return None
-  }
+  guard close > 1 && valid_ip_literal(bytes[1:close]) else { return None }
   // After the bracket: nothing, or a decimal port.
   if close + 1 < n {
     if bytes[close + 1] != b':' {
@@ -142,13 +121,7 @@ fn normalize_bracketed(bytes : Bytes, n : Int32) -> String? {
   let out = @buffer.Buffer()
   out.write_byte(b'[')
   for i in 1..<close {
-    let byte = bytes[i]
-    // Only the hex letters fold; the digits and the colons stay as they are.
-    if byte >= b'A' && byte <= b'F' {
-      out.write_byte((byte.to_int() + 32).to_byte())
-    } else {
-      out.write_byte(byte)
-    }
+    out.write_byte(fold_lower(bytes[i]))
   }
   out.write_byte(b']')
   Some(@utf8.decode_lossy(out.to_bytes()))

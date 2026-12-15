@@ -51,10 +51,12 @@ fn write_i32(out : @buffer.Buffer, value : Int32) -> Unit {
 ///|
 /// Read a 32-bit big-endian integer at `off`.
 fn read_i32(data : BytesView, off : Int32) -> Int32 {
-  (data[off].to_int() << 24) |
-  (data[off + 1].to_int() << 16) |
-  (data[off + 2].to_int() << 8) |
-  data[off + 3].to_int()
+  i32_from_bytes(data[off], data[off + 1], data[off + 2], data[off + 3])
+}
+
+///|
+fn i32_from_bytes(a : Byte, b : Byte, c : Byte, d : Byte) -> Int32 {
+  (a.to_int() << 24) | (b.to_int() << 16) | (c.to_int() << 8) | d.to_int()
 }
 
 ///|
@@ -107,27 +109,27 @@ pub(all) enum Parsed {
 pub let max_message_bytes : Int32 = 64 * 1024 * 1024
 
 ///|
+/// Both the public one-shot parser and the streaming driver check the same
+/// length before copying the payload. It excludes the type byte on the wire.
+fn frame_size(a : Byte, b : Byte, c : Byte, d : Byte) -> Int32 raise PgError {
+  let len = i32_from_bytes(a, b, c, d)
+  guard len >= 4 else { raise Protocol("message length below 4") }
+  guard len <= max_message_bytes else {
+    raise Protocol("message exceeds the size cap")
+  }
+  1 + len
+}
+
+///|
 /// Pull one backend message off a byte prefix.
 ///
 /// A frame shorter than its own length field is a protocol error, not a request
 /// for more bytes: the server declaring four bytes and sending one is broken.
 pub fn parse_message(data : BytesView) -> Parsed raise PgError {
   guard data.length() >= 5 else { return Parsed::Incomplete }
-  let len = read_i32(data, 1)
-  guard len >= 4 else { raise Protocol("message length below 4") }
-  // A declared length is attacker-controlled from the server side (or a
-  // corrupted peer); refuse to buffer a frame larger than the cap instead of
-  // growing without bound while waiting for bytes that may never arrive.
-  guard len <= max_message_bytes else {
-    raise Protocol("message exceeds the size cap")
-  }
-  if data.length() < 1 + len {
-    return Parsed::Incomplete
-  }
-  Parsed::Message(
-    { kind: data[0], payload: data[5:1 + len].to_owned(), },
-    1 + len,
-  )
+  let size = frame_size(data[1], data[2], data[3], data[4])
+  guard data.length() >= size else { return Parsed::Incomplete }
+  Parsed::Message({ kind: data[0], payload: data[5:size].to_owned(), }, size)
 }
 
 ///|
@@ -148,7 +150,7 @@ pub fn parse_data_row(payload : BytesView) -> Array[String?] raise PgError {
     } else if len < 0 {
       raise Protocol("DataRow negative length")
     } else {
-      guard pos + len <= payload.length() else {
+      guard len <= payload.length() - pos else {
         raise Protocol("DataRow value truncated")
       }
       out.push(Some(@utf8.decode_lossy(payload[pos:pos + len])))

@@ -17,12 +17,22 @@ pub struct Conn {
 }
 
 ///|
+/// Connector/C takes whole seconds. Round up so that a positive subsecond
+/// timeout never becomes zero (the library default), without overflowing
+/// when the caller passes Int32's largest positive value.
+fn timeout_seconds(ms : Int32) -> Int32 raise MysqlError {
+  guard ms > 0 else { raise MysqlError::Connect("timeout must be positive") }
+  1 + (ms - 1) / 1000
+}
+
+///|
 /// Connect to a MySQL/MariaDB server.
 ///
 /// Every call is synchronous: the C client blocks the calling thread. The
 /// read/write defaults are deliberately short (5 s) so a dead server cannot
 /// pin a request thread; a caller with a legitimately long query passes
-/// `read_timeout_ms` explicitly.
+/// `read_timeout_ms` explicitly. All three timeouts must be positive; the
+/// native client rounds them up to whole seconds.
 pub fn Conn::open(
   host~ : String = "127.0.0.1",
   port~ : Int32 = 3306,
@@ -33,6 +43,12 @@ pub fn Conn::open(
   read_timeout_ms~ : Int32 = 5000,
   write_timeout_ms~ : Int32 = 5000,
 ) -> Conn raise MysqlError {
+  guard port > 0 && port <= 65535 else {
+    raise MysqlError::Connect("port must be between 1 and 65535")
+  }
+  let connect_seconds = timeout_seconds(connect_timeout_ms)
+  let read_seconds = timeout_seconds(read_timeout_ms)
+  let write_seconds = timeout_seconds(write_timeout_ms)
   if !available() {
     raise MysqlError::Unavailable
   }
@@ -54,9 +70,9 @@ pub fn Conn::open(
     0,
     d.length(),
     port,
-    connect_timeout_ms,
-    read_timeout_ms,
-    write_timeout_ms,
+    connect_seconds,
+    read_seconds,
+    write_seconds,
   )
   if handle == 0L {
     raise MysqlError::Connect(last_error())
@@ -80,6 +96,7 @@ pub fn Conn::close(self : Conn) -> Unit {
 /// `ORDER BY` column chosen from an allowlist) needs the same escaping the
 /// driver uses internally.
 pub fn Conn::quote(self : Conn, value : StringView) -> String raise MysqlError {
+  guard !self.closed else { raise MysqlError::Encode("connection is closed") }
   let bytes = @utf8.encode(value)
   let out_len = @ref.Ref(0)
   let ptr = sh_mysql_quote(self.handle, bytes, 0, bytes.length(), out_len)
@@ -103,6 +120,7 @@ pub fn Conn::interpolate(
   sql : StringView,
   params : Array[String],
 ) -> String raise MysqlError {
+  guard !self.closed else { raise MysqlError::Query("connection is closed") }
   let parts = sql.split("?").collect()
   // n placeholders means n + 1 parts.
   if parts.length() != params.length() + 1 {
@@ -216,9 +234,9 @@ extern "C" fn sh_mysql_connect(
   db_off : Int32,
   db_len : Int32,
   port : Int32,
-  connect_timeout_ms : Int32,
-  read_timeout_ms : Int32,
-  write_timeout_ms : Int32,
+  connect_seconds : Int32,
+  read_seconds : Int32,
+  write_seconds : Int32,
 ) -> Int64 = "sh_mysql_connect"
 
 ///|

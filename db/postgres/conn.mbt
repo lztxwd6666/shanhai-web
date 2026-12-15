@@ -195,13 +195,8 @@ async fn Conn::send_raw(self : Conn, data : Bytes) -> Unit raise PgError {
 /// Read until one complete backend message is buffered, then return it.
 async fn Conn::read_message(self : Conn) -> Message raise PgError {
   for ;; {
-    let parsed = parse_message(self.available_view())
-    match parsed {
-      Parsed::Message(message, used) => {
-        self.consume(used)
-        return message
-      }
-      Parsed::Incomplete => ()
+    if self.buffered_message() is Some(message) {
+      return message
     }
     let chunk = match self.tls {
       Some(tls) => tls.read() catch { _ => raise Io("read failed") }
@@ -215,23 +210,29 @@ async fn Conn::read_message(self : Conn) -> Message raise PgError {
 }
 
 ///|
-fn Conn::available_view(self : Conn) -> BytesView {
-  self.buffer.to_bytes()[self.pos:]
-}
-
-///|
-/// Advance past `n` consumed bytes, compacting only when the discarded prefix
-/// has grown large. Copying the remainder after every message is what made a
-/// multi-row result O(n^2).
-fn Conn::consume(self : Conn, n : Int32) -> Unit {
-  self.pos = self.pos + n
-  if self.pos > 16384 && self.pos * 2 > self.buffer.length() {
-    let rest = self.buffer.to_bytes()[self.pos:]
-    let fresh = @buffer.Buffer(capacity=rest.length())
-    fresh.write_bytesview(rest)
-    self.buffer = fresh
+/// Inspect the current storage without making an immutable snapshot of
+/// every partial prefix or every neighboring row. Only a complete payload
+/// is copied out, before mutating or compacting the receive buffer.
+fn Conn::buffered_message(self : Conn) -> Message? raise PgError {
+  let data = self.buffer.view()[self.pos:]
+  guard data.length() >= 5 else { return None }
+  let size = frame_size(data[1], data[2], data[3], data[4])
+  guard data.length() >= size else { return None }
+  let message = { kind: data[0], payload: Bytes::from_array(data[5:size]), }
+  self.pos = self.pos + size
+  if self.pos == self.buffer.length() {
+    // Do not retain the allocation of an unusually large result in a pool.
+    if self.pos > 65536 {
+      self.buffer = @buffer.Buffer()
+    } else {
+      self.buffer.reset()
+    }
+    self.pos = 0
+  } else if self.pos > 16384 && self.pos > self.buffer.length() - self.pos {
+    self.buffer = @buffer.from_array(self.buffer.view()[self.pos:])
     self.pos = 0
   }
+  Some(message)
 }
 
 ///|

@@ -166,8 +166,8 @@ pub fn Request::path(self : Request) -> String {
 /// The raw request-target exactly as it appeared on the request line.
 ///
 /// `path()` is the origin-form path after absolute-form stripping; this is the
-/// original text, which the driver needs to tell absolute-form from origin-form
-/// (RFC 9112 §3.2 accepts absolute-form in place of a Host field).
+/// original text, so routing can distinguish server-wide OPTIONS * from
+/// a resource request for "/".
 pub fn Request::target(self : Request) -> String {
   self.target
 }
