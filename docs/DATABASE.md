@@ -55,6 +55,13 @@ dangerous way to use them. A batch job that means to touch every row should
 say so through the table layer, which will not let it happen by accident.
 `PgTable::update_where` and `PgTable::delete_where` behave the same way.
 
+**Batch inserts.** `Table::insert_many` and `PgTable::insert_many` bind one
+multi-row INSERT inside a transaction or savepoint and require every row
+to be inserted. Each row must supply the same nonempty, ordered declaration
+of write targets. Empty batches are invalid. The per-batch limits are 999
+values for SQLite and 65,535 for PostgreSQL. There is no implicit chunking.
+SQLite's schema-level ON CONFLICT ROLLBACK can abort an outer transaction.
+
 **An insert can hand back the row it made.** `insert_get` on either typed
 table returns the inserted row through `RETURNING`, so a server-generated key
 and every DEFAULT column come back without a second query. On PostgreSQL

@@ -149,6 +149,12 @@ key. Duplicate targets are rejected even if their case differs. With
 `columns=[]`, reads select `*` but no assignments are allowed and `insert_get`
 has no columns to return. Filtering on unprojected columns remains valid.
 
+`PgTable::insert_many(conn, rows)` takes a nonempty batch of `insert`-style
+rows with the same declared columns in the same order. One extended query
+binds at most 65,535 values. The batch returns an affected-row count, not
+keys. A failed or skipped row rolls back the batch; within a transaction
+the helper uses a savepoint, so the caller may handle a constraint error.
+
 `insert_get` returns the row the server made, through `RETURNING`:
 
 ```moonbit nocheck

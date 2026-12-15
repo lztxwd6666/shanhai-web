@@ -125,6 +125,7 @@ pub struct Insert {
   returning : Array[String]
   use_default_values : Bool
 }
+pub fn Insert::batch_sql(String, Array[Array[(String, Value)]], style? : Placeholder) -> Sql raise DbError
 pub fn Insert::default_values(Self) -> Self
 pub fn Insert::new(String) -> Self
 pub fn Insert::returning(Self, String) -> Self
@@ -267,6 +268,7 @@ pub fn[T] Table::delete_where(Self[T], Conn, Array[Predicate]) -> Int64 raise Db
 pub fn[T] Table::find(Self[T], Conn, Value) -> T? raise DbError
 pub fn[T] Table::insert(Self[T], Conn, Array[(String, Value)]) -> Int64 raise DbError
 pub fn[T] Table::insert_get(Self[T], Conn, Array[(String, Value)]) -> T raise DbError
+pub fn[T] Table::insert_many(Self[T], Conn, Array[Array[(String, Value)]]) -> Int64 raise DbError
 pub fn[T] Table::list(Self[T], Conn, limit? : Int32, offset? : Int32) -> Array[T] raise DbError
 pub fn[T] Table::list_where(Self[T], Conn, Array[Predicate], limit? : Int32, offset? : Int32) -> Array[T] raise DbError
 pub fn[T] Table::new(name~ : String, id_column~ : String, columns~ : Array[String], decode~ : (Row) -> T?) -> Self[T] raise DbError

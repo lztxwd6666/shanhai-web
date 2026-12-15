@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — atomic typed batch inserts
+
+`Table::insert_many` and `PgTable::insert_many` insert rows with identical
+ordered columns through one parameterized INSERT. A failed or skipped row
+rolls back the batch. Oversized batches are rejected before rendering.
+
 ### Added — grouped database filters
 
 `Select`, `Update` and `Delete` now accept `where_filter` for nested AND, OR

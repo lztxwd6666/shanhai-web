@@ -161,6 +161,27 @@ unconditional matches. Rendering allows 32 group levels and 1,024 child
 expressions across the statement, counting repeated subtrees each time.
 Database-specific limits still apply. NOT preserves SQL's NULL semantics.
 
+### Atomic batch inserts
+
+`Table::insert_many` takes a nonempty array of rows in the same format as
+`insert`. Each row must have the same nonempty list of declared columns in
+the same order. It returns the affected count, not generated keys.
+
+```moonbit nocheck
+///|
+let inserted = users.insert_many(conn, [
+  [("name", Text("Ada")), ("age", Integer(36L))],
+  [("name", Text("Ben")), ("age", Integer(42L))],
+])
+```
+
+`Insert::batch_sql` renders one multi-row INSERT. The SQLite helper uses
+at most 999 bound values, including all rows. It rolls back the batch on
+a failed or skipped row, even with schema policies FAIL or IGNORE. Inside
+an existing transaction it uses a savepoint; a schema conflict policy of
+ROLLBACK can still abort the entire transaction. Split larger inputs into
+separate calls inside an outer transaction if they must commit together.
+
 ### Returning the inserted row
 
 `Insert` can return the row it just wrote:
@@ -195,7 +216,8 @@ let sql = Insert::new("audit")
 ### Guarded writes
 
 `Table::new` uses `columns` as both the read projection and the list of
-allowed assignments for `insert`, `insert_get`, `update` and `update_where`.
+allowed assignments for `insert`, `insert_many`, `insert_get`, `update` and
+`update_where`.
 Use the exact declared spelling. Even an explicitly assigned key must appear
 in `columns`; `id_column` alone only enables key-based operations. With
 `columns=[]`, reads still select `*` but no assignments are allowed and
