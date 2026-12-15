@@ -165,7 +165,25 @@ For a minimal service without Python, authentication or SQLite, run
 ### Use it as a dependency
 
 The generated `moon.work` lists your module and this checkout as members.
-Keep both directories together or update the relative path when moving them.
+The minimal scaffold registers the checkout by its absolute path, so moving
+both directories together still requires updating that entry.
+
+To make a pair of sibling directories portable, use a relative checkout path.
+For `my-service/` beside `shanhai-web/`, the two-member
+`my-service/moon.work` is:
+
+```text
+members = [".", "../shanhai-web"]
+```
+
+Relative paths start from the directory containing `moon.work`. If you have
+other workspace members, keep them and change only the checkout entry.
+After moving the pair, check it from the app directory:
+
+```sh
+moon check . --target native --frozen
+```
+
 For an existing project, use the same [local workspace layout](https://docs.moonbitlang.com/en/stable/toolchain/moon/module.html)
 and copy the `shanhai/shanhai` import from the generated `moon.mod`.
 The opening example uses this `moon.pkg`:

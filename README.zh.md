@@ -160,7 +160,24 @@ SQLite 迁移、JSON 日志和健康检查。生成器不会覆盖已有目录�
 ### 作为依赖使用
 
 生成的 `moon.work` 把应用和框架源码列为同一工作区的成员，不需要从包仓库下载。
-移动目录后记得更新相对路径。已有项目可参照这一[本地工作区配置](https://docs.moonbitlang.com/en/stable/toolchain/moon/module.html)，
+精简版脚手架会写入框架仓库的绝对路径，即使把两个目录一起移动，也需要更新该路径。
+
+如果希望两个同级目录一起移动后仍能使用工作区，请把框架路径改为相对路径。假设
+`my-service/` 和 `shanhai-web/` 位于同一父目录，只有这两个成员时，
+`my-service/moon.work` 可以写成：
+
+```text
+members = [".", "../shanhai-web"]
+```
+
+相对路径以 `moon.work` 所在目录为准。如果已有其他成员，请保留它们，只修改框架
+仓库路径。移动后，在应用目录运行：
+
+```sh
+moon check . --target native --frozen
+```
+
+已有项目可参照这一[本地工作区配置](https://docs.moonbitlang.com/en/stable/toolchain/moon/module.html)，
 并把生成的 `moon.mod` 中的 `shanhai/shanhai` 依赖声明复制过去。页首示例的
 `moon.pkg` 如下：
 

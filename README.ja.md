@@ -141,7 +141,27 @@ curl -i -H "Authorization: Bearer $(cat .local-token)" \
 
 ### 依存として使う
 
-生成された `moon.work` はアプリとフレームワークを同じワークスペースに登録します。移動時は相対パスを更新してください。既存のアプリではこの[ローカルワークスペースの構成](https://docs.moonbitlang.com/ja/stable/toolchain/moon/module.html)と、生成された `moon.mod` の `shanhai/shanhai` 依存宣言を使います。冒頭のサンプルの `moon.pkg` は次のとおりです。
+生成された `moon.work` はアプリとフレームワークを同じワークスペースに登録します。
+最小構成のジェネレーターはチェックアウトを絶対パスで登録するため、両方のディレクトリを
+一緒に移動しても、そのパスを更新する必要があります。
+
+同じ親ディレクトリにある `my-service/` と `shanhai-web/` をまとめて移動したい場合は、
+チェックアウトに相対パスを使います。メンバーがこの 2 つだけなら、
+`my-service/moon.work` は次のとおりです。
+
+```text
+members = [".", "../shanhai-web"]
+```
+
+相対パスの起点は `moon.work` があるディレクトリです。他にメンバーがあれば
+残し、チェックアウトのパスだけを変更してください。移動後はアプリのディレクトリで
+確認します。
+
+```sh
+moon check . --target native --frozen
+```
+
+既存のアプリではこの[ローカルワークスペースの構成](https://docs.moonbitlang.com/ja/stable/toolchain/moon/module.html)と、生成された `moon.mod` の `shanhai/shanhai` 依存宣言を使います。冒頭のサンプルの `moon.pkg` は次のとおりです。
 
 ```text
 supported_targets = "-all+native"
