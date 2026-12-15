@@ -1,67 +1,56 @@
 #!/bin/sh
-# Create a new Shanhai service from the template in scripts/scaffold/.
-#
-# Usage:
-#   scripts/new-project.sh <dir> <module-name>
-#
-# Example:
-#   scripts/new-project.sh ../my-service my/service
-#
-# <module-name> is the mooncakes.io module name (<publisher>/<module>), which is
-# also what `moon.mod` records. The generated project depends on this Shanhai
-# checkout through a `moon.work` workspace entry, so `moon check` runs with no
-# registry step and no network access.
+# One argument: the full Tasks API. Two: the original minimal service, built
+# without Python or SQLite. Both use this checkout without a registry lookup.
 set -eu
 
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ "$#" -eq 1 ] && [ "$1" != "--help" ] && [ "$1" != "-h" ]; then
+  exec python3 "$script_dir/new.py" "$1"
+fi
 if [ "$#" -ne 2 ]; then
-  echo "usage: $0 <dir> <module-name>" >&2
-  echo "example: $0 ../my-service my/service" >&2
+  echo "usage: $0 <dir> [<publisher>/<module>]" >&2
+  echo "  $0 ../my-api                     # authenticated Tasks API" >&2
+  echo "  $0 ../my-service my/service      # minimal HTTP service" >&2
+  case "${1:-}" in -h|--help) exit 0 ;; esac
   exit 2
 fi
 
 dir=$1
 module_name=$2
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 template_dir=$script_dir/scaffold
-# The Shanhai module root is the directory above scripts/.
 shanhai_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
 
+# Validate both pieces before substituting into MoonBit strings or sed.
 case $module_name in
-  */*) ;;
-  *)
-    echo "error: module name must look like <publisher>/<module>, got '$module_name'" >&2
-    exit 2
-    ;;
+  *[!a-zA-Z0-9_/-]*|*/*/*|/*|*/) valid=no ;;
+  */*) valid=yes ;;
+  *) valid=no ;;
 esac
+if [ "$valid" = no ] || [ "$module_name" = "shanhai/shanhai" ]; then
+  echo "error: expected a distinct module name such as my/service" >&2
+  exit 2
+fi
 
-if [ -e "$dir" ]; then
-  echo "error: '$dir' already exists" >&2
+version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' "$shanhai_root/moon.mod")
+if [ -z "$version" ] || ! command -v moon >/dev/null; then
+  echo "error: need a Shanhai checkout and the MoonBit toolchain" >&2
   exit 1
 fi
 
-mkdir -p "$dir"
-
-# Copy the template, rewriting {{NAME}} as we go. Templates carry a `.template`
-# suffix so a MoonBit build never treats scripts/scaffold/ as its own package.
-cp "$template_dir/moon.pkg.template" "$dir/moon.pkg"
-cp "$template_dir/main.mbt.template" "$dir/main.mbt"
-cp "$template_dir/README.md.template" "$dir/README.mbt.md"
-cp "$template_dir/moon.mod.template" "$dir/moon.mod"
-sed -i.bak "s|{{NAME}}|$module_name|g" "$dir/main.mbt" "$dir/README.mbt.md" "$dir/moon.mod"
-rm -f "$dir/README.mbt.md.bak" "$dir/main.mbt.bak" "$dir/moon.mod.bak"
-
-# Point the generated project at this checkout. `moon.work` is read before
-# `moon.mod`, so listing both the new project and Shanhai here is what makes the
-# import resolve.
-cat > "$dir/moon.work" <<EOF
-members = [
-  ".",
-  "$shanhai_root",
-]
-EOF
+# Create the last component exclusively, even if the path is a dangling link.
+mkdir -p -- "$(dirname -- "$dir")"
+if ! mkdir -- "$dir"; then
+  echo "error: cannot create '$dir'; choose a new directory" >&2
+  exit 1
+fi
+for file in moon.pkg main.mbt README.md moon.mod; do
+  sed -e "s|{{NAME}}|$module_name|g" -e "s|{{VERSION}}|$version|g" \
+    "$template_dir/$file.template" > "$dir/$file"
+done
+printf '_build/\n.mooncakes/\n' > "$dir/.gitignore"
+(CDPATH= cd -- "$dir" && moon work init . "$shanhai_root")
 
 echo "created $dir (module $module_name)"
-echo "next:"
-echo "  cd $dir"
-echo "  moon check --target native"
+echo "from that directory:"
+echo "  moon check . --target native"
 echo "  moon run . --target native"

@@ -217,7 +217,7 @@ pub impl Transport for TcpTransport with fn peer_addr(self) {
 priv enum ServeStep {
   /// The response is on the wire; the connection may serve another request.
   Written
-  /// The request was refused, or the write failed; the connection must end.
+  /// The exchange failed, upgraded or requires a close to terminate it.
   Abandoned
 }
 
@@ -233,10 +233,9 @@ async fn write_step(
   version : @http.Version,
   verb : @http.Method,
 ) -> ServeStep {
-  conn.write_response(response, version, verb) catch {
-    _ => return ServeStep::Abandoned
+  conn.write_for_driver(response, version, verb) catch {
+    _ => ServeStep::Abandoned
   }
-  ServeStep::Written
 }
 
 ///|
@@ -550,6 +549,9 @@ pub async fn run_tls(
       raise StartError("OpenSSL is not available on this host")
     _ => raise StartError("cannot initialise TLS")
   }
+  // Only this entry point owns the context. The caller-supplied variant
+  // below deliberately leaves its context open for its owner.
+  defer ctx.close()
   if config.http2 {
     // A host OpenSSL too old for ALPN can still serve HTTP/1.1. Degrading is
     // the right answer; refusing to start is not.
@@ -621,6 +623,10 @@ async fn tls_accept_loop(
 ) -> Unit {
   let plain = TcpTransport::new(tcp)
   let socket : &Transport = plain
+  // Before the handshake succeeds, no TLS transport exists to take care of
+  // the socket. This defer also runs on cancellation, not just on errors.
+  let mut transferred = false
+  defer (if !transferred { socket.close() })
   // The handshake has the same deadline as a request head: a peer that opens
   // the socket and sends half a ClientHello must not hold the slot forever.
   // Mutual TLS is on when the context was configured to verify a client: TLS
@@ -635,6 +641,7 @@ async fn tls_accept_loop(
   ) catch {
     _ => return
   }
+  transferred = true
   let tls_ref : &Transport = tls
   // Shielded from cancellation: the close_notify flush is a write, and a
   // cancelled write would truncate the alert the peer needs to see an orderly

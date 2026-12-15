@@ -1,8 +1,9 @@
+supported_targets = "-all+native"
+
 import {
+  "moonbitlang/core/env",
   "shanhai/shanhai/server",
   "shanhai/shanhai/web",
 }
-
-supported_targets = "-all+native"
 
 pkgtype(kind: "executable")

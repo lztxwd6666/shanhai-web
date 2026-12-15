@@ -47,6 +47,10 @@ pub async fn TlsTransport::new(
     @tls.TlsError::BadCredentials(m) => raise HandshakeFailed(m)
     _ => raise HandshakeFailed("cannot create TLS connection")
   }
+  // Cancellation does not enter a catch block. Keep the native session
+  // owned here until a successful handshake transfers it to the caller.
+  let mut transferred = false
+  defer (if !transferred { tls.close() })
   let transport = { socket, tls, ready: false, }
   // The deadline is the whole handshake, not one read: a peer can trickle one
   // byte per interval forever, and each individual read would succeed.
@@ -55,34 +59,16 @@ pub async fn TlsTransport::new(
     async fn() { transport.handshake() },
     error=HandshakeTimeout,
   ) catch {
-    HandshakeTimeout => {
-      tls.close()
-      raise HandshakeTimeout
-    }
-    HandshakeFailed(m) => {
-      tls.close()
-      raise HandshakeFailed(m)
-    }
-    Record(m) => {
-      tls.close()
-      raise Record(m)
-    }
-    Closed => {
-      tls.close()
-      raise Closed
-    }
-    _ => {
-      tls.close()
-      raise HandshakeFailed("handshake failed")
-    }
+    TlsTransportError::_ as err => raise err
+    _ => raise HandshakeFailed("handshake failed")
   }
   // TLS 1.3 sends CertificateRequest but does not abort an anonymous client
   // reliably, so a context that requires mutual TLS is enforced here: a
   // handshake with no client certificate is dropped, not served.
   if require_client_cert && !tls.has_peer_cert() {
-    tls.close()
     raise HandshakeFailed("client certificate required")
   }
+  transferred = true
   transport
 }
 
@@ -131,9 +117,6 @@ async fn TlsTransport::flush_out(
 ) -> Unit raise TlsTransportError {
   let pending = self.tls.drain()
   if pending.length() > 0 {
-    if !self.ready {
-
-    }
     self.socket.write_all(pending) catch {
       _ => raise HandshakeFailed("socket write failed")
     }
@@ -209,8 +192,8 @@ pub async fn TlsTransport::write_plain(
 /// handshake complete on the second.
 ///
 /// This is the close the server should call. `Transport::close` cannot be async
-/// (the trait requires a synchronous close), so `close_inner` below only frees
-/// the handle; a caller that has an async context uses this instead.
+/// (the trait requires a synchronous close), so `close_conn` below frees the
+/// handle and socket without flushing the alert.
 pub async fn TlsTransport::close_gracefully(self : TlsTransport) -> Unit {
   // A task group rather than a bare async fn: `add_defer` runs even if the
   // body is cancelled, and the group waits for it, so the alert is written and
@@ -240,8 +223,10 @@ pub async fn TlsTransport::close_gracefully(self : TlsTransport) -> Unit {
 ///|
 /// Free the TLS handle and close the socket. Idempotent.
 fn TlsTransport::finish_close(self : TlsTransport) -> Unit {
-  self.tls.close()
-  self.socket.close()
+  if !self.tls.closed {
+    self.tls.close()
+    self.socket.close()
+  }
 }
 
 ///|
@@ -252,7 +237,7 @@ fn TlsTransport::finish_close(self : TlsTransport) -> Unit {
 /// use `close_gracefully` instead; this path frees the handle and closes the
 /// socket, which is what a cancelled or failed connection needs.
 pub fn TlsTransport::close_conn(self : TlsTransport) -> Unit {
-  self.close_inner()
+  self.finish_close()
 }
 
 ///|
@@ -287,10 +272,5 @@ pub impl Transport for TlsTransport with fn write_all(self, data) {
 
 ///|
 pub impl Transport for TlsTransport with fn close(self) {
-  self.close_inner()
-}
-
-///|
-fn TlsTransport::close_inner(self : TlsTransport) -> Unit {
-  self.close_conn()
+  self.finish_close()
 }

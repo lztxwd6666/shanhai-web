@@ -152,6 +152,48 @@ pub fn Response::write_head_with(
   verb : Method,
   extra~ : Array[(String, String)],
 ) -> Unit {
+  self.serialize_head(buf, version, verb, extra, derive_length=true)
+}
+
+///|
+/// Write an HTTP/1.x stream head without treating its empty in-memory body
+/// as a zero-length representation. A known length also applies to HEAD.
+/// An unknown length is chunked only for an HTTP/1.1 body; HTTP/1.0 requires
+/// the caller to close the connection after sending the raw bytes.
+pub fn Response::write_stream_head(
+  self : Response,
+  buf : @buffer.Buffer,
+  version : Version,
+  verb : Method,
+  length~ : Int64?,
+  cookies~ : Array[String] = [],
+) -> Unit {
+  let extra : Array[(String, String)] = []
+  for cookie in cookies {
+    extra.push(("Set-Cookie", cookie))
+  }
+  if self.status.allows_body() {
+    match length {
+      Some(n) if n >= 0 => extra.push(("Content-Length", n.to_string()))
+      _ =>
+        if version is Http11 && verb != Head {
+          extra.push(("Transfer-Encoding", "chunked"))
+        }
+    }
+  }
+  self.serialize_head(buf, version, verb, extra, derive_length=false)
+}
+
+///|
+/// The common HTTP/1 status line, field validation, date and framing rules.
+fn Response::serialize_head(
+  self : Response,
+  buf : @buffer.Buffer,
+  version : Version,
+  verb : Method,
+  extra : Array[(String, String)],
+  derive_length~ : Bool,
+) -> Unit {
   // The status line is built from public values (`Status::new`), so it needs
   // the same validation as a header field: a CR/LF in the reason phrase is
   // response splitting (CWE-113), and a code outside 100–999 is not a valid
@@ -238,7 +280,10 @@ pub fn Response::write_head_with(
   // advertised. `Status::allows_body` is the single source of that rule.
   match self.content_length() {
     Some(len) =>
-      if self.status.allows_body() && !extra_streamed && !extra_has_length {
+      if derive_length &&
+        self.status.allows_body() &&
+        !extra_streamed &&
+        !extra_has_length {
         // Both forms must never be sent together (RFC 9112 §6.1). A streamed
         // body carries `Transfer-Encoding` in `extra`, which the old check on
         // `self.headers` could not see, so it also wrote `Content-Length: 0`.

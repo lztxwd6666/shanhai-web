@@ -301,6 +301,7 @@ pub fn Response::with_headers(Self, Headers) -> Self
 pub fn Response::with_text(Self, StringView) -> Self
 pub fn Response::write_head(Self, @buffer.Buffer, Version, Method) -> Unit
 pub fn Response::write_head_with(Self, @buffer.Buffer, Version, Method, extra~ : Array[(String, String)]) -> Unit
+pub fn Response::write_stream_head(Self, @buffer.Buffer, Version, Method, length~ : Int64?, cookies? : Array[String]) -> Unit
 
 pub struct Status {
   code : Int32

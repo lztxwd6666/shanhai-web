@@ -137,6 +137,8 @@ curl -i -H "Authorization: Bearer $(cat .local-token)" \
 
 [タスク API](examples/tasks/README.md) は Bearer 認証、CRUD、型付き入力、検証、ページング、SQLite マイグレーション、JSON ログ、ヘルスチェックを備えています。既存のディレクトリは上書きしません。`.local-token` は所有者専用で Git の対象外です。デプロイ時には別のトークンを用意し、TLS を有効にしてください。
 
+認証のない最小限のサービスなら、リポジトリのルートで `sh scripts/new-project.sh ../my-service my/service` を実行し、`cd ../my-service`、`moon run . --target native` の順に起動します。Python と SQLite は不要です。
+
 ### 依存として使う
 
 生成された `moon.work` はアプリとフレームワークを同じワークスペースに登録します。移動時は相対パスを更新してください。既存のアプリではこの[ローカルワークスペースの構成](https://docs.moonbitlang.com/ja/stable/toolchain/moon/module.html)と、生成された `moon.mod` の `shanhai/shanhai` 依存宣言を使います。冒頭のサンプルの `moon.pkg` は次のとおりです。

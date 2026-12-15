@@ -57,3 +57,8 @@ and the number of wire bytes consumed. To stream data within a single chunk,
 `parse_chunk_prefix` reports its size and the bytes in the size line without
 waiting for the data. A zero size is reported only once the trailers and
 final empty line have arrived; the consumed count then includes them.
+
+`Response::write_stream_head` is the stream counterpart of `write_head_with`.
+Pass `length=Some(n)` for an exact length, including a known zero, or
+`length=None` when unknown. An unknown length is omitted on HEAD. For GET
+the body must be chunked on HTTP/1.1 or ended by a close on HTTP/1.0.

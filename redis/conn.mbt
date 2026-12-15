@@ -10,7 +10,13 @@ pub struct Conn {
   /// Offset of the first unconsumed byte.
   mut pos : Int32
   mut closed : Bool
+  priv timeout_ms : Int32
+  priv mut busy : Bool
+  priv mut borrower : Pool?
 }
+
+///|
+const DEFAULT_TIMEOUT_MS : Int32 = 30_000
 
 ///|
 /// Redis errors.
@@ -27,48 +33,104 @@ pub(all) suberror RedisError {
 }
 
 ///|
-/// Connect to `host:port`, optionally authenticating and selecting a database.
+/// Connect to host:port, optionally authenticating and selecting a database.
+/// One positive deadline covers connection establishment and the entire
+/// handshake. Subsequent commands each receive a fresh deadline of this size.
 pub async fn Conn::connect(
   host~ : String = "127.0.0.1",
   port~ : UInt16 = 6379,
   password? : String,
   db? : Int32,
+  timeout_ms~ : Int32 = DEFAULT_TIMEOUT_MS,
+) -> Conn raise RedisError {
+  if timeout_ms <= 0 {
+    raise RedisError::Connect("timeout_ms must be positive")
+  }
+  @async.with_timeout(
+    timeout_ms,
+    async fn() { open_connection(host, port, password, db, timeout_ms) },
+    error=RedisError::Connect("connection timed out"),
+  ) catch {
+    RedisError::_ as err => raise err
+    _ => raise RedisError::Connect("cannot connect to \{host}:\{port}")
+  }
+}
+
+///|
+async fn open_connection(
+  host : String,
+  port : UInt16,
+  password : String?,
+  db : Int32?,
+  timeout_ms : Int32,
 ) -> Conn raise RedisError {
   let socket = @socket.Tcp::connect_to_host(host, port~) catch {
     _ => raise RedisError::Connect("cannot connect to \{host}:\{port}")
   }
-  let conn : Conn = { socket, buffer: @buffer.Buffer(), pos: 0, closed: false, }
-  match password {
-    Some(pw) =>
-      match conn.call(Command::new(["AUTH", pw])) {
-        Reply::Simple(_) => ()
-        _ => {
-          conn.close()
-          raise RedisError::Server("AUTH failed")
-        }
-      }
-    None => ()
+  let conn : Conn = {
+    socket,
+    buffer: @buffer.Buffer(),
+    pos: 0,
+    closed: false,
+    timeout_ms,
+    busy: false,
+    borrower: None,
   }
-  match db {
-    Some(n) =>
-      match conn.call(Command::new(["SELECT", n.to_string()])) {
-        Reply::Simple(_) => ()
-        _ => {
-          conn.close()
-          raise RedisError::Server("SELECT failed")
-        }
-      }
-    None => ()
+  // Cancellation while awaiting SELECT or AUTH must close the new socket.
+  let mut ready = false
+  defer (if !ready { conn.close() })
+  if password is Some(pw) {
+    guard conn.exchange(Command::new(["AUTH", pw])) is Reply::Simple("OK") else {
+      raise RedisError::Server("AUTH failed")
+    }
   }
+  if db is Some(n) {
+    guard conn.exchange(Command::new(["SELECT", n.to_string()]))
+      is Reply::Simple("OK") else {
+      raise RedisError::Server("SELECT failed")
+    }
+  }
+  ready = true
   conn
 }
 
 ///|
-/// Send one command and read one reply.
+/// Send one command and read one reply. A Redis error is a complete reply;
+/// a timeout, cancellation, protocol or transport failure leaves the socket
+/// unusable. Never retry automatically: a write may already have taken effect.
 pub async fn Conn::call(self : Conn, cmd : Command) -> Reply raise RedisError {
   if self.closed {
     raise RedisError::Io("connection is closed")
   }
+  if self.busy {
+    raise RedisError::Io("a command is already in progress")
+  }
+  self.busy = true
+  let mut completed = false
+  defer {
+    self.busy = false
+    if !completed {
+      self.close()
+    }
+  }
+  let reply = @async.with_timeout(
+    self.timeout_ms,
+    async fn() { self.exchange(cmd) },
+    error=RedisError::Io("command timed out"),
+  ) catch {
+    RedisError::Server(message) => {
+      completed = true
+      raise RedisError::Server(message)
+    }
+    RedisError::_ as err => raise err
+    _ => raise RedisError::Io("command failed")
+  }
+  completed = true
+  reply
+}
+
+///|
+async fn Conn::exchange(self : Conn, cmd : Command) -> Reply raise RedisError {
   let bytes = cmd.encode()
   self.socket.write(bytes) catch {
     _ => raise RedisError::Io("write failed")
@@ -183,6 +245,8 @@ pub struct Pool {
   max_size : Int32
   mut idle : Array[Conn]
   mut live : Int32
+  priv mut closed : Bool
+  priv timeout_ms : Int32
 }
 
 ///|
@@ -198,107 +262,120 @@ pub(all) struct ConnConfig {
 /// Pool errors.
 #derive(Debug)
 pub(all) suberror PoolError {
-  /// A connection could not be opened.
+  /// A connection could not be opened or an operation failed.
   Open(RedisError)
   /// Every connection is in use.
   Exhausted
 }
 
 ///|
-/// Build an empty pool; connections open lazily.
+/// Build an empty pool. Connections open lazily; each connection uses the
+/// same timeout for its handshake and for each subsequent command.
 pub fn Pool::new(
   host~ : String = "127.0.0.1",
   port~ : UInt16 = 6379,
   password? : String,
   db? : Int32,
   max_size~ : Int32 = 8,
+  timeout_ms~ : Int32 = DEFAULT_TIMEOUT_MS,
 ) -> Pool {
-  { config: { host, port, password, db, }, max_size, idle: [], live: 0, }
+  {
+    config: { host, port, password, db, },
+    max_size,
+    timeout_ms,
+    idle: [],
+    live: 0,
+    closed: false,
+  }
 }
 
 ///|
-/// Take a connection, opening one when the pool has room.
-///
-/// A connection that closed while idle is dropped rather than handed out: it
-/// frees its slot and the pool tries again, the same rule the SQLite and
-/// PostgreSQL pools apply.
+/// Borrow a connection. The cap includes connections still being opened.
 pub async fn Pool::acquire(self : Pool) -> Conn raise PoolError {
-  match self.idle.pop() {
-    Some(conn) =>
-      if conn.closed {
-        self.live = self.live - 1
-        Pool::acquire(self)
-      } else {
-        conn
-      }
-    None =>
-      if self.live >= self.max_size {
-        raise PoolError::Exhausted
-      } else {
-        let conn = Conn::connect(
-          host=self.config.host,
-          port=self.config.port,
-          password?=self.config.password,
-          db?=self.config.db,
-        ) catch {
-          e => raise PoolError::Open(e)
-        }
-        self.live = self.live + 1
-        conn
-      }
+  if self.closed {
+    raise PoolError::Open(RedisError::Io("pool is closed"))
   }
-}
-
-///|
-/// Return a connection.
-///
-/// A closed connection is dropped rather than stored: storing it would hand a
-/// dead handle to the next borrower.
-pub fn Pool::release(self : Pool, conn : Conn) -> Unit {
-  if conn.closed {
-    self.live = if self.live > 0 { self.live - 1 } else { 0 }
-    return
-  }
-  if self.idle.length() < self.max_size {
-    self.idle.push(conn)
-  } else {
-    conn.close()
+  while self.idle.pop() is Some(conn) {
+    if !conn.closed {
+      conn.borrower = Some(self)
+      return conn
+    }
     self.live = self.live - 1
   }
+  if self.live >= self.max_size {
+    raise PoolError::Exhausted
+  }
+  // Reserve before yielding to the socket. A cancelled dial has no result to
+  // release, so unwind its reservation here, including during shutdown.
+  self.live = self.live + 1
+  let mut handed_out = false
+  defer (if !handed_out { self.live = self.live - 1 })
+  let conn = Conn::connect(
+    host=self.config.host,
+    port=self.config.port,
+    password?=self.config.password,
+    db?=self.config.db,
+    timeout_ms=self.timeout_ms,
+  ) catch {
+    e => raise PoolError::Open(e)
+  }
+  if self.closed {
+    conn.close()
+    raise PoolError::Open(RedisError::Io("pool is closed"))
+  }
+  conn.borrower = Some(self)
+  handed_out = true
+  conn
 }
 
 ///|
-/// Run an async `body` with a connection, always returning it.
-///
-/// A body that fails leaves the connection closed rather than reused: a
-/// connection that errored mid-command cannot be trusted to be at a message
-/// boundary.
+/// Return a borrowed connection once, to its own pool. A closed or busy
+/// socket, or one returned during shutdown, must not re-enter the idle list.
+pub fn Pool::release(self : Pool, conn : Conn) -> Unit {
+  guard conn.borrower is Some(owner) && physical_equal(owner, self) else {
+    return
+  }
+  conn.borrower = None
+  if self.closed || conn.closed || conn.busy {
+    conn.close()
+    self.live = self.live - 1
+  } else {
+    self.idle.push(conn)
+  }
+}
+
+///|
+/// Run a callback with a borrowed connection. A failed or cancelled callback
+/// retires its socket. Operation errors use the existing PoolError::Open
+/// wrapper so callers can inspect the Redis cause without a new enum case.
 pub async fn Pool::run(
   self : Pool,
   body : async (Conn) -> Unit raise RedisError,
 ) -> Unit raise PoolError {
   let conn = self.acquire()
-  let failed = try {
-    body(conn)
-    false
-  } catch {
-    _ => true
-  }
-  if failed {
-    conn.close()
-    self.live = self.live - 1
-  } else {
+  let mut completed = false
+  defer {
+    if !completed {
+      conn.close()
+    }
     self.release(conn)
   }
+  body(conn) catch {
+    err => raise PoolError::Open(err)
+  }
+  completed = true
 }
 
 ///|
+/// Refuse new acquisitions and close idle sockets. Pending opens and current
+/// borrowers remain counted until their tasks unwind or return the socket.
 pub fn Pool::close(self : Pool) -> Unit {
+  self.closed = true
   for conn in self.idle {
     conn.close()
   }
+  self.live = self.live - self.idle.length()
   self.idle = []
-  self.live = 0
 }
 
 ///|

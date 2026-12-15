@@ -306,57 +306,41 @@ pub async fn Connection::write_response(
   version : @http.Version,
   verb : @http.Method,
 ) -> Unit {
+  ignore(self.write_for_driver(response, version, verb))
+}
+
+///|
+/// Report the protocol boundary to the driver, not just the transport. It
+/// may already have buffered a second request when a producer fails or an
+/// upgrade takes ownership of the socket.
+async fn Connection::write_for_driver(
+  self : Connection,
+  response : @web.Response,
+  version : @http.Version,
+  verb : @http.Method,
+) -> ServeStep {
   let buf = @buffer.Buffer()
-  let streamed = response.is_streaming()
-  // RFC 9112 §6.1: a chunked coding must not be sent to an HTTP/1.0 peer. For
-  // 1.0 the only legal framing for an unknown length is close-delimited, so the
-  // producer's bytes are written raw and the close ends the body.
-  let stream_ok = match version {
-    @http.Http10 => false
-    _ => true
-  }
   let inner = response.inner()
-  // `write_head_with` owns the head rules (status line, Date, field validation,
-  // framing). This driver only chooses the two facts it owns: whether the
-  // transport may carry chunked framing, and which fields it computes at send
-  // time. `body` is the same `wire_body` rule the head writer derives its
-  // `Content-Length` from.
-  let body = inner.wire_body(verb)
-  // A HEAD response and a bodyless status must not run a stream producer
-  // either; that is the same rule that empties the fixed body.
-  let write_body = should_run_producer(verb, inner.status())
-  // Headers the driver adds at send time must go before the terminating blank
-  // line; they are computed here and passed to the serializer.
-  let extra : Array[(String, String)] = []
-  for cookie in response.cookies() {
-    extra.push(("Set-Cookie", cookie))
-  }
-  // The serializer owns framing and drops a handler-supplied
-  // Transfer-Encoding, so the driver is the only source of this field.
-  let streaming_body = streamed && write_body
-  // A sized stream knows how much it will write. The head then carries the
-  // length and the body needs no chunked coding, which is also what lets a
-  // HEAD report the size of the body a GET would return. A bodyless status
-  // has no length to advertise (RFC 9110 §8.6).
   let declared = match response.stream_length() {
-    Some(n) if inner.status().allows_body() => Some(n)
+    Some(n) if n >= 0L => Some(n)
     _ => None
   }
-  match declared {
-    Some(n) => extra.push(("Content-Length", n.to_string()))
-    None =>
-      if streaming_body && stream_ok {
-        extra.push(("Transfer-Encoding", "chunked"))
-      }
+  if response.is_streaming() {
+    inner.write_stream_head(
+      buf,
+      version,
+      verb,
+      length=declared,
+      cookies=response.cookies(),
+    )
+  } else {
+    let extra : Array[(String, String)] = []
+    for cookie in response.cookies() {
+      extra.push(("Set-Cookie", cookie))
+    }
+    inner.write_head_with(buf, version, verb, extra~)
+    buf.write_bytesview(inner.wire_body(verb))
   }
-  // HTTP/1.0 has no persistent connections, and this driver closes a 1.0
-  // connection after every response (`Request::wants_close` is true by
-  // default). Advertising `Connection: keep-alive` here would promise
-  // something the loop does not do, so the header is not added.
-  inner.write_head_with(buf, version, verb, extra~)
-  // `write_head` already wrote the blank line that ends the head; writing
-  // another would prepend a CRLF to every body and make Content-Length wrong.
-  buf.write_bytesview(body)
   // A head and a fixed-length body are already-produced output: once a request
   // has been accepted, a shutdown cancellation must not truncate them. The
   // write is the one protected region of a non-streaming response.
@@ -372,89 +356,60 @@ pub async fn Connection::write_response(
       let sink = RawSink::new(self.transport)
       let read = async fn() { self.read_raw_chunk() }
       handler(sink, read)
-      return
+      return ServeStep::Abandoned
     }
     None => ()
   }
-  if !write_body || !streaming_body {
-    return
+  guard should_run_producer(verb, inner.status()) &&
+    response.take_stream() is Some(produce) else {
+    return ServeStep::Written
   }
-  match response.take_stream() {
-    None => ()
-    Some(produce) =>
-      match declared {
-        Some(n) => {
-          let sink = SizedSink::new(self.transport, n)
-          // A producer that fails leaves the body short of the length the
-          // head promised, so the connection cannot carry another message.
-          let mut producer_failed = false
-          // A streaming producer runs unshielded under `handle_cancellation`,
-          // like the chunked path: `Some` means it finished on its own,
-          // `None` means shutdown cut it mid-stream.
-          match
-            @async.handle_cancellation(async fn() {
-              produce(sink) catch {
-                _ => producer_failed = true
-              }
-            }) {
-            // Cancelled: the shutdown truncated the stream. The peer sees a
-            // body shorter than `Content-Length` and a closed connection,
-            // which is how a truncated response is recognised.
-            None => ()
-            Some(_) =>
-              if producer_failed || sink.written != n {
-                // The framing is broken: the head promised `n` bytes and the
-                // body is not `n` bytes. Closing the connection is the only
-                // way to tell the peer the response is incomplete; keeping it
-                // open would make the next response look like part of this
-                // body.
-                self.transport.close()
-              }
-          }
+  // A cancelled or failed producer never earns a success terminator. Keep
+  // the producer outside the cancellation shield; protect only the final,
+  // already-produced framing bytes.
+  match declared {
+    Some(n) => {
+      let sink = SizedSink::new(self.transport, n)
+      guard stream_completed(produce, sink) && !sink.failed && sink.written == n else {
+        self.transport.close()
+        return ServeStep::Abandoned
+      }
+    }
+    None =>
+      if version is @http.Http11 {
+        let sink = ChunkedSink::new(self.transport)
+        guard stream_completed(produce, sink) else {
+          self.transport.close()
+          return ServeStep::Abandoned
         }
-        None =>
-          if stream_ok {
-            let sink = ChunkedSink::new(self.transport)
-            // A streaming producer runs unshielded under `handle_cancellation`.
-            // `Some` means it finished on its own, and only then is the terminating
-            // zero chunk written. `None` means shutdown cut it mid-stream: the
-            // client sees the connection close, which is how a truncated chunked
-            // body is distinguished from a complete one (RFC 9112 §7.1).
-            let mut producer_failed = false
-            match
-              @async.handle_cancellation(async fn() {
-                produce(sink) catch {
-                  _ => producer_failed = true
-                }
-              }) {
-              None => ()
-              Some(_) =>
-                // A producer that failed leaves the framing unterminated. The
-                // terminating zero chunk is the only clean-end signal on the
-                // wire, so writing it would present a truncated body as
-                // complete; the connection close is what tells the peer.
-                if producer_failed {
-                  self.transport.close()
-                } else {
-                  @async.protect_from_cancel(async fn() {
-                    sink.finish() catch {
-                      _ => ()
-                    }
-                  })
-                }
-            }
-          } else {
-            let sink = RawSink::new(self.transport)
-            ignore(
-              @async.handle_cancellation(async fn() {
-                produce(sink) catch {
-                  _ => ()
-                }
-              }),
-            )
-          }
+        @async.protect_from_cancel(async fn() { sink.finish() })
+      } else {
+        // Unknown HTTP/1.0 lengths are close-delimited. Even a successful
+        // producer must not be followed by another response on this socket.
+        let sink = RawSink::new(self.transport)
+        if !stream_completed(produce, sink) {
+          self.transport.close()
+        }
+        return ServeStep::Abandoned
       }
   }
+  ServeStep::Written
+}
+
+///|
+/// A producer can return, raise, or be cancelled at an await. Only a normal
+/// return permits the driver to finish a body and consider connection reuse.
+async fn stream_completed(
+  produce : async (&@web.BodySink) -> Unit,
+  sink : &@web.BodySink,
+) -> Bool {
+  let finished = @async.handle_cancellation(async fn() {
+    produce(sink) catch {
+      _ => return false
+    }
+    true
+  })
+  finished is Some(true)
 }
 
 ///|

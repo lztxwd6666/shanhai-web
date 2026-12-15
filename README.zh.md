@@ -153,6 +153,10 @@ curl -i -H "Authorization: Bearer $(cat .local-token)" \
 SQLite 迁移、JSON 日志和健康检查。生成器不会覆盖已有目录。`.local-token` 仅供
 本地开发，只有当前用户可读，已加入项目的 Git 忽略列表。部署时请另配密钥并启用 TLS。
 
+只想从空白 HTTP 服务开始？在仓库根目录运行
+`sh scripts/new-project.sh ../my-service my/service`，再执行 `cd ../my-service`
+和 `moon run . --target native`。这个精简版不带认证，不需要 Python 或 SQLite。
+
 ### 作为依赖使用
 
 生成的 `moon.work` 把应用和框架源码列为同一工作区的成员，不需要从包仓库下载。

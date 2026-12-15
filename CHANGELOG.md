@@ -30,6 +30,19 @@ The local path dependency lets the generated service build without a registry.
 - The dispatch benchmark calibrates runs to the timer resolution instead of
   dividing by an elapsed time rounded to zero.
 
+### Fixed — transport, Redis pool, and minimal scaffold
+
+- HTTP/1 response framing remains correct for unknown-length HEAD responses
+  and HTTP/1.0 streams. A failed or incomplete producer terminates the
+  connection rather than dispatching another buffered request.
+- The TLS listener releases accepted transports, sessions, and owned contexts
+  on timeout, shutdown, and startup failure.
+- Redis operations have explicit deadlines, and the pool accounts for dial
+  reservations, cancellations, and sockets returned after shutdown. Errors
+  from pooled operations no longer look like successful calls.
+- The minimal backend scaffold rejects invalid configuration at startup and
+  is checked alongside the complete Tasks starter.
+
 ### Fixed — cache variation and bounded reads
 
 - Compression, CORS, and localization retain existing `Vary` dimensions,

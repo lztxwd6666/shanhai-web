@@ -5,7 +5,6 @@ import json
 import os
 import signal
 import subprocess
-import sys
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -16,7 +15,7 @@ HOST = "127.0.0.1"
 
 
 def build(project):
-    create = [sys.executable, str(repo_root() / "scripts/new.py"), str(project)]
+    create = ["sh", str(repo_root() / "scripts/new-project.sh"), str(project)]
     subprocess.run(create, check=True)
     token = project / ".local-token"
     assert token.stat().st_mode & 0o077 == 0, "development token must be private"
@@ -134,4 +133,15 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Smoke checks require Python assertions (do not use -O)")
     with tempfile.TemporaryDirectory(prefix="shanhai-tasks-") as directory:
+        minimal = Path(directory) / "minimal"
+        subprocess.run(
+            ["sh", repo_root() / "scripts/new-project.sh", minimal, "my/service"],
+            check=True,
+        )
+        subprocess.run(["moon", "fmt", ".", "--check"], cwd=minimal, check=True)
+        subprocess.run(
+            ["moon", "check", ".", "--target", "native", "--deny-warn"],
+            cwd=minimal,
+            check=True,
+        )
         smoke(Path(directory) / "my-api")

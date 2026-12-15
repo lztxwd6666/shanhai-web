@@ -158,6 +158,10 @@ typed input, validation, pagination, SQLite migrations, JSON logs and health
 probes. `.local-token` is private and ignored by Git. Use a separate secret
 and terminate TLS before deployment. The generator refuses existing paths.
 
+For a minimal service without Python, authentication or SQLite, run
+`sh scripts/new-project.sh ../my-service my/service` in the checkout, then
+`cd ../my-service` and `moon run . --target native`.
+
 ### Use it as a dependency
 
 The generated `moon.work` lists your module and this checkout as members.

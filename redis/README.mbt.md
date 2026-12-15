@@ -33,3 +33,27 @@ Anything else is `conn.call(Command::new(["..."])).`
 `RedisError` distinguishes `Connect`, `Io`, `Server` (a `-ERR` reply), and
 `Protocol`. A pool or handler maps those the same way it maps any other
 infrastructure error.
+
+## Deadlines and pooling
+
+Both `Conn::connect` and `Pool::new` accept `timeout_ms=` (default 30,000 ms).
+The deadline covers dialing and the complete handshake. Each command gets a
+fresh deadline for writing the request and reading its entire reply. A
+nonpositive timeout fails at connection time, including a pool's first dial.
+Set a longer deadline for intentionally blocking commands.
+
+A connection handles one command at a time. A timeout, incomplete operation
+or protocol failure closes it; commands are never automatically retried.
+A Redis server error is a complete reply and does not close a directly used
+connection. Never share one connection among concurrent tasks.
+
+A pool reserves a slot **before** opening a connection. At capacity, `acquire`
+raises `PoolError::Exhausted`. Return a borrowed connection to the same pool,
+exactly once, and stop using that handle after release. `close` is terminal:
+idle sockets close immediately, and a late return is closed rather than
+recycled. An already closed pool raises `PoolError::Open(RedisError::Io(...))`.
+
+`pool.run` owns the borrow for the whole callback. Callback errors and
+cancellation discard the connection; a callback's Redis error now reaches
+the caller wrapped in the existing `PoolError::Open` variant rather than being
+reported as a successful operation.

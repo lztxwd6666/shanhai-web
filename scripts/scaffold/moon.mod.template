@@ -1,8 +1,11 @@
 name = "{{NAME}}"
+
 version = "0.1.0"
 
-// Shanhai is added as a path dependency through `moon.work`, so this project
-// builds against the checkout you generated it from with no registry step.
 import {
-  "shanhai/shanhai@1.0.0",
+  "shanhai/shanhai@{{VERSION}}",
 }
+
+preferred_target = "native"
+
+supported_targets = "-all+native"
