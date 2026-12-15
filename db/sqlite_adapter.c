@@ -262,6 +262,11 @@ int64_t sh_db_prepare(int64_t db, uint8_t *sql, int32_t off, int32_t len) {
     if (stmt) p_finalize(stmt);
     return 0;
   }
+  /* SQLite succeeds with no statement for input containing only trivia. */
+  if (!stmt) {
+    set_error("SQL contains no statement");
+    return 0;
+  }
   return (int64_t)(intptr_t)stmt;
 }
 

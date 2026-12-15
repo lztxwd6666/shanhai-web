@@ -24,8 +24,10 @@ let select = conn.prepare("SELECT id, name FROM users WHERE name = ?")
 let row = select.first([Text("ada")])          // Row?
 ```
 
-- **Prepared statements only** for anything a request supplies; `exec` is for
-  migrations and pragmas (SQL up to 16 MiB).
+- **Prepared statements only** for anything a request supplies. `prepare`
+  compiles only the first SQLite statement and reports `Prepare` when
+  there is no SQL to compile. Use `exec` for scripts and pragmas (SQL
+  up to 16 MiB).
 - **One `Value` type** (`Null` / `Integer` / `Real` / `Text` / `Blob`) with
   strict accessors: `as_int` refuses fractional, NaN, and out-of-range reals;
   `as_bool` understands `0/1`, `t/f`, and `true/false`.

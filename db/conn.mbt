@@ -59,7 +59,9 @@ pub fn Conn::exec(self : Conn, sql : String) -> Unit raise DbError {
 }
 
 ///|
-/// Prepare a statement. The statement owns its SQL text after this call.
+/// Prepare the first SQLite statement in the input. The statement owns its
+/// SQL text after this call. Empty or comment-only input raises Prepare;
+/// use exec to run scripts.
 pub fn Conn::prepare(self : Conn, sql : String) -> Statement raise DbError {
   Conn::ensure_open(self)
   let bytes = @utf8.encode(sql)

@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — empty SQLite prepared statements
+
+`Conn::prepare` now reports when the input has no statement rather than
+returning an earlier unrelated SQLite error.
+
 ### Fixed — PostgreSQL escape string literals
 
 The SQL splitter recognizes `E'…'` and `e'…'` literals, including

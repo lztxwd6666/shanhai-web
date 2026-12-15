@@ -167,3 +167,38 @@ test "ordered rows and duplicate names" {
   assert_eq(rows[0].get("a"), Some(Text("1")))
   assert_eq(rows[2].get("a"), Some(Text("3")))
 }
+
+///|
+fn prepare_message(conn : Conn, sql : String) -> String raise {
+  try {
+    let stmt = conn.prepare(sql)
+    stmt.finalize()
+    fail("expected prepare to fail")
+  } catch {
+    DbError::Prepare(message) => message
+    e => raise e
+  }
+}
+
+///|
+test "preparing a no-op reports its own error after an unrelated SQLite failure" {
+  let conn = Conn::memory()
+  defer conn.close()
+  for sql in ["", " \t\r\n", "-- note", "/* note */", " ; ; -- note\n ; "] {
+    let earlier = prepare_message(conn, "SELECT missing FROM absent_table")
+    assert_true(earlier.contains("absent_table"), msg=earlier)
+    assert_eq(prepare_message(conn, sql), "SQL contains no statement")
+  }
+}
+
+///|
+test "SQLite prepare compiles the first statement, while exec runs a script" {
+  let conn = Conn::memory()
+  defer conn.close()
+  conn.exec("CREATE TABLE notes (n INTEGER); INSERT INTO notes VALUES (7), (9)")
+  let stmt = conn.prepare(
+    "/* first */ SELECT n FROM notes ORDER BY n; SELECT 42",
+  )
+  defer stmt.finalize()
+  assert_eq(stmt.all([]).map(row => row_int(row, "n")), [Some(7L), Some(9L)])
+}
