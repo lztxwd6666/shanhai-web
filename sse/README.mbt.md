@@ -12,11 +12,12 @@ Event::ping(comment="keep-alive").encode()   // ": keep-alive\n\n"
 ## Encoding contract
 
 - `data` is split on CRLF, LF, and CR; each line becomes its own `data:` field.
-  An event always carries at least one `data:` line, so empty data is
-  `data: \n\n` (the client strips one trailing LF and dispatches empty data),
-  and a payload ending in `\n` keeps a final empty line.
-- A comment-only event (`Event::ping`) carries no `data:` line. The client
-  dispatches no event for it, which is what makes it a safe keep-alive.
+  A payload ending in `\n` keeps a final empty line. Empty data is encoded as
+  `data: \n\n` so the browser dispatches an event with an empty payload.
+  This also applies when both `kind` and `comment` are set.
+- The exception is a comment with empty data and no `kind`, such as
+  `Event::ping()`. It carries no `data:` line and dispatches no event.
+  It can still update the client's `id` or `retry` value.
 - `id`, `event`, and the comment are single-line fields: an embedded CR/LF is
   folded to a space, so a value cannot inject a field. An `id` containing
   U+0000 is omitted (the browser ignores it); `id=""` resets the resume point.

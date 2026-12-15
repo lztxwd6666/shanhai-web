@@ -69,6 +69,22 @@ test "comment-only event has no data line" {
 }
 
 ///|
+async test "a comment does not suppress a typed event with empty data" {
+  let sink = ChunkSink::new()
+  let stream = Stream::new(sink)
+  stream.send(Event::new(data="", kind="done", comment="finished"))
+  assert_eq(sink.chunks, [b": finished\nevent: done\ndata: \n\n"])
+}
+
+///|
+test "a comment with only resume and retry fields stays silent" {
+  assert_eq(
+    Event::new(data="", comment="idle", id="7", retry=500).encode(),
+    ": idle\nid: 7\nretry: 500\n\n",
+  )
+}
+
+///|
 test "data with no trailing newline is one data line" {
   assert_eq(Event::new(data="hello").encode(), "data: hello\n\n")
 }

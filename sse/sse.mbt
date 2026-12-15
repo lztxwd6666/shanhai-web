@@ -106,11 +106,10 @@ pub fn Event::encode(self : Event) -> String {
     }
     _ => ()
   }
-  // A comment-only event carries no data lines (SSE keep-alives). Anything
-  // else gets at least one: the client appends an LF per `data:` line and then
-  // strips one trailing LF, so `data: \n\n` is an event whose data is empty,
-  // while no `data:` line at all means the event is not dispatched.
-  if self.comment is None || self.data.length() > 0 {
+  // A comment with no kind or payload is a silent keep-alive. An explicit
+  // event type still needs a data line: EventSource skips dispatch when the
+  // data buffer is empty, before it strips the final LF (WHATWG HTML §9.2.6).
+  if self.comment is None || self.kind is Some(_) || self.data.length() > 0 {
     for line in split_lines(self.data) {
       out.write_string_utf8("data: ")
       out.write_string_utf8(line)

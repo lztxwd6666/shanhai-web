@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — empty typed server-sent events
+
+An SSE event with an explicit kind and empty data is dispatched even when
+it includes a comment. Comment-only keep-alives remain silent.
+
 ### Added — typed existence checks
 
 `Table::exists_where` and `PgTable::exists_where` check for any matching
