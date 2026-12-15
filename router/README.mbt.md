@@ -26,7 +26,34 @@ on `match_path` runs only after all literals and required segments match,
 once per capture in order. Returning `None` rejects the match and skips
 the remaining captures.
 
-`rank_by_static_prefix` is the precedence rule: static routes win over dynamic
-ones, and among dynamic routes the one with the longer static prefix wins.
-Registration order breaks remaining ties. `web.App` applies it to its dynamic
-buckets; there is no second route table in this package.
+## Ranking candidates
+
+`rank_by_static_prefix` returns a sorted copy of the supplied candidates,
+with higher `prefix_of` scores first. Ties keep their input order. The helper
+does not match paths or put static patterns into a separate group.
+
+In this mixed list, both dynamic patterns have two leading static segments.
+They sort ahead of the one-segment static pattern, without changing their
+relative order.
+
+```mbt check
+///|
+test "rank a mixed list by leading static segments" {
+  let patterns = [
+    @router.Pattern::compile("/about"),
+    @router.Pattern::compile("/catalog/items/{id}"),
+    @router.Pattern::compile("/catalog/brands/{id}"),
+  ]
+  let ranked = @router.rank_by_static_prefix(patterns, prefix_of=pattern => {
+    pattern.static_prefix_len()
+  })
+  assert_eq(ranked.map(pattern => pattern.source()), [
+    "/catalog/items/{id}", "/catalog/brands/{id}", "/about",
+  ])
+  assert_eq(patterns[0].source(), "/about")
+}
+```
+
+When routing a request, `web.App` checks matching static routes before
+dynamic candidates. It uses the helper to order the dynamic candidates;
+the sorted list in this example is not a request's dispatch order.
