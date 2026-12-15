@@ -36,18 +36,7 @@ async fn main {
     },
     body_limit=256L * 1024L,
   )
-  let app = app.try_get("/events", req => {
-    let resume_from = @sse.last_event_id(req)
-    @sse.response(async fn(stream) {
-      if resume_from is None {
-        stream.send(@sse.Event::new(id="1", data="start"))
-        @async.sleep(500)
-      }
-      if resume_from != Some("2") {
-        stream.send(@sse.Event::new(id="2", data="done"))
-      }
-    })
-  })
+  let app = with_demo_events(app)
   let config = @server.Config::from_env(
     base=@server.Config::new(host="127.0.0.1", port=8085),
   ) catch {
@@ -68,4 +57,21 @@ async fn main {
         _ => eprintln("server error")
       }
   }
+}
+
+///|
+fn with_demo_events(app : @web.App) -> @web.App {
+  app.try_get("/events", req => {
+    let resume_from = @sse.last_event_id(req)
+    if resume_from is Some("2") {
+      return @web.Response::new(204)
+    }
+    @sse.response(async fn(stream) {
+      if resume_from is None {
+        stream.send(@sse.Event::new(id="1", data="start"))
+        @async.sleep(500)
+      }
+      stream.send(@sse.Event::new(id="2", data="done"))
+    })
+  })
 }

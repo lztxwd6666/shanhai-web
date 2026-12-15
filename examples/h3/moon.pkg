@@ -12,3 +12,7 @@ import {
 }
 
 pkgtype(kind: "executable")
+
+import {
+  "shanhai/shanhai/http",
+} for "wbtest"

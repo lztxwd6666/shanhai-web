@@ -34,6 +34,9 @@ verification for this loopback fixture only. Use a trusted chain in production.
 The example serves plain text at `/`, JSON at `/users/{id}`, a buffered binary
 `POST /echo` (up to 256 KiB), and a two-event `GET /events` SSE response.
 The example supplies the replay policy: `Last-Event-ID: 1` selects event 2.
+After event 2, a reconnect with `Last-Event-ID: 2` gets a bodyless 204, which
+tells [EventSource](https://html.spec.whatwg.org/multipage/server-sent-events.html)
+to stop reconnecting. This is specific to the demo's fixed two-event history.
 
 ## Verify
 
