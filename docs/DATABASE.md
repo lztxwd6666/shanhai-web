@@ -27,6 +27,13 @@ validated as
 be qualified. INSERT and UPDATE targets must be bare and distinct, ignoring
 ASCII case for duplicate detection.
 
+Use SQLite `Conn::prepare_one` to check trusted SQL intended as a single
+statement. SQLite compiles the first statement, then the helper checks
+the remaining text without preparing it. Rejected input can still have
+first-statement preparation effects (for example, certain PRAGMAs).
+This is not a security boundary. Legacy `prepare` still compiles the
+first statement only; use `exec` for scripts.
+
 **Reads and writes share predicates.** `Select::where_pred` and
 `Select::where_all` accept the same `Predicate` vocabulary as write builders.
 The typed tables expose filtered reads through `list_where` and `count_where`.

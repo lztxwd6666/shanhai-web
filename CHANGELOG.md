@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — checked SQLite preparation
+
+`Conn::prepare_one` rejects uncompiled SQL after the first statement
+without preparing it. `prepare` and `exec` retain their existing
+behavior.
+
 ### Fixed — empty SQLite prepared statements
 
 `Conn::prepare` now reports when the input has no statement rather than

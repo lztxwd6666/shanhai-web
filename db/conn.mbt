@@ -63,9 +63,31 @@ pub fn Conn::exec(self : Conn, sql : String) -> Unit raise DbError {
 /// SQL text after this call. Empty or comment-only input raises Prepare;
 /// use exec to run scripts.
 pub fn Conn::prepare(self : Conn, sql : String) -> Statement raise DbError {
+  self.prepare_sql(sql, check_tail=false)
+}
+
+///|
+/// Prepare one statement from trusted developer SQL. An uncompiled tail may
+/// contain whitespace, semicolons or comments, but not another statement.
+/// SQLite can apply effects while compiling the first statement, even when
+/// this check later rejects its tail. This is not a security boundary.
+pub fn Conn::prepare_one(self : Conn, sql : String) -> Statement raise DbError {
+  self.prepare_sql(sql, check_tail=true)
+}
+
+///|
+fn Conn::prepare_sql(
+  self : Conn,
+  sql : String,
+  check_tail~ : Bool,
+) -> Statement raise DbError {
   Conn::ensure_open(self)
   let bytes = @utf8.encode(sql)
-  let handle = sh_db_prepare(self.handle, bytes, 0, bytes.length())
+  let handle = if check_tail {
+    sh_db_prepare_one(self.handle, bytes, 0, bytes.length())
+  } else {
+    sh_db_prepare(self.handle, bytes, 0, bytes.length())
+  }
   if handle == 0L {
     raise DbError::Prepare(last_error())
   }
@@ -183,3 +205,12 @@ extern "C" fn sh_db_prepare(
   offset : Int32,
   len : Int32,
 ) -> Int64 = "sh_db_prepare"
+
+///|
+#borrow(sql)
+extern "C" fn sh_db_prepare_one(
+  conn : Int64,
+  sql : Bytes,
+  offset : Int32,
+  len : Int32,
+) -> Int64 = "sh_db_prepare_one"

@@ -114,6 +114,7 @@ pub fn Conn::last_insert_rowid(Self) -> Int64
 pub fn Conn::memory() -> Self raise DbError
 pub fn Conn::open(path~ : String, busy_ms? : Int32) -> Self raise DbError
 pub fn Conn::prepare(Self, String) -> Statement raise DbError
+pub fn Conn::prepare_one(Self, String) -> Statement raise DbError
 pub fn[T] Conn::transaction(Self, (Self) -> T raise) -> T raise
 
 pub struct Delete {

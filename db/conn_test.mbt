@@ -202,3 +202,70 @@ test "SQLite prepare compiles the first statement, while exec runs a script" {
   defer stmt.finalize()
   assert_eq(stmt.all([]).map(row => row_int(row, "n")), [Some(7L), Some(9L)])
 }
+
+///|
+fn prepare_one_message(conn : Conn, sql : String) -> String raise {
+  let result = try {
+    let stmt = conn.prepare_one(sql)
+    stmt.finalize()
+    ""
+  } catch {
+    DbError::Prepare(message) => message
+    e => raise e
+  }
+  result
+}
+
+///|
+test "SQLite prepare_one keeps one parameterized statement with ordinary comments and delimiters" {
+  let conn = Conn::memory()
+  defer conn.close()
+  let stmt = conn.prepare_one(
+    "/* header */ SELECT ? AS n, 'a;b' AS note; ; /* footer ; */ -- done\n",
+  )
+  defer stmt.finalize()
+  let row = stmt.all([Integer(7L)])[0]
+  assert_eq(row.get("n"), Some(Integer(7L)))
+  assert_eq(row.get("note"), Some(Text("a;b")))
+  let next = conn.prepare_one("SELECT 9")
+  defer next.finalize()
+  assert_eq(row_int(next.all([])[0], "9"), Some(9L))
+}
+
+///|
+test "SQLite prepare_one rejects additional SQL without changing legacy prepare or script exec" {
+  let conn = Conn::memory()
+  defer conn.close()
+  let sql = "SELECT 1 AS n; -- next query\n SELECT 2 AS n"
+  assert_eq(
+    prepare_one_message(conn, sql),
+    "SQL contains an additional statement or nontrivial tail",
+  )
+  assert_eq(
+    prepare_one_message(conn, "; -- no statement"),
+    "SQL contains no statement",
+  )
+  assert_eq(
+    prepare_one_message(conn, "SELECT 1;\u0000"),
+    "SQL contains a NUL byte",
+  )
+  let stmt = conn.prepare(sql)
+  defer stmt.finalize()
+  assert_eq(row_int(stmt.all([])[0], "n"), Some(1L))
+  conn.exec("CREATE TABLE notes (n int); INSERT INTO notes VALUES (7), (9)")
+  let read = conn.prepare_one("SELECT n FROM notes ORDER BY n; /* done */")
+  defer read.finalize()
+  assert_eq(read.all([]).map(row => row_int(row, "n")), [Some(7L), Some(9L)])
+}
+
+///|
+test "SQLite prepare_one never compiles a trailing connection-local pragma" {
+  let conn = Conn::memory()
+  defer conn.close()
+  conn.exec("PRAGMA cache_size = 100")
+  let rejected = prepare_one_message(conn, "SELECT 1; PRAGMA cache_size = 200")
+  let cache = conn.prepare("PRAGMA cache_size")
+  defer cache.finalize()
+  assert_eq(row_int(cache.all([])[0], "cache_size"), Some(100L))
+  assert_eq(rejected, "SQL contains an additional statement or nontrivial tail")
+}

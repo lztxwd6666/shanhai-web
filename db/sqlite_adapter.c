@@ -247,15 +247,47 @@ int64_t sh_db_last_insert_rowid(int64_t db) {
 
 /* ---- Statements ---------------------------------------------------------- */
 
-int64_t sh_db_prepare(int64_t db, uint8_t *sql, int32_t off, int32_t len) {
+/* Classify only SQLite's uncompiled tail. There is no SQL token parsing
+ * and no second prepare call: some PRAGMAs execute during preparation. */
+static int prepare_tail_is_trivia(const char *p, const char *end) {
+  while (p < end) {
+    if (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' ||
+        *p == '\f' || *p == ';') {
+      ++p;
+    } else if (end - p >= 2 && p[0] == '-' && p[1] == '-') {
+      p += 2;
+      while (p < end && *p != '\n') ++p;
+    } else if (end - p >= 2 && p[0] == '/' && p[1] == '*') {
+      p += 2;
+      while (end - p >= 2 && !(p[0] == '*' && p[1] == '/')) ++p;
+      if (end - p < 2) return 0;
+      p += 2;
+    } else {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static int64_t prepare_stmt(int64_t db, uint8_t *sql, int32_t off,
+                            int32_t len, int check_tail) {
   if (!db) return 0;
   /* SQL text may be long; heap-allocate a NUL-terminated copy. */
   char *buf = (char *)malloc((size_t)len + 1);
   if (!buf) { set_error("out of memory"); return 0; }
   memcpy(buf, sql + off, (size_t)len);
   buf[len] = 0;
+  if (check_tail && memchr(buf, 0, (size_t)len)) {
+    free(buf);
+    set_error("SQL contains a NUL byte");
+    return 0;
+  }
   sqlite3_stmt *stmt = 0;
-  int rc = p_prepare_v2((sqlite3 *)(intptr_t)db, buf, -1, &stmt, 0);
+  const char *tail = 0;
+  int rc = p_prepare_v2((sqlite3 *)(intptr_t)db, buf, -1, &stmt,
+                        check_tail ? &tail : 0);
+  int invalid_tail = check_tail && rc == SQLITE_OK && stmt &&
+                     (!tail || !prepare_tail_is_trivia(tail, buf + len));
   free(buf);
   if (rc != SQLITE_OK) {
     set_error(p_errmsg((sqlite3 *)(intptr_t)db));
@@ -267,7 +299,20 @@ int64_t sh_db_prepare(int64_t db, uint8_t *sql, int32_t off, int32_t len) {
     set_error("SQL contains no statement");
     return 0;
   }
+  if (invalid_tail) {
+    p_finalize(stmt);
+    set_error("SQL contains an additional statement or nontrivial tail");
+    return 0;
+  }
   return (int64_t)(intptr_t)stmt;
+}
+
+int64_t sh_db_prepare(int64_t db, uint8_t *sql, int32_t off, int32_t len) {
+  return prepare_stmt(db, sql, off, len, 0);
+}
+
+int64_t sh_db_prepare_one(int64_t db, uint8_t *sql, int32_t off, int32_t len) {
+  return prepare_stmt(db, sql, off, len, 1);
 }
 
 void sh_db_finalize(int64_t stmt) {
