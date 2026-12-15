@@ -255,3 +255,93 @@ async test "finish waits for an in-flight event before ending the sink once" {
   assert_eq(sink.at_end, "data: one\n\n")
   assert_eq(sink.ends, 1)
 }
+
+///|
+/// A sink that stalls after writing a prefix of an ordinary heartbeat.
+struct GatedHeartbeatSink {
+  started : @async.Semaphore
+  release : @async.Semaphore
+  written : @buffer.Buffer
+  mut ends : Int32
+}
+
+///|
+fn GatedHeartbeatSink::new() -> GatedHeartbeatSink {
+  {
+    started: @async.Semaphore::Semaphore(1, initial_value=0),
+    release: @async.Semaphore::Semaphore(1, initial_value=0),
+    written: @buffer.Buffer(),
+    ends: 0,
+  }
+}
+
+///|
+pub impl @web.BodySink for GatedHeartbeatSink with fn write(self, data) {
+  self.written.write_byte(data[0])
+  self.started.release()
+  self.release.acquire()
+  self.written.write_bytesview(data[1:])
+}
+
+///|
+pub impl @web.BodySink for GatedHeartbeatSink with fn end(self) {
+  self.ends = self.ends + 1
+}
+
+///|
+async test "response does not report success after interrupting a heartbeat write" {
+  let sink = GatedHeartbeatSink::new()
+  let res = response(_ => sink.started.acquire(), heartbeat_interval_ms=1)
+  guard res.take_stream() is Some(produce) else { fail("not a stream") }
+  let failed = try {
+    @async.with_timeout(1_000, () => produce(sink))
+    false
+  } catch {
+    Failure(message) => message == "SSE heartbeat write interrupted"
+    err => raise err
+  }
+  assert_true(
+    failed,
+    msg="partial heartbeat was reported as a complete response",
+  )
+  assert_eq(sink.written.to_bytes(), b":")
+  assert_eq(sink.ends, 0)
+}
+
+///|
+async test "response still ends normally when no heartbeat write started" {
+  let sink = ChunkSink::new()
+  let res = response(
+    stream => stream.send(Event::new(data="done")),
+    heartbeat_interval_ms=15_000,
+  )
+  guard res.take_stream() is Some(produce) else { fail("not a stream") }
+  @async.with_timeout(1_000, () => produce(sink))
+  assert_eq(sink.chunks, [b"data: done\n\n"])
+  assert_true(sink.ended)
+}
+
+///|
+async test "external cancellation still interrupts a stalled heartbeat" {
+  let sink = GatedHeartbeatSink::new()
+  let done = @async.Semaphore::Semaphore(1, initial_value=0)
+  let res = response(_ => done.acquire(), heartbeat_interval_ms=1)
+  guard res.take_stream() is Some(produce) else { fail("not a stream") }
+  @async.with_timeout(1_000, () => {
+    @async.with_task_group(group => {
+      let running = group.spawn(() => produce(sink), allow_failure=true)
+      sink.started.acquire()
+      running.cancel()
+      let cancelled = try {
+        running.wait()
+        false
+      } catch {
+        @async.WaitedTaskAlreadyCancelled => true
+        err => raise err
+      }
+      assert_true(cancelled)
+    })
+  })
+  assert_eq(sink.written.to_bytes(), b":")
+  assert_eq(sink.ends, 0)
+}

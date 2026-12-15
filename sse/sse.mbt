@@ -235,6 +235,12 @@ pub async fn Stream::send(self : Stream, event : Event) -> Unit {
 pub async fn Stream::try_send(self : Stream, event : Event) -> SendOutcome {
   self.write_lock.acquire()
   defer self.write_lock.release()
+  self.try_send_locked(event)
+}
+
+///|
+/// The caller must hold the write lock.
+async fn Stream::try_send_locked(self : Stream, event : Event) -> SendOutcome {
   if self.ended {
     return Disconnected
   }
@@ -254,9 +260,12 @@ pub async fn Stream::keep_alive(self : Stream) -> Unit {
 }
 
 ///|
+const KEEP_ALIVE_COMMENT : String = "keep-alive"
+
+///|
 /// Send a keep-alive comment and report whether it reached the sink.
 pub async fn Stream::try_keep_alive(self : Stream) -> SendOutcome {
-  self.try_send(Event::ping(comment="keep-alive"))
+  self.try_send(Event::ping(comment=KEEP_ALIVE_COMMENT))
 }
 
 ///|
@@ -276,6 +285,8 @@ pub async fn Stream::try_keep_alive(self : Stream) -> SendOutcome {
 ///
 /// The producer ends the run by returning; a producer that wants to stop early
 /// can simply return after observing `Disconnected` from `try_send`.
+/// If returning interrupts a heartbeat already being written, the run fails
+/// rather than reporting a complete response after a possible partial write.
 pub async fn Stream::run(
   self : Stream,
   producer : async (Stream) -> Unit,
@@ -285,13 +296,26 @@ pub async fn Stream::run(
     producer(self)
     return
   }
+  let mut interrupted_write = false
+  let heartbeat = Event::ping(comment=KEEP_ALIVE_COMMENT)
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => {
       for ;; {
         @async.sleep(heartbeat_interval_ms)
-        match self.try_keep_alive() {
-          Sent => ()
-          Disconnected => {
+        self.write_lock.acquire()
+        defer self.write_lock.release()
+        // Cancellation while sleeping or waiting for the lock leaves the
+        // sink untouched. Cancellation inside a write can leave a partial
+        // chunk, so it must not be followed by normal response framing.
+        match
+          @async.handle_cancellation(() => self.try_send_locked(heartbeat)) {
+          Some(Sent) => ()
+          None => {
+            interrupted_write = true
+            self.ended = true
+            return
+          }
+          Some(Disconnected) => {
             // The peer is gone. Cancel the producer instead of leaving it to
             // write into a dead connection forever.
             group.return_immediately()
@@ -305,6 +329,9 @@ pub async fn Stream::run(
     producer(self)
     group.return_immediately()
   })
+  if interrupted_write {
+    raise Failure("SSE heartbeat write interrupted")
+  }
 }
 
 ///|

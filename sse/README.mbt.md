@@ -60,7 +60,9 @@ The outcome is local, not an acknowledgement from a browser or proxy.
 A heartbeat and an application event cannot interleave. A heartbeat write
 failure cancels the producer.
 
-`response` calls `finish()` when the producer returns. `finish()` waits for
-the current write, ends the sink once, and suppresses later heartbeats.
-Producer errors propagate out of `run` so the HTTP driver can distinguish a
-failure from normal completion.
+`response` stops automatic heartbeats when the producer returns, then calls
+`finish()` to end the sink once. If stopping the heartbeat interrupts an
+in-flight write, the response fails rather than writing a success terminator
+after a possible partial chunk. Stopping does not wait for a stalled heartbeat
+write.
+Producer errors also propagate to the HTTP driver without a success terminator.
