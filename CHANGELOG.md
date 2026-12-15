@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — strict SQLite batch inserts
+
+`Table::insert_many_strict` uses `INSERT OR ABORT` so schema conflict
+policies cannot replace an existing row or roll back the outer
+transaction. Existing `insert_many` behavior is unchanged.
+
 ### Fixed — PostgreSQL grouped result names
 
 PostgreSQL grouped queries and counts reject grouping key names or

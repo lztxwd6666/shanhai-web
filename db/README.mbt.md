@@ -273,8 +273,16 @@ let inserted = users.insert_many(conn, [
 at most 999 bound values, including all rows. It rolls back the batch on
 a failed or skipped row, even with schema policies FAIL or IGNORE. Inside
 an existing transaction it uses a savepoint; a schema conflict policy of
-ROLLBACK can still abort the entire transaction. Split larger inputs into
-separate calls inside an outer transaction if they must commit together.
+ROLLBACK can still abort the entire transaction. The default also retains
+schema REPLACE, which can remove a conflicting existing row.
+
+Choose `Table::insert_many_strict(conn, rows)` to use `INSERT OR ABORT`
+instead. Conflicts raise an error without replacing existing rows or
+rolling back the caller's transaction. It has the same input, limit and
+return value as `insert_many`. Triggers can still alter rows, suppress
+inserts, or roll back the entire transaction explicitly. Split larger
+inputs into separate calls within an outer transaction if they must
+commit together.
 
 ### Updating distinct integer keys
 
@@ -379,9 +387,9 @@ triggers. These low-level builders still affect every row without a filter.
 ### Guarded writes
 
 `Table::new` uses `columns` as both the read projection and the list of
-allowed assignments for `insert`, `insert_many`, `insert_get`, `insert_validated`,
-`upsert`, `update`, `update_many`, `update_where`, `update_where_validated`
-and `update_filter`.
+allowed assignments for `insert`, `insert_many`, `insert_many_strict`,
+`insert_get`, `insert_validated`, `upsert`, `update`, `update_many`,
+`update_where`, `update_where_validated` and `update_filter`.
 Use the exact declared spelling. Even an explicitly assigned key must appear
 in `columns`; `id_column` alone only enables key-based operations. With
 `columns=[]`, reads still select `*` but no assignments are allowed and

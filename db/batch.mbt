@@ -16,6 +16,16 @@ pub fn Insert::batch_sql(
   rows : Array[Array[(String, Value)]],
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
+  render_batch_insert(table, rows, style, sqlite_abort=false)
+}
+
+///|
+fn render_batch_insert(
+  table : String,
+  rows : Array[Array[(String, Value)]],
+  style : Placeholder,
+  sqlite_abort~ : Bool,
+) -> Sql raise DbError {
   guard !rows.is_empty() && !rows[0].is_empty() else {
     raise DbError::Invalid("insert_many requires nonempty rows")
   }
@@ -42,7 +52,7 @@ pub fn Insert::batch_sql(
   }
   // Do not call Insert::row repeatedly: each append copies the row list.
   let insert = Insert::new(table)
-  { ..insert, columns, rows: values, }.to_sql(style~)
+  { ..insert, columns, rows: values, }.render_insert(style, sqlite_abort~)
 }
 
 ///|
@@ -53,12 +63,35 @@ pub fn[T] Table::insert_many(
   conn : Conn,
   rows : Array[Array[(String, Value)]],
 ) -> Int64 raise DbError {
+  self.insert_batch(conn, rows, sqlite_abort=false)
+}
+
+///|
+/// Insert a nonempty batch, overriding SQLite schema conflict policies
+/// with OR ABORT. A failure rolls back this batch rather than replacing
+/// an existing row or rolling back the caller's transaction. Database
+/// triggers can still have side effects or explicitly abort the transaction.
+pub fn[T] Table::insert_many_strict(
+  self : Table[T],
+  conn : Conn,
+  rows : Array[Array[(String, Value)]],
+) -> Int64 raise DbError {
+  self.insert_batch(conn, rows, sqlite_abort=true)
+}
+
+///|
+fn[T] Table::insert_batch(
+  self : Table[T],
+  conn : Conn,
+  rows : Array[Array[(String, Value)]],
+  sqlite_abort~ : Bool,
+) -> Int64 raise DbError {
   if !rows.is_empty() {
     self.check_assignments(rows[0])
   }
-  let sql = Insert::batch_sql(self.name, rows)
-  // A schema can specify ON CONFLICT FAIL (keep earlier rows from the
-  // statement) or IGNORE (skip a row). Neither is an atomic batch result.
+  let sql = render_batch_insert(self.name, rows, Question, sqlite_abort~)
+  // A trigger or an inherited IGNORE policy can skip rows. Reject partial
+  // success; the transaction also undoes partial writes on a step error.
   let expected = rows.length().to_int64()
   conn.transaction(fn(c) -> Int64 raise {
     let stmt = c.prepare(sql.text)

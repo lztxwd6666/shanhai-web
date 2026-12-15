@@ -3,6 +3,7 @@ fn Insert::render_insert(
   self : Insert,
   style : Placeholder,
   conflict? : (String, OnConflict),
+  sqlite_abort~ : Bool = false,
 ) -> Sql raise DbError {
   if self.use_default_values {
     if self.columns.length() > 0 || self.rows.length() > 0 {
@@ -18,8 +19,8 @@ fn Insert::render_insert(
   }
   let r = Render::new(style)
   check_identifier(self.table)
-  if conflict is Some(_) && style is Question {
-    // Do not let a secondary UNIQUE constraint silently REPLACE another row.
+  if style is Question && (sqlite_abort || conflict is Some(_)) {
+    // Prevent schema-level REPLACE, IGNORE and ROLLBACK in strict inserts.
     r.write("INSERT OR ABORT INTO ")
   } else {
     r.write("INSERT INTO ")

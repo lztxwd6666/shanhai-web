@@ -97,7 +97,12 @@ multi-row INSERT inside a transaction or savepoint and require every row
 to be inserted. Each row must supply the same nonempty, ordered declaration
 of write targets. Empty batches are invalid. The per-batch limits are 999
 values for SQLite and 65,535 for PostgreSQL. There is no implicit chunking.
-SQLite's schema-level ON CONFLICT ROLLBACK can abort an outer transaction.
+SQLite's default honors schema conflict policies: ROLLBACK can abort the
+outer transaction and REPLACE can remove a conflicting row. The opt-in
+`Table::insert_many_strict` uses `INSERT OR ABORT` instead. A constraint
+failure rolls back the batch without replacing existing rows or ending the
+outer transaction. Triggers can still alter rows or explicitly roll back
+the entire transaction. PostgreSQL batch behavior is unchanged.
 
 **Per-key updates.** `Table::update_many` and `PgTable::update_many` accept
 a nonempty list of `(Int64, changes)` pairs for a unique integer key. IDs
