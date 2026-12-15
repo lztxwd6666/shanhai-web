@@ -543,19 +543,19 @@ pub fn Insert::new(table : String) -> Insert {
 }
 
 ///|
-/// Set the column list and one row.
+/// Set the column list and one row, copying both input arrays.
 pub fn Insert::set(
   self : Insert,
   columns : Array[String],
   values : Array[Value],
 ) -> Insert {
-  { ..self, columns, rows: [values], }
+  { ..self, columns: columns.copy(), rows: [values.copy()], }
 }
 
 ///|
-/// Append a row; its length must match the column list.
+/// Copy and append a row; its length must match the column list.
 pub fn Insert::row(self : Insert, values : Array[Value]) -> Insert {
-  { ..self, rows: append(self.rows, values), }
+  { ..self, rows: append(self.rows, values.copy()), }
 }
 
 ///|

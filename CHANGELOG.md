@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — reused INSERT row buffers
+
+The query builder snapshots input columns and values at each
+`Insert::set` or `Insert::row` call. Reusing a caller array no longer
+changes bindings in an existing insert.
+
 ### Fixed — SQLite bind diagnostics
 
 When a bind fails, the adapter reports the owning connection's SQLite
