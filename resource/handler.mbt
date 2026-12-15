@@ -50,7 +50,8 @@ pub fn pack_handler(pack : Pack, prefix~ : String = "/") -> @web.Handler {
         Some(value) => value == etag
       })
     if range_allowed {
-      if req.header("range") is Some(text) {
+      if req.header("range") is Some(value) &&
+        packed_byte_range(value) is Some(text) {
         let size = entry.content.length().to_int64()
         match @files.parse(text, size) {
           Some(ranges) =>
@@ -76,6 +77,23 @@ pub fn pack_handler(pack : Pack, prefix~ : String = "/") -> @web.Handler {
       }
     }
     with_bytes(base.header("Accept-Ranges", "bytes"), entry.content)
+  }
+}
+
+///|
+/// Dispatch only supported byte ranges. RFC 9110 §§14.1 and 14.2 require
+/// case-insensitive unit names and ignoring unrecognized units.
+fn packed_byte_range(value : String) -> String? {
+  guard value.find("=") is Some(eq) else { return Some(value) }
+  let unit = value[:eq].trim()
+  if unit == "bytes" {
+    Some(value)
+  } else if @util.eq_ignore_case(unit, "bytes") {
+    Some("bytes" + value[eq:].to_owned())
+  } else if @http.is_token(unit) {
+    None
+  } else {
+    Some(value)
   }
 }
 

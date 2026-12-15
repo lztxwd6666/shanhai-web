@@ -132,7 +132,7 @@ async test "single range is 206 with content-range and a slice" {
 ///|
 async test "unsatisfiable and invalid ranges are 416 without a content-type" {
   let handler = pack_handler(pack_fixture())
-  for text in ["bytes=100-200", "bytes=L-", "items=0-1"] {
+  for text in ["bytes=100-200", "bytes=L-"] {
     let res = handler(request(Get, "/data.txt", with_header("Range", text)))
     assert_eq(res.inner().status().code, 416)
     assert_eq(res.inner().body().bytes_of(), b"")
@@ -289,4 +289,37 @@ async test "packed GET and HEAD use every If-None-Match field line" {
       },
     )
   }
+}
+
+///|
+async test "packed range unit bytes is case insensitive" {
+  let handler = pack_handler(pack_fixture())
+  for unit in ["bytes", "BYTES", "Bytes"] {
+    let headers = with_header("Range", unit + "=0-2")
+    let response = handler(request(Get, "/data.txt", headers)).inner()
+    assert_eq(response.status().code, 206, msg=unit)
+    assert_eq(response.wire_body(Get), b"012")
+    assert_eq(response.headers().get("content-range"), Some("bytes 0-2/10"))
+    let head = handler(request(Head, "/data.txt", headers)).inner()
+    assert_eq(head.status().code, 200)
+    assert_eq(head.wire_body(Head), b"")
+    assert_eq(head.headers().get("content-range"), None)
+  }
+}
+
+///|
+async test "packed range unit extensions use the ordinary full response" {
+  let handler = pack_handler(pack_fixture())
+  let full = handler(request(Get, "/data.txt", @http.Headers::new())).inner()
+  let headers = with_header("Range", "items=0-1")
+  let response = handler(request(Get, "/data.txt", headers)).inner()
+  assert_eq(response.status().code, full.status().code)
+  assert_eq(response.wire_body(Get), b"0123456789")
+  assert_eq(response.headers().get("content-range"), None)
+  assert_eq(
+    response.headers().get("content-type"),
+    full.headers().get("content-type"),
+  )
+  assert_eq(response.headers().get("etag"), full.headers().get("etag"))
+  assert_eq(response.headers().get("accept-ranges"), Some("bytes"))
 }

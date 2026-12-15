@@ -53,6 +53,9 @@ contributes to the validator list. Note these details for embedded assets:
   [RFC 9110 §14.2](https://datatracker.ietf.org/doc/html/rfc9110#section-14.2).
 - No `Last-Modified`: compiled bytes have no modification time, so
   `If-Modified-Since` and `If-Unmodified-Since` are ignored.
+- GET recognizes the `bytes` range unit regardless of case and ignores
+  unrecognized units, returning the full response
+  ([RFC 9110 §§14.1–14.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.2)).
 - A multipart Range request falls back to the full 200 body (RFC 9110 §14.2
   allows this); `files` answers `multipart/byteranges`.
 - No directory index or listing: a path that resolves to no entry is a 404.
