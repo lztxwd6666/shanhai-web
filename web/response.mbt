@@ -14,8 +14,7 @@ pub struct Response {
   /// `Content-Length: n` without reading the body first, which is what a
   /// file server needs to answer a HEAD without buffering the file.
   ///
-  /// This is deliberately not `Response::content_length`: that accessor
-  /// describes the in-memory body, and a stream has none.
+  /// This is the producer's declaration, not the size of an in-memory body.
   stream_length : Int64?
   /// A connection takeover after the head is written: the handler that answers
   /// `101 Switching Protocols` (WebSocket) or `200` + `CONNECT` receives the
@@ -164,14 +163,18 @@ fn merge_vary(fields : Array[String]) -> String {
 }
 
 ///|
-/// The value `Content-Length` will carry on the wire, or `None` when the body
-/// length is unknown.
+/// The expected byte length of the response body, when known.
 ///
-/// Note: `headers()` does not contain a synthesized `Content-Length`; it is
-/// written at serialization time. Use this accessor (or encode the head) when a
-/// test or a middleware needs the number.
+/// For a streamed response, this is the declared length, or `None` if no
+/// length was declared. It does not run the producer, so a HEAD response can
+/// still report the length of the body a GET would return. The driver decides
+/// whether to emit a `Content-Length` field.
 pub fn Response::content_length(self : Response) -> Int64? {
-  self.inner.content_length()
+  if self.is_streaming() {
+    self.stream_length
+  } else {
+    self.inner.content_length()
+  }
 }
 
 ///|
@@ -229,9 +232,8 @@ pub fn Response::stream(
 /// The declared length of a streamed body, in bytes.
 ///
 /// `None` for a response that is not streaming and for a stream whose length
-/// is unknown. The drivers read this to decide between a length-framed and a
-/// chunked-framed body; `Response::content_length` cannot answer that,
-/// because a stream has no in-memory body.
+/// is unknown. Use this accessor for the producer's declaration alone, or
+/// `Response::content_length` to also cover buffered responses.
 pub fn Response::stream_length(self : Response) -> Int64? {
   self.stream_length
 }

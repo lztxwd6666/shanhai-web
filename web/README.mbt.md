@@ -40,6 +40,12 @@ let app = app.wrap(
 )
 ```
 
+## Response length
+
+`response.content_length()` reports the byte length of a buffered body or
+the declared length of a stream. An unsized stream returns `None`, not zero.
+Reading the length does not run the producer, including on a HEAD request.
+
 ## Route groups
 
 A group is a registration-time construct: it joins a prefix to each pattern and
