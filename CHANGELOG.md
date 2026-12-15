@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — distinct query results
+
+`Select::distinct()` returns unique projected rows. Its `to_count_sql`
+counts the full distinct result before pagination, including NULLs and
+multi-column combinations.
+
 ### Added — grouped filters on typed tables
 
 SQLite and PostgreSQL tables now support `list_filter`, `count_filter`,

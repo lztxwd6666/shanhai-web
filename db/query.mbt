@@ -206,6 +206,7 @@ pub struct Select {
   order : Array[(String, Direction)]
   limit_n : Int32?
   offset_n : Int32?
+  priv distinct_rows : Bool
 }
 
 ///|
@@ -217,6 +218,7 @@ pub fn Select::new(table : String) -> Select {
     order: [],
     limit_n: None,
     offset_n: None,
+    distinct_rows: false,
   }
 }
 
@@ -224,6 +226,12 @@ pub fn Select::new(table : String) -> Select {
 /// Select these columns. The default is `*`.
 pub fn Select::columns(self : Select, columns : Array[String]) -> Select {
   { ..self, columns, }
+}
+
+///|
+/// Return each distinct projected row once, before ordering and pagination.
+pub fn Select::distinct(self : Select) -> Select {
+  { ..self, distinct_rows: true, }
 }
 
 ///|
@@ -354,6 +362,26 @@ pub fn Select::offset(self : Select, n : Int32) -> Select {
 }
 
 ///|
+fn Select::render_rows(self : Select, r : Render) -> Unit raise DbError {
+  check_identifier(self.table)
+  r.write(if self.distinct_rows { "SELECT DISTINCT " } else { "SELECT " })
+  if self.columns.length() == 0 {
+    r.write("*")
+  } else {
+    for i in 0..<self.columns.length() {
+      if i > 0 {
+        r.write(", ")
+      }
+      check_identifier(self.columns[i])
+      r.write(self.columns[i])
+    }
+  }
+  r.write(" FROM ")
+  r.write(self.table)
+  r.conditions(self.conditions)
+}
+
+///|
 pub fn Select::to_sql(
   self : Select,
   style~ : Placeholder = Question,
@@ -369,22 +397,7 @@ pub fn Select::to_sql(
     _ => ()
   }
   let r = Render::new(style)
-  check_identifier(self.table)
-  r.write("SELECT ")
-  if self.columns.length() == 0 {
-    r.write("*")
-  } else {
-    for i in 0..<self.columns.length() {
-      if i > 0 {
-        r.write(", ")
-      }
-      check_identifier(self.columns[i])
-      r.write(self.columns[i])
-    }
-  }
-  r.write(" FROM ")
-  r.write(self.table)
-  r.conditions(self.conditions)
+  self.render_rows(r)
   if self.order.length() > 0 {
     r.write(" ORDER BY ")
     for i in 0..<self.order.length() {
@@ -417,17 +430,25 @@ pub fn Select::to_sql(
 }
 
 ///|
-/// Count every matching row before pagination. The projection, order, limit
-/// and offset of this select do not participate in the count.
+/// Count matching rows without ordering or pagination. A distinct select
+/// counts unique projected rows, including NULL; ordinary counts ignore the
+/// projection.
 pub fn Select::to_count_sql(
   self : Select,
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
-  check_identifier(self.table)
   let r = Render::new(style)
   r.write("SELECT COUNT(*) AS n FROM ")
-  r.write(self.table)
-  r.conditions(self.conditions)
+  if self.distinct_rows {
+    // COUNT(DISTINCT col) would omit NULL and cannot count arbitrary tuples.
+    r.write("(")
+    self.render_rows(r)
+    r.write(") AS distinct_rows")
+  } else {
+    check_identifier(self.table)
+    r.write(self.table)
+    r.conditions(self.conditions)
+  }
   r.finish()
 }
 

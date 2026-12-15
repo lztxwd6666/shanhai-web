@@ -200,8 +200,10 @@ pub struct Select {
   order : Array[(String, Direction)]
   limit_n : Int32?
   offset_n : Int32?
+  // private fields
 }
 pub fn Select::columns(Self, Array[String]) -> Self
+pub fn Select::distinct(Self) -> Self
 pub fn Select::limit(Self, Int32) -> Self
 pub fn Select::new(String) -> Self
 pub fn Select::offset(Self, Int32) -> Self

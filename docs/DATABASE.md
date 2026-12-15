@@ -42,6 +42,11 @@ branch. `to_count_sql` uses the same groups as the page query.
 `update_filter` and `delete_filter`. Existing `*_where` methods still take
 flat predicate lists.
 
+**Distinct rows.** `Select::distinct()` removes duplicate projected rows
+before pagination. Its `to_count_sql` counts the unpaged distinct result,
+including NULLs, with the same filters and bindings. Ordinary selects still
+count all matching records without rendering the projection.
+
 **The typed tables guard their writes.** `Table` and `PgTable` only accept
 assignments whose spelling exactly matches a name declared in `columns` at
 construction, including an explicitly assigned key. Add any previously

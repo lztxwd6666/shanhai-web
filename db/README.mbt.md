@@ -116,7 +116,15 @@ writes still reject it. Use `IsNull` / `IsNotNull` to test SQL NULL.
 
 For custom queries, `Select::where_pred` adds one predicate and
 `Select::where_all` adds a list. `to_count_sql` keeps the filters and their
-bindings, dropping the projection, ordering and pagination.
+bindings, dropping ordering and pagination. For ordinary selects it also
+drops the projection.
+
+Use `Select::new("members").columns(["team", "region"]).distinct()` to
+return each team/region pair once. With `distinct()`, `to_count_sql` counts
+these same unique rows, including combinations containing NULL, not the
+underlying records. The default `*` compares whole rows. PostgreSQL requires
+ordering a distinct query only by projected columns; the builder does not
+check that database-specific rule.
 
 `Update` and `Delete` accept a `Predicate` when `=` is not enough:
 
