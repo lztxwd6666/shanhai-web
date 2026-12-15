@@ -210,30 +210,56 @@ pub fn Registry::histogram(
 /// Render the registry in Prometheus text exposition format 0.0.4.
 pub fn Registry::render_prometheus(self : Registry) -> String {
   let out = @buffer.Buffer()
-  for c in self.counters {
-    out.write_string_utf8("# TYPE ")
-    out.write_string_utf8(c.name)
-    out.write_string_utf8(" counter\n")
-    out.write_string_utf8(c.name)
-    out.write_string_utf8(with_labels(c.labels))
-    out.write_string_utf8(" ")
-    out.write_string_utf8(c.value.to_string())
-    out.write_string_utf8("\n")
-  }
-  for g in self.gauges {
-    out.write_string_utf8("# TYPE ")
-    out.write_string_utf8(g.name)
-    out.write_string_utf8(" gauge\n")
-    out.write_string_utf8(g.name)
-    out.write_string_utf8(with_labels(g.labels))
-    out.write_string_utf8(" ")
-    out.write_string_utf8(g.value.to_string())
-    out.write_string_utf8("\n")
-  }
-  for h in self.histograms {
+  render_families(out, "counter", self.counters, c => c.name, c => {
+    render_scalar(out, c.name, c.labels, c.value.to_string())
+  })
+  render_families(out, "gauge", self.gauges, g => g.name, g => {
+    render_scalar(out, g.name, g.labels, g.value.to_string())
+  })
+  render_families(out, "histogram", self.histograms, h => h.name, h => {
     render_histogram(out, h)
-  }
+  })
   @utf8.decode_lossy(out.to_bytes())
+}
+
+///|
+/// Prometheus requires a single TYPE line before a family's samples, with all
+/// its series contiguous. Group only at scrape time, in first-seen order.
+fn[T] render_families(
+  out : @buffer.Buffer,
+  kind : String,
+  series : Array[T],
+  name_of : (T) -> String,
+  render : (T) -> Unit,
+) -> Unit {
+  let groups : Map[String, Array[T]] = Map([])
+  for item in series {
+    groups.get_or_init(name_of(item), () => []).push(item)
+  }
+  for name, items in groups {
+    out.write_string_utf8("# TYPE ")
+    out.write_string_utf8(name)
+    out.write_string_utf8(" ")
+    out.write_string_utf8(kind)
+    out.write_string_utf8("\n")
+    for item in items {
+      render(item)
+    }
+  }
+}
+
+///|
+fn render_scalar(
+  out : @buffer.Buffer,
+  name : String,
+  labels : String,
+  value : String,
+) -> Unit {
+  out.write_string_utf8(name)
+  out.write_string_utf8(with_labels(labels))
+  out.write_string_utf8(" ")
+  out.write_string_utf8(value)
+  out.write_string_utf8("\n")
 }
 
 ///|
@@ -331,9 +357,6 @@ test "label rendering" {
 ///|
 /// Prometheus histogram text: cumulative `_bucket` lines, then `_sum`/`_count`.
 fn render_histogram(out : @buffer.Buffer, h : Histogram) -> Unit {
-  out.write_string_utf8("# TYPE ")
-  out.write_string_utf8(h.name)
-  out.write_string_utf8(" histogram\n")
   let mut cumulative = 0UL
   for i in 0..<h.bounds.length() {
     cumulative = cumulative + h.counts[i]

@@ -9,13 +9,17 @@ async fn main {
       return
     }
   }
-  let app = app.get("/metrics", _req => @web.Response::text("")) catch {
+  let registry = @observe.Registry::new()
+  let app = app.get("/metrics", _req => {
+    @web.Response::bytes(@utf8.encode(registry.render_prometheus())).header(
+      "Content-Type", "text/plain; version=0.0.4; charset=utf-8",
+    )
+  }) catch {
     _err => {
       eprintln("route registration failed")
       return
     }
   }
-  let registry = @observe.Registry::new()
   let secret = @util.crypto_random(32).unwrap_or(
     @utf8.encode("dev-only-secret-please-change!!"),
   )

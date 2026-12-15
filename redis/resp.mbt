@@ -95,8 +95,9 @@ pub fn decode(buf : BytesView) -> Decoded raise RespError {
 fn decode_bounded(
   buf : BytesView,
   max_bytes : Int32,
+  needed? : Ref[Int32],
 ) -> Decoded raise RespError {
-  match decode_at(buf, 0, max_bytes) {
+  match decode_at(buf, 0, max_bytes, needed) {
     Some((reply, used)) =>
       if reply is Reply::Error(message) {
         raise RespError::Server(message)
@@ -113,6 +114,7 @@ fn decode_at(
   buf : BytesView,
   at : Int32,
   max_bytes : Int32,
+  needed : Ref[Int32]?,
 ) -> (Reply, Int32)? raise RespError {
   if at >= buf.length() {
     return None
@@ -145,10 +147,13 @@ fn decode_at(
       if len > (max_bytes - after).to_int64() - 2L {
         raise RespError::Malformed("reply exceeds max_reply_bytes")
       }
-      if len > (buf.length() - after).to_int64() - 2L {
+      let end = after + len.to_int()
+      if end + 2 > buf.length() {
+        if needed is Some(hint) {
+          hint.val = end + 2
+        }
         return None
       }
-      let end = after + len.to_int()
       return Some((Reply::Bulk(buf[after:end].to_owned()), end + 2))
     }
     b'*' => {
@@ -165,7 +170,7 @@ fn decode_at(
       let items = []
       let mut cursor = after
       for _ in 0..<count.to_int() {
-        let (item, next) = match decode_at(buf, cursor, max_bytes) {
+        let (item, next) = match decode_at(buf, cursor, max_bytes, needed) {
           Some(pair) => pair
           None => return None
         }
@@ -314,4 +319,20 @@ test "a bounded decoder checks declared sizes before buffering the remaining byt
     assert_true(refused)
     assert_true(decode_bounded(prefix, limit + 1) is Decoded::Incomplete)
   }
+}
+
+///|
+test "an incomplete bulk reports its absolute end including the trailing CRLF" {
+  let wire = b"*2\r\n$5\r\nhello\r\n$3\r\nbye\r\n"
+  let needed = Ref(1)
+  let cap = wire.length()
+  assert_true(decode_bounded(wire[:8], cap, needed~) is Decoded::Incomplete)
+  assert_eq(needed.val, b"*2\r\n$5\r\nhello\r\n".length())
+  assert_true(decode_bounded(wire[:19], cap, needed~) is Decoded::Incomplete)
+  assert_eq(needed.val, cap)
+  guard decode_bounded(wire, cap, needed~) is Decoded::Reply(reply, used) else {
+    fail("expected complete nested reply")
+  }
+  assert_eq(used, cap)
+  assert_eq(reply, Reply::Array([Reply::Bulk(b"hello"), Reply::Bulk(b"bye")]))
 }

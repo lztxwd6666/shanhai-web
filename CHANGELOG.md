@@ -30,6 +30,18 @@ The local path dependency lets the generated service build without a registry.
 - The dispatch benchmark calibrates runs to the timer resolution instead of
   dividing by an elapsed time rounded to zero.
 
+### Fixed — observability and integration checks
+
+- Prometheus metrics emit one type declaration per family and group the
+  family's labelled samples together, including histogram buckets. The
+  middleware example exposes the registry at `/metrics`.
+- The HTTP/3 smoke decodes status, media type, and complete response bodies
+  within a deadline rather than searching raw stream bytes.
+- An explicitly configured S3-compatible test endpoint no longer skips on
+  connection failure. Its tests use disposable, uniquely named objects.
+- Redis avoids repeatedly taking immutable snapshots while a fragmented bulk
+  reply arrives, while continuing to enforce the wire-byte limit.
+
 ### Fixed — listener deadlines, route literals, and metrics
 
 - Protocol detection spends the same header deadline as parsing, and

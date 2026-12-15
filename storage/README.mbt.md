@@ -85,3 +85,18 @@ fn routes(store : &Storage) -> @web.App {
 ```
 
 See `examples/storage` for the route-factory wiring.
+
+## Check a real S3-compatible service
+
+Provide a disposable bucket and credentials allowed to list test keys and write, read and delete test
+objects. The tests only touch unique keys under `shanhai-live-test/`. Export
+`SHANHAI_S3_ENDPOINT`, `SHANHAI_S3_TEST_BUCKET`, `SHANHAI_S3_TEST_ACCESS_KEY` and
+`SHANHAI_S3_TEST_SECRET_KEY` in the process environment, then run:
+
+```sh
+moon test --package shanhai/shanhai/storage --target native
+```
+
+With an explicit endpoint, missing settings or a failed request fail the suite
+instead of silently skipping. Without one, the optional local MinIO fixture is
+used if reachable.

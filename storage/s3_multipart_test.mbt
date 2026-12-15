@@ -1,52 +1,12 @@
 ///|
-/// Multipart upload and presigned URLs against the local MinIO.
-///
-/// Both are the S3 features a real upload flow needs, and both are easy to get
-/// subtly wrong (part ordering, the `uploads` query, the signed query string).
-/// A pass against MinIO proves the wire format; a unit test alone could not.
-
-///|
-fn live_s3() -> S3 {
-  S3::new(
-    S3Config::minio(
-      endpoint="http://127.0.0.1:9000",
-      bucket="shanhai-test",
-      access_key="minio-local-access",
-      secret_key="minio-local-secret-change-me",
-    ),
-  )
-}
-
-///|
-/// A per-run key prefix.
-///
-/// These tests run against one shared MinIO, and several checkouts may run the
-/// suite at the same time. A fixed key makes one run's delete race another
-/// run's get, so every test takes a prefix unique to this process.
-fn run_prefix() -> String {
-  let token = @util.random_token(12).unwrap_or("fixed")
-  "probe/" + token + "/"
-}
-
-///|
-async fn minio_up() -> Bool {
-  let reachable = try {
-    let _ = @http.get("http://127.0.0.1:9000/minio/health/live")
-    true
-  } catch {
-    _ => false
-  }
-  reachable
-}
+/// Multipart upload, presigned URLs, and trait operations against the
+/// configured S3-compatible test service.
 
 ///|
 async test "multipart upload assembles the parts in order" {
-  if !minio_up() {
-    return
-  }
-  let s3 = live_s3()
+  guard live_s3() is Some(s3) else { return }
   let now = @util.now_amz()
-  let key = run_prefix() + "multipart.bin"
+  let key = live_s3_key("multipart.bin")
   let upload = S3::create_multipart(s3, key, now~) catch {
     e => fail("create: " + StorageError::to_string(e))
   }
@@ -76,12 +36,9 @@ async test "multipart upload assembles the parts in order" {
 
 ///|
 async test "an aborted multipart upload leaves no object" {
-  if !minio_up() {
-    return
-  }
-  let s3 = live_s3()
+  guard live_s3() is Some(s3) else { return }
   let now = @util.now_amz()
-  let key = run_prefix() + "aborted.bin"
+  let key = live_s3_key("aborted.bin")
   let upload = S3::create_multipart(s3, key, now~) catch { _ => fail("create") }
   MultipartUpload::upload_part(s3, upload, 1, b"discarded", now~) catch {
     _ => fail("part")
@@ -94,12 +51,9 @@ async test "an aborted multipart upload leaves no object" {
 
 ///|
 async test "a presigned GET downloads an object" {
-  if !minio_up() {
-    return
-  }
-  let s3 = live_s3()
+  guard live_s3() is Some(s3) else { return }
   let now = @util.now_amz()
-  let key = run_prefix() + "presigned.txt"
+  let key = live_s3_key("presigned.txt")
   let payload = b"presigned"
   S3::put(s3, key, payload, now~) catch {
     _ => fail("put")
@@ -121,12 +75,9 @@ async test "a presigned GET downloads an object" {
 
 ///|
 async test "a presigned PUT uploads an object" {
-  if !minio_up() {
-    return
-  }
-  let s3 = live_s3()
+  guard live_s3() is Some(s3) else { return }
   let now = @util.now_amz()
-  let key = run_prefix() + "presigned-put.txt"
+  let key = live_s3_key("presigned-put.txt")
   let signed = s3.presign_put(key, now~, expires_s=300) catch {
     _ => fail("presign")
   }
@@ -161,12 +112,9 @@ test "xml_tag extracts an UploadId" {
 
 ///|
 async test "S3 works through the Storage trait, including list" {
-  if !minio_up() {
-    return
-  }
-  let s3 = live_s3()
+  guard live_s3() is Some(s3) else { return }
   let store : &Storage = s3
-  let prefix = run_prefix() + "trait/"
+  let prefix = live_s3_key("trait/")
   let a = prefix + "a.txt"
   let b = prefix + "b.txt"
   Storage::put(store, a, b"one")

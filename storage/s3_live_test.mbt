@@ -1,82 +1,77 @@
 ///|
-/// The S3 client against the local MinIO, skipped when it is not reachable.
-///
-/// MinIO rejects a signature that is one byte off, so a pass here proves the
-/// whole signing and request path, not just the codec.
-fn local_s3() -> S3 {
-  S3::new(
-    S3Config::minio(
-      endpoint="http://127.0.0.1:9000",
-      bucket="shanhai-test",
-      access_key="minio-local-access",
-      secret_key="minio-local-secret-change-me",
+/// Named test variables opt in to required live S3 checks. Never fall back to
+/// the local fixture credentials for an explicitly configured endpoint.
+fn s3_test_env(name : String) -> String raise Failure {
+  guard @env.get_env_var(name) is Some(value) && !value.is_empty() else {
+    fail("missing live S3 test setting: " + name)
+  }
+  value
+}
+
+///|
+async fn live_s3() -> S3? {
+  if @env.get_env_var("SHANHAI_S3_ENDPOINT") is Some(_) {
+    return Some(
+      S3::new(
+        S3Config::minio(
+          endpoint=s3_test_env("SHANHAI_S3_ENDPOINT"),
+          bucket=s3_test_env("SHANHAI_S3_TEST_BUCKET"),
+          access_key=s3_test_env("SHANHAI_S3_TEST_ACCESS_KEY"),
+          secret_key=s3_test_env("SHANHAI_S3_TEST_SECRET_KEY"),
+        ),
+      ),
+    )
+  }
+  // Retain the optional localhost fixture when no endpoint was configured.
+  let _ = @http.get("http://127.0.0.1:9000/minio/health/live") catch {
+    _ => return None
+  }
+  Some(
+    S3::new(
+      S3Config::minio(
+        endpoint="http://127.0.0.1:9000",
+        bucket="shanhai-test",
+        access_key="minio-local-access",
+        secret_key="minio-local-secret-change-me",
+      ),
     ),
   )
 }
 
 ///|
-async test "put, get, delete against MinIO" {
-  let s3 = local_s3()
-  let now = @util.now_amz()
-  let key = "probe/hello.txt"
-  let payload = b"hello from shanhai"
-  // A failure to reach the server is a skip, not a failure: the suite runs on
-  // machines without MinIO.
-  let reachable = try {
-    let _ = @http.get("http://127.0.0.1:9000/minio/health/live")
-    true
-  } catch {
-    _ => false
+fn live_s3_key(suffix : String) -> String raise Failure {
+  guard @util.random_token(12) is Some(id) else {
+    fail("cannot allocate a unique live S3 test key")
   }
-  if !reachable {
-    return
-  }
-  S3::put(s3, key, payload, now~) catch {
-    e => fail("put: " + StorageError::to_string(e))
-  }
-  let got = S3::get(s3, key, now~) catch {
-    e => fail("get: " + StorageError::to_string(e))
-  }
-  assert_eq(got, Some(payload))
-  S3::delete(s3, key, now~) catch {
-    e => fail("delete: " + StorageError::to_string(e))
-  }
-  assert_eq(
-    S3::get(s3, key, now~) catch {
-      _ => fail("get after delete")
-    },
-    None,
-  )
+  "shanhai-live-test/" + id + "/" + suffix
 }
 
 ///|
-/// A key with characters that are not safe in a URL path: space, `+`, `%`,
-/// `?`, `#`, and a non-ASCII byte.
-///
-/// MinIO derives the signature over the request target it receives, so a pass
-/// proves the encoded path is signed and sent as the same bytes. A key with a
-/// raw space or `?` would not even reach the object: the `?` would start a
-/// query and the space would split the request line.
-async test "a key needing encoding round trips against MinIO" {
-  let s3 = local_s3()
-  let now = @util.now_amz()
-  let reachable = try {
-    let _ = @http.get("http://127.0.0.1:9000/minio/health/live")
-    true
-  } catch {
-    _ => false
-  }
-  if !reachable {
-    return
-  }
-  let key = "probe/a b+c%/d?e#f/café.txt"
-  let payload = b"encoded key"
-  S3::put(s3, key, payload, now~) catch {
-    e => fail("put: " + StorageError::to_string(e))
-  }
-  assert_eq(S3::get(s3, key, now~) catch { _ => fail("get") }, Some(payload))
-  S3::delete(s3, key, now~) catch {
-    _ => fail("delete")
-  }
-  assert_eq(S3::get(s3, key, now~) catch { _ => fail("get2") }, None)
+async fn verify_s3_round_trip(s3 : S3, key : String, payload : Bytes) -> Unit {
+  S3::put(s3, key, payload, now=@util.now_amz())
+  errdefer @async.protect_from_cancel(async fn() {
+    S3::delete(s3, key, now=@util.now_amz()) catch {
+      _ => ()
+    }
+  })
+  let got = S3::get(s3, key, now=@util.now_amz())
+  S3::delete(s3, key, now=@util.now_amz())
+  assert_eq(got, Some(payload))
+  assert_eq(S3::get(s3, key, now=@util.now_amz()), None)
+}
+
+///|
+async test "put, get, delete against live S3" {
+  guard live_s3() is Some(s3) else { return }
+  verify_s3_round_trip(s3, live_s3_key("hello.txt"), b"hello from shanhai")
+}
+
+///|
+async test "a key needing encoding round trips against live S3" {
+  guard live_s3() is Some(s3) else { return }
+  verify_s3_round_trip(
+    s3,
+    live_s3_key("a b+c%/d?e#f/café.txt"),
+    b"encoded key",
+  )
 }

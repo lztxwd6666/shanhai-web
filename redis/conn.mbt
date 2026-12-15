@@ -149,10 +149,18 @@ async fn Conn::exchange(self : Conn, cmd : Command) -> Reply raise RedisError {
   self.socket.write(bytes) catch {
     _ => raise RedisError::Io("write failed")
   }
+  // available() takes an immutable snapshot. Once a bulk header tells us
+  // the earliest possible end of the value, avoid copying and decoding every
+  // growing partial prefix. We still read and enforce the cap chunk by chunk.
+  let needed = Ref(1)
   for ;; {
-    let available = self.available()
-    if available.length() > 0 {
-      let decoded = decode_bounded(available, self.max_reply_bytes) catch {
+    let buffered = self.buffer.length() - self.pos
+    if buffered >= needed.val {
+      let decoded = decode_bounded(
+        self.available(),
+        self.max_reply_bytes,
+        needed~,
+      ) catch {
         RespError::Server(m) => {
           self.consume_all()
           raise RedisError::Server(m)
@@ -170,7 +178,7 @@ async fn Conn::exchange(self : Conn, cmd : Command) -> Reply raise RedisError {
     }
     // A complete reply exactly at the cap already returned above. Never
     // append another chunk when the remaining wire-byte budget is exhausted.
-    let remaining = self.max_reply_bytes - available.length()
+    let remaining = self.max_reply_bytes - buffered
     if remaining <= 0 {
       raise RedisError::Protocol("reply exceeds max_reply_bytes")
     }
@@ -184,7 +192,7 @@ async fn Conn::exchange(self : Conn, cmd : Command) -> Reply raise RedisError {
           raise RedisError::Protocol("reply exceeds max_reply_bytes")
         }
         if self.pos > 0 {
-          self.buffer = @buffer.from_bytes(available)
+          self.buffer = @buffer.from_bytes(self.available())
           self.pos = 0
         }
         self.buffer.write_bytesview(data)

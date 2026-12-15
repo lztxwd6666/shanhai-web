@@ -109,3 +109,34 @@ test "all prefixes of a bounded nested reply remain incomplete until the last by
     Reply::Array([Reply::Bulk(b"hello"), Reply::Array([Reply::Integer(1L)])]),
   )
 }
+
+///|
+async test "a fragmented bulk value exactly at the byte limit leaves the socket usable" {
+  let header = b"$131072\r\n"
+  let payload = Bytes::make(131072, b'x')
+  let cap = header.length() + payload.length() + 2
+  with_listener(async fn(server, port) {
+    let conn = Conn::connect(port~, max_reply_bytes=cap)
+    defer conn.close()
+    let peer = server.accept()
+    defer peer.close()
+    @async.with_task_group(group => {
+      group.spawn_bg(() => {
+        let expected = b"*2\r\n$3\r\nGET\r\n$1\r\nk\r\n"
+        assert_eq(peer.read_exactly(expected.length()), expected)
+        peer.write(header)
+        @async.pause()
+        peer.write(payload)
+        @async.pause()
+        peer.write(b"\r\n")
+        expect_ping(peer)
+        peer.write(b"+PONG\r\n")
+      })
+      guard conn.call(Command::new(["GET", "k"])) is Reply::Bulk(body) else {
+        fail("expected bulk")
+      }
+      assert_true(body == payload)
+      assert_true(ping(conn))
+    })
+  })
+}

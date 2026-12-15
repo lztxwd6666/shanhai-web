@@ -11,9 +11,11 @@ app.get("/metrics", _ => Response::text(registry.render_prometheus()))
 ```
 
 - Counters (`UInt64`), gauges (`Int64`), and latency histograms with verbatim
-  labels.
+  labels. Supply escaped label values and use a distinct metric name for each
+  type.
 - Prometheus text exposition format 0.0.4, including cumulative `_bucket`,
-  `_sum`, and `_count` lines.
+  `_sum`, and `_count` lines. Each metric family has one `# TYPE` line followed
+  by all of its label sets in first-use order.
 - The middleware records request counts by method and status class, an
   `shanhai_requests_in_flight` gauge, and a `shanhai_request_duration_ms`
   histogram. The gauge counts running handlers and active producers, not the

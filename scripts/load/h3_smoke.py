@@ -1,91 +1,116 @@
 #!/usr/bin/env python3
-"""HTTP/3 end-to-end check with aioquic, an independent QUIC client.
+"""Verify two decoded HTTP/3 responses from examples/h3 using aioquic.
 
-Requires `pip install aioquic`. Starts examples/h3 and makes two requests over
-QUIC, asserting the status, body, and a JSON response. The server must have
-libquiche available (SHANHAI_QUICHE_LIB).
+Requires pip install aioquic and SHANHAI_QUICHE_LIB pointing to libquiche.
+Run from the repository root after building the release example.
 """
-import asyncio, os, socket, ssl, subprocess, sys, tempfile, time
+import asyncio
+import json
+import os
+import socket
+import ssl
+import subprocess
+import sys
 
-from aioquic.asyncio import connect
-from aioquic.asyncio.protocol import QuicConnectionProtocol
-from aioquic.quic.configuration import QuicConfiguration
-from aioquic.quic.events import StreamDataReceived
+HOST = "127.0.0.1"
+TIMEOUT = 10
 
 
 def free_udp_port():
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.bind((HOST, 0))
+        return sock.getsockname()[1]
 
 
-class Client(QuicConnectionProtocol):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.responses = {}
-        self.buffers = {}
+def verify(path, headers, body):
+    # Never accept a string found somewhere in a raw QUIC stream: HTTP/3
+    # control frames and QPACK header bytes are not response content.
+    statuses = [v for k, v in headers if k == b":status"]
+    if statuses != [b"200"]:
+        raise ValueError(f"{path}: expected one :status 200, got {statuses!r}")
+    media = dict(headers).get(b"content-type", b"").split(b";", 1)[0].strip().lower()
+    if path == "/":
+        if media != b"text/plain" or body != b"hello over h3":
+            raise ValueError(f"{path}: unexpected {media!r} response {body!r}")
+    else:
+        expected = {"id": "7", "greeting": "welcome over QUIC"}
+        if media != b"application/json" or json.loads(body) != expected:
+            raise ValueError(f"{path}: unexpected {media!r} response {body!r}")
+    print(f"h3 GET {path} -> 200 {body!r}")
 
-    def quic_event_received(self, event):
-        if isinstance(event, StreamDataReceived):
-            buf = self.buffers.setdefault(event.stream_id, b"")
-            buf += event.data
-            self.buffers[event.stream_id] = buf
-            if event.end_stream:
-                self.responses[event.stream_id] = buf
 
+async def check_http3(port):
+    # Keep the explicit skip path usable even without the optional client.
+    from aioquic.asyncio import connect
+    from aioquic.asyncio.protocol import QuicConnectionProtocol
+    from aioquic.h3.connection import H3Connection
+    from aioquic.h3.events import DataReceived, HeadersReceived
+    from aioquic.quic.configuration import QuicConfiguration
+    from aioquic.quic.events import ConnectionTerminated, StreamReset
 
-async def request(host, port, path):
+    class Client(QuicConnectionProtocol):
+        def __init__(self, quic, **kwargs):
+            super().__init__(quic, **kwargs)
+            # Initialize before the handshake so incoming control streams and
+            # QPACK instructions reach the same decoder as the response.
+            self.http = H3Connection(quic)
+            self.stream_id = quic.get_next_available_stream_id()
+            self.events = asyncio.Queue()
+
+        def quic_event_received(self, event):
+            if isinstance(event, ConnectionTerminated) or (
+                isinstance(event, StreamReset) and event.stream_id == self.stream_id
+            ):
+                self.events.put_nowait(event)
+                return
+            for item in self.http.handle_event(event):
+                if (
+                    isinstance(item, (HeadersReceived, DataReceived))
+                    and item.stream_id == self.stream_id
+                ):
+                    self.events.put_nowait(item)
+
+        async def get(self, path):
+            self.http.send_headers(
+                self.stream_id,
+                [
+                    (b":method", b"GET"),
+                    (b":scheme", b"https"),
+                    (b":authority", f"{HOST}:{port}".encode()),
+                    (b":path", path.encode()),
+                ],
+                end_stream=True,
+            )
+            self.transmit()
+            headers = []
+            body = bytearray()
+            while True:
+                event = await self.events.get()
+                if isinstance(event, HeadersReceived):
+                    headers.extend(event.headers)
+                elif isinstance(event, DataReceived):
+                    body.extend(event.data)
+                else:
+                    raise ConnectionError(f"{path}: stream ended early: {event!r}")
+                if event.stream_ended:
+                    verify(path, headers, bytes(body))
+                    return
+
     cfg = QuicConfiguration(
         is_client=True,
         alpn_protocols=["h3"],
-        verify_mode=ssl.CERT_NONE,
+        verify_mode=ssl.CERT_NONE,  # Loopback fixture uses a self-signed cert.
+        idle_timeout=5,
     )
-    async with connect(host, port, configuration=cfg,
-                       create_protocol=Client) as client:
-        # aioquic's H3Connection owns stream framing and header encoding.
-        from aioquic.h3.connection import H3Connection
-        h3 = H3Connection(client._quic)
-        stream_id = client._quic.get_next_available_stream_id()
-        h3.send_headers(
-            stream_id,
-            [
-                (b":method", b"GET"),
-                (b":scheme", b"https"),
-                (b":authority", f"{host}:{port}".encode()),
-                (b":path", path.encode()),
-            ],
-            end_stream=True,
-        )
-        client.transmit()
-        for _ in range(100):
-            await asyncio.sleep(0.05)
-            if stream_id in client.responses:
-                return client.responses[stream_id]
-        return None
-
-
-def wait_udp(port, timeout=10):
-    # A UDP server has no accept; poll with a QUIC handshake attempt instead.
-    end = time.time() + timeout
-    while time.time() < end:
-        try:
-            asyncio.run(request("127.0.0.1", port, "/"))
-            return
-        except Exception:
-            time.sleep(0.2)
-    raise SystemExit("server did not answer")
+    for path in ("/", "/users/7"):
+        async with connect(
+            HOST, port, configuration=cfg, create_protocol=Client
+        ) as client:
+            await client.get(path)
 
 
 def main():
     if not os.environ.get("SHANHAI_QUICHE_LIB"):
-        # A host without libquiche still serves HTTP/1.x and HTTP/2, so
-        # skipping is a legitimate runtime behaviour. But a *silent* skip made
-        # the CI job green without ever exercising HTTP/3, while the README
-        # claimed it was verified end to end. Require the caller to opt into
-        # skipping, and exit with a distinct code (77, the automake convention
-        # for "skipped") so the workflow can report it as a skip, not a pass.
         if os.environ.get("SHANHAI_H3_ALLOW_SKIP") == "1":
             print("SKIP: SHANHAI_QUICHE_LIB not set", file=sys.stderr)
             return 77
@@ -95,31 +120,25 @@ def main():
             file=sys.stderr,
         )
         return 1
-    bin_path = "_build/h3_example/native/release/build/examples/h3/h3.exe"
+    binary = "_build/h3_example/native/release/build/examples/h3/h3.exe"
     port = free_udp_port()
-    env = dict(os.environ, SHANHAI_HOST="127.0.0.1", SHANHAI_PORT=str(port))
-    server = subprocess.Popen([bin_path], env=env, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.PIPE)
+    env = dict(os.environ, SHANHAI_HOST=HOST, SHANHAI_PORT=str(port))
+    server = subprocess.Popen([binary], env=env, stdout=subprocess.DEVNULL)
     try:
-        wait_udp(port)
-        body = asyncio.run(request("127.0.0.1", port, "/"))
-        print("h3 GET / ->", body)
-        if body is None or b"hello over h3" not in body:
-            print(f"FAIL: unexpected body {body!r}", file=sys.stderr)
-            return 1
-        body = asyncio.run(request("127.0.0.1", port, "/users/7"))
-        print("h3 GET /users/7 ->", body)
-        if body is None or b'"id"' not in body:
-            print(f"FAIL: unexpected body {body!r}", file=sys.stderr)
-            return 1
+        # Include the QUIC handshake, both requests and connection teardown
+        # in one deadline. A separate UDP readiness probe can itself hang.
+        asyncio.run(asyncio.wait_for(check_http3(port), timeout=TIMEOUT))
         print("http3 smoke: ok")
         return 0
+    except asyncio.TimeoutError:
+        print(f"FAIL: HTTP/3 did not finish within {TIMEOUT}s", file=sys.stderr)
+        return 1
+    except (ConnectionError, ValueError) as exc:
+        print(f"FAIL: HTTP/3: {exc}", file=sys.stderr)
+        return 1
     finally:
         server.kill()
         server.wait(timeout=5)
-        err = server.stderr.read().decode("latin-1")
-        if "error" in err.lower():
-            print(err, file=sys.stderr)
 
 
 if __name__ == "__main__":

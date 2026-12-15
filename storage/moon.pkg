@@ -11,3 +11,7 @@ import {
   "shanhai/shanhai/http" @web,
   "shanhai/shanhai/util",
 }
+
+import {
+  "moonbitlang/core/env",
+} for "test"
