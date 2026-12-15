@@ -388,13 +388,16 @@ pub fn Pool::release(self : Pool, conn : Conn) -> Unit {
 }
 
 ///|
-/// Run a callback with a borrowed connection. A failed or cancelled callback
-/// retires its socket. Operation errors use the existing PoolError::Open
-/// wrapper so callers can inspect the Redis cause without a new enum case.
-pub async fn Pool::run(
+/// Run a callback with a borrowed connection and return its result.
+/// The connection is released before control returns to the caller. Do not
+/// return the borrowed connection, retain it in the result, or use it after
+/// the callback returns. A failed or cancelled callback retires its socket.
+/// Operation errors use the existing PoolError::Open wrapper so callers can
+/// inspect the Redis cause.
+pub async fn[T] Pool::run(
   self : Pool,
-  body : async (Conn) -> Unit raise RedisError,
-) -> Unit raise PoolError {
+  body : async (Conn) -> T raise RedisError,
+) -> T raise PoolError {
   let conn = self.acquire()
   let mut completed = false
   defer {
@@ -403,10 +406,9 @@ pub async fn Pool::run(
     }
     self.release(conn)
   }
-  body(conn) catch {
-    err => raise PoolError::Open(err)
-  }
+  let result = body(conn) catch { err => raise PoolError::Open(err) }
   completed = true
+  result
 }
 
 ///|

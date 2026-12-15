@@ -55,10 +55,13 @@ exactly once, and stop using that handle after release. `close` is terminal:
 idle sockets close immediately, and a late return is closed rather than
 recycled. An already closed pool raises `PoolError::Open(RedisError::Io(...))`.
 
-`pool.run` owns the borrow for the whole callback. Callback errors and
-cancellation discard the connection; a callback's Redis error now reaches
-the caller wrapped in the existing `PoolError::Open` variant rather than being
-reported as a successful operation.
+`pool.run` owns the borrow for the whole callback and returns the callback's
+value. For example, `pool.run(conn => ttl(conn, "greeting"))` returns the
+TTL without a manual borrow and release. Callbacks that return `Unit` still
+work. Do not return the borrowed connection or retain it in the result: the
+pool releases it when the callback returns, and it must not be used afterward.
+Callback errors and cancellation discard the connection; a callback's Redis
+error reaches the caller wrapped in the existing `PoolError::Open` variant.
 
 ## Reply budget and migration
 
