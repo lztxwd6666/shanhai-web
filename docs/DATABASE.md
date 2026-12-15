@@ -117,8 +117,10 @@ columns. An empty list still selects `*` for reads, not a wildcard for writes.
 Filters can reference columns outside the projection. PostgreSQL typed
 writes reject assignment targets longer than 63 ASCII bytes before I/O,
 rather than silently truncating them to another column. Use the actual
-name in the declaration and assignment. SQLite, filter identifiers,
-read projections and general builders are unchanged.
+name in the declaration and assignment. The same limit applies to the
+declared PostgreSQL key name when `insert` returns it or `update` and
+`delete` use it to select a row. SQLite, explicitly supplied filter
+identifiers, read projections and general builders are unchanged.
 
 `Table::update_where` and
 `Table::delete_where` refuse an empty predicate list, and they report the

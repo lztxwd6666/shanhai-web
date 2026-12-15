@@ -56,11 +56,12 @@ source ordering, not both on the same query. Grouped queries can use the
 exact projected key or aggregate label without renaming result columns
 or changing the unpaged count.
 
-### Fixed — PostgreSQL keyed RETURNING guards
+### Fixed — PostgreSQL typed write key names
 
-Keyed `update_get` and `delete_get` statements reject a key column longer
-than 63 ASCII bytes before execution so it cannot silently truncate.
-SQLite and ordinary reads are unchanged.
+`PgTable::insert`, `update`, `delete`, `update_get` and `delete_get`
+reject a declared key name longer than 63 ASCII bytes before execution
+so the server cannot silently truncate it. SQLite, ordinary reads and
+explicit filters are unchanged.
 
 ### Fixed — PostgreSQL rollback cleanup
 

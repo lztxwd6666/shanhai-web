@@ -70,6 +70,17 @@ fn[T] PgTable::check_assignments(
 }
 
 ///|
+/// Reject key names the backend would truncate before issuing keyed writes.
+/// The descriptor has already validated the name as a bare ASCII identifier.
+fn[T] PgTable::check_write_key(self : PgTable[T]) -> Unit raise PgError {
+  guard self.id_column.length() <= 63 else {
+    raise PgError::Invalid(
+      "PostgreSQL write key column exceeds 63 bytes: " + self.id_column,
+    )
+  }
+}
+
+///|
 /// Find one row by primary key.
 pub async fn[T] PgTable::find(
   self : PgTable[T],
@@ -195,12 +206,14 @@ async fn count_query(conn : Conn, query : @db.Select) -> Int64 raise PgError {
 ///|
 /// Insert one row and return its integer primary key through RETURNING.
 /// An empty assignment list uses the database's DEFAULT VALUES.
+/// The declared key name must be at most 63 ASCII bytes.
 pub async fn[T] PgTable::insert(
   self : PgTable[T],
   conn : Conn,
   values : Array[(String, @db.Value)],
 ) -> Int64 raise PgError {
   self.check_assignments(values)
+  self.check_write_key()
   let sql = insert_get_sql(self.name, [self.id_column], values)
   read_inserted_id(conn.query_rows(sql.text, params_of(sql.params)))
 }
@@ -402,12 +415,14 @@ pub async fn[T] PgTable::delete_where(
 /// Update one row by primary key and return the affected-row count.
 ///
 /// A shorthand for `update_where` with a single primary-key predicate.
+/// The declared key name must be at most 63 ASCII bytes.
 pub async fn[T] PgTable::update(
   self : PgTable[T],
   conn : Conn,
   id : @db.Value,
   values : Array[(String, @db.Value)],
 ) -> Int32 raise PgError {
+  self.check_write_key()
   self.update_where(conn, values, [@db.Predicate::Eq(self.id_column, id)])
 }
 
@@ -415,10 +430,12 @@ pub async fn[T] PgTable::update(
 /// Delete one row by primary key and return the affected-row count.
 ///
 /// A shorthand for `delete_where` with a single primary-key predicate.
+/// The declared key name must be at most 63 ASCII bytes.
 pub async fn[T] PgTable::delete(
   self : PgTable[T],
   conn : Conn,
   id : @db.Value,
 ) -> Int32 raise PgError {
+  self.check_write_key()
   self.delete_where(conn, [@db.Predicate::Eq(self.id_column, id)])
 }

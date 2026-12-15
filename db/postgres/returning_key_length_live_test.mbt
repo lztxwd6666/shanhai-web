@@ -51,3 +51,52 @@ async test "PostgreSQL keyed RETURNING guards cannot truncate while ordinary rea
   assert_eq(valid.delete_get(conn, key), Some("accepted"))
   assert_eq(valid.count(conn), 0L)
 }
+
+///|
+async test "PostgreSQL regular keyed writes reject a descriptor key that would be truncated" {
+  guard local_pg() is Some(conn) else { return }
+  defer conn.close()
+  let exact = "k".repeat(63)
+  let overlong = exact + "x"
+  ignore(
+    conn.execute(
+      "CREATE TEMPORARY TABLE key_items (" +
+      exact +
+      " bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text NOT NULL)",
+    ),
+  )
+  let active = returning_key_items(exact)
+  let stale = returning_key_items(overlong)
+  let key = @db.Integer(active.insert(conn, [("name", @db.Text("original"))]))
+  let outcomes = []
+  for op in ["insert", "update", "delete"] {
+    let result = try {
+      match op {
+        "insert" =>
+          "returned id " +
+          stale.insert(conn, [("name", @db.Text("created"))]).to_string()
+        "update" =>
+          "updated " +
+          stale.update(conn, key, [("name", @db.Text("renamed"))]).to_string()
+        "delete" => "deleted " + stale.delete(conn, key).to_string()
+        _ => abort("unexpected typed write")
+      }
+    } catch {
+      PgError::Invalid(message) if message.contains("63 bytes") => "invalid key"
+      e => raise e
+    }
+    outcomes.push((op, result))
+  }
+  assert_eq(outcomes, [
+    ("insert", "invalid key"),
+    ("update", "invalid key"),
+    ("delete", "invalid key"),
+  ])
+  assert_eq(active.list(conn), ["original"])
+  // The existing read path still uses the backend's identifier rules.
+  assert_eq(stale.find(conn, key), Some("original"))
+  assert_eq(active.update(conn, key, [("name", @db.Text("renamed"))]), 1)
+  assert_eq(active.find(conn, key), Some("renamed"))
+  assert_eq(active.delete(conn, key), 1)
+  assert_eq(active.count(conn), 0L)
+}
