@@ -19,9 +19,12 @@ pub struct Event {
   retry : Int32?
   /// `:` comment line (used as a keep-alive).
   comment : String?
+  priv control_only : Bool
 }
 
 ///|
+/// Build an application event, including an intentional empty payload.
+/// Empty data with a comment and no kind is a silent keep-alive.
 pub fn Event::new(
   data~ : String,
   kind? : String,
@@ -29,7 +32,15 @@ pub fn Event::new(
   retry? : Int32,
   comment? : String,
 ) -> Event {
-  { kind, data, id, retry, comment, }
+  { kind, data, id, retry, comment, control_only: false, }
+}
+
+///|
+/// Update the client's resume ID or retry delay (milliseconds) without
+/// dispatching an application event.
+/// An empty ID clears the resume point; omitted settings remain unchanged.
+pub fn Event::control(id? : String, retry? : Int32) -> Event {
+  { kind: None, data: "", id, retry, comment: None, control_only: true, }
 }
 
 ///|
@@ -106,10 +117,11 @@ pub fn Event::encode(self : Event) -> String {
     }
     _ => ()
   }
-  // A comment with no kind or payload is a silent keep-alive. An explicit
-  // event type still needs a data line: EventSource skips dispatch when the
-  // data buffer is empty, before it strips the final LF (WHATWG HTML §9.2.6).
-  if self.comment is None || self.kind is Some(_) || self.data.length() > 0 {
+  // Control blocks and comments with no kind or payload stay silent: an
+  // empty data buffer skips dispatch before the final LF is stripped
+  // (WHATWG HTML §9.2.6). An ordinary empty payload still needs its data line.
+  if !self.control_only &&
+    (self.comment is None || self.kind is Some(_) || self.data.length() > 0) {
     for line in split_lines(self.data) {
       out.write_string_utf8("data: ")
       out.write_string_utf8(line)
@@ -137,7 +149,7 @@ fn fold_line(value : StringView) -> String {
 ///|
 /// A keep-alive comment event (`: ping`).
 pub fn Event::ping(comment~ : String = "ping") -> Event {
-  { kind: None, data: "", id: None, retry: None, comment: Some(comment), }
+  Event::new(data="", comment~)
 }
 
 ///|

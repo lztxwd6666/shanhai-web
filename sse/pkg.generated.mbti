@@ -24,7 +24,9 @@ pub struct Event {
   id : String?
   retry : Int32?
   comment : String?
+  // private fields
 }
+pub fn Event::control(id? : String, retry? : Int32) -> Self
 pub fn Event::encode(Self) -> String
 pub fn Event::new(data~ : String, kind? : String, id? : String, retry? : Int32, comment? : String) -> Self
 pub fn Event::ping(comment? : String) -> Self

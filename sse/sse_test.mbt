@@ -85,6 +85,30 @@ test "a comment with only resume and retry fields stays silent" {
 }
 
 ///|
+test "control blocks encode only supplied reconnect metadata" {
+  assert_eq(Event::control(retry=2500).encode(), "retry: 2500\n\n")
+  assert_eq(Event::control(id="").encode(), "id: \n\n")
+  assert_eq(
+    Event::control(id="更新-7", retry=0).encode(),
+    "id: 更新-7\nretry: 0\n\n",
+  )
+  assert_eq(Event::control().encode(), "\n")
+}
+
+///|
+async test "control blocks stay in order with application events" {
+  let sink = ChunkSink::new()
+  let stream = Stream::new(sink)
+  assert_eq(stream.try_send(Event::control(retry=2500)), Sent)
+  assert_eq(stream.try_send(Event::new(data="first", id="7")), Sent)
+  assert_eq(stream.try_send(Event::control(id="")), Sent)
+  assert_eq(stream.try_send(Event::new(data="")), Sent)
+  assert_eq(sink.chunks, [
+    b"retry: 2500\n\n", b"id: 7\ndata: first\n\n", b"id: \n\n", b"data: \n\n",
+  ])
+}
+
+///|
 test "data with no trailing newline is one data line" {
   assert_eq(Event::new(data="hello").encode(), "data: hello\n\n")
 }
