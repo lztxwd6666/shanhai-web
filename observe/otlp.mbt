@@ -311,45 +311,6 @@ fn histogram_point(
 }
 
 ///|
-/// Turn a Prometheus-style `k="v",k2="v2"` label string into an OTLP attribute
-/// array. Parsing the same string keeps one label syntax across both exporters.
-fn attribute_set(labels : String) -> @json.Json {
-  let out = []
-  if labels.length() > 0 {
-    for part in labels.split(",") {
-      let trimmed = part.trim()
-      let eq = match trimmed.find("=") {
-        Some(i) => i
-        None => continue
-      }
-      let key = trimmed[:eq]
-      let raw = trimmed[eq + 1:]
-      let value = if raw.length() >= 2 &&
-        raw.has_prefix("\"") &&
-        raw.has_suffix("\"") {
-        raw[1:raw.length() - 1]
-      } else {
-        raw
-      }
-      out.push(
-        @json.Json::object(
-          Map([
-            ("key", @json.Json::string(key.to_owned())),
-            (
-              "value",
-              @json.Json::object(
-                Map([("stringValue", @json.Json::string(value.to_owned()))]),
-              ),
-            ),
-          ]),
-        ),
-      )
-    }
-  }
-  @json.Json::array(out)
-}
-
-///|
 /// Milliseconds since the Unix epoch, as OTLP's nanosecond timestamp.
 pub fn now_unix_nano() -> Int64 {
   @util.now_millis() * 1000000L

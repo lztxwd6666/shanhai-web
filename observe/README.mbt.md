@@ -16,7 +16,8 @@ app.get("/metrics", _ => Response::text(registry.render_prometheus()))
   each name and label set, then kept for future observations.
 - Prometheus text exposition format 0.0.4, including cumulative `_bucket`,
   `_sum`, and `_count` lines. Each metric family has one `# TYPE` line followed
-  by all of its label sets in first-use order.
+  by all of its label sets in first-use order. OTLP export decodes quoted
+  Prometheus label names and values, including embedded commas and escapes.
 - The middleware records request counts by method and status class, an
   `shanhai_requests_in_flight` gauge, and a `shanhai_request_duration_ms`
   histogram. The gauge counts running handlers and active producers, not the
