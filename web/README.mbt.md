@@ -11,8 +11,8 @@ The framework layer. This is the package applications import.
 - Extractors and guards.
 - `Request::json`, `Request::form`, `Request::multipart` — decoders for
   JSON, URL-encoded forms, and multipart bodies.
-- `App::routes` — registered method/pattern pairs for startup logs and schema
-  generation.
+- `App::routes` / `App::route_details` — registration inventories for startup
+  logs and schema tooling.
 - `App::check` / `App::invalid_patterns` — the startup check that rejects an
   unreachable or shadowed registration before the server binds, so a typo in a
   route pattern fails at boot rather than at the first request.
@@ -38,6 +38,40 @@ let app = app.wrap(
     res
   }),
 )
+```
+
+## Route inventory
+
+Use `app.routes()` for the registered method, pattern, and number of guards.
+Use `app.route_details()` when you also need each registration's declared body
+limit and streaming flag. Both lists follow registration order and include the
+full pattern for grouped routes. They inspect registrations without running any
+handlers. A `None` body limit means the route did not declare an override; it
+does not report the server's effective limit.
+
+```mbt check
+///|
+test "inspect the declared settings of ordinary registered routes" {
+  let app = @web.App::new()
+    .try_get("/books", _ => @web.Response::text("catalog"))
+    .group("/archive")
+    .try_post(
+      "/upload",
+      _ => @web.Response::text("stored"),
+      streaming=true,
+      body_limit=512L,
+    )
+    .done()
+  let listed = app.route_details()
+  assert_eq(listed.map(entry => entry.route.verb), ["GET", "POST"])
+  assert_eq(listed.map(entry => entry.route.pattern), [
+    "/books", "/archive/upload",
+  ])
+  assert_eq(listed[0].body_limit, None)
+  assert_eq(listed[1].body_limit, Some(512L))
+  assert_false(listed[0].streaming)
+  assert_true(listed[1].streaming)
+}
 ```
 
 ## Response length
