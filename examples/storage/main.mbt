@@ -23,7 +23,7 @@ async fn main {
   ) catch {
     err => {
       eprintln("bad configuration: \{err.to_string()}")
-      return
+      @env.exit(1)
     }
   }
   let store = prepare_local_store(dir) catch {

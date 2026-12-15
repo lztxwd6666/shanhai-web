@@ -13,6 +13,7 @@ run. Set `SHANHAI_STORAGE_DIR` to use another directory. Missing parents are
 created as needed, and an existing directory and its contents are reused.
 If the directory can't be created, for example because the path is a file,
 the program prints the path and exits before opening a listener.
+An invalid server setting such as a nonnumeric `SHANHAI_PORT` also exits nonzero before binding.
 
 The default port is 8082 (`SHANHAI_PORT` overrides it). This example writes
 to local disk and needs no storage server.
