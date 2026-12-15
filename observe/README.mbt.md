@@ -119,6 +119,57 @@ let spans = buffer.drain()
 The span covers the middleware chain and the handler **after dispatch**. The
 server phases before dispatch — head parsing, routing, body reading, and the
 400/408/413/417/431 early exits — are **pre-dispatch** and never appear in a
-trace. Span names use the request method because the matched
-route template is not visible to middleware; the concrete path is the
-`url.path` attribute.
+trace. The built-in tracing layer uses the request method as the span
+name and the concrete path as `url.path`. Application and group middleware
+can read the selected route's registered pattern, including any group
+prefix, with `req.matched_route_pattern()`. This does not change the
+built-in span name or `url.path`.
+
+```mbt check
+///|
+async test "middleware reads the selected pattern alongside built-in traces" {
+  let buffer = @observe.SpanBuffer::new()
+  let seen : Array[String?] = []
+  let inspect = @web.Layer::new("inspect-pattern", async fn(req, next) {
+    seen.push(req.matched_route_pattern())
+    next.call(req)
+  })
+  let app = @web.App::new()
+    .try_get("/books/{id}", _ => @web.Response::text("book"))
+    .group("/archive", layers=[inspect])
+    .try_get("/books/{id}", _ => @web.Response::text("archived book"))
+    .done()
+    .wrap(@observe.tracing(buffer))
+    .wrap(inspect)
+  for target in ["/books/7", "/archive/books/7"] {
+    let req = @web.Request::new(
+      @http.Request::new(
+        verb=@http.Get,
+        target~,
+        version=@http.Http11,
+        headers=@http.Headers::new(),
+        body=b"",
+      ),
+      [],
+    )
+    assert_eq(app.handle(req).inner().status().code, 200)
+    let spans = buffer.drain()
+    assert_eq(spans.length(), 1)
+    assert_eq(spans[0].name, "GET")
+    assert_true(
+      spans[0].attributes.any(pair => {
+        match pair {
+          ("url.path", @observe.AttributeValue::StringValue(path)) =>
+            path == target
+          _ => false
+        }
+      }),
+    )
+  }
+  assert_eq(seen, [
+    Some("/books/{id}"),
+    Some("/archive/books/{id}"),
+    Some("/archive/books/{id}"),
+  ])
+}
+```
