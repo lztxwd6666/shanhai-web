@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — ambiguous PostgreSQL typed insert results
+
+`PgTable::insert_get` and `insert_validated` now reject multiple
+`RETURNING` rows before calling the decoder. Use `insert_get_atomic`
+if a decoding error should roll back the write.
+
 ### Fixed — SQLite writes after an implicit rollback
 
 If SQLite rolls back a transaction before its callback returns, later

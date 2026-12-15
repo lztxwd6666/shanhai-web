@@ -250,12 +250,17 @@ to use database defaults and return only the generated integer key.
 `insert` reads its single returned key by position, so
 PostgreSQL's folding of unquoted key names does not affect it.
 
+`insert_get` and `insert_validated` raise `PgError::Decode` before invoking
+the decoder if `RETURNING` produces zero or multiple rows. These methods
+do not roll back writes on decoding errors. Outside a caller-owned
+transaction, the write may already be committed when the error is raised.
+
 `PgTable::insert_get_atomic(conn, values)` opts into decoding exactly
-one returned row before committing. A missing result or decoder rejection
-rolls back transactional effects. A nested call uses a savepoint; the
-caller still owns the final commit and any deferred constraint checks.
-Sequence increments and external side effects are not undone. Use a
-decoder that only decodes. `insert_get` and `insert_validated` are unchanged.
+one returned row before committing. A missing result, multiple rows, or
+decoder rejection rolls back transactional effects. A nested call uses a
+savepoint; the caller still owns the final commit and any deferred
+constraint checks. Sequence increments and external side effects are not
+undone. Use a decoder that only decodes.
 
 `PgTable::update_get(conn, id, values)` binds the declared unique key
 and returns the updated row through the table's decoder. A NULL or NaN

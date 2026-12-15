@@ -328,7 +328,8 @@ fn delete_where_sql(
 /// The row comes back through `RETURNING`, so a server-generated key -- a
 /// uuid, not only an integer -- and every DEFAULT column are visible without
 /// a second query. Pass no values for a table whose columns are all
-/// generated.
+/// generated. A result other than one row raises Decode before calling the
+/// decoder. Use insert_get_atomic if a decode error must roll back the write.
 pub async fn[T] PgTable::insert_get(
   self : PgTable[T],
   conn : Conn,
@@ -353,8 +354,9 @@ async fn[T] PgTable::read_insert(
   sql : @db.Sql,
 ) -> T raise PgError {
   let rows = conn.query_rows(sql.text, params_of(sql.params))
-  if rows.length() == 0 {
-    raise Decode("insert returned no row")
+  guard !rows.is_empty() else { raise Decode("insert returned no row") }
+  guard rows.length() == 1 else {
+    raise Decode("insert returned multiple rows")
   }
   match (self.decode)(rows[0]) {
     Some(value) => value
