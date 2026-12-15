@@ -221,3 +221,37 @@ async test "run with heartbeats disabled only runs the producer" {
   }
   assert_eq(sink.chunks.length(), 1)
 }
+
+///|
+struct FinishingSink {
+  slow : SlowSink
+  mut ends : Int32
+  mut at_end : String
+}
+
+///|
+pub impl @web.BodySink for FinishingSink with fn write(self, data) {
+  @web.BodySink::write(self.slow, data)
+}
+
+///|
+pub impl @web.BodySink for FinishingSink with fn end(self) {
+  self.ends = self.ends + 1
+  self.at_end = self.slow.text()
+}
+
+///|
+async test "finish waits for an in-flight event before ending the sink once" {
+  let sink = { slow: SlowSink::new(), ends: 0, at_end: "", }
+  let stream = Stream::new(sink)
+  @async.with_task_group(group => {
+    group.spawn_bg(() => stream.send(Event::new(data="one")))
+    while sink.slow.writes == 0 {
+      @async.pause()
+    }
+    stream.finish()
+    stream.finish()
+  })
+  assert_eq(sink.at_end, "data: one\n\n")
+  assert_eq(sink.ends, 1)
+}

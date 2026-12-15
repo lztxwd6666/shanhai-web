@@ -26,9 +26,15 @@ pub fn identity(@web.Request, key? : String) -> String?
 
 pub fn logger(config? : LoggerConfig) -> @web.Layer
 
+pub fn logger_with_emit(LoggerConfig, (String) -> Unit) -> @web.Layer
+
 pub fn make_cookie(SessionConfig, String) -> String
 
 pub fn negotiate(StringView) -> String
+
+pub fn request_id(trust_incoming? : Bool) -> @web.Layer
+
+pub let request_id_key : String
 
 pub async fn[C : @cache.Cache] revoke_session(C, StringView) -> Unit
 
@@ -96,10 +102,12 @@ pub struct LoggerConfig {
   format : Format
   include_size : Bool
   include_request_id : Bool
+  include_error_details : Bool
 }
 pub fn LoggerConfig::default() -> Self
 pub fn LoggerConfig::disabled() -> Self
 pub fn LoggerConfig::json(Self) -> Self
+pub fn LoggerConfig::with_error_details(Self) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SecurityHeaders {

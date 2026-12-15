@@ -304,58 +304,6 @@ async fn lock_write(
 }
 
 ///|
-/// Build the framework header map from an HTTP/2 request. `:authority` is
-/// normalized to `Host` once, because the framework and guards read that name.
-fn request_headers(req : @http2.StreamRequest) -> @http.Headers {
-  let headers = @http.Headers::new()
-  for field in req.headers {
-    // Peer input, already decoded from HPACK. A field that cannot go on the
-    // wire is a malformed request, not a framework invariant: `add` aborts, and
-    // an abort here would let one crafted HEADERS frame kill the process.
-    if @http.valid_field_name(field.name) &&
-      @http.valid_field_value(field.value) {
-      headers.add_unchecked(field.name, field.value)
-    }
-  }
-  apply_authority(headers, req.authority)
-  headers
-}
-
-///|
-/// Turn an HTTP/2 request into the framework's request and dispatch it.
-///
-/// `verb` is the method the reader already parsed. Passing it in keeps one
-/// parse per request and lets the streaming branch apply the same
-/// HEAD/bodyless rule as the other drivers.
-async fn dispatch(
-  app : @web.App,
-  req : @http2.StreamRequest,
-  body : Bytes,
-  verb : @http.Method,
-  payload? : @web.Payload,
-) -> @web.Response {
-  let headers = request_headers(req)
-  let inner = @http.Request::new(
-    verb~,
-    target=req.target,
-    version=@http.Http11,
-    headers~,
-    body~,
-  )
-  ignore(body)
-  let web_req = @web.Request::new(inner, [])
-  // A route registered with `streaming=true` reads through `body_stream()`.
-  // The driver has already assembled the body under the route cap. The
-  // payload still honors the handler's requested read size; it does not
-  // represent a transport-backed streaming read on HTTP/2.
-  let web_req = match payload {
-    Some(p) => web_req.with_payload(p)
-    None => web_req
-  }
-  app.handle(web_req)
-}
-
-///|
 /// The status and response fields the HTTP/2 sender should put on the wire.
 ///
 /// RFC 9113 §8.2.2 forbids connection-specific fields; a bodyless status must
@@ -592,7 +540,6 @@ async fn serve_h2_request(
   // `body_limit` applies, as it does on HTTP/1.x. A `:method` that is
   // not a valid token is malformed: coercing it to GET would let it
   // reach a GET route under a method the client never sent.
-  let headers = request_headers(req)
   let verb = match @http.Method::parse(req.verb) {
     Some(v) => v
     None => {
@@ -623,11 +570,14 @@ async fn serve_h2_request(
       verb~,
       target=req.target,
       version=@http.Http11,
-      headers~,
+      headers=request_headers(req),
       body=b"",
     ),
     [],
   )
+  if transport.peer_addr() is Some(peer) {
+    probe.extensions().set(@web.PEER_ADDR_KEY, peer)
+  }
   let matched = app.lookup(probe)
   let cap = match matched.body_limit() {
     Some(n) => n
@@ -672,32 +622,16 @@ async fn serve_h2_request(
         // The handler is accepted work: a shutdown cancellation must
         // not interrupt it, or an already-dispatched response would be
         // lost. The shield ends when the response is in hand.
-        let payload : @web.Payload? = if streaming {
-          let remaining = body.length().to_int64()
-          let offset = Ref(0)
-          Some(
-            @web.Payload::new(
-              read=fn(max_len) {
-                let start = offset.val
-                let left = body.length() - start
-                if left == 0 {
-                  None
-                } else {
-                  let count = if max_len < 0 { 0 } else { max_len }
-                  let end = start + (if count < left { count } else { left })
-                  offset.val = end
-                  Some(body[start:end].to_owned())
-                }
-              },
-              remaining=Some(remaining),
-              limit=Some(cap),
-            ),
-          )
+        // Retain extensions from guards and reuse the exact decision that
+        // selected this request's body limit. Never run guards a second time.
+        let request = probe.with_body(body)
+        let request = if streaming {
+          request.with_payload(h2_buffered_payload(body, cap))
         } else {
-          None
+          request
         }
         let response = @async.protect_from_cancel(async fn() {
-          dispatch(app, req, body, verb, payload?)
+          app.handle_resolved(request, matched)
         })
         // HTTP/2 has no Upgrade dance; a 101 would be invalid.
         match response.take_upgrade() {

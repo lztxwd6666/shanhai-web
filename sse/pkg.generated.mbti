@@ -13,6 +13,8 @@ pub fn headers() -> @http.Headers
 
 pub fn last_event_id(@web.Request) -> String?
 
+pub fn response(async (Stream) -> Unit, heartbeat_interval_ms? : Int32) -> @web.Response
+
 // Errors
 
 // Types and methods
@@ -36,6 +38,7 @@ pub(all) enum SendOutcome {
 pub struct Stream {
   sink : &@web.BodySink
   write_lock : @async.Mutex
+  // private fields
 }
 pub async fn Stream::finish(Self) -> Unit
 pub async fn Stream::keep_alive(Self) -> Unit

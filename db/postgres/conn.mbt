@@ -19,6 +19,7 @@ pub struct Conn {
   /// Monotonic savepoint suffix; a nested transaction reuses none.
   mut savepoint_seq : Int32
   mut closed : Bool
+  priv mut borrower : Pool?
 }
 
 ///|
@@ -43,7 +44,8 @@ pub(all) enum SslMode {
 ///
 /// `ssl_mode` controls the SSLRequest upgrade. `Prefer` is the default because
 /// it keeps local development working; a production deployment that sends
-/// credentials over a network should use `Require` or `VerifyFull`.
+/// credentials over a network should use `VerifyFull`. A positive
+/// `connect_timeout_ms` covers socket setup, TLS and authentication together.
 pub async fn Conn::connect(
   host~ : String = "127.0.0.1",
   port~ : UInt16 = 5432,
@@ -53,11 +55,49 @@ pub async fn Conn::connect(
   statement_timeout_ms~ : Int32 = 30_000,
   ssl_mode~ : SslMode = Prefer,
   root_cert? : String,
+  connect_timeout_ms~ : Int32 = 30_000,
+) -> Conn raise PgError {
+  guard connect_timeout_ms > 0 else {
+    raise Invalid("connect_timeout_ms must be positive")
+  }
+  @async.with_timeout(
+    connect_timeout_ms,
+    async fn() {
+      open_connection(
+        host, port, user, password, database, statement_timeout_ms, ssl_mode, root_cert,
+      )
+    },
+    error=PgError::Io("connection timed out"),
+  ) catch {
+    PgError::_ as err => raise err
+    _ => raise Io("cannot connect to \{host}:\{port}")
+  }
+}
+
+///|
+async fn open_connection(
+  host : String,
+  port : UInt16,
+  user : String,
+  password : String,
+  database : String,
+  statement_timeout_ms : Int32,
+  ssl_mode : SslMode,
+  root_cert : String?,
 ) -> Conn raise PgError {
   let socket = @socket.Tcp::connect_to_host(host, port~) catch {
     _ => raise Io("cannot connect to \{host}:\{port}")
   }
   let mut tls : @tls.Tls? = None
+  // The socket exists before a Conn does. Close on refusal, timeout or
+  // cancellation throughout negotiation, in TLS-before-transport order.
+  let mut ready = false
+  defer (if !ready {
+    if tls is Some(session) {
+      session.close()
+    }
+    socket.close()
+  })
   if ssl_mode != Disable {
     // SSLRequest: an 8-byte message with protocol code 80877103 and no body.
     let request = b"\x00\x00\x00\x08\x04\xd2\x16\x2f"
@@ -68,10 +108,10 @@ pub async fn Conn::connect(
     let accepted = match reply {
       None => raise Io("server closed during SSL negotiation")
       Some(bytes) =>
-        if bytes.length() == 0 {
-          raise Io("empty SSL reply")
-        } else {
-          bytes[0] == b'S'
+        match bytes {
+          [b'S'] => true
+          [b'N'] => false
+          _ => raise Protocol("expected a single SSL negotiation reply")
         }
     }
     if accepted {
@@ -106,6 +146,7 @@ pub async fn Conn::connect(
     status: b'I',
     savepoint_seq: 0,
     closed: false,
+    borrower: None,
   }
   // `statement_timeout` is enforced by the server, so a runaway query is
   // cancelled even if the client stops reading. Setting it in the startup
@@ -122,11 +163,9 @@ pub async fn Conn::connect(
     ("application_name", "shanhai"),
     ("options", options),
   ])
-  // On any failure the socket must be closed; `errdefer` runs on the error path
-  // only, which is exactly this.
-  errdefer conn.close()
   conn.send_raw(startup)
   conn.authenticate(user, password)
+  ready = true
   conn
 }
 

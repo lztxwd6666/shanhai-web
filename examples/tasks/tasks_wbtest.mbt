@@ -24,6 +24,7 @@ async test "the API requires auth but probes stay public" {
   for path in ["/livez", "/readyz"] {
     let res = request(@http.Get, path, auth=false).send(app)
     assert_eq(res.status(), 200)
+    assert_true(res.header_values("X-Request-Id").length() == 1)
   }
   let denied = request(@http.Post, "/api/tasks", auth=false).send(app)
   assert_eq(denied.status(), 401)

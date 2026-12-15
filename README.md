@@ -274,8 +274,9 @@ let app = app.get("/users/{id}", req => {
 
 `HttpError` maps to 400/401/403/404/405/413/500 for its fixed variants;
 `HttpError::Status(code, message)` carries any status (for example 415 or 422),
-so the fixed list is not the whole set. `Internal` logs its detail and sends
-only "internal server error"; the `Status` message is sent to the client as
+so the fixed list is not the whole set. `Internal` sends only "internal server
+error". The access logger omits the internal detail by default; opt in only if
+your errors are safe to record. The `Status` message is sent to the client as
 given, so do not put internals in a 5xx `Status`.
 
 ### Streaming
@@ -323,7 +324,8 @@ metrics → handler; the response unwinds in reverse.
 | Middleware | Behavior |
 |---|---|
 | `security_headers` | CSP, HSTS, `nosniff`, `X-Frame-Options`, referrer and permissions policy; `plaintext()` drops HSTS |
-| `logger` | one access-log line per request; `LoggerConfig::json()` emits JSON |
+| `logger` | one access-log line per completed dispatch; JSON via `LoggerConfig::json()` |
+| `request_id` | generate a request id for logs and one response `X-Request-Id` field |
 | `cors` | preflight answering, origin policy, credentials, `Vary` |
 | `compress` | `Accept-Encoding` negotiation (q-values), gzip over a threshold |
 | `session` | signed session cookie (HMAC-SHA256, server-checked expiry, constant-time verify) |
@@ -332,14 +334,17 @@ metrics → handler; the response unwinds in reverse.
 | `bearer` | bearer-token auth; the identity lands in the request extensions |
 | `metrics` | counters, an in-flight gauge, and a latency histogram |
 
-Write your own by constructing a `Layer`:
+Put the request id layer outside the logger for end-to-end correlation:
 
 ```moonbit
-let layer = @web.Layer::new("request-id", (req, next) => {
-  req.extensions().set("request-id", @util.random_token(16).unwrap_or(""))
-  next.call_or_error(req)
-})
+let app = app
+  .wrap(@mw.request_id())
+  .wrap(@mw.logger(config=@mw.LoggerConfig::default().json()))
 ```
+
+Do not trust a client-supplied id by default. The opt-in
+`trust_incoming=true` is for deployments whose trusted reverse proxy replaces
+the inbound field. An id can help find logs; it is not an identity credential.
 
 ### Localization
 

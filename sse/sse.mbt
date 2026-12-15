@@ -78,13 +78,15 @@ pub fn Event::encode(self : Event) -> String {
     }
     None => ()
   }
+  // WHATWG HTML §9.2.6: EventSource ignores an id containing U+0000.
+  // An empty id, in contrast, must reach the client to clear its resume point.
   match self.id {
-    Some(id) => {
+    Some(id) if !id.contains("\u{00}") => {
       out.write_string_utf8("id: ")
       out.write_string_utf8(fold_line(id))
       out.write_string_utf8("\n")
     }
-    None => ()
+    _ => ()
   }
   match self.kind {
     Some(kind) => {
@@ -145,9 +147,26 @@ pub fn headers() -> @http.Headers {
   let h = @http.Headers::new()
   h.add("Content-Type", "text/event-stream")
   h.add("Cache-Control", "no-cache")
-  h.add("Connection", "keep-alive")
   h.add("X-Accel-Buffering", "no")
   h
+}
+
+///|
+/// Serve an event stream with the standard headers. The HTTP driver owns
+/// connection persistence and framing. A successful producer ends the stream;
+/// a failed producer propagates to the driver without a success terminator.
+/// Set `heartbeat_interval_ms=0` when the producer manages its own keep-alives.
+pub fn response(
+  producer : async (Stream) -> Unit,
+  heartbeat_interval_ms~ : Int32 = 15_000,
+) -> @web.Response {
+  let mut result = @web.Response::stream(async fn(sink) {
+    let stream = Stream::new(sink)
+    stream.run(producer, heartbeat_interval_ms~)
+    stream.finish()
+  })
+  headers().each(fn(name, value) { result = result.header(name, value) })
+  result
 }
 
 ///|
@@ -181,34 +200,23 @@ pub fn last_event_id(req : @web.Request) -> String? {
 pub struct Stream {
   sink : &@web.BodySink
   write_lock : @async.Mutex
+  priv mut ended : Bool
 }
 
 ///|
 /// Build an SSE stream over a body sink.
 pub fn Stream::new(sink : &@web.BodySink) -> Stream {
-  { sink, write_lock: @async.Mutex::Mutex(), }
+  { sink, write_lock: @async.Mutex::Mutex(), ended: false, }
 }
 
 ///|
-/// Whether a write reached the sink.
-///
-/// `BodySink::write` is declared without an error type in `web`, but an
-/// implementation may still raise from inside it, and the value propagates
-/// through the non-raising signature. The HTTP/1.x chunked and raw sinks do
-/// exactly that when the transport write fails, so `Stream` catches it and
-/// reports the result here. Without this a handler could not tell a delivered
-/// event from a dropped one: the driver wraps the producer in
-/// `catch { _ => () }`, so an escaping error would end the stream silently.
-///
-/// Caveat: the HTTP/2 and HTTP/3 sinks swallow transport errors internally, so
-/// on those protocols `Disconnected` is not observable and `send` reports
-/// `Sent` even after the peer is gone. Fixing that needs a change in `server`.
+/// Whether a write reached the sink. A sink that silently drops data cannot
+/// report a disconnect; `Sent` is not a delivery acknowledgement from the peer.
 #derive(Eq, Debug)
 pub(all) enum SendOutcome {
   /// The event was handed to the sink in one piece.
   Sent
-  /// The sink raised; the peer is gone or the connection is unusable. Stop
-  /// producing and return from the stream producer.
+  /// The stream ended or the sink raised. Stop producing.
   Disconnected
 }
 
@@ -223,30 +231,21 @@ pub async fn Stream::send(self : Stream, event : Event) -> Unit {
 }
 
 ///|
-/// Send one event and report whether it reached the sink.
-///
-/// `BodySink::write` is declared without an error type in `web`, but the
-/// HTTP/1.x chunked and raw sinks raise from inside it when the transport
-/// write fails. `Stream` catches that and reports it here, so a handler can
-/// stop producing instead of looping against a dead connection.
-///
-/// Caveat: the HTTP/2 and HTTP/3 sinks swallow transport errors internally, so
-/// on those protocols `Disconnected` is not observable and this reports `Sent`
-/// even after the peer is gone. Fixing that needs a change in `server`.
+/// Send one event and report whether the sink accepted it. If the sink
+/// raises, the stream stops attempting further writes.
 pub async fn Stream::try_send(self : Stream, event : Event) -> SendOutcome {
   self.write_lock.acquire()
   defer self.write_lock.release()
-  let ok = try {
-    self.sink.write(@utf8.encode(event.encode()))
-    true
-  } catch {
-    _ => false
+  if self.ended {
+    return Disconnected
   }
-  if ok {
-    Sent
-  } else {
-    Disconnected
+  self.sink.write(@utf8.encode(event.encode())) catch {
+    _ => {
+      self.ended = true
+      return Disconnected
+    }
   }
+  Sent
 }
 
 ///|
@@ -258,19 +257,7 @@ pub async fn Stream::keep_alive(self : Stream) -> Unit {
 ///|
 /// Send a keep-alive comment and report whether it reached the sink.
 pub async fn Stream::try_keep_alive(self : Stream) -> SendOutcome {
-  self.write_lock.acquire()
-  defer self.write_lock.release()
-  let ok = try {
-    self.sink.write(@utf8.encode(Event::ping(comment="keep-alive").encode()))
-    true
-  } catch {
-    _ => false
-  }
-  if ok {
-    Sent
-  } else {
-    Disconnected
-  }
+  self.try_send(Event::ping(comment="keep-alive"))
 }
 
 ///|
@@ -296,9 +283,7 @@ pub async fn Stream::run(
   heartbeat_interval_ms~ : Int32 = 15_000,
 ) -> Unit {
   if heartbeat_interval_ms <= 0 {
-    producer(self) catch {
-      _ => ()
-    }
+    producer(self)
     return
   }
   @async.with_task_group(group => {
@@ -318,17 +303,21 @@ pub async fn Stream::run(
     })
     // The producer runs in the group body: when it returns the group ends and
     // cancels the heartbeat task.
-    producer(self) catch {
-      _ => ()
-    }
+    producer(self)
     group.return_immediately()
   })
 }
 
 ///|
-/// Finish the stream.
+/// Wait for the current write, then finish the stream once. Subsequent sends
+/// report `Disconnected` without touching the underlying sink.
 pub async fn Stream::finish(self : Stream) -> Unit {
-  self.sink.end()
+  self.write_lock.acquire()
+  defer self.write_lock.release()
+  if !self.ended {
+    self.ended = true
+    self.sink.end()
+  }
 }
 
 ///|

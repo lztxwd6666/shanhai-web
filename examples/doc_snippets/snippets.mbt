@@ -324,12 +324,11 @@ pub fn typed_param(req : @web.Request) -> @web.Response raise {
 }
 
 ///|
-/// README: a custom middleware layer.
-pub fn request_id_layer() -> @web.Layer {
-  @web.Layer::new("request-id", (req, next) => {
-    req.extensions().set("request-id", @util.random_token(16).unwrap_or(""))
-    next.call_or_error(req)
-  })
+/// README: correlate access logs with one response request id.
+pub fn request_id_logging(app : @web.App) -> @web.App {
+  app
+  .wrap(@mw.request_id())
+  .wrap(@mw.logger(config=@mw.LoggerConfig::default().json()))
 }
 
 ///|

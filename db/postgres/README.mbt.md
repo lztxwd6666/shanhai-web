@@ -44,25 +44,32 @@ conn.transaction(async fn(c) {
 }) catch { _ => () }
 ```
 
-Nested calls use savepoints. A connection returned from the pool mid-transaction
-is closed (rolling back) rather than reused.
+Nested calls use savepoints. If the callback catches a server error but leaves
+the transaction failed, the helper rolls back the block and raises `Invalid`.
+To recover inside a larger transaction, catch the error *outside* the nested
+`transaction` call. A loan returned to its pool mid-transaction is closed
+(rolling back) rather than reused.
 
 ## Pool
 
-`Pool` is asynchronous and bounded: it counts live connections, raises
-`Exhausted` at the cap instead of blocking the event loop, and only reuses a
-connection in the idle `I` state. `Pool::run` yields the body's value and
-releases on both paths.
+`Pool` counts connections while they are opening, on loan, or idle. It raises
+`Exhausted` at the cap instead of blocking. Use `Pool::run` to return the loan
+automatically. A manual release is accepted once by its own pool and only
+an idle (`I`) connection can be reused. Closing a pool prevents pending opens
+from handing out new connections; each outstanding slot is freed on return.
 
 ## TLS
 
-`Conn::connect` sends `SSLRequest` and upgrades through the standard-library
-async TLS client. Modes: `Disable`, `Prefer` (plaintext fallback),
+`Conn::connect` and `Pool::new` take the same `ssl_mode` and `root_cert`
+(PEM file path) options. The driver sends `SSLRequest` and upgrades through
+the standard-library async TLS client. Modes: `Disable`, `Prefer` (plaintext fallback),
 `Require` (encrypt, no verification), `VerifyFull` (system roots or a supplied
 PEM, host-name checked).
 
 ## Timeouts and limits
 
+- A positive `connect_timeout_ms` (default 30 s) covers socket setup, TLS and
+  login together, including when a pool opens a new connection.
 - Server-side `statement_timeout` is set in the startup packet (default 30 s).
 - Backend messages are capped at 64 MiB; a larger declared frame is a protocol
   error instead of unbounded buffering.

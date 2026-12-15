@@ -21,17 +21,21 @@ pub struct LoggerConfig {
   format : Format
   /// Include the response size when known.
   include_size : Bool
-  /// Include the request id from the request extensions, when there is one.
-  ///
-  /// The framework does not generate request ids. An application layer writes
-  /// one into the extensions; this reads it back. An empty id counts as
-  /// absent.
+  /// Include the request id from request extensions when present.
   include_request_id : Bool
+  /// Include raw internal server-error messages in the log. Opt-in only.
+  include_error_details : Bool
 }
 
 ///|
 pub fn LoggerConfig::default() -> LoggerConfig {
-  { enabled: true, format: Text, include_size: true, include_request_id: true, }
+  {
+    enabled: true,
+    format: Text,
+    include_size: true,
+    include_request_id: true,
+    include_error_details: false,
+  }
 }
 
 ///|
@@ -41,6 +45,7 @@ pub fn LoggerConfig::disabled() -> LoggerConfig {
     format: Text,
     include_size: false,
     include_request_id: false,
+    include_error_details: false,
   }
 }
 
@@ -48,6 +53,13 @@ pub fn LoggerConfig::disabled() -> LoggerConfig {
 /// Switch to JSON lines.
 pub fn LoggerConfig::json(self : LoggerConfig) -> LoggerConfig {
   { ..self, format: Json, }
+}
+
+///|
+/// Opt into raw 5xx diagnostic messages. Enable this only if application
+/// errors are already safe for the configured log destination.
+pub fn LoggerConfig::with_error_details(self : LoggerConfig) -> LoggerConfig {
+  { ..self, include_error_details: true, }
 }
 
 ///|
@@ -59,13 +71,9 @@ pub fn logger(config~ : LoggerConfig = LoggerConfig::default()) -> @web.Layer {
 }
 
 ///|
-/// The logger, with the line sink as a parameter.
-///
-/// The sink is where a finished line goes. It is private because nothing
-/// outside this package needs to replace it, and a public sink type would be
-/// an API to keep stable for a use case that has not arrived. `emit` receives
-/// one whole line, without the trailing newline.
-fn logger_with_emit(
+/// Send each complete log line (without a trailing newline) to an application
+/// sink. Keep this synchronous callback non-blocking in the request task.
+pub fn logger_with_emit(
   config : LoggerConfig,
   emit : (String) -> Unit,
 ) -> @web.Layer {
@@ -73,11 +81,11 @@ fn logger_with_emit(
     if !config.enabled {
       return next.call_or_error(req)
     }
-    let started = @util.now_millis()
+    let started = @async.now()
     let response = next.call_or_error(req)
-    let elapsed = @util.now_millis() - started
+    let elapsed = @async.now() - started
     let request_id = if config.include_request_id {
-      match req.extensions().get("request-id") {
+      match req.extensions().get(request_id_key) {
         Some(id) => if id == "" { None } else { Some(id) }
         None => None
       }
@@ -93,10 +101,10 @@ fn logger_with_emit(
     } else {
       response.content_length()
     }
-    // The detail of a server-side failure, recorded by the framework where the
-    // error became a response. It is here, and only here: a client never sees
-    // it, and a response that is not a failure has none.
-    let error_detail = if response.inner().status().code >= 500 {
+    // Do not expose internal strings (which may contain user data or raw
+    // backend diagnostics) to log collectors by default.
+    let error_detail = if config.include_error_details &&
+      response.inner().status().code >= 500 {
       req.extensions().get(@web.ERROR_DETAIL_KEY)
     } else {
       None

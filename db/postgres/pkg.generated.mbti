@@ -83,9 +83,10 @@ pub struct Conn {
   mut status : Byte
   mut savepoint_seq : Int32
   mut closed : Bool
+  // private fields
 }
 pub fn Conn::close(Self) -> Unit
-pub async fn Conn::connect(host? : String, port? : UInt16, user~ : String, password~ : String, database~ : String, statement_timeout_ms? : Int32, ssl_mode? : SslMode, root_cert? : String) -> Self raise PgError
+pub async fn Conn::connect(host? : String, port? : UInt16, user~ : String, password~ : String, database~ : String, statement_timeout_ms? : Int32, ssl_mode? : SslMode, root_cert? : String, connect_timeout_ms? : Int32) -> Self raise PgError
 pub async fn Conn::execute(Self, String) -> Int32 raise PgError
 pub async fn Conn::execute_params(Self, String, Array[Param]) -> Int32 raise PgError
 pub async fn Conn::query(Self, String) -> Array[Array[String?]] raise PgError
@@ -147,13 +148,14 @@ pub struct Pool {
   idle : Array[Conn]
   mut live : Int32
   mut closed : Bool
+  // private fields
 }
 pub async fn Pool::acquire(Self) -> Conn raise PoolError
 pub fn Pool::close(Self) -> Unit
 pub fn Pool::idle_count(Self) -> Int32
 pub fn Pool::is_closed(Self) -> Bool
 pub fn Pool::live_count(Self) -> Int32
-pub fn Pool::new(host? : String, port? : UInt16, user~ : String, password~ : String, database~ : String, statement_timeout_ms? : Int32, max_size? : Int32) -> Self
+pub fn Pool::new(host? : String, port? : UInt16, user~ : String, password~ : String, database~ : String, statement_timeout_ms? : Int32, max_size? : Int32, connect_timeout_ms? : Int32, ssl_mode? : SslMode, root_cert? : String) -> Self
 pub fn Pool::release(Self, Conn) -> Unit
 pub async fn[T] Pool::run(Self, async (Conn) -> T) -> T
 

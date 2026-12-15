@@ -101,6 +101,19 @@ pub fn Response::header(
 }
 
 ///|
+/// Replace all field lines with the given name without affecting the producer,
+/// cookies or response body.
+pub fn Response::replace_header(
+  self : Response,
+  name : String,
+  value : String,
+) -> Response {
+  let headers = self.inner.headers().copy()
+  headers.set(name, value)
+  { ..self, inner: self.inner.with_headers(headers), }
+}
+
+///|
 /// Add a `Set-Cookie` value.
 pub fn Response::set_cookie(self : Response, cookie : String) -> Response {
   { ..self, cookies: self.cookies.copy()..push(cookie), }

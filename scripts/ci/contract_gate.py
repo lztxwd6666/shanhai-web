@@ -86,9 +86,9 @@ def check_peer_header_paths() -> list[str]:
     validate first and use `add_unchecked`.
     """
     problems = []
-    for rel in ("server/h2.mbt", "server/h3.mbt", "http/parse.mbt"):
+    for rel in ("server/h2_request.mbt", "server/h3.mbt", "http/parse.mbt"):
         text = read(rel)
-        if "add_unchecked" not in text:
+        if not re.search(r"\.add_unchecked\s*\(", text):
             problems.append(
                 f"{rel}: peer header path must use `add_unchecked`, not `add`"
             )

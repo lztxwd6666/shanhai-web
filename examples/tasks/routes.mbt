@@ -50,6 +50,7 @@ fn page_arg(
 fn routes(conn : @db.Conn, token : String) -> @web.App raise {
   let tasks = migrate(conn)
   let app = @web.App::new()
+    .wrap(@mw.request_id())
     .wrap(@mw.logger(config=@mw.LoggerConfig::default().json()))
     .wrap(@mw.security_headers(config=@mw.SecurityHeaders::plaintext()))
     .try_get("/livez", _ => @web.Response::text("ok"))

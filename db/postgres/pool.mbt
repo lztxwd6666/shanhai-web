@@ -13,6 +13,9 @@ pub struct Pool {
   password : String
   database : String
   statement_timeout_ms : Int32
+  priv connect_timeout_ms : Int32
+  priv ssl_mode : SslMode
+  priv root_cert : String?
   max_size : Int32
   idle : Array[Conn]
   mut live : Int32
@@ -32,7 +35,8 @@ pub(all) suberror PoolError {
 }
 
 ///|
-/// Build an empty pool; connections open lazily.
+/// Build an empty pool. Connections open lazily, with the same TLS and
+/// timeout options as `Conn::connect`.
 pub fn Pool::new(
   host~ : String = "127.0.0.1",
   port~ : UInt16 = 5432,
@@ -41,6 +45,9 @@ pub fn Pool::new(
   database~ : String,
   statement_timeout_ms~ : Int32 = 30_000,
   max_size~ : Int32 = 8,
+  connect_timeout_ms~ : Int32 = 30_000,
+  ssl_mode~ : SslMode = Prefer,
+  root_cert? : String,
 ) -> Pool {
   {
     host,
@@ -49,6 +56,9 @@ pub fn Pool::new(
     password,
     database,
     statement_timeout_ms,
+    connect_timeout_ms,
+    ssl_mode,
+    root_cert,
     max_size,
     idle: [],
     live: 0,
@@ -62,49 +72,60 @@ pub async fn Pool::acquire(self : Pool) -> Conn raise PoolError {
   if self.closed {
     raise PoolError::Closed
   }
-  match self.idle.pop() {
-    Some(conn) =>
-      if conn.closed || conn.status != b'I' {
-        // A borrowed connection that was returned mid-transaction or closed
-        // cannot be trusted; free its slot and take another.
-        conn.close()
-        self.live = self.live - 1
-        Pool::acquire(self)
-      } else {
-        conn
-      }
-    None =>
-      if self.live >= self.max_size {
-        raise PoolError::Exhausted
-      } else {
-        let conn = Conn::connect(
-          host=self.host,
-          port=self.port,
-          user=self.user,
-          password=self.password,
-          database=self.database,
-          statement_timeout_ms=self.statement_timeout_ms,
-        ) catch {
-          e => raise PoolError::Open(e)
-        }
-        self.live = self.live + 1
-        conn
-      }
+  while self.idle.pop() is Some(conn) {
+    if !conn.closed && conn.status == b'I' {
+      conn.borrower = Some(self)
+      return conn
+    }
+    conn.close()
+    self.live = self.live - 1
   }
+  if self.live >= self.max_size {
+    raise PoolError::Exhausted
+  }
+  // Reserve before the first suspension. Cancellation may bypass catch,
+  // so the reservation itself needs unconditional cleanup until handed out.
+  self.live = self.live + 1
+  let mut borrowed = false
+  defer (if !borrowed { self.live = self.live - 1 })
+  let conn = Conn::connect(
+    host=self.host,
+    port=self.port,
+    user=self.user,
+    password=self.password,
+    database=self.database,
+    statement_timeout_ms=self.statement_timeout_ms,
+    connect_timeout_ms=self.connect_timeout_ms,
+    ssl_mode=self.ssl_mode,
+    root_cert?=self.root_cert,
+  ) catch {
+    e => raise PoolError::Open(e)
+  }
+  if self.closed {
+    conn.close()
+    raise PoolError::Closed
+  }
+  conn.borrower = Some(self)
+  borrowed = true
+  conn
 }
 
 ///|
-/// Return a connection.
+/// Return one outstanding loan to its originating pool.
 ///
 /// Only an idle (not in a transaction) connection is reused; one left in a
 /// transaction or an error state is closed, which also rolls back its work.
 pub fn Pool::release(self : Pool, conn : Conn) -> Unit {
+  guard conn.borrower is Some(owner) && physical_equal(owner, self) else {
+    return
+  }
+  conn.borrower = None
   let reusable = !self.closed && !conn.closed && conn.status == b'I'
-  if reusable && self.idle.length() < self.max_size {
+  if reusable {
     self.idle.push(conn)
   } else {
     conn.close()
-    self.live = if self.live > 0 { self.live - 1 } else { 0 }
+    self.live = self.live - 1
   }
 }
 
@@ -115,10 +136,8 @@ pub fn Pool::release(self : Pool, conn : Conn) -> Unit {
 /// not closed, because `release` decides that from its own state.
 pub async fn[T] Pool::run(self : Pool, body : async (Conn) -> T) -> T {
   let conn = self.acquire()
-  errdefer self.release(conn)
-  let value = body(conn)
-  self.release(conn)
-  value
+  defer self.release(conn)
+  body(conn)
 }
 
 ///|
@@ -128,8 +147,8 @@ pub fn Pool::close(self : Pool) -> Unit {
   for conn in self.idle {
     conn.close()
   }
+  self.live = self.live - self.idle.length()
   self.idle.clear()
-  self.live = 0
 }
 
 ///|
@@ -139,7 +158,7 @@ pub fn Pool::is_closed(self : Pool) -> Bool {
 }
 
 ///|
-/// The number of connections currently open, borrowed or idle.
+/// Slots occupied by pending opens, borrowed connections and idle connections.
 pub fn Pool::live_count(self : Pool) -> Int32 {
   self.live
 }

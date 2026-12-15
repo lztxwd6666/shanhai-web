@@ -53,6 +53,22 @@ query contains a slash or a question mark (RFC 3986 and RFC 9112).
   matching the stateless implementation and accepting repeated valid messages
   on the same connection.
 
+### Added — first-party SSE responses and request correlation
+
+- `sse.response` builds an event-stream response, supports configurable
+  heartbeats and orderly termination, and works with Last-Event-ID replay.
+- `middleware.request_id()` generates a per-request identifier by default.
+  Raw internal error details are opt-in for access logs; the elapsed-time
+  clock and a custom line sink are available for operational use.
+
+### Fixed — PostgreSQL loan boundaries and HTTP/2 request metadata
+
+- The PostgreSQL pool reserves slots before any asynchronous open and bounds
+  startup. An aborted transaction cannot report a successful commit, including
+  when a callback catches a database error or returns from a savepoint.
+- Split HTTP/2 Cookie fields are joined as required by RFC 9113. Buffered and
+  streaming requests preserve the peer and guard context from one route match.
+
 ### Fixed — observability and integration checks
 
 - Prometheus metrics emit one type declaration per family and group the

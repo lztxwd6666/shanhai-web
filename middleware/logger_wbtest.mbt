@@ -154,6 +154,7 @@ async test "include_request_id false suppresses id" {
     format: Text,
     include_size: true,
     include_request_id: false,
+    include_error_details: false,
   }
   let layer = logger_with_emit(config, fn(line) { captured.val = line })
   let req = log_request("/x")
@@ -223,7 +224,7 @@ fn failing_app(
 async test "app handle logs internal detail in text" {
   let captured = Ref("")
   let app = failing_app(
-    LoggerConfig::default(),
+    LoggerConfig::default().with_error_details(),
     fn(line) { captured.val = line },
     @web.HttpError::Internal("secret detail"),
   )
@@ -242,7 +243,7 @@ async test "app handle logs internal detail in text" {
 async test "app handle logs internal detail in json" {
   let captured = Ref("")
   let app = failing_app(
-    LoggerConfig::default().json(),
+    LoggerConfig::default().json().with_error_details(),
     fn(line) { captured.val = line },
     @web.HttpError::Internal("secret detail"),
   )
@@ -393,6 +394,7 @@ async test "suppressing response size also covers a sized stream" {
     format: Json,
     include_size: false,
     include_request_id: false,
+    include_error_details: false,
   }
   let captured = Ref("")
   let app = @web.App::new()
@@ -407,4 +409,20 @@ test "text logger preserves the canonical path, omits the query and escapes sepa
   let req = log_request("/café?draft=yes")
   let line = text_line(req, log_response(200), Some("café\u{2028}notes"), None)
   assert_eq(line, "GET /caf%C3%A9 200 3ms 31B id=café\\u2028notes")
+}
+
+///|
+async test "default access logs never include raw failure details" {
+  for config in [LoggerConfig::default(), LoggerConfig::default().json()] {
+    let line = Ref("")
+    let app = failing_app(
+      config,
+      fn(value) { line.val = value },
+      @web.HttpError::Internal("private database detail"),
+    )
+    let response = app.handle(log_request("/x"))
+    assert_eq(response.inner().status().code, 500)
+    assert_true(line.val.contains("500"))
+    assert_false(line.val.contains("private database detail"))
+  }
 }

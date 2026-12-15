@@ -211,3 +211,72 @@ test "last_event_id treats an empty header as absent" {
   headers.add("Last-Event-ID", "")
   assert_eq(last_event_id(request_with(headers)), None)
 }
+
+///|
+test "NUL excludes the id field only; an empty id resets the resume point" {
+  assert_eq(
+    Event::new(data="a\u{00}b", id="x\u{00}y").encode(),
+    "data: a\u{00}b\n\n",
+  )
+  assert_eq(Event::new(data="reset", id="").encode(), "id: \ndata: reset\n\n")
+}
+
+///|
+async test "no event or heartbeat is sent after finish" {
+  let sink = ChunkSink::new()
+  let stream = Stream::new(sink)
+  stream.finish()
+  stream.finish()
+  assert_eq(stream.try_send(Event::new(data="late")), Disconnected)
+  assert_eq(stream.try_keep_alive(), Disconnected)
+  assert_true(sink.chunks.is_empty())
+}
+
+///|
+async test "producer failure is not mistaken for a clean event-stream end" {
+  for interval in [0, 15_000] {
+    let stream = Stream::new(ChunkSink::new())
+    let failed = try {
+      stream.run(
+        _s => raise Failure("source closed"),
+        heartbeat_interval_ms=interval,
+      )
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(failed)
+  }
+}
+
+///|
+async test "response streams only events after the browser resume point" {
+  let app = @web.App::new().get("/events", req => {
+    let from = last_event_id(req)
+    response(
+      async fn(stream) {
+        if from is None {
+          stream.send(Event::new(data="one", id="1"))
+        }
+        stream.send(Event::new(data="two", id="2"))
+      },
+      heartbeat_interval_ms=0,
+    )
+  })
+  let h = @http.Headers::new()
+  h.add("Last-Event-ID", "1")
+  let res = app.handle(request_with(h))
+  assert_eq(
+    res.inner().headers().get("content-type"),
+    Some("text/event-stream"),
+  )
+  assert_eq(res.inner().headers().get("cache-control"), Some("no-cache"))
+  assert_eq(res.inner().headers().get("x-accel-buffering"), Some("no"))
+  assert_eq(res.inner().headers().get("connection"), None)
+  assert_eq(res.stream_length(), None)
+  guard res.take_stream() is Some(produce) else { fail("not a stream") }
+  let sink = ChunkSink::new()
+  produce(sink)
+  assert_eq(sink.chunks, [b"id: 2\ndata: two\n\n"])
+  assert_true(sink.ended)
+}
