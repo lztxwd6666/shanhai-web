@@ -35,6 +35,14 @@ set. SQL `NULL` is `None`; select fields in a known order and read by
 index. `execute` returns the affected-row count from the first result
 (zero if it returns a row set).
 
+Use `execute_with_insert_id` when you also need the connector's insert ID
+from the same execution. It returns `(affected, UInt64?)`: a connector
+ID of zero becomes `None`, and a row set returns `(0L, None)`. The ID
+is whatever Connector/C reports for the first result, not a promise that
+the statement generated an AUTO_INCREMENT value. Later results are drained
+before returning; later IDs are not returned, and an error in a later
+result still raises. This helper was verified on MariaDB, not Oracle MySQL.
+
 Use `query_map(sql, params, decode~)` to convert positional rows to your
 own application type. The driver drains all results before running the
 decoder in row order. Empty results call no decoder; the first decoder

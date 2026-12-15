@@ -221,6 +221,17 @@ pub fn Conn::execute(
   sql : String,
   params : Array[String],
 ) -> Int64 raise MysqlError {
+  self.execute_with_insert_id(sql, params).0
+}
+
+///|
+/// Return the first result's affected count and nonzero connector insert ID.
+/// A row set returns (0, None). Drain later results before returning.
+pub fn Conn::execute_with_insert_id(
+  self : Conn,
+  sql : String,
+  params : Array[String],
+) -> (Int64, UInt64?) raise MysqlError {
   let text = self.interpolate(sql, params)
   let bytes = @utf8.encode(text)
   let insert_id = @ref.Ref(0L)
@@ -233,9 +244,10 @@ pub fn Conn::execute(
   }
   self.drain_results()
   if result < 0L {
-    -1L - result
+    let id = insert_id.val.reinterpret_as_uint64()
+    (-1L - result, if id == 0UL { None } else { Some(id) })
   } else {
-    0L
+    (0L, None)
   }
 }
 

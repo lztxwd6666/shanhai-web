@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — same-execution insert IDs for MySQL/MariaDB
+
+`Conn::execute_with_insert_id` returns the first affected-row count and
+its optional connector-reported ID without sending a second query.
+
 ### Added — positional result mapping for MySQL and MariaDB
 
 `Conn::query_map` decodes ordinary positional text rows into application

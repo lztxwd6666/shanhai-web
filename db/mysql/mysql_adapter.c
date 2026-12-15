@@ -255,7 +255,9 @@ int64_t sh_mysql_query(int64_t conn, uint8_t *sql, int32_t off, int32_t len,
     set_error(p_mysql_error((MYSQL *)(intptr_t)conn));
     return SH_MYSQL_ERROR;
   }
-  *insert_id_out = (int64_t)p_mysql_insert_id((MYSQL *)(intptr_t)conn);
+  /* The MoonBit ref is an int64 carrier; preserve every unsigned ID bit. */
+  uint64_t insert_id = (uint64_t)p_mysql_insert_id((MYSQL *)(intptr_t)conn);
+  memcpy(insert_id_out, &insert_id, sizeof(insert_id));
   /* -1 - affected: a non-SELECT result is always negative, a pointer positive. */
   return -1 - (int64_t)p_mysql_affected_rows((MYSQL *)(intptr_t)conn);
 }

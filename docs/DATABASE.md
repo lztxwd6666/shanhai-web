@@ -416,6 +416,9 @@ a rejected row raises `PgError::Decode` instead of being dropped.
   positional text rows, in order, after all results are consumed. The
   decoder sees `None` for SQL NULL and its own errors propagate unchanged.
   The adapter still does not expose named columns or a typed table layer.
+- `Conn::execute_with_insert_id` returns the first affected-row count and
+  the optional connector ID from the same execution. Zero means no ID;
+  a row set returns neither a count nor an ID (`(0L, None)`).
 - A routine's first result determines the return value. Later results
   are consumed to keep the connection usable; their errors are reported.
 - Connect/read/write timeouts are set at connect.
