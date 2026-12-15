@@ -108,6 +108,8 @@ cookie after the handler's, and the browser would keep the live one.
 - **Logger.** Text and JSON formats escape line breaks; elapsed time uses the
   runtime's elapsed-time clock. The size is the buffered or declared
   representation length, not a socket byte count. Unknown sizes are omitted.
+  Call `LoggerConfig::default().without_response_size()` to omit known sizes
+  as well. It works in both text and JSON logs without changing the response.
   Raw 5xx details are omitted by default. Only use `with_error_details()`
   when internal errors have been sanitized for your log destination.
   `logger_with_emit` takes a synchronous, non-blocking line callback.

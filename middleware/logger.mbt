@@ -56,6 +56,12 @@ pub fn LoggerConfig::json(self : LoggerConfig) -> LoggerConfig {
 }
 
 ///|
+/// Omit the response size from both log formats without changing the response.
+pub fn LoggerConfig::without_response_size(self : LoggerConfig) -> LoggerConfig {
+  { ..self, include_size: false, }
+}
+
+///|
 /// Opt into raw 5xx diagnostic messages. Enable this only if application
 /// errors are already safe for the configured log destination.
 pub fn LoggerConfig::with_error_details(self : LoggerConfig) -> LoggerConfig {

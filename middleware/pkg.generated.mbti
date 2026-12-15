@@ -108,6 +108,7 @@ pub fn LoggerConfig::default() -> Self
 pub fn LoggerConfig::disabled() -> Self
 pub fn LoggerConfig::json(Self) -> Self
 pub fn LoggerConfig::with_error_details(Self) -> Self
+pub fn LoggerConfig::without_response_size(Self) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SecurityHeaders {
