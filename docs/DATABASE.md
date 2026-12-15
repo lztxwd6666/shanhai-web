@@ -70,6 +70,16 @@ of write targets. Empty batches are invalid. The per-batch limits are 999
 values for SQLite and 65,535 for PostgreSQL. There is no implicit chunking.
 SQLite's schema-level ON CONFLICT ROLLBACK can abort an outer transaction.
 
+**Keyed upserts.** `Table::upsert` and `PgTable::upsert` use one bound
+`Insert::upsert_sql` statement for a regular SQLite 3.24+ table (Question)
+or PostgreSQL 9.5+ (Dollar), not MySQL. The supplied `id_column` must be
+declared, non-NULL, not NaN and backed by a non-partial, single-column unique
+index or primary key (non-deferrable on PostgreSQL). Choose `DoNothing` or
+`UpdateColumns` with a nonempty list of inserted non-key fields. Affected
+counts distinguish a skipped row from an insert or update. SQLite's
+`INSERT OR ABORT` prevents unrelated schema-level REPLACE or IGNORE policies
+from silently changing the result.
+
 **An insert can hand back the row it made.** `insert_get` on either typed
 table returns the inserted row through `RETURNING`, so a server-generated key
 and every DEFAULT column come back without a second query. On PostgreSQL

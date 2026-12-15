@@ -148,10 +148,10 @@ how many rows changed. The affected-row count is what an optimistic lock
 asks. Both refuse an empty predicate list, because an unguarded write
 rewrites the whole table.
 
-Assignments in `insert`, `insert_many`, `insert_get`, `update`, `update_where`
-and `update_filter` must use
-the exact bare names declared in `columns`, including any explicitly assigned
-key. Duplicate targets are rejected even if their case differs. With
+Assignments in `insert`, `insert_many`, `insert_get`, `upsert`, `update`,
+`update_where` and `update_filter` must use the exact bare names declared in
+`columns`, including any explicitly assigned key. Duplicate targets are
+rejected even if their case differs. With
 `columns=[]`, reads select `*` but no assignments are allowed and `insert_get`
 has no columns to return. Filtering on unprojected columns remains valid.
 
@@ -160,6 +160,14 @@ rows with the same declared columns in the same order. One extended query
 binds at most 65,535 values. The batch returns an affected-row count, not
 keys. A failed or skipped row rolls back the batch; within a transaction
 the helper uses a savepoint, so the caller may handle a constraint error.
+
+`users.upsert(conn, values, action=@db.UpdateColumns(["name"]))` uses one
+bound INSERT on PostgreSQL 9.5+. Supply the declared `id_column` explicitly
+(no NULL or NaN); it needs a non-deferrable, single-column primary key or
+unique index without a predicate. A conflict updates only the named columns,
+which must be a nonempty subset of inserted non-key fields. Alternatively,
+`action=@db.DoNothing` skips a conflicting row. The result is an affected
+count, not an id. Other errors follow normal PostgreSQL transaction rules.
 
 `insert_get` returns the row the server made, through `RETURNING`:
 

@@ -133,6 +133,7 @@ pub fn Insert::returning_columns(Self, Array[String]) -> Self
 pub fn Insert::row(Self, Array[Value]) -> Self
 pub fn Insert::set(Self, Array[String], Array[Value]) -> Self
 pub fn Insert::to_sql(Self, style? : Placeholder) -> Sql raise DbError
+pub fn Insert::upsert_sql(String, Array[(String, Value)], id_column~ : String, action~ : OnConflict, style? : Placeholder) -> Sql raise DbError
 
 pub struct Migration {
   version : Int64
@@ -143,6 +144,11 @@ pub fn Migration::name(Self) -> String
 pub fn Migration::new(version~ : Int64, name~ : String, sql~ : String) -> Self
 pub fn Migration::sql(Self) -> String
 pub fn Migration::version(Self) -> Int64
+
+pub(all) enum OnConflict {
+  DoNothing
+  UpdateColumns(Array[String])
+}
 
 pub(all) enum Placeholder {
   Question
@@ -280,6 +286,7 @@ pub fn[T] Table::new(name~ : String, id_column~ : String, columns~ : Array[Strin
 pub fn[T] Table::update(Self[T], Conn, Value, Array[(String, Value)]) -> Int64 raise DbError
 pub fn[T] Table::update_filter(Self[T], Conn, Array[(String, Value)], Filter) -> Int64 raise DbError
 pub fn[T] Table::update_where(Self[T], Conn, Array[(String, Value)], Array[Predicate]) -> Int64 raise DbError
+pub fn[T] Table::upsert(Self[T], Conn, Array[(String, Value)], action~ : OnConflict) -> Int64 raise DbError
 
 pub struct Update {
   table : String

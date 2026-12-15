@@ -196,6 +196,27 @@ an existing transaction it uses a savepoint; a schema conflict policy of
 ROLLBACK can still abort the entire transaction. Split larger inputs into
 separate calls inside an outer transaction if they must commit together.
 
+### Upserting by key
+
+Use `Table::upsert` on a regular SQLite table (3.24+). The declared
+`id_column` must have a single-column PRIMARY KEY or unconditional UNIQUE
+constraint or index. Supply the key explicitly; NULL and NaN are rejected.
+
+```moonbit nocheck
+///|
+let values = [("id", Integer(7L)), ("name", Text("Ada")), ("age", Integer(36L))]
+
+///|
+let changed = users.upsert(conn, values, action=UpdateColumns(["name"]))
+```
+
+A new row receives all three values. A conflict on `id` updates only `name`,
+leaving the old age intact. Use `action=DoNothing` to keep the entire existing
+row. The result is an affected count (normally one, zero for a skipped row),
+not a generated key. Update names must be a nonempty, duplicate-free list
+of inserted non-key columns. The SQLite statement uses `INSERT OR ABORT`
+to override schema-level REPLACE or IGNORE on unrelated constraints.
+
 ### Returning the inserted row
 
 `Insert` can return the row it just wrote:
@@ -230,7 +251,7 @@ let sql = Insert::new("audit")
 ### Guarded writes
 
 `Table::new` uses `columns` as both the read projection and the list of
-allowed assignments for `insert`, `insert_many`, `insert_get`, `update`,
+allowed assignments for `insert`, `insert_many`, `insert_get`, `upsert`, `update`,
 `update_where` and `update_filter`.
 Use the exact declared spelling. Even an explicitly assigned key must appear
 in `columns`; `id_column` alone only enables key-based operations. With

@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — keyed upserts
+
+SQLite and PostgreSQL tables can insert one row or handle a key conflict
+with `DoNothing` or `UpdateColumns`. Values are bound once; updates name
+only explicitly supplied non-key columns.
+
 ### Added — distinct query results
 
 `Select::distinct()` returns unique projected rows. Its `to_count_sql`
