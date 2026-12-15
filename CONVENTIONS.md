@@ -122,8 +122,9 @@ dependency is the MoonBit standard library (`moonbitlang/core`).
 - One logical change per commit. Generated `.mbti` files are committed with the
   code that changed them.
 - `CHANGELOG.md` gets an entry for every user-visible change.
-- Every package has a `README.mbt.md` with a runnable example; `moon doc`
-  renders it.
+- Document runnable examples in `README.mbt.md` for libraries and `README.md`
+  for executable packages. `moon doc` renders both, but MoonBit treats
+  `.mbt.md` as blackbox test input, which is deprecated for executables.
 
 ## 10. API stability
 

@@ -48,7 +48,7 @@ sh scripts/benchmark.sh     # if you touched a codec or the router
 A new package needs, at minimum:
 
 - `moon.pkg` with `supported_targets` if it is native-only,
-- `README.mbt.md` with a runnable example,
+- `README.mbt.md` with a runnable example (use `README.md` for executables),
 - blackbox tests (and whitebox tests where private internals matter),
 - a row in the README package table,
 - a `CHANGELOG.md` entry.

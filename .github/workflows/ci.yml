@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, dot/production-readiness ]
   pull_request:
 
 jobs:
@@ -131,6 +131,13 @@ jobs:
             moon check "$example" --target native --deny-warn
             echo "::endgroup::"
           done
+
+      - name: Generated backend (release)
+        # Build an actual downstream MoonBit workspace, not another package
+        # inside this checkout. Exercise auth, validation, CRUD and SQLite
+        # persistence across restarts with a temporary database and token.
+        if: runner.os == 'Linux'
+        run: python3 scripts/load/tasks_smoke.py
 
       - name: Formatting
         run: |
@@ -438,7 +445,9 @@ jobs:
         # scripts/ci/coverage-baseline.txt. A flat 80% is not enforceable for
         # the binding packages (quic, db/mysql, server/tls), which need a
         # library or a live server that CI does not provision.
-        run: python3 scripts/ci/coverage_gate.py coverage.txt
+        run: |
+          python3 -m unittest discover -s scripts/ci -p coverage_gate_test.py
+          python3 scripts/ci/coverage_gate.py coverage.txt
       - uses: actions/upload-artifact@v4
         with:
           name: coverage

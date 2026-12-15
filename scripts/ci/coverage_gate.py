@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Fail when package coverage drops below its recorded baseline.
 
-`moon coverage analyze -f summary` prints one line per file, `<path>: hit/total`.
-This script rolls those up per package, compares each against
+`moon coverage analyze -- -f summary` reports files with uncovered lines as
+`<path>: hit/total`. The recorded baseline uses that same report format.
+This script rolls up the reported files per package, compares each against
 `coverage-baseline.txt`, and exits nonzero on a regression.
 
 Why a regression gate and not a flat 80%: several packages are mostly bindings
@@ -70,9 +71,13 @@ def roll_up(text: str) -> dict[str, tuple[int, int]]:
         match = LINE.match(line.strip())
         if not match:
             continue
-        package = package_of(match.group(1))
-        hit[package] += int(match.group(2))
-        total[package] += int(match.group(3))
+        path, covered, lines = match.groups()
+        covered, lines = int(covered), int(lines)
+        if covered > lines:
+            raise ValueError(f"coverage for {path} exceeds its line count")
+        package = package_of(path)
+        hit[package] += covered
+        total[package] += lines
     return {p: (hit[p], total[p]) for p in total}
 
 
@@ -92,7 +97,12 @@ def main() -> int:
     parser.add_argument("--tolerance", type=float, default=TOLERANCE)
     args = parser.parse_args()
 
-    packages = roll_up(args.report.read_text())
+    try:
+        packages = roll_up(args.report.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError) as error:
+        parser.error(f"cannot read coverage report: {error}")
+    if not any(total for _, total in packages.values()):
+        parser.error("coverage report contains no instrumented lines")
 
     if args.write_baseline:
         rows = [
@@ -130,7 +140,7 @@ def main() -> int:
         # (Redis, MinIO, PostgreSQL, MariaDB) cannot reach that number on a
         # bare CI runner. Enforcing it there reports a regression that is
         # really a missing service, which is exactly what made this gate red.
-        # Such packages declare their requirement in env_required.txt; when
+        # Such packages declare their requirement in ENV_REQUIRED; when
         # the variable is unset the package is skipped and the reason printed.
         env_var = ENV_REQUIRED.get(pkg)
         if env_var and not os.environ.get(env_var):
