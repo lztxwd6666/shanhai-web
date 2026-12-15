@@ -26,7 +26,7 @@ let app = app.get(
 
 ## Streaming
 
-A body longer than `FilesConfig.stream_threshold` is not read into memory. The
+A full file longer than `FilesConfig.stream_threshold` is not buffered. The
 handler returns a stream whose producer opens the file, reads it in 64 KiB
 chunks, and writes each chunk as it arrives, so the memory one request holds
 does not grow with the size of the file. The threshold defaults to one mebibyte.
@@ -36,28 +36,66 @@ does not grow with the size of the file. The threshold defaults to one mebibyte.
 let config = { ..FilesConfig::new("/srv/www"), stream_threshold: 0L, }
 ```
 
-`stream_threshold` is the largest size that is still buffered: a body of
-exactly the threshold is buffered, and one byte more streams. Zero streams
-every non-empty body.
+For a full file or a single byte range, the threshold compares the file
+bytes being sent. Exactly the threshold is buffered; one byte more streams.
+Zero streams every non-empty full file or single-range body.
 
 The length of a streamed body travels in the response, not in a header, and the
 driver turns it into `Content-Length`. A `HEAD` of a large file therefore
 reports the size of the file without reading it, and the body is never
 buffered.
 
-A GET with `Range` is streamed the same way when the range is over the
-threshold, so a download can resume (`206` with `Content-Range`) without the
-whole range being held in memory. A request for several ranges whose parts
-together are over the threshold falls back to the full representation: a
-multipart body cannot be streamed without knowing its boundary before the
-first byte, and a server may ignore a `Range` (RFC 9110 §14.2).
+A GET with a single range over the threshold streams a `206` with
+`Content-Range`, so a download can resume without buffering the whole range.
+
+For several ranges, the handler compares the sum of their **file bytes**
+with the threshold. If that sum fits, it buffers a `206 multipart/byteranges`
+body. Boundaries and per-part headers add to the size, so the buffered body
+can be larger than the threshold. If the sum exceeds the threshold, the
+handler sends a full `200` instead, streaming it when the full file exceeds
+the threshold.
+
+This example requests two one-byte ranges. At a two-byte threshold the
+multipart body is buffered; at a one-byte threshold the same request gets
+a full streamed response.
+
+```mbt check
+///|
+async test "multipart threshold counts file bytes before framing" {
+  let dir = @fs.tmpdir(prefix="shanhai-multipart-guide-")
+  defer @fs.remove(dir, recursive=true)
+  @fs.write_text(dir + "/data.txt", "0123456789")
+  let headers = @http.Headers::new()
+  headers.add("Range", "bytes=0-0,4-4")
+  let request = @web.Request::new(
+    @http.Request::new(
+      verb=@http.Get,
+      target="/data.txt",
+      version=@http.Http11,
+      headers~,
+      body=b"",
+    ),
+    [],
+  )
+  let base = @files.FilesConfig::new(dir)
+  let at_limit = @files.files({ ..base, stream_threshold: 2L, })
+  let partial = at_limit(request)
+  assert_eq(partial.inner().status().code, 206)
+  assert_false(partial.is_streaming())
+  assert_true(partial.inner().body().bytes_of().length() > 2)
+  let below = @files.files({ ..base, stream_threshold: 1L, })
+  let full = below(request)
+  assert_eq(full.inner().status().code, 200)
+  assert_true(full.is_streaming())
+  assert_eq(full.stream_length(), Some(10L))
+}
+```
 
 Two things follow from streaming:
 
 - **A streamed response is not compressed.** `middleware.compress` skips
-  streaming responses, so a text file over the threshold is sent uncompressed.
+  streaming responses, so a streamed file response is sent uncompressed.
   Raise the threshold to keep compressible files in memory, or put a CDN or a
   build step that produces pre-compressed siblings in front of the server.
-- **The memory below the threshold is still per request.** A body just under
-  the threshold costs that much memory per concurrent request, plus the copy
-  the compressor makes. The threshold bounds one request, not the server.
+- **The threshold is not a memory limit.** Allow for multipart framing,
+  any compression buffers, and several buffered responses at once.
