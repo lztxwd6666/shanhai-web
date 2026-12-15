@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — atomic updates by integer key
+
+`Table::update_many` and `PgTable::update_many` bind different values for
+each distinct key. Missing or nonunique matches and failed statements roll
+back the entire batch, with a savepoint inside a transaction.
+
 ### Fixed — MySQL value encoding
 
 The text adapter now checks the client's escape result before completing

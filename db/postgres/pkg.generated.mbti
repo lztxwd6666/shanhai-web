@@ -145,6 +145,7 @@ pub async fn[T] PgTable::list_where(Self[T], Conn, Array[@db.Predicate], limit? 
 pub fn[T] PgTable::new(name~ : String, id_column~ : String, columns~ : Array[String], decode~ : (@db.Row) -> T?) -> Self[T] raise PgError
 pub async fn[T] PgTable::update(Self[T], Conn, @db.Value, Array[(String, @db.Value)]) -> Int32 raise PgError
 pub async fn[T] PgTable::update_filter(Self[T], Conn, Array[(String, @db.Value)], @db.Filter) -> Int32 raise PgError
+pub async fn[T] PgTable::update_many(Self[T], Conn, Array[(Int64, Array[(String, @db.Value)])]) -> Int32 raise PgError
 pub async fn[T] PgTable::update_where(Self[T], Conn, Array[(String, @db.Value)], Array[@db.Predicate]) -> Int32 raise PgError
 pub async fn[T] PgTable::update_where_validated(Self[T], Conn, Array[(String, @db.Value)], Array[@db.Predicate], validate~ : (@db.Row) -> Array[@validation.Violation]) -> Result[Int32, Array[@validation.Violation]] raise PgError
 pub async fn[T] PgTable::upsert(Self[T], Conn, Array[(String, @db.Value)], action~ : @db.OnConflict) -> Int32 raise PgError

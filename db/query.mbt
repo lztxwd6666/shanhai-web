@@ -615,12 +615,21 @@ pub fn Update::to_sql(
   self : Update,
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
+  self.render_update(style, sqlite_abort=false)
+}
+
+///|
+fn Update::render_update(
+  self : Update,
+  style : Placeholder,
+  sqlite_abort~ : Bool,
+) -> Sql raise DbError {
   if self.sets.length() == 0 {
     raise DbError::Invalid("update has no assignments")
   }
   let r = Render::new(style)
   check_identifier(self.table)
-  r.write("UPDATE ")
+  r.write(if sqlite_abort { "UPDATE OR ABORT " } else { "UPDATE " })
   r.write(self.table)
   r.write(" SET ")
   let seen = Map([])

@@ -1,4 +1,13 @@
 ///|
+/// Maximum parameters in one batch statement, not one transaction.
+fn batch_bind_limit(style : Placeholder) -> Int32 {
+  match style {
+    Question => 999
+    Dollar => 65535
+  }
+}
+
+///|
 /// Render one bound INSERT with the same ordered columns in every row.
 /// Empty batches and empty rows are invalid. The bind budget is 999 for
 /// Question (including legacy SQLite) and 65,535 for the PostgreSQL wire.
@@ -11,10 +20,7 @@ pub fn Insert::batch_sql(
     raise DbError::Invalid("insert_many requires nonempty rows")
   }
   let width = rows[0].length()
-  let max_binds = match style {
-    Question => 999
-    Dollar => 65535
-  }
+  let max_binds = batch_bind_limit(style)
   // Divide before multiplying so malformed dimensions cannot wrap Int32.
   guard rows.length() <= max_binds / width else {
     raise DbError::Invalid("insert_many exceeds the parameter limit")

@@ -274,6 +274,29 @@ an existing transaction it uses a savepoint; a schema conflict policy of
 ROLLBACK can still abort the entire transaction. Split larger inputs into
 separate calls inside an outer transaction if they must commit together.
 
+### Updating distinct integer keys
+
+`Table::update_many` takes a nonempty array of `(Int64, changes)` pairs.
+Each row supplies the same nonempty, ordered list of declared non-key
+columns. The key itself need not appear in the projection.
+
+```moonbit nocheck
+///|
+let changed = users.update_many(conn, [
+  (7L, [("name", Text("Ada"))]),
+  (9L, [("name", Text("Ben"))]),
+])
+```
+
+`Update::batch_sql` snapshots the bound values, with the key last. The
+helper runs one prepared UPDATE repeatedly in input order, with at most
+999 parameters per execution. Every key must affect exactly one row or
+the batch rolls back. On success it returns the affected count. Inside
+a transaction it uses a savepoint. SQLite's `UPDATE OR ABORT` overrides
+schema conflict policies, but a trigger can still roll back the entire
+transaction. SET targets cannot be the key or any of `rowid`, `_rowid_`
+and `oid`, even if explicitly declared.
+
 ### Upserting by key
 
 Use `Table::upsert` on a regular SQLite table (3.24+). The declared
@@ -355,7 +378,8 @@ triggers. These low-level builders still affect every row without a filter.
 
 `Table::new` uses `columns` as both the read projection and the list of
 allowed assignments for `insert`, `insert_many`, `insert_get`, `insert_validated`,
-`upsert`, `update`, `update_where`, `update_where_validated` and `update_filter`.
+`upsert`, `update`, `update_many`, `update_where`, `update_where_validated`
+and `update_filter`.
 Use the exact declared spelling. Even an explicitly assigned key must appear
 in `columns`; `id_column` alone only enables key-based operations. With
 `columns=[]`, reads still select `*` but no assignments are allowed and

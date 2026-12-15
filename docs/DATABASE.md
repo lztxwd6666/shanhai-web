@@ -96,6 +96,22 @@ of write targets. Empty batches are invalid. The per-batch limits are 999
 values for SQLite and 65,535 for PostgreSQL. There is no implicit chunking.
 SQLite's schema-level ON CONFLICT ROLLBACK can abort an outer transaction.
 
+**Per-key updates.** `Table::update_many` and `PgTable::update_many` accept
+a nonempty list of `(Int64, changes)` pairs for a unique integer key. IDs
+must be distinct. Every SET list uses the same nonempty, ordered, declared
+columns and cannot assign the key, even with different casing. SQLite
+also reserves `rowid`, `_rowid_` and `oid` as targets. PostgreSQL key and
+SET names may not exceed 63 bytes. The key can be outside the projection.
+
+`Update::batch_sql` validates and snapshots the entire input before I/O.
+The typed methods run one bound UPDATE per key, in order, in one transaction
+or savepoint. Each execution must affect exactly one row. A missing or
+nonunique match or an error rolls back the batch. Success returns the
+affected count. SQLite uses `UPDATE OR ABORT` to override schema conflict
+policies, but triggers can still explicitly roll back the outer transaction
+or cause other side effects. For identical changes across many keys, use
+`update_where` with an `In` guard instead.
+
 **Keyed upserts.** `Table::upsert` and `PgTable::upsert` use one bound
 `Insert::upsert_sql` statement for a regular SQLite 3.24+ table (Question)
 or PostgreSQL 9.5+ (Dollar), not MySQL. The supplied `id_column` must be
