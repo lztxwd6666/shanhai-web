@@ -178,3 +178,38 @@ test "int64_args_pin_to_decimal_string" {
     "{\"schema_version\":1,\"errors\":[{\"path\":\"/a\",\"code\":\"range\",\"args\":{\"max\":\"9007199254740993\"}}]}",
   )
 }
+
+///|
+test "rendered arguments survive reuse of nested rule data" {
+  let bounds : Map[String, @json.Json] = { "min": 1, "max": 10 }
+  let rules = [@json.Json::object(bounds)]
+  let error = Violation::{
+    path: ["qty"],
+    code: "stock",
+    args: { "rules": @json.Json::array(rules) },
+  }
+  let envelope = errors_to_json([error])
+  bounds["max"] = 20
+  rules.push(@json.null)
+  error.args["unit"] = "kg"
+  assert_eq(
+    envelope.stringify(),
+    "{\"schema_version\":1,\"errors\":[{\"path\":\"/qty\",\"code\":\"stock\",\"args\":{\"rules\":[{\"min\":1,\"max\":10}]}}]}",
+  )
+}
+
+///|
+test "translation edits stay local even when the translator returns None" {
+  let error = one_of(["state"], "pending", ["draft", "ready"]).unwrap()
+  let neutral = errors_to_json([error]).stringify()
+  let translated = errors_to_json([error], message=fn(detail) {
+    detail.path[0] = "State"
+    if detail.args.get("allowed") is Some(@json.Array(choices)) {
+      choices[0] = "Draft"
+    }
+    detail.args["label"] = "Status"
+    None
+  })
+  assert_eq(translated.stringify(), neutral)
+  assert_eq(errors_to_json([error]).stringify(), neutral)
+}

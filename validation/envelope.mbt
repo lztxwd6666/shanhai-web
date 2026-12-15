@@ -23,6 +23,14 @@ fn render_path(parts : Array[String]) -> String {
 }
 
 ///|
+/// A shallow map copy would still share arrays such as one_of's choices.
+/// An identity transform rebuilds JSON containers without re-encoding numbers.
+fn copy_args(args : Map[String, @json.Json]) -> Map[String, @json.Json] {
+  let keep = @json.Replacer((_, value) => Some(value))
+  args.map((_, value) => value.transform(keep))
+}
+
+///|
 /// Render one violation as the wire object: `path`, `code`, `args`, and
 /// `message` only when the translator produced one.
 fn render_error(
@@ -32,14 +40,20 @@ fn render_error(
   let base = [
     ("path", @json.Json::string(render_path(error.path))),
     ("code", @json.Json::string(error.code)),
-    ("args", @json.Json::object(error.args)),
+    ("args", @json.Json::object(copy_args(error.args))),
   ]
   let fields = match message {
-    Some(translate) =>
-      match translate(error) {
+    Some(translate) => {
+      let detail = {
+        ..error,
+        path: error.path.copy(),
+        args: copy_args(error.args),
+      }
+      match translate(detail) {
         Some(text) => base + [("message", @json.Json::string(text))]
         None => base
       }
+    }
     None => base
   }
   @json.Json::object(Map(fields))
@@ -53,7 +67,8 @@ fn render_error(
 /// that explain it. `message` is an optional application-side translator: it
 /// returns `Some(text)` for a human-readable line, or `None` to leave the
 /// error untranslated. A translator that returns `None` (or no translator at
-/// all) leaves the envelope byte-for-byte neutral.
+/// all) leaves the envelope byte-for-byte neutral. The envelope and the
+/// translator each receive independent copies of mutable rule data.
 ///
 /// `schema_version` is emitted by this package and never checked by a
 /// server; the meaning of `path`, `code`, and `args` is what a version bump
