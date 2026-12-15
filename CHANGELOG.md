@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — distinct values in structured SQL reports
+
+`Select::count_distinct` adds a named count of distinct non-NULL values
+to a grouped or table-wide report.
+
 ### Added — structured table-wide aggregates
 
 `Select::aggregate` renders named aggregate projections without

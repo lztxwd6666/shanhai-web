@@ -294,6 +294,13 @@ the row. `to_count_sql` counts the resulting unpaged report (zero or one),
 not the matching source records. Do not mix `aggregate` with ordinary
 projection or DISTINCT.
 
+Add `count_distinct("customer", label="buyers")` to a grouped or
+table-wide report to count unique non-NULL customers alongside other
+measures. Called on a plain select, it starts a table-wide report.
+Use its label with `having` or `order_by_output` like any other named
+aggregate. This is a per-column count; `Select::distinct` still
+deduplicates complete projected rows.
+
 ### Grouped filters
 
 Use `Filter::pred` for a leaf, `Filter::any` for OR, `Filter::all` for AND,

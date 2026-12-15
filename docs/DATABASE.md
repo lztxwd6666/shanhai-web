@@ -103,6 +103,11 @@ rendering (Dollar) limits grouping key names and aggregate aliases to
 for this limit. This prevents truncated result labels; SQLite's behavior
 is unchanged. Grouping and `distinct()` are mutually exclusive.
 
+For a report over all matching rows, `Select::aggregate` projects named
+aggregates without grouping keys. `count_distinct("customer_id", label="buyers")`
+adds a count of distinct non-NULL values to a grouped or table-wide report;
+it does not change the report's grouping keys.
+
 Use `order_by_output` with the exact spelling of a projected aggregate
 alias or the final segment of a projected grouping key. For example,
 sort by `"Team"` if the projected key was declared as `"sales.Team"`,

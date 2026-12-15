@@ -79,13 +79,13 @@ fn Select::render_having(self : Select, r : Render) -> Unit raise DbError {
     guard declared.get(label) is Some(aggregate) else {
       raise DbError::Invalid("unknown aggregate: " + label)
     }
-    check_having_value(aggregate, value)
+    check_having_value(aggregate.value_kind(), value)
     if i > 0 {
       r.write(" AND ")
     }
     // PostgreSQL does not resolve output aliases here. SQLite can instead
     // resolve a colliding input column, silently filtering the wrong groups.
-    r.aggregate(aggregate)
+    r.measure(aggregate)
     r.write(comparison.operator())
     r.param(value)
   }

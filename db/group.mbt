@@ -12,10 +12,16 @@ pub(all) enum Aggregate {
 }
 
 ///|
+priv enum Measure {
+  Plain(Aggregate)
+  DistinctCount(String)
+}
+
+///|
 priv struct Grouping {
   keys : Array[String]
   scalar : Bool
-  aggregates : Array[(String, Aggregate)]
+  aggregates : Array[(String, Measure)]
 }
 
 ///|
@@ -31,7 +37,7 @@ pub fn Select::group_by(
   let group = Grouping::{
     keys: keys.copy(),
     scalar: false,
-    aggregates: aggregates.copy(),
+    aggregates: aggregates.map(pair => (pair.0, Plain(pair.1))),
   }
   { ..self, grouping: Some(group), }
 }
@@ -47,9 +53,47 @@ pub fn Select::aggregate(
   let group = Grouping::{
     keys: [],
     scalar: true,
-    aggregates: aggregates.copy(),
+    aggregates: aggregates.map(pair => (pair.0, Plain(pair.1))),
   }
   { ..self, grouping: Some(group), }
+}
+
+///|
+/// Append a named count of distinct non-NULL values from one column.
+/// On an ordinary select, start a table-wide aggregate report.
+pub fn Select::count_distinct(
+  self : Select,
+  column : String,
+  label~ : String,
+) -> Select {
+  let group = self.grouping.unwrap_or(Grouping::{
+    keys: [],
+    scalar: true,
+    aggregates: [],
+  })
+  let aggregates = append(group.aggregates, (label, DistinctCount(column)))
+  { ..self, grouping: Some({ ..group, aggregates, }), }
+}
+
+///|
+fn Measure::value_kind(self : Measure) -> Aggregate {
+  match self {
+    Plain(aggregate) => aggregate
+    DistinctCount(column) => Count(column)
+  }
+}
+
+///|
+fn Render::measure(self : Render, measure : Measure) -> Unit raise DbError {
+  match measure {
+    Plain(aggregate) => self.aggregate(aggregate)
+    DistinctCount(column) => {
+      check_identifier(column)
+      self.write("COUNT(DISTINCT ")
+      self.write(column)
+      self.write(")")
+    }
+  }
 }
 
 ///|
@@ -130,7 +174,7 @@ fn Grouping::projection(
     if i > 0 || !selected.is_empty() {
       r.write(", ")
     }
-    r.aggregate(aggregate)
+    r.measure(aggregate)
     r.write(" AS ")
     r.write(label)
   }
