@@ -9,20 +9,26 @@ pub struct Lru {
   capacity : Int32
   entries : Map[String, Entry]
   mut clock : Int64
+  priv now_ms : () -> Int64
 }
 
 ///|
 struct Entry {
   mut value : Bytes
-  /// Expiry in the cache's clock, or 0 for none.
-  mut expires_at : Int64
+  /// Wall-clock expiry in milliseconds, or 0 for none.
+  mut expires_at_ms : Int64
   mut last_used : Int64
 }
 
 ///|
 /// A nonpositive capacity disables caching.
 pub fn Lru::new(capacity~ : Int32 = 1024) -> Lru {
-  { capacity, entries: Map([]), clock: 0L, }
+  Lru::with_clock(capacity, @util.now_millis)
+}
+
+///|
+fn Lru::with_clock(capacity : Int32, now_ms : () -> Int64) -> Lru {
+  { capacity, entries: Map([]), clock: 0L, now_ms, }
 }
 
 ///|
@@ -32,8 +38,8 @@ fn Lru::tick(self : Lru) -> Int64 {
 }
 
 ///|
-fn Entry::expired(self : Entry, now : Int64) -> Bool {
-  self.expires_at != 0L && self.expires_at <= now
+fn Entry::expired(self : Entry, now_ms : Int64) -> Bool {
+  self.expires_at_ms != 0L && self.expires_at_ms <= now_ms
 }
 
 ///|
@@ -41,7 +47,7 @@ pub impl Cache for Lru with fn get(self, key) {
   match self.entries.get(key) {
     None => None
     Some(entry) =>
-      if entry.expired(@util.now_secs()) {
+      if entry.expired((self.now_ms)()) {
         self.entries.remove(key)
         None
       } else {
@@ -52,31 +58,40 @@ pub impl Cache for Lru with fn get(self, key) {
 }
 
 ///|
+const MAX_DEADLINE_MS : Int64 = 9223372036854775807L
+
+///|
 pub impl Cache for Lru with fn set(self, key, value, ttl_s~) {
   if self.capacity <= 0 {
     return
   }
-  let wall_now = @util.now_secs()
-  // Saturate huge positive TTLs instead of wrapping them into the past.
-  let expires_at = if ttl_s <= 0L {
+  let wall_now = (self.now_ms)()
+  // Use the full clock reading so crossing a whole-second boundary cannot
+  // expire a new entry early. Saturate both conversion and addition.
+  let expires_at_ms = if ttl_s <= 0L {
     0L
-  } else if wall_now > 9223372036854775807L - ttl_s {
-    9223372036854775807L
+  } else if ttl_s > MAX_DEADLINE_MS / 1000L {
+    MAX_DEADLINE_MS
   } else {
-    wall_now + ttl_s
+    let ttl_ms = ttl_s * 1000L
+    if wall_now > MAX_DEADLINE_MS - ttl_ms {
+      MAX_DEADLINE_MS
+    } else {
+      wall_now + ttl_ms
+    }
   }
   let now = self.tick()
   match self.entries.get(key) {
     Some(entry) => {
       entry.value = value
-      entry.expires_at = expires_at
+      entry.expires_at_ms = expires_at_ms
       entry.last_used = now
     }
     None => {
       if self.entries.length() >= self.capacity {
         self.evict_one(wall_now)
       }
-      self.entries[key] = { value, expires_at, last_used: now, }
+      self.entries[key] = { value, expires_at_ms, last_used: now, }
     }
   }
 }
@@ -111,7 +126,7 @@ fn Lru::evict_one(self : Lru, wall_now : Int64) -> Unit {
 ///|
 /// The number of live entries, excluding expired slots awaiting reuse.
 pub fn Lru::size(self : Lru) -> Int32 {
-  let now = @util.now_secs()
+  let now = (self.now_ms)()
   let mut count = 0
   for _, entry in self.entries {
     if !entry.expired(now) {
@@ -192,11 +207,26 @@ async test "expired slots do not count or displace live entries" {
   let cache = Lru::new(capacity=2)
   Cache::set(cache, "live", b"old", ttl_s=0L)
   Cache::set(cache, "expired", b"new", ttl_s=0L)
-  cache.entries["expired"].expires_at = @util.now_secs() - 1L
+  cache.entries["expired"].expires_at_ms = @util.now_millis() - 1L
   assert_eq(cache.size(), 1)
   Cache::set(cache, "other", b"new", ttl_s=0L)
   assert_eq(Cache::get(cache, "live"), Some(b"old"))
   assert_eq(Cache::get(cache, "expired"), None)
   assert_eq(Cache::get(cache, "other"), Some(b"new"))
   assert_eq(cache.size(), 2)
+}
+
+///|
+async test "TTL lasts a full second across a wall-clock second boundary" {
+  let now = @ref.Ref(12_999L)
+  let cache = Lru::with_clock(2, () => now.val)
+  Cache::set(cache, "item", b"data", ttl_s=1L)
+  now.val = 13_000L
+  assert_eq(Cache::get(cache, "item"), Some(b"data"))
+  now.val = 13_998L
+  assert_eq(cache.size(), 1)
+  assert_eq(Cache::get(cache, "item"), Some(b"data"))
+  now.val = 13_999L
+  assert_eq(cache.size(), 0)
+  assert_eq(Cache::get(cache, "item"), None)
 }

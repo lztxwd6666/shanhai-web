@@ -29,9 +29,10 @@ unreachable without a `FLUSHDB`, which matters when the Redis is shared.
 - `get` returns `None` on a miss; `set` takes a TTL in seconds (`0` = no expiry).
 - `get_or_load` runs the loader only on a miss. Stampede protection across
   processes is a lock, not a cache concern; `@redis.set_nx_px` is the primitive.
-- `Lru` is bounded by entry count and evicts least-recently-used. Its TTL is
-  wall-clock seconds, the same unit the `Cache` contract and the Redis backend
-  use, so a `3600` second entry really expires after an hour of wall time.
+- `Lru` is bounded by entry count and evicts least-recently-used. Like Redis,
+  it takes TTLs in seconds. The local cache measures wall time to millisecond
+  precision, so writing just before the next whole second does not shorten the
+  entry's lifetime.
 
 ## Wiring it into a handler
 

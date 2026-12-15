@@ -17,6 +17,7 @@ pub struct Lru {
   capacity : Int32
   entries : Map[String, Entry]
   mut clock : Int64
+  // private fields
 }
 pub fn Lru::new(capacity? : Int32) -> Self
 pub fn Lru::size(Self) -> Int32
