@@ -146,9 +146,50 @@ renders `path` as a JSON Pointer and is versioned:
 {"schema_version":1,"errors":[{"path":"/age","code":"missing","args":{}}]}
 ```
 
-Numbers in `args` are JSON numbers up to 2^53; an exact integer above that is
-a decimal string (which is also what `@json.to_json(Int64)` produces). If the
-server wants a sentence next to the code, pass `message=`: the closure returns
+### Exact integer arguments
+
+The envelope preserves the JSON values supplied in `args`. The built-in
+`int_range` rule uses JSON numbers from -2^53 through 2^53 (inclusive) and
+decimal strings outside that range. Use `@validation.int64_arg` in custom rules
+to follow the same convention. The generic `@json.to_json` conversion for
+`Int64` produces a string even for `10L`, and converting to `Double` can round
+a large integer.
+
+This cross-field rule rejects a requested quota over the allowed limit.
+The resulting JSON keeps the limit as a number and the large request as an
+exact decimal string. Run the example in a test file in a package that
+imports `shanhai/shanhai/validation`.
+
+```moonbit
+///|
+fn quota_error(requested~ : Int64, limit~ : Int64) -> @validation.Violation? {
+  if requested <= limit {
+    return None
+  }
+  Some(@validation.Violation::{
+    path: ["quota"],
+    code: "cross_field",
+    args: {
+      "limit": @validation.int64_arg(limit),
+      "requested": @validation.int64_arg(requested),
+    },
+  })
+}
+
+///|
+test "a custom quota error preserves exact integer argument types" {
+  assert_true(quota_error(requested=10L, limit=10L) is None)
+  let error = quota_error(requested=9007199254740993L, limit=10L).unwrap()
+  assert_eq(
+    @validation.errors_to_json([error]).stringify(),
+    "{\"schema_version\":1,\"errors\":[{\"path\":\"/quota\",\"code\":\"cross_field\",\"args\":{\"limit\":10,\"requested\":\"9007199254740993\"}}]}",
+  )
+}
+```
+
+### Optional messages
+
+To add a sentence next to the code, pass `message=`: the closure returns
 `String?`, and returning `None` leaves the envelope byte-for-byte neutral.
 Locale is captured by the closure; the package does not know what a locale is.
 To localize the same signup response, call `localized_signup(body, locale)`
