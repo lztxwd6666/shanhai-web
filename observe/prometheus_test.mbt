@@ -64,3 +64,25 @@ async test "a metrics scrape after GET and POST declares the request family once
     #|
   assert_true(text.has_prefix(expected))
 }
+
+///|
+test "custom histogram bounds are sorted and deduplicated before accumulation" {
+  let registry = Registry::new()
+  let bounds = [50L, 10L, 50L, 100L]
+  registry.observe("work_ms", 5L, bounds~)
+  // A later observation keeps the bounds chosen when the series was created.
+  registry.observe("work_ms", 50L, bounds=[1L])
+  registry.observe("work_ms", 150L)
+  assert_eq(bounds, [50L, 10L, 50L, 100L])
+  let expected =
+    #|# TYPE work_ms histogram
+    #|work_ms_bucket{le="10"} 1
+    #|work_ms_bucket{le="50"} 2
+    #|work_ms_bucket{le="100"} 2
+    #|work_ms_bucket{le="+Inf"} 3
+    #|work_ms_sum 205
+    #|work_ms_count 3
+    #|
+  assert_eq(registry.render_prometheus(), expected)
+  assert_eq(registry.histogram("work_ms"), Some([1UL, 1UL, 0UL, 1UL]))
+}

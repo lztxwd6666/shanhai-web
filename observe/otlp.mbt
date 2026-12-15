@@ -488,3 +488,17 @@ test "a missing or future start falls back to the export time" {
   )
   assert_true(body2.contains("\"startTimeUnixNano\":\"500\""), msg=body2)
 }
+
+///|
+test "otlp exports strictly increasing custom histogram bounds" {
+  let registry = Registry::new()
+  registry.observe("work_ms", 5L, bounds=[50L, 10L, 50L, 100L])
+  registry.observe("work_ms", 50L)
+  registry.observe("work_ms", 150L)
+  let body = encode_otlp(registry, service_name="test", now_unix_nano=1000L)
+  assert_true(body.contains("\"explicitBounds\":[10,50,100]"), msg=body)
+  assert_true(
+    body.contains("\"bucketCounts\":[\"1\",\"1\",\"0\",\"1\"]"),
+    msg=body,
+  )
+}

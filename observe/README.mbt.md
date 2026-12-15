@@ -12,7 +12,8 @@ app.get("/metrics", _ => Response::text(registry.render_prometheus()))
 
 - Counters (`UInt64`), gauges (`Int64`), and latency histograms with verbatim
   labels. Supply escaped label values and use a distinct metric name for each
-  type.
+  type. Custom histogram bounds are sorted and deduplicated on first use of
+  each name and label set, then kept for future observations.
 - Prometheus text exposition format 0.0.4, including cumulative `_bucket`,
   `_sum`, and `_count` lines. Each metric family has one `# TYPE` line followed
   by all of its label sets in first-use order.

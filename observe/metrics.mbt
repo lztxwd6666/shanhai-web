@@ -143,6 +143,8 @@ pub fn Registry::gauge_value(
 
 ///|
 /// Record one observation in a histogram, creating it on first use.
+/// Bounds are sorted and deduplicated without modifying the caller's array.
+/// Subsequent observations for the same name and labels keep those bounds.
 pub fn Registry::observe(
   self : Registry,
   name : String,
@@ -156,17 +158,16 @@ pub fn Registry::observe(
       return
     }
   }
-  let counts = []
-  for _ in bounds {
-    counts.push(0UL)
-  }
-  // One extra bucket for +Inf.
-  counts.push(0UL)
+  // Both Prometheus and OTLP require strictly increasing bucket bounds.
+  let sorted = bounds.copy()
+  sorted.sort()
+  sorted.dedup()
   let h : Histogram = {
     name,
     labels,
-    bounds: bounds.copy(),
-    counts,
+    bounds: sorted,
+    // One extra bucket for +Inf.
+    counts: Array::make(sorted.length() + 1, 0UL),
     total: 0UL,
     sum: 0L,
   }
