@@ -68,8 +68,8 @@ Method rewriting follows RFC 9110 §15.4: `303` always becomes a bodyless `GET`,
 method and body.
 
 A relative `Location` is resolved per RFC 3986 §5.2, including `..`/`.`
-segments, an absolute path, a query-only reference (`?q`), and a network-path
-reference (`//host/p`).
+segments, an absolute path, a query-only reference such as `?at=12:30`, and a
+network-path reference (`//host/p`).
 
 ## Deliberately not here
 

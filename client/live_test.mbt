@@ -77,6 +77,18 @@ fn app_for(port : Int32) -> @web.App {
     _ => app
   }
   app
+  .try_get("/schedule", req => {
+    let time = req.query_or("at", "")
+    if time.is_empty() {
+      @web.Response::redirect("?at=12:30")
+    } else {
+      @web.Response::text(time)
+    }
+  })
+  .try_get("/calendar/today", _ => @web.Response::redirect("summary?at=08:45"))
+  .try_get("/calendar/summary", req => {
+    @web.Response::text(req.query_or("at", "missing"))
+  })
 }
 
 ///|

@@ -211,14 +211,12 @@ fn reference_scheme(location : StringView) -> String? {
     Some(i) => i
     None => return None
   }
-  let slash = match location.find("/") {
-    Some(i) => i
-    None => location.length()
-  }
-  if colon > slash || colon == 0 {
+  let prefix = location[:colon]
+  // Once the query begins, a colon belongs to its data, not a scheme.
+  if prefix.is_empty() || prefix.contains("/") || prefix.contains("?") {
     return None
   }
-  return Some(location[:colon].to_owned())
+  Some(prefix.to_owned())
 }
 
 ///|
