@@ -206,9 +206,24 @@ To add a sentence next to the code, pass `message=`: the closure returns
 `String?`, and returning `None` leaves the envelope byte-for-byte neutral.
 Locale is captured by the closure; the package does not know what a locale is.
 To localize the same signup response, call `localized_signup(body, locale)`
-in the route instead. The rules and status codes stay the same.
+in the route instead. The catalog lets a regional tag such as `zh-Hans-CN`
+fall back to `zh`. The empty default table leaves untranslated errors neutral.
+The rules and status codes stay the same.
 
 ```moonbit
+///|
+let signup_messages : @i18n.Catalog = @i18n.Catalog::new(default="en", locales=[
+  ("en", []),
+  ("zh", [("length", "长度超出上限")]),
+  ("ja", [("length", "長さが上限を超えています")]),
+]) catch {
+  _ => abort("invalid static signup translations")
+}
+
+///|
+
+///|
+/// docs/EXTRACTORS.md: add optional messages without changing validation.
 fn localized_signup(
   body : Map[String, @json.Json],
   locale : String,
@@ -217,12 +232,9 @@ fn localized_signup(
   if errors.is_empty() {
     return @web.Response::no_content()
   }
+  let tag = @i18n.LanguageTag::parse(locale)
   let translate = fn(error : @validation.Violation) -> String? {
-    match (locale, error.code) {
-      ("zh", "length") => Some("长度超出上限")
-      ("ja", "length") => Some("長さが上限を超えています")
-      _ => None
-    }
+    tag.bind(lang => signup_messages.message(lang, error.code))
   }
   @web.Response::json(@validation.errors_to_json(errors, message=translate)).status(
     422,

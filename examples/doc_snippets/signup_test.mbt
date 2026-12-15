@@ -58,7 +58,7 @@ async test "signup rejects malformed JSON or the wrong shape before validation" 
 ///|
 async test "localized signup preserves the envelope and translates only the length error" {
   let request = signup_request.with_json({ "name": "1234567890🌊" })
-  let translated = signup(request, locale="zh")
+  let translated = signup(request, locale="zh-Hans-CN")
   assert_eq(translated.status(), 422)
   assert_eq(translated.json(), {
     "schema_version": 1,
@@ -73,7 +73,7 @@ async test "localized signup preserves the envelope and translates only the leng
     ],
   })
   let neutral = signup(request)
-  let untranslated = signup(request, locale="en")
+  let untranslated = signup(request, locale="fr-CA")
   assert_eq(untranslated.status(), 422)
   assert_eq(untranslated.body(), neutral.body())
 }
