@@ -18,6 +18,8 @@ app.get("/metrics", _ => Response::text(registry.render_prometheus()))
   `_sum`, and `_count` lines. Each metric family has one `# TYPE` line followed
   by all of its label sets in first-use order. OTLP export decodes quoted
   Prometheus label names and values, including embedded commas and escapes.
+  It groups the label sets of each metric family as distinct data points in
+  the same metric definition.
   Metrics and traces report the same Shanhai instrumentation scope and
   exporter version, separately from the application's service name.
 - The middleware records request counts by method and status class, an

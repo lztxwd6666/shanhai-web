@@ -117,35 +117,20 @@ pub fn encode_otlp(
         now_unix_nano
       }
   }
-  let points = []
-  for c in registry.counters {
-    points.push(
-      sum_point(
-        c.name,
-        c.labels,
-        c.value,
-        start,
-        now_unix_nano,
-        monotonic="sum",
-      ),
-    )
-  }
-  for g in registry.gauges {
-    points.push(gauge_point(g.name, g.labels, g.value, now_unix_nano))
-  }
-  for h in registry.histograms {
-    points.push(histogram_point(h, start, now_unix_nano))
-  }
   let metrics = []
-  for p in points {
-    let (name, body) = p
-    let map = Map([])
-    map["name"] = @json.Json::string(name)
-    map["unit"] = @json.Json::string("")
-    map["description"] = @json.Json::string("")
-    let merged = merge(map, body)
-    metrics.push(@json.Json::object(merged))
-  }
+  collect_metric_families(metrics, "sum", registry.counters, c => c.name, c => {
+    sum_point(c.labels, c.value, start, now_unix_nano)
+  })
+  collect_metric_families(metrics, "gauge", registry.gauges, g => g.name, g => {
+    gauge_point(g.labels, g.value, now_unix_nano)
+  })
+  collect_metric_families(
+    metrics,
+    "histogram",
+    registry.histograms,
+    h => h.name,
+    h => histogram_point(h, start, now_unix_nano),
+  )
   let scope_metrics = @json.Json::object(
     Map([
       ("scope", instrumentation_scope_json()),
@@ -171,100 +156,82 @@ pub fn encode_otlp(
 }
 
 ///|
-/// Merge `extra` into `base` without mutating either.
-fn merge(
-  base : Map[String, @json.Json],
-  extra : Map[String, @json.Json],
-) -> Map[String, @json.Json] {
-  let out = Map([])
-  for k in base.keys() {
-    match base.get(k) {
-      Some(v) => out[k] = v
-      None => ()
-    }
+/// The label sets of one metric are separate data points, not separate
+/// Metric objects. Each call handles one point type and intrinsic properties.
+fn[T] collect_metric_families(
+  metrics : Array[@json.Json],
+  kind : String,
+  series : Array[T],
+  name_of : (T) -> String,
+  point_of : (T) -> @json.Json,
+) -> Unit {
+  let families : Map[String, Array[@json.Json]] = Map([])
+  for item in series {
+    families.get_or_init(name_of(item), () => []).push(point_of(item))
   }
-  for k in extra.keys() {
-    match extra.get(k) {
-      Some(v) => out[k] = v
-      None => ()
+  for name, points in families {
+    let body = Map([("dataPoints", @json.Json::array(points))])
+    if kind == "sum" || kind == "histogram" {
+      body["aggregationTemporality"] = @json.Json::number(2.0)
     }
+    if kind == "sum" {
+      body["isMonotonic"] = @json.Json::boolean(true)
+    }
+    metrics.push(
+      @json.Json::object(
+        Map([
+          ("name", @json.Json::string(name)),
+          ("unit", @json.Json::string("")),
+          ("description", @json.Json::string("")),
+          (kind, @json.Json::object(body)),
+        ]),
+      ),
+    )
   }
-  out
 }
 
 ///|
-/// A `sum` data point, wrapped in a Sum metric body.
+/// One cumulative sum data point.
 fn sum_point(
-  name : String,
   labels : String,
   value : UInt64,
   start_unix_nano : Int64,
   now_unix_nano : Int64,
-  monotonic~ : String,
-) -> (String, Map[String, @json.Json]) {
-  ignore(monotonic)
-  let dp = @json.Json::object(
+) -> @json.Json {
+  @json.Json::object(
     Map([
       ("attributes", attribute_set(labels)),
       ("startTimeUnixNano", @json.Json::string(start_unix_nano.to_string())),
-      // A uint64 becomes a decimal **string** in OTLP JSON so no client loses
-      // precision on a value above 2^53.
       ("timeUnixNano", @json.Json::string(now_unix_nano.to_string())),
+      // String-encode the integer to avoid losing precision above 2^53.
       ("asInt", @json.Json::string(value.to_string())),
-    ]),
-  )
-  (
-    name,
-    Map([
-      (
-        "sum",
-        @json.Json::object(
-          Map([
-            ("dataPoints", @json.Json::array([dp])),
-            ("aggregationTemporality", @json.Json::number(2.0)),
-            ("isMonotonic", @json.Json::boolean(true)),
-          ]),
-        ),
-      ),
     ]),
   )
 }
 
 ///|
 fn gauge_point(
-  name : String,
   labels : String,
   value : Int64,
   now_unix_nano : Int64,
-) -> (String, Map[String, @json.Json]) {
-  // A gauge has no start time: OTLP defines one only for a cumulative series,
-  // and a gauge is a value at an instant.
-  let dp = @json.Json::object(
+) -> @json.Json {
+  // The gauge is a value at an instant; it has no start time.
+  @json.Json::object(
     Map([
       ("attributes", attribute_set(labels)),
       ("timeUnixNano", @json.Json::string(now_unix_nano.to_string())),
       ("asInt", @json.Json::string(value.to_string())),
     ]),
   )
-  (
-    name,
-    Map([
-      (
-        "gauge",
-        @json.Json::object(Map([("dataPoints", @json.Json::array([dp]))])),
-      ),
-    ]),
-  )
 }
 
 ///|
-/// An explicit-bounds histogram: one data point with cumulative `bucketCounts`
-/// and `explicitBounds`, plus `count` and `sum`.
+/// One cumulative histogram point with non-cumulative per-bucket counts.
 fn histogram_point(
   h : Histogram,
   start_unix_nano : Int64,
   now_unix_nano : Int64,
-) -> (String, Map[String, @json.Json]) {
+) -> @json.Json {
   // OTLP bucket counts are **non-cumulative**, unlike Prometheus. The registry
   // stores per-bucket counts, so they pass through directly.
   let counts = []
@@ -275,7 +242,7 @@ fn histogram_point(
   for b in h.bounds {
     bounds.push(@json.Json::number(b.to_double()))
   }
-  let dp = @json.Json::object(
+  @json.Json::object(
     Map([
       ("attributes", attribute_set(h.labels)),
       ("startTimeUnixNano", @json.Json::string(start_unix_nano.to_string())),
@@ -284,20 +251,6 @@ fn histogram_point(
       ("sum", @json.Json::number(h.sum.to_double())),
       ("bucketCounts", @json.Json::array(counts)),
       ("explicitBounds", @json.Json::array(bounds)),
-    ]),
-  )
-  (
-    h.name,
-    Map([
-      (
-        "histogram",
-        @json.Json::object(
-          Map([
-            ("dataPoints", @json.Json::array([dp])),
-            ("aggregationTemporality", @json.Json::number(2.0)),
-          ]),
-        ),
-      ),
     ]),
   )
 }
