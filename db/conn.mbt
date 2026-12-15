@@ -7,6 +7,7 @@ pub struct Conn {
   mut handle : Int64
   mut closed : Bool
   priv mut borrower : Pool?
+  priv mut savepoint_seq : UInt64
 }
 
 ///|
@@ -26,7 +27,7 @@ pub fn Conn::open(
   if handle == 0L {
     raise DbError::Open(last_error())
   }
-  { handle, closed: false, borrower: None, }
+  { handle, closed: false, borrower: None, savepoint_seq: 0, }
 }
 
 ///|
@@ -91,19 +92,46 @@ pub fn Conn::last_insert_rowid(self : Conn) -> Int64 {
 }
 
 ///|
-/// Run `body` inside a transaction, committing on return and rolling back on
-/// error.
-///
-/// The block receives the connection; nesting is not attempted because SQLite
-/// has no nested transactions without savepoints.
+/// Run `body` in a transaction. The outer call uses BEGIN IMMEDIATE. Under
+/// an existing transaction (including a manual BEGIN), release a savepoint
+/// on success or roll back to it on error and propagate the original error.
+/// Leave transaction control to this helper inside the callback.
 pub fn[T] Conn::transaction(self : Conn, body : (Conn) -> T raise) -> T raise {
+  self.ensure_open()
+  if sh_db_autocommit(self.handle) == 0 {
+    // Only the connection's counter contributes to the generated identifier.
+    self.savepoint_seq = self.savepoint_seq + 1
+    let name = "shanhai_sp_" + self.savepoint_seq.to_string()
+    self.exec("SAVEPOINT " + name)
+    errdefer rollback_savepoint(self, name)
+    let value = body(self)
+    self.exec("RELEASE SAVEPOINT " + name)
+    return value
+  }
   self.exec("BEGIN IMMEDIATE")
-  // `errdefer` is the idiomatic rollback: it runs only when the block raises,
-  // and leaves the error untouched.
   errdefer rollback(self)
   let value = body(self)
   self.exec("COMMIT")
   value
+}
+
+///|
+/// ROLLBACK TO keeps the savepoint open. Release it only after the rollback
+/// succeeds. SQLite can already have rolled back the entire transaction
+/// (for example, on an OR ROLLBACK conflict); preserve the original error.
+fn rollback_savepoint(conn : Conn, name : String) -> Unit {
+  if conn.closed || sh_db_autocommit(conn.handle) != 0 {
+    return
+  }
+  conn.exec("ROLLBACK TO SAVEPOINT " + name + "; RELEASE SAVEPOINT " + name) catch {
+    // A lost savepoint must not let an outer COMMIT keep a failed block.
+    _ => {
+      rollback(conn)
+      if sh_db_autocommit(conn.handle) == 0 {
+        conn.close()
+      }
+    }
+  }
 }
 
 ///|

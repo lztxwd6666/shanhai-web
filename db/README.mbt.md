@@ -34,7 +34,10 @@ let row = select.first([Text("ada")])          // Row?
   `row_map` is the name-keyed compatibility view.
 - **Statements reset themselves** after `execute`/`all`/`first` (and on the
   error path), so one prepared statement can be run repeatedly.
-- **Transactions** via `Conn::transaction`, rolled back when the block raises.
+- **Transactions** via `Conn::transaction`. The outer call runs
+  `BEGIN IMMEDIATE`. Nested calls use savepoints: catch an inner error outside
+  the nested call to keep the outer work. A successful inner call does not
+  commit independently.
 - **Opening is production-shaped by default:** `PRAGMA foreign_keys=ON`,
   `journal_mode=WAL` for file databases, `synchronous=NORMAL`, and the busy
   timeout. A closed connection reports `Open("connection is closed")` rather

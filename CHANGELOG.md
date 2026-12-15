@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — nested SQLite transactions
+
+`Conn::transaction` now uses a savepoint inside an existing transaction.
+An inner block can fail without losing earlier work, and only the outer
+transaction commits the changes.
+
 ### Fixed — declared write columns
 
 `Insert` and `Update` now reject qualified or repeated assignment targets.

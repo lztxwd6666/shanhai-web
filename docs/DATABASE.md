@@ -96,8 +96,12 @@ server cannot hold the process forever.
 
 ## Transactions
 
-- SQLite: `Conn::transaction` runs `BEGIN IMMEDIATE`, commits on return, and
-  rolls back on any raised error.
+- SQLite: `Conn::transaction` runs `BEGIN IMMEDIATE` at the outer level. In
+  an existing transaction (even a manual `BEGIN`), it uses a savepoint.
+  Catch a nested error outside that call to continue the outer transaction.
+  A released savepoint is not a commit. Do not issue transaction-control SQL
+  inside callbacks; SQLite conflicts with `OR ROLLBACK` abort the entire
+  transaction, not just the nested block.
 - PostgreSQL: `Conn::transaction` is async, tracks the `I`/`T`/`E` state, uses
   savepoints for nested calls, and rolls back out of a failed transaction.
 - MySQL: no helper in this package; issue `START TRANSACTION`/`COMMIT`/
