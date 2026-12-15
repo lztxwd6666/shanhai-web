@@ -13,6 +13,7 @@ pub(all) struct FilesConfig {
   /// Whether to list directory contents when no index file exists.
   listing : Bool
   /// Whether to honour `Range` on GET requests.
+  /// When false, full file responses advertise `Accept-Ranges: none`.
   ranges : Bool
   /// Whether to emit `ETag`.
   etags : Bool
@@ -279,13 +280,15 @@ async fn serve_file(
       }
     }
   }
+  let range_unit = if config.ranges { "bytes" } else { "none" }
+  let full = response.header("Accept-Ranges", range_unit)
   if size > config.stream_threshold {
-    return stream_whole(response, path, size)
+    return stream_file(full, path, 0L, size)
   }
   let bytes = @fs.read_binary(path) catch {
     _ => return @web.Response::text("read error").status(500)
   }
-  with_body(response.header("Accept-Ranges", "bytes"), bytes)
+  with_body(full, bytes)
 }
 
 ///|
@@ -296,16 +299,6 @@ fn total_length(ranges : Array[ByteRange]) -> Int64 {
     total = total + (range.end - range.start)
   }
   total
-}
-
-///|
-/// The whole file, streamed in chunks.
-fn stream_whole(
-  response : @web.Response,
-  path : String,
-  size : Int64,
-) -> @web.Response {
-  stream_file(response, path, 0L, size).header("Accept-Ranges", "bytes")
 }
 
 ///|

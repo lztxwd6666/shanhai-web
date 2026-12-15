@@ -13,7 +13,10 @@ let app = app.get(
 ```
 
 - Ranges on GET (`206`, `416`), ETags, `Last-Modified`, and `304` conditionals.
-  HEAD ignores `Range` and reports metadata for the whole file.
+  HEAD ignores `Range` and reports metadata for the whole file. With
+  `FilesConfig.ranges` set to `false`, full responses advertise
+  `Accept-Ranges: none`, whether buffered or streamed
+  ([RFC 9110 §14.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.3)).
 - `If-Match` / `If-Unmodified-Since` evaluation in `conditional.mbt`.
 - Directory index files and optional listings.
 - MIME lookup by extension.
