@@ -29,8 +29,18 @@ The number of placeholders must match the number of parameters.
 
 ## Results
 
-`query` returns positional rows (`Array[Array[String?]]`) with `None` for SQL
-`NULL`. A caller that wants names selects them and reads by index.
+`query` returns the first result as positional rows
+(`Array[Array[String?]]`), or an empty array if the first result has no row
+set. SQL `NULL` is `None`; select fields in a known order and read by
+index. `execute` returns the affected-row count from the first result
+(zero if it returns a row set).
+
+For a stored routine that returns several results, both methods consume
+the remaining results before returning. Neither method exposes later row
+sets. A server error in a later result still raises `MysqlError::Query`.
+An ordinary SQL error does not by itself close the connection. A failed
+result read or a connector error such as a lost or out-of-sync
+connection does close it.
 
 `mysql_fetch_lengths` reports 0 for both NULL and an empty string, so the
 adapter checks the row cell's pointer: NULL is `None`, `''` is `Some("")`.

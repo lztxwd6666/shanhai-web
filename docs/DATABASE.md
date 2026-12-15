@@ -390,6 +390,8 @@ statement timeouts still apply.
   `mysql_real_escape_string`. A failed escape or invalid length raises
   `MysqlError::Encode` before the driver sends a query.
 - NULL is distinguished from the empty string.
+- A routine's first result determines the return value. Later results
+  are consumed to keep the connection usable; their errors are reported.
 - Connect/read/write timeouts are set at connect.
 - The adapter decodes result bytes as UTF-8 or raises `MysqlError::Decode`.
   `NO_BACKSLASH_ESCAPES` is unsupported.

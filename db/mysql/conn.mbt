@@ -134,10 +134,8 @@ pub fn Conn::interpolate(
 }
 
 ///|
-/// Run a statement that returns rows, collecting them as name-free columns.
-///
-/// This adapter does not expose column names. Select fields in a known order
-/// and read them by index.
+/// Run a statement and return its first result as name-free columns.
+/// Later results are consumed but not returned. Read fields by index.
 pub fn Conn::query(
   self : Conn,
   sql : String,
@@ -150,11 +148,22 @@ pub fn Conn::query(
   if result == query_error_sentinel {
     raise MysqlError::Query(last_error())
   }
-  // A non-SELECT result is negative (`-1 - affected`), a result handle positive.
-  if result < 0L {
-    return []
+  // A non-row result is negative (`-1 - affected`), a result handle positive.
+  let rows = if result < 0L {
+    []
+  } else {
+    errdefer self.drain_results_quietly()
+    self.read_rows(result)
   }
-  let res = result
+  self.drain_results()
+  rows
+}
+
+///|
+fn Conn::read_rows(
+  self : Conn,
+  res : Int64,
+) -> Array[Array[String?]] raise MysqlError {
   defer sh_mysql_result_free(res)
   let columns = sh_mysql_result_columns(res)
   let rows = []
@@ -188,7 +197,8 @@ pub fn Conn::query(
 }
 
 ///|
-/// Run a statement and return rows affected.
+/// Run a statement and return the first result's affected-row count, or
+/// zero for a row set. Discard all result sets before returning.
 pub fn Conn::execute(
   self : Conn,
   sql : String,
@@ -201,13 +211,44 @@ pub fn Conn::execute(
   if result == query_error_sentinel {
     raise MysqlError::Query(last_error())
   }
-  if result < 0L {
-    // `-1 - affected`.
-    return -1L - result
+  if result > 0L {
+    sh_mysql_result_free(result)
   }
-  // A SELECT run through `execute` still has to be drained.
-  sh_mysql_result_free(result)
-  0L
+  self.drain_results()
+  if result < 0L {
+    -1L - result
+  } else {
+    0L
+  }
+}
+
+///|
+fn Conn::drain_results(self : Conn) -> Unit raise MysqlError {
+  let status = sh_mysql_drain_results(self.handle)
+  if status != 0 {
+    let message = last_error()
+    if must_close_after_drain(status) {
+      self.close()
+    }
+    raise MysqlError::Query(message)
+  }
+}
+
+///|
+/// An incomplete read, or a connector error that makes reuse unsafe.
+/// Use specific errmsg.h codes shared by Oracle and MariaDB rather than
+/// treating every SQL error as fatal. 5027 is MariaDB's metadata limit.
+fn must_close_after_drain(code : Int32) -> Bool {
+  code < 0 ||
+  code is (2000 | 2006 | 2008 | 2013 | 2014 | 2020 | 2026 | 2027 | 2055 | 5027)
+}
+
+///|
+/// After a row decoding error, tidy the stream without masking that error.
+fn Conn::drain_results_quietly(self : Conn) -> Unit {
+  self.drain_results() catch {
+    _ => ()
+  }
 }
 
 ///|
@@ -257,6 +298,9 @@ extern "C" fn sh_mysql_query(
   len : Int32,
   insert_id : @ref.Ref[Int64],
 ) -> Int64 = "sh_mysql_query"
+
+///|
+extern "C" fn sh_mysql_drain_results(conn : Int64) -> Int32 = "sh_mysql_drain_results"
 
 ///|
 extern "C" fn sh_mysql_result_columns(res : Int64) -> Int32 = "sh_mysql_result_columns"

@@ -39,6 +39,8 @@ static const char *(*p_mysql_error)(MYSQL *);
 static int (*p_mysql_set_character_set)(MYSQL *, const char *);
 static int (*p_mysql_real_query)(MYSQL *, const char *, unsigned long);
 static MYSQL_RES *(*p_mysql_store_result)(MYSQL *);
+static MYSQL_RES *(*p_mysql_use_result)(MYSQL *);
+static int (*p_mysql_next_result)(MYSQL *);
 static unsigned int (*p_mysql_num_fields)(MYSQL_RES *);
 static MYSQL_ROW (*p_mysql_fetch_row)(MYSQL_RES *);
 static unsigned long *(*p_mysql_fetch_lengths)(MYSQL_RES *);
@@ -93,6 +95,8 @@ int sh_mysql_load(void) {
   LOAD(mysql_set_character_set, "mysql_set_character_set");
   LOAD(mysql_real_query, "mysql_real_query");
   LOAD(mysql_store_result, "mysql_store_result");
+  LOAD(mysql_use_result, "mysql_use_result");
+  LOAD(mysql_next_result, "mysql_next_result");
   LOAD(mysql_num_fields, "mysql_num_fields");
   LOAD(mysql_fetch_row, "mysql_fetch_row");
   LOAD(mysql_fetch_lengths, "mysql_fetch_lengths");
@@ -254,6 +258,33 @@ int64_t sh_mysql_query(int64_t conn, uint8_t *sql, int32_t off, int32_t len,
   *insert_id_out = (int64_t)p_mysql_insert_id((MYSQL *)(intptr_t)conn);
   /* -1 - affected: a non-SELECT result is always negative, a pointer positive. */
   return -1 - (int64_t)p_mysql_affected_rows((MYSQL *)(intptr_t)conn);
+}
+
+/* The first result has already been released. Consume any later row sets
+ * without buffering them. Return 0 at end of results, a positive connector
+ * error code for a failed advance, or -1 for an incomplete read. */
+int sh_mysql_drain_results(int64_t conn) {
+  MYSQL *db = (MYSQL *)(intptr_t)conn;
+  int status;
+  while ((status = p_mysql_next_result(db)) == 0) {
+    MYSQL_RES *res = p_mysql_use_result(db);
+    if (res) {
+      while (p_mysql_fetch_row(res)) { /* discard one row */ }
+      unsigned int error = p_mysql_errno(db);
+      if (error) set_error(p_mysql_error(db));
+      p_mysql_free_result(res);
+      if (error) return -1;
+    } else if (p_mysql_field_count(db) != 0) {
+      set_error(p_mysql_error(db));
+      return -1;
+    }
+  }
+  unsigned int error = p_mysql_errno(db);
+  /* MariaDB can also return -1 with a diagnostic when reading metadata fails. */
+  if (status == -1 && error == 0) return 0;
+  const char *message = p_mysql_error(db);
+  set_error(message && message[0] ? message : "cannot read next MySQL result");
+  return error > 0 && error <= INT32_MAX ? (int)error : -1;
 }
 
 int sh_mysql_result_columns(int64_t res) {

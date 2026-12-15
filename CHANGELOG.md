@@ -234,6 +234,12 @@ replays an already committed step or adds the checksum column twice.
 ordered columns through one parameterized INSERT. A failed or skipped row
 rolls back the batch. Oversized batches are rejected before rendering.
 
+### Fixed — MySQL/MariaDB routine result cleanup
+
+The driver consumes all results from a routine so the connection can run
+another query. The first result still determines the returned rows or
+affected count. Errors in later results are no longer ignored.
+
 ### Fixed — reused IN predicate arrays
 
 SELECT, UPDATE and DELETE builders retain their captured `In` values
