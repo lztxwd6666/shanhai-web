@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — aggregate filters
+
+`Select::having` compares named grouped aggregates to bound values. Pages
+and unpaged counts apply the same comparisons on SQLite and PostgreSQL.
+
 ### Added — UPDATE and DELETE results
 
 The query builders now support `returning` and `returning_columns` for

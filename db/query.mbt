@@ -210,6 +210,7 @@ pub struct Select {
   priv distinct_rows : Bool
   priv grouping : Grouping?
   priv joins : Array[Join]
+  priv having_terms : Array[(String, Comparison, Value)]
 }
 
 ///|
@@ -224,6 +225,7 @@ pub fn Select::new(table : String) -> Select {
     distinct_rows: false,
     grouping: None,
     joins: [],
+    having_terms: [],
   }
 }
 
@@ -391,6 +393,7 @@ fn Select::render_rows(self : Select, r : Render) -> Unit raise DbError {
     r.write(" GROUP BY ")
     r.write(group.keys.join(", "))
   }
+  self.render_having(r)
 }
 
 ///|
@@ -458,7 +461,7 @@ pub fn Select::to_sql(
 
 ///|
 /// Count matching joined rows without ordering or pagination. A grouped select
-/// counts result groups, a distinct select counts unique projected rows
+/// counts groups after HAVING, a distinct select counts unique projected rows
 /// including NULL, and ordinary counts ignore the projection.
 pub fn Select::to_count_sql(
   self : Select,
@@ -466,7 +469,10 @@ pub fn Select::to_count_sql(
 ) -> Sql raise DbError {
   let r = Render::new(style)
   r.write("SELECT COUNT(*) AS n FROM ")
-  if self.distinct_rows || self.grouping is Some(_) {
+  // Keep HAVING on the validated path even if group_by was omitted.
+  if self.distinct_rows ||
+    self.grouping is Some(_) ||
+    !self.having_terms.is_empty() {
     // Count the unpaged result, not the source records. COUNT(DISTINCT col)
     // would omit NULL and cannot count arbitrary tuples.
     r.write("(")

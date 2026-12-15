@@ -175,6 +175,7 @@ let grouped = Select::new("sales")
     ("rows_n", CountAll),
     ("gross", Sum("amount")),
   ])
+  .having("rows_n", AtLeast, Integer(2L))
   .order_by("rows_n", Desc)
   .limit(10)
 
@@ -192,6 +193,16 @@ Use `columns` to select a subset of keys by exact spelling; never project an
 ungrouped field. Order by a key or aggregate alias. Aliases are bare names
 and may not collide with key labels or other aliases, ignoring ASCII case.
 Grouped queries reject `distinct()`. Aggregate types follow the database.
+
+`having` takes an exact aggregate alias and one of `Equal`, `NotEqual`,
+`GreaterThan`, `AtLeast`, `LessThan` or `AtMost`. The example compares
+`COUNT(*) >= ?` rather than a column called `rows_n`. Repeated comparisons
+use AND. WHERE values are bound before HAVING values, regardless of call
+order. Both the page and the total exclude groups below the threshold.
+
+Use an integer for counts and a number for sums and averages. Match the
+database's result type; for example, compare an integer sum to an integer
+on PostgreSQL. NULL and nonfinite thresholds are rejected.
 
 ### Grouped filters
 

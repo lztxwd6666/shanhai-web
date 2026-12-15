@@ -60,6 +60,12 @@ ungrouped values on queries PostgreSQL would reject. `to_count_sql` counts
 the groups after filtering but before ordering or pagination. Grouping
 and `distinct()` are mutually exclusive.
 
+For a grouped query declaring `("rows_n", CountAll)`, use
+`.having("rows_n", AtLeast, Integer(2L))` to keep groups with two or more
+rows. Name a declared aggregate exactly. The builder compares the aggregate
+itself, binds thresholds after WHERE values and joins comparisons with AND.
+The unpaged total counts only groups that pass HAVING.
+
 **The typed tables guard their writes.** `Table` and `PgTable` only accept
 assignments whose spelling exactly matches a name declared in `columns` at
 construction, including an explicitly assigned key. Add any previously
