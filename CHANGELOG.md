@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — column equality joins
+
+`Select::inner_join` and `Select::left_join` match qualified columns without
+raw expressions. Pages and unpaged counts retain the same joins and filters.
+
 ### Added — grouped aggregates
 
 `Select::group_by` projects named counts, sums, averages, minima and maxima

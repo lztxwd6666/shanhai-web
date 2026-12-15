@@ -209,6 +209,7 @@ pub struct Select {
   offset_n : Int32?
   priv distinct_rows : Bool
   priv grouping : Grouping?
+  priv joins : Array[Join]
 }
 
 ///|
@@ -222,6 +223,7 @@ pub fn Select::new(table : String) -> Select {
     offset_n: None,
     distinct_rows: false,
     grouping: None,
+    joins: [],
   }
 }
 
@@ -366,7 +368,6 @@ pub fn Select::offset(self : Select, n : Int32) -> Select {
 
 ///|
 fn Select::render_rows(self : Select, r : Render) -> Unit raise DbError {
-  check_identifier(self.table)
   r.write(if self.distinct_rows { "SELECT DISTINCT " } else { "SELECT " })
   if self.grouping is Some(group) {
     guard !self.distinct_rows else {
@@ -385,8 +386,7 @@ fn Select::render_rows(self : Select, r : Render) -> Unit raise DbError {
     }
   }
   r.write(" FROM ")
-  r.write(self.table)
-  r.conditions(self.conditions)
+  self.render_source(r)
   if self.grouping is Some(group) {
     r.write(" GROUP BY ")
     r.write(group.keys.join(", "))
@@ -457,7 +457,7 @@ pub fn Select::to_sql(
 }
 
 ///|
-/// Count matching rows without ordering or pagination. A grouped select
+/// Count matching joined rows without ordering or pagination. A grouped select
 /// counts result groups, a distinct select counts unique projected rows
 /// including NULL, and ordinary counts ignore the projection.
 pub fn Select::to_count_sql(
@@ -479,9 +479,7 @@ pub fn Select::to_count_sql(
       },
     )
   } else {
-    check_identifier(self.table)
-    r.write(self.table)
-    r.conditions(self.conditions)
+    self.render_source(r)
   }
   r.finish()
 }

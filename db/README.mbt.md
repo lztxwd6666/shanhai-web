@@ -143,6 +143,28 @@ identifiers, so a predicate cannot become SQL injection. Several predicates on
 one statement combine with `AND`. The original `Select::where_*` helpers
 use this same vocabulary.
 
+### Joining tables
+
+```moonbit nocheck
+///|
+let joined = Select::new("members")
+  .left_join("tickets", "members.id", "tickets.owner_id")
+  .columns(["members.id", "tickets.id"])
+  .where_eq("members.tenant", Integer(7L))
+```
+
+Use `inner_join` for matches only, or `left_join` to keep unmatched left rows
+with NULLs on the right. Each join compares one pair of `table.column`
+references for equality. The left table must already be in the query; the
+right must be the newly joined table. A schema prefix is allowed on the
+table declaration, not in the two references. Table names must be distinct
+across schemas, ignoring ASCII case. No aliases, self-joins or raw ON clauses.
+
+A filter on the joined table goes in WHERE, so it can remove unmatched rows.
+`to_count_sql` counts joined rows, not unique members; select just
+`members.id` and use `distinct()` to count distinct members. When both
+columns are named `id`, `row.get_all("id")` returns both values in order.
+
 ### Grouped aggregates
 
 ```moonbit nocheck

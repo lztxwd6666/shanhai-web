@@ -47,6 +47,12 @@ before pagination. Its `to_count_sql` counts the unpaged distinct result,
 including NULLs, with the same filters and bindings. Ordinary selects still
 count all matching records without rendering the projection.
 
+**Column joins.** `Select::inner_join` and `Select::left_join` match
+`existing.column = new.column` with validated table names, not raw ON
+expressions. A table can be schema-qualified, but its last segment must
+be unique in the query. Counts keep the same joins and filters, including
+one-to-many multiplicity unless the result is grouped or distinct.
+
 **Grouped aggregates.** `Select::group_by` takes nonempty keys and named
 aggregates (`CountAll`, `Count`, `Sum`, `Avg`, `Min`, `Max`). Project only
 grouping keys alongside the aggregates. This avoids SQLite's arbitrary
