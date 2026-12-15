@@ -137,11 +137,22 @@ pub impl @web.BodySink for Capture with fn end(self) {
 }
 
 ///|
+/// Application code can handle the cancellation signal to finish cleanup.
+/// Re-enter cancellation rather than treating its return as a ready response.
+/// On the successful path there is no extra scheduler yield.
+async fn propagate_cancellation() -> Unit noraise {
+  if @async.is_being_cancelled() {
+    @async.pause()
+  }
+}
+
+///|
 /// Run one ordinary application request without binding a socket. The timeout
-/// covers async dispatch and producer work, and the cap bounds captured
-/// response bytes. A failed capture write still fails the test when the
-/// producer handles the sink error. Protocol upgrades, upload streaming,
-/// and wire behavior belong in a server integration test.
+/// covers async dispatch and producer work, even if application code cleans
+/// up and returns after cancellation. The cap bounds captured response bytes;
+/// a failed capture write still fails the test if the producer handles it.
+/// Protocol upgrades, upload streaming, and wire behavior belong in a server
+/// integration test.
 pub async fn TestRequest::send(
   self : TestRequest,
   app : @web.App,
@@ -160,6 +171,7 @@ pub async fn TestRequest::send(
       body=self.body,
     )
     let res = app.handle(@web.Request::new(inner, []))
+    propagate_cancellation()
     if res.take_upgrade() is Some(_) {
       raise TestError::UnsupportedUpgrade
     }
@@ -182,6 +194,7 @@ pub async fn TestRequest::send(
         failure: None,
       }
       produce(sink)
+      propagate_cancellation()
       if sink.failure is Some(error) {
         raise error
       }
