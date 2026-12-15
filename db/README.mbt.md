@@ -298,6 +298,31 @@ let sql = Insert::new("audit")
 `default_values` cannot be combined with `set` or `row`; mixing them is a
 `DbError::Invalid`.
 
+### Returning updated or deleted rows
+
+On regular SQLite tables (3.35+) or PostgreSQL, `Update` and `Delete` can
+return one bare column with `returning` or several with `returning_columns`.
+Each call replaces the previous list; an empty list clears it.
+
+```moonbit nocheck
+///|
+let sql = Update::new("users")
+  .set("name", Text("Ada"))
+  .where_eq("id", Integer(7L))
+  .returning_columns(["id", "name"])
+  .to_sql()
+
+///|
+let stmt = conn.prepare(sql.text)
+defer stmt.finalize()
+let rows = stmt.all(sql.params)
+```
+
+Use `all`, not `execute`, to collect the rows. UPDATE returns the updated
+values and DELETE returns the removed values. No match means no rows;
+do not rely on result order. SQLite does not include changes made by AFTER
+triggers. These low-level builders still affect every row without a filter.
+
 ### Guarded writes
 
 `Table::new` uses `columns` as both the read projection and the list of

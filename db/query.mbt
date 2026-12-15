@@ -573,11 +573,12 @@ pub struct Update {
   table : String
   sets : Array[(String, Value)]
   conditions : Array[Condition]
+  priv returned : Array[String]
 }
 
 ///|
 pub fn Update::new(table : String) -> Update {
-  { table, sets: [], conditions: [], }
+  { table, sets: [], conditions: [], returned: [], }
 }
 
 ///|
@@ -627,6 +628,7 @@ pub fn Update::to_sql(
     r.param(self.sets[i].1)
   }
   r.conditions(self.conditions)
+  r.returning(self.returned)
   r.finish()
 }
 
@@ -635,11 +637,12 @@ pub fn Update::to_sql(
 pub struct Delete {
   table : String
   conditions : Array[Condition]
+  priv returned : Array[String]
 }
 
 ///|
 pub fn Delete::new(table : String) -> Delete {
-  { table, conditions: [], }
+  { table, conditions: [], returned: [], }
 }
 
 ///|
@@ -670,6 +673,7 @@ pub fn Delete::to_sql(
   r.write("DELETE FROM ")
   r.write(self.table)
   r.conditions(self.conditions)
+  r.returning(self.returned)
   r.finish()
 }
 

@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — UPDATE and DELETE results
+
+The query builders now support `returning` and `returning_columns` for
+updated and deleted rows on SQLite 3.35+ and PostgreSQL.
+
 ### Added — column equality joins
 
 `Select::inner_join` and `Select::left_join` match qualified columns without

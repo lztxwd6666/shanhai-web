@@ -37,7 +37,7 @@ fn Insert::render_insert(
   if conflict is Some((key, action)) {
     r.on_conflict(key, action)
   }
-  self.render_returning(r)
+  r.returning(self.returning, allow_qualified=true)
   r.finish()
 }
 
@@ -72,19 +72,5 @@ fn Insert::render_insert_values(
       r.param(row[i])
     }
     r.write(")")
-  }
-}
-
-///|
-fn Insert::render_returning(self : Insert, r : Render) -> Unit raise DbError {
-  if self.returning.length() > 0 {
-    r.write(" RETURNING ")
-    for i in 0..<self.returning.length() {
-      if i > 0 {
-        r.write(", ")
-      }
-      check_identifier(self.returning[i])
-      r.write(self.returning[i])
-    }
   }
 }

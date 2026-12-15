@@ -42,6 +42,12 @@ Cancellation, broken transport, or entering the unsupported COPY protocol
 instead closes the connection. No query is retried automatically: a write may
 already have reached the server.
 
+`@db.Update` and `@db.Delete` support `returning("id")` or
+`returning_columns(["id", "name"])` with bare names. Render with
+`to_sql(style=@db.Dollar)`, then use
+`conn.query_rows(sql.text, params_of(sql.params))` to collect the updated
+or deleted rows. No match yields an empty array. Result order is unspecified.
+
 ## Transactions
 
 ```moonbit nocheck

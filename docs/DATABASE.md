@@ -102,6 +102,12 @@ that is how a uuid key comes back: the result value is decoded as exact text,
 and `PgTable::insert`, which decodes the key as an integer, is not the right
 call for such a table.
 
+**Returning other writes.** On PostgreSQL and regular SQLite 3.35+ tables,
+`Update` and `Delete` support `returning` and `returning_columns` with bare
+names. Read the updated or deleted rows using `Statement::all` (SQLite) or
+`Conn::query_rows` (PostgreSQL). No match returns an empty result. The
+low-level builders do not acquire a write guard by adding RETURNING.
+
 **One portable value model.** `db.Value` is `Null`, `Integer(Int64)`,
 `Real(Double)`, `Text`, or `Blob`. SQLite and PostgreSQL map their common types
 onto it; MySQL returns text and leaves the final conversion to the typed
