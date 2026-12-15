@@ -33,9 +33,12 @@ pub(all) enum Piece {
 }
 
 ///|
-/// Build a template from alternating text and values.
+/// Build a template from a snapshot of its pieces in order.
+///
+/// The caller can reuse or clear the input array without changing this
+/// template.
 pub fn Template::new(pieces : Array[Piece]) -> Template {
-  { pieces, }
+  { pieces: pieces.copy(), }
 }
 
 ///|

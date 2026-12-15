@@ -14,6 +14,9 @@ fn greeting(user_name : String) -> Template {
 }
 ```
 
+`Template::new` copies the piece list, so reusing the input array for another
+page does not change an earlier template.
+
 `Value` is escaped; `Trusted` is rendered as-is and must be named explicitly, so
 the unsafe path is visible in the source.
 
