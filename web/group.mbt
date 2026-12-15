@@ -305,7 +305,7 @@ pub fn RouteGroup::patch(
 
 ///|
 /// Nest a group under this one: the prefixes join and the layers stack, outer
-/// first.
+/// first. An empty or slash-only prefix adds no path segments.
 pub fn RouteGroup::group(
   self : RouteGroup,
   prefix : String,
@@ -326,13 +326,15 @@ pub fn RouteGroup::group(
   for g in guards {
     all_guards.push(g)
   }
+  let child = normalize_group_prefix(prefix)
   {
     app: self.app,
-    // Normalize the nested prefix the same way `App::group` does. Without
-    // this, `outer.group("/v1/")` joined into a pattern with a doubled slash,
-    // which `Pattern::compile` rejected: the route was recorded as invalid and
-    // every route under the nested group became a 404.
-    prefix: join_group_path(self.prefix, normalize_group_prefix(prefix)),
+    // An empty child retains the parent prefix rather than adding a slash.
+    prefix: if child.is_empty() {
+      self.prefix
+    } else {
+      join_group_path(self.prefix, child)
+    },
     layers: all_layers,
     guards: all_guards,
   }

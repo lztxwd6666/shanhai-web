@@ -74,8 +74,9 @@ let app = admin.done()
 ```
 
 Groups nest: `outer.group("/v2")` joins the prefixes (`/api/v2`) and stacks the
-layers, outer first. A group's layers run inside the app-wide layers and
-outside the handler.
+layers, outer first. Use `outer.group("")` or `outer.group("/")` to attach layers
+or guards without adding a path segment. A group's layers run inside the
+app-wide layers and outside the handler.
 
 **Limit:** a request under the prefix that matches no route is a 404 answered by
 the app-wide stack, without the group's layers. Per-prefix 404 middleware would
