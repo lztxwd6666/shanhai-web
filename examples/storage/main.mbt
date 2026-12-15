@@ -18,10 +18,6 @@ async fn main {
     Some(v) if v.length() > 0 => v
     _ => "uploads"
   }
-  // The local backend is enough for the example; swapping in `S3::new(...)`
-  // yields the identical `&Storage` and no handler changes.
-  let store = @objstore.Local::new(root=dir)
-  let app = routes(store)
   let config = @server.Config::from_env(
     base=@server.Config::new(host="127.0.0.1", port=8082),
   ) catch {
@@ -30,9 +26,24 @@ async fn main {
       return
     }
   }
+  let store = prepare_local_store(dir) catch {
+    err => {
+      eprintln("cannot create storage directory \{dir}: \{err.to_string()}")
+      @env.exit(1)
+    }
+  }
+  let app = routes(store)
   @server.run(app, config~) catch {
     err => eprintln("server error: \{err}")
   }
+}
+
+///|
+/// The local backend resolves its root during key lookup, so initialize it
+/// before accepting requests. Existing directories are left in place.
+async fn prepare_local_store(root : String) -> @objstore.Local {
+  @fs.mkdir(root, permission=0o700, recursive=true, allow_existing=true)
+  @objstore.Local::new(root~)
 }
 
 ///|

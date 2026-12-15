@@ -8,10 +8,14 @@ in MinIO, or in S3.
 moon run examples/storage --target native
 ```
 
-The default root is `./uploads`; set `SHANHAI_STORAGE_DIR` to put it elsewhere.
-The default port is 8082 (`SHANHAI_PORT` overrides it). The local backend needs
-no prerequisites; the S3 client in `storage/` speaks to MinIO or any
-S3-compatible endpoint, but this example wires the local backend.
+The example creates `./uploads` relative to its working directory on first
+run. Set `SHANHAI_STORAGE_DIR` to use another directory. Missing parents are
+created as needed, and an existing directory and its contents are reused.
+If the directory can't be created, for example because the path is a file,
+the program prints the path and exits before opening a listener.
+
+The default port is 8082 (`SHANHAI_PORT` overrides it). This example writes
+to local disk and needs no storage server.
 
 ## Routes
 
@@ -37,3 +41,6 @@ The last check matters: a key that tries to climb out of the root is rejected,
 not resolved. The stored file is plain `hello.txt` under the root.
 
 `scripts/load/storage_example.py` runs the same sequence automatically.
+
+Run the local directory setup and round-trip tests with
+`moon test examples/storage --target native`.
