@@ -303,12 +303,15 @@ sets connector-level connect, read and write timeouts.
 
 ## Migrations
 
-`@db.run` sorts by version, rejects duplicates before touching the
-database, and applies each step in its own transaction. `schema_migrations`
-records `version`, `name`, `checksum` (SHA-256 of the SQL), and `applied_at`.
-Editing an applied migration is a `Modified` error; a pre-checksum table is
-upgraded and backfilled. Forward-only: a production rollback is a deploy
-decision, not an automatic one.
+`@db.run` sorts by version, rejects duplicate supplied versions before
+touching the database, and applies each step in its own transaction.
+`schema_migrations` records `version`, `name`, `checksum` (SHA-256 of the
+SQL), and `applied_at`. Editing an applied migration is a `Modified` error;
+a pre-checksum table is upgraded and backfilled. When a checked version
+has multiple ledger records, the SQLite runner raises
+`MigrationError::Db` without executing that step or later ones.
+Forward-only: a production rollback is a deploy decision, not an
+automatic one.
 
 `@db/postgres.migrate` applies the same `Array[@db.Migration]` over a
 PostgreSQL `Conn`. The splitter skips empty and comment-only chunks and

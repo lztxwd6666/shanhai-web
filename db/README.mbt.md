@@ -559,7 +559,9 @@ An existing outer transaction retains control of the final commit.
 Do not start, commit or roll back transactions from inside a migration step.
 Each row records the SHA-256 of the SQL it ran, so editing an applied migration
 is a `Modified` error instead of silent drift; a pre-checksum table is upgraded
-and backfilled in place. (`db.order` sorts and validates the list without
+and backfilled in place. If a checked version has multiple records in a
+legacy ledger, the runner raises `MigrationError::Db` at that step instead
+of picking one record. (`db.order` validates the supplied list without
 touching the database.)
 
 `migration_status(conn, steps)` reads an existing ledger once, even on a

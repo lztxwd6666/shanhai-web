@@ -185,6 +185,11 @@ raw expressions. Pages and unpaged counts retain the same joins and filters.
 `Select::group_by` projects named counts, sums, averages, minima and maxima
 over validated grouping keys. `to_count_sql` counts the unpaged result groups.
 
+### Fixed — duplicate SQLite migration ledger versions
+
+The runner stops on an ambiguous version in a legacy ledger instead of
+treating whichever record it sees first as authoritative.
+
 ### Fixed — concurrent PostgreSQL migrations
 
 Migration runners now lock ledger setup and recheck each version under a

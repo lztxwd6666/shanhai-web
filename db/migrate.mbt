@@ -197,20 +197,25 @@ fn has_checksum_column(conn : Conn) -> Bool raise DbError {
 }
 
 ///|
-/// Query one primary key instead of scanning a startup snapshot.
+/// Query one version under the writer lock. Read a second record so a
+/// legacy ledger without a unique constraint cannot hide conflicting rows.
 fn recorded_checksum(conn : Conn, version : Int64) -> String? raise DbError {
   let stmt = conn.prepare(
-    "SELECT checksum FROM schema_migrations WHERE version = ?",
+    "SELECT checksum FROM schema_migrations WHERE version = ? LIMIT 2",
   )
   defer stmt.finalize()
-  match stmt.first([Integer(version)]) {
-    None => None
-    Some(row) =>
+  match stmt.all([Integer(version)]) {
+    [] => None
+    [row] =>
       match row.at(0) {
         Some(Text(checksum)) => Some(checksum)
         Some(Null) => Some("")
         _ => raise DbError::Decode("migration checksum is not text")
       }
+    _ =>
+      raise DbError::Decode(
+        "duplicate migration ledger version: " + version.to_string(),
+      )
   }
 }
 
