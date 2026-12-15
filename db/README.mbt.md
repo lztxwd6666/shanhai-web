@@ -175,7 +175,24 @@ its original table name in the right reference, later joins and other column
 references. Choose a bare nonreserved ASCII identifier of at most 63 bytes.
 Aliased queries require all visible table names to be unique after ASCII
 case folding and comparison of the first 63 bytes. Result column labels
-are unchanged; the example returns up to three values under `id`.
+are unchanged with `columns`; the example returns up to three values
+under `id`.
+
+Use `columns_as` to name each result separately on SQLite and PostgreSQL:
+
+```moonbit nocheck
+///|
+let staff_and_boss = Select::new("staff")
+  .left_join_as("staff", "boss", "staff.boss_id", "boss.id")
+  .columns_as([("staff.id", "staff_id"), ("boss.id", "boss_id")])
+```
+
+Supply every projected column as a `(source, label)` pair. Qualified
+source names are allowed, but labels must be bare ASCII identifiers,
+unique ignoring ASCII case. Labels are quoted and retain their spelling
+for `Row::get`. Dollar rendering limits them to 63 bytes. Call `columns`
+to restore the ordinary projection. `group_by` does not support
+`columns_as`. Order by projected source names for portable DISTINCT queries.
 
 A filter on the joined table goes in WHERE, so it can remove unmatched rows.
 `to_count_sql` counts joined rows, not unique members; select just

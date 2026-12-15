@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — explicit SELECT output labels
+
+`Select::columns_as` names projected columns on SQLite and PostgreSQL,
+so self-joins can return distinct labels for same-named columns. DISTINCT
+counts keep the unpaged aliased projection.
+
 ### Added — strict SQLite batch inserts
 
 `Table::insert_many_strict` uses `INSERT OR ABORT` so schema conflict

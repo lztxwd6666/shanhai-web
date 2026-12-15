@@ -58,6 +58,16 @@ must be unique ignoring ASCII case; aliased queries also reject collisions
 in the first 63 bytes. Counts keep the same joins and filters, including
 one-to-many multiplicity unless the result is grouped or distinct.
 
+**Output labels.** On SQLite and PostgreSQL, `Select::columns_as`
+replaces the whole projection with a nonempty list of `(source, label)`
+pairs. Use it to distinguish `staff.id` from `boss.id`. Sources may be
+qualified; labels are bare ASCII names unique ignoring ASCII case and,
+on PostgreSQL, at most 63 bytes. Quoted output labels preserve spelling
+for row lookups. `columns` replaces an aliased projection; `group_by`
+cannot be combined with it. Plain counts validate but omit the projection.
+Distinct counts include it in the unpaged subquery. Order by projected
+source names for portable DISTINCT queries.
+
 **Grouped aggregates.** `Select::group_by` takes nonempty keys and named
 aggregates (`CountAll`, `Count`, `Sum`, `Avg`, `Min`, `Max`). Project only
 grouping keys alongside the aggregates. This avoids SQLite's arbitrary

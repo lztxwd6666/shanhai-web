@@ -208,6 +208,7 @@ pub struct Select {
   limit_n : Int32?
   offset_n : Int32?
   priv distinct_rows : Bool
+  priv aliased_columns : Array[(String, String)]?
   priv grouping : Grouping?
   priv joins : Array[Join]
   priv having_terms : Array[(String, Comparison, Value)]
@@ -223,6 +224,7 @@ pub fn Select::new(table : String) -> Select {
     limit_n: None,
     offset_n: None,
     distinct_rows: false,
+    aliased_columns: None,
     grouping: None,
     joins: [],
     having_terms: [],
@@ -231,8 +233,9 @@ pub fn Select::new(table : String) -> Select {
 
 ///|
 /// Select these columns. The default is all grouping keys or, without a group, `*`.
+/// Calling columns also clears an earlier columns_as projection.
 pub fn Select::columns(self : Select, columns : Array[String]) -> Select {
-  { ..self, columns, }
+  { ..self, columns, aliased_columns: None, }
 }
 
 ///|
@@ -371,7 +374,13 @@ pub fn Select::offset(self : Select, n : Int32) -> Select {
 ///|
 fn Select::render_rows(self : Select, r : Render) -> Unit raise DbError {
   r.write(if self.distinct_rows { "SELECT DISTINCT " } else { "SELECT " })
-  if self.grouping is Some(group) {
+  if self.aliased_columns is Some(fields) {
+    guard self.grouping is None else {
+      raise DbError::Invalid("columns_as cannot be combined with group_by")
+    }
+    check_projection_aliases(fields, r.style)
+    r.project_aliases(fields)
+  } else if self.grouping is Some(group) {
     guard !self.distinct_rows else {
       raise DbError::Invalid("group_by cannot be combined with distinct")
     }
@@ -485,6 +494,10 @@ pub fn Select::to_count_sql(
       },
     )
   } else {
+    // Ordinary counts omit the projection but still reject malformed aliases.
+    if self.aliased_columns is Some(fields) {
+      check_projection_aliases(fields, style)
+    }
     self.render_source(r)
   }
   r.finish()
