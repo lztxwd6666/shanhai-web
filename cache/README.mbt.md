@@ -32,6 +32,9 @@ unreachable without a `FLUSHDB`, which matters when the Redis is shared.
   Two calls for the same missing key can both run the loader, even when
   they share one in-process `Lru`. If duplicate work matters, coordinate
   those calls separately.
+- Use `get_or_load_optional` for a lookup that may return `None`. It stores
+  only `Some(bytes)`, including empty bytes; a later miss can retry an absent
+  lookup. Cache and loader errors propagate as with `get_or_load`.
 - `Lru` is bounded by entry count and evicts least-recently-used. Like Redis,
   it takes TTLs in seconds. The local cache measures wall time to millisecond
   precision, so writing just before the next whole second does not shorten the

@@ -34,3 +34,27 @@ pub async fn[C : Cache] get_or_load(
     }
   }
 }
+
+///|
+/// Read through the cache when the loader may not have a value.
+/// Cache present values, including empty bytes. An absent result is not
+/// cached, so a later miss runs the loader again. Errors propagate just as
+/// with get_or_load, and simultaneous misses are not coalesced.
+pub async fn[C : Cache] get_or_load_optional(
+  cache : C,
+  key : String,
+  ttl_s~ : Int64,
+  load : async () -> Bytes?,
+) -> Bytes? {
+  match cache.get(key) {
+    Some(hit) => Some(hit)
+    None =>
+      match load() {
+        None => None
+        Some(value) => {
+          cache.set(key, value, ttl_s~)
+          Some(value)
+        }
+      }
+  }
+}

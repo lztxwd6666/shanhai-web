@@ -8,6 +8,8 @@ import {
 // Values
 pub async fn[C : Cache] get_or_load(C, String, ttl_s~ : Int64, async () -> Bytes) -> Bytes
 
+pub async fn[C : Cache] get_or_load_optional(C, String, ttl_s~ : Int64, async () -> Bytes?) -> Bytes?
+
 // Errors
 
 // Types and methods
