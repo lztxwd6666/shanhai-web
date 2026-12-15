@@ -5,15 +5,57 @@ codecs. No third-party library, no C binding: HPACK, framing, and flow control
 are plain MoonBit, which keeps them testable against RFC vectors and portable to
 every target the rest of `http` supports.
 
-```moonbit nocheck
-let conn = Http2Conn::new()
-// Bytes from the socket are appended, events are pulled out one at a time.
-conn.feed(raw_bytes)
-match conn.next() {
-  Some(Event::Headers(req)) => println(req.verb + " " + req.target)
-  Some(Event::Data(..)) => ()
-  Some(Event::Goaway(..)) => ()
-  None => () // need more bytes
+This in-process example reads the first request head from a sequence of
+incoming bytes. Keep the same connection state between reads. For this
+head-only inspection, it skips other events and returns `None` when no
+request head is ready. A full driver must handle data and control events.
+
+```mbt check
+///|
+fn read_request_line(
+  conn : @http2.Http2Conn,
+  raw_bytes : BytesView,
+) -> String? raise @http2.Http2Error {
+  conn.feed(raw_bytes)
+  for ;; {
+    match conn.next() {
+      Some(@http2.Event::Headers(req)) =>
+        return Some(req.verb + " " + req.target)
+      Some(_) => continue
+      None => return None
+    }
+  }
+}
+
+///|
+test "read a request line after the rest of its bytes arrive" {
+  let out = @buffer.Buffer()
+  out.write_bytesview(@http2.client_preface())
+  @http2.encode_frame(
+    out,
+    @http2.FrameType::Settings,
+    0,
+    0,
+    @http2.encode_settings([]),
+  )
+  let fields = @http2.encode_fields([
+    { name: ":method", value: "GET", },
+    { name: ":scheme", value: "http", },
+    { name: ":authority", value: "localhost", },
+    { name: ":path", value: "/greet?name=ada", },
+  ])
+  @http2.encode_frame(
+    out,
+    @http2.FrameType::Headers,
+    @http2.flag_end_headers() | @http2.flag_end_stream(),
+    1,
+    fields,
+  )
+  let wire = out.to_bytes()
+  let conn = @http2.Http2Conn::new()
+  let split = wire.length() - 1
+  assert_eq(read_request_line(conn, wire[:split]), None)
+  assert_eq(read_request_line(conn, wire[split:]), Some("GET /greet?name=ada"))
 }
 ```
 
