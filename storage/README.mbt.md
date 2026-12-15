@@ -58,15 +58,38 @@ Two compatibility details that decide whether it works at all:
 
 ## Multipart upload
 
-For an object larger than a single `PUT` should carry:
+To finish a two-part upload, start it with `S3::create_multipart`, upload
+both numbered parts, then complete it. `MultipartUpload` is a type in the
+`shanhai/shanhai/storage` package, not nested under `S3`.
 
-```moonbit nocheck
-let upload = S3::create_multipart(s3, key, now~)
-S3::MultipartUpload::upload_part(s3, upload, 1, part1, now~)
-S3::MultipartUpload::upload_part(s3, upload, 2, part2, now~)
-S3::MultipartUpload::complete(s3, upload, now~)
-// Or abandon it: no object is created.
-S3::MultipartUpload::abort(s3, upload, now~)
+```mbt check
+///|
+pub async fn upload_two_parts(
+  s3 : @storage.S3,
+  key : String,
+  part1 : BytesView,
+  part2 : BytesView,
+  now : String,
+) -> Unit raise @storage.StorageError {
+  let upload = s3.create_multipart(key, now~)
+  @storage.MultipartUpload::upload_part(s3, upload, 1, part1, now~)
+  @storage.MultipartUpload::upload_part(s3, upload, 2, part2, now~)
+  @storage.MultipartUpload::complete(s3, upload, now~)
+}
+```
+
+To abandon an upload that is still in progress, abort it **instead of**
+completing it:
+
+```mbt check
+///|
+pub async fn abandon_upload(
+  s3 : @storage.S3,
+  upload : @storage.MultipartUpload,
+  now : String,
+) -> Unit raise @storage.StorageError {
+  @storage.MultipartUpload::abort(s3, upload, now~)
+}
 ```
 
 Parts may be uploaded in any order and are concatenated by part number. S3
