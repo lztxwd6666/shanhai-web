@@ -249,9 +249,11 @@ returns the first match, `get_all` returns every match, `at` reads by index.
 A direct query selecting `a.id, b.id` from a join yields both values.
 
 **SQLite statements own their lifecycle.** `execute`/`all`/`first` reset
-a statement
-after use and on the error path. A statement can be run repeatedly without a
-manual reset, and a reset failure never masks the original error.
+the statement after use and on the error path. A reset failure never masks
+the original error. Call `finalize` when done; a finalized statement
+rejects `bind` and `reset` with `DbError::Bind` and `step` with
+`DbError::Step`. The error describes the finalized statement rather than
+the last unrelated SQLite operation.
 
 **Connections are bounded.** Both pools count live connections and refuse
 new loans when exhausted or closed. SQLite rolls back unfinished work before

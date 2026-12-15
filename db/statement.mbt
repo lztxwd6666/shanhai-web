@@ -1,14 +1,22 @@
 ///|
-/// A prepared statement. Call `finalize` (or use `bind`/`query`/`execute`,
-/// which reset it) when done.
+/// A prepared statement. Resetting permits reuse; call finalize when done.
 pub struct Statement {
   mut handle : Int64
   mut done : Bool
 }
 
 ///|
+let finalized_statement = "statement is finalized"
+
+///|
+fn Statement::is_finalized(self : Statement) -> Bool {
+  self.done || self.handle == 0L
+}
+
+///|
+/// Release the native statement. Later calls to finalize do nothing.
 pub fn Statement::finalize(self : Statement) -> Unit {
-  if !self.done && self.handle != 0L {
+  if !self.is_finalized() {
     self.done = true
     sh_db_finalize(self.handle)
     self.handle = 0L
@@ -22,8 +30,10 @@ pub fn Statement::parameter_count(self : Statement) -> Int32 {
 }
 
 ///|
-/// Clear bound values so the statement can run again.
+/// Clear bound values so the statement can run again. Raises Bind once
+/// the statement is finalized.
 pub fn Statement::reset(self : Statement) -> Unit raise DbError {
+  guard !self.is_finalized() else { raise DbError::Bind(finalized_statement) }
   if sh_db_reset(self.handle) != 0 {
     raise DbError::Bind(last_error())
   }
@@ -42,11 +52,13 @@ fn reset_quietly(stmt : Statement) -> Unit {
 }
 
 ///|
-/// Bind values positionally (1-based in SQLite, so index starts at 1).
+/// Bind values positionally (1-based in SQLite). Raises Bind once the
+/// statement is finalized.
 pub fn Statement::bind(
   self : Statement,
   values : Array[Value],
 ) -> Unit raise DbError {
+  guard !self.is_finalized() else { raise DbError::Bind(finalized_statement) }
   let expected = self.parameter_count()
   if values.length() != expected {
     raise DbError::Bind(
@@ -82,8 +94,9 @@ pub(all) enum StepResult {
 }
 
 ///|
-/// Advance the statement.
+/// Advance the statement. Raises Step once the statement is finalized.
 pub fn Statement::step(self : Statement) -> StepResult raise DbError {
+  guard !self.is_finalized() else { raise DbError::Step(finalized_statement) }
   match sh_db_step(self.handle) {
     100 => StepResult::Row
     101 => StepResult::Done

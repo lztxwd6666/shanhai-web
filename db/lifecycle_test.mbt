@@ -70,3 +70,59 @@ test "SQLite releases roll back unfinished work without losing the memory databa
   assert_eq(pool.live_count(), 1)
   assert_eq(pool.idle_count(), 1)
 }
+
+///|
+test "finalized SQLite statements reject further binds, resets and steps" {
+  let conn = Conn::memory()
+  defer conn.close()
+  conn.exec(
+    "CREATE TABLE tickets (id INTEGER PRIMARY KEY); INSERT INTO tickets VALUES (7)",
+  )
+  let stmt = conn.prepare("SELECT id FROM tickets")
+  stmt.finalize()
+  stmt.finalize()
+  // An unrelated operation can set the native adapter's last error.
+  let duplicate = try {
+    conn.exec("INSERT INTO tickets VALUES (7)")
+    false
+  } catch {
+    DbError::Step(message) => message.contains("UNIQUE")
+    e => raise e
+  }
+  assert_true(duplicate)
+  let actual = []
+  for name in ["bind0", "bind1", "reset", "step", "execute", "all", "first"] {
+    let error = try {
+      match name {
+        "bind0" => stmt.bind([])
+        "bind1" => stmt.bind([Integer(7L)])
+        "reset" => stmt.reset()
+        "step" => ignore(stmt.step())
+        "execute" => stmt.execute([])
+        "all" => ignore(stmt.all([]))
+        "first" => ignore(stmt.first([]))
+        _ => abort("unexpected lifecycle method")
+      }
+      "no error"
+    } catch {
+      DbError::Bind(message) => "bind: " + message
+      DbError::Step(message) => "step: " + message
+      e => raise e
+    }
+    actual.push((name, error))
+  }
+  assert_eq(actual, [
+    ("bind0", "bind: statement is finalized"),
+    ("bind1", "bind: statement is finalized"),
+    ("reset", "bind: statement is finalized"),
+    ("step", "step: statement is finalized"),
+    ("execute", "bind: statement is finalized"),
+    ("all", "bind: statement is finalized"),
+    ("first", "bind: statement is finalized"),
+  ])
+  assert_eq(stmt.parameter_count(), 0)
+  assert_eq(stmt.row().length(), 0)
+  let check = conn.prepare("SELECT id FROM tickets")
+  defer check.finalize()
+  assert_eq(check.first([]).map(row => row.at(0)), Some(Some(Integer(7L))))
+}

@@ -29,10 +29,11 @@ through `exists_filter`. Use `exists_filter_sql` to render the query directly.
 without preparing it. `prepare` and `exec` retain their existing
 behavior.
 
-### Fixed — empty SQLite prepared statements
+### Fixed — SQLite prepared statement lifecycle errors
 
-`Conn::prepare` now reports when the input has no statement rather than
-returning an earlier unrelated SQLite error.
+`Conn::prepare` reports when the input has no statement. Binding,
+resetting, or stepping a finalized statement reports that it was finalized,
+without reusing a diagnostic from an unrelated SQLite operation.
 
 ### Fixed — PostgreSQL escape string literals
 

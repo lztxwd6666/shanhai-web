@@ -42,7 +42,9 @@ let row = select.first([Text("ada")])          // Row?
   (`at`) or name (`get`, `get_all`), so two joined `id` columns do not collapse.
   `row_map` is the name-keyed compatibility view.
 - **Statements reset themselves** after `execute`/`all`/`first` (and on the
-  error path), so one prepared statement can be run repeatedly.
+  error path), so one prepared statement can be run repeatedly. Call
+  `finalize` when done; binding, resetting or stepping a finalized statement
+  reports a typed lifecycle error.
 - **Transactions** via `Conn::transaction`. The outer call runs
   `BEGIN IMMEDIATE`. Nested calls use savepoints: catch an inner error outside
   the nested call to keep the outer work. A successful inner call does not
