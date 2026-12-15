@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — return the deleted row by key
+
+`Table::delete_get` and `PgTable::delete_get` decode a guarded DELETE's
+RETURNING result and roll back if multiple rows are returned or the
+decoder rejects the row.
+
 ### Added — return the updated row by key
 
 `Table::update_get` and `PgTable::update_get` decode one guarded UPDATE's

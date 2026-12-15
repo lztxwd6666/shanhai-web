@@ -225,6 +225,9 @@ key is invalid. `None` means no row was returned, which can include a
 suppressed update; trigger side effects may still occur. If more than one
 row is returned or the decoder rejects it, the write rolls back. It uses
 a savepoint in a caller-owned transaction. The decoder should only decode.
+`PgTable::delete_get(conn, id)` uses the same rules to return the removed
+row. It needs a nonempty descriptor projection; decoder rejection rolls
+back database changes inside the transaction, including cascades.
 
 `PgTable::insert_validated(conn, values, validate~)` checks the same insert
 shape before calling `validate` with an `@db.Row` snapshot of the supplied

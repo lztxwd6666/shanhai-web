@@ -184,6 +184,12 @@ schema conflict policies; triggers can still have side effects or
 explicitly roll back the transaction. SQLite RETURNING excludes later
 AFTER-trigger changes.
 
+`Table::delete_get(conn, id)` and `PgTable::delete_get` apply the same
+guard and decode rules to return the removed row. Both need a nonempty
+descriptor projection. A failed decode rolls back the delete and any
+database cascades in its transaction. On either driver, `None` describes
+the absence of a RETURNING row, not the absence of trigger effects.
+
 **One portable value model.** `db.Value` is `Null`, `Integer(Int64)`,
 `Real(Double)`, `Text`, or `Blob`. SQLite and PostgreSQL map their common types
 onto it; MySQL returns text and leaves the final conversion to the typed

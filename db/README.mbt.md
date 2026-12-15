@@ -441,6 +441,12 @@ Decoders should only decode. SQLite uses `UPDATE OR ABORT` to override
 schema conflict policies, but a trigger can explicitly roll back the
 transaction. SQLite RETURNING excludes later AFTER-trigger changes.
 
+`users.delete_get(conn, id)` uses the same key checks and transaction
+rules to return the removed row. It needs at least one declared result
+column, cannot delete without a key, and returns `None` if no row is
+returned. Decoder rejection rolls back database changes inside the
+transaction, including cascades.
+
 `Table::insert` returns the SQLite rowid, not necessarily the declared key.
 Use it only on rowid tables. If a constraint or trigger skips the insert,
 it raises `DbError::Step` rather than returning a previous insert's rowid.

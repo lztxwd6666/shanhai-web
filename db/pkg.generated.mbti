@@ -121,6 +121,7 @@ pub struct Delete {
   conditions : Array[Condition]
   // private fields
 }
+pub fn Delete::key_returning_sql(String, String, Value, Array[String], style? : Placeholder) -> Sql raise DbError
 pub fn Delete::new(String) -> Self
 pub fn Delete::returning(Self, String) -> Self
 pub fn Delete::returning_columns(Self, Array[String]) -> Self
@@ -322,6 +323,7 @@ pub fn[T] Table::count_filter(Self[T], Conn, Filter) -> Int64 raise DbError
 pub fn[T] Table::count_where(Self[T], Conn, Array[Predicate]) -> Int64 raise DbError
 pub fn[T] Table::delete(Self[T], Conn, Value) -> Int64 raise DbError
 pub fn[T] Table::delete_filter(Self[T], Conn, Filter) -> Int64 raise DbError
+pub fn[T] Table::delete_get(Self[T], Conn, Value) -> T? raise DbError
 pub fn[T] Table::delete_where(Self[T], Conn, Array[Predicate]) -> Int64 raise DbError
 pub fn[T] Table::find(Self[T], Conn, Value) -> T? raise DbError
 pub fn[T] Table::insert(Self[T], Conn, Array[(String, Value)]) -> Int64 raise DbError
