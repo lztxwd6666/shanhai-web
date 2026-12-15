@@ -91,6 +91,12 @@ cookie after the handler's, and the browser would keep the live one.
 
 ## Notes
 
+- **Cache variation.** CORS adds `Origin` to `Vary` even when the request has
+  no `Origin`. It advertises credentials only for an allowed origin. A preflight
+  needs both `Origin` and `Access-Control-Request-Method` on an OPTIONS request.
+  Compression adds `Accept-Encoding` without dropping language, origin or
+  application-specific fields. Both layers preserve `Vary: *`.
+
 - **Logger.** A 5xx line carries the reason: `error=<detail>` in text and
   `"error":"<detail>"` in JSON, escaped so one request stays one line. The
   detail is recorded by `@web` where an error becomes a response, kept in the

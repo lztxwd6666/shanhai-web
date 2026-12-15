@@ -150,7 +150,6 @@ pub fn compress(
       let lower = @util.to_lower(name)
       if lower != "content-length" &&
         lower != "content-encoding" &&
-        lower != "vary" &&
         lower != "transfer-encoding" {
         acc = acc.header(name, value)
       }

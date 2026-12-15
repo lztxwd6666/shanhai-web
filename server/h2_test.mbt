@@ -201,3 +201,55 @@ async test ":authority wins over a conflicting Host field" {
   let out = drive_h2(app, H2Script::new(h2_preface_and_conflicting_host()))
   assert_eq(data_body_of(out), "victim.example")
 }
+
+///|
+async test "an h2 payload honors the requested read size" {
+  let out = @buffer.Buffer()
+  out.write_bytesview(@http2.client_preface())
+  @http2.encode_frame(out, @http2.FrameType::Settings, 0, 0, b"")
+  let block = @http2.encode_fields([
+    @http2.Field::{ name: ":method", value: "POST", },
+    @http2.Field::{ name: ":scheme", value: "http", },
+    @http2.Field::{ name: ":path", value: "/upload", },
+    @http2.Field::{ name: ":authority", value: "local", },
+    @http2.Field::{ name: "content-length", value: "5", },
+  ])
+  @http2.encode_frame(
+    out,
+    @http2.FrameType::Headers,
+    @http2.flag_end_headers(),
+    1,
+    block,
+  )
+  @http2.encode_frame(
+    out,
+    @http2.FrameType::Data,
+    @http2.flag_end_stream(),
+    1,
+    b"hello",
+  )
+  let app = @web.App::new().route(
+    @http.Method::Post,
+    "/upload",
+    req => {
+      guard req.body_stream() is Some(payload) else {
+        return @web.Response::text("missing payload")
+      }
+      let first = payload.read(max_len=2)
+      let second = payload.read(max_len=2)
+      let last = payload.read(max_len=2)
+      let eof = payload.read(max_len=2)
+      if first == Some(b"he") &&
+        second == Some(b"ll") &&
+        last == Some(b"o") &&
+        eof is None {
+        @web.Response::text("ok")
+      } else {
+        @web.Response::text("incorrect chunks")
+      }
+    },
+    streaming=true,
+  )
+  let reply = drive_h2(app, H2Script::new(out.to_bytes()))
+  assert_eq(data_body_of(reply), "ok")
+}

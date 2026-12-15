@@ -20,6 +20,7 @@ struct Entry {
 }
 
 ///|
+/// A nonpositive capacity disables caching.
 pub fn Lru::new(capacity~ : Int32 = 1024) -> Lru {
   { capacity, entries: Map([]), clock: 0L, }
 }
@@ -31,11 +32,16 @@ fn Lru::tick(self : Lru) -> Int64 {
 }
 
 ///|
+fn Entry::expired(self : Entry, now : Int64) -> Bool {
+  self.expires_at != 0L && self.expires_at <= now
+}
+
+///|
 pub impl Cache for Lru with fn get(self, key) {
   match self.entries.get(key) {
     None => None
     Some(entry) =>
-      if entry.expires_at != 0L && entry.expires_at <= @util.now_secs() {
+      if entry.expired(@util.now_secs()) {
         self.entries.remove(key)
         None
       } else {
@@ -47,12 +53,18 @@ pub impl Cache for Lru with fn get(self, key) {
 
 ///|
 pub impl Cache for Lru with fn set(self, key, value, ttl_s~) {
-  // The `Cache` contract says `ttl_s` is seconds. Expiry is compared against
-  // wall-clock seconds; the logical `clock` is only the LRU ordering. The old
-  // code added `ttl_s` to the tick counter, so a "3600 second" session lived
-  // 3600 cache operations — minutes under load, or forever on an idle server —
-  // while the Redis backend honoured real seconds.
-  let expires_at = if ttl_s <= 0L { 0L } else { @util.now_secs() + ttl_s }
+  if self.capacity <= 0 {
+    return
+  }
+  let wall_now = @util.now_secs()
+  // Saturate huge positive TTLs instead of wrapping them into the past.
+  let expires_at = if ttl_s <= 0L {
+    0L
+  } else if wall_now > 9223372036854775807L - ttl_s {
+    9223372036854775807L
+  } else {
+    wall_now + ttl_s
+  }
   let now = self.tick()
   match self.entries.get(key) {
     Some(entry) => {
@@ -62,7 +74,7 @@ pub impl Cache for Lru with fn set(self, key, value, ttl_s~) {
     }
     None => {
       if self.entries.length() >= self.capacity {
-        self.evict_one()
+        self.evict_one(wall_now)
       }
       self.entries[key] = { value, expires_at, last_used: now, }
     }
@@ -75,12 +87,16 @@ pub impl Cache for Lru with fn delete(self, key) {
 }
 
 ///|
-/// Drop the least-recently-used entry.
-fn Lru::evict_one(self : Lru) -> Unit {
+/// Reclaim an expired slot before evicting the least recently used live entry.
+fn Lru::evict_one(self : Lru, wall_now : Int64) -> Unit {
   let mut victim : String? = None
   let mut oldest = 9223372036854775807L
   for pair in self.entries {
     let (k, entry) = pair
+    if entry.expired(wall_now) {
+      victim = Some(k)
+      break
+    }
     if entry.last_used < oldest {
       oldest = entry.last_used
       victim = Some(k)
@@ -93,9 +109,16 @@ fn Lru::evict_one(self : Lru) -> Unit {
 }
 
 ///|
-/// The number of live entries.
+/// The number of live entries, excluding expired slots awaiting reuse.
 pub fn Lru::size(self : Lru) -> Int32 {
-  self.entries.length()
+  let now = @util.now_secs()
+  let mut count = 0
+  for _, entry in self.entries {
+    if !entry.expired(now) {
+      count += 1
+    }
+  }
+  count
 }
 
 ///|
@@ -145,4 +168,35 @@ async test "ttl is wall-clock seconds, not operations" {
     Some(v) => assert_eq(v, b"v")
     None => fail("entry expired after operations, not seconds")
   }
+}
+
+///|
+async test "nonpositive capacity does not retain entries" {
+  for capacity in [0, -1] {
+    let cache = Lru::new(capacity~)
+    Cache::set(cache, "item", b"data", ttl_s=0L)
+    assert_eq(cache.size(), 0)
+    assert_eq(Cache::get(cache, "item"), None)
+  }
+}
+
+///|
+async test "large TTL does not wrap around" {
+  let cache = Lru::new()
+  Cache::set(cache, "item", b"data", ttl_s=9223372036854775807L)
+  assert_eq(Cache::get(cache, "item"), Some(b"data"))
+}
+
+///|
+async test "expired slots do not count or displace live entries" {
+  let cache = Lru::new(capacity=2)
+  Cache::set(cache, "live", b"old", ttl_s=0L)
+  Cache::set(cache, "expired", b"new", ttl_s=0L)
+  cache.entries["expired"].expires_at = @util.now_secs() - 1L
+  assert_eq(cache.size(), 1)
+  Cache::set(cache, "other", b"new", ttl_s=0L)
+  assert_eq(Cache::get(cache, "live"), Some(b"old"))
+  assert_eq(Cache::get(cache, "expired"), None)
+  assert_eq(Cache::get(cache, "other"), Some(b"new"))
+  assert_eq(cache.size(), 2)
 }

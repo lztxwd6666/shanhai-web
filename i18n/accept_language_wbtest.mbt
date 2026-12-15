@@ -19,6 +19,8 @@ test "parse_qvalue follows RFC 9110" {
   assert_eq(parse_qvalue("0.1234"), None)
   assert_eq(parse_qvalue("1.001"), None)
   assert_eq(parse_qvalue("q=0.5"), None)
+  assert_eq(parse_qvalue("0x"), None)
+  assert_eq(parse_qvalue("0.x"), None)
   assert_eq(parse_qvalue(""), None)
 }
 

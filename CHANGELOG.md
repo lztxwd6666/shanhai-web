@@ -11,6 +11,17 @@ Large response field blocks are split into HEADERS and CONTINUATION frames
 that fit every HTTP/2 peer's advertised frame limit. The server also
 advertises its existing decoded request field limit in its initial SETTINGS.
 
+### Fixed — cache variation and bounded reads
+
+- Compression, CORS, and localization retain existing `Vary` dimensions,
+  including a wildcard, so shared caches do not mix response variants.
+- A CORS preflight and an ordinary `OPTIONS` request are handled separately;
+  credentials are advertised only for allowed origins.
+- The in-process cache honors disabled capacity, reclaims expired slots before
+  live entries, and does not wrap exceptionally large positive TTLs.
+- HTTP/2 body payloads honor the handler's requested read size. The driver
+  still buffers the body under the matched route's cap.
+
 ### Added — one implementation per duplicated rule
 
 Four rules had two copies each, and each pair could drift apart:

@@ -50,9 +50,9 @@ pub fn CorsConfig::credentials(self : CorsConfig, enabled : Bool) -> CorsConfig 
 ///|
 /// Build the CORS middleware.
 ///
-/// `OPTIONS` requests are answered directly (204) when the origin is allowed;
-/// simple requests get the `Access-Control-Allow-Origin` header and, with
-/// credentials, `Vary: Origin`.
+/// Answer a preflight directly. Ordinary requests reach the service.
+/// Every response varies by Origin, including the one served without an
+/// Origin: a cache must not use that answer for a later cross-origin request.
 pub fn cors(config~ : CorsConfig) -> @web.Layer {
   @web.Layer::new("cors", (req, next) => {
     let origin = req.header("origin")
@@ -79,44 +79,29 @@ pub fn cors(config~ : CorsConfig) -> @web.Layer {
           hit
         }
     }
-    // Preflight.
-    if req.verb() == Options &&
-      req.header("access-control-request-method") is Some(_) {
-      let r = @web.Response::new(204)
-      let r = match allowed_origin {
-        Some(o) =>
-          r
-          .header("Access-Control-Allow-Origin", o)
-          .header("Access-Control-Allow-Methods", methods_text(config))
-          .header("Access-Control-Allow-Headers", headers_text(config))
-          .header("Access-Control-Max-Age", config.max_age.to_string())
-        None => r
-      }
-      let r = if config.credentials {
-        r.header("Access-Control-Allow-Credentials", "true")
-      } else {
-        r
-      }
-      let r = if origin is Some(_) { r.vary("Origin") } else { r }
-      return r
+    let preflight = req.verb() == Options &&
+      origin is Some(_) &&
+      req.header("access-control-request-method") is Some(_)
+    let response = if preflight {
+      @web.Response::new(204)
+    } else {
+      next.call_or_error(req)
     }
-    let response = next.call_or_error(req)
-    let response = match allowed_origin {
-      Some(o) =>
-        response
-        .header("Access-Control-Allow-Origin", o)
-        .header("Access-Control-Expose-Headers", "*")
-      None => response
-    }
+    let response = response.vary("Origin")
+    guard allowed_origin is Some(allowed) else { return response }
+    let response = response.header("Access-Control-Allow-Origin", allowed)
     let response = if config.credentials {
       response.header("Access-Control-Allow-Credentials", "true")
     } else {
       response
     }
-    if origin is Some(_) {
-      response.vary("Origin")
-    } else {
+    if preflight {
       response
+      .header("Access-Control-Allow-Methods", methods_text(config))
+      .header("Access-Control-Allow-Headers", headers_text(config))
+      .header("Access-Control-Max-Age", config.max_age.to_string())
+    } else {
+      response.header("Access-Control-Expose-Headers", "*")
     }
   })
 }

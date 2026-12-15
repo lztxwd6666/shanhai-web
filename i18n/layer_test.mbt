@@ -139,9 +139,7 @@ async test "an unrelated Vary field still gets Accept-Language" {
     lc_request(@http.Get, "/known", lc_headers([("Accept-Language", "zh")])),
   )
   let vary = lc_headers_of(response, "vary")
-  assert_eq(vary.length(), 2)
-  assert_eq(vary[0], "Origin")
-  assert_eq(vary[1], "Accept-Language")
+  assert_eq(vary, ["Origin, Accept-Language"])
 }
 
 ///|
@@ -323,4 +321,27 @@ async test "a locale outside the catalog is returned as-is and falls back to the
   let response = app.handle(lc_request(@http.Get, "/known", lc_headers([])))
   assert_eq(seen, ["en-us:こんにちは"])
   assert_eq(lc_header(response, "content-language"), Some("en-us"))
+}
+
+///|
+async test "locale selection preserves wildcard cache variation" {
+  let catalog = lc_cat("en", [("en", [])])
+  let app = lc_app(catalog, _ => @web.Response::text("ok").header("Vary", "*"))
+  let response = app.handle(lc_request(@http.Get, "/known", lc_headers([])))
+  assert_eq(lc_headers_of(response, "vary"), ["*"])
+}
+
+///|
+test "locale_of negotiates before the layer without changing request state" {
+  let catalog = lc_cat("en", [("en", []), ("zh", [])])
+  let request = lc_request(
+    @http.Get,
+    "/known",
+    lc_headers([
+      ("Accept-Language", "en;q=0.4"),
+      ("Accept-Language", "zh;q=0.9"),
+    ]),
+  )
+  assert_eq(catalog.locale_of(request).text(), "zh")
+  assert_eq(request.extensions().get(LOCALE_KEY), None)
 }

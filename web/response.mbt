@@ -107,53 +107,47 @@ pub fn Response::set_cookie(self : Response, cookie : String) -> Response {
 }
 
 ///|
-/// Add a dimension to `Vary`, merging into any existing field.
-///
-/// `header()` appends, so two middlewares that each set `Vary` (compress adds
-/// `Accept-Encoding`, CORS adds `Origin`) produced two `Vary` fields. RFC 9110
-/// §12.5.5 lets a recipient combine them, so it was not a correctness bug, but
-/// a cache sees a messier key. Merging keeps one comma-separated field, and is
-/// a no-op when the dimension is already listed.
+/// Merge the dimensions from every Vary field, preserving the spelling and
+/// order of the first occurrence. A wildcard subsumes every named dimension.
 pub fn Response::vary(self : Response, dimension : String) -> Response {
-  let existing = self.inner.headers().get("Vary")
-  let merged = match existing {
-    None => dimension
-    Some(text) =>
-      if varies_by(text, dimension) {
-        return self
-      } else {
-        text + ", " + dimension
-      }
+  let fields = self.inner.headers().get_all("Vary")
+  // The common case is a single field name on a response with no Vary yet.
+  if fields.is_empty() && @http.valid_field_name(dimension) {
+    return self.header("Vary", dimension)
   }
-  // Build the new header list from the old one, replacing every `Vary`, then
-  // keep the body and status as they were.
-  let headers = @http.Headers::new()
-  self
-  .inner()
-  .headers()
-  .each(fn(name, value) {
-    if !@http.ascii_eq_ignore_case(name, "Vary") {
-      headers.add(name, value)
-    }
-  })
-  headers.add("Vary", merged)
-  let inner = @http.Response::new(self.inner.status()).with_headers(headers)
-  let inner = match self.inner.body() {
-    @http.Body::Empty => inner
-    @http.Body::Bytes(b) => inner.with_body(b)
+  fields.push(dimension)
+  let merged = merge_vary(fields)
+  if merged.is_empty() || (fields.length() == 2 && fields[0] == merged) {
+    return self
   }
-  { ..self, inner, }
+  // Do not mutate a response another caller might reuse. Keeping the wire
+  // response also preserves a custom status phrase and the original body.
+  let headers = self.inner.headers().copy()
+  headers.set("Vary", merged)
+  { ..self, inner: self.inner.with_headers(headers), }
 }
 
 ///|
-/// Whether a `Vary` field value already lists `dimension`, case-insensitively.
-fn varies_by(field : StringView, dimension : String) -> Bool {
-  for part in field.split(",") {
-    if @http.ascii_eq_ignore_case(part.trim(), dimension) {
-      return true
+fn merge_vary(fields : Array[String]) -> String {
+  let names = []
+  let seen : Map[String, Bool] = Map([])
+  for field in fields {
+    for part in field.split(",") {
+      let name = @http.trim_field_ows(part)
+      if name == "*" {
+        return "*"
+      }
+      if name.is_empty() {
+        continue
+      }
+      let key = @util.to_lower(name)
+      if !seen.contains(key) {
+        seen[key] = true
+        names.push(name.to_owned())
+      }
     }
   }
-  false
+  names.join(", ")
 }
 
 ///|

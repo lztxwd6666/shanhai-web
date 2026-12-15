@@ -42,8 +42,8 @@ app.get("/hello", req => {
   overwrites it.
 - `LOCALE_KEY` — the extension key (`"i18n.locale"`) for middleware that only
   has a `Request`.
-- `layer(catalog)` — the middleware. It fills an absent extension, appends
-  `Vary: Accept-Language` unless present, and appends `Content-Language`
+- `layer(catalog)` — the middleware. It fills an absent extension, merges
+  `Accept-Language` into `Vary` (preserving `*`), and adds `Content-Language`
   unless the handler set it or the status is bodyless. Error responses and
   router-synthesized 404/405/400 go through the same path.
 

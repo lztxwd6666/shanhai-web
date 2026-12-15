@@ -345,9 +345,9 @@ async fn dispatch(
   ignore(body)
   let web_req = @web.Request::new(inner, [])
   // A route registered with `streaming=true` reads through `body_stream()`.
-  // The driver has already assembled this body (bounded by the route's cap),
-  // so the payload yields it as one chunk: the same contract as HTTP/1.x on a
-  // buffered route, rather than a `None` stream that makes the handler raise.
+  // The driver has already assembled the body under the route cap. The
+  // payload still honors the handler's requested read size; it does not
+  // represent a transport-backed streaming read on HTTP/2.
   let web_req = match payload {
     Some(p) => web_req.with_payload(p)
     None => web_req
@@ -674,14 +674,20 @@ async fn serve_h2_request(
         // lost. The shield ends when the response is in hand.
         let payload : @web.Payload? = if streaming {
           let remaining = body.length().to_int64()
-          let once : Ref[Bytes?] = Ref(Some(body))
+          let offset = Ref(0)
           Some(
             @web.Payload::new(
-              read=fn(_max) {
-                let value = once.val
-                once.val = None
-                ignore(_max)
-                value
+              read=fn(max_len) {
+                let start = offset.val
+                let left = body.length() - start
+                if left == 0 {
+                  None
+                } else {
+                  let count = if max_len < 0 { 0 } else { max_len }
+                  let end = start + (if count < left { count } else { left })
+                  offset.val = end
+                  Some(body[start:end].to_owned())
+                }
               },
               remaining=Some(remaining),
               limit=Some(cap),

@@ -41,23 +41,10 @@ fn accept_language_of(req : @web.Request) -> String {
 }
 
 ///|
-/// Whether any `Vary` field already lists the token (case-insensitively).
-fn has_vary_token(response : @web.Response, token : StringView) -> Bool {
-  for field in response.inner().headers().get_all("vary") {
-    for candidate in @http.split_list(field) {
-      if @http.ascii_eq_ignore_case(candidate, token) {
-        return true
-      }
-    }
-  }
-  false
-}
-
-///|
 /// Negotiate a locale per request and label the response.
 ///
 /// On the way in, an absent extension is filled from `Accept-Language`. On the
-/// way out, `Vary: Accept-Language` is appended unless already present, and
+/// way out, `Vary: Accept-Language` is merged into the cache key, and
 /// `Content-Language` is appended for body-carrying responses unless the
 /// handler set it. The layer calls `call_or_error`, so a raised `HttpError`
 /// and the router's synthetic answers are labeled the same way.
@@ -66,12 +53,7 @@ pub fn layer(catalog : Catalog) -> @web.Layer {
     if req.extensions().get(LOCALE_KEY) is None {
       set_locale(req, catalog.negotiate(accept_language_of(req)))
     }
-    let response = next.call_or_error(req)
-    let response = if has_vary_token(response, "accept-language") {
-      response
-    } else {
-      response.header("Vary", "Accept-Language")
-    }
+    let response = next.call_or_error(req).vary("Accept-Language")
     // Re-read the extension: a handler may have changed the locale.
     if response.inner().status().allows_body() &&
       !response.inner().headers().contains("content-language") {
