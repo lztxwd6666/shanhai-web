@@ -138,8 +138,8 @@ pub struct Page(Int32)
 ///|
 pub impl @web.Extractor for Page with fn extract(req) {
   match req.query_int("page") {
-    Some(n) => Page(n.to_int())
-    None => Page(1)
+    Some(n) if n >= -2_147_483_648L && n <= 2_147_483_647L => Page(n.to_int())
+    _ => Page(1)
   }
 }
 

@@ -34,7 +34,10 @@ let app = app.get("/users/{id}", req => {
 | Header | `web::Header<T>` | `req.header("name")` / `req.require_header("name")` |
 | Request itself | `HttpRequest` | the `Request` argument |
 
-The generic forms (`req.json()`, `@web.extract`) are the `Extractor` trait's job:
+`req.json()` decodes a JSON body into a type that implements `@json.FromJson`.
+To read other parts of a request into a custom type, implement
+`@web.Extractor` and call `@web.extract(req)`. Implementing `Extractor` alone
+does not make the type a JSON decoder.
 
 ```moonbit
 pub(open) trait Extractor {
@@ -42,16 +45,26 @@ pub(open) trait Extractor {
 }
 ```
 
-Implement it for your own types to get the same ergonomics:
+This example reads the `page` query parameter. A missing value, a value that
+is not an integer, or one outside the `Int32` range falls back to `1`.
+`query_int` returns an `Int64`, so check its range before converting.
 
 ```moonbit
-pub struct Page(Int)
+pub struct Page(Int32)
 
-pub impl @web.Extractor for Page with extract(req) {
-  match req.query().get("page") {
-    Some(t) => Page(@string.parse_int(t) catch { _ => 1 })
-    None => Page(1)
+pub impl @web.Extractor for Page with fn extract(req) {
+  match req.query_int("page") {
+    Some(n) if n >= -2_147_483_648L && n <= 2_147_483_647L => Page(n.to_int())
+    _ => Page(1)
   }
+}
+
+fn page_app() -> @web.App {
+  @web.App::new().try_get("/items", req => {
+    let page : Page = @web.extract(req)
+    let Page(number) = page
+    @web.Response::text(number.to_string())
+  })
 }
 ```
 
