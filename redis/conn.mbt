@@ -11,12 +11,17 @@ pub struct Conn {
   mut pos : Int32
   mut closed : Bool
   priv timeout_ms : Int32
+  priv max_reply_bytes : Int32
   priv mut busy : Bool
   priv mut borrower : Pool?
 }
 
 ///|
 const DEFAULT_TIMEOUT_MS : Int32 = 30_000
+
+///|
+/// A wire-byte budget for one reply, including all framing and nested items.
+const DEFAULT_MAX_REPLY_BYTES : Int32 = 67_108_864
 
 ///|
 /// Redis errors.
@@ -36,19 +41,26 @@ pub(all) suberror RedisError {
 /// Connect to host:port, optionally authenticating and selecting a database.
 /// One positive deadline covers connection establishment and the entire
 /// handshake. Subsequent commands each receive a fresh deadline of this size.
+/// Each reply has a separate 64 MiB wire-byte budget by default.
 pub async fn Conn::connect(
   host~ : String = "127.0.0.1",
   port~ : UInt16 = 6379,
   password? : String,
   db? : Int32,
   timeout_ms~ : Int32 = DEFAULT_TIMEOUT_MS,
+  max_reply_bytes~ : Int32 = DEFAULT_MAX_REPLY_BYTES,
 ) -> Conn raise RedisError {
   if timeout_ms <= 0 {
     raise RedisError::Connect("timeout_ms must be positive")
   }
+  if max_reply_bytes <= 0 {
+    raise RedisError::Connect("max_reply_bytes must be positive")
+  }
   @async.with_timeout(
     timeout_ms,
-    async fn() { open_connection(host, port, password, db, timeout_ms) },
+    async fn() {
+      open_connection(host, port, password, db, timeout_ms, max_reply_bytes)
+    },
     error=RedisError::Connect("connection timed out"),
   ) catch {
     RedisError::_ as err => raise err
@@ -63,6 +75,7 @@ async fn open_connection(
   password : String?,
   db : Int32?,
   timeout_ms : Int32,
+  max_reply_bytes : Int32,
 ) -> Conn raise RedisError {
   let socket = @socket.Tcp::connect_to_host(host, port~) catch {
     _ => raise RedisError::Connect("cannot connect to \{host}:\{port}")
@@ -73,6 +86,7 @@ async fn open_connection(
     pos: 0,
     closed: false,
     timeout_ms,
+    max_reply_bytes,
     busy: false,
     borrower: None,
   }
@@ -138,7 +152,7 @@ async fn Conn::exchange(self : Conn, cmd : Command) -> Reply raise RedisError {
   for ;; {
     let available = self.available()
     if available.length() > 0 {
-      let decoded = decode(available) catch {
+      let decoded = decode_bounded(available, self.max_reply_bytes) catch {
         RespError::Server(m) => {
           self.consume_all()
           raise RedisError::Server(m)
@@ -154,12 +168,27 @@ async fn Conn::exchange(self : Conn, cmd : Command) -> Reply raise RedisError {
         Decoded::Incomplete => ()
       }
     }
+    // A complete reply exactly at the cap already returned above. Never
+    // append another chunk when the remaining wire-byte budget is exhausted.
+    let remaining = self.max_reply_bytes - available.length()
+    if remaining <= 0 {
+      raise RedisError::Protocol("reply exceeds max_reply_bytes")
+    }
     let chunk = self.socket.read() catch {
       _ => raise RedisError::Io("read failed")
     }
     match chunk {
       None => raise RedisError::Io("connection closed by server")
-      Some(data) => self.buffer.write_bytesview(data)
+      Some(data) => {
+        if data.length() > remaining {
+          raise RedisError::Protocol("reply exceeds max_reply_bytes")
+        }
+        if self.pos > 0 {
+          self.buffer = @buffer.from_bytes(available)
+          self.pos = 0
+        }
+        self.buffer.write_bytesview(data)
+      }
     }
   }
 }
@@ -174,6 +203,7 @@ pub async fn Conn::exec(self : Conn, cmd : Command) -> Unit raise RedisError {
 pub fn Conn::close(self : Conn) -> Unit {
   if !self.closed {
     self.closed = true
+    self.consume_all()
     @socket.Tcp::close(self.socket)
   }
 }
@@ -247,6 +277,7 @@ pub struct Pool {
   mut live : Int32
   priv mut closed : Bool
   priv timeout_ms : Int32
+  priv max_reply_bytes : Int32
 }
 
 ///|
@@ -270,7 +301,8 @@ pub(all) suberror PoolError {
 
 ///|
 /// Build an empty pool. Connections open lazily; each connection uses the
-/// same timeout for its handshake and for each subsequent command.
+/// same timeout for its handshake and for each subsequent command. The
+/// reply budget (default 64 MiB) applies to each reply on each connection.
 pub fn Pool::new(
   host~ : String = "127.0.0.1",
   port~ : UInt16 = 6379,
@@ -278,11 +310,13 @@ pub fn Pool::new(
   db? : Int32,
   max_size~ : Int32 = 8,
   timeout_ms~ : Int32 = DEFAULT_TIMEOUT_MS,
+  max_reply_bytes~ : Int32 = DEFAULT_MAX_REPLY_BYTES,
 ) -> Pool {
   {
     config: { host, port, password, db, },
     max_size,
     timeout_ms,
+    max_reply_bytes,
     idle: [],
     live: 0,
     closed: false,
@@ -316,6 +350,7 @@ pub async fn Pool::acquire(self : Pool) -> Conn raise PoolError {
     password?=self.config.password,
     db?=self.config.db,
     timeout_ms=self.timeout_ms,
+    max_reply_bytes=self.max_reply_bytes,
   ) catch {
     e => raise PoolError::Open(e)
   }

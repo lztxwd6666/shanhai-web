@@ -57,3 +57,15 @@ recycled. An already closed pool raises `PoolError::Open(RedisError::Io(...))`.
 cancellation discard the connection; a callback's Redis error now reaches
 the caller wrapped in the existing `PoolError::Open` variant rather than being
 reported as a successful operation.
+
+## Reply budget and migration
+
+A connection now buffers at most **64 MiB of RESP wire data per reply** by
+default, including framing, nested values and handshake replies. If an
+existing service reads larger Redis values, set a larger positive
+`max_reply_bytes=` on `Conn::connect` or `Pool::new` before upgrading.
+Allow room for RESP framing, not only the payload. This is not an estimate
+of total heap use: decoded values and the socket's own buffers also use memory.
+
+An over-budget reply raises `RedisError::Protocol` and closes the connection.
+A pool drops the closed connection on release and does not retry the command.

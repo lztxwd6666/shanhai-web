@@ -315,17 +315,17 @@ pub fn canonicalize_path(path : String) -> CanonicalPath {
   if path.length() == 0 || !path.has_prefix("/") {
     return Malformed
   }
-  // Fast path: ASCII with no escapes is already canonical, unless it has a
-  // dot segment or a character that must never reach a handler.
+  // Only unreserved characters and structural slashes can skip the
+  // per-segment encoder. The compiler stores e.g. /jobs:run as /jobs%3Arun;
+  // an unescaped colon here otherwise misses the registered route.
   let mut plain = true
-  for byte in @utf8.encode(path) {
-    if byte >= 0x80 ||
-      byte == 0x25 ||
-      byte < 0x20 ||
-      byte == 0x7F ||
-      byte == 0x5C {
-      plain = false
-      break
+  for c in path {
+    match c {
+      'a'..<='z' | 'A'..<='Z' | '0'..<='9' | '-' | '.' | '_' | '~' | '/' => ()
+      _ => {
+        plain = false
+        break
+      }
     }
   }
   if plain {

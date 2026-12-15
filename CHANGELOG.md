@@ -30,6 +30,17 @@ The local path dependency lets the generated service build without a registry.
 - The dispatch benchmark calibrates runs to the timer resolution instead of
   dividing by an elapsed time rounded to zero.
 
+### Fixed — listener deadlines, route literals, and metrics
+
+- Protocol detection spends the same header deadline as parsing, and
+  nonpositive connection limits fail before accepting traffic.
+- Raw legal punctuation in a literal path and its canonical percent spelling
+  resolve to the same route, while encoded separators remain within a segment.
+- Request metrics balance active dispatches and streaming producers even when
+  HEAD, a bodyless status, or cancellation prevents a producer from running.
+- Redis limits each buffered reply to 64 MiB of RESP framing and payload by
+  default; deployments using larger values can opt up with `max_reply_bytes`.
+
 ### Fixed — transport, Redis pool, and minimal scaffold
 
 - HTTP/1 response framing remains correct for unknown-length HEAD responses

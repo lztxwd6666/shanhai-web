@@ -246,56 +246,60 @@ fn with_labels(labels : String) -> String {
 }
 
 ///|
-/// The metrics middleware: counts requests by method and status class, and
-/// tracks in-flight requests.
+/// Count replies by method and status class. Track active dispatches and
+/// active stream producers without retaining a gauge slot during handoff.
 pub fn metrics(registry : Registry) -> @web.Layer {
   @web.Layer::new("metrics", (req, next) => {
-    // In-flight is a gauge that rises and falls; recording it as a counter made
-    // it climb forever. The increment and the deferred decrement are
-    // synchronous, so an interleaved request cannot lose an update.
-    let in_flight = "shanhai_requests_in_flight"
-    let started = @util.now_millis()
-    registry.set(in_flight, registry.gauge_value(in_flight) + 1L)
+    let started = @async.now()
+    let mut measure_at_stream_exit = false
+    registry.change_active(1L)
+    defer {
+      registry.change_active(-1L)
+      if !measure_at_stream_exit {
+        record_duration(registry, started)
+      }
+    }
     let response = next.call_or_error(req)
-    let status = response.inner().status().code
-    let class = (status / 100).to_string() + "xx"
+    let status = response.inner().status()
+    let class = (status.code / 100).to_string() + "xx"
     registry.inc(
       "shanhai_requests_total",
       labels="method=\"\{req.verb().text()}\",status=\"\{class}\"",
     )
-    // A streaming body runs after this layer returns: the producer is pumped by
-    // the driver once the head is written. Both the duration and the in-flight
-    // gauge must follow the body, not the head. Recording them here would make
-    // a ten-minute SSE stream look instantaneous and would drop in-flight to
-    // zero the moment the stream started.
-    match response.take_stream() {
-      None => {
-        registry.set(in_flight, registry.gauge_value(in_flight) - 1L)
-        record_duration(registry, started)
-        response
-      }
-      Some(produce) =>
-        response.with_stream(async fn(sink) {
-          // Decrement and record on both the normal and the raised path: defer
-          // runs as the producer unwinds, and nothing here changes the error's
-          // type.
-          defer {
-            registry.set(in_flight, registry.gauge_value(in_flight) - 1L)
-            record_duration(registry, started)
-          }
-          produce(sink)
-        })
+    // Drivers skip the producer for HEAD and bodyless statuses. Finish those
+    // at dispatch, retaining the response metadata for the wire.
+    guard req.verb() != @http.Head &&
+      status.allows_body() &&
+      response.take_stream() is Some(produce) else {
+      return response
     }
+    // The driver may fail to write the head and never enter the producer. A
+    // producer owns a gauge slot only after it starts; its latency still spans
+    // the entire request, including the handler and handoff.
+    measure_at_stream_exit = true
+    response.with_stream(async fn(sink) {
+      registry.change_active(1L)
+      defer {
+        registry.change_active(-1L)
+        record_duration(registry, started)
+      }
+      produce(sink)
+    })
   })
 }
 
 ///|
-/// Record the wall-clock time since `started`, clamped at zero.
-///
-/// There is no monotonic clock in the runtime, so a backward clock step could
-/// make this negative; clamp it rather than record a bogus bucket.
+/// Gauge updates are synchronous so interleaved requests cannot lose changes.
+fn Registry::change_active(self : Registry, delta : Int64) -> Unit {
+  let name = "shanhai_requests_in_flight"
+  self.set(name, self.gauge_value(name) + delta)
+}
+
+///|
+/// Use the event loop's timer clock for intervals, not the Unix timestamp
+/// used for OTLP data points.
 fn record_duration(registry : Registry, started : Int64) -> Unit {
-  let raw = @util.now_millis() - started
+  let raw = @async.now() - started
   let elapsed = if raw < 0L { 0L } else { raw }
   // Latency is recorded without a method label on purpose: the bucket count
   // multiplies by label cardinality, and a per-method SLO is rare.

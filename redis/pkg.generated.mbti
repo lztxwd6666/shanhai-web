@@ -73,7 +73,7 @@ pub struct Conn {
 }
 pub async fn Conn::call(Self, Command) -> Reply raise RedisError
 pub fn Conn::close(Self) -> Unit
-pub async fn Conn::connect(host? : String, port? : UInt16, password? : String, db? : Int32, timeout_ms? : Int32) -> Self raise RedisError
+pub async fn Conn::connect(host? : String, port? : UInt16, password? : String, db? : Int32, timeout_ms? : Int32, max_reply_bytes? : Int32) -> Self raise RedisError
 pub async fn Conn::exec(Self, Command) -> Unit raise RedisError
 
 pub(all) struct ConnConfig {
@@ -97,7 +97,7 @@ pub struct Pool {
 }
 pub async fn Pool::acquire(Self) -> Conn raise PoolError
 pub fn Pool::close(Self) -> Unit
-pub fn Pool::new(host? : String, port? : UInt16, password? : String, db? : Int32, max_size? : Int32, timeout_ms? : Int32) -> Self
+pub fn Pool::new(host? : String, port? : UInt16, password? : String, db? : Int32, max_size? : Int32, timeout_ms? : Int32, max_reply_bytes? : Int32) -> Self
 pub fn Pool::release(Self, Conn) -> Unit
 pub async fn Pool::run(Self, async (Conn) -> Unit raise RedisError) -> Unit raise PoolError
 

@@ -4,14 +4,11 @@ import {
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
+  "moonbitlang/core/async",
   "moonbitlang/core/async/http" @net,
+  "shanhai/shanhai/http",
   "shanhai/shanhai/web",
   "shanhai/shanhai/util",
 }
-
-import {
-  "moonbitlang/core/async",
-  "shanhai/shanhai/http",
-} for "test"
 
 supported_targets = "-all+native"

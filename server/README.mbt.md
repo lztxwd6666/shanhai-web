@@ -12,7 +12,10 @@ The async runtime side of the framework: accept connections and drive HTTP.
 - The driver keeps connections alive per HTTP/1.1 rules and stops on
   `Connection: close`.
 - `Transport` abstracts plaintext TCP and TLS so the same driver serves both.
-- `Config` carries host, port, max connections, and head limits.
+- `Config` carries host, port, max connections, and head limits. The connection
+  cap and all three read timeouts must be positive. `run_with` reports invalid
+  values as `StartError` before binding. On a plaintext socket, protocol
+  detection shares the first request's head deadline.
 - `ScriptedTransport` is the in-process byte seam for driver tests:
 
 ```moonbit nocheck

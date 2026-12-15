@@ -17,7 +17,13 @@ async fn serve_connections(
   config : Config,
   handle : async (@socket.Tcp) -> Unit,
 ) -> Unit {
-  let limit = @async.Semaphore(config.max_connections)
+  // `serve_forever` also accepts a listener supplied by the caller. It
+  // therefore needs this guard even though our own bind validates first.
+  let limit = {
+    errdefer server.close()
+    check_listener_limits(config)
+    @async.Semaphore(config.max_connections)
+  }
   @async.with_task_group(group => {
     let outcome = @async.handle_cancellation(async fn() {
       for ;; {
@@ -42,4 +48,30 @@ async fn serve_connections(
     ignore(outcome)
     server.close()
   })
+}
+
+///|
+/// Validate direct configuration as strictly as the environment overrides.
+/// In particular, never construct a semaphore with zero permits.
+fn check_listener_limits(config : Config) -> Unit raise StartError {
+  ignore(require_positive("max_connections", config.max_connections))
+  ignore(require_positive("head_timeout_ms", config.head_timeout_ms))
+  ignore(require_positive("body_timeout_ms", config.body_timeout_ms))
+  ignore(require_positive("idle_timeout_ms", config.idle_timeout_ms))
+}
+
+///|
+/// Both TCP listeners report an invalid configuration before opening a port.
+async fn bind_listener(config : Config) -> @socket.TcpServer raise StartError {
+  check_listener_limits(config)
+  let addr = @socket.Addr::parse("\{config.host}:\{config.port}") catch {
+    _ => raise StartError("bad listen address: \{config.host}:\{config.port}")
+  }
+  @socket.TcpServer(
+    addr,
+    reuse_addr=config.reuse_addr,
+    reuse_port_lb=config.reuse_port,
+  ) catch {
+    _ => raise StartError("cannot bind \{config.host}:\{config.port}")
+  }
 }

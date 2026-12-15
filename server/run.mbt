@@ -132,9 +132,19 @@ pub async fn serve_forever(
     // preface starts with `PRI * HTTP/2.0`, which is not a valid HTTP/1.x
     // request line. Detecting it here means one port serves both, with no
     // separate h2c entry point to configure.
-    let sniffed = sniff_h2(transport) catch { _ => (false, b"") }
-    let (is_h2, prefix) = sniffed
-    let conn = Connection::with_prefix(transport, prefix)
+    let start = @async.now()
+    let (is_h2, prefix) = @async.with_timeout(
+      config.head_timeout_ms,
+      async fn() { sniff_h2(transport) },
+      error=TimeoutSentinel,
+    ) catch {
+      // A protocol has not been selected yet. Close quietly rather than
+      // writing HTTP/1 bytes to an unknown peer.
+      _ => return
+    }
+    if prefix.length() == 0 {
+      return
+    }
     if is_h2 {
       serve_h2_with_prefix(
         app,
@@ -145,7 +155,17 @@ pub async fn serve_forever(
         _ => ()
       }
     } else {
-      serve_connection(app, conn, config) catch {
+      // The first head has one deadline, not a fresh allowance after
+      // protocol detection. All later requests use the idle deadline.
+      let elapsed = @async.now() - start
+      guard elapsed < config.head_timeout_ms.to_int64() else { return }
+      let remaining = if elapsed > 0L {
+        config.head_timeout_ms - elapsed.to_int()
+      } else {
+        config.head_timeout_ms
+      }
+      let conn = Connection::with_prefix(transport, prefix)
+      serve_connection(app, conn, { ..config, head_timeout_ms: remaining, }) catch {
         _ => ()
       }
     }
@@ -587,16 +607,7 @@ pub async fn run_tls_with_context(
   // Parity with the plaintext path: an invalid route pattern must surface
   // before the port opens, not as a silent 404 later.
   require_valid_routes(app)
-  let addr = @socket.Addr::parse("\{config.host}:\{config.port}") catch {
-    _ => raise StartError("bad listen address: \{config.host}:\{config.port}")
-  }
-  let server = @socket.TcpServer(
-    addr,
-    reuse_addr=config.reuse_addr,
-    reuse_port_lb=config.reuse_port,
-  ) catch {
-    _ => raise StartError("cannot bind \{config.host}:\{config.port}")
-  }
+  let server = bind_listener(config)
   with_drain_deadline(config, async fn() {
     serve_connections(server, config, tcp => {
       tls_accept_loop(ctx, app, config, tcp)
@@ -707,16 +718,7 @@ pub async fn run_with(
   // may never receive a request; surface either before the port opens rather
   // than as a silent 404 later.
   require_valid_routes(app)
-  let addr = @socket.Addr::parse("\{config.host}:\{config.port}") catch {
-    _ => raise StartError("bad listen address: \{config.host}:\{config.port}")
-  }
-  let server = @socket.TcpServer(
-    addr,
-    reuse_addr=config.reuse_addr,
-    reuse_port_lb=config.reuse_port,
-  ) catch {
-    _ => raise StartError("cannot bind \{config.host}:\{config.port}")
-  }
+  let server = bind_listener(config)
   // The deadline is installed around the serve body, not around `run*`: the
   // listener is already bound here, so a bind failure is still a `StartError`
   // and the drain bound is the serve body's concern.

@@ -86,7 +86,17 @@ pub(all) enum Decoded {
 ///|
 /// Decode one reply from a byte prefix.
 pub fn decode(buf : BytesView) -> Decoded raise RespError {
-  match decode_at(buf, 0) {
+  decode_bounded(buf, 2_147_483_647)
+}
+
+///|
+/// A connection may impose a smaller limit than the representable buffer
+/// length. Every nested reply uses the same budget and absolute offsets.
+fn decode_bounded(
+  buf : BytesView,
+  max_bytes : Int32,
+) -> Decoded raise RespError {
+  match decode_at(buf, 0, max_bytes) {
     Some((reply, used)) =>
       if reply is Reply::Error(message) {
         raise RespError::Server(message)
@@ -99,7 +109,11 @@ pub fn decode(buf : BytesView) -> Decoded raise RespError {
 
 ///|
 /// Decode a reply starting at `at`. Returns the reply and the offset just past it.
-fn decode_at(buf : BytesView, at : Int32) -> (Reply, Int32)? raise RespError {
+fn decode_at(
+  buf : BytesView,
+  at : Int32,
+  max_bytes : Int32,
+) -> (Reply, Int32)? raise RespError {
   if at >= buf.length() {
     return None
   }
@@ -126,10 +140,15 @@ fn decode_at(buf : BytesView, at : Int32) -> (Reply, Int32)? raise RespError {
       if len < 0L {
         return Some((Reply::Nil, after))
       }
-      let end = after + len.to_int()
-      if end + 2 > buf.length() {
+      // The payload is followed by CRLF. Compare in Int64 before narrowing
+      // a length or adding it to an offset.
+      if len > (max_bytes - after).to_int64() - 2L {
+        raise RespError::Malformed("reply exceeds max_reply_bytes")
+      }
+      if len > (buf.length() - after).to_int64() - 2L {
         return None
       }
+      let end = after + len.to_int()
       return Some((Reply::Bulk(buf[after:end].to_owned()), end + 2))
     }
     b'*' => {
@@ -139,10 +158,14 @@ fn decode_at(buf : BytesView, at : Int32) -> (Reply, Int32)? raise RespError {
       if count < 0L {
         return Some((Reply::Nil, after))
       }
+      // Even an empty simple string needs a marker and CRLF.
+      if count > ((max_bytes - after) / 3).to_int64() {
+        raise RespError::Malformed("reply exceeds max_reply_bytes")
+      }
       let items = []
       let mut cursor = after
       for _ in 0..<count.to_int() {
-        let (item, next) = match decode_at(buf, cursor) {
+        let (item, next) = match decode_at(buf, cursor, max_bytes) {
           Some(pair) => pair
           None => return None
         }
@@ -273,4 +296,22 @@ test "an error reply raises" {
     _ => fail("wrong error")
   }
   assert_true(r)
+}
+
+///|
+test "a bounded decoder checks declared sizes before buffering the remaining bytes" {
+  // Each prefix is from a normal reply: a five-byte value, an array of two
+  // simple replies, and an array containing the same five-byte value.
+  for
+    (prefix, limit) in [(b"$5\r\n", 10), (b"*2\r\n", 9), (b"*1\r\n$5\r\n", 14)] {
+    let refused = try {
+      ignore(decode_bounded(prefix, limit))
+      false
+    } catch {
+      RespError::Malformed(message) => message.contains("max_reply_bytes")
+      _ => false
+    }
+    assert_true(refused)
+    assert_true(decode_bounded(prefix, limit + 1) is Decoded::Incomplete)
+  }
 }

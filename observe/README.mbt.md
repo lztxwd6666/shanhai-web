@@ -15,7 +15,12 @@ app.get("/metrics", _ => Response::text(registry.render_prometheus()))
 - Prometheus text exposition format 0.0.4, including cumulative `_bucket`,
   `_sum`, and `_count` lines.
 - The middleware records request counts by method and status class, an
-  in-flight gauge, and a `shanhai_request_duration_ms` histogram.
+  `shanhai_requests_in_flight` gauge, and a `shanhai_request_duration_ms`
+  histogram. The gauge counts running handlers and active producers, not the
+  handoff between them. A dropped response head cannot strand a gauge slot.
+  HEAD and bodyless replies finish timing at dispatch. A stream that starts
+  records one duration from dispatch through completion or cancellation; a
+  stream discarded before starting makes no claim about delivery time.
 
 ## Tracing
 
