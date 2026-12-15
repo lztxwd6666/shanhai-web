@@ -149,16 +149,26 @@ upgraded and backfilled. Forward-only: a production rollback is a deploy
 decision, not an automatic one.
 
 `@db/postgres.migrate` applies the same `Array[@db.Migration]` over a
-PostgreSQL `Conn` under the same rules, splitting statements with the
-PostgreSQL-aware splitter. Use it rather than `@db.run` when the connection is
-PostgreSQL.
+PostgreSQL `Conn`, splitting statements with the PostgreSQL-aware splitter.
+The ledger must have a `checksum` column. Empty checksums are backfilled;
+changed SQL raises `Invalid`. A suppressed ledger write fails the step.
 
 **Concurrency:** on an idle SQLite connection the runner acquires the
 writer lock for ledger setup and again for each step. It rereads the version
 under that lock before applying or backfilling it. Competing writers can
 still hit the configured busy timeout. Inside a caller-owned transaction,
-savepoints do not commit or refresh the outer snapshot. Prefer one deployment
-job, especially on PostgreSQL where the runner does not serialize competitors.
+savepoints do not commit or refresh the outer snapshot.
+
+PostgreSQL uses a transaction-scoped advisory lock (bigint key
+`6001118308031088466`, ASCII SHANMIGR) for ledger setup and separately
+for each step. All cooperating runners in the database share this lock,
+even across schemas or custom ledger names. At READ COMMITTED, the checksum
+query after the lock sees the previous runner's commit. Different steps
+can interleave. Other migration tools that ignore the lock are not covered.
+Use an idle READ COMMITTED connection for independent commits. An outer
+transaction retains the lock and decides the final commit; REPEATABLE READ
+and SERIALIZABLE snapshots do not refresh while waiting. Server lock and
+statement timeouts still apply.
 
 ## PostgreSQL specifics
 

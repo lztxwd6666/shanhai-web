@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — concurrent PostgreSQL migrations
+
+Migration runners now lock ledger setup and recheck each version under a
+transaction-scoped advisory lock at READ COMMITTED. A skipped ledger write
+fails its step instead of reporting success.
+
 ### Added — keyed upserts
 
 SQLite and PostgreSQL tables can insert one row or handle a key conflict

@@ -57,6 +57,21 @@ To recover inside a larger transaction, catch the error *outside* the nested
 `transaction` call. A loan returned to its pool mid-transaction is closed
 (rolling back) rather than reused.
 
+## Migrations
+
+`migrate(conn, steps)` orders migrations by version and checks each SHA-256
+checksum under a transaction-scoped advisory lock. Setup and each step have
+their own transaction on an idle connection. The bigint key
+`6001118308031088466` is shared by all Shanhai runners in the same database,
+including those using custom ledger names. Only cooperating runners serialize.
+
+Use READ COMMITTED: a separate read after acquiring the lock sees newly
+committed versions. Inside an outer transaction, savepoints do not release
+the lock or commit the steps independently. Higher isolation levels can keep
+an older snapshot. Server timeouts can interrupt a lock wait. Leave transaction
+control to the runner; `create_table=false` requires an existing ledger with
+`version`, `name`, `checksum` and `applied_at` columns.
+
 ## Pool
 
 `Pool` counts connections while they are opening, on loan, or idle. It raises

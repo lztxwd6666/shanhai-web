@@ -1,10 +1,8 @@
 ///|
-/// Schema migrations for PostgreSQL.
-///
-/// Same rules as `@db.run`: ordered by version, one transaction per step,
-/// SHA-256 checksum per applied step, and a refusal to re-run changed SQL.
-/// Statements are split with the PostgreSQL-aware splitter, so a migration
-/// file may hold several statements while still executing them one at a time.
+/// Apply migrations in version order. On an idle READ COMMITTED connection,
+/// each step locks, rechecks its checksum and commits independently. Inside
+/// a caller-owned transaction, savepoints do not commit or refresh a fixed
+/// snapshot. Each migration may contain several PostgreSQL statements.
 pub async fn migrate(
   conn : Conn,
   migrations : Array[@db.Migration],
@@ -17,95 +15,116 @@ pub async fn migrate(
   let ordered = @db.order(migrations) catch {
     e => raise Invalid(@db.MigrationError::to_string(e))
   }
-  if create_table {
-    ignore(
-      conn.execute(
-        "CREATE TABLE IF NOT EXISTS " +
-        table +
-        " (version BIGINT PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL DEFAULT '', applied_at BIGINT NOT NULL)",
-      ),
-    )
-  }
-  let rows = conn.query_rows("SELECT version, checksum FROM " + table, [])
-  let applied : Array[(Int64, String)] = []
-  for row in rows {
-    let version = match row.get("version") {
-      Some(value) =>
-        match value.as_int() {
-          Some(v) => v
-          None => raise Decode("schema_migrations.version did not decode")
-        }
-      None => raise Decode("schema_migrations.version missing")
-    }
-    let checksum = match row.get("checksum") {
-      Some(value) =>
-        match value.as_text() {
-          Some(t) => t
-          None => ""
-        }
-      None => ""
-    }
-    applied.push((version, checksum))
+  if create_table || ordered.is_empty() {
+    with_migration_lock(conn, async fn(c) {
+      if create_table {
+        ignore(
+          c.execute(
+            "CREATE TABLE IF NOT EXISTS " +
+            table +
+            " (version BIGINT PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL DEFAULT '', applied_at BIGINT NOT NULL)",
+          ),
+        )
+      }
+      // An empty run still checks that a caller-provided ledger exists.
+      if ordered.is_empty() {
+        ignore(c.execute("SELECT version, checksum FROM " + table + " LIMIT 0"))
+      }
+    })
   }
   let results = []
   for migration in ordered {
     let checksum = @db.checksum_of(migration.sql())
-    let mut recorded : String? = None
-    for entry in applied {
-      if entry.0 == migration.version() {
-        recorded = Some(entry.1)
-      }
-    }
-    match recorded {
-      Some(existing) => {
-        if existing != "" && existing != checksum {
-          raise Invalid(
-            "migration " + migration.version().to_string() + " was modified",
-          )
-        }
-        if existing == "" {
-          ignore(
-            conn.execute_params(
-              "UPDATE " + table + " SET checksum = $1 WHERE version = $2",
-              [Text(checksum), Int(migration.version())],
-            ),
-          )
-        }
-        results.push(@db.Applied::{
-          version: migration.version(),
-          name: migration.name(),
-          applied: false,
-        })
-      }
-      None => {
-        let statements = split_statements(migration.sql())
-        conn.transaction(async fn(c) {
-          for statement in statements {
-            ignore(c.execute(statement))
-          }
-          ignore(
-            c.execute_params(
-              "INSERT INTO " +
-              table +
-              " (version, name, checksum, applied_at) VALUES ($1, $2, $3, $4)",
-              [
-                Int(migration.version()),
-                Text(migration.name()),
-                Text(checksum),
-                Int(@util.now_millis()),
-              ],
-            ),
-          )
-        }) catch {
-          e => raise Invalid("migration failed: " + e.to_string())
-        }
-        results.push(@db.Applied::{
-          version: migration.version(),
-          name: migration.name(),
-          applied: true,
-        })
-      }
-    }
+    let applied = with_migration_lock(conn, async fn(c) {
+      apply_migration(c, table, migration, checksum)
+    })
+    results.push(@db.Applied::{
+      version: migration.version(),
+      name: migration.name(),
+      applied,
+    })
   }
   results
+}
+
+///|
+/// The bigint key spells SHANMIGR. Use one key per database so differently
+/// qualified names for the same table cannot take different locks. Acquire
+/// it in a separate statement: READ COMMITTED refreshes the next snapshot
+/// after a competing runner commits.
+async fn[T] with_migration_lock(
+  conn : Conn,
+  body : async (Conn) -> T,
+) -> T raise PgError {
+  conn.transaction(async fn(c) {
+    ignore(
+      c.execute_params("SELECT pg_catalog.pg_advisory_xact_lock($1::bigint)", [
+        Int(0x5348414E4D494752L),
+      ]),
+    )
+    body(c)
+  }) catch {
+    PgError::_ as e => raise e
+    e => raise Invalid("migration failed: " + e.to_string())
+  }
+}
+
+///|
+async fn apply_migration(
+  conn : Conn,
+  table : String,
+  migration : @db.Migration,
+  checksum : String,
+) -> Bool raise PgError {
+  let version = migration.version()
+  let rows = conn.query_params(
+    "SELECT checksum FROM " + table + " WHERE version = $1 LIMIT 2",
+    [Int(version)],
+  )
+  if rows.is_empty() {
+    let inserted = run_and_record(conn, table, migration, checksum) catch {
+      e => raise Invalid("migration failed: " + e.to_string())
+    }
+    guard inserted == 1 else { raise Invalid("migration was not recorded") }
+    return true
+  }
+  guard rows.length() == 1 && rows[0].length() == 1 else {
+    raise Decode("expected one migration checksum per version")
+  }
+  let existing = rows[0][0].unwrap_or("")
+  if existing == "" {
+    let changed = conn.execute_params(
+      "UPDATE " + table + " SET checksum = $1 WHERE version = $2",
+      [Text(checksum), Int(version)],
+    )
+    guard changed == 1 else {
+      raise Invalid("migration checksum was not recorded")
+    }
+  } else if existing != checksum {
+    raise Invalid("migration " + version.to_string() + " was modified")
+  }
+  false
+}
+
+///|
+async fn run_and_record(
+  conn : Conn,
+  table : String,
+  migration : @db.Migration,
+  checksum : String,
+) -> Int32 {
+  for statement in split_statements(migration.sql()) {
+    ignore(conn.execute(statement))
+  }
+  conn.execute_params(
+    "INSERT INTO " +
+    table +
+    " (version, name, checksum, applied_at) VALUES ($1, $2, $3, $4)",
+    [
+      Int(migration.version()),
+      Text(migration.name()),
+      Text(checksum),
+      Int(@util.now_millis()),
+    ],
+  )
 }
