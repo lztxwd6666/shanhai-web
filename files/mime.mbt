@@ -11,6 +11,7 @@ pub fn guess_type(path : StringView) -> String {
     "css" => "text/css; charset=utf-8"
     "js" | "mjs" => "text/javascript; charset=utf-8"
     "json" => "application/json"
+    "csv" => "text/csv"
     "map" => "application/json"
     "txt" | "text" => "text/plain; charset=utf-8"
     "md" => "text/markdown; charset=utf-8"
