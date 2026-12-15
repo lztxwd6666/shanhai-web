@@ -13,13 +13,16 @@ pure functions.
 Each rule returns `Some(violation)` on failure and `None` on success:
 
 - `required(["age"], body.get("age"))` checks presence, not truthiness.
-  A JSON null is present. Decode into a typed DTO to enforce the field type.
+  A JSON null is present; this rule does not check the field type.
 - `required_at(["profile", "names", "0", "family"], body)` follows literal
   object keys and zero-based array indices in decoded JSON. Pass unescaped
   tokens, not a pointer string. A missing key or index, or a value you cannot
   traverse, reports `missing` at the requested path. A JSON null at the end
   is present, and an empty path refers to the root. Array indices follow
   [RFC 6901 §4](https://datatracker.ietf.org/doc/html/rfc6901#section-4).
+- `json_type(["name"], body.get("name"), expected=JsonKind::String)` checks
+  a present JSON field without coercion. It skips omitted keys, so combine it
+  with `required` when a field is mandatory. JSON null has its own kind.
 - `string_length(["name"], name, min=1, max=20)` counts Unicode code points,
   not bytes or UTF-16 units. It does not trim or normalize the input.
 - `int_range(["age"], age, min=0L, max=120L)` compares exact Int64 values.
@@ -79,9 +82,30 @@ test "check nested shipping fields" {
 }
 ```
 
+When decoding into a JSON object instead of a typed DTO, collect type
+mismatches alongside missing fields:
+
+```mbt check
+///|
+test "report a missing age and non-string name together" {
+  let body : Map[String, @json.Json] = { "name": 27 }
+  let errors = [
+    @validation.required(["age"], body.get("age")),
+    @validation.json_type(
+      ["name"],
+      body.get("name"),
+      expected=@validation.JsonKind::String,
+    ),
+  ].filter_map(issue => issue)
+  assert_eq(errors.map(issue => issue.code), ["missing", "type"])
+}
+```
+
 `path` is rendered as a JSON Pointer (`~` is escaped to `~0`, `/` to `~1`).
 `code` is an append-only ASCII token; the initial vocabulary is `missing`,
-`length`, `range`, `one_of`, `pattern`, and `cross_field`. For exact integer
+`length`, `range`, `one_of`, `pattern`, and `cross_field`. The `json_type` rule
+adds `type` with `expected` and `actual` kind names (`null`, `boolean`, `number`,
+`string`, `array`, or `object`), never the input value. For exact integer
 arguments, `int_range` uses JSON numbers from -2^53 through 2^53 (inclusive)
 and decimal strings outside those bounds. Use `int64_arg(value)` in a custom
 rule to follow the same convention without rounding.

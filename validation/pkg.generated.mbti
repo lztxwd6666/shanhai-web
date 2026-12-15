@@ -13,6 +13,8 @@ pub fn int64_arg(Int64) -> @json.Json
 
 pub fn int_range(Array[String], Int64, min? : Int64, max? : Int64) -> Violation?
 
+pub fn json_type(Array[String], @json.Json?, expected~ : JsonKind) -> Violation?
+
 pub fn number_range(Array[String], Double, min? : Double, max? : Double) -> Violation?
 
 pub fn one_of(Array[String], String, Array[String]) -> Violation?
@@ -26,6 +28,16 @@ pub fn string_length(Array[String], String, min? : Int32, max? : Int32) -> Viola
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum JsonKind {
+  Null
+  Boolean
+  Number
+  String
+  Array
+  Object
+}
+
 #derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct Violation {
   path : Array[String]
