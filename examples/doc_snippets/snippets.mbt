@@ -528,68 +528,47 @@ pub fn i18n_usage() -> @web.App raise {
 }
 
 ///|
-/// docs/EXTRACTORS.md: aggregate every rejection into one 422 envelope.
-pub fn validated_signup(body : Map[String, @json.Json]) -> @web.Response {
+/// docs/EXTRACTORS.md: shared signup rules, evaluated in declaration order.
+fn signup_errors(
+  body : Map[String, @json.Json],
+) -> Array[@validation.Violation] {
   let rules : Array[(Map[String, @json.Json]) -> @validation.Violation?] = [
-    fn(body) {
-      if body.get("age") is None {
-        Some(@validation.Violation::{
-          path: ["age"],
-          code: "missing",
-          args: Map([]),
-        })
-      } else {
-        None
-      }
-    },
-    fn(body) {
+    body => @validation.required(["age"], body.get("age")),
+    body => {
       match body.get("name") {
-        Some(@json.Json::String(name)) if name.length() > 10 =>
-          Some(@validation.Violation::{
-            path: ["name"],
-            code: "length",
-            args: Map([("max", @json.Json::number(10.0))]),
-          })
+        Some(@json.Json::String(name)) =>
+          @validation.string_length(["name"], name, max=10)
         _ => None
       }
     },
   ]
-  let errors = rules.filter_map(fn(rule) { rule(body) })
+  rules.filter_map(rule => rule(body))
+}
+
+///|
+/// docs/EXTRACTORS.md: aggregate every rejection into one 422 envelope.
+pub fn validated_signup(body : Map[String, @json.Json]) -> @web.Response {
+  let errors = signup_errors(body)
+  if errors.is_empty() {
+    return @web.Response::no_content()
+  }
   @web.Response::json(@validation.errors_to_json(errors)).status(422)
 }
 
 ///|
-/// docs/EXTRACTORS.md: one optional translator closure, locale captured by
-/// the application; returning `None` leaves the envelope neutral.
+/// docs/EXTRACTORS.md: add optional messages without changing validation.
 pub fn localized_signup(
   body : Map[String, @json.Json],
   locale : String,
 ) -> @web.Response {
-  let errors = match body.get("name") {
-    Some(@json.Json::String(name)) if name.length() > 10 =>
-      [
-        @validation.Violation::{
-          path: ["name"],
-          code: "length",
-          args: Map([("max", @json.Json::number(10.0))]),
-        },
-      ]
-    _ => []
+  let errors = signup_errors(body)
+  if errors.is_empty() {
+    return @web.Response::no_content()
   }
   let translate = fn(error : @validation.Violation) -> String? {
-    match locale {
-      "zh" =>
-        if error.code == "length" {
-          Some("长度超出上限")
-        } else {
-          None
-        }
-      "ja" =>
-        if error.code == "length" {
-          Some("長さが上限を超えています")
-        } else {
-          None
-        }
+    match (locale, error.code) {
+      ("zh", "length") => Some("长度超出上限")
+      ("ja", "length") => Some("長さが上限を超えています")
       _ => None
     }
   }

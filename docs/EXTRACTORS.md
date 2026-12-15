@@ -102,20 +102,39 @@ To aggregate `missing` and other structural failures, decode into
 can inspect a key's presence. A typed DTO can only run **value** rules,
 because its shape has already been enforced by the decoder.
 
-```moonbit
-let rules : Array[(Map[String, @json.Json]) -> @validation.Violation?] = [
-  body => @validation.required(["age"], body.get("age")),
-  body => match body.get("name") {
-    Some(@json.Json::String(name)) =>
-      @validation.string_length(["name"], name, max=10)
-    _ => None
-  },
-]
+This signup checks that `age` is present and limits string names to ten Unicode
+code points. For example, `123456789🌊` is ten code points even though it occupies
+eleven UTF-16 code units. The example returns `204` when there are no violations.
 
-let errors = rules.filter_map(fn(rule) { rule(body) })
-if !errors.is_empty() {
-  return @web.Response::json(@validation.errors_to_json(errors)).status(422)
+```moonbit
+fn signup_errors(
+  body : Map[String, @json.Json],
+) -> Array[@validation.Violation] {
+  let rules : Array[(Map[String, @json.Json]) -> @validation.Violation?] = [
+    body => @validation.required(["age"], body.get("age")),
+    body => {
+      match body.get("name") {
+        Some(@json.Json::String(name)) =>
+          @validation.string_length(["name"], name, max=10)
+        _ => None
+      }
+    },
+  ]
+  rules.filter_map(rule => rule(body))
 }
+
+fn validated_signup(body : Map[String, @json.Json]) -> @web.Response {
+  let errors = signup_errors(body)
+  if errors.is_empty() {
+    return @web.Response::no_content()
+  }
+  @web.Response::json(@validation.errors_to_json(errors)).status(422)
+}
+
+let app : @web.App = @web.App::new().try_post("/signup", req => {
+  let body : Map[String, @json.Json] = req.json()
+  validated_signup(body)
+})
 ```
 
 A `Violation` is `path` (unescaped RFC 6901 tokens, `[]` for the root),
@@ -132,16 +151,29 @@ a decimal string (which is also what `@json.to_json(Int64)` produces). If the
 server wants a sentence next to the code, pass `message=`: the closure returns
 `String?`, and returning `None` leaves the envelope byte-for-byte neutral.
 Locale is captured by the closure; the package does not know what a locale is.
+To localize the same signup response, call `localized_signup(body, locale)`
+in the route instead. The rules and status codes stay the same.
 
 ```moonbit
-let translate = fn(error : @validation.Violation) -> String? {
-  if locale == "zh" && error.code == "length" {
-    Some("长度超出上限")
-  } else {
-    None
+fn localized_signup(
+  body : Map[String, @json.Json],
+  locale : String,
+) -> @web.Response {
+  let errors = signup_errors(body)
+  if errors.is_empty() {
+    return @web.Response::no_content()
   }
+  let translate = fn(error : @validation.Violation) -> String? {
+    match (locale, error.code) {
+      ("zh", "length") => Some("长度超出上限")
+      ("ja", "length") => Some("長さが上限を超えています")
+      _ => None
+    }
+  }
+  @web.Response::json(@validation.errors_to_json(errors, message=translate)).status(
+    422,
+  )
 }
-@web.Response::json(@validation.errors_to_json(errors, message=translate)).status(422)
 ```
 
 The framework does not run rules for you: `Route` carries no schema metadata,
