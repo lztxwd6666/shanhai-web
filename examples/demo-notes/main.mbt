@@ -121,11 +121,7 @@ async fn main {
     let rows = @buffer.Buffer()
     for note in notes {
       rows.write_string_utf8(
-        "<li><a href=\"/notes/" +
-        note.id.to_string() +
-        "\">" +
-        @template.escape_html(note.title) +
-        "</a></li>",
+        "<li>" + @template.escape_html(note.title) + "</li>",
       )
     }
     let page = @template.Template::new([

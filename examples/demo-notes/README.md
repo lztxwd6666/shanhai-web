@@ -29,8 +29,14 @@ $ curl -s -X POST -H 'X-Api-Key: demo-key' \
     'localhost:8099/api/notes?title=first&body=hello'
 {"id":1,"title":"first"}
 
+$ curl -s -b /tmp/notes.jar localhost:8099/ | grep -o '<li>first</li>'
+<li>first</li>
+
 $ curl -s -H 'X-Api-Key: demo-key' localhost:8099/api/notes
 {"notes":[{"id":1,"title":"first","body":"hello"}]}
+
+$ curl -s -H 'X-Api-Key: demo-key' localhost:8099/api/notes/1
+{"id":1,"title":"first","body":"hello"}
 
 $ curl -s -o /dev/null -w '%{http_code}\n' -X DELETE -H 'X-Api-Key: demo-key' \
     localhost:8099/api/notes/1
@@ -42,6 +48,10 @@ $ curl -s -o /dev/null -w '%{http_code}\n' localhost:8099/api/notes
 $ curl -s -H 'X-Api-Key: demo-key' localhost:8099/api/nope
 {"error":"not found"}
 ```
+
+The HTML index lists titles without links because the demo has no HTML detail
+page. To read a note body, fetch its entry under
+`/api/notes/{id}` with the demo API key.
 
 ## What it demonstrates
 
