@@ -178,8 +178,8 @@ asks. Both refuse an empty predicate list, because an unguarded write
 rewrites the whole table.
 
 Assignments in `insert`, `insert_many`, `insert_get`, `insert_validated`,
-`upsert`, `update`, `update_many`, `update_where`, `update_where_validated`
-and `update_filter`
+`upsert`, `update`, `update_get`, `update_many`, `update_where`,
+`update_where_validated` and `update_filter`
 must use the exact bare names declared in `columns`, including any explicitly
 assigned key. Duplicate targets are rejected even if their case differs. With
 `columns=[]`, reads select `*` but no assignments are allowed and `insert_get`
@@ -218,6 +218,13 @@ A uuid key comes back as text and is usable as such; `PgTable::insert` still
 decodes the key as an integer, so a table with a non-integer key wants
 `insert_get`. `insert` reads its single returned key by position, so
 PostgreSQL's folding of unquoted key names does not affect it.
+
+`PgTable::update_get(conn, id, values)` binds the declared unique key
+and returns the updated row through the table's decoder. A NULL or NaN
+key is invalid. `None` means no row was returned, which can include a
+suppressed update; trigger side effects may still occur. If more than one
+row is returned or the decoder rejects it, the write rolls back. It uses
+a savepoint in a caller-owned transaction. The decoder should only decode.
 
 `PgTable::insert_validated(conn, values, validate~)` checks the same insert
 shape before calling `validate` with an `@db.Row` snapshot of the supplied

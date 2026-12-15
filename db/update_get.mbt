@@ -1,0 +1,81 @@
+///|
+/// Render a key-guarded UPDATE with a nonempty RETURNING projection.
+/// Question uses SQLite OR ABORT; Dollar uses PostgreSQL UPDATE.
+/// Use update_get on a typed table to check and decode a single result.
+pub fn Update::key_returning_sql(
+  table : String,
+  id_column : String,
+  id : Value,
+  values : Array[(String, Value)],
+  columns : Array[String],
+  style~ : Placeholder = Question,
+) -> Sql raise DbError {
+  check_returning_key(id_column, id, columns)
+  let where_key = Update::new(table).where_eq(id_column, id)
+  let update = { ..where_key, sets: values, }.returning_columns(columns)
+  update.render_update(style, sqlite_abort=style is Question)
+}
+
+///|
+fn check_returning_key(
+  id_column : String,
+  id : Value,
+  columns : Array[String],
+) -> Unit raise DbError {
+  check_column_name(id_column)
+  guard !columns.is_empty() else {
+    raise DbError::Invalid("table has no columns to return")
+  }
+  match id {
+    Null => raise DbError::Invalid("write requires a non-NULL key")
+    Real(n) if n.is_nan() => raise DbError::Invalid("write key cannot be NaN")
+    _ => ()
+  }
+}
+
+///|
+/// Update by the declared key and decode the returned row (SQLite 3.35+).
+/// No returned row gives None. Multiple rows or a decoder rejection roll
+/// back the write. Inside a transaction this uses a savepoint.
+pub fn[T] Table::update_get(
+  self : Table[T],
+  conn : Conn,
+  id : Value,
+  values : Array[(String, Value)],
+) -> T? raise DbError {
+  self.check_assignments(values)
+  let sql = Update::key_returning_sql(
+    self.name,
+    self.id_column,
+    id,
+    values,
+    self.columns,
+  )
+  self.read_key_write(conn, sql)
+}
+
+///|
+/// Finish the statement and validate the one possible row before committing.
+fn[T] Table::read_key_write(
+  self : Table[T],
+  conn : Conn,
+  sql : Sql,
+) -> T? raise DbError {
+  conn.transaction(fn(c) -> T? raise {
+    let stmt = c.prepare(sql.text)
+    defer stmt.finalize()
+    stmt.bind(sql.params)
+    guard stmt.step() is StepResult::Row else { return None }
+    let row = stmt.current_row()
+    guard stmt.step() is StepResult::Done else {
+      raise DbError::Step("keyed write returned multiple rows")
+    }
+    guard (self.decode)(row) is Some(value) else {
+      raise DbError::Decode("row did not decode for " + self.name)
+    }
+    Some(value)
+  }) catch {
+    DbError::_ as e => raise e
+    _ => raise DbError::Step("keyed write transaction failed")
+  }
+}

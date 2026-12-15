@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — return the updated row by key
+
+`Table::update_get` and `PgTable::update_get` decode one guarded UPDATE's
+RETURNING result. No returned row gives `None`. A multiple-row result
+or decoder rejection rolls back the write.
+
 ### Added — explicit SELECT output labels
 
 `Select::columns_as` names projected columns on SQLite and PostgreSQL,

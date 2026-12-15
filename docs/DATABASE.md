@@ -173,6 +173,17 @@ names. Read the updated or deleted rows using `Statement::all` (SQLite) or
 `Conn::query_rows` (PostgreSQL). No match returns an empty result. The
 low-level builders do not acquire a write guard by adding RETURNING.
 
+`Table::update_get(conn, id, values)` and `PgTable::update_get` instead bind
+one declared key with equality and decode the returned columns using the
+descriptor. Use a real unique key; NULL and NaN are invalid. `None` means
+no row was returned, including when a trigger suppresses the update,
+not that no trigger ran. Multiple returned rows or a decoder rejection
+roll back the write, using a savepoint inside an existing transaction.
+The decoder should only decode. SQLite's `UPDATE OR ABORT` overrides
+schema conflict policies; triggers can still have side effects or
+explicitly roll back the transaction. SQLite RETURNING excludes later
+AFTER-trigger changes.
+
 **One portable value model.** `db.Value` is `Null`, `Integer(Int64)`,
 `Real(Double)`, `Text`, or `Blob`. SQLite and PostgreSQL map their common types
 onto it; MySQL returns text and leaves the final conversion to the typed

@@ -405,8 +405,8 @@ triggers. These low-level builders still affect every row without a filter.
 
 `Table::new` uses `columns` as both the read projection and the list of
 allowed assignments for `insert`, `insert_many`, `insert_many_strict`,
-`insert_get`, `insert_validated`, `upsert`, `update`, `update_many`,
-`update_where`, `update_where_validated` and `update_filter`.
+`insert_get`, `insert_validated`, `upsert`, `update`, `update_get`,
+`update_many`, `update_where`, `update_where_validated` and `update_filter`.
 Use the exact declared spelling. Even an explicitly assigned key must appear
 in `columns`; `id_column` alone only enables key-based operations. With
 `columns=[]`, reads still select `*` but no assignments are allowed and
@@ -430,6 +430,16 @@ The affected-row count is what an optimistic lock asks. Both methods refuse an
 empty predicate list, because an unguarded write rewrites the whole table.
 `update` and `delete` remain as shorthands for a single primary-key
 predicate.
+
+`users.update_get(conn, id, values)` uses the declared key and columns to
+return the updated row through the table's decoder (SQLite 3.35+). The
+key must be non-NULL and not NaN; use a unique key in the schema. No row
+returned gives `None`, which can also mean a trigger suppressed the write.
+It does not imply no trigger ran. Multiple returned rows or a decoder
+rejection roll back the write; a caller-owned transaction uses a savepoint.
+Decoders should only decode. SQLite uses `UPDATE OR ABORT` to override
+schema conflict policies, but a trigger can explicitly roll back the
+transaction. SQLite RETURNING excludes later AFTER-trigger changes.
 
 `Table::insert` returns the SQLite rowid, not necessarily the declared key.
 Use it only on rowid tables. If a constraint or trigger skips the insert,
