@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — PostgreSQL grouped result names
+
+PostgreSQL grouped queries and counts reject grouping key names or
+aggregate aliases longer than 63 ASCII bytes instead of silently
+truncating labels. SQLite rendering is unchanged.
+
 ### Fixed — PostgreSQL insert key decoding
 
 `PgTable::insert` returns the integer key when PostgreSQL folds the

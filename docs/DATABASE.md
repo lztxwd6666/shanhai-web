@@ -62,8 +62,11 @@ one-to-many multiplicity unless the result is grouped or distinct.
 aggregates (`CountAll`, `Count`, `Sum`, `Avg`, `Min`, `Max`). Project only
 grouping keys alongside the aggregates. This avoids SQLite's arbitrary
 ungrouped values on queries PostgreSQL would reject. `to_count_sql` counts
-the groups after filtering but before ordering or pagination. Grouping
-and `distinct()` are mutually exclusive.
+the groups after filtering but before ordering or pagination. PostgreSQL
+rendering (Dollar) limits grouping key names and aggregate aliases to
+63 ASCII bytes. Only the final segment of a qualified key is checked
+for this limit. This prevents truncated result labels; SQLite's behavior
+is unchanged. Grouping and `distinct()` are mutually exclusive.
 
 For a grouped query declaring `("rows_n", CountAll)`, use
 `.having("rows_n", AtLeast, Integer(2L))` to keep groups with two or more

@@ -42,3 +42,27 @@ async test "PostgreSQL grouped aggregates count result groups before pagination"
   let total = conn.query_rows(count.text, params_of(count.params))
   assert_eq(@db.row_int(total[0], "n"), Some(4L))
 }
+
+///|
+async test "PostgreSQL grouped result names keep exactly 63 ASCII bytes" {
+  guard local_pg() is Some(conn) else { return }
+  defer conn.close()
+  let key = "k".repeat(63)
+  let label = "n".repeat(63)
+  assert_eq(key.length(), 63)
+  assert_eq(label.length(), 63)
+  ignore(conn.execute("CREATE TEMPORARY TABLE sales (" + key + " int)"))
+  ignore(conn.execute("INSERT INTO sales VALUES (7), (7), (8)"))
+  let query = @db.Select::new("pg_temp.sales")
+    .group_by(["sales." + key], aggregates=[(label, @db.CountAll)])
+    .order_by(label, @db.Desc)
+    .limit(1)
+  let page = query.to_sql(style=@db.Dollar)
+  let row = conn.query_rows(page.text, params_of(page.params))[0]
+  assert_eq(row.names(), [key, label])
+  assert_eq(@db.row_int(row, key), Some(7L))
+  assert_eq(@db.row_int(row, label), Some(2L))
+  let count = query.to_count_sql(style=@db.Dollar)
+  let total = conn.query_rows(count.text, params_of(count.params))
+  assert_eq(@db.row_int(total[0], "n"), Some(2L))
+}

@@ -120,3 +120,66 @@ test "SQLite grouped aggregates count groups, not records or projected keys" {
   defer total.finalize()
   assert_eq(row_int(total.all(count.params)[0], "n"), Some(4L))
 }
+
+///|
+test "PostgreSQL grouped projections and counts reject truncated result names" {
+  let edge = "a".repeat(63)
+  assert_eq(edge.length(), 63)
+  let a = edge + "a"
+  let b = edge + "b"
+  let base = Select::new("sales")
+  for
+    query in [
+      base.group_by(["team"], aggregates=[(a, CountAll), (b, Sum("amount"))]),
+      base.group_by(["sales." + a], aggregates=[(edge, CountAll)]),
+      base.group_by(["team"], aggregates=[(a, CountAll)]),
+      base.group_by(["sales." + a], aggregates=[("n", CountAll)]),
+    ] {
+    for count in [false, true] {
+      let rejected = try {
+        ignore(
+          if count {
+            query.to_count_sql(style=Dollar)
+          } else {
+            query.to_sql(style=Dollar)
+          },
+        )
+        false
+      } catch {
+        DbError::Invalid(message) => message.contains("63 bytes")
+        _ => false
+      }
+      assert_true(rejected)
+    }
+  }
+  let qualified = "public." + edge + ".team"
+  let boundary = base.group_by([qualified], aggregates=[(edge, CountAll)])
+  assert_true(boundary.to_sql(style=Dollar).text.contains("AS " + edge))
+  assert_true(boundary.to_count_sql(style=Dollar).text.contains(qualified))
+}
+
+///|
+test "SQLite grouped rows keep long distinct labels including qualified key tails" {
+  let conn = Conn::memory()
+  defer conn.close()
+  let edge = "a".repeat(63)
+  let key = edge + "a"
+  let label = edge + "b"
+  conn.exec("CREATE TABLE sales (" + key + " INTEGER)")
+  conn.exec("INSERT INTO sales VALUES (7), (7), (8)")
+  let query = Select::new("sales")
+    .group_by(["sales." + key], aggregates=[(label, CountAll)])
+    .order_by(label, Desc)
+    .limit(1)
+  let page = query.to_sql()
+  let stmt = conn.prepare(page.text)
+  defer stmt.finalize()
+  let rows = stmt.all(page.params)
+  assert_eq(rows[0].names(), [key, label])
+  assert_eq(row_int(rows[0], key), Some(7L))
+  assert_eq(row_int(rows[0], label), Some(2L))
+  let count = query.to_count_sql()
+  let total = conn.prepare(count.text)
+  defer total.finalize()
+  assert_eq(row_int(total.all(count.params)[0], "n"), Some(2L))
+}

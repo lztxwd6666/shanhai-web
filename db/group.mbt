@@ -20,7 +20,8 @@ priv struct Grouping {
 ///|
 /// Group by these keys and append named aggregates. The default projection
 /// includes all keys; an explicit projection may only select a subset of
-/// them. Grouped queries cannot also request DISTINCT.
+/// them. Grouped queries cannot also request DISTINCT. With Dollar
+/// placeholders, key names and aggregate aliases cannot exceed 63 bytes.
 pub fn Select::group_by(
   self : Select,
   keys : Array[String],
@@ -33,10 +34,18 @@ pub fn Select::group_by(
 ///|
 /// SQL exposes the last segment of a qualified column as its result label.
 /// Require unique labels across both group keys and aggregate aliases.
-fn reserve_label(
+fn Render::reserve_group_label(
+  self : Render,
   labels : Map[String, Unit],
   label : String,
 ) -> Unit raise DbError {
+  // Identifiers have already been checked as ASCII. PostgreSQL truncates
+  // longer unquoted names by default, which can silently collapse labels.
+  guard !(self.style is Dollar) || label.length() <= 63 else {
+    raise DbError::Invalid(
+      "PostgreSQL grouped result name exceeds 63 bytes: " + label,
+    )
+  }
   let name = label.to_lower()
   guard !labels.contains(name) else {
     raise DbError::Invalid("duplicate grouped result name: " + label)
@@ -58,7 +67,7 @@ fn Grouping::projection(
   for key in self.keys {
     check_identifier(key)
     let parts = key.split(".").collect()
-    reserve_label(labels, parts[parts.length() - 1].to_owned())
+    r.reserve_group_label(labels, parts[parts.length() - 1].to_owned())
     available.set(key, ())
   }
   let selected = if columns.is_empty() { self.keys } else { columns }
@@ -71,7 +80,7 @@ fn Grouping::projection(
   r.write(selected.join(", "))
   for (label, aggregate) in self.aggregates {
     check_column_name(label)
-    reserve_label(labels, label)
+    r.reserve_group_label(labels, label)
     r.write(", ")
     r.aggregate(aggregate)
     r.write(" AS ")

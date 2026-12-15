@@ -209,7 +209,9 @@ and one named aggregate. By default all keys precede the aggregate results.
 Use `columns` to select a subset of keys by exact spelling; never project an
 ungrouped field. Order by a key or aggregate alias. Aliases are bare names
 and may not collide with key labels or other aliases, ignoring ASCII case.
-Grouped queries reject `distinct()`. Aggregate types follow the database.
+With Dollar placeholders, each key's final segment and every aggregate
+alias must fit 63 ASCII bytes so PostgreSQL does not truncate them.
+SQLite's length behavior is unchanged. Grouped queries reject `distinct()`. Aggregate types follow the database.
 
 `having` takes an exact aggregate alias and one of `Equal`, `NotEqual`,
 `GreaterThan`, `AtLeast`, `LessThan` or `AtMost`. The example compares
