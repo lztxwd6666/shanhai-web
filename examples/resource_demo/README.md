@@ -26,11 +26,39 @@ moon fmt examples/resource_demo
 moon run examples/resource_demo --target native -- verify
 ```
 
-If you intentionally removed the last visible asset, use `--allow-empty`
-before the two directory arguments and choose a new, empty output directory.
-This mode requires an empty source inventory and creates a fresh
-`generated.mbt`; it never removes or replaces previous output. Without the
-flag, the generator still rejects an empty source.
+If you intentionally removed the last visible asset, keep the source
+directory and generate the empty pack into a new repository-relative
+directory. `--allow-empty` does not replace the old pack.
+
+The commands below are only for the unchanged, checked-in `resource_demo`
+pack, which has exactly the two generated files named here. For a custom
+regenerated pack, identify its previous generator outputs before moving
+anything; do not move files just because their names look generated.
+
+```sh
+(
+  set -e
+  aggregate=examples/resource_demo/generated.mbt
+  shard=examples/resource_demo/generated_00.mbt
+  if [ ! -f "$aggregate" ] || [ ! -f "$shard" ] ||
+     ! git diff --quiet HEAD -- "$aggregate" "$shard"; then
+    printf '%s\n' 'Expected both unchanged checked-in pack files; nothing moved.' >&2
+    exit 1
+  fi
+  work=$(mktemp -d resource-empty.XXXXXX)
+  mkdir "$work/empty-pack" "$work/previous"
+  sh scripts/resource_pack.sh --allow-empty examples/resource_demo/assets "$work/empty-pack"
+  mv "$aggregate" "$shard" "$work/previous/"
+  cp "$work/empty-pack/generated.mbt" "$aggregate"
+  moon fmt examples/resource_demo
+  moon run examples/resource_demo --target native -- verify
+  printf 'Previous pack files: %s\n' "$work/previous"
+)
+```
+
+The verifier reports `verified 0 assets`. Keep the previous pack files until
+you've verified the replacement. Without `--allow-empty`, the generator
+still rejects an empty source.
 
 ## Serve the embedded assets
 
