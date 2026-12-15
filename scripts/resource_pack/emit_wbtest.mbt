@@ -135,15 +135,28 @@ test "generated entries are numbered by full relative path" {
 }
 
 ///|
-test "pack arguments require explicit opt-in to allow empty sources" {
-  assert_eq(
-    pack_arguments(["assets", "output"]),
-    Some(("assets", "output", false)),
+test "pack arguments choose writing or explicit read-only checking" {
+  assert_true(
+    pack_arguments(["assets", "output"]) is Some(("assets", "output", Generate)),
   )
-  assert_eq(
-    pack_arguments(["--allow-empty", "assets", "output"]),
-    Some(("assets", "output", true)),
+  assert_true(
+    pack_arguments(["--allow-empty", "assets", "output"])
+    is Some(("assets", "output", AllowEmpty)),
   )
+  assert_true(
+    pack_arguments(["--check", "assets", "output"])
+    is Some(("assets", "output", Check)),
+  )
+}
+
+///|
+test "pack arguments reject combined options" {
+  assert_true(
+    pack_arguments(["--check", "--allow-empty", "assets", "output"]) is None,
+  )
+  assert_true(pack_arguments(["--allow-empty", "--check", "output"]) is None)
+  assert_true(pack_arguments(["--check", "assets", "--allow-empty"]) is None)
+  assert_true(pack_arguments(["--check", "assets"]) is None)
 }
 
 ///|
@@ -171,4 +184,50 @@ async test "empty pack writer creates only fresh output and refuses occupied out
   assert_eq(refusal, Some("--allow-empty requires an empty output directory"))
   assert_eq(@fs.readdir(occupied), ["manual.mbt"])
   assert_eq(@fs.read_text(manual), authored)
+}
+
+///|
+async fn pack_check_error(assets : Array[Asset], output : String) -> String? {
+  try {
+    check_pack(assets, output)
+    None
+  } catch {
+    PackInput(message) => Some(message)
+  }
+}
+
+///|
+async test "read-only pack check detects drift and leaves existing output intact" {
+  let output = @fs.tmpdir(prefix="shanhai-pack-check-")
+  defer @fs.remove(output, recursive=true)
+  let assets = [
+    { path: "note.txt", content_type: "text/plain", content: b"old note", },
+  ]
+  assert_eq(
+    pack_check_error(assets, output),
+    Some("missing generated output: generated.mbt"),
+  )
+  write_pack(assets, output)
+  let shard = output + "/generated_00.mbt"
+  let aggregate = output + "/generated.mbt"
+  let shard_before = @fs.read_binary(shard)
+  let aggregate_before = @fs.read_binary(aggregate)
+  let manual = output + "/notes.mbt"
+  @fs.write_text(manual, "// handwritten neighbor\n")
+  assert_eq(pack_check_error(assets, output), None)
+  let changed = [{ ..assets[0], content: b"new note", }]
+  assert_eq(
+    pack_check_error(changed, output),
+    Some("out-of-date generated output: generated_00.mbt"),
+  )
+  let extra = output + "/generated_100.mbt"
+  @fs.write_text(extra, "// ordinary extra file\n")
+  assert_eq(
+    pack_check_error(assets, output),
+    Some("unexpected generated output: generated_100.mbt"),
+  )
+  assert_eq(@fs.read_binary(shard), shard_before)
+  assert_eq(@fs.read_binary(aggregate), aggregate_before)
+  assert_eq(@fs.read_text(extra), "// ordinary extra file\n")
+  assert_eq(@fs.read_text(manual), "// handwritten neighbor\n")
 }

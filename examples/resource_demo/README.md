@@ -16,6 +16,18 @@ removed, or modified file makes it exit nonzero and name the affected path.
 Like the generator, verification skips hidden files and directories and
 rejects visible symbolic links instead of following them.
 
+To check that the generated source itself matches the generator, without
+rewriting any files:
+
+```sh
+sh scripts/resource_pack.sh --check examples/resource_demo/assets examples/resource_demo
+```
+
+This compares the canonical generated sources and reports a missing, stale,
+or unexpected generated filename. Matching a filename does not establish file
+ownership. Other files are ignored; nothing is rewritten. This option cannot
+be combined with `--allow-empty`. Use normal regeneration to update a pack.
+
 ## Regenerate after editing the assets
 
 Add or edit files in `examples/resource_demo/assets`, then run:

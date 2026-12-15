@@ -1,7 +1,7 @@
 ///|
 /// Generate a resource pack module from a source directory.
 ///
-/// Usage: `sh scripts/resource_pack.sh [--allow-empty] <source-dir> <output-dir>`, both
+/// Usage: `sh scripts/resource_pack.sh [--check | --allow-empty] <source-dir> <output-dir>`, both
 /// repository-relative. The source directory is read recursively (hidden files
 /// and directories are skipped), sorted by path, and emitted as
 /// `generated_NN.mbt` files plus a `generated.mbt` aggregate exposing
@@ -9,10 +9,12 @@
 /// earlier, larger set are deleted first. Any invalid input exits 1.
 async fn main {
   let argv = @env.args()
-  let (source, output, allow_empty) = match pack_arguments(argv[1:]) {
+  let (source, output, mode) = match pack_arguments(argv[1:]) {
     Some(arguments) => arguments
     None => {
-      eprintln("usage: resource_pack [--allow-empty] <source-dir> <output-dir>")
+      eprintln(
+        "usage: resource_pack [--check | --allow-empty] <source-dir> <output-dir>",
+      )
       @env.exit(1)
     }
   }
@@ -42,7 +44,17 @@ async fn main {
       @env.exit(1)
     }
   }
-  if allow_empty {
+  if mode is Check {
+    check_pack(assets, output) catch {
+      PackInput(message) => {
+        eprintln("resource_pack: " + message)
+        @env.exit(1)
+      }
+    }
+    println("resource_pack: verified \{assets.length()} assets in \{output}")
+    return
+  }
+  if mode is AllowEmpty {
     if !assets.is_empty() {
       eprintln(
         "resource_pack: --allow-empty requires an empty source inventory",
@@ -66,13 +78,30 @@ async fn main {
 }
 
 ///|
-fn pack_arguments(args : ArrayView[String]) -> (String, String, Bool)? {
+priv enum PackMode {
+  Generate
+  AllowEmpty
+  Check
+}
+
+///|
+fn pack_arguments(args : ArrayView[String]) -> (String, String, PackMode)? {
   match args {
-    ["--allow-empty", source, output] => Some((source, output, true))
-    [source, output] if source != "--allow-empty" =>
-      Some((source, output, false))
+    [flag, source, output] if !pack_option(source) && !pack_option(output) =>
+      match flag {
+        "--check" => Some((source, output, Check))
+        "--allow-empty" => Some((source, output, AllowEmpty))
+        _ => None
+      }
+    [source, output] if !pack_option(source) && !pack_option(output) =>
+      Some((source, output, Generate))
     _ => None
   }
+}
+
+///|
+fn pack_option(value : String) -> Bool {
+  value == "--check" || value == "--allow-empty"
 }
 
 ///|
