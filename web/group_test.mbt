@@ -219,3 +219,40 @@ async test "try_get and try_post register without a catch and defer errors" {
   }
   assert_true(failed, msg="an invalid group pattern must fail check()")
 }
+
+///|
+async test "reusing a layer list for a sibling group does not rewrite registered routes" {
+  let layers = [appending_layer("books")]
+  let books = App::new()
+    .group("/books", layers~)
+    .try_get("/latest", _ => Response::text("latest"))
+    .done()
+  // Reuse the local configuration list while building the second group.
+  layers[0] = appending_layer("music")
+  let app = books
+    .group("/music", layers~)
+    .try_get("/latest", _ => Response::text("latest"))
+    .done()
+
+  let headers = @http.Headers::new()
+  let books_res = group_call(app, "/books/latest", headers)
+  let music_res = group_call(app, "/music/latest", headers)
+  assert_eq(books_res.inner().headers().get("X-Ran"), Some("books,latest"))
+  assert_eq(music_res.inner().headers().get("X-Ran"), Some("music,latest"))
+}
+
+///|
+test "top-level groups snapshot their predicates like nested groups" {
+  let guards : Array[&Guard] = [MethodGuard(@http.Method::Get)]
+  let books = App::new().group("/books", guards~)
+  // Reuse the local list to configure a group with no special predicates.
+  guards.clear()
+  let app = books
+    .try_get("/latest", _ => Response::text("books"))
+    .done()
+    .group("/music", guards~)
+    .try_get("/latest", _ => Response::text("music"))
+    .done()
+  let counts = app.routes().map(route => route.guard_count)
+  assert_eq(counts, [1, 0])
+}

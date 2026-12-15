@@ -30,7 +30,9 @@ pub struct RouteGroup {
 ///
 /// `prefix` is joined to each route pattern; `""` means no prefix. A group's
 /// middleware runs inside the app-wide layers and outside the handler, so a
-/// request that reaches a route in the group is processed by both.
+/// request that reaches a route in the group is processed by both. The group
+/// copies the supplied layer and guard lists, so callers can reuse those lists
+/// without changing earlier groups.
 ///
 /// **Limit:** a request under the prefix that matches *no* route is a 404
 /// answered by the app-wide stack, without the group's layers. Per-prefix
@@ -42,7 +44,12 @@ pub fn App::group(
   layers~ : Array[Layer] = [],
   guards~ : Array[&Guard] = [],
 ) -> RouteGroup {
-  { app: self, prefix: normalize_group_prefix(prefix), layers, guards, }
+  {
+    app: self,
+    prefix: normalize_group_prefix(prefix),
+    layers: layers.copy(),
+    guards: guards.copy(),
+  }
 }
 
 ///|
