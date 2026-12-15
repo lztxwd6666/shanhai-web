@@ -69,3 +69,37 @@ test "OTLP groups labeled counter, gauge and histogram points by family" {
     @json.parse(expected_histogram),
   )
 }
+
+///|
+test "OTLP keeps counters in the supported numeric range" {
+  let registry = Registry::new()
+  registry.add("bytes_total", 9223372036854775807UL, labels="shard=\"a\"")
+  registry.add("bytes_total", 9223372036854775808UL, labels="shard=\"b\"")
+  registry.add("bytes_total", 18446744073709551615UL, labels="shard=\"c\"")
+  let body = encode_otlp(registry, service_name="usage", now_unix_nano=2_000L)
+  let root = @json.parse(body)
+  guard otlp_field(root, "resourceMetrics") is @json.Array([resource]) &&
+    otlp_field(resource, "scopeMetrics") is @json.Array([scope]) &&
+    otlp_field(scope, "metrics") is @json.Array([metric]) &&
+    otlp_field(otlp_field(metric, "sum"), "dataPoints")
+    is @json.Array(
+      [@json.Object(signed), @json.Object(wide), @json.Object(max)],
+    ) else {
+    fail("unexpected OTLP counter points")
+  }
+  assert_eq(
+    signed.get("asInt"),
+    Some(@json.Json::string("9223372036854775807")),
+  )
+  assert_eq(signed.get("asDouble"), None)
+  assert_eq(wide.get("asInt"), None)
+  assert_eq(
+    wide.get("asDouble"),
+    Some(@json.Json::number(9_223_372_036_854_775_808.0)),
+  )
+  assert_eq(max.get("asInt"), None)
+  assert_eq(
+    max.get("asDouble"),
+    Some(@json.Json::number(18_446_744_073_709_551_616.0)),
+  )
+}

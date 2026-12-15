@@ -45,6 +45,9 @@ async test "mount the metrics layer and scrape endpoint together" {
 }
 ```
 
+- OTLP exports counters exactly as `asInt` through the signed 64-bit maximum.
+  Larger totals use `asDouble` and may round; the registry and Prometheus text
+  still retain the original unsigned value.
 - Counters (`UInt64`), gauges (`Int64`), and latency histograms with verbatim
   labels. Supply escaped label values and use a distinct metric name for each
   type. Custom histogram bounds are sorted and deduplicated on first use of

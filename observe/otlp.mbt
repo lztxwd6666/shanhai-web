@@ -54,10 +54,8 @@ fn resource_json(service_name : String) -> @json.Json {
 /// a `resourceMetrics` envelope containing one `scopeMetrics` for the Shanhai
 /// instrumentation scope, with `sum`, `gauge`, and `histogram` data points.
 ///
-/// The wire shape follows the OpenTelemetry protobuf JSON mapping, where 64-bit
-/// integers are encoded as JSON strings (a `uint64` above 2^53 would otherwise
-/// lose precision in a JSON parser). That detail is the difference between an
-/// exporter a collector accepts and one it rejects.
+/// The wire shape follows the OpenTelemetry protobuf JSON mapping: 64-bit
+/// integer fields are decimal JSON strings to preserve precision.
 pub(all) struct ExporterConfig {
   /// The complete URL of one OTLP signal, e.g.
   /// `http://127.0.0.1:4318/v1/metrics` or `.../v1/traces`.
@@ -198,13 +196,19 @@ fn sum_point(
   start_unix_nano : Int64,
   now_unix_nano : Int64,
 ) -> @json.Json {
+  // NumberDataPoint.asInt is signed. Keep its exact decimal encoding when
+  // possible; wider unsigned totals can only travel as rounded doubles.
+  let value_field = if value <= 9223372036854775807UL {
+    ("asInt", @json.Json::string(value.to_string()))
+  } else {
+    ("asDouble", @json.Json::number(value.to_double()))
+  }
   @json.Json::object(
     Map([
       ("attributes", attribute_set(labels)),
       ("startTimeUnixNano", @json.Json::string(start_unix_nano.to_string())),
       ("timeUnixNano", @json.Json::string(now_unix_nano.to_string())),
-      // String-encode the integer to avoid losing precision above 2^53.
-      ("asInt", @json.Json::string(value.to_string())),
+      value_field,
     ]),
   )
 }
