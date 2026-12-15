@@ -23,8 +23,10 @@ pub fn Command::new(parts : Array[StringView]) -> Command {
 
 ///|
 /// Build a command from raw byte arguments, for values that are not text.
+/// This copies the argument array, so the caller can reuse it without changing
+/// the command. The immutable byte values are shared.
 pub fn Command::from_bytes(args : Array[Bytes]) -> Command {
-  { args, }
+  { args: args.copy(), }
 }
 
 ///|

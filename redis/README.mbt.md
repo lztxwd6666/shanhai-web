@@ -27,6 +27,8 @@ present at run time.
 | health | `ping` |
 
 Anything else is `conn.call(Command::new(["..."])).`
+For byte values, use `Command::from_bytes`. It snapshots the argument
+array, so you can refill the array for a different command.
 
 ## Errors
 
