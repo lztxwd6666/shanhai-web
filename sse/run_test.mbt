@@ -345,3 +345,27 @@ async test "external cancellation still interrupts a stalled heartbeat" {
   assert_eq(sink.written.to_bytes(), b":")
   assert_eq(sink.ends, 0)
 }
+
+///|
+async test "explicit finish stops heartbeats without cancelling producer cleanup" {
+  let sink = ChunkSink::new()
+  let mut cleaned_up = false
+  let res = response(
+    async fn(stream) {
+      stream.send(Event::new(data="done"))
+      stream.finish()
+      assert_true(sink.ended)
+      // Leave time for the next heartbeat to observe the closed sink.
+      @async.sleep(50)
+      cleaned_up = true
+    },
+    heartbeat_interval_ms=1,
+  )
+  guard res.take_stream() is Some(produce) else { fail("not a stream") }
+  @async.with_timeout(1_000, () => produce(sink))
+  assert_true(
+    cleaned_up,
+    msg="heartbeat cancelled producer cleanup after finish",
+  )
+  assert_eq(sink.chunks, [b"data: done\n\n"])
+}

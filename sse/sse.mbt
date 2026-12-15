@@ -152,8 +152,9 @@ pub fn headers() -> @http.Headers {
 
 ///|
 /// Serve an event stream with the standard headers. The HTTP driver owns
-/// connection persistence and framing. A successful producer ends the stream;
-/// a failed producer propagates to the driver without a success terminator.
+/// connection persistence and framing. Unless the producer explicitly calls
+/// `Stream::finish`, the sink ends only after a successful producer return.
+/// Producer errors propagate to the driver.
 /// Set `heartbeat_interval_ms=0` when the producer manages its own keep-alives.
 pub fn response(
   producer : async (Stream) -> Unit,
@@ -185,6 +186,13 @@ pub fn last_event_id(req : @web.Request) -> String? {
 }
 
 ///|
+priv enum StreamState {
+  Open
+  Finished
+  Failed
+}
+
+///|
 /// An SSE writer over a response body.
 ///
 /// The framework's plain response model is buffered; streaming needs the
@@ -199,13 +207,13 @@ pub fn last_event_id(req : @web.Request) -> String? {
 pub struct Stream {
   sink : &@web.BodySink
   write_lock : @async.Mutex
-  priv mut ended : Bool
+  priv mut state : StreamState
 }
 
 ///|
 /// Build an SSE stream over a body sink.
 pub fn Stream::new(sink : &@web.BodySink) -> Stream {
-  { sink, write_lock: @async.Mutex::Mutex(), ended: false, }
+  { sink, write_lock: @async.Mutex::Mutex(), state: Open, }
 }
 
 ///|
@@ -241,12 +249,10 @@ pub async fn Stream::try_send(self : Stream, event : Event) -> SendOutcome {
 ///|
 /// The caller must hold the write lock.
 async fn Stream::try_send_locked(self : Stream, event : Event) -> SendOutcome {
-  if self.ended {
-    return Disconnected
-  }
+  guard self.state is Open else { return Disconnected }
   self.sink.write(@utf8.encode(event.encode())) catch {
     _ => {
-      self.ended = true
+      self.state = Failed
       return Disconnected
     }
   }
@@ -287,6 +293,7 @@ pub async fn Stream::try_keep_alive(self : Stream) -> SendOutcome {
 /// can simply return after observing `Disconnected` from `try_send`.
 /// If returning interrupts a heartbeat already being written, the run fails
 /// rather than reporting a complete response after a possible partial write.
+/// An explicit `finish` stops the heartbeat without cancelling the producer.
 pub async fn Stream::run(
   self : Stream,
   producer : async (Stream) -> Unit,
@@ -304,6 +311,10 @@ pub async fn Stream::run(
         @async.sleep(heartbeat_interval_ms)
         self.write_lock.acquire()
         defer self.write_lock.release()
+        // An explicit finish closes the sink, not the producer's work.
+        if self.state is Finished {
+          return
+        }
         // Cancellation while sleeping or waiting for the lock leaves the
         // sink untouched. Cancellation inside a write can leave a partial
         // chunk, so it must not be followed by normal response framing.
@@ -312,7 +323,7 @@ pub async fn Stream::run(
           Some(Sent) => ()
           None => {
             interrupted_write = true
-            self.ended = true
+            self.state = Failed
             return
           }
           Some(Disconnected) => {
@@ -340,9 +351,11 @@ pub async fn Stream::run(
 pub async fn Stream::finish(self : Stream) -> Unit {
   self.write_lock.acquire()
   defer self.write_lock.release()
-  if !self.ended {
-    self.ended = true
+  if self.state is Open {
+    // Do not retry a sink end that raised or was cancelled.
+    self.state = Failed
     self.sink.end()
+    self.state = Finished
   }
 }
 

@@ -65,4 +65,9 @@ failure cancels the producer.
 in-flight write, the response fails rather than writing a success terminator
 after a possible partial chunk. Stopping does not wait for a stalled heartbeat
 write.
-Producer errors also propagate to the HTTP driver without a success terminator.
+Producer errors propagate to the HTTP driver without a success terminator
+unless the producer has already closed the sink by calling `finish()`.
+
+Usually, let `response` end the sink by returning from the producer. An
+explicit `finish()` ends it immediately after pending writes and stops
+automatic heartbeats without cancelling the producer's remaining work.
