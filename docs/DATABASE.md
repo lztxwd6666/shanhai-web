@@ -121,6 +121,13 @@ list of violations yields `Err(violations)` without executing SQL. An empty
 list accepts the snapshot and returns `Ok(decoded_row)`. Structural,
 database and decoding errors remain driver errors, not violations.
 
+**Opt-in update validation.** `update_where_validated` requires a nonempty
+predicate list and validates the statement before calling your rule. The
+callback sees a copy of SET assignments only. `row.get` returns `None` for
+an omitted column and `Some(Null)` for an explicit SQL NULL. Rejection
+returns `Err(violations)` without I/O. Acceptance executes the original
+bound update and returns `Ok(count)`, including zero when no rows matched.
+
 **Returning other writes.** On PostgreSQL and regular SQLite 3.35+ tables,
 `Update` and `Delete` support `returning` and `returning_columns` with bare
 names. Read the updated or deleted rows using `Statement::all` (SQLite) or

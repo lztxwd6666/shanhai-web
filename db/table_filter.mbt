@@ -35,7 +35,7 @@ pub fn[T] Table::update_filter(
   values : Array[(String, Value)],
   filter : Filter,
 ) -> Int64 raise DbError {
-  self.execute_update(conn, values, Update::new(self.name).where_filter(filter))
+  execute_change(conn, self.render_update_where(values, [], filter~))
 }
 
 ///|

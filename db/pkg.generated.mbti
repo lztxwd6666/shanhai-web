@@ -313,6 +313,7 @@ pub fn[T] Table::new(name~ : String, id_column~ : String, columns~ : Array[Strin
 pub fn[T] Table::update(Self[T], Conn, Value, Array[(String, Value)]) -> Int64 raise DbError
 pub fn[T] Table::update_filter(Self[T], Conn, Array[(String, Value)], Filter) -> Int64 raise DbError
 pub fn[T] Table::update_where(Self[T], Conn, Array[(String, Value)], Array[Predicate]) -> Int64 raise DbError
+pub fn[T] Table::update_where_validated(Self[T], Conn, Array[(String, Value)], Array[Predicate], validate~ : (Row) -> Array[@validation.Violation]) -> Result[Int64, Array[@validation.Violation]] raise DbError
 pub fn[T] Table::upsert(Self[T], Conn, Array[(String, Value)], action~ : OnConflict) -> Int64 raise DbError
 
 pub struct Update {

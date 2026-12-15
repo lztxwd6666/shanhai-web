@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — opt-in update validation
+
+`Table::update_where_validated` and `PgTable::update_where_validated`
+validate just the proposed SET fields and return structured violations
+or the affected-row count. Both require an explicit write guard.
+
 ### Added — opt-in insert validation
 
 `Table::insert_validated` and `PgTable::insert_validated` check the proposed

@@ -338,7 +338,7 @@ triggers. These low-level builders still affect every row without a filter.
 
 `Table::new` uses `columns` as both the read projection and the list of
 allowed assignments for `insert`, `insert_many`, `insert_get`, `insert_validated`,
-`upsert`, `update`, `update_where` and `update_filter`.
+`upsert`, `update`, `update_where`, `update_where_validated` and `update_filter`.
 Use the exact declared spelling. Even an explicitly assigned key must appear
 in `columns`; `id_column` alone only enables key-based operations. With
 `columns=[]`, reads still select `*` but no assignments are allowed and
@@ -381,7 +381,7 @@ let user = users.insert_get(conn, [("name", Text("ada"))]) // User
 error when the statement runs rather than at build time; the `insert` path
 does not use `RETURNING` and keeps working.
 
-### Opt-in insert validation
+### Opt-in write validation
 
 Use the pure rules from `shanhai/shanhai/validation` to check supplied
 fields before an `insert_get`-style write. For example:
@@ -403,6 +403,13 @@ of supplied values only, before defaults. Use `row.get` to distinguish a
 missing field from `Some(Null)`. The accepted result is `Ok(decoded_row)`
 and requires SQLite 3.35+. Malformed assignments fail before the callback.
 As with `insert_get`, database and decode failures raise `DbError`.
+
+`users.update_where_validated(conn, changes, predicates, validate~)` checks
+a partial update. Only SET fields appear in the callback's copy, not WHERE
+values or the stored row. A missing field is unchanged; `Some(Null)` means
+set it to SQL NULL. A nonempty list of violations prevents the write.
+On success, `Ok(count)` reports affected rows, including zero for a stale
+optimistic lock. An empty predicate list is invalid even with a validator.
 
 A table descriptor uses bare names for its columns and key. A qualified
 name can still appear in a filter or identify the table itself (`main.users`).

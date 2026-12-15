@@ -315,29 +315,31 @@ pub fn[T] Table::update_where(
   values : Array[(String, Value)],
   predicates : Array[Predicate],
 ) -> Int64 raise DbError {
-  let mut query = Update::new(self.name)
-  for predicate in predicates {
-    query = query.where_pred(predicate)
-  }
-  self.execute_update(conn, values, query)
+  execute_change(conn, self.render_update_where(values, predicates))
 }
 
 ///|
-fn[T] Table::execute_update(
+fn[T] Table::render_update_where(
   self : Table[T],
-  conn : Conn,
   values : Array[(String, Value)],
-  query : Update,
-) -> Int64 raise DbError {
-  if query.conditions.is_empty() {
+  predicates : Array[Predicate],
+  filter? : Filter,
+) -> Sql raise DbError {
+  if predicates.is_empty() && filter is None {
     raise DbError::Invalid("update_where requires at least one predicate")
   }
   self.check_assignments(values)
-  let mut update = query
+  let mut update = Update::new(self.name)
   for entry in values {
     update = update.set(entry.0, entry.1)
   }
-  execute_change(conn, update.to_sql())
+  for predicate in predicates {
+    update = update.where_pred(predicate)
+  }
+  if filter is Some(group) {
+    update = update.where_filter(group)
+  }
+  update.to_sql()
 }
 
 ///|

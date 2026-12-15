@@ -170,9 +170,9 @@ asks. Both refuse an empty predicate list, because an unguarded write
 rewrites the whole table.
 
 Assignments in `insert`, `insert_many`, `insert_get`, `insert_validated`,
-`upsert`, `update`, `update_where` and `update_filter` must use the exact bare names declared in
-`columns`, including any explicitly assigned key. Duplicate targets are
-rejected even if their case differs. With
+`upsert`, `update`, `update_where`, `update_where_validated` and `update_filter`
+must use the exact bare names declared in `columns`, including any explicitly
+assigned key. Duplicate targets are rejected even if their case differs. With
 `columns=[]`, reads select `*` but no assignments are allowed and `insert_get`
 has no columns to return. Filtering on unprojected columns remains valid.
 
@@ -207,6 +207,12 @@ fields. Return an array of `@validation.Violation` from the pure validation
 rules. A nonempty array yields `Err(violations)` without a database call.
 An empty array executes the checked statement and yields `Ok(decoded_row)`
 as for `insert_get`. Driver and decoding errors still raise `PgError`.
+
+`PgTable::update_where_validated(conn, changes, predicates, validate~)`
+checks just the supplied SET fields. It requires the same guard as
+`update_where`. A rejection returns `Err(violations)` without a query.
+Acceptance executes the original bound statement, returning `Ok(count)`
+with an Int32 count, including zero if no rows matched.
 
 The driver requests text result formats over the extended query protocol.
 Numeric, UUID, timestamp and JSON values are decoded as exact text; a decoder
