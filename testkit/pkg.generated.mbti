@@ -34,6 +34,7 @@ pub struct TestRequest {
 pub fn TestRequest::new(@http.Method, String) -> Self
 pub async fn TestRequest::send(Self, @web.App, timeout_ms? : Int32, max_response_bytes? : Int32) -> TestResponse
 pub fn TestRequest::with_body(Self, Bytes) -> Self
+pub fn TestRequest::with_form(Self, ArrayView[(String, String)]) -> Self
 pub fn TestRequest::with_header(Self, String, String) -> Self
 pub fn TestRequest::with_header_line(Self, String, String) -> Self
 pub fn TestRequest::with_json(Self, @json.Json) -> Self

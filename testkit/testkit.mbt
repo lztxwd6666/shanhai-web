@@ -74,6 +74,25 @@ pub fn TestRequest::with_query_param(
 }
 
 ///|
+/// Replace the fixture body with URL-encoded form fields and set its content
+/// type. Supply decoded pairs; repeated fields retain their input order.
+pub fn TestRequest::with_form(
+  self : TestRequest,
+  fields : ArrayView[(String, String)],
+) -> TestRequest {
+  let parts = []
+  for field in fields {
+    let (name, value) = field
+    parts.push(
+      @http.percent_encode_query(name) + "=" + @http.percent_encode_query(value),
+    )
+  }
+  self
+  .with_header("Content-Type", "application/x-www-form-urlencoded")
+  .with_body(@utf8.encode(parts.join("&")))
+}
+
+///|
 /// The application's response as observed in-process. The framework does not
 /// synthesize wire headers (Date, transfer framing) during this test.
 pub struct TestResponse {
