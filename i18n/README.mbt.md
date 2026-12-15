@@ -65,6 +65,18 @@ bad tag usually comes from a client, and callers decide whether that is fatal.
 For a tag that never reached a request (configuration, a CLI), `None` is a
 startup error the application reports.
 
+Applications that already have a desktop or deployment locale setting can
+explicitly convert it with `LanguageTag::from_posix_locale("fr_CA.UTF-8")`,
+which yields `fr-ca`. This covers a common subset of
+[GNU libc's locale naming convention](https://sourceware.org/glibc/manual/latest/html_node/Locale-Names.html):
+a two- or three-letter language, an optional two-letter territory after
+`_`, and an optional encoding name after `.` (ASCII letters, digits, hyphens,
+underscores, and dots). The encoding is ignored because it does not identify
+a language. `C` and `POSIX` yield `None`, even with an encoding;
+modifiers such as `@latin` also yield `None` rather than guessing the script.
+The helper does not discover the process locale, look up system-specific
+aliases, or change `LanguageTag::parse` and HTTP negotiation.
+
 ## Negotiation contract
 
 - Ranges are ordered by RFC 9110 weight; equal weights keep field order.

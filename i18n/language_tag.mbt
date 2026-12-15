@@ -48,6 +48,54 @@ pub fn LanguageTag::parse(text : StringView) -> LanguageTag? {
 }
 
 ///|
+/// Convert a configured POSIX-style locale name such as `fr_CA.UTF-8`.
+///
+/// This accepts two or three ASCII language letters, an optional underscore
+/// and two ASCII territory letters, and an optional dot and encoding name.
+/// Encoding names use ASCII letters, digits, hyphens, underscores, or dots.
+/// The encoding does not affect the language tag. `C` and `POSIX` have no
+/// language tag, and locale modifiers are not interpreted.
+/// This function does not read the environment or change HTTP tag parsing.
+pub fn LanguageTag::from_posix_locale(text : StringView) -> LanguageTag? {
+  let text = text.trim()
+  guard !text.contains_char('@') else { return None }
+  let name = match text.split_once(".") {
+    Some((head, codeset)) => {
+      guard !codeset.is_empty() &&
+        codeset.all(fn(c) {
+          c.is_ascii_alphabetic() ||
+          c.is_ascii_digit() ||
+          c == '-' ||
+          c == '_' ||
+          c == '.'
+        }) else {
+        return None
+      }
+      head
+    }
+    None => text
+  }
+  let (language, territory) = match name.split_once("_") {
+    Some((language, territory)) => (language, Some(territory))
+    None => (name, None)
+  }
+  guard language.length() >= 2 &&
+    language.length() <= 3 &&
+    language.all(Char::is_ascii_alphabetic) else {
+    return None
+  }
+  match territory {
+    Some(region) =>
+      if region.length() == 2 && region.all(Char::is_ascii_alphabetic) {
+        LanguageTag::parse(language.to_owned() + "-" + region.to_owned())
+      } else {
+        None
+      }
+    None => LanguageTag::parse(language)
+  }
+}
+
+///|
 /// The normalized tag text: trimmed, ASCII-lower-cased.
 pub fn LanguageTag::text(self : LanguageTag) -> String {
   self.text

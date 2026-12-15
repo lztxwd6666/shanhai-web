@@ -37,6 +37,7 @@ pub fn Catalog::new(default~ : String, locales~ : Array[(String, Array[(String, 
 pub struct LanguageTag {
   // private fields
 }
+pub fn LanguageTag::from_posix_locale(StringView) -> Self?
 pub fn LanguageTag::parse(StringView) -> Self?
 pub fn LanguageTag::text(Self) -> String
 

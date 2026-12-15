@@ -303,3 +303,13 @@ test "a fallback translation can report the language of its message" {
   assert_eq(catalog.default_locale().text(), "en-us")
   assert_eq(catalog.message(requested, "hours"), Some("Opening hours"))
 }
+
+///|
+test "a configured desktop locale can select its catalog translation" {
+  let catalog = cat("en", [
+    ("en", [("greeting", "Hello")]),
+    ("fr-CA", [("greeting", "Bonjour")]),
+  ])
+  let locale = LanguageTag::from_posix_locale("fr_CA.UTF-8").unwrap()
+  assert_eq(catalog.message(locale, "greeting"), Some("Bonjour"))
+}
