@@ -323,6 +323,18 @@ fn with_labels(labels : String) -> String {
 /// Count replies by method and status class. Track active dispatches and
 /// active stream producers without retaining a gauge slot during handoff.
 pub fn metrics(registry : Registry) -> @web.Layer {
+  metrics_layer(registry, count_routes=false)
+}
+
+///|
+/// Like metrics, additionally count responses by registered route pattern and
+/// status class. Install this instead of metrics, not alongside it.
+pub fn metrics_with_route_counts(registry : Registry) -> @web.Layer {
+  metrics_layer(registry, count_routes=true)
+}
+
+///|
+fn metrics_layer(registry : Registry, count_routes~ : Bool) -> @web.Layer {
   @web.Layer::new("metrics", (req, next) => {
     let started = @async.now()
     let mut measure_at_stream_exit = false
@@ -340,6 +352,13 @@ pub fn metrics(registry : Registry) -> @web.Layer {
       "shanhai_requests_total",
       labels="method=\"\{req.verb().text()}\",status=\"\{class}\"",
     )
+    if count_routes && req.matched_route_pattern() is Some(pattern) {
+      let route = escape_metric_label_value(pattern)
+      registry.inc(
+        "shanhai_route_requests_total",
+        labels="route=\"\{route}\",status=\"\{class}\"",
+      )
+    }
     // Drivers skip the producer for HEAD and bodyless statuses. Finish those
     // at dispatch, retaining the response metadata for the wire.
     guard req.verb() != @http.Head &&
@@ -360,6 +379,21 @@ pub fn metrics(registry : Registry) -> @web.Layer {
       produce(sink)
     })
   })
+}
+
+///|
+/// Escape a quoted Prometheus label value.
+fn escape_metric_label_value(value : StringView) -> String {
+  let out = @buffer.Buffer()
+  for c in value {
+    match c {
+      '\\' => out.write_string_utf8("\\\\")
+      '"' => out.write_string_utf8("\\\"")
+      '\n' => out.write_string_utf8("\\n")
+      _ => out.write_char_utf8(c)
+    }
+  }
+  @utf8.decode_lossy(out.to_bytes())
 }
 
 ///|

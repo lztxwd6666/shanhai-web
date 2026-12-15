@@ -19,6 +19,8 @@ pub let latency_buckets : Array[Int64]
 
 pub fn metrics(Registry) -> @web.Layer
 
+pub fn metrics_with_route_counts(Registry) -> @web.Layer
+
 pub fn now_unix_nano() -> Int64
 
 pub fn tracing(SpanBuffer, sample_ratio? : Double) -> @web.Layer

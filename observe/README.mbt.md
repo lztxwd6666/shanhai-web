@@ -75,6 +75,21 @@ Use `Registry::set` to replace a gauge, or
 `Registry::add_gauge(name, delta, labels=...)` to adjust one series and get its
 new value. Signed deltas are allowed; an unrecorded series starts at zero.
 
+## Counting responses by registered route
+
+Install `observe.metrics_with_route_counts(registry)` **instead of**
+`observe.metrics(registry)` to also expose `shanhai_route_requests_total`.
+The counter labels are `route` (the full registered pattern) and `status`
+(the status class). For example, two book IDs handled by `/catalog/books/{isbn}`
+share a series when their status class is the same. Registrations with the same
+pattern share series across methods. Unmatched requests and synthetic responses
+without a route registration do not create route series. Existing request
+counts, the in-flight gauge and the duration histogram stay unchanged.
+
+The number of route series scales with the number of distinct registered
+patterns and observed status classes, not the number of concrete request paths.
+If the app registers separate patterns per tenant, those are separate labels.
+
 ## Reading histogram snapshots
 
 Use `Registry::histogram_snapshot(name, labels=...)` to read a recorded
