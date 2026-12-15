@@ -41,9 +41,10 @@ The envelope is versioned, so a client can parse it without guessing:
 
 `path` is rendered as a JSON Pointer (`~` is escaped to `~0`, `/` to `~1`).
 `code` is an append-only ASCII token; the initial vocabulary is `missing`,
-`length`, `range`, `one_of`, `pattern`, and `cross_field`. Numbers in `args`
-are ordinary JSON numbers up to 2^53; a larger exact integer is a decimal
-string.
+`length`, `range`, `one_of`, `pattern`, and `cross_field`. For exact integer arguments, `int_range`
+uses JSON numbers from -2^53 through 2^53 (inclusive) and decimal strings
+outside those bounds. Use `int64_arg(value)` in a custom rule to follow the
+same convention without rounding.
 
 Text is not part of the record. An application that wants a sentence next to
 a code passes a translator closure; returning `None` leaves the envelope

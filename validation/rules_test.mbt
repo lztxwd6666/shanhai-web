@@ -59,3 +59,34 @@ test "one_of is exact and preserves the allowed order without the rejected input
   )
   assert_true(one_of([], "draft", []) is Some(_))
 }
+
+///|
+test "custom violation integer arguments use the same wire format as built-in bounds" {
+  let min = int64_arg(10L)
+  let max = int64_arg(9007199254740993L)
+  let failure = Violation::{
+    path: ["capacity", "used"],
+    code: "cross_field",
+    args: { "min": min, "max": max, "fields": ["limit"] },
+  }
+  assert_eq(
+    errors_to_json([failure]).stringify(),
+    "{\"schema_version\":1,\"errors\":[{\"path\":\"/capacity/used\",\"code\":\"cross_field\",\"args\":{\"min\":10,\"max\":\"9007199254740993\",\"fields\":[\"limit\"]}}]}",
+  )
+}
+
+///|
+test "integer arguments stay numbers through positive and negative 2^53" {
+  for
+    (value, expected) in [
+      (0L, "0"),
+      (9007199254740992L, "9007199254740992"),
+      (-9007199254740992L, "-9007199254740992"),
+      (9007199254740993L, "\"9007199254740993\""),
+      (-9007199254740993L, "\"-9007199254740993\""),
+      (9223372036854775807L, "\"9223372036854775807\""),
+      (-9223372036854775808L, "\"-9223372036854775808\""),
+    ] {
+    assert_eq(int64_arg(value).stringify(), expected)
+  }
+}

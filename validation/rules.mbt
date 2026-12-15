@@ -73,18 +73,20 @@ fn bounded(
   }
   let args : Map[String, @json.Json] = Map([])
   if min is Some(lo) {
-    args.set("min", exact_bound(lo))
+    args.set("min", int64_arg(lo))
   }
   if max is Some(hi) {
-    args.set("max", exact_bound(hi))
+    args.set("max", int64_arg(hi))
   }
   Some({ path: path.copy(), code, args, })
 }
 
 ///|
-/// Version 1 uses ordinary JSON numbers through ±2^53; beyond that point
-/// use the decimal string without taking an absolute value (Int64::min).
-fn exact_bound(value : Int64) -> @json.Json {
+/// Encode an exact integer for a custom violation's `args`.
+///
+/// Like the built-in range rule, this uses a JSON number from -2^53 through
+/// 2^53 (inclusive), and a decimal string outside that range.
+pub fn int64_arg(value : Int64) -> @json.Json {
   if value < -9007199254740992L || value > 9007199254740992L {
     @json.Json::string(value.to_string())
   } else {
