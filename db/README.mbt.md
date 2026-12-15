@@ -168,6 +168,14 @@ identifiers, so a predicate cannot become SQL injection. Several predicates on
 one statement combine with `AND`. The original `Select::where_*` helpers
 use this same vocabulary.
 
+SQLite and PostgreSQL place NULLs differently in a default sort. On
+SQLite 3.30+ and PostgreSQL, use
+`order_by_nulls("due", Asc, nulls_first=false)` to put them last, or pass
+`nulls_first=true` to put them first. This appends a source sort and can be
+combined with ordinary `order_by` tie-breakers, but not `order_by_output`.
+Counts still omit sorting and pagination. MySQL does not support this
+option, even when rendering with Question placeholders.
+
 ### Joining tables
 
 ```moonbit nocheck

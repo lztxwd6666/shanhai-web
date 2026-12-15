@@ -207,6 +207,7 @@ pub struct Select {
   conditions : Array[Condition]
   order : Array[(String, Direction)]
   priv output_order : Array[(String, Direction)]
+  priv null_order : Array[(Int32, Bool)]
   limit_n : Int32?
   offset_n : Int32?
   priv distinct_rows : Bool
@@ -225,6 +226,7 @@ pub fn Select::new(table : String) -> Select {
     conditions: [],
     order: [],
     output_order: [],
+    null_order: [],
     limit_n: None,
     offset_n: None,
     distinct_rows: false,
@@ -366,6 +368,22 @@ pub fn Select::order_by(
 }
 
 ///|
+/// Append a source sort with explicit NULL placement (SQLite 3.30+ and
+/// PostgreSQL, not MySQL). Other sorts keep the database's default.
+pub fn Select::order_by_nulls(
+  self : Select,
+  column : String,
+  direction : Direction,
+  nulls_first~ : Bool,
+) -> Select {
+  let ordered = self.order_by(column, direction)
+  {
+    ..ordered,
+    null_order: append(self.null_order, (self.order.length(), nulls_first)),
+  }
+}
+
+///|
 pub fn Select::limit(self : Select, n : Int32) -> Select {
   { ..self, limit_n: Some(n), }
 }
@@ -425,6 +443,7 @@ fn Select::render_order(
     return
   }
   r.write(" ORDER BY ")
+  let mut null_index = 0
   for i, (column, direction) in self.order {
     if i > 0 {
       r.write(", ")
@@ -440,6 +459,12 @@ fn Select::render_order(
     }
     r.write(column)
     r.order_direction(direction)
+    if null_index < self.null_order.length() &&
+      self.null_order[null_index].0 == i {
+      let (_, first) = self.null_order[null_index]
+      r.write(if first { " NULLS FIRST" } else { " NULLS LAST" })
+      null_index = null_index + 1
+    }
   }
 }
 

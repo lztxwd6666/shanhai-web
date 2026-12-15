@@ -271,6 +271,7 @@ pub fn Select::limit(Self, Int32) -> Self
 pub fn Select::new(String) -> Self
 pub fn Select::offset(Self, Int32) -> Self
 pub fn Select::order_by(Self, String, Direction) -> Self
+pub fn Select::order_by_nulls(Self, String, Direction, nulls_first~ : Bool) -> Self
 pub fn Select::order_by_output(Self, String, Direction) -> Self
 pub fn Select::to_count_sql(Self, style? : Placeholder) -> Sql raise DbError
 pub fn Select::to_sql(Self, style? : Placeholder) -> Sql raise DbError

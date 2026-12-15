@@ -98,6 +98,11 @@ output sorts follow call order; combining them with `order_by` is an
 error. Counts validate but omit the sorting and pagination. Legacy
 source-based `order_by` is unchanged.
 
+For an explicitly ordered source column, call
+`order_by_nulls("shipped_at", Asc, nulls_first=false)` to sort NULLs
+last. This requires SQLite 3.30+ or PostgreSQL. It is not a MySQL sort
+syntax, and ordinary `order_by` retains each engine's default.
+
 **Grouped aggregates.** `Select::group_by` takes nonempty keys and named
 aggregates (`CountAll`, `Count`, `Sum`, `Avg`, `Min`, `Max`). Project only
 grouping keys alongside the aggregates. This avoids SQLite's arbitrary

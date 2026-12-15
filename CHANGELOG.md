@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — explicit placement of NULL values in query sorts
+
+`Select::order_by_nulls` puts NULL values first or last on SQLite 3.30+
+and PostgreSQL without changing existing default ordering.
+
 ### Added — source aliases in SELECT queries
 
 `Select::from_as` names the source table for structured projections,
