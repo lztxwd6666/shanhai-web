@@ -50,8 +50,8 @@ pub fn[T] PgTable::new(
 }
 
 ///|
-/// Check assignments against the declaration, not the database schema.
-/// Filters may still refer to columns outside the projection.
+/// Check exact declaration membership and PostgreSQL's identifier limit.
+/// Read projections and predicates keep their existing identifier rules.
 fn[T] PgTable::check_assignments(
   self : PgTable[T],
   values : Array[(String, @db.Value)],
@@ -59,6 +59,12 @@ fn[T] PgTable::check_assignments(
   for (column, _) in values {
     guard self.writable.contains(column) else {
       raise PgError::Invalid("undeclared write column: " + column)
+    }
+    // Declared column names have already been validated as ASCII.
+    guard column.length() <= 63 else {
+      raise PgError::Invalid(
+        "PostgreSQL write column exceeds 63 bytes: " + column,
+      )
     }
   }
 }

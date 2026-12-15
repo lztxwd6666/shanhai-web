@@ -5,6 +5,13 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — PostgreSQL typed write target length
+
+`PgTable` rejects assignment targets longer than 63 ASCII bytes. Use
+the actual column name if a write previously relied on PostgreSQL's
+identifier truncation. Read projections, filters and the general query
+builders keep their existing behavior.
+
 ### Added — return the deleted row by key
 
 `Table::delete_get` and `PgTable::delete_get` decode a guarded DELETE's

@@ -179,11 +179,14 @@ rewrites the whole table.
 
 Assignments in `insert`, `insert_many`, `insert_get`, `insert_validated`,
 `upsert`, `update`, `update_get`, `update_many`, `update_where`,
-`update_where_validated` and `update_filter`
-must use the exact bare names declared in `columns`, including any explicitly
-assigned key. Duplicate targets are rejected even if their case differs. With
-`columns=[]`, reads select `*` but no assignments are allowed and `insert_get`
-has no columns to return. Filtering on unprojected columns remains valid.
+`update_where_validated` and `update_filter` must use the exact bare names
+declared in `columns`, including any explicitly assigned key. Duplicate
+targets are rejected even if their case differs. Each write target is
+limited to 63 ASCII bytes: use the actual column name instead of relying
+on PostgreSQL to truncate it. This check does not change read
+projections, filters or the general SQL builders. With `columns=[]`,
+reads select `*` but no assignments are allowed and `insert_get` has no
+columns to return. Filtering on unprojected columns remains valid.
 
 `PgTable::insert_many(conn, rows)` takes a nonempty batch of `insert`-style
 rows with the same declared columns in the same order. One extended query

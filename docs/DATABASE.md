@@ -89,7 +89,11 @@ assignments whose spelling exactly matches a name declared in `columns` at
 construction, including an explicitly assigned key. Add any previously
 unlisted write targets to that list; the decoder can ignore the extra
 columns. An empty list still selects `*` for reads, not a wildcard for writes.
-Filters can reference columns outside the projection.
+Filters can reference columns outside the projection. PostgreSQL typed
+writes reject assignment targets longer than 63 ASCII bytes before I/O,
+rather than silently truncating them to another column. Use the actual
+name in the declaration and assignment. SQLite, filter identifiers,
+read projections and general builders are unchanged.
 
 `Table::update_where` and
 `Table::delete_where` refuse an empty predicate list, and they report the
