@@ -7,11 +7,14 @@
 /// `required`. The final value's type is not checked: JSON null is present.
 /// An empty path refers to the whole value.
 pub fn required_at(path : Array[String], body : @json.Json) -> Violation? {
-  required(path, value_at(path, body))
+  required(path, json_at(path, body))
 }
 
 ///|
-fn value_at(path : Array[String], body : @json.Json) -> @json.Json? {
+/// Resolve unescaped path tokens using the same lookup as `required_at`.
+/// An unresolved path returns `None`; an explicit JSON null returns `Some(null)`.
+/// An empty path returns the root. Objects and arrays are returned as-is, not copied.
+pub fn json_at(path : Array[String], body : @json.Json) -> @json.Json? {
   let mut value = body
   for token in path {
     let child = match value {

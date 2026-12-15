@@ -20,6 +20,10 @@ Each rule returns `Some(violation)` on failure and `None` on success:
   traverse, reports `missing` at the requested path. A JSON null at the end
   is present, and an empty path refers to the root. Array indices follow
   [RFC 6901 §4](https://datatracker.ietf.org/doc/html/rfc6901#section-4).
+- `json_at(path, body)` reads the value using the same tokens as
+  `required_at`. It returns `None` for an unresolved path and
+  `Some(@json.null)` for explicit null. Pass its result to `json_type`
+  to check a nested field. Objects and arrays are not copied.
 - `json_type(["name"], body.get("name"), expected=JsonKind::String)` checks
   a present JSON field without coercion. It skips omitted keys, so combine it
   with `required` when a field is mandatory. JSON null has its own kind.
