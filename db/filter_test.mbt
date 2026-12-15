@@ -54,7 +54,7 @@ test "grouped filters preserve precedence and parameter order in every builder" 
 }
 
 ///|
-test "invalid or overly complex filters cannot weaken a write" {
+test "invalid or overly complex filters are rejected on reads and writes" {
   let mut deep = Filter::pred(IsNull("age"))
   for _ in 0..<33 {
     deep = Filter::negate(deep)
@@ -73,12 +73,13 @@ test "invalid or overly complex filters cannot weaken a write" {
       deep,
       wide,
     ] {
-    for op in 0..<4 {
+    for op in 0..<5 {
       let rejected = try {
         match op {
           0 => ignore(Select::new("t").where_filter(group).to_sql())
           1 => ignore(Select::new("t").where_filter(group).to_count_sql())
-          2 =>
+          2 => ignore(exists_filter_sql("t", group))
+          3 =>
             ignore(Update::new("t").set("x", Null).where_filter(group).to_sql())
           _ => ignore(Delete::new("t").where_filter(group).to_sql())
         }

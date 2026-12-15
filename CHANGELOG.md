@@ -14,7 +14,8 @@ it includes a comment. Comment-only keep-alives remain silent.
 
 `Table::exists_where` and `PgTable::exists_where` check for any matching
 row with the same predicates as `count_where`, without counting or
-decoding rows.
+decoding rows. Both tables also accept nested AND, OR and NOT conditions
+through `exists_filter`. Use `exists_filter_sql` to render the query directly.
 
 ### Added — checked SQLite preparation
 

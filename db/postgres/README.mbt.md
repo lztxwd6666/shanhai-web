@@ -183,9 +183,10 @@ constant column in at most one row, with no ordering or row decoder.
 Each call is a separate query. Empty predicates mean no filter on reads.
 
 For nested AND, OR and NOT, use one `@db.Filter` with `list_filter`,
-`count_filter`, `update_filter` or `delete_filter`. The same ordering,
-assignment checks and parameter binding apply. Empty groups are errors,
-even when nested under NOT.
+`count_filter`, `exists_filter`, `update_filter` or `delete_filter`. For example,
+`users.exists_filter(conn, active)` binds the same grouped expression as
+`count_filter` but only asks for `SELECT 1 ... LIMIT 1`. Empty groups are
+errors, even when nested under NOT.
 
 `update_where` and `delete_where` write through a `@db.Predicate` and report
 how many rows changed. The affected-row count is what an optimistic lock

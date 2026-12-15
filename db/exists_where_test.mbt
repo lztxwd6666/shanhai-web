@@ -62,3 +62,65 @@ test "SQLite typed existence checks matching rows without a key or decoder" {
   }
   assert_true(members.exists_where(conn, predicates))
 }
+
+///|
+test "grouped existence SQL preserves precedence and binding order" {
+  let filter = Filter::all([
+    Filter::pred(In("members.name", [Text("O'Brien"), Text("山海")])),
+    Filter::any([
+      Filter::pred(Ge("age", Integer(18L))),
+      Filter::pred(IsNull("archived")).negate(),
+    ]),
+  ])
+  let sqlite = exists_filter_sql("main.members", filter)
+  let pg = exists_filter_sql("public.members", filter, style=Dollar)
+  assert_eq(
+    sqlite.text,
+    "SELECT 1 FROM main.members WHERE (members.name IN (?, ?) AND (age >= ? OR NOT (archived IS NULL))) LIMIT 1",
+  )
+  assert_eq(
+    pg.text,
+    "SELECT 1 FROM public.members WHERE (members.name IN ($1, $2) AND (age >= $3 OR NOT (archived IS NULL))) LIMIT 1",
+  )
+  assert_eq(sqlite.params, [Text("O'Brien"), Text("山海"), Integer(18L)])
+  assert_eq(pg.params, sqlite.params)
+}
+
+///|
+test "SQLite grouped existence respects OR boundaries and SQL NULL semantics" {
+  let conn = Conn::memory()
+  defer conn.close()
+  conn.exec("CREATE TABLE roles (tenant int, role text, status text)")
+  conn.exec(
+    "INSERT INTO roles VALUES (7, 'owner', 'old'), (7, 'user', 'new'), (8, 'user', NULL), (9, 'user', 'old')",
+  )
+  let roles : Table[Unit] = Table::new(
+    name="main.roles",
+    id_column="not_a_column",
+    columns=["not_a_projection"],
+    decode=_ => abort("existence does not decode a row"),
+  )
+  let active = Filter::any([
+    Filter::pred(Eq("role", Text("owner"))),
+    Filter::pred(Eq("status", Text("old"))).negate(),
+  ])
+  let in_tenant = tenant => {
+    Filter::all([Filter::pred(Eq("tenant", Integer(tenant))), active])
+  }
+  assert_eq(roles.count_filter(conn, in_tenant(7L)), 2L)
+  assert_true(roles.exists_filter(conn, in_tenant(7L)))
+  // NOT (NULL = 'old') remains unknown. Another tenant's active user
+  // cannot satisfy this filter through the OR branch.
+  assert_false(roles.exists_filter(conn, in_tenant(8L)))
+  assert_false(roles.exists_filter(conn, in_tenant(9L)))
+  let invalid = Filter::any([active, Filter::all([]).negate()])
+  let rejected = try {
+    ignore(roles.exists_filter(conn, invalid))
+    false
+  } catch {
+    DbError::Invalid(_) => true
+    _ => false
+  }
+  assert_true(rejected)
+  assert_true(roles.exists_filter(conn, Filter::pred(IsNull("status"))))
+}

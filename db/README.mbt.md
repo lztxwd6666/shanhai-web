@@ -270,17 +270,19 @@ let active = Filter::any([
 ])
 
 ///|
-let sql = Select::new("users")
-  .where_eq("tenant", Integer(7L))
-  .where_filter(active)
-  .to_sql()
-// SELECT * FROM users WHERE tenant = ? AND (role = ? OR disabled_at IS NULL)
+let scoped = Filter::all([Filter::pred(Eq("tenant", Integer(7L))), active])
+
+///|
+let sql = Select::new("users").where_filter(scoped).to_sql()
+// SELECT * FROM users WHERE (tenant = ? AND (role = ? OR disabled_at IS NULL))
 ```
 
 `Table` and `PgTable` also accept the same expression directly. For example,
-pass `active` to `users.list_filter(conn, active, limit=20)` and
-`users.count_filter(conn, active)` to page and count matching rows.
-`update_filter(conn, values, active)` and `delete_filter(conn, active)` return
+`users.exists_filter(conn, scoped)` asks whether tenant 7 has any active
+users without counting or decoding them. Use `exists_filter_sql("users", scoped)`
+to render the bounded query, or `users.list_filter(conn, scoped, limit=20)`
+and `users.count_filter(conn, scoped)` to page and count matching rows.
+`update_filter(conn, values, scoped)` and `delete_filter(conn, scoped)` return
 affected counts and reject invalid expressions before executing SQL.
 
 The constructors copy their input arrays. Empty groups are errors, not

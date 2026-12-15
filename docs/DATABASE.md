@@ -50,7 +50,9 @@ An empty group is invalid. The renderer bounds groups at 32 levels and 1,024
 expanded children per statement, preserving parameter order through every
 branch. `to_count_sql` uses the same groups as the page query.
 `Table` and `PgTable` take a `Filter` directly in `list_filter`, `count_filter`,
-`update_filter` and `delete_filter`. Existing `*_where` methods still take
+`exists_filter`, `update_filter` and `delete_filter`. For a yes/no check,
+`exists_filter` uses the same bounded query as `exists_where` but preserves
+grouping and rejects empty groups. Existing `*_where` methods still take
 flat predicate lists.
 
 **Distinct rows.** `Select::distinct()` removes duplicate projected rows

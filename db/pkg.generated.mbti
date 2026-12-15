@@ -14,6 +14,8 @@ pub fn checksum_of(String) -> String
 
 pub fn column_name_error(String) -> String?
 
+pub fn exists_filter_sql(String, Filter, style? : Placeholder) -> Sql raise DbError
+
 pub fn exists_where_sql(String, Array[Predicate], style? : Placeholder) -> Sql raise DbError
 
 pub fn is_valid_identifier(String) -> Bool
@@ -329,6 +331,7 @@ pub fn[T] Table::delete(Self[T], Conn, Value) -> Int64 raise DbError
 pub fn[T] Table::delete_filter(Self[T], Conn, Filter) -> Int64 raise DbError
 pub fn[T] Table::delete_get(Self[T], Conn, Value) -> T? raise DbError
 pub fn[T] Table::delete_where(Self[T], Conn, Array[Predicate]) -> Int64 raise DbError
+pub fn[T] Table::exists_filter(Self[T], Conn, Filter) -> Bool raise DbError
 pub fn[T] Table::exists_where(Self[T], Conn, Array[Predicate]) -> Bool raise DbError
 pub fn[T] Table::find(Self[T], Conn, Value) -> T? raise DbError
 pub fn[T] Table::insert(Self[T], Conn, Array[(String, Value)]) -> Int64 raise DbError
