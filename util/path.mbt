@@ -5,6 +5,7 @@
 /// `/static/a.css` under `/static` becomes `/a.css`, the bare prefix becomes
 /// `/`, and a path that does not start with the prefix is returned unchanged
 /// (`/a.css` under `/static` stays `/a.css`). A prefix of `/` is the identity.
+/// If a matching prefix ends in a slash, that slash leads the returned path.
 pub fn strip_mount_prefix(path : StringView, prefix : StringView) -> String {
   if prefix == "/" {
     return path.to_owned()
@@ -15,6 +16,10 @@ pub fn strip_mount_prefix(path : StringView, prefix : StringView) -> String {
     return "/"
   }
   if path.has_prefix(prefix) && path.length() > prefix.length() {
+    // The configured prefix already contains the separating slash.
+    if prefix.has_suffix("/") {
+      return path[prefix.length() - 1:].to_owned()
+    }
     let rest = path[prefix.length():]
     if rest.has_prefix("/") {
       rest.to_owned()
@@ -36,4 +41,23 @@ test "strip_mount_prefix holds the mount rule" {
   // `/static`, and stripping it would serve one mount's sibling as its child.
   assert_eq(strip_mount_prefix("/staticfoo", "/static"), "/staticfoo")
   assert_eq(strip_mount_prefix("/staff", "/static"), "/staff")
+}
+
+///|
+test "strip a slash-terminated mount without losing the separator" {
+  assert_eq(
+    strip_mount_prefix("/assets/styles/app.css", "/assets/"),
+    "/styles/app.css",
+  )
+  assert_eq(strip_mount_prefix("/assets/", "/assets/"), "/")
+  assert_eq(strip_mount_prefix("/assets", "/assets/"), "/assets")
+  assert_eq(
+    strip_mount_prefix("/images/logo.png", "/assets/"),
+    "/images/logo.png",
+  )
+  assert_eq(strip_mount_prefix("/images/logo.png", "/"), "/images/logo.png")
+  assert_eq(
+    strip_mount_prefix("/assets-old/logo.png", "/assets/"),
+    "/assets-old/logo.png",
+  )
 }

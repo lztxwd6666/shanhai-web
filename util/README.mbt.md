@@ -18,7 +18,8 @@ Small, dependency-free utilities shared by the framework.
   names in a directory listing, so the rule has one implementation.
 - **Mount prefixes.** `strip_mount_prefix` — the rule both static handlers use:
   `/static/a.css` under `/static` is `/a.css`, the bare prefix is `/`, and a
-  path outside the prefix is returned unchanged.
+  path outside the literal prefix is returned unchanged. When the matching
+  prefix ends with a slash, that slash leads the result.
 - **SHA-1 and HMAC-SHA1.** Incremental and one-shot. SHA-1 is here for the
   WebSocket handshake, not for password hashing or session signing (sessions
   use HMAC-SHA256).
