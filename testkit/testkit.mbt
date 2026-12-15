@@ -108,15 +108,25 @@ struct Capture {
   buffer : @buffer.Buffer
   limit : Int32
   mut ended : Bool
+  /// A producer may catch a sink error to clean up; don't return its partial body.
+  mut failure : TestError?
 }
 
 ///|
 pub impl @web.BodySink for Capture with fn write(self, data) {
-  if self.ended {
-    raise TestError::WriteAfterEnd
+  if self.failure is Some(error) {
+    raise error
   }
-  if data.length() > self.limit - self.buffer.length() {
-    raise TestError::ResponseTooLarge(self.limit)
+  let failure = if self.ended {
+    Some(TestError::WriteAfterEnd)
+  } else if data.length() > self.limit - self.buffer.length() {
+    Some(TestError::ResponseTooLarge(self.limit))
+  } else {
+    None
+  }
+  if failure is Some(error) {
+    self.failure = failure
+    raise error
   }
   self.buffer.write_bytesview(data)
 }
@@ -129,8 +139,9 @@ pub impl @web.BodySink for Capture with fn end(self) {
 ///|
 /// Run one ordinary application request without binding a socket. The timeout
 /// covers async dispatch and producer work, and the cap bounds captured
-/// response bytes. Protocol upgrades, upload streaming, and wire behavior
-/// belong in a server integration test.
+/// response bytes. A failed capture write still fails the test when the
+/// producer handles the sink error. Protocol upgrades, upload streaming,
+/// and wire behavior belong in a server integration test.
 pub async fn TestRequest::send(
   self : TestRequest,
   app : @web.App,
@@ -168,8 +179,12 @@ pub async fn TestRequest::send(
         buffer: @buffer.Buffer(),
         limit: max_response_bytes,
         ended: false,
+        failure: None,
       }
       produce(sink)
+      if sink.failure is Some(error) {
+        raise error
+      }
       let count = sink.buffer.length()
       if res.stream_length() is Some(declared) && declared != count.to_int64() {
         raise TestError::DeclaredLengthMismatch(declared, count)
