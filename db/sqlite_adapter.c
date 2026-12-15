@@ -336,33 +336,39 @@ int sh_db_bind_count(int64_t stmt) {
   return p_bind_parameter_count((sqlite3_stmt *)(intptr_t)stmt);
 }
 
+/* Read a failed bind's diagnostic before another statement replaces it. */
+static int bind_result(int64_t stmt, int rc) {
+  if (rc == SQLITE_OK) return 0;
+  sqlite3 *db = p_db_handle((sqlite3_stmt *)(intptr_t)stmt);
+  set_error(db ? p_errmsg(db) : "statement bind failed");
+  return 1;
+}
+
 int sh_db_bind_null(int64_t stmt, int32_t idx) {
   if (!stmt) return 1;
-  return p_bind_null((sqlite3_stmt *)(intptr_t)stmt, idx) == SQLITE_OK ? 0 : 1;
+  return bind_result(stmt, p_bind_null((sqlite3_stmt *)(intptr_t)stmt, idx));
 }
 
 int sh_db_bind_int(int64_t stmt, int32_t idx, int64_t v) {
   if (!stmt) return 1;
-  return p_bind_int64((sqlite3_stmt *)(intptr_t)stmt, idx, v) == SQLITE_OK ? 0 : 1;
+  return bind_result(stmt, p_bind_int64((sqlite3_stmt *)(intptr_t)stmt, idx, v));
 }
 
 int sh_db_bind_double(int64_t stmt, int32_t idx, double v) {
   if (!stmt) return 1;
-  return p_bind_double((sqlite3_stmt *)(intptr_t)stmt, idx, v) == SQLITE_OK ? 0 : 1;
+  return bind_result(stmt, p_bind_double((sqlite3_stmt *)(intptr_t)stmt, idx, v));
 }
 
 int sh_db_bind_text(int64_t stmt, int32_t idx, uint8_t *text, int32_t off, int32_t len) {
   if (!stmt) return 1;
-  return p_bind_text((sqlite3_stmt *)(intptr_t)stmt, idx,
-                     (const char *)(text + off), len, SH_TRANSIENT)
-             == SQLITE_OK ? 0 : 1;
+  return bind_result(stmt, p_bind_text((sqlite3_stmt *)(intptr_t)stmt, idx,
+                     (const char *)(text + off), len, SH_TRANSIENT));
 }
 
 int sh_db_bind_blob(int64_t stmt, int32_t idx, uint8_t *data, int32_t off, int32_t len) {
   if (!stmt) return 1;
-  return p_bind_blob((sqlite3_stmt *)(intptr_t)stmt, idx,
-                     (const void *)(data + off), len, SH_TRANSIENT)
-             == SQLITE_OK ? 0 : 1;
+  return bind_result(stmt, p_bind_blob((sqlite3_stmt *)(intptr_t)stmt, idx,
+                     (const void *)(data + off), len, SH_TRANSIENT));
 }
 
 /* Returns SQLITE_ROW (100), SQLITE_DONE (101), or another code (error). */

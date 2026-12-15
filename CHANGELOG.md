@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — SQLite bind diagnostics
+
+When a bind fails, the adapter reports the owning connection's SQLite
+diagnostic instead of reusing an unrelated connection's previous error.
+
 ### Fixed — ambiguous PostgreSQL typed insert results
 
 `PgTable::insert_get` and `insert_validated` now reject multiple
