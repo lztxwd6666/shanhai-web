@@ -23,17 +23,18 @@ pub fn evaluate_safe(
   etag? : String,
   last_modified? : Int64,
 ) -> Verdict {
-  match req.header("if-none-match") {
-    Some(given) => {
-      if etag is Some(current) {
-        if etag_list_contains(given, current) {
+  // RFC 9110 §§5.2 and 13.1.2: If-None-Match is a list-valued
+  // field, so each field line participates in the weak validator comparison.
+  let given = req.inner().headers().get_all("if-none-match")
+  if !given.is_empty() {
+    if etag is Some(current) {
+      for line in given {
+        if etag_list_contains(line, current) {
           return Verdict::NotModified
         }
-        return Verdict::Proceed
       }
-      return Verdict::Proceed
     }
-    None => ()
+    return Verdict::Proceed
   }
   match req.header("if-modified-since") {
     Some(date_text) =>

@@ -251,3 +251,42 @@ async test "head ignores byte ranges and reports the full embedded asset" {
   let expected = (200, Some(10L), None, full.headers().get("etag"))
   assert_eq(metadata, [expected, expected])
 }
+
+///|
+async test "packed GET and HEAD use every If-None-Match field line" {
+  let handler = pack_handler(pack_fixture())
+  let first = handler(request(Get, "/app.css", @http.Headers::new()))
+  let etag = first.inner().headers().get("etag").unwrap()
+  for verb in [@http.Method::Get, @http.Method::Head] {
+    let obsolete = "\"older\""
+    for
+      values in [
+        [etag],
+        ["*"],
+        [obsolete + ", W/" + etag],
+        [obsolete, "W/" + etag],
+      ] {
+      let headers = @http.Headers::new()
+      for value in values {
+        headers.add("If-None-Match", value)
+      }
+      let response = handler(request(verb, "/app.css", headers)).inner()
+      assert_eq(response.status().code, 304, msg=values.join(" | "))
+      assert_eq(response.headers().get("etag"), Some(etag))
+      assert_true(response.wire_body(verb).is_empty())
+    }
+    let miss = @http.Headers::new()
+    miss.add("If-None-Match", obsolete)
+    miss.add("If-None-Match", "\"previous\"")
+    let response = handler(request(verb, "/app.css", miss)).inner()
+    assert_eq(response.status().code, 200)
+    assert_eq(
+      response.wire_body(verb),
+      if verb is Head {
+        b""
+      } else {
+        b"body{color:red}"
+      },
+    )
+  }
+}
