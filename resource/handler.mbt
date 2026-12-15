@@ -3,10 +3,10 @@
 ///
 /// The handler mirrors the disk `files()` handler for the requests both define:
 /// path sanitizing (403), misses (404), `ETag` from the content digest,
-/// `If-Match` (412) and `If-None-Match` (304), a single `Range` (206 plus
-/// `Content-Range`), an unsatisfiable range (416), and a stale `If-Range`
-/// (full 200). It differs on purpose where compiled bytes have no disk
-/// counterpart; see `README.mbt.md`.
+/// `If-Match` (412) and `If-None-Match` (304). On GET, it also handles a
+/// single `Range` (206 plus `Content-Range`), an unsatisfiable range (416),
+/// and a stale `If-Range` (full 200). See `README.mbt.md` for how embedded
+/// resources differ from disk files.
 ///
 /// `prefix` is the mount point; the handler is registered on a catch-all such
 /// as `/assets/{path:*}` and strips the prefix before lookup. Call sites write
@@ -43,10 +43,12 @@ pub fn pack_handler(pack : Pack, prefix~ : String = "/") -> @web.Handler {
       @files.Verdict::NotModified => return strip_body(base.status(304))
       _ => ()
     }
-    let range_allowed = match req.header("if-range") {
-      None => true
-      Some(value) => value == etag
-    }
+    // RFC 9110 §14.2 defines Range only for GET, not HEAD.
+    let range_allowed = req.verb() is @http.Method::Get &&
+      (match req.header("if-range") {
+        None => true
+        Some(value) => value == etag
+      })
     if range_allowed {
       if req.header("range") is Some(text) {
         let size = entry.content.length().to_int64()

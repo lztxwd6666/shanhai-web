@@ -230,3 +230,24 @@ async test "a changed byte changes the etag" {
     first.inner().headers().get("etag") != second.inner().headers().get("etag"),
   )
 }
+
+///|
+async test "head ignores byte ranges and reports the full embedded asset" {
+  let handler = pack_handler(pack_fixture())
+  let full = handler(request(Head, "/data.txt", @http.Headers::new())).inner()
+  let metadata = []
+  for range in ["bytes=0-2", "bytes=100-200"] {
+    let head = handler(request(Head, "/data.txt", with_header("Range", range))).inner()
+    metadata.push(
+      (
+        head.status().code,
+        head.content_length(),
+        head.headers().get("content-range"),
+        head.headers().get("etag"),
+      ),
+    )
+    assert_eq(head.wire_body(Head), b"")
+  }
+  let expected = (200, Some(10L), None, full.headers().get("etag"))
+  assert_eq(metadata, [expected, expected])
+}
