@@ -1,7 +1,8 @@
 ///|
 # shanhai/validation
 
-Value validation for a request body, as pure functions.
+Import `shanhai/shanhai/validation` to check a decoded request body with
+pure functions.
 
 - **`Violation`** — one rejection: the `path` of the offending value (unescaped
   RFC 6901 tokens, `[]` for the root), a stable `code`, and the `args` that
@@ -21,30 +22,40 @@ Each rule returns `Some(violation)` on failure and `None` on success:
   The error lists the allowed choices, not the rejected input.
 
 Collect failures in declaration order. Custom rules can still construct
-`Violation` directly, for example for a cross-field comparison.
+`Violation` directly, for example for a cross-field comparison. If the list
+is nonempty, a handler can respond with
+`@web.Response::json(@validation.errors_to_json(errors)).status(422)`.
 
-```moonbit nocheck
-let errors = [
-  @validation.string_length(["title"], task.title, min=1, max=200),
-  @validation.one_of(["state"], task.state, ["draft", "ready"]),
-].filter_map(error => error)
-if !errors.is_empty() {
-  return @web.Response::json(@validation.errors_to_json(errors)).status(422)
+```mbt check
+///|
+test "validation example returns both failures in declaration order" {
+  let title = ""
+  let state = "archived"
+  let errors = [
+    @validation.string_length(["title"], title, min=1, max=200),
+    @validation.one_of(["state"], state, ["draft", "ready"]),
+  ].filter_map(issue => issue)
+  let expected : @json.Json = {
+    "schema_version": 1,
+    "errors": [
+      { "path": "/title", "code": "length", "args": { "min": 1, "max": 200 } },
+      {
+        "path": "/state",
+        "code": "one_of",
+        "args": { "allowed": ["draft", "ready"] },
+      },
+    ],
+  }
+  assert_eq(@validation.errors_to_json(errors), expected)
 }
-```
-
-The envelope is versioned, so a client can parse it without guessing:
-
-```json
-{"schema_version":1,"errors":[{"path":"/age","code":"missing","args":{}}]}
 ```
 
 `path` is rendered as a JSON Pointer (`~` is escaped to `~0`, `/` to `~1`).
 `code` is an append-only ASCII token; the initial vocabulary is `missing`,
-`length`, `range`, `one_of`, `pattern`, and `cross_field`. For exact integer arguments, `int_range`
-uses JSON numbers from -2^53 through 2^53 (inclusive) and decimal strings
-outside those bounds. Use `int64_arg(value)` in a custom rule to follow the
-same convention without rounding.
+`length`, `range`, `one_of`, `pattern`, and `cross_field`. For exact integer
+arguments, `int_range` uses JSON numbers from -2^53 through 2^53 (inclusive)
+and decimal strings outside those bounds. Use `int64_arg(value)` in a custom
+rule to follow the same convention without rounding.
 
 Text is not part of the record. An application that wants a sentence next to
 a code passes a translator closure; returning `None` leaves the envelope
