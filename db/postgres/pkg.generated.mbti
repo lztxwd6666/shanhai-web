@@ -125,6 +125,7 @@ pub struct PgTable[T] {
   id_column : String
   columns : Array[String]
   decode : (@db.Row) -> T?
+  // private fields
 }
 pub async fn[T] PgTable::count(Self[T], Conn) -> Int64 raise PgError
 pub async fn[T] PgTable::count_where(Self[T], Conn, Array[@db.Predicate]) -> Int64 raise PgError

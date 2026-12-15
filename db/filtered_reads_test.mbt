@@ -70,7 +70,7 @@ test "SQLite typed reads filter before pagination and count matching null rows" 
     "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER, archived TEXT); " +
     "INSERT INTO users VALUES (8, 'Ada', 23, NULL), (1, 'Ada', 8, NULL), (2, '山海', 23, NULL), (4, 'Ada', 24, 'old'), (3, 'Ben', 23, NULL)",
   )
-  let columns = ["id", "name", "age"]
+  let columns = ["id", "name", "age", "archived"]
   let users = Table::new(
     name="users",
     id_column="id",
@@ -78,7 +78,7 @@ test "SQLite typed reads filter before pagination and count matching null rows" 
     decode=decode_user,
   )
   columns.clear()
-  assert_eq(users.columns, ["id", "name", "age"])
+  assert_eq(users.columns, ["id", "name", "age", "archived"])
   let filters : Array[Predicate] = [
     In("name", [Text("Ada"), Text("山海")]),
     IsNull("archived"),

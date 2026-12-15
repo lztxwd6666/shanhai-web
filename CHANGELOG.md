@@ -5,6 +5,14 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — declared write columns
+
+`Insert` and `Update` now reject qualified or repeated assignment targets.
+`Table` and `PgTable` reject undeclared assignments before executing SQL.
+**Migration:** add each field you write (including an explicitly assigned
+key) to the constructor's `columns` and use its exact spelling. An empty
+projection enables no writes by assignment. Filters need not be projected.
+
 ### Added — in-process application testing
 
 The dependency-free `testkit` package runs real routes and middleware without a

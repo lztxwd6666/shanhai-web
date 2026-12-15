@@ -418,6 +418,21 @@ pub fn Select::to_count_sql(
 }
 
 ///|
+/// INSERT columns and UPDATE targets are bare names, not expressions.
+/// Unquoted SQL names that differ only in ASCII case address the same column.
+fn check_write_target(
+  name : String,
+  seen : Map[String, Unit],
+) -> Unit raise DbError {
+  check_column_name(name)
+  let key = name.to_lower()
+  guard !seen.contains(key) else {
+    raise DbError::Invalid("duplicate write column: " + name)
+  }
+  seen.set(key, ())
+}
+
+///|
 /// An INSERT builder. All rows share the same columns.
 pub struct Insert {
   table : String
@@ -502,11 +517,12 @@ pub fn Insert::to_sql(
     r.write(" DEFAULT VALUES")
   } else {
     r.write(" (")
+    let seen = Map([])
     for i in 0..<self.columns.length() {
       if i > 0 {
         r.write(", ")
       }
-      check_identifier(self.columns[i])
+      check_write_target(self.columns[i], seen)
       r.write(self.columns[i])
     }
     r.write(") VALUES ")
@@ -593,11 +609,12 @@ pub fn Update::to_sql(
   r.write("UPDATE ")
   r.write(self.table)
   r.write(" SET ")
+  let seen = Map([])
   for i in 0..<self.sets.length() {
     if i > 0 {
       r.write(", ")
     }
-    check_identifier(self.sets[i].0)
+    check_write_target(self.sets[i].0, seen)
     r.write(self.sets[i].0)
     r.write(" = ")
     r.param(self.sets[i].1)

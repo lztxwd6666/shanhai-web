@@ -247,6 +247,7 @@ pub struct Table[T] {
   id_column : String
   columns : Array[String]
   decode : (Row) -> T?
+  // private fields
 }
 pub fn[T] Table::count(Self[T], Conn) -> Int64 raise DbError
 pub fn[T] Table::count_where(Self[T], Conn, Array[Predicate]) -> Int64 raise DbError

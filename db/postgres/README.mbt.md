@@ -143,6 +143,12 @@ how many rows changed. The affected-row count is what an optimistic lock
 asks. Both refuse an empty predicate list, because an unguarded write
 rewrites the whole table.
 
+Assignments in `insert`, `insert_get`, `update` and `update_where` must use
+the exact bare names declared in `columns`, including any explicitly assigned
+key. Duplicate targets are rejected even if their case differs. With
+`columns=[]`, reads select `*` but no assignments are allowed and `insert_get`
+has no columns to return. Filtering on unprojected columns remains valid.
+
 `insert_get` returns the row the server made, through `RETURNING`:
 
 ```moonbit nocheck

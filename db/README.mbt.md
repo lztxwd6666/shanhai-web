@@ -83,6 +83,8 @@ let id = users.insert(conn, [("name", Text("ada")), ("age", Integer(36L))])
 Every value is a parameter. The only caller text that reaches SQL is an
 identifier, validated as `[A-Za-z_][A-Za-z0-9_]*` (dotted segments allowed);
 an injection-shaped name is a `DbError::Invalid`, not a statement.
+`Insert` and `Update` take **bare**, distinct assignment targets even when the
+table is schema-qualified. Repeating a name with different case is a duplicate.
 
 ### Filtered reads and writes
 
@@ -162,6 +164,14 @@ let sql = Insert::new("audit")
 `DbError::Invalid`.
 
 ### Guarded writes
+
+`Table::new` uses `columns` as both the read projection and the list of
+allowed assignments for `insert`, `insert_get`, `update` and `update_where`.
+Use the exact declared spelling. Even an explicitly assigned key must appear
+in `columns`; `id_column` alone only enables key-based operations. With
+`columns=[]`, reads still select `*` but no assignments are allowed and
+`insert_get` has nothing to return. Predicates may still filter on columns
+outside the projection.
 
 `update_where` and `delete_where` write through a predicate and report how
 many rows changed:

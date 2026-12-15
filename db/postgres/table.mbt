@@ -9,6 +9,9 @@ pub struct PgTable[T] {
   name : String
   id_column : String
   columns : Array[String]
+  // A public projection array is mutable. Never derive write permissions
+  // from its contents after construction.
+  priv writable : Map[String, Unit]
   decode : (@db.Row) -> T?
 }
 
@@ -28,6 +31,7 @@ fn check_column_name(name : String) -> Unit raise PgError {
 
 ///|
 /// Build a table description, validating every identifier up front.
+/// Only `columns` are writable. Include the key if you assign it explicitly.
 pub fn[T] PgTable::new(
   name~ : String,
   id_column~ : String,
@@ -38,10 +42,26 @@ pub fn[T] PgTable::new(
     raise Invalid("not a plain SQL identifier: " + name)
   }
   check_column_name(id_column)
+  let writable = Map([])
   for column in columns {
     check_column_name(column)
+    writable.set(column, ())
   }
-  { name, id_column, columns: columns.copy(), decode, }
+  { name, id_column, columns: columns.copy(), writable, decode, }
+}
+
+///|
+/// Check assignments against the declaration, not the database schema.
+/// Filters may still refer to columns outside the projection.
+fn[T] PgTable::check_assignments(
+  self : PgTable[T],
+  values : Array[(String, @db.Value)],
+) -> Unit raise PgError {
+  for (column, _) in values {
+    guard self.writable.contains(column) else {
+      raise PgError::Invalid("undeclared write column: " + column)
+    }
+  }
 }
 
 ///|
@@ -159,6 +179,7 @@ pub async fn[T] PgTable::insert(
   conn : Conn,
   values : Array[(String, @db.Value)],
 ) -> Int64 raise PgError {
+  self.check_assignments(values)
   let columns = []
   let params = []
   for entry in values {
@@ -265,6 +286,7 @@ pub async fn[T] PgTable::insert_get(
   conn : Conn,
   values : Array[(String, @db.Value)],
 ) -> T raise PgError {
+  self.check_assignments(values)
   let sql = insert_get_sql(self.name, self.columns, values)
   let rows = conn.query_rows(sql.text, params_of(sql.params))
   if rows.length() == 0 {
@@ -291,6 +313,7 @@ pub async fn[T] PgTable::update_where(
   if predicates.length() == 0 {
     raise Invalid("update_where requires at least one predicate")
   }
+  self.check_assignments(values)
   let sql = update_where_sql(self.name, values, predicates)
   conn.execute_params(sql.text, params_of(sql.params))
 }

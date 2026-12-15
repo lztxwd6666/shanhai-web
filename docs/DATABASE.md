@@ -21,7 +21,9 @@ uses the extended query protocol (`Parse`/`Bind`/`Execute`/`Sync`); MySQL
 escapes and quotes values in the text protocol. The `Select`/`Insert`/`Update`/
 `Delete` builders only ever place a parameter where a value goes. The sole
 caller-supplied text that reaches SQL is an identifier, validated as
-`[A-Za-z_][A-Za-z0-9_]*` (dotted segments allowed).
+`[A-Za-z_][A-Za-z0-9_]*` per segment. Table names and read references may
+be qualified. INSERT and UPDATE targets must be bare and distinct, ignoring
+ASCII case for duplicate detection.
 
 **Writes have their own predicate vocabulary.** `Update` and `Delete` take a
 `Predicate` — `Eq`, `Ne`, `Gt`, `Ge`, `Lt`, `Le`, `Like`, `In`, `IsNull`,
@@ -30,7 +32,14 @@ caller-supplied text that reaches SQL is an identifier, validated as
 express. The read side keeps its ten `Select::where_*` builders; a predicate
 only reaches `Update::where_pred` and `Delete::where_pred`.
 
-**The typed tables guard their writes.** `Table::update_where` and
+**The typed tables guard their writes.** `Table` and `PgTable` only accept
+assignments whose spelling exactly matches a name declared in `columns` at
+construction, including an explicitly assigned key. Add any previously
+unlisted write targets to that list; the decoder can ignore the extra
+columns. An empty list still selects `*` for reads, not a wildcard for writes.
+Filters can reference columns outside the projection.
+
+`Table::update_where` and
 `Table::delete_where` refuse an empty predicate list, and they report the
 number of affected rows, which is the answer an optimistic lock asks. The
 bare builders stay unguarded on purpose: `Update::to_sql` and

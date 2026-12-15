@@ -9,6 +9,9 @@ pub struct Table[T] {
   name : String
   id_column : String
   columns : Array[String]
+  // A public projection array is mutable. Never derive write permissions
+  // from its contents after construction.
+  priv writable : Map[String, Unit]
   decode : (Row) -> T?
 }
 
@@ -47,6 +50,7 @@ fn check_column_name(name : String) -> Unit raise DbError {
 ///|
 /// Build a table description. Identifiers are validated here so a bad name
 /// fails at startup rather than on the first request.
+/// Only `columns` are writable. Include the key if you assign it explicitly.
 pub fn[T] Table::new(
   name~ : String,
   id_column~ : String,
@@ -55,10 +59,26 @@ pub fn[T] Table::new(
 ) -> Table[T] raise DbError {
   check_identifier(name)
   check_column_name(id_column)
+  let writable = Map([])
   for column in columns {
     check_column_name(column)
+    writable.set(column, ())
   }
-  { name, id_column, columns: columns.copy(), decode, }
+  { name, id_column, columns: columns.copy(), writable, decode, }
+}
+
+///|
+/// Check assignments against the declaration, not the database schema.
+/// Filters may still refer to columns outside the projection.
+fn[T] Table::check_assignments(
+  self : Table[T],
+  values : Array[(String, Value)],
+) -> Unit raise DbError {
+  for (column, _) in values {
+    guard self.writable.contains(column) else {
+      raise DbError::Invalid("undeclared write column: " + column)
+    }
+  }
 }
 
 ///|
@@ -171,6 +191,7 @@ pub fn[T] Table::insert(
   conn : Conn,
   values : Array[(String, Value)],
 ) -> Int64 raise DbError {
+  self.check_assignments(values)
   let columns = []
   let params = []
   for entry in values {
@@ -198,6 +219,7 @@ pub fn[T] Table::insert_get(
   if self.columns.length() == 0 {
     raise DbError::Invalid("table has no columns to return")
   }
+  self.check_assignments(values)
   let columns = []
   let params = []
   for entry in values {
@@ -238,6 +260,7 @@ pub fn[T] Table::update_where(
   if predicates.length() == 0 {
     raise DbError::Invalid("update_where requires at least one predicate")
   }
+  self.check_assignments(values)
   let mut update = Update::new(self.name)
   for entry in values {
     update = update.set(entry.0, entry.1)

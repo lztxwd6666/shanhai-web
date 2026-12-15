@@ -175,14 +175,12 @@ test "table list bounds and missing rows" {
   assert_eq(page[0].name, "b")
   let missing = table.find(conn, @db.Integer(99L)) catch { _ => fail("find") }
   assert_true(missing is None)
-  let no_col = try {
+  let rejected = try {
     ignore(table.insert(conn, [("nope", @db.Integer(1L))]))
-    "inserted"
+    false
   } catch {
-    @db.DbError::Step(_) => "step error"
-    e => e.to_string()
+    @db.DbError::Invalid(_) => true
+    _ => false
   }
-  // A bogus column reaches SQLite and fails there; the point is that the
-  // engine rejects it rather than the driver silently ignoring the column.
-  assert_true(no_col != "inserted")
+  assert_true(rejected)
 }

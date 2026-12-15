@@ -12,7 +12,7 @@ async test "PgTable pages and counts the same rows its predicates update" {
       "INSERT INTO members VALUES (8, 'Ada', 23, NULL), (1, 'Ada', 8, NULL), (2, '山海', 23, NULL), (4, 'Ada', 24, 'old'), (3, 'Ben', 23, NULL)",
     ),
   )
-  let columns = ["id", "name"]
+  let columns = ["id", "name", "archived"]
   let users = PgTable::new(
     name="members",
     id_column="id",
@@ -20,7 +20,7 @@ async test "PgTable pages and counts the same rows its predicates update" {
     decode=decode_pg_user,
   )
   columns.clear()
-  assert_eq(users.columns, ["id", "name"])
+  assert_eq(users.columns, ["id", "name", "archived"])
   let filters = [
     @db.In("name", [@db.Text("Ada"), @db.Text("山海")]),
     @db.IsNull("archived"),
