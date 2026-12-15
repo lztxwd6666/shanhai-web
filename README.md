@@ -690,11 +690,14 @@ Every parser takes an explicit limit; defaults live in one place per package.
 | Max connections | 1024 | `server.Config` |
 | Gzip threshold | 512 bytes | `middleware.CompressConfig` |
 
-A body larger than its limit is `413` before it is buffered. The same cap
-applies to a chunked body and to a streamed payload, and a route can lower (or
-raise) it with `body_limit=` at registration; a declared length over the cap is
-refused before `100 Continue`. A head over its size cap is `431`; a head that
-stalls past the deadline is `408` (or a silent close if nothing was buffered). A
+For HTTP/1.x, the server can reject a `Content-Length` above the body limit
+from the headers alone, returning `413` before `100 Continue`. For chunked
+uploads it checks the cumulative decoded size as it reads. An over-limit
+read results in `413` if the error is allowed to propagate. The cap applies
+to buffered and streamed requests; override it with `body_limit=` at route
+registration.
+
+A head over its size cap is `431`; a head that stalls past the deadline is `408` (or a silent close if nothing was buffered). A
 message framed with both `Content-Length` and `Transfer-Encoding` is rejected —
 that ambiguity is request smuggling.
 
