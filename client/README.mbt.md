@@ -30,6 +30,10 @@ Retrying is limited to idempotent methods (`GET`, `HEAD`, `PUT`, `DELETE`,
 `OPTIONS`, `TRACE`), so a `POST` whose request reached the server is never
 applied twice.
 
+Timeout and response-size variants share the original client's idle pool.
+Calling `close()` clears the shared pool; a later request opens a fresh
+connection.
+
 ## Limits and deadlines
 
 | Option | Default | Meaning |

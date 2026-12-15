@@ -23,7 +23,7 @@ pub(all) suberror ClientError {
 
 // Types and methods
 pub struct Client {
-  mut idle : Map[String, Array[@http.ClientConnection]]
+  idle : Map[String, Array[@http.ClientConnection]]
   max_idle_per_host : Int32
   cookies : Map[String, Array[String]]
   secure_cookies : Map[String, Map[String, Bool]]

@@ -15,7 +15,7 @@
 /// proxies. A stale-connection retry happens only for idempotent methods.
 pub struct Client {
   /// Idle connections keyed by origin.
-  mut idle : Map[String, Array[@net.ClientConnection]]
+  idle : Map[String, Array[@net.ClientConnection]]
   /// The most idle connections kept per origin.
   max_idle_per_host : Int32
   /// Cookies keyed by host name.
@@ -587,7 +587,8 @@ pub fn Client::pool_size(self : Client) -> Int32 {
 }
 
 ///|
-/// Close every idle connection. Call at shutdown.
+/// Close every idle connection, including those shared with option variants.
+/// Call at shutdown.
 pub fn Client::close(self : Client) -> Unit {
   for origin in self.idle.keys() {
     match self.idle.get(origin) {
@@ -598,7 +599,9 @@ pub fn Client::close(self : Client) -> Unit {
       None => ()
     }
   }
-  self.idle = Map([])
+  // Option variants retain this map. Clear it in place so none of them can
+  // borrow the connections just closed above.
+  self.idle.clear()
 }
 
 ///|
