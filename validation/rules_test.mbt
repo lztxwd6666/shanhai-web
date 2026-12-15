@@ -90,3 +90,28 @@ test "integer arguments stay numbers through positive and negative 2^53" {
     assert_eq(int64_arg(value).stringify(), expected)
   }
 }
+
+///|
+test "decimal form ratings must obey fractional inclusive bounds" {
+  assert_eq(number_range(["rating"], 1.5, min=1.5, max=5.0), None)
+  assert_eq(number_range(["rating"], 5.0, min=1.5, max=5.0), None)
+  assert_eq(number_range(["rating"], 4.25, max=5.0), None)
+  assert_eq(number_range(["rating"], 4.25), None)
+  let low = number_range(["rating"], 1.25, min=1.5).unwrap()
+  let high = number_range(["rating"], 5.25, min=1.5, max=5.0).unwrap()
+  assert_eq(
+    errors_to_json([low, high]).stringify(),
+    "{\"schema_version\":1,\"errors\":[{\"path\":\"/rating\",\"code\":\"range\",\"args\":{\"min\":1.5}},{\"path\":\"/rating\",\"code\":\"range\",\"args\":{\"min\":1.5,\"max\":5}}]}",
+  )
+}
+
+///|
+test "a numeric rating must be finite even if no bounds are supplied" {
+  let empty_average = 0.0 / 0.0
+  let failure = number_range(["rating"], empty_average).unwrap()
+  assert_eq(failure.code, "range")
+  assert_true(failure.args.is_empty())
+  assert_true(number_range(["rating"], 1.0 / 0.0, min=0.0) is Some(_))
+  let bad_bounds = number_range(["rating"], 3.0, min=1.5, max=empty_average).unwrap()
+  assert_eq(bad_bounds.args, { "min": 1.5 })
+}

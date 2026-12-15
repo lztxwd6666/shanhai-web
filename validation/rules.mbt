@@ -25,6 +25,7 @@ pub fn string_length(
     value.char_length().to_int64(),
     min.map(n => n.to_int64()),
     max.map(n => n.to_int64()),
+    int64_arg,
   )
 }
 
@@ -37,7 +38,26 @@ pub fn int_range(
   min? : Int64,
   max? : Int64,
 ) -> Violation? {
-  bounded(path, "range", value, min, max)
+  bounded(path, "range", value, min, max, int64_arg)
+}
+
+///|
+/// Check a finite Double against optional, inclusive bounds without rounding
+/// to an integer. A non-finite value or supplied bound returns a range
+/// violation; only finite bounds are included in its arguments.
+/// Use `int_range` for exact 64-bit integers.
+pub fn number_range(
+  path : Array[String],
+  value : Double,
+  min? : Double,
+  max? : Double,
+) -> Violation? {
+  let lo = min.filter(n => n.is_finite())
+  let hi = max.filter(n => n.is_finite())
+  let in_domain = value.is_finite() &&
+    (min is None || lo is Some(_)) &&
+    (max is None || hi is Some(_))
+  bounded(path, "range", value, lo, hi, n => @json.Json::number(n), in_domain~)
 }
 
 ///|
@@ -59,24 +79,26 @@ pub fn one_of(
 }
 
 ///|
-fn bounded(
+fn[T : Compare] bounded(
   path : Array[String],
   code : String,
-  value : Int64,
-  min : Int64?,
-  max : Int64?,
+  value : T,
+  min : T?,
+  max : T?,
+  encode : (T) -> @json.Json,
+  in_domain~ : Bool = true,
 ) -> Violation? {
-  let too_small = min is Some(lo) && value < lo
-  let too_large = max is Some(hi) && value > hi
-  if !too_small && !too_large {
+  if in_domain &&
+    !(min is Some(lo) && value < lo) &&
+    !(max is Some(hi) && value > hi) {
     return None
   }
   let args : Map[String, @json.Json] = Map([])
   if min is Some(lo) {
-    args.set("min", int64_arg(lo))
+    args.set("min", encode(lo))
   }
   if max is Some(hi) {
-    args.set("max", int64_arg(hi))
+    args.set("max", encode(hi))
   }
   Some({ path: path.copy(), code, args, })
 }

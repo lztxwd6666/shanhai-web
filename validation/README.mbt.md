@@ -17,9 +17,13 @@ Each rule returns `Some(violation)` on failure and `None` on success:
 - `string_length(["name"], name, min=1, max=20)` counts Unicode code points,
   not bytes or UTF-16 units. It does not trim or normalize the input.
 - `int_range(["age"], age, min=0L, max=120L)` compares exact Int64 values.
-  Both range rules use inclusive bounds; either bound can be omitted.
+- `number_range(["rating"], rating, min=1.5, max=5.0)` checks a finite
+  Double without truncating fractions. Non-finite values or bounds fail;
+  only finite bounds appear in the error's arguments.
 - `one_of(["state"], state, ["draft", "ready"])` uses exact string equality.
   The error lists the allowed choices, not the rejected input.
+
+All bounds are inclusive, and either bound can be omitted.
 
 Collect failures in declaration order. Custom rules can still construct
 `Violation` directly, for example for a cross-field comparison. If the list

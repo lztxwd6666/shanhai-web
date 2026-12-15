@@ -13,6 +13,8 @@ pub fn int64_arg(Int64) -> @json.Json
 
 pub fn int_range(Array[String], Int64, min? : Int64, max? : Int64) -> Violation?
 
+pub fn number_range(Array[String], Double, min? : Double, max? : Double) -> Violation?
+
 pub fn one_of(Array[String], String, Array[String]) -> Violation?
 
 pub fn[T] required(Array[String], T?) -> Violation?
