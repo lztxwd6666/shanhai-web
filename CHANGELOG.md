@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — typed custom PostgreSQL queries
+
+`Conn::query_typed` decodes a bound result with the same portable
+`RowDecoder` trait used by SQLite.
+
 ### Added — explicit placement of NULL values in query sorts
 
 `Select::order_by_nulls` puts NULL values first or last on SQLite 3.30+

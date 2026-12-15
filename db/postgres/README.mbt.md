@@ -38,6 +38,14 @@ become `@db.Value`; numeric, timestamps, uuid, and json stay exact text.
 Malformed output falls back to `Text`; NULLs and non-`bytea` columns keep
 their usual types. `query_params` still returns raw server text.
 
+Use `query_typed` for a custom parameterized report when an application
+type implements `@db.RowDecoder`, the same trait SQLite
+`Statement::all_typed` uses. It returns results in query order and returns
+an empty array when no rows match. The decoder decides whether to accept
+SQL NULL or substitute a default; returning `None` rejects the row and
+raises `PgError::Decode` rather than silently dropping it. Use `query_rows`
+to read the original columns without an application decoder.
+
 The simple `query`/`execute` remain for DDL and single statements. The splitter
 keeps comments with their statements and ignores chunks containing only
 whitespace or complete comments. It recognizes explicit PostgreSQL

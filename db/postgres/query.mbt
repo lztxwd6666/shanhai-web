@@ -164,3 +164,22 @@ pub async fn Conn::query_rows(
   })
   rows
 }
+
+///|
+/// Run a bound query and decode every row in result order.
+/// Empty results stay empty; a decoder returning None raises Decode.
+pub async fn[T : @db.RowDecoder] Conn::query_typed(
+  self : Conn,
+  sql : String,
+  params : Array[Param],
+) -> Array[T] raise PgError {
+  let rows = self.query_rows(sql, params)
+  let decoded = []
+  for i, row in rows {
+    guard @db.RowDecoder::decode(row) is Some(value) else {
+      raise Decode("row " + (i + 1).to_string() + " did not decode")
+    }
+    decoded.push(value)
+  }
+  decoded
+}

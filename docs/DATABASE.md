@@ -392,6 +392,11 @@ statement timeouts still apply.
 
 ## PostgreSQL specifics
 
+For a custom bound report, use `Conn::query_typed` with the existing
+`@db.RowDecoder` trait, also used by SQLite's `Statement::all_typed`.
+Rows retain the query's result order. An empty result stays empty;
+a rejected row raises `PgError::Decode` instead of being dropped.
+
 - Authentication: no challenge, cleartext, MD5 and SCRAM-SHA-256 over TCP.
 - TLS: `SSLRequest` + standard-library async TLS; `Disable`/`Prefer`/`Require`/
   `VerifyFull` with system or custom roots.
