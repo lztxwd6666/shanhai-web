@@ -93,7 +93,15 @@ pub fn encode_bind(
       Null => write_i32(payload, -1)
       Text(s) => write_value(payload, @utf8.encode(s))
       Int(n) => write_value(payload, @utf8.encode(n.to_string()))
-      Float(f) => write_value(payload, @utf8.encode(f.to_string()))
+      Float(f) => {
+        // Double::to_string normalizes -0.0 to "0", but float4/8 keep its sign.
+        let text = if f == 0.0 && f.reinterpret_as_int64() < 0L {
+          "-0"
+        } else {
+          f.to_string()
+        }
+        write_value(payload, @utf8.encode(text))
+      }
       Bool(b) => write_value(payload, @utf8.encode(if b { "t" } else { "f" }))
       Bytes(bytes) =>
         write_value(payload, @utf8.encode("\\x" + @util.hex(bytes)))

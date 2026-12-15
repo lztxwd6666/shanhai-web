@@ -70,3 +70,25 @@ test "the non-binary parameters keep their text form" {
   let params = bind_params(out.to_bytes())
   assert_eq(params, [None, Some("a"), Some("7"), Some("1.5"), Some("t")])
 }
+
+///|
+test "Bind preserves the sign of floating point zero" {
+  let negative_zero = 0x8000000000000000UL.reinterpret_as_double()
+  let out = @buffer.Buffer()
+  encode_bind(out, "", "", [
+    Float(negative_zero),
+    Float(0.0),
+    Float(-1.25),
+    Float(0x7ff0000000000000UL.reinterpret_as_double()),
+    Float(0xfff0000000000000UL.reinterpret_as_double()),
+    Float(0x7ff8000000000000UL.reinterpret_as_double()),
+  ])
+  assert_eq(bind_params(out.to_bytes()), [
+    Some("-0"),
+    Some("0"),
+    Some("-1.25"),
+    Some("Infinity"),
+    Some("-Infinity"),
+    Some("NaN"),
+  ])
+}

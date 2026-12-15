@@ -27,6 +27,8 @@ travel in separate messages, so a value is never interpolated into SQL. `Param`
 covers `Null`, text, integers, floats, booleans, and bytes; placeholders are
 `$1..$n` (at most 65,535 parameters). Extended queries decode each message
 as it arrives, then return the completed array of rows.
+A negative-zero `Float` is bound as `-0`, preserving its sign in PostgreSQL
+floating-point columns.
 
 `query_rows` additionally parses `RowDescription` into named, typed
 `@db.Row`s. The common OIDs (bool, int2/4/8, float4/8, bytea, text/varchar)

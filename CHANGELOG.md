@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — signed zero in PostgreSQL floats
+
+Bound floating-point parameters preserve negative zero when written to
+PostgreSQL floating-point columns.
+
 ### Added — all-default inserts on typed tables
 
 Pass an empty assignment list to `Table::insert` or `PgTable::insert`
