@@ -33,7 +33,9 @@ behavior.
 
 `Conn::prepare` reports when the input has no statement. Binding,
 resetting, or stepping a finalized statement reports that it was finalized,
-without reusing a diagnostic from an unrelated SQLite operation.
+without reusing a diagnostic from an unrelated SQLite operation. An
+SQLite error during statement reset, including a deferred constraint
+failure after a provisional RETURNING row, reports the actual cause.
 
 ### Fixed — PostgreSQL escape string literals
 

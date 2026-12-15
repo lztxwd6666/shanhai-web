@@ -30,8 +30,8 @@ pub fn Statement::parameter_count(self : Statement) -> Int32 {
 }
 
 ///|
-/// Clear bound values so the statement can run again. Raises Bind once
-/// the statement is finalized.
+/// Clear bound values so the statement can run again. Raises Bind if the
+/// statement is finalized or its reset reports an SQLite error.
 pub fn Statement::reset(self : Statement) -> Unit raise DbError {
   guard !self.is_finalized() else { raise DbError::Bind(finalized_statement) }
   if sh_db_reset(self.handle) != 0 {
@@ -244,7 +244,8 @@ fn Statement::collect_rows(
 }
 
 ///|
-/// Read at most one row, resetting the statement afterwards.
+/// Read at most one row, resetting the statement afterwards. A returned
+/// row is not available to the caller if resetting the statement fails.
 pub fn Statement::first(
   self : Statement,
   values : Array[Value],

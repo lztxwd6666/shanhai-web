@@ -321,8 +321,14 @@ void sh_db_finalize(int64_t stmt) {
 
 int sh_db_reset(int64_t stmt) {
   if (!stmt) return 1;
-  p_clear_bindings((sqlite3_stmt *)(intptr_t)stmt);
-  return p_reset((sqlite3_stmt *)(intptr_t)stmt) == SQLITE_OK ? 0 : 1;
+  sqlite3_stmt *s = (sqlite3_stmt *)(intptr_t)stmt;
+  p_clear_bindings(s);
+  if (p_reset(s) == SQLITE_OK) return 0;
+  /* An implicit commit can fail at reset even when stepping returned a
+     RETURNING row. Capture the diagnostic from this statement's database. */
+  sqlite3 *db = p_db_handle(s);
+  set_error(db ? p_errmsg(db) : "statement reset failed");
+  return 1;
 }
 
 int sh_db_bind_count(int64_t stmt) {

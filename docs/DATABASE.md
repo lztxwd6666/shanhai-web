@@ -250,7 +250,10 @@ A direct query selecting `a.id, b.id` from a join yields both values.
 
 **SQLite statements own their lifecycle.** `execute`/`all`/`first` reset
 the statement after use and on the error path. A reset failure never masks
-the original error. Call `finalize` when done; a finalized statement
+the original error. A write can fail when the statement resets, even
+after SQLite produces a provisional `RETURNING` row. If that happens,
+`first` reports SQLite's reset error instead of returning the row.
+Call `finalize` when done; a finalized statement
 rejects `bind` and `reset` with `DbError::Bind` and `step` with
 `DbError::Step`. The error describes the finalized statement rather than
 the last unrelated SQLite operation.

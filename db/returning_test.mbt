@@ -118,3 +118,64 @@ test "existing INSERT returning still accepts a qualified PostgreSQL reference" 
     "INSERT INTO docs (name) VALUES ($1) RETURNING docs.id",
   )
 }
+
+///|
+test "SQLite RETURNING reports the deferred foreign key failure from reset" {
+  let conn = Conn::memory()
+  defer conn.close()
+  if !sqlite_supports_returning(conn) {
+    println("skipping: SQLite 3.35 or newer is required for RETURNING")
+    return
+  }
+  conn.exec(
+    "CREATE TABLE projects (id INTEGER PRIMARY KEY); " +
+    "CREATE TABLE notes (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) DEFERRABLE INITIALLY DEFERRED)",
+  )
+  let other = Conn::memory()
+  defer other.close()
+  other.exec(
+    "CREATE TABLE names (name TEXT UNIQUE); INSERT INTO names VALUES ('used')",
+  )
+  let conflict = try {
+    other.exec("INSERT INTO names VALUES ('used')")
+    false
+  } catch {
+    DbError::Step(message) => message.contains("UNIQUE")
+    e => raise e
+  }
+  assert_true(conflict)
+  let stmt = conn.prepare(
+    "INSERT INTO notes (project_id) VALUES (?) RETURNING id",
+  )
+  defer stmt.finalize()
+  stmt.bind([Integer(404L)])
+  assert_eq(stmt.step(), StepResult::Row)
+  assert_eq(row_int(stmt.row(), "id"), Some(1L))
+  let reset_message = try {
+    stmt.reset()
+    "no reset error"
+  } catch {
+    DbError::Bind(message) => message
+    e => raise e
+  }
+  let notes = Table::new(
+    name="notes",
+    id_column="id",
+    columns=["id", "project_id"],
+    decode=row => row_int(row, "project_id"),
+  )
+  let typed_message = try {
+    ignore(notes.insert_get(conn, [("project_id", Integer(404L))]))
+    "no typed insert error"
+  } catch {
+    DbError::Bind(message) => message
+    e => raise e
+  }
+  assert_eq([reset_message, typed_message], [
+    "FOREIGN KEY constraint failed", "FOREIGN KEY constraint failed",
+  ])
+  assert_eq(notes.count(conn), 0L)
+  conn.exec("INSERT INTO projects VALUES (404)")
+  assert_eq(notes.insert_get(conn, [("project_id", Integer(404L))]), 404L)
+  assert_eq(notes.count(conn), 1L)
+}
