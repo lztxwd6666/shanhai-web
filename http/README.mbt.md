@@ -51,3 +51,9 @@ part, and total bytes.
 `framing_of` rejects a message carrying both `Content-Length` and
 `Transfer-Encoding`; that ambiguity is the request-smuggling class, not a
 compatibility problem to paper over.
+
+For a complete or buffered prefix, `decode_chunked` returns the decoded bytes
+and the number of wire bytes consumed. To stream data within a single chunk,
+`parse_chunk_prefix` reports its size and the bytes in the size line without
+waiting for the data. A zero size is reported only once the trailers and
+final empty line have arrived; the consumed count then includes them.

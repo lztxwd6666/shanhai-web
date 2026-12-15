@@ -5,7 +5,7 @@
 [![version](https://img.shields.io/badge/version-1.1.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm-lightgrey)](docs/COMPATIBILITY.md)
-[![tests](https://img.shields.io/badge/tests-1160%20passing-brightgreen)](#testing-and-quality-gates)
+[![CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml/badge.svg)](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)
 
 **English** · [简体中文](README.zh.md) · [日本語](README.ja.md)
 
@@ -18,23 +18,28 @@ MoonBit packages**.
 ```moonbit
 async fn main {
   let app = @web.App::new()
-  let app = app.get("/", _req => @web.Response::text("hello, 山海")) catch {
-    _ => return
-  }
-  let app = app.get("/users/{id}", req => {
-    @web.Response::json({ "id": req.param("id").unwrap_or("") })
-  }) catch {
-    _ => return
-  }
-  @server.run(app, config=@server.Config::new(port=8080)) catch {
-    err => eprintln("server error: \{err}")
+    .try_get("/", _ => @web.Response::text("hello, 山海"))
+    .try_get("/users/{id}", req => {
+      @web.Response::json({
+        "id": req.param("id").unwrap_or(""),
+        "greeting": "welcome",
+      })
+    })
+  try {
+    let config = @server.Config::from_env(base=@server.Config::new())
+    @server.run_with(app, config~)
+  } catch {
+    err => {
+      eprintln("server error: " + err.to_string())
+      @env.exit(1)
+    }
   }
 }
 ```
 
 ```console
 $ curl localhost:8080/users/42
-{"id":"42"}
+{"id":"42","greeting":"welcome"}
 ```
 
 ---
@@ -116,11 +121,8 @@ Four principles shape every design decision:
 
 ```bash
 git clone https://github.com/lztxwd6666/shanhai-web.git
-cd shanhai
-
-moon check --target native
-moon test  --target native
-moon run   examples/hello --target native
+cd shanhai-web
+moon run examples/hello --target native
 ```
 
 ```console
@@ -130,18 +132,50 @@ $ curl localhost:8080/users/7
 {"id":"7","greeting":"welcome"}
 ```
 
+### Start your own backend
+
+From the checkout, stop `hello` first or set a different `SHANHAI_PORT`.
+With Python 3 and the system SQLite library installed:
+
+```sh
+python3 scripts/new.py ../my-api
+cd ../my-api
+moon test cmd/main --target native
+TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native
+```
+
+In a second terminal in the new project:
+
+```sh
+curl -i http://127.0.0.1:8080/readyz
+curl -i -H "Authorization: Bearer $(cat .local-token)" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Ship the API","done":false}' http://127.0.0.1:8080/api/tasks
+```
+
+The [Tasks API](examples/tasks/README.md) includes authenticated CRUD,
+typed input, validation, pagination, SQLite migrations, JSON logs and health
+probes. `.local-token` is private and ignored by Git. Use a separate secret
+and terminate TLS before deployment. The generator refuses existing paths.
+
 ### Use it as a dependency
 
-The module is declared as `shanhai/shanhai`. To depend on it from your own
-project, add it the same way you add any MoonBit module (see the
-[MoonBit package docs](https://docs.moonbitlang.com/)), then import the packages
-you need in your `moon.pkg`:
+The generated `moon.work` lists your module and this checkout as members.
+Keep both directories together or update the relative path when moving them.
+For an existing project, use the same [local workspace layout](https://docs.moonbitlang.com/en/stable/toolchain/moon/module.html)
+and copy the `shanhai/shanhai` import from the generated `moon.mod`.
+The opening example uses this `moon.pkg`:
 
 ```text
+supported_targets = "-all+native"
+
 import {
-  "shanhai/shanhai/web",
+  "moonbitlang/core/env",
   "shanhai/shanhai/server",
+  "shanhai/shanhai/web",
 }
+
+pkgtype(kind: "executable")
 ```
 
 ---
@@ -561,6 +595,8 @@ per-host cookie jar are built in.
 
 ## Configuration and deployment
 
+[Production readiness checklist and release gates](docs/PRODUCTION-READINESS.md)
+
 Configuration comes from the environment, and the defaults are the safe ones:
 
 ```bash
@@ -713,6 +749,7 @@ look for that package's public surface.
 | Example | Shows |
 |---|---|
 | `examples/hello` | a text route, a JSON route with a path parameter |
+| [`examples/tasks`](examples/tasks/README.md) | authenticated JSON CRUD, typed SQLite access, migrations and probes |
 | `examples/https` | the same service over TLS with a PEM certificate |
 | `examples/middleware` | logging, CORS, compression, sessions, metrics |
 | `examples/websocket` | an echo server with `permessage-deflate` |
@@ -730,11 +767,12 @@ Run one with `moon run examples/<name> --target native`.
 ## Testing and quality gates
 
 ```bash
-moon test   --target native            # 1160 tests
+moon test   --target native
 moon test   --target native --release
 moon check  --target native --deny-warn
 moon check  --target wasm --deny-warn
 moon fmt --check
+python3 scripts/load/tasks_smoke.py   # build and exercise the generated backend
 ```
 
 CI enforces more than unit tests:

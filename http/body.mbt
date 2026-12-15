@@ -143,110 +143,104 @@ let max_trailer_bytes : Int32 = 8192
 let max_chunk_line_bytes : Int32 = 8192
 
 ///|
+/// Read the metadata at the start of one chunk (RFC 9112 §7.1).
+///
+/// Returns `Some((size, consumed))` without waiting for the data bytes. The
+/// caller reads `size` bytes and checks the following CRLF. For the last
+/// chunk, `size` is zero and `consumed` includes all trailers and their final
+/// empty line. `None` means more metadata is needed; consume nothing yet.
+/// Buffered and streaming readers use the same syntax and metadata limits.
+pub fn parse_chunk_prefix(buf : BytesView) -> (Int32, Int32)? raise BodyError {
+  let line_end = match find_crlf(buf, 0) {
+    Some(j) => j
+    None => {
+      // A final CR can be the first byte of the terminator, even when the
+      // line is exactly at its limit.
+      guard partial_line_fits(buf, max_chunk_line_bytes) else {
+        raise BadChunkSize("chunk size line too long")
+      }
+      return None
+    }
+  }
+  guard line_end <= max_chunk_line_bytes else {
+    raise BadChunkSize("chunk size line too long")
+  }
+  let size_line = buf[:line_end]
+  let semi = size_line.find(b";").unwrap_or(size_line.length())
+  let text = trim_ascii(size_line[:semi])
+  let size = match parse_hex(@utf8.decode_lossy(text)) {
+    Some(n) => n
+    None => raise BadChunkSize(@utf8.decode_lossy(size_line))
+  }
+  guard size <= 0x7FFF_FFFFL else {
+    raise BadChunkSize("chunk larger than supported maximum")
+  }
+  let start = line_end + 2
+  if size != 0L {
+    return Some((size.to_int(), start))
+  }
+  // The trailer cap applies to the entire section, not to each line.
+  let mut pos = start
+  for ;; {
+    let end = match find_crlf(buf, pos) {
+      Some(j) => j
+      None => {
+        guard partial_line_fits(buf[start:], max_trailer_bytes) else {
+          raise BadChunkSize("trailer section too long")
+        }
+        return None
+      }
+    }
+    guard end - start <= max_trailer_bytes else {
+      raise BadChunkSize("trailer section too long")
+    }
+    if end == pos {
+      return Some((0, end + 2))
+    }
+    pos = end + 2
+  }
+}
+
+///|
+/// Exclude a possible first half of the final CRLF from the byte budget.
+fn partial_line_fits(buf : BytesView, limit : Int32) -> Bool {
+  buf.length() <= limit || (buf.length() == limit + 1 && buf[limit] == b'\r')
+}
+
+///|
 /// Decode a chunked body from a byte prefix.
 ///
-/// `max_body` caps the decoded size; a peer that exceeds it gets `TooLarge` before
-/// the whole body is buffered.
+/// `max_body` caps the decoded size, checked as soon as the size line arrives.
+/// Only complete chunks contribute to the consumed offset on an incomplete
+/// read, so the next call always starts on a size line.
 pub fn decode_chunked(
   buf : BytesView,
   max_body~ : Int64,
 ) -> Chunked raise BodyError {
   let out = @buffer.Buffer()
-  let mut i = 0
-  let mut chunk_start = 0
-  // Cap the framing metadata. A size line or trailer section with no CRLF would
-  // otherwise make the caller keep refilling while the connection buffer grows
-  // without bound (and re-scan it per refill): a slow, unauthenticated DoS.
+  let mut pos = 0
   for ;; {
-    // Where this chunk begins. `Incomplete` returns this offset, never a point
-    // inside a size line or a chunk's data: the caller consumes only whole
-    // chunks, so the next call always restarts on a size line.
-    chunk_start = i
-    let line_end = match find_crlf(buf, i) {
-      Some(j) => j
-      None => {
-        // A size line with no CRLF must not grow without bound while the caller
-        // waits: the same 8 KiB header-line limit applies here.
-        guard buf.length() - i <= max_chunk_line_bytes else {
-          raise BadChunkSize("chunk size line too long")
-        }
-        return Incomplete(out.to_bytes(), chunk_start)
-      }
+    let (size, header) = match parse_chunk_prefix(buf[pos:]) {
+      Some(prefix) => prefix
+      None => return Incomplete(out.to_bytes(), pos)
     }
-    guard line_end - i <= max_chunk_line_bytes else {
-      raise BadChunkSize("chunk size line too long")
-    }
-    let size_line = buf[i:line_end]
-    let semi = match size_line.find(b";") {
-      Some(j) => j
-      None => size_line.length()
-    }
-    let size_text = trim_ascii(size_line[:semi])
-    guard size_text.length() > 0 else {
-      raise BadChunkSize(@utf8.decode_lossy(size_line))
-    }
-    let size = match parse_hex(@utf8.decode_lossy(size_text)) {
-      Some(n) => n
-      None => raise BadChunkSize(@utf8.decode_lossy(size_line))
-    }
-    i = line_end + 2
+    let start = pos + header
     if size == 0 {
-      // Trailer section: read until an empty line. Bound the whole section, not
-      // just one line: a peer that sends complete trailer lines forever without
-      // the terminating empty line would otherwise keep the buffer growing while
-      // the caller consumes nothing (the returned offset never advances past the
-      // section).
-      let trailer_start = i
-      for ;; {
-        let trailer_end = match find_crlf(buf, i) {
-          Some(j) => j
-          None => {
-            guard buf.length() - trailer_start <= max_trailer_bytes else {
-              raise BadChunkSize("trailer section too long")
-            }
-            return Incomplete(out.to_bytes(), chunk_start)
-          }
-        }
-        guard trailer_end - trailer_start <= max_trailer_bytes else {
-          raise BadChunkSize("trailer section too long")
-        }
-        if trailer_end == i {
-          i = i + 2
-          return Done(out.to_bytes(), i)
-        }
-        i = trailer_end + 2
-      }
+      return Done(out.to_bytes(), start)
     }
-    // A chunk larger than Int32 would truncate and mangle framing (the low
-    // 32 bits of 0x1_0000_0000 are 0, which reads as a terminator). Reject it
-    // rather than mis-frame.
-    if size > 0x7FFF_FFFFL {
-      raise BadChunkSize("chunk larger than supported maximum")
+    let total = out.length().to_int64() + size.to_int64()
+    guard total <= max_body else { raise TooLarge(limit=max_body, got=total) }
+    // Compare with the available count *before* adding a potentially large
+    // size to start. The bound proves both end and end + 2 fit in Int32.
+    if size > buf.length() - start - 2 {
+      return Incomplete(out.to_bytes(), pos)
     }
-    // Do the size arithmetic in Int64. `i` and `size` are each within Int32
-    // range, but `i + size.to_int()` can wrap to a negative Int32, which both
-    // bypasses the bounds guard below and then panics at the slice — a single
-    // unauthenticated chunked request could abort the whole process.
-    // Enforce the cap before waiting for the bytes. Checking `TooLarge` only
-    // after a chunk is buffered made an oversized chunk look `Incomplete`
-    // forever, because the bounds guard below fires first; the server loop then
-    // refilled until EOF and reported a bad frame instead of 413.
-    guard out.length().to_int64() + size <= max_body else {
-      raise TooLarge(limit=max_body, got=out.length().to_int64() + size)
-    }
-    let need64 = i.to_int64() + size
-    if need64 + 2L > buf.length().to_int64() {
-      return Incomplete(out.to_bytes(), chunk_start)
-    }
-    let need = need64.to_int()
-    out.write_bytesview(buf[i:need])
-    guard out.length().to_int64() <= max_body else {
-      raise TooLarge(limit=max_body, got=out.length().to_int64())
-    }
-    if buf[need] != b'\r' || buf[need + 1] != b'\n' {
+    let end = start + size
+    if buf[end] != b'\r' || buf[end + 1] != b'\n' {
       raise BadChunkSize("chunk missing trailing CRLF")
     }
-    i = need + 2
+    out.write_bytesview(buf[start:end])
+    pos = end + 2
   }
 }
 

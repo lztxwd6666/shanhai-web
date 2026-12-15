@@ -51,6 +51,8 @@ pub fn normalize_host(StringView) -> String?
 
 pub fn parse(BytesView, StringView, limits? : MultipartLimits) -> Array[Part] raise MultipartError
 
+pub fn parse_chunk_prefix(BytesView) -> (Int32, Int32)? raise BodyError
+
 pub fn parse_head(BytesView, limits~ : Limits) -> Parsed raise ParseError
 
 pub fn parse_head_from(BytesView, Int32, limits~ : Limits) -> Parsed raise ParseError

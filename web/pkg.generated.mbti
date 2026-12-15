@@ -187,6 +187,7 @@ pub fn Request::query_string(Self) -> String?
 pub fn Request::require_header(Self, StringView) -> String raise
 pub fn Request::verb(Self) -> @http.Method
 pub fn Request::version(Self) -> @http.Version
+pub fn Request::with_body(Self, Bytes) -> Self
 pub fn Request::with_header(Self, String, String) -> Self
 pub fn Request::with_params(Self, Array[(String, String)]) -> Self
 pub fn Request::with_payload(Self, Payload) -> Self

@@ -30,6 +30,39 @@ it covers byte-level protocol behaviour and the `Config::limits` head and body
 caps; head, idle, and body timeouts, `max_connections`, `reuse_port`, and
 `http2` need a blocking transport or a real port. It is not a `serve_h2` seam.
 
+## Streaming uploads over HTTP/1.x
+
+Set `streaming=true` on the route and read until `None`. The stream delivers
+content bytes, whether the client sends a known length or uses chunked
+transfer coding. Reads can split or span transport packets. Do not depend
+on one read per client write.
+
+```moonbit nocheck
+///|
+let app = @web.App::new().try_post(
+  "/upload",
+  req => {
+    guard req.body_stream() is Some(body) else {
+      raise @web.HttpError::Internal("missing upload stream")
+    }
+    let mut count = 0L
+    while body.read(max_len=8192) is Some(part) {
+      count = count + part.length().to_int64()
+    }
+    @web.Response::text(count.to_string())
+  },
+  streaming=true,
+  body_limit=8L * 1024L * 1024L,
+)
+```
+
+The route limit counts decoded bytes. Chunk extensions and trailers have
+separate bounds and are not returned as part of the content. Uncaught
+read errors become 400 for an incomplete body, 413 for an oversized
+upload or 408 when the upload read deadline expires. A handler may return
+early; the server then sends its response with `Connection: close` instead
+of waiting for the rest of the upload. Read to EOF for connection reuse.
+
 ## Shutdown
 
 Cancelling the task that runs `run`, `run_with`, `run_tls`, or `run_h3` stops

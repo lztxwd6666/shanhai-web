@@ -333,3 +333,78 @@ async test "app handle omits error for 500 without detail key" {
   assert_eq(res.inner().status().code, 500)
   assert_false(captured.val.contains(" error="))
 }
+
+///|
+async test "logger reports declared stream length without driving the producer" {
+  let lines = []
+  let produced = Ref(false)
+  let app = @web.App::new()
+    .wrap(
+      logger_with_emit(LoggerConfig::default().json(), fn(s) { lines.push(s) }),
+    )
+    .get("/sized", _ => {
+      @web.Response::stream(_ => produced.val = true, length=4294967297L)
+    })
+    .get("/unknown", _ => @web.Response::stream(_ => produced.val = true))
+  let sized = app.handle(log_request("/sized"))
+  let unknown = app.handle(log_request("/unknown"))
+  assert_eq(sized.stream_length(), Some(4294967297L))
+  assert_true(unknown.is_streaming())
+  assert_false(produced.val)
+  assert_eq(lines.length(), 2)
+  assert_true(lines[0].contains("\"bytes\":4294967297"))
+  assert_false(lines[1].contains("\"bytes\":"))
+}
+
+///|
+async test "text logger distinguishes an unknown stream size from an empty body" {
+  let lines = []
+  let app = @web.App::new()
+    .wrap(logger_with_emit(LoggerConfig::default(), fn(s) { lines.push(s) }))
+    .get("/stream", _ => @web.Response::stream(_ => ()))
+    .get("/empty", _ => @web.Response::text(""))
+    .get("/known", _ => @web.Response::stream(_ => (), length=512L))
+  for path in ["/stream", "/empty", "/known"] {
+    let _ = app.handle(log_request(path))
+  }
+  assert_true(lines[0].has_suffix("ms"))
+  assert_true(lines[1].has_suffix(" 0B"))
+  assert_true(lines[2].has_suffix(" 512B"))
+}
+
+///|
+test "both log formats keep Unicode line separators escaped" {
+  let req = log_request("/notes")
+  let detail = Some("first\u{2028}second\u{2029}third")
+  let res = log_response(500)
+  for
+    line in [
+      text_line(req, res, None, detail),
+      json_line(req, res, None, detail),
+    ] {
+    assert_true(line.contains("first\\u2028second\\u2029third"))
+  }
+}
+
+///|
+async test "suppressing response size also covers a sized stream" {
+  let config = LoggerConfig::{
+    enabled: true,
+    format: Json,
+    include_size: false,
+    include_request_id: false,
+  }
+  let captured = Ref("")
+  let app = @web.App::new()
+    .wrap(logger_with_emit(config, fn(line) { captured.val = line }))
+    .get("/x", _ => @web.Response::stream(_ => (), length=512L))
+  let _ = app.handle(log_request("/x"))
+  assert_false(captured.val.contains("\"bytes\""))
+}
+
+///|
+test "text logger preserves the canonical path, omits the query and escapes separators" {
+  let req = log_request("/café?draft=yes")
+  let line = text_line(req, log_response(200), Some("café\u{2028}notes"), None)
+  assert_eq(line, "GET /caf%C3%A9 200 3ms 31B id=café\\u2028notes")
+}

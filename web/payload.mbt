@@ -51,7 +51,10 @@ pub async fn Payload::read(self : Payload, max_len~ : Int32 = 65536) -> Bytes? {
         // The cap is reached and the body may continue: one more byte tells
         // "ended exactly at the cap" from "outgrew it".
         match (self.read)(1) {
-          None => return None
+          None => {
+            self.remaining = Some(0L)
+            return None
+          }
           Some(_) =>
             raise @http.BodyError::TooLarge(limit~, got=self.delivered + 1L)
         }

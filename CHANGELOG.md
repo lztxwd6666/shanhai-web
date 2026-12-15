@@ -11,6 +11,25 @@ Large response field blocks are split into HEADERS and CONTINUATION frames
 that fit every HTTP/2 peer's advertised frame limit. The server also
 advertises its existing decoded request field limit in its initial SETTINGS.
 
+### Added — standalone backend starter
+
+`python3 scripts/new.py ../my-api` creates a separate MoonBit workspace with
+an authenticated tasks API, a SQLite migration, health endpoints, and tests.
+The local path dependency lets the generated service build without a registry.
+
+### Fixed — HTTP/1 uploads and response metadata
+
+- Streaming requests now receive decoded body bytes under the route cap and
+  read deadline. Early returns close unread connections; complete reads
+  preserve the subsequent request. The direct peer address and guard context
+  are available to the handler throughout a routed request.
+- Gzip respects combined encoding preferences and preserves the semantics of
+  existing response validators and integrity metadata.
+- Access logs record a known stream size without starting the producer and
+  omit the size for an unknown-length stream.
+- The dispatch benchmark calibrates runs to the timer resolution instead of
+  dividing by an elapsed time rounded to zero.
+
 ### Fixed — cache variation and bounded reads
 
 - Compression, CORS, and localization retain existing `Vary` dimensions,

@@ -10,6 +10,9 @@ Small, dependency-free utilities shared by the framework.
   weak PRNG); `random_token(n)` returns a URL-safe token.
 - **Case.** `eq_ignore_case`, `to_lower` — ASCII only, which is all HTTP tokens
   need.
+- **Quality weights.** `parse_qvalue` returns a weight in thousandths for
+  RFC 9110 `Accept-*` fields, or `None` outside the grammar. Both language
+  selection and compression use this parser.
 - **HTML escaping.** `escape_html` — the five characters that end a text node or
   an attribute value. `template` applies it to every value and `files` to the
   names in a directory listing, so the rule has one implementation.

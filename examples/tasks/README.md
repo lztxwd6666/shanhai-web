@@ -1,0 +1,80 @@
+# Tasks API
+
+A small native MoonBit backend using only public Shanhai packages and the
+system SQLite library. You need the stable MoonBit toolchain, a C compiler
+and `libsqlite3`. No database server or Mooncakes download is required.
+
+## Start
+
+From a **generated project**, run:
+
+```sh
+moon test cmd/main --target native
+TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native
+```
+
+From the **framework checkout**, create that project first:
+
+```sh
+python3 scripts/new.py ../my-api
+cd ../my-api
+```
+
+The generator refuses to overwrite existing paths. It writes a relative
+`moon.work` reference to the checkout and a random development token in
+`.local-token` (owner-only, ignored by Git). Keep both directories together,
+or update the workspace path after moving either. Limit commands such as
+`moon fmt cmd/main` to your own package; the workspace includes Shanhai.
+
+## Try the API
+
+In a second terminal in the generated project directory:
+
+```sh
+base=http://127.0.0.1:8080
+auth="Authorization: Bearer $(cat .local-token)"
+curl -i "$base/readyz"
+curl -i -H "$auth" -H 'Content-Type: application/json' \
+  -d '{"title":"Ship the API","done":false}' "$base/api/tasks"
+curl -i -H "$auth" "$base/api/tasks?limit=20&offset=0"
+```
+
+Use the path from the POST response's `Location` header (on a fresh database,
+`/api/tasks/1`) to retrieve, replace or delete a task:
+
+```sh
+task="$base/api/tasks/1"
+curl -i -H "$auth" "$task"
+curl -i -X PUT -H "$auth" -H 'Content-Type: application/json' \
+  -d '{"title":"Ship the API","done":true}' "$task"
+curl -i -X DELETE -H "$auth" "$task"
+```
+
+- `GET /livez` reports liveness. `GET /readyz` reads the tasks table; a
+  failed read returns 503. Both are public.
+- Task endpoints require the token. POST returns 201, PUT and DELETE return
+  204, missing tasks return 404. IDs are decimal strings. Lists are ordered
+  by ID with a default limit of 20, maximum 100 and nonnegative offset.
+- POST and PUT take at most 4 KiB of JSON (413 on overflow). Wrong media
+  type is 415; malformed JSON, missing fields or incorrect types are 400.
+  A trimmed title outside 1–200 Unicode scalar values returns 422 with
+  `errors[0].path` set to `/title`. Framework errors can be plain text.
+
+## Change and deploy
+
+- `main.mbt` reads settings and owns the connection. `store.mbt` defines
+  the records, typed table and migration. Append new migrations rather
+  than editing applied SQL. `routes.mbt` wires handlers, auth and JSON logs.
+  Tests inject an in-memory database; no port or token is needed for them.
+- Use `SHANHAI_HOST` and `SHANHAI_PORT` to change the loopback default.
+  Set `TASKS_DB` to a durable path (default `tasks.sqlite3` in the process's
+  working directory). Back up this file. SQLite calls are synchronous;
+  this is a single-service starter, not a high-concurrency database design.
+- Build with `moon build cmd/main --target native --release`. Run the executable
+  printed by Moon with a fresh `TASKS_TOKEN` (32 random bytes encoded as 64
+  hex characters) from your deployment's secret store. Never deploy the
+  development token. A shared bearer token is not per-user authorization.
+  Terminate TLS in front of the listener before exposing it outside loopback.
+- Invalid settings, failed migrations and bind errors exit nonzero. On Unix,
+  send SIGTERM to the executable and allow more than
+  `SHANHAI_SHUTDOWN_TIMEOUT_MS` (default 30000) before forcing termination.

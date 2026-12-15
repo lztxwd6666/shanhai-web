@@ -5,7 +5,7 @@
 [![version](https://img.shields.io/badge/version-1.1.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm-lightgrey)](docs/COMPATIBILITY.md)
-[![tests](https://img.shields.io/badge/tests-1160%20passing-brightgreen)](#テストと品質ゲート)
+[![CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml/badge.svg)](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)
 
 [English](README.md) · [简体中文](README.zh.md) · **日本語**
 
@@ -14,23 +14,28 @@ Shanhai は MoonBit でゼロから書かれた完全な HTTP スタックです
 ```moonbit
 async fn main {
   let app = @web.App::new()
-  let app = app.get("/", _req => @web.Response::text("hello, 山海")) catch {
-    _ => return
-  }
-  let app = app.get("/users/{id}", req => {
-    @web.Response::json({ "id": req.param("id").unwrap_or("") })
-  }) catch {
-    _ => return
-  }
-  @server.run(app, config=@server.Config::new(port=8080)) catch {
-    err => eprintln("server error: \{err}")
+    .try_get("/", _ => @web.Response::text("hello, 山海"))
+    .try_get("/users/{id}", req => {
+      @web.Response::json({
+        "id": req.param("id").unwrap_or(""),
+        "greeting": "welcome",
+      })
+    })
+  try {
+    let config = @server.Config::from_env(base=@server.Config::new())
+    @server.run_with(app, config~)
+  } catch {
+    err => {
+      eprintln("server error: " + err.to_string())
+      @env.exit(1)
+    }
   }
 }
 ```
 
 ```console
 $ curl localhost:8080/users/42
-{"id":"42"}
+{"id":"42","greeting":"welcome"}
 ```
 
 ---
@@ -99,11 +104,8 @@ MoonBit には非同期ランタイムと HTTP クライアントがあります
 
 ```bash
 git clone https://github.com/lztxwd6666/shanhai-web.git
-cd shanhai
-
-moon check --target native
-moon test  --target native
-moon run   examples/hello --target native
+cd shanhai-web
+moon run examples/hello --target native
 ```
 
 ```console
@@ -113,15 +115,42 @@ $ curl localhost:8080/users/7
 {"id":"7","greeting":"welcome"}
 ```
 
+### 自分のバックエンドを作る
+
+先に `hello` を停止するか、別の `SHANHAI_PORT` を設定します。Python 3 と SQLite の共有ライブラリを用意し、リポジトリのルートから実行します。
+
+```sh
+python3 scripts/new.py ../my-api
+cd ../my-api
+moon test cmd/main --target native
+TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native
+```
+
+別のターミナルで生成したディレクトリに移動し、タスクを作成します。
+
+```sh
+curl -i http://127.0.0.1:8080/readyz
+curl -i -H "Authorization: Bearer $(cat .local-token)" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Ship the API","done":false}' http://127.0.0.1:8080/api/tasks
+```
+
+[タスク API](examples/tasks/README.md) は Bearer 認証、CRUD、型付き入力、検証、ページング、SQLite マイグレーション、JSON ログ、ヘルスチェックを備えています。既存のディレクトリは上書きしません。`.local-token` は所有者専用で Git の対象外です。デプロイ時には別のトークンを用意し、TLS を有効にしてください。
+
 ### 依存として使う
 
-モジュールは `shanhai/shanhai` として宣言されています。自分のプロジェクトから使うには、MoonBit のモジュール追加の方法に従って導入し（[MoonBit パッケージのドキュメント](https://docs.moonbitlang.com/)を参照）、`moon.pkg` で必要なパッケージをインポートします。
+生成された `moon.work` はアプリとフレームワークを同じワークスペースに登録します。移動時は相対パスを更新してください。既存のアプリではこの[ローカルワークスペースの構成](https://docs.moonbitlang.com/ja/stable/toolchain/moon/module.html)と、生成された `moon.mod` の `shanhai/shanhai` 依存宣言を使います。冒頭のサンプルの `moon.pkg` は次のとおりです。
 
 ```text
+supported_targets = "-all+native"
+
 import {
-  "shanhai/shanhai/web",
+  "moonbitlang/core/env",
   "shanhai/shanhai/server",
+  "shanhai/shanhai/web",
 }
+
+pkgtype(kind: "executable")
 ```
 
 ---
@@ -461,6 +490,8 @@ println(response.text())
 
 ## 設定とデプロイ
 
+[本番環境のチェックリストとリリース条件](docs/PRODUCTION-READINESS.md)
+
 設定は環境変数から読み込み、既定値は安全な値です。
 
 ```bash
@@ -588,6 +619,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | サンプル | 示す内容 |
 |---|---|
 | `examples/hello` | テキストルートと、パスパラメータを持つ JSON ルート |
+| [`examples/tasks`](examples/tasks/README.md) | 認証付き JSON CRUD、型付き SQLite アクセス、マイグレーションとヘルスチェック |
 | `examples/https` | PEM 証明書で TLS 上の同じサービスを提供 |
 | `examples/middleware` | ログ、CORS、圧縮、セッション、メトリクス |
 | `examples/websocket` | `permessage-deflate` 付きエコーサーバー |
@@ -605,11 +637,12 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 ## テストと品質ゲート
 
 ```bash
-moon test   --target native            # 1160 テスト
+moon test   --target native
 moon test   --target native --release
 moon check  --target native --deny-warn
 moon check  --target wasm --deny-warn
 moon fmt --check
+python3 scripts/load/tasks_smoke.py   # 生成したバックエンドをビルドして検証
 ```
 
 CI が強制するのはユニットテストだけではありません。

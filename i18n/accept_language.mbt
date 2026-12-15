@@ -7,57 +7,6 @@ priv struct LanguageRange {
 }
 
 ///|
-/// Parse one RFC 9110 qvalue into thousandths.
-///
-/// The grammar is `( "0" [ "." 0*3DIGIT ] ) / ( "1" [ "." 0*3("0") ] )`, so
-/// `0.`, `0.5`, `0.500`, `1`, and `1.000` parse, while `2`, `1.5`, `0.1234`,
-/// `1.001`, the empty string, and a parameter name included in the value do
-/// not.
-fn parse_qvalue(value : StringView) -> Int32? {
-  let len = value.length()
-  if len == 0 {
-    return None
-  }
-  let first = value.code_unit_at(0)
-  if first != 48 && first != 49 {
-    return None
-  }
-  let is_one = first == 49
-  if len == 1 {
-    return Some(if is_one { 1000 } else { 0 })
-  }
-  if value.code_unit_at(1) != 46 {
-    return None
-  }
-  let frac = len - 2
-  if frac > 3 {
-    return None
-  }
-  let mut acc : Int32 = 0
-  for i in 2..<len {
-    let c = value.code_unit_at(i)
-    if c < 48 || c > 57 {
-      return None
-    }
-    // `1` only accepts zeroes after the dot.
-    if is_one && c != 48 {
-      return None
-    }
-    acc = acc * 10 + (c - 48).to_int()
-  }
-  if is_one {
-    Some(1000)
-  } else {
-    // Scale the fraction to thousandths: "0.5" -> 500, "0.500" -> 500.
-    let mut scaled = acc
-    for _ in 0..<(3 - frac) {
-      scaled = scaled * 10
-    }
-    Some(scaled)
-  }
-}
-
-///|
 /// Parse one comma-separated item into a range, or `None` when its tag or
 /// weight is malformed. A malformed item is dropped without touching the rest.
 fn parse_range(item : StringView) -> LanguageRange? {
@@ -88,7 +37,7 @@ fn parse_range(item : StringView) -> LanguageRange? {
     // Parameter names are case-insensitive; the last `q` wins. The value is
     // parsed strictly, whitespace included, per the qvalue grammar.
     if @util.eq_ignore_case(name.trim(), "q") {
-      match parse_qvalue(value) {
+      match @util.parse_qvalue(value) {
         Some(q) => quality = q
         None => return None
       }

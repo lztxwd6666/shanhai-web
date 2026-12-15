@@ -28,7 +28,7 @@ fn scaling_main() -> Unit {
       ignore(legacy_match_path(dynamic, path, ident))
     })
     println(
-      "routes=\{n}: old=\{old_best} new=\{new_best} ratio=\{old_best / new_best}x",
+      "routes=\{n}: old=\{old_best} new=\{new_best} ratio=\{speedup(old_best, new_best)}",
     )
   }
 }
@@ -41,22 +41,45 @@ fn compile(source : String) -> @router.Pattern {
 }
 
 ///|
+/// A zero timestamp delta means the clock could not resolve this sample,
+/// not that a request took zero time. In particular, never divide by it.
+fn speedup(old : Int64, current : Int64) -> String {
+  if old <= 0L || current <= 0L {
+    "n/a"
+  } else {
+    "\{old / current}x"
+  }
+}
+
+///|
+/// Run fast cases for long enough to measure with the millisecond clock.
+/// Compare per-operation costs, since two samples may use different counts.
+/// The ceiling also bounds work on a host whose clock fails to advance.
 fn best_of(runs : Int32, body : () -> Unit) -> Int64 {
-  let mut best = -1L
+  let mut best = 0L
+  let mut iterations = 2000
   for _ in 0..<runs {
     for _ in 0..<200 {
       body()
     }
-    let start = @env.now().reinterpret_as_int64()
-    for _ in 0..<2000 {
-      body()
-    }
-    let elapsed = @env.now().reinterpret_as_int64() - start
-    if best < 0L || elapsed < best {
-      best = elapsed
+    for ;; {
+      let start = @env.now().reinterpret_as_int64()
+      for _ in 0..<iterations {
+        body()
+      }
+      let elapsed = @env.now().reinterpret_as_int64() - start
+      if elapsed < 5L && iterations < 512000 {
+        iterations = iterations * 2
+        continue
+      }
+      let ns = elapsed * 1000000L / iterations.to_int64()
+      if ns > 0L && (best == 0L || ns < best) {
+        best = ns
+      }
+      break
     }
   }
-  best * 1000000L / 2000L
+  best
 }
 
 ///|

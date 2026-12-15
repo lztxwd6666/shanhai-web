@@ -1,0 +1,19 @@
+supported_targets = "-all+native"
+
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "shanhai/shanhai/db",
+  "shanhai/shanhai/http",
+  "shanhai/shanhai/middleware" @mw,
+  "shanhai/shanhai/server",
+  "shanhai/shanhai/validation",
+  "shanhai/shanhai/web",
+}
+
+pkgtype(kind: "executable")
+
+import {
+  "moonbitlang/core/async",
+} for "wbtest"

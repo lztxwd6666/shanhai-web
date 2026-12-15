@@ -1,16 +1,14 @@
 ///|
 /// README: quick start routes.
 pub fn quick_start_routes() -> @web.App {
-  let app = @web.App::new()
-  let app = app.get("/", _req => @web.Response::text("hello, 山海")) catch {
-    _ => return app
-  }
-  let app = app.get("/users/{id}", req => {
-    @web.Response::json({ "id": req.param("id").unwrap_or("") })
-  }) catch {
-    _ => return app
-  }
-  app
+  @web.App::new()
+  .try_get("/", _ => @web.Response::text("hello, 山海"))
+  .try_get("/users/{id}", req => {
+    @web.Response::json({
+      "id": req.param("id").unwrap_or(""),
+      "greeting": "welcome",
+    })
+  })
 }
 
 ///|

@@ -84,10 +84,14 @@ fn logger_with_emit(
     } else {
       None
     }
-    let size = if config.include_size {
-      response.inner().content_length()
-    } else {
+    // This is the representation length at dispatch, not a count of bytes
+    // written to the socket. A stream has no in-memory body to measure.
+    let size = if !config.include_size {
       None
+    } else if response.is_streaming() {
+      response.stream_length()
+    } else {
+      response.content_length()
     }
     // The detail of a server-side failure, recorded by the framework where the
     // error became a response. It is here, and only here: a client never sees
@@ -118,9 +122,9 @@ fn render_text(
   error_detail : String?,
 ) -> String {
   let line = @buffer.Buffer()
-  line.write_string_utf8(req.verb().text())
+  write_escaped(line, req.verb().text())
   line.write_string_utf8(" ")
-  line.write_string_utf8(req.path())
+  write_escaped(line, req.path())
   line.write_string_utf8(" ")
   line.write_string_utf8(response.inner().status().code.to_string())
   line.write_string_utf8(" ")
@@ -201,10 +205,8 @@ fn render_json(
 ///|
 /// Write a string with the characters that would break a log line escaped.
 ///
-/// A quote, a backslash, a line break, a carriage return, a tab and every
-/// other control character become their escape sequence, so one request stays
-/// one line and one JSON string stays one string. Ordinary text is written
-/// byte for byte.
+/// Escape quotes, backslashes, control characters and Unicode line separators
+/// so one request stays one line. Ordinary text is written byte for byte.
 fn write_escaped(out : @buffer.Buffer, s : StringView) -> Unit {
   for c in s {
     match c {
@@ -214,7 +216,7 @@ fn write_escaped(out : @buffer.Buffer, s : StringView) -> Unit {
       '\r' => out.write_string_utf8("\\r")
       '\t' => out.write_string_utf8("\\t")
       _ =>
-        if c.is_control() {
+        if c.is_control() || c == '\u{2028}' || c == '\u{2029}' {
           write_unicode_escape(out, c.to_int())
         } else {
           out.write_char_utf8(c)

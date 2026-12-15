@@ -5,7 +5,7 @@
 [![version](https://img.shields.io/badge/version-1.1.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm-lightgrey)](docs/COMPATIBILITY.md)
-[![tests](https://img.shields.io/badge/tests-1160%20passing-brightgreen)](#测试与质量门禁)
+[![CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml/badge.svg)](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)
 
 [English](README.md) · **简体中文** · [日本語](README.ja.md)
 
@@ -17,23 +17,28 @@ SQL 驱动、Redis、S3 对象存储与指标监控，全部位于本仓库，�
 ```moonbit
 async fn main {
   let app = @web.App::new()
-  let app = app.get("/", _req => @web.Response::text("hello, 山海")) catch {
-    _ => return
-  }
-  let app = app.get("/users/{id}", req => {
-    @web.Response::json({ "id": req.param("id").unwrap_or("") })
-  }) catch {
-    _ => return
-  }
-  @server.run(app, config=@server.Config::new(port=8080)) catch {
-    err => eprintln("server error: \{err}")
+    .try_get("/", _ => @web.Response::text("hello, 山海"))
+    .try_get("/users/{id}", req => {
+      @web.Response::json({
+        "id": req.param("id").unwrap_or(""),
+        "greeting": "welcome",
+      })
+    })
+  try {
+    let config = @server.Config::from_env(base=@server.Config::new())
+    @server.run_with(app, config~)
+  } catch {
+    err => {
+      eprintln("server error: " + err.to_string())
+      @env.exit(1)
+    }
   }
 }
 ```
 
 ```console
 $ curl localhost:8080/users/42
-{"id":"42"}
+{"id":"42","greeting":"welcome"}
 ```
 
 ---
@@ -112,11 +117,8 @@ MoonBit 已经有异步运行时和 HTTP 客户端，但还没有 Web 框架。�
 
 ```bash
 git clone https://github.com/lztxwd6666/shanhai-web.git
-cd shanhai
-
-moon check --target native
-moon test  --target native
-moon run   examples/hello --target native
+cd shanhai-web
+moon run examples/hello --target native
 ```
 
 ```console
@@ -126,17 +128,48 @@ $ curl localhost:8080/users/7
 {"id":"7","greeting":"welcome"}
 ```
 
+### 创建自己的后端项目
+
+先停掉 `hello`，或给新服务设置不同的 `SHANHAI_PORT`。准备好 Python 3 和系统
+SQLite 动态库后，在框架仓库根目录运行：
+
+```sh
+python3 scripts/new.py ../my-api
+cd ../my-api
+moon test cmd/main --target native
+TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native
+```
+
+在另一个终端进入刚生成的项目目录，创建一条任务：
+
+```sh
+curl -i http://127.0.0.1:8080/readyz
+curl -i -H "Authorization: Bearer $(cat .local-token)" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Ship the API","done":false}' http://127.0.0.1:8080/api/tasks
+```
+
+[任务 API](examples/tasks/README.md) 自带 Bearer 认证、增删改查、类型校验、分页、
+SQLite 迁移、JSON 日志和健康检查。生成器不会覆盖已有目录。`.local-token` 仅供
+本地开发，只有当前用户可读，已加入项目的 Git 忽略列表。部署时请另配密钥并启用 TLS。
+
 ### 作为依赖使用
 
-模块名为 `shanhai/shanhai`。要在你自己的项目中使用，按 MoonBit 添加模块的方式
-引入（参见 [MoonBit 包文档](https://docs.moonbitlang.com/)），然后在 `moon.pkg`
-中导入需要的包：
+生成的 `moon.work` 把应用和框架源码列为同一工作区的成员，不需要从包仓库下载。
+移动目录后记得更新相对路径。已有项目可参照这一[本地工作区配置](https://docs.moonbitlang.com/en/stable/toolchain/moon/module.html)，
+并把生成的 `moon.mod` 中的 `shanhai/shanhai` 依赖声明复制过去。页首示例的
+`moon.pkg` 如下：
 
 ```text
+supported_targets = "-all+native"
+
 import {
-  "shanhai/shanhai/web",
+  "moonbitlang/core/env",
   "shanhai/shanhai/server",
+  "shanhai/shanhai/web",
 }
+
+pkgtype(kind: "executable")
 ```
 
 ---
@@ -520,6 +553,8 @@ println(response.text())
 
 ## 配置与部署
 
+[上线检查清单与发布条件](docs/PRODUCTION-READINESS.md)
+
 配置来自环境变量，默认值就是安全值：
 
 ```bash
@@ -660,6 +695,7 @@ Python 的 `hyper-h2` 验证；HTTP/3 用 `aioquic` 验证，本地可用，CI �
 | 示例 | 展示内容 |
 |---|---|
 | `examples/hello` | 一个文本路由、一个带路径参数的 JSON 路由 |
+| [`examples/tasks`](examples/tasks/README.md) | 带认证的 JSON 增删改查、类型化 SQLite 访问、数据库迁移与健康检查 |
 | `examples/https` | 使用 PEM 证书通过 TLS 提供相同服务 |
 | `examples/middleware` | 日志、CORS、压缩、会话、指标 |
 | `examples/websocket` | 带 `permessage-deflate` 的回显服务器 |
@@ -677,11 +713,12 @@ Python 的 `hyper-h2` 验证；HTTP/3 用 `aioquic` 验证，本地可用，CI �
 ## 测试与质量门禁
 
 ```bash
-moon test   --target native            # 1160 个测试
+moon test   --target native
 moon test   --target native --release
 moon check  --target native --deny-warn
 moon check  --target wasm --deny-warn
 moon fmt --check
+python3 scripts/load/tasks_smoke.py   # 生成、构建并验证独立后端项目
 ```
 
 CI 强制的远不止单元测试：

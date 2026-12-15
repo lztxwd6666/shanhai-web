@@ -1,36 +1,21 @@
 ///|
-/// The smallest possible Shanhai service: one route, one response.
+/// The same starter as the README. Check configuration before binding.
 async fn main {
   let app = @web.App::new()
-  let app = app.get("/", _req => @web.Response::text("hello, 山海")) catch {
-    err => {
-      eprintln("route registration failed: \{err}")
-      return
-    }
-  }
-  let app = app.get("/users/{id}", req => {
-    @web.Response::json({
-      "id": req.param("id").unwrap_or(""),
-      "greeting": "welcome",
+    .try_get("/", _ => @web.Response::text("hello, 山海"))
+    .try_get("/users/{id}", req => {
+      @web.Response::json({
+        "id": req.param("id").unwrap_or(""),
+        "greeting": "welcome",
+      })
     })
-  }) catch {
+  try {
+    let config = @server.Config::from_env(base=@server.Config::new())
+    @server.run_with(app, config~)
+  } catch {
     err => {
-      eprintln("route registration failed: \{err}")
-      return
+      eprintln("server error: " + err.to_string())
+      @env.exit(1)
     }
-  }
-  // Deployment configuration comes from the environment: SHANHAI_HOST,
-  // SHANHAI_PORT, and the timeout/connection knobs. The fallback is a local
-  // developer default, so `moon run examples/hello` needs no setup.
-  let config = @server.Config::from_env(
-    base=@server.Config::new(host="127.0.0.1", port=8080),
-  ) catch {
-    err => {
-      eprintln("bad configuration: \{err.to_string()}")
-      return
-    }
-  }
-  @server.run(app, config~) catch {
-    err => eprintln("server error: \{err}")
   }
 }

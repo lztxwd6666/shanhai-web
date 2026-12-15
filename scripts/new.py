@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Create a native MoonBit backend next to a Shanhai checkout, without a registry."""
+import argparse
+import json
+import os
+import re
+import secrets
+import shlex
+import shutil
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLE = ROOT / "examples" / "tasks"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path, help="new directory, e.g. ../my-api")
+    args = parser.parse_args()
+    target = args.destination.parent.resolve() / args.destination.name
+    if not re.fullmatch(r"[a-z][a-z0-9_-]*", target.name):
+        parser.error("use a lowercase project name, e.g. my-api")
+    if ROOT == target or ROOT in target.parents:
+        parser.error("choose a directory outside the checkout, e.g. ../my-api")
+    if not target.parent.is_dir():
+        parser.error(f"parent does not exist: {target.parent}")
+
+    # moon.work resolves the import locally; the version tracks the checkout.
+    version = re.search(r'^version\s*=\s*"([^"]+)"', (ROOT / "moon.mod").read_text(), re.M)
+    if not version:
+        parser.error("could not read the Shanhai version from moon.mod")
+    framework = json.dumps(os.path.relpath(ROOT, target), ensure_ascii=False)
+    try:
+        target.mkdir(mode=0o700)
+    except FileExistsError:
+        parser.error(f"refusing to overwrite {target}")
+
+    app = target / "cmd" / "main"
+    app.mkdir(parents=True)
+    for name in ("moon.pkg", "main.mbt", "routes.mbt", "store.mbt", "tasks_wbtest.mbt"):
+        shutil.copyfile(EXAMPLE / name, app / name)
+    shutil.copyfile(EXAMPLE / "README.md", target / "README.md")
+    (target / "moon.work").write_text(f'members = [".", {framework}]\n', encoding="utf-8")
+    (target / "moon.mod").write_text(
+        f'name = "local/{target.name}"\n\nversion = "0.1.0"\n\n'
+        f'import {{\n  "shanhai/shanhai@{version[1]}",\n}}\n\n'
+        'preferred_target = "native"\n\nsupported_targets = "-all+native"\n'
+    )
+    for ignore in (".gitignore", ".moonignore", ".dockerignore"):
+        (target / ignore).write_text(
+            "_build/\n.mooncakes/\n.local-token\n*.sqlite3\n*.sqlite3-*\n"
+        )
+    fd = os.open(target / ".local-token", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as token:
+        token.write(secrets.token_hex(32) + "\n")
+    print(f"cd {shlex.quote(str(target))}")
+    print("moon test cmd/main --target native")
+    print('TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native')
+
+
+if __name__ == "__main__":
+    main()

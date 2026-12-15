@@ -57,6 +57,14 @@ pub fn Request::with_params(
 }
 
 ///|
+/// Replace the body with buffered bytes and clear any stream, keeping the
+/// canonical path, route captures and request-scoped extensions. Drivers
+/// use this after routing a request by its head.
+pub fn Request::with_body(self : Request, body : Bytes) -> Request {
+  { ..self, inner: self.inner.with_body(body), payload: None, }
+}
+
+///|
 /// Attach a streamed body. The server calls this instead of buffering.
 pub fn Request::with_payload(self : Request, payload : Payload) -> Request {
   { ..self, payload: Some(payload), }

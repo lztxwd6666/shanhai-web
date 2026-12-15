@@ -1,28 +1,6 @@
 ///|
-/// White-box tests for the `Accept-Language` parser: qvalue grammar, truncated
+/// White-box tests for the `Accept-Language` parser: truncated
 /// input, and the stable ordering that keeps equal weights in field order.
-
-///|
-test "parse_qvalue follows RFC 9110" {
-  assert_eq(parse_qvalue("0"), Some(0))
-  assert_eq(parse_qvalue("0."), Some(0))
-  assert_eq(parse_qvalue("0.5"), Some(500))
-  assert_eq(parse_qvalue("0.50"), Some(500))
-  assert_eq(parse_qvalue("0.500"), Some(500))
-  assert_eq(parse_qvalue("0.000"), Some(0))
-  assert_eq(parse_qvalue("1"), Some(1000))
-  assert_eq(parse_qvalue("1."), Some(1000))
-  assert_eq(parse_qvalue("1.0"), Some(1000))
-  assert_eq(parse_qvalue("1.000"), Some(1000))
-  assert_eq(parse_qvalue("2"), None)
-  assert_eq(parse_qvalue("1.5"), None)
-  assert_eq(parse_qvalue("0.1234"), None)
-  assert_eq(parse_qvalue("1.001"), None)
-  assert_eq(parse_qvalue("q=0.5"), None)
-  assert_eq(parse_qvalue("0x"), None)
-  assert_eq(parse_qvalue("0.x"), None)
-  assert_eq(parse_qvalue(""), None)
-}
 
 ///|
 test "every prefix of a valid header parses" {

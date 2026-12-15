@@ -75,3 +75,26 @@ async test "Request::peer_addr reads what the driver stored" {
   req.extensions().set(PEER_ADDR_KEY, "203.0.113.7:54321")
   assert_eq(req.peer_addr(), Some("203.0.113.7:54321"))
 }
+
+///|
+async test "with_body preserves request metadata and replaces a stream without mutating it" {
+  let inner = @http.Request::new(
+    verb=Post,
+    target="/users/7?page=2",
+    version=Http11,
+    headers=@http.Headers::new(),
+    body=b"",
+  )
+  let req = Request::new(inner, [("id", "7")]).with_payload(
+    Payload::new(read=fn(_) { None }),
+  )
+  req.extensions().set("name", "Ada")
+  let buffered = req.with_body(b"new")
+  assert_eq(buffered.body(), b"new")
+  assert_eq(buffered.path(), "/users/7")
+  assert_eq(buffered.query_string(), Some("page=2"))
+  assert_eq(buffered.param("id"), Some("7"))
+  assert_eq(buffered.extensions().get("name"), Some("Ada"))
+  assert_true(buffered.body_stream() is None)
+  assert_true(req.body_stream() is Some(_))
+}

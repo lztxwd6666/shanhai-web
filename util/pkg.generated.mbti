@@ -44,6 +44,8 @@ pub fn now_millis() -> Int64
 
 pub fn now_secs() -> Int64
 
+pub fn parse_qvalue(StringView) -> Int32?
+
 pub fn pbkdf2_sha256(BytesView, BytesView, Int32, Int32) -> Bytes
 
 pub fn random_token(Int32) -> String?

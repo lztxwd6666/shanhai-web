@@ -267,6 +267,11 @@ async fn dispatch_request(
   // connection, a buffered route gets the bytes. Reading first would defeat
   // the point of streaming.
   let probe = @web.Request::new(request, [])
+  // Attach transport context before a guard can inspect it. Never take the
+  // socket address from client-provided forwarding headers.
+  if conn.peer_addr() is Some(peer) {
+    probe.extensions().set(@web.PEER_ADDR_KEY, peer)
+  }
   let matched = app.lookup(probe)
   let streaming = matched.is_streaming()
   // A route may declare its own cap, smaller or larger than the default; it
@@ -308,9 +313,8 @@ async fn dispatch_request(
     @http.Expect::None => ()
   }
   let web_req = if streaming {
-    @web.Request::new(request, []).with_payload(
-      conn.stream_body(framing, limit=body_cap),
-    )
+    let deadline = @async.now() + config.body_timeout_ms.to_int64()
+    probe.with_payload(conn.body_payload(framing, body_cap, Some(deadline)))
   } else {
     let body = @async.with_timeout(
       config.body_timeout_ms,
@@ -333,10 +337,30 @@ async fn dispatch_request(
         return None
       }
     }
-    @web.Request::new(request.with_body(body), [])
+    probe.with_body(body)
   }
   // Reuse the resolution done above; resolving again would run guards twice.
-  Some(app.handle_resolved(web_req, matched))
+  let response = app.handle_resolved(web_req, matched)
+  // Never reuse a connection whose request body the handler did not finish
+  // (RFC 9112 §9.3). Returning early should not wait for the rest of an upload.
+  if web_req.body_stream() is Some(payload) && !payload.is_exhausted() {
+    return Some(response.header("Connection", "close"))
+  }
+  Some(response)
+}
+
+///|
+/// Connection options from all fields apply, including those supplied by a
+/// handler and those added after an early return from an upload.
+fn response_closes(response : @web.Response) -> Bool {
+  for field in response.inner().headers().get_all("Connection") {
+    for token in @http.split_list(field) {
+      if @http.ascii_eq_ignore_case(token, "close") {
+        return true
+      }
+    }
+  }
+  false
 }
 
 ///|
@@ -416,7 +440,13 @@ pub async fn serve_connection(
     })
     let step = match response {
       None => ServeStep::Abandoned
-      Some(response) => write_step(conn, response, version, verb)
+      Some(response) => {
+        let step = write_step(conn, response, version, verb)
+        if response_closes(response) {
+          return
+        }
+        step
+      }
     }
     match step {
       ServeStep::Abandoned => return

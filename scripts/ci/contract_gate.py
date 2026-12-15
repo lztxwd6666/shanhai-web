@@ -28,6 +28,18 @@ def read(rel: str) -> str:
     return (ROOT / rel).read_text()
 
 
+def check_quick_start() -> list[str]:
+    """Check the snippet users copy, not just the example that CI compiles."""
+    example = read("examples/hello/main.mbt")
+    main = example[example.index("async fn main"):]
+    fence = "```moonbit\n" + main + "```"
+    return [
+        f"{doc}: the opening example should match examples/hello/main.mbt"
+        for doc in ("README.md", "README.zh.md", "README.ja.md")
+        if fence not in read(doc)
+    ]
+
+
 def check_handler_contract() -> list[str]:
     """The docs and the declaration must say the same thing about raising.
 
@@ -95,6 +107,7 @@ def check_transport_has_peer_addr() -> list[str]:
 
 def main() -> int:
     problems: list[str] = []
+    problems += check_quick_start()
     problems += check_handler_contract()
     problems += check_peer_header_paths()
     problems += check_transport_has_peer_addr()

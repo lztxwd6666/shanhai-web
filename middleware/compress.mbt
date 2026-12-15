@@ -1,10 +1,8 @@
 ///|
 /// Content-encoding negotiation and compression middleware.
 ///
-/// Shanhai owns its gzip implementation (`@gzip` in the standard library is
-/// available, but Shanhai's `compress` package wraps it behind the negotiation
-/// rules a server actually needs: which encodings are acceptable, when not to
-/// compress, and how to set `Vary`).
+/// The standard library handles gzip. This layer owns selection, response
+/// metadata and rules for bodies that must pass through unchanged.
 pub struct CompressConfig {
   /// Whether gzip is offered.
   gzip : Bool
@@ -27,57 +25,54 @@ pub fn CompressConfig::default() -> CompressConfig {
 }
 
 ///|
-/// Pick the encoding to use from an `Accept-Encoding` value.
-///
-/// Returns `"gzip"` when acceptable, otherwise `"identity"`. `q=0` is honoured
-/// as a refusal.
+/// Pick gzip or identity from an Accept-Encoding list. An explicit coding
+/// takes precedence over the wildcard. Gzip wins ties; identity remains the
+/// fallback if no supported coding is acceptable (this layer never emits 406).
 pub fn negotiate(accept : StringView) -> String {
-  let mut gzip_q : Int32? = None
+  let mut gzip_q = None
+  let mut wildcard_q = None
+  let mut identity_q = None
   for part in accept.split(",") {
-    let token = part.trim()
-    if token.length() == 0 {
-      continue
+    let (name, q) = match part.split_once(";") {
+      Some((coding, parameter)) =>
+        (@http.trim_field_ows(coding), parse_q(parameter))
+      None => (@http.trim_field_ows(part), 1000)
     }
-    let (name, q) = match token.find(";") {
-      Some(i) => (token[:i].trim(), parse_q(token[i + 1:]))
-      None => (token, 1000)
-    }
-    if name == "gzip" || name == "x-gzip" {
-      gzip_q = Some(q)
+    if @http.ascii_eq_ignore_case(name, "gzip") ||
+      @http.ascii_eq_ignore_case(name, "x-gzip") {
+      gzip_q = Some(combine_quality(gzip_q, q))
+    } else if name == "*" {
+      wildcard_q = Some(combine_quality(wildcard_q, q))
+    } else if @http.ascii_eq_ignore_case(name, "identity") {
+      identity_q = Some(combine_quality(identity_q, q))
     }
   }
-  match gzip_q {
-    Some(q) if q > 0 => "gzip".to_string()
-    _ => "identity".to_string()
+  let quality = gzip_q.unwrap_or(wildcard_q.unwrap_or(0))
+  if quality > 0 && quality >= identity_q.unwrap_or(0) {
+    "gzip"
+  } else {
+    "identity"
   }
 }
 
 ///|
-/// Parse a `q=` parameter into per-mille (1000 = 1.0).
-fn parse_q(rest : StringView) -> Int32 {
-  let mut text = rest.trim()
-  if text.has_prefix("q=") {
-    text = text[2:]
+/// Repeated tokens (including aliases) are order-independent. An explicit
+/// refusal wins; otherwise use the highest positive weight offered.
+fn combine_quality(previous : Int32?, q : Int32) -> Int32 {
+  match previous {
+    None => q
+    Some(old) if old == 0 || q == 0 => 0
+    Some(old) => if old > q { old } else { q }
   }
-  // "0.5" -> 500.
-  let parts = text.split(".").collect()
-  if parts.length() == 2 {
-    let whole = @string.parse_int(parts[0]) catch { _ => 1000 }
-    let frac_text = parts[1]
-    let frac = if frac_text.length() >= 3 {
-      @string.parse_int(frac_text[:3]) catch {
-        _ => 0
-      }
-    } else {
-      let padded = frac_text + "0".repeat(3 - frac_text.length())
-      @string.parse_int(padded) catch {
-        _ => 0
-      }
-    }
-    whole * 1000 + frac
-  } else {
-    let whole = @string.parse_int(text) catch { _ => 1 }
-    whole * 1000
+}
+
+///|
+/// A malformed weight must not silently opt the client into compression.
+fn parse_q(rest : StringView) -> Int32 {
+  match @http.trim_field_ows(rest).split_once("=") {
+    Some((name, value)) if @http.ascii_eq_ignore_case(name, "q") =>
+      @util.parse_qvalue(value).unwrap_or(0)
+    _ => 0
   }
 }
 
@@ -87,84 +82,84 @@ pub fn compress(
   config~ : CompressConfig = CompressConfig::default(),
 ) -> @web.Layer {
   @web.Layer::new("compress", (req, next) => {
-    let response = next.call_or_error(req)
-    let accept = req.header("accept-encoding").unwrap_or("")
-    let chosen = if config.gzip {
-      negotiate(accept)
-    } else {
-      "identity".to_string()
-    }
-    let is_skip = match response.inner().headers().get("content-type") {
-      Some(ct) => {
-        let mut skip = false
-        for t in config.skip_types {
-          if ct.has_prefix(t) {
-            skip = true
-          }
-        }
-        skip
-      }
-      None => false
-    }
-    // A streaming body is passed through untouched: compressing it would
-    // require buffering the whole thing, which defeats streaming.
-    if response.is_streaming() {
-      return response.vary("Accept-Encoding")
-    }
-    let body = response.inner().body().bytes_of()
-    // Do not re-encode an already-encoded body: overwriting Content-Encoding
-    // with "gzip" on top of an existing coding mislabels the bytes.
-    let already_encoded = response
-      .inner()
-      .headers()
-      .contains("Content-Encoding")
-    // A partial response describes the selected bytes in Content-Range; a
-    // content coding would make that description false (RFC 9110 §14.4). A
-    // `no-transform` directive forbids the transformation outright (§7.6).
-    let status = response.inner().status()
-    let is_partial = status.code == 206
-    let no_transform = has_no_transform(response.inner().headers())
-    if chosen == "identity" ||
-      is_skip ||
-      already_encoded ||
-      is_partial ||
-      no_transform ||
+    let response = next.call_or_error(req).vary("Accept-Encoding")
+    let inner = response.inner()
+    let status = inner.status()
+    let headers = inner.headers()
+    // Do not buffer streams or replace a connection takeover. Check the body
+    // and status before paying for negotiation or inspecting media types.
+    if !config.gzip ||
+      response.is_streaming() ||
+      response.take_upgrade() is Some(_) ||
       !status.allows_body() ||
-      body.length() < config.min_size {
-      // Still advertise that the response varies by encoding.
-      return response.vary("Accept-Encoding")
+      status.code == 206 ||
+      inner.body().bytes_of().length() < config.min_size {
+      return response
     }
-    let compressed = @gzip.compress(body)
-    let out = @web.Response::wrap(
-      @http.Response::builder(status.code).with_body(compressed),
-    )
-    // Carry headers across, except the ones the compression itself derives.
-    // `with_header` appends rather than replaces, so carrying the original
-    // Content-Length would emit two of them: one for the uncompressed body and
-    // one for the compressed body. That is a framing desync (RFC 9110 §8.6).
-    let mut acc = out
-    response
-    .inner()
-    .headers()
-    .each(fn(name, value) {
-      let lower = @util.to_lower(name)
-      if lower != "content-length" &&
-        lower != "content-encoding" &&
-        lower != "transfer-encoding" {
-        acc = acc.header(name, value)
+    let accept = req.inner().headers().get_all("Accept-Encoding").join(", ")
+    if negotiate(accept) != "gzip" ||
+      headers.contains("Content-Encoding") ||
+      headers.contains("Content-Range") ||
+      has_no_transform(headers) ||
+      has_integrity_metadata(headers) ||
+      skip_media_type(headers, config.skip_types) {
+      return response
+    }
+    let compressed = @gzip.compress(inner.body().bytes_of())
+    // Copy once: appending one header at a time would repeatedly copy the
+    // entire list. The compressed bytes determine their own framing.
+    let out = @http.Headers::new()
+    headers.each(fn(name, value) {
+      if @http.ascii_eq_ignore_case(name, "Content-Length") ||
+        @http.ascii_eq_ignore_case(name, "Transfer-Encoding") {
+        return
+      }
+      // An encoded representation cannot reuse the original strong ETag
+      // (RFC 9110 §8.8.3.3). Preserve weak comparison for revalidation.
+      if @http.ascii_eq_ignore_case(name, "ETag") &&
+        @http.trim_field_ows(value).has_prefix("\"") {
+        out.add(name, "W/" + @http.trim_field_ows(value).to_owned())
+      } else {
+        out.add(name, value)
       }
     })
-    // Carry Set-Cookie across too: cookies live on the wrapper, not in the
-    // inner headers, so rebuilding from `inner()` drops them. A login response
-    // that is compressed would otherwise lose its session cookie.
+    out.add("Content-Encoding", "gzip")
+    out.add("Content-Length", compressed.length().to_string())
+    let mut result = @web.Response::wrap(
+      inner.with_headers(out).with_body(compressed),
+    )
     for cookie in response.cookies() {
-      acc = acc.set_cookie(cookie)
+      result = result.set_cookie(cookie)
     }
-    acc
-    .header("Content-Encoding", "gzip")
-    .vary("Accept-Encoding")
-    .header("Content-Length", compressed.length().to_string())
+    result
   })
+}
+
+///|
+/// A digest or a message signature belongs to the bytes the handler signed.
+/// Pass them through rather than emitting stale integrity metadata.
+fn has_integrity_metadata(headers : @http.Headers) -> Bool {
+  headers.contains("Content-Digest") ||
+  headers.contains("Repr-Digest") ||
+  headers.contains("Content-MD5") ||
+  headers.contains("Digest") ||
+  headers.contains("Signature") ||
+  headers.contains("Signature-Input")
+}
+
+///|
+fn skip_media_type(headers : @http.Headers, skip : Array[String]) -> Bool {
+  guard headers.get("Content-Type") is Some(value) else { return false }
+  let media = match value.split_once(";") {
+    Some((name, _)) => @http.trim_field_ows(name)
+    None => @http.trim_field_ows(value)
+  }
+  for excluded in skip {
+    if @http.ascii_eq_ignore_case(media, excluded) {
+      return true
+    }
+  }
+  false
 }
 
 ///|
