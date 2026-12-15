@@ -21,8 +21,12 @@ to local disk and needs no storage server.
 
 | Method | Path | Behavior |
 |---|---|---|
-| `PUT` | `/files/{key}` | stores the body (8 MiB cap), `204` on success, `400` on a bad key |
+| `PUT` | `/files/{key}` | stores up to 8 MiB; `204` on success, `413` above the limit, `400` on a bad key |
 | `GET` | `/files/{key}` | returns the bytes, `404` when absent |
+
+The example buffers the upload and sets `body_limit` on the `PUT` route.
+The server rejects an oversized request before the storage handler runs, so
+it does not replace an existing file.
 
 ## Verify
 
@@ -42,5 +46,5 @@ not resolved. The stored file is plain `hello.txt` under the root.
 
 `scripts/load/storage_example.py` runs the same sequence automatically.
 
-Run the local directory setup and round-trip tests with
+Run the directory setup, round-trip, and upload limit tests with
 `moon test examples/storage --target native`.

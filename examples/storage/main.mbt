@@ -51,23 +51,24 @@ async fn prepare_local_store(root : String) -> @objstore.Local {
 /// is global and a test can supply a temporary backend.
 fn routes(store : &@objstore.Storage) -> @web.App {
   let app = @web.App::new()
-  // PUT /files/{key} stores the body.
-  let app = app.route(@http.Method::Put, "/files/{key}", req => {
-    let key = match req.param("key") {
-      Some(k) => k
-      None => return @web.Response::text("missing key").status(400)
-    }
-    let body = req.body()
-    if body.length() > 8 * 1024 * 1024 {
-      return @web.Response::text("too large").status(413)
-    }
-    @objstore.Storage::put(store, key, body) catch {
-      @objstore.StorageError::InvalidKey(_) =>
-        return @web.Response::text("bad key").status(400)
-      _ => return @web.Response::text("storage unavailable").status(503)
-    }
-    @web.Response::no_content()
-  }) catch {
+  // Use a route limit so the driver enforces the cap before dispatch.
+  let app = app.route(
+    @http.Method::Put,
+    "/files/{key}",
+    req => {
+      let key = match req.param("key") {
+        Some(k) => k
+        None => return @web.Response::text("missing key").status(400)
+      }
+      @objstore.Storage::put(store, key, req.body()) catch {
+        @objstore.StorageError::InvalidKey(_) =>
+          return @web.Response::text("bad key").status(400)
+        _ => return @web.Response::text("storage unavailable").status(503)
+      }
+      @web.Response::no_content()
+    },
+    body_limit=8L * 1024L * 1024L,
+  ) catch {
     err => {
       eprintln("PUT route registration failed: \{err}")
       app
