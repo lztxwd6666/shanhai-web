@@ -405,8 +405,9 @@ triggers. These low-level builders still affect every row without a filter.
 
 `Table::new` uses `columns` as both the read projection and the list of
 allowed assignments for `insert`, `insert_many`, `insert_many_strict`,
-`insert_get`, `insert_validated`, `upsert`, `update`, `update_get`,
-`update_many`, `update_where`, `update_where_validated` and `update_filter`.
+`insert_get`, `insert_get_atomic`, `insert_validated`, `upsert`, `update`,
+`update_get`, `update_many`, `update_where`, `update_where_validated` and
+`update_filter`.
 Use the exact declared spelling. Even an explicitly assigned key must appear
 in `columns`; `id_column` alone only enables key-based operations. With
 `columns=[]`, reads still select `*` but no assignments are allowed and
@@ -464,6 +465,14 @@ let user = users.insert_get(conn, [("name", Text("ada"))]) // User
 `RETURNING`. `libsqlite3` is loaded at run time, so an older host reports the
 error when the statement runs rather than at build time; the `insert` path
 does not use `RETURNING` and keeps working.
+
+Choose `insert_get_atomic(conn, values)` to require exactly one
+decoded row before committing the insert. A missing result or decoder
+rejection rolls back the insert and its transactional effects. Inside
+a caller's transaction the helper uses a savepoint. It uses `INSERT OR ABORT` to override schema conflict policies; triggers can still
+explicitly roll back the outer transaction, and `RETURNING` does not
+include later AFTER-trigger changes. The decoder should only decode.
+`insert_get` and `insert_validated` keep their existing behavior.
 
 ### Opt-in write validation
 

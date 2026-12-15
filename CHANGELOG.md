@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — opt-in atomic insert decoding
+
+`Table::insert_get_atomic` and `PgTable::insert_get_atomic` require one
+decoded RETURNING row before committing. A missing or rejected result
+rolls back the write. Existing insert methods are unchanged.
+
 ### Fixed — PostgreSQL bytea escape output
 
 Typed PostgreSQL rows now decode both hex and escape-formatted `bytea`

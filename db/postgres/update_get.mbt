@@ -27,6 +27,7 @@ async fn[T] PgTable::read_key_write(
   self : PgTable[T],
   conn : Conn,
   sql : @db.Sql,
+  missing_row? : String,
 ) -> T? raise PgError {
   guard sql.params.length() <= 65535 else {
     raise Invalid("PostgreSQL allows at most 65535 parameters")
@@ -34,7 +35,12 @@ async fn[T] PgTable::read_key_write(
   let params = params_of(sql.params)
   conn.transaction(async fn(c) {
     let rows = c.query_rows(sql.text, params)
-    guard !rows.is_empty() else { return None }
+    guard !rows.is_empty() else {
+      if missing_row is Some(message) {
+        raise Decode(message)
+      }
+      return None
+    }
     guard rows.length() == 1 else {
       raise Invalid("keyed write returned multiple rows")
     }

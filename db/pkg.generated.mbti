@@ -328,6 +328,7 @@ pub fn[T] Table::delete_where(Self[T], Conn, Array[Predicate]) -> Int64 raise Db
 pub fn[T] Table::find(Self[T], Conn, Value) -> T? raise DbError
 pub fn[T] Table::insert(Self[T], Conn, Array[(String, Value)]) -> Int64 raise DbError
 pub fn[T] Table::insert_get(Self[T], Conn, Array[(String, Value)]) -> T raise DbError
+pub fn[T] Table::insert_get_atomic(Self[T], Conn, Array[(String, Value)]) -> T raise DbError
 pub fn[T] Table::insert_many(Self[T], Conn, Array[Array[(String, Value)]]) -> Int64 raise DbError
 pub fn[T] Table::insert_many_strict(Self[T], Conn, Array[Array[(String, Value)]]) -> Int64 raise DbError
 pub fn[T] Table::insert_validated(Self[T], Conn, Array[(String, Value)], validate~ : (Row) -> Array[@validation.Violation]) -> Result[T, Array[@validation.Violation]] raise DbError

@@ -156,6 +156,17 @@ that is how a uuid key comes back: the result value is decoded as exact text,
 and `PgTable::insert`, which decodes the key as an integer, is not the right
 call for such a table.
 
+Use `insert_get_atomic(conn, values)` on either driver to decode exactly
+one returned row before commit. No returned row (including a suppressing
+trigger), multiple rows, or decoder rejection rolls back transactional
+effects. Inside a caller transaction the helper uses a savepoint; the
+caller still owns the final commit and deferred checks. SQLite uses
+`INSERT OR ABORT` for this opt-in only; a trigger can still explicitly
+roll back the outer transaction, and SQLite RETURNING excludes later
+AFTER-trigger changes. A rollback does not undo sequence increments or
+external effects. Decoders should only decode. `insert_get` and
+`insert_validated` keep their existing semantics.
+
 **Opt-in insert validation.** On both typed tables, `insert_validated`
 checks the assignment names and builds the bound `insert_get` statement
 before running your `validate` callback. Check the supplied fields with

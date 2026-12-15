@@ -60,12 +60,18 @@ fn[T] Table::read_key_write(
   self : Table[T],
   conn : Conn,
   sql : Sql,
+  missing_row? : String,
 ) -> T? raise DbError {
   conn.transaction(fn(c) -> T? raise {
     let stmt = c.prepare(sql.text)
     defer stmt.finalize()
     stmt.bind(sql.params)
-    guard stmt.step() is StepResult::Row else { return None }
+    guard stmt.step() is StepResult::Row else {
+      if missing_row is Some(message) {
+        raise DbError::Decode(message)
+      }
+      return None
+    }
     let row = stmt.current_row()
     guard stmt.step() is StepResult::Done else {
       raise DbError::Step("keyed write returned multiple rows")

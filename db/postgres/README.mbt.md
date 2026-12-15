@@ -181,9 +181,9 @@ how many rows changed. The affected-row count is what an optimistic lock
 asks. Both refuse an empty predicate list, because an unguarded write
 rewrites the whole table.
 
-Assignments in `insert`, `insert_many`, `insert_get`, `insert_validated`,
-`upsert`, `update`, `update_get`, `update_many`, `update_where`,
-`update_where_validated` and `update_filter` must use the exact bare names
+Assignments in `insert`, `insert_many`, `insert_get`, `insert_get_atomic`,
+`insert_validated`, `upsert`, `update`, `update_get`, `update_many`,
+`update_where`, `update_where_validated` and `update_filter` must use the exact bare names
 declared in `columns`, including any explicitly assigned key. Duplicate
 targets are rejected even if their case differs. Each write target is
 limited to 63 ASCII bytes: use the actual column name instead of relying
@@ -225,6 +225,13 @@ A uuid key comes back as text and is usable as such; `PgTable::insert` still
 decodes the key as an integer, so a table with a non-integer key wants
 `insert_get`. `insert` reads its single returned key by position, so
 PostgreSQL's folding of unquoted key names does not affect it.
+
+`PgTable::insert_get_atomic(conn, values)` opts into decoding exactly
+one returned row before committing. A missing result or decoder rejection
+rolls back transactional effects. A nested call uses a savepoint; the
+caller still owns the final commit and any deferred constraint checks.
+Sequence increments and external side effects are not undone. Use a
+decoder that only decodes. `insert_get` and `insert_validated` are unchanged.
 
 `PgTable::update_get(conn, id, values)` binds the declared unique key
 and returns the updated row through the table's decoder. A NULL or NaN

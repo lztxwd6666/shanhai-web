@@ -245,6 +245,7 @@ pub fn[T] Table::insert_get(
 fn[T] Table::render_insert_get(
   self : Table[T],
   values : Array[(String, Value)],
+  sqlite_abort~ : Bool = false,
 ) -> Sql raise DbError {
   if self.columns.length() == 0 {
     raise DbError::Invalid("table has no columns to return")
@@ -262,7 +263,7 @@ fn[T] Table::render_insert_get(
   } else {
     insert = insert.set(columns, params)
   }
-  insert.to_sql()
+  insert.render_insert(Question, sqlite_abort~)
 }
 
 ///|
