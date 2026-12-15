@@ -272,7 +272,11 @@ has its own `Conn`; see its README.
 
 ## Migrations
 
-`db.run` applies versioned SQL steps in order, one transaction per step.
+`db.run` applies versioned SQL steps in order. On an idle connection it
+uses a writer transaction for ledger setup and one per step. Each step
+checks its version after taking the writer lock, so a concurrent runner's
+committed work is not replayed. Lock waits are bounded by `busy_ms`.
+An existing outer transaction retains control of the final commit.
 Each row records the SHA-256 of the SQL it ran, so editing an applied migration
 is a `Modified` error instead of silent drift; a pre-checksum table is upgraded
 and backfilled in place. (`db.order` sorts and validates the list without

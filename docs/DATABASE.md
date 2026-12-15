@@ -135,10 +135,12 @@ PostgreSQL `Conn` under the same rules, splitting statements with the
 PostgreSQL-aware splitter. Use it rather than `@db.run` when the connection is
 PostgreSQL.
 
-**Concurrency:** the SQLite runner is intended for one writer at a time. Run
-migrations from a single deployment job, not from every instance. PostgreSQL
-advisory locks and MySQL `GET_LOCK` are the natural next step for multi-runner
-deploys.
+**Concurrency:** on an idle SQLite connection the runner acquires the
+writer lock for ledger setup and again for each step. It rereads the version
+under that lock before applying or backfilling it. Competing writers can
+still hit the configured busy timeout. Inside a caller-owned transaction,
+savepoints do not commit or refresh the outer snapshot. Prefer one deployment
+job, especially on PostgreSQL where the runner does not serialize competitors.
 
 ## PostgreSQL specifics
 

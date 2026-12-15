@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — SQLite migration races
+
+SQLite runners now serialize migration ledger upgrades and recheck each
+version under the step's writer lock. A concurrent startup no longer
+replays an already committed step or adds the checksum column twice.
+
 ### Added — atomic typed batch inserts
 
 `Table::insert_many` and `PgTable::insert_many` insert rows with identical
