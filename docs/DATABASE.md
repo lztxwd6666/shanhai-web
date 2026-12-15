@@ -190,8 +190,10 @@ low-level builders do not acquire a write guard by adding RETURNING.
 
 `Table::update_get(conn, id, values)` and `PgTable::update_get` instead bind
 one declared key with equality and decode the returned columns using the
-descriptor. Use a real unique key; NULL and NaN are invalid. `None` means
-no row was returned, including when a trigger suppresses the update,
+descriptor. Use a real unique key; NULL and NaN are invalid. PostgreSQL
+requires a key name of at most 63 ASCII bytes for these keyed RETURNING
+methods. SQLite and ordinary reads keep their existing behavior. `None`
+means no row was returned, including when a trigger suppresses the update,
 not that no trigger ran. Multiple returned rows or a decoder rejection
 roll back the write, using a savepoint inside an existing transaction.
 The decoder should only decode. SQLite's `UPDATE OR ABORT` overrides

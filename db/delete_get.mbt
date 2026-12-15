@@ -1,7 +1,8 @@
 ///|
 /// Render a key-guarded DELETE with a nonempty RETURNING projection.
-/// The key must be explicit, non-NULL and not NaN. Use delete_get on a
-/// typed table to check and decode a single result.
+/// The key must be explicit, non-NULL and not NaN. Dollar rendering
+/// limits the key column to 63 ASCII bytes. Use delete_get to check and
+/// decode a single result.
 pub fn Delete::key_returning_sql(
   table : String,
   id_column : String,
@@ -9,7 +10,7 @@ pub fn Delete::key_returning_sql(
   columns : Array[String],
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
-  check_returning_key(id_column, id, columns)
+  check_returning_key(id_column, id, columns, style)
   Delete::new(table)
   .where_eq(id_column, id)
   .returning_columns(columns)

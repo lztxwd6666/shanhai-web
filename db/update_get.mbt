@@ -1,6 +1,7 @@
 ///|
 /// Render a key-guarded UPDATE with a nonempty RETURNING projection.
-/// Question uses SQLite OR ABORT; Dollar uses PostgreSQL UPDATE.
+/// Question uses SQLite OR ABORT; Dollar uses PostgreSQL UPDATE and
+/// requires a key column of at most 63 ASCII bytes.
 /// Use update_get on a typed table to check and decode a single result.
 pub fn Update::key_returning_sql(
   table : String,
@@ -10,7 +11,7 @@ pub fn Update::key_returning_sql(
   columns : Array[String],
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
-  check_returning_key(id_column, id, columns)
+  check_returning_key(id_column, id, columns, style)
   let where_key = Update::new(table).where_eq(id_column, id)
   let update = { ..where_key, sets: values, }.returning_columns(columns)
   update.render_update(style, sqlite_abort=style is Question)
@@ -21,8 +22,15 @@ fn check_returning_key(
   id_column : String,
   id : Value,
   columns : Array[String],
+  style : Placeholder,
 ) -> Unit raise DbError {
   check_column_name(id_column)
+  // Bare identifiers have already been checked as ASCII.
+  guard !(style is Dollar) || id_column.length() <= 63 else {
+    raise DbError::Invalid(
+      "PostgreSQL RETURNING key column exceeds 63 bytes: " + id_column,
+    )
+  }
   guard !columns.is_empty() else {
     raise DbError::Invalid("table has no columns to return")
   }

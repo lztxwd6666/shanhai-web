@@ -239,7 +239,10 @@ decoder that only decodes. `insert_get` and `insert_validated` are unchanged.
 
 `PgTable::update_get(conn, id, values)` binds the declared unique key
 and returns the updated row through the table's decoder. A NULL or NaN
-key is invalid. `None` means no row was returned, which can include a
+key is invalid. The key column for `update_get` and `delete_get` can be
+at most 63 ASCII bytes. Use the actual key name rather than a longer
+name PostgreSQL would truncate. `None` means no row was returned, which
+can include a
 suppressed update; trigger side effects may still occur. If more than one
 row is returned or the decoder rejects it, the write rolls back. It uses
 a savepoint in a caller-owned transaction. The decoder should only decode.

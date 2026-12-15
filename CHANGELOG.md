@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — PostgreSQL keyed RETURNING guards
+
+Keyed `update_get` and `delete_get` statements reject a key column longer
+than 63 ASCII bytes before execution so it cannot silently truncate.
+SQLite and ordinary reads are unchanged.
+
 ### Fixed — PostgreSQL rollback cleanup
 
 If transaction rollback or its cleanup release fails, PostgreSQL closes
