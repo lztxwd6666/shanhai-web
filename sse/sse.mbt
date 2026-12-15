@@ -36,6 +36,19 @@ pub fn Event::new(
 }
 
 ///|
+/// Serialize a JSON value as an application event, using the usual metadata
+/// options. The browser receives JSON text in the event's data.
+pub fn[T : @json.ToJson] Event::json(
+  value : T,
+  kind? : String,
+  id? : String,
+  retry? : Int32,
+  comment? : String,
+) -> Event {
+  Event::new(data=value.to_json().stringify(), kind?, id?, retry?, comment?)
+}
+
+///|
 /// Update the client's resume ID or retry delay (milliseconds) without
 /// dispatching an application event.
 /// An empty ID clears the resume point; omitted settings remain unchanged.

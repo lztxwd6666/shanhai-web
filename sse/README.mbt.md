@@ -3,11 +3,15 @@
 Server-Sent Events ([WHATWG HTML §9.2](https://html.spec.whatwg.org/multipage/server-sent-events.html)).
 
 ```moonbit nocheck
-Event::new(data="{\"tick\":1}", kind="tick", id="1").encode()
+Event::json({ "tick": 1 }, kind="tick", id="1").encode()
 // "id: 1\nevent: tick\ndata: {\"tick\":1}\n\n"
 
 Event::ping(comment="keep-alive").encode()   // ": keep-alive\n\n"
 ```
+
+`Event::json` accepts any value implementing `ToJson`, with the same metadata
+options as `Event::new`. The browser still receives text in `event.data`.
+Use `Event::new(data=...)` for plain text or JSON you've already serialized.
 
 ## Encoding contract
 

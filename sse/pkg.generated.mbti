@@ -4,6 +4,7 @@ package "shanhai/shanhai/sse"
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "shanhai/shanhai/http",
   "shanhai/shanhai/web",
 }
@@ -28,6 +29,7 @@ pub struct Event {
 }
 pub fn Event::control(id? : String, retry? : Int32) -> Self
 pub fn Event::encode(Self) -> String
+pub fn[T : @json.ToJson] Event::json(T, kind? : String, id? : String, retry? : Int32, comment? : String) -> Self
 pub fn Event::new(data~ : String, kind? : String, id? : String, retry? : Int32, comment? : String) -> Self
 pub fn Event::ping(comment? : String) -> Self
 

@@ -197,7 +197,7 @@ pub fn websocket(req : @web.Request) -> @web.Response {
 ///|
 /// README: SSE event framing.
 pub fn sse_event() -> String {
-  @sse.Event::new(data="{\"tick\":1}", kind="tick", id="1").encode()
+  @sse.Event::json({ "tick": 1 }, kind="tick", id="1").encode()
 }
 
 ///|
