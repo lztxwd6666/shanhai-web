@@ -31,30 +31,21 @@ fn copy_args(args : Map[String, @json.Json]) -> Map[String, @json.Json] {
 }
 
 ///|
-/// Render one violation as the wire object: `path`, `code`, `args`, and
-/// `message` only when the translator produced one.
-fn render_error(
-  error : Violation,
-  message : ((Violation) -> String?)?,
-) -> @json.Json {
-  let base = [
+/// Take independent copies of one violation's mutable fields.
+fn snapshot_error(error : Violation) -> Violation {
+  { ..error, path: error.path.copy(), args: copy_args(error.args), }
+}
+
+///|
+/// Render a violation whose argument map is already detached from the caller.
+fn render_error(error : Violation, message : String?) -> @json.Json {
+  let fields = [
     ("path", @json.Json::string(render_path(error.path))),
     ("code", @json.Json::string(error.code)),
-    ("args", @json.Json::object(copy_args(error.args))),
+    ("args", @json.Json::object(error.args)),
   ]
-  let fields = match message {
-    Some(translate) => {
-      let detail = {
-        ..error,
-        path: error.path.copy(),
-        args: copy_args(error.args),
-      }
-      match translate(detail) {
-        Some(text) => base + [("message", @json.Json::string(text))]
-        None => base
-      }
-    }
-    None => base
+  if message is Some(text) {
+    fields.push(("message", @json.Json::string(text)))
   }
   @json.Json::object(Map(fields))
 }
@@ -67,8 +58,9 @@ fn render_error(
 /// that explain it. `message` is an optional application-side translator: it
 /// returns `Some(text)` for a human-readable line, or `None` to leave the
 /// error untranslated. A translator that returns `None` (or no translator at
-/// all) leaves the envelope byte-for-byte neutral. The envelope and the
-/// translator each receive independent copies of mutable rule data.
+/// all) leaves the envelope byte-for-byte neutral. The machine-readable
+/// records are captured before the first translation, in input order. The
+/// translator receives a separate copy of each record's mutable data.
 ///
 /// `schema_version` is emitted by this package and never checked by a
 /// server; the meaning of `path`, `code`, and `args` is what a version bump
@@ -77,7 +69,19 @@ pub fn errors_to_json(
   errors : Array[Violation],
   message? : (Violation) -> String?,
 ) -> @json.Json {
-  let items = errors.map(fn(error) { render_error(error, message) })
+  let items = match message {
+    Some(translate) => {
+      let batch = errors.map(snapshot_error)
+      batch.map(fn(error) {
+        let text = translate(snapshot_error(error))
+        render_error(error, text)
+      })
+    }
+    None =>
+      errors.map(fn(error) {
+        render_error({ ..error, args: copy_args(error.args), }, None)
+      })
+  }
   @json.Json::object(
     Map([
       ("schema_version", @json.Json::number(1.0)),

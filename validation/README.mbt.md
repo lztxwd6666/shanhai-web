@@ -88,6 +88,7 @@ rule to follow the same convention without rounding.
 
 Text is not part of the record. An application that wants a sentence next to
 a code passes a translator closure; returning `None` leaves the envelope
-neutral, byte for byte. The translator receives a separate copy of the path
-and arguments, so only its return value affects the response. Reusing
-argument arrays or objects later does not change an already rendered envelope.
+neutral, byte for byte. The machine-readable fields for the whole list are
+captured before the first translation. The translator receives a separate
+copy of each path and its arguments in input order. Reusing argument arrays
+or objects later does not change an already rendered envelope.

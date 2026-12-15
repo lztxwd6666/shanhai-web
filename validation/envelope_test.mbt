@@ -213,3 +213,27 @@ test "translation edits stay local even when the translator returns None" {
   assert_eq(translated.stringify(), neutral)
   assert_eq(errors_to_json([error]).stringify(), neutral)
 }
+
+///|
+test "translating one row cannot change the rest of a form's machine errors" {
+  let bounds : Map[String, @json.Json] = { "max": 10 }
+  let errors = [
+    Violation::{ path: ["guests", "0", "name"], code: "length", args: bounds, },
+    Violation::{ path: ["guests", "1", "name"], code: "length", args: bounds, },
+  ]
+  let neutral = errors_to_json(errors).stringify()
+  let seen = []
+  let rendered = errors_to_json(errors, message=fn(detail) {
+    seen.push((detail.path[1], detail.args.get("max")))
+    if detail.path[1] == "0" {
+      // Prepare the shared rule for the next validation, not this result.
+      bounds["max"] = 12
+    }
+    None
+  })
+  assert_eq(rendered.stringify(), neutral)
+  assert_eq(seen, [
+    ("0", Some(@json.Json::number(10.0))),
+    ("1", Some(@json.Json::number(10.0))),
+  ])
+}
