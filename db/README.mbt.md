@@ -119,9 +119,12 @@ let total = users.count_where(conn, filters)
 
 `list_where` orders by the primary key before applying a nonnegative limit
 and offset. Offset requires a limit. `count_where` counts every matching row,
-including rows with null columns. These are separate queries, not an atomic
-snapshot. An empty filter list has the meaning of `list` or `count`; guarded
-writes still reject it. Use `IsNull` / `IsNotNull` to test SQL NULL.
+including rows with null columns. For a yes/no answer instead, call
+`users.exists_where(conn, filters)`. It uses `SELECT 1 ... LIMIT 1` without
+ordering, reading the descriptor's projection or calling its decoder.
+These are separate queries, not an atomic snapshot. An empty predicate
+list means no filter on reads; guarded writes still reject it. Use
+`IsNull` / `IsNotNull` to test SQL NULL.
 
 For custom queries, `Select::where_pred` adds one predicate and
 `Select::where_all` adds a list. `to_count_sql` keeps the filters and their

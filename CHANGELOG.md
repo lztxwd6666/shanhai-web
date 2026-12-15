@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — typed existence checks
+
+`Table::exists_where` and `PgTable::exists_where` check for any matching
+row with the same predicates as `count_where`, without counting or
+decoding rows.
+
 ### Added — checked SQLite preparation
 
 `Conn::prepare_one` rejects uncompiled SQL after the first statement

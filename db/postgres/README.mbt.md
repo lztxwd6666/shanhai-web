@@ -176,8 +176,11 @@ let page = users.list_where(conn, filters, limit=20, offset=0)
 let total = users.count_where(conn, filters)
 ```
 
-Rows are ordered by primary key. The count does not include page limits;
-each call is a separate query. Empty filters select all rows for reads only.
+`list_where` orders by primary key, while `count_where` counts every
+match without page limits. If you only need to know whether a match exists,
+call `users.exists_where(conn, filters)`. It bounds the result to one
+constant column in at most one row, with no ordering or row decoder.
+Each call is a separate query. Empty predicates mean no filter on reads.
 
 For nested AND, OR and NOT, use one `@db.Filter` with `list_filter`,
 `count_filter`, `update_filter` or `delete_filter`. The same ordering,

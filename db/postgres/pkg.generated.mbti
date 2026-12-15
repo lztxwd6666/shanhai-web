@@ -137,6 +137,7 @@ pub async fn[T] PgTable::delete(Self[T], Conn, @db.Value) -> Int32 raise PgError
 pub async fn[T] PgTable::delete_filter(Self[T], Conn, @db.Filter) -> Int32 raise PgError
 pub async fn[T] PgTable::delete_get(Self[T], Conn, @db.Value) -> T? raise PgError
 pub async fn[T] PgTable::delete_where(Self[T], Conn, Array[@db.Predicate]) -> Int32 raise PgError
+pub async fn[T] PgTable::exists_where(Self[T], Conn, Array[@db.Predicate]) -> Bool raise PgError
 pub async fn[T] PgTable::find(Self[T], Conn, @db.Value) -> T? raise PgError
 pub async fn[T] PgTable::insert(Self[T], Conn, Array[(String, @db.Value)]) -> Int64 raise PgError
 pub async fn[T] PgTable::insert_get(Self[T], Conn, Array[(String, @db.Value)]) -> T raise PgError

@@ -36,8 +36,12 @@ first statement only; use `exec` for scripts.
 
 **Reads and writes share predicates.** `Select::where_pred` and
 `Select::where_all` accept the same `Predicate` vocabulary as write builders.
-The typed tables expose filtered reads through `list_where` and `count_where`.
-A separate page and count are not one snapshot by default.
+SQLite and PostgreSQL typed tables expose `list_where`, `count_where` and
+`exists_where`. Use `count_where` for a total. For a yes/no answer use
+`exists_where`, which binds the same predicates and asks for at most one
+constant result (`SELECT 1 ... LIMIT 1`) without ordering or decoding.
+An empty predicate list tests whether the table is nonempty. Separate read
+calls are not one snapshot by default.
 
 **Grouped conditions.** `Select`, `Update` and `Delete` accept a `Filter`
 via `where_filter`. Wrap a `Predicate` with `Filter::pred`, combine filters with
