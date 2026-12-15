@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — PostgreSQL escape string literals
+
+The SQL splitter recognizes `E'…'` and `e'…'` literals, including
+newline-separated continuations, without changing ordinary quote rules.
+
 ### Fixed — PostgreSQL trailing SQL comments
 
 The statement splitter no longer counts comment-only chunks as separate

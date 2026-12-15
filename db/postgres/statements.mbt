@@ -1,8 +1,8 @@
 ///|
 /// Split a SQL script at top-level semicolons, respecting single- and
 /// double-quoted strings, line and block comments, and PostgreSQL dollar
-/// quoting. Omit empty and comment-only chunks; retain comments adjacent to
-/// a real statement. Unfinished blocks are not silently discarded.
+/// quoting. Explicit E/e escape strings may continue across lines. Omit
+/// empty and comment-only chunks; keep comments attached to real SQL.
 ///
 /// Scanning happens over UTF-8 bytes: every delimiter this cares about is
 /// ASCII, and copying bytes leaves non-ASCII text untouched.
@@ -50,6 +50,9 @@ fn push_statement(
 /// comments and whitespace alone do not constitute SQL.
 fn script_piece(bytes : Bytes, start : Int32) -> (Int32, Bool) {
   let c = bytes[start]
+  if escape_prefix_at(bytes, start) {
+    return (escape_string_end(bytes, start + 1), true)
+  }
   if c == b'\'' || c == b'"' {
     return (quoted_end(bytes, start, c), true)
   }
@@ -67,23 +70,85 @@ fn script_piece(bytes : Bytes, start : Int32) -> (Int32, Bool) {
       None => (bytes.length(), true)
     }
   }
-  let whitespace = c is (b' ' | b'\t' | b'\r' | b'\n' | b'\x0b' | b'\x0c')
-  (start + 1, !whitespace)
+  (start + 1, !script_space(c))
 }
 
 ///|
-/// Both quote forms escape a delimiter by doubling it.
-fn quoted_end(bytes : Bytes, start : Int32, quote : Byte) -> Int32 {
+/// Ordinary quotes double delimiters. Only explicit escape strings also
+/// consume the byte immediately after a backslash.
+fn quoted_end(
+  bytes : Bytes,
+  start : Int32,
+  quote : Byte,
+  escaped~ : Bool = false,
+) -> Int32 {
   let mut i = start + 1
   while i < bytes.length() {
     let c = bytes[i]
     i = i + 1
-    if c == quote {
+    if escaped && c == b'\\' && i < bytes.length() {
+      i = i + 1
+    } else if c == quote {
       guard i < bytes.length() && bytes[i] == quote else { break }
       i = i + 1
     }
   }
   i
+}
+
+///|
+fn script_space(c : Byte) -> Bool {
+  c is (b' ' | b'\t' | b'\r' | b'\n' | b'\x0b' | b'\x0c')
+}
+
+///|
+/// An E/e prefix is attached to its opening quote, not the previous name.
+fn escape_prefix_at(bytes : Bytes, start : Int32) -> Bool {
+  guard bytes[start] is (b'E' | b'e') &&
+    start + 1 < bytes.length() &&
+    bytes[start + 1] == b'\'' else {
+    return false
+  }
+  start == 0 || !identifier_tail(bytes[start - 1])
+}
+
+///|
+fn identifier_tail(c : Byte) -> Bool {
+  (c >= b'A' && c <= b'Z') ||
+  (c >= b'a' && c <= b'z') ||
+  (c >= b'0' && c <= b'9') ||
+  c == b'_' ||
+  c == b'$' ||
+  c >= b'\x80'
+}
+
+///|
+fn escape_string_end(bytes : Bytes, quote : Int32) -> Int32 {
+  let mut end = quoted_end(bytes, quote, b'\'', escaped=true)
+  while continuation_quote(bytes, end) is Some(next) {
+    end = quoted_end(bytes, next, b'\'', escaped=true)
+  }
+  end
+}
+
+///|
+/// Adjacent escape strings share the E on the first line. PostgreSQL allows
+/// line comments in the separator, but requires a newline and no block comment.
+fn continuation_quote(bytes : Bytes, start : Int32) -> Int32? {
+  let mut newline = false
+  let mut i = start
+  while i < bytes.length() {
+    let c = bytes[i]
+    if script_space(c) {
+      newline = newline || c is (b'\r' | b'\n')
+      i = i + 1
+    } else if c == b'-' && i + 1 < bytes.length() && bytes[i + 1] == b'-' {
+      i = line_comment_end(bytes, i + 2)
+    } else {
+      return if newline && c == b'\'' { Some(i) } else { None }
+    }
+  }
+  None
 }
 
 ///|

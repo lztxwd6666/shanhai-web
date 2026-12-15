@@ -38,8 +38,11 @@ their usual types. `query_params` still returns raw server text.
 
 The simple `query`/`execute` remain for DDL and single statements. The splitter
 keeps comments with their statements and ignores chunks containing only
-whitespace or complete comments. Simple queries still reject multiple
-statements; use migrations to run scripts.
+whitespace or complete comments. It recognizes explicit PostgreSQL
+`E'…'` and `e'…'` escape strings, including continuations after a newline.
+Ordinary literals follow the default `standard_conforming_strings=on`
+rules. Simple queries still reject multiple statements; use migrations
+to run scripts.
 
 Only one operation may use a connection at a time; borrow another connection
 for concurrent queries. A server SQL error is drained through `ReadyForQuery`.
