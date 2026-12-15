@@ -273,3 +273,33 @@ test "message fallback skips an orphaned private-use prefix" {
   assert_eq(catalog.message(locale, "close"), Some("Close"))
   assert_eq(catalog.message(tag("en-GB-x"), "close"), Some("Dismiss"))
 }
+
+///|
+test "a fallback translation can report the language of its message" {
+  let catalog = cat("en-US", [
+    ("en-US", []),
+    ("en", [("hours", "Opening hours"), ("ok", "OK")]),
+    ("fr", [("ok", "OK")]),
+    ("fr-CA", [("greeting", "Allô")]),
+  ])
+  let requested = catalog.negotiate("fr-CA")
+  assert_eq(
+    catalog.message_with_locale(requested, "greeting"),
+    Some(("Allô", tag("fr-CA"))),
+  )
+  assert_eq(
+    catalog.message_with_locale(requested, "ok"),
+    Some(("OK", tag("fr"))),
+  )
+  assert_eq(
+    catalog.message_with_locale(tag("en-US"), "ok"),
+    Some(("OK", tag("en"))),
+  )
+  assert_eq(
+    catalog.message_with_locale(requested, "hours"),
+    Some(("Opening hours", tag("en"))),
+  )
+  assert_eq(catalog.message_with_locale(requested, "missing"), None)
+  assert_eq(catalog.default_locale().text(), "en-us")
+  assert_eq(catalog.message(requested, "hours"), Some("Opening hours"))
+}

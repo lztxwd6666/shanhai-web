@@ -34,6 +34,10 @@ app.get("/hello", req => {
   keys, and requires the default to be among the locales.
   `Catalog::default_locale`, `Catalog::locales` (construction order, a copy),
   `Catalog::negotiate`, and `Catalog::message` read it.
+- `Catalog::message_with_locale(locale, key)` returns `(text, source_locale)`
+  with the same fallback as `message`. Use it when you need to know which
+  catalog entry supplied a standalone message. It does not change the
+  request locale or the layer's headers.
 - `Catalog::locale_of(req)` — the request's locale: the explicit extension
   value when it parses, otherwise negotiation over every `Accept-Language`
   field.

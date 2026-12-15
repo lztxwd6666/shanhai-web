@@ -221,12 +221,14 @@ fn Catalog::message_in_tag(
   self : Catalog,
   tag : StringView,
   key : String,
-) -> String? {
+) -> (String, LanguageTag)? {
   for prefix in truncations(tag) {
     match self.messages.get(prefix) {
       Some(table) =>
         match table.get(key) {
-          Some(value) => return Some(value)
+          Some(value) =>
+            // Only validated, normalized catalog tags can be table keys.
+            return Some((value, LanguageTag::{ text: prefix, }))
           None => ()
         }
       None => ()
@@ -247,8 +249,23 @@ pub fn Catalog::message(
   locale : LanguageTag,
   key : String,
 ) -> String? {
+  self.message_with_locale(locale, key).map(result => result.0)
+}
+
+///|
+/// Return the message and the catalog locale whose table provided it.
+///
+/// The tuple is `(text, source_locale)`. Lookup uses the same locale and
+/// default chains as `message`; an absent key returns `None`. A fallback's
+/// source locale can differ from both the requested locale and the catalog's
+/// default locale. This does not change the request's locale.
+pub fn Catalog::message_with_locale(
+  self : Catalog,
+  locale : LanguageTag,
+  key : String,
+) -> (String, LanguageTag)? {
   match self.message_in_tag(locale.text(), key) {
-    Some(value) => Some(value)
+    Some(result) => Some(result)
     None => self.message_in_tag(self.default.text(), key)
   }
 }
