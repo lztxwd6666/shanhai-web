@@ -28,8 +28,10 @@ pub struct RouteGroup {
 ///|
 /// Start a route group under `prefix`.
 ///
-/// `prefix` is joined to each route pattern; `""` means no prefix. A group's
-/// middleware runs inside the app-wide layers and outside the handler, so a
+/// `prefix` is joined to each route pattern; `""` means no prefix. In a
+/// nonempty group, an empty route pattern matches the prefix itself and
+/// `"/"` matches it with a trailing slash. A group's middleware runs
+/// inside the app-wide layers and outside the handler, so a
 /// request that reaches a route in the group is processed by both. The group
 /// copies the supplied layer and guard lists, so callers can reuse those lists
 /// without changing earlier groups.
@@ -59,8 +61,8 @@ fn join_group_path(prefix : String, pattern : String) -> String {
   if prefix.length() == 0 {
     return pattern
   }
-  if pattern == "/" {
-    return prefix + "/"
+  if pattern.is_empty() {
+    return prefix
   }
   if pattern.has_prefix("/") {
     return prefix + pattern
@@ -333,15 +335,9 @@ pub fn RouteGroup::group(
   for g in guards {
     all_guards.push(g)
   }
-  let child = normalize_group_prefix(prefix)
   {
     app: self.app,
-    // An empty child retains the parent prefix rather than adding a slash.
-    prefix: if child.is_empty() {
-      self.prefix
-    } else {
-      join_group_path(self.prefix, child)
-    },
+    prefix: join_group_path(self.prefix, normalize_group_prefix(prefix)),
     layers: all_layers,
     guards: all_guards,
   }

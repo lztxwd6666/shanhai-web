@@ -79,6 +79,13 @@ or guards without adding a path segment. A group's layers run inside the
 app-wide layers and outside the handler. If a grouped route fails to compile,
 the registration error reports the full pattern, including all group prefixes.
 
+For a group under `/catalog`, register the route pattern `""` to serve exactly
+`/catalog` with its group middleware. Register `"/"` to serve `/catalog/`
+instead. These are distinct paths and can have separate handlers.
+
+**Migrating:** If a grouped route used `""` and relied on the former trailing
+slash, change its route pattern to `"/"` and leave the group prefix unchanged.
+
 **Limit:** a request under the prefix that matches no route is a 404 answered by
 the app-wide stack, without the group's layers. Per-prefix 404 middleware would
 need a prefix scan on every resolve; register that behavior globally instead.
