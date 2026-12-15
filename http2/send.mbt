@@ -63,8 +63,9 @@ pub fn encode_response(
 }
 
 ///|
-/// Encode the response HEADERS frame. `end_stream` says whether the response
-/// has no DATA frames after it.
+/// Encode a response field block as HEADERS and any needed CONTINUATION
+/// frames. Write the bytes together so another stream cannot interleave.
+/// `end_stream` says whether the response has no DATA frames after them.
 pub fn encode_headers(
   stream_id : Int32,
   status : Int32,
@@ -90,12 +91,32 @@ pub fn encode_headers(
     }
   }
   let encoded = encode_fields(block)
-  let flags = if end_stream {
-    flag_end_headers() | flag_end_stream()
-  } else {
-    flag_end_headers()
+  // The minimum is accepted by every HTTP/2 peer. Splitting at that size
+  // avoids changing the public encoder signature and works for every peer.
+  let first_end = min_i32(encoded.length(), default_max_frame_size)
+  let first_flags = (if end_stream { flag_end_stream() } else { 0 }) |
+    (if first_end == encoded.length() { flag_end_headers() } else { 0 })
+  encode_frame(
+    out,
+    FrameType::Headers,
+    first_flags,
+    stream_id,
+    encoded[:first_end],
+  )
+  let mut offset = first_end
+  while offset < encoded.length() {
+    let next = offset +
+      min_i32(encoded.length() - offset, default_max_frame_size)
+    let flags = if next == encoded.length() { flag_end_headers() } else { 0 }
+    encode_frame(
+      out,
+      FrameType::Continuation,
+      flags,
+      stream_id,
+      encoded[offset:next],
+    )
+    offset = next
   }
-  encode_frame(out, FrameType::Headers, flags, stream_id, encoded)
   out.to_bytes()
 }
 

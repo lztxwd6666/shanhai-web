@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — HTTP/2 response field framing
+
+Large response field blocks are split into HEADERS and CONTINUATION frames
+that fit every HTTP/2 peer's advertised frame limit. The server also
+advertises its existing decoded request field limit in its initial SETTINGS.
+
 ### Added — one implementation per duplicated rule
 
 Four rules had two copies each, and each pair could drift apart:

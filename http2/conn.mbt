@@ -161,6 +161,7 @@ pub fn server_settings() -> Array[Setting] {
     { id: setting_initial_window_size(), value: 65535, },
     { id: setting_max_frame_size(), value: default_max_frame_size, },
     { id: setting_enable_push(), value: 0, },
+    { id: setting_max_header_list_size(), value: max_header_list_size, },
   ]
 }
 
@@ -766,8 +767,8 @@ fn Http2Conn::on_settings(
   }
   for s in settings {
     if s.id == 0x2 {
-      // ENABLE_PUSH: only a client sends this, and only with 0 or 1 (RFC 9113
-      // §6.5.2). A server that receives it accepts either value; it does not
+      // A client can send ENABLE_PUSH with 0 or 1 (RFC 9113 §6.5.2).
+      // This server accepts either value; it does not
       // push either way, so the value changes nothing here.
       if s.value != 0 && s.value != 1 {
         raise Connection(error_protocol(), "ENABLE_PUSH must be 0 or 1")
