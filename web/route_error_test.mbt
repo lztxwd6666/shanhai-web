@@ -30,3 +30,38 @@ test "check() raises RouteError for a deferred bad pattern" {
     Err(_) => fail("check() raised the wrong error type")
   }
 }
+
+///|
+test "group registration errors identify the full nested pattern" {
+  let group = App::new().group("/api/").group("/v2/")
+  let outcome = Result::Ok(
+    group.route(Get, "/catalog/{", _ => Response::text("catalog")),
+  ) catch {
+    e => Err(e)
+  }
+  match outcome {
+    Ok(_) => fail("route() should have rejected the pattern")
+    Err(RouteError::BadPattern(pattern~)) =>
+      assert_eq(pattern, "/api/v2/catalog/{")
+    Err(_) => fail("route() raised the wrong error type")
+  }
+}
+
+///|
+test "deferred route errors distinguish identical patterns in sibling groups" {
+  let app = App::new()
+    .group("/books")
+    .try_get("/catalog/{", _ => Response::text("books"))
+    .done()
+    .group("/music")
+    .try_get("/catalog/{", _ => Response::text("music"))
+    .done()
+  assert_eq(app.invalid_patterns(), ["/books/catalog/{", "/music/catalog/{"])
+  let outcome = Result::Ok(app.check()) catch { e => Err(e) }
+  match outcome {
+    Ok(_) => fail("check() should have rejected the deferred pattern")
+    Err(RouteError::BadPattern(pattern~)) =>
+      assert_eq(pattern, "/books/catalog/{")
+    Err(_) => fail("check() raised the wrong error type")
+  }
+}
