@@ -36,6 +36,8 @@ first statement only; use `exec` for scripts.
 
 **Reads and writes share predicates.** `Select::where_pred` and
 `Select::where_all` accept the same `Predicate` vocabulary as write builders.
+When a builder captures an `In` predicate, it copies the values. Reusing
+the array for a later query does not change a previously built statement.
 SQLite and PostgreSQL typed tables expose `list_where`, `count_where` and
 `exists_where`. Use `count_where` for a total. For a yes/no answer use
 `exists_where`, which binds the same predicates and asks for at most one

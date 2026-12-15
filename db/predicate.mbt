@@ -20,7 +20,8 @@ pub(all) enum Predicate {
   Le(String, Value)
   /// `column LIKE ?`
   Like(String, Value)
-  /// `column IN (?, ?, ...)`
+  /// `column IN (?, ?, ...)`. Builders and Filter::pred copy the values
+  /// when capturing this predicate.
   In(String, Array[Value])
   /// `column IS NULL`
   IsNull(String)
@@ -47,7 +48,7 @@ fn predicate_to_condition(predicate : Predicate) -> Condition {
     Lt(column, value) => leaf(column, "<", [value])
     Le(column, value) => leaf(column, "<=", [value])
     Like(column, value) => leaf(column, "LIKE", [value])
-    In(column, values) => leaf(column, "IN", values)
+    In(column, values) => leaf(column, "IN", values.copy())
     IsNull(column) => leaf(column, "IS NULL", [])
     IsNotNull(column) => leaf(column, "IS NOT NULL", [])
   }

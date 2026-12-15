@@ -133,8 +133,10 @@ list means no filter on reads; guarded writes still reject it. Use
 `IsNull` / `IsNotNull` to test SQL NULL.
 
 For custom queries, `Select::where_pred` adds one predicate and
-`Select::where_all` adds a list. `to_count_sql` keeps the filters and their
-bindings, dropping ordering and pagination. For ordinary selects it also
+`Select::where_all` adds a list. The builders copy `In` values as they
+capture each predicate, so reusing an input array does not change a query
+already built. `to_count_sql` keeps the filters and their bindings,
+dropping ordering and pagination. For ordinary selects it also
 drops the projection.
 
 Use `Select::new("members").columns(["team", "region"]).distinct()` to

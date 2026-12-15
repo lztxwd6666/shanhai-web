@@ -232,6 +232,11 @@ replays an already committed step or adds the checksum column twice.
 ordered columns through one parameterized INSERT. A failed or skipped row
 rolls back the batch. Oversized batches are rejected before rendering.
 
+### Fixed — reused IN predicate arrays
+
+SELECT, UPDATE and DELETE builders retain their captured `In` values
+even when the caller reuses the original array for a new query.
+
 ### Added — grouped database filters
 
 `Select`, `Update` and `Delete` now accept `where_filter` for nested AND, OR

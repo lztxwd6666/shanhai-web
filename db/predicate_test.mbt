@@ -170,3 +170,39 @@ test "a bare update without a predicate stays a whole-table write" {
   assert_eq(sql.text, "UPDATE t SET x = ?")
   assert_eq(sql.params.length(), 1)
 }
+
+///|
+test "flat IN conditions snapshot values across select, count, update and delete" {
+  let selection = [@db.Integer(2L), @db.Integer(4L)]
+  let predicate = @db.In("id", selection)
+  let single = @db.Select::new("orders").where_pred(predicate)
+  let many = @db.Select::new("orders").where_all([predicate])
+  let update = @db.Update::new("orders")
+    .set("state", @db.Text("packed"))
+    .where_pred(predicate)
+  let remove = @db.Delete::new("orders").where_pred(predicate)
+  selection.clear()
+  selection.push(@db.Integer(9L))
+
+  for style in [@db.Question, @db.Dollar] {
+    assert_eq(
+      [
+        single.to_sql(style~).params,
+        many.to_sql(style~).params,
+        many.to_count_sql(style~).params,
+        update.to_sql(style~).params,
+        remove.to_sql(style~).params,
+      ],
+      [
+        [@db.Integer(2L), @db.Integer(4L)],
+        [@db.Integer(2L), @db.Integer(4L)],
+        [@db.Integer(2L), @db.Integer(4L)],
+        [@db.Text("packed"), @db.Integer(2L), @db.Integer(4L)],
+        [@db.Integer(2L), @db.Integer(4L)],
+      ],
+    )
+  }
+  assert_eq(@db.Select::new("orders").where_pred(predicate).to_sql().params, [
+    @db.Integer(9L),
+  ])
+}

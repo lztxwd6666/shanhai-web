@@ -8,11 +8,7 @@ pub struct Filter {
 ///|
 /// Wrap one comparison or NULL test.
 pub fn Filter::pred(predicate : Predicate) -> Filter {
-  let snapshot = match predicate {
-    In(column, values) => Predicate::In(column, values.copy())
-    _ => predicate
-  }
-  { condition: predicate_to_condition(snapshot), }
+  { condition: predicate_to_condition(predicate), }
 }
 
 ///|
