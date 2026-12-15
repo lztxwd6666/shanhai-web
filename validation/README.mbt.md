@@ -14,6 +14,12 @@ Each rule returns `Some(violation)` on failure and `None` on success:
 
 - `required(["age"], body.get("age"))` checks presence, not truthiness.
   A JSON null is present. Decode into a typed DTO to enforce the field type.
+- `required_at(["profile", "names", "0", "family"], body)` follows literal
+  object keys and zero-based array indices in decoded JSON. Pass unescaped
+  tokens, not a pointer string. A missing key or index, or a value you cannot
+  traverse, reports `missing` at the requested path. A JSON null at the end
+  is present, and an empty path refers to the root. Array indices follow
+  [RFC 6901 §4](https://datatracker.ietf.org/doc/html/rfc6901#section-4).
 - `string_length(["name"], name, min=1, max=20)` counts Unicode code points,
   not bytes or UTF-16 units. It does not trim or normalize the input.
 - `int_range(["age"], age, min=0L, max=120L)` compares exact Int64 values.
@@ -51,6 +57,25 @@ test "validation example returns both failures in declaration order" {
     ],
   }
   assert_eq(@validation.errors_to_json(errors), expected)
+}
+```
+
+For a nested form, you can collect missing fields without walking each JSON
+object or array by hand:
+
+```mbt check
+///|
+test "check nested shipping fields" {
+  let body : @json.Json = {
+    "shipping": { "addresses": [{ "city": "京都" }] },
+  }
+  let errors = [
+    @validation.required_at(["shipping", "addresses", "0", "city"], body),
+    @validation.required_at(["shipping", "addresses", "0", "postal_code"], body),
+  ].filter_map(issue => issue)
+  assert_eq(errors.map(issue => issue.path), [
+    ["shipping", "addresses", "0", "postal_code"],
+  ])
 }
 ```
 

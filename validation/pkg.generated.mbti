@@ -19,6 +19,8 @@ pub fn one_of(Array[String], String, Array[String]) -> Violation?
 
 pub fn[T] required(Array[String], T?) -> Violation?
 
+pub fn required_at(Array[String], @json.Json) -> Violation?
+
 pub fn string_length(Array[String], String, min? : Int32, max? : Int32) -> Violation?
 
 // Errors
