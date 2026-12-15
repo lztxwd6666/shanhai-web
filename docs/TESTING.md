@@ -60,6 +60,35 @@ cancel cooperative async work; it does not preempt synchronous CPU work.
 The generated Tasks project uses the same API against an in-memory SQLite
 database. Run `moon test cmd/main --target native` from a generated project.
 
+### Build query fixtures from decoded values
+
+Use `with_query_param(name, value)` when your test starts with decoded query
+data. Pass the literal value, not a percent-encoded string. For example,
+writing `category=A+B` directly in a raw target decodes as `A B`, whereas
+`with_query_param("category", "A+B")` preserves the plus sign. Raw targets are
+still useful when the exact URI spelling is part of the fixture.
+
+The helper appends values, including repeated names, and leaves the original
+fixture unchanged. The handler below reads all values in order. Add this test
+to the same `widget_tests` package:
+
+```moonbit
+async test "a catalog filter keeps plus signs and repeated categories" {
+  let app = @web.App::new().try_get("/catalog", req => {
+    @web.Response::json(req.query().get_all("category"))
+  })
+  let base = @testkit.TestRequest::new(@http.Get, "/catalog?category=books")
+  let filtered = base
+    .with_query_param("category", "A+B")
+    .with_query_param("category", "Arts & crafts")
+  assert_eq(
+    filtered.send(app).json(),
+    @json.parse("[\"books\",\"A+B\",\"Arts & crafts\"]"),
+  )
+  assert_eq(base.send(app).json(), @json.parse("[\"books\"]"))
+}
+```
+
 ## Test the wire separately
 
 The in-process driver builds an HTTP/1.1 request object and sends it directly
