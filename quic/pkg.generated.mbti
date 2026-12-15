@@ -41,6 +41,7 @@ pub struct Conn {
 }
 pub fn Conn::accept(Config, scid~ : BytesView, odcid~ : BytesView, local_host~ : String, local_port~ : Int32, peer_host~ : String, peer_port~ : Int32) -> Self raise QuicError
 pub fn Conn::accept_raw(Config, scid~ : BytesView, odcid~ : BytesView, UdpServer, Bytes) -> Self raise QuicError
+pub fn Conn::cancel_response(Self, Int64) -> Unit
 pub fn Conn::close(Self) -> Unit
 pub fn Conn::enable_h3(Self) -> Unit raise QuicError
 pub fn Conn::feed(Self, BytesView, local_host~ : String, local_port~ : Int32, peer_host~ : String, peer_port~ : Int32) -> Unit raise QuicError
@@ -56,6 +57,8 @@ pub fn Conn::send_body(Self, Int64, BytesView, fin~ : Bool) -> Unit raise QuicEr
 pub fn Conn::send_packet(Self, Bytes) -> Int32?
 pub fn Conn::send_response(Self, Int64, Array[(String, String)], fin~ : Bool) -> Unit raise QuicError
 pub fn Conn::timeout_nanos(Self) -> Int64?
+pub fn Conn::try_send_body(Self, Int64, BytesView, fin~ : Bool) -> Int32? raise QuicError
+pub fn Conn::try_send_response(Self, Int64, Array[(String, String)], fin~ : Bool) -> Bool raise QuicError
 
 pub(all) enum Event {
   Headers(stream_id~ : Int64, headers~ : Array[(String, String)])

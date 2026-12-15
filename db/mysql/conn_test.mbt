@@ -8,9 +8,19 @@ fn env_or(name : String, fallback : String) -> String {
 }
 
 ///|
-fn local_conn() -> Conn? {
+fn mysql_configured() -> Bool {
+  for key in ["HOST", "PORT", "USER", "PASSWORD", "DATABASE"] {
+    if @env.get_env_var("SHANHAI_MYSQL_" + key) is Some(v) && !v.is_empty() {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn local_conn() -> Conn? raise {
   let port = @string.parse_int(env_or("SHANHAI_MYSQL_PORT", "3306")) catch {
-    _ => 3306
+    _ => fail("invalid SHANHAI_MYSQL_PORT")
   }
   Some(
     Conn::open(
@@ -21,7 +31,7 @@ fn local_conn() -> Conn? {
       database=env_or("SHANHAI_MYSQL_DATABASE", "shanhai_test"),
     ),
   ) catch {
-    _ => None
+    e => if mysql_configured() { raise e } else { None }
   }
 }
 
@@ -37,8 +47,8 @@ test "dll loads" {
   assert_true(available(), msg=last_error())
 }
 
-// The credential above is a local development default; a server without it
-// simply skips these tests rather than failing the suite.
+// A missing unconfigured development server is optional. Use temporary
+// tables so fixture names cannot collide with an application's tables.
 
 ///|
 test "escape and quote a value" {
@@ -58,11 +68,8 @@ test "round trip through the server" {
     None => return
   }
   defer conn.close()
-  let _ = conn.execute("DROP TABLE IF EXISTS shanhai_probe", []) catch {
-    _ => fail("drop")
-  }
   let _ = conn.execute(
-    "CREATE TABLE shanhai_probe (id INT PRIMARY KEY AUTO_INCREMENT, note VARCHAR(64))",
+    "CREATE TEMPORARY TABLE shanhai_probe (id INT PRIMARY KEY AUTO_INCREMENT, note VARCHAR(64))",
     [],
   ) catch {
     _ => fail("create")
@@ -80,7 +87,6 @@ test "round trip through the server" {
   }
   assert_eq(rows.length(), 1)
   assert_eq(rows[0][0], Some("hi 'there'"))
-  let _ = conn.execute("DROP TABLE shanhai_probe", []) catch { _ => 0L }
 }
 
 ///|
@@ -90,11 +96,8 @@ test "SQL NULL and an empty string are distinct" {
     None => return
   }
   defer conn.close()
-  let _ = conn.execute("DROP TABLE IF EXISTS shanhai_null_probe", []) catch {
-    _ => 0L
-  }
   let _ = conn.execute(
-    "CREATE TABLE shanhai_null_probe (id INT PRIMARY KEY, note VARCHAR(16))",
+    "CREATE TEMPORARY TABLE shanhai_null_probe (id INT PRIMARY KEY, note VARCHAR(16))",
     [],
   ) catch {
     _ => fail("create")
@@ -110,7 +113,6 @@ test "SQL NULL and an empty string are distinct" {
   }
   assert_eq(rows[0][0], None)
   assert_eq(rows[1][0], Some(""))
-  let _ = conn.execute("DROP TABLE shanhai_null_probe", []) catch { _ => 0L }
 }
 
 ///|
@@ -120,8 +122,10 @@ test "a quote in a parameter cannot break out" {
     None => return
   }
   defer conn.close()
-  let _ = conn.execute("DROP TABLE IF EXISTS shanhai_inj", []) catch { _ => 0L }
-  let _ = conn.execute("CREATE TABLE shanhai_inj (note VARCHAR(128))", []) catch {
+  let _ = conn.execute(
+    "CREATE TEMPORARY TABLE shanhai_inj (note VARCHAR(128))",
+    [],
+  ) catch {
     _ => fail("create")
   }
   let payload = "x'; DROP TABLE shanhai_inj; --"
@@ -134,7 +138,6 @@ test "a quote in a parameter cannot break out" {
   }
   assert_eq(rows.length(), 1)
   assert_eq(rows[0][0], Some(payload))
-  let _ = conn.execute("DROP TABLE shanhai_inj", []) catch { _ => 0L }
 }
 
 ///|

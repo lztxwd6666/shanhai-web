@@ -7,19 +7,19 @@ async test "pool reuses, caps, returns values, and closes" {
   let user = pg_env("SHANHAI_PG_USER", "vben")
   let password = pg_env("SHANHAI_PG_PASSWORD", "")
   let database = pg_env("SHANHAI_PG_DATABASE", "vben_backend")
-  let port_int = @string.parse_int(pg_env("SHANHAI_PG_PORT", "5432")) catch {
-    _ => 5432
-  }
   let pool = Pool::new(
     host~,
-    port=port_int.to_uint16(),
+    port=pg_port(),
     user~,
     password~,
     database~,
     max_size=1,
   )
   defer pool.close()
-  let first = pool.acquire() catch { _ => return }
+  let first = pool.acquire() catch {
+    PoolError::Open(e) if optional_pg_error(e) => return
+    e => raise e
+  }
   assert_eq(pool.live_count(), 1)
   // The one slot is borrowed: a second acquisition fails fast.
   let exhausted = try {

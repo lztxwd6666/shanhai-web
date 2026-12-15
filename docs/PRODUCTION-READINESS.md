@@ -41,6 +41,20 @@ record.
 | `middleware`, `observe` | Exercise auth policy, cookie flags, proxy/cache variation, and metric and trace delivery. Confirm logs redact application credentials and avoid customer payloads. |
 | `i18n`, `template`, `validation`, `util`, `util/deflate` | Check the applicable native and wasm packages, the app's locale fallback and error responses, and escaping at each output context. Verify the native compression library where deployed. |
 
+## Do not substitute a skip for release evidence
+
+- Set up the real database you ship and opt into the named live tests described
+  in each driver guide. The PostgreSQL and MySQL/MariaDB suites fail a
+  configured connection that cannot be opened. An unconfigured provider is
+  not a verification result. Use a disposable test database or isolated
+  fixtures.
+- PostgreSQL and SQLite expose a shared typed predicate model. A page query
+  and a separate count are not one snapshot by default. Run migration and
+  restore exercises with the production deployment's concurrency model.
+- Validate the actual storage vendor, native TLS/QUIC libraries, and deployment
+  platform. A local RustFS, MariaDB or SQLite smoke does not certify a different
+  engine, topology or managed service.
+
 ## Application deploy checklist
 
 1. **Bind and terminate TLS deliberately.** Bind only where your platform expects

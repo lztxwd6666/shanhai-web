@@ -1,14 +1,15 @@
 ///|
-/// Integration tests against a real PostgreSQL server.
-///
-/// These are skipped when no server answers on the default port, so the unit
-/// tests above still verify the protocol on a machine without one. When a server
-/// is present they are the only honest way to claim "PostgreSQL works": a real
-/// SCRAM handshake, real rows, real errors.
-///
-/// The connection parameters come from the environment, defaulting to the
-/// container the project's test notes use. A skipped run is visible in the test
-/// count, not silent.
+/// With no explicit endpoint, an absent local development server is optional.
+/// Once configured, the live suite must actually connect: a skip should
+/// never turn a missing CI service into a passing integration test.
+fn pg_configured() -> Bool {
+  for key in ["HOST", "PORT", "USER", "PASSWORD", "DATABASE"] {
+    if @env.get_env_var("SHANHAI_PG_" + key) is Some(v) && !v.is_empty() {
+      return true
+    }
+  }
+  false
+}
 
 ///|
 fn pg_env(name : String, fallback : String) -> String {
@@ -19,39 +20,48 @@ fn pg_env(name : String, fallback : String) -> String {
 }
 
 ///|
-async fn local_pg() -> Conn? {
-  let host = pg_env("SHANHAI_PG_HOST", "127.0.0.1")
-  let user = pg_env("SHANHAI_PG_USER", "vben")
-  let password = pg_env("SHANHAI_PG_PASSWORD", "")
-  let database = pg_env("SHANHAI_PG_DATABASE", "vben_backend")
-  let port_int = @string.parse_int(pg_env("SHANHAI_PG_PORT", "5432")) catch {
-    _ => 5432
+fn pg_port() -> UInt16 raise {
+  let port = @string.parse_int(pg_env("SHANHAI_PG_PORT", "5432")) catch {
+    _ => fail("invalid SHANHAI_PG_PORT")
   }
-  let port = port_int.to_uint16()
-  // Skip when no server is listening, or when it rejected these credentials
-  // (SQLSTATE 28P01): either way this is an environment issue, not a defect. A
-  // protocol error still fails the run, so a broken handshake cannot hide
-  // behind a skip.
-  let attempt = @async.with_timeout(30000, async fn() {
-    Conn::connect(host~, port~, user~, password~, database~)
-  }) catch {
-    PgError::Io(_) | PgError::Auth(_) => return None
-    PgError::Server(code~, ..) =>
-      if code.has_prefix("28") {
-        return None
-      } else {
-        raise PgError::Server(code~, message="server rejected the connection")
-      }
-    // A debug build spends seconds in SCRAM's PBKDF2; a timeout means this
-    // environment cannot exercise the live path, not a protocol failure.
-    @async.TimeoutError => return None
-    err => raise err
-  }
-  Some(attempt)
+  guard port > 0 && port <= 65535 else { fail("invalid SHANHAI_PG_PORT") }
+  port.to_uint16()
 }
 
 ///|
-async test "connect with scram and run a query" {
+async fn pg_connect(mode : SslMode) -> Conn {
+  Conn::connect(
+    host=pg_env("SHANHAI_PG_HOST", "127.0.0.1"),
+    port=pg_port(),
+    user=pg_env("SHANHAI_PG_USER", "vben"),
+    password=pg_env("SHANHAI_PG_PASSWORD", ""),
+    database=pg_env("SHANHAI_PG_DATABASE", "vben_backend"),
+    ssl_mode=mode,
+  )
+}
+
+///|
+fn optional_pg_error(error : PgError) -> Bool {
+  if pg_configured() {
+    return false
+  }
+  match error {
+    PgError::Io(_) | PgError::Auth(_) => true
+    PgError::Server(code~, ..) => code.has_prefix("28")
+    _ => false
+  }
+}
+
+///|
+async fn local_pg(ssl_mode~ : SslMode = Prefer) -> Conn? {
+  Some(pg_connect(ssl_mode)) catch {
+    PgError::_ as e if optional_pg_error(e) => None
+    e => raise e
+  }
+}
+
+///|
+async test "connect to the configured PostgreSQL server and run a query" {
   let conn = match local_pg() {
     Some(c) => c
     None => return

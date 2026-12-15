@@ -56,6 +56,19 @@ interoperability evidence for the deployment.
   incremental request delivery from the network. Confirm that property
   separately before using it for backpressure-sensitive uploads.
 
+## HTTP/3 request and response scope
+
+Libquiche supplies QUIC, TLS and QPACK. Shanhai translates request metadata,
+applies the route's bounded body policy, and dispatches response producers
+independently of the UDP loop. Flow-controlled writes retain the unsent bytes
+until that stream can progress. The live test checks an ordinary GET completing
+between two SSE events on the same connection, an SSE reconnect, and a buffered
+upload under a small flow window. See [RFC 9114 §§4 and 6](https://www.rfc-editor.org/rfc/rfc9114.html).
+
+HTTP/3 still buffers request bodies under the configured cap. Incremental
+upload handlers and protocol upgrades are not supported by this adapter.
+Request trailers are not exposed to the application.
+
 ## Request head
 
 - Request line: `METHOD SP request-target SP HTTP-version CRLF`.

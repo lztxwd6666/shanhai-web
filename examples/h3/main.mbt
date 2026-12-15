@@ -26,6 +26,28 @@ async fn main {
       return
     }
   }
+  // Buffered binary uploads and streamed responses use the same app.
+  let app = app.try_post(
+    "/echo",
+    req => {
+      @web.Response::bytes(req.body()).header(
+        "Content-Type", "application/octet-stream",
+      )
+    },
+    body_limit=256L * 1024L,
+  )
+  let app = app.try_get("/events", req => {
+    let resume_from = @sse.last_event_id(req)
+    @sse.response(async fn(stream) {
+      if resume_from is None {
+        stream.send(@sse.Event::new(id="1", data="start"))
+        @async.sleep(500)
+      }
+      if resume_from != Some("2") {
+        stream.send(@sse.Event::new(id="2", data="done"))
+      }
+    })
+  })
   let config = @server.Config::from_env(
     base=@server.Config::new(host="127.0.0.1", port=8085),
   ) catch {

@@ -51,6 +51,13 @@ This driver is **synchronous**: every call blocks the calling thread in
 not be used on a high-concurrency request path — a slow server stalls the
 worker, not just the request. Use `db/postgres` (async) for request paths.
 
+## Live tests
+
+The default local server at `127.0.0.1:3306` is optional. Setting any nonempty
+`SHANHAI_MYSQL_HOST`, `_PORT`, `_USER`, `_PASSWORD` or `_DATABASE` (same prefix)
+requires the integration suite to connect. Use a dedicated test database
+where the account can create temporary tables. Fixtures are connection-local.
+
 ## Limitations
 
 - Values come back as text; type information is not read from the wire. Parse

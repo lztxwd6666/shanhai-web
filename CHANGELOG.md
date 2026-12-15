@@ -108,6 +108,15 @@ query contains a slash or a question mark (RFC 3986 and RFC 9112).
   HTTP/1.1 client checks HEAD framing and persistent request reuse,
   absolute-form targets, and server-wide versus resource OPTIONS.
 
+### Fixed — independent HTTP/3 stream progress and live database gates
+
+- HTTP/3 response tasks can yield while the UDP loop reads the next request.
+  Flow-controlled sends retain the unsent suffix. A real HTTP/3 client tests
+  concurrent reads during an SSE response, resumption, and buffered uploads.
+- Explicit PostgreSQL and MariaDB live test settings now make connection
+  failure a test failure. MariaDB test tables are connection-local temporary
+  fixtures; PostgreSQL TLS assertions inspect the actual session.
+
 ### Fixed — observability and integration checks
 
 - Prometheus metrics emit one type declaration per family and group the

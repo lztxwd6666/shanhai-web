@@ -172,8 +172,11 @@ be schema-qualified (`public.users`).
 
 ## Verified
 
-Live tests connect to a real server when one is reachable (default
-`127.0.0.1:5432`, overridable with `SHANHAI_PG_*`) and cover SCRAM, simple and
-extended queries, NULL, parameter injection, typed rows, transactions with
-savepoints, the pool, TLS fallback/refusal, and SQLSTATE `42P01`. A skipped run
-is visible in the test count; a protocol error fails the run.
+Without configuration the local server at `127.0.0.1:5432` is optional.
+Setting any nonempty `SHANHAI_PG_HOST`, `_PORT`, `_USER`, `_PASSWORD` or
+`_DATABASE` (same prefix) requires the live suite to connect. Use a dedicated
+test database that permits temporary tables and plaintext development
+connections, since one test explicitly disables TLS. Other tests compare
+the negotiated mode with `pg_stat_ssl` and check that mandatory TLS either
+encrypts or reports a refusal. Authentication coverage depends on the server
+configuration.

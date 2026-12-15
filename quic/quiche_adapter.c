@@ -113,6 +113,8 @@ static bool (*p_conn_is_established)(const quiche_conn *);
 static bool (*p_conn_is_closed)(const quiche_conn *);
 static bool (*p_conn_is_timed_out)(const quiche_conn *);
 static int (*p_conn_close)(quiche_conn *, bool, uint64_t, const uint8_t *, size_t);
+enum quiche_shutdown { SHUTDOWN_READ = 0, SHUTDOWN_WRITE = 1 };
+static int (*p_conn_stream_shutdown)(quiche_conn *, uint64_t, enum quiche_shutdown, uint64_t);
 static ssize_t (*p_conn_stream_recv)(quiche_conn *, uint64_t, uint8_t *, size_t, bool *, uint64_t *);
 static ssize_t (*p_conn_stream_send)(quiche_conn *, uint64_t, const uint8_t *, size_t, bool, uint64_t *);
 static quiche_stream_iter *(*p_conn_readable)(const quiche_conn *);
@@ -200,6 +202,7 @@ static int load_lib(void) {
   LOAD(conn_is_closed, "quiche_conn_is_closed");
   LOAD(conn_is_timed_out, "quiche_conn_is_timed_out");
   LOAD(conn_close, "quiche_conn_close");
+  LOAD(conn_stream_shutdown, "quiche_conn_stream_shutdown");
   LOAD(conn_stream_recv, "quiche_conn_stream_recv");
   LOAD(conn_stream_send, "quiche_conn_stream_send");
   LOAD(conn_readable, "quiche_conn_readable");
@@ -556,6 +559,12 @@ int sh_h3_send_response(int64_t h3, int64_t quic_conn, uint64_t stream_id,
   }
   return p_h3_send_response((quiche_h3_conn *)(intptr_t)h3, (quiche_conn *)(intptr_t)quic_conn,
                             stream_id, items, (size_t)count, fin ? 1 : 0);
+}
+
+/* H3_INTERNAL_ERROR (RFC 9114 §8.1), never a successful FIN. */
+void sh_quic_cancel_response(int64_t conn, uint64_t stream_id) {
+  if (load_lib() == SH_OK && conn)
+    p_conn_stream_shutdown((quiche_conn *)(intptr_t)conn, stream_id, SHUTDOWN_WRITE, 0x102);
 }
 
 int sh_h3_send_body(int64_t h3, int64_t quic_conn, uint64_t stream_id,

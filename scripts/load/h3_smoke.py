@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify two decoded HTTP/3 responses from examples/h3 using aioquic.
+"""Verify decoded HTTP/3 responses, streaming and flow control using aioquic.
 
 Requires pip install aioquic and SHANHAI_QUICHE_LIB pointing to libquiche.
 Run from the repository root after building the release example.
@@ -51,62 +51,120 @@ async def check_http3(port):
     class Client(QuicConnectionProtocol):
         def __init__(self, quic, **kwargs):
             super().__init__(quic, **kwargs)
-            # Initialize before the handshake so incoming control streams and
-            # QPACK instructions reach the same decoder as the response.
             self.http = H3Connection(quic)
-            self.stream_id = quic.get_next_available_stream_id()
-            self.events = asyncio.Queue()
+            self.events = {}
+            self.finished = []
 
         def quic_event_received(self, event):
-            if isinstance(event, ConnectionTerminated) or (
-                isinstance(event, StreamReset) and event.stream_id == self.stream_id
-            ):
-                self.events.put_nowait(event)
+            if isinstance(event, ConnectionTerminated):
+                for queue in self.events.values():
+                    queue.put_nowait(event)
+                return
+            if isinstance(event, StreamReset) and event.stream_id in self.events:
+                self.events[event.stream_id].put_nowait(event)
                 return
             for item in self.http.handle_event(event):
-                if (
-                    isinstance(item, (HeadersReceived, DataReceived))
-                    and item.stream_id == self.stream_id
-                ):
-                    self.events.put_nowait(item)
+                if isinstance(item, (HeadersReceived, DataReceived)) and item.stream_id in self.events:
+                    if item.stream_ended:
+                        self.finished.append(item.stream_id)
+                    self.events[item.stream_id].put_nowait(item)
 
-        async def get(self, path):
-            self.http.send_headers(
-                self.stream_id,
-                [
-                    (b":method", b"GET"),
-                    (b":scheme", b"https"),
-                    (b":authority", f"{HOST}:{port}".encode()),
-                    (b":path", path.encode()),
-                ],
-                end_stream=True,
-            )
+        def request(self, path, *, method=b"GET", fields=(), data=None, trailers=()):
+            sid = self._quic.get_next_available_stream_id()
+            self.events[sid] = asyncio.Queue()
+            headers = [
+                (b":method", method),
+                (b":scheme", b"https"),
+                (b":authority", f"{HOST}:{port}".encode()),
+                (b":path", path.encode()),
+                *fields,
+            ]
+            if data is not None:
+                headers.append((b"content-length", str(len(data)).encode()))
+            self.http.send_headers(sid, headers, end_stream=data is None and not trailers)
+            if data is not None:
+                self.http.send_data(sid, data, end_stream=not trailers)
+            if trailers:
+                self.http.send_headers(sid, list(trailers), end_stream=True)
             self.transmit()
+            return sid
+
+        async def read(self, sid, *, first_event=None, status=b"200"):
             headers = []
             body = bytearray()
             while True:
-                event = await self.events.get()
-                if isinstance(event, HeadersReceived):
-                    headers.extend(event.headers)
-                elif isinstance(event, DataReceived):
-                    body.extend(event.data)
+                item = await self.events[sid].get()
+                if isinstance(item, HeadersReceived):
+                    headers.extend(item.headers)
+                elif isinstance(item, DataReceived):
+                    body.extend(item.data)
+                    if first_event is not None and b"\n\n" in body:
+                        first_event.set()
                 else:
-                    raise ConnectionError(f"{path}: stream ended early: {event!r}")
-                if event.stream_ended:
-                    verify(path, headers, bytes(body))
-                    return
+                    raise ConnectionError(f"stream {sid} ended early: {item!r}")
+                if item.stream_ended:
+                    del self.events[sid]
+                    actual = [v for k, v in headers if k == b":status"]
+                    if actual != [status]:
+                        raise ValueError(f"stream {sid}: expected {status!r}, got {actual!r}")
+                    if b"date" not in dict(headers):
+                        raise ValueError(f"stream {sid}: missing Date")
+                    return headers, bytes(body)
 
     cfg = QuicConfiguration(
         is_client=True,
         alpn_protocols=["h3"],
         verify_mode=ssl.CERT_NONE,  # Loopback fixture uses a self-signed cert.
+        max_stream_data=8192,  # A normal binary echo needs multiple flow-control updates.
         idle_timeout=5,
     )
-    for path in ("/", "/users/7"):
-        async with connect(
-            HOST, port, configuration=cfg, create_protocol=Client
-        ) as client:
-            await client.get(path)
+    async with connect(HOST, port, configuration=cfg, create_protocol=Client) as client:
+        verify("/", *await client.read(client.request("/")))
+        # The SSE producer pauses between events. A second stream must be able
+        # to finish on this connection before the final event arrives.
+        sid = client.request("/events")
+        first_event = asyncio.Event()
+        events = asyncio.create_task(client.read(sid, first_event=first_event))
+        first = asyncio.create_task(first_event.wait())
+        try:
+            await asyncio.wait((first, events), return_when=asyncio.FIRST_COMPLETED)
+            if events.done():
+                await events  # Report a stream error before the generic assertion.
+                raise ValueError("the first event did not arrive before stream end")
+            second = client.request("/users/7")
+            verify("/users/7", *await client.read(second))
+            headers, body = await events
+        finally:
+            for task in (first, events):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(first, events, return_exceptions=True)
+        if client.finished.index(second) >= client.finished.index(sid):
+            raise ValueError("a streaming response blocked a second request")
+        if dict(headers).get(b"content-type") != b"text/event-stream" or body != (
+            b"id: 1\ndata: start\n\nid: 2\ndata: done\n\n"
+        ):
+            raise ValueError("unexpected SSE headers or event bytes")
+        print("h3 SSE + parallel GET: ok")
+        data = bytes(range(256)) * 512
+        for trailers in ((), ((b"x-client-note", b"complete"),)):
+            sid = client.request("/echo", method=b"POST", data=data, trailers=trailers)
+            head, body = await client.read(sid)
+            if body != data or dict(head).get(b"content-length") != str(len(data)).encode():
+                raise ValueError(f"echo did not preserve {len(data)} bytes and Content-Length")
+            print(f"h3 echo {len(data)} bytes, trailers={bool(trailers)}: ok")
+        # The declared 256 KiB upload cap is route-specific.
+        sid = client.request("/echo", method=b"POST", data=data + data + b".")
+        await client.read(sid, status=b"413")
+        print("h3 upload limit: ok")
+    # A new QUIC connection must still fit with max_connections=1 once the
+    # prior one has drained. Last-Event-ID selects the remaining event.
+    async with connect(HOST, port, configuration=cfg, create_protocol=Client) as client:
+        sid = client.request("/events", fields=[(b"last-event-id", b"1")])
+        _, body = await client.read(sid)
+        if body != b"id: 2\ndata: done\n\n":
+            raise ValueError("SSE replay did not resume after event 1")
+        print("h3 SSE reconnect: ok")
 
 
 def main():
@@ -122,10 +180,10 @@ def main():
         return 1
     binary = "_build/h3_example/native/release/build/examples/h3/h3.exe"
     port = free_udp_port()
-    env = dict(os.environ, SHANHAI_HOST=HOST, SHANHAI_PORT=str(port))
+    env = dict(os.environ, SHANHAI_HOST=HOST, SHANHAI_PORT=str(port), SHANHAI_MAX_CONNECTIONS="1")
     server = subprocess.Popen([binary], env=env, stdout=subprocess.DEVNULL)
     try:
-        # Include the QUIC handshake, both requests and connection teardown
+        # Include the QUIC handshake, all requests and connection teardown
         # in one deadline. A separate UDP readiness probe can itself hang.
         asyncio.run(asyncio.wait_for(check_http3(port), timeout=TIMEOUT))
         print("http3 smoke: ok")

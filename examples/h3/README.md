@@ -29,7 +29,11 @@ moon run examples/h3 --target native
 
 The default port is **8085 UDP** (`SHANHAI_PORT` overrides it). The certificate
 is `server/tls/test_fixtures/cert.pem`, which is self-signed: clients must skip
-verification, which is what the check below does.
+verification for this loopback fixture only. Use a trusted chain in production.
+
+The example serves plain text at `/`, JSON at `/users/{id}`, a buffered binary
+`POST /echo` (up to 256 KiB), and a two-event `GET /events` SSE response.
+The example supplies the replay policy: `Last-Event-ID: 1` selects event 2.
 
 ## Verify
 
@@ -39,11 +43,16 @@ Features); most distro builds do not have it. The portable check uses
 
 ```bash
 python3 -m pip install aioquic
+moon build examples/h3 --target native --release --target-dir _build/h3_example
 python3 scripts/load/h3_smoke.py
 ```
 
-`h3_smoke.py` builds `examples/h3`, makes a plain and a JSON request over QUIC,
-and asserts the bodies. It skips (exit 0) when `SHANHAI_QUICHE_LIB` is unset.
+The smoke test launches that binary on an ephemeral loopback UDP port and
+checks decoded headers, exact response bodies, concurrent progress of SSE
+and JSON streams, a 128 KiB echo through an 8 KiB initial stream window
+(with and without request trailers), the upload limit, and reconnection.
+Missing `SHANHAI_QUICHE_LIB` fails by default. Only
+`SHANHAI_H3_ALLOW_SKIP=1` opts into an explicit skip (exit 77).
 
 With a curl that has HTTP/3:
 

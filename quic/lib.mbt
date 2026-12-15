@@ -324,13 +324,29 @@ pub fn Conn::read_body(self : Conn, stream_id : Int64) -> Bytes? {
 }
 
 ///|
-/// Send a response's headers. A body, if any, follows with `send_body`.
+/// Send the complete header block now or report an error. For a response
+/// that can wait for transport credit, use try_send_response instead.
 pub fn Conn::send_response(
   self : Conn,
   stream_id : Int64,
   headers : Array[(String, String)],
   fin~ : Bool,
 ) -> Unit raise QuicError {
+  if !self.try_send_response(stream_id, headers, fin~) {
+    raise QuicError::Protocol("response headers blocked")
+  }
+}
+
+///|
+/// Return false on quiche's StreamBlocked; retry the whole header block
+/// after receiving more credit. Terminal errors must not be retried.
+pub fn Conn::try_send_response(
+  self : Conn,
+  stream_id : Int64,
+  headers : Array[(String, String)],
+  fin~ : Bool,
+) -> Bool raise QuicError {
+  guard self.h3 != 0L else { raise QuicError::Protocol("HTTP/3 not active") }
   let flat = flatten_headers(headers)
   let rc = sh_h3_send_response(
     self.h3,
@@ -340,9 +356,13 @@ pub fn Conn::send_response(
     flat.length(),
     fin,
   )
+  if rc == -13 {
+    return false
+  }
   if rc < 0 {
     raise QuicError::Protocol("send_response failed")
   }
+  true
 }
 
 ///|
@@ -353,6 +373,23 @@ pub fn Conn::send_body(
   data : BytesView,
   fin~ : Bool,
 ) -> Unit raise QuicError {
+  if self.try_send_body(stream_id, data, fin~) != Some(data.length()) {
+    raise QuicError::Protocol(
+      "incomplete body write; use try_send_body for flow control",
+    )
+  }
+}
+
+///|
+/// Return the number of bytes accepted by quiche, or None when blocked.
+/// The caller owns the unsent suffix. A successful empty FIN returns Some(0).
+pub fn Conn::try_send_body(
+  self : Conn,
+  stream_id : Int64,
+  data : BytesView,
+  fin~ : Bool,
+) -> Int32? raise QuicError {
+  guard self.h3 != 0L else { raise QuicError::Protocol("HTTP/3 not active") }
   let rc = sh_h3_send_body(
     self.h3,
     self.handle,
@@ -361,10 +398,26 @@ pub fn Conn::send_body(
     data.length(),
     fin,
   )
+  // QUICHE_H3_ERR_DONE / QUICHE_H3_ERR_STREAM_BLOCKED.
+  if rc == -1 || rc == -13 {
+    return None
+  }
   if rc < 0 {
     raise QuicError::Protocol("send_body failed")
   }
+  Some(rc)
 }
+
+///|
+/// Abort only the response stream when a producer fails (RFC 9114 §8.1).
+pub fn Conn::cancel_response(self : Conn, stream_id : Int64) -> Unit {
+  if !self.closed {
+    sh_quic_cancel_response(self.handle, stream_id.reinterpret_as_uint64())
+  }
+}
+
+///|
+extern "C" fn sh_quic_cancel_response(conn : Int64, stream_id : UInt64) -> Unit = "sh_quic_cancel_response"
 
 ///|
 /// Parse `name\0value\0...` into pairs.

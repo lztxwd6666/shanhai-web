@@ -55,7 +55,9 @@ pub async fn run_h3(
   // The drain deadline of the server dimension applies to the HTTP/3 loop too.
   // If a QUIC operation blocks, it is the only bound left.
   with_drain_deadline(config, async fn() {
-    h3_serve_loop(app, server, qconfig, config.max_connections) catch {
+    @async.with_task_group(group => {
+      h3_serve_loop(app, server, qconfig, config.max_connections, group)
+    }) catch {
       _ => ()
     }
   }) catch {
@@ -72,13 +74,17 @@ async fn h3_serve_loop(
   server : @quic.UdpServer,
   qconfig : @quic.Config,
   max_connections : Int32,
+  group : @async.TaskGroup,
 ) -> Unit {
   // One owner per connection. An Initial retransmission also needs the
   // original destination ID, but its alias must not run a second timer.
   let active : Map[String, H3Connection] = Map([])
   let initials : Map[String, H3Connection] = Map([])
-  defer (for state in active.values() {
-    state.conn.close()
+  // Do not release native handles before every response worker has exited.
+  group.add_defer(() => {
+    for state in active.values() {
+      state.conn.close()
+    }
   })
   let mut received = 0
   for ;; {
@@ -90,7 +96,7 @@ async fn h3_serve_loop(
     }
     if packet.length() == 0 || received >= 32 {
       // Run timers and yield even if another connection keeps UDP busy.
-      h3_tick(active, initials, server)
+      h3_tick(active, initials)
       received = 0
       if packet.length() == 0 {
         @async.sleep(5)
@@ -141,6 +147,10 @@ async fn h3_serve_loop(
             let fresh : H3Connection = {
               conn,
               pending: Map([]),
+              workers: Map([]),
+              progress: @async.Cond::Cond(),
+              server,
+              out: Bytes::from_array(FixedArray::make(2048, b'\x00')),
               peer,
               initial_key,
               server_key,
@@ -155,6 +165,7 @@ async fn h3_serve_loop(
     let rc = state.conn.feed_raw(packet, server, peer)
     if rc >= 0 {
       state.peer = peer
+      state.progress.broadcast()
     }
     if state.conn.is_established() && !state.conn.h3_ready() {
       state.conn.enable_h3() catch {
@@ -164,10 +175,8 @@ async fn h3_serve_loop(
         }
       }
     }
-    serve_ready(app, state) catch {
-      _ => ()
-    }
-    drain_udp(state.conn, server, state.peer)
+    serve_ready(app, state, group)
+    state.flush()
   }
 }
 
@@ -181,6 +190,9 @@ fn h3_release(
 ) -> Unit {
   active.remove(state.server_key)
   initials.remove(state.initial_key)
+  for task in state.workers.values() {
+    task.cancel()
+  }
   state.conn.close()
 }
 
@@ -188,13 +200,13 @@ fn h3_release(
 fn h3_tick(
   active : Map[String, H3Connection],
   initials : Map[String, H3Connection],
-  server : @quic.UdpServer,
 ) -> Unit {
   let expired = []
   for state in active.values() {
     if state.conn.timeout_nanos() is Some(0L) {
       state.conn.on_timeout()
-      drain_udp(state.conn, server, state.peer)
+      state.progress.broadcast()
+      state.flush()
     }
     if state.conn.is_closed() {
       expired.push(state)
@@ -210,6 +222,10 @@ fn h3_tick(
 priv struct H3Connection {
   conn : @quic.Conn
   pending : Map[Int64, PendingRequest]
+  workers : Map[Int64, @async.Task[Unit]]
+  progress : @async.Cond
+  server : @quic.UdpServer
+  out : Bytes
   mut peer : Bytes
   initial_key : String
   server_key : String
@@ -218,10 +234,8 @@ priv struct H3Connection {
 ///|
 /// A request whose body is still arriving.
 priv struct PendingRequest {
-  /// Whether the matched route reads its body incrementally. The QUIC binding
-  /// has no incremental read, so the driver refuses such a route.
-  streaming : Bool
-  headers : Array[(String, String)]
+  /// Resolve guards once, before reading the first body chunk.
+  route : (@web.Request, @web.Resolved)?
   body : @buffer.Buffer
   /// The matched route's body cap (or the server default).
   cap : Int64
@@ -260,163 +274,94 @@ fn parse_cids(packet : Bytes) -> (Bytes, Bytes)? {
 }
 
 ///|
-/// Write every queued QUIC packet for `conn` to the peer.
-fn drain_udp(conn : @quic.Conn, server : @quic.UdpServer, peer : Bytes) -> Unit {
-  let out = Bytes::from_array(FixedArray::make(65535, b'\x00'))
+/// Flush synchronously after each write, including SSE events that may be
+/// followed by a long pause. All calls run on the listener's event loop.
+fn H3Connection::flush(self : H3Connection) -> Unit {
+  if self.conn.is_closed() {
+    return
+  }
   for ;; {
-    match conn.send_packet(out) {
+    match self.conn.send_packet(self.out) {
       None => return
-      Some(n) => server.send_raw(out[:n], peer)
+      Some(n) => self.server.send_raw(self.out[:n], self.peer)
     }
   }
 }
 
 ///|
-/// Serve each request the HTTP/3 layer reports.
-async fn serve_ready(app : @web.App, state : H3Connection) -> Unit {
+fn PendingRequest::new(
+  app : @web.App,
+  headers : Array[(String, String)],
+) -> PendingRequest {
+  let route = match to_web_request(headers, b"") {
+    Some(request) => Some((request, app.lookup(request)))
+    None => None
+  }
+  let cap = match route {
+    Some((_, matched)) => matched.body_limit().unwrap_or(default_body_limit)
+    None => default_body_limit
+  }
+  { route, body: @buffer.Buffer(), cap, overflow: false, }
+}
+
+///|
+fn PendingRequest::append(self : PendingRequest, chunk : Bytes) -> Unit {
+  if self.body.length().to_int64() + chunk.length().to_int64() > self.cap {
+    self.overflow = true
+  } else if !self.overflow {
+    self.body.write_bytesview(chunk)
+  }
+}
+
+///|
+/// Demultiplex without awaiting any application handler. A producer waiting
+/// for the peer's flow-control credit must not block the UDP receive loop.
+fn serve_ready(
+  app : @web.App,
+  state : H3Connection,
+  group : @async.TaskGroup,
+) -> Unit {
   for ;; {
     let event = state.conn.next_event() catch { _ => return }
     match event {
       None => break
       Some(@quic.Event::Headers(stream_id~, headers~)) =>
-        state.pending[stream_id] = {
-          headers,
-          body: @buffer.Buffer(),
-          cap: h3_body_cap(app, headers),
-          overflow: false,
-          streaming: h3_is_streaming(app, headers),
+        // Later HEADERS are trailers, not a new request (RFC 9114 §4.1).
+        if !state.pending.contains(stream_id) {
+          state.pending[stream_id] = PendingRequest::new(app, headers)
         }
-      Some(@quic.Event::Data(stream_id~)) =>
-        match state.pending.get(stream_id) {
-          Some(p) =>
-            match state.conn.read_body(stream_id) {
-              Some(chunk) =>
-                // Bound the buffered body by the matched route's cap; the
-                // excess is discarded and the request answered 413.
-                if p.body.length().to_int64() + chunk.length().to_int64() >
-                  p.cap {
-                  p.overflow = true
-                } else if !p.overflow {
-                  p.body.write_bytesview(chunk)
-                }
-              None => ()
-            }
-          None => ()
-        }
-      Some(@quic.Event::Finished(stream_id~)) =>
-        match state.pending.get(stream_id) {
-          Some(p) => {
-            let overflow = p.overflow
-            let streaming = p.streaming
-            let assembled = if overflow {
-              None
-            } else {
-              to_web_request(p.headers, p.body.to_bytes())
-            }
-            state.pending.remove(stream_id)
-            if streaming {
-              // `streaming=true` asks for an incremental body; the QUIC
-              // binding reads whole streams, so buffering silently would be
-              // a different contract than HTTP/1.x honours. Refuse it.
-              state.conn.send_response(
-                stream_id,
-                [(":status", "501")],
-                fin=true,
-              ) catch {
-                _ => ()
-              }
-            } else if overflow {
-              state.conn.send_response(
-                stream_id,
-                [(":status", "413")],
-                fin=true,
-              ) catch {
-                _ => ()
-              }
-            } else {
-              match assembled {
-                None =>
-                  state.conn.send_response(
-                    stream_id,
-                    [(":status", "400")],
-                    fin=true,
-                  ) catch {
-                    _ => ()
-                  }
-                Some(request) => {
-                  let response = dispatch_h3(app, request)
-                  match response.take_upgrade() {
-                    Some(_) =>
-                      state.conn.send_response(
-                        stream_id,
-                        [(":status", "501")],
-                        fin=true,
-                      ) catch {
-                        _ => ()
-                      }
-                    None => {
-                      let (headers, status) = h3_response_head(response)
-                      if response.is_streaming() {
-                        // A HEAD (or a bodyless status) describes the body a
-                        // GET would return; it must not run the producer, and
-                        // the stream ends with the head.
-                        if !should_run_producer(
-                            request.verb(),
-                            response.inner().status(),
-                          ) {
-                          state.conn.send_response(stream_id, headers, fin=true) catch {
-                            _ => ()
-                          }
-                        } else {
-                          state.conn.send_response(
-                            stream_id,
-                            headers,
-                            fin=false,
-                          ) catch {
-                            _ => ()
-                          }
-                          let sink = H3Sink::new(state.conn, stream_id)
-                          // A producer that raises mid-body leaves the
-                          // response incomplete. Do not send the FIN: FIN
-                          // would tell the client the truncated body is
-                          // complete. Leaving the stream open marks it short.
-                          let mut ok = true
-                          match response.take_stream() {
-                            Some(produce) =>
-                              produce(sink) catch {
-                                _ => ok = false
-                              }
-                            None => ()
-                          }
-                          if ok {
-                            sink.finish()
-                          }
-                        }
-                      } else {
-                        let payload = response.inner().wire_body(request.verb())
-                        state.conn.send_response(
-                          stream_id,
-                          headers,
-                          fin=payload.length() == 0,
-                        ) catch {
-                          _ => ()
-                        }
-                        if payload.length() > 0 {
-                          state.conn.send_body(stream_id, payload, fin=true) catch {
-                            _ => ()
-                          }
-                        }
-                      }
-                      ignore(status)
-                    }
-                  }
-                }
-              }
-            }
+      Some(@quic.Event::Data(stream_id~)) => {
+        // Drain all available bytes before waiting for the next Data event.
+        let pending = state.pending.get(stream_id)
+        while state.conn.read_body(stream_id) is Some(chunk) {
+          if pending is Some(p) {
+            p.append(chunk)
           }
-          None => ()
         }
-      Some(@quic.Event::Reset(stream_id~)) => state.pending.remove(stream_id)
+      }
+      Some(@quic.Event::Finished(stream_id~)) =>
+        if state.pending.get(stream_id) is Some(p) {
+          state.pending.remove(stream_id)
+          state.workers[stream_id] = group.spawn(
+            no_wait=true,
+            allow_failure=true,
+            () => {
+              defer state.workers.remove(stream_id)
+              write_h3_response(app, state, stream_id, p) catch {
+                _ => {
+                  state.conn.cancel_response(stream_id)
+                  state.flush()
+                }
+              }
+            },
+          )
+        }
+      Some(@quic.Event::Reset(stream_id~)) => {
+        state.pending.remove(stream_id)
+        if state.workers.get(stream_id) is Some(task) {
+          task.cancel()
+        }
+      }
       Some(@quic.Event::Goaway(_)) => return
     }
   }
@@ -455,6 +400,12 @@ fn to_web_request(
   if verb.length() == 0 || target.length() == 0 || scheme.length() == 0 {
     return None
   }
+  // HTTP/3 can split Cookie for compression. Generic applications receive
+  // the original single field in wire order (RFC 9114 §4.2.1).
+  let cookies = http_headers.get_all("cookie")
+  if cookies.length() > 1 {
+    http_headers.set("cookie", cookies.join("; "))
+  }
   apply_authority(http_headers, authority)
   // A `:method` that is not a valid token is malformed, not GET. Coercing it
   // would let the request reach a GET route under a method the client never
@@ -478,138 +429,28 @@ fn to_web_request(
 }
 
 ///|
-/// The body cap for a request, from the matched route (or the server default).
-fn h3_body_cap(app : @web.App, headers : Array[(String, String)]) -> Int64 {
-  match to_web_request(headers, b"") {
-    Some(request) =>
-      match app.lookup(request).body_limit() {
-        Some(n) => n
-        None => default_body_limit
-      }
-    None => default_body_limit
+/// Dispatch the same route that supplied the body cap. Incremental request
+/// bodies and protocol upgrades are not supported by this HTTP/3 driver.
+async fn PendingRequest::dispatch(
+  self : PendingRequest,
+  app : @web.App,
+) -> (@http.Method, @web.Response) {
+  guard self.route is Some((req, matched)) else {
+    return (@http.Method::Get, @web.Response::new(400))
   }
-}
-
-///|
-/// Dispatch a completed HTTP/3 request.
-async fn dispatch_h3(app : @web.App, request : @web.Request) -> @web.Response {
-  app.handle(request)
-}
-
-///|
-/// The response head for HTTP/3: `:status` first, connection-specific fields
-/// dropped, cookies as `set-cookie`, and no `content-length` on a bodyless
-/// status (RFC 9114 §4, RFC 9110 §8.6).
-fn h3_response_head(
-  response : @web.Response,
-) -> (Array[(String, String)], Int32) {
-  let status = response.inner().status().code
-  let headers : Array[(String, String)] = [(":status", status.to_string())]
-  response
-  .inner()
-  .headers()
-  .each(fn(name, value) {
-    let lower = @util.to_lower(name)
-    match lower {
-      "connection"
-      | "keep-alive"
-      | "proxy-connection"
-      | "transfer-encoding"
-      | "upgrade" => ()
-      _ =>
-        if !response.inner().status().allows_body() && lower == "content-length" {
-          ()
-        } else {
-          headers.push((lower, value))
-        }
-    }
-  })
-  for cookie in response.cookies() {
-    headers.push(("set-cookie", cookie))
+  let verb = req.verb()
+  if matched.is_streaming() {
+    return (verb, @web.Response::new(501))
   }
-  // A sized stream declares its length in the response, not in a header. The
-  // driver synthesizes the field here, so the head and the body cannot
-  // disagree. An existing field wins, so there is never more than one.
-  match response.stream_length() {
-    Some(n) =>
-      if response.inner().status().allows_body() &&
-        !h3_has_content_length(headers) {
-        headers.push(("content-length", n.to_string()))
-      }
-    None => ()
+  if self.overflow {
+    return (verb, @web.Response::new(413))
   }
-  // Date is a MUST for non-1xx responses (RFC 9110 §6.6.1); the HTTP/1.x
-  // serializer adds it, HTTP/3 builds its own field list.
-  let mut has_date = false
-  for h in headers {
-    if h.0 == "date" {
-      has_date = true
-    }
+  let response = app.handle_resolved(
+    req.with_body(self.body.to_bytes()),
+    matched,
+  )
+  if response.take_upgrade() is Some(_) {
+    return (verb, @web.Response::new(501))
   }
-  if !has_date {
-    match @http.date_header(status) {
-      Some(value) => headers.push(("date", value))
-      None => ()
-    }
-  }
-  (headers, status)
-}
-
-///|
-/// Whether the header list already carries a `content-length`.
-fn h3_is_streaming(app : @web.App, headers : Array[(String, String)]) -> Bool {
-  match to_web_request(headers, b"") {
-    Some(request) => app.lookup(request).is_streaming()
-    None => false
-  }
-}
-
-///|
-/// Whether the header list already carries a `content-length`.
-fn h3_has_content_length(headers : Array[(String, String)]) -> Bool {
-  for h in headers {
-    if h.0 == "content-length" {
-      return true
-    }
-  }
-  false
-}
-
-///|
-/// A `BodySink` over an HTTP/3 stream.
-struct H3Sink {
-  conn : @quic.Conn
-  stream_id : Int64
-  mut ended : Bool
-}
-
-///|
-fn H3Sink::new(conn : @quic.Conn, stream_id : Int64) -> H3Sink {
-  { conn, stream_id, ended: false, }
-}
-
-///|
-fn H3Sink::finish(self : H3Sink) -> Unit {
-  if self.ended {
-    return
-  }
-  self.ended = true
-  self.conn.send_body(self.stream_id, b"", fin=true) catch {
-    _ => ()
-  }
-}
-
-///|
-pub impl @web.BodySink for H3Sink with fn write(self, data) {
-  if self.ended || data.length() == 0 {
-    return
-  }
-  self.conn.send_body(self.stream_id, data, fin=false) catch {
-    _ => ()
-  }
-}
-
-///|
-pub impl @web.BodySink for H3Sink with fn end(self) {
-  self.finish()
+  (verb, response)
 }

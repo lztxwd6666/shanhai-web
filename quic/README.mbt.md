@@ -32,6 +32,7 @@ Shanhai owns:
 | the binding surface: config, accept, feed, send, connection ids, HTTP/3 events | `lib.mbt`, `quiche_adapter.c` |
 | a self-contained UDP socket (bind, receive with peer address, send) | `udp.mbt`, `quiche_adapter.c` |
 | the HTTP/3 server loop and request mapping | `../server/h3.mbt` |
+| response mapping, streaming and flow control | `../server/h3_response.mbt` |
 
 ## Runtime dependency
 
@@ -59,7 +60,27 @@ Each connection gets one transport timer. Closing or timing out drops both
 IDs and frees the native state ([RFC 9000 §10](https://www.rfc-editor.org/rfc/rfc9000#section-10)).
 Cancellation releases the remaining connections, listener and configuration.
 
+## HTTP/3 stream behavior
+
+Handlers and producers run per stream. Each response write flushes pending
+datagrams; waiting for [QUIC credit](https://www.rfc-editor.org/rfc/rfc9000#section-4)
+does not hold the UDP receive loop. The driver retries blocked [response
+headers](https://docs.quic.tech/quiche/h3/struct.Connection.html#method.send_response)
+and retains the unaccepted suffix of [partial body writes](https://docs.quic.tech/quiche/h3/struct.Connection.html#method.send_body).
+A failed producer resets only its response stream instead of sending a
+successful FIN ([RFC 9114 §8.1](https://www.rfc-editor.org/rfc/rfc9114#section-8.1)).
+
+Request bodies are buffered up to the matched route's limit. The request
+trailers are ignored, not reinterpreted as a new request
+([RFC 9114 §4.1](https://www.rfc-editor.org/rfc/rfc9114#section-4.1)).
+Split Cookie fields are rejoined before application dispatch
+([§4.2.1](https://www.rfc-editor.org/rfc/rfc9114#section-4.2.1)).
+Incremental request-body routes and upgrades return 501. These limits do
+not prevent streaming responses such as SSE.
+
 ## Verification
 
-`scripts/load/h3_smoke.py` drives `examples/h3` with **aioquic**, an independent
-QUIC + HTTP/3 client, and asserts a plain and a JSON response.
+[Run the HTTP/3 example check](../examples/h3/README.md#verify) to exercise
+the native driver with **aioquic**, an independent QUIC + HTTP/3 client.
+The check covers simultaneous SSE/JSON streams, body flow control, upload
+limits and reconnect. It is not a connection migration or loss-recovery test.
