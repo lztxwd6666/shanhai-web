@@ -43,6 +43,12 @@ constant result (`SELECT 1 ... LIMIT 1`) without ordering or decoding.
 An empty predicate list tests whether the table is nonempty. Separate read
 calls are not one snapshot by default.
 
+**Typed key lookups.** `find(conn, key)` on SQLite or PostgreSQL returns
+`None` when no row matches the declared key. It decodes exactly one
+matching row. If two or more rows match (for example, in a view without a
+unique key), it raises the driver's `Invalid` error before decoding.
+Use `list_where` when duplicates are expected.
+
 **Grouped conditions.** `Select`, `Update` and `Delete` accept a `Filter`
 via `where_filter`. Wrap a `Predicate` with `Filter::pred`, combine filters with
 `Filter::all` (AND) or `Filter::any` (OR), and call `negate` for NOT.

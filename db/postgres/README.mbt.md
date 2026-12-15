@@ -165,6 +165,9 @@ let changed = users.update_where(
 // 1 on the first write, 0 once someone else has moved the version on
 ```
 
+If `find` matches more than one row, it raises `PgError::Invalid` before
+decoding. Use `list_where` when more than one match is expected.
+
 For typed search, reuse the same filters to count and page matching rows:
 
 ```moonbit nocheck

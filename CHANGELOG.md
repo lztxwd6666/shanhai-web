@@ -16,6 +16,11 @@ PostgreSQL integer key, respectively.
 An SSE event with an explicit kind and empty data is dispatched even when
 it includes a comment. Comment-only keep-alives remain silent.
 
+### Fixed — ambiguous typed key lookup
+
+SQLite and PostgreSQL `find` calls reject a nonunique key match instead
+of decoding an arbitrary row.
+
 ### Added — typed existence checks
 
 `Table::exists_where` and `PgTable::exists_where` check for any matching

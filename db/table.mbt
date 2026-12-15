@@ -80,7 +80,8 @@ fn[T] Table::check_assignments(
 }
 
 ///|
-/// Find one row by primary key.
+/// Find one row by primary key. If more than one row matches, raise
+/// Invalid before calling the decoder. Use list_where for nonunique keys.
 pub fn[T] Table::find(
   self : Table[T],
   conn : Conn,
@@ -89,17 +90,18 @@ pub fn[T] Table::find(
   let sql = Select::new(self.name)
     .columns(self.columns)
     .where_eq(self.id_column, id)
-    .limit(1)
+    .limit(2)
     .to_sql()
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
-  match stmt.first(sql.params) {
-    Some(row) =>
+  match stmt.all(sql.params) {
+    [] => None
+    [row] =>
       match (self.decode)(row) {
         Some(value) => Some(value)
         None => raise DbError::Decode("row did not decode for " + self.name)
       }
-    None => None
+    _ => raise DbError::Invalid("find matched multiple rows for " + self.name)
   }
 }
 

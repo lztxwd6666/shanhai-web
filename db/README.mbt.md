@@ -102,6 +102,10 @@ table is schema-qualified. Repeating a name with different case is a duplicate.
 
 ### Filtered reads and writes
 
+`find(conn, key)` returns `None` for no match and decodes only a single
+match. A nonunique match raises `DbError::Invalid` before decoding; use
+`list_where` to read a nonunique column.
+
 Reuse a predicate list for typed reads and writes. A search endpoint can
 return one page and its total without loading the other matching rows:
 

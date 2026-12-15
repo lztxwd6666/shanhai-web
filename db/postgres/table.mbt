@@ -81,7 +81,8 @@ fn[T] PgTable::check_write_key(self : PgTable[T]) -> Unit raise PgError {
 }
 
 ///|
-/// Find one row by primary key.
+/// Find one row by primary key. If more than one row matches, raise
+/// Invalid before calling the decoder. Use list_where for nonunique keys.
 pub async fn[T] PgTable::find(
   self : PgTable[T],
   conn : Conn,
@@ -90,17 +91,19 @@ pub async fn[T] PgTable::find(
   let sql = @db.Select::new(self.name)
     .columns(self.columns)
     .where_eq(self.id_column, id)
-    .limit(1)
+    .limit(2)
     .to_sql(style=@db.Dollar) catch {
       e => raise Invalid(e.to_string())
     }
   let rows = conn.query_rows(sql.text, params_of(sql.params))
-  if rows.length() == 0 {
-    return None
-  }
-  match (self.decode)(rows[0]) {
-    Some(value) => Some(value)
-    None => raise Decode("row did not decode for " + self.name)
+  match rows {
+    [] => None
+    [row] =>
+      match (self.decode)(row) {
+        Some(value) => Some(value)
+        None => raise Decode("row did not decode for " + self.name)
+      }
+    _ => raise PgError::Invalid("find matched multiple rows for " + self.name)
   }
 }
 
