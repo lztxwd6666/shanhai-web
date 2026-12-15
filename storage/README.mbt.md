@@ -25,8 +25,23 @@ S3::put(s3, "avatars/7.png", png, now=@util.now_amz())
 | `Local` | one directory; keys cannot escape the root |
 | `S3` | path-style for MinIO; virtual-hosted for AWS by setting `path_style=false` |
 
-The local backend lists matching top-level names in lexicographic order.
-It does not recurse into subdirectories.
+With `Local`, `put` and `get` work with nested keys under an existing root,
+but `list(prefix)` only filters the names of immediate entries at that root.
+It returns matching file and directory names in lexicographic order. A prefix
+such as `avatars/` does not select a directory to walk.
+
+```mbt check
+///|
+async test "local listings show directory entries, not nested object keys" {
+  let root = @fs.tmpdir(prefix="shanhai-storage-guide-")
+  defer @fs.remove(root, recursive=true)
+  let store = @storage.Local::new(root~)
+  @storage.Storage::put(store, "avatars/7.txt", b"avatar")
+  assert_eq(@storage.Storage::get(store, "avatars/7.txt"), Some(b"avatar"))
+  assert_eq(@storage.Storage::list(store, "avatars"), ["avatars"])
+  assert_eq(@storage.Storage::list(store, "avatars/"), [])
+}
+```
 
 ## SigV4
 
