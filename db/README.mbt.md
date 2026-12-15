@@ -226,7 +226,9 @@ let grouped = Select::new("sales")
     ("gross", Sum("amount")),
   ])
   .having("rows_n", AtLeast, Integer(2L))
-  .order_by("rows_n", Desc)
+  .order_by_output("rows_n", Desc)
+  .order_by_output("team", Asc)
+  .order_by_output("region", Asc)
   .limit(10)
 
 ///|
@@ -240,11 +242,18 @@ let total = grouped.to_count_sql() // Number of groups, not sales.
 `Max` take a column name and ignore NULL inputs. Supply at least one key
 and one named aggregate. By default all keys precede the aggregate results.
 Use `columns` to select a subset of keys by exact spelling; never project an
-ungrouped field. Order by a key or aggregate alias. Aliases are bare names
-and may not collide with key labels or other aliases, ignoring ASCII case.
-With Dollar placeholders, each key's final segment and every aggregate
-alias must fit 63 ASCII bytes so PostgreSQL does not truncate them.
-SQLite's length behavior is unchanged. Grouped queries reject `distinct()`. Aggregate types follow the database.
+ungrouped field. To sort by output, pass an exact aggregate alias or the
+last segment of a projected key: use `"team"` for `"sales.team"`.
+`order_by_output` resolves the sort from the declared projection, not the
+spelling of the name the database returns. It doesn't rename grouped
+results; PostgreSQL still folds unquoted labels to lowercase. Use
+`order_by` instead if you need to sort by a grouping key you didn't project.
+
+Aggregate aliases are bare names and may not collide with key labels or
+other aliases, ignoring ASCII case. With Dollar placeholders, each key's
+final segment and every aggregate alias must fit 63 ASCII bytes so
+PostgreSQL does not truncate them. SQLite's length behavior is unchanged.
+Grouped queries reject `distinct()`. Aggregate types follow the database.
 
 `having` takes an exact aggregate alias and one of `Equal`, `NotEqual`,
 `GreaterThan`, `AtLeast`, `LessThan` or `AtMost`. The example compares

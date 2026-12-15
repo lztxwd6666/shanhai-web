@@ -95,6 +95,14 @@ rendering (Dollar) limits grouping key names and aggregate aliases to
 for this limit. This prevents truncated result labels; SQLite's behavior
 is unchanged. Grouping and `distinct()` are mutually exclusive.
 
+Use `order_by_output` with the exact spelling of a projected aggregate
+alias or the final segment of a projected grouping key. For example,
+sort by `"Team"` if the projected key was declared as `"sales.Team"`,
+even though PostgreSQL returns the name `team`. Grouped sorts use the
+column's position in the SELECT list, so result column names and count
+SQL are unchanged. Use `order_by` for an unprojected grouping key; don't
+mix the two ordering methods.
+
 For a grouped query declaring `("rows_n", CountAll)`, use
 `.having("rows_n", AtLeast, Integer(2L))` to keep groups with two or more
 rows. Name a declared aggregate exactly. The builder compares the aggregate

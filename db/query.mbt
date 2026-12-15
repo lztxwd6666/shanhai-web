@@ -408,9 +408,13 @@ fn Select::render_rows(self : Select, r : Render) -> Unit raise DbError {
 }
 
 ///|
-fn Select::render_order(self : Select, r : Render) -> Unit raise DbError {
-  if !self.output_order.is_empty() {
-    r.render_output_order(self.output_order)
+fn Select::render_order(
+  self : Select,
+  r : Render,
+  output_order : Array[(OutputSortKey, Direction)],
+) -> Unit raise DbError {
+  if !output_order.is_empty() {
+    r.render_output_order(output_order)
     return
   }
   if self.order.is_empty() {
@@ -452,9 +456,9 @@ pub fn Select::to_sql(
     _ => ()
   }
   let r = Render::new(style)
-  self.check_output_order()
+  let output_order = self.resolve_output_order()
   self.render_rows(r)
-  self.render_order(r)
+  self.render_order(r, output_order)
   match self.limit_n {
     Some(n) => {
       r.write(" LIMIT ")
@@ -480,7 +484,7 @@ pub fn Select::to_count_sql(
   self : Select,
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
-  self.check_output_order()
+  ignore(self.resolve_output_order())
   let r = Render::new(style)
   r.write("SELECT COUNT(*) AS n FROM ")
   // Keep HAVING on the validated path even if group_by was omitted.

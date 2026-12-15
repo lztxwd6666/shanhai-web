@@ -43,7 +43,9 @@ and still reject genuine multi-statement input.
 
 `Select::order_by_output` sorts a `columns_as` query by its exact labels
 on SQLite and PostgreSQL, including DISTINCT queries. Use output or
-source ordering, not both on the same query.
+source ordering, not both on the same query. Grouped queries can use the
+exact projected key or aggregate label without renaming result columns
+or changing the unpaged count.
 
 ### Fixed — PostgreSQL keyed RETURNING guards
 

@@ -32,7 +32,27 @@ pub fn Select::group_by(
 }
 
 ///|
-/// SQL exposes the last segment of a qualified column as its result label.
+fn group_key_label(key : String) -> String {
+  match key.rev_find(".") {
+    Some(dot) => key[dot + 1:].to_owned()
+    None => key
+  }
+}
+
+///|
+fn Grouping::projected_keys(
+  self : Grouping,
+  columns : Array[String],
+) -> Array[String] {
+  if columns.is_empty() {
+    self.keys
+  } else {
+    columns
+  }
+}
+
+///|
+/// Use the last segment of a qualified key when comparing output labels.
 /// Require unique labels across both group keys and aggregate aliases.
 fn Render::reserve_group_label(
   self : Render,
@@ -66,11 +86,10 @@ fn Grouping::projection(
   let available = Map([])
   for key in self.keys {
     check_identifier(key)
-    let parts = key.split(".").collect()
-    r.reserve_group_label(labels, parts[parts.length() - 1].to_owned())
+    r.reserve_group_label(labels, group_key_label(key))
     available.set(key, ())
   }
-  let selected = if columns.is_empty() { self.keys } else { columns }
+  let selected = self.projected_keys(columns)
   for column in selected {
     guard available.contains(column) else {
       raise DbError::Invalid("expected a unique grouping key: " + column)
