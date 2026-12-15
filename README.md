@@ -618,12 +618,16 @@ per-host cookie jar are built in.
 
 [Production readiness checklist and release gates](docs/PRODUCTION-READINESS.md)
 
-Configuration comes from the environment, and the defaults are the safe ones:
+In a POSIX shell, change to the `my-service/` project generated in
+[Quick start](#quick-start). Build and run the native release of `my/service`
+on loopback. If your module name or build output location differs, use the
+executable path printed by `moon build`.
 
 ```bash
-SHANHAI_HOST=0.0.0.0 SHANHAI_PORT=8080 \
-SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
-  ./my-service
+moon build . --target native --release
+SHANHAI_HOST=127.0.0.1 SHANHAI_PORT="${SHANHAI_PORT:-8080}" \
+SHANHAI_MAX_CONNECTIONS=2048 \
+  ./_build/native/release/build/my/service/service.exe
 ```
 
 | Variable | Meaning | Accepted |

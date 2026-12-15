@@ -571,12 +571,15 @@ println(response.text())
 
 [上线检查清单与发布条件](docs/PRODUCTION-READINESS.md)
 
-配置来自环境变量，默认值就是安全值：
+在 POSIX shell 中切换到快速开始生成的 `my-service/` 目录。以下命令构建
+`my/service` 的原生发布版本，并只在本机回环地址上监听。如果模块名或构建输出位置
+不同，请使用 `moon build` 输出的可执行文件路径。
 
 ```bash
-SHANHAI_HOST=0.0.0.0 SHANHAI_PORT=8080 \
-SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
-  ./my-service
+moon build . --target native --release
+SHANHAI_HOST=127.0.0.1 SHANHAI_PORT="${SHANHAI_PORT:-8080}" \
+SHANHAI_MAX_CONNECTIONS=2048 \
+  ./_build/native/release/build/my/service/service.exe
 ```
 
 | 变量 | 含义 | 接受范围 |

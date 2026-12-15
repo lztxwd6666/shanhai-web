@@ -507,12 +507,16 @@ println(response.text())
 
 [本番環境のチェックリストとリリース条件](docs/PRODUCTION-READINESS.md)
 
-設定は環境変数から読み込み、既定値は安全な値です。
+POSIX シェルで、クイックスタートで生成した `my-service/` に移動します。
+`my/service` のネイティブリリースをビルドし、ループバックで実行します。
+モジュール名やビルドの出力先が異なる場合は、`moon build` が表示する実行ファイルの
+パスを使ってください。
 
 ```bash
-SHANHAI_HOST=0.0.0.0 SHANHAI_PORT=8080 \
-SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
-  ./my-service
+moon build . --target native --release
+SHANHAI_HOST=127.0.0.1 SHANHAI_PORT="${SHANHAI_PORT:-8080}" \
+SHANHAI_MAX_CONNECTIONS=2048 \
+  ./_build/native/release/build/my/service/service.exe
 ```
 
 | 変数 | 意味 | 許容範囲 |
