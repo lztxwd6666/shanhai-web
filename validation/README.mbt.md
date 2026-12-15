@@ -29,6 +29,9 @@ Each rule returns `Some(violation)` on failure and `None` on success:
   with `required` when a field is mandatory. JSON null has its own kind.
 - `string_length(["name"], name, min=1, max=20)` counts Unicode code points,
   not bytes or UTF-16 units. It does not trim or normalize the input.
+- `array_length(["languages"], selections, min=1, max=2)` counts array
+  elements without modifying them. Like `string_length`, it reports
+  `length` with the supplied bounds, not the input values.
 - `int_range(["age"], age, min=0L, max=120L)` compares exact Int64 values.
 - `number_range(["rating"], rating, min=1.5, max=5.0)` checks a finite
   Double without truncating fractions. Non-finite values or bounds fail;

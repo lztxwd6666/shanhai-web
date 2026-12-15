@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub fn[T] array_length(Array[String], Array[T], min? : Int32, max? : Int32) -> Violation?
+
 pub fn errors_to_json(Array[Violation], message? : (Violation) -> String?) -> @json.Json
 
 pub fn int64_arg(Int64) -> @json.Json

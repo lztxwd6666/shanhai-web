@@ -30,6 +30,25 @@ pub fn string_length(
 }
 
 ///|
+/// Check an array's element count against optional, inclusive bounds.
+/// The rule reports length, not the elements, and does not modify the array.
+pub fn[T] array_length(
+  path : Array[String],
+  values : Array[T],
+  min? : Int32,
+  max? : Int32,
+) -> Violation? {
+  bounded(
+    path,
+    "length",
+    values.length().to_int64(),
+    min.map(n => n.to_int64()),
+    max.map(n => n.to_int64()),
+    int64_arg,
+  )
+}
+
+///|
 /// Check an integer against either or both inclusive bounds. Comparison
 /// stays in Int64, including beyond the exact range of a JSON double.
 pub fn int_range(
