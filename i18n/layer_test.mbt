@@ -205,11 +205,11 @@ async test "a locale chosen inside the handler labels the response" {
 }
 
 ///|
-async test "an unparseable explicit locale falls back to the header" {
+async test "an unparseable saved locale records the negotiated fallback" {
   let catalog = lc_cat("ja", [("ja", []), ("zh", [])])
   let seen = []
   let app = lc_app(catalog, req => {
-    seen.push(catalog.locale_of(req).text())
+    seen.push((req.extensions().get(LOCALE_KEY), catalog.locale_of(req).text()))
     @web.Response::text("ok")
   })
   let req = lc_request(
@@ -217,9 +217,10 @@ async test "an unparseable explicit locale falls back to the header" {
     "/known",
     lc_headers([("Accept-Language", "zh")]),
   )
-  req.extensions().set(LOCALE_KEY, "not a tag")
+  // Simulate a stale preference saved in an underscore-delimited locale format.
+  req.extensions().set(LOCALE_KEY, "en_US")
   let response = app.handle(req)
-  assert_eq(seen, ["zh"])
+  assert_eq(seen, [(Some("zh"), "zh")])
   assert_eq(lc_header(response, "content-language"), Some("zh"))
 }
 

@@ -39,13 +39,14 @@ app.get("/hello", req => {
   field.
 - `set_locale(req, locale)` — record an explicit locale; an outer session or
   preference layer calls this before the negotiation layer, which never
-  overwrites it.
+  overwrites a valid explicit locale.
 - `LOCALE_KEY` — the extension key (`"i18n.locale"`) for middleware that only
   has a `Request`.
-- `layer(catalog)` — the middleware. It fills an absent extension, merges
-  `Accept-Language` into `Vary` (preserving `*`), and adds `Content-Language`
-  unless the handler set it or the status is bodyless. Error responses and
-  router-synthesized 404/405/400 go through the same path.
+- `layer(catalog)` — the middleware. It records the negotiated locale if the
+  extension is absent or malformed, merges `Accept-Language` into `Vary`
+  (preserving `*`), and adds `Content-Language` unless the handler set it or
+  the status is bodyless. Error responses and router-synthesized 404/405/400
+  go through the same path.
 
 ## Language tags
 
