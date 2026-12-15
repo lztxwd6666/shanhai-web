@@ -258,20 +258,32 @@ let app = app.get("/users/{id}", req => {
 
 ### 流式处理
 
-不希望缓冲请求体的路由在注册时声明：
+在 HTTP/1.x 和 HTTP/2 下，可以边接收上传数据边统计字节数。对于设置了
+`streaming=true` 的路由，HTTP/3 驱动会返回 `501`。
 
 ```moonbit
-let app = app.route(@http.Method::Post, "/upload", req => {
-  let payload = match req.body_stream() {
-    Some(p) => p
-    None => raise @web.HttpError::Internal("route is not streaming")
-  }
-  let body = payload.read_all(limit=8L * 1024L * 1024L)
-  @web.Response::text("got " + body.length().to_string() + " bytes")
-}, streaming=true) catch { _ => return }
+let app = app.try_post(
+  "/upload",
+  req => {
+    guard req.body_stream() is Some(payload) else {
+      raise @web.HttpError::Internal("missing upload stream")
+    }
+    let mut count = 0L
+    while payload.read() is Some(chunk) {
+      count = count + chunk.length().to_int64()
+    }
+    @web.Response::text("got " + count.to_string() + " bytes")
+  },
+  streaming=true,
+  body_limit=8L * 1024L * 1024L,
+)
 ```
 
-驱动层会在读取请求体之前做出判断，因此流式路由无需为缓冲副本付出代价。
+在路由上用 `body_limit` 把默认的 2 MiB 上限提高到 8 MiB。
+`read_all(limit=…)` 会把整个请求体读入内存，不能提高路由上限。
+让框架处理读取错误。在 HTTP/1.1 下，请求体未达到声明的长度就结束时返回 `400`，
+超过上限时返回 `413`。
+
 `Response::stream(producer, length=…)` 用于流式响应体；可选的 `length` 让它以
 `Content-Length`（而非分块编码）定界（可用 `Response::stream_length` 读回），
 SSE 包便构建在生产者收到的 sink 之上。
@@ -596,7 +608,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | 请求头 | 16 KiB | `http.default_limits.head` |
 | 头部字段数 | 100 | `http.default_limits.fields` |
 | 单行头部 | 8 KiB | `http.default_limits.line` |
-| 缓冲请求体 | 2 MiB | `server.default_body_limit` |
+| 请求体（缓冲或流式） | 2 MiB | `server.default_body_limit` |
 | 头部 / 请求体 / 空闲超时 | 10 秒 / 30 秒 / 15 秒 | `server.Config` |
 | WebSocket 载荷 | 64 KiB | `ws.frame.default_limits` |
 | 最大连接数 | 1024 | `server.Config` |

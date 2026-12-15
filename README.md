@@ -281,21 +281,33 @@ given, so do not put internals in a 5xx `Status`.
 
 ### Streaming
 
-A route that must not buffer declares it at registration:
+Count upload bytes as they arrive on HTTP/1.x or HTTP/2. The HTTP/3 driver
+returns `501` for routes with `streaming=true`.
 
 ```moonbit
-let app = app.route(@http.Method::Post, "/upload", req => {
-  let payload = match req.body_stream() {
-    Some(p) => p
-    None => raise @web.HttpError::Internal("route is not streaming")
-  }
-  let body = payload.read_all(limit=8L * 1024L * 1024L)
-  @web.Response::text("got " + body.length().to_string() + " bytes")
-}, streaming=true) catch { _ => return }
+let app = app.try_post(
+  "/upload",
+  req => {
+    guard req.body_stream() is Some(payload) else {
+      raise @web.HttpError::Internal("missing upload stream")
+    }
+    let mut count = 0L
+    while payload.read() is Some(chunk) {
+      count = count + chunk.length().to_int64()
+    }
+    @web.Response::text("got " + count.to_string() + " bytes")
+  },
+  streaming=true,
+  body_limit=8L * 1024L * 1024L,
+)
 ```
 
-The driver decides before reading the body, so a streaming route never pays for
-a buffered copy. `Response::stream(producer, length=…)` streams a response body;
+Set `body_limit` on the route to raise the default 2 MiB cap to 8 MiB.
+`read_all(limit=…)` buffers the entire body and cannot raise the route cap.
+Let read errors propagate. On HTTP/1.1, a body that ends before its declared
+length gets `400`; a body over the cap gets `413`.
+
+`Response::stream(producer, length=…)` streams a response body;
 the optional `length` frames it with `Content-Length` instead of chunked (read
 back with `Response::stream_length`), and the SSE package is built on the sink
 the producer receives.
@@ -644,7 +656,7 @@ Every parser takes an explicit limit; defaults live in one place per package.
 | Request head | 16 KiB | `http.default_limits.head` |
 | Header fields | 100 | `http.default_limits.fields` |
 | Header line | 8 KiB | `http.default_limits.line` |
-| Buffered body | 2 MiB | `server.default_body_limit` |
+| Request body (buffered or streamed) | 2 MiB | `server.default_body_limit` |
 | Head / body / idle timeouts | 10 s / 30 s / 15 s | `server.Config` |
 | WebSocket payload | 64 KiB | `ws.frame.default_limits` |
 | Max connections | 1024 | `server.Config` |

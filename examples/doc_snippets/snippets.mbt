@@ -103,20 +103,20 @@ pub fn instrumentation(
 ///|
 /// README: streaming request body.
 pub fn streaming_body(app : @web.App) -> @web.App {
-  let app = app.try_route(
-    @http.Method::Post,
+  let app = app.try_post(
     "/upload",
     req => {
-      let payload = match req.body_stream() {
-        Some(p) => p
-        None => raise @web.HttpError::Internal("route is not streaming")
+      guard req.body_stream() is Some(payload) else {
+        raise @web.HttpError::Internal("missing upload stream")
       }
-      let body = payload.read_all(limit=8L * 1024L * 1024L) catch {
-        _ => return @web.Response::text("too large").status(413)
+      let mut count = 0L
+      while payload.read() is Some(chunk) {
+        count = count + chunk.length().to_int64()
       }
-      @web.Response::text("got " + body.length().to_string() + " bytes")
+      @web.Response::text("got " + count.to_string() + " bytes")
     },
     streaming=true,
+    body_limit=8L * 1024L * 1024L,
   )
   app
 }

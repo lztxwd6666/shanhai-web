@@ -231,20 +231,33 @@ let app = app.get("/users/{id}", req => {
 
 ### ストリーミング
 
-バッファしないルートは登録時にそれを宣言します。
+HTTP/1.x と HTTP/2 では、アップロードを受信しながらバイト数を集計できます。
+HTTP/3 ドライバは `streaming=true` のルートに対して `501` を返します。
 
 ```moonbit
-let app = app.route(@http.Method::Post, "/upload", req => {
-  let payload = match req.body_stream() {
-    Some(p) => p
-    None => raise @web.HttpError::Internal("route is not streaming")
-  }
-  let body = payload.read_all(limit=8L * 1024L * 1024L)
-  @web.Response::text("got " + body.length().to_string() + " bytes")
-}, streaming=true) catch { _ => return }
+let app = app.try_post(
+  "/upload",
+  req => {
+    guard req.body_stream() is Some(payload) else {
+      raise @web.HttpError::Internal("missing upload stream")
+    }
+    let mut count = 0L
+    while payload.read() is Some(chunk) {
+      count = count + chunk.length().to_int64()
+    }
+    @web.Response::text("got " + count.to_string() + " bytes")
+  },
+  streaming=true,
+  body_limit=8L * 1024L * 1024L,
+)
 ```
 
-ドライバはボディを読む前に判断するので、ストリーミングルートはバッファコピーの代償を払いません。レスポンスボディは `Response::stream(producer, length=…)` でストリーミングします。省略可能な `length` を渡すとチャンクではなく `Content-Length` でフレーミングされ（`Response::stream_length` で読み戻せます）、SSE パッケージは producer が受け取る sink の上に構築されています。
+ルートの `body_limit` で既定の上限を 2 MiB から 8 MiB に引き上げます。
+`read_all(limit=…)` はボディ全体をメモリに読み込みます。ルートの上限は引き上げられません。
+読み取りエラーの処理をフレームワークに任せると、HTTP/1.1 でボディが宣言された長さに達する前に
+終了した場合は `400`、上限を超えた場合は `413` が返ります。
+
+レスポンスボディは `Response::stream(producer, length=…)` でストリーミングします。省略可能な `length` を渡すとチャンクではなく `Content-Length` でフレーミングされ（`Response::stream_length` で読み戻せます）、SSE パッケージは producer が受け取る sink の上に構築されています。
 
 ### ミドルウェア
 
@@ -528,7 +541,7 @@ SHANHAI_MAX_CONNECTIONS=2048 SHANHAI_REUSE_PORT=1 \
 | リクエストヘッド | 16 KiB | `http.default_limits.head` |
 | ヘッダフィールド数 | 100 | `http.default_limits.fields` |
 | ヘッダ 1 行 | 8 KiB | `http.default_limits.line` |
-| バッファするボディ | 2 MiB | `server.default_body_limit` |
+| リクエストボディ（バッファ・ストリーミング共通） | 2 MiB | `server.default_body_limit` |
 | ヘッド / ボディ / アイドル タイムアウト | 10 秒 / 30 秒 / 15 秒 | `server.Config` |
 | WebSocket ペイロード | 64 KiB | `ws.frame.default_limits` |
 | 最大接続数 | 1024 | `server.Config` |
