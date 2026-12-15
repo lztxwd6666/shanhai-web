@@ -366,120 +366,99 @@ fn segment_count_at_most(path : StringView, limit : Int32) -> Int32? {
 }
 
 ///|
-/// The view of path segment `index` in `path[1:].split("/")` semantics: the
-/// bytes between the `index`-th and `(index+1)`-th slash.
-fn segment_at(path : StringView, index : Int32) -> StringView {
-  let len = path.length()
-  let mut start = 1
-  let mut seen = 0
-  let mut i = 1
-  while i < len {
-    if path.unsafe_get(i) == 47 {
-      if seen == index {
-        return path.unsafe_view(start~, end=i)
-      }
-      seen = seen + 1
-      start = i + 1
-    }
-    i = i + 1
+/// The next slash, or the end of the current segment if it is last. Both
+/// matching and capture extraction advance a cursor instead of rescanning the
+/// prefix for each segment.
+fn segment_end(path : StringView, start : Int32) -> Int32 {
+  let mut end = start
+  while end < path.length() && path.unsafe_get(end) != 47 {
+    end = end + 1
   }
-  path.unsafe_view(start~, end=len)
+  end
 }
 
 ///|
-/// The byte offset where path segment `index` begins (in `path` coordinates).
-///
-/// Used only by the catch-all branch, which needs the remainder of the path as
-/// one view rather than a concatenation of segments.
-fn segment_start(path : StringView, index : Int32) -> Int32 {
-  let len = path.length()
-  let mut start = 1
-  let mut seen = 0
-  let mut i = 1
-  while i < len {
-    if path.unsafe_get(i) == 47 {
-      if seen == index {
-        return start
-      }
-      seen = seen + 1
-      start = i + 1
-    }
-    i = i + 1
+/// Check a canonical path without decoding or materializing any captures.
+pub fn Pattern::matches(self : Pattern, path : StringView) -> Bool {
+  if !self.dynamic {
+    return path == self.canonical
   }
-  start
+  if !path.has_prefix("/") {
+    return false
+  }
+  let n = self.segments.length()
+  if !self.has_catch_all {
+    // Reject a shape mismatch without reading past the pattern's own length.
+    match segment_count_at_most(path, n) {
+      Some(count) => if count != n { return false }
+      None => return false
+    }
+  }
+  let mut start = 1
+  for segment in self.segments {
+    // A catch-all needs its own separator: "/files/" has an empty remainder,
+    // while "/files" has no remainder at all. Do not scan the tail itself.
+    if start > path.length() {
+      return false
+    }
+    match segment {
+      CatchAll(_) => return true
+      Static(literal) => {
+        let end = segment_end(path, start)
+        if path[start:end] != literal {
+          return false
+        }
+        start = end + 1
+      }
+      Dynamic(_) => {
+        let end = segment_end(path, start)
+        if end == start {
+          return false
+        }
+        start = end + 1
+      }
+    }
+  }
+  true
 }
 
 ///|
-/// Match this pattern against a request path.
+/// Match a canonical request path and return its captured parameters.
 ///
-/// `path` must already be canonical (`web.canonicalize_path`): static literals
-/// are stored canonicalized, so a raw spelling would compare unequal. The
-/// `decode~` hook decodes each capture exactly once.
-///
-/// Returns the captured parameters (name -> value) when the path matches.
-/// A non-match allocates nothing: the old version built a fresh array of
-/// substrings for every pattern it tried, which dominated routing cost.
+/// The path must already be canonical: static literals are stored canonicalized.
+/// Only after every literal and required segment matches does the `decode~`
+/// hook run, once per capture in pattern order. Returning `None` stops decoding
+/// and rejects the match.
 pub fn Pattern::match_path(
   self : Pattern,
   path : StringView,
   decode~ : (String) -> String? = s => Some(s),
 ) -> Array[(String, String)]? {
-  if !path.has_prefix("/") {
+  if !self.matches(path) {
     return None
   }
-  let segments = self.segments
-  let n = segments.length()
-  if self.has_catch_all {
-    // `compile` never yields an empty segment list, so `n >= 1`; guard anyway
-    // so a hand-built Pattern cannot underflow. A catch-all needs the path to
-    // reach its own segment (`/files/` matches `/files/{p:*}` with `p = ""`),
-    // which is exactly `count >= n`; `/files` must not match.
-    let count = segment_count(path)
-    if n == 0 || count < n {
-      return None
-    }
-  } else {
-    // Reject a shape mismatch without reading past the pattern's own length.
-    match segment_count_at_most(path, n) {
-      Some(count) => if count != n { return None }
-      None => return None
-    }
+  if !self.dynamic {
+    return Some([])
   }
   let params : Array[(String, String)] = []
-  for i in 0..<n {
-    let actual = segment_at(path, i)
-    match segments[i] {
-      Static(literal) => if actual != literal { return None }
-      Dynamic(name) => {
-        if actual.length() == 0 {
-          return None
-        }
-        let decoded = match decode(actual.to_owned()) {
-          Some(v) => v
-          None => return None
-        }
-        params.push((name, decoded))
+  let mut start = 1
+  for segment in self.segments {
+    let (name, end) = match segment {
+      Static(literal) => {
+        // Already matched, so the literal gives the exact width to skip.
+        start = start + literal.length() + 1
+        continue
       }
-      CatchAll(name) => {
-        // Everything from this segment to the end, as one view. The count is
-        // known to be `>= n` here, so `i` addresses a real segment and the
-        // remainder is never a synthetic empty string.
-        let remainder = path[segment_start(path, i):].to_owned()
-        let decoded = match decode(remainder) {
-          Some(v) => v
-          None => return None
-        }
-        params.push((name, decoded))
-      }
+      Dynamic(name) => (name, segment_end(path, start))
+      CatchAll(name) => (name, path.length())
     }
+    match decode(path[start:end].to_owned()) {
+      Some(value) => params.push((name, value))
+      None => return None
+    }
+    start = end + 1
   }
   Some(params)
-}
-
-///|
-/// Convenience for a plain, undecoded match.
-pub fn Pattern::matches(self : Pattern, path : StringView) -> Bool {
-  self.match_path(path) is Some(_)
 }
 
 ///|
