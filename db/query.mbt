@@ -205,6 +205,7 @@ pub struct Select {
   columns : Array[String]
   conditions : Array[Condition]
   order : Array[(String, Direction)]
+  priv output_order : Array[(String, Direction)]
   limit_n : Int32?
   offset_n : Int32?
   priv distinct_rows : Bool
@@ -221,6 +222,7 @@ pub fn Select::new(table : String) -> Select {
     columns: [],
     conditions: [],
     order: [],
+    output_order: [],
     limit_n: None,
     offset_n: None,
     distinct_rows: false,
@@ -407,6 +409,10 @@ fn Select::render_rows(self : Select, r : Render) -> Unit raise DbError {
 
 ///|
 fn Select::render_order(self : Select, r : Render) -> Unit raise DbError {
+  if !self.output_order.is_empty() {
+    r.render_output_order(self.output_order)
+    return
+  }
   if self.order.is_empty() {
     return
   }
@@ -425,10 +431,7 @@ fn Select::render_order(self : Select, r : Render) -> Unit raise DbError {
       }
     }
     r.write(column)
-    match direction {
-      Asc => r.write(" ASC")
-      Desc => r.write(" DESC")
-    }
+    r.order_direction(direction)
   }
 }
 
@@ -449,6 +452,7 @@ pub fn Select::to_sql(
     _ => ()
   }
   let r = Render::new(style)
+  self.check_output_order()
   self.render_rows(r)
   self.render_order(r)
   match self.limit_n {
@@ -476,6 +480,7 @@ pub fn Select::to_count_sql(
   self : Select,
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
+  self.check_output_order()
   let r = Render::new(style)
   r.write("SELECT COUNT(*) AS n FROM ")
   // Keep HAVING on the validated path even if group_by was omitted.

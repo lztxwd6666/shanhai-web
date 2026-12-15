@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — ordering by explicit output labels
+
+`Select::order_by_output` sorts a `columns_as` query by its exact labels
+on SQLite and PostgreSQL, including DISTINCT queries. Use output or
+source ordering, not both on the same query.
+
 ### Fixed — PostgreSQL keyed RETURNING guards
 
 Keyed `update_get` and `delete_get` statements reject a key column longer

@@ -46,9 +46,15 @@ fn Render::project_aliases(
       self.write(", ")
     }
     self.write(source)
-    // Only validated ASCII labels reach this point. Quoting preserves case.
-    self.write(" AS \"")
-    self.write(label)
-    self.write("\"")
+    self.write(" AS ")
+    self.output_label(label)
   }
+}
+
+///|
+/// Only validated ASCII labels reach this point. Quoting preserves case.
+fn Render::output_label(self : Render, label : String) -> Unit {
+  self.write("\"")
+  self.write(label)
+  self.write("\"")
 }

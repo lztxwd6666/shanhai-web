@@ -192,7 +192,11 @@ source names are allowed, but labels must be bare ASCII identifiers,
 unique ignoring ASCII case. Labels are quoted and retain their spelling
 for `Row::get`. Dollar rendering limits them to 63 bytes. Call `columns`
 to restore the ordinary projection. `group_by` does not support
-`columns_as`. Order by projected source names for portable DISTINCT queries.
+`columns_as`. To sort by these exact output names, use
+`order_by_output("boss_id", Asc)`. Repeated output sorts run in call order
+and support DISTINCT and pagination. Don't mix `order_by_output` with
+`order_by` on one query. Counts validate the output order but omit
+sorting and pagination. Source-based ordering is unchanged.
 
 A filter on the joined table goes in WHERE, so it can remove unmatched rows.
 `to_count_sql` counts joined rows, not unique members; select just

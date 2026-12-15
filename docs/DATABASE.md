@@ -65,8 +65,12 @@ qualified; labels are bare ASCII names unique ignoring ASCII case and,
 on PostgreSQL, at most 63 bytes. Quoted output labels preserve spelling
 for row lookups. `columns` replaces an aliased projection; `group_by`
 cannot be combined with it. Plain counts validate but omit the projection.
-Distinct counts include it in the unpaged subquery. Order by projected
-source names for portable DISTINCT queries.
+Distinct counts include it in the unpaged subquery. To sort by an exact
+declared label, call `order_by_output(label, direction)`. The builder
+quotes the label, including keywords and mixed-case names. Multiple
+output sorts follow call order; combining them with `order_by` is an
+error. Counts validate but omit the sorting and pagination. Legacy
+source-based `order_by` is unchanged.
 
 **Grouped aggregates.** `Select::group_by` takes nonempty keys and named
 aggregates (`CountAll`, `Count`, `Sum`, `Avg`, `Min`, `Max`). Project only
