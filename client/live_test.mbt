@@ -13,6 +13,9 @@ fn app_for(port : Int32) -> @web.App {
   let app = app.get("/hello", _ => @web.Response::text("hi")) catch {
     _ => return app
   }
+  let app = app.try_get("/finished", _ => {
+    @web.Response::text("finished").header("Connection", "ClOsE")
+  })
   let app = app.get("/redirect", _ => @web.Response::redirect("/hello")) catch {
     _ => app
   }

@@ -23,8 +23,9 @@ socket. A service needs three things on top of that:
 | Redirects | `301`/`302`/`303`/`307`/`308` followed up to `max_redirects` times, with the method rewritten per RFC 9110 §15.4 |
 | Cookies | `Set-Cookie` stored per host and sent back on later requests |
 
-A connection that fails before a response is read is retried **once** on a fresh
-connection, which is what handles a server that closed an idle pooled connection.
+A response that says `Connection: close` is not pooled. A connection that
+fails before a response is read is retried **once** on a fresh connection,
+which handles a server closing an idle pooled connection without notice.
 Retrying is limited to idempotent methods (`GET`, `HEAD`, `PUT`, `DELETE`,
 `OPTIONS`, `TRACE`), so a `POST` whose request reached the server is never
 applied twice.

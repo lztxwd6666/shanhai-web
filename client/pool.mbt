@@ -381,11 +381,11 @@ async fn Client::send_once(
       // returned to the pool below.
       errdefer fresh.close()
       let (fresh_conn, fresh_response) = self.timed(request, url, path, fresh)
-      self.return_connection(origin, fresh_conn)
+      self.return_connection(origin, fresh_conn, fresh_response)
       return fresh_response
     }
   }
-  self.return_connection(origin, attempt.0)
+  self.return_connection(origin, attempt.0, attempt.1)
   return attempt.1
 }
 
@@ -534,12 +534,23 @@ async fn Client::checkout(
 }
 
 ///|
-/// Return a connection to the idle list, closing the oldest beyond the cap.
+/// Pool a persistent connection, closing the oldest one beyond the cap.
+/// A peer that announced close cannot serve the next request: an idempotent
+/// retry could hide that mistake, but a following POST must not rely on retry.
 fn Client::return_connection(
   self : Client,
   origin : String,
   conn : @net.ClientConnection,
+  response : Response,
 ) -> Unit {
+  if response.header("Connection") is Some(field) {
+    for token in @http.split_list(field) {
+      if @http.ascii_eq_ignore_case(token, "close") {
+        conn.close()
+        return
+      }
+    }
+  }
   let list = match self.idle.get(origin) {
     Some(l) => l
     None => []
