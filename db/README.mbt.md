@@ -290,10 +290,8 @@ let user = users.insert_get(conn, [("name", Text("ada"))]) // User
 error when the statement runs rather than at build time; the `insert` path
 does not use `RETURNING` and keeps working.
 
-`Table::new` now refuses a qualified column name such as `users.id`: the
-decoder reads a column by its bare name, so a qualified one could be written
-but never read back. The table name may still be schema-qualified
-(`public.users`).
+A table descriptor uses bare names for its columns and key. A qualified
+name can still appear in a filter or identify the table itself (`main.users`).
 
 ## PostgreSQL
 
@@ -302,7 +300,8 @@ but never read back. The table name may still be schema-qualified
 
 ## MySQL / MariaDB
 
-`db/mysql` binds `libmariadb` with `dlopen` and speaks the text protocol. It
+`db/mysql` loads a compatible client library at run time and speaks the text
+protocol. It
 has its own `Conn`; see its README.
 
 ## Migrations
@@ -312,6 +311,7 @@ uses a writer transaction for ledger setup and one per step. Each step
 checks its version after taking the writer lock, so a concurrent runner's
 committed work is not replayed. Lock waits are bounded by `busy_ms`.
 An existing outer transaction retains control of the final commit.
+Do not start, commit or roll back transactions from inside a migration step.
 Each row records the SHA-256 of the SQL it ran, so editing an applied migration
 is a `Modified` error instead of silent drift; a pre-checksum table is upgraded
 and backfilled in place. (`db.order` sorts and validates the list without

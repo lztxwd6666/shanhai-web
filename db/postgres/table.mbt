@@ -18,10 +18,9 @@ pub struct PgTable[T] {
 ///|
 /// A column name must be a bare name.
 ///
-/// The decoder reads a column by its bare name and `RETURNING` names a bare
-/// column, so a qualified name such as `users.id` can be written but never
-/// read back. The table name stays free to be schema-qualified
-/// (`public.users`).
+/// Descriptors and assignment targets use bare column names. A table name
+/// can be schema-qualified (`public.users`), and a filter can reference a
+/// qualified column (`users.id`).
 fn check_column_name(name : String) -> Unit raise PgError {
   match @db.column_name_error(name) {
     Some(message) => raise Invalid(message)

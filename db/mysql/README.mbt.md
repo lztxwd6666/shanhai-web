@@ -21,8 +21,10 @@ This driver therefore uses `mysql_real_query` and escapes every value with
 protocol.
 
 **This is client-side quoting, not server-side binding.** `interpolate` substitutes
-each `?` with an escaped, quoted value; a template with a different number of
-placeholders than parameters is an error, not a best guess.
+each `?` with an escaped, quoted value, including a `?` inside SQL quotes or
+comments. The helper does not parse SQL. Use a placeholder for a value that
+contains a literal question mark rather than putting it inside the template.
+The number of placeholders must match the number of parameters.
 
 ## Results
 

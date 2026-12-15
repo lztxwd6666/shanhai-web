@@ -11,9 +11,9 @@ pub struct Row {
 }
 
 ///|
-/// Build a row from parallel name and value arrays. The caller must pass
-/// arrays of equal length; a shorter names array yields empty names rather
-/// than a panic, because rows come from a server.
+/// Copy pairs of names and values in result order. If the input lengths
+/// differ, drop the unpaired suffix of the longer array. No names or values
+/// are synthesized.
 pub fn Row::new(names : Array[String], values : Array[Value]) -> Row {
   // Keep the two arrays the same length: a public constructor must not hand a
   // reader a row whose name count and value count disagree.

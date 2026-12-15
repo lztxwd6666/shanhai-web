@@ -3,8 +3,8 @@
 ///
 /// Values are always parameters; the only caller-supplied text that reaches
 /// the statement is an identifier, and an identifier must match
-/// `[A-Za-z_][A-Za-z0-9_]*`. Anything richer (cast, function, subquery) is a
-/// deliberate `raw` escape, not something this builder guesses at.
+/// `[A-Za-z_][A-Za-z0-9_]*` per segment. Casts, function calls, subqueries
+/// and other raw expressions are not accepted by this builder.
 ///
 /// The builder is dialect-neutral for the constructs it supports: plain
 /// identifiers, `?` or `$n` placeholders, and `LIMIT ... OFFSET ...`, which
@@ -25,6 +25,7 @@ pub(all) struct Sql {
 }
 
 ///|
+/// The order of a sort key.
 pub(all) enum Direction {
   Asc
   Desc
@@ -382,6 +383,7 @@ fn Select::render_rows(self : Select, r : Render) -> Unit raise DbError {
 }
 
 ///|
+/// Build a SELECT with bound filters, ordering and pagination.
 pub fn Select::to_sql(
   self : Select,
   style~ : Placeholder = Question,

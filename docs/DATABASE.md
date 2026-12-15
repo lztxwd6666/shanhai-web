@@ -16,21 +16,21 @@ what happened — not a query DSL.
 
 ## Design principles
 
-**Values are parameters, always.** SQLite uses prepared statements; PostgreSQL
-uses the extended query protocol (`Parse`/`Bind`/`Execute`/`Sync`); MySQL
-escapes and quotes values in the text protocol. The `Select`/`Insert`/`Update`/
-`Delete` builders only ever place a parameter where a value goes. The sole
-caller-supplied text that reaches SQL is an identifier, validated as
+**Keep values separate from statement structure.** SQLite binds values into
+prepared statements; PostgreSQL uses the extended query protocol
+(`Parse`/`Bind`/`Execute`/`Sync`). MySQL/MariaDB accepts value arguments but
+escapes and substitutes those values client-side for its legacy text protocol;
+this is not server-side parameter binding. The query builders put placeholders
+in value positions. The only caller text they put into SQL is an identifier,
+validated as
 `[A-Za-z_][A-Za-z0-9_]*` per segment. Table names and read references may
 be qualified. INSERT and UPDATE targets must be bare and distinct, ignoring
 ASCII case for duplicate detection.
 
-**Writes have their own predicate vocabulary.** `Update` and `Delete` take a
-`Predicate` — `Eq`, `Ne`, `Gt`, `Ge`, `Lt`, `Le`, `Like`, `In`, `IsNull`,
-`IsNotNull` — because a soft delete (`deleted_at IS NULL`), a range guard
-(`expires_at < ?`), and a compare-and-set are all writes that `=` alone cannot
-express. The read side keeps its ten `Select::where_*` builders; a predicate
-only reaches `Update::where_pred` and `Delete::where_pred`.
+**Reads and writes share predicates.** `Select::where_pred` and
+`Select::where_all` accept the same `Predicate` vocabulary as write builders.
+The typed tables expose filtered reads through `list_where` and `count_where`.
+A separate page and count are not one snapshot by default.
 
 **Grouped conditions.** `Select`, `Update` and `Delete` accept a `Filter`
 via `where_filter`. Wrap a `Predicate` with `Filter::pred`, combine filters with
@@ -59,8 +59,10 @@ Filters can reference columns outside the projection.
 number of affected rows, which is the answer an optimistic lock asks. The
 bare builders stay unguarded on purpose: `Update::to_sql` and
 `Delete::to_sql` with no condition render a whole-table write, and that is a
-dangerous way to use them. A batch job that means to touch every row should
-say so through the table layer, which will not let it happen by accident.
+dangerous way to use them. A maintenance job that intentionally updates
+or deletes every row can use a lower-level builder or prepared statement.
+The typed methods require a condition, but cannot tell whether that condition
+matches every row.
 `PgTable::update_where` and `PgTable::delete_where` behave the same way.
 
 **Batch inserts.** `Table::insert_many` and `PgTable::insert_many` bind one
@@ -83,7 +85,7 @@ from silently changing the result.
 **An insert can hand back the row it made.** `insert_get` on either typed
 table returns the inserted row through `RETURNING`, so a server-generated key
 and every DEFAULT column come back without a second query. On PostgreSQL
-that is how a uuid key comes back: the text protocol sends it as exact text,
+that is how a uuid key comes back: the result value is decoded as exact text,
 and `PgTable::insert`, which decodes the key as an integer, is not the right
 call for such a table.
 
@@ -95,22 +97,23 @@ instead of truncating.
 
 **Rows keep their columns.** `db.Row` is ordered and duplicate-safe: `get`
 returns the first match, `get_all` returns every match, `at` reads by index.
-A joined `SELECT a.id, b.id` yields two values.
+A direct query selecting `a.id, b.id` from a join yields both values.
 
-**Statements own their lifecycle.** `execute`/`all`/`first` reset a statement
+**SQLite statements own their lifecycle.** `execute`/`all`/`first` reset
+a statement
 after use and on the error path. A statement can be run repeatedly without a
 manual reset, and a reset failure never masks the original error.
 
-**Connections are bounded.** SQLite `Pool` and PostgreSQL `Pool` track live
-connections, not just idle ones. They raise `Exhausted` at the cap rather than
-blocking the single-threaded event loop, drop closed connections on release
-(the PostgreSQL pool also drops a connection left in a transaction or error
-state; the SQLite pool has no transaction-status field, so it only checks
-`closed`), and refuse acquisition after `close`.
+**Connections are bounded.** Both pools count live connections and refuse
+new loans when exhausted or closed. SQLite rolls back unfinished work before
+returning a connection to its pool, or retires it if cleanup fails. The
+PostgreSQL pool keeps only reusable idle connections; open transactions,
+possible partial responses and closed sockets cannot leak into a later loan.
 
-**Time is bounded.** SQLite sets `busy_timeout`; PostgreSQL sets a server-side
-`statement_timeout`; MySQL sets connect/read/write timeouts. A slow or dead
-server cannot hold the process forever.
+**Each timeout has a scope.** SQLite sets a lock wait timeout. PostgreSQL has a
+startup deadline and a separate server-side statement timeout; neither is a
+total deadline for a client waiting on all query network I/O. MySQL/MariaDB
+sets connector-level connect, read and write timeouts.
 
 **The database enforces its own rules.** SQLite opens with
 `PRAGMA foreign_keys=ON`, `journal_mode=WAL` (file databases), and
@@ -152,6 +155,8 @@ decision, not an automatic one.
 PostgreSQL `Conn`, splitting statements with the PostgreSQL-aware splitter.
 The ledger must have a `checksum` column. Empty checksums are backfilled;
 changed SQL raises `Invalid`. A suppressed ledger write fails the step.
+Leave transaction control to the runner. Statements that must run outside a
+transaction are not suitable as migration steps.
 
 **Concurrency:** on an idle SQLite connection the runner acquires the
 writer lock for ledger setup and again for each step. It rereads the version
@@ -172,7 +177,7 @@ statement timeouts still apply.
 
 ## PostgreSQL specifics
 
-- Authentication: trust/peer, cleartext, MD5, SCRAM-SHA-256 (live-tested).
+- Authentication: no challenge, cleartext, MD5 and SCRAM-SHA-256 over TCP.
 - TLS: `SSLRequest` + standard-library async TLS; `Disable`/`Prefer`/`Require`/
   `VerifyFull` with system or custom roots.
 - Extended protocol with `$1..$n` parameters and typed named rows.
@@ -196,14 +201,16 @@ statement timeouts still apply.
 
 - Unit and protocol tests: SQLite in memory; PostgreSQL message encoders and
   splitter pinned byte for byte.
-- Live tests: PostgreSQL 16 and MariaDB when reachable, overridable with
-  `SHANHAI_PG_*` and `SHANHAI_MYSQL_*`. A missing server skips loudly (the test
-  count does not lie); a protocol failure fails the run.
+- Live tests: PostgreSQL and MariaDB can run against a local test service.
+  If the endpoint is configured with `SHANHAI_PG_*` or `SHANHAI_MYSQL_*`,
+  connection failure fails the suite. With no configuration a missing default
+  development service can be skipped; a test count alone is not evidence of
+  a live connection.
 - SQLite: `RETURNING` needs 3.35 or newer (2021). `libsqlite3` is loaded at
   run time, so an older host fails when the statement runs, not at build
   time. The tests read `sqlite_version()` and skip with a printed reason.
-- CI runs the `db` job with PostgreSQL and MariaDB service containers so the
-  live paths execute on every push.
+- The database CI job provisions PostgreSQL and MariaDB. Other branch workflows
+  and local runs need their own configured test services for equivalent evidence.
 - Coverage is a regression gate, not a flat 80%: CI fails when a package drops
   more than 0.5 pp below `scripts/ci/coverage-baseline.txt`. Several packages
   sit well under 80% (`db/postgres` 41.4, `db/mysql` 16.5, `server/tls` 33.3,

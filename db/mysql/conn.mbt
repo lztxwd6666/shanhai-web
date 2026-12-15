@@ -141,9 +141,8 @@ pub fn Conn::interpolate(
 ///|
 /// Run a statement that returns rows, collecting them as name-free columns.
 ///
-/// The result is positional because the text protocol does not carry column
-/// names through this binding; a caller that needs names selects them and reads
-/// by index, which is what the SQLite driver's `Map` gives anyway.
+/// This adapter does not expose column names. Select fields in a known order
+/// and read them by index.
 pub fn Conn::query(
   self : Conn,
   sql : String,

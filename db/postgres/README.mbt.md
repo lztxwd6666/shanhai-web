@@ -195,11 +195,11 @@ A uuid key comes back as text and is usable as such; `PgTable::insert` still
 decodes the key as an integer, so a table with a non-integer key wants
 `insert_get`.
 
-The PG text protocol sends numeric, uuid, timestamp, and json columns as
-exact text, so a decoder parses them itself. A qualified column name such as
-`users.id` is refused: the decoder reads a column by its bare name, so a
-qualified one could be written but never read back. The table name may still
-be schema-qualified (`public.users`).
+The driver requests text result formats over the extended query protocol.
+Numeric, UUID, timestamp and JSON values are decoded as exact text; a decoder
+can parse them as needed. A table descriptor uses bare key and column names.
+Filters may reference qualified columns, and the table itself can be
+schema-qualified (`public.users`).
 
 ## Not implemented
 

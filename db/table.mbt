@@ -18,11 +18,10 @@ pub struct Table[T] {
 ///|
 /// Why `name` is not usable as a column name, or `None` when it is.
 ///
-/// The rule: a plain identifier that names one column. A qualified name such
-/// as `users.id` can be written but never read back, because the decoder reads
-/// a column by its bare name and `RETURNING` names a bare column. Each driver
-/// maps the message onto its own error type, so SQLite and PostgreSQL accept
-/// exactly the same set of column names.
+/// Descriptors, assignment targets and RETURNING columns use bare names.
+/// Use qualified names only when naming tables or referencing columns in
+/// read expressions and filters. SQLite and PostgreSQL share this check
+/// while keeping separate error types.
 pub fn column_name_error(name : String) -> String? {
   if !is_identifier(name) {
     Some("not a plain SQL identifier: " + name)
@@ -36,10 +35,9 @@ pub fn column_name_error(name : String) -> String? {
 ///|
 /// A column name must be a bare name.
 ///
-/// The decoder reads a column by its bare name and `RETURNING` names a bare
-/// column, so a qualified name such as `users.id` can be written but never
-/// read back. The table name stays free to be schema-qualified
-/// (`public.users`).
+/// Descriptors and assignment targets use bare column names. A table name
+/// can be schema-qualified (`public.users`), and a filter can reference a
+/// qualified column (`users.id`).
 fn check_column_name(name : String) -> Unit raise DbError {
   match column_name_error(name) {
     Some(message) => raise DbError::Invalid(message)
