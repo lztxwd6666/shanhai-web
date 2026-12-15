@@ -75,3 +75,21 @@ test "a delete predicate with no value renders IS NULL and binds nothing" {
   assert_eq(sql.text, "DELETE FROM t WHERE deleted_at IS NULL")
   assert_eq(sql.params.length(), 0)
 }
+
+///|
+test "typed write renderers never emit an unguarded statement" {
+  for kind in ["update", "delete"] {
+    let rejected = try {
+      if kind == "update" {
+        ignore(update_where_sql("users", [("name", @db.Text("Ada"))], []))
+      } else {
+        ignore(delete_where_sql("users", []))
+      }
+      false
+    } catch {
+      PgError::Invalid(_) => true
+      _ => false
+    }
+    assert_true(rejected, msg=kind)
+  }
+}

@@ -38,6 +38,9 @@ via `where_filter`. Wrap a `Predicate` with `Filter::pred`, combine filters with
 An empty group is invalid. The renderer bounds groups at 32 levels and 1,024
 expanded children per statement, preserving parameter order through every
 branch. `to_count_sql` uses the same groups as the page query.
+`Table` and `PgTable` take a `Filter` directly in `list_filter`, `count_filter`,
+`update_filter` and `delete_filter`. Existing `*_where` methods still take
+flat predicate lists.
 
 **The typed tables guard their writes.** `Table` and `PgTable` only accept
 assignments whose spelling exactly matches a name declared in `columns` at

@@ -109,10 +109,23 @@ pub async fn[T] PgTable::list_where(
   limit? : Int32,
   offset? : Int32,
 ) -> Array[T] raise PgError {
-  let mut select = @db.Select::new(self.name)
-    .columns(self.columns)
-    .where_all(predicates)
-    .order_by(self.id_column, @db.Asc)
+  self.list_query(
+    conn,
+    @db.Select::new(self.name).where_all(predicates),
+    limit?,
+    offset?,
+  )
+}
+
+///|
+async fn[T] PgTable::list_query(
+  self : PgTable[T],
+  conn : Conn,
+  query : @db.Select,
+  limit? : Int32,
+  offset? : Int32,
+) -> Array[T] raise PgError {
+  let mut select = query.columns(self.columns).order_by(self.id_column, @db.Asc)
   match limit {
     Some(n) => select = select.limit(n)
     None => ()
@@ -152,11 +165,14 @@ pub async fn[T] PgTable::count_where(
   conn : Conn,
   predicates : Array[@db.Predicate],
 ) -> Int64 raise PgError {
-  let sql = @db.Select::new(self.name)
-    .where_all(predicates)
-    .to_count_sql(style=@db.Dollar) catch {
-      e => raise Invalid(e.to_string())
-    }
+  count_query(conn, @db.Select::new(self.name).where_all(predicates))
+}
+
+///|
+async fn count_query(conn : Conn, query : @db.Select) -> Int64 raise PgError {
+  let sql = query.to_count_sql(style=@db.Dollar) catch {
+    e => raise Invalid(e.to_string())
+  }
   let rows = conn.query_rows(sql.text, params_of(sql.params))
   if rows.length() == 0 {
     raise Decode("count query returned no row")
@@ -244,13 +260,20 @@ fn update_where_sql(
   table : String,
   values : Array[(String, @db.Value)],
   predicates : Array[@db.Predicate],
+  filter? : @db.Filter,
 ) -> @db.Sql raise PgError {
+  if predicates.is_empty() && filter is None {
+    raise Invalid("update_where requires at least one predicate")
+  }
   let mut update = @db.Update::new(table)
   for entry in values {
     update = update.set(entry.0, entry.1)
   }
   for predicate in predicates {
     update = update.where_pred(predicate)
+  }
+  if filter is Some(group) {
+    update = update.where_filter(group)
   }
   update.to_sql(style=@db.Dollar) catch {
     e => raise Invalid(e.to_string())
@@ -264,10 +287,17 @@ fn update_where_sql(
 fn delete_where_sql(
   table : String,
   predicates : Array[@db.Predicate],
+  filter? : @db.Filter,
 ) -> @db.Sql raise PgError {
+  if predicates.is_empty() && filter is None {
+    raise Invalid("delete_where requires at least one predicate")
+  }
   let mut delete = @db.Delete::new(table)
   for predicate in predicates {
     delete = delete.where_pred(predicate)
+  }
+  if filter is Some(group) {
+    delete = delete.where_filter(group)
   }
   delete.to_sql(style=@db.Dollar) catch {
     e => raise Invalid(e.to_string())
@@ -310,9 +340,6 @@ pub async fn[T] PgTable::update_where(
   values : Array[(String, @db.Value)],
   predicates : Array[@db.Predicate],
 ) -> Int32 raise PgError {
-  if predicates.length() == 0 {
-    raise Invalid("update_where requires at least one predicate")
-  }
   self.check_assignments(values)
   let sql = update_where_sql(self.name, values, predicates)
   conn.execute_params(sql.text, params_of(sql.params))
@@ -329,9 +356,6 @@ pub async fn[T] PgTable::delete_where(
   conn : Conn,
   predicates : Array[@db.Predicate],
 ) -> Int32 raise PgError {
-  if predicates.length() == 0 {
-    raise Invalid("delete_where requires at least one predicate")
-  }
   let sql = delete_where_sql(self.name, predicates)
   conn.execute_params(sql.text, params_of(sql.params))
 }

@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — grouped filters on typed tables
+
+SQLite and PostgreSQL tables now support `list_filter`, `count_filter`,
+`update_filter` and `delete_filter` with a reusable `Filter`. Existing
+predicate-list APIs remain unchanged.
+
 ### Fixed — SQLite migration races
 
 SQLite runners now serialize migration ledger upgrades and recheck each

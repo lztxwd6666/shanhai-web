@@ -156,6 +156,12 @@ let sql = Select::new("users")
 // SELECT * FROM users WHERE tenant = ? AND (role = ? OR disabled_at IS NULL)
 ```
 
+`Table` and `PgTable` also accept the same expression directly. For example,
+pass `active` to `users.list_filter(conn, active, limit=20)` and
+`users.count_filter(conn, active)` to page and count matching rows.
+`update_filter(conn, values, active)` and `delete_filter(conn, active)` return
+affected counts and reject invalid expressions before executing SQL.
+
 The constructors copy their input arrays. Empty groups are errors, not
 unconditional matches. Rendering allows 32 group levels and 1,024 child
 expressions across the statement, counting repeated subtrees each time.
@@ -216,8 +222,8 @@ let sql = Insert::new("audit")
 ### Guarded writes
 
 `Table::new` uses `columns` as both the read projection and the list of
-allowed assignments for `insert`, `insert_many`, `insert_get`, `update` and
-`update_where`.
+allowed assignments for `insert`, `insert_many`, `insert_get`, `update`,
+`update_where` and `update_filter`.
 Use the exact declared spelling. Even an explicitly assigned key must appear
 in `columns`; `id_column` alone only enables key-based operations. With
 `columns=[]`, reads still select `*` but no assignments are allowed and

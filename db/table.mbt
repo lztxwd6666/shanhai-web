@@ -126,10 +126,23 @@ pub fn[T] Table::list_where(
   limit? : Int32,
   offset? : Int32,
 ) -> Array[T] raise DbError {
-  let mut select = Select::new(self.name)
-    .columns(self.columns)
-    .where_all(predicates)
-    .order_by(self.id_column, Asc)
+  self.list_query(
+    conn,
+    Select::new(self.name).where_all(predicates),
+    limit?,
+    offset?,
+  )
+}
+
+///|
+fn[T] Table::list_query(
+  self : Table[T],
+  conn : Conn,
+  query : Select,
+  limit? : Int32,
+  offset? : Int32,
+) -> Array[T] raise DbError {
+  let mut select = query.columns(self.columns).order_by(self.id_column, Asc)
   match limit {
     Some(n) => select = select.limit(n)
     None => ()
@@ -166,7 +179,12 @@ pub fn[T] Table::count_where(
   conn : Conn,
   predicates : Array[Predicate],
 ) -> Int64 raise DbError {
-  let sql = Select::new(self.name).where_all(predicates).to_count_sql()
+  count_query(conn, Select::new(self.name).where_all(predicates))
+}
+
+///|
+fn count_query(conn : Conn, query : Select) -> Int64 raise DbError {
+  let sql = query.to_count_sql()
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
   let row = stmt.first(sql.params)
@@ -257,22 +275,29 @@ pub fn[T] Table::update_where(
   values : Array[(String, Value)],
   predicates : Array[Predicate],
 ) -> Int64 raise DbError {
-  if predicates.length() == 0 {
+  let mut query = Update::new(self.name)
+  for predicate in predicates {
+    query = query.where_pred(predicate)
+  }
+  self.execute_update(conn, values, query)
+}
+
+///|
+fn[T] Table::execute_update(
+  self : Table[T],
+  conn : Conn,
+  values : Array[(String, Value)],
+  query : Update,
+) -> Int64 raise DbError {
+  if query.conditions.is_empty() {
     raise DbError::Invalid("update_where requires at least one predicate")
   }
   self.check_assignments(values)
-  let mut update = Update::new(self.name)
+  let mut update = query
   for entry in values {
     update = update.set(entry.0, entry.1)
   }
-  for predicate in predicates {
-    update = update.where_pred(predicate)
-  }
-  let sql = update.to_sql()
-  let stmt = conn.prepare(sql.text)
-  defer stmt.finalize()
-  stmt.execute(sql.params)
-  conn.changes()
+  execute_change(conn, update.to_sql())
 }
 
 ///|
@@ -293,7 +318,11 @@ pub fn[T] Table::delete_where(
   for predicate in predicates {
     delete = delete.where_pred(predicate)
   }
-  let sql = delete.to_sql()
+  execute_change(conn, delete.to_sql())
+}
+
+///|
+fn execute_change(conn : Conn, sql : Sql) -> Int64 raise DbError {
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
   stmt.execute(sql.params)

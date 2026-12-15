@@ -138,12 +138,18 @@ let total = users.count_where(conn, filters)
 Rows are ordered by primary key. The count does not include page limits;
 each call is a separate query. Empty filters select all rows for reads only.
 
+For nested AND, OR and NOT, use one `@db.Filter` with `list_filter`,
+`count_filter`, `update_filter` or `delete_filter`. The same ordering,
+assignment checks and parameter binding apply. Empty groups are errors,
+even when nested under NOT.
+
 `update_where` and `delete_where` write through a `@db.Predicate` and report
 how many rows changed. The affected-row count is what an optimistic lock
 asks. Both refuse an empty predicate list, because an unguarded write
 rewrites the whole table.
 
-Assignments in `insert`, `insert_get`, `update` and `update_where` must use
+Assignments in `insert`, `insert_many`, `insert_get`, `update`, `update_where`
+and `update_filter` must use
 the exact bare names declared in `columns`, including any explicitly assigned
 key. Duplicate targets are rejected even if their case differs. With
 `columns=[]`, reads select `*` but no assignments are allowed and `insert_get`
