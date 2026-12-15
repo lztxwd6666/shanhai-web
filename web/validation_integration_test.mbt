@@ -3,25 +3,11 @@
 /// most ten characters. A rule is just a function; `filter_map` aggregates.
 fn signup_rules() -> Array[(Map[String, @json.Json]) -> @validation.Violation?] {
   [
-    fn(body) {
-      if body.get("age") is None {
-        Some(@validation.Violation::{
-          path: ["age"],
-          code: "missing",
-          args: Map([]),
-        })
-      } else {
-        None
-      }
-    },
-    fn(body) {
+    body => @validation.required(["age"], body.get("age")),
+    body => {
       match body.get("name") {
-        Some(@json.Json::String(name)) if name.length() > 10 =>
-          Some(@validation.Violation::{
-            path: ["name"],
-            code: "length",
-            args: Map([("max", @json.Json::number(10.0))]),
-          })
+        Some(@json.Json::String(name)) =>
+          @validation.string_length(["name"], name, max=10)
         _ => None
       }
     },
@@ -100,17 +86,35 @@ async test "typed_dto_value_rule_failure_is_422" {
     let typed : Signup = req.json() catch {
       _ => return Response::text("bad body").status(400)
     }
-    // The decoded value, seen the way the rule set sees it. `age` is present,
-    // so only the length rule fires.
-    let body = Map([
-      ("name", @json.Json::string(typed.name)),
-      ("age", @json.Json::number(typed.age.to_double())),
-    ])
-    let errors = signup_rules().filter_map(fn(rule) { rule(body) })
+    let errors = [
+      @validation.string_length(["name"], typed.name, max=10),
+      @validation.int_range(["age"], typed.age.to_int64(), min=0L, max=120L),
+    ].filter_map(error => error)
+    if errors.is_empty() {
+      return Response::text("ok")
+    }
     Response::json(@validation.errors_to_json(errors)).status(422)
   }) catch {
     _ => fail("route")
   }
+  let valid = app.handle(
+    signup_request("/typed-signup", "{\"name\":\"123456789🌊\",\"age\":120}"),
+  )
+  assert_eq(valid.inner().status().code, 200)
+  let wrong_shape = app.handle(
+    signup_request("/typed-signup", "{\"name\":\"Ann\"}"),
+  )
+  assert_eq(wrong_shape.inner().status().code, 400)
+  let invalid = app.handle(
+    signup_request(
+      "/typed-signup", "{\"name\":\"123456789🌊🌊\",\"age\":121}",
+    ),
+  )
+  assert_eq(invalid.inner().status().code, 422)
+  assert_eq(
+    signup_body(invalid),
+    "{\"schema_version\":1,\"errors\":[{\"path\":\"/name\",\"code\":\"length\",\"args\":{\"max\":10}},{\"path\":\"/age\",\"code\":\"range\",\"args\":{\"min\":0,\"max\":120}}]}",
+  )
   let res = app.handle(
     signup_request("/typed-signup", "{\"name\":\"abcdefghijkl\",\"age\":30}"),
   )
@@ -149,4 +153,13 @@ async test "typed_shape_mismatch_stays_400" {
     _ => "wrong error variant"
   }
   assert_eq(message, "body does not match the expected shape")
+}
+
+///|
+test "signup length treats a supplementary character as one JSON character" {
+  let body = Map([
+    ("name", @json.Json::string("123456789🌊")),
+    ("age", @json.Json::number(25.0)),
+  ])
+  assert_eq(signup_rules().filter_map(rule => rule(body)), [])
 }

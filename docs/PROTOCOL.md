@@ -14,8 +14,9 @@ version, so a change in behavior is a change in this file.
 
 Support here means the documented paths have tests, not that the full RFC
 feature space is implemented. Scripted transports exercise parser and driver
-contracts. The [HTTP/2 smoke](../scripts/load/http2_smoke.py) uses hyper-h2
-over cleartext and curl over TLS. The [HTTP/3 smoke](../scripts/load/h3_smoke.py)
+contracts. The [HTTP/1.1 and HTTP/2 smoke](../scripts/load/http2_smoke.py)
+checks request-target and HEAD behavior over a persistent HTTP/1.1 socket,
+then uses hyper-h2 over cleartext and curl over TLS. The [HTTP/3 smoke](../scripts/load/h3_smoke.py)
 requires a real libquiche provider and requires decoded HTTP status and the
 complete response, not just received UDP bytes. The
 [WebSocket smoke](../scripts/load/ws_smoke.py) exercises plain and compressed

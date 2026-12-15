@@ -15,6 +15,7 @@ Exit status is 0 only if every request round-trips correctly.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import socket
@@ -101,11 +102,42 @@ def curl_h2(url: str, insecure: bool) -> tuple[int, dict, bytes]:
     return status, {"proto": proto, **headers}, body.encode("latin-1")
 
 
+def check_http11(host: str, port: int) -> None:
+    # Reuse one real client connection. A body incorrectly sent after HEAD
+    # would also corrupt the next response on that connection.
+    client = http.client.HTTPConnection(host, port, timeout=5)
+    try:
+        def request(verb: str, target: str) -> tuple[int, http.client.HTTPMessage, bytes]:
+            client.request(verb, target)
+            response = client.getresponse()
+            return response.status, response.headers, response.read()
+
+        status, head, body = request("HEAD", "/")
+        assert status == 200 and body == b"", (status, body)
+        size = head.get("Content-Length")
+
+        target = f"http://{host}:{port}?next=/users/42"
+        status, _, body = request("GET", target)
+        assert status == 200 and body.startswith(b"hello"), (status, body)
+        assert size == str(len(body)), (size, len(body))
+
+        status, head, body = request("OPTIONS", "*")
+        assert status == 204 and head.get("Allow") is None and body == b"", (status, head, body)
+        status, head, body = request("OPTIONS", "/users/42")
+        allowed = {value.strip() for value in (head.get("Allow") or "").split(",")}
+        assert status == 204 and {"GET", "HEAD", "OPTIONS"} <= allowed and body == b"", (status, allowed, body)
+        print("http1.1 smoke: HEAD framing, absolute targets and OPTIONS scope passed")
+    finally:
+        client.close()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--h2c-binary", required=True)
     parser.add_argument("--https-binary", required=True)
     parser.add_argument("--host", default="127.0.0.1")
+    if not __debug__:
+        raise SystemExit("Smoke checks require Python assertions (do not use -O)")
     args = parser.parse_args()
 
     failures: list[str] = []
@@ -116,6 +148,7 @@ def main() -> int:
     server = subprocess.Popen([args.h2c_binary], env=env, stdout=subprocess.DEVNULL)
     try:
         wait_for_port(args.host, port)
+        check_http11(args.host, port)
         status, body, headers = h2c_get(args.host, port, "/")
         print(f"h2c GET / -> {status} {body[:40]!r}")
         if status != 200:

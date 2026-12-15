@@ -69,3 +69,17 @@ async test "create a task and retrieve it after running migrations again" {
   assert_eq(found.status(), 200)
   assert_eq(found.body(), created.body())
 }
+
+///|
+async test "title validation counts Unicode scalar values rather than UTF-16 units" {
+  let conn = @db.Conn::memory()
+  defer conn.close()
+  let app = routes(conn, "unit-test")
+  for size in [199, 200] {
+    let json = @json.parse(
+      "{\"title\":\"" + "a".repeat(size) + "🌊\",\"done\":false}",
+    )
+    let res = request(@http.Post, "/api/tasks").with_json(json).send(app)
+    assert_eq(res.status(), if size == 199 { 201 } else { 422 })
+  }
+}

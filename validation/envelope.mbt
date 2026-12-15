@@ -14,11 +14,12 @@ fn escape_token(token : String) -> String {
 /// The root is the empty string, so an empty path renders as `""` and a path
 /// holding one empty token renders as `"/"`.
 fn render_path(parts : Array[String]) -> String {
-  let mut out = ""
+  let out = StringBuilder()
   for part in parts {
-    out = out + "/" + escape_token(part)
+    out.write_char('/')
+    out.write_string(escape_token(part))
   }
-  out
+  out.to_string()
 }
 
 ///|

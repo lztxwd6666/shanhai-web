@@ -18,12 +18,9 @@ fn task_input(req : @web.Request) -> Result[TaskInput, @web.Response] raise {
   }
   let input : TaskInput = req.json()
   let title = input.title.trim().to_owned()
-  if title.is_empty() || title.iter().count() > 200 {
-    let errors : Array[@validation.Violation] = [
-      { path: ["title"], code: "length", args: { "min": 1, "max": 200 }, },
-    ]
+  if @validation.string_length(["title"], title, min=1, max=200) is Some(error) {
     return Err(
-      @web.Response::json(@validation.errors_to_json(errors)).status(422),
+      @web.Response::json(@validation.errors_to_json([error])).status(422),
     )
   }
   Ok({ ..input, title, })

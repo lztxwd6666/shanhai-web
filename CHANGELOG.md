@@ -99,6 +99,15 @@ query contains a slash or a question mark (RFC 3986 and RFC 9112).
 - HTTP/3 uses an exclusive UDP listener, bounds active connections, and handles
   expiry and cleanup with the libquiche adapter's verified ABI.
 
+### Added — validation rules and portable conformance gates
+
+- First-party value rules cover presence, Unicode-scalar string length,
+  inclusive integer ranges, and exact membership. The starter uses the same
+  rules and 422 envelope as downstream handlers.
+- CI runs WebAssembly unit tests in addition to typechecking. An independent
+  HTTP/1.1 client checks HEAD framing and persistent request reuse,
+  absolute-form targets, and server-wide versus resource OPTIONS.
+
 ### Fixed — observability and integration checks
 
 - Prometheus metrics emit one type declaration per family and group the

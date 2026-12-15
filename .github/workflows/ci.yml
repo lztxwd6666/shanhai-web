@@ -147,6 +147,10 @@ jobs:
       - name: Tests (debug)
         run: moon test --target native
 
+      - name: Tests (wasm)
+        if: runner.os == 'Linux'
+        run: moon test --target wasm
+
       - name: Tests (release)
         # Release-mode tests run on Linux only: the Linux leg of this matrix
         # covers them, while macOS spends roughly twice the compile time
@@ -244,7 +248,7 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
   http2:
-    name: HTTP/2 end-to-end
+    name: HTTP/1.1 and HTTP/2 end-to-end
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -258,7 +262,7 @@ jobs:
           python3 -m pip install --user h2
       # Checks cleartext prior-knowledge h2 with hyper-h2 and TLS+ALPN h2 with
       # curl --http2, so a protocol regression surfaces against a real client.
-      - name: HTTP/2 smoke
+      - name: HTTP/1.1 and HTTP/2 smoke
         run: sh scripts/load/http2.sh
 
   tls-sni:
@@ -449,6 +453,7 @@ jobs:
           python3 -m unittest discover -s scripts/ci -p coverage_gate_test.py
           python3 scripts/ci/coverage_gate.py coverage.txt
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: coverage
           path: |

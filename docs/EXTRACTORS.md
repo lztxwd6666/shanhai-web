@@ -82,9 +82,11 @@ response.
 
 ## Validation
 
-`validation` is a pure leaf package: value rules are plain functions, and
-`Array::filter_map` already returns every failure in declaration order, so the
-package is two public items — `Violation` and `errors_to_json`.
+`validation` is a pure leaf package. Its rules return `Violation?`, and
+`Array::filter_map` collects every failure in declaration order. Use
+`required` for key presence, `string_length` for Unicode code points,
+`int_range` for inclusive integer bounds and `one_of` for exact string
+membership. Custom rules return the same record.
 
 The contract is two-stage:
 
@@ -102,17 +104,18 @@ because its shape has already been enforced by the decoder.
 
 ```moonbit
 let rules : Array[(Map[String, @json.Json]) -> @validation.Violation?] = [
-  fn(body) {
-    if body.get("age") is None {
-      Some(@validation.Violation::{ path: ["age"], code: "missing", args: Map([]) })
-    } else {
-      None
-    }
+  body => @validation.required(["age"], body.get("age")),
+  body => match body.get("name") {
+    Some(@json.Json::String(name)) =>
+      @validation.string_length(["name"], name, max=10)
+    _ => None
   },
 ]
 
 let errors = rules.filter_map(fn(rule) { rule(body) })
-@web.Response::json(@validation.errors_to_json(errors)).status(422)
+if !errors.is_empty() {
+  return @web.Response::json(@validation.errors_to_json(errors)).status(422)
+}
 ```
 
 A `Violation` is `path` (unescaped RFC 6901 tokens, `[]` for the root),

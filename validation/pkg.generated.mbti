@@ -9,6 +9,14 @@ import {
 // Values
 pub fn errors_to_json(Array[Violation], message? : (Violation) -> String?) -> @json.Json
 
+pub fn int_range(Array[String], Int64, min? : Int64, max? : Int64) -> Violation?
+
+pub fn one_of(Array[String], String, Array[String]) -> Violation?
+
+pub fn[T] required(Array[String], T?) -> Violation?
+
+pub fn string_length(Array[String], String, min? : Int32, max? : Int32) -> Violation?
+
 // Errors
 
 // Types and methods

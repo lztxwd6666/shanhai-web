@@ -1,0 +1,93 @@
+///|
+/// Require a value to be present. For a JSON object use `body.get(key)`:
+/// a missing key fails, whereas an explicit JSON null is a present value.
+/// Type checks and nonempty-string checks are separate rules.
+pub fn[T] required(path : Array[String], value : T?) -> Violation? {
+  match value {
+    Some(_) => None
+    None => Some({ path: path.copy(), code: "missing", args: Map([]), })
+  }
+}
+
+///|
+/// Check the number of Unicode code points against inclusive bounds.
+/// Supplementary characters count once; a combining mark counts separately.
+/// Neither trimming nor normalization is implicit.
+pub fn string_length(
+  path : Array[String],
+  value : String,
+  min? : Int32,
+  max? : Int32,
+) -> Violation? {
+  bounded(
+    path,
+    "length",
+    value.char_length().to_int64(),
+    min.map(n => n.to_int64()),
+    max.map(n => n.to_int64()),
+  )
+}
+
+///|
+/// Check an integer against either or both inclusive bounds. Comparison
+/// stays in Int64, including beyond the exact range of a JSON double.
+pub fn int_range(
+  path : Array[String],
+  value : Int64,
+  min? : Int64,
+  max? : Int64,
+) -> Violation? {
+  bounded(path, "range", value, min, max)
+}
+
+///|
+/// Check exact string membership. Report the allowed values in declaration
+/// order, not the rejected input. An empty set matches nothing.
+pub fn one_of(
+  path : Array[String],
+  value : String,
+  allowed : Array[String],
+) -> Violation? {
+  if allowed.contains(value) {
+    return None
+  }
+  Some({
+    path: path.copy(),
+    code: "one_of",
+    args: { "allowed": @json.to_json(allowed) },
+  })
+}
+
+///|
+fn bounded(
+  path : Array[String],
+  code : String,
+  value : Int64,
+  min : Int64?,
+  max : Int64?,
+) -> Violation? {
+  let too_small = min is Some(lo) && value < lo
+  let too_large = max is Some(hi) && value > hi
+  if !too_small && !too_large {
+    return None
+  }
+  let args : Map[String, @json.Json] = Map([])
+  if min is Some(lo) {
+    args.set("min", exact_bound(lo))
+  }
+  if max is Some(hi) {
+    args.set("max", exact_bound(hi))
+  }
+  Some({ path: path.copy(), code, args, })
+}
+
+///|
+/// Version 1 uses ordinary JSON numbers through ±2^53; beyond that point
+/// use the decimal string without taking an absolute value (Int64::min).
+fn exact_bound(value : Int64) -> @json.Json {
+  if value < -9007199254740992L || value > 9007199254740992L {
+    @json.Json::string(value.to_string())
+  } else {
+    @json.Json::number(value.to_double())
+  }
+}

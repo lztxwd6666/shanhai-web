@@ -9,19 +9,28 @@ Value validation for a request body, as pure functions.
 - **`errors_to_json`** — renders a list of violations into the versioned
   envelope a handler returns as `422`.
 
-A rule is a plain function that returns `Some(violation)` or `None`.
-`Array::filter_map` already returns every failure in declaration order, so
-the package does not wrap it:
+Each rule returns `Some(violation)` on failure and `None` on success:
+
+- `required(["age"], body.get("age"))` checks presence, not truthiness.
+  A JSON null is present. Decode into a typed DTO to enforce the field type.
+- `string_length(["name"], name, min=1, max=20)` counts Unicode code points,
+  not bytes or UTF-16 units. It does not trim or normalize the input.
+- `int_range(["age"], age, min=0L, max=120L)` compares exact Int64 values.
+  Both range rules use inclusive bounds; either bound can be omitted.
+- `one_of(["state"], state, ["draft", "ready"])` uses exact string equality.
+  The error lists the allowed choices, not the rejected input.
+
+Collect failures in declaration order. Custom rules can still construct
+`Violation` directly, for example for a cross-field comparison.
 
 ```moonbit nocheck
-let rules : Array[(Map[String, @json.Json]) -> Violation?] = [ … ]
-let errors = rules.filter_map(fn(rule) { rule(body) })
-```
-
-A handler answers with the envelope and nothing else:
-
-```moonbit nocheck
-@web.Response::json(@validation.errors_to_json(errors)).status(422)
+let errors = [
+  @validation.string_length(["title"], task.title, min=1, max=200),
+  @validation.one_of(["state"], task.state, ["draft", "ready"]),
+].filter_map(error => error)
+if !errors.is_empty() {
+  return @web.Response::json(@validation.errors_to_json(errors)).status(422)
+}
 ```
 
 The envelope is versioned, so a client can parse it without guessing:
