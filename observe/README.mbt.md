@@ -106,7 +106,9 @@ let spans = buffer.drain()
   previous value for an existing key. `Span::finish` clamps a backwards wall
   clock.
 - `SpanBuffer` is bounded and drops new spans when full, counting them in
-  `dropped()`.
+  `dropped()`. Use `drain()` to take everything, or `drain_batch(max_items)`
+  to take only the oldest items within a batch budget and leave the rest
+  buffered. A nonpositive limit leaves the buffer unchanged.
 - `encode_otlp_traces` is a pure OTLP/HTTP JSON encoder; `export_spans` POSTs a
   batch to the complete traces URL (`.../v1/traces`).
 

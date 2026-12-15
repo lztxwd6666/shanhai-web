@@ -43,3 +43,28 @@ test "span buffer treats a negative capacity as zero" {
   assert_eq(buffer.dropped(), 1UL)
   assert_eq(buffer.drain().length(), 0)
 }
+
+///|
+test "span buffer drains the oldest bounded batch and retains the rest" {
+  let buffer = SpanBuffer::new(capacity=3)
+  buffer.push(buffer_span("one", true))
+  buffer.push(buffer_span("two", true))
+  buffer.push(buffer_span("three", true))
+  assert_eq(buffer.drain_batch(1).map(span => span.name), ["one"])
+  buffer.push(buffer_span("unsampled", false))
+  buffer.push(buffer_span("four", true))
+  buffer.push(buffer_span("over capacity", true))
+  assert_eq(buffer.dropped(), 1UL)
+  assert_eq(buffer.drain_batch(2).map(span => span.name), ["two", "three"])
+  assert_eq(buffer.drain().map(span => span.name), ["four"])
+}
+
+///|
+test "zero batch limit leaves pending spans intact" {
+  let buffer = SpanBuffer::new()
+  buffer.push(buffer_span("one", true))
+  assert_true(buffer.drain_batch(0).is_empty())
+  assert_true(buffer.drain_batch(-1).is_empty())
+  assert_eq(buffer.drain_batch(10).map(span => span.name), ["one"])
+  assert_true(buffer.drain_batch(10).is_empty())
+}

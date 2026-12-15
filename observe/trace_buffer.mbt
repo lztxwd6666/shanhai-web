@@ -57,6 +57,26 @@ pub fn SpanBuffer::drain(self : SpanBuffer) -> Array[Span] {
 }
 
 ///|
+/// Take at most max_items of the oldest spans in order, leaving the rest
+/// queued. Nonpositive limits leave the buffer unchanged. The returned
+/// batch owns its array, as with drain; partially draining copies the two
+/// slices of the existing array.
+pub fn SpanBuffer::drain_batch(
+  self : SpanBuffer,
+  max_items : Int32,
+) -> Array[Span] {
+  if max_items <= 0 {
+    return []
+  }
+  if max_items >= self.spans.length() {
+    return self.drain()
+  }
+  let batch = self.spans[:max_items].to_owned()
+  self.spans = self.spans[max_items:].to_owned()
+  batch
+}
+
+///|
 /// How many spans were dropped because the buffer was full.
 pub fn SpanBuffer::dropped(self : SpanBuffer) -> UInt64 {
   self.dropped

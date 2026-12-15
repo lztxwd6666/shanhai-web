@@ -104,6 +104,7 @@ pub struct SpanBuffer {
   mut dropped : UInt64
 }
 pub fn SpanBuffer::drain(Self) -> Array[Span]
+pub fn SpanBuffer::drain_batch(Self, Int32) -> Array[Span]
 pub fn SpanBuffer::dropped(Self) -> UInt64
 pub fn SpanBuffer::new(capacity? : Int32) -> Self
 pub fn SpanBuffer::push(Self, Span) -> Unit
