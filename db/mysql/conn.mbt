@@ -160,6 +160,23 @@ pub fn Conn::query(
 }
 
 ///|
+/// Map the first result's positional text rows in order after draining all
+/// results. SQL NULL is None. A callback error propagates unchanged.
+pub fn[T] Conn::query_map(
+  self : Conn,
+  sql : String,
+  params : Array[String],
+  decode~ : (Array[String?]) -> T raise,
+) -> Array[T] raise {
+  let rows = self.query(sql, params)
+  let mapped = []
+  for row in rows {
+    mapped.push(decode(row))
+  }
+  mapped
+}
+
+///|
 fn Conn::read_rows(
   self : Conn,
   res : Int64,

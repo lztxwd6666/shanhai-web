@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — positional result mapping for MySQL and MariaDB
+
+`Conn::query_map` decodes ordinary positional text rows into application
+types after the underlying query has drained its results.
+
 ### Added — typed custom PostgreSQL queries
 
 `Conn::query_typed` decodes a bound result with the same portable

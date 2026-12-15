@@ -35,6 +35,14 @@ set. SQL `NULL` is `None`; select fields in a known order and read by
 index. `execute` returns the affected-row count from the first result
 (zero if it returns a row set).
 
+Use `query_map(sql, params, decode~)` to convert positional rows to your
+own application type. The driver drains all results before running the
+decoder in row order. Empty results call no decoder; the first decoder
+error propagates unchanged instead of yielding a partial result. A decoder
+can distinguish SQL NULL (`None`) from empty text (`Some("")`). This is a
+mapper over the existing text rows, not named-column metadata or a typed
+table layer. The mapper's live test was verified on MariaDB, not Oracle MySQL.
+
 For a stored routine that returns several results, both methods consume
 the remaining results before returning. Neither method exposes later row
 sets. A server error in a later result still raises `MysqlError::Query`.

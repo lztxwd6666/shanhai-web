@@ -412,6 +412,10 @@ a rejected row raises `PgError::Decode` instead of being dropped.
   `mysql_real_escape_string`. A failed escape or invalid length raises
   `MysqlError::Encode` before the driver sends a query.
 - NULL is distinguished from the empty string.
+- `Conn::query_map` applies a caller-supplied decoder to the first result's
+  positional text rows, in order, after all results are consumed. The
+  decoder sees `None` for SQL NULL and its own errors propagate unchanged.
+  The adapter still does not expose named columns or a typed table layer.
 - A routine's first result determines the return value. Later results
   are consumed to keep the connection usable; their errors are reported.
 - Connect/read/write timeouts are set at connect.
