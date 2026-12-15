@@ -1,11 +1,8 @@
 ///|
 /// Split a SQL script at top-level semicolons, respecting single- and
 /// double-quoted strings, line and block comments, and PostgreSQL dollar
-/// quoting.
-///
-/// The simple-query guard used to reject any semicolon in the statement body,
-/// so `SELECT ';'` was refused even though it is one statement. The splitter
-/// is also the honest primitive a migration runner needs.
+/// quoting. Omit empty and comment-only chunks; retain comments adjacent to
+/// a real statement. Unfinished blocks are not silently discarded.
 ///
 /// Scanning happens over UTF-8 bytes: every delimiter this cares about is
 /// ASCII, and copying bytes leaves non-ASCII text untouched.
@@ -13,121 +10,112 @@
 ///|
 pub fn split_statements(sql : String) -> Array[String] {
   let bytes = @utf8.encode(sql)
-  let n = bytes.length()
   let out = []
   let buf = @buffer.Buffer()
+  let mut has_sql = false
   let mut i = 0
-  while i < n {
-    let c = bytes[i]
-    // Single-quoted string: '' is an escaped quote.
-    if c == b'\'' {
-      buf.write_byte(c)
-      i = i + 1
-      while i < n {
-        let d = bytes[i]
-        buf.write_byte(d)
-        i = i + 1
-        if d == b'\'' {
-          if i < n && bytes[i] == b'\'' {
-            buf.write_byte(bytes[i])
-            i = i + 1
-          } else {
-            break
-          }
-        }
-      }
-      continue
-    }
-    // Double-quoted identifier: "" is an escaped quote.
-    if c == b'"' {
-      buf.write_byte(c)
-      i = i + 1
-      while i < n {
-        let d = bytes[i]
-        buf.write_byte(d)
-        i = i + 1
-        if d == b'"' {
-          if i < n && bytes[i] == b'"' {
-            buf.write_byte(bytes[i])
-            i = i + 1
-          } else {
-            break
-          }
-        }
-      }
-      continue
-    }
-    // Line comment.
-    if c == b'-' && i + 1 < n && bytes[i + 1] == b'-' {
-      while i < n && bytes[i] != b'\n' {
-        buf.write_byte(bytes[i])
-        i = i + 1
-      }
-      continue
-    }
-    // Block comment, which PostgreSQL allows to nest.
-    if c == b'/' && i + 1 < n && bytes[i + 1] == b'*' {
-      let mut depth = 1
-      buf.write_byte(bytes[i])
-      buf.write_byte(bytes[i + 1])
-      i = i + 2
-      while i < n && depth > 0 {
-        if i + 1 < n && bytes[i] == b'/' && bytes[i + 1] == b'*' {
-          depth = depth + 1
-          buf.write_byte(bytes[i])
-          buf.write_byte(bytes[i + 1])
-          i = i + 2
-        } else if i + 1 < n && bytes[i] == b'*' && bytes[i + 1] == b'/' {
-          depth = depth - 1
-          buf.write_byte(bytes[i])
-          buf.write_byte(bytes[i + 1])
-          i = i + 2
-        } else {
-          buf.write_byte(bytes[i])
-          i = i + 1
-        }
-      }
-      continue
-    }
-    // Dollar-quoted string: $tag$ ... $tag$.
-    if c == b'$' {
-      match dollar_tag(bytes, i) {
-        Some(tag) =>
-          match find_bytes(bytes, i + tag.length(), tag) {
-            Some(close) => {
-              let end = close + tag.length()
-              buf.write_bytesview(bytes[i:end])
-              i = end
-              continue
-            }
-            None => {
-              // Unclosed: copy the rest; the server reports the syntax error
-              // rather than the client inventing one.
-              buf.write_bytesview(bytes[i:])
-              i = n
-              continue
-            }
-          }
-        None => ()
-      }
-    }
-    if c == b';' {
-      let statement = @utf8.decode_lossy(buf.to_bytes()).trim().to_owned()
-      if statement.length() > 0 {
-        out.push(statement)
-      }
+  while i < bytes.length() {
+    if bytes[i] == b';' {
+      push_statement(out, buf, has_sql)
       buf.reset()
+      has_sql = false
       i = i + 1
-      continue
+    } else {
+      let (end, sql_piece) = script_piece(bytes, i)
+      buf.write_bytesview(bytes[i:end])
+      has_sql = has_sql || sql_piece
+      i = end
     }
-    buf.write_byte(c)
+  }
+  push_statement(out, buf, has_sql)
+  out
+}
+
+///|
+fn push_statement(
+  out : Array[String],
+  buf : @buffer.Buffer,
+  has_sql : Bool,
+) -> Unit {
+  if has_sql {
+    let sql = @utf8.decode_lossy(buf.to_bytes()).trim().to_owned()
+    if !sql.is_empty() {
+      out.push(sql)
+    }
+  }
+}
+
+///|
+/// Read one whole quoted/commented token or one ordinary byte. Closed
+/// comments and whitespace alone do not constitute SQL.
+fn script_piece(bytes : Bytes, start : Int32) -> (Int32, Bool) {
+  let c = bytes[start]
+  if c == b'\'' || c == b'"' {
+    return (quoted_end(bytes, start, c), true)
+  }
+  if start + 1 < bytes.length() {
+    if c == b'-' && bytes[start + 1] == b'-' {
+      return (line_comment_end(bytes, start + 2), false)
+    }
+    if c == b'/' && bytes[start + 1] == b'*' {
+      return block_comment_end(bytes, start + 2)
+    }
+  }
+  if c == b'$' && dollar_tag(bytes, start) is Some(tag) {
+    return match find_bytes(bytes, start + tag.length(), tag) {
+      Some(close) => (close + tag.length(), true)
+      None => (bytes.length(), true)
+    }
+  }
+  let whitespace = c is (b' ' | b'\t' | b'\r' | b'\n' | b'\x0b' | b'\x0c')
+  (start + 1, !whitespace)
+}
+
+///|
+/// Both quote forms escape a delimiter by doubling it.
+fn quoted_end(bytes : Bytes, start : Int32, quote : Byte) -> Int32 {
+  let mut i = start + 1
+  while i < bytes.length() {
+    let c = bytes[i]
+    i = i + 1
+    if c == quote {
+      guard i < bytes.length() && bytes[i] == quote else { break }
+      i = i + 1
+    }
+  }
+  i
+}
+
+///|
+fn line_comment_end(bytes : Bytes, start : Int32) -> Int32 {
+  let mut i = start
+  while i < bytes.length() && !(bytes[i] is (b'\r' | b'\n')) {
     i = i + 1
   }
-  let tail = @utf8.decode_lossy(buf.to_bytes()).trim().to_owned()
-  if tail.length() > 0 {
-    out.push(tail)
+  i
+}
+
+///|
+/// PostgreSQL block comments may nest. Keep an unfinished block so that
+/// the server can report a syntax error instead of silently skipping it.
+fn block_comment_end(bytes : Bytes, start : Int32) -> (Int32, Bool) {
+  let mut depth = 1
+  let mut i = start
+  while i + 1 < bytes.length() {
+    if bytes[i] == b'/' && bytes[i + 1] == b'*' {
+      depth = depth + 1
+      i = i + 2
+    } else if bytes[i] == b'*' && bytes[i + 1] == b'/' {
+      depth = depth - 1
+      i = i + 2
+      if depth == 0 {
+        return (i, false)
+      }
+    } else {
+      i = i + 1
+    }
   }
-  out
+  (bytes.length(), true)
 }
 
 ///|

@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — PostgreSQL trailing SQL comments
+
+The statement splitter no longer counts comment-only chunks as separate
+statements. Simple queries accept a trailing note after the semicolon
+and still reject genuine multi-statement input.
+
 ### Added — ordering by explicit output labels
 
 `Select::order_by_output` sorts a `columns_as` query by its exact labels

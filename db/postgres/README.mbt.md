@@ -36,9 +36,10 @@ become `@db.Value`; numeric, timestamps, uuid, and json stay exact text.
 Malformed output falls back to `Text`; NULLs and non-`bytea` columns keep
 their usual types. `query_params` still returns raw server text.
 
-The simple `query`/`execute` remain for DDL and scripts. A script is split at
-top-level semicolons (quotes, comments, and dollar quoting are respected), and
-more than one statement is refused.
+The simple `query`/`execute` remain for DDL and single statements. The splitter
+keeps comments with their statements and ignores chunks containing only
+whitespace or complete comments. Simple queries still reject multiple
+statements; use migrations to run scripts.
 
 Only one operation may use a connection at a time; borrow another connection
 for concurrent queries. A server SQL error is drained through `ReadyForQuery`.

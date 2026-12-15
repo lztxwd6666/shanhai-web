@@ -277,7 +277,8 @@ upgraded and backfilled. Forward-only: a production rollback is a deploy
 decision, not an automatic one.
 
 `@db/postgres.migrate` applies the same `Array[@db.Migration]` over a
-PostgreSQL `Conn`, splitting statements with the PostgreSQL-aware splitter.
+PostgreSQL `Conn`. The splitter skips empty and comment-only chunks without
+changing the SQL text used to compute each migration's checksum.
 The ledger must have a `checksum` column. Empty checksums are backfilled;
 changed SQL raises `Invalid`. A suppressed ledger write fails the step.
 Leave transaction control to the runner. Statements that must run outside a
