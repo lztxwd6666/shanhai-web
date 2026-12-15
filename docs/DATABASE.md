@@ -49,8 +49,13 @@ count all matching records without rendering the projection.
 
 **Column joins.** `Select::inner_join` and `Select::left_join` match
 `existing.column = new.column` with validated table names, not raw ON
-expressions. A table can be schema-qualified, but its last segment must
-be unique in the query. Counts keep the same joins and filters, including
+expressions. A table can be schema-qualified. Its last segment is its visible
+name unless `inner_join_as` or `left_join_as` supplies an alias. For example,
+`.left_join_as("staff", "boss", "staff.boss_id", "boss.id")` joins the same
+table twice. Use the alias to refer to that role, including in later joins.
+Choose a bare nonreserved name of at most 63 ASCII bytes. Visible names
+must be unique ignoring ASCII case; aliased queries also reject collisions
+in the first 63 bytes. Counts keep the same joins and filters, including
 one-to-many multiplicity unless the result is grouped or distinct.
 
 **Grouped aggregates.** `Select::group_by` takes nonempty keys and named

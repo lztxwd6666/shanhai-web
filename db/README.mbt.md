@@ -157,8 +157,25 @@ Use `inner_join` for matches only, or `left_join` to keep unmatched left rows
 with NULLs on the right. Each join compares one pair of `table.column`
 references for equality. The left table must already be in the query; the
 right must be the newly joined table. A schema prefix is allowed on the
-table declaration, not in the two references. Table names must be distinct
-across schemas, ignoring ASCII case. No aliases, self-joins or raw ON clauses.
+table declaration, not in the two references. Unaliased table names must be
+distinct across schemas, ignoring ASCII case. Raw ON clauses are not accepted.
+
+Use `inner_join_as` or `left_join_as` to join the same table in another role:
+
+```moonbit nocheck
+///|
+let chain = Select::new("staff")
+  .left_join_as("staff", "boss", "staff.boss_id", "boss.id")
+  .left_join_as("staff", "chief", "boss.boss_id", "chief.id")
+  .columns(["staff.id", "boss.id", "chief.id"])
+```
+
+The second argument names only the incoming table. Use this name instead of
+its original table name in the right reference, later joins and other column
+references. Choose a bare nonreserved ASCII identifier of at most 63 bytes.
+Aliased queries require all visible table names to be unique after ASCII
+case folding and comparison of the first 63 bytes. Result column labels
+are unchanged; the example returns up to three values under `id`.
 
 A filter on the joined table goes in WHERE, so it can remove unmatched rows.
 `to_count_sql` counts joined rows, not unique members; select just

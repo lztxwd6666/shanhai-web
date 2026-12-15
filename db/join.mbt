@@ -8,6 +8,7 @@ priv enum JoinKind {
 priv struct Join {
   kind : JoinKind
   table : String
+  role : String?
   left : String
   right : String
 }
@@ -21,7 +22,7 @@ pub fn Select::inner_join(
   left : String,
   right : String,
 ) -> Select {
-  { ..self, joins: append(self.joins, { kind: Inner, table, left, right, }), }
+  self.add_join(Inner, table, left, right)
 }
 
 ///|
@@ -33,7 +34,45 @@ pub fn Select::left_join(
   left : String,
   right : String,
 ) -> Select {
-  { ..self, joins: append(self.joins, { kind: Left, table, left, right, }), }
+  self.add_join(Left, table, left, right)
+}
+
+///|
+/// Match a table under a new bare alias. Use that alias in the right
+/// reference and in later joins, including self-joins.
+pub fn Select::inner_join_as(
+  self : Select,
+  table : String,
+  role : String,
+  left : String,
+  right : String,
+) -> Select {
+  self.add_join(Inner, table, left, right, role~)
+}
+
+///|
+/// Like inner_join_as, but keep unmatched rows with NULLs for this role.
+pub fn Select::left_join_as(
+  self : Select,
+  table : String,
+  role : String,
+  left : String,
+  right : String,
+) -> Select {
+  self.add_join(Left, table, left, right, role~)
+}
+
+///|
+fn Select::add_join(
+  self : Select,
+  kind : JoinKind,
+  table : String,
+  left : String,
+  right : String,
+  role? : String,
+) -> Select {
+  let join = Join::{ kind, table, role, left, right, }
+  { ..self, joins: append(self.joins, join), }
 }
 
 ///|
@@ -46,6 +85,32 @@ fn join_table_name(table : String) -> String raise DbError {
     raise DbError::Invalid("expected table or schema.table: " + table)
   }
   parts[parts.length() - 1].to_owned().to_lower()
+}
+
+///|
+let max_join_alias_bytes = 63
+
+///|
+/// Aliases hide the incoming table name; they never bypass table validation.
+fn Join::visible_name(self : Join) -> String raise DbError {
+  let name = join_table_name(self.table)
+  guard self.role is Some(role) else { return name }
+  guard role.length() <= max_join_alias_bytes && column_name_error(role) is None else {
+    raise DbError::Invalid("expected a bare join alias of at most 63 bytes")
+  }
+  role.to_lower()
+}
+
+///|
+/// PostgreSQL normally truncates identifiers to 63 bytes. In an aliased
+/// query, check collisions after truncation but match ON references in full.
+/// Ordinary unaliased joins keep their existing identifier behavior.
+fn join_key(name : String, aliased : Bool) -> String {
+  if aliased && name.length() > max_join_alias_bytes {
+    name[:max_join_alias_bytes].to_owned()
+  } else {
+    name
+  }
 }
 
 ///|
@@ -72,25 +137,35 @@ fn Select::render_joins(self : Select, r : Render) -> Unit raise DbError {
   if self.joins.is_empty() {
     return
   }
+  let aliased = self.joins.any(join => join.role is Some(_))
+  let base = join_table_name(self.table)
   let seen = Map([])
-  seen.set(join_table_name(self.table), ())
+  seen.set(join_key(base, aliased), base)
   for join in self.joins {
-    let name = join_table_name(join.table)
-    guard !seen.contains(name) else {
-      raise DbError::Invalid("duplicate joined table name: " + join.table)
+    let name = join.visible_name()
+    let key = join_key(name, aliased)
+    guard !seen.contains(key) else {
+      raise DbError::Invalid(
+        "duplicate joined table name: " + join.role.unwrap_or(join.table),
+      )
     }
-    guard seen.contains(join_qualifier(join.left)) &&
+    let source = join_qualifier(join.left)
+    guard seen.get(join_key(source, aliased)) == Some(source) &&
       join_qualifier(join.right) == name else {
       raise DbError::Invalid(
         "join must connect an existing table to the new one",
       )
     }
-    seen.set(name, ())
+    seen.set(key, name)
     match join.kind {
       Inner => r.write(" INNER JOIN ")
       Left => r.write(" LEFT JOIN ")
     }
     r.write(join.table)
+    if join.role is Some(role) {
+      r.write(" AS ")
+      r.write(role)
+    }
     r.write(" ON ")
     r.write(join.left)
     r.write(" = ")

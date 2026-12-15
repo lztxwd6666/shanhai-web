@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — self-joins and role aliases
+
+`Select::inner_join_as` and `Select::left_join_as` give an incoming table a
+validated alias so queries and their counts can use the same table in
+several roles.
+
 ### Added — opt-in update validation
 
 `Table::update_where_validated` and `PgTable::update_where_validated`
