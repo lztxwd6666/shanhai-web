@@ -7,20 +7,37 @@ one-directional. When something needs both, it lives here.
 
 ## Database errors → HTTP
 
-```moonbit nocheck
+Register the SQLite mapper at startup with
+`@web.register_error_mapper(@integrations.db_to_http)`. It maps a
+`DbError` that escapes a request handler. It does not turn a failure to
+open the database during startup into an HTTP response.
+
+For a connection opened inside a handler, a missing SQLite file is not
+necessarily an error: `@db.Conn::open` can create it in an existing writable
+directory. If the parent directory is missing, the resulting `DbError::Open`
+maps to a generic `500`. The `503` from this mapper is for
+`DbError::Unavailable`, such as when the SQLite library cannot be loaded.
+
+```mbt check
 ///|
-async fn main {
+test "register a mapper for SQLite request errors" {
   @web.register_error_mapper(@integrations.db_to_http)
-  // now a handler may simply write:
-  //   let row = stmt.first([])          // raises DbError
-  // and a missing database becomes 503 for the client
+  match @web.map_error(@db.DbError::Open("could not open the file")) {
+    Some(@web.HttpError::Internal(message)) =>
+      assert_eq(message, "database error")
+    _ => fail("expected a generic internal error")
+  }
+  match @web.map_error(@db.DbError::Unavailable) {
+    Some(@web.HttpError::Status(code~, ..)) => assert_eq(code, 503)
+    _ => fail("expected 503 for an unavailable driver")
+  }
 }
 ```
 
 | Mapper | Error | Status |
 |---|---|---|
 | `db_to_http` | `DbError::Unavailable` | 503 |
-| `db_to_http` | `DbError::Open`/`Prepare`/`Step`/`Bind`/`Decode`/`Invalid` | 500, detail logged not sent |
+| `db_to_http` | `DbError::Open`/`Prepare`/`Step`/`Bind`/`Decode`/`Invalid` | 500, generic response |
 | `pg_to_http` | `PgError::Io`/`Auth` | 503 |
 | `pg_to_http` | `PgError::Server` with SQLSTATE `23505` | 409 |
 | `pg_to_http` | `PgError::Server` with SQLSTATE `57014` | 504 |
