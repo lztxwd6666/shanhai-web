@@ -25,6 +25,9 @@ S3::put(s3, "avatars/7.png", png, now=@util.now_amz())
 | `Local` | one directory; keys cannot escape the root |
 | `S3` | path-style for MinIO; virtual-hosted for AWS by setting `path_style=false` |
 
+The local backend lists matching top-level names in lexicographic order.
+It does not recurse into subdirectories.
+
 ## SigV4
 
 The signing is Shanhai's, cross-checked against an independent implementation

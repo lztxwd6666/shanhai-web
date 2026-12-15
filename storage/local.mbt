@@ -137,7 +137,7 @@ pub impl Storage for Local with fn delete(self, key) {
 ///|
 pub impl Storage for Local with fn list(self, prefix) {
   let dir = self.root
-  let entries = @fs.readdir(dir, include_hidden=true, sort=true) catch {
+  let entries = @fs.readdir(dir, include_hidden=true, sort=false) catch {
     _ => raise StorageError::Unavailable("cannot read " + dir)
   }
   // Only top-level entries are listed: a recursive walk would need to descend
@@ -148,6 +148,8 @@ pub impl Storage for Local with fn list(self, prefix) {
       out.push(name)
     }
   }
+  // String's default comparison is length-first, not lexical.
+  out.mut_view().stable_sort_by(String::lexical_compare)
   out
 }
 
