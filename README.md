@@ -770,6 +770,10 @@ Run one with `moon run examples/<name> --target native`.
 
 ## Testing and quality gates
 
+Use [`shanhai/testkit`](docs/TESTING.md) to exercise application routes and
+middleware without opening a socket. Keep separate integration tests for
+wire protocols and real backing services.
+
 ```bash
 moon test   --target native
 moon test   --target native --release

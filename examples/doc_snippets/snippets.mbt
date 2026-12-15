@@ -624,3 +624,17 @@ pub fn embedded_assets(app : @web.App, pack : @resource.Pack) -> @web.App {
     @resource.pack_handler(pack, prefix="/assets"),
   )
 }
+
+///|
+pub async fn testkit_widget_example() -> Unit {
+  let app = @web.App::new().post("/widgets", req => {
+    let count : Int32 = req.json()
+    @web.Response::json(count + 1).status(201)
+  })
+  let response = @testkit.TestRequest::new(@http.Post, "/widgets")
+    .with_json(@json.parse("4"))
+    .send(app)
+  assert_eq(response.status(), 201)
+  assert_eq(response.header("content-type"), Some("application/json"))
+  assert_eq(response.json(), @json.parse("5"))
+}

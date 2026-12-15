@@ -25,6 +25,7 @@ import {
   "shanhai/shanhai/client",
   "shanhai/shanhai/util",
   "shanhai/shanhai/validation",
+  "shanhai/shanhai/testkit",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
 }

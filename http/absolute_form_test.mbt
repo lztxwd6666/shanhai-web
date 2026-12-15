@@ -62,3 +62,17 @@ test "an absolute-form authority that names no host keeps the Host field" {
   let req = abs_req("http://user@/x", "attacker.example")
   assert_eq(req.header("host"), Some("attacker.example"))
 }
+
+///|
+/// RFC 3986 §3.4: both slash and question mark are legal query data.
+/// When the URI has no path, the query must not become the path.
+test "an absolute-form query with a slash keeps its authority and path" {
+  let req = abs_req("https://[::1]:8443?next=/notes?sort=asc", "[::1]:8443")
+  assert_eq(req.path(), "/")
+  assert_eq(req.query_string(), Some("next=/notes?sort=asc"))
+  assert_eq(req.header("host"), Some("[::1]:8443"))
+  assert_eq(
+    split_target("http://example.org/notes?next=https://example.org/archive"),
+    ("/notes", Some("next=https://example.org/archive")),
+  )
+}

@@ -16,4 +16,5 @@ pkgtype(kind: "executable")
 
 import {
   "moonbitlang/core/async",
+  "shanhai/shanhai/testkit",
 } for "wbtest"

@@ -4,16 +4,15 @@ fn request(
   target : String,
   body~ : Bytes = b"",
   auth~ : Bool = true,
-) -> @web.Request {
-  let headers = @http.Headers::new()
-  headers.add("Content-Type", "application/json; charset=utf-8")
+) -> @testkit.TestRequest {
+  let req = @testkit.TestRequest::new(verb, target)
+    .with_header("Content-Type", "application/json; charset=utf-8")
+    .with_body(body)
   if auth {
-    headers.add("Authorization", "Bearer unit-test")
+    req.with_header("Authorization", "Bearer unit-test")
+  } else {
+    req
   }
-  @web.Request::new(
-    @http.Request::new(verb~, target~, version=@http.Http11, headers~, body~),
-    [],
-  )
 }
 
 ///|
@@ -23,16 +22,16 @@ async test "the API requires auth but probes stay public" {
   let app = routes(conn, "unit-test")
   app.check()
   for path in ["/livez", "/readyz"] {
-    let res = app.handle(request(@http.Get, path, auth=false))
-    assert_eq(res.inner().status().code, 200)
+    let res = request(@http.Get, path, auth=false).send(app)
+    assert_eq(res.status(), 200)
   }
-  let denied = app.handle(request(@http.Post, "/api/tasks", auth=false))
-  assert_eq(denied.inner().status().code, 401)
+  let denied = request(@http.Post, "/api/tasks", auth=false).send(app)
+  assert_eq(denied.status(), 401)
   conn.exec("DROP TABLE tasks")
-  let not_ready = app.handle(request(@http.Get, "/readyz", auth=false))
-  assert_eq(not_ready.inner().status().code, 503)
-  let live = app.handle(request(@http.Get, "/livez", auth=false))
-  assert_eq(live.inner().status().code, 200)
+  let not_ready = request(@http.Get, "/readyz", auth=false).send(app)
+  assert_eq(not_ready.status(), 503)
+  let live = request(@http.Get, "/livez", auth=false).send(app)
+  assert_eq(live.status(), 200)
 }
 
 ///|
@@ -40,18 +39,16 @@ async test "a malformed or invalid task never reaches the database" {
   let conn = @db.Conn::memory()
   defer conn.close()
   let app = routes(conn, "unit-test")
-  let malformed = app.handle(request(@http.Post, "/api/tasks", body=b"{"))
-  assert_eq(malformed.inner().status().code, 400)
-  let invalid = app.handle(
-    request(
-      @http.Post,
-      "/api/tasks",
-      body=b"{\"title\":\"   \",\"done\":false}",
-    ),
-  )
-  assert_eq(invalid.inner().status().code, 422)
-  let listed = app.handle(request(@http.Get, "/api/tasks"))
-  assert_eq(@http.Body::bytes_of(listed.inner().body()), b"[]")
+  let malformed = request(@http.Post, "/api/tasks", body=b"{").send(app)
+  assert_eq(malformed.status(), 400)
+  let invalid = request(
+    @http.Post,
+    "/api/tasks",
+    body=b"{\"title\":\"   \",\"done\":false}",
+  ).send(app)
+  assert_eq(invalid.status(), 422)
+  let listed = request(@http.Get, "/api/tasks").send(app)
+  assert_eq(listed.body(), b"[]")
 }
 
 ///|
@@ -59,20 +56,15 @@ async test "create a task and retrieve it after running migrations again" {
   let conn = @db.Conn::memory()
   defer conn.close()
   let app = routes(conn, "unit-test")
-  let created = app.handle(
-    request(
-      @http.Post,
-      "/api/tasks",
-      body=b"{\"title\":\"ship\",\"done\":false}",
-    ),
-  )
-  assert_eq(created.inner().status().code, 201)
-  assert_eq(created.inner().headers().get("location"), Some("/api/tasks/1"))
+  let created = request(
+    @http.Post,
+    "/api/tasks",
+    body=b"{\"title\":\"ship\",\"done\":false}",
+  ).send(app)
+  assert_eq(created.status(), 201)
+  assert_eq(created.header("location"), Some("/api/tasks/1"))
   let restarted = routes(conn, "unit-test")
-  let found = restarted.handle(request(@http.Get, "/api/tasks/1"))
-  assert_eq(found.inner().status().code, 200)
-  assert_eq(
-    @http.Body::bytes_of(found.inner().body()),
-    @http.Body::bytes_of(created.inner().body()),
-  )
+  let found = request(@http.Get, "/api/tasks/1").send(restarted)
+  assert_eq(found.status(), 200)
+  assert_eq(found.body(), created.body())
 }

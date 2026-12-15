@@ -1,0 +1,187 @@
+///|
+/// Reusable in-process request fixture. Set Host and other headers explicitly
+/// when they are part of the test.
+pub struct TestRequest {
+  verb : @http.Method
+  target : String
+  headers : @http.Headers
+  body : Bytes
+}
+
+///|
+pub fn TestRequest::new(verb : @http.Method, target : String) -> TestRequest {
+  { verb, target, headers: @http.Headers::new(), body: b"", }
+}
+
+///|
+/// Replace all values for this field on a copy of the fixture.
+pub fn TestRequest::with_header(
+  self : TestRequest,
+  name : String,
+  value : String,
+) -> TestRequest {
+  let headers = self.headers.copy()
+  headers.set(name, value)
+  { ..self, headers, }
+}
+
+///|
+/// Append a separate field line on a copy of the fixture.
+pub fn TestRequest::with_header_line(
+  self : TestRequest,
+  name : String,
+  value : String,
+) -> TestRequest {
+  let headers = self.headers.copy()
+  headers.add(name, value)
+  { ..self, headers, }
+}
+
+///|
+pub fn TestRequest::with_body(self : TestRequest, body : Bytes) -> TestRequest {
+  { ..self, body, }
+}
+
+///|
+pub fn TestRequest::with_json(self : TestRequest, value : Json) -> TestRequest {
+  self
+  .with_header("Content-Type", "application/json")
+  .with_body(@utf8.encode(value.stringify()))
+}
+
+///|
+/// The application's response as observed in-process. The framework does not
+/// synthesize wire headers (Date, transfer framing) during this test.
+pub struct TestResponse {
+  status : Int32
+  headers : @http.Headers
+  bytes : Bytes
+}
+
+///|
+pub fn TestResponse::status(self : TestResponse) -> Int32 {
+  self.status
+}
+
+///|
+pub fn TestResponse::header(self : TestResponse, name : StringView) -> String? {
+  self.headers.get(name)
+}
+
+///|
+pub fn TestResponse::header_values(
+  self : TestResponse,
+  name : StringView,
+) -> Array[String] {
+  self.headers.get_all(name)
+}
+
+///|
+pub fn TestResponse::body(self : TestResponse) -> Bytes {
+  self.bytes
+}
+
+///|
+/// Decode the body strictly, rather than replacing invalid UTF-8.
+pub fn TestResponse::text(self : TestResponse) -> String raise {
+  @utf8.decode(self.bytes)
+}
+
+///|
+pub fn TestResponse::json(self : TestResponse) -> Json raise {
+  @json.parse(self.text())
+}
+
+///|
+#derive(Debug)
+pub(all) suberror TestError {
+  InvalidLimits
+  ResponseTooLarge(Int32)
+  DeclaredLengthMismatch(Int64, Int32)
+  WriteAfterEnd
+  UnsupportedUpgrade
+  InvalidCookie
+}
+
+///|
+struct Capture {
+  buffer : @buffer.Buffer
+  limit : Int32
+  mut ended : Bool
+}
+
+///|
+pub impl @web.BodySink for Capture with fn write(self, data) {
+  if self.ended {
+    raise TestError::WriteAfterEnd
+  }
+  if data.length() > self.limit - self.buffer.length() {
+    raise TestError::ResponseTooLarge(self.limit)
+  }
+  self.buffer.write_bytesview(data)
+}
+
+///|
+pub impl @web.BodySink for Capture with fn end(self) {
+  self.ended = true
+}
+
+///|
+/// Run one ordinary application request without binding a socket. The timeout
+/// covers async dispatch and producer work, and the cap bounds captured
+/// response bytes. Protocol upgrades, upload streaming, and wire behavior
+/// belong in a server integration test.
+pub async fn TestRequest::send(
+  self : TestRequest,
+  app : @web.App,
+  timeout_ms~ : Int32 = 5000,
+  max_response_bytes~ : Int32 = 1048576,
+) -> TestResponse {
+  if timeout_ms <= 0 || max_response_bytes < 0 {
+    raise TestError::InvalidLimits
+  }
+  @async.with_timeout(timeout_ms, async fn() {
+    let inner = @http.Request::new(
+      verb=self.verb,
+      target=self.target,
+      version=@http.Http11,
+      headers=self.headers.copy(),
+      body=self.body,
+    )
+    let res = app.handle(@web.Request::new(inner, []))
+    if res.take_upgrade() is Some(_) {
+      raise TestError::UnsupportedUpgrade
+    }
+    let inner = res.inner()
+    let status = inner.status()
+    let headers = inner.headers().copy()
+    for cookie in res.cookies() {
+      if !@http.valid_field_value(cookie) {
+        raise TestError::InvalidCookie
+      }
+      headers.add("Set-Cookie", cookie)
+    }
+    let bytes = if self.verb is @http.Head || !status.allows_body() {
+      b""
+    } else if res.take_stream() is Some(produce) {
+      let sink = Capture::{
+        buffer: @buffer.Buffer(),
+        limit: max_response_bytes,
+        ended: false,
+      }
+      produce(sink)
+      let count = sink.buffer.length()
+      if res.stream_length() is Some(declared) && declared != count.to_int64() {
+        raise TestError::DeclaredLengthMismatch(declared, count)
+      }
+      sink.buffer.to_bytes()
+    } else {
+      let bytes = inner.wire_body(self.verb)
+      if bytes.length() > max_response_bytes {
+        raise TestError::ResponseTooLarge(max_response_bytes)
+      }
+      bytes
+    }
+    { status: status.code, headers, bytes, }
+  })
+}

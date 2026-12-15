@@ -716,6 +716,8 @@ Python 的 `hyper-h2` 验证；HTTP/3 用 `aioquic` 验证，本地可用，CI �
 
 ## 测试与质量门禁
 
+用 [`shanhai/testkit`](docs/TESTING.md) 在进程内测试路由、中间件和响应，无需监听端口。协议与真实后端仍用集成测试验证。
+
 ```bash
 moon test   --target native
 moon test   --target native --release

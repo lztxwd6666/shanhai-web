@@ -58,8 +58,8 @@ pub fn split_target(target : StringView) -> (String, String?) {
     None => target
   }
   // Absolute-form (`GET http://host/path HTTP/1.1`): a proxy and some clients
-  // send it. The authority is not part of the route path, so it is dropped;
-  // `Host` then comes from the request head as usual.
+  // send it. The authority is not part of the route path; Request::new
+  // uses it for the host instead.
   let absolute = strip_absolute_form(no_frag)
   match absolute.find("?") {
     Some(i) => {
@@ -101,15 +101,19 @@ fn absolute_authority(target : StringView) -> String? {
     return None
   }
   let after = target[n:]
-  let slash = after.find("/")
-  let question = after.find("?")
-  let end = match (slash, question) {
+  Some(after[:authority_end(after)].to_owned())
+}
+
+///|
+/// The first "/" or "?" ends the authority. A slash *after* "?" is
+/// query data (RFC 3986 §3.4), not the start of a path.
+fn authority_end(after : StringView) -> Int32 {
+  match (after.find("/"), after.find("?")) {
     (Some(a), Some(b)) => if a < b { a } else { b }
     (Some(a), None) => a
     (None, Some(b)) => b
     (None, None) => after.length()
   }
-  Some(after[:end].to_owned())
 }
 
 ///|
@@ -144,16 +148,8 @@ fn strip_absolute_form(target : StringView) -> StringView {
     return target
   }
   let after = target[n:]
-  // The authority runs to the next `/` or `?`; no path means `/`, but a query
-  // still has to survive.
-  match after.find("/") {
-    Some(i) => after[i:]
-    None =>
-      match after.find("?") {
-        Some(i) => after[i:]
-        None => "/"
-      }
-  }
+  // `split_target` supplies "/" for an empty path, with or without a query.
+  after[authority_end(after):]
 }
 
 ///|

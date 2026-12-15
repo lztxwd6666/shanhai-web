@@ -19,6 +19,7 @@ moon fmt
 git diff --exit-code
 ```
 
+Run [in-process application tests](TESTING.md) for the routes and middleware you ship.
 Typecheck the [documentation examples](../examples/doc_snippets) and the examples
 you ship. This matrix supplements the [compatibility policy](COMPATIBILITY.md),
 [protocol notes](PROTOCOL.md), and [.github/workflows/ci.yml](../.github/workflows/ci.yml).

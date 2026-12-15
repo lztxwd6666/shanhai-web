@@ -1,0 +1,55 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/testkit"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "shanhai/shanhai/http",
+  "shanhai/shanhai/web",
+}
+
+// Values
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror TestError {
+  InvalidLimits
+  ResponseTooLarge(Int32)
+  DeclaredLengthMismatch(Int64, Int32)
+  WriteAfterEnd
+  UnsupportedUpgrade
+  InvalidCookie
+}
+
+// Types and methods
+type Capture
+pub impl @web.BodySink for Capture
+
+pub struct TestRequest {
+  verb : @http.Method
+  target : String
+  headers : @http.Headers
+  body : Bytes
+}
+pub fn TestRequest::new(@http.Method, String) -> Self
+pub async fn TestRequest::send(Self, @web.App, timeout_ms? : Int32, max_response_bytes? : Int32) -> TestResponse
+pub fn TestRequest::with_body(Self, Bytes) -> Self
+pub fn TestRequest::with_header(Self, String, String) -> Self
+pub fn TestRequest::with_header_line(Self, String, String) -> Self
+pub fn TestRequest::with_json(Self, @json.Json) -> Self
+
+pub struct TestResponse {
+  status : Int32
+  headers : @http.Headers
+  bytes : Bytes
+}
+pub fn TestResponse::body(Self) -> Bytes
+pub fn TestResponse::header(Self, StringView) -> String?
+pub fn TestResponse::header_values(Self, StringView) -> Array[String]
+pub fn TestResponse::json(Self) -> @json.Json raise
+pub fn TestResponse::status(Self) -> Int32
+pub fn TestResponse::text(Self) -> String raise
+
+// Type aliases
+
+// Traits

@@ -5,6 +5,14 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — in-process application testing
+
+The dependency-free `testkit` package runs real routes and middleware without a
+socket, with reusable request fixtures and bounded finite response capture.
+The generated Tasks backend uses it for authentication and CRUD tests. Keep
+wire protocols and live backing services in separate integration tests.
+
+
 ### Fixed — HTTP/2 response field framing
 
 Large response field blocks are split into HEADERS and CONTINUATION frames
@@ -29,6 +37,11 @@ The local path dependency lets the generated service build without a registry.
   omit the size for an unknown-length stream.
 - The dispatch benchmark calibrates runs to the timer resolution instead of
   dividing by an elapsed time rounded to zero.
+
+### Fixed — absolute-form requests keep the query separate
+
+An absolute request-target with no path now routes to `/`, even when its
+query contains a slash or a question mark (RFC 3986 and RFC 9112).
 
 ### Fixed — observability and integration checks
 
