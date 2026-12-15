@@ -26,6 +26,9 @@ present at run time.
 | lock primitive | `set_nx_px` |
 | health | `ping` |
 
+`del(conn, keys)` returns the number of keys removed. Pass an empty list to
+return zero without sending a Redis command.
+
 Anything else is `conn.call(Command::new(["..."])).`
 For byte values, use `Command::from_bytes`. It snapshots the argument
 array, so you can refill the array for a different command.

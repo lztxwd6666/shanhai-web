@@ -56,7 +56,12 @@ pub async fn set_nx_px(
 }
 
 ///|
+/// Delete the given keys and return how many existed and were removed.
+/// An empty list returns zero without sending a command.
 pub async fn del(conn : Conn, keys : Array[String]) -> Int64 raise RedisError {
+  if keys.is_empty() {
+    return 0L
+  }
   let args : Array[Bytes] = [@utf8.encode("DEL")]
   for k in keys {
     args.push(@utf8.encode(k))
