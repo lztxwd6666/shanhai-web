@@ -83,6 +83,7 @@ pub struct Condition {
 pub struct Conn {
   mut handle : Int64
   mut closed : Bool
+  // private fields
 }
 pub fn Conn::changes(Self) -> Int64
 pub fn Conn::close(Self) -> Unit

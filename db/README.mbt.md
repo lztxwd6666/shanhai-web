@@ -43,7 +43,10 @@ let row = select.first([Text("ada")])          // Row?
 `Pool` is bounded by a live-connection counter (not just the idle list), drops
 closed connections on release, refuses acquisition after `close`, returns the
 body's value from `run`, and pins a `:memory:` pool to one connection because
-each connection would otherwise get a private database.
+each connection would otherwise get a private database. Return a loan once to
+its originating pool, preferably via `run`. Unfinished transactions are rolled
+back before reuse; a failed rollback retires the connection. Loans still out
+when the pool closes remain counted until returned.
 
 ### Query builder and typed tables
 

@@ -43,6 +43,16 @@ The local path dependency lets the generated service build without a registry.
 An absolute request-target with no path now routes to `/`, even when its
 query contains a slash or a question mark (RFC 3986 and RFC 9112).
 
+### Fixed — server OPTIONS, SQLite pool reuse, and WebSocket compression
+
+- `OPTIONS *` answers for the server without dispatching the root route.
+  Ordinary `OPTIONS` and method selection give route guards their captures.
+- A pooled SQLite connection rolls back unfinished work before reuse. Duplicate
+  or foreign returns do not create duplicate loans or corrupt pool accounting.
+- WebSocket compression negotiates no context takeover in both directions,
+  matching the stateless implementation and accepting repeated valid messages
+  on the same connection.
+
 ### Fixed — observability and integration checks
 
 - Prometheus metrics emit one type declaration per family and group the

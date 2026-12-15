@@ -48,3 +48,38 @@ async test "the automatic OPTIONS answer is still 204" {
   assert_true(allow.contains("GET"), msg=allow)
   assert_true(allow.contains("OPTIONS"), msg=allow)
 }
+
+///|
+async test "OPTIONS * is a server ping, not a request for the root resource" {
+  let app = App::new().wrap(stamp_layer())
+  let ping = r2_request(app, Options, "*")
+  assert_eq(ping.inner().status().code, 204)
+  assert_eq(ping.inner().headers().get("X-Stamp"), Some("1"))
+  assert_eq(ping.inner().headers().get("Allow"), None)
+  let calls = @ref.Ref(0)
+  let guard_root : &Guard = CountingAllowGuard::{ calls, }
+  let app = app.try_route(Options, "/", _ => Response::text("root"), guards=[
+    guard_root,
+  ])
+  assert_eq(status_for(app, Options, "*"), 204)
+  assert_eq(calls.val, 0)
+  assert_eq(status_for(app, Options, "/"), 200)
+  assert_eq(calls.val, 1)
+}
+
+///|
+async test "OPTIONS and 405 evaluate guards with the resource's route captures" {
+  let owner : &Guard = OwnIdGuard::{ id: "7", }
+  let app = App::new().try_get("/users/{id}", _ => Response::text("ok"), guards=[
+    owner,
+  ])
+  for (verb, status) in [(@http.Options, 204), (@http.Post, 405)] {
+    let response = r2_request(app, verb, "/users/7")
+    assert_eq(response.inner().status().code, status)
+    assert_eq(
+      response.inner().headers().get("Allow"),
+      Some("GET, HEAD, OPTIONS"),
+    )
+    assert_eq(status_for(app, verb, "/users/8"), 404)
+  }
+}

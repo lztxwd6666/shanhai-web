@@ -86,6 +86,8 @@ pub fn streaming() -> @web.Response
 
 pub fn streaming_body(@web.App) -> @web.App
 
+pub async fn testkit_widget_example() -> Unit
+
 pub async fn tls_start(@web.App) -> Unit
 
 pub fn tracing_middleware(@web.App, @observe.SpanBuffer) -> @web.App

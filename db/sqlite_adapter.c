@@ -44,6 +44,7 @@ static char last_error[512];
 static int (*p_open_v2)(const char *, sqlite3 **, int, const char *);
 static int (*p_close)(sqlite3 *);
 static const char *(*p_errmsg)(sqlite3 *);
+static int (*p_get_autocommit)(sqlite3 *);
 static int (*p_busy_timeout)(sqlite3 *, int);
 static int (*p_prepare_v2)(sqlite3 *, const char *, int, sqlite3_stmt **, const char **);
 static int (*p_step)(sqlite3_stmt *);
@@ -108,6 +109,7 @@ int sh_db_load(void) {
   LOAD(open_v2, "sqlite3_open_v2");
   LOAD(close, "sqlite3_close");
   LOAD(errmsg, "sqlite3_errmsg");
+  LOAD(get_autocommit, "sqlite3_get_autocommit");
   LOAD(busy_timeout, "sqlite3_busy_timeout");
   LOAD(prepare_v2, "sqlite3_prepare_v2");
   LOAD(step, "sqlite3_step");
@@ -199,6 +201,10 @@ const char *sh_db_errmsg(int64_t db) {
   return p_errmsg((sqlite3 *)(intptr_t)db);
 }
 
+int sh_db_autocommit(int64_t db) {
+  return db && p_get_autocommit((sqlite3 *)(intptr_t)db);
+}
+
 int sh_db_busy_timeout(int64_t db, int32_t ms) {
   if (!db) return 1;
   return p_busy_timeout((sqlite3 *)(intptr_t)db, ms) == SQLITE_OK ? 0 : 1;
@@ -218,13 +224,12 @@ int sh_db_exec(int64_t db, uint8_t *sql, int32_t off, int32_t len) {
   if (!buf) { set_error("out of memory"); return 1; }
   memcpy(buf, sql + off, (size_t)len);
   buf[len] = 0;
-  char *err = 0;
-  int rc = p_exec((sqlite3 *)(intptr_t)db, buf, 0, 0, &err);
+  /* Use the connection's message. Requesting a separate copy from exec
+     would require releasing it with sqlite3_free on every failure. */
+  int rc = p_exec((sqlite3 *)(intptr_t)db, buf, 0, 0, 0);
   free(buf);
   if (rc != SQLITE_OK) {
-    set_error(err ? err : p_errmsg((sqlite3 *)(intptr_t)db));
-    /* `err` from sqlite3_exec is allocated by SQLite's allocator; freeing it
-       would need sqlite3_free, which may not be resolvable. */
+    set_error(p_errmsg((sqlite3 *)(intptr_t)db));
     return 1;
   }
   return 0;

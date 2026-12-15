@@ -6,11 +6,9 @@
 /// chose, and both sides then compress each message. A compressed message is
 /// marked by setting RSV1 on its first frame.
 ///
-/// Shanhai accepts `server_no_context_takeover` (each message starts a fresh
-/// DEFLATE stream, which bounds memory and is what most clients request) and
-/// does not implement `client_no_context_takeover` or the window-size
-/// parameters, which a client may offer but which the server is free not to
-/// accept.
+/// Both directions start a fresh DEFLATE stream for each message. Requesting
+/// `client_no_context_takeover` is essential: otherwise the client may send
+/// back-references to an earlier message (RFC 7692 §§7.1.1, 7.2.2).
 #derive(Debug, Eq)
 pub(all) struct PerMessageDeflate {
   /// Whether the server sets `server_no_context_takeover`.
@@ -18,49 +16,81 @@ pub(all) struct PerMessageDeflate {
 }
 
 ///|
-/// Parse the client's offer. Returns `None` when the extension was not offered,
-/// or when zlib is not available on this host.
-///
-/// The offer is a comma-separated list of extension names, each optionally
-/// followed by `;`-separated parameters. Only the `permessage-deflate` entry is
-/// interesting here; every other extension is ignored.
+/// Choose the first supported offer, across all extension fields (RFC 6455
+/// §11.3.2). A declined offer does not preclude a later alternative.
 pub fn negotiate(request : @web.Request) -> PerMessageDeflate? {
-  let header = match request.header("sec-websocket-extensions") {
-    Some(v) => v
-    None => return None
-  }
-  for entry in header.split(",") {
-    let parts = entry.split(";").collect()
-    if parts.length() == 0 {
-      continue
-    }
-    let name = parts[0].trim()
-    if name != "permessage-deflate" {
-      continue
-    }
-    // A client asking for `client_no_context_takeover` is satisfied by the
-    // server declining to compress across messages, which is what
-    // `server_no_context_takeover` guarantees on our side; the client's side is
-    // its own choice, and it may still choose to reset.
-    let mut server_no_context = false
-    for i in 1..<parts.length() {
-      let param = parts[i].trim()
-      if param == "server_no_context_takeover" {
-        server_no_context = true
+  for header in request.inner().headers().get_all("sec-websocket-extensions") {
+    for entry in header.split(",") {
+      if supports_deflate(entry) && @deflate.available() {
+        return Some({ server_no_context_takeover: true, })
       }
     }
-    return Some({ server_no_context_takeover: server_no_context, })
   }
   None
 }
 
 ///|
-/// The `Sec-WebSocket-Extensions` value to echo when accepting the extension.
+/// RFC 7692 §7.1: decline unknown, repeated, invalid or unsupported parameters.
+/// We cannot promise a smaller server window. A client's own window limit is
+/// only a hint, so validate it but leave the client's choice unrestricted.
+fn supports_deflate(entry : StringView) -> Bool {
+  let parts = entry.split(";").collect()
+  if parts.is_empty() || parts[0].trim() != "permessage-deflate" {
+    return false
+  }
+  let mut server_reset = false
+  let mut client_reset = false
+  let mut client_window = false
+  for i in 1..<parts.length() {
+    let param = parts[i].trim()
+    if param == "server_no_context_takeover" && !server_reset {
+      server_reset = true
+    } else if param == "client_no_context_takeover" && !client_reset {
+      client_reset = true
+    } else if !client_window && valid_client_window(param) {
+      client_window = true
+    } else {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// The optional integer is 8 through 15, without a leading zero. RFC 6455
+/// §9.1 permits extension tokens to be quoted.
+fn valid_client_window(param : StringView) -> Bool {
+  let pair = param.split("=").collect()
+  if pair.is_empty() || pair[0].trim() != "client_max_window_bits" {
+    return false
+  }
+  if pair.length() == 1 {
+    return true
+  }
+  if pair.length() != 2 {
+    return false
+  }
+  let value = pair[1].trim()
+  let bits = if value.length() >= 2 &&
+    value.has_prefix("\"") &&
+    value.has_suffix("\"") {
+    value[1:value.length() - 1]
+  } else {
+    value
+  }
+  match bits {
+    "8" | "9" | "10" | "11" | "12" | "13" | "14" | "15" => true
+    _ => false
+  }
+}
+
+///|
+/// The extension response always requires a fresh client compression window.
 pub fn accept_header(config : PerMessageDeflate) -> String {
   if config.server_no_context_takeover {
-    "permessage-deflate; server_no_context_takeover"
+    "permessage-deflate; server_no_context_takeover; client_no_context_takeover"
   } else {
-    "permessage-deflate"
+    "permessage-deflate; client_no_context_takeover"
   }
 }
 
@@ -126,7 +156,7 @@ test "negotiate accepts permessage-deflate" {
     Some(c) => c
     None => fail("not negotiated")
   }
-  assert_false(config.server_no_context_takeover)
+  assert_true(config.server_no_context_takeover)
 }
 
 ///|
@@ -152,7 +182,7 @@ test "negotiate honours server_no_context_takeover" {
   assert_true(config.server_no_context_takeover)
   assert_eq(
     accept_header(config),
-    "permessage-deflate; server_no_context_takeover",
+    "permessage-deflate; server_no_context_takeover; client_no_context_takeover",
   )
 }
 

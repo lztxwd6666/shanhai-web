@@ -519,6 +519,19 @@ pub fn App::resolve_verbs(
   req : Request,
   verbs : Array[@http.Method],
 ) -> Resolved {
+  // RFC 9110 §9.3.7: OPTIONS * probes the server, not the "/" resource.
+  // Check the original target before path lookup. The synthetic service
+  // keeps app middleware, without running root guards or inventing a
+  // resource-specific Allow list.
+  if req.verb() is @http.Method::Options &&
+    req.inner().target() == "*" &&
+    is_acceptable(verbs, @http.Method::Options) {
+    return Resolved::Found(
+      Service::new("server-options", _ => Response::no_content()),
+      [],
+      [],
+    )
+  }
   // Registration appends to the dynamic buckets; rank them once, on first use.
   self.ensure_ranked()
   let path = match req.canonical_path_result() {
@@ -619,7 +632,7 @@ pub fn App::resolve_verbs(
             continue
           }
           match route.pattern.match_path(path, decode=decode_param) {
-            Some(_) if route.accepts(req) => {
+            Some(params) if route.accepts_with(req, params) => {
               any_pattern = true
               add_allow(allowed, route.verb.text())
             }

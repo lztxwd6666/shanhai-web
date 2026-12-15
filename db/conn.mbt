@@ -6,6 +6,7 @@
 pub struct Conn {
   mut handle : Int64
   mut closed : Bool
+  priv mut borrower : Pool?
 }
 
 ///|
@@ -25,7 +26,7 @@ pub fn Conn::open(
   if handle == 0L {
     raise DbError::Open(last_error())
   }
-  { handle, closed: false, }
+  { handle, closed: false, borrower: None, }
 }
 
 ///|
@@ -122,6 +123,9 @@ extern "C" fn sh_db_open(
   len : Int32,
   busy_ms : Int32,
 ) -> Int64 = "sh_db_open"
+
+///|
+extern "C" fn sh_db_autocommit(conn : Int64) -> Int32 = "sh_db_autocommit"
 
 ///|
 extern "C" fn sh_db_close(conn : Int64) = "sh_db_close"

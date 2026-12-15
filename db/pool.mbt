@@ -50,39 +50,38 @@ pub fn Pool::acquire(self : Pool) -> Conn raise PoolError {
   if self.closed {
     raise PoolError::Closed
   }
-  match self.idle.pop() {
-    Some(conn) =>
-      if conn.closed {
-        // A connection closed behind the pool's back frees its slot; try again.
-        self.live = self.live - 1
-        Pool::acquire(self)
-      } else {
-        conn
-      }
-    None => Pool::open_one(self)
+  while self.idle.pop() is Some(conn) {
+    if !conn.closed {
+      conn.borrower = Some(self)
+      return conn
+    }
+    self.live = self.live - 1
   }
+  let conn = self.open_one()
+  conn.borrower = Some(self)
+  conn
 }
 
 ///|
-/// Return a connection.
-///
-/// A closed connection is dropped rather than stored: storing it would hand a
-/// dead handle to the next borrower. A connection returned after `close` is
-/// closed too, so no live handle outlives the pool.
+/// Return one outstanding loan to its own pool. A borrower may have issued
+/// BEGIN directly. Roll back unfinished work before reusing the connection,
+/// preserving an in-memory database; retire it if cleanup fails.
 pub fn Pool::release(self : Pool, conn : Conn) -> Unit {
-  if self.closed || conn.closed {
-    if !conn.closed {
-      conn.close()
-    }
-    self.live = if self.live > 0 { self.live - 1 } else { 0 }
+  guard conn.borrower is Some(owner) && physical_equal(owner, self) else {
     return
   }
-  if self.idle.length() < self.max_size {
-    self.idle.push(conn)
-  } else {
-    conn.close()
-    self.live = self.live - 1
+  conn.borrower = None
+  if !self.closed && !conn.closed {
+    if sh_db_autocommit(conn.handle) == 0 {
+      rollback(conn)
+    }
+    if sh_db_autocommit(conn.handle) != 0 {
+      self.idle.push(conn)
+      return
+    }
   }
+  conn.close()
+  self.live = self.live - 1
 }
 
 ///|
@@ -107,12 +106,8 @@ fn Pool::open_one(self : Pool) -> Conn raise PoolError {
 /// not closed, because a SQLite statement failure leaves the connection usable.
 pub fn[T] Pool::run(self : Pool, body : (Conn) -> T raise) -> T raise {
   let conn = self.acquire()
-  // `errdefer` returns the connection on the error path without inspecting the
-  // error, which is exactly the case the linter asks for.
-  errdefer self.release(conn)
-  let value = body(conn)
-  self.release(conn)
-  value
+  defer self.release(conn)
+  body(conn)
 }
 
 ///|
@@ -123,8 +118,8 @@ pub fn Pool::close(self : Pool) -> Unit {
   for conn in self.idle {
     conn.close()
   }
+  self.live = self.live - self.idle.length()
   self.idle.clear()
-  self.live = 0
 }
 
 ///|
