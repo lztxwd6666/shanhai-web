@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — PostgreSQL rollback cleanup
+
+If transaction rollback or its cleanup release fails, PostgreSQL closes
+that connection instead of treating it as reusable. The original error
+still propagates.
+
 ### Added — opt-in atomic insert decoding
 
 `Table::insert_get_atomic` and `PgTable::insert_get_atomic` require one

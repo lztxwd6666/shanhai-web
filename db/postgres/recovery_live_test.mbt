@@ -142,3 +142,35 @@ async test "a multi-chunk PostgreSQL row preserves its tail and the next query" 
   assert_eq(rows[1][0], Some("tail"))
   assert_eq(conn.query("SELECT 'next'"), [[Some("next")]])
 }
+
+///|
+suberror CleanupUserError {
+  CleanupAbort(Int32)
+}
+
+///|
+async test "nested PostgreSQL rollback preserves application errors and outer writes" {
+  guard local_pg() is Some(conn) else { return }
+  defer conn.close()
+  ignore(conn.execute("CREATE TEMPORARY TABLE tx_cleanup (id int PRIMARY KEY)"))
+  conn.transaction(async fn(outer) {
+    ignore(outer.execute("INSERT INTO tx_cleanup VALUES (1)"))
+    let payload = try {
+      outer.transaction(async fn(inner) {
+        ignore(inner.execute("INSERT INTO tx_cleanup VALUES (2)"))
+        raise CleanupUserError::CleanupAbort(42)
+      })
+      0
+    } catch {
+      CleanupUserError::CleanupAbort(value) => value
+      e => raise e
+    }
+    assert_eq(payload, 42)
+    assert_eq(outer.query("SELECT id FROM tx_cleanup"), [[Some("1")]])
+    ignore(outer.execute("INSERT INTO tx_cleanup VALUES (3)"))
+  })
+  assert_eq(conn.query("SELECT id FROM tx_cleanup ORDER BY id"), [
+    [Some("1")],
+    [Some("3")],
+  ])
+}

@@ -255,6 +255,9 @@ sets connector-level connect, read and write timeouts.
   transaction, not just the nested block.
 - PostgreSQL: `Conn::transaction` is async, tracks the `I`/`T`/`E` state, uses
   savepoints for nested calls, and rolls back out of a failed transaction.
+  If rollback cleanup does not finish, only that connection is closed
+  and the original error is preserved. A disconnected outer transaction
+  cannot continue, and the connection is not reused.
 - MySQL: no helper in this package; issue `START TRANSACTION`/`COMMIT`/
   `ROLLBACK` explicitly.
 

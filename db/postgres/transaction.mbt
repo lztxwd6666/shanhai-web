@@ -4,8 +4,10 @@
 /// error rolls back and propagates unchanged.
 ///
 /// A call made while the connection is already in a transaction uses a
-/// savepoint, so nested transactions compose: an inner failure undoes only the
+/// savepoint. After successful cleanup an inner failure undoes only the
 /// inner work, and the outer transaction decides whether to commit.
+/// If rollback cleanup cannot finish, the connection closes and the
+/// original error still propagates.
 ///
 /// After a statement fails, PostgreSQL marks the transaction failed (`E`) and
 /// rejects ordinary commands until rollback. A callback that catches that
@@ -64,17 +66,41 @@ pub async fn[T] Conn::transaction(self : Conn, body : async (Conn) -> T) -> T {
 }
 
 ///|
-/// Roll back to a savepoint or out of the transaction, swallowing a secondary
-/// failure so the original error survives.
+/// Recover the current connection, or close it if rollback cannot complete.
 async fn Conn::rollback_after_failure(
   self : Conn,
   nested : Bool,
   savepoint : String,
 ) -> Unit {
-  if nested {
-    let _ = self.execute("ROLLBACK TO SAVEPOINT " + savepoint) catch { _ => 0 }
-    let _ = self.execute("RELEASE SAVEPOINT " + savepoint) catch { _ => 0 }
-  } else {
-    let _ = self.execute("ROLLBACK") catch { _ => 0 }
+  run_rollback_commands(
+    nested,
+    savepoint,
+    execute=async fn(sql) { ignore(self.execute(sql)) },
+    retire=() => self.close(),
+  )
+}
+
+///|
+/// Do not release a savepoint unless its rollback succeeded. Preserve the
+/// original error by not raising a secondary cleanup error. Cancellation
+/// may bypass catch, so retirement belongs in a synchronous defer.
+async fn run_rollback_commands(
+  nested : Bool,
+  savepoint : String,
+  execute~ : async (String) -> Unit,
+  retire~ : () -> Unit,
+) -> Unit {
+  let mut complete = false
+  defer (if !complete { retire() })
+  try {
+    if nested {
+      execute("ROLLBACK TO SAVEPOINT " + savepoint)
+      execute("RELEASE SAVEPOINT " + savepoint)
+    } else {
+      execute("ROLLBACK")
+    }
+    complete = true
+  } catch {
+    _ => ()
   }
 }

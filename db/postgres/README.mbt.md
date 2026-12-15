@@ -64,8 +64,12 @@ conn.transaction(async fn(c) {
 Nested calls use savepoints. If the callback catches a server error but leaves
 the transaction failed, the helper rolls back the block and raises `Invalid`.
 To recover inside a larger transaction, catch the error *outside* the nested
-`transaction` call. A loan returned to its pool mid-transaction is closed
-(rolling back) rather than reused.
+`transaction` call. If rollback or its savepoint release fails or is
+interrupted, the helper closes this connection instead of reusing it with
+unresolved work. A cleanup error does not replace the original caller
+error. Disconnecting lets PostgreSQL roll back any unfinished transaction,
+including outer work. A loan returned to its pool mid-transaction is also
+closed rather than reused.
 
 ## Migrations
 
