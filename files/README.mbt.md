@@ -12,7 +12,8 @@ let app = app.get(
 }
 ```
 
-- Ranges (`206`, `416`), ETags, `Last-Modified`, and `304` conditionals.
+- Ranges on GET (`206`, `416`), ETags, `Last-Modified`, and `304` conditionals.
+  HEAD ignores `Range` and reports metadata for the whole file.
 - `If-Match` / `If-Unmodified-Since` evaluation in `conditional.mbt`.
 - Directory index files and optional listings.
 - MIME lookup by extension.
@@ -41,7 +42,7 @@ driver turns it into `Content-Length`. A `HEAD` of a large file therefore
 reports the size of the file without reading it, and the body is never
 buffered.
 
-A `Range` request is streamed the same way when the range is over the
+A GET with `Range` is streamed the same way when the range is over the
 threshold, so a download can resume (`206` with `Content-Range`) without the
 whole range being held in memory. A request for several ranges whose parts
 together are over the threshold falls back to the full representation: a

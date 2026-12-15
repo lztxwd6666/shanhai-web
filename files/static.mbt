@@ -12,7 +12,7 @@ pub(all) struct FilesConfig {
   index : Array[String]
   /// Whether to list directory contents when no index file exists.
   listing : Bool
-  /// Whether to honour `Range`.
+  /// Whether to honour `Range` on GET requests.
   ranges : Bool
   /// Whether to emit `ETag`.
   etags : Bool
@@ -213,7 +213,8 @@ async fn serve_file(
           }
       }
   }
-  if config.ranges && range_allowed {
+  // RFC 9110 §14.2 defines Range only for GET. HEAD keeps full metadata.
+  if config.ranges && req.verb() is @http.Method::Get && range_allowed {
     if req.header("range") is Some(range_text) {
       match parse(range_text, size) {
         Some(ranges) =>
