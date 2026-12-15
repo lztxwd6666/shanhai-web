@@ -69,6 +69,22 @@ exercise TCP, TLS, HTTP/2, HTTP/3, reverse proxies, and live SSE reconnection.
 Use a bounded socket test with your server for those cases; use a separate
 backend instance for database migrations and concurrent writes.
 
+### Streamed uploads
+
+`TestRequest::with_body` supplies buffered bytes for handlers that use
+`req.body()` or `req.json()`. It does not attach a request body stream:
+`req.body_stream()` returns `None` in TestKit even when the route was
+registered with `streaming=true`. This is separate from TestKit's support for
+capturing a streamed **response**.
+
+To exercise an HTTP/1.x upload stream without opening a port, pass an
+ordinary HTTP request to the driver with `server.ScriptedTransport`.
+The [checked upload example](../examples/doc_snippets/streamed_upload_test.mbt)
+sends the same three bytes in both fixtures. TestKit takes the handler's
+missing-stream branch, while the HTTP driver supplies the stream and the
+handler returns `200` with body `3`. Use a real listener when checking timing
+or transport behavior.
+
 See the [release gates](PRODUCTION-READINESS.md) for live protocol and provider
 checks. Neither application tests nor protocol interoperability checks alone
 establish production capacity or recovery behavior.
