@@ -498,6 +498,7 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
 
 ///|
 /// Resolve a request against several acceptable methods, in preference order.
+/// Repeated methods are considered only at their first occurrence.
 ///
 /// This is one pass over the indexes for the whole list. HEAD uses it to search
 /// its own routes and the GET fallback (RFC 9110 §9.3.2) without a second
@@ -550,7 +551,10 @@ pub fn App::resolve_verbs(
     Some(bucket) => bucket
     None => []
   }
-  for verb in verbs {
+  for i, verb in verbs {
+    if verbs[:i].contains(verb) {
+      continue
+    }
     for route in static_bucket {
       if route.verb != verb {
         // Every `Extension` method shares one `verb_key`, so the bucket can
@@ -567,7 +571,10 @@ pub fn App::resolve_verbs(
     }
   }
   // Dynamic routes, pre-ranked by longest static prefix.
-  for verb in verbs {
+  for i, verb in verbs {
+    if verbs[:i].contains(verb) {
+      continue
+    }
     match self.dynamic_index.get(verb_key(verb)) {
       Some(bucket) =>
         for route in bucket {
