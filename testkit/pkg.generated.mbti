@@ -48,6 +48,7 @@ pub fn TestResponse::body(Self) -> Bytes
 pub fn TestResponse::header(Self, StringView) -> String?
 pub fn TestResponse::header_values(Self, StringView) -> Array[String]
 pub fn TestResponse::json(Self) -> @json.Json raise
+pub fn[T : @json.FromJson] TestResponse::json_as(Self) -> T raise
 pub fn TestResponse::status(Self) -> Int32
 pub fn TestResponse::text(Self) -> String raise
 

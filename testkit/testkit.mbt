@@ -237,3 +237,12 @@ pub async fn TestRequest::send(
     { status: status.code, headers, bytes, }
   })
 }
+
+///|
+/// Decode a JSON response into the requested type using the same strict UTF-8
+/// and JSON parsing as the untyped response accessor.
+pub fn[T : @json.FromJson] TestResponse::json_as(
+  self : TestResponse,
+) -> T raise {
+  @json.from_json(self.json())
+}
