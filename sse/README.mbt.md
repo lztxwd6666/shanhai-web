@@ -34,20 +34,76 @@ Event::ping(comment="keep-alive").encode()   // ": keep-alive\n\n"
 `response` returns a streaming `@web.Response` with the headers from
 `headers()`: `Content-Type: text/event-stream`, `Cache-Control: no-cache`
 and `X-Accel-Buffering: no`. The server controls connection persistence and
-framing. A browser resends its most recent nonempty event ID as
-`Last-Event-ID`. Read it with `last_event_id`; the application owns replay.
+framing. On reconnect, EventSource sends its current ID in `Last-Event-ID`
+only if it is nonempty. An empty ID sent by the server clears that value.
+`last_event_id(req)` returns `None` for a missing or empty header.
 
-```moonbit nocheck
-app.get("/events", req => {
-  let resume_from = @sse.last_event_id(req)
-  @sse.response(async fn(stream) {
-    for event in events_after(resume_from) {
-      if stream.try_send(event) is Disconnected {
-        return
-      }
+The application decides what to replay. This two-event example starts from
+the beginning for an absent or unrecognized ID and sends only later events
+for an ID it recognizes. Use the app returned by `with_events`.
+
+```mbt check
+///|
+fn with_events(app : @web.App) -> @web.App {
+  app.try_get("/events", req => {
+    let first = match @sse.last_event_id(req) {
+      Some("1") => 1
+      Some("2") => 2
+      _ => 0
     }
+    @sse.response(
+      async fn(stream) {
+        let events = [
+          @sse.Event::new(data="one", id="1"),
+          @sse.Event::new(data="two", id="2"),
+        ]
+        for i in first..<events.length() {
+          if stream.try_send(events[i]) is @sse.Disconnected {
+            return
+          }
+        }
+      },
+      heartbeat_interval_ms=0,
+    )
   })
-})
+}
+
+///|
+async test "replay a finite stream from its current resume point" {
+  let app = with_events(@web.App::new())
+  let second = b"id: 2\ndata: two\n\n"
+  let both = b"id: 1\ndata: one\n\nid: 2\ndata: two\n\n"
+  for
+    (resume_header, expected) in [
+      (None, both),
+      (Some(""), both),
+      (Some("unknown"), both),
+      (Some("1"), second),
+      (Some("2"), b""),
+    ] {
+    let headers = @http.Headers::new()
+    if resume_header is Some(id) {
+      headers.add("Last-Event-ID", id)
+    }
+    let req = @web.Request::new(
+      @http.Request::new(
+        verb=@http.Get,
+        target="/events",
+        version=@http.Http11,
+        headers~,
+        body=b"",
+      ),
+      [],
+    )
+    let res = app.handle(req)
+    assert_eq(res.inner().status().code, 200)
+    guard res.take_stream() is Some(produce) else { fail("expected SSE") }
+    let sink = @web.BufferSink::new()
+    produce(sink)
+    assert_eq(sink.bytes(), expected)
+    assert_true(sink.is_ended())
+  }
+}
 ```
 
 Use `Stream::new(sink)` for a custom producer. Each event is one sink
