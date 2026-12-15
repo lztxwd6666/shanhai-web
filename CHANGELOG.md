@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — PostgreSQL bytea escape output
+
+Typed PostgreSQL rows now decode both hex and escape-formatted `bytea`
+as bytes. Raw text results and the fallback for malformed data are
+unchanged.
+
 ### Fixed — PostgreSQL typed write target length
 
 `PgTable` rejects assignment targets longer than 63 ASCII bytes. Use

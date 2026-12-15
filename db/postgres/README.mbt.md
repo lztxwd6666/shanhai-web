@@ -31,6 +31,10 @@ as it arrives, then return the completed array of rows.
 `query_rows` additionally parses `RowDescription` into named, typed
 `@db.Row`s. The common OIDs (bool, int2/4/8, float4/8, bytea, text/varchar)
 become `@db.Value`; numeric, timestamps, uuid, and json stay exact text.
+`query_rows` decodes `bytea` to `Blob` with PostgreSQL's
+[hex or escape output](https://www.postgresql.org/docs/17/datatype-binary.html).
+Malformed output falls back to `Text`; NULLs and non-`bytea` columns keep
+their usual types. `query_params` still returns raw server text.
 
 The simple `query`/`execute` remain for DDL and scripts. A script is split at
 top-level semicolons (quotes, comments, and dollar quoting are respected), and

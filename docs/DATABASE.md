@@ -232,7 +232,7 @@ sets connector-level connect, read and write timeouts.
 | `Integer` | INTEGER | int2/int4/int8, bool as 0/1 | parsed from text |
 | `Real` | REAL | float4/float8 | parsed from text |
 | `Text` | TEXT | text/varchar/char, numeric/timestamp/uuid/json exact text | text |
-| `Blob` | BLOB | bytea text form | text (limitation) |
+| `Blob` | BLOB | bytea hex or escape output | text (limitation) |
 
 ## Transactions
 
