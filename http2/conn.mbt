@@ -28,13 +28,14 @@ pub(all) suberror Http2Error {
 pub(all) enum Event {
   /// A request head arrived; `body` is empty until `Data` events follow.
   Headers(StreamRequest)
-  /// Body bytes for a stream. `end` marks the last body event.
+  /// Body bytes for a stream. `end` marks the last body event. A trailer
+  /// block yields an empty terminal event; its fields are not headers.
   Data(stream_id~ : Int32, data~ : Bytes, end~ : Bool)
   /// A stream was reset by the peer, or its body was abandoned.
   Reset(stream_id~ : Int32, error_code~ : Int32)
   /// The peer closed the connection; no further events follow.
   Goaway(last_stream_id~ : Int32, error_code~ : Int32)
-  /// A `SETTINGS` frame needs an ACK.
+  /// The peer acknowledged our SETTINGS.
   SettingsAck
   /// A `PING` needs its payload echoed.
   Ping(Bytes)
@@ -70,6 +71,8 @@ struct Stream {
   mut local_closed : Bool
   /// Peer-to-server flow-control window, in bytes.
   mut recv_window : Int64
+  /// Padding stripped from DATA and ready to credit back with the next read.
+  mut padding : Int64
   /// Server-to-peer flow-control window, in bytes.
   mut send_window : Int64
 }
@@ -103,8 +106,11 @@ pub struct Http2Conn {
   mut closed : Bool
   /// Whether the client's preface has been seen.
   mut preface_done : Bool
-  /// Whether a `GOAWAY` was sent or received.
+  /// Whether at least one inbound SETTINGS still needs an ACK.
   mut settings_received : Bool
+  /// Further frames coalesced with the first one in a single read.
+  priv mut additional_acks : Int32
+  /// Whether a `GOAWAY` was sent or received.
   mut going_away : Bool
   /// A header block span: a `HEADERS` frame without `END_HEADERS` may be
   /// continued by `CONTINUATION` frames on the same stream.
@@ -147,22 +153,11 @@ pub fn Http2Conn::new() -> Http2Conn {
     closed: false,
     preface_done: false,
     settings_received: false,
+    additional_acks: 0,
     going_away: false,
     continuation: None,
     buffer: @buffer.Buffer(),
   }
-}
-
-///|
-/// The `SETTINGS` the server advertises.
-pub fn server_settings() -> Array[Setting] {
-  [
-    { id: setting_max_concurrent_streams(), value: 100, },
-    { id: setting_initial_window_size(), value: 65535, },
-    { id: setting_max_frame_size(), value: default_max_frame_size, },
-    { id: setting_enable_push(), value: 0, },
-    { id: setting_max_header_list_size(), value: max_header_list_size, },
-  ]
 }
 
 ///|
@@ -203,19 +198,23 @@ pub fn Http2Conn::last_stream_id(self : Http2Conn) -> Int32 {
 }
 
 ///|
-/// Whether a non-ACK SETTINGS frame has been received and still needs an ACK.
-///
-/// The driver checks this after every `next` call and answers with an ACK before
-/// doing anything else, because a client waits for the ACK on its first SETTINGS.
+/// Take one pending SETTINGS acknowledgement, if any. Call in a loop after
+/// `next`: a single read may contain multiple SETTINGS (RFC 9113 §6.5.3).
 pub fn Http2Conn::take_settings_to_ack(self : Http2Conn) -> Bool {
-  let pending = self.settings_received
-  self.settings_received = false
-  pending
+  guard self.settings_received else { return false }
+  if self.additional_acks > 0 {
+    self.additional_acks = self.additional_acks - 1
+  } else {
+    self.settings_received = false
+  }
+  true
 }
 
 ///|
 /// Note that `n` bytes of a request body were consumed, restoring the
 /// connection receive window and, when `stream_id` is given, that stream's.
+/// Pass the application byte count for every Data event, even zero. Supplying
+/// the stream id also releases any padding already stripped by the decoder.
 ///
 /// Returns the increments to advertise as `WINDOW_UPDATE` frames (connection,
 /// stream), already clamped to the 65535 initial window. A server that never
@@ -225,14 +224,14 @@ pub fn Http2Conn::consume_received(
   n : Int32,
   stream_id? : Int32,
 ) -> (Int32, Int32) {
-  let delta = n.to_int64()
-  let conn_room = 65535L - self.recv_window
-  let conn_inc = if delta < conn_room { delta } else { conn_room }
-  self.recv_window = self.recv_window + conn_inc
+  guard n >= 0 else { return (0, 0) }
+  let mut delta = n.to_int64()
   let stream_inc = match stream_id {
     Some(id) =>
       match self.streams.get(id) {
         Some(stream) => {
+          delta = delta + stream.padding
+          stream.padding = 0L
           let room = 65535L - stream.recv_window
           let inc = if delta < room { delta } else { room }
           if inc > 0L {
@@ -245,6 +244,9 @@ pub fn Http2Conn::consume_received(
       }
     None => 0L
   }
+  let conn_room = 65535L - self.recv_window
+  let conn_inc = if delta < conn_room { delta } else { conn_room }
+  self.recv_window = self.recv_window + conn_inc
   (conn_inc.to_int(), stream_inc.to_int())
 }
 
@@ -379,7 +381,11 @@ pub fn Http2Conn::next(self : Http2Conn) -> Event? raise Http2Error {
           (frame.header.flags & flag_ack()) == 0 {
           // A SETTINGS frame must be acknowledged promptly; a client waits for
           // the ACK before trusting its own settings take effect.
-          self.settings_received = true
+          if self.settings_received {
+            self.additional_acks = self.additional_acks + 1
+          } else {
+            self.settings_received = true
+          }
         }
         match event {
           Some(_) => return event
@@ -509,7 +515,10 @@ fn Http2Conn::on_data(
   }
   // Receive flow control is connection-wide and per-stream; a peer that
   // overspends either window has broken the protocol.
-  let n = payload.length().to_int64()
+  // RFC 9113 §6.1 charges both the Pad Length byte and the padding.
+  // Neither is application content, so account for them separately.
+  let n = frame.payload.length().to_int64()
+  stream.padding = stream.padding + (n - payload.length().to_int64())
   self.recv_window = self.recv_window - n
   stream.recv_window = stream.recv_window - n
   if self.recv_window < 0L {
@@ -573,15 +582,18 @@ fn Http2Conn::on_headers(
   if stream_id % 2 == 0 {
     raise Connection(error_protocol(), "even stream id from the client")
   }
-  // A client-initiated stream id must increase; reusing or lowering one is a
-  // connection error, which also rules out request smuggling by id reuse.
+  // RFC 9113 §8.1: HEADERS can also terminate an existing request.
+  // Only a new stream advances the high-water mark and consumes a slot.
   if stream_id <= self.last_stream_id {
-    raise Connection(error_protocol(), "stream id did not increase")
+    guard self.streams.get(stream_id) is Some(stream) && !stream.remote_closed else {
+      raise Connection(error_protocol(), "stream id did not increase")
+    }
+  } else {
+    if self.streams.length() >= self.max_concurrent {
+      raise Stream(stream_id, error_refused_stream(), "concurrency limit")
+    }
+    self.last_stream_id = stream_id
   }
-  if self.streams.length() >= self.max_concurrent {
-    raise Stream(stream_id, error_refused_stream(), "concurrency limit")
-  }
-  self.last_stream_id = stream_id
   let fragment = payload_fragment(frame) catch {
     _ => raise Connection(error_protocol(), "bad HEADERS padding")
   }
@@ -639,7 +651,7 @@ fn Http2Conn::on_continuation(
 }
 
 ///|
-/// HPACK-decode a complete header block and turn it into a `Headers` event.
+/// Decode a complete field block, either a request head or its trailers.
 /// Both the `HEADERS`+`END_HEADERS` path and the `CONTINUATION` path reach this
 /// function, so the 64 KiB block cap lives here once for both.
 fn Http2Conn::decode_headers(
@@ -654,158 +666,35 @@ fn Http2Conn::decode_headers(
   let fields = self.decoder.decode(block) catch {
     _ => raise Connection(error_compression(), "HPACK decode failed")
   }
+  let end = (flags & flag_end_stream()) != 0
+  if self.streams.get(stream_id) is Some(stream) {
+    // Decode even discarded trailers so that any dynamic table changes
+    // survive into the next stream. Never merge them into routing fields
+    // (RFC 9110 §6.5.1).
+    guard end && valid_trailers(fields) else {
+      self.streams.remove(stream_id)
+      raise Stream(stream_id, error_protocol(), "malformed request trailers")
+    }
+    stream.remote_closed = true
+    if stream.is_closed() {
+      self.streams.remove(stream_id)
+    } else {
+      self.streams[stream_id] = stream
+    }
+    return Some(Event::Data(stream_id~, data=b"", end=true))
+  }
   let request = match build_request(stream_id, fields, flags) {
     Some(r) => r
     None =>
       raise Stream(stream_id, error_protocol(), "malformed request headers")
   }
-  let end = (flags & flag_end_stream()) != 0
   self.streams[stream_id] = {
     remote_closed: end,
     local_closed: false,
     // The peer's initial window governs how much it lets the server send.
     recv_window: 65535L,
+    padding: 0L,
     send_window: self.initial_send_window,
   }
   Some(Event::Headers(request))
-}
-
-///|
-/// Turn decoded fields into a request, enforcing the HTTP/2 header rules:
-/// pseudo-headers first, no uppercase names, no connection-specific headers.
-fn build_request(
-  stream_id : Int32,
-  fields : Array[Field],
-  _flags : Int32,
-) -> StreamRequest? {
-  let mut verb_text = ""
-  let mut target = ""
-  let mut scheme = ""
-  let mut authority : String? = None
-  let regular = []
-  let mut seen_regular = false
-  let mut size = 0
-  for field in fields {
-    size = size + field.name.length() + field.value.length() + 32
-    if size > max_header_list_size {
-      return None
-    }
-    let name = field.name
-    if name.length() == 0 {
-      return None
-    }
-    if name[0] == ':' {
-      if seen_regular {
-        return None
-      }
-      match name {
-        ":method" => verb_text = field.value
-        ":path" => target = field.value
-        ":scheme" => scheme = field.value
-        ":authority" => authority = Some(field.value)
-        _ => return None
-      }
-    } else {
-      seen_regular = true
-      // HTTP/2 forbids uppercase field names on the wire.
-      let mut has_upper = false
-      for c in name {
-        if c >= 'A' && c <= 'Z' {
-          has_upper = true
-        }
-      }
-      if has_upper {
-        return None
-      }
-      match name {
-        "connection"
-        | "keep-alive"
-        | "proxy-connection"
-        | "transfer-encoding"
-        | "upgrade" => return None
-        _ => regular.push(field)
-      }
-    }
-  }
-  if verb_text.length() == 0 || target.length() == 0 {
-    return None
-  }
-  if scheme.length() == 0 {
-    return None
-  }
-  // CONNECT carries no :path; it is a proxy feature Shanhai does not serve.
-  if verb_text == "CONNECT" {
-    return None
-  }
-  Some({
-    stream_id,
-    verb: verb_text,
-    target,
-    scheme,
-    authority,
-    headers: regular,
-    has_body: (_flags & flag_end_stream()) == 0,
-  })
-}
-
-///|
-fn Http2Conn::on_settings(
-  self : Http2Conn,
-  frame : Frame,
-) -> Event? raise Http2Error {
-  if frame.header.stream_id != 0 {
-    raise Connection(error_protocol(), "SETTINGS on a stream")
-  }
-  if (frame.header.flags & flag_ack()) != 0 {
-    guard frame.payload.length() == 0 else {
-      raise Connection(error_frame_size(), "SETTINGS ACK with a payload")
-    }
-    return Some(Event::SettingsAck)
-  }
-  let settings = decode_settings(frame.payload) catch {
-    _ => raise Connection(error_frame_size(), "SETTINGS payload")
-  }
-  for s in settings {
-    if s.id == 0x2 {
-      // A client can send ENABLE_PUSH with 0 or 1 (RFC 9113 §6.5.2).
-      // This server accepts either value; it does not
-      // push either way, so the value changes nothing here.
-      if s.value != 0 && s.value != 1 {
-        raise Connection(error_protocol(), "ENABLE_PUSH must be 0 or 1")
-      }
-    } else if s.id == 0x3 {
-      // SETTINGS_MAX_CONCURRENT_STREAMS from the peer limits the streams *we*
-      // may initiate. A server initiates none (no push here), so it must not
-      // overwrite the limit it advertises and enforces on inbound streams.
-      ()
-    } else if s.id == 0x4 {
-      // A change to the initial window applies to every open stream as a
-      // delta, which is how a shrinking window is allowed.
-      if s.value < 0 {
-        raise Connection(error_flow_control(), "negative initial window")
-      }
-      let delta = s.value.to_int64() - self.initial_send_window
-      self.initial_send_window = s.value.to_int64()
-      // `values()` yields copies; collect the ids and write each one back.
-      let ids = []
-      for id, _ in self.streams {
-        ids.push(id)
-      }
-      for id in ids {
-        match self.streams.get(id) {
-          Some(stream) => {
-            stream.send_window = stream.send_window + delta
-            self.streams[id] = stream
-          }
-          None => ()
-        }
-      }
-    } else if s.id == 0x5 {
-      if s.value < default_max_frame_size || s.value > max_frame_size_limit {
-        raise Connection(error_protocol(), "bad SETTINGS_MAX_FRAME_SIZE")
-      }
-      self.max_frame_size = s.value
-    }
-  }
-  None
 }

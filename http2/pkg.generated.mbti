@@ -230,6 +230,7 @@ pub struct Http2Conn {
   mut going_away : Bool
   mut continuation : ContinuationState?
   mut buffer : @buffer.Buffer
+  // private fields
 }
 pub fn Http2Conn::buffered(Self) -> Int32
 pub fn Http2Conn::consume_received(Self, Int32, stream_id? : Int32) -> (Int32, Int32)

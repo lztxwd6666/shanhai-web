@@ -12,10 +12,15 @@ version, so a change in behavior is a change in this file.
 | HTTP/2 | supported over TLS (ALPN `h2`) and cleartext prior knowledge (h2c): HPACK, multiplexed stream state, flow control, `SETTINGS`/`GOAWAY`/`RST_STREAM` |
 | HTTP/3 (QUIC) | supported over QUIC (libquiche transport + HTTP/3/QPACK), verified end to end with `aioquic` on a host that provides `libquiche`; the CI job exits green without it, so a bare runner does not exercise this path; see the roadmap for the Shanhai/transport split |
 
-A version is only marked supported when it has a test against a real client.
-HTTP/2 is verified with `curl --http2` and Python's `hyper-h2`; HTTP/1.x with
-the scripted-transport driver tests and the raw-socket DoS harness. `curl` is
-used only for the HTTP/2 (TLS + ALPN) path.
+Support here means the documented paths have tests, not that the full RFC
+feature space is implemented. Scripted transports exercise parser and driver
+contracts. The [HTTP/2 smoke](../scripts/load/http2_smoke.py) uses hyper-h2
+over cleartext and curl over TLS. The [HTTP/3 smoke](../scripts/load/h3_smoke.py)
+requires a real libquiche provider and requires decoded HTTP status and the
+complete response, not just received UDP bytes. The
+[WebSocket smoke](../scripts/load/ws_smoke.py) exercises plain and compressed
+messages with an independent client. A missing provider is a skip, never
+interoperability evidence for the deployment.
 
 ## HTTP/2
 
@@ -33,6 +38,23 @@ used only for the HTTP/2 (TLS + ALPN) path.
   writes are serialized by a connection write lock. Interleaved frames are
   accepted and buffered, and flow control is enforced per stream.
 
+### HTTP/2 application and flow-control contracts
+
+- A handler sees one joined Cookie field when the peer split it across
+  fields. The server also keeps the matched route's captures, extensions and
+  direct peer address when it attaches the request body.
+- The connection acknowledges non-ACK SETTINGS frames in order, including
+  while a request body is arriving. DATA uses both stream and connection
+  flow-control credit; padding counts toward the wire window, but is not
+  delivered as application body bytes. See [RFC 9113 §§6.1, 6.5 and
+  8.2.3](https://www.rfc-editor.org/rfc/rfc9113.html).
+- Trailers can close an existing request and advance the HPACK table. They
+  currently are not exposed as application header fields.
+- A bounded buffered request and a streamed response are separate promises.
+  A handler reading from the payload API in chunks does not establish
+  incremental request delivery from the network. Confirm that property
+  separately before using it for backpressure-sensitive uploads.
+
 ## Request head
 
 - Request line: `METHOD SP request-target SP HTTP-version CRLF`.
@@ -41,8 +63,10 @@ used only for the HTTP/2 (TLS + ALPN) path.
   parse error to `400`.
 - The keep-alive default is version-based: persistent for 1.1, non-persistent
   for 1.0 unless `Connection: keep-alive` is present.
-- `request-target` is split at the first `?`; a fragment is discarded. The path
-  and raw query are preserved separately.
+- The request target keeps the path and raw query separate. An absolute
+  target with an empty path maps to `/`; a slash inside its query is not a
+  route segment. `OPTIONS *` addresses the server and does not run the
+  resource at `/`. See [RFC 9112 §3.2](https://www.rfc-editor.org/rfc/rfc9112.html#name-request-target).
 - Every byte of the method, target, and version is checked to be ASCII; a
   non-ASCII byte is rejected as malformed rather than decoded.
 - Header names must match the RFC 9110 token grammar. Header values may carry
@@ -124,6 +148,9 @@ tracking a state machine.
 - Accept key is `base64(SHA1(client-key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))`.
 - Frames from a client must be masked; frames from a server must not be.
 - Reserved bits are rejected unless an extension negotiated them.
+- When this build negotiates permessage-deflate, it requires no context takeover
+  in both directions. Unsupported extension offers are declined rather than
+  interpreted as a different compression mode. See [RFC 7692 §7](https://www.rfc-editor.org/rfc/rfc7692.html#section-7).
 - Control frames must be unfragmented and ≤125 bytes.
 - Ping is answered with a Pong carrying the same payload.
 - A fragmented message is assembled across `Continuation` frames.
@@ -133,6 +160,19 @@ tracking a state machine.
 - A received `Close` frame is validated (§5.5.1, §7.1.6): empty is legal, a
   one-byte payload is a protocol error, codes `1005`/`1006`/`1015` are refused,
   and the reason must be UTF-8. A protocol error answers `1002`.
+
+## Server-sent events
+
+`sse.response` sends the event-stream media type and optional idle heartbeats.
+It does not add a hop-by-hop Connection field. The framework exposes
+Last-Event-ID to the handler; the application owns event retention,
+authorization and replay. An empty event id resets browser tracking.
+See the [HTML EventSource standard](https://html.spec.whatwg.org/multipage/server-sent-events.html)
+and the [SSE package guide](../sse/README.mbt.md).
+
+Test long-lived connections and reconnection through the actual load balancer or
+reverse proxy. A finite local stream does not verify buffering policy, idle
+timeouts or replay durability.
 
 ## Shutdown
 
@@ -146,5 +186,7 @@ tracking a state machine.
 
 - TLS is terminated by Shanhai's binding; the HTTP layer is unchanged above it.
 - The handshake is pumped from the async loop; the record layer never blocks.
-- The certificate and key are PEM files loaded by OpenSSL; a mismatched pair is
-  rejected at startup.
+- OpenSSL loads PEM certificate chains and keys; a mismatched pair is rejected
+  at startup. When the client offers ALPN but no protocol overlaps, the
+  handshake does not silently fall through to HTTP/1.1. An SNI switch retains
+  the listener’s client-certificate policy and trust store.

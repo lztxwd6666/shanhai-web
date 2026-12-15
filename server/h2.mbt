@@ -103,9 +103,7 @@ pub async fn serve_h2_with_prefix(
             continue
           }
         }
-        if conn.take_settings_to_ack() {
-          lock_write(write_lock, transport, @http2.settings_ack_frame())
-        }
+        ack_h2_settings(conn, transport, write_lock, window_cond)
         match event {
           None =>
             // A frame that produces no event (SETTINGS, PRIORITY, an unknown
@@ -211,6 +209,7 @@ async fn read_request_body(
   }
   while !done {
     let next_event = conn.next() catch { _ => return Some(out.to_bytes()) }
+    ack_h2_settings(conn, transport, write_lock, window_cond)
     match next_event {
       None => {
         let chunk = transport.read_some(max_len=16384) catch {
@@ -222,6 +221,9 @@ async fn read_request_body(
         }
       }
       Some(@http2.Event::Data(stream_id=id, data~, end~)) => {
+        // The driver consumes every frame into a bounded per-stream
+        // buffer. Return its wire credit before waiting for another one.
+        credit_h2_data(conn, transport, write_lock, id, data.length())
         if id != req.stream_id {
           // Another stream's body. Hold it (bounded) until its head is served;
           // appending it here would merge two requests into one body.
@@ -229,26 +231,6 @@ async fn read_request_body(
           continue
         }
         out.write_bytesview(data)
-        // Replenish both windows as each DATA frame is consumed. Waiting until
-        // the whole body is read would stall any body over the 64 KiB window.
-        if data.length() > 0 {
-          let (conn_inc, stream_inc) = conn.consume_received(
-            data.length(),
-            stream_id=req.stream_id,
-          )
-          if conn_inc > 0 || stream_inc > 0 {
-            let update = @buffer.Buffer()
-            if conn_inc > 0 {
-              update.write_bytesview(@http2.window_update_frame(0, conn_inc))
-            }
-            if stream_inc > 0 {
-              update.write_bytesview(
-                @http2.window_update_frame(req.stream_id, stream_inc),
-              )
-            }
-            lock_write(write_lock, transport, update.to_bytes())
-          }
-        }
         if out.length().to_int64() > limit {
           too_large = true
           done = true
@@ -263,9 +245,7 @@ async fn read_request_body(
         }
       Some(@http2.Event::Goaway(..)) => done = true
       Some(@http2.Event::Ping(payload)) =>
-        transport.write_all(@http2.ping_ack_frame(payload)) catch {
-          _ => ()
-        }
+        lock_write(write_lock, transport, @http2.ping_ack_frame(payload))
       Some(@http2.Event::SettingsAck) => ()
       Some(@http2.Event::WindowUpdate(..)) => window_cond.broadcast()
       Some(@http2.Event::Headers(next)) =>

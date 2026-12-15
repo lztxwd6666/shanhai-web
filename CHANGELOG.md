@@ -69,6 +69,17 @@ query contains a slash or a question mark (RFC 3986 and RFC 9112).
 - Split HTTP/2 Cookie fields are joined as required by RFC 9113. Buffered and
   streaming requests preserve the peer and guard context from one route match.
 
+### Fixed — TLS negotiation, HTTP/2 flow accounting, and database cancellations
+
+- TLS loads PEM certificate chains, preserves client-certificate trust across
+  SNI contexts, and follows ALPN negotiation when there is no shared protocol.
+- HTTP/2 acknowledges each SETTINGS frame in order and accounts for the wire
+  size of padded DATA. Valid trailers finish an existing request and advance
+  HPACK, without turning trailer metadata into request headers.
+- A PostgreSQL query owns one complete protocol cycle. Cancellation or loss of
+  that connection retires it rather than handing an unfinished reply to a
+  later caller. SQL errors that complete the cycle remain recoverable.
+
 ### Fixed — observability and integration checks
 
 - Prometheus metrics emit one type declaration per family and group the

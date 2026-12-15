@@ -25,7 +25,8 @@ conn.close()
 `Parse`/`Bind`/`Describe`/`Execute`/`Sync`. The statement text and the values
 travel in separate messages, so a value is never interpolated into SQL. `Param`
 covers `Null`, text, integers, floats, booleans, and bytes; placeholders are
-`$1..$n`.
+`$1..$n` (at most 65,535 parameters). Extended queries decode each message
+as it arrives, then return the completed array of rows.
 
 `query_rows` additionally parses `RowDescription` into named, typed
 `@db.Row`s. The common OIDs (bool, int2/4/8, float4/8, bytea, text/varchar)
@@ -34,6 +35,12 @@ become `@db.Value`; numeric, timestamps, uuid, and json stay exact text.
 The simple `query`/`execute` remain for DDL and scripts. A script is split at
 top-level semicolons (quotes, comments, and dollar quoting are respected), and
 more than one statement is refused.
+
+Only one operation may use a connection at a time; borrow another connection
+for concurrent queries. A server SQL error is drained through `ReadyForQuery`.
+Cancellation, broken transport, or entering the unsupported COPY protocol
+instead closes the connection. No query is retried automatically: a write may
+already have reached the server.
 
 ## Transactions
 

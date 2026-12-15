@@ -73,7 +73,7 @@ pub async fn Pool::acquire(self : Pool) -> Conn raise PoolError {
     raise PoolError::Closed
   }
   while self.idle.pop() is Some(conn) {
-    if !conn.closed && conn.status == b'I' {
+    if !conn.closed && !conn.busy && conn.status == b'I' {
       conn.borrower = Some(self)
       return conn
     }
@@ -120,7 +120,10 @@ pub fn Pool::release(self : Pool, conn : Conn) -> Unit {
     return
   }
   conn.borrower = None
-  let reusable = !self.closed && !conn.closed && conn.status == b'I'
+  let reusable = !self.closed &&
+    !conn.closed &&
+    !conn.busy &&
+    conn.status == b'I'
   if reusable {
     self.idle.push(conn)
   } else {

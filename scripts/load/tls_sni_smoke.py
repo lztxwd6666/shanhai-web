@@ -11,11 +11,13 @@ file, never the hash of the file's bytes.
 """
 import hashlib
 import os
+from pathlib import Path
 import signal
 import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import time
 
 BIN = "_build/vhost_example/native/release/build/examples/vhost/vhost.exe"
@@ -104,7 +106,7 @@ def slow_request(port, server):
     return body
 
 
-def start(port, mode):
+def start(port, mode, **paths):
     env = dict(
         os.environ,
         VHOST_MODE=mode,
@@ -116,9 +118,15 @@ def start(port, mode):
         VHOST_ALT_KEY=ALT_KEY,
         VHOST_ALT_HOST="alt.localhost",
     )
+    env.update(paths)
     server = subprocess.Popen([BIN], env=env, stdout=subprocess.DEVNULL)
-    wait(port)
-    return server
+    try:
+        wait(port)
+        return server
+    except BaseException:
+        server.kill()
+        server.wait(timeout=5)
+        raise
 
 
 def check_certificates(port):
@@ -144,6 +152,90 @@ def check_certificates(port):
         # The child context replaces the parent's, and it still offers h2.
         if alpn != "h2":
             failures.append(f"{label}: alpn is {alpn!r}, expected 'h2'")
+    return failures
+
+
+def check_alpn(port):
+    # No ALPN is different from an ALPN offer with no common protocol
+    # (RFC 7301 §3.2). The former still permits a legacy HTTP/1.1 client.
+    failures = []
+    for host in ("localhost", "alt.localhost"):
+        for offer, expected in (([], None), (["http/1.1"], "http/1.1"), (["h3"], "reject")):
+            ctx = client_context(alpn=False)
+            if offer:
+                ctx.set_alpn_protocols(offer)
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+                try:
+                    with ctx.wrap_socket(raw, server_hostname=host) as tls:
+                        selected = tls.selected_alpn_protocol()
+                except ssl.SSLError as exc:
+                    detail = f"{exc.reason} {exc}".replace("_", " ").lower()
+                    if expected != "reject" or "no application protocol" not in detail:
+                        raise
+                    selected = "reject"
+            if selected != expected:
+                failures.append(f"{host}: ALPN {offer} selected {selected}, expected {expected}")
+    return failures
+
+
+def issue_chain(work):
+    # Only the ephemeral root is trusted by the client. A handshake succeeds
+    # iff the server sends the intermediate as well as the right leaf.
+    def openssl(*args):
+        subprocess.run(["openssl", *args], cwd=work, check=True, capture_output=True, timeout=15)
+
+    def request(name, *options):
+        openssl("req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
+                "-nodes", "-subj", f"/CN={name}", "-keyout", f"{name}.key", *options)
+
+    request("root", "-x509", "-days", "2", "-out", "root.pem",
+            "-addext", "basicConstraints=critical,CA:TRUE",
+            "-addext", "keyUsage=critical,keyCertSign,cRLSign")
+    for serial, name in enumerate(("issuer", "localhost", "alt.localhost"), start=1):
+        request(name, "-out", f"{name}.csr")
+        issuer = "root" if name == "issuer" else "issuer"
+        extensions = (
+            "basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign"
+            if name == "issuer" else
+            f"basicConstraints=critical,CA:FALSE\nsubjectAltName=DNS:{name}\n"
+            "keyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth"
+        )
+        (work / "cert.ext").write_text(
+            extensions + "\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n"
+        )
+        openssl("x509", "-req", "-days", "2", "-in", f"{name}.csr",
+                "-CA", f"{issuer}.pem", "-CAkey", f"{issuer}.key",
+                "-set_serial", str(serial), "-extfile", "cert.ext", "-out", f"{name}.pem")
+        if name != "issuer":
+            (work / f"{name}.chain").write_bytes(
+                (work / f"{name}.pem").read_bytes() + (work / "issuer.pem").read_bytes()
+            )
+
+
+def check_chains():
+    failures = []
+    with tempfile.TemporaryDirectory(prefix="shanhai-sni-") as folder:
+        work = Path(folder)
+        issue_chain(work)
+        port = free_port()
+        server = start(
+            port, "context", VHOST_CERT=work / "localhost.chain",
+            VHOST_KEY=work / "localhost.key", VHOST_ALT_CERT=work / "alt.localhost.chain",
+            VHOST_ALT_KEY=work / "alt.localhost.key",
+        )
+        try:
+            for host in ("localhost", "alt.localhost"):
+                ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                ctx.load_verify_locations(cafile=work / "root.pem")
+                with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+                    try:
+                        with ctx.wrap_socket(raw, server_hostname=host) as tls:
+                            print(f"{host}: intermediate verified over {tls.version()}")
+                    except ssl.SSLCertVerificationError as exc:
+                        failures.append(f"{host}: {exc.verify_message}")
+        finally:
+            server.kill()
+            server.wait(timeout=5)
     return failures
 
 
@@ -182,9 +274,11 @@ def main():
     failures = []
     try:
         failures += check_certificates(port)
+        failures += check_alpn(port)
     finally:
         server.kill()
         server.wait(timeout=5)
+    failures += check_chains()
     failures += check_shutdown()
     if failures:
         for failure in failures:

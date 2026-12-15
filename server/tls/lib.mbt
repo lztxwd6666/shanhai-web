@@ -164,8 +164,9 @@ pub fn Context::add_host(
 /// Offer ALPN "h2" then "http/1.1" on every connection from this context.
 ///
 /// ALPN is how a TLS client and server agree on HTTP/2 versus HTTP/1.1 before
-/// the first application byte. A client that offers neither protocol gets
-/// HTTP/1.1, which is what it expects when it does not implement ALPN at all.
+/// the first application byte. A client without an ALPN offer uses HTTP/1.1.
+/// A client offering only unsupported protocols receives a fatal
+/// `no_application_protocol` alert (RFC 7301 §3.2).
 ///
 /// Raises `TlsError::Protocol` when the loaded OpenSSL predates ALPN, so a
 /// server can decide to keep serving HTTP/1.1 instead of failing to start.

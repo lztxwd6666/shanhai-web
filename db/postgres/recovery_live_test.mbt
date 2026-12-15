@@ -96,3 +96,33 @@ async test "a callback that explicitly rolls back cannot return a committed resu
   assert_true(rejected)
   assert_eq(conn.query("SELECT 42"), [[Some("42")]])
 }
+
+///|
+async test "unsupported COPY streams raise instead of returning a misleading result" {
+  guard local_pg() is Some(conn) else { return }
+  defer conn.close()
+  let refused = try {
+    ignore(conn.query("COPY (SELECT 1) TO STDOUT"))
+    false
+  } catch {
+    PgError::Invalid(_) => true
+    _ => false
+  }
+  assert_true(refused)
+  assert_true(conn.closed)
+}
+
+///|
+async test "a rejected oversized parameter list leaves PostgreSQL available" {
+  guard local_pg() is Some(conn) else { return }
+  defer conn.close()
+  let refused = try {
+    ignore(conn.query_params("SELECT 1", Array::make(65536, Param::Null)))
+    false
+  } catch {
+    PgError::Invalid(_) => true
+    _ => false
+  }
+  assert_true(refused)
+  assert_eq(conn.query_params("SELECT $1::int", [Int(2L)]), [[Some("2")]])
+}

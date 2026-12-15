@@ -26,7 +26,9 @@ match conn.next() {
 | `huffman.mbt` | the RFC 7541 Appendix B codec, verified against the RFC vectors |
 | `static_table.mbt` | the 61-entry static table |
 | `hpack_block.mbt` | header-block decode (with a dynamic table) and encode |
-| `conn.mbt` | per-connection state machine: streams, flow control, settings |
+| `conn.mbt` | per-connection state machine: streams and flow control |
+| `request_fields.mbt` | request head and trailer field handling |
+| `settings.mbt` | server settings and peer setting changes |
 | `send.mbt` | response framing: `HEADERS`, `DATA`, `WINDOW_UPDATE`, `GOAWAY` |
 
 ## Design
@@ -34,6 +36,15 @@ match conn.next() {
 - **Receive is a pure state machine.** `feed` appends bytes; `next` returns one
   `Event` or `None`. Nothing in `http2` opens a socket, so a test can interleave
   frames for several streams and assert the exact event order.
+- **One ACK per SETTINGS frame.** After each `next`, drain
+  `take_settings_to_ack()` in a loop. One transport read can carry several
+  settings changes. Pass each DATA event's application byte count and stream
+  ID to `consume_received`, including zero for padding-only DATA. Its returned
+  window increments include padding, which does not enter the request body.
+- **Request trailers end the body.** A final HEADERS block, including any
+  CONTINUATION frames, updates the HPACK table and produces an empty
+  `Data(end=true)` event. Trailer values are discarded, not merged with
+  the initial request fields or exposed to handlers.
 - **The encoder never indexes.** `encode_fields` uses the static table and
   literals only. A response encoder that adds nothing to the dynamic table is in
   sync with every client's decoder by construction, which removes the entire

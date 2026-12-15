@@ -50,3 +50,37 @@ body; `server.run_tls` builds a default context and delegates to it.
 server.run_tls_with_context(app, ctx, config=server.Config::new(port=8443))
 ```
 
+
+## Certificate chains and ALPN
+
+Both the default context and each SNI host take a PEM certificate file with
+the leaf first, followed by its intermediates in issuer order. A client that
+trusts the root should not have to install the intermediates separately.
+See [RFC 8446 §4.4.2](https://www.rfc-editor.org/rfc/rfc8446#section-4.4.2)
+and [OpenSSL's chain loader](https://docs.openssl.org/3.0/man3/SSL_CTX_use_certificate/).
+
+With `ctx.enable_h2()`, the server prefers `h2`, then `http/1.1`. A client
+that omits ALPN can still use HTTP/1.1. If it offers ALPN but no supported
+protocol, OpenSSL sends `no_application_protocol` as required by
+[RFC 7301 §3.2](https://www.rfc-editor.org/rfc/rfc7301#section-3.2).
+
+Verify both default and SNI chains with a temporary test CA, plus ALPN
+selection, fallback and mismatch, from the repository root:
+
+```sh
+moon build examples/vhost --target native --release --target-dir _build/vhost_example
+python3 scripts/load/tls_sni_smoke.py
+```
+
+`require_client_cert(ca_file=...)` applies to the default and SNI contexts.
+Each child keeps its own reference to the parent's
+[OpenSSL trust store](https://docs.openssl.org/3.0/man3/SSL_CTX_set_cert_store/),
+so the CA can be configured before or after registering hosts. Verify with
+both a CA-signed client and an anonymous client on the same virtual host:
+
+```sh
+moon build examples/https --target native --release --target-dir _build/https_example
+SHANHAI_HTTPS_BIN=_build/https_example/native/release/build/examples/https/https.exe \
+  python3 scripts/load/tls_sni_mtls.py
+python3 scripts/load/tls_close_notify.py
+```

@@ -20,6 +20,7 @@ pub struct Conn {
   mut savepoint_seq : Int32
   mut closed : Bool
   priv mut borrower : Pool?
+  priv mut busy : Bool
 }
 
 ///|
@@ -147,6 +148,7 @@ async fn open_connection(
     savepoint_seq: 0,
     closed: false,
     borrower: None,
+    busy: false,
   }
   // `statement_timeout` is enforced by the server, so a runaway query is
   // cancelled even if the client stops reading. Setting it in the startup
@@ -338,7 +340,7 @@ async fn Conn::authenticate(
         raise Server(code=err.code, message=err.message)
       }
       b'Z' => {
-        self.status = ready_status(message.payload)
+        self.status = checked_status(message.payload)
         return
       }
       // ParameterStatus, BackendKeyData, NoticeResponse: nothing to do.
@@ -367,78 +369,6 @@ async fn Conn::send(
 }
 
 ///|
-/// Run one SQL statement and return its rows in text form.
-///
-/// A statement that returns no rows yields an empty array. Multiple statements
-/// in one call are rejected: the simple-query protocol would run them, but a
-/// caller that thinks it sent one statement and ran three is a footgun.
-pub async fn Conn::query(
-  self : Conn,
-  sql : String,
-) -> Array[Array[String?]] raise PgError {
-  guard is_single_statement(sql) else {
-    raise Protocol("multiple statements in one query")
-  }
-  let payload = @buffer.Buffer()
-  payload.write_string_utf8(sql)
-  payload.write_byte(0)
-  self.send(b'Q', payload.to_bytes())
-  let rows = []
-  let mut error : ServerError? = None
-  for ;; {
-    let message = self.read_message()
-    match message.kind {
-      b'D' => rows.push(parse_data_row(message.payload))
-      b'E' => error = Some(parse_error(message.payload))
-      b'Z' => {
-        self.status = ready_status(message.payload)
-        break
-      }
-      // RowDescription, CommandComplete, EmptyQueryResponse, NoticeResponse.
-      _ => ()
-    }
-  }
-  match error {
-    Some(e) => raise Server(code=e.code, message=e.message)
-    None => rows
-  }
-}
-
-///|
-/// Execute a statement and return the number of affected rows, parsed from
-/// `CommandComplete` (`INSERT 0 3`, `UPDATE 5`, ...).
-pub async fn Conn::execute(self : Conn, sql : String) -> Int32 raise PgError {
-  guard is_single_statement(sql) else {
-    raise Protocol("multiple statements in one query")
-  }
-  let payload = @buffer.Buffer()
-  payload.write_string_utf8(sql)
-  payload.write_byte(0)
-  self.send(b'Q', payload.to_bytes())
-  let mut affected = 0
-  let mut error : ServerError? = None
-  for ;; {
-    let message = self.read_message()
-    match message.kind {
-      b'C' => {
-        let tag = @utf8.decode_lossy(message.payload)
-        affected = parse_command_count(tag)
-      }
-      b'E' => error = Some(parse_error(message.payload))
-      b'Z' => {
-        self.status = ready_status(message.payload)
-        break
-      }
-      _ => ()
-    }
-  }
-  match error {
-    Some(e) => raise Server(code=e.code, message=e.message)
-    None => affected
-  }
-}
-
-///|
 /// The trailing count in a `CommandComplete` tag; 0 for tags without one.
 fn parse_command_count(tag : String) -> Int32 {
   // The tag is NUL-terminated on the wire; drop the NUL before splitting.
@@ -456,135 +386,13 @@ fn parse_command_count(tag : String) -> Int32 {
 }
 
 ///|
-/// Run a parameterized statement through the extended-query protocol and
-/// return its rows as text, with `None` for SQL NULL.
-///
-/// SQL and parameters travel in separate protocol messages, so a value is never
-/// interpolated into the statement text. The statement is prepared unnamed and
-/// closed after the cycle.
-pub async fn Conn::query_params(
-  self : Conn,
-  sql : String,
-  params : Array[Param],
-) -> Array[Array[String?]] raise PgError {
-  self.run_extended(sql, params)
-}
-
-///|
-/// Run a parameterized statement and return the affected-row count.
-pub async fn Conn::execute_params(
-  self : Conn,
-  sql : String,
-  params : Array[Param],
-) -> Int32 raise PgError {
-  let messages = self.extended_round_trip(sql, params)
-  let mut affected = 0
-  let mut error : ServerError? = None
-  for message in messages {
-    match message.kind {
-      b'C' =>
-        affected = parse_command_count(@utf8.decode_lossy(message.payload))
-      b'E' => error = Some(parse_error(message.payload))
-      _ => ()
-    }
-  }
-  match error {
-    Some(e) => raise Server(code=e.code, message=e.message)
-    None => affected
-  }
-}
-
-///|
-/// Run an extended-query cycle, returning every message up to ReadyForQuery.
-async fn Conn::extended_round_trip(
-  self : Conn,
-  sql : String,
-  params : Array[Param],
-) -> Array[Message] raise PgError {
-  let out = @buffer.Buffer()
-  encode_parse(out, "", sql, [])
-  encode_bind(out, "", "", params)
-  encode_describe(out, b'S', "")
-  encode_execute(out, "", 0)
-  encode_sync(out)
-  self.send_raw(out.to_bytes())
-  let messages = []
-  for ;; {
-    let message = self.read_message()
-    if message.kind == b'Z' {
-      self.status = ready_status(message.payload)
-      messages.push(message)
-      break
-    }
-    messages.push(message)
-  }
-  messages
-}
-
-///|
-/// Run an extended-query cycle and collect the rows.
-async fn Conn::run_extended(
-  self : Conn,
-  sql : String,
-  params : Array[Param],
-) -> Array[Array[String?]] raise PgError {
-  let messages = self.extended_round_trip(sql, params)
-  let rows = []
-  let mut error : ServerError? = None
-  for message in messages {
-    match message.kind {
-      b'D' => rows.push(parse_data_row(message.payload))
-      b'E' => error = Some(parse_error(message.payload))
-      _ => ()
-    }
-  }
-  match error {
-    Some(e) => raise Server(code=e.code, message=e.message)
-    None => rows
-  }
-}
-
-///|
-/// Run a parameterized query and return `Row`s with column names and typed
-/// values.
-pub async fn Conn::query_rows(
-  self : Conn,
-  sql : String,
-  params : Array[Param],
-) -> Array[@db.Row] raise PgError {
-  let messages = self.extended_round_trip(sql, params)
-  let rows = []
-  let mut fields : Array[Field] = []
-  let mut error : ServerError? = None
-  for message in messages {
-    match message.kind {
-      b'T' =>
-        fields = parse_row_description(message.payload) catch {
-          _ => raise Protocol("bad RowDescription")
-        }
-      b'D' => rows.push(row_of(fields, parse_data_row(message.payload)))
-      b'E' => error = Some(parse_error(message.payload))
-      _ => ()
-    }
-  }
-  match error {
-    Some(e) => raise Server(code=e.code, message=e.message)
-    None => rows
-  }
-}
-
-///|
 /// Convert a text row and its field metadata into a `Row`, mapping the common
 /// OIDs to typed values and leaving everything else as text.
 fn row_of(fields : Array[Field], cells : Array[String?]) -> @db.Row {
   let names = []
   let values = []
   for i in 0..<cells.length() {
-    let field = if i < fields.length() {
-      fields[i]
-    } else {
-      { name: "", type_oid: 0, format: 0, }
-    }
+    let field = fields[i]
     names.push(field.name)
     values.push(value_of(field.type_oid, cells[i]))
   }
