@@ -8,6 +8,24 @@ fn task_id(req : @web.Request) -> @db.Value raise {
 }
 
 ///|
+fn trim_task_title(title : String) -> String {
+  let mut offset = 0
+  let mut start = 0
+  let mut end = 0
+  for ch in title {
+    let next = offset + ch.utf16_len()
+    if !ch.is_whitespace() {
+      if end == 0 {
+        start = offset
+      }
+      end = next
+    }
+    offset = next
+  }
+  title[start:end].to_owned()
+}
+
+///|
 /// Shape errors are 400. A well-formed task with an invalid value gets a
 /// machine-readable 422 that identifies the field.
 fn task_input(req : @web.Request) -> Result[TaskInput, @web.Response] raise {
@@ -17,7 +35,7 @@ fn task_input(req : @web.Request) -> Result[TaskInput, @web.Response] raise {
     raise @web.HttpError::Status(code=415, message="expected application/json")
   }
   let input : TaskInput = req.json()
-  let title = input.title.trim().to_owned()
+  let title = trim_task_title(input.title)
   if @validation.string_length(["title"], title, min=1, max=200) is Some(error) {
     return Err(
       @web.Response::json(@validation.errors_to_json([error])).status(422),

@@ -83,3 +83,26 @@ async test "title validation counts Unicode scalar values rather than UTF-16 uni
     assert_eq(res.status(), if size == 199 { 201 } else { 422 })
   }
 }
+
+///|
+async test "task title trims Unicode whitespace without changing its text" {
+  let conn = @db.Conn::memory()
+  defer conn.close()
+  let app = routes(conn, "unit-test")
+  let invalid = request(@http.Post, "/api/tasks")
+    .with_json({ "title": "　　", "done": false })
+    .send(app)
+  assert_eq(invalid.status(), 422)
+  assert_eq(invalid.json(), {
+    "schema_version": 1,
+    "errors": [
+      { "path": "/title", "code": "length", "args": { "min": 1, "max": 200 } },
+    ],
+  })
+  let created = request(@http.Post, "/api/tasks")
+    .with_json({ "title": "　京都　🌊　", "done": false })
+    .send(app)
+  assert_eq(created.status(), 201)
+  let saved = request(@http.Get, "/api/tasks/1").send(app)
+  assert_eq(saved.json(), { "id": "1", "title": "京都　🌊", "done": false })
+}

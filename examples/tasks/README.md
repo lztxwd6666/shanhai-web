@@ -58,7 +58,8 @@ curl -i -X DELETE -H "$auth" "$task"
   Use a single `done=true` or `done=false` to filter; omit it to list both.
 - POST and PUT take at most 4 KiB of JSON (413 on overflow). Wrong media
   type is 415; malformed JSON, missing fields or incorrect types are 400.
-  A trimmed title outside 1–200 Unicode scalar values returns 422 with
+  Leading and trailing Unicode whitespace is trimmed. A title outside
+  1–200 Unicode scalar values after trimming returns 422 with
   `errors[0].path` set to `/title`. Framework errors can be plain text.
 
 ## Change and deploy
