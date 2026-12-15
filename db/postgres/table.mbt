@@ -207,18 +207,26 @@ pub async fn[T] PgTable::insert(
     .to_sql(style=@db.Dollar) catch {
       e => raise Invalid(e.to_string())
     }
-  let rows = conn.query_rows(sql.text, params_of(sql.params))
-  if rows.length() == 0 {
-    raise Decode("insert returned no row")
+  read_inserted_id(conn.query_rows(sql.text, params_of(sql.params)))
+}
+
+///|
+/// The statement returns only the key. Use its position because PostgreSQL
+/// folds the name of an unquoted column before returning its label.
+fn read_inserted_id(rows : Array[@db.Row]) -> Int64 raise PgError {
+  guard !rows.is_empty() else { raise Decode("insert returned no row") }
+  guard rows.length() == 1 else {
+    raise Decode("insert returned multiple rows")
   }
-  match rows[0].get(self.id_column) {
-    Some(value) =>
-      match value.as_int() {
-        Some(n) => n
-        None => raise Decode("inserted id did not decode")
-      }
-    None => raise Decode("inserted id missing")
+  let row = rows[0]
+  guard row.length() <= 1 else {
+    raise Decode("insert returned multiple columns")
   }
+  guard row.at(0) is Some(value) else { raise Decode("inserted id missing") }
+  guard value.as_int() is Some(id) else {
+    raise Decode("inserted id did not decode")
+  }
+  id
 }
 
 ///|

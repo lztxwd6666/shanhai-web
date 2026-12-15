@@ -286,3 +286,70 @@ async test "PgTable CRUD round trips through the extended protocol" {
   assert_eq(removed, 1)
   assert_eq(users.count(conn) catch { _ => fail("count2") }, 0L)
 }
+
+///|
+async test "insert reads the generated key even when PostgreSQL folds its name" {
+  guard local_pg() is Some(conn) else { return }
+  defer conn.close()
+  ignore(
+    conn.execute(
+      "CREATE TEMPORARY TABLE shanhai_folded_keys (ID bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text NOT NULL)",
+    ),
+  )
+  let profiles = PgTable::new(
+    name="pg_temp.shanhai_folded_keys",
+    id_column="ID",
+    columns=["name"],
+    decode=row => @db.row_text(row, "name"),
+  )
+  let id = profiles.insert(conn, [("name", @db.Text("O'Brien"))]) catch {
+    PgError::Decode(message) =>
+      fail(
+        "inserted row count \{profiles.count(conn)} after decode error: \{message}",
+      )
+    e => raise e
+  }
+  assert_eq(id, 1L)
+  assert_eq(profiles.count(conn), 1L)
+  assert_eq(profiles.find(conn, @db.Integer(id)), Some("O'Brien"))
+}
+
+///|
+async test "insert keeps typed errors for a noninteger key or a skipped row" {
+  guard local_pg() is Some(conn) else { return }
+  defer conn.close()
+  ignore(
+    conn.execute(
+      "CREATE TEMPORARY TABLE text_keys (id text PRIMARY KEY DEFAULT 'not-an-integer', name text NOT NULL)",
+    ),
+  )
+  let records = PgTable::new(
+    name="pg_temp.text_keys",
+    id_column="id",
+    columns=["name"],
+    decode=row => @db.row_text(row, "name"),
+  )
+  for expected in ["inserted id did not decode", "insert returned no row"] {
+    if expected == "insert returned no row" {
+      ignore(
+        conn.execute(
+          "CREATE FUNCTION pg_temp.skip_text_key() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RETURN NULL; END;$$",
+        ),
+      )
+      ignore(
+        conn.execute(
+          "CREATE TRIGGER skip_text_key BEFORE INSERT ON pg_temp.text_keys FOR EACH ROW EXECUTE PROCEDURE pg_temp.skip_text_key()",
+        ),
+      )
+    }
+    let message = try {
+      ignore(records.insert(conn, [("name", @db.Text("kept"))]))
+      "unexpected success"
+    } catch {
+      PgError::Decode(message) => message
+      e => raise e
+    }
+    assert_eq(message, expected)
+    assert_eq(records.count(conn), 1L)
+  }
+}

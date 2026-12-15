@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — PostgreSQL insert key decoding
+
+`PgTable::insert` returns the integer key when PostgreSQL folds the
+unquoted key name. It requires one returned row with one column.
+
 ### Added — read-only migration status
 
 SQLite and PostgreSQL `migration_status` compare the supplied SQL to the

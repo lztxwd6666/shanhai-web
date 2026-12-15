@@ -216,7 +216,8 @@ let user = users.insert_get(conn, [("name", @db.Text("ada"))]) // User
 
 A uuid key comes back as text and is usable as such; `PgTable::insert` still
 decodes the key as an integer, so a table with a non-integer key wants
-`insert_get`.
+`insert_get`. `insert` reads its single returned key by position, so
+PostgreSQL's folding of unquoted key names does not affect it.
 
 `PgTable::insert_validated(conn, values, validate~)` checks the same insert
 shape before calling `validate` with an `@db.Row` snapshot of the supplied

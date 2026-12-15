@@ -93,3 +93,29 @@ test "typed write renderers never emit an unguarded statement" {
     assert_true(rejected, msg=kind)
   }
 }
+
+///|
+test "insert id decoder requires one row and one column" {
+  let key = @db.Row::new(["id"], [@db.Integer(9007199254740993L)])
+  assert_eq(read_inserted_id([key]), 9007199254740993L)
+  for
+    (rows, expected) in [
+      ([], "insert returned no row"),
+      ([key, key], "insert returned multiple rows"),
+      ([@db.Row::new([], [])], "inserted id missing"),
+      (
+        [@db.Row::new(["id", "other"], [@db.Integer(1L), @db.Null])],
+        "insert returned multiple columns",
+      ),
+      ([@db.Row::new(["id"], [@db.Null])], "inserted id did not decode"),
+    ] {
+    let message = try {
+      ignore(read_inserted_id(rows))
+      "unexpected success"
+    } catch {
+      PgError::Decode(message) => message
+      e => raise e
+    }
+    assert_eq(message, expected)
+  }
+}
