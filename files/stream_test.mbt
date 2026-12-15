@@ -260,45 +260,63 @@ async test "a conditional GET on a large file is a 304 and not a stream" {
 }
 
 ///|
-/// The producer opens the file itself and closes it on the way out. A handle
-/// that was left open would show up here as a growing descriptor count.
+/// The producer owns the file handle. Count only handles for this fixture:
+/// unrelated runtime files and sockets may open while async tests are running.
 async test "streaming a large file repeatedly leaks no descriptors" {
   let dir = stream_fixture_dir()
+  let path = dir + "/big.bin"
   let size = 3L * 1024L * 1024L
-  write_sized_file(dir + "/big.bin", size)
+  write_sized_file(path, size)
+  let fixture = @fs.realpath(path)
   let handler = files(FilesConfig::new(dir))
-  // The descriptor list is a Linux path; where it does not exist the count
-  // is unknown and only the soak below applies.
-  //
-  // The baseline is taken after the first request: the test harness itself
-  // holds descriptors that it closes later, and a baseline that drifts would
-  // hide a leak that grows the count by one per request.
-  let first = drain(handler(get_request("/big.bin")))
-  assert_eq(first.total, size.to_int())
-  let baseline = open_fd_count()
-  let mut ran = 1
-  for _ in 0..<39 {
-    let res = handler(get_request("/big.bin"))
-    let sink = drain(res)
+  // Linux exposes descriptor targets; keep the streaming soak on platforms
+  // where /proc is unavailable.
+  let has_fd_probe = match fixture_fd_count(fixture) {
+    None => false
+    Some(before) => {
+      assert_eq(before, 0)
+      let other_path = dir + "/other.txt"
+      @fs.write_text(other_path, "unrelated file")
+      let other = @fs.open(other_path, mode=@fs.ReadOnly)
+      defer other.close()
+      assert_eq(fixture_fd_count(fixture), Some(0))
+      let held = @fs.open(path, mode=@fs.ReadOnly)
+      defer held.close()
+      // Positive control: a probe that silently misses all handles is broken.
+      assert_eq(fixture_fd_count(fixture), Some(1))
+      true
+    }
+  }
+  let mut ran = 0
+  for _ in 0..<40 {
+    let sink = drain(handler(get_request("/big.bin")))
     assert_eq(sink.total, size.to_int())
     ran = ran + 1
   }
   assert_eq(ran, 40)
-  if baseline >= 0 {
-    let after = open_fd_count()
-    assert_true(
-      after - baseline <= 3,
-      msg="descriptor count grew from \{baseline} to \{after}",
+  if has_fd_probe {
+    assert_eq(
+      fixture_fd_count(fixture),
+      Some(0),
+      msg="streaming left the fixture file open",
     )
   }
 }
 
 ///|
-/// The number of open file descriptors of this process, or `-1` where the
-/// platform does not expose them.
-async fn open_fd_count() -> Int32 {
-  let entries = @fs.readdir("/proc/self/fd") catch { _ => return -1 }
-  entries.length()
+/// Count descriptors that resolve to the canonical fixture path.
+async fn fixture_fd_count(fixture : String) -> Int32? {
+  let entries = @fs.readdir("/proc/self/fd") catch { _ => return None }
+  let mut count = 0
+  for entry in entries {
+    // An unrelated descriptor may have closed since readdir; sockets and
+    // other non-file descriptors need not resolve to a filesystem path.
+    let target = @fs.realpath("/proc/self/fd/" + entry) catch { _ => continue }
+    if target == fixture {
+      count = count + 1
+    }
+  }
+  Some(count)
 }
 
 ///|
