@@ -44,6 +44,7 @@ pub(all) struct Span {
   sampled : Bool
   start_unix_nano : Int64
   end_unix_nano : Int64
+  /// Keep attribute keys unique. Use `Span::attribute` to insert or replace.
   attributes : Array[(String, AttributeValue)]
   status : SpanStatus
 }
@@ -118,7 +119,8 @@ pub fn Span::start(
 }
 
 ///|
-/// Return a copy of the span with one more attribute.
+/// Return a copy of the span with the attribute set.
+/// An existing key is replaced in place in the copy, preserving its position.
 ///
 /// Copy-on-write: the attribute array is shared with every holder of the span,
 /// so appending in place would mutate a span another caller still owns.
@@ -128,6 +130,13 @@ pub fn Span::attribute(
   value : AttributeValue,
 ) -> Span {
   let attributes = self.attributes.copy()
+  for i in 0..<attributes.length() {
+    let (existing_key, _) = attributes[i]
+    if existing_key == key {
+      attributes[i] = (key, value)
+      return { ..self, attributes, }
+    }
+  }
   attributes.push((key, value))
   { ..self, attributes, }
 }

@@ -51,8 +51,9 @@ let spans = buffer.drain()
 - `Trace::parse` / `Trace::to_header` are strict W3C codecs; `Trace::of_request`
   reads `extensions["traceparent"]` only and never falls back to the headers.
 - `Span::start` builds root spans (sampled by `sample_ratio`) and child spans
-  under a `Trace`, `Span::attribute` is copy-on-write, and `Span::finish`
-  clamps a backwards wall clock.
+  under a `Trace`. `Span::attribute` is copy-on-write and replaces the
+  previous value for an existing key. `Span::finish` clamps a backwards wall
+  clock.
 - `SpanBuffer` is bounded and drops new spans when full, counting them in
   `dropped()`.
 - `encode_otlp_traces` is a pure OTLP/HTTP JSON encoder; `export_spans` POSTs a
