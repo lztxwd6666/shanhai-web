@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — source aliases in SELECT queries
+
+`Select::from_as` names the source table for structured projections,
+filters and joins, including their matching counts.
+
 ### Added — distinct values in structured SQL reports
 
 `Select::count_distinct` adds a named count of distinct non-NULL values

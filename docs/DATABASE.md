@@ -79,6 +79,11 @@ must be unique ignoring ASCII case; aliased queries also reject collisions
 in the first 63 bytes. Counts keep the same joins and filters, including
 one-to-many multiplicity unless the result is grouped or distinct.
 
+Use `Select::from_as("staff", "employee")` to name the source table
+in a query. After aliasing it, use `employee.column` rather than the
+physical table name in qualified columns and join conditions. Matching
+count queries use the same alias and bindings.
+
 **Output labels.** On SQLite and PostgreSQL, `Select::columns_as`
 replaces the whole projection with a nonempty list of `(source, label)`
 pairs. Use it to distinguish `staff.id` from `boss.id`. Sources may be

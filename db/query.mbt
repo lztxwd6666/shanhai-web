@@ -202,6 +202,7 @@ fn Render::conditions(
 /// A SELECT builder.
 pub struct Select {
   table : String
+  priv source_alias : String?
   columns : Array[String]
   conditions : Array[Condition]
   order : Array[(String, Direction)]
@@ -219,6 +220,7 @@ pub struct Select {
 pub fn Select::new(table : String) -> Select {
   {
     table,
+    source_alias: None,
     columns: [],
     conditions: [],
     order: [],

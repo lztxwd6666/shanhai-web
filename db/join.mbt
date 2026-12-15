@@ -14,6 +14,13 @@ priv struct Join {
 }
 
 ///|
+/// Start a select with a bare alias for the source table. Use that alias
+/// instead of the physical table name in qualified references.
+pub fn Select::from_as(table : String, role : String) -> Select {
+  { ..Select::new(table), source_alias: Some(role), }
+}
+
+///|
 /// Match rows on one column equality. The left reference names an existing
 /// table and the right names the new table, both in table.column form.
 pub fn Select::inner_join(
@@ -95,10 +102,17 @@ let max_join_alias_bytes = 63
 fn Join::visible_name(self : Join) -> String raise DbError {
   let name = join_table_name(self.table)
   guard self.role is Some(role) else { return name }
-  guard role.length() <= max_join_alias_bytes && column_name_error(role) is None else {
-    raise DbError::Invalid("expected a bare join alias of at most 63 bytes")
-  }
+  check_table_alias(role, "join")
   role.to_lower()
+}
+
+///|
+fn check_table_alias(name : String, role : String) -> Unit raise DbError {
+  guard name.length() <= max_join_alias_bytes && column_name_error(name) is None else {
+    raise DbError::Invalid(
+      "expected a bare " + role + " alias of at most 63 bytes",
+    )
+  }
 }
 
 ///|
@@ -128,6 +142,11 @@ fn join_qualifier(column : String) -> String raise DbError {
 fn Select::render_source(self : Select, r : Render) -> Unit raise DbError {
   check_identifier(self.table)
   r.write(self.table)
+  if self.source_alias is Some(role) {
+    check_table_alias(role, "source")
+    r.write(" AS ")
+    r.write(role)
+  }
   self.render_joins(r)
   r.conditions(self.conditions)
 }
@@ -137,8 +156,10 @@ fn Select::render_joins(self : Select, r : Render) -> Unit raise DbError {
   if self.joins.is_empty() {
     return
   }
-  let aliased = self.joins.any(join => join.role is Some(_))
-  let base = join_table_name(self.table)
+  let aliased = self.source_alias is Some(_) ||
+    self.joins.any(join => join.role is Some(_))
+  let source = join_table_name(self.table)
+  let base = self.source_alias.unwrap_or(source).to_lower()
   let seen = Map([])
   seen.set(join_key(base, aliased), base)
   for join in self.joins {

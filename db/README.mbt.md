@@ -195,6 +195,11 @@ let chain = Select::new("staff")
   .columns(["staff.id", "boss.id", "chief.id"])
 ```
 
+Use `Select::from_as("staff", "employee")` to alias the source table
+itself, then refer to `employee.id` in projections, filters and joins
+instead of `staff.id`. A source alias follows the same name and collision
+rules as incoming aliases. Counts retain this alias and the same filters.
+
 The second argument names only the incoming table. Use this name instead of
 its original table name in the right reference, later joins and other column
 references. Choose a bare nonreserved ASCII identifier of at most 63 bytes.
