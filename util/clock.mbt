@@ -122,3 +122,25 @@ test "amz round trips a known instant" {
   // 2026-12-05T00:00:00Z
   assert_eq(amz_of(1796428800L), "20261205T000000Z")
 }
+
+///|
+test "the live SigV4 clock emits a compact UTC timestamp" {
+  let timestamp = now_amz()
+  assert_eq(timestamp.length(), 16)
+  assert_eq(timestamp[8], 'T')
+  assert_eq(timestamp[15], 'Z')
+  for i in 0..<timestamp.length() {
+    if i != 8 && i != 15 {
+      assert_true(timestamp[i] >= '0' && timestamp[i] <= '9')
+    }
+  }
+}
+
+///|
+test "SigV4 calendar formatting handles UTC day and leap-day boundaries" {
+  assert_eq(amz_of(-1L), "19691231T235959Z")
+  assert_eq(amz_of(951782400L), "20000229T000000Z")
+  assert_eq(amz_of(951868799L), "20000229T235959Z")
+  assert_eq(amz_of(951868800L), "20000301T000000Z")
+  assert_eq(amz_of(-62135596800L), "00010101T000000Z")
+}
