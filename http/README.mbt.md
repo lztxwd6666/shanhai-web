@@ -7,17 +7,21 @@ Nothing here opens a socket or performs IO. Everything compiles on every
 backend, which is what lets the same parser serve a TCP server, a test
 harness, and a `wasm` client.
 
-```moonbit nocheck
+Parse a complete request head from bytes, then read its path and query
+separately. `Incomplete` means the head needs more bytes.
+
+```mbt check
 ///|
-fn example() -> Unit raise {
-  let raw = b"GET /greet?name=ada HTTP/1.1\r\nHost: example.com\r\n\r\n"
-  match parse_head(raw, limits=default_limits) {
-    Parsed::Complete(req, _consumed) => {
-      println(req.path()) // /greet
-      let q = Query::parse(req.query_string().unwrap_or(""))
-      println(q.get("name")) // Some("ada")
+test "read the path and query from an HTTP request head" {
+  let raw = b"GET /greet?name=ada HTTP/1.1\r\nHost: localhost\r\n\r\n"
+  match @http.parse_head(raw, limits=@http.default_limits) {
+    @http.Parsed::Complete(req, consumed) => {
+      assert_eq(consumed, raw.length())
+      assert_eq(req.path(), "/greet")
+      let query = @http.Query::parse(req.query_string().unwrap_or(""))
+      assert_eq(query.get("name"), Some("ada"))
     }
-    Parsed::Incomplete => println("need more bytes")
+    @http.Parsed::Incomplete => fail("expected a complete request head")
   }
 }
 ```
