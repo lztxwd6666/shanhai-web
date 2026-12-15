@@ -255,6 +255,7 @@ pub struct Select {
   offset_n : Int32?
   // private fields
 }
+pub fn Select::aggregate(Self, Array[(String, Aggregate)]) -> Self
 pub fn Select::columns(Self, Array[String]) -> Self
 pub fn Select::columns_as(Self, Array[(String, String)]) -> Self
 pub fn Select::distinct(Self) -> Self

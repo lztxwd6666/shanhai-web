@@ -14,6 +14,7 @@ pub(all) enum Aggregate {
 ///|
 priv struct Grouping {
   keys : Array[String]
+  scalar : Bool
   aggregates : Array[(String, Aggregate)]
 }
 
@@ -27,7 +28,27 @@ pub fn Select::group_by(
   keys : Array[String],
   aggregates~ : Array[(String, Aggregate)],
 ) -> Select {
-  let group = Grouping::{ keys: keys.copy(), aggregates: aggregates.copy(), }
+  let group = Grouping::{
+    keys: keys.copy(),
+    scalar: false,
+    aggregates: aggregates.copy(),
+  }
+  { ..self, grouping: Some(group), }
+}
+
+///|
+/// Project named aggregates over all matching rows, without GROUP BY.
+/// An empty input still returns one row before HAVING and pagination:
+/// COUNT is zero, and SUM, AVG, MIN and MAX return NULL.
+pub fn Select::aggregate(
+  self : Select,
+  aggregates : Array[(String, Aggregate)],
+) -> Select {
+  let group = Grouping::{
+    keys: [],
+    scalar: true,
+    aggregates: aggregates.copy(),
+  }
   { ..self, grouping: Some(group), }
 }
 
@@ -79,8 +100,14 @@ fn Grouping::projection(
   r : Render,
   columns : Array[String],
 ) -> Unit raise DbError {
-  guard !self.keys.is_empty() && !self.aggregates.is_empty() else {
+  guard (!self.keys.is_empty() || self.scalar) && !self.aggregates.is_empty() else {
+    if self.scalar {
+      raise DbError::Invalid("aggregate requires named aggregates")
+    }
     raise DbError::Invalid("group_by requires keys and aggregates")
+  }
+  guard !self.scalar || columns.is_empty() else {
+    raise DbError::Invalid("aggregate cannot project ordinary columns")
   }
   let labels = Map([])
   let available = Map([])
@@ -97,10 +124,12 @@ fn Grouping::projection(
     available.remove(column)
   }
   r.write(selected.join(", "))
-  for (label, aggregate) in self.aggregates {
+  for i, (label, aggregate) in self.aggregates {
     check_column_name(label)
     r.reserve_group_label(labels, label)
-    r.write(", ")
+    if i > 0 || !selected.is_empty() {
+      r.write(", ")
+    }
     r.aggregate(aggregate)
     r.write(" AS ")
     r.write(label)

@@ -278,6 +278,22 @@ Use an integer for counts and a number for sums and averages. Match the
 database's result type; for example, compare an integer sum to an integer
 on PostgreSQL. NULL and nonfinite thresholds are rejected.
 
+For one report across all matching rows, use `aggregate` instead of
+`group_by`:
+
+```moonbit nocheck
+///|
+let total = Select::new("sales")
+  .where_eq("account", Integer(7L))
+  .aggregate([("n", CountAll), ("gross", Sum("amount"))])
+```
+
+The projection contains only the named aggregates. Empty input returns one
+row: COUNT is zero and SUM, AVG, MIN and MAX are NULL. HAVING can exclude
+the row. `to_count_sql` counts the resulting unpaged report (zero or one),
+not the matching source records. Do not mix `aggregate` with ordinary
+projection or DISTINCT.
+
 ### Grouped filters
 
 Use `Filter::pred` for a leaf, `Filter::any` for OR, `Filter::all` for AND,

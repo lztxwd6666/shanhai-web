@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — structured table-wide aggregates
+
+`Select::aggregate` renders named aggregate projections without
+`GROUP BY`, including one report row on empty input before
+`HAVING` or pagination.
+
 ### Fixed — reused INSERT row buffers
 
 The query builder snapshots input columns and values at each

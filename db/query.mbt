@@ -377,14 +377,16 @@ pub fn Select::offset(self : Select, n : Int32) -> Select {
 fn Select::render_rows(self : Select, r : Render) -> Unit raise DbError {
   r.write(if self.distinct_rows { "SELECT DISTINCT " } else { "SELECT " })
   if self.aliased_columns is Some(fields) {
-    guard self.grouping is None else {
-      raise DbError::Invalid("columns_as cannot be combined with group_by")
+    if self.grouping is Some(group) {
+      let mode = if group.scalar { "aggregate" } else { "group_by" }
+      raise DbError::Invalid("columns_as cannot be combined with " + mode)
     }
     check_projection_aliases(fields, r.style)
     r.project_aliases(fields)
   } else if self.grouping is Some(group) {
     guard !self.distinct_rows else {
-      raise DbError::Invalid("group_by cannot be combined with distinct")
+      let mode = if group.scalar { "aggregate" } else { "group_by" }
+      raise DbError::Invalid(mode + " cannot be combined with distinct")
     }
     group.projection(r, self.columns)
   } else if self.columns.length() == 0 {
@@ -400,7 +402,7 @@ fn Select::render_rows(self : Select, r : Render) -> Unit raise DbError {
   }
   r.write(" FROM ")
   self.render_source(r)
-  if self.grouping is Some(group) {
+  if self.grouping is Some(group) && !group.scalar {
     r.write(" GROUP BY ")
     r.write(group.keys.join(", "))
   }
