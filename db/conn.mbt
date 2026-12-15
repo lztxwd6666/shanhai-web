@@ -8,6 +8,7 @@ pub struct Conn {
   mut closed : Bool
   priv mut borrower : Pool?
   priv mut savepoint_seq : UInt64
+  priv mut in_transaction_callback : Bool
 }
 
 ///|
@@ -27,7 +28,13 @@ pub fn Conn::open(
   if handle == 0L {
     raise DbError::Open(last_error())
   }
-  { handle, closed: false, borrower: None, savepoint_seq: 0, }
+  {
+    handle,
+    closed: false,
+    borrower: None,
+    savepoint_seq: 0,
+    in_transaction_callback: false,
+  }
 }
 
 ///|
@@ -53,7 +60,7 @@ pub fn Conn::close(self : Conn) -> Unit {
 /// Intended for migrations (`CREATE TABLE ...`, `PRAGMA ...`); use `prepare`
 /// for anything a request supplies.
 pub fn Conn::exec(self : Conn, sql : String) -> Unit raise DbError {
-  Conn::ensure_open(self)
+  self.ensure_can_execute()
   let bytes = @utf8.encode(sql)
   if sh_db_exec(self.handle, bytes, 0, bytes.length()) != 0 {
     raise DbError::Step(last_error())
@@ -83,7 +90,7 @@ fn Conn::prepare_sql(
   sql : String,
   check_tail~ : Bool,
 ) -> Statement raise DbError {
-  Conn::ensure_open(self)
+  self.ensure_can_execute()
   let bytes = @utf8.encode(sql)
   let handle = if check_tail {
     sh_db_prepare_one(self.handle, bytes, 0, bytes.length())
@@ -106,6 +113,16 @@ fn Conn::ensure_open(self : Conn) -> Unit raise DbError {
 }
 
 ///|
+/// Reject new work after SQLite has rolled back a live callback's scope.
+/// Reset and finalize may still clean up existing statements.
+fn Conn::ensure_can_execute(self : Conn) -> Unit raise DbError {
+  self.ensure_open()
+  guard !self.in_transaction_callback || sh_db_autocommit(self.handle) == 0 else {
+    raise DbError::Step("transaction ended inside its callback")
+  }
+}
+
+///|
 /// Rows changed by the most recent statement.
 pub fn Conn::changes(self : Conn) -> Int64 {
   sh_db_changes(self.handle)
@@ -121,23 +138,41 @@ pub fn Conn::last_insert_rowid(self : Conn) -> Int64 {
 /// Run `body` in a transaction. The outer call uses BEGIN IMMEDIATE. Under
 /// an existing transaction (including a manual BEGIN), release a savepoint
 /// on success or roll back to it on error and propagate the original error.
-/// Leave transaction control to this helper inside the callback.
+/// Leave transaction control to this helper inside the callback. SQLite can
+/// roll back the entire transaction on some errors. If the callback catches
+/// one, further execution in that callback raises Step until it unwinds.
 pub fn[T] Conn::transaction(self : Conn, body : (Conn) -> T raise) -> T raise {
-  self.ensure_open()
+  self.ensure_can_execute()
   if sh_db_autocommit(self.handle) == 0 {
     // Only the connection's counter contributes to the generated identifier.
     self.savepoint_seq = self.savepoint_seq + 1
     let name = "shanhai_sp_" + self.savepoint_seq.to_string()
     self.exec("SAVEPOINT " + name)
     errdefer rollback_savepoint(self, name)
-    let value = body(self)
+    let value = self.run_transaction_body(body)
     self.exec("RELEASE SAVEPOINT " + name)
     return value
   }
   self.exec("BEGIN IMMEDIATE")
   errdefer rollback(self)
-  let value = body(self)
+  let value = self.run_transaction_body(body)
   self.exec("COMMIT")
+  value
+}
+
+///|
+/// Preserve the outer callback's guard when a nested callback unwinds.
+fn[T] Conn::run_transaction_body(
+  self : Conn,
+  body : (Conn) -> T raise,
+) -> T raise {
+  let previous = self.in_transaction_callback
+  self.in_transaction_callback = true
+  defer {
+    self.in_transaction_callback = previous
+  }
+  let value = body(self)
+  self.ensure_can_execute()
   value
 }
 

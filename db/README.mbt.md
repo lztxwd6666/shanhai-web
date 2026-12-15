@@ -50,7 +50,10 @@ let row = select.first([Text("ada")])          // Row?
 - **Transactions** via `Conn::transaction`. The outer call runs
   `BEGIN IMMEDIATE`. Nested calls use savepoints: catch an inner error outside
   the nested call to keep the outer work. A successful inner call does not
-  commit independently.
+  commit independently. If SQLite rolls back the entire transaction (for
+  example, on an `ON CONFLICT ROLLBACK` constraint), further work raises
+  `DbError::Step` until the callbacks unwind. Subsequent transactions can
+  use the connection again.
 - **Opening is production-shaped by default:** `PRAGMA foreign_keys=ON`,
   `journal_mode=WAL` for file databases, `synchronous=NORMAL`, and the busy
   timeout. A closed connection reports `Open("connection is closed")` rather

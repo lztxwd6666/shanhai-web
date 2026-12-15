@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — SQLite writes after an implicit rollback
+
+If SQLite rolls back a transaction before its callback returns, later
+work in that callback is rejected instead of running in autocommit mode.
+The connection remains usable after the callbacks unwind.
+
 ### Fixed — signed zero in PostgreSQL floats
 
 Bound floating-point parameters preserve negative zero when written to

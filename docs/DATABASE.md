@@ -303,7 +303,9 @@ sets connector-level connect, read and write timeouts.
   Catch a nested error outside that call to continue the outer transaction.
   A released savepoint is not a commit. Do not issue transaction-control SQL
   inside callbacks; SQLite conflicts with `OR ROLLBACK` abort the entire
-  transaction, not just the nested block.
+  transaction, not just the nested block. Catching such an error does not
+  let the callback continue in autocommit mode. Wait until the callbacks
+  unwind before using the connection again.
 - PostgreSQL: `Conn::transaction` is async, tracks the `I`/`T`/`E` state, uses
   savepoints for nested calls, and rolls back out of a failed transaction.
   If rollback cleanup does not finish, only that connection is closed

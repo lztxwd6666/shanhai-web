@@ -99,11 +99,12 @@ pub(all) enum StepResult {
 }
 
 ///|
-/// Advance the statement. Raises Step once the statement is finalized,
-/// and Open if its connection has closed.
+/// Advance the statement. Raises Step if the statement is finalized or a
+/// surrounding transaction callback has already rolled back, and Open if
+/// the connection has closed.
 pub fn Statement::step(self : Statement) -> StepResult raise DbError {
   guard !self.is_finalized() else { raise DbError::Step(finalized_statement) }
-  self.owner.ensure_open()
+  self.owner.ensure_can_execute()
   match sh_db_step(self.handle) {
     100 => StepResult::Row
     101 => StepResult::Done

@@ -127,3 +127,96 @@ test "releasing a loan rolls back a nested write under a manual BEGIN" {
   })
   assert_eq(pool.run(fn(c) -> Array[Value?] raise { saved_ids(c) }), [])
 }
+
+///|
+test "a caught SQLite rollback cannot leak an autocommit write from a callback" {
+  let conn = Conn::memory()
+  defer conn.close()
+  conn.exec("CREATE TABLE items (id INTEGER PRIMARY KEY ON CONFLICT ROLLBACK)")
+  let stmt = conn.prepare("INSERT INTO items VALUES (?)")
+  defer stmt.finalize()
+  let ending_error = try {
+    conn.transaction(fn(_) -> Unit raise {
+      stmt.execute([Integer(1L)])
+      let duplicate = try {
+        stmt.execute([Integer(1L)])
+        false
+      } catch {
+        DbError::Step(message) => message.contains("UNIQUE")
+        _ => false
+      }
+      assert_true(duplicate)
+      stmt.execute([Integer(2L)])
+    })
+    None
+  } catch {
+    DbError::Step(message) => Some(message)
+    e => raise e
+  }
+  assert_eq(saved_ids(conn), [])
+  assert_eq(ending_error, Some("transaction ended inside its callback"))
+  stmt.execute([Integer(3L)])
+  assert_eq(saved_ids(conn), [Some(Integer(3L))])
+}
+
+///|
+fn callback_ended(work : () -> Unit raise) -> Bool {
+  try {
+    work()
+    false
+  } catch {
+    DbError::Step("transaction ended inside its callback") => true
+    _ => false
+  }
+}
+
+///|
+test "an implicitly rolled back SQLite savepoint cannot open new work before unwinding" {
+  let conn = Conn::memory()
+  defer conn.close()
+  conn.exec("CREATE TABLE items (id INTEGER PRIMARY KEY ON CONFLICT ROLLBACK)")
+  let stmt = conn.prepare("INSERT INTO items VALUES (?)")
+  defer stmt.finalize()
+  conn.exec("BEGIN")
+  assert_true(
+    callback_ended(fn() -> Unit raise {
+      conn.transaction(fn(tx) -> Unit raise {
+        stmt.execute([Integer(1L)])
+        let duplicate = try {
+          tx.transaction(fn(_) -> Unit raise { stmt.execute([Integer(1L)]) })
+          false
+        } catch {
+          DbError::Step(message) => message.contains("UNIQUE")
+          _ => false
+        }
+        assert_true(duplicate)
+        stmt.reset()
+        assert_true(
+          callback_ended(fn() -> Unit raise {
+            tx.exec("CREATE TEMP TABLE outside_transaction (id INTEGER)")
+          }),
+        )
+        assert_true(
+          callback_ended(fn() -> Unit raise {
+            let late = tx.prepare("INSERT INTO items VALUES (?)")
+            late.finalize()
+          }),
+        )
+        assert_true(
+          callback_ended(fn() -> Unit raise {
+            tx.transaction(fn(_) -> Unit raise { stmt.execute([Integer(2L)]) })
+          }),
+        )
+      })
+    }),
+  )
+  assert_eq(saved_ids(conn), [])
+  assert_eq(
+    conn.transaction(fn(_) -> Int32 raise {
+      stmt.execute([Integer(3L)])
+      3
+    }),
+    3,
+  )
+  assert_eq(saved_ids(conn), [Some(Integer(3L))])
+}
