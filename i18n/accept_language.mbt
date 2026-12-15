@@ -63,18 +63,23 @@ fn parse_ranges(header : StringView) -> Array[LanguageRange] {
 }
 
 ///|
+/// Whether this prefix ends in a one-character subtag, such as `de-de-u`.
+fn ends_in_singleton(tag : StringView) -> Bool {
+  let len = tag.length()
+  len == 1 || (len > 1 && tag.code_unit_at(len - 2) == 45)
+}
+
+///|
 /// The fallback chain for a tag, most specific first: `zh-hant-tw` becomes
-/// `[zh-hant-tw, zh-hant, zh]`.
+/// `[zh-hant-tw, zh-hant, zh]`. During truncation, skip a prefix that
+/// leaves a singleton without its trailing subtag (RFC 4647 §3.4).
 fn truncations(tag : StringView) -> Array[String] {
-  let mut current = tag.to_owned()
-  let out = [current]
-  while true {
-    match current.rev_find("-") {
-      Some(i) => {
-        current = current[:i].to_owned()
-        out.push(current)
-      }
-      None => break
+  let mut current = tag
+  let out = [tag.to_owned()]
+  while current.rev_find("-") is Some(i) {
+    current = current[:i]
+    if !ends_in_singleton(current) {
+      out.push(current.to_owned())
     }
   }
   out

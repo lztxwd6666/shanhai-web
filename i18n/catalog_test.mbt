@@ -247,3 +247,29 @@ test "locales is a copy in construction order" {
   locales.clear()
   assert_eq(catalog.locales().length(), 3)
 }
+
+///|
+test "regional negotiation skips an orphaned extension prefix on fallback" {
+  let catalog = cat("en", [
+    ("en", []),
+    ("de", []),
+    ("de-DE", []),
+    ("de-DE-u", []),
+  ])
+  assert_eq(catalog.negotiate("de-DE-u-co-phonebk, en;q=0.5").text(), "de-de")
+  assert_eq(catalog.negotiate("de-DE-u").text(), "de-de-u")
+}
+
+///|
+test "message fallback skips an orphaned private-use prefix" {
+  let catalog = cat("en", [
+    ("en", [("greeting", "Hello")]),
+    ("en-GB", [("greeting", "Good morning"), ("close", "Close")]),
+    ("en-GB-x", [("close", "Dismiss")]),
+    ("en-GB-x-shop", [("greeting", "Welcome to the shop")]),
+  ])
+  let locale = tag("en-GB-x-shop-tablet")
+  assert_eq(catalog.message(locale, "greeting"), Some("Welcome to the shop"))
+  assert_eq(catalog.message(locale, "close"), Some("Close"))
+  assert_eq(catalog.message(tag("en-GB-x"), "close"), Some("Dismiss"))
+}

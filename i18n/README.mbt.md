@@ -68,12 +68,15 @@ startup error the application reports.
   refuses `en-GB`, but `en-GB;q=0` does not refuse `en`.
 - A concrete range takes an exact catalog tag, then the longest catalog tag it
   extends (`en-GB` falls back to `en`), then the first catalog tag that extends
-  it (`en` selects `en-GB`).
+  it (`en` selects `en-GB`). When shortening a range, skip prefixes ending
+  in an orphaned extension or private-use singleton such as `de-DE-u`
+  ([RFC 4647 §3.4](https://datatracker.ietf.org/doc/html/rfc4647#section-3.4)).
 - `*` picks among tags no positive concrete range claimed, preferring the
   default. `*;q=0` refuses nothing; it only means "no positive choice".
 - The result is always one of `locales()`, so negotiation never answers 406.
-- `Catalog::message` truncates the locale to its base language, then does the
-  same for the default; a missing key returns `None`, never the key.
+- `Catalog::message` searches the locale and its shorter forms with the same
+  singleton rule, then does the same for the default; a missing key returns
+  `None`, never the key.
 
 ## Limits
 

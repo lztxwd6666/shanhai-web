@@ -124,9 +124,10 @@ fn is_claimed(candidate : StringView, ranges : Array[LanguageRange]) -> Bool {
 /// The best locale for one range, or `None` when the range matches nothing.
 ///
 /// A concrete range tries an exact tag, then the longest catalog tag it
-/// extends (`en-GB` -> `en`), then the first catalog tag that extends it
-/// (`en` -> `en-GB`). A wildcard only offers tags that no positive concrete
-/// range claimed, preferring the default.
+/// extends (`en-GB` -> `en`), skipping singleton suffixes left by truncation,
+/// then the first catalog tag that extends it (`en` -> `en-GB`). A wildcard
+/// only offers tags that no positive concrete range claimed, preferring the
+/// default.
 fn Catalog::select(
   self : Catalog,
   range : LanguageRange,
@@ -143,7 +144,8 @@ fn Catalog::select(
         if is_refused(text, ranges) {
           continue
         }
-        if starts_with_subtag(t, text) {
+        if starts_with_subtag(t, text) &&
+          (text.length() == t.length() || !ends_in_singleton(text)) {
           match longest {
             Some(current) =>
               if text.length() > current.text().length() {
