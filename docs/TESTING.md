@@ -5,10 +5,25 @@ shapes, then add real transport tests for the parts that depend on the wire.
 
 ## In-process requests
 
-Add `"shanhai/shanhai/testkit"` to your test imports. A fixture builds a request
-and runs the real application router and middleware without opening a socket.
-For a typed body or HTTP method, also import `moonbitlang/core/json` or
-`shanhai/shanhai/http` respectively.
+A fixture runs the real application router and middleware without opening a
+socket. In a module that already depends on Shanhai, create a non-executable
+package named `widget_tests` with this `widget_tests/moon.pkg`:
+
+```text
+supported_targets = "-all+native"
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/json",
+  "shanhai/shanhai/http",
+  "shanhai/shanhai/testkit",
+  "shanhai/shanhai/web",
+} for "test"
+```
+
+The test runner needs `moonbitlang/core/async` for `async test`, even when
+the test never calls `@async` itself. Save the example as
+`widget_tests/widgets_test.mbt`:
 
 ```moonbit
 async test "a new widget returns JSON" {
@@ -23,6 +38,12 @@ async test "a new widget returns JSON" {
   assert_eq(response.header("content-type"), Some("application/json"))
   assert_eq(response.json(), @json.parse("5"))
 }
+```
+
+Run it from the module directory:
+
+```sh
+moon test widget_tests --target native --deny-warn
 ```
 
 Use `with_header` to replace a field, or `with_header_line` to send a repeated
