@@ -101,6 +101,9 @@ fn app_for(port : Int32) -> @web.App {
   .try_get("/library/reference", req => {
     @web.Response::text(req.query_or("catalog", "missing"))
   })
+  .try_get("/redirect-mixed-case", _ => {
+    @web.Response::redirect("HtTp://127.0.0.1:" + port.to_string() + "/hello")
+  })
 }
 
 ///|

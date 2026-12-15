@@ -16,16 +16,19 @@ pub(all) struct Url {
 }
 
 ///|
-/// Parse an absolute URL. Supports `http` and `https`, an optional port, and an
-/// optional query string; a fragment is dropped.
+/// Parse an absolute URL with a case-insensitive `http` or `https` scheme,
+/// an optional port and query string. The scheme is stored in lowercase and
+/// a fragment is dropped.
 pub fn Url::parse(text : StringView) -> Url raise ClientError {
   let scheme_end = match text.find("://") {
     Some(i) => i
     None => raise ClientError::BadUrl("missing scheme")
   }
-  let scheme = text[:scheme_end]
-  if scheme != "http" && scheme != "https" {
-    raise ClientError::BadUrl("unsupported scheme: " + scheme.to_owned())
+  let raw_scheme = text[:scheme_end]
+  let scheme = match canonical_http_scheme(raw_scheme) {
+    Some(value) => value
+    None =>
+      raise ClientError::BadUrl("unsupported scheme: " + raw_scheme.to_owned())
   }
   let rest = text[scheme_end + 3:]
   // The path can be empty. A slash in a query or fragment does not delimit
@@ -87,13 +90,18 @@ pub fn Url::parse(text : StringView) -> Url raise ClientError {
   } else {
     host + ":" + port.to_string()
   }
-  {
-    scheme: scheme.to_owned(),
-    host,
-    port,
-    path,
-    query,
-    authority: authority_text,
+  { scheme, host, port, path, query, authority: authority_text, }
+}
+
+///|
+/// HTTP URL schemes are ASCII case-insensitive; use one spelling internally.
+fn canonical_http_scheme(text : StringView) -> String? {
+  if @util.eq_ignore_case(text, "http") {
+    Some("http")
+  } else if @util.eq_ignore_case(text, "https") {
+    Some("https")
+  } else {
+    None
   }
 }
 

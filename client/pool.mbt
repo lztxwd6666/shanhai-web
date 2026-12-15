@@ -233,7 +233,8 @@ fn same_origin(a : Url, b : Url) -> Bool {
 /// path. Otherwise the reference is resolved against the current path's
 /// directory, with `.` and `..` segments applied.
 fn resolve_redirect(base : Url, location : String) -> String {
-  if location.has_prefix("http://") || location.has_prefix("https://") {
+  if location.find("://") is Some(end) &&
+    canonical_http_scheme(location[:end]) is Some(_) {
     return location
   }
   if location.has_prefix("//") {
