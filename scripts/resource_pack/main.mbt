@@ -159,12 +159,7 @@ async fn write_pack(assets : Array[Asset], output : String) -> Unit {
   }
   // The aggregate file is regenerated last, so a failure mid-run never leaves
   // an aggregate that names a missing numbered file.
-  let blocks = []
-  for index, asset in assets {
-    blocks.push(
-      entry_source(index, asset.path, asset.content_type, asset.content),
-    )
-  }
+  let blocks = asset_blocks(assets)
   let files = split_blocks(blocks)
   for index, body in files {
     let name = "generated_" + pad(index, 2) + ".mbt"
@@ -184,6 +179,19 @@ async fn write_pack(assets : Array[Asset], output : String) -> Unit {
       @env.exit(1)
     }
   }
+}
+
+///|
+fn asset_blocks(assets : Array[Asset]) -> Array[String] {
+  let sorted = assets.copy()
+  sorted.mut_view().stable_sort_by(fn(a, b) { a.path.compare(b.path) })
+  let blocks = []
+  for index, asset in sorted {
+    blocks.push(
+      entry_source(index, asset.path, asset.content_type, asset.content),
+    )
+  }
+  blocks
 }
 
 ///|

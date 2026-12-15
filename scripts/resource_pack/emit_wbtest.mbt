@@ -120,3 +120,16 @@ test "split_blocks keeps files under the cap" {
   let joined = files.join("")
   assert_eq(count_lines(joined), 10 * 300 + (10 - files.length()))
 }
+
+///|
+test "generated entries are numbered by full relative path" {
+  // A depth-first walk of a/ and a.css visits a/note.txt first.
+  let blocks = asset_blocks([
+    { path: "a/note.txt", content_type: "text/plain", content: b"hello", },
+    { path: "a.css", content_type: "text/css", content: b"body {}", },
+  ])
+  assert_true(blocks[0].contains("\"a.css\", \"text/css\", content_0000"))
+  assert_true(
+    blocks[1].contains("\"a/note.txt\", \"text/plain\", content_0001"),
+  )
+}
