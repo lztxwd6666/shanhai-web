@@ -35,19 +35,44 @@ async fn H2Reader::head(self : H2Reader, req : @http2.StreamRequest) -> Unit {
     probe.extensions().set(@web.PEER_ADDR_KEY, peer)
   }
   let matched = self.app.lookup(probe)
+  let cap = matched.body_limit().unwrap_or(default_body_limit)
+  let limit = if cap > max_buffered_body { max_buffered_body } else { cap }
+  // RFC 9110 §10.1.1: a waiting sender needs an immediate final status
+  // or permission to proceed. HTTP/2 uses END_STREAM, not Content-Length,
+  // to decide whether there is still a body to read (RFC 9113 §8.1).
+  match @http.expect_of(headers) {
+    @http.Expect::None => ()
+    @http.Expect::Unsupported(_) => {
+      self.reject(id, 417, "", req.has_body)
+      return
+    }
+    @http.Expect::Continue =>
+      if req.has_body {
+        let framing = @http.framing_of(headers, is_request=true) catch {
+          _ => {
+            self.reject(id, 400, "", true)
+            return
+          }
+        }
+        if framing is @http.Framing::Length(n) && n > limit {
+          self.reject(id, 413, "", true)
+          return
+        }
+        lock_write(
+          self.lock,
+          self.transport,
+          @http2.encode_headers(id, 100, [], end_stream=false),
+        )
+      }
+  }
   if !req.has_body && !matched.is_streaming() {
     self.dispatch(id, probe, matched)
     return
   }
-  let cap = matched.body_limit().unwrap_or(default_body_limit)
   let incoming : H2Incoming = {
     probe,
     matched,
-    limit: if cap > max_buffered_body {
-      max_buffered_body
-    } else {
-      cap
-    },
+    limit,
     received: 0L,
     buffer: @buffer.Buffer(),
     ready: @async.Cond::Cond(),
@@ -160,13 +185,16 @@ async fn H2Reader::reject(
   reason : String,
   incomplete : Bool,
 ) -> Unit {
+  // A final answer to Expect needs no DATA credit, even when the
+  // peer chose a zero initial stream window.
+  let (_, fields) = response_head(@web.Response::new(code))
   lock_write(
     self.lock,
     self.transport,
     @http2.encode_response(
       id,
       code,
-      [],
+      fields,
       @utf8.encode(reason),
       max_frame_size=self.conn.max_frame_size(),
     ),

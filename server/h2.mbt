@@ -254,7 +254,6 @@ struct H2Sink {
   transport : &Transport
   lock : @async.Mutex
   cond : @async.Cond
-  frame_size : Int32
   mut ended : Bool
   /// The length the head declared, when the response declared one.
   declared : Int64?
@@ -271,7 +270,6 @@ fn H2Sink::new(
   transport : &Transport,
   lock : @async.Mutex,
   cond : @async.Cond,
-  frame_size : Int32,
   declared~ : Int64? = None,
 ) -> H2Sink {
   {
@@ -280,7 +278,6 @@ fn H2Sink::new(
     transport,
     lock,
     cond,
-    frame_size,
     ended: false,
     declared,
     written: 0,
@@ -290,7 +287,7 @@ fn H2Sink::new(
 
 ///|
 async fn H2Sink::finish(self : H2Sink) -> Unit {
-  if self.ended {
+  if self.ended || !self.conn.has_stream(self.stream_id) {
     return
   }
   self.ended = true
@@ -340,33 +337,9 @@ pub impl @web.BodySink for H2Sink with fn write(self, data) {
     }
     None => ()
   }
-  let mut offset = 0
-  while offset < limit {
-    let credit = self.conn.send_credit(self.stream_id)
-    if credit <= 0 {
-      if self.conn.is_closed() || !self.conn.has_stream(self.stream_id) {
-        return
-      }
-      let _ = @async.with_timeout_opt(1000, async fn() { self.cond.wait() })
-      if self.conn.is_closed() || !self.conn.has_stream(self.stream_id) {
-        return
-      }
-      continue
-    }
-    let remaining = limit - offset
-    let chunk = if credit < remaining { credit } else { remaining }
-    let take = if chunk < self.frame_size { chunk } else { self.frame_size }
-    lock_write(
-      self.lock,
-      self.transport,
-      @http2.encode_data(
-        self.stream_id,
-        data[offset:offset + take],
-        end_stream=false,
-      ),
-    )
-    self.conn.consume_send(self.stream_id, take)
-    offset = offset + take
+  if !self.send(data[:limit], end_stream=false) {
+    self.ended = true
+    return
   }
   self.written = self.written + limit.to_int64()
 }
@@ -454,7 +427,6 @@ async fn H2Reader::respond(
       transport,
       write_lock,
       window_cond,
-      frame_size,
       declared=response.stream_length(),
     )
     let mut producer_failed = false
@@ -469,7 +441,7 @@ async fn H2Reader::respond(
     }
     // A producer that failed leaves the body truncated. END_STREAM
     // would claim it complete, so reset the stream instead.
-    if producer_failed {
+    if producer_failed && conn.has_stream(id) {
       lock_write(
         write_lock,
         transport,
@@ -504,46 +476,9 @@ async fn H2Reader::respond(
       )
     })
     if body_bytes.length() > 0 {
-      // Respect the peer's flow-control window (RFC 9113 §6.9):
-      // send at most the credit it has granted, and wait for
-      // WINDOW_UPDATE when it is zero. The wait is deliberately
-      // outside the shield: a writer blocked on a window that
-      // will never grow must observe shutdown, or the group
-      // could never drain it.
-      let mut offset = 0
-      while offset < body_bytes.length() {
-        let credit = conn.send_credit(id)
-        if credit <= 0 {
-          if conn.is_closed() || !conn.has_stream(id) {
-            return
-          }
-          let _ = @async.with_timeout_opt(1000, async fn() {
-            window_cond.wait()
-          })
-          if conn.is_closed() || !conn.has_stream(id) {
-            return
-          }
-          continue
-        }
-        let remaining = body_bytes.length() - offset
-        let chunk = if credit < remaining { credit } else { remaining }
-        let take = if chunk < frame_size { chunk } else { frame_size }
-        let last = offset + take == body_bytes.length()
-        // Each DATA frame is produced output: protect the write,
-        // not the window wait above it.
-        @async.protect_from_cancel(async fn() {
-          lock_write(
-            write_lock,
-            transport,
-            @http2.encode_data(
-              id,
-              body_bytes[offset:offset + take],
-              end_stream=last,
-            ),
-          )
-        })
-        conn.consume_send(id, take)
-        offset = offset + take
+      let sink = H2Sink::new(id, conn, transport, write_lock, window_cond)
+      if !sink.send(body_bytes, end_stream=true) {
+        return
       }
     }
     // Both sides are done: drop the stream so it stops counting

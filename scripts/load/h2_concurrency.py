@@ -56,6 +56,7 @@ def main():
         order = []
         bodies = {}
         statuses = {}
+        informationals = {}
 
         def receive_until(done):
             deadline = time.monotonic() + 5
@@ -70,6 +71,8 @@ def main():
                 for ev in conn.receive_data(data):
                     if isinstance(ev, h2.events.ResponseReceived):
                         statuses[ev.stream_id] = dict(ev.headers)[":status"]
+                    elif isinstance(ev, h2.events.InformationalResponseReceived):
+                        informationals.setdefault(ev.stream_id, []).append(dict(ev.headers)[":status"])
                     elif isinstance(ev, h2.events.DataReceived):
                         bodies[ev.stream_id] = bodies.get(ev.stream_id, b"") + ev.data
                         conn.acknowledge_received_data(ev.flow_controlled_length, ev.stream_id)
@@ -115,7 +118,26 @@ def main():
         for stream_id, body in expected.items():
             if statuses.get(stream_id) != "200" or bodies.get(stream_id) != body:
                 raise RuntimeError(f"unexpected response on stream {stream_id}")
-        print("http2 concurrency: ok (handlers, interleaved uploads, duplex, trailers)")
+        for stream_id, body, with_length in [(11, b"ready", True), (13, b"ready", False)]:
+            fields = [
+                (":method", "POST"), (":scheme", "http"),
+                (":authority", f"127.0.0.1:{port}"), (":path", "/echo"),
+                ("expect", "100-continue"),
+            ]
+            if with_length:
+                fields.append(("content-length", str(len(body))))
+            conn.send_headers(stream_id, fields)
+            sock.sendall(conn.data_to_send())
+            # Wait for the interim response before sending an ordinary body.
+            receive_until(lambda: stream_id in informationals or stream_id in order)
+            if informationals.get(stream_id) != ["100"] or stream_id in order:
+                raise RuntimeError(f"server did not permit the upload on stream {stream_id}")
+            conn.send_data(stream_id, body, end_stream=True)
+            sock.sendall(conn.data_to_send())
+            receive_until(lambda: stream_id in order)
+            if statuses.get(stream_id) != "200" or bodies.get(stream_id) != body:
+                raise RuntimeError(f"unexpected continued response on stream {stream_id}")
+        print("http2 concurrency: ok (handlers, interleaved uploads, duplex, trailers, 100 Continue)")
         return 0
     finally:
         if sock is not None:

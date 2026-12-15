@@ -49,6 +49,10 @@ interoperability evidence for the deployment.
   flow-control credit; padding counts toward the wire window, but is not
   delivered as application body bytes. See [RFC 9113 §§6.1, 6.5 and
   8.2.3](https://www.rfc-editor.org/rfc/rfc9113.html).
+- HTTP/2 can answer `100 Continue` before receiving request DATA. The live
+  multiplexing test waits for the interim status with and without a declared
+  body length. Normal buffered and streaming responses reserve shared
+  connection and stream credit under the write lock.
 - Trailers can close an existing request and advance the HPACK table. They
   currently are not exposed as application header fields.
 - One frame reader keeps bounded state per active request. A later buffered

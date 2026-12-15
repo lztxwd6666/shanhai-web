@@ -124,6 +124,13 @@ uses its own route cap, and a streaming handler can consume bytes before the
 peer ends the request. CI checks two interleaved uploads and a duplex response
 with an independent HTTP/2 client.
 
+### Fixed — HTTP/2 interim responses and shared send credit
+
+An HTTP/2 route answers `Expect: 100-continue` before waiting for request DATA,
+including when no content length was supplied. Normal buffered and streaming
+responses reserve the current connection and stream credit inside the write
+lock, so concurrent writers cannot both spend the same window.
+
 ### Fixed — observability and integration checks
 
 - Prometheus metrics emit one type declaration per family and group the
