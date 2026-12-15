@@ -135,6 +135,32 @@ identifiers, so a predicate cannot become SQL injection. Several predicates on
 one statement combine with `AND`. The original `Select::where_*` helpers
 use this same vocabulary.
 
+### Grouped filters
+
+Use `Filter::pred` for a leaf, `Filter::any` for OR, `Filter::all` for AND,
+and `negate` for NOT. A group is one condition alongside any earlier or later
+filters. `Select`, `Update` and `Delete` all accept `where_filter`:
+
+```moonbit nocheck
+///|
+let active = Filter::any([
+  Filter::pred(Eq("role", Text("owner"))),
+  Filter::pred(IsNull("disabled_at")),
+])
+
+///|
+let sql = Select::new("users")
+  .where_eq("tenant", Integer(7L))
+  .where_filter(active)
+  .to_sql()
+// SELECT * FROM users WHERE tenant = ? AND (role = ? OR disabled_at IS NULL)
+```
+
+The constructors copy their input arrays. Empty groups are errors, not
+unconditional matches. Rendering allows 32 group levels and 1,024 child
+expressions across the statement, counting repeated subtrees each time.
+Database-specific limits still apply. NOT preserves SQL's NULL semantics.
+
 ### Returning the inserted row
 
 `Insert` can return the row it just wrote:

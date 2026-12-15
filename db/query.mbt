@@ -83,11 +83,18 @@ priv struct Render {
   params : Array[Value]
   style : Placeholder
   mut index : Int32
+  mut filter_terms_left : Int32
 }
 
 ///|
 fn Render::new(style : Placeholder) -> Render {
-  { out: @buffer.Buffer(), params: [], style, index: 0, }
+  {
+    out: @buffer.Buffer(),
+    params: [],
+    style,
+    index: 0,
+    filter_terms_left: max_filter_terms,
+  }
 }
 
 ///|
@@ -125,18 +132,25 @@ fn[T] append(items : Array[T], item : T) -> Array[T] {
 
 ///|
 /// One predicate. `values` is empty for `IS NULL` / `IS NOT NULL`, one value
-/// for the comparison operators, and many for `IN`.
+/// for the comparison operators, and many for `IN`. Groups have an empty
+/// `column`, the operator AND, OR or NOT, and private children.
 pub struct Condition {
   column : String
   op : String
   values : Array[Value]
+  priv children : Array[Filter]?
 }
 
 ///|
 fn Render::condition(
   self : Render,
   condition : Condition,
+  depth~ : Int32 = 0,
 ) -> Unit raise DbError {
+  if condition.children is Some(items) {
+    self.filter_group(condition.op, items, depth)
+    return
+  }
   check_identifier(condition.column)
   self.write(condition.column)
   self.write(" ")
@@ -581,10 +595,7 @@ pub fn Update::where_eq(
   column : String,
   value : Value,
 ) -> Update {
-  {
-    ..self,
-    conditions: append(self.conditions, { column, op: "=", values: [value], }),
-  }
+  self.where_pred(Eq(column, value))
 }
 
 ///|
@@ -641,10 +652,7 @@ pub fn Delete::where_eq(
   column : String,
   value : Value,
 ) -> Delete {
-  {
-    ..self,
-    conditions: append(self.conditions, { column, op: "=", values: [value], }),
-  }
+  self.where_pred(Eq(column, value))
 }
 
 ///|

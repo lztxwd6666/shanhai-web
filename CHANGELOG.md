@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — grouped database filters
+
+`Select`, `Update` and `Delete` now accept `where_filter` for nested AND, OR
+and NOT expressions. Values remain parameters; the `Predicate` cases and
+existing flat filters are unchanged.
+
 ### Added — nested SQLite transactions
 
 `Conn::transaction` now uses a savepoint inside an existing transaction.

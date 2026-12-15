@@ -29,21 +29,26 @@ pub(all) enum Predicate {
 }
 
 ///|
+fn leaf(column : String, op : String, values : Array[Value]) -> Condition {
+  { column, op, values, children: None, }
+}
+
+///|
 /// Turn a predicate into the renderer's condition form.
 ///
 /// `Condition` stays the one rendering carrier, so `Predicate` adds a
 /// vocabulary without adding a second path from a value to SQL.
 fn predicate_to_condition(predicate : Predicate) -> Condition {
   match predicate {
-    Eq(column, value) => { column, op: "=", values: [value], }
-    Ne(column, value) => { column, op: "<>", values: [value], }
-    Gt(column, value) => { column, op: ">", values: [value], }
-    Ge(column, value) => { column, op: ">=", values: [value], }
-    Lt(column, value) => { column, op: "<", values: [value], }
-    Le(column, value) => { column, op: "<=", values: [value], }
-    Like(column, value) => { column, op: "LIKE", values: [value], }
-    In(column, values) => { column, op: "IN", values, }
-    IsNull(column) => { column, op: "IS NULL", values: [], }
-    IsNotNull(column) => { column, op: "IS NOT NULL", values: [], }
+    Eq(column, value) => leaf(column, "=", [value])
+    Ne(column, value) => leaf(column, "<>", [value])
+    Gt(column, value) => leaf(column, ">", [value])
+    Ge(column, value) => leaf(column, ">=", [value])
+    Lt(column, value) => leaf(column, "<", [value])
+    Le(column, value) => leaf(column, "<=", [value])
+    Like(column, value) => leaf(column, "LIKE", [value])
+    In(column, values) => leaf(column, "IN", values)
+    IsNull(column) => leaf(column, "IS NULL", [])
+    IsNotNull(column) => leaf(column, "IS NOT NULL", [])
   }
 }

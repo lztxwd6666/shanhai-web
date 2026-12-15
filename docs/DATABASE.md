@@ -32,6 +32,13 @@ ASCII case for duplicate detection.
 express. The read side keeps its ten `Select::where_*` builders; a predicate
 only reaches `Update::where_pred` and `Delete::where_pred`.
 
+**Grouped conditions.** `Select`, `Update` and `Delete` accept a `Filter`
+via `where_filter`. Wrap a `Predicate` with `Filter::pred`, combine filters with
+`Filter::all` (AND) or `Filter::any` (OR), and call `negate` for NOT.
+An empty group is invalid. The renderer bounds groups at 32 levels and 1,024
+expanded children per statement, preserving parameter order through every
+branch. `to_count_sql` uses the same groups as the page query.
+
 **The typed tables guard their writes.** `Table` and `PgTable` only accept
 assignments whose spelling exactly matches a name declared in `columns` at
 construction, including an explicitly assigned key. Add any previously

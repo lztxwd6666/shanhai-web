@@ -78,6 +78,7 @@ pub struct Condition {
   column : String
   op : String
   values : Array[Value]
+  // private fields
 }
 
 pub struct Conn {
@@ -101,12 +102,21 @@ pub struct Delete {
 pub fn Delete::new(String) -> Self
 pub fn Delete::to_sql(Self, style? : Placeholder) -> Sql raise DbError
 pub fn Delete::where_eq(Self, String, Value) -> Self
+pub fn Delete::where_filter(Self, Filter) -> Self
 pub fn Delete::where_pred(Self, Predicate) -> Self
 
 pub(all) enum Direction {
   Asc
   Desc
 }
+
+pub struct Filter {
+  // private fields
+}
+pub fn Filter::all(Array[Self]) -> Self
+pub fn Filter::any(Array[Self]) -> Self
+pub fn Filter::negate(Self) -> Self
+pub fn Filter::pred(Predicate) -> Self
 
 pub struct Insert {
   table : String
@@ -199,6 +209,7 @@ pub fn Select::to_count_sql(Self, style? : Placeholder) -> Sql raise DbError
 pub fn Select::to_sql(Self, style? : Placeholder) -> Sql raise DbError
 pub fn Select::where_all(Self, Array[Predicate]) -> Self
 pub fn Select::where_eq(Self, String, Value) -> Self
+pub fn Select::where_filter(Self, Filter) -> Self
 pub fn Select::where_ge(Self, String, Value) -> Self
 pub fn Select::where_gt(Self, String, Value) -> Self
 pub fn Select::where_in(Self, String, Array[Value]) -> Self
@@ -271,6 +282,7 @@ pub fn Update::new(String) -> Self
 pub fn Update::set(Self, String, Value) -> Self
 pub fn Update::to_sql(Self, style? : Placeholder) -> Sql raise DbError
 pub fn Update::where_eq(Self, String, Value) -> Self
+pub fn Update::where_filter(Self, Filter) -> Self
 pub fn Update::where_pred(Self, Predicate) -> Self
 
 #derive(Eq, @debug.Debug)
