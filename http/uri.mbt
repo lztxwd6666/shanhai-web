@@ -122,6 +122,13 @@ pub struct Query {
 }
 
 ///|
+/// Build a query from decoded key/value pairs, keeping duplicates in order.
+/// Copies the array so a caller can reuse it. Serialization encodes the pairs.
+pub fn Query::from_pairs(pairs : Array[(String, String)]) -> Query {
+  { pairs: pairs.copy(), }
+}
+
+///|
 pub fn Query::parse(raw : StringView) -> Query raise UriError {
   let pairs = []
   for part in raw.split("&") {

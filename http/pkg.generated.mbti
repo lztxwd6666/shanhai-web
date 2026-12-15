@@ -256,6 +256,7 @@ pub(all) struct Part {
 pub struct Query {
   pairs : Array[(String, String)]
 }
+pub fn Query::from_pairs(Array[(String, String)]) -> Self
 pub fn Query::get(Self, StringView) -> String?
 pub fn Query::get_all(Self, StringView) -> Array[String]
 pub fn Query::pairs(Self) -> Array[(String, String)]
