@@ -113,6 +113,18 @@ pub fn Response::replace_header(
 }
 
 ///|
+/// Remove all lines for a case-insensitive response field name. Keeps the
+/// original response unchanged and preserves its body and other metadata.
+pub fn Response::remove_header(self : Response, name : StringView) -> Response {
+  if !self.inner.headers().contains(name) {
+    return self
+  }
+  let headers = self.inner.headers().copy()
+  ignore(headers.remove(name))
+  { ..self, inner: self.inner.with_headers(headers), }
+}
+
+///|
 /// Add a `Set-Cookie` value.
 pub fn Response::set_cookie(self : Response, cookie : String) -> Response {
   { ..self, cookies: self.cookies.copy()..push(cookie), }
