@@ -12,3 +12,7 @@ import {
 }
 
 pkgtype(kind: "executable")
+
+import {
+  "moonbitlang/core/async",
+} for "wbtest"
