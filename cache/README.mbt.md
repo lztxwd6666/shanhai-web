@@ -27,12 +27,54 @@ unreachable without a `FLUSHDB`, which matters when the Redis is shared.
 ## Semantics
 
 - `get` returns `None` on a miss; `set` takes a TTL in seconds (`0` = no expiry).
-- `get_or_load` runs the loader only on a miss. Stampede protection across
-  processes is a lock, not a cache concern; `@redis.set_nx_px` is the primitive.
+- `get_or_load` runs the loader when that call sees a miss. It does not
+  coalesce overlapping misses (single-flight) or acquire a distributed lock.
+  Two calls for the same missing key can both run the loader, even when
+  they share one in-process `Lru`. If duplicate work matters, coordinate
+  those calls separately.
 - `Lru` is bounded by entry count and evicts least-recently-used. Like Redis,
   it takes TTLs in seconds. The local cache measures wall time to millisecond
   precision, so writing just before the next whole second does not shorten the
   entry's lifetime.
+
+## Overlapping misses
+
+This test holds each loader open until both calls have entered it. A later
+call then reads the cached value without starting its loader.
+
+```mbt check
+///|
+async test "overlapping cache misses can both run the loader" {
+  let cache = @cache.Lru::new(capacity=4)
+  let started = @async.Queue(kind=Unbounded)
+  let release = @async.Queue(kind=Unbounded)
+  let load = async fn() {
+    started.put(())
+    release.get()
+    b"<p>Home</p>"
+  }
+  @async.with_timeout(2000, () => {
+    @async.with_task_group(group => {
+      let first = group.spawn(() => {
+        @cache.get_or_load(cache, "page:home", ttl_s=30L, load)
+      })
+      started.get()
+      let second = group.spawn(() => {
+        @cache.get_or_load(cache, "page:home", ttl_s=30L, load)
+      })
+      started.get()
+      release.put(())
+      release.put(())
+      assert_eq(first.wait(), b"<p>Home</p>")
+      assert_eq(second.wait(), b"<p>Home</p>")
+    })
+  })
+  let hit = @cache.get_or_load(cache, "page:home", ttl_s=30L, () => {
+    fail("a later hit must not run the loader")
+  })
+  assert_eq(hit, b"<p>Home</p>")
+}
+```
 
 ## Wiring it into a handler
 
