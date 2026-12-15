@@ -7,6 +7,7 @@ import {
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
   "shanhai/shanhai/db",
+  "shanhai/shanhai/validation",
 }
 
 // Values
@@ -137,6 +138,7 @@ pub async fn[T] PgTable::find(Self[T], Conn, @db.Value) -> T? raise PgError
 pub async fn[T] PgTable::insert(Self[T], Conn, Array[(String, @db.Value)]) -> Int64 raise PgError
 pub async fn[T] PgTable::insert_get(Self[T], Conn, Array[(String, @db.Value)]) -> T raise PgError
 pub async fn[T] PgTable::insert_many(Self[T], Conn, Array[Array[(String, @db.Value)]]) -> Int32 raise PgError
+pub async fn[T] PgTable::insert_validated(Self[T], Conn, Array[(String, @db.Value)], validate~ : (@db.Row) -> Array[@validation.Violation]) -> Result[T, Array[@validation.Violation]] raise PgError
 pub async fn[T] PgTable::list(Self[T], Conn, limit? : Int32, offset? : Int32) -> Array[T] raise PgError
 pub async fn[T] PgTable::list_filter(Self[T], Conn, @db.Filter, limit? : Int32, offset? : Int32) -> Array[T] raise PgError
 pub async fn[T] PgTable::list_where(Self[T], Conn, Array[@db.Predicate], limit? : Int32, offset? : Int32) -> Array[T] raise PgError

@@ -337,8 +337,8 @@ triggers. These low-level builders still affect every row without a filter.
 ### Guarded writes
 
 `Table::new` uses `columns` as both the read projection and the list of
-allowed assignments for `insert`, `insert_many`, `insert_get`, `upsert`, `update`,
-`update_where` and `update_filter`.
+allowed assignments for `insert`, `insert_many`, `insert_get`, `insert_validated`,
+`upsert`, `update`, `update_where` and `update_filter`.
 Use the exact declared spelling. Even an explicitly assigned key must appear
 in `columns`; `id_column` alone only enables key-based operations. With
 `columns=[]`, reads still select `*` but no assignments are allowed and
@@ -380,6 +380,29 @@ let user = users.insert_get(conn, [("name", Text("ada"))]) // User
 `RETURNING`. `libsqlite3` is loaded at run time, so an older host reports the
 error when the statement runs rather than at build time; the `insert` path
 does not use `RETURNING` and keeps working.
+
+### Opt-in insert validation
+
+Use the pure rules from `shanhai/shanhai/validation` to check supplied
+fields before an `insert_get`-style write. For example:
+
+```moonbit nocheck
+///|
+let result = users.insert_validated(conn, [("name", Text("ada"))], validate=row => {
+  let error = match row_text(row, "name") {
+    Some(name) => @validation.string_length(["name"], name, min=2, max=50)
+    missing => @validation.required(["name"], missing)
+  }
+  [error].filter_map(issue => issue)
+})
+```
+
+Return an empty array to accept. Otherwise, the result is `Err(violations)`
+in callback order without touching the database. The callback sees a copy
+of supplied values only, before defaults. Use `row.get` to distinguish a
+missing field from `Some(Null)`. The accepted result is `Ok(decoded_row)`
+and requires SQLite 3.35+. Malformed assignments fail before the callback.
+As with `insert_get`, database and decode failures raise `DbError`.
 
 A table descriptor uses bare names for its columns and key. A qualified
 name can still appear in a filter or identify the table itself (`main.users`).

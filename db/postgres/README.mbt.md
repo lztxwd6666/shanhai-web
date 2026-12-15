@@ -169,8 +169,8 @@ how many rows changed. The affected-row count is what an optimistic lock
 asks. Both refuse an empty predicate list, because an unguarded write
 rewrites the whole table.
 
-Assignments in `insert`, `insert_many`, `insert_get`, `upsert`, `update`,
-`update_where` and `update_filter` must use the exact bare names declared in
+Assignments in `insert`, `insert_many`, `insert_get`, `insert_validated`,
+`upsert`, `update`, `update_where` and `update_filter` must use the exact bare names declared in
 `columns`, including any explicitly assigned key. Duplicate targets are
 rejected even if their case differs. With
 `columns=[]`, reads select `*` but no assignments are allowed and `insert_get`
@@ -200,6 +200,13 @@ let user = users.insert_get(conn, [("name", @db.Text("ada"))]) // User
 A uuid key comes back as text and is usable as such; `PgTable::insert` still
 decodes the key as an integer, so a table with a non-integer key wants
 `insert_get`.
+
+`PgTable::insert_validated(conn, values, validate~)` checks the same insert
+shape before calling `validate` with an `@db.Row` snapshot of the supplied
+fields. Return an array of `@validation.Violation` from the pure validation
+rules. A nonempty array yields `Err(violations)` without a database call.
+An empty array executes the checked statement and yields `Ok(decoded_row)`
+as for `insert_get`. Driver and decoding errors still raise `PgError`.
 
 The driver requests text result formats over the extended query protocol.
 Numeric, UUID, timestamp and JSON values are decoded as exact text; a decoder

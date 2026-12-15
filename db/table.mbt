@@ -238,6 +238,14 @@ pub fn[T] Table::insert_get(
   conn : Conn,
   values : Array[(String, Value)],
 ) -> T raise DbError {
+  self.read_insert(conn, self.render_insert_get(values))
+}
+
+///|
+fn[T] Table::render_insert_get(
+  self : Table[T],
+  values : Array[(String, Value)],
+) -> Sql raise DbError {
   if self.columns.length() == 0 {
     raise DbError::Invalid("table has no columns to return")
   }
@@ -254,7 +262,15 @@ pub fn[T] Table::insert_get(
   } else {
     insert = insert.set(columns, params)
   }
-  let sql = insert.to_sql()
+  insert.to_sql()
+}
+
+///|
+fn[T] Table::read_insert(
+  self : Table[T],
+  conn : Conn,
+  sql : Sql,
+) -> T raise DbError {
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
   match stmt.first(sql.params) {
@@ -265,6 +281,26 @@ pub fn[T] Table::insert_get(
       }
     None => raise DbError::Decode("insert returned no row")
   }
+}
+
+///|
+/// Validate the supplied fields, before defaults. Return Err(violations)
+/// without I/O, or Ok(the decoded row) through the same RETURNING path as
+/// insert_get. Structural and database errors still raise DbError.
+pub fn[T] Table::insert_validated(
+  self : Table[T],
+  conn : Conn,
+  values : Array[(String, Value)],
+  validate~ : (Row) -> Array[@validation.Violation],
+) -> Result[T, Array[@validation.Violation]] raise DbError {
+  // Render first: neither changes to the input nor edits to the validator's
+  // copy of the row may change the statement we execute.
+  let sql = self.render_insert_get(values)
+  let errors = validate(Row::new(values.map(entry => entry.0), sql.params))
+  if !errors.is_empty() {
+    return Err(errors)
+  }
+  Ok(self.read_insert(conn, sql))
 }
 
 ///|

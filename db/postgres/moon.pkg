@@ -12,6 +12,7 @@ import {
   "moonbitlang/core/async/tls",
   "shanhai/shanhai/db",
   "shanhai/shanhai/util",
+  "shanhai/shanhai/validation",
 }
 
 import {

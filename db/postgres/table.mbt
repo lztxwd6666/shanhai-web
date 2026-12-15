@@ -315,8 +315,24 @@ pub async fn[T] PgTable::insert_get(
   conn : Conn,
   values : Array[(String, @db.Value)],
 ) -> T raise PgError {
+  self.read_insert(conn, self.render_insert_get(values))
+}
+
+///|
+fn[T] PgTable::render_insert_get(
+  self : PgTable[T],
+  values : Array[(String, @db.Value)],
+) -> @db.Sql raise PgError {
   self.check_assignments(values)
-  let sql = insert_get_sql(self.name, self.columns, values)
+  insert_get_sql(self.name, self.columns, values)
+}
+
+///|
+async fn[T] PgTable::read_insert(
+  self : PgTable[T],
+  conn : Conn,
+  sql : @db.Sql,
+) -> T raise PgError {
   let rows = conn.query_rows(sql.text, params_of(sql.params))
   if rows.length() == 0 {
     raise Decode("insert returned no row")
@@ -325,6 +341,26 @@ pub async fn[T] PgTable::insert_get(
     Some(value) => value
     None => raise Decode("row did not decode for " + self.name)
   }
+}
+
+///|
+/// Validate the supplied fields, before defaults. Return Err(violations)
+/// without I/O, or Ok(the decoded row) through the same RETURNING path as
+/// insert_get. Structural and database errors still raise PgError.
+pub async fn[T] PgTable::insert_validated(
+  self : PgTable[T],
+  conn : Conn,
+  values : Array[(String, @db.Value)],
+  validate~ : (@db.Row) -> Array[@validation.Violation],
+) -> Result[T, Array[@validation.Violation]] raise PgError {
+  // Render first: neither changes to the input nor edits to the validator's
+  // copy of the row may change the statement we execute.
+  let sql = self.render_insert_get(values)
+  let errors = validate(@db.Row::new(values.map(entry => entry.0), sql.params))
+  if !errors.is_empty() {
+    return Err(errors)
+  }
+  Ok(self.read_insert(conn, sql))
 }
 
 ///|

@@ -113,6 +113,14 @@ that is how a uuid key comes back: the result value is decoded as exact text,
 and `PgTable::insert`, which decodes the key as an integer, is not the right
 call for such a table.
 
+**Opt-in insert validation.** On both typed tables, `insert_validated`
+checks the assignment names and builds the bound `insert_get` statement
+before running your `validate` callback. Check the supplied fields with
+the [pure validation rules](../validation/README.mbt.md). A nonempty
+list of violations yields `Err(violations)` without executing SQL. An empty
+list accepts the snapshot and returns `Ok(decoded_row)`. Structural,
+database and decoding errors remain driver errors, not violations.
+
 **Returning other writes.** On PostgreSQL and regular SQLite 3.35+ tables,
 `Update` and `Delete` support `returning` and `returning_columns` with bare
 names. Read the updated or deleted rows using `Statement::all` (SQLite) or

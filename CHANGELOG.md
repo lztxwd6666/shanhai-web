@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — opt-in insert validation
+
+`Table::insert_validated` and `PgTable::insert_validated` check the proposed
+row with a callback and return either structured violations before any
+database call or the row decoded through `RETURNING`.
+
 ### Fixed — ignored SQLite inserts
 
 `Table::insert` now raises `DbError::Step` when SQLite skips a row instead
