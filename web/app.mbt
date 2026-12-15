@@ -816,9 +816,10 @@ pub async fn App::handle_resolved(
       let terminal = if group_layers.is_empty() {
         service
       } else {
-        Service::new(service.name, async fn(r) {
-          run_layer(group_layers, 0, service, r)
-        })
+        {
+          ..service,
+          handler: async fn(r) { run_layer(group_layers, 0, service, r) },
+        }
       }
       run_layer(self.layers, 0, terminal, req)
     }
@@ -893,9 +894,13 @@ async fn run_layer(
     return terminal.call_or_error(req)
   }
   let layer = layers[index]
-  let next_service = Service::new(next_name(layer), async fn(next_req) {
-    run_layer(layers, index + 1, terminal, next_req)
-  })
+  let next_service = {
+    ..terminal,
+    name: next_name(layer),
+    handler: async fn(next_req) {
+      run_layer(layers, index + 1, terminal, next_req)
+    },
+  }
   let wrapped = Service::new(layer.name, async fn(r) {
     (layer.func)(r, next_service)
   })
