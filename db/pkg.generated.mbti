@@ -18,6 +18,8 @@ pub fn is_valid_identifier(String) -> Bool
 
 pub fn last_error() -> String
 
+pub fn migration_status(Conn, Array[Migration]) -> Array[MigrationStatus] raise MigrationError
+
 pub fn order(Array[Migration]) -> Array[Migration] raise MigrationError
 
 pub fn row_double(Row, String) -> Double?
@@ -166,6 +168,23 @@ pub fn Migration::name(Self) -> String
 pub fn Migration::new(version~ : Int64, name~ : String, sql~ : String) -> Self
 pub fn Migration::sql(Self) -> String
 pub fn Migration::version(Self) -> Int64
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MigrationState {
+  Pending
+  Verified
+  Changed
+  Unverified
+  Unknown
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MigrationStatus {
+  version : Int64
+  name : String
+  state : MigrationState
+}
+pub fn MigrationStatus::from_rows(Array[Migration], Array[Row]) -> Array[Self] raise MigrationError
 
 pub(all) enum OnConflict {
   DoNothing

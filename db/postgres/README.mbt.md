@@ -78,6 +78,14 @@ an older snapshot. Server timeouts can interrupt a lock wait. Leave transaction
 control to the runner; `create_table=false` requires an existing ledger with
 `version`, `name`, `checksum` and `applied_at` columns.
 
+`migration_status(conn, steps, table~)` reads the existing ledger with
+one SELECT and takes no migration advisory lock. The optional table name
+defaults to `schema_migrations`. It never applies or backfills steps. A
+missing table or checksum column is a server error. Malformed or duplicate
+ledger rows raise `Decode`. The ordered `@db.MigrationStatus` results use
+the supplied name when available and compare SQL checksums, not labels
+or the current schema. See [migration states](../../docs/DATABASE.md#migrations).
+
 ## Pool
 
 `Pool` counts connections while they are opening, on loan, or idle. It raises

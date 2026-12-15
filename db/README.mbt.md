@@ -478,3 +478,15 @@ Each row records the SHA-256 of the SQL it ran, so editing an applied migration
 is a `Modified` error instead of silent drift; a pre-checksum table is upgraded
 and backfilled in place. (`db.order` sorts and validates the list without
 touching the database.)
+
+`migration_status(conn, steps)` reads an existing ledger once, even on a
+query-only connection. It never creates or upgrades a table, executes
+migration SQL or backfills checksums. Missing tables or checksum columns
+raise `MigrationError::Db`. It returns a `MigrationStatus` per version in
+ascending order. The local name wins when available. Its `MigrationState`
+is `Pending` (local only), `Unknown` (ledger only), `Unverified` (empty
+or NULL checksum), `Verified` (matching SQL) or `Changed` (different SQL).
+Only exact SQL checksums are compared, not labels or physical schema.
+`MigrationStatus::from_rows` performs the same comparison without I/O
+given `order(steps)` and ledger rows ordered by version, each containing
+version, name and checksum in that order.

@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — read-only migration status
+
+SQLite and PostgreSQL `migration_status` compare the supplied SQL to the
+existing ledger without applying steps or backfilling checksums. The
+report includes both pending and ledger-only versions.
+
 ### Added — atomic updates by integer key
 
 `Table::update_many` and `PgTable::update_many` bind different values for

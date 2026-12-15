@@ -224,6 +224,27 @@ changed SQL raises `Invalid`. A suppressed ledger write fails the step.
 Leave transaction control to the runner. Statements that must run outside a
 transaction are not suitable as migration steps.
 
+**Read-only inspection.** `@db.migration_status(conn, steps)` and
+`@db/postgres.migration_status(conn, steps, table~)` return the union of
+supplied and recorded versions in ascending order. PostgreSQL accepts the
+same optional table name as `migrate`. Each `MigrationStatus` has a version,
+a name (local when available, otherwise recorded) and a `MigrationState`:
+
+- `Pending`: supplied only.
+- `Unknown`: recorded only, even if the stored checksum is empty.
+- `Unverified`: present in both, but the checksum is empty or NULL.
+- `Verified`: the SHA-256 checksum of the exact SQL text matches.
+- `Changed`: the recorded nonempty checksum differs.
+
+A label or filename change does not affect verification. The report does
+not inspect the physical schema. Duplicate input versions fail before I/O.
+One ordered SELECT reads an existing ledger with `version`, `name` and
+`checksum` columns. A missing table or checksum column, malformed rows or
+duplicate recorded versions cause a typed error. Inspection never creates
+a ledger, executes steps, backfills checksums or requests the runner's
+writer or advisory lock. This is a snapshot, not a reservation: another
+runner may commit after the read.
+
 **Concurrency:** on an idle SQLite connection the runner acquires the
 writer lock for ledger setup and again for each step. It rereads the version
 under that lock before applying or backfilling it. Competing writers can

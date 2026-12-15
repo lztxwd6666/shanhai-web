@@ -9,12 +9,7 @@ pub async fn migrate(
   table~ : String = "schema_migrations",
   create_table~ : Bool = true,
 ) -> Array[@db.Applied] raise PgError {
-  guard @db.is_valid_identifier(table) else {
-    raise Invalid("migration table is not a plain identifier: " + table)
-  }
-  let ordered = @db.order(migrations) catch {
-    e => raise Invalid(@db.MigrationError::to_string(e))
-  }
+  let ordered = migration_plan(table, migrations)
   if create_table || ordered.is_empty() {
     with_migration_lock(conn, async fn(c) {
       if create_table {
@@ -127,4 +122,36 @@ async fn run_and_record(
       Int(@util.now_millis()),
     ],
   )
+}
+
+///|
+/// Validate the table and snapshot the ordered steps before the first query.
+fn migration_plan(
+  table : String,
+  migrations : Array[@db.Migration],
+) -> Array[@db.Migration] raise PgError {
+  guard @db.is_valid_identifier(table) else {
+    raise Invalid("migration table is not a plain identifier: " + table)
+  }
+  @db.order(migrations) catch {
+    e => raise Invalid(@db.MigrationError::to_string(e))
+  }
+}
+
+///|
+/// Inspect an existing PostgreSQL ledger with a single ordered SELECT.
+/// No migration lock, setup, schema changes or checksum backfill.
+pub async fn migration_status(
+  conn : Conn,
+  migrations : Array[@db.Migration],
+  table~ : String = "schema_migrations",
+) -> Array[@db.MigrationStatus] raise PgError {
+  let ordered = migration_plan(table, migrations)
+  let rows = conn.query_rows(
+    "SELECT version, name, checksum FROM " + table + " ORDER BY version",
+    [],
+  )
+  @db.MigrationStatus::from_rows(ordered, rows) catch {
+    e => raise Decode(e.to_string())
+  }
 }
