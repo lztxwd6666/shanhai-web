@@ -5,6 +5,7 @@ pub struct Statement {
   mut handle : Int64
   mut done : Bool
   priv owner : Conn
+  priv mut completed : Bool
 }
 
 ///|
@@ -38,6 +39,7 @@ pub fn Statement::parameter_count(self : Statement) -> Int32 {
 pub fn Statement::reset(self : Statement) -> Unit raise DbError {
   guard !self.is_finalized() else { raise DbError::Bind(finalized_statement) }
   self.owner.ensure_open()
+  self.completed = false
   if sh_db_reset(self.handle) != 0 {
     raise DbError::Bind(last_error())
   }
@@ -101,13 +103,20 @@ pub(all) enum StepResult {
 ///|
 /// Advance the statement. Raises Step if the statement is finalized or a
 /// surrounding transaction callback has already rolled back, and Open if
-/// the connection has closed.
+/// the connection has closed. Once Done, subsequent steps remain Done until
+/// reset; they do not execute the statement again.
 pub fn Statement::step(self : Statement) -> StepResult raise DbError {
   guard !self.is_finalized() else { raise DbError::Step(finalized_statement) }
   self.owner.ensure_can_execute()
+  if self.completed {
+    return StepResult::Done
+  }
   match sh_db_step(self.handle) {
     100 => StepResult::Row
-    101 => StepResult::Done
+    101 => {
+      self.completed = true
+      StepResult::Done
+    }
     _ => raise DbError::Step(last_error())
   }
 }
@@ -208,12 +217,24 @@ pub fn Statement::execute(
 }
 
 ///|
+/// High-level operations start a new run even after manual stepping to Done.
+fn Statement::bind_for_run(
+  self : Statement,
+  values : Array[Value],
+) -> Unit raise DbError {
+  if self.completed {
+    self.reset()
+  }
+  self.bind(values)
+}
+
+///|
 /// Bind and step the statement, resetting it at the end on success.
 fn Statement::run_to_completion(
   self : Statement,
   values : Array[Value],
 ) -> Unit raise DbError {
-  self.bind(values)
+  self.bind_for_run(values)
   for ;; {
     match self.step() {
       StepResult::Done => break
@@ -241,7 +262,7 @@ fn Statement::collect_rows(
   values : Array[Value],
   rows : Array[Row],
 ) -> Unit raise DbError {
-  self.bind(values)
+  self.bind_for_run(values)
   for ;; {
     match self.step() {
       StepResult::Done => break
@@ -267,7 +288,7 @@ fn Statement::first_row(
   self : Statement,
   values : Array[Value],
 ) -> Row? raise DbError {
-  self.bind(values)
+  self.bind_for_run(values)
   let result = match self.step() {
     StepResult::Done => None
     StepResult::Row => Some(self.current_row())

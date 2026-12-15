@@ -278,7 +278,9 @@ decoder. If a row is rejected, the call raises
 `DbError::Decode("result_row=N")`, with a one-based position in result
 order, and returns no partial array.
 
-**SQLite statements own their lifecycle.** `execute`/`all`/`first` reset
+**SQLite statements own their lifecycle.** Manual `step` stays at `Done`
+until `reset`, so an extra step does not repeat a finished write.
+`execute`/`all`/`first` reset
 the statement after use and on the error path. A reset failure never masks
 the original error. A write can fail when the statement resets, even
 after SQLite produces a provisional `RETURNING` row. If that happens,

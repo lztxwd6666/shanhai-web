@@ -46,7 +46,8 @@ let row = select.first([Text("ada")])          // Row?
   `finalize` when done; binding, resetting or stepping a finalized statement
   reports a typed lifecycle error. Closing a connection also stops
   previously prepared statements from running; still finalize them
-  to release their native resources.
+  to release their native resources. Manual `step` stays at `Done`
+  until you reset; another step never reruns the completed statement.
   If a decoder rejects a row, `all_typed` returns no partial result and raises
   `DbError::Decode("result_row=N")` with the one-based result-order position.
 - **Transactions** via `Conn::transaction`. The outer call runs

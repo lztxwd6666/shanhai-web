@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — completed SQLite statements stay complete
+
+Manual `step` calls no longer restart a statement after `Done` without an
+explicit reset. High-level statement methods still reset for reuse.
+
 ### Fixed — locating SQLite typed row decode errors
 
 `Statement::all_typed` reports the rejected row’s one-based result position.

@@ -100,7 +100,7 @@ fn Conn::prepare_sql(
   if handle == 0L {
     raise DbError::Prepare(last_error())
   }
-  { handle, done: false, owner: self, }
+  { handle, done: false, owner: self, completed: false, }
 }
 
 ///|
