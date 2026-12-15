@@ -65,3 +65,65 @@ async test "migrations apply once and reject edits" {
   }
   assert_true(rejected)
 }
+
+///|
+async test "PostgreSQL migration preserves SQLSTATE for SQL and ledger failures" {
+  guard local_pg() is Some(conn) else { return }
+  defer conn.close()
+  let table = "pg_temp.shanhai_error_meta"
+  ignore(
+    conn.execute(
+      "CREATE TEMP TABLE shanhai_error_meta (version bigint PRIMARY KEY CONSTRAINT supported_version CHECK (version < 3), name text NOT NULL, checksum text NOT NULL, applied_at bigint NOT NULL)",
+    ),
+  )
+  ignore(
+    conn.execute(
+      "CREATE TEMP TABLE shanhai_steps (id int CONSTRAINT migration_item_key PRIMARY KEY)",
+    ),
+  )
+  let first = @db.Migration::new(
+    version=1L,
+    name="first",
+    sql="INSERT INTO pg_temp.shanhai_steps VALUES (1)",
+  )
+  let duplicate = @db.Migration::new(
+    version=2L,
+    name="duplicate",
+    sql="INSERT INTO pg_temp.shanhai_steps VALUES (2); INSERT INTO pg_temp.shanhai_steps VALUES (1)",
+  )
+  let denied = @db.Migration::new(
+    version=3L,
+    name="ledger denied",
+    sql="INSERT INTO pg_temp.shanhai_steps VALUES (3)",
+  )
+  let errors = []
+  for step in [duplicate, denied] {
+    let result = try {
+      ignore(migrate(conn, [first, step], table~, create_table=false))
+      ("no error", "")
+    } catch {
+      PgError::Server(code~, message~) => (code, message)
+      PgError::Invalid(_) => ("Invalid", "")
+      e => raise e
+    }
+    errors.push(result)
+  }
+  assert_eq(errors.map(error => error.0), ["23505", "23514"])
+  assert_true(errors[0].1.contains("migration_item_key"))
+  assert_true(errors[1].1.contains("supported_version"))
+  assert_eq(conn.query("SELECT version FROM pg_temp.shanhai_error_meta"), [
+    [Some("1")],
+  ])
+  assert_eq(conn.query("SELECT id FROM pg_temp.shanhai_steps"), [[Some("1")]])
+
+  let corrected = @db.Migration::new(
+    version=2L,
+    name="corrected",
+    sql="INSERT INTO pg_temp.shanhai_steps VALUES (2)",
+  )
+  let reapplied = migrate(conn, [first, corrected], table~, create_table=false)
+  assert_eq(reapplied.map(step => (step.version, step.applied)), [
+    (1L, false),
+    (2L, true),
+  ])
+}

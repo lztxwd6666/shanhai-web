@@ -3,6 +3,7 @@
 /// each step locks, rechecks its checksum and commits independently. Inside
 /// a caller-owned transaction, savepoints do not commit or refresh a fixed
 /// snapshot. Each migration may contain several PostgreSQL statements.
+/// Server errors from a step or its ledger write retain their SQLSTATE.
 pub async fn migrate(
   conn : Conn,
   migrations : Array[@db.Migration],
@@ -77,9 +78,7 @@ async fn apply_migration(
     [Int(version)],
   )
   if rows.is_empty() {
-    let inserted = run_and_record(conn, table, migration, checksum) catch {
-      e => raise Invalid("migration failed: " + e.to_string())
-    }
+    let inserted = run_and_record(conn, table, migration, checksum)
     guard inserted == 1 else { raise Invalid("migration was not recorded") }
     return true
   }
@@ -107,7 +106,7 @@ async fn run_and_record(
   table : String,
   migration : @db.Migration,
   checksum : String,
-) -> Int32 {
+) -> Int32 raise PgError {
   for statement in split_statements(migration.sql()) {
     ignore(conn.execute(statement))
   }

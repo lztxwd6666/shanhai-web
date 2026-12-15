@@ -319,6 +319,8 @@ recognizes explicit `E'…'` escape strings with newline continuations. This
 does not change the SQL text used to compute each migration's checksum.
 The ledger must have a `checksum` column. Empty checksums are backfilled;
 changed SQL raises `Invalid`. A suppressed ledger write fails the step.
+Server errors from a migration statement or ledger write retain their
+`PgError::Server` SQLSTATE and message after rollback.
 Leave transaction control to the runner. Statements that must run outside a
 transaction are not suitable as migration steps.
 

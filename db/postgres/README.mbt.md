@@ -88,7 +88,9 @@ committed versions. Inside an outer transaction, savepoints do not release
 the lock or commit the steps independently. Higher isolation levels can keep
 an older snapshot. Server timeouts can interrupt a lock wait. Leave transaction
 control to the runner; `create_table=false` requires an existing ledger with
-`version`, `name`, `checksum` and `applied_at` columns.
+`version`, `name`, `checksum` and `applied_at` columns. If a statement or
+the ledger write fails on the server, the runner rolls back the step and
+preserves its `PgError::Server` SQLSTATE and message.
 
 `migration_status(conn, steps, table~)` reads the existing ledger with
 one SELECT and takes no migration advisory lock. The optional table name

@@ -194,7 +194,8 @@ treating whichever record it sees first as authoritative.
 
 Migration runners now lock ledger setup and recheck each version under a
 transaction-scoped advisory lock at READ COMMITTED. A skipped ledger write
-fails its step instead of reporting success.
+fails its step instead of reporting success. An actual PostgreSQL server
+error in the step or ledger write preserves its SQLSTATE and message.
 
 ### Added — keyed upserts
 
