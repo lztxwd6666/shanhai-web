@@ -107,6 +107,7 @@ test "the default stream threshold is one mebibyte" {
 /// declared length is the size of the file.
 async test "a large file is a sized stream in bounded chunks" {
   let dir = stream_fixture_dir()
+  defer @fs.remove(dir, recursive=true)
   let size = 3L * 1024L * 1024L
   write_sized_file(dir + "/big.bin", size)
   let handler = files(FilesConfig::new(dir))
@@ -134,6 +135,7 @@ async test "a large file is a sized stream in bounded chunks" {
 /// would put two lengths on the wire.
 async test "a streamed file carries no Content-Length header" {
   let dir = stream_fixture_dir()
+  defer @fs.remove(dir, recursive=true)
   let size = 3L * 1024L * 1024L
   write_sized_file(dir + "/big.bin", size)
   let handler = files(FilesConfig::new(dir))
@@ -148,6 +150,7 @@ async test "a streamed file carries no Content-Length header" {
 /// client needs.
 async test "an open-ended range above the threshold is a sized 206" {
   let dir = stream_fixture_dir()
+  defer @fs.remove(dir, recursive=true)
   let size = 3L * 1024L * 1024L
   write_sized_file(dir + "/big.bin", size)
   let handler = files(FilesConfig::new(dir))
@@ -169,6 +172,7 @@ async test "an open-ended range above the threshold is a sized 206" {
 /// compressed on the way out, and it costs one allocation.
 async test "a file below the threshold stays buffered" {
   let dir = stream_fixture_dir()
+  defer @fs.remove(dir, recursive=true)
   @fs.write_text(dir + "/small.txt", "0123456789") catch {
     _ => fail("write file")
   }
@@ -184,6 +188,7 @@ async test "a file below the threshold stays buffered" {
 /// threshold is still buffered, and one byte more streams.
 async test "a file exactly at the threshold stays buffered" {
   let dir = stream_fixture_dir()
+  defer @fs.remove(dir, recursive=true)
   let size = 1024L
   write_sized_file(dir + "/exact.bin", size)
   let base = FilesConfig::new(dir)
@@ -198,6 +203,7 @@ async test "a file exactly at the threshold stays buffered" {
 /// A threshold of zero streams every non-empty body.
 async test "threshold 0 streams every non-empty body" {
   let dir = stream_fixture_dir()
+  defer @fs.remove(dir, recursive=true)
   @fs.write_text(dir + "/one.txt", "x") catch {
     _ => fail("write file")
   }
@@ -218,6 +224,7 @@ async test "threshold 0 streams every non-empty body" {
 /// request holds is still bounded.
 async test "an oversized multipart request falls back to a full 200" {
   let dir = stream_fixture_dir()
+  defer @fs.remove(dir, recursive=true)
   let size = 3L * 1024L * 1024L
   write_sized_file(dir + "/big.bin", size)
   let handler = files(FilesConfig::new(dir))
@@ -237,6 +244,7 @@ async test "an oversized multipart request falls back to a full 200" {
 /// file is still a 304 and not a stream.
 async test "a conditional GET on a large file is a 304 and not a stream" {
   let dir = stream_fixture_dir()
+  defer @fs.remove(dir, recursive=true)
   let size = 3L * 1024L * 1024L
   write_sized_file(dir + "/big.bin", size)
   let handler = files(FilesConfig::new(dir))
@@ -264,6 +272,7 @@ async test "a conditional GET on a large file is a 304 and not a stream" {
 /// unrelated runtime files and sockets may open while async tests are running.
 async test "streaming a large file repeatedly leaks no descriptors" {
   let dir = stream_fixture_dir()
+  defer @fs.remove(dir, recursive=true)
   let path = dir + "/big.bin"
   let size = 3L * 1024L * 1024L
   write_sized_file(path, size)
@@ -323,6 +332,7 @@ async fn fixture_fd_count(fixture : String) -> Int32? {
 /// The same producer, many times over, on every platform.
 async test "repeated streaming requests all succeed" {
   let dir = stream_fixture_dir()
+  defer @fs.remove(dir, recursive=true)
   let size = 2L * 1024L * 1024L
   write_sized_file(dir + "/big.bin", size)
   let handler = files(FilesConfig::new(dir))
