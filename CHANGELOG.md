@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — ignored SQLite inserts
+
+`Table::insert` now raises `DbError::Step` when SQLite skips a row instead
+of returning a previous insert's rowid. Use `upsert` with `DoNothing` for
+an explicit key conflict that should return zero affected rows.
+
 ### Added — aggregate filters
 
 `Select::having` compares named grouped aggregates to bound values. Pages

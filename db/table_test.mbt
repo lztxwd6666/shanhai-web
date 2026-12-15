@@ -495,3 +495,37 @@ test "a predicate with an illegal column name is refused before it runs" {
   assert_true(refused)
   assert_eq(users.count(conn) catch { _ => fail("count") }, 1L)
 }
+
+///|
+fn assert_ignored_insert(name : String) -> Unit raise {
+  let conn = @db.Conn::memory()
+  defer conn.close()
+  conn.exec(
+    "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT UNIQUE ON CONFLICT IGNORE, age INTEGER DEFAULT 0); " +
+    "CREATE TRIGGER skip_name BEFORE INSERT ON users WHEN NEW.name = 'skip' BEGIN SELECT RAISE(IGNORE); END",
+  )
+  let users = user_table()
+  assert_eq(users.insert(conn, [("name", @db.Text("Ada"))]), 1L)
+  assert_eq(users.insert(conn, [("name", @db.Text("Bea"))]), 2L)
+  let result = Some(users.insert(conn, [("name", @db.Text(name))])) catch {
+    @db.DbError::Step(_) => None
+    error => raise error
+  }
+  assert_eq(result, None)
+  assert_eq(conn.changes(), 0L)
+  assert_eq(conn.last_insert_rowid(), 2L)
+  assert_eq(users.count(conn), 2L)
+  // A real insert can reuse the previous id, even on the same connection.
+  assert_eq(users.delete(conn, @db.Integer(2L)), 1L)
+  assert_eq(users.insert(conn, [("name", @db.Text("Cy"))]), 2L)
+}
+
+///|
+test "insert refuses a stale rowid after schema ON CONFLICT IGNORE" {
+  assert_ignored_insert("Ada")
+}
+
+///|
+test "insert refuses a stale rowid after a BEFORE trigger skips the write" {
+  assert_ignored_insert("skip")
+}

@@ -201,7 +201,8 @@ fn count_query(conn : Conn, query : Select) -> Int64 raise DbError {
 }
 
 ///|
-/// Insert one row and return its rowid.
+/// Insert into a SQLite rowid table. A skipped insert raises DbError::Step.
+/// Use insert_get for a typed key or a WITHOUT ROWID table.
 pub fn[T] Table::insert(
   self : Table[T],
   conn : Conn,
@@ -218,6 +219,11 @@ pub fn[T] Table::insert(
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
   stmt.execute(sql.params)
+  // IGNORE leaves the last successful rowid on the connection. A real
+  // insert can reuse that same number, so compare the change count instead.
+  guard conn.changes() == 1L else {
+    raise DbError::Step("insert did not insert one row")
+  }
   conn.last_insert_rowid()
 }
 

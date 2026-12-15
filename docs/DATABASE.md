@@ -101,6 +101,11 @@ counts distinguish a skipped row from an insert or update. SQLite's
 `INSERT OR ABORT` prevents unrelated schema-level REPLACE or IGNORE policies
 from silently changing the result.
 
+**SQLite rowids.** `Table::insert` is for SQLite rowid tables. It returns
+the rowid, which need not be the declared key. If a constraint or trigger
+skips the insert, it raises `DbError::Step`. Use `insert_get` for typed
+keys on either driver or for SQLite `WITHOUT ROWID` tables.
+
 **An insert can hand back the row it made.** `insert_get` on either typed
 table returns the inserted row through `RETURNING`, so a server-generated key
 and every DEFAULT column come back without a second query. On PostgreSQL

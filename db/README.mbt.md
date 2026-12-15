@@ -363,6 +363,11 @@ empty predicate list, because an unguarded write rewrites the whole table.
 `update` and `delete` remain as shorthands for a single primary-key
 predicate.
 
+`Table::insert` returns the SQLite rowid, not necessarily the declared key.
+Use it only on rowid tables. If a constraint or trigger skips the insert,
+it raises `DbError::Step` rather than returning a previous insert's rowid.
+Use `insert_get` for a `WITHOUT ROWID` table or a typed key.
+
 `insert_get` returns the inserted row itself, so a server-generated key and
 every DEFAULT column come back without a second query:
 
