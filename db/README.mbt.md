@@ -47,6 +47,8 @@ let row = select.first([Text("ada")])          // Row?
   reports a typed lifecycle error. Closing a connection also stops
   previously prepared statements from running; still finalize them
   to release their native resources.
+  If a decoder rejects a row, `all_typed` returns no partial result and raises
+  `DbError::Decode("result_row=N")` with the one-based result-order position.
 - **Transactions** via `Conn::transaction`. The outer call runs
   `BEGIN IMMEDIATE`. Nested calls use savepoints: catch an inner error outside
   the nested call to keep the outer work. A successful inner call does not

@@ -273,6 +273,11 @@ instead of truncating.
 returns the first match, `get_all` returns every match, `at` reads by index.
 A direct query selecting `a.id, b.id` from a join yields both values.
 
+**Typed SQLite statement results.** `Statement::all_typed` uses a caller
+decoder. If a row is rejected, the call raises
+`DbError::Decode("result_row=N")`, with a one-based position in result
+order, and returns no partial array.
+
 **SQLite statements own their lifecycle.** `execute`/`all`/`first` reset
 the statement after use and on the error path. A reset failure never masks
 the original error. A write can fail when the statement resets, even

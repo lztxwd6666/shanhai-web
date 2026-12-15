@@ -383,18 +383,18 @@ pub(open) trait RowDecoder {
 
 ///|
 /// Collect every row, decoding into `T`. A row that fails to decode is an
-/// error, not a silent skip: a caller that wants tolerant behaviour can drop
-/// the row itself.
+/// Decode error with a one-based `result_row` field, not a partial result.
+/// Call all directly if you want to decide which rows to drop.
 pub fn[T : RowDecoder] Statement::all_typed(
   self : Statement,
   values : Array[Value],
 ) -> Array[T] raise DbError {
   let rows = self.all(values)
   let out = []
-  for row in rows {
+  for i, row in rows {
     match RowDecoder::decode(row) {
       Some(decoded) => out.push(decoded)
-      None => raise DbError::Decode("a row did not decode")
+      None => raise DbError::Decode("result_row=" + (i + 1).to_string())
     }
   }
   out

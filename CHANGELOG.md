@@ -5,6 +5,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — locating SQLite typed row decode errors
+
+`Statement::all_typed` reports the rejected row’s one-based result position.
+
 ### Added — same-execution insert IDs for MySQL/MariaDB
 
 `Conn::execute_with_insert_id` returns the first affected-row count and
