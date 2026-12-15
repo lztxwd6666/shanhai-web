@@ -72,6 +72,7 @@ pub struct Registry {
   created_unix_nano : Int64
 }
 pub fn Registry::add(Self, String, UInt64, labels? : String) -> Unit
+pub fn Registry::add_gauge(Self, String, Int64, labels? : String) -> Int64
 pub fn Registry::counter_value(Self, String, labels? : String) -> UInt64
 pub fn Registry::gauge_value(Self, String, labels? : String) -> Int64
 pub fn Registry::histogram(Self, String, labels? : String) -> Array[UInt64]?

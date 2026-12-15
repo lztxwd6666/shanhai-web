@@ -118,6 +118,25 @@ pub fn Registry::set(
 }
 
 ///|
+/// Add a signed delta to one gauge and return its updated value.
+/// A missing name and label set starts at zero.
+pub fn Registry::add_gauge(
+  self : Registry,
+  name : String,
+  delta : Int64,
+  labels~ : String = "",
+) -> Int64 {
+  for g in self.gauges {
+    if g.name == name && g.labels == labels {
+      g.value = g.value + delta
+      return g.value
+    }
+  }
+  self.gauges.push({ name, labels, value: delta, })
+  delta
+}
+
+///|
 pub fn Registry::counter_value(
   self : Registry,
   name : String,
@@ -346,8 +365,7 @@ pub fn metrics(registry : Registry) -> @web.Layer {
 ///|
 /// Gauge updates are synchronous so interleaved requests cannot lose changes.
 fn Registry::change_active(self : Registry, delta : Int64) -> Unit {
-  let name = "shanhai_requests_in_flight"
-  self.set(name, self.gauge_value(name) + delta)
+  ignore(self.add_gauge("shanhai_requests_in_flight", delta))
 }
 
 ///|

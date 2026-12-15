@@ -71,6 +71,10 @@ async test "mount the metrics layer and scrape endpoint together" {
   records one duration from dispatch through completion or cancellation; a
   stream discarded before starting makes no claim about delivery time.
 
+Use `Registry::set` to replace a gauge, or
+`Registry::add_gauge(name, delta, labels=...)` to adjust one series and get its
+new value. Signed deltas are allowed; an unrecorded series starts at zero.
+
 ## Reading histogram snapshots
 
 Use `Registry::histogram_snapshot(name, labels=...)` to read a recorded
