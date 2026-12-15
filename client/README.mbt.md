@@ -74,7 +74,8 @@ method and body.
 
 A relative `Location` is resolved per RFC 3986 §5.2, including `..`/`.`
 segments, an absolute path, a query-only reference such as `?at=12:30`, and a
-network-path reference (`//host/p`).
+network-path reference (`//host/p`). Resolving path segments leaves query
+values unchanged, including literal slashes in a URL passed as a value.
 
 ## Deliberately not here
 

@@ -92,6 +92,15 @@ fn app_for(port : Int32) -> @web.App {
   .try_get("/calendar/summary", req => {
     @web.Response::text(req.query_or("at", "missing"))
   })
+  .try_get("/library/editions/current", _ => {
+    @web.Response::redirect("../reference?catalog=" + reference_link)
+  })
+  .try_get("/library/latest", _ => {
+    @web.Response::redirect("/library/reference?catalog=" + reference_link)
+  })
+  .try_get("/library/reference", req => {
+    @web.Response::text(req.query_or("catalog", "missing"))
+  })
 }
 
 ///|

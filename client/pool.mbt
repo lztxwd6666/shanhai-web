@@ -242,14 +242,20 @@ fn resolve_redirect(base : Url, location : String) -> String {
   if location.has_prefix("?") {
     return base.scheme + "://" + base.authority + base.path + location
   }
-  if location.has_prefix("/") {
-    return base.scheme + "://" + base.authority + remove_dot_segments(location)
+  // A slash in a query value is data, not a path separator. Keep the query
+  // unchanged when resolving the path against the current directory.
+  let query_start = location.find("?").unwrap_or(location.length())
+  let path = location[:query_start]
+  let query = location[query_start:].to_owned()
+  let origin = base.scheme + "://" + base.authority
+  if path.has_prefix("/") {
+    return origin + remove_dot_segments(path) + query
   }
   let dir = match last_index_of(base.path, '/'.to_int().to_uint16()) {
     Some(i) => base.path[:i + 1]
     None => "/"
   }
-  base.scheme + "://" + base.authority + remove_dot_segments(dir + location)
+  origin + remove_dot_segments(dir + path.to_owned()) + query
 }
 
 ///|
