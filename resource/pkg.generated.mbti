@@ -25,6 +25,7 @@ pub struct Pack {
 pub fn Pack::digest(Self) -> String
 pub fn Pack::get(Self, StringView) -> Entry?
 pub fn Pack::items(Self) -> Array[Entry]
+pub fn Pack::length(Self) -> Int32
 pub fn Pack::new(Array[Entry]) -> Self
 
 // Type aliases

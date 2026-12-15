@@ -45,3 +45,18 @@ test "duplicate paths keep their identity" {
   assert_eq(doubled.get("a").unwrap().content, b"one")
   assert_eq(doubled.items().length(), 2)
 }
+
+///|
+test "pack length counts stored entries without taking an items snapshot" {
+  assert_eq(Pack::new([]).length(), 0)
+  let input = [
+    Entry::new("notes.txt", "text/plain", b"first"),
+    Entry::new("notes.txt", "text/plain", b"second"),
+  ]
+  let pack = Pack::new(input)
+  assert_eq(pack.length(), 2)
+  input.clear()
+  pack.items().clear()
+  assert_eq(pack.length(), 2)
+  assert_eq(pack.get("notes.txt").unwrap().content, b"first")
+}

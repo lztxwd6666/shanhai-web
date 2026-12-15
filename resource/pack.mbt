@@ -60,6 +60,12 @@ pub fn Pack::get(self : Pack, path : StringView) -> Entry? {
 }
 
 ///|
+/// Number of stored entries, including duplicates, without copying them.
+pub fn Pack::length(self : Pack) -> Int32 {
+  self.items.length()
+}
+
+///|
 /// Every entry in path order, as a copy.
 ///
 /// A caller may sort or modify the result without touching the pack, matching

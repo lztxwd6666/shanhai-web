@@ -31,6 +31,8 @@ let app = app.get(
 - `Pack::new(items)` — copies and sorts the entries, then computes the digest
   once.
 - `Pack::get(pack, path)` — O(log n) lookup; one leading `/` is tolerated.
+- `Pack::length(pack)` — the number of stored entries (including duplicates),
+  O(1) without copying the items.
 - `Pack::items(pack)` — every entry in path order, as a copy.
 - `Pack::digest(pack)` — the 64-character hex identity, O(1).
 - `pack_handler(pack, prefix~)` — a `web.Handler` that maps request paths to

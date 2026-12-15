@@ -20,7 +20,7 @@ async fn main {
         @env.exit(1)
       }
     }
-    println("verified \{assets.items().length()} assets")
+    println("verified \{assets.length()} assets")
     return
   }
   let app = @web.App::new()
