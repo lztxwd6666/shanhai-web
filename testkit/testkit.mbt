@@ -50,6 +50,30 @@ pub fn TestRequest::with_json(self : TestRequest, value : Json) -> TestRequest {
 }
 
 ///|
+/// Append one decoded query field to a copy of the fixture.
+/// Existing query text and repeated field order are preserved.
+pub fn TestRequest::with_query_param(
+  self : TestRequest,
+  name : StringView,
+  value : StringView,
+) -> TestRequest {
+  let end = self.target.find("#").unwrap_or(self.target.length())
+  let target = self.target[:end]
+  let separator = match target.find("?") {
+    None => "?"
+    Some(start) if start + 1 == target.length() || target.has_suffix("&") => ""
+    Some(_) => "&"
+  }
+  let pair = @http.percent_encode_query(name) +
+    "=" +
+    @http.percent_encode_query(value)
+  {
+    ..self,
+    target: target.to_owned() + separator + pair + self.target[end:].to_owned(),
+  }
+}
+
+///|
 /// The application's response as observed in-process. The framework does not
 /// synthesize wire headers (Date, transfer framing) during this test.
 pub struct TestResponse {

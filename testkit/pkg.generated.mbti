@@ -37,6 +37,7 @@ pub fn TestRequest::with_body(Self, Bytes) -> Self
 pub fn TestRequest::with_header(Self, String, String) -> Self
 pub fn TestRequest::with_header_line(Self, String, String) -> Self
 pub fn TestRequest::with_json(Self, @json.Json) -> Self
+pub fn TestRequest::with_query_param(Self, StringView, StringView) -> Self
 
 pub struct TestResponse {
   status : Int32
