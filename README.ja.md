@@ -478,12 +478,18 @@ MinIO、R2、B2、S3 には同じ `&Storage` インターフェースのまま `
 
 ### 可観測性
 
+Prometheus テキストを公開するには、戻り値の app を実行します。
+`wrap` も `try_get` も新しい app を返します。既存のルートにリクエストしてから
+`/metrics` を取得すると、カウントを確認できます。[検証済みの例](observe/README.mbt.md)を参照してください。
+
 ```moonbit
 let registry = @observe.Registry::new()
-app.wrap(@observe.metrics(registry))
+let app = app
+  .wrap(@observe.metrics(registry))
+  .try_get("/metrics", _ => @web.Response::text(registry.render_prometheus()))
+```
 
-// Prometheus テキスト
-app.get("/metrics", _ => @web.Response::text(registry.render_prometheus())) catch { _ => return }
+```moonbit
 // あるいは OTLP/HTTP JSON をコレクタへ送信
 @observe.export_metrics(registry, config=@observe.ExporterConfig::new(
   endpoint="http://127.0.0.1:4318/v1/metrics",
@@ -491,7 +497,7 @@ app.get("/metrics", _ => @web.Response::text(registry.render_prometheus())) catc
 
 // リクエストをトレース：W3C traceparent を引き継ぎ、サーバースパンをバッファ
 let buffer = @observe.SpanBuffer::new()
-app.wrap(@observe.tracing(buffer)).wrap(@middleware.logger())
+let app = app.wrap(@observe.tracing(buffer)).wrap(@middleware.logger())
 @observe.export_spans(buffer.drain(), config=@observe.ExporterConfig::new(
   endpoint="http://127.0.0.1:4318/v1/traces",
 ))

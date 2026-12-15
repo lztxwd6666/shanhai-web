@@ -2,12 +2,47 @@
 
 Metrics and tracing for a Shanhai service.
 
-```moonbit nocheck
-let registry = Registry::new()
-app.wrap(metrics(registry))
+Import `shanhai/shanhai/observe` and `shanhai/shanhai/web` in your native app.
+Keep the app returned by `with_metrics`: both `wrap` and `try_get` return
+a new app. Make a request to an existing route, then fetch `/metrics` to
+see the recorded request.
 
-// expose them
-app.get("/metrics", _ => Response::text(registry.render_prometheus()))
+```mbt check
+///|
+fn with_metrics(app : @web.App, registry : @observe.Registry) -> @web.App {
+  app
+  .wrap(@observe.metrics(registry))
+  .try_get("/metrics", _ => @web.Response::text(registry.render_prometheus()))
+}
+
+///|
+async test "mount the metrics layer and scrape endpoint together" {
+  let registry = @observe.Registry::new()
+  let app = with_metrics(
+    @web.App::new().try_get("/", _ => @web.Response::text("hello")),
+    registry,
+  )
+  let request = (target : String) => {
+    @web.Request::new(
+      @http.Request::new(
+        verb=@http.Get,
+        target~,
+        version=@http.Http11,
+        headers=@http.Headers::new(),
+        body=b"",
+      ),
+      [],
+    )
+  }
+  assert_eq(app.handle(request("/")).inner().status().code, 200)
+  let scrape = app.handle(request("/metrics")).inner()
+  assert_eq(scrape.status().code, 200)
+  assert_true(
+    @utf8.decode_lossy(scrape.body().bytes_of()).contains(
+      "shanhai_requests_total{method=\"GET\",status=\"2xx\"} 1\n",
+    ),
+  )
+}
 ```
 
 - Counters (`UInt64`), gauges (`Int64`), and latency histograms with verbatim

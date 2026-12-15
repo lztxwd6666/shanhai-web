@@ -587,12 +587,18 @@ and presigned URLs.
 
 ### Observability
 
+To serve Prometheus text, run the returned app: both `wrap` and `try_get`
+return a new app. Make a request to an existing route before fetching
+`/metrics` to see its count. See the [checked example](observe/README.mbt.md).
+
 ```moonbit
 let registry = @observe.Registry::new()
-app.wrap(@observe.metrics(registry))
+let app = app
+  .wrap(@observe.metrics(registry))
+  .try_get("/metrics", _ => @web.Response::text(registry.render_prometheus()))
+```
 
-// Prometheus text
-app.get("/metrics", _ => @web.Response::text(registry.render_prometheus())) catch { _ => return }
+```moonbit
 // Or push OTLP/HTTP JSON to a collector
 @observe.export_metrics(registry, config=@observe.ExporterConfig::new(
   endpoint="http://127.0.0.1:4318/v1/metrics",
@@ -600,7 +606,7 @@ app.get("/metrics", _ => @web.Response::text(registry.render_prometheus())) catc
 
 // Trace requests: join a W3C traceparent and buffer server spans
 let buffer = @observe.SpanBuffer::new()
-app.wrap(@observe.tracing(buffer)).wrap(@middleware.logger())
+let app = app.wrap(@observe.tracing(buffer)).wrap(@middleware.logger())
 @observe.export_spans(buffer.drain(), config=@observe.ExporterConfig::new(
   endpoint="http://127.0.0.1:4318/v1/traces",
 ))

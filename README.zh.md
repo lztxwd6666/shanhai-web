@@ -540,12 +540,17 @@ let store = @storage.Local::new(root="/var/lib/app/uploads")
 
 ### 可观测性
 
+要提供 Prometheus 文本，请运行返回的 app：`wrap` 和 `try_get` 都会返回新的 app。
+先请求一个已有路由，再读取 `/metrics` 查看计数。参见[可验证示例](observe/README.mbt.md)。
+
 ```moonbit
 let registry = @observe.Registry::new()
-app.wrap(@observe.metrics(registry))
+let app = app
+  .wrap(@observe.metrics(registry))
+  .try_get("/metrics", _ => @web.Response::text(registry.render_prometheus()))
+```
 
-// Prometheus 文本
-app.get("/metrics", _ => @web.Response::text(registry.render_prometheus())) catch { _ => return }
+```moonbit
 // 或者把 OTLP/HTTP JSON 推送到收集器
 @observe.export_metrics(registry, config=@observe.ExporterConfig::new(
   endpoint="http://127.0.0.1:4318/v1/metrics",
@@ -553,7 +558,7 @@ app.get("/metrics", _ => @web.Response::text(registry.render_prometheus())) catc
 
 // 跟踪请求：接续 W3C traceparent 并缓冲服务端 span
 let buffer = @observe.SpanBuffer::new()
-app.wrap(@observe.tracing(buffer)).wrap(@middleware.logger())
+let app = app.wrap(@observe.tracing(buffer)).wrap(@middleware.logger())
 @observe.export_spans(buffer.drain(), config=@observe.ExporterConfig::new(
   endpoint="http://127.0.0.1:4318/v1/traces",
 ))
