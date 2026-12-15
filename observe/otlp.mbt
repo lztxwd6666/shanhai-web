@@ -8,6 +8,17 @@ let scope_name : String = "shanhai"
 let scope_version : String = "0.1.0"
 
 ///|
+/// The same instrumentation scope identifies metric and trace batches.
+fn instrumentation_scope_json() -> @json.Json {
+  @json.Json::object(
+    Map([
+      ("name", @json.Json::string(scope_name)),
+      ("version", @json.Json::string(scope_version)),
+    ]),
+  )
+}
+
+///|
 /// The OTLP `resource` object: the attributes every signal carries.
 ///
 /// Metrics and traces send the same resource, so its shape — including the
@@ -135,16 +146,10 @@ pub fn encode_otlp(
     let merged = merge(map, body)
     metrics.push(@json.Json::object(merged))
   }
-  let scope = @json.Json::object(
+  let scope_metrics = @json.Json::object(
     Map([
-      ("name", @json.Json::string(scope_name)),
-      ("version", @json.Json::string(scope_version)),
-      (
-        "scopeMetrics",
-        @json.Json::array([
-          @json.Json::object(Map([("metrics", @json.Json::array(metrics))])),
-        ]),
-      ),
+      ("scope", instrumentation_scope_json()),
+      ("metrics", @json.Json::array(metrics)),
     ]),
   )
   let root = @json.Json::object(
@@ -155,7 +160,7 @@ pub fn encode_otlp(
           @json.Json::object(
             Map([
               ("resource", resource_json(service_name)),
-              ("scopeMetrics", scope.get_scope_metrics()),
+              ("scopeMetrics", @json.Json::array([scope_metrics])),
             ]),
           ),
         ]),
@@ -163,19 +168,6 @@ pub fn encode_otlp(
     ]),
   )
   root.stringify()
-}
-
-///|
-/// Extract the `scopeMetrics` array from a scope object.
-fn Json::get_scope_metrics(self : @json.Json) -> @json.Json {
-  match self {
-    @json.Object(map) =>
-      match map.get("scopeMetrics") {
-        Some(v) => v
-        None => @json.Json::array([])
-      }
-    _ => @json.Json::array([])
-  }
 }
 
 ///|
@@ -460,6 +452,25 @@ test "otlp exports strictly increasing custom histogram bounds" {
   assert_true(body.contains("\"explicitBounds\":[10,50,100]"), msg=body)
   assert_true(
     body.contains("\"bucketCounts\":[\"1\",\"1\",\"0\",\"1\"]"),
+    msg=body,
+  )
+}
+
+///|
+test "OTLP metrics carry the instrumentation scope beside their series" {
+  let registry = Registry::new()
+  registry.inc("jobs_total")
+  let body = encode_otlp(
+    registry,
+    service_name="warehouse",
+    now_unix_nano=1_000L,
+  )
+  assert_true(
+    body.contains(
+      (
+        #|"scopeMetrics":[{"scope":{"name":"shanhai","version":"0.1.0"},"metrics":[{"name":"jobs_total"
+      ),
+    ),
     msg=body,
   )
 }

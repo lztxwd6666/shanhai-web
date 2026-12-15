@@ -58,15 +58,7 @@ pub fn encode_otlp_traces(
   }
   let scope_spans = @json.Json::object(
     Map([
-      (
-        "scope",
-        @json.Json::object(
-          Map([
-            ("name", @json.Json::string(scope_name)),
-            ("version", @json.Json::string(scope_version)),
-          ]),
-        ),
-      ),
+      ("scope", instrumentation_scope_json()),
       ("spans", @json.Json::array(encoded)),
     ]),
   )
