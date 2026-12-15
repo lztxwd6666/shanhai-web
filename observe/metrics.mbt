@@ -39,7 +39,7 @@ pub struct Gauge {
 pub struct Histogram {
   name : String
   labels : String
-  /// Upper bounds, ascending; the last bucket is +Inf.
+  /// Finite upper bounds, ascending. The implicit +Inf bucket has no bound here.
   bounds : Array[Int64]
   /// Count per bucket, including the +Inf bucket at the end.
   counts : Array[UInt64]
@@ -197,15 +197,39 @@ fn Histogram::record(self : Histogram, value : Int64) -> Unit {
 }
 
 ///|
-/// The bucket counts of a histogram, or empty when it has not been recorded.
+/// A copy of a histogram's bucket counts, or None if that series is absent.
 pub fn Registry::histogram(
   self : Registry,
   name : String,
   labels~ : String = "",
 ) -> Array[UInt64]? {
+  self.find_histogram(name, labels).map(h => h.counts.copy())
+}
+
+///|
+/// A detached histogram for this name and label set, or None if absent.
+/// The returned bounds and per-bucket counts are independent copies, and
+/// total and sum reflect the moment of this call. Counts are not cumulative:
+/// the last count is the implicit +Inf bucket, with no matching finite bound.
+pub fn Registry::histogram_snapshot(
+  self : Registry,
+  name : String,
+  labels~ : String = "",
+) -> Histogram? {
+  self
+  .find_histogram(name, labels)
+  .map(h => { ..h, bounds: h.bounds.copy(), counts: h.counts.copy(), })
+}
+
+///|
+fn Registry::find_histogram(
+  self : Registry,
+  name : String,
+  labels : String,
+) -> Histogram? {
   for h in self.histograms {
     if h.name == name && h.labels == labels {
-      return Some(h.counts.copy())
+      return Some(h)
     }
   }
   None

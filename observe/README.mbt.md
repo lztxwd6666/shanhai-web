@@ -71,6 +71,14 @@ async test "mount the metrics layer and scrape endpoint together" {
   records one duration from dispatch through completion or cancellation; a
   stream discarded before starting makes no claim about delivery time.
 
+## Reading histogram snapshots
+
+Use `Registry::histogram_snapshot(name, labels=...)` to read a recorded
+series' normalized finite bounds, per-bucket counts, total and sum together,
+or `None` if it was not recorded. The arrays are detached from the registry.
+Counts are not cumulative; the final count is for the implicit `+Inf`
+bucket. `Registry::histogram` still returns the counts alone.
+
 ## Tracing
 
 The `tracing` layer records one server span per request and propagates the W3C
