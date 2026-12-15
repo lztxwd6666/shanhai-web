@@ -65,6 +65,13 @@ failure cancels the producer.
 in-flight write, the response fails rather than writing a success terminator
 after a possible partial chunk. Stopping does not wait for a stalled heartbeat
 write.
+
+If an application cancels a send while the sink is writing, the sink may
+have written part of the event. Later sends return `Disconnected`, and
+`response` does not report a clean end even if the producer handled that
+cancellation. Cancelling while waiting for the write lock leaves the stream
+usable.
+
 Producer errors propagate to the HTTP driver without a success terminator
 unless the producer has already closed the sink by calling `finish()`.
 

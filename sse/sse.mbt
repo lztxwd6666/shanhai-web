@@ -154,7 +154,8 @@ pub fn headers() -> @http.Headers {
 /// Serve an event stream with the standard headers. The HTTP driver owns
 /// connection persistence and framing. Unless the producer explicitly calls
 /// `Stream::finish`, the sink ends only after a successful producer return.
-/// Producer errors propagate to the driver.
+/// Producer errors propagate to the driver. An interrupted event write also
+/// prevents a successful end, even if the producer handled its cancellation.
 /// Set `heartbeat_interval_ms=0` when the producer manages its own keep-alives.
 pub fn response(
   producer : async (Stream) -> Unit,
@@ -163,7 +164,12 @@ pub fn response(
   let mut result = @web.Response::stream(async fn(sink) {
     let stream = Stream::new(sink)
     stream.run(producer, heartbeat_interval_ms~)
+    // Wait for the current writer before deciding whether the stream ended.
+    // finish skips the sink if an interrupted write made the stream unusable.
     stream.finish()
+    if stream.state is Interrupted {
+      raise Failure("SSE event write interrupted")
+    }
   })
   headers().each(fn(name, value) { result = result.header(name, value) })
   result
@@ -190,6 +196,7 @@ priv enum StreamState {
   Open
   Finished
   Failed
+  Interrupted
 }
 
 ///|
@@ -239,7 +246,8 @@ pub async fn Stream::send(self : Stream, event : Event) -> Unit {
 
 ///|
 /// Send one event and report whether the sink accepted it. If the sink
-/// raises, the stream stops attempting further writes.
+/// raises or the write is interrupted, the stream stops attempting further
+/// writes. Cancellation before acquiring the write lock leaves it usable.
 pub async fn Stream::try_send(self : Stream, event : Event) -> SendOutcome {
   self.write_lock.acquire()
   defer self.write_lock.release()
@@ -250,12 +258,17 @@ pub async fn Stream::try_send(self : Stream, event : Event) -> SendOutcome {
 /// The caller must hold the write lock.
 async fn Stream::try_send_locked(self : Stream, event : Event) -> SendOutcome {
   guard self.state is Open else { return Disconnected }
+  let mut written = false
+  // A cancelled sink may have written part of the event. Record that while
+  // still holding the lock, without masking or delaying cancellation.
+  defer (if !written && self.state is Open { self.state = Interrupted })
   self.sink.write(@utf8.encode(event.encode())) catch {
     _ => {
       self.state = Failed
       return Disconnected
     }
   }
+  written = true
   Sent
 }
 
@@ -311,8 +324,9 @@ pub async fn Stream::run(
         @async.sleep(heartbeat_interval_ms)
         self.write_lock.acquire()
         defer self.write_lock.release()
-        // An explicit finish closes the sink, not the producer's work.
-        if self.state is Finished {
+        // A finished or interrupted stream has no more writes, but the
+        // producer may still be cleaning up after its own send.
+        if self.state is Finished || self.state is Interrupted {
           return
         }
         // Cancellation while sleeping or waiting for the lock leaves the
