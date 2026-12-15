@@ -20,15 +20,15 @@ socket. A service needs three things on top of that:
 | Concern | Behaviour |
 |---|---|
 | Pooling | an idle keep-alive connection is keyed by origin and reused; at most `max_idle_per_host` are kept |
-| Redirects | `301`/`302`/`303`/`307`/`308` followed up to `max_redirects` times, with the method rewritten per RFC 9110 §15.4 |
+| Redirects | `301`/`302`/`303`/`307`/`308` followed up to five times, with the method rewritten per RFC 9110 §15.4 |
 | Cookies | `Set-Cookie` stored per host and sent back on later requests |
 
-A response that says `Connection: close` is not pooled. A connection that
-fails before a response is read is retried **once** on a fresh connection,
-which handles a server closing an idle pooled connection without notice.
-Retrying is limited to idempotent methods (`GET`, `HEAD`, `PUT`, `DELETE`,
-`OPTIONS`, `TRACE`), so a `POST` whose request reached the server is never
-applied twice.
+A response that says `Connection: close` is not pooled. On a transport
+I/O error during an attempt, the client can retry **once** on a fresh
+connection for an idempotent method (`GET`, `HEAD`, `PUT`, `DELETE`,
+`OPTIONS`, `TRACE`). That can recover from a server closing an idle pooled
+connection. The client does not transport-retry a `POST`; following a
+redirect is a separate operation.
 
 Timeout and response-size variants share the original client's idle pool.
 Calling `close()` clears the shared pool; a later request opens a fresh
@@ -71,6 +71,12 @@ withheld from an `http` request, so a downgrade cannot leak it (RFC 6265 §8.6).
 Method rewriting follows RFC 9110 §15.4: `303` always becomes a bodyless `GET`,
 `301`/`302` become `GET` for a non-`GET`/`HEAD`, and `307`/`308` preserve the
 method and body.
+
+For example, `POST /temporary` with the body `note` can receive a
+`307` with `Location: /notes`. The client then sends `POST /notes` with
+the same body, so both handlers receive it. A `308` works the same way.
+This is a redirect follow-up, not a transport retry. `Client` does not
+expose a public option to disable redirect following.
 
 A relative `Location` is resolved per RFC 3986 §5.2, including `..`/`.`
 segments, an absolute path, a query-only reference such as `?at=12:30`, and a
