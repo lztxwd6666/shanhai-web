@@ -7,14 +7,42 @@ async fn expect_migration_lock(
   steps : Array[@db.Migration],
   create_table~ : Bool,
 ) -> Unit {
-  let code = try {
-    ignore(migrate(conn, steps, table="pg_temp.shanhai_lock_b", create_table~))
-    "not locked"
-  } catch {
-    PgError::Server(code~, ..) => code
-    _ => "unexpected error"
+  let stage = if create_table { "bootstrap" } else { "step" }
+  let prior = conn.query("SHOW lock_timeout")
+  // Restrict the short deadline to the expected contention. A successful
+  // retry may have to wait behind another migration suite in this database.
+  conn.transaction(async fn(c) {
+    ignore(c.execute("SET LOCAL lock_timeout = '100ms'"))
+    let code = try {
+      ignore(migrate(c, steps, table="pg_temp.shanhai_lock_b", create_table~))
+      "not locked"
+    } catch {
+      PgError::Server(code~, ..) => code
+      e => raise e
+    }
+    assert_eq(code, "55P03", msg=stage + ": expected lock timeout, got " + code)
+  })
+  assert_eq(
+    conn.query("SHOW lock_timeout"),
+    prior,
+    msg=stage + ": leaked lock_timeout",
+  )
+}
+
+///|
+async fn run_lock_fixture(
+  conn : Conn,
+  steps : Array[@db.Migration],
+  table~ : String,
+  create_table~ : Bool = true,
+) -> Array[@db.Applied] {
+  migrate(conn, steps, table~, create_table~) catch {
+    PgError::Server(code~, message~) => {
+      let stage = if create_table { "bootstrap" } else { "step" }
+      fail(stage + " " + table + ": SQLSTATE " + code + " " + message)
+    }
+    e => raise e
   }
-  assert_eq(code, "55P03")
 }
 
 ///|
@@ -31,24 +59,23 @@ async test "PostgreSQL migration bootstrap and each step hold a transaction lock
       sql="CREATE TEMPORARY TABLE shanhai_lock_step (id int)",
     ),
   ]
-  ignore(b.execute("SET lock_timeout = '100ms'"))
   ignore(a.execute("BEGIN"))
-  ignore(migrate(a, [], table=ledger))
+  ignore(run_lock_fixture(a, [], table=ledger))
   expect_migration_lock(b, [], create_table=true)
   ignore(a.execute("COMMIT"))
-  ignore(migrate(b, [], table="pg_temp.shanhai_lock_b"))
+  ignore(run_lock_fixture(b, [], table="pg_temp.shanhai_lock_b"))
   ignore(a.execute("BEGIN"))
-  ignore(migrate(a, steps, table=ledger, create_table=false))
+  ignore(run_lock_fixture(a, steps, table=ledger, create_table=false))
   expect_migration_lock(b, steps, create_table=false)
   ignore(a.execute("ROLLBACK"))
-  let retried = migrate(
+  let retried = run_lock_fixture(
     b,
     steps,
     table="pg_temp.shanhai_lock_b",
     create_table=false,
   )
   assert_true(retried[0].applied)
-  let rolled_back = migrate(a, steps, table=ledger, create_table=false)
+  let rolled_back = run_lock_fixture(a, steps, table=ledger, create_table=false)
   assert_true(rolled_back[0].applied)
 }
 
