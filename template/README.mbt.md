@@ -17,6 +17,11 @@ fn greeting(user_name : String) -> Template {
 `Template::new` copies the piece list, so reusing the input array for another
 page does not change an earlier template.
 
+Use `Template::concat([heading, details, footer])` to assemble reusable
+templates in order and render them together. The result owns its piece list.
+Each piece keeps its explicitly chosen context: composition does not infer
+what context neighboring markup puts a piece in.
+
 `Value` is escaped; `Trusted` is rendered as-is and must be named explicitly, so
 the unsafe path is visible in the source.
 

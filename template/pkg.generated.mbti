@@ -48,6 +48,7 @@ pub(all) enum Piece {
 pub struct Template {
   pieces : Array[Piece]
 }
+pub fn Template::concat(Array[Self]) -> Self
 pub fn Template::new(Array[Piece]) -> Self
 pub fn Template::render(Self) -> String
 

@@ -47,6 +47,19 @@ pub struct Template {
 }
 
 ///|
+/// Snapshot the pieces of multiple templates in order, without rendering them.
+///
+/// An empty list gives an empty template. Each piece keeps its original
+/// context; composition does not infer a context from surrounding markup.
+pub fn Template::concat(fragments : Array[Template]) -> Template {
+  let pieces = []
+  for fragment in fragments {
+    pieces.append(fragment.pieces[:])
+  }
+  { pieces, }
+}
+
+///|
 /// Render with escaping.
 ///
 /// `Text` and `Trusted` are written as-is; `Value` is HTML-escaped and

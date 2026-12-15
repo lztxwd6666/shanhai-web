@@ -10,3 +10,40 @@ test "templates retain their pieces when a caller reuses the list" {
   assert_eq(first.render(), "<li>Aiko</li>")
   assert_eq(second.render(), "<li>Maya</li>")
 }
+
+///|
+test "template fragments compose without turning markup into visible text" {
+  let label = Template::new([
+    Piece::Text("<strong>"),
+    Piece::Value("R&D"),
+    Piece::Text("</strong>"),
+  ])
+  let parts = [
+    Template::new([Piece::Text("<p>")]),
+    label,
+    Template::new([Piece::Text("</p>")]),
+  ]
+  let view = Template::concat(parts)
+  parts.clear()
+  assert_eq(view.render(), "<p><strong>R&amp;D</strong></p>")
+  assert_eq(label.render(), "<strong>R&amp;D</strong>")
+  assert_eq(Template::concat([]).render(), "")
+}
+
+///|
+test "composition keeps each piece's explicitly chosen context" {
+  let link = Template::new([
+    Piece::Text("<a href=\"/search?q="),
+    Piece::ValueIn(Context::Url, "North Shore"),
+    Piece::Text("\">Find</a>"),
+  ])
+  let view = Template::concat([
+    Template::new([Piece::Text("<nav>")]),
+    link,
+    Template::new([Piece::Text("</nav>")]),
+  ])
+  assert_eq(
+    view.render(),
+    "<nav><a href=\"/search?q=North%20Shore\">Find</a></nav>",
+  )
+}
