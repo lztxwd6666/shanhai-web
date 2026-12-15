@@ -44,8 +44,10 @@ pub struct TestResponse {
   status : Int32
   headers : @http.Headers
   bytes : Bytes
+  // private fields
 }
 pub fn TestResponse::body(Self) -> Bytes
+pub fn TestResponse::content_length(Self) -> Int64?
 pub fn TestResponse::header(Self, StringView) -> String?
 pub fn TestResponse::header_values(Self, StringView) -> Array[String]
 pub fn TestResponse::json(Self) -> @json.Json raise

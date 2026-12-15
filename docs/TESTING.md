@@ -57,6 +57,11 @@ body is collected in order, and a declared stream length must match the bytes
 produced. HEAD and bodyless statuses do not run the producer. The deadline can
 cancel cooperative async work; it does not preempt synchronous CPU work.
 
+For a HEAD fixture, `response.content_length()` reports the representation
+length the application supplied, even though `response.body()` is empty. It
+returns `None` for an unsized stream and does not synthesize a Content-Length
+header.
+
 The generated Tasks project uses the same API against an in-memory SQLite
 database. Run `moon test cmd/main --target native` from a generated project.
 

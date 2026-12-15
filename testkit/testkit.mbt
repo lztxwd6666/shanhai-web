@@ -99,6 +99,7 @@ pub struct TestResponse {
   status : Int32
   headers : @http.Headers
   bytes : Bytes
+  priv representation_length : Int64?
 }
 
 ///|
@@ -117,6 +118,14 @@ pub fn TestResponse::header_values(
   name : StringView,
 ) -> Array[String] {
   self.headers.get_all(name)
+}
+
+///|
+/// Representation length reported by the application, not the captured body
+/// size or a synthesized wire header. This can be known on HEAD, and is None
+/// for an unsized stream.
+pub fn TestResponse::content_length(self : TestResponse) -> Int64? {
+  self.representation_length
 }
 
 ///|
@@ -253,7 +262,12 @@ pub async fn TestRequest::send(
       }
       bytes
     }
-    { status: status.code, headers, bytes, }
+    {
+      status: status.code,
+      headers,
+      bytes,
+      representation_length: res.content_length(),
+    }
   })
 }
 
