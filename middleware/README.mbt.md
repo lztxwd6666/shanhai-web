@@ -102,8 +102,9 @@ cookie after the handler's, and the browser would keep the live one.
   explicit weight for `identity` selects the original body. A zero or malformed
   gzip weight rules out gzip. If nothing matches the layer retains the
   original response rather than emitting 406. It skips partial, encoded,
-  signed, digested, streaming and `no-transform` responses. Gzip weakens a
-  strong ETag because it changes the representation bytes.
+  signed, digested, streaming and `no-transform` responses. Quoted text in
+  another `Cache-Control` directive's value does not count as `no-transform`.
+  Gzip weakens a strong ETag because it changes the representation bytes.
 - **Logger.** Text and JSON formats escape line breaks; elapsed time uses the
   runtime's elapsed-time clock. The size is the buffered or declared
   representation length, not a socket byte count. Unknown sizes are omitted.

@@ -166,13 +166,43 @@ fn skip_media_type(headers : @http.Headers, skip : Array[String]) -> Bool {
 /// Whether `Cache-Control` carries the `no-transform` directive.
 fn has_no_transform(headers : @http.Headers) -> Bool {
   for value in headers.get_all("Cache-Control") {
-    for part in value.split(",") {
-      if @http.ascii_eq_ignore_case(part.trim(), "no-transform") {
-        return true
-      }
+    if field_has_no_transform(value) {
+      return true
     }
   }
   false
+}
+
+///|
+/// Cache directive arguments can be quoted strings (RFC 9111 §5.2).
+/// A comma in a quoted argument is not a directive separator.
+fn field_has_no_transform(value : StringView) -> Bool {
+  let mut start = 0
+  let mut quoted = false
+  let mut escaped = false
+  for i in 0..<value.length() {
+    if escaped {
+      escaped = false
+      continue
+    }
+    match value.code_unit_at(i) {
+      0x5C if quoted => escaped = true
+      0x22 => quoted = !quoted
+      0x2C if !quoted => {
+        if is_no_transform_directive(value[start:i]) {
+          return true
+        }
+        start = i + 1
+      }
+      _ => ()
+    }
+  }
+  !quoted && is_no_transform_directive(value[start:])
+}
+
+///|
+fn is_no_transform_directive(value : StringView) -> Bool {
+  @http.ascii_eq_ignore_case(value.trim(), "no-transform")
 }
 
 ///|
