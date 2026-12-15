@@ -84,7 +84,34 @@ Every value is a parameter. The only caller text that reaches SQL is an
 identifier, validated as `[A-Za-z_][A-Za-z0-9_]*` (dotted segments allowed);
 an injection-shaped name is a `DbError::Invalid`, not a statement.
 
-### Write-side predicates
+### Filtered reads and writes
+
+Reuse a predicate list for typed reads and writes. A search endpoint can
+return one page and its total without loading the other matching rows:
+
+```moonbit nocheck
+///|
+let filters : Array[Predicate] = [
+  Ge("age", Integer(18L)),
+  Like("name", Text("A%")),
+]
+
+///|
+let page = users.list_where(conn, filters, limit=20, offset=0)
+
+///|
+let total = users.count_where(conn, filters)
+```
+
+`list_where` orders by the primary key before applying a nonnegative limit
+and offset. Offset requires a limit. `count_where` counts every matching row,
+including rows with null columns. These are separate queries, not an atomic
+snapshot. An empty filter list has the meaning of `list` or `count`; guarded
+writes still reject it. Use `IsNull` / `IsNotNull` to test SQL NULL.
+
+For custom queries, `Select::where_pred` adds one predicate and
+`Select::where_all` adds a list. `to_count_sql` keeps the filters and their
+bindings, dropping the projection, ordering and pagination.
 
 `Update` and `Delete` accept a `Predicate` when `=` is not enough:
 
@@ -100,9 +127,8 @@ let sql = Update::new("users")
 `Predicate` has ten operators: `Eq`, `Ne`, `Gt`, `Ge`, `Lt`, `Le`, `Like`,
 `In`, `IsNull`, `IsNotNull`. Values stay parameters and columns stay
 identifiers, so a predicate cannot become SQL injection. Several predicates on
-one statement combine with `AND`. The read side keeps its own ten
-`Select::where_*` builders; a predicate is the write-side vocabulary, which
-used to be `=` alone.
+one statement combine with `AND`. The original `Select::where_*` helpers
+use this same vocabulary.
 
 ### Returning the inserted row
 

@@ -36,7 +36,7 @@ auth="Authorization: Bearer $(cat .local-token)"
 curl -i "$base/readyz"
 curl -i -H "$auth" -H 'Content-Type: application/json' \
   -d '{"title":"Ship the API","done":false}' "$base/api/tasks"
-curl -i -H "$auth" "$base/api/tasks?limit=20&offset=0"
+curl -i -H "$auth" "$base/api/tasks?done=false&limit=20&offset=0"
 ```
 
 Use the path from the POST response's `Location` header (on a fresh database,
@@ -55,6 +55,7 @@ curl -i -X DELETE -H "$auth" "$task"
 - Task endpoints require the token. POST returns 201, PUT and DELETE return
   204, missing tasks return 404. IDs are decimal strings. Lists are ordered
   by ID with a default limit of 20, maximum 100 and nonnegative offset.
+  Use a single `done=true` or `done=false` to filter; omit it to list both.
 - POST and PUT take at most 4 KiB of JSON (413 on overflow). Wrong media
   type is 415; malformed JSON, missing fields or incorrect types are 400.
   A trimmed title outside 1–200 Unicode scalar values returns 422 with
@@ -65,7 +66,9 @@ curl -i -X DELETE -H "$auth" "$task"
 - `main.mbt` reads settings and owns the connection. `store.mbt` defines
   the records, typed table and migration. Append new migrations rather
   than editing applied SQL. `routes.mbt` wires handlers, auth and JSON logs.
-  Tests inject an in-memory database; no port or token is needed for them.
+  The application middleware adds a request id; responses rejected at the
+  wire layer before dispatch can omit it. Tests inject an in-memory database;
+  no port or token is needed for them.
 - Use `SHANHAI_HOST` and `SHANHAI_PORT` to change the loopback default.
   Set `TASKS_DB` to a durable path (default `tasks.sqlite3` in the process's
   working directory). Back up this file. SQLite calls are synchronous;

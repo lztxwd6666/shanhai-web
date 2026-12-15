@@ -30,7 +30,7 @@ Shanhai owns:
 | Piece | File |
 |---|---|
 | the binding surface: config, accept, feed, send, connection ids, HTTP/3 events | `lib.mbt`, `quiche_adapter.c` |
-| a self-contained UDP socket (bind, receive with peer address, send) | `quiche_adapter.c` |
+| a self-contained UDP socket (bind, receive with peer address, send) | `udp.mbt`, `quiche_adapter.c` |
 | the HTTP/3 server loop and request mapping | `../server/h3.mbt` |
 
 ## Runtime dependency
@@ -38,9 +38,8 @@ Shanhai owns:
 `libquiche` is resolved with `dlopen` at first use:
 
 1. `$SHANHAI_QUICHE_LIB`, when set (an absolute path);
-2. `libquiche.so` or `libquiche.so.0` on the loader path. (The adapter
-   tries no `.dylib` name; on macOS set `SHANHAI_QUICHE_LIB` to the
-   library's absolute path.)
+2. `libquiche.so`, `libquiche.so.0`, `libquiche.dylib` or `quiche.dll`
+   on the loader path.
 
 A host without it still serves HTTP/1.x and HTTP/2; `server.run_h3` reports a
 clear `StartError` instead of silently narrowing the protocol set. `available()`
@@ -51,6 +50,14 @@ and `version()` say whether the library loaded.
 The standard library's `UdpServer` exposes receive but not `sendto`, and an
 HTTP/3 server must do both on one socket. The binding owns a socket for exactly
 this reason; it is a few lines of `bind`/`recvfrom`/`sendto`.
+
+One listener owns the bound UDP endpoint. It advertises only `h3` on QUIC
+([RFC 9114 §3.2](https://www.rfc-editor.org/rfc/rfc9114#section-3.2)).
+The server counts a connection once towards `Config::max_connections`,
+even while an Initial retransmission can use the original destination ID.
+Each connection gets one transport timer. Closing or timing out drops both
+IDs and frees the native state ([RFC 9000 §10](https://www.rfc-editor.org/rfc/rfc9000#section-10)).
+Cancellation releases the remaining connections, listener and configuration.
 
 ## Verification
 

@@ -58,7 +58,7 @@ pub fn[T] Table::new(
   for column in columns {
     check_column_name(column)
   }
-  { name, id_column, columns, decode, }
+  { name, id_column, columns: columns.copy(), decode, }
 }
 
 ///|
@@ -93,8 +93,22 @@ pub fn[T] Table::list(
   limit? : Int32,
   offset? : Int32,
 ) -> Array[T] raise DbError {
+  self.list_where(conn, [], limit?, offset?)
+}
+
+///|
+/// Return the primary-key-ordered page matching all predicates. An empty
+/// array selects all rows. Offset requires a limit; both are nonnegative.
+pub fn[T] Table::list_where(
+  self : Table[T],
+  conn : Conn,
+  predicates : Array[Predicate],
+  limit? : Int32,
+  offset? : Int32,
+) -> Array[T] raise DbError {
   let mut select = Select::new(self.name)
     .columns(self.columns)
+    .where_all(predicates)
     .order_by(self.id_column, Asc)
   match limit {
     Some(n) => select = select.limit(n)
@@ -121,10 +135,21 @@ pub fn[T] Table::list(
 ///|
 /// Count rows.
 pub fn[T] Table::count(self : Table[T], conn : Conn) -> Int64 raise DbError {
-  check_identifier(self.name)
-  let stmt = conn.prepare("SELECT COUNT(*) AS n FROM " + self.name)
+  self.count_where(conn, [])
+}
+
+///|
+/// Count matching rows in the database, without loading them into memory.
+/// The same predicate list may be reused with `list_where`.
+pub fn[T] Table::count_where(
+  self : Table[T],
+  conn : Conn,
+  predicates : Array[Predicate],
+) -> Int64 raise DbError {
+  let sql = Select::new(self.name).where_all(predicates).to_count_sql()
+  let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
-  let row = stmt.first([])
+  let row = stmt.first(sql.params)
   match row {
     Some(r) =>
       match r.get("n") {

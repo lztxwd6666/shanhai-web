@@ -213,15 +213,38 @@ pub fn Select::columns(self : Select, columns : Array[String]) -> Select {
 }
 
 ///|
+/// Add a shared read/write predicate to the existing filters.
+pub fn Select::where_pred(self : Select, predicate : Predicate) -> Select {
+  {
+    ..self,
+    conditions: append(self.conditions, predicate_to_condition(predicate)),
+  }
+}
+
+///|
+/// Require all of these predicates in addition to the existing filters.
+/// An empty list leaves the query unchanged.
+pub fn Select::where_all(
+  self : Select,
+  predicates : Array[Predicate],
+) -> Select {
+  if predicates.is_empty() {
+    return self
+  }
+  let conditions = self.conditions.copy()
+  for predicate in predicates {
+    conditions.push(predicate_to_condition(predicate))
+  }
+  { ..self, conditions, }
+}
+
+///|
 pub fn Select::where_eq(
   self : Select,
   column : String,
   value : Value,
 ) -> Select {
-  {
-    ..self,
-    conditions: append(self.conditions, { column, op: "=", values: [value], }),
-  }
+  self.where_pred(Eq(column, value))
 }
 
 ///|
@@ -230,10 +253,7 @@ pub fn Select::where_ne(
   column : String,
   value : Value,
 ) -> Select {
-  {
-    ..self,
-    conditions: append(self.conditions, { column, op: "<>", values: [value], }),
-  }
+  self.where_pred(Ne(column, value))
 }
 
 ///|
@@ -242,10 +262,7 @@ pub fn Select::where_gt(
   column : String,
   value : Value,
 ) -> Select {
-  {
-    ..self,
-    conditions: append(self.conditions, { column, op: ">", values: [value], }),
-  }
+  self.where_pred(Gt(column, value))
 }
 
 ///|
@@ -254,10 +271,7 @@ pub fn Select::where_ge(
   column : String,
   value : Value,
 ) -> Select {
-  {
-    ..self,
-    conditions: append(self.conditions, { column, op: ">=", values: [value], }),
-  }
+  self.where_pred(Ge(column, value))
 }
 
 ///|
@@ -266,10 +280,7 @@ pub fn Select::where_lt(
   column : String,
   value : Value,
 ) -> Select {
-  {
-    ..self,
-    conditions: append(self.conditions, { column, op: "<", values: [value], }),
-  }
+  self.where_pred(Lt(column, value))
 }
 
 ///|
@@ -278,10 +289,7 @@ pub fn Select::where_le(
   column : String,
   value : Value,
 ) -> Select {
-  {
-    ..self,
-    conditions: append(self.conditions, { column, op: "<=", values: [value], }),
-  }
+  self.where_pred(Le(column, value))
 }
 
 ///|
@@ -290,10 +298,7 @@ pub fn Select::where_like(
   column : String,
   value : Value,
 ) -> Select {
-  {
-    ..self,
-    conditions: append(self.conditions, { column, op: "LIKE", values: [value], }),
-  }
+  self.where_pred(Like(column, value))
 }
 
 ///|
@@ -302,30 +307,17 @@ pub fn Select::where_in(
   column : String,
   values : Array[Value],
 ) -> Select {
-  {
-    ..self,
-    conditions: append(self.conditions, { column, op: "IN", values, }),
-  }
+  self.where_pred(In(column, values))
 }
 
 ///|
 pub fn Select::where_null(self : Select, column : String) -> Select {
-  {
-    ..self,
-    conditions: append(self.conditions, { column, op: "IS NULL", values: [], }),
-  }
+  self.where_pred(IsNull(column))
 }
 
 ///|
 pub fn Select::where_not_null(self : Select, column : String) -> Select {
-  {
-    ..self,
-    conditions: append(self.conditions, {
-      column,
-      op: "IS NOT NULL",
-      values: [],
-    }),
-  }
+  self.where_pred(IsNotNull(column))
 }
 
 ///|
@@ -353,6 +345,9 @@ pub fn Select::to_sql(
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
   match (self.limit_n, self.offset_n) {
+    (Some(n), _) if n < 0 => raise DbError::Invalid("LIMIT must be nonnegative")
+    (_, Some(n)) if n < 0 =>
+      raise DbError::Invalid("OFFSET must be nonnegative")
     (None, Some(_)) =>
       // SQLite and MySQL reject OFFSET without LIMIT; require the caller to
       // state a bound rather than emit a statement that fails at the server.
@@ -404,6 +399,21 @@ pub fn Select::to_sql(
     }
     None => ()
   }
+  r.finish()
+}
+
+///|
+/// Count every matching row before pagination. The projection, order, limit
+/// and offset of this select do not participate in the count.
+pub fn Select::to_count_sql(
+  self : Select,
+  style~ : Placeholder = Question,
+) -> Sql raise DbError {
+  check_identifier(self.table)
+  let r = Render::new(style)
+  r.write("SELECT COUNT(*) AS n FROM ")
+  r.write(self.table)
+  r.conditions(self.conditions)
   r.finish()
 }
 

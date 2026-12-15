@@ -41,7 +41,7 @@ pub fn[T] PgTable::new(
   for column in columns {
     check_column_name(column)
   }
-  { name, id_column, columns, decode, }
+  { name, id_column, columns: columns.copy(), decode, }
 }
 
 ///|
@@ -76,8 +76,22 @@ pub async fn[T] PgTable::list(
   limit? : Int32,
   offset? : Int32,
 ) -> Array[T] raise PgError {
+  self.list_where(conn, [], limit?, offset?)
+}
+
+///|
+/// Return the primary-key-ordered page matching all predicates. An empty
+/// array selects all rows. Offset requires a limit; both are nonnegative.
+pub async fn[T] PgTable::list_where(
+  self : PgTable[T],
+  conn : Conn,
+  predicates : Array[@db.Predicate],
+  limit? : Int32,
+  offset? : Int32,
+) -> Array[T] raise PgError {
   let mut select = @db.Select::new(self.name)
     .columns(self.columns)
+    .where_all(predicates)
     .order_by(self.id_column, @db.Asc)
   match limit {
     Some(n) => select = select.limit(n)
@@ -107,7 +121,23 @@ pub async fn[T] PgTable::count(
   self : PgTable[T],
   conn : Conn,
 ) -> Int64 raise PgError {
-  let rows = conn.query_rows("SELECT COUNT(*) AS n FROM " + self.name, [])
+  self.count_where(conn, [])
+}
+
+///|
+/// Count matching rows in the database, without loading them into memory.
+/// The same predicate list may be reused with `list_where`.
+pub async fn[T] PgTable::count_where(
+  self : PgTable[T],
+  conn : Conn,
+  predicates : Array[@db.Predicate],
+) -> Int64 raise PgError {
+  let sql = @db.Select::new(self.name)
+    .where_all(predicates)
+    .to_count_sql(style=@db.Dollar) catch {
+      e => raise Invalid(e.to_string())
+    }
+  let rows = conn.query_rows(sql.text, params_of(sql.params))
   if rows.length() == 0 {
     raise Decode("count query returned no row")
   }

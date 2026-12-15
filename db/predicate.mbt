@@ -1,17 +1,10 @@
 ///|
-/// A write-side predicate.
+/// A typed condition shared by SELECT, UPDATE and DELETE. Use the same
+/// predicate list to page over matching records and count the entire result.
 ///
-/// The read side already has ten `Select::where_*` builders. The write side
-/// had only `where_eq`, which cannot express a soft delete
-/// (`deleted_at IS NULL`), a range guard (`expires_at < ?`), or a
-/// non-equality compare-and-set. `Predicate` is that missing vocabulary: a
-/// small, closed set of operators a caller builds, hands to
-/// `Update::where_pred` / `Delete::where_pred`, and never has to match on.
-///
-/// Every value is a parameter and every column is an identifier, so a
-/// predicate cannot become SQL injection. Treat a `Predicate` as
-/// construct-and-pass data: match on it with a wildcard branch, because a
-/// later version may add variants.
+/// Every value stays a parameter and every column a validated identifier.
+/// Treat a `Predicate` as construct-and-pass data: a later version may add
+/// variants. Use `IsNull` or `IsNotNull` for SQL null tests.
 pub(all) enum Predicate {
   /// `column = ?`
   Eq(String, Value)

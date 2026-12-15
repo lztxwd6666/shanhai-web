@@ -111,3 +111,16 @@ async test "run_h3 releases the UDP port when cancelled" {
     msg="the UDP port was not released",
   )
 }
+
+///|
+async test "run_h3 validates the listener before opening QUIC configuration" {
+  let config = @server.Config::new().max_connections(0)
+  let result = try {
+    @server.run_h3(@web.App::new(), "", "", config~)
+    "unexpected success"
+  } catch {
+    @server.StartError(message) => message
+    _ => "unexpected error"
+  }
+  assert_eq(result, "max_connections must be positive")
+}

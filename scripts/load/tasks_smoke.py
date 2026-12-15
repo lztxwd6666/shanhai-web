@@ -71,7 +71,7 @@ def smoke(project):
                              capture_output=True, timeout=5)
         assert bad.returncode == 1 and key.encode() in bad.stderr, key
 
-    def request(method, path, expected, body=None, *, auth=True, media="application/json"):
+    def request(method, path, expected, body=None, *, auth=True, media="application/json", check_id=True):
         headers = {"Content-Type": media}
         if auth:
             headers["Authorization"] = f"Bearer {token}"
@@ -83,6 +83,10 @@ def smoke(project):
             res = conn.getresponse()
             data = res.read()
             assert res.status == expected, (method, path, res.status, data[:200])
+            request_ids = [value for key, value in res.getheaders()
+                           if key.lower() == "x-request-id"]
+            if check_id:
+                assert len(request_ids) == 1 and request_ids[0], (method, path)
             if expected == 401:
                 assert res.getheader("WWW-Authenticate") == "Bearer"
             if expected == 201:
@@ -109,7 +113,8 @@ def smoke(project):
         request("POST", tasks, 415, new, media="text/plain")
         request("POST", tasks, 400, b"{")
         request("POST", tasks, 400, {"title": "missing done"})
-        request("POST", tasks, 413, b"x" * 4097)
+        # The driver rejects this before application middleware runs.
+        request("POST", tasks, 413, b"x" * 4097, check_id=False)
         invalid = request("POST", tasks, 422, {**new, "title": "  "})
         assert invalid["errors"][0]["path"] == "/title"
         assert request("POST", tasks, 201, new) == saved
@@ -118,11 +123,16 @@ def smoke(project):
         request("GET", tasks + "/invalid", 400)
         assert request("GET", tasks + "?limit=1&offset=0", 200) == [saved]
         assert request("GET", tasks + "?offset=1", 200) == []
+        assert request("GET", tasks + "?done=false&limit=1", 200) == [saved]
+        assert request("GET", tasks + "?done=true", 200) == []
+        request("GET", tasks + "?done=true&done=false", 400)
         request("PUT", first, 204, {**new, "done": True})
 
     # A second OS process must see committed writes and reuse the same schema.
     with running(project, binary, env):
         assert request("GET", first, 200) == {**saved, "done": True}
+        assert request("GET", tasks + "?done=true", 200) == [{**saved, "done": True}]
+        assert request("GET", tasks + "?done=false", 200) == []
         request("DELETE", first, 204)
         request("GET", first, 404)
         assert request("GET", tasks, 200) == []

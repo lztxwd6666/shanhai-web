@@ -38,3 +38,12 @@ test "HTTP/3 without an authority keeps the Host field" {
   }
   assert_eq(request.header("host"), Some("attacker.example"))
 }
+
+///|
+test "QUIC v1 long header reads the actual CID lengths, never a partial ID" {
+  let prefix = b"\xc0\x00\x00\x00\x01\x08dest-cid\x06source"
+  for n in 0..<prefix.length() {
+    assert_eq(parse_cids(prefix[:n].to_owned()), None)
+  }
+  assert_eq(parse_cids(prefix), Some((b"source", b"dest-cid")))
+}

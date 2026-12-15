@@ -122,6 +122,22 @@ let changed = users.update_where(
 // 1 on the first write, 0 once someone else has moved the version on
 ```
 
+For typed search, reuse the same filters to count and page matching rows:
+
+```moonbit nocheck
+///|
+let filters : Array[@db.Predicate] = [@db.Ge("version", @db.Integer(2L))]
+
+///|
+let page = users.list_where(conn, filters, limit=20, offset=0)
+
+///|
+let total = users.count_where(conn, filters)
+```
+
+Rows are ordered by primary key. The count does not include page limits;
+each call is a separate query. Empty filters select all rows for reads only.
+
 `update_where` and `delete_where` write through a `@db.Predicate` and report
 how many rows changed. The affected-row count is what an optimistic lock
 asks. Both refuse an empty predicate list, because an unguarded write

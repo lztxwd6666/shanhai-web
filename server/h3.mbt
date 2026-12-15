@@ -2,8 +2,8 @@
 /// The HTTP/3 server driver.
 ///
 /// One UDP socket serves many QUIC connections. Each incoming datagram is routed
-/// to a connection by its destination connection id; a datagram for an unknown
-/// connection starts a new one. Inside a connection, the HTTP/3 layer (quiche)
+/// by destination connection ID. Only a QUIC v1 Initial starts a new
+/// connection. Inside a connection, the HTTP/3 layer (quiche)
 /// turns streams into events, and this file maps those events to the same `App`
 /// that serves HTTP/1.x and HTTP/2.
 ///
@@ -22,6 +22,7 @@ pub async fn run_h3(
   key_path : String,
   config~ : Config,
 ) -> Unit {
+  check_listener_limits(config)
   if !@quic.available() {
     raise StartError(
       "HTTP/3 requires libquiche (set SHANHAI_QUICHE_LIB or install it)",
@@ -41,6 +42,7 @@ pub async fn run_h3(
         _ => raise StartError("cannot create QUIC config")
       }
   }
+  defer qconfig.close()
   let server = @quic.UdpServer::bind(
     host=config.host,
     port=config.port.to_int(),
@@ -53,7 +55,7 @@ pub async fn run_h3(
   // The drain deadline of the server dimension applies to the HTTP/3 loop too.
   // If a QUIC operation blocks, it is the only bound left.
   with_drain_deadline(config, async fn() {
-    h3_serve_loop(app, server, qconfig) catch {
+    h3_serve_loop(app, server, qconfig, config.max_connections) catch {
       _ => ()
     }
   }) catch {
@@ -69,103 +71,137 @@ async fn h3_serve_loop(
   app : @web.App,
   server : @quic.UdpServer,
   qconfig : @quic.Config,
+  max_connections : Int32,
 ) -> Unit {
-  // Connections keyed by the client's destination connection id.
-  let conns : Map[String, H3Connection] = Map([])
-  // The peer's raw sockaddr per connection, for timer-driven sends when no
-  // datagram is arriving to tell us where to reply.
-  let peers : Map[String, Bytes] = Map([])
+  // One owner per connection. An Initial retransmission also needs the
+  // original destination ID, but its alias must not run a second timer.
+  let active : Map[String, H3Connection] = Map([])
+  let initials : Map[String, H3Connection] = Map([])
+  defer (for state in active.values() {
+    state.conn.close()
+  })
+  let mut received = 0
   for ;; {
-    let (packet, peer) = server.recv_raw() catch { _ => continue }
-    if packet.length() == 0 {
-      // Nothing waiting: run every connection's timers, drain their output, and
-      // yield so the runtime can do other work. This is what keeps a
-      // single-threaded event loop from blocking on recvfrom.
-      for key in conns.keys() {
-        match conns.get(key) {
-          Some(state) => {
-            // Fire the timer only when it is due; an unconditional on_timeout
-            // would retransmit on every idle tick.
-            match state.conn.timeout_nanos() {
-              Some(0L) => state.conn.on_timeout()
-              _ => ()
-            }
-            match peers.get(key) {
-              Some(raw_peer) => drain_udp(state.conn, server, raw_peer)
-              None => ()
-            }
-          }
-          None => ()
-        }
+    let (packet, peer) = server.recv_raw() catch {
+      _ => {
+        @async.sleep(5)
+        continue
       }
-      @async.sleep(5)
-      continue
     }
-    // The client's destination connection id is the first 8 bytes after a QUIC
-    // long-header byte; keying on it lets a retransmitted Initial reach the same
-    // connection. A short packet (no room for an id) is keyed by peer address.
-    // QUIC long header: first byte, version (4), DCID len (1), DCID, SCID len,
-    // SCID. Neither length is fixed, so both are read.
-    let cids = parse_cids(packet)
-    // A long header (the handshake) is keyed by the client's DCID; a short
-    // header (everything after) carries the *server's* connection id, which is
-    // the id we chose at accept. Keying both by "the 8-byte id the client uses"
-    // means a short packet finds the connection the long packet created.
-    let key = match cids {
+    if packet.length() == 0 || received >= 32 {
+      // Run timers and yield even if another connection keeps UDP busy.
+      h3_tick(active, initials, server)
+      received = 0
+      if packet.length() == 0 {
+        @async.sleep(5)
+        continue
+      }
+      @async.pause()
+    }
+    received = received + 1
+    let key = match parse_cids(packet) {
       Some((_, dcid)) => @util.hex(dcid)
-      None =>
-        if packet.length() >= 9 {
-          @util.hex(packet[1:9])
-        } else {
-          @util.hex(peer)
-        }
+      None if packet.length() >= 9 && (packet[0].to_int() & 0x80) == 0 =>
+        @util.hex(packet[1:9])
+      None => continue
     }
-    let state = match conns.get(key) {
+    let state = match active.get(key) {
       Some(c) => c
       None => {
-        // quiche's server example creates the connection with the client's SCID
-        // as the server's own connection id and the client's DCID as the
-        // original destination id. `Header::from_bytes` reads
-        // `source_id().len()` bytes as the DCID, so getting this pair right is
-        // what lets the server parse and decrypt subsequent packets.
-        // The reference server passes the client's DCID as quiche_accept's
-        // `scid`, and the original DCID as `odcid`. `Header::from_bytes` reads
-        // `source_id().len()` bytes as the DCID, so this pairing is what makes
-        // the server parse and decrypt later packets.
-        // No Retry is performed, so `odcid` is absent: quiche then does not
-        // advertise a `retry_source_connection_id`, which a client rejects when
-        // it never received a Retry. The server picks its own distinct id.
-        let odcid = b""
-        let scid = @quic.random_cid(8)
-        let quic_conn = @quic.Conn::accept_raw(
-          qconfig,
-          scid~,
-          odcid~,
-          server,
-          peer,
-        ) catch {
-          _ => continue
+        // RFC 9000 §§5.2.2, 14.1 and 17.2.2: a new server connection
+        // starts with a v1 Initial, never an unknown short-header packet.
+        guard packet.length() >= 1200 &&
+          (packet[0].to_int() & 0xf0) == 0xc0 &&
+          packet[1:5] == b"\x00\x00\x00\x01" &&
+          packet[5].to_int() >= 8 else {
+          continue
         }
-        let fresh : H3Connection = { conn: quic_conn, pending: Map([]), }
-        conns[key] = fresh
-        peers[key] = peer
-        // A short-header packet carries the server's id, not the client's DCID.
-        conns[@util.hex(scid)] = fresh
-        peers[@util.hex(scid)] = peer
-        fresh
+        let initial_key = @util.hex(peer) + ":" + key
+        match initials.get(initial_key) {
+          Some(c) => c
+          None => {
+            if active.length() >= max_connections {
+              continue
+            }
+            let scid = @quic.random_cid(8)
+            let server_key = @util.hex(scid)
+            if active.contains(server_key) {
+              continue
+            }
+            // No Retry was issued, so quiche must not advertise a Retry ID.
+            let conn = @quic.Conn::accept_raw(
+              qconfig,
+              scid~,
+              odcid=b"",
+              server,
+              peer,
+            ) catch {
+              _ => continue
+            }
+            let fresh : H3Connection = {
+              conn,
+              pending: Map([]),
+              peer,
+              initial_key,
+              server_key,
+            }
+            active[server_key] = fresh
+            initials[initial_key] = fresh
+            fresh
+          }
+        }
       }
     }
-
-    ignore(state.conn.feed_raw(packet, server, peer))
+    let rc = state.conn.feed_raw(packet, server, peer)
+    if rc >= 0 {
+      state.peer = peer
+    }
     if state.conn.is_established() && !state.conn.h3_ready() {
       state.conn.enable_h3() catch {
-        _ => ()
+        _ => {
+          h3_release(state, active, initials)
+          continue
+        }
       }
     }
     serve_ready(app, state) catch {
       _ => ()
     }
-    drain_udp(state.conn, server, peer)
+    drain_udp(state.conn, server, state.peer)
+  }
+}
+
+///|
+/// Release both routes to the same native connection, including after the
+/// transport's idle or draining deadline expires (RFC 9000 §10).
+fn h3_release(
+  state : H3Connection,
+  active : Map[String, H3Connection],
+  initials : Map[String, H3Connection],
+) -> Unit {
+  active.remove(state.server_key)
+  initials.remove(state.initial_key)
+  state.conn.close()
+}
+
+///|
+fn h3_tick(
+  active : Map[String, H3Connection],
+  initials : Map[String, H3Connection],
+  server : @quic.UdpServer,
+) -> Unit {
+  let expired = []
+  for state in active.values() {
+    if state.conn.timeout_nanos() is Some(0L) {
+      state.conn.on_timeout()
+      drain_udp(state.conn, server, state.peer)
+    }
+    if state.conn.is_closed() {
+      expired.push(state)
+    }
+  }
+  for state in expired {
+    h3_release(state, active, initials)
   }
 }
 
@@ -174,6 +210,9 @@ async fn h3_serve_loop(
 priv struct H3Connection {
   conn : @quic.Conn
   pending : Map[Int64, PendingRequest]
+  mut peer : Bytes
+  initial_key : String
+  server_key : String
 }
 
 ///|
@@ -192,10 +231,6 @@ priv struct PendingRequest {
 }
 
 ///|
-/// The destination connection id of a QUIC long-header packet, or `None` for a
-/// short-header or malformed packet.
-
-///|
 /// Both connection ids of a QUIC long-header packet: (scid, dcid).
 fn parse_cids(packet : Bytes) -> (Bytes, Bytes)? {
   if packet.length() < 6 {
@@ -208,12 +243,12 @@ fn parse_cids(packet : Bytes) -> (Bytes, Bytes)? {
   let dcid_len = packet[5].to_int()
   let dcid_start = 6
   let scid_len_pos = dcid_start + dcid_len
-  if dcid_len <= 0 || scid_len_pos >= packet.length() {
+  if dcid_len <= 0 || dcid_len > 20 || scid_len_pos >= packet.length() {
     return None
   }
   let scid_len = packet[scid_len_pos].to_int()
   let scid_start = scid_len_pos + 1
-  if scid_start + scid_len > packet.length() {
+  if scid_len > 20 || scid_start + scid_len > packet.length() {
     return None
   }
   Some(

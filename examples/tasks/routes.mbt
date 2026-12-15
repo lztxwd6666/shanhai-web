@@ -69,7 +69,16 @@ fn routes(conn : @db.Conn, token : String) -> @web.App raise {
     if limit < 1 || limit > 100 || offset < 0 {
       raise @web.HttpError::BadRequest("expected limit 1..100 and offset >= 0")
     }
-    @web.Response::json(tasks.list(conn, limit~, offset~))
+    let filters : Array[@db.Predicate] = match query.get_all("done") {
+      [] => []
+      ["true"] => [@db.Eq("done", @db.Integer(1L))]
+      ["false"] => [@db.Eq("done", @db.Integer(0L))]
+      _ =>
+        raise @web.HttpError::BadRequest(
+          "expected a single done=true or done=false",
+        )
+    }
+    @web.Response::json(tasks.list_where(conn, filters, limit~, offset~))
   })
   let api = api.try_get("/tasks/{id}", req => {
     match tasks.find(conn, task_id(req)) {

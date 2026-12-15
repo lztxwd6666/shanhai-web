@@ -36,7 +36,8 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <arpa/inet.h>
-#include <stdio.h>
+#include <stdbool.h>
+#include <time.h>
 
 typedef struct quiche_config quiche_config;
 typedef struct quiche_conn quiche_conn;
@@ -90,7 +91,7 @@ static void (*p_config_free)(quiche_config *);
 static int (*p_config_load_cert_chain_from_pem_file)(quiche_config *, const char *);
 static int (*p_config_load_priv_key_from_pem_file)(quiche_config *, const char *);
 static int (*p_config_set_application_protos)(quiche_config *, const uint8_t *, size_t);
-static void (*p_config_verify_peer)(quiche_config *, int);
+static void (*p_config_verify_peer)(quiche_config *, bool);
 static void (*p_config_set_max_idle_timeout)(quiche_config *, uint64_t);
 static void (*p_config_set_initial_max_data)(quiche_config *, uint64_t);
 static void (*p_config_set_initial_max_stream_data_bidi_local)(quiche_config *, uint64_t);
@@ -98,25 +99,25 @@ static void (*p_config_set_initial_max_stream_data_bidi_remote)(quiche_config *,
 static void (*p_config_set_initial_max_stream_data_uni)(quiche_config *, uint64_t);
 static void (*p_config_set_initial_max_streams_bidi)(quiche_config *, uint64_t);
 static void (*p_config_set_initial_max_streams_uni)(quiche_config *, uint64_t);
-static void (*p_config_set_max_recv_udp_payload_size)(quiche_config *, uint64_t);
-static void (*p_config_set_max_send_udp_payload_size)(quiche_config *, uint64_t);
+static void (*p_config_set_max_recv_udp_payload_size)(quiche_config *, size_t);
+static void (*p_config_set_max_send_udp_payload_size)(quiche_config *, size_t);
 static quiche_conn *(*p_accept)(const uint8_t *, size_t, const uint8_t *, size_t,
                                 const struct sockaddr *, socklen_t,
                                 const struct sockaddr *, socklen_t, quiche_config *);
 static void (*p_conn_free)(quiche_conn *);
-static int (*p_conn_recv)(quiche_conn *, uint8_t *, size_t, const quiche_recv_info *);
-static int (*p_conn_send)(quiche_conn *, uint8_t *, size_t, quiche_send_info *);
-static int (*p_conn_timeout_as_nanos)(quiche_conn *, uint64_t *);
+static ssize_t (*p_conn_recv)(quiche_conn *, uint8_t *, size_t, const quiche_recv_info *);
+static ssize_t (*p_conn_send)(quiche_conn *, uint8_t *, size_t, quiche_send_info *);
+static uint64_t (*p_conn_timeout_as_nanos)(const quiche_conn *);
 static void (*p_conn_on_timeout)(quiche_conn *);
-static int (*p_conn_is_established)(quiche_conn *);
-static int (*p_conn_is_closed)(quiche_conn *);
-static int (*p_conn_is_timed_out)(quiche_conn *);
-static int (*p_conn_close)(quiche_conn *, int, uint64_t, const uint8_t *, size_t);
-static int (*p_conn_stream_recv)(quiche_conn *, uint64_t, uint8_t *, size_t, int *, uint64_t *);
-static int (*p_conn_stream_send)(quiche_conn *, uint64_t, const uint8_t *, size_t, int, uint64_t *);
-static quiche_stream_iter *(*p_conn_readable)(quiche_conn *);
-static quiche_stream_iter *(*p_conn_writable)(quiche_conn *);
-static int (*p_stream_iter_next)(quiche_stream_iter *, uint64_t *);
+static bool (*p_conn_is_established)(const quiche_conn *);
+static bool (*p_conn_is_closed)(const quiche_conn *);
+static bool (*p_conn_is_timed_out)(const quiche_conn *);
+static int (*p_conn_close)(quiche_conn *, bool, uint64_t, const uint8_t *, size_t);
+static ssize_t (*p_conn_stream_recv)(quiche_conn *, uint64_t, uint8_t *, size_t, bool *, uint64_t *);
+static ssize_t (*p_conn_stream_send)(quiche_conn *, uint64_t, const uint8_t *, size_t, bool, uint64_t *);
+static quiche_stream_iter *(*p_conn_readable)(const quiche_conn *);
+static quiche_stream_iter *(*p_conn_writable)(const quiche_conn *);
+static bool (*p_stream_iter_next)(quiche_stream_iter *, uint64_t *);
 static void (*p_stream_iter_free)(quiche_stream_iter *);
 static const char *(*p_version)(void);
 static int (*p_enable_debug_logging)(void (*)(const char *, void *), void *);
@@ -133,10 +134,10 @@ static int (*p_h3_event_for_each_header)(quiche_h3_event *,
                                          void *);
 static void (*p_h3_event_free)(quiche_h3_event *);
 static int (*p_h3_send_response)(quiche_h3_conn *, quiche_conn *, uint64_t,
-                                 const quiche_h3_header *, size_t, int);
-static int (*p_h3_send_body)(quiche_h3_conn *, quiche_conn *, uint64_t,
-                             const uint8_t *, size_t, int);
-static int (*p_h3_recv_body)(quiche_h3_conn *, quiche_conn *, uint64_t, uint8_t *, size_t);
+                                 const quiche_h3_header *, size_t, bool);
+static ssize_t (*p_h3_send_body)(quiche_h3_conn *, quiche_conn *, uint64_t,
+                             const uint8_t *, size_t, bool);
+static ssize_t (*p_h3_recv_body)(quiche_h3_conn *, quiche_conn *, uint64_t, uint8_t *, size_t);
 
 static void set_msg(const char *m) {
   size_t n = strlen(m);
@@ -173,6 +174,7 @@ static int load_lib(void) {
     if (!lib) lib = dlopen("quiche.dll", RTLD_LAZY | RTLD_GLOBAL);
 
   }
+  if (!lib) { set_msg("libquiche unavailable"); return SH_LOAD_FAIL; }
   LOAD(config_new, "quiche_config_new");
   LOAD(config_free, "quiche_config_free");
   LOAD(config_load_cert_chain_from_pem_file, "quiche_config_load_cert_chain_from_pem_file");
@@ -298,18 +300,17 @@ int64_t sh_quic_config_new(
   quiche_config *config = p_config_new(0x00000001);
   if (!config) { fprintf(stderr, "[quic] config_new(1) returned null\n"); set_msg("quiche_config_new failed"); return 0; }
   if (p_config_load_cert_chain_from_pem_file(config, cert_buf) != 0) {
-    fprintf(stderr, "[quic] cert path: %s\n", cert_buf);
     set_msg("load cert failed"); p_config_free(config); return 0;
   }
   if (p_config_load_priv_key_from_pem_file(config, key_buf) != 0) {
-    fprintf(stderr, "[quic] key load failed: %s\n", key_buf);
     set_msg("load key failed"); p_config_free(config); return 0;
   }
   /* ALPN is mandatory for HTTP/3: without it the server answers the client's
    * `h3` offer with a no_application_protocol alert and the handshake dies. The
    * wire form is a length byte followed by the protocol bytes, repeated. */
   {
-    static const uint8_t protos[] = "\x02h3\x08http/1.1";
+    /* RFC 9114 §3.2: this UDP endpoint implements only h3. */
+    static const uint8_t protos[] = "\x02h3";
     if (p_config_set_application_protos(config, protos, sizeof(protos) - 1) != 0) {
       set_msg("set_application_protos failed");
       p_config_free(config);
@@ -410,7 +411,7 @@ int sh_quic_conn_recv(
   info.to_len = local_len;
   info.from = (struct sockaddr *)&peer_addr;
   info.from_len = peer_len;
-
+  return (int)p_conn_recv((quiche_conn *)(intptr_t)conn, data, (size_t)len, &info);
 }
 
 /* Write one QUIC packet into `out`. Returns its length, 0 when there is no more
@@ -425,10 +426,8 @@ int sh_quic_conn_send(int64_t conn, uint8_t *out, int32_t out_len) {
 /* Nanoseconds until the next timer, or UINT64_MAX for "no timer". */
 int64_t sh_quic_conn_timeout(int64_t conn) {
   if (load_lib() != SH_OK) return -1;
-  uint64_t nanos = 0;
-  int rc = p_conn_timeout_as_nanos((quiche_conn *)(intptr_t)conn, &nanos);
-  if (rc < 0) return -1;
-  return (int64_t)nanos;
+  uint64_t ns = p_conn_timeout_as_nanos((const quiche_conn *)(intptr_t)conn);
+  return ns == UINT64_MAX ? -1 : (ns > INT64_MAX ? INT64_MAX : (int64_t)ns);
 }
 
 void sh_quic_conn_on_timeout(int64_t conn) {
@@ -453,7 +452,7 @@ int sh_quic_conn_readable(int64_t conn, uint64_t *out, int32_t cap) {
  * negative quiche error. */
 int sh_quic_conn_stream_recv(int64_t conn, uint64_t stream_id, uint8_t *out, int32_t out_len) {
   if (load_lib() != SH_OK) return -1;
-  int fin = 0;
+  bool fin = false;
   uint64_t err = 0;
   ssize_t n = p_conn_stream_recv((quiche_conn *)(intptr_t)conn, stream_id, out, (size_t)out_len, &fin, &err);
   if (n < 0) return (int)n;
@@ -614,13 +613,15 @@ int64_t sh_quic_udp_bind(uint8_t *host, int32_t host_len, int32_t port) {
   }
   int fd = socket(addr.ss_family, SOCK_DGRAM, 0);
   if (fd < 0) { set_msg("socket() failed"); return 0; }
-  int one = 1;
-  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+  /* One listener owns the connection-ID table. SO_REUSEADDR would let a
+   * competing UDP bind redirect packets away from that table on Linux. */
   /* Non-blocking: the server loop must stay able to run QUIC timers and send
    * packets even when no datagram is waiting. A blocking recvfrom would stall
    * the single-threaded async runtime. */
   int flags = fcntl(fd, F_GETFL, 0);
-  fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+  if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+    close(fd); set_msg("cannot set nonblocking UDP"); return 0;
+  }
   if (bind(fd, (struct sockaddr *)&addr, addr_len) != 0) {
     close(fd); set_msg("bind() failed"); return 0;
   }
@@ -630,7 +631,9 @@ int64_t sh_quic_udp_bind(uint8_t *host, int32_t host_len, int32_t port) {
   memcpy(srv->host, h, strlen(h) + 1);
   struct sockaddr_storage bound;
   socklen_t bound_len = sizeof(bound);
-  getsockname(fd, (struct sockaddr *)&bound, &bound_len);
+  if (getsockname(fd, (struct sockaddr *)&bound, &bound_len) != 0) {
+    close(fd); free(srv); set_msg("getsockname failed"); return 0;
+  }
   if (bound.ss_family == AF_INET) {
     srv->port = ntohs(((struct sockaddr_in *)&bound)->sin_port);
   } else {

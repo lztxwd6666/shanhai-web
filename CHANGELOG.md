@@ -91,6 +91,14 @@ query contains a slash or a question mark (RFC 3986 and RFC 9112).
 - In-process tests distinguish an unsupported upgrade, an invalid limit,
   bodyless statuses, and a write after a producer has ended.
 
+### Added — typed filtered reads and bounded QUIC lifecycle
+
+- The SQLite and PostgreSQL tables share one predicate model for filtered
+  pages and counts. Values remain bound parameters, and a negative pagination
+  value is rejected. The Tasks starter demonstrates a bounded filtered list.
+- HTTP/3 uses an exclusive UDP listener, bounds active connections, and handles
+  expiry and cleanup with the libquiche adapter's verified ABI.
+
 ### Fixed — observability and integration checks
 
 - Prometheus metrics emit one type declaration per family and group the
