@@ -26,6 +26,12 @@ moon fmt examples/resource_demo
 moon run examples/resource_demo --target native -- verify
 ```
 
+If you intentionally removed the last visible asset, use `--allow-empty`
+before the two directory arguments and choose a new, empty output directory.
+This mode requires an empty source inventory and creates a fresh
+`generated.mbt`; it never removes or replaces previous output. Without the
+flag, the generator still rejects an empty source.
+
 ## Serve the embedded assets
 
 ```sh

@@ -1,7 +1,7 @@
 ///|
 /// Generate a resource pack module from a source directory.
 ///
-/// Usage: `sh scripts/resource_pack.sh <source-dir> <output-dir>`, both
+/// Usage: `sh scripts/resource_pack.sh [--allow-empty] <source-dir> <output-dir>`, both
 /// repository-relative. The source directory is read recursively (hidden files
 /// and directories are skipped), sorted by path, and emitted as
 /// `generated_NN.mbt` files plus a `generated.mbt` aggregate exposing
@@ -9,11 +9,10 @@
 /// earlier, larger set are deleted first. Any invalid input exits 1.
 async fn main {
   let argv = @env.args()
-  let args = if argv.length() == 3 { Some((argv[1], argv[2])) } else { None }
-  let (source, output) = match args {
-    Some(pair) => pair
+  let (source, output, allow_empty) = match pack_arguments(argv[1:]) {
+    Some(arguments) => arguments
     None => {
-      eprintln("usage: resource_pack <source-dir> <output-dir>")
+      eprintln("usage: resource_pack [--allow-empty] <source-dir> <output-dir>")
       @env.exit(1)
     }
   }
@@ -43,16 +42,41 @@ async fn main {
       @env.exit(1)
     }
   }
-  if assets.is_empty() {
-    eprintln("resource_pack: the source directory contains no visible files")
-    @env.exit(1)
+  if allow_empty {
+    if !assets.is_empty() {
+      eprintln(
+        "resource_pack: --allow-empty requires an empty source inventory",
+      )
+      @env.exit(1)
+    }
+    write_empty_pack(output) catch {
+      PackInput(message) => {
+        eprintln("resource_pack: " + message)
+        @env.exit(1)
+      }
+    }
+  } else {
+    if assets.is_empty() {
+      eprintln("resource_pack: the source directory contains no visible files")
+      @env.exit(1)
+    }
+    write_pack(assets, output)
   }
-  write_pack(assets, output)
   println("resource_pack: wrote \{assets.length()} assets to \{output}")
 }
 
 ///|
-/// Error type for the collection phase; the message is user-facing.
+fn pack_arguments(args : ArrayView[String]) -> (String, String, Bool)? {
+  match args {
+    ["--allow-empty", source, output] => Some((source, output, true))
+    [source, output] if source != "--allow-empty" =>
+      Some((source, output, false))
+    _ => None
+  }
+}
+
+///|
+/// A generator error with a user-facing message.
 priv suberror PackInput {
   PackInput(String)
 }
@@ -131,6 +155,29 @@ async fn collect_assets(
     }
   }
   assets
+}
+
+///|
+/// The opt-in only creates a new aggregate and never enters the cleanup path.
+async fn write_empty_pack(output : String) -> Unit raise PackInput {
+  let dir = @fs.opendir(output) catch {
+    _ => raise PackInput("cannot open \{output}")
+  }
+  defer dir.close()
+  let entries = dir.read_all(include_hidden=true) catch {
+    _ => raise PackInput("cannot list \{output}")
+  }
+  if !entries.is_empty() {
+    raise PackInput("--allow-empty requires an empty output directory")
+  }
+  // Exclusive creation cannot replace a file created after the listing.
+  let file = dir.open("generated.mbt", mode=WriteOnly, create_mode=CreateNew) catch {
+    _ => raise PackInput("cannot create generated.mbt")
+  }
+  defer file.close()
+  file.write(@utf8.encode(generated_header + "\n" + aggregate_source(0))) catch {
+    _ => raise PackInput("cannot write generated.mbt")
+  }
 }
 
 ///|

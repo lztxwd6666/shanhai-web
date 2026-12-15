@@ -133,3 +133,42 @@ test "generated entries are numbered by full relative path" {
     blocks[1].contains("\"a/note.txt\", \"text/plain\", content_0001"),
   )
 }
+
+///|
+test "pack arguments require explicit opt-in to allow empty sources" {
+  assert_eq(
+    pack_arguments(["assets", "output"]),
+    Some(("assets", "output", false)),
+  )
+  assert_eq(
+    pack_arguments(["--allow-empty", "assets", "output"]),
+    Some(("assets", "output", true)),
+  )
+}
+
+///|
+async test "empty pack writer creates only fresh output and refuses occupied output" {
+  let fresh = @fs.tmpdir(prefix="shanhai-empty-pack-fresh-")
+  defer @fs.remove(fresh, recursive=true)
+  write_empty_pack(fresh)
+  assert_eq(@fs.readdir(fresh), ["generated.mbt"])
+  assert_eq(
+    @fs.read_text(fresh + "/generated.mbt"),
+    generated_header + "\n" + aggregate_source(0),
+  )
+
+  let occupied = @fs.tmpdir(prefix="shanhai-empty-pack-occupied-")
+  defer @fs.remove(occupied, recursive=true)
+  let manual = occupied + "/manual.mbt"
+  let authored = "// authored by hand\n"
+  @fs.write_text(manual, authored)
+  let refusal = try {
+    write_empty_pack(occupied)
+    None
+  } catch {
+    PackInput(message) => Some(message)
+  }
+  assert_eq(refusal, Some("--allow-empty requires an empty output directory"))
+  assert_eq(@fs.readdir(occupied), ["manual.mbt"])
+  assert_eq(@fs.read_text(manual), authored)
+}
