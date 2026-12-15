@@ -9,8 +9,8 @@ The framework layer. This is the package applications import.
 - `Response` — text, html, json, bytes, status and header mutation, cookies.
 - `HttpError` — the single error type, mapped to responses.
 - Extractors and guards.
-- `Request::json`, `Request::form`, `Request::multipart` — body decoders that
-  raise the right status (`400` malformed, `413` too large, `415` wrong type).
+- `Request::json`, `Request::form`, `Request::multipart` — decoders for
+  JSON, URL-encoded forms, and multipart bodies.
 - `App::routes` — registered method/pattern pairs for startup logs and schema
   generation.
 - `App::check` / `App::invalid_patterns` — the startup check that rejects an
@@ -45,6 +45,75 @@ let app = app.wrap(
 `response.content_length()` reports the byte length of a buffered body or
 the declared length of a stream. An unsized stream returns `None`, not zero.
 Reading the length does not run the producer, including on a HEAD request.
+
+## Body decoding and Content-Type
+
+`Request::json()` decodes the body without checking `Content-Type`. Invalid
+UTF-8, malformed JSON, or a value that does not fit the requested type becomes
+`400`; a body over the decoder's 2 MiB limit becomes `413`.
+`Request::form()` and `Request::multipart()` check their respective media
+types and return `415` when the header is missing or the type is wrong.
+
+If your JSON endpoint requires `application/json`, check the media type in
+the handler before decoding. With `shanhai/shanhai/web` and
+`shanhai/shanhai/http` imported, this example compares only the part before
+the first semicolon, ignoring case. `Application/JSON; charset=utf-8` passes.
+The check does not validate parameters or accept other JSON media types.
+
+```mbt check
+///|
+fn counter_app() -> @web.App {
+  @web.App::new().try_post("/counter", req => {
+    let media_type = req
+      .header("Content-Type")
+      .unwrap_or("")
+      .split(";")
+      .next()
+      .unwrap_or("")
+      .trim()
+    if !@http.ascii_eq_ignore_case(media_type, "application/json") {
+      raise @web.HttpError::Status(
+        code=415,
+        message="expected application/json",
+      )
+    }
+    let count : Int32 = req.json()
+    @web.Response::json(count)
+  })
+}
+
+///|
+async test "a JSON endpoint can require its media type before decoding" {
+  let app = counter_app()
+  for
+    (header, body, expected) in [
+      (None, b"4", 415),
+      (Some("text/plain"), b"4", 415),
+      (Some("Application/JSON; charset=utf-8"), b"4", 200),
+      (Some("application/json"), b"\"four\"", 400),
+    ] {
+    let headers = @http.Headers::new()
+    if header is Some(value) {
+      headers.add("Content-Type", value)
+    }
+    let request = @web.Request::new(
+      @http.Request::new(
+        verb=@http.Post,
+        target="/counter",
+        version=@http.Http11,
+        headers~,
+        body~,
+      ),
+      [],
+    )
+    let response = app.handle(request).inner()
+    assert_eq(response.status().code, expected)
+    if expected == 200 {
+      assert_eq(response.body().bytes_of(), b"4")
+    }
+  }
+}
+```
 
 ## Route groups
 
