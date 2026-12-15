@@ -2,14 +2,28 @@
 
 A cache trait with two backends: a bounded in-process LRU and Redis.
 
-```moonbit nocheck
+The cache stores bytes. If your renderer returns a `String`, encode it in
+the loader. Decode the cached bytes only if the caller needs text.
+
+```mbt check
 ///|
-let cache = Lru::new(capacity=2048)
+fn render_home() -> String {
+  "<h1>Café</h1>"
+}
 
 ///|
-let html = get_or_load(cache, "page:home", ttl_s=30L, async fn() {
-  render_home()
-})
+async test "cache a page from a text renderer" {
+  let cache = @cache.Lru::new(capacity=2048)
+  let page = @cache.get_or_load(cache, "page:home", ttl_s=30L, () => {
+    @utf8.encode(render_home())
+  })
+  assert_eq(@utf8.decode(page), "<h1>Café</h1>")
+
+  let hit = @cache.get_or_load(cache, "page:home", ttl_s=30L, () => {
+    fail("a cached page does not call the renderer")
+  })
+  assert_eq(hit, page)
+}
 ```
 
 ## Backends
