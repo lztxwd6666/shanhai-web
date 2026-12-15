@@ -113,8 +113,21 @@ it, and quoting a synthesized number would be dishonest.
 
 ## A note on `moon test` and examples
 
-`moon test` walks every package in the module, including `executable`
-packages. An example that binds a port would make the suite hang instead of
-failing, so the examples are excluded from the published package by
-`.moonignore`; if you add one inside the module, scope your test run to a
-package (`moon test <package>`) rather than the whole module.
+In a source checkout, `moon test --target native` can discover example
+packages and compile their code for test drivers. Tests can call package code,
+but the driver does not invoke the executable's `main`, so it does not
+start the hello server. `.moonignore` omits the examples from the published
+package; it does not remove them from local test discovery.
+Tests that explicitly start a listener still exercise a live server.
+
+Run the documentation snippet tests or an example explicitly, depending on
+whether you want an in-process check or a live server:
+
+```sh
+moon test examples/doc_snippets --target native
+moon run examples/hello --target native
+```
+
+The second command starts a server. In another terminal, run
+`curl http://127.0.0.1:8080/` with the default configuration to verify the
+live listener, then stop the server.
