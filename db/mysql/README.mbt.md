@@ -16,9 +16,10 @@ conn.close()
 
 The prepared-statement protocol needs a byte-exact `MYSQL_BIND` struct whose
 layout differs between client library versions; guessing it corrupts the stack.
-This driver therefore uses `mysql_real_query` and escapes every value with
-`mysql_real_escape_string`, which is the documented safe path for the text
-protocol.
+This driver therefore uses `mysql_real_query` and escapes each string value
+with `mysql_real_escape_string`. A client escape error or invalid reported
+length raises `MysqlError::Encode` before the query is sent. Use `quote` only
+for string values, never table or column names.
 
 **This is client-side quoting, not server-side binding.** `interpolate` substitutes
 each `?` with an escaped, quoted value, including a `?` inside SQL quotes or
@@ -62,18 +63,11 @@ where the account can create temporary tables. Fixtures are connection-local.
 
 ## Limitations
 
-- Values come back as text; type information is not read from the wire. Parse
-  with the typed accessors (`as_int`, `as_bool`, ...) when the column type is
-  known.
-- **Binary columns cannot be read through this driver.** The text protocol has
-  no lossless binary representation, so a column whose bytes are not valid
-  UTF-8 raises `MysqlError::Decode(column~)` rather than silently replacing the
-  bytes with U+FFFD. To read binary data, cast it to hex in the query
-  (`SELECT HEX(blob_col)`) and decode the hex on the client, or use a driver
-  with the binary protocol.
-- `NO_BACKSLASH_ESCAPES` changes what `mysql_real_escape_string` produces. Do
-  not enable it on the session used by this driver; the server's default mode
-  is expected.
+- This adapter returns UTF-8 strings, not typed values or raw bytes. It
+  raises `MysqlError::Decode(column~)` on invalid UTF-8. To read arbitrary
+  bytes, select `HEX(blob_col)` and decode the hex on the client.
+- `NO_BACKSLASH_ESCAPES` is unsupported. Depending on the client library,
+  `mysql_real_escape_string` may reject the operation in this mode.
 - No connection pool and no transactions helper in this package; use
   `execute("START TRANSACTION")` / `execute("COMMIT")` explicitly, or prefer
   `db/postgres` for new networked deployments.

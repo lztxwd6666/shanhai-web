@@ -142,8 +142,7 @@ test "a quote in a parameter cannot break out" {
 
 ///|
 /// A binary column whose bytes are not valid UTF-8 must raise, not become
-/// U+FFFD text. The text protocol cannot carry binary losslessly, so the
-/// driver says so instead of corrupting the value silently.
+/// U+FFFD text. This adapter exposes UTF-8 strings, not raw bytes.
 test "non-UTF-8 column bytes raise Decode instead of U+FFFD" {
   let conn = match local_conn() {
     Some(c) => c
@@ -175,4 +174,13 @@ test "valid text is not refused by the binary check" {
   defer conn.close()
   let rows = conn.query("SELECT 'héllo'", []) catch { _ => fail("query") }
   assert_eq(rows[0][0], Some("héllo"))
+}
+
+///|
+test "quote and query round trip empty, maximally escaped and Unicode values" {
+  guard local_conn() is Some(conn) else { return }
+  defer conn.close()
+  assert_eq(conn.quote(""), "''")
+  let rows = conn.query("SELECT ?, ?, ?", ["", "'", "山海"])
+  assert_eq(rows, [[Some(""), Some("'"), Some("山海")]])
 }

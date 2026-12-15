@@ -8,8 +8,8 @@
  * than the prepared-statement protocol. The prepared protocol needs a byte-exact
  * `MYSQL_BIND` struct whose layout differs between client library versions, and
  * guessing it corrupts the stack. Values are escaped with
- * `mysql_real_escape_string` and quoted on the way in, which is the documented
- * safe path for the text protocol.
+ * `mysql_real_escape_string` before substitution into a text query. A
+ * client-side encoding failure must not produce a query.
  *
  * Handles cross the ABI as int64_t: MoonBit's `Int` is 32-bit.
  *
@@ -180,9 +180,15 @@ const char *sh_mysql_conn_error(int64_t conn) {
   return p_mysql_error((MYSQL *)(intptr_t)conn);
 }
 
-/* Quote and escape a byte range into a heap string the caller frees.
- * Returns the allocated string through *out and its length through *len;
- * a 0 return means failure. */
+/* A client error can be reported as (unsigned long)-1. Validate the
+ * untrusted length before adding quotes, indexing or narrowing to Int32.
+ * Zero means failure: even an empty string has two delimiters. */
+int32_t sh_mysql_quoted_length(int32_t len, uint64_t escaped) {
+  if (len < 0 || escaped > (uint64_t)len * 2 ||
+      escaped > (uint64_t)(INT32_MAX - 2)) return 0;
+  return (int32_t)escaped + 2;
+}
+
 /* Quote and escape a byte range into a heap buffer.
  * Returns the address through the int64 return (0 means failure); the length is
  * written to `len_out` (a plain int32 pointer MoonBit passes as a Ref). Using a
@@ -190,17 +196,29 @@ const char *sh_mysql_conn_error(int64_t conn) {
  * Ref is laid out in memory. */
 int64_t sh_mysql_quote(int64_t conn, uint8_t *data, int32_t off, int32_t len,
                        int32_t *len_out) {
-  if (!conn) return 0;
-  /* Two bytes per input byte plus the surrounding quotes and NUL. */
+  if (!conn || !len_out) return 0;
+  *len_out = 0;
+  if (len < 0 || len > INT32_MAX - 2) {
+    set_error("invalid MySQL value length");
+    return 0;
+  }
+  /* This also bounds the allocation on 32-bit hosts. */
   size_t cap = (size_t)len * 2 + 3;
   char *buf = (char *)malloc(cap);
   if (!buf) { set_error("out of memory"); return 0; }
   buf[0] = '\'';
   unsigned long n = p_mysql_real_escape_string(
     (MYSQL *)(intptr_t)conn, buf + 1, (const char *)(data + off), (unsigned long)len);
-  buf[n + 1] = '\'';
-  buf[n + 2] = 0;
-  *len_out = (int32_t)(n + 2);
+  int32_t quoted = sh_mysql_quoted_length(len, n);
+  if (!quoted) {
+    const char *error = p_mysql_error((MYSQL *)(intptr_t)conn);
+    set_error(error && error[0] ? error : "cannot escape MySQL value");
+    free(buf);
+    return 0;
+  }
+  buf[quoted - 1] = '\'';
+  buf[quoted] = 0;
+  *len_out = quoted;
   return (int64_t)(intptr_t)buf;
 }
 

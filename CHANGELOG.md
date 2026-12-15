@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — MySQL value encoding
+
+The text adapter now checks the client's escape result before completing
+a quoted string. Invalid lengths raise `MysqlError::Encode` without sending
+the query.
+
 ### Added — self-joins and role aliases
 
 `Select::inner_join_as` and `Select::left_join_as` give an incoming table a

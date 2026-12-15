@@ -238,12 +238,13 @@ statement timeouts still apply.
 
 ## MySQL/MariaDB specifics
 
-- Text protocol with `mysql_real_escape_string`; values are never interpolated
-  by the caller.
+- The text adapter quotes string values, not identifiers, with
+  `mysql_real_escape_string`. A failed escape or invalid length raises
+  `MysqlError::Encode` before the driver sends a query.
 - NULL is distinguished from the empty string.
 - Connect/read/write timeouts are set at connect.
-- Values are text; binary columns are not distinguishable. `NO_BACKSLASH_ESCAPES`
-  is unsupported.
+- The adapter decodes result bytes as UTF-8 or raises `MysqlError::Decode`.
+  `NO_BACKSLASH_ESCAPES` is unsupported.
 - No pool or transaction helper; prefer PostgreSQL for new networked
   deployments.
 

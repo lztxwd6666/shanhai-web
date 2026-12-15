@@ -1,10 +1,8 @@
 ///|
 /// A MySQL connection.
 ///
-/// Values are always escaped and quoted by the driver; a caller passes a value
-/// and a query template with `?` placeholders, and the driver substitutes. This
-/// is the same injection boundary the SQLite driver enforces with prepared
-/// statements, expressed for a text protocol.
+/// Supply a trusted query template with `?` in value positions. The driver
+/// escapes and quotes values on the client, not through server-side binds.
 
 ///|
 /// The sentinel the C side returns for a query error.
@@ -90,11 +88,8 @@ pub fn Conn::close(self : Conn) -> Unit {
 }
 
 ///|
-/// Escape and quote a string for inclusion in a query.
-///
-/// Public because a caller building a dynamic statement (an `IN` list, an
-/// `ORDER BY` column chosen from an allowlist) needs the same escaping the
-/// driver uses internally.
+/// Escape one string value and include its surrounding quotes. This is
+/// not identifier quoting. A client escape failure raises MysqlError::Encode.
 pub fn Conn::quote(self : Conn, value : StringView) -> String raise MysqlError {
   guard !self.closed else { raise MysqlError::Encode("connection is closed") }
   let bytes = @utf8.encode(value)
@@ -179,10 +174,8 @@ pub fn Conn::query(
       } else {
         let buf = Bytes::from_array(FixedArray::make(n + 1, b'\x00'))
         let copied = sh_mysql_value(c, buf, n + 1)
-        // Decode losslessly: a binary column has no text form, and replacing
-        // the invalid bytes with U+FFFD would corrupt it silently. The text
-        // protocol cannot carry it, so the caller gets an error naming the
-        // column instead.
+        // This adapter exposes UTF-8 text. Report non-text bytes instead of
+        // silently replacing them with U+FFFD.
         let text = @utf8.decode(buf[:copied]) catch {
           _ => raise MysqlError::Decode(column=c)
         }
