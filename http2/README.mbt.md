@@ -73,6 +73,13 @@ to end against `curl --http2` and the `h2` (hyper-h2) Python client. See
 Each stream is dispatched to its own task (`server/h2.mbt`), so a slow handler
 does not delay another stream on the same connection: the reader keeps protocol
 state serial and each task writes its frame sequence under a connection mutex.
-Verified by `scripts/load/h2_concurrency.py`, which asserts a fast stream
-completes before an earlier slow one. Flow control and concurrency limits are
-enforced per stream and per connection.
+The reader resolves each head once. Buffered handlers receive their own
+stream's body only at END_STREAM; `streaming=true` handlers can read DATA as
+it arrives via `body_stream()`. An interrupted upload is not a successful
+shorter body. The reader can queue up to the route cap per active upload
+(2 MiB by default), so streaming does not imply a zero-copy or fixed-memory
+transport. The idle timeout covers the connection, not each stream separately.
+
+`scripts/load/h2_concurrency.py` checks handler ordering, independently
+completed uploads, a duplex echo before END_STREAM and request trailers
+against the native `examples/h2` server. See that example's README for commands.

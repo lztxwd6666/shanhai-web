@@ -17,6 +17,23 @@ async fn main {
   let app = app.get("/fast", _ => @web.Response::text("fast")) catch {
     _ => return
   }
+  let app = app.try_post("/echo", req => @web.Response::bytes(req.body()))
+  // On HTTP/2, the client can read this response while its request remains
+  // open. One read need not correspond to one client write.
+  let app = app.try_post(
+    "/duplex",
+    req => {
+      guard req.body_stream() is Some(body) else {
+        return @web.Response::text("missing request stream").status(500)
+      }
+      @web.Response::stream(async fn(sink) {
+        while body.read() is Some(bytes) {
+          @web.BodySink::write(sink, bytes)
+        }
+      })
+    },
+    streaming=true,
+  )
   let config = @server.Config::from_env(
     base=@server.Config::new(host="127.0.0.1", port=8084),
   ) catch {

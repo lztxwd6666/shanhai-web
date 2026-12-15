@@ -237,6 +237,7 @@ pub fn Http2Conn::consume_received(Self, Int32, stream_id? : Int32) -> (Int32, I
 pub fn Http2Conn::consume_send(Self, Int32, Int32) -> Unit
 pub fn Http2Conn::feed(Self, BytesView) -> Unit
 pub fn Http2Conn::finish_stream(Self, Int32) -> Unit
+pub fn Http2Conn::has_stream(Self, Int32) -> Bool
 pub fn Http2Conn::is_closed(Self) -> Bool
 pub fn Http2Conn::last_stream_id(Self) -> Int32
 pub fn Http2Conn::mark_closed(Self) -> Unit

@@ -51,10 +51,13 @@ interoperability evidence for the deployment.
   8.2.3](https://www.rfc-editor.org/rfc/rfc9113.html).
 - Trailers can close an existing request and advance the HPACK table. They
   currently are not exposed as application header fields.
-- A bounded buffered request and a streamed response are separate promises.
-  A handler reading from the payload API in chunks does not establish
-  incremental request delivery from the network. Confirm that property
-  separately before using it for backpressure-sensitive uploads.
+- One frame reader keeps bounded state per active request. A later buffered
+  request can complete while an earlier upload is still open. Routes that
+  opt into streaming can consume HTTP/2 DATA before END_STREAM. The current
+  buffer budget is per active stream, and the read timeout is for the
+  connection, not for each request. The real-client
+  [multiplexing check](../scripts/load/h2_concurrency.py) tests both ordering
+  and duplex reads without relying on sleeps between upload parts.
 
 ## HTTP/3 request and response scope
 

@@ -1,77 +1,182 @@
 ///|
-/// Per-connection state for multiplexed request bodies in the HTTP/2 driver.
-///
-/// HTTP/2 interleaves streams on one connection. The driver assembles one
-/// request body at a time, but DATA and HEADERS for *other* streams still
-/// arrive in between. Two things must happen to those frames:
-///
-/// - DATA for another stream is held, keyed by its stream id, until that
-///   stream's request is assembled. Dropping it would lose the body forever,
-///   and appending it to the current body would merge two requests.
-/// - A HEADERS for another stream is a new request, not the end of the current
-///   body. It is queued and served next.
-///
-/// The state lives on the connection so the body reader can hand data back and
-/// resume without losing a byte.
-
-///|
-/// DATA accumulated for a stream that is not currently being read.
-priv struct BufferedBody {
-  mut buf : @buffer.Buffer
-  /// Whether the peer already sent END_STREAM for this stream.
-  mut ended : Bool
-  /// Set when the buffered data passed the cap; the stream is answered 413 when
-  /// its head is served, and further bytes are dropped.
-  mut overflow : Bool
+/// A single reader advances the connection's HPACK and flow-control state.
+/// Each pending stream owns the route decision and cap selected by its own
+/// request head. A slow upload cannot hold back dispatch of another stream.
+priv struct H2Reader {
+  app : @web.App
+  group : @async.TaskGroup
+  conn : @http2.Http2Conn
+  transport : &Transport
+  lock : @async.Mutex
+  windows : @async.Cond
+  pending : Map[Int32, H2Incoming]
+  mut highest_dispatched : Int32
 }
 
 ///|
-/// DATA and request heads the reader holds for streams it is not assembling.
-priv struct Demux {
-  bodies : Map[Int32, BufferedBody]
-  heads : Array[@http2.StreamRequest]
-}
-
-///|
-fn Demux::new() -> Demux {
-  { bodies: Map([]), heads: [], }
-}
-
-///|
-/// Take the buffered body for `stream_id`, if any.
-fn Demux::take(self : Demux, stream_id : Int32) -> BufferedBody? {
-  self.bodies.remove_and_get(stream_id)
-}
-
-///|
-/// Hold DATA for a stream that is not currently being read.
-///
-/// The cap bounds memory a peer can make the server spend on an unfinished
-/// multiplexed body. Past it the buffer is released and the stream is answered
-/// 413 when its head is served; the remaining bytes are dropped, which is the
-/// same treatment a buffered body over its cap gets.
-fn Demux::hold(
-  self : Demux,
-  stream_id : Int32,
-  data : BytesView,
-  end : Bool,
-  cap : Int64,
-) -> Unit {
-  let b = match self.bodies.get(stream_id) {
-    Some(existing) => existing
-    None => { buf: @buffer.Buffer(), ended: false, overflow: false, }
+async fn H2Reader::head(self : H2Reader, req : @http2.StreamRequest) -> Unit {
+  let id = req.stream_id
+  guard @http.Method::parse(req.verb) is Some(verb) else {
+    self.reject(id, 400, "bad request", req.has_body)
+    return
   }
-  if !b.overflow {
-    if b.buf.length().to_int64() + data.length().to_int64() > cap {
-      b.overflow = true
-      // Release what was held; the request is over its cap either way.
-      b.buf = @buffer.Buffer()
+  let headers = request_headers(req)
+  let probe = @web.Request::new(
+    @http.Request::new(
+      verb~,
+      target=req.target,
+      version=@http.Http11,
+      headers~,
+      body=b"",
+    ),
+    [],
+  )
+  if self.transport.peer_addr() is Some(peer) {
+    probe.extensions().set(@web.PEER_ADDR_KEY, peer)
+  }
+  let matched = self.app.lookup(probe)
+  if !req.has_body && !matched.is_streaming() {
+    self.dispatch(id, probe, matched)
+    return
+  }
+  let cap = matched.body_limit().unwrap_or(default_body_limit)
+  let incoming : H2Incoming = {
+    probe,
+    matched,
+    limit: if cap > max_buffered_body {
+      max_buffered_body
     } else {
-      b.buf.write_bytesview(data)
+      cap
+    },
+    received: 0L,
+    buffer: @buffer.Buffer(),
+    ready: @async.Cond::Cond(),
+    ended: !req.has_body,
+    failure: None,
+  }
+  if req.has_body {
+    self.pending[id] = incoming
+  }
+  if matched.is_streaming() {
+    self.dispatch(id, probe.with_payload(incoming.payload()), matched)
+  }
+}
+
+///|
+async fn H2Reader::data(
+  self : H2Reader,
+  id : Int32,
+  data : Bytes,
+  end : Bool,
+) -> Unit {
+  // Credit all streams, including a frame already in flight when a
+  // handler completed early. Padding is not part of the route byte cap.
+  credit_h2_data(self.conn, self.transport, self.lock, id, data.length())
+  guard self.pending.get(id) is Some(incoming) else {
+    if end {
+      self.conn.finish_stream(id)
     }
+    return
   }
+  let got = incoming.received + data.length().to_int64()
+  if got > incoming.limit {
+    self.pending.remove(id)
+    if incoming.matched.is_streaming() {
+      incoming.stop(@http.BodyError::TooLarge(limit=incoming.limit, got~))
+    } else {
+      self.reject(id, 413, "payload too large", !end)
+    }
+    return
+  }
+  incoming.received = got
+  incoming.buffer.write_bytesview(data)
   if end {
-    b.ended = true
+    self.pending.remove(id)
+    incoming.ended = true
   }
-  self.bodies[stream_id] = b
+  if incoming.matched.is_streaming() {
+    incoming.ready.signal()
+  } else if end {
+    self.dispatch(
+      id,
+      incoming.probe.with_body(incoming.buffer.to_bytes()),
+      incoming.matched,
+    )
+  }
+}
+
+///|
+/// Never dispatch a partial buffered body. Wake a streaming handler so
+/// read_all can distinguish a failed exchange from a clean END_STREAM.
+fn H2Reader::cancel_upload(self : H2Reader, id : Int32) -> Unit {
+  if self.pending.remove_and_get(id) is Some(incoming) {
+    incoming.stop(@http.BodyError::BadLength("request stream closed"))
+  }
+  self.windows.broadcast()
+}
+
+///|
+fn H2Reader::stop_reading(self : H2Reader) -> Unit {
+  for _, incoming in self.pending {
+    incoming.stop(@http.BodyError::BadLength("unexpected EOF in request body"))
+  }
+  self.pending.clear()
+  // A task waiting for credit cannot wait for group teardown: the group
+  // itself is waiting for that task. Wake it as soon as reads stop.
+  self.conn.mark_closed()
+  self.windows.broadcast()
+}
+
+///|
+fn H2Reader::dispatch(
+  self : H2Reader,
+  id : Int32,
+  request : @web.Request,
+  matched : @web.Resolved,
+) -> Unit {
+  // Bodies can finish out of order. GOAWAY must cover every dispatched
+  // stream, not just the one which happened to finish its upload last.
+  if id > self.highest_dispatched {
+    self.highest_dispatched = id
+  }
+  self.group.spawn_bg(no_wait=false, () => {
+    guard self.conn.has_stream(id) else { return }
+    let response = @async.protect_from_cancel(async fn() {
+      self.app.handle_resolved(request, matched)
+    })
+    guard self.conn.has_stream(id) else { return }
+    self.respond(id, request.verb(), response)
+    // An early response stops retaining an unread upload. The reader
+    // still accounts for any remaining DATA until END_STREAM or reset.
+    self.pending.remove(id)
+  })
+}
+
+///|
+async fn H2Reader::reject(
+  self : H2Reader,
+  id : Int32,
+  code : Int32,
+  reason : String,
+  incomplete : Bool,
+) -> Unit {
+  lock_write(
+    self.lock,
+    self.transport,
+    @http2.encode_response(
+      id,
+      code,
+      [],
+      @utf8.encode(reason),
+      max_frame_size=self.conn.max_frame_size(),
+    ),
+  )
+  if incomplete {
+    lock_write(
+      self.lock,
+      self.transport,
+      @http2.rst_stream_frame(id, @http2.error_no_error()),
+    )
+  }
+  self.conn.finish_stream(id)
 }

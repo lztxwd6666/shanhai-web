@@ -294,6 +294,13 @@ pub fn Http2Conn::consume_send(
 }
 
 ///|
+/// Whether this stream is still tracked. A reset removes it immediately,
+/// even when a response writer was waiting for flow-control credit.
+pub fn Http2Conn::has_stream(self : Http2Conn, stream_id : Int32) -> Bool {
+  self.streams.contains(stream_id)
+}
+
+///|
 /// Mark the server side of a stream finished after its response was written.
 ///
 /// Once both sides have finished, drop the stream so it stops counting against

@@ -24,26 +24,3 @@ fn request_headers(req : @http2.StreamRequest) -> @http.Headers {
   apply_authority(headers, req.authority)
   headers
 }
-
-///|
-/// HTTP/2 currently buffers the body under the matched route's cap.
-/// A streaming handler reads that buffer in chunks of its chosen size.
-fn h2_buffered_payload(body : Bytes, cap : Int64) -> @web.Payload {
-  let offset = Ref(0)
-  @web.Payload::new(
-    read=fn(max_len) {
-      let start = offset.val
-      let left = body.length() - start
-      if left == 0 {
-        None
-      } else {
-        let count = if max_len < 0 { 0 } else { max_len }
-        let end = start + (if count < left { count } else { left })
-        offset.val = end
-        Some(body[start:end].to_owned())
-      }
-    },
-    remaining=Some(body.length().to_int64()),
-    limit=Some(cap),
-  )
-}

@@ -117,6 +117,13 @@ query contains a slash or a question mark (RFC 3986 and RFC 9112).
   failure a test failure. MariaDB test tables are connection-local temporary
   fixtures; PostgreSQL TLS assertions inspect the actual session.
 
+### Fixed — independent HTTP/2 request streams
+
+A slow or partial upload no longer blocks later request streams. Each request
+uses its own route cap, and a streaming handler can consume bytes before the
+peer ends the request. CI checks two interleaved uploads and a duplex response
+with an independent HTTP/2 client.
+
 ### Fixed — observability and integration checks
 
 - Prometheus metrics emit one type declaration per family and group the
