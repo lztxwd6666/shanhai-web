@@ -1,0 +1,103 @@
+///|
+/// One grouped projection. A source column is an identifier, not SQL.
+pub(all) enum Aggregate {
+  /// Count every row, including those with NULL values.
+  CountAll
+  /// Count non-NULL values of this column.
+  Count(String)
+  Sum(String)
+  Avg(String)
+  Min(String)
+  Max(String)
+}
+
+///|
+priv struct Grouping {
+  keys : Array[String]
+  aggregates : Array[(String, Aggregate)]
+}
+
+///|
+/// Group by these keys and append named aggregates. The default projection
+/// includes all keys; an explicit projection may only select a subset of
+/// them. Grouped queries cannot also request DISTINCT.
+pub fn Select::group_by(
+  self : Select,
+  keys : Array[String],
+  aggregates~ : Array[(String, Aggregate)],
+) -> Select {
+  let group = Grouping::{ keys: keys.copy(), aggregates: aggregates.copy(), }
+  { ..self, grouping: Some(group), }
+}
+
+///|
+/// SQL exposes the last segment of a qualified column as its result label.
+/// Require unique labels across both group keys and aggregate aliases.
+fn reserve_label(
+  labels : Map[String, Unit],
+  label : String,
+) -> Unit raise DbError {
+  let name = label.to_lower()
+  guard !labels.contains(name) else {
+    raise DbError::Invalid("duplicate grouped result name: " + label)
+  }
+  labels.set(name, ())
+}
+
+///|
+fn Grouping::projection(
+  self : Grouping,
+  r : Render,
+  columns : Array[String],
+) -> Unit raise DbError {
+  guard !self.keys.is_empty() && !self.aggregates.is_empty() else {
+    raise DbError::Invalid("group_by requires keys and aggregates")
+  }
+  let labels = Map([])
+  let available = Map([])
+  for key in self.keys {
+    check_identifier(key)
+    let parts = key.split(".").collect()
+    reserve_label(labels, parts[parts.length() - 1].to_owned())
+    available.set(key, ())
+  }
+  let selected = if columns.is_empty() { self.keys } else { columns }
+  for column in selected {
+    guard available.contains(column) else {
+      raise DbError::Invalid("expected a unique grouping key: " + column)
+    }
+    available.remove(column)
+  }
+  r.write(selected.join(", "))
+  for (label, aggregate) in self.aggregates {
+    check_column_name(label)
+    reserve_label(labels, label)
+    r.write(", ")
+    r.aggregate(aggregate)
+    r.write(" AS ")
+    r.write(label)
+  }
+}
+
+///|
+fn Render::aggregate(
+  self : Render,
+  aggregate : Aggregate,
+) -> Unit raise DbError {
+  let (op, column) = match aggregate {
+    CountAll => {
+      self.write("COUNT(*)")
+      return
+    }
+    Count(name) => ("COUNT", name)
+    Sum(name) => ("SUM", name)
+    Avg(name) => ("AVG", name)
+    Min(name) => ("MIN", name)
+    Max(name) => ("MAX", name)
+  }
+  check_identifier(column)
+  self.write(op)
+  self.write("(")
+  self.write(column)
+  self.write(")")
+}

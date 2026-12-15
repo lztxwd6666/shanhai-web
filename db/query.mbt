@@ -3,8 +3,8 @@
 ///
 /// Values are always parameters; the only caller-supplied text that reaches
 /// the statement is an identifier, and an identifier must match
-/// `[A-Za-z_][A-Za-z0-9_]*` per segment. Casts, function calls, subqueries
-/// and other raw expressions are not accepted by this builder.
+/// `[A-Za-z_][A-Za-z0-9_]*` per segment. Caller-supplied expressions and
+/// subqueries are not accepted; use structured aggregates for grouped queries.
 ///
 /// The builder is dialect-neutral for the constructs it supports: plain
 /// identifiers, `?` or `$n` placeholders, and `LIMIT ... OFFSET ...`, which
@@ -208,6 +208,7 @@ pub struct Select {
   limit_n : Int32?
   offset_n : Int32?
   priv distinct_rows : Bool
+  priv grouping : Grouping?
 }
 
 ///|
@@ -220,11 +221,12 @@ pub fn Select::new(table : String) -> Select {
     limit_n: None,
     offset_n: None,
     distinct_rows: false,
+    grouping: None,
   }
 }
 
 ///|
-/// Select these columns. The default is `*`.
+/// Select these columns. The default is all grouping keys or, without a group, `*`.
 pub fn Select::columns(self : Select, columns : Array[String]) -> Select {
   { ..self, columns, }
 }
@@ -366,7 +368,12 @@ pub fn Select::offset(self : Select, n : Int32) -> Select {
 fn Select::render_rows(self : Select, r : Render) -> Unit raise DbError {
   check_identifier(self.table)
   r.write(if self.distinct_rows { "SELECT DISTINCT " } else { "SELECT " })
-  if self.columns.length() == 0 {
+  if self.grouping is Some(group) {
+    guard !self.distinct_rows else {
+      raise DbError::Invalid("group_by cannot be combined with distinct")
+    }
+    group.projection(r, self.columns)
+  } else if self.columns.length() == 0 {
     r.write("*")
   } else {
     for i in 0..<self.columns.length() {
@@ -380,6 +387,37 @@ fn Select::render_rows(self : Select, r : Render) -> Unit raise DbError {
   r.write(" FROM ")
   r.write(self.table)
   r.conditions(self.conditions)
+  if self.grouping is Some(group) {
+    r.write(" GROUP BY ")
+    r.write(group.keys.join(", "))
+  }
+}
+
+///|
+fn Select::render_order(self : Select, r : Render) -> Unit raise DbError {
+  if self.order.is_empty() {
+    return
+  }
+  r.write(" ORDER BY ")
+  for i, (column, direction) in self.order {
+    if i > 0 {
+      r.write(", ")
+    }
+    check_identifier(column)
+    if self.grouping is Some(group) {
+      guard group.keys.contains(column) ||
+        group.aggregates.any(pair => pair.0 == column) else {
+        raise DbError::Invalid(
+          "expected grouping key or aggregate label: " + column,
+        )
+      }
+    }
+    r.write(column)
+    match direction {
+      Asc => r.write(" ASC")
+      Desc => r.write(" DESC")
+    }
+  }
 }
 
 ///|
@@ -400,20 +438,7 @@ pub fn Select::to_sql(
   }
   let r = Render::new(style)
   self.render_rows(r)
-  if self.order.length() > 0 {
-    r.write(" ORDER BY ")
-    for i in 0..<self.order.length() {
-      if i > 0 {
-        r.write(", ")
-      }
-      check_identifier(self.order[i].0)
-      r.write(self.order[i].0)
-      match self.order[i].1 {
-        Asc => r.write(" ASC")
-        Desc => r.write(" DESC")
-      }
-    }
-  }
+  self.render_order(r)
   match self.limit_n {
     Some(n) => {
       r.write(" LIMIT ")
@@ -432,20 +457,27 @@ pub fn Select::to_sql(
 }
 
 ///|
-/// Count matching rows without ordering or pagination. A distinct select
-/// counts unique projected rows, including NULL; ordinary counts ignore the
-/// projection.
+/// Count matching rows without ordering or pagination. A grouped select
+/// counts result groups, a distinct select counts unique projected rows
+/// including NULL, and ordinary counts ignore the projection.
 pub fn Select::to_count_sql(
   self : Select,
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
   let r = Render::new(style)
   r.write("SELECT COUNT(*) AS n FROM ")
-  if self.distinct_rows {
-    // COUNT(DISTINCT col) would omit NULL and cannot count arbitrary tuples.
+  if self.distinct_rows || self.grouping is Some(_) {
+    // Count the unpaged result, not the source records. COUNT(DISTINCT col)
+    // would omit NULL and cannot count arbitrary tuples.
     r.write("(")
     self.render_rows(r)
-    r.write(") AS distinct_rows")
+    r.write(
+      if self.distinct_rows {
+        ") AS distinct_rows"
+      } else {
+        ") AS grouped_rows"
+      },
+    )
   } else {
     check_identifier(self.table)
     r.write(self.table)

@@ -58,6 +58,15 @@ pub(all) suberror PoolError {
 }
 
 // Types and methods
+pub(all) enum Aggregate {
+  CountAll
+  Count(String)
+  Sum(String)
+  Avg(String)
+  Min(String)
+  Max(String)
+}
+
 pub(all) struct Applied {
   version : Int64
   name : String
@@ -210,6 +219,7 @@ pub struct Select {
 }
 pub fn Select::columns(Self, Array[String]) -> Self
 pub fn Select::distinct(Self) -> Self
+pub fn Select::group_by(Self, Array[String], aggregates~ : Array[(String, Aggregate)]) -> Self
 pub fn Select::limit(Self, Int32) -> Self
 pub fn Select::new(String) -> Self
 pub fn Select::offset(Self, Int32) -> Self

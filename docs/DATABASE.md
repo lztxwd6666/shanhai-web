@@ -47,6 +47,13 @@ before pagination. Its `to_count_sql` counts the unpaged distinct result,
 including NULLs, with the same filters and bindings. Ordinary selects still
 count all matching records without rendering the projection.
 
+**Grouped aggregates.** `Select::group_by` takes nonempty keys and named
+aggregates (`CountAll`, `Count`, `Sum`, `Avg`, `Min`, `Max`). Project only
+grouping keys alongside the aggregates. This avoids SQLite's arbitrary
+ungrouped values on queries PostgreSQL would reject. `to_count_sql` counts
+the groups after filtering but before ordering or pagination. Grouping
+and `distinct()` are mutually exclusive.
+
 **The typed tables guard their writes.** `Table` and `PgTable` only accept
 assignments whose spelling exactly matches a name declared in `columns` at
 construction, including an explicitly assigned key. Add any previously

@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — grouped aggregates
+
+`Select::group_by` projects named counts, sums, averages, minima and maxima
+over validated grouping keys. `to_count_sql` counts the unpaged result groups.
+
 ### Fixed — concurrent PostgreSQL migrations
 
 Migration runners now lock ledger setup and recheck each version under a

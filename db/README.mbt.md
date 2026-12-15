@@ -143,6 +143,34 @@ identifiers, so a predicate cannot become SQL injection. Several predicates on
 one statement combine with `AND`. The original `Select::where_*` helpers
 use this same vocabulary.
 
+### Grouped aggregates
+
+```moonbit nocheck
+///|
+let grouped = Select::new("sales")
+  .where_eq("tenant", Integer(7L))
+  .group_by(["team", "region"], aggregates=[
+    ("rows_n", CountAll),
+    ("gross", Sum("amount")),
+  ])
+  .order_by("rows_n", Desc)
+  .limit(10)
+
+///|
+let page = grouped.to_sql()
+
+///|
+let total = grouped.to_count_sql() // Number of groups, not sales.
+```
+
+`CountAll` includes every row. `Count(column)`, `Sum`, `Avg`, `Min` and
+`Max` take a column name and ignore NULL inputs. Supply at least one key
+and one named aggregate. By default all keys precede the aggregate results.
+Use `columns` to select a subset of keys by exact spelling; never project an
+ungrouped field. Order by a key or aggregate alias. Aliases are bare names
+and may not collide with key labels or other aliases, ignoring ASCII case.
+Grouped queries reject `distinct()`. Aggregate types follow the database.
+
 ### Grouped filters
 
 Use `Filter::pred` for a leaf, `Filter::any` for OR, `Filter::all` for AND,
