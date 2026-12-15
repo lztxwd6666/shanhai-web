@@ -201,7 +201,8 @@ fn count_query(conn : Conn, query : Select) -> Int64 raise DbError {
 }
 
 ///|
-/// Insert into a SQLite rowid table. A skipped insert raises DbError::Step.
+/// Insert into a SQLite rowid table and return its rowid. An empty assignment
+/// list uses DEFAULT VALUES. A skipped insert raises DbError::Step.
 /// Use insert_get for a typed key or a WITHOUT ROWID table.
 pub fn[T] Table::insert(
   self : Table[T],
@@ -209,13 +210,7 @@ pub fn[T] Table::insert(
   values : Array[(String, Value)],
 ) -> Int64 raise DbError {
   self.check_assignments(values)
-  let columns = []
-  let params = []
-  for entry in values {
-    columns.push(entry.0)
-    params.push(entry.1)
-  }
-  let sql = Insert::new(self.name).set(columns, params).to_sql()
+  let sql = insert_from_values(self.name, values).to_sql()
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
   stmt.execute(sql.params)
@@ -251,19 +246,9 @@ fn[T] Table::render_insert_get(
     raise DbError::Invalid("table has no columns to return")
   }
   self.check_assignments(values)
-  let columns = []
-  let params = []
-  for entry in values {
-    columns.push(entry.0)
-    params.push(entry.1)
-  }
-  let mut insert = Insert::new(self.name).returning_columns(self.columns)
-  if columns.length() == 0 {
-    insert = insert.default_values()
-  } else {
-    insert = insert.set(columns, params)
-  }
-  insert.render_insert(Question, sqlite_abort~)
+  insert_from_values(self.name, values)
+  .returning_columns(self.columns)
+  .render_insert(Question, sqlite_abort~)
 }
 
 ///|

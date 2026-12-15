@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — all-default inserts on typed tables
+
+Pass an empty assignment list to `Table::insert` or `PgTable::insert`
+to insert one default-filled row and return its SQLite rowid or
+PostgreSQL integer key, respectively.
+
 ### Fixed — empty typed server-sent events
 
 An SSE event with an explicit kind and empty data is dispatched even when

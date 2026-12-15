@@ -476,6 +476,8 @@ returned. Decoder rejection rolls back database changes inside the
 transaction, including cascades.
 
 `Table::insert` returns the SQLite rowid, not necessarily the declared key.
+Pass an empty assignment list (`table.insert(conn, [])`) to insert a
+row using only database defaults.
 Use it only on rowid tables. If a constraint or trigger skips the insert,
 it raises `DbError::Step` rather than returning a previous insert's rowid.
 Use `insert_get` for a `WITHOUT ROWID` table or a typed key.

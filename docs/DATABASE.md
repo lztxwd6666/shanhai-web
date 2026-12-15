@@ -174,6 +174,12 @@ the rowid, which need not be the declared key. If a constraint or trigger
 skips the insert, it raises `DbError::Step`. Use `insert_get` for typed
 keys on either driver or for SQLite `WITHOUT ROWID` tables.
 
+**All-default inserts.** Pass `[]` to `Table::insert` or `PgTable::insert`
+to insert one row with `DEFAULT VALUES`. No descriptor projection or
+decoder is needed. SQLite returns the rowid; PostgreSQL returns the
+declared integer key. An explicit `Null` assignment remains SQL NULL.
+Database constraints still apply.
+
 **An insert can hand back the row it made.** `insert_get` on either typed
 table returns the inserted row through `RETURNING`, so a server-generated key
 and every DEFAULT column come back without a second query. On PostgreSQL

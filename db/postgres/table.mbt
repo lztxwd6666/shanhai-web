@@ -193,26 +193,15 @@ async fn count_query(conn : Conn, query : @db.Select) -> Int64 raise PgError {
 }
 
 ///|
-/// Insert one row and return the value of its primary key, read through
-/// `RETURNING`.
+/// Insert one row and return its integer primary key through RETURNING.
+/// An empty assignment list uses the database's DEFAULT VALUES.
 pub async fn[T] PgTable::insert(
   self : PgTable[T],
   conn : Conn,
   values : Array[(String, @db.Value)],
 ) -> Int64 raise PgError {
   self.check_assignments(values)
-  let columns = []
-  let params = []
-  for entry in values {
-    columns.push(entry.0)
-    params.push(entry.1)
-  }
-  let sql = @db.Insert::new(self.name)
-    .set(columns, params)
-    .returning(self.id_column)
-    .to_sql(style=@db.Dollar) catch {
-      e => raise Invalid(e.to_string())
-    }
+  let sql = insert_get_sql(self.name, [self.id_column], values)
   read_inserted_id(conn.query_rows(sql.text, params_of(sql.params)))
 }
 

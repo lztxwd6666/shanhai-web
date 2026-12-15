@@ -1,4 +1,24 @@
 ///|
+/// Build one insert from a typed table's assignments. An empty list asks
+/// the database to fill the entire row using its defaults.
+fn insert_from_values(
+  table : String,
+  values : Array[(String, Value)],
+) -> Insert {
+  let insert = Insert::new(table)
+  if values.is_empty() {
+    return insert.default_values()
+  }
+  let columns = []
+  let params = []
+  for (column, value) in values {
+    columns.push(column)
+    params.push(value)
+  }
+  insert.set(columns, params)
+}
+
+///|
 fn Insert::render_insert(
   self : Insert,
   style : Placeholder,
