@@ -40,7 +40,7 @@ let row = select.first([Text("ada")])          // Row?
   `as_bool` understands `0/1`, `t/f`, and `true/false`.
 - **`Row` keeps every column.** It is ordered, addressable by index
   (`at`) or name (`get`, `get_all`), so two joined `id` columns do not collapse.
-  `row_map` is the name-keyed compatibility view.
+  Prefer the row accessors when labels can repeat.
 - **Statements reset themselves** after `execute`/`all`/`first` (and on the
   error path), so one prepared statement can be run repeatedly. Call
   `finalize` when done; binding, resetting or stepping a finalized statement
@@ -66,6 +66,35 @@ each connection would otherwise get a private database. Return a loan once to
 its originating pool, preferably via `run`. Unfinished transactions are rolled
 back before reuse; a failed rollback retires the connection. Loans still out
 when the pool closes remain counted until returned.
+
+### Reading duplicate column labels
+
+`Statement::first` returns a `Row` and resets the statement. On that row,
+`get("id")` returns the first match and `get_all("id")` returns all matches
+in result order. If you need a name-keyed map, call `row.to_map()`; duplicate
+labels collapse to the last value. Use `stmt.row_map()` only when manually
+stepping a statement and a current row is available. It applies the same
+lossy conversion.
+
+```mbt check
+///|
+test "read duplicate SQLite column labels without losing values" {
+  let conn = @db.Conn::memory()
+  defer conn.close()
+  let stmt = conn.prepare(
+    "SELECT book.id, shelf.id FROM (SELECT 7 AS id) AS book CROSS JOIN (SELECT 12 AS id) AS shelf",
+  )
+  defer stmt.finalize()
+  let row = stmt.first([]).unwrap()
+  assert_eq(row.get("id"), Some(@db.Integer(7L)))
+  assert_eq(row.get_all("id"), [@db.Integer(7L), @db.Integer(12L)])
+  assert_eq(row.to_map().get("id"), Some(@db.Integer(12L)))
+
+  stmt.bind([])
+  assert_eq(stmt.step(), @db.StepResult::Row)
+  assert_eq(stmt.row_map().get("id"), Some(@db.Integer(12L)))
+}
+```
 
 ### Query builder and typed tables
 
