@@ -9,15 +9,17 @@ another. This package owns that negotiation, the message lookup behind it, and
 the response headers — without a process-level current locale.
 
 ```moonbit nocheck
-let catalog = @i18n.Catalog::new(
-  default="en",
-  locales=[
-    ("en", [("hello", "Hello")]),
-    ("zh", [("hello", "你好")]),
-  ],
-)
+///|
+let catalog = @i18n.Catalog::new(default="en", locales=[
+  ("en", [("hello", "Hello")]),
+  ("zh", [("hello", "你好")]),
+])
+
+///|
 let app = app.wrap(@i18n.layer(catalog))
-app.get("/hello", req => {
+
+///|
+let app = app.get("/hello", req => {
   let locale = catalog.locale_of(req)
   @web.Response::text(catalog.message(locale, "hello").unwrap_or("Hello"))
 })

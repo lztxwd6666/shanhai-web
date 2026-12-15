@@ -393,7 +393,7 @@ let catalog = @i18n.Catalog::new(
   _ => return
 }
 let app = app.wrap(@i18n.layer(catalog))
-app.get("/hello", req => {
+let app = app.get("/hello", req => {
   let locale = catalog.locale_of(req)
   @web.Response::text(catalog.message(locale, "hello").unwrap_or("Hello"))
 })
