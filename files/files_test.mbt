@@ -240,6 +240,10 @@ async test "multiple ranges produce multipart/byteranges" {
   let ct = res.inner().headers().get("content-type").unwrap_or("")
   assert_true(ct.has_prefix("multipart/byteranges"))
   let body = @utf8.decode_lossy(res.inner().body().bytes_of())
+  assert_eq(
+    body.split("Content-Type: text/plain; charset=utf-8\r\n").collect().length(),
+    3,
+  )
   // "0123456789": 0-1 is "01", 4-5 is "45".
   assert_true(body.contains("Content-Range: bytes 0-1/10"))
   assert_true(body.contains("Content-Range: bytes 4-5/10"))

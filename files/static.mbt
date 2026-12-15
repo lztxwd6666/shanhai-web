@@ -486,13 +486,14 @@ async fn multipart_byteranges(
     parts.push((range, data))
   }
   let boundary = choose_boundary(parts)
+  let content_type = guess_type(path)
   let out = @buffer.Buffer()
   for pair in parts {
     let (range, data) = pair
     out.write_string_utf8("--")
     out.write_string_utf8(boundary)
     out.write_string_utf8("\r\n")
-    out.write_string_utf8("Content-Type: application/octet-stream\r\n")
+    out.write_string_utf8("Content-Type: " + content_type + "\r\n")
     out.write_string_utf8("Content-Range: ")
     out.write_string_utf8(content_range(range, size))
     out.write_string_utf8("\r\n\r\n")
