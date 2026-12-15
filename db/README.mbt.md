@@ -44,7 +44,9 @@ let row = select.first([Text("ada")])          // Row?
 - **Statements reset themselves** after `execute`/`all`/`first` (and on the
   error path), so one prepared statement can be run repeatedly. Call
   `finalize` when done; binding, resetting or stepping a finalized statement
-  reports a typed lifecycle error.
+  reports a typed lifecycle error. Closing a connection also stops
+  previously prepared statements from running; still finalize them
+  to release their native resources.
 - **Transactions** via `Conn::transaction`. The outer call runs
   `BEGIN IMMEDIATE`. Nested calls use savepoints: catch an inner error outside
   the nested call to keep the outer work. A successful inner call does not

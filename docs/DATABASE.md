@@ -266,7 +266,10 @@ after SQLite produces a provisional `RETURNING` row. If that happens,
 Call `finalize` when done; a finalized statement
 rejects `bind` and `reset` with `DbError::Bind` and `step` with
 `DbError::Step`. The error describes the finalized statement rather than
-the last unrelated SQLite operation.
+the last unrelated SQLite operation. Closing the owning connection
+also prevents an existing statement from running; it reports
+`DbError::Open`. Still call `finalize` to release the native statement,
+including if the connection is already closed.
 
 **Connections are bounded.** Both pools count live connections and refuse
 new loans when exhausted or closed. SQLite rolls back unfinished work before

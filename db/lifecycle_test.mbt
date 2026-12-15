@@ -126,3 +126,50 @@ test "finalized SQLite statements reject further binds, resets and steps" {
   defer check.finalize()
   assert_eq(check.first([]).map(row => row.at(0)), Some(Some(Integer(7L))))
 }
+
+///|
+fn closed_stmt_outcome(
+  action : () -> Unit raise,
+  success~ : String = "operation succeeded",
+) -> String raise {
+  try {
+    action()
+    success
+  } catch {
+    DbError::Open(message) => message
+    DbError::Step(message) => "step error: " + message
+    DbError::Bind(message) => "bind error: " + message
+    e => raise e
+  }
+}
+
+///|
+test "SQLite statements cannot run after their owning connection closes" {
+  let conn = Conn::memory()
+  defer conn.close()
+  conn.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY)")
+  let pending = conn.prepare("INSERT INTO notes VALUES (?)")
+  defer pending.finalize()
+  pending.bind([Integer(7L)])
+  let read = conn.prepare_one("SELECT id FROM notes ORDER BY id")
+  defer read.finalize()
+  conn.close()
+  conn.close()
+
+  let errors = [
+    closed_stmt_outcome(
+      () => assert_eq(pending.step(), StepResult::Done),
+      success="write completed",
+    ),
+    closed_stmt_outcome(() => read.bind([])),
+    closed_stmt_outcome(() => read.reset()),
+    closed_stmt_outcome(() => pending.execute([Integer(8L)])),
+    closed_stmt_outcome(() => ignore(read.first([]))),
+    closed_stmt_outcome(() => ignore(read.all([]))),
+  ]
+  assert_eq(errors, Array::make(6, "connection is closed"))
+  pending.finalize()
+  read.finalize()
+  assert_eq(pending.parameter_count(), 0)
+  assert_eq(read.row().length(), 0)
+}

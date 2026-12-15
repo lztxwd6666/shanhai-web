@@ -293,6 +293,7 @@ pub(all) struct Sql {
 pub struct Statement {
   mut handle : Int64
   mut done : Bool
+  // private fields
 }
 pub fn Statement::all(Self, Array[Value]) -> Array[Row] raise DbError
 pub fn[T : RowDecoder] Statement::all_typed(Self, Array[Value]) -> Array[T] raise DbError

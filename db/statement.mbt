@@ -1,8 +1,10 @@
 ///|
-/// A prepared statement. Resetting permits reuse; call finalize when done.
+/// A prepared statement. Resetting permits reuse; call finalize when done,
+/// even if the owning connection has already closed.
 pub struct Statement {
   mut handle : Int64
   mut done : Bool
+  priv owner : Conn
 }
 
 ///|
@@ -31,9 +33,11 @@ pub fn Statement::parameter_count(self : Statement) -> Int32 {
 
 ///|
 /// Clear bound values so the statement can run again. Raises Bind if the
-/// statement is finalized or its reset reports an SQLite error.
+/// statement is finalized or its reset reports an SQLite error, and Open
+/// if its connection has closed.
 pub fn Statement::reset(self : Statement) -> Unit raise DbError {
   guard !self.is_finalized() else { raise DbError::Bind(finalized_statement) }
+  self.owner.ensure_open()
   if sh_db_reset(self.handle) != 0 {
     raise DbError::Bind(last_error())
   }
@@ -53,12 +57,13 @@ fn reset_quietly(stmt : Statement) -> Unit {
 
 ///|
 /// Bind values positionally (1-based in SQLite). Raises Bind once the
-/// statement is finalized.
+/// statement is finalized, and Open if its connection has closed.
 pub fn Statement::bind(
   self : Statement,
   values : Array[Value],
 ) -> Unit raise DbError {
   guard !self.is_finalized() else { raise DbError::Bind(finalized_statement) }
+  self.owner.ensure_open()
   let expected = self.parameter_count()
   if values.length() != expected {
     raise DbError::Bind(
@@ -94,9 +99,11 @@ pub(all) enum StepResult {
 }
 
 ///|
-/// Advance the statement. Raises Step once the statement is finalized.
+/// Advance the statement. Raises Step once the statement is finalized,
+/// and Open if its connection has closed.
 pub fn Statement::step(self : Statement) -> StepResult raise DbError {
   guard !self.is_finalized() else { raise DbError::Step(finalized_statement) }
+  self.owner.ensure_open()
   match sh_db_step(self.handle) {
     100 => StepResult::Row
     101 => StepResult::Done

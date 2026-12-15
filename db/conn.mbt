@@ -37,6 +37,8 @@ pub fn Conn::memory() -> Conn raise DbError {
 }
 
 ///|
+/// Close this connection to further work, including work through already
+/// prepared statements. Finalize those statements to release their resources.
 pub fn Conn::close(self : Conn) -> Unit {
   if !self.closed && self.handle != 0L {
     self.closed = true
@@ -91,7 +93,7 @@ fn Conn::prepare_sql(
   if handle == 0L {
     raise DbError::Prepare(last_error())
   }
-  { handle, done: false, }
+  { handle, done: false, owner: self, }
 }
 
 ///|
