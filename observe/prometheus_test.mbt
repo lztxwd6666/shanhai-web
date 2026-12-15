@@ -86,3 +86,25 @@ test "custom histogram bounds are sorted and deduplicated before accumulation" {
   assert_eq(registry.render_prometheus(), expected)
   assert_eq(registry.histogram("work_ms"), Some([1UL, 1UL, 0UL, 1UL]))
 }
+
+///|
+test "custom latency bucket examples do not change registry defaults" {
+  let extended = latency_buckets
+  extended.push(10_000L)
+  defer ignore(extended.pop())
+
+  let customized = Registry::new()
+  customized.observe("custom_latency_ms", 7000L, bounds=extended)
+  assert_true(
+    customized
+    .render_prometheus()
+    .contains("custom_latency_ms_bucket{le=\"10000\"} 1"),
+  )
+
+  let default_registry = Registry::new()
+  default_registry.observe("default_latency_ms", 7000L)
+  let output = default_registry.render_prometheus()
+  assert_true(output.contains("default_latency_ms_bucket{le=\"5000\"} 0"))
+  assert_true(output.contains("default_latency_ms_bucket{le=\"+Inf\"} 1"))
+  assert_false(output.contains("default_latency_ms_bucket{le=\"10000\"}"))
+}

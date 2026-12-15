@@ -50,8 +50,11 @@ async test "mount the metrics layer and scrape endpoint together" {
   still retain the original unsigned value.
 - Counters (`UInt64`), gauges (`Int64`), and latency histograms with verbatim
   labels. Supply escaped label values and use a distinct metric name for each
-  type. Custom histogram bounds are sorted and deduplicated on first use of
-  each name and label set, then kept for future observations.
+  type. Customize histogram bounds by passing `bounds=` on first use of each
+  name and label set. The registry sorts and deduplicates that array without
+  modifying it and keeps the resulting bounds for future observations.
+  `latency_buckets` is a copy of the built-in finite bounds, not a global
+  configuration setting. Every histogram also has an implicit `+Inf` bucket.
 - Prometheus text exposition format 0.0.4, including cumulative `_bucket`,
   `_sum`, and `_count` lines. Each metric family has one `# TYPE` line followed
   by all of its label sets in first-use order. OTLP export decodes quoted

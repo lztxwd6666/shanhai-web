@@ -48,11 +48,15 @@ pub struct Histogram {
 }
 
 ///|
-/// The default latency buckets: 1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500,
-/// 5000 ms, then +Inf.
-pub let latency_buckets : Array[Int64] = [
+/// Built-in finite latency bucket bounds in milliseconds.
+let default_latency_buckets : Array[Int64] = [
   1L, 5L, 10L, 25L, 50L, 100L, 250L, 500L, 1000L, 2500L, 5000L,
 ]
+
+///|
+/// A copy of the built-in finite latency bucket bounds in milliseconds.
+/// Pass custom bounds to Registry::observe; edits here do not change defaults.
+pub let latency_buckets : Array[Int64] = default_latency_buckets.copy()
 
 ///|
 pub fn Registry::new() -> Registry {
@@ -150,7 +154,7 @@ pub fn Registry::observe(
   name : String,
   value : Int64,
   labels~ : String = "",
-  bounds~ : Array[Int64] = latency_buckets,
+  bounds~ : Array[Int64] = default_latency_buckets,
 ) -> Unit {
   for h in self.histograms {
     if h.name == name && h.labels == labels {
