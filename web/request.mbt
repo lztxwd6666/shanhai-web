@@ -2,6 +2,7 @@
 /// A framework-level request: the parsed head, the captured route parameters,
 /// and accessors that raise a typed `HttpError` when extraction fails.
 pub struct Request {
+  priv matched_route_pattern : String?
   /// The wire-level request from `shanhai/http`.
   inner : @http.Request
   /// Route parameters captured by the matched pattern.
@@ -44,6 +45,7 @@ pub fn Request::new(
     extensions: @util.Extensions::new(),
     payload: None,
     canonical_path: canonicalize_path(inner.path()),
+    matched_route_pattern: None,
   }
 }
 
@@ -444,4 +446,12 @@ test "request param lookup" {
   assert_eq(req.param("missing"), None)
   assert_eq(req.path(), "/u/42")
   assert_eq(req.verb(), Get)
+}
+
+///|
+/// The full registered route pattern selected for this dispatch, including any
+/// group prefix and the registration's original spelling. Returns None before
+/// dispatch or for responses not backed by a route registration.
+pub fn Request::matched_route_pattern(self : Request) -> String? {
+  self.matched_route_pattern
 }

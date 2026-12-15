@@ -43,6 +43,12 @@ let app = app.wrap(
 ## Route inventory
 
 Use `app.routes()` for the registered method, pattern, and number of guards.
+For per-request metrics, read `req.matched_route_pattern()` in application or
+group middleware. For example, requests for `/books/42` and `/books/73` can
+both be counted under the registered pattern `/books/{id}`. The value
+includes the group prefix and is absent before dispatch or when no registered
+route was selected (including the app fallback).
+
 Use `app.route_details()` when you also need each registration's declared body
 limit and streaming flag. Both lists follow registration order and include the
 full pattern for grouped routes. They inspect registrations without running any

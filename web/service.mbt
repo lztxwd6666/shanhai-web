@@ -17,6 +17,7 @@ pub type Handler = async (Request) -> Response
 ///|
 /// A service is a handler plus a stable name used for logging and debugging.
 pub struct Service {
+  priv matched_route_pattern : String?
   name : String
   handler : Handler
   /// Whether this route reads its body incrementally.
@@ -38,7 +39,7 @@ pub fn Service::new(
   streaming~ : Bool = false,
   body_limit? : Int64,
 ) -> Service {
-  { name, handler, streaming, body_limit, }
+  { name, handler, streaming, body_limit, matched_route_pattern: None, }
 }
 
 ///|

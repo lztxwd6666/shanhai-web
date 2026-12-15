@@ -192,7 +192,13 @@ fn App::push_route(
   guards : Array[&Guard],
   layers : Array[Layer],
 ) -> App {
-  let route = Route::new(verb, compiled, service, guards~, layers~)
+  let route = Route::new(
+    verb,
+    compiled,
+    { ..service, matched_route_pattern: Some(compiled.source()), },
+    guards~,
+    layers~,
+  )
   let routes = self.routes.copy()
   routes.push(route)
   // Incremental index update: O(buckets) per registration, no rebuild of the
@@ -803,6 +809,11 @@ pub async fn App::handle_resolved(
   resolved : Resolved,
 ) -> Response {
   let verb = req.verb()
+  let matched_route_pattern = match resolved {
+    Resolved::Found(service, _, _) => service.matched_route_pattern
+    _ => None
+  }
+  let req = { ..req, matched_route_pattern, }
   match resolved {
     Resolved::Found(service, params, group_layers) => {
       // Attach the captures to *this* request rather than building a new one:

@@ -161,6 +161,7 @@ pub struct Request {
   extensions : @util.Extensions
   payload : Payload?
   canonical_path : CanonicalPath
+  // private fields
 }
 pub fn Request::body(Self) -> Bytes raise
 pub fn Request::body_stream(Self) -> Payload?
@@ -172,6 +173,7 @@ pub fn Request::header(Self, StringView) -> String?
 pub fn Request::host(Self) -> String?
 pub fn Request::inner(Self) -> @http.Request
 pub fn[T : @json.FromJson] Request::json(Self) -> T raise
+pub fn Request::matched_route_pattern(Self) -> String?
 pub fn Request::multipart(Self, limits? : @http.MultipartLimits) -> Array[@http.Part] raise
 pub async fn Request::multipart_stream(Self, limits? : @http.MultipartLimits) -> Array[@http.Part]
 pub fn Request::new(@http.Request, Array[(String, String)]) -> Self
@@ -287,6 +289,7 @@ pub struct Service {
   handler : async (Request) -> Response
   streaming : Bool
   body_limit : Int64?
+  // private fields
 }
 pub fn Service::body_limit(Self) -> Int64?
 pub async fn Service::call(Self, Request) -> Response
