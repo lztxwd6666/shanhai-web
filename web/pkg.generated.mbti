@@ -74,6 +74,7 @@ pub fn App::resolve(Self, Request, @http.Method) -> Resolved
 pub fn App::resolve_verbs(Self, Request, Array[@http.Method]) -> Resolved
 pub fn App::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn App::route_count(Self) -> Int32
+pub fn App::route_details(Self) -> Array[RouteDetails]
 pub fn App::routes(Self) -> Array[RouteInfo]
 pub fn App::try_delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
 pub fn App::try_get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
@@ -244,6 +245,13 @@ pub struct Route {
   layers : Array[Layer]
 }
 pub fn Route::new(@http.Method, @router.Pattern, Service, guards? : Array[&Guard], layers? : Array[Layer]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RouteDetails {
+  route : RouteInfo
+  streaming : Bool
+  body_limit : Int64?
+}
 
 pub struct RouteGroup {
   app : App

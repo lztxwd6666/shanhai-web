@@ -948,15 +948,37 @@ fn check_body_limit(body_limit : Int64?) -> Unit {
 /// command needs; it deliberately reports only what registration knows (method,
 /// pattern, guard count) and does not claim to describe handler behavior.
 pub fn App::routes(self : App) -> Array[RouteInfo] {
-  let out = []
-  for route in self.routes {
-    out.push({
-      verb: route.verb.text(),
-      pattern: route.pattern.source(),
-      guard_count: route.guards.length(),
-    })
+  self.routes.map(route => route.info())
+}
+
+///|
+fn Route::info(self : Route) -> RouteInfo {
+  {
+    verb: self.verb.text(),
+    pattern: self.pattern.source(),
+    guard_count: self.guards.length(),
   }
-  out
+}
+
+///|
+/// A registration and its declared request-body options.
+#derive(Eq, Debug)
+pub(all) struct RouteDetails {
+  route : RouteInfo
+  streaming : Bool
+  /// Explicit byte limit, or `None` to use the server default.
+  body_limit : Int64?
+}
+
+///|
+/// Route details in registration order, without resolving a request or running
+/// guards. Use `routes()` if only the basic route information is needed.
+pub fn App::route_details(self : App) -> Array[RouteDetails] {
+  self.routes.map(route => {
+    route: route.info(),
+    streaming: route.service.is_streaming(),
+    body_limit: route.service.body_limit(),
+  })
 }
 
 ///|
