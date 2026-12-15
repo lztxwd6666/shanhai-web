@@ -7,7 +7,9 @@
 
 ///|
 fn app_for(port : Int32) -> @web.App {
-  let app = @web.App::new()
+  let app = @web.App::new().try_get("/", req => {
+    @web.Response::text(req.query_or("view", "full"))
+  })
   let app = app.get("/hello", _ => @web.Response::text("hi")) catch {
     _ => return app
   }

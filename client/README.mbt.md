@@ -84,5 +84,6 @@ reference (`//host/p`).
 ## URLs
 
 `Url::parse` handles `http` and `https`, an optional port, an optional query, and
-IPv6 literals. A userinfo component is dropped and an empty host is rejected.
-A fragment is not part of the request target and is stripped.
+IPv6 literals. An omitted path becomes `/`, so `http://host?view=compact`
+sends `/?view=compact`. A userinfo component is dropped and an empty host is
+rejected. A fragment is not part of the request target and is stripped.

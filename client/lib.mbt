@@ -28,9 +28,14 @@ pub fn Url::parse(text : StringView) -> Url raise ClientError {
     raise ClientError::BadUrl("unsupported scheme: " + scheme.to_owned())
   }
   let rest = text[scheme_end + 3:]
-  let authority_end = match rest.find("/") {
-    Some(i) => i
-    None => rest.length()
+  // The path can be empty. A slash in a query or fragment does not delimit
+  // the authority: stop at the first slash, question mark, or hash.
+  let mut authority_end = 0
+  while authority_end < rest.length() {
+    match rest[authority_end] {
+      47 | 63 | 35 => break
+      _ => authority_end = authority_end + 1
+    }
   }
   let authority = rest[:authority_end]
   // An absolute URL may carry `user:pass@`. Credentials in a URL are never sent
