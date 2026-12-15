@@ -61,6 +61,8 @@ pub fn parse_hex(StringView) -> Int64?
 
 pub fn parse_http_date(StringView) -> Int64?
 
+pub fn parse_http_date_at(StringView, received_at~ : Int64) -> Int64?
+
 pub fn parse_part(BytesView, Bytes) -> Part raise MultipartError
 
 pub fn parse_request(StringView) -> Array[(String, String)]

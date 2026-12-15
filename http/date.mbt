@@ -113,16 +113,32 @@ fn pad2(buf : @buffer.Buffer, n : Int32) -> Unit {
 }
 
 ///|
-/// Parse an HTTP-date from any of the three formats RFC 9110 §5.6.7 requires
-/// recipients to accept: IMF-fixdate, RFC 850, and asctime.
+/// Parse an HTTP-date in IMF-fixdate, RFC 850, or asctime format.
+/// Only RFC 850 dates use the current time to resolve their two-digit year.
 pub fn parse_http_date(text : StringView) -> Int64? {
+  parse_http_date_with_clock(text, @util.now_secs)
+}
+
+///|
+/// Parse an HTTP-date with an explicit receive time in UTC epoch seconds.
+/// RFC 850 resolves to the latest matching year no more than 50 calendar
+/// years after that instant. IMF-fixdate and asctime ignore the receive time.
+pub fn parse_http_date_at(text : StringView, received_at~ : Int64) -> Int64? {
+  parse_http_date_with_clock(text, () => received_at)
+}
+
+///|
+fn parse_http_date_with_clock(
+  text : StringView,
+  received_at : () -> Int64,
+) -> Int64? {
   let t = text.trim()
   match t.find(",") {
     Some(comma) => {
       let after = t[comma + 1:].trim()
       // RFC 850 has a hyphen in its date (`06-Nov-94`), IMF-fixdate spaces.
       match after.find("-") {
-        Some(_) => parse_rfc850_date(after)
+        Some(_) => parse_rfc850_date(after, received_at())
         None => parse_imf_fixdate(after)
       }
     }
@@ -172,7 +188,7 @@ fn parse_imf_fixdate(s : StringView) -> Int64? {
 }
 
 ///|
-fn parse_rfc850_date(s : StringView) -> Int64? {
+fn parse_rfc850_date(s : StringView, received_at : Int64) -> Int64? {
   // `Sunday, 06-Nov-94 08:49:37 GMT` (the weekday was removed by the caller)
   let parts = s.split(" ")
   let fields = []
@@ -204,7 +220,6 @@ fn parse_rfc850_date(s : StringView) -> Int64? {
     Some(v) => v
     None => return None
   }
-  let year = if year2 < 70 { year2 + 2000 } else { year2 + 1900 }
   let (h, m, sec) = match parse_time(fields[1]) {
     Some(v) => v
     None => return None
@@ -212,10 +227,29 @@ fn parse_rfc850_date(s : StringView) -> Int64? {
   if !ascii_eq(fields[2], "GMT") {
     return None
   }
-  Some(
-    days_from_civil(year, month.to_int64(), day) * SECONDS_PER_DAY +
-    (h * 3600 + m * 60 + sec),
+  let secs = h * 3600 + m * 60 + sec
+  let (received_days, received_secs) = split_epoch(received_at)
+  let (received_year, received_month, received_day) = civil_from_days(
+    received_days,
   )
+  let limit_year = received_year.to_int64() + 50L
+  let candidate = floor_div(limit_year - year2, 100L) * 100L + year2
+  // The century rollover only needs a tie-break in the limit year. Use the
+  // full UTC date and time, so exactly 50 years is still accepted.
+  let past_limit = month > received_month ||
+    (
+      month == received_month &&
+      (
+        day > received_day.to_int64() ||
+        (day == received_day.to_int64() && secs > received_secs)
+      )
+    )
+  let year = if candidate == limit_year && past_limit {
+    candidate - 100L
+  } else {
+    candidate
+  }
+  Some(days_from_civil(year, month.to_int64(), day) * SECONDS_PER_DAY + secs)
 }
 
 ///|
@@ -353,7 +387,10 @@ test "roundtrip dates" {
 
 ///|
 test "parse rfc850" {
-  let t = parse_http_date("Sunday, 06-Nov-94 08:49:37 GMT")
+  let t = parse_http_date_at(
+    "Sunday, 06-Nov-94 08:49:37 GMT",
+    received_at=1797336000L,
+  )
   assert_eq(t, Some(784111777))
 }
 

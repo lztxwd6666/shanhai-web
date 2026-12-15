@@ -70,3 +70,11 @@ final empty line have arrived; the consumed count then includes them.
 Pass `length=Some(n)` for an exact length, including a known zero, or
 `length=None` when unknown. An unknown length is omitted on HEAD. For GET
 the body must be chunked on HTTP/1.1 or ended by a close on HTTP/1.0.
+
+## HTTP dates
+
+`parse_http_date` resolves obsolete RFC 850 two-digit years
+relative to the current UTC time, as required by RFC 9110. For replay or
+tests, use `parse_http_date_at(text, received_at=...)` with the receive time
+in UTC epoch seconds. IMF-fixdate and asctime carry the full year and do not
+depend on the receive time.
