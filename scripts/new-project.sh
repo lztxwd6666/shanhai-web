@@ -1,6 +1,6 @@
 #!/bin/sh
-# One argument: the full Tasks API. Two: the original minimal service, built
-# without Python or SQLite. Both use this checkout without a registry lookup.
+# One argument: the Tasks API from a full source checkout. Two: the minimal
+# service, built without Python or SQLite. No registry lookup is needed.
 set -eu
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -9,7 +9,7 @@ if [ "$#" -eq 1 ] && [ "$1" != "--help" ] && [ "$1" != "-h" ]; then
 fi
 if [ "$#" -ne 2 ]; then
   echo "usage: $0 <dir> [<publisher>/<module>]" >&2
-  echo "  $0 ../my-api                     # authenticated Tasks API" >&2
+  echo "  $0 ../my-api                     # Tasks API (full source checkout required)" >&2
   echo "  $0 ../my-service my/service      # minimal HTTP service" >&2
   case "${1:-}" in -h|--help) exit 0 ;; esac
   exit 2

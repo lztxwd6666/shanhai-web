@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a native MoonBit backend next to a Shanhai checkout, without a registry."""
+"""Create a native MoonBit backend next to a full Shanhai source checkout, without a registry."""
 import argparse
 import json
 import os
@@ -11,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "tasks"
+APP_FILES = ("moon.pkg", "main.mbt", "routes.mbt", "store.mbt", "tasks_wbtest.mbt")
 
 
 def main():
@@ -31,6 +32,13 @@ def main():
     if not version:
         parser.error("could not read the Shanhai version from moon.mod")
     framework = json.dumps(os.path.relpath(ROOT, target), ensure_ascii=False)
+    if target.exists() or target.is_symlink():
+        parser.error(f"refusing to overwrite {target}")
+    for name in (*APP_FILES, "README.md"):
+        if not (EXAMPLE / name).is_file():
+            parser.error(
+                f"missing examples/tasks/{name}; run from a full Shanhai source checkout"
+            )
     try:
         target.mkdir(mode=0o700)
     except FileExistsError:
@@ -38,7 +46,7 @@ def main():
 
     app = target / "cmd" / "main"
     app.mkdir(parents=True)
-    for name in ("moon.pkg", "main.mbt", "routes.mbt", "store.mbt", "tasks_wbtest.mbt"):
+    for name in APP_FILES:
         shutil.copyfile(EXAMPLE / name, app / name)
     shutil.copyfile(EXAMPLE / "README.md", target / "README.md")
     (target / "moon.work").write_text(f'members = [".", {framework}]\n', encoding="utf-8")
