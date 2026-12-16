@@ -107,6 +107,11 @@ already elapsed, so a short deadline is not rounded up to the polling interval.
 the rest of the histogram. Inclusive bounds and overflow placement are
 unchanged.
 
+### Added — OTLP trace export acknowledgments
+
+`export_spans_report` distinguishes an empty batch, full acceptance, partial
+acceptance and an unrecognized acknowledgment. `export_spans` is unchanged.
+
 ### Added — OTLP metric export acknowledgments
 
 `export_metrics_report` reports a collector's rejected data-point count

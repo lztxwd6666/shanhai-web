@@ -112,7 +112,7 @@ percentiles. `encode_otlp`, Prometheus rendering, and trace export are unaffecte
 Use `export_metrics_report` to distinguish full acceptance, partial acceptance
 (including warnings with zero rejected data points), and an unrecognized
 acknowledgment. It uses the same transport as `export_metrics`, which continues
-to report HTTP status only. Trace exports are unchanged.
+to report HTTP status only.
 
 An empty successful 200 or 204 body is accepted for compatibility. For HTTP 200
 JSON, `{}` or a default `partialSuccess` object (zero or omitted count, empty or
@@ -158,6 +158,14 @@ let spans = buffer.drain()
   leave the rest buffered. A nonpositive limit leaves the buffer unchanged.
 - `encode_otlp_traces` is a pure OTLP/HTTP JSON encoder; `export_spans` POSTs a
   batch to the complete traces URL (`.../v1/traces`).
+
+Use `export_spans_report` when you drain a batch and need to know whether
+the collector rejected any spans or returned a warning. It reports
+`NoSpans` for empty input without contacting a collector. Nonempty input
+is sent as supplied, just as with `export_spans`, which retains its
+status-only behavior. The acknowledgment rules above also apply here,
+with `rejectedSpans` instead of `rejectedDataPoints`. Do not retry a
+partial or unrecognized acknowledgment: some spans may already be stored.
 
 The span covers the middleware chain and the handler **after dispatch**. The
 server phases before dispatch — head parsing, routing, body reading, and the

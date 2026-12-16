@@ -27,53 +27,63 @@ fn classify_metrics_acknowledgment(
   status : Int32,
   body : Bytes,
 ) -> MetricsExportOutcome {
+  match classify_otlp_acknowledgment(status, body, "rejectedDataPoints") {
+    Some((0L, None)) => Accepted
+    Some((rejected_data_points, warning)) =>
+      PartialSuccess(rejected_data_points~, warning~)
+    None => UnrecognizedAcknowledgment
+  }
+}
+
+///|
+/// None means the acknowledgment was not understood. A zero count and no
+/// warning means full acceptance. The count key differs by signal.
+fn classify_otlp_acknowledgment(
+  status : Int32,
+  body : Bytes,
+  rejected_key : String,
+) -> (Int64, String?)? {
   if body.is_empty() && (status == 200 || status == 204) {
-    return Accepted
+    return Some((0L, None))
   }
-  guard status == 200 else { return UnrecognizedAcknowledgment }
-  let json = decode_metrics_acknowledgment(body) catch {
-    _ => return UnrecognizedAcknowledgment
-  }
-  guard json is @json.Object(fields) else { return UnrecognizedAcknowledgment }
+  guard status == 200 else { return None }
+  let json = decode_otlp_acknowledgment(body) catch { _ => return None }
+  guard json is @json.Object(fields) else { return None }
   if fields.is_empty() {
-    return Accepted
+    return Some((0L, None))
   }
   guard fields.get("partialSuccess") is Some(@json.Object(partial)) else {
-    return UnrecognizedAcknowledgment
+    return None
   }
-  let count = partial.get("rejectedDataPoints")
+  let count = partial.get(rejected_key)
   let warning = partial.get("errorMessage")
   let known = (if count is None { 0 } else { 1 }) +
     (if warning is None { 0 } else { 1 })
-  guard known == partial.length() else { return UnrecognizedAcknowledgment }
-  let rejected_data_points = match count {
+  guard known == partial.length() else { return None }
+  let rejected = match count {
     None => 0L
     Some(value) =>
-      match parse_metrics_rejections(value) {
+      match parse_otlp_rejections(value) {
         Some(n) => n
-        None => return UnrecognizedAcknowledgment
+        None => return None
       }
   }
   let warning = match warning {
     None | Some(@json.String("")) => None
     Some(@json.String(message)) => Some(message)
-    _ => return UnrecognizedAcknowledgment
+    _ => return None
   }
-  if rejected_data_points == 0L && warning is None {
-    Accepted
-  } else {
-    PartialSuccess(rejected_data_points~, warning~)
-  }
+  Some((rejected, warning))
 }
 
 ///|
-fn decode_metrics_acknowledgment(body : Bytes) -> @json.Json raise {
+fn decode_otlp_acknowledgment(body : Bytes) -> @json.Json raise {
   @json.parse(@utf8.decode(body), preserve_number_repr=true)
 }
 
 ///|
 /// Parse the JSON decimal text directly so large counts are not rounded.
-fn parse_metrics_rejections(value : @json.Json) -> Int64? {
+fn parse_otlp_rejections(value : @json.Json) -> Int64? {
   let literal = match value {
     @json.String(text) | @json.Number(_, repr=Some(text)) => text
     _ => return None
