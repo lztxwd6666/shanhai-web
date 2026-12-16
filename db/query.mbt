@@ -598,12 +598,12 @@ pub fn Insert::returning(self : Insert, column : String) -> Insert {
 ///|
 /// Return these columns from the inserted row, replacing any earlier list.
 ///
-/// An empty list renders no `RETURNING` clause at all.
+/// The list is copied; an empty list renders no `RETURNING` clause.
 pub fn Insert::returning_columns(
   self : Insert,
   columns : Array[String],
 ) -> Insert {
-  { ..self, returning: columns, }
+  { ..self, returning: columns.copy(), }
 }
 
 ///|
