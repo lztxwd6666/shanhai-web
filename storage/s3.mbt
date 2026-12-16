@@ -206,6 +206,8 @@ pub async fn S3::put(
 }
 
 ///|
+/// Read a complete object, or return `None` when it is missing.
+/// An unexpected partial-content reply is refused.
 pub async fn S3::get(
   self : S3,
   key : String,
@@ -219,16 +221,26 @@ pub async fn S3::get(
   ) catch {
     _ => raise StorageError::Unavailable("request failed")
   }
-  if response.code == 404 {
-    return None
+  if accept_s3_get_status(key, response.code) {
+    Some(body.binary())
+  } else {
+    None
   }
-  if response.code < 200 || response.code >= 300 {
-    raise StorageError::Refused(
-      "GET " + key + " -> " + response.code.to_string(),
-    )
+}
+
+///|
+fn accept_s3_get_status(
+  key : String,
+  status : Int32,
+) -> Bool raise StorageError {
+  if status == 404 {
+    return false
   }
-  let bytes = body.binary()
-  Some(bytes)
+  // A complete-object GET did not request a range.
+  if status == 206 || status < 200 || status >= 300 {
+    raise StorageError::Refused("GET " + key + " -> " + status.to_string())
+  }
+  true
 }
 
 ///|
