@@ -98,6 +98,15 @@ or `None` if it was not recorded. The arrays are detached from the registry.
 Counts are not cumulative; the final count is for the implicit `+Inf`
 bucket. `Registry::histogram` still returns the counts alone.
 
+## Limiting OTLP histogram payloads
+
+`export_metrics` uses `ExporterConfig.max_points` as the maximum number
+of finite bounds per histogram series (default 1000). Over the limit,
+the exporter sends count and sum without the bucket distribution. Negative
+limits are treated as zero, which retains the distribution only for series
+with no finite bounds. An omitted distribution cannot be used to calculate
+percentiles. `encode_otlp`, Prometheus rendering, and trace export are unaffected.
+
 ## Tracing
 
 The `tracing` layer records one server span per request and propagates the W3C

@@ -64,8 +64,9 @@ pub(all) struct ExporterConfig {
   service_name : String
   /// Headers to send (an auth token, for example).
   headers : Array[(String, String)]
-  /// Metrics only: how many points a histogram may carry before bounds are
-  /// dropped. Ignored by the traces path.
+  /// Metrics only: maximum finite bounds per histogram series (default 1000).
+  /// A larger distribution is omitted while count and sum are retained.
+  /// Negative limits act as zero. Ignored by the traces path.
   max_points : Int32
 }
 
@@ -98,6 +99,23 @@ pub fn encode_otlp(
   now_unix_nano~ : Int64,
   start_unix_nano? : Int64,
 ) -> String {
+  encode_otlp_payload(
+    registry,
+    service_name~,
+    now_unix_nano~,
+    start_unix_nano?,
+    max_points=None,
+  )
+}
+
+///|
+fn encode_otlp_payload(
+  registry : Registry,
+  service_name~ : String,
+  now_unix_nano~ : Int64,
+  start_unix_nano? : Int64,
+  max_points~ : Int32?,
+) -> String {
   // A data point's `startTimeUnixNano` is the start of the interval its value
   // covers, not 0: a collector computes a rate from (value, time-start), and a
   // zero start reads as "never began". When the caller does not know it (a
@@ -127,7 +145,7 @@ pub fn encode_otlp(
     "histogram",
     registry.histograms,
     h => h.name,
-    h => histogram_point(h, start, now_unix_nano),
+    h => histogram_point(h, start, now_unix_nano, max_points),
   )
   let scope_metrics = @json.Json::object(
     Map([
@@ -235,28 +253,27 @@ fn histogram_point(
   h : Histogram,
   start_unix_nano : Int64,
   now_unix_nano : Int64,
+  max_points : Int32?,
 ) -> @json.Json {
-  // OTLP bucket counts are **non-cumulative**, unlike Prometheus. The registry
-  // stores per-bucket counts, so they pass through directly.
-  let counts = []
-  for c in h.counts {
-    counts.push(@json.Json::string(c.to_string()))
+  let fields = Map([
+    ("attributes", attribute_set(h.labels)),
+    ("startTimeUnixNano", @json.Json::string(start_unix_nano.to_string())),
+    ("timeUnixNano", @json.Json::string(now_unix_nano.to_string())),
+    ("count", @json.Json::string(h.total.to_string())),
+    ("sum", @json.Json::number(h.sum.to_double())),
+  ])
+  // A distribution-free OTLP point omits both arrays.
+  if max_points is Some(limit) && h.bounds.length() > limit {
+    return @json.Json::object(fields)
   }
-  let bounds = []
-  for b in h.bounds {
-    bounds.push(@json.Json::number(b.to_double()))
-  }
-  @json.Json::object(
-    Map([
-      ("attributes", attribute_set(h.labels)),
-      ("startTimeUnixNano", @json.Json::string(start_unix_nano.to_string())),
-      ("timeUnixNano", @json.Json::string(now_unix_nano.to_string())),
-      ("count", @json.Json::string(h.total.to_string())),
-      ("sum", @json.Json::number(h.sum.to_double())),
-      ("bucketCounts", @json.Json::array(counts)),
-      ("explicitBounds", @json.Json::array(bounds)),
-    ]),
+  // OTLP counts are non-cumulative, just as stored in the registry.
+  fields["bucketCounts"] = @json.Json::array(
+    h.counts.map(c => @json.Json::string(c.to_string())),
   )
+  fields["explicitBounds"] = @json.Json::array(
+    h.bounds.map(b => @json.Json::number(b.to_double())),
+  )
+  @json.Json::object(fields)
 }
 
 ///|
@@ -302,6 +319,20 @@ async fn post_otlp(
 }
 
 ///|
+fn metrics_export_payload(
+  registry : Registry,
+  config : ExporterConfig,
+  now_unix_nano : Int64,
+) -> String {
+  encode_otlp_payload(
+    registry,
+    service_name=config.service_name,
+    now_unix_nano~,
+    max_points=Some(config.max_points.max(0)),
+  )
+}
+
+///|
 /// POST the encoded metrics to a collector.
 ///
 /// `config.endpoint` is the complete metrics signal URL
@@ -310,11 +341,7 @@ pub async fn export_metrics(
   registry : Registry,
   config~ : ExporterConfig,
 ) -> Unit raise ExportError {
-  let body = encode_otlp(
-    registry,
-    service_name=config.service_name,
-    now_unix_nano=now_unix_nano(),
-  )
+  let body = metrics_export_payload(registry, config, now_unix_nano())
   post_otlp(config, body)
 }
 

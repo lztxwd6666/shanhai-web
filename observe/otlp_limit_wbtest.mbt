@@ -1,0 +1,113 @@
+///|
+fn export_limit_field(value : @json.Json, key : String) -> @json.Json raise {
+  guard value is @json.Object(fields) && fields.get(key) is Some(child) else {
+    fail("missing OTLP field: " + key)
+  }
+  child
+}
+
+///|
+fn export_limit_metrics(body : String) -> Array[@json.Json] raise {
+  let root = @json.parse(body)
+  guard export_limit_field(root, "resourceMetrics") is @json.Array([resource]) &&
+    export_limit_field(resource, "scopeMetrics") is @json.Array([scope]) &&
+    export_limit_field(scope, "metrics") is @json.Array(metrics) else {
+    fail("unexpected OTLP envelope")
+  }
+  metrics
+}
+
+///|
+test "OTLP export budget applies per histogram series without losing totals" {
+  let registry = Registry::new()
+  registry.inc("jobs")
+  registry.set("workers", 3L)
+  registry.observe("duration", 6L, labels="queue=\"wide\"", bounds=[2L, 4L, 8L])
+  registry.observe("duration", 9L, labels="queue=\"wide\"")
+  registry.observe("duration", 7L, labels="queue=\"small\"", bounds=[2L, 8L])
+  let config = ExporterConfig::new(endpoint="", service_name="worker")
+  let now = 1000L
+  let public = encode_otlp(registry, service_name="worker", now_unix_nano=now)
+  let unlimited = export_limit_metrics(public)
+  let capped = export_limit_metrics(
+    metrics_export_payload(registry, { ..config, max_points: 2, }, now),
+  )
+  assert_eq(capped[0], unlimited[0])
+  assert_eq(capped[1], unlimited[1])
+  let histogram = export_limit_field(capped[2], "histogram")
+  let full = export_limit_field(unlimited[2], "histogram")
+  assert_eq(
+    export_limit_field(histogram, "aggregationTemporality"),
+    @json.parse("2"),
+  )
+  guard export_limit_field(histogram, "dataPoints")
+    is @json.Array([@json.Object(wide), small]) &&
+    export_limit_field(full, "dataPoints")
+    is @json.Array([@json.Object(full_wide), full_small]) else {
+    fail("unexpected histogram data points")
+  }
+  assert_eq(wide.get("count"), Some(@json.Json::string("2")))
+  assert_eq(wide.get("sum"), Some(@json.parse("15")))
+  assert_eq(wide.get("bucketCounts"), None)
+  assert_eq(wide.get("explicitBounds"), None)
+  for key in ["attributes", "startTimeUnixNano", "timeUnixNano"] {
+    assert_eq(wide.get(key), full_wide.get(key))
+  }
+  assert_eq(small, full_small)
+  assert_eq(export_limit_field(small, "explicitBounds"), @json.parse("[2,8]"))
+  assert_eq(metrics_export_payload(registry, config, now), public)
+}
+
+///|
+test "OTLP export zero finite-bound budget keeps a histogram with only overflow" {
+  let registry = Registry::new()
+  registry.observe("empty", 4L, bounds=[])
+  registry.observe("one", 4L, bounds=[3L])
+  let config = ExporterConfig::new(endpoint="")
+  let zero = metrics_export_payload(
+    registry,
+    { ..config, max_points: 0, },
+    1000L,
+  )
+  let negative = metrics_export_payload(
+    registry,
+    { ..config, max_points: -1, },
+    1000L,
+  )
+  assert_eq(zero, negative)
+  let metrics = export_limit_metrics(zero)
+  let points = metric => {
+    export_limit_field(export_limit_field(metric, "histogram"), "dataPoints")
+  }
+  guard points(metrics[0]) is @json.Array([empty]) &&
+    points(metrics[1]) is @json.Array([@json.Object(one)]) else {
+    fail("unexpected histogram data points")
+  }
+  assert_eq(export_limit_field(empty, "bucketCounts"), @json.parse("[\"1\"]"))
+  assert_eq(export_limit_field(empty, "explicitBounds"), @json.parse("[]"))
+  assert_eq(one.get("bucketCounts"), None)
+  assert_eq(one.get("explicitBounds"), None)
+}
+
+///|
+test "default OTLP export omits distributions with more than 1000 finite bounds" {
+  let registry = Registry::new()
+  registry.observe(
+    "latency",
+    500L,
+    bounds=Array::makei(1001, i => i.to_int64()),
+  )
+  let config = ExporterConfig::new(endpoint="", service_name="worker")
+  let now = 1000L
+  let capped = metrics_export_payload(registry, config, now)
+  let full = encode_otlp(registry, service_name="worker", now_unix_nano=now)
+  assert_false(capped.contains("\"bucketCounts\""))
+  assert_false(capped.contains("\"explicitBounds\""))
+  assert_true(full.contains("\"explicitBounds\""))
+  let small_bytes = @utf8.encode(capped).length()
+  let full_bytes = @utf8.encode(full).length()
+  assert_true(small_bytes < full_bytes)
+  println(
+    "1001 finite bounds: full=\{full_bytes} bytes, capped=\{small_bytes} bytes",
+  )
+}

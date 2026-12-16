@@ -96,6 +96,12 @@ already elapsed, so a short deadline is not rounded up to the polling interval.
 the rest of the histogram. Inclusive bounds and overflow placement are
 unchanged.
 
+### Fixed — OTLP metric histogram export budget
+
+`export_metrics` now honors `ExporterConfig.max_points` per histogram
+series. Above the finite-bound limit, count and sum are still exported
+without the bucket distribution.
+
 ### Changed — work for unsampled HTTP spans
 
 Tracing still propagates unsampled context to handlers but skips building
