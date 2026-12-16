@@ -126,11 +126,12 @@ pub impl Storage for Local with fn get(self, key) {
 ///|
 pub impl Storage for Local with fn delete(self, key) {
   let path = self.contained_path(key)
-  let exists = @fs.exists(path) catch { _ => false }
-  if exists {
-    @fs.remove(path) catch {
-      _ => raise StorageError::Refused("cannot remove " + path)
-    }
+  // remove itself is noncancellable; honor any pending cancellation first.
+  if @async.is_being_cancelled() {
+    @async.pause()
+  }
+  @fs.remove(path, allow_missing=true) catch {
+    _ => raise StorageError::Refused("cannot remove " + path)
   }
 }
 

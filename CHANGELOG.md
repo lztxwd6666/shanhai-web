@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — idempotent local object removal
+
+Local storage treats a missing object as success in the removal itself,
+rather than checking existence and then making a separate removal call.
+
 ### Fixed — route guard list ownership
 
 Registration now snapshots the guard list. Reusing a list to register another
