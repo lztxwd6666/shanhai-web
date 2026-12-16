@@ -21,12 +21,22 @@ pub fn RedisCache::new(
   conn : @redis.Conn,
   prefix~ : String = "app",
 ) -> RedisCache {
-  { conn, prefix: prefix + ":v1:", }
+  { conn, prefix: redis_cache_namespace(prefix), }
+}
+
+///|
+fn redis_cache_namespace(prefix : String) -> String {
+  prefix + ":v1:"
+}
+
+///|
+fn redis_cache_key(versioned_prefix : String, key : String) -> String {
+  versioned_prefix + key
 }
 
 ///|
 fn RedisCache::key(self : RedisCache, key : String) -> String {
-  self.prefix + key
+  redis_cache_key(self.prefix, key)
 }
 
 ///|
@@ -65,4 +75,32 @@ pub impl Cache for RedisCache with fn set(self, key, value, ttl_s~) {
 ///|
 pub impl Cache for RedisCache with fn delete(self, key) {
   ignore(@redis.del(self.conn, [self.key(key)]) catch { _ => 0L })
+}
+
+///|
+/// Delete one Redis cache key and report whether it existed.
+/// False means already absent. Errors are not retried: after a transport
+/// failure the key may or may not have been deleted.
+pub async fn RedisCache::delete_checked(
+  self : RedisCache,
+  key : String,
+) -> Bool raise @redis.RedisError {
+  let reply = self.conn.call(redis_cache_delete_command(self.key(key)))
+  check_redis_cache_delete_reply(reply)
+}
+
+///|
+fn redis_cache_delete_command(key : String) -> @redis.Command {
+  @redis.Command::new(["DEL", key[:]])
+}
+
+///|
+fn check_redis_cache_delete_reply(
+  reply : @redis.Reply,
+) -> Bool raise @redis.RedisError {
+  match reply {
+    @redis.Reply::Integer(0L) => false
+    @redis.Reply::Integer(1L) => true
+    _ => raise @redis.RedisError::Protocol("unexpected reply to single-key DEL")
+  }
 }

@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — checked Redis cache invalidation
+
+`RedisCache::delete_checked` reports whether a key was removed and propagates
+invalidation errors. The existing best-effort cache delete is unchanged.
+
 ### Fixed — idempotent local object removal
 
 Local storage treats a missing object as success in the removal itself,

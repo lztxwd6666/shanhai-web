@@ -38,6 +38,12 @@ in, so a deployment can only change it by editing the package; the prefix is
 the per-deployment knob. When that version is bumped, every entry becomes
 unreachable without a `FLUSHDB`, which matters when the Redis is shared.
 
+Use `RedisCache::delete_checked` when invalidation must be confirmed. It
+returns `true` when Redis removed the key and `false` when the key was already
+absent. A connection or reply error is propagated; after a transport failure
+the deletion may still have taken effect, and the method does not retry.
+The existing `Cache::delete` for Redis remains best-effort.
+
 ## Semantics
 
 - `get` returns `None` on a miss; `set` takes a TTL in seconds (`0` = no expiry).

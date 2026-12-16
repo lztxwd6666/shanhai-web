@@ -29,6 +29,7 @@ pub struct RedisCache {
   conn : @redis.Conn
   prefix : String
 }
+pub async fn RedisCache::delete_checked(Self, String) -> Bool raise @redis.RedisError
 pub fn RedisCache::new(@redis.Conn, prefix? : String) -> Self
 pub impl Cache for RedisCache
 
