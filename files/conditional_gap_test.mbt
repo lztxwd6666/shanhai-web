@@ -7,15 +7,10 @@
 /// the validators. If-Range gates the Range evaluation.
 
 ///|
-async fn cond_dir() -> String {
-  let dir = @fs.tmpdir(prefix="shanhai-cond-")
-  @fs.mkdir(dir, recursive=true) catch {
-    _ => ()
-  }
+async fn write_cond_fixture(dir : String) -> Unit {
   @fs.write_text(dir + "/data.txt", "0123456789") catch {
     _ => fail("write data")
   }
-  dir
 }
 
 ///|
@@ -48,7 +43,9 @@ async fn etag_of(handler : @web.Handler) -> String {
 
 ///|
 async test "If-None-Match matches an entry in a list" {
-  let dir = cond_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-cond-")
+  defer @fs.remove(dir, recursive=true)
+  write_cond_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let tag = etag_of(handler)
   let res = handler(
@@ -59,7 +56,9 @@ async test "If-None-Match matches an entry in a list" {
 
 ///|
 async test "If-None-Match matches a weak tag" {
-  let dir = cond_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-cond-")
+  defer @fs.remove(dir, recursive=true)
+  write_cond_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let tag = etag_of(handler)
   let res = handler(cond_req("/data.txt", [("If-None-Match", "W/" + tag)]))
@@ -68,7 +67,9 @@ async test "If-None-Match matches a weak tag" {
 
 ///|
 async test "If-None-Match star matches an existing resource" {
-  let dir = cond_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-cond-")
+  defer @fs.remove(dir, recursive=true)
+  write_cond_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let res = handler(cond_req("/data.txt", [("If-None-Match", "*")]))
   assert_eq(res.inner().status().code, 304)
@@ -78,7 +79,9 @@ async test "If-None-Match star matches an existing resource" {
 async test "If-Modified-Since is ignored when If-None-Match is present" {
   // RFC 9110 §13.2.2: a recipient MUST ignore If-Modified-Since when an
   // If-None-Match is present. A future date must not turn a stale tag into 304.
-  let dir = cond_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-cond-")
+  defer @fs.remove(dir, recursive=true)
+  write_cond_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let future = @http.format_http_date(@util.now_millis() / 1000L + 86_400L)
   let res = handler(
@@ -92,7 +95,9 @@ async test "If-Modified-Since is ignored when If-None-Match is present" {
 
 ///|
 async test "a 304 carries the ETag validator" {
-  let dir = cond_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-cond-")
+  defer @fs.remove(dir, recursive=true)
+  write_cond_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let tag = etag_of(handler)
   let res = handler(cond_req("/data.txt", [("If-None-Match", tag)]))
@@ -102,7 +107,9 @@ async test "a 304 carries the ETag validator" {
 
 ///|
 async test "If-Match with a wrong tag is 412" {
-  let dir = cond_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-cond-")
+  defer @fs.remove(dir, recursive=true)
+  write_cond_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let res = handler(cond_req("/data.txt", [("If-Match", "\"wrong\"")]))
   assert_eq(res.inner().status().code, 412)
@@ -112,7 +119,9 @@ async test "If-Match with a wrong tag is 412" {
 async test "If-Range with a stale tag ignores Range" {
   // RFC 9110 §13.1.5: a range is served only when the validator still matches;
   // otherwise the full representation is returned.
-  let dir = cond_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-cond-")
+  defer @fs.remove(dir, recursive=true)
+  write_cond_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let res = handler(
     cond_req("/data.txt", [("Range", "bytes=0-3"), ("If-Range", "\"stale\"")]),
@@ -123,7 +132,9 @@ async test "If-Range with a stale tag ignores Range" {
 
 ///|
 async test "If-Range with the current tag serves the range" {
-  let dir = cond_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-cond-")
+  defer @fs.remove(dir, recursive=true)
+  write_cond_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let tag = etag_of(handler)
   let res = handler(

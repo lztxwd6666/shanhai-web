@@ -1,10 +1,6 @@
 ///|
 /// End-to-end tests over a temporary directory.
-async fn fixture_dir() -> String {
-  let dir = @fs.tmpdir(prefix="shanhai-files-")
-  @fs.mkdir(dir, recursive=true) catch {
-    _ => ()
-  }
+async fn write_fixture(dir : String) -> Unit {
   @fs.write_text(dir + "/index.html", "<h1>home</h1>") catch {
     _ => fail("write index")
   }
@@ -14,12 +10,13 @@ async fn fixture_dir() -> String {
   @fs.write_text(dir + "/data.txt", "0123456789") catch {
     _ => fail("write data")
   }
-  dir
 }
 
 ///|
 async test "serves index for directory" {
-  let dir = fixture_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-files-")
+  defer @fs.remove(dir, recursive=true)
+  write_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let req = @web.Request::new(
     @http.Request::new(
@@ -41,7 +38,9 @@ async test "serves index for directory" {
 
 ///|
 async test "serves a file with mime and etag" {
-  let dir = fixture_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-files-")
+  defer @fs.remove(dir, recursive=true)
+  write_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let req = @web.Request::new(
     @http.Request::new(
@@ -64,7 +63,9 @@ async test "serves a file with mime and etag" {
 
 ///|
 async test "range request returns 206" {
-  let dir = fixture_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-files-")
+  defer @fs.remove(dir, recursive=true)
+  write_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let h = @http.Headers::new()
   h.add("Range", "bytes=2-5")
@@ -89,7 +90,9 @@ async test "range request returns 206" {
 
 ///|
 async test "traversal is forbidden" {
-  let dir = fixture_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-files-")
+  defer @fs.remove(dir, recursive=true)
+  write_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let req = @web.Request::new(
     @http.Request::new(
@@ -107,7 +110,9 @@ async test "traversal is forbidden" {
 
 ///|
 async test "missing file is 404" {
-  let dir = fixture_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-files-")
+  defer @fs.remove(dir, recursive=true)
+  write_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let req = @web.Request::new(
     @http.Request::new(
@@ -124,7 +129,9 @@ async test "missing file is 404" {
 
 ///|
 async test "conditional get gets 304" {
-  let dir = fixture_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-files-")
+  defer @fs.remove(dir, recursive=true)
+  write_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let first = handler(
     @web.Request::new(
@@ -158,7 +165,9 @@ async test "conditional get gets 304" {
 
 ///|
 async test "unsatisfiable range is 416" {
-  let dir = fixture_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-files-")
+  defer @fs.remove(dir, recursive=true)
+  write_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let h = @http.Headers::new()
   h.add("Range", "bytes=100-200")
@@ -177,7 +186,9 @@ async test "unsatisfiable range is 416" {
 
 ///|
 async test "directory listing when enabled" {
-  let dir = fixture_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-files-")
+  defer @fs.remove(dir, recursive=true)
+  write_fixture(dir)
   @fs.remove(dir + "/index.html") catch {
     _ => ()
   }
@@ -204,7 +215,9 @@ async test "directory listing when enabled" {
 
 ///|
 async test "mount prefix is stripped" {
-  let dir = fixture_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-files-")
+  defer @fs.remove(dir, recursive=true)
+  write_fixture(dir)
   let handler = files(FilesConfig::new(dir), prefix="/static")
   let req = @web.Request::new(
     @http.Request::new(
@@ -221,7 +234,9 @@ async test "mount prefix is stripped" {
 
 ///|
 async test "multiple ranges produce multipart/byteranges" {
-  let dir = fixture_dir()
+  let dir = @fs.tmpdir(prefix="shanhai-files-")
+  defer @fs.remove(dir, recursive=true)
+  write_fixture(dir)
   let handler = files(FilesConfig::new(dir))
   let h = @http.Headers::new()
   h.add("Range", "bytes=0-1,4-5")
