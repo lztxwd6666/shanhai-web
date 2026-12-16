@@ -587,9 +587,14 @@ pub impl Storage for S3 with fn delete(self, key) {
 }
 
 ///|
+fn s3_list_query(prefix : String) -> String {
+  canonical_query_pairs([("list-type", "2"), ("prefix", prefix)])
+}
+
+///|
 pub impl Storage for S3 with fn list(self, prefix) {
   let path = if self.config.path_style { "/" + self.config.bucket } else { "/" }
-  let query = "list-type=2&prefix=" + prefix
+  let query = s3_list_query(prefix)
   let request_headers = self.sign_request(
     "GET",
     path,

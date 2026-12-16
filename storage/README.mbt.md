@@ -43,6 +43,7 @@ async test "local listings show directory entries, not nested object keys" {
 }
 ```
 
+S3 listing prefixes are decoded object key strings, not pre-encoded URL text.
 S3 listings decode predefined and numeric XML character references once in
 ordinary scalar key text, so a key can be reused in later storage operations.
 This is not a general XML parser: it does not handle CDATA, DTDs, or custom

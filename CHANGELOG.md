@@ -20,6 +20,11 @@ are ignored when resolving the scheme and path to send.
 Form decoding handles plus signs and percent escapes in the same byte pass
 while keeping the existing decoding and diagnostic behavior.
 
+### Fixed — S3 listing prefixes
+
+S3 listings encode decoded prefixes consistently in the request URL and
+signature, including spaces, Unicode, plus signs and literal percent signs.
+
 ### Fixed — S3 listing key text
 
 S3 listings now return decoded XML key text, so object names containing
