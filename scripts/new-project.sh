@@ -18,7 +18,7 @@ fi
 dir=$1
 module_name=$2
 template_dir=$script_dir/scaffold
-shanhai_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+shanhai_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
 
 # Validate both pieces before substituting into MoonBit strings or sed.
 case $module_name in
@@ -48,7 +48,20 @@ for file in moon.pkg main.mbt README.md moon.mod; do
     "$template_dir/$file.template" > "$dir/$file"
 done
 printf '_build/\n.mooncakes/\n' > "$dir/.gitignore"
-(CDPATH= cd -- "$dir" && moon work init . "$shanhai_root")
+(
+  CDPATH= cd -- "$dir"
+  moon work init . "$shanhai_root"
+  # Moon expands even ../shanhai-web to an absolute path. Keep siblings
+  # portable, leaving other layouts and names needing escaping to Moon.
+  app=$(pwd -P)
+  if [ -f moon.work ] && [ "${app%/*}" = "${shanhai_root%/*}" ]; then
+    name=${shanhai_root##*/}
+    case $name in
+      *\"*|*\\*|*[[:cntrl:]]*) ;;
+      *) printf 'members = [".", "../%s"]\n' "$name" > moon.work ;;
+    esac
+  fi
+)
 
 echo "created $dir (module $module_name)"
 echo "from that directory:"

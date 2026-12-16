@@ -165,20 +165,18 @@ For a minimal service without Python, authentication or SQLite, run
 ### Use it as a dependency
 
 The generated `moon.work` lists your module and this checkout as members.
-The minimal scaffold registers the checkout by its absolute path, so moving
-both directories together still requires updating that entry.
-
-To make a pair of sibling directories portable, use a relative checkout path.
-For `my-service/` beside `shanhai-web/`, the two-member
-`my-service/moon.work` is:
+When the minimal starter creates `my-service/` beside `shanhai-web/`, it
+writes a relative path in `my-service/moon.work`. You can move the pair
+together without editing the file:
 
 ```text
 members = [".", "../shanhai-web"]
 ```
 
-Relative paths start from the directory containing `moon.work`. If you have
-other workspace members, keep them and change only the checkout entry.
-After moving the pair, check it from the app directory:
+The minimal starter keeps Moon's absolute path for other layouts or checkout
+names that need string escaping. Relative paths start from the directory
+containing `moon.work`. If the checkout path changes, update just that entry.
+After a move, check from the app directory:
 
 ```sh
 moon check . --target native --frozen

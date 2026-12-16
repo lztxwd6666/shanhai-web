@@ -10,6 +10,12 @@ All notable changes to Shanhai are recorded here. The format follows
 The runner accepts one leading BOM when executing SQL while retaining it
 in the original migration checksum.
 
+### Fixed — relocatable minimal starter
+
+`sh scripts/new-project.sh ../my-service my/service` now uses a relative
+workspace path for sibling checkouts such as `shanhai-web/`. Moving the
+pair together no longer breaks the generated project.
+
 ### Fixed — completed SQLite statements stay complete
 
 Manual `step` calls no longer restart a statement after `Done` without an
