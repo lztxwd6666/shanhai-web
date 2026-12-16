@@ -47,7 +47,12 @@ async fn main {
       return
     }
   }
-  let port = env_port()
+  let port = parse_port(@env.get_env_var("VHOST_PORT")) catch {
+    Failure(message) => {
+      eprintln("bad configuration: \{message}")
+      @env.exit(1)
+    }
+  }
   let config = @server.Config::new(host=env_host(), port~)
   let cert = env_or("VHOST_CERT", "server/tls/test_fixtures/cert.pem")
   let key = env_or("VHOST_KEY", "server/tls/test_fixtures/key.pem")
@@ -129,9 +134,12 @@ fn env_host() -> String {
 }
 
 ///|
-fn env_port() -> Int32 {
-  match @env.get_env_var("VHOST_PORT") {
-    Some(value) => @string.parse_int(value) catch { _ => 8443 }
+fn parse_port(value : String?) -> Int32 raise Failure {
+  match value {
+    Some(value) =>
+      @string.parse_int(value) catch {
+        _ => raise Failure("VHOST_PORT is not a number: " + value)
+      }
     None => 8443
   }
 }
