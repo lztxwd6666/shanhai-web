@@ -25,6 +25,28 @@ what context neighboring markup puts a piece in.
 `Value` is escaped; `Trusted` is rendered as-is and must be named explicitly, so
 the unsafe path is visible in the source.
 
+## Rendering to bytes
+
+Use `render()` for a String and `render_utf8()` for a UTF-8 response body
+or a byte cache. Both use the same escaping rules.
+
+```moonbit nocheck
+///|
+async fn welcome_page(cache : @cache.Lru) -> @web.Response {
+  let bytes = @cache.get_or_load(cache, "page:welcome", ttl_s=30L, () => {
+    @template.Template::new([
+      @template.Piece::Text("<h1>"),
+      @template.Piece::Value("Café & tea"),
+      @template.Piece::Text("</h1>"),
+    ]).render_utf8()
+  })
+  @web.Response::bytes(bytes).header("Content-Type", "text/html; charset=utf-8")
+}
+```
+
+Use a key that identifies the rendered variant. If the page varies by locale,
+include the locale in the key; do not share personalized HTML under a public key.
+
 ## Contexts
 
 `Piece::Value` is correct for HTML text and quoted attribute values

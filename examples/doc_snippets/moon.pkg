@@ -32,4 +32,5 @@ import {
 
 import {
   "moonbitlang/core/async",
+  "shanhai/shanhai/template",
 } for "test"

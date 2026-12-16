@@ -16,6 +16,11 @@ in the original migration checksum.
 workspace path for sibling checkouts such as `shanhai-web/`. Moving the
 pair together no longer breaks the generated project.
 
+### Added — render HTML templates as UTF-8 bytes
+
+`Template::render_utf8` keeps the existing escaping rules and supplies bytes
+directly to response bodies and caches.
+
 ### Changed — ordered language fallback
 
 Wildcard language negotiation returns the eligible default or first eligible

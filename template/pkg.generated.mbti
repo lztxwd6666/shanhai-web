@@ -51,6 +51,7 @@ pub struct Template {
 pub fn Template::concat(Array[Self]) -> Self
 pub fn Template::new(Array[Piece]) -> Self
 pub fn Template::render(Self) -> String
+pub fn Template::render_utf8(Self) -> Bytes
 
 // Type aliases
 

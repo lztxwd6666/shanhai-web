@@ -66,6 +66,11 @@ pub fn Template::concat(fragments : Array[Template]) -> Template {
 /// `ValueIn(ctx, v)` is escaped for `ctx` via `escape`. Every piece is
 /// concatenated in order and decoded as UTF-8 once at the end.
 pub fn Template::render(self : Template) -> String {
+  @utf8.decode_lossy(self.render_bytes())
+}
+
+///|
+fn Template::render_bytes(self : Template) -> Bytes {
   let out = @buffer.Buffer()
   for piece in self.pieces {
     match piece {
@@ -75,7 +80,7 @@ pub fn Template::render(self : Template) -> String {
       Trusted(t) => out.write_string_utf8(t)
     }
   }
-  @utf8.decode_lossy(out.to_bytes())
+  out.to_bytes()
 }
 
 ///|
@@ -124,4 +129,20 @@ test "ValueIn uses its context and Value stays Html" {
     t.render(),
     "<a href=\"a%20b%26c%3Dd\">&quot; onmouseover=alert(1) x=&quot;</a>",
   )
+}
+
+///|
+/// Render the same escaped HTML as render, encoded as UTF-8 bytes.
+/// Use this for byte caches or response bodies that do not need a String.
+pub fn Template::render_utf8(self : Template) -> Bytes {
+  let bytes = self.render_bytes()
+  // Buffer::write_string_utf8 may emit an unpaired UTF-16 surrogate as
+  // ED A0..BF 80..BF. Normalize that exceptional case via the existing
+  // lossy decoder, so bytes and String output agree even then.
+  for i in 0..<(bytes.length() - 1) {
+    if bytes[i].to_int() == 0xed && bytes[i + 1].to_int() >= 0xa0 {
+      return @utf8.encode(@utf8.decode_lossy(bytes))
+    }
+  }
+  bytes
 }
