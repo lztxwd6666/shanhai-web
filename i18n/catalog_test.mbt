@@ -280,7 +280,7 @@ test "a fallback translation can report the language of its message" {
     ("en-US", []),
     ("en", [("hours", "Opening hours"), ("ok", "OK")]),
     ("fr", [("ok", "OK")]),
-    ("fr-CA", [("greeting", "Allô")]),
+    ("fr-CA", [("greeting", "Allô"), ("empty", "")]),
   ])
   let requested = catalog.negotiate("fr-CA")
   assert_eq(
@@ -301,7 +301,15 @@ test "a fallback translation can report the language of its message" {
   )
   assert_eq(catalog.message_with_locale(requested, "missing"), None)
   assert_eq(catalog.default_locale().text(), "en-us")
+  assert_eq(catalog.message(requested, "greeting"), Some("Allô"))
+  assert_eq(catalog.message(requested, "ok"), Some("OK"))
   assert_eq(catalog.message(requested, "hours"), Some("Opening hours"))
+  assert_eq(catalog.message(requested, "missing"), None)
+  assert_eq(catalog.message(requested, "empty"), Some(""))
+  assert_eq(
+    catalog.message_with_locale(requested, "empty"),
+    Some(("", tag("fr-CA"))),
+  )
 }
 
 ///|

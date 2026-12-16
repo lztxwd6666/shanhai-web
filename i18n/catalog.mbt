@@ -204,20 +204,30 @@ fn Catalog::message_in_tag(
   self : Catalog,
   tag : StringView,
   key : String,
-) -> (String, LanguageTag)? {
+) -> (String, StringView)? {
   for prefix in truncations(tag) {
     match self.messages.get_from_string(prefix) {
       Some(table) =>
         match table.get(key) {
-          Some(value) =>
-            // Only validated, normalized catalog tags can be table keys.
-            return Some((value, LanguageTag::{ text: prefix.to_owned(), }))
+          Some(value) => return Some((value, prefix))
           None => ()
         }
       None => ()
     }
   }
   None
+}
+
+///|
+fn Catalog::lookup_message(
+  self : Catalog,
+  locale : LanguageTag,
+  key : String,
+) -> (String, StringView)? {
+  match self.message_in_tag(locale.text(), key) {
+    Some(result) => Some(result)
+    None => self.message_in_tag(self.default.text(), key)
+  }
 }
 
 ///|
@@ -232,7 +242,7 @@ pub fn Catalog::message(
   locale : LanguageTag,
   key : String,
 ) -> String? {
-  self.message_with_locale(locale, key).map(result => result.0)
+  self.lookup_message(locale, key).map(result => result.0)
 }
 
 ///|
@@ -247,8 +257,11 @@ pub fn Catalog::message_with_locale(
   locale : LanguageTag,
   key : String,
 ) -> (String, LanguageTag)? {
-  match self.message_in_tag(locale.text(), key) {
-    Some(result) => Some(result)
-    None => self.message_in_tag(self.default.text(), key)
-  }
+  self
+  .lookup_message(locale, key)
+  .map(result => {
+    let (value, source) = result
+    // Only validated, normalized catalog tags can be table keys.
+    (value, LanguageTag::{ text: source.to_owned(), })
+  })
 }
