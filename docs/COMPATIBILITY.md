@@ -65,12 +65,25 @@ that let one resource be reached by two spellings.
 |---|---|
 | `native` (linux, macos) | supported; the test suite runs here |
 | `native` (windows) | not tested; the TLS binding is unix-only (`dlopen`) |
-| `wasm` | the pure packages compile (`http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `i18n`, `resource`); no sockets. `ws` and the server are native-only |
+| `wasm` | Selected packages support this backend, including `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, and `resource`. This does not include the HTTP server or socket transports. |
 | `js` | not tested |
-| `wasm-gc` | not built: `moon.mod` declares `supported_targets = "+native+wasm"`, so a `--target wasm-gc` check is a no-op |
+| `wasm-gc` | not supported by the module; a check for this target is not evidence of compatibility |
 
-CI checks `native` always, and `wasm` for the pure packages, because the async
-runtime the server needs is native.
+The module's [target declaration](../moon.mod) permits `native` and `wasm`;
+individual packages can be narrower. For example, the
+[server](../server/moon.pkg), [middleware](../middleware/moon.pkg),
+[observability](../observe/moon.pkg), and [Redis client](../redis/moon.pkg)
+declare native-only support.
+
+[TestKit](../testkit/moon.pkg) supports Wasm for in-process app fixtures.
+To run one example from the repository root, without binding a listener:
+
+```sh
+moon test testkit/query_fixture_test.mbt --target wasm --frozen --deny-warn
+```
+
+This checks query handling through the app. It does not test network I/O
+or establish that a full service can be deployed on Wasm.
 
 ## MoonBit toolchain
 
