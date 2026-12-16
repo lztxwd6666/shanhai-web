@@ -45,6 +45,11 @@ document after the initial successful HTTP status.
 HTTP/1.1 drops the connection without a success terminator if a chunk write
 fails, even when the producer catches the error to clean up.
 
+### Fixed — HTTP client connection deadlines
+
+The per-attempt deadline now includes acquiring the connection as well as
+sending the request and reading the response.
+
 ### Fixed — fragment-only client redirects
 
 A fragment-only redirect keeps the current path and query. URL fragments

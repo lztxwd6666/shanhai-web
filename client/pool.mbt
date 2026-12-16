@@ -381,16 +381,14 @@ async fn Client::send_once(
   } else {
     url.path
   }
-  let conn = self.checkout(origin, full_url)
-  // A connection that fails mid-request may be stale (the server closed it
-  // while it sat idle). Retrying is only safe for idempotent methods: a POST
-  // whose request reached the server would otherwise be applied twice.
-  let attempt = self.timed(request, url, path, conn) catch {
+  // Only an I/O failure on an idempotent request permits a fresh attempt.
+  let attempt = timed_attempt(
+    self.timeout_ms,
+    () => self.checkout(origin, full_url),
+    conn => self.request_on(conn, request, url, path),
+    conn => conn.close(),
+  ) catch {
     err => {
-      conn.close()
-      // Only a transport-level failure on an idempotent method is worth
-      // retrying. A timeout, an oversized response, or a bad URL is final; and
-      // a non-idempotent method may already have had its effect.
       let retryable = match err {
         ClientError::Io(_) => is_idempotent(request.verb)
         _ => false
@@ -398,11 +396,12 @@ async fn Client::send_once(
       if !retryable {
         raise err
       }
-      let fresh = self.connect(url)
-      // Close the fresh connection if the retry raises; on success it is
-      // returned to the pool below.
-      errdefer fresh.close()
-      let (fresh_conn, fresh_response) = self.timed(request, url, path, fresh)
+      let (fresh_conn, fresh_response) = timed_attempt(
+        self.timeout_ms,
+        () => self.connect(url),
+        conn => self.request_on(conn, request, url, path),
+        conn => conn.close(),
+      )
       self.return_connection(origin, fresh_conn, fresh_response)
       return fresh_response
     }
@@ -418,22 +417,38 @@ priv suberror ClientTimeout
 
 ///|
 /// One attempt, bounded by the client's deadline.
-async fn Client::timed(
-  self : Client,
-  request : Request,
-  url : Url,
-  path : String,
-  conn : @net.ClientConnection,
-) -> (@net.ClientConnection, Response) raise ClientError {
-  @async.with_timeout(
-    self.timeout_ms,
-    async fn() { self.request_on(conn, request, url, path) },
+async fn[C, R] timed_attempt(
+  timeout_ms : Int32,
+  acquire : async () -> C raise ClientError,
+  exchange : async (C) -> R raise ClientError,
+  discard : (C) -> Unit,
+) -> R raise ClientError {
+  let mut owned : C? = None
+  defer (if owned is Some(conn) { discard(conn) })
+  let result = @async.with_timeout(
+    timeout_ms,
+    async fn() {
+      let conn = acquire()
+      // Own the connection before checking cancellation. Acquisition may finish
+      // its cleanup and still return a connection after cancellation arrives.
+      owned = Some(conn)
+      if @async.is_being_cancelled() {
+        @async.pause()
+      }
+      let result = exchange(conn)
+      if @async.is_being_cancelled() {
+        @async.pause()
+      }
+      result
+    },
     error=ClientTimeout,
   ) catch {
     ClientTimeout => raise ClientError::Timeout
     ClientError::_ as e => raise e
     _ => raise ClientError::Io("request failed")
   }
+  owned = None
+  result
 }
 
 ///|
