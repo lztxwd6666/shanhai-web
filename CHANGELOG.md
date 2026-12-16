@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Changed — form and query component decoding
+
+Form decoding handles plus signs and percent escapes in the same byte pass
+while keeping the existing decoding and diagnostic behavior.
+
 ### Added — opt-in trace context in access logs
 
 `logger_with_trace_context` includes the active trace and span IDs when

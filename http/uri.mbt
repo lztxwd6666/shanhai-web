@@ -14,6 +14,14 @@ pub suberror UriError {
 /// `+` is left alone: it means space only in form bodies (application/x-www-form-urlencoded),
 /// not in paths or path-segment parameters.
 pub fn percent_decode(input : StringView) -> String raise UriError {
+  decode_component(input, plus_as_space=false)
+}
+
+///|
+fn decode_component(
+  input : StringView,
+  plus_as_space~ : Bool,
+) -> String raise UriError {
   let out = @buffer.Buffer()
   let bytes = @utf8.encode(input)
   let mut i = 0
@@ -21,17 +29,17 @@ pub fn percent_decode(input : StringView) -> String raise UriError {
     let b = bytes[i]
     if b == b'%' {
       if i + 2 >= bytes.length() {
-        raise BadEscape(input.to_owned())
+        raise bad_escape(input, plus_as_space)
       }
       let hi = hex_digit(bytes[i + 1])
       let lo = hex_digit(bytes[i + 2])
       match (hi, lo) {
         (Some(hi), Some(lo)) => out.write_byte((hi * 16 + lo).to_byte())
-        _ => raise BadEscape(input.to_owned())
+        _ => raise bad_escape(input, plus_as_space)
       }
       i = i + 3
     } else {
-      out.write_byte(b)
+      out.write_byte(if plus_as_space && b == b'+' { b' ' } else { b })
       i = i + 1
     }
   }
@@ -43,7 +51,13 @@ pub fn percent_decode(input : StringView) -> String raise UriError {
 ///|
 /// Decode a form-encoded component: `+` becomes space and `%XX` decodes.
 pub fn form_decode(input : StringView) -> String raise UriError {
-  percent_decode(plus_to_space(input))
+  decode_component(input, plus_as_space=true)
+}
+
+///|
+/// Preserve the original diagnostic's normalized form input on error.
+fn bad_escape(input : StringView, plus_as_space : Bool) -> UriError {
+  BadEscape(if plus_as_space { plus_to_space(input) } else { input.to_owned() })
 }
 
 ///|
