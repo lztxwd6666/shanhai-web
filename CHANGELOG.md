@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — route guard list ownership
+
+Registration now snapshots the guard list. Reusing a list to register another
+route no longer changes the earlier route's descriptors or diagnostic count.
+
 ### Fixed — invalid calendar dates in HTTP-date parsing
 
 All three supported HTTP-date formats reject impossible days of the month

@@ -29,6 +29,8 @@ pub struct Route {
 }
 
 ///|
+/// The guard list is copied at registration. Guard objects themselves stay
+/// shared, so their application-owned state is not reset or cloned.
 pub fn Route::new(
   verb : @http.Method,
   pattern : @router.Pattern,
@@ -36,7 +38,14 @@ pub fn Route::new(
   guards~ : Array[&Guard] = [],
   layers~ : Array[Layer] = [],
 ) -> Route {
-  { verb, pattern, service, guards, streaming: service.is_streaming(), layers, }
+  {
+    verb,
+    pattern,
+    service,
+    guards: guards.copy(),
+    streaming: service.is_streaming(),
+    layers,
+  }
 }
 
 ///|
