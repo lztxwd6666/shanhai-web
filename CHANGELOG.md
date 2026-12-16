@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — fragment-only client redirects
+
+A fragment-only redirect keeps the current path and query. URL fragments
+are ignored when resolving the scheme and path to send.
+
 ### Changed — form and query component decoding
 
 Form decoding handles plus signs and percent escapes in the same byte pass

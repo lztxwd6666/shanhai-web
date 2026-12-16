@@ -81,7 +81,9 @@ expose a public option to disable redirect following.
 A relative `Location` is resolved per RFC 3986 §5.2, including `..`/`.`
 segments, an absolute path, a query-only reference such as `?at=12:30`, and a
 network-path reference (`//host/p`). Resolving path segments leaves query
-values unchanged, including literal slashes in a URL passed as a value.
+values unchanged, including literal slashes in a URL passed as a value. A
+fragment-only reference keeps the current path and query; the fragment itself
+is not sent in the next request.
 
 ## Deliberately not here
 

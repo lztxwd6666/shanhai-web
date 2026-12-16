@@ -199,11 +199,21 @@ pub async fn Client::send(
 }
 
 ///|
+/// A fragment is client-side only, and cannot influence the HTTP target.
+fn fragmentless_reference(location : StringView) -> StringView {
+  match location.find("#") {
+    Some(i) => location[:i]
+    None => location
+  }
+}
+
+///|
 /// The explicit scheme of a `Location` reference, or `None` for a relative one.
 ///
 /// A scheme is `ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )` followed by `:`
 /// (RFC 3986 §3.1), and `//host` is a network-path reference, not a scheme.
 fn reference_scheme(location : StringView) -> String? {
+  let location = fragmentless_reference(location)
   if location.has_prefix("//") {
     return None
   }
@@ -228,11 +238,16 @@ fn same_origin(a : Url, b : Url) -> Bool {
 ///|
 /// Resolve a `Location` against the URL that produced it, per RFC 3986 §5.2.
 ///
-/// An absolute URL is returned as-is. A network-path reference (`//host/path`)
+/// A fragment-only reference keeps the current path and query. An absolute
+/// URL is returned without its fragment. A network-path reference (`//host/path`)
 /// keeps the current scheme. A query-only reference (`?q`) keeps the current
 /// path. Otherwise the reference is resolved against the current path's
 /// directory, with `.` and `..` segments applied.
 fn resolve_redirect(base : Url, location : String) -> String {
+  let location = fragmentless_reference(location).to_owned()
+  if location.is_empty() {
+    return base.to_string()
+  }
   if location.find("://") is Some(end) &&
     canonical_http_scheme(location[:end]) is Some(_) {
     return location
@@ -714,4 +729,37 @@ fn Client::store_cookie(
     names[name.to_owned()] = true
     self.secure_cookies[host] = names
   }
+}
+
+///|
+test "redirect fragments keep the current path and query" {
+  let base = Url::parse("https://manual.test/docs/guide?lang=fr")
+  let target = resolve_redirect(base, "#overview")
+  assert_eq(target, "https://manual.test/docs/guide?lang=fr")
+  let url = Url::parse(target)
+  assert_eq(url.path, "/docs/guide")
+  assert_eq(url.query, "lang=fr")
+}
+
+///|
+test "redirect fragment text does not affect scheme or relative path" {
+  let base = Url::parse("https://manual.test/docs/guide?lang=fr")
+  let reference = "chapters#section:overview/intro"
+  assert_eq(reference_scheme(reference), None)
+  assert_eq(
+    resolve_redirect(base, reference),
+    "https://manual.test/docs/chapters",
+  )
+  assert_eq(
+    resolve_redirect(base, "?lang=en#overview"),
+    "https://manual.test/docs/guide?lang=en",
+  )
+  assert_eq(
+    resolve_redirect(base, "//archive.test/guide#overview"),
+    "https://archive.test/guide",
+  )
+  assert_eq(
+    resolve_redirect(base, "https://manual.test/help#overview"),
+    "https://manual.test/help",
+  )
 }
