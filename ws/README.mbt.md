@@ -14,16 +14,29 @@ upgrade_response(req, key)               // 101 with Sec-WebSocket-Accept
 
 ## Serving a WebSocket
 
-```moonbit nocheck
-app.get("/chat", req => {
-  let key = @ws.validate(req) catch { _ => return @web.Response::text("bad").status(400) }
-  let deflate = @ws.negotiate(req)
-  @ws.accept(req, key, deflate?=deflate, async fn(conn) {
-    while conn.recv() is Some(message) {
-      conn.send_text(@utf8.decode_lossy(message.payload))
+Use the app returned by `with_echo`. The echo keeps the message type:
+text is sent as text, and binary payloads are sent back unchanged.
+
+```mbt check
+///|
+pub fn with_echo(app : @web.App) -> @web.App {
+  app.try_get("/chat", req => {
+    let key = @ws.validate(req) catch {
+      _ => return @web.Response::text("bad").status(400)
     }
+    let deflate = @ws.negotiate(req)
+    @ws.accept(req, key, deflate?, async fn(conn) {
+      while conn.recv() is Some(message) {
+        match message.opcode {
+          @ws.Opcode::Text =>
+            conn.send_text(@utf8.decode_lossy(message.payload))
+          @ws.Opcode::Binary => conn.send_binary(message.payload)
+          _ => ()
+        }
+      }
+    })
   })
-})
+}
 ```
 
 `accept` builds the 101 response, includes the negotiated extension when
