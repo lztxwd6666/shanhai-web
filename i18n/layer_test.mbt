@@ -346,3 +346,18 @@ test "locale_of negotiates before the layer without changing request state" {
   assert_eq(catalog.locale_of(request).text(), "zh")
   assert_eq(request.extensions().get(LOCALE_KEY), None)
 }
+
+///|
+async test "a later refusal can select the parent of an exact catalog match" {
+  let catalog = lc_cat("en", [("en", []), ("fr-CA", []), ("fr", [])])
+  let app = lc_app(catalog, req => {
+    @web.Response::text(catalog.locale_of(req).text())
+  })
+  let headers = lc_headers([
+    ("Accept-Language", "FR-ca, en;q=0.8"),
+    ("Accept-Language", "fr-ca;q=0"),
+  ])
+  let response = app.handle(lc_request(@http.Get, "/known", headers))
+  assert_eq(lc_header(response, "content-language"), Some("fr"))
+  assert_eq(response.inner().wire_body(@http.Get), b"fr")
+}

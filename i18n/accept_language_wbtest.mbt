@@ -43,8 +43,8 @@ test "equal weights keep header order" {
 
 ///|
 test "truncation chain is most specific first" {
-  assert_eq(truncations("zh-hant-tw"), ["zh-hant-tw", "zh-hant", "zh"])
-  assert_eq(truncations("en"), ["en"])
+  assert_eq(truncations("zh-hant-tw").collect(), ["zh-hant-tw", "zh-hant", "zh"])
+  assert_eq(truncations("en").collect(), ["en"])
 }
 
 ///|

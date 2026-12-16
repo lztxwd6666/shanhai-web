@@ -16,6 +16,13 @@ in the original migration checksum.
 workspace path for sibling checkouts such as `shanhai-web/`. Moving the
 pair together no longer breaks the generated project.
 
+### Changed — indexed language negotiation
+
+`Catalog::negotiate` now looks up exact and parent locales in the catalog's
+existing message index. Only more specific matches and wildcards still need
+catalog order. Run `moon bench i18n --target native --release` to compare
+exact and parent hits with two and 256 locales.
+
 ### Fixed — completed SQLite statements stay complete
 
 Manual `step` calls no longer restart a statement after `Done` without an

@@ -73,16 +73,23 @@ fn ends_in_singleton(tag : StringView) -> Bool {
 /// The fallback chain for a tag, most specific first: `zh-hant-tw` becomes
 /// `[zh-hant-tw, zh-hant, zh]`. During truncation, skip a prefix that
 /// leaves a singleton without its trailing subtag (RFC 4647 §3.4).
-fn truncations(tag : StringView) -> Array[String] {
+/// Yield views so an exact hit needs neither a list nor copies of its parents.
+fn truncations(tag : StringView) -> Iter[StringView] {
   let mut current = tag
-  let out = [tag.to_owned()]
-  while current.rev_find("-") is Some(i) {
-    current = current[:i]
-    if !ends_in_singleton(current) {
-      out.push(current.to_owned())
+  let mut first = true
+  Iter(fn() {
+    if first {
+      first = false
+      return Some(current)
     }
-  }
-  out
+    while current.rev_find("-") is Some(i) {
+      current = current[:i]
+      if !ends_in_singleton(current) {
+        return Some(current)
+      }
+    }
+    None
+  })
 }
 
 ///|

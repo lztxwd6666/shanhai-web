@@ -135,29 +135,14 @@ fn Catalog::select(
 ) -> LanguageTag? {
   match range.tag {
     Some(t) => {
-      // The longest catalog tag that prefixes the range is also the exact
-      // match when one exists, so a separate exact-match pass would only
-      // repeat this one.
-      let mut longest : LanguageTag? = None
-      for locale in self.order {
-        let text = locale.text()
-        if is_refused(text, ranges) {
-          continue
+      // The message map has an entry even for a locale with no messages.
+      // Check only the range and its parents before searching in catalog
+      // order for a more specific locale.
+      for prefix in truncations(t) {
+        if self.messages.get_from_string(prefix) is Some(_) &&
+          !is_refused(prefix, ranges) {
+          return Some(LanguageTag::{ text: prefix.to_owned(), })
         }
-        if starts_with_subtag(t, text) &&
-          (text.length() == t.length() || !ends_in_singleton(text)) {
-          match longest {
-            Some(current) =>
-              if text.length() > current.text().length() {
-                longest = Some(locale)
-              }
-            None => longest = Some(locale)
-          }
-        }
-      }
-      match longest {
-        Some(locale) => return Some(locale)
-        None => ()
       }
       for locale in self.order {
         let text = locale.text()
@@ -223,12 +208,12 @@ fn Catalog::message_in_tag(
   key : String,
 ) -> (String, LanguageTag)? {
   for prefix in truncations(tag) {
-    match self.messages.get(prefix) {
+    match self.messages.get_from_string(prefix) {
       Some(table) =>
         match table.get(key) {
           Some(value) =>
             // Only validated, normalized catalog tags can be table keys.
-            return Some((value, LanguageTag::{ text: prefix, }))
+            return Some((value, LanguageTag::{ text: prefix.to_owned(), }))
           None => ()
         }
       None => ()
