@@ -19,6 +19,14 @@ test "validate_rel_path rejects absolute, empty, and dot segments" {
 }
 
 ///|
+test "pack output must be outside the source inventory" {
+  assert_eq(pack_path_error("assets", "assets-built"), None)
+  assert_eq(pack_path_error("demo/assets", "demo"), None)
+  assert_true(pack_path_error("assets", "assets") is Some(_))
+  assert_true(pack_path_error("assets", "assets/compiled") is Some(_))
+}
+
+///|
 test "split_chunks keeps every byte and the chunk size" {
   let content = Bytes::make(33000, b'x')
   let chunks = split_chunks(content, 16000)

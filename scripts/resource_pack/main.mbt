@@ -18,10 +18,8 @@ async fn main {
       @env.exit(1)
     }
   }
-  if !validate_rel_path(source) || !validate_rel_path(output) {
-    eprintln(
-      "resource_pack: both paths must be repository-relative and contain no empty, dot, or dot-dot segment, no backslash, and no NUL",
-    )
+  if pack_path_error(source, output) is Some(message) {
+    eprintln("resource_pack: " + message)
     @env.exit(1)
   }
   let source_kind = @fs.kind(source, follow_symlink=false) catch {
@@ -75,6 +73,19 @@ async fn main {
     write_pack(assets, output)
   }
   println("resource_pack: wrote \{assets.length()} assets to \{output}")
+}
+
+///|
+fn pack_path_error(source : String, output : String) -> String? {
+  if !validate_rel_path(source) || !validate_rel_path(output) {
+    return Some(
+      "both paths must be repository-relative and contain no empty, dot, or dot-dot segment, no backslash, and no NUL",
+    )
+  }
+  if output == source || output.has_prefix(source + "/") {
+    return Some("output must not be the source directory or nested inside it")
+  }
+  None
 }
 
 ///|
