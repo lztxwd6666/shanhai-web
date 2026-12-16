@@ -10,6 +10,12 @@ All notable changes to Shanhai are recorded here. The format follows
 Catching a sink finish error to clean up an SSE producer no longer makes the
 response report success. The end operation is not retried.
 
+### Added — preserve JSON number spelling on request
+
+`Request::json_value_with_number_repr()` retains the original number text
+for forwarding or application-specific decoding, without changing
+default typed JSON extraction.
+
 ### Added — checked Redis cache invalidation
 
 `RedisCache::delete_checked` reports whether a key was removed and propagates

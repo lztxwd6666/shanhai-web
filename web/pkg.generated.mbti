@@ -173,6 +173,7 @@ pub fn Request::header(Self, StringView) -> String?
 pub fn Request::host(Self) -> String?
 pub fn Request::inner(Self) -> @http.Request
 pub fn[T : @json.FromJson] Request::json(Self) -> T raise
+pub fn Request::json_value_with_number_repr(Self) -> @json.Json raise
 pub fn Request::matched_route_pattern(Self) -> String?
 pub fn Request::multipart(Self, limits? : @http.MultipartLimits) -> Array[@http.Part] raise
 pub async fn Request::multipart_stream(Self, limits? : @http.MultipartLimits) -> Array[@http.Part]

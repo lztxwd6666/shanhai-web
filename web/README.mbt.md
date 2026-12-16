@@ -94,6 +94,14 @@ UTF-8, malformed JSON, or a value that does not fit the requested type becomes
 `Request::form()` and `Request::multipart()` check their respective media
 types and return `415` when the header is missing or the type is wrong.
 
+For forwarding or application-specific decimal decoding,
+`Request::json_value_with_number_repr()` returns an untyped JSON value and
+retains each number's original spelling in `Json::Number`'s `repr` field.
+For example, it retains `1.2300e-2` as text. The accompanying numeric value
+is still a `Double`; use the text with an appropriate decoder when you
+need exact decimal arithmetic. This opt-in method shares the usual JSON
+body size and error rules and does not change typed JSON extraction.
+
 If your JSON endpoint requires `application/json`, check the media type in
 the handler before decoding. With `shanhai/shanhai/web` and
 `shanhai/shanhai/http` imported, this example compares only the part before

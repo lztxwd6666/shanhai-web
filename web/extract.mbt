@@ -82,6 +82,25 @@ pub fn[T : Extractor] extract(req : Request) -> T raise {
 ///|
 /// JSON body extraction with a size cap.
 pub fn[T : @json.FromJson] Request::json(self : Request) -> T raise {
+  let parsed = self.checked_json_value(preserve_number_repr=false)
+  @json.from_json(parsed) catch {
+    _ => raise HttpError::BadRequest("body does not match the expected shape")
+  }
+}
+
+///|
+/// Decode a JSON value while retaining original number text in Number.repr.
+/// The numeric value remains a Double. UTF-8, JSON errors, and the 2 MiB body
+/// limit are the same as Request::json; Content-Type is not checked.
+pub fn Request::json_value_with_number_repr(self : Request) -> @json.Json raise {
+  self.checked_json_value(preserve_number_repr=true)
+}
+
+///|
+fn Request::checked_json_value(
+  self : Request,
+  preserve_number_repr~ : Bool,
+) -> @json.Json raise {
   let body = self.body()
   if body.length() > 2 * 1024 * 1024 {
     raise HttpError::PayloadTooLarge(
@@ -92,11 +111,8 @@ pub fn[T : @json.FromJson] Request::json(self : Request) -> T raise {
   let text = @utf8.decode(body) catch {
     _ => raise HttpError::BadRequest("body is not valid UTF-8")
   }
-  let parsed = @json.parse(text) catch {
+  @json.parse(text, preserve_number_repr~) catch {
     _ => raise HttpError::BadRequest("body is not valid JSON")
-  }
-  @json.from_json(parsed) catch {
-    _ => raise HttpError::BadRequest("body does not match the expected shape")
   }
 }
 
