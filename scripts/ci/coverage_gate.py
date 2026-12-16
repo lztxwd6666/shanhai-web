@@ -81,12 +81,12 @@ def roll_up(text: str) -> dict[str, tuple[int, int]]:
     return {p: (hit[p], total[p]) for p in total}
 
 
-def read_baseline(path: Path) -> dict[str, float]:
-    out: dict[str, float] = {}
+def read_baseline_rows(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
     for line in path.read_text().splitlines():
         parts = line.split()
         if len(parts) == 2 and not line.startswith("#"):
-            out[parts[0]] = float(parts[1])
+            out[parts[0]] = parts[1]
     return out
 
 
@@ -105,11 +105,18 @@ def main() -> int:
         parser.error("coverage report contains no instrumented lines")
 
     if args.write_baseline:
-        rows = [
-            f"{pkg} {100 * hit / total:.1f}"
-            for pkg, (hit, total) in sorted(packages.items())
+        # A focused report may omit packages. Retain their thresholds without
+        # reformatting them; only rows with instrumented lines are refreshed.
+        try:
+            thresholds = read_baseline_rows(BASELINE)
+        except FileNotFoundError:
+            thresholds = {}
+        thresholds.update({
+            pkg: f"{100 * hit / total:.1f}"
+            for pkg, (hit, total) in packages.items()
             if total > 0
-        ]
+        })
+        rows = [f"{pkg} {pct}" for pkg, pct in sorted(thresholds.items())]
         BASELINE.write_text(
             "# Per-package line coverage baselines, as percentages.\n"
             "# Regenerate with: python3 scripts/ci/coverage_gate.py report --write-baseline\n"
@@ -119,7 +126,7 @@ def main() -> int:
         print(f"wrote {BASELINE} ({len(rows)} packages)")
         return 0
 
-    baseline = read_baseline(BASELINE)
+    baseline = {pkg: float(pct) for pkg, pct in read_baseline_rows(BASELINE).items()}
     regressions: list[str] = []
     below_target: list[str] = []
     skipped: list[str] = []
