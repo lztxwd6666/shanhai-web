@@ -71,9 +71,10 @@ pub fn tracing(buffer : SpanBuffer, sample_ratio~ : Double = 1.0) -> @web.Layer 
     let method_text = req.verb().text()
     let path = req.path()
     let response = next.call_or_error(req)
-    let status = response.inner().status().code
     match span {
-      Some(current) => {
+      // Unsampled spans only needed propagation before the handler.
+      Some(current) if current.sampled => {
+        let status = response.inner().status().code
         let span_status = if status >= 500 {
           SpanStatus::Failure
         } else {
@@ -92,7 +93,7 @@ pub fn tracing(buffer : SpanBuffer, sample_ratio~ : Double = 1.0) -> @web.Layer 
           .finish(status=span_status)
         buffer.push(finished)
       }
-      None => ()
+      _ => ()
     }
     response
   })

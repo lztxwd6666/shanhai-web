@@ -91,6 +91,11 @@ already elapsed, so a short deadline is not rounded up to the polling interval.
 the rest of the histogram. Inclusive bounds and overflow placement are
 unchanged.
 
+### Changed — work for unsampled HTTP spans
+
+Tracing still propagates unsampled context to handlers but skips building
+attributes and finishing a span that will not be recorded.
+
 ### Fixed — buffered span attributes
 
 `SpanBuffer::push` now snapshots each accepted span's attributes. Reusing

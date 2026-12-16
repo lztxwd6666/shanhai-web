@@ -272,3 +272,57 @@ async test "tracing runs inside app dispatch" {
   assert_eq(current.span_id, spans[0].span_id)
   assert_eq(current.trace_id, spans[0].trace_id)
 }
+
+///|
+async test "tracing propagates mixed sampling without changing span accounting" {
+  let buffer = SpanBuffer::new(capacity=1)
+  let seen : Array[String] = []
+  let app = @web.App::new()
+    .wrap(tracing(buffer, sample_ratio=0.0))
+    .try_get("/orders/42", req => {
+      seen.push(context_of(req).unwrap().to_header())
+      @web.Response::text("handled").status(503)
+    })
+  let trace_id = "4bf92f3577b34da6a3ce929d0e0e4736"
+  let parent_id = "00f067aa0ba902b7"
+  for
+    i, (flag, sampled, dropped) in [
+      (None, false, 0UL),
+      (Some("00"), false, 0UL),
+      (Some("01"), true, 0UL),
+      (Some("00"), false, 0UL),
+      (Some("01"), true, 1UL),
+    ] {
+    let headers = @http.Headers::new()
+    if flag is Some(flag_value) {
+      headers.add("traceparent", "00-\{trace_id}-\{parent_id}-\{flag_value}")
+      headers.add("tracestate", "worker=blue")
+    }
+    let req = traced_request("/orders/42", headers)
+    let response = app.handle(req)
+    assert_eq(response.inner().status().code, 503)
+    let context = context_of(req).unwrap()
+    assert_eq(context.sampled, sampled)
+    assert_eq(seen[i], context.to_header())
+    assert_eq(buffer.dropped(), dropped)
+    if flag is Some(_) {
+      assert_eq(context.trace_id, trace_id)
+      assert_true(context.span_id != parent_id)
+      assert_eq(req.extensions().get("tracestate"), Some("worker=blue"))
+    } else {
+      assert_eq(req.extensions().get("tracestate"), None)
+    }
+  }
+  assert_eq(seen.length(), 5)
+  let spans = buffer.drain()
+  assert_eq(spans.length(), 1)
+  assert_eq(spans[0].trace_id, trace_id)
+  assert_eq(spans[0].parent_span_id, parent_id)
+  assert_eq(spans[0].span_id, Trace::parse(seen[2]).unwrap().span_id)
+  assert_eq(spans[0].name, "GET")
+  match
+    (spans[0].status, attribute_value(spans[0], "http.response.status_code")) {
+    (Failure, Some(AttributeValue::IntValue(503L))) => ()
+    _ => fail("a sampled response lost its status")
+  }
+}
