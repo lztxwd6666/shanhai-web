@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — invalid calendar dates in HTTP-date parsing
+
+All three supported HTTP-date formats reject impossible days of the month
+rather than rolling them into a later month.
+
 ### Added — in-process streamed upload fixtures
 
 TestKit's `with_body_chunks` supplies a fresh request body stream on each send,

@@ -171,7 +171,7 @@ fn parse_imf_fixdate(s : StringView) -> Int64? {
     Some(v) => v
     None => return None
   }
-  if day < 1 || day > 31 {
+  if !valid_calendar_day(year, month, day) {
     return None
   }
   let (h, m, sec) = match parse_time(fields[3]) {
@@ -249,6 +249,9 @@ fn parse_rfc850_date(s : StringView, received_at : Int64) -> Int64? {
   } else {
     candidate
   }
+  if !valid_calendar_day(year, month, day) {
+    return None
+  }
   Some(days_from_civil(year, month.to_int64(), day) * SECONDS_PER_DAY + secs)
 }
 
@@ -282,10 +285,30 @@ fn parse_asctime(t : StringView) -> Int64? {
     Some(v) => v
     None => return None
   }
+  if !valid_calendar_day(year, month, day) {
+    return None
+  }
   Some(
     days_from_civil(year, month.to_int64(), day) * SECONDS_PER_DAY +
     (h * 3600 + m * 60 + sec),
   )
+}
+
+///|
+/// Do not let civil-day arithmetic roll a mistyped date into a later month.
+/// The parser resolves RFC 850's two-digit year before checking leap days.
+fn valid_calendar_day(year : Int64, month : Int32, day : Int64) -> Bool {
+  let last = match month {
+    2 =>
+      if year % 4L == 0L && (year % 100L != 0L || year % 400L == 0L) {
+        29L
+      } else {
+        28L
+      }
+    4 | 6 | 9 | 11 => 30L
+    _ => 31L
+  }
+  day >= 1L && day <= last
 }
 
 ///|
