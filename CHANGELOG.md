@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — buffered static file range read failures
+
+A failed file open or short read now returns the existing read error response
+instead of a successful partial-content response with missing bytes.
+
 ### Changed — multiline SSE serialization
 
 SSE writes each data line into the event buffer without an intermediate array

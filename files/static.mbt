@@ -416,13 +416,11 @@ async fn read_slice(path : String, start : Int64, end : Int64) -> Bytes {
   if end <= start {
     return b""
   }
-  let file = @fs.open(path, mode=@fs.ReadOnly) catch { _ => return b"" }
+  let file = @fs.open(path, mode=@fs.ReadOnly)
   defer file.close()
   let length = (end - start).to_int()
   let view = file.at(start)
-  view.read_exactly(length) catch {
-    _ => b""
-  }
+  view.read_exactly(length)
 }
 
 ///|
