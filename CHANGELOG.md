@@ -10,6 +10,11 @@ All notable changes to Shanhai are recorded here. The format follows
 A failed file open or short read now returns the existing read error response
 instead of a successful partial-content response with missing bytes.
 
+### Fixed — nested resource pack budgets
+
+The resource-pack CLI now counts assets in all subdirectories toward the same
+total byte and entry limits in generation and check modes.
+
 ### Changed — multiline SSE serialization
 
 SSE writes each data line into the event buffer without an intermediate array

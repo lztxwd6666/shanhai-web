@@ -38,7 +38,7 @@ async fn main {
     eprintln("resource_pack: output is not an existing directory: \{output}")
     @env.exit(1)
   }
-  let assets = collect_assets(source, "") catch {
+  let assets = collect_assets(source) catch {
     PackInput(message) => {
       eprintln("resource_pack: " + message)
       @env.exit(1)
@@ -111,13 +111,33 @@ priv suberror PackInput {
 }
 
 ///|
-/// Walk `dir` (repository-relative) and collect every visible regular file.
-/// Symlinks, special files, oversize files, too many entries, and a total over
-/// the pack budget are refused; hidden names are skipped silently.
+/// A single inventory shared by every directory in the asset tree.
+priv struct Inventory {
+  assets : Array[Asset]
+  mut total : Int64
+  byte_limit : Int64
+  entry_limit : Int32
+}
+
+///|
+/// Collect visible regular files under the source root with pack-wide limits.
 async fn collect_assets(
   dir : String,
-  relative : String,
+  byte_limit~ : Int64 = max_total_bytes,
+  entry_limit~ : Int32 = max_entries,
 ) -> Array[Asset] raise PackInput {
+  let inventory = Inventory::{ assets: [], total: 0L, byte_limit, entry_limit, }
+  inventory.walk(dir, "")
+  inventory.assets
+}
+
+///|
+/// Visit one directory without resetting the entry or byte budget.
+async fn Inventory::walk(
+  self : Inventory,
+  dir : String,
+  relative : String,
+) -> Unit raise PackInput {
   let names = @fs.readdir(
     dir,
     include_hidden=false,
@@ -127,24 +147,15 @@ async fn collect_assets(
     _ => raise PackInput("cannot read directory \{dir}")
   }
   names.mut_view().stable_sort_by(fn(a, b) { a.compare(b) })
-  let assets = []
-  let mut total : Int64 = 0L
   for name in names {
-    let full = if relative.length() == 0 {
-      dir + "/" + name
-    } else {
-      dir + "/" + name
-    }
+    let full = dir + "/" + name
     let rel = if relative.length() == 0 { name } else { relative + "/" + name }
     let kind = @fs.kind(full, follow_symlink=false) catch {
       _ => raise PackInput("cannot stat \{full}")
     }
     match kind {
       @fs.FileKind::SymLink => raise PackInput("refusing symbolic link \{full}")
-      @fs.FileKind::Directory =>
-        for child in collect_assets(full, rel) {
-          assets.push(child)
-        }
+      @fs.FileKind::Directory => self.walk(full, rel)
       @fs.FileKind::Regular => {
         if !validate_rel_path(rel) {
           raise PackInput("invalid resource path \{rel}")
@@ -162,19 +173,21 @@ async fn collect_assets(
             max_asset_bytes.to_string(),
           )
         }
-        total = total + size
-        if total > max_total_bytes {
+        self.total += size
+        if self.total > self.byte_limit {
           raise PackInput(
-            "the pack exceeds " + max_total_bytes.to_string() + " bytes",
+            "the pack exceeds " + self.byte_limit.to_string() + " bytes",
           )
         }
-        if assets.length() >= max_entries {
-          raise PackInput("more than " + max_entries.to_string() + " resources")
+        if self.assets.length() >= self.entry_limit {
+          raise PackInput(
+            "more than " + self.entry_limit.to_string() + " resources",
+          )
         }
         let content = @fs.read_binary(full) catch {
           _ => raise PackInput("cannot read \{full}")
         }
-        assets.push({
+        self.assets.push({
           path: rel,
           content_type: @files.guess_type(rel),
           content,
@@ -183,7 +196,6 @@ async fn collect_assets(
       _ => raise PackInput("refusing special file \{full}")
     }
   }
-  assets
 }
 
 ///|
