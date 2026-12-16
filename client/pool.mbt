@@ -280,12 +280,10 @@ fn resolve_redirect(base : Url, location : String) -> String {
 /// A trailing `.` or `..` keeps its trailing slash, which is what a browser
 /// sends and what a server's index lookup expects.
 fn remove_dot_segments(path : StringView) -> String {
-  let trailing_slash = path.has_suffix("/") ||
-    path.has_suffix("/.") ||
-    path.has_suffix("/..")
   let out = []
-  for segment in path.split("/") {
-    if segment == "." || segment.length() == 0 {
+  // Separate the initial root slash from meaningful empty path segments.
+  for segment in path[1:].split("/") {
+    if segment == "." {
       continue
     } else if segment == ".." {
       let _ = out.pop()
@@ -293,13 +291,23 @@ fn remove_dot_segments(path : StringView) -> String {
       out.push(segment)
     }
   }
-  let joined = out.join("/")
-  let with_leading = if joined.length() == 0 { "/" } else { "/" + joined }
-  if trailing_slash && !with_leading.has_suffix("/") {
-    with_leading + "/"
-  } else {
-    with_leading
+  if path.has_suffix("/.") || path.has_suffix("/..") {
+    out.push("")
   }
+  "/" + out.join("/")
+}
+
+///|
+test "redirect keeps empty path segments" {
+  let base = Url::parse("https://manual.test/docs/guide")
+  assert_eq(
+    resolve_redirect(base, "/reports//daily"),
+    "https://manual.test/reports//daily",
+  )
+  assert_eq(
+    resolve_redirect(base, "reports//daily/?sort=week"),
+    "https://manual.test/docs/reports//daily/?sort=week",
+  )
 }
 
 ///|
