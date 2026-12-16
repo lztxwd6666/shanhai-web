@@ -50,9 +50,11 @@ unreachable without a `FLUSHDB`, which matters when the Redis is shared.
   only `Some(bytes)`, including empty bytes; a later miss can retry an absent
   lookup. Cache and loader errors propagate as with `get_or_load`.
 - `Lru` is bounded by entry count and evicts least-recently-used. Like Redis,
-  it takes TTLs in seconds. The local cache measures wall time to millisecond
-  precision, so writing just before the next whole second does not shorten the
-  entry's lifetime.
+  it takes TTLs in seconds. The local cache measures elapsed time to millisecond
+  precision, so wall-clock corrections and crossing a whole-second boundary do
+  not change the lifetime. Suspend behavior follows the platform clock.
+  If the clock reports an invalid elapsed reading, timed entries are not
+  served or stored. Entries without a TTL still work.
 
 ## Overlapping misses
 

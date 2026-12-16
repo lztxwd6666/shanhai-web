@@ -10,6 +10,12 @@ All notable changes to Shanhai are recorded here. The format follows
 String length validation skips counting code points when the UTF-16 storage
 length already settles the result. Unicode semantics and error args are unchanged.
 
+### Fixed — local cache TTLs use elapsed time
+
+Wall-clock adjustments no longer change the lifetime of timed `Lru` entries.
+When the elapsed clock reports an invalid reading, the local cache will
+not serve or store timed entries. Redis and entries without expiry are unaffected.
+
 ### Fixed — buffered static file range read failures
 
 A failed file open or short read now returns the existing read error response

@@ -15,7 +15,7 @@ pub struct Lru {
 ///|
 struct Entry {
   mut value : Bytes
-  /// Wall-clock expiry in milliseconds, or 0 for none.
+  /// Elapsed-time deadline in milliseconds, or 0 for none.
   mut expires_at_ms : Int64
   mut last_used : Int64
 }
@@ -23,10 +23,21 @@ struct Entry {
 ///|
 /// A nonpositive capacity disables caching.
 pub fn Lru::new(capacity~ : Int32 = 1024) -> Lru {
-  Lru::with_clock(capacity, @util.now_millis)
+  let origin = @bench.monotonic_clock_start()
+  Lru::with_clock(capacity, () => {
+    let elapsed_ms = @bench.monotonic_clock_end(origin) / 1000.0
+    if !elapsed_ms.is_finite() || elapsed_ms < 0.0 {
+      -1L
+    } else if elapsed_ms >= MAX_DEADLINE_MS.to_double() {
+      MAX_DEADLINE_MS
+    } else {
+      elapsed_ms.to_int64()
+    }
+  })
 }
 
 ///|
+/// A negative reading means no reliable elapsed time is available.
 fn Lru::with_clock(capacity : Int32, now_ms : () -> Int64) -> Lru {
   { capacity, entries: Map([]), clock: 0L, now_ms, }
 }
@@ -39,7 +50,7 @@ fn Lru::tick(self : Lru) -> Int64 {
 
 ///|
 fn Entry::expired(self : Entry, now_ms : Int64) -> Bool {
-  self.expires_at_ms != 0L && self.expires_at_ms <= now_ms
+  self.expires_at_ms != 0L && (now_ms < 0L || self.expires_at_ms <= now_ms)
 }
 
 ///|
@@ -65,7 +76,12 @@ pub impl Cache for Lru with fn set(self, key, value, ttl_s~) {
   if self.capacity <= 0 {
     return
   }
-  let wall_now = (self.now_ms)()
+  let elapsed_now = (self.now_ms)()
+  if ttl_s > 0L && elapsed_now < 0L {
+    // A replacement with unknown lifetime must not leave an older hit behind.
+    self.entries.remove(key)
+    return
+  }
   // Use the full clock reading so crossing a whole-second boundary cannot
   // expire a new entry early. Saturate both conversion and addition.
   let expires_at_ms = if ttl_s <= 0L {
@@ -74,10 +90,10 @@ pub impl Cache for Lru with fn set(self, key, value, ttl_s~) {
     MAX_DEADLINE_MS
   } else {
     let ttl_ms = ttl_s * 1000L
-    if wall_now > MAX_DEADLINE_MS - ttl_ms {
+    if elapsed_now > MAX_DEADLINE_MS - ttl_ms {
       MAX_DEADLINE_MS
     } else {
-      wall_now + ttl_ms
+      elapsed_now + ttl_ms
     }
   }
   let now = self.tick()
@@ -89,7 +105,7 @@ pub impl Cache for Lru with fn set(self, key, value, ttl_s~) {
     }
     None => {
       if self.entries.length() >= self.capacity {
-        self.evict_one(wall_now)
+        self.evict_one(elapsed_now)
       }
       self.entries[key] = { value, expires_at_ms, last_used: now, }
     }
@@ -103,12 +119,12 @@ pub impl Cache for Lru with fn delete(self, key) {
 
 ///|
 /// Reclaim an expired slot before evicting the least recently used live entry.
-fn Lru::evict_one(self : Lru, wall_now : Int64) -> Unit {
+fn Lru::evict_one(self : Lru, elapsed_now : Int64) -> Unit {
   let mut victim : String? = None
   let mut oldest = 9223372036854775807L
   for pair in self.entries {
     let (k, entry) = pair
-    if entry.expired(wall_now) {
+    if entry.expired(elapsed_now) {
       victim = Some(k)
       break
     }
@@ -170,7 +186,7 @@ async test "get_or_load caches the result" {
 ///
 /// The old expiry used the logical LRU clock, so a 3600-second entry expired
 /// after 3600 `get` calls. 10,000 accesses must not consume a one-hour TTL.
-async test "ttl is wall-clock seconds, not operations" {
+async test "ttl is elapsed seconds, not operations" {
   let c = Lru::new(capacity=4)
   Cache::set(c, "k", b"v", ttl_s=3600L) catch {
     _ => fail("set")
@@ -204,10 +220,12 @@ async test "large TTL does not wrap around" {
 
 ///|
 async test "expired slots do not count or displace live entries" {
-  let cache = Lru::new(capacity=2)
+  let now = @ref.Ref(500L)
+  let cache = Lru::with_clock(2, () => now.val)
+  Cache::set(cache, "expired", b"new", ttl_s=1L)
   Cache::set(cache, "live", b"old", ttl_s=0L)
-  Cache::set(cache, "expired", b"new", ttl_s=0L)
-  cache.entries["expired"].expires_at_ms = @util.now_millis() - 1L
+  assert_eq(Cache::get(cache, "expired"), Some(b"new"))
+  now.val = 1500L
   assert_eq(cache.size(), 1)
   Cache::set(cache, "other", b"new", ttl_s=0L)
   assert_eq(Cache::get(cache, "live"), Some(b"old"))
@@ -217,7 +235,7 @@ async test "expired slots do not count or displace live entries" {
 }
 
 ///|
-async test "TTL lasts a full second across a wall-clock second boundary" {
+async test "TTL lasts a full second across an elapsed-clock second boundary" {
   let now = @ref.Ref(12_999L)
   let cache = Lru::with_clock(2, () => now.val)
   Cache::set(cache, "item", b"data", ttl_s=1L)
@@ -229,4 +247,39 @@ async test "TTL lasts a full second across a wall-clock second boundary" {
   now.val = 13_999L
   assert_eq(cache.size(), 0)
   assert_eq(Cache::get(cache, "item"), None)
+}
+
+///|
+async test "an unavailable elapsed clock does not serve or store timed data" {
+  let now = @ref.Ref(500L)
+  let cache = Lru::with_clock(4, () => now.val)
+  Cache::set(cache, "timed", b"valid", ttl_s=1L)
+  Cache::set(cache, "replace", b"old", ttl_s=0L)
+  Cache::set(cache, "permanent", b"keep", ttl_s=0L)
+  now.val = -1L
+  assert_eq(cache.size(), 2)
+  assert_eq(Cache::get(cache, "timed"), None)
+  Cache::set(cache, "replace", b"new", ttl_s=1L)
+  Cache::set(cache, "new", b"timed", ttl_s=1L)
+  Cache::set(cache, "another", b"keep", ttl_s=0L)
+  assert_eq(cache.size(), 2)
+  assert_eq(Cache::get(cache, "permanent"), Some(b"keep"))
+  now.val = 600L
+  assert_eq(Cache::get(cache, "timed"), None)
+  assert_eq(Cache::get(cache, "replace"), None)
+  assert_eq(Cache::get(cache, "new"), None)
+  assert_eq(Cache::get(cache, "another"), Some(b"keep"))
+}
+
+///|
+async test "a permanent write reclaims an unverifiable timed slot first" {
+  let now = @ref.Ref(500L)
+  let cache = Lru::with_clock(2, () => now.val)
+  Cache::set(cache, "older", b"keep", ttl_s=0L)
+  Cache::set(cache, "newer", b"timed", ttl_s=1L)
+  now.val = -1L
+  Cache::set(cache, "replacement", b"keep", ttl_s=0L)
+  assert_eq(Cache::get(cache, "older"), Some(b"keep"))
+  assert_eq(Cache::get(cache, "newer"), None)
+  assert_eq(Cache::get(cache, "replacement"), Some(b"keep"))
 }
