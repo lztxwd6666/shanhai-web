@@ -1,31 +1,26 @@
 /*
- * AddressSanitizer harness for the hand-written C adapters.
+ * AddressSanitizer harness for Shanhai's SQLite C adapter.
  *
- * The MoonBit runtime cannot easily be built with -fsanitize, but the adapters
- * are ordinary C with a flat extern "C" ABI (sh_* symbols). Linking them into a
- * small C driver under ASAN exercises the memory-unsafe boundary (dlopen'd
- * SQLite) the way the framework does, without the runtime.
+ * scripts/asan/run.sh compiles both this driver and db/sqlite_adapter.c with
+ * AddressSanitizer. This exercises the adapter's sh_db_* ABI without MoonBit.
+ * The system SQLite library is loaded at run time and is not instrumented by
+ * this script.
  *
- * Build (see scripts/asan/run.sh):
- *   gcc -fsanitize=address -fno-omit-frame-pointer -g harness.c \
- *       <libdb.a> -ldl -lpthread -o /tmp/asan_harness
- *   /tmp/asan_harness
+ * Run from the checkout: sh scripts/asan/run.sh
  */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
-extern int64_t sh_db_available(void);
-extern const char *sh_db_last_error(void);
+extern int sh_db_available(void);
 extern int64_t sh_db_open(uint8_t *path, int32_t off, int32_t len, int32_t busy_ms);
 extern void sh_db_close(int64_t db);
-extern int32_t sh_db_exec(int64_t db, uint8_t *sql, int32_t off, int32_t len);
+extern int sh_db_exec(int64_t db, uint8_t *sql, int32_t off, int32_t len);
 extern int64_t sh_db_prepare(int64_t db, uint8_t *sql, int32_t off, int32_t len);
 extern void sh_db_finalize(int64_t stmt);
-extern int32_t sh_db_step(int64_t stmt);
-extern int32_t sh_db_column_count(int64_t stmt);
-extern int64_t sh_db_column_int64(int64_t stmt, int32_t i);
-extern void sh_db_reset(int64_t stmt);
+extern int sh_db_step(int64_t stmt);
+extern int sh_db_column_count(int64_t stmt);
+extern int sh_db_reset(int64_t stmt);
 
 #define OK(cond, msg)                                                          \
   do {                                                                         \
