@@ -1,7 +1,7 @@
 ///|
 /// The graceful-drain deadline.
 ///
-/// Cancellation already means "stop accepting, drain accepted work". These two
+/// Cancellation already means "stop accepting, drain accepted work". These
 /// private helpers add the hard bound that makes the promise enforceable: a
 /// handler that never returns must not keep the process alive forever.
 
@@ -30,15 +30,52 @@ async fn watch_drain(
     None => ()
   }
   @async.protect_from_cancel(async fn() {
-    let mut waited = 0
-    while !done.val && waited < timeout_ms {
-      @async.sleep(DRAIN_POLL_MS)
-      waited = waited + DRAIN_POLL_MS
-    }
-    if !done.val {
-      on_timeout()
-    }
+    let start = @bench.monotonic_clock_start()
+    poll_drain(
+      timeout_ms,
+      done,
+      on_timeout,
+      () => {
+        let elapsed_us = @bench.monotonic_clock_end(start)
+        // The native clock can report NaN if a reading fails.
+        if elapsed_us.is_nan() {
+          -1L
+        } else {
+          (elapsed_us / 1000.0).to_int64()
+        }
+      },
+      @async.sleep,
+    )
   })
+}
+
+///|
+/// Poll for completion without waiting past the remaining budget.
+async fn poll_drain(
+  timeout_ms : Int32,
+  done : @ref.Ref[Bool],
+  on_timeout : () -> Unit,
+  elapsed_ms : () -> Int64,
+  sleep : async (Int32) -> Unit noraise,
+) -> Unit {
+  let deadline = timeout_ms.to_int64()
+  let mut waited = 0L
+  while !done.val {
+    if waited >= deadline {
+      on_timeout()
+      return
+    }
+    let remaining = deadline - waited
+    let delay = if remaining < DRAIN_POLL_MS.to_int64() {
+      remaining.to_int()
+    } else {
+      DRAIN_POLL_MS
+    }
+    sleep(delay)
+    let measured = elapsed_ms()
+    // If the clock is unavailable, keep a finite budget based on the sleeps.
+    waited = if measured < 0L { waited + delay.to_int64() } else { measured }
+  }
 }
 
 ///|

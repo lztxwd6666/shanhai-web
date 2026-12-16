@@ -67,6 +67,11 @@ The query builder snapshots input columns and values at each
 `Insert::set` or `Insert::row` call. Reusing a caller array no longer
 changes bindings in an existing insert.
 
+### Fixed — short graceful shutdown deadlines
+
+The drain watchdog caps each wait at the remaining time and counts time
+already elapsed, so a short deadline is not rounded up to the polling interval.
+
 ### Fixed — buffered span attributes
 
 `SpanBuffer::push` now snapshots each accepted span's attributes. Reusing

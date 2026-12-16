@@ -78,3 +78,65 @@ async test "a completed drain exits without firing the deadline" {
   assert_true(served.val)
   assert_false(fired.val)
 }
+
+///|
+async test "a short drain times out before a later cleanup completes" {
+  let fired_at : @ref.Ref[Int64?] = @ref.Ref(None)
+  let done = @ref.Ref(false)
+  let elapsed = @ref.Ref(0L)
+  let waits = []
+  poll_drain(
+    5,
+    done,
+    () => fired_at.val = Some(elapsed.val),
+    () => elapsed.val,
+    delay => {
+      waits.push(delay)
+      elapsed.val += delay.to_int64()
+      if elapsed.val >= 10L {
+        done.val = true
+      }
+    },
+  )
+  assert_eq(waits, [5])
+  assert_eq(fired_at.val, Some(5L))
+}
+
+///|
+async test "delayed wake leaves only the remaining drain budget to sleep" {
+  let fired_at : @ref.Ref[Int64?] = @ref.Ref(None)
+  let done = @ref.Ref(false)
+  let elapsed = @ref.Ref(0L)
+  let waits = []
+  poll_drain(
+    2_147_483_647,
+    done,
+    () => fired_at.val = Some(elapsed.val),
+    () => elapsed.val,
+    delay => {
+      waits.push(delay)
+      // Simulate a late first wake near the largest supported deadline.
+      elapsed.val = if waits.length() == 1 {
+        2_147_483_640L
+      } else {
+        elapsed.val + delay.to_int64()
+      }
+      if elapsed.val > 2_147_483_647L {
+        done.val = true
+      }
+    },
+  )
+  assert_eq(waits, [20, 7])
+  assert_eq(fired_at.val, Some(2_147_483_647L))
+}
+
+///|
+async test "an unavailable clock still leaves a finite drain budget" {
+  let fired = @ref.Ref(false)
+  let waits = []
+  poll_drain(29, @ref.Ref(false), drain_fired_recorder(fired), () => -1L, delay => {
+    waits.push(delay)
+  })
+  assert_eq(waits, [20, 9])
+  assert_true(fired.val)
+}
