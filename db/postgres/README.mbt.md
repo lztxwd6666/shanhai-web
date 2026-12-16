@@ -5,18 +5,57 @@ A PostgreSQL client that speaks the frontend/backend protocol directly. No
 in MoonBit, so nothing needs to be installed on the host beyond the server
 itself.
 
-```moonbit nocheck
-let conn = Conn::connect(user="app", password="...", database="app")
-let rows = conn.query_params("SELECT id, body FROM notes WHERE id = $1", [Int(7L)])
-for row in rows {
-  println(row[0])   // Some("7")
+With an open `@postgres.Conn`, choose `query_params` for positional text
+values or `query_rows` for named, typed values. This example reads the same
+`notes(id, body)` columns both ways and prints only present text values.
+
+```mbt check
+///|
+fn note_body(row : @db.Row) -> String? {
+  match row.get("body") {
+    Some(@db.Text(body)) => Some(body)
+    _ => None
+  }
 }
-let typed = conn.query_rows("SELECT id, title FROM notes", [])
-println(typed[0].name(1), typed[0].get("title"))
-let affected = conn.execute_params("UPDATE notes SET body = $1 WHERE id = $2", [
-  Text("x"), Int(7L),
-])
-conn.close()
+
+///|
+pub async fn print_note(
+  conn : @postgres.Conn,
+  id : Int64,
+) -> Unit raise @postgres.PgError {
+  let sql = "SELECT id, body FROM notes WHERE id = $1"
+  let params = [@postgres.Int(id)]
+  for row in conn.query_params(sql, params) {
+    if row[1] is Some(body) {
+      println(body)
+    }
+  }
+  for row in conn.query_rows(sql, params) {
+    if note_body(row) is Some(body) {
+      println(body)
+    }
+  }
+}
+
+///|
+pub async fn update_note(
+  conn : @postgres.Conn,
+  id : Int64,
+  body : String,
+) -> Int32 raise @postgres.PgError {
+  conn.execute_params("UPDATE notes SET body = $1 WHERE id = $2", [
+    @postgres.Text(body),
+    @postgres.Int(id),
+  ])
+}
+
+///|
+test "read text from a named PostgreSQL result row" {
+  let row = @db.Row::new(["id", "body"], [@db.Integer(7L), @db.Text("note")])
+  assert_eq(note_body(row), Some("note"))
+  let null_body = @db.Row::new(["body"], [@db.Null])
+  assert_eq(note_body(null_body), None)
+}
 ```
 
 ## Parameters
