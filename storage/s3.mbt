@@ -383,6 +383,15 @@ pub async fn S3::create_multipart(
 }
 
 ///|
+fn multipart_query(upload_id : String, part_number? : Int32) -> String {
+  let params = [("uploadId", upload_id)]
+  if part_number is Some(number) {
+    params.push(("partNumber", number.to_string()))
+  }
+  canonical_query_pairs(params)
+}
+
+///|
 /// Upload one part. Part numbers start at 1; the store concatenates them in
 /// numeric order, regardless of arrival order.
 pub async fn MultipartUpload::upload_part(
@@ -396,10 +405,7 @@ pub async fn MultipartUpload::upload_part(
     raise StorageError::Refused("part number out of range")
   }
   let path = s3.object_path(self.key)
-  let query = "partNumber=" +
-    part_number.to_string() +
-    "&uploadId=" +
-    self.upload_id
+  let query = multipart_query(self.upload_id, part_number~)
   let request_headers = s3.sign_request("PUT", path, query, [], data, now)
   let (response, _) = s3.client.put_binary(
     s3.url(path, query),
@@ -451,7 +457,7 @@ pub async fn MultipartUpload::complete(
   body.write_string_utf8("</CompleteMultipartUpload>")
   let payload = body.to_bytes()
   let path = s3.object_path(self.key)
-  let query = "uploadId=" + self.upload_id
+  let query = multipart_query(self.upload_id)
   let request_headers = s3.sign_request("POST", path, query, [], payload, now)
   request_headers[@http.CaseInsensitiveString("Content-Type")] = "application/xml"
   let (response, body) = s3.client.post_binary(
@@ -515,7 +521,7 @@ pub async fn MultipartUpload::abort(
   now~ : String,
 ) -> Unit raise StorageError {
   let path = s3.object_path(self.key)
-  let query = "uploadId=" + self.upload_id
+  let query = multipart_query(self.upload_id)
   let request_headers = s3.sign_request("DELETE", path, query, [], b"", now)
   let (response, _) = s3.client.request_binary(
     @http.RequestMethod::Delete,

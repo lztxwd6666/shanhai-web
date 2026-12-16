@@ -81,6 +81,11 @@ If-Match field lines before returning a precondition failure.
 Multipart completion reports a typed refusal when S3 sends an error
 document after the initial successful HTTP status.
 
+### Fixed — opaque IDs in S3 multipart operations
+
+Part uploads, completion, and abort preserve opaque upload IDs when
+encoding their query parameters.
+
 ### Fixed — failed chunked response writes
 
 HTTP/1.1 drops the connection without a success terminator if a chunk write
