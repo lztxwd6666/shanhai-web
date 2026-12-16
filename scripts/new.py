@@ -26,7 +26,8 @@ def main():
         parser.error(f"parent does not exist: {target.parent}")
 
     # moon.work resolves the import locally; the version tracks the checkout.
-    version = re.search(r'^version\s*=\s*"([^"]+)"', (ROOT / "moon.mod").read_text(), re.M)
+    manifest = (ROOT / "moon.mod").read_text(encoding="utf-8")
+    version = re.search(r'^version\s*=\s*"([^"]+)"', manifest, re.M)
     if not version:
         parser.error("could not read the Shanhai version from moon.mod")
     framework = json.dumps(os.path.relpath(ROOT, target), ensure_ascii=False)
@@ -44,14 +45,16 @@ def main():
     (target / "moon.mod").write_text(
         f'name = "local/{target.name}"\n\nversion = "0.1.0"\n\n'
         f'import {{\n  "shanhai/shanhai@{version[1]}",\n}}\n\n'
-        'preferred_target = "native"\n\nsupported_targets = "-all+native"\n'
+        'preferred_target = "native"\n\nsupported_targets = "-all+native"\n',
+        encoding="utf-8",
     )
     for ignore in (".gitignore", ".moonignore", ".dockerignore"):
         (target / ignore).write_text(
-            "_build/\n.mooncakes/\n.local-token\n*.sqlite3\n*.sqlite3-*\n"
+            "_build/\n.mooncakes/\n.local-token\n*.sqlite3\n*.sqlite3-*\n",
+            encoding="utf-8",
         )
     fd = os.open(target / ".local-token", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as token:
+    with os.fdopen(fd, "w", encoding="utf-8") as token:
         token.write(secrets.token_hex(32) + "\n")
     print(f"cd {shlex.quote(str(target))}")
     print("moon test cmd/main --target native")
