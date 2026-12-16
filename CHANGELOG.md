@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Changed — multiline SSE serialization
+
+SSE writes each data line into the event buffer without an intermediate array
+of copied lines. Payload formatting and the single sink write per event are
+unchanged.
+
 ### Fixed — PostgreSQL migrations with a UTF-8 BOM
 
 The runner accepts one leading BOM when executing SQL while retaining it

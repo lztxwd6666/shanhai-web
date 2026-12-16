@@ -320,3 +320,25 @@ async test "response streams only events after the browser resume point" {
   assert_eq(sink.chunks, [b"id: 2\ndata: two\n\n"])
   assert_true(sink.ended)
 }
+
+///|
+async test "a multiline report is one exact sink write" {
+  let sink = ChunkSink::new()
+  let stream = Stream::new(sink)
+  let row = "Café 🚀\r\n\r東京\n"
+  let framed = "data: Café 🚀\ndata: \ndata: 東京\n"
+  let event = Event::new(data=row.repeat(512), id="42", kind="report")
+  let expected = "id: 42\nevent: report\n" + framed.repeat(512) + "data: \n\n"
+  assert_eq(event.encode(), expected)
+  assert_true(stream.try_send(event) is Sent)
+  assert_eq(sink.chunks.length(), 1)
+  assert_eq(sink.chunks[0], @utf8.encode(expected))
+}
+
+///|
+test "rendering data lines retains lossy decoding of unpaired UTF-16" {
+  let unit = (0xD800).unsafe_to_char()
+  let data = String::from_array(['x', unit, '\r', '\n', unit, 'y', '\r'])
+  let event = Event::new(data~)
+  assert_eq(event.encode(), "data: x���\ndata: ���y\ndata: \n\n")
+}

@@ -57,36 +57,33 @@ pub fn Event::control(id? : String, retry? : Int32) -> Event {
 }
 
 ///|
-/// Split a field value on any SSE line terminator (CRLF, LF, or CR).
-///
-/// The event-stream parser treats all three as a line end, so a raw one carried
-/// into `data:`, `event:`, or `id:` would inject a new field. Splitting on all
-/// three keeps the value inside the field it belongs to.
-fn split_lines(text : StringView) -> Array[String] {
-  let out = []
+/// Write one data field from a borrowed view of the payload.
+fn write_data_line(out : @buffer.Buffer, line : StringView) -> Unit {
+  out.write_string_utf8("data: ")
+  out.write_string_utf8(line)
+  out.write_string_utf8("\n")
+}
+
+///|
+/// Write a data field for each line, treating CRLF as one terminator.
+/// Always write the final line, even when it is empty.
+fn write_data_lines(out : @buffer.Buffer, text : StringView) -> Unit {
   let mut start = 0
   let mut i = 0
   while i < text.length() {
-    match text.code_unit_at(i) {
-      0x0A => {
-        out.push(text[start:i].to_owned())
-        i = i + 1
-        start = i
+    let code = text.code_unit_at(i)
+    if code == 0x0A || code == 0x0D {
+      write_data_line(out, text[start:i])
+      i += 1
+      if code == 0x0D && i < text.length() && text.code_unit_at(i) == 0x0A {
+        i += 1
       }
-      0x0D => {
-        out.push(text[start:i].to_owned())
-        i = i + 1
-        // Consume an LF that completes a CRLF.
-        if i < text.length() && text.code_unit_at(i) == 0x0A {
-          i = i + 1
-        }
-        start = i
-      }
-      _ => i = i + 1
+      start = i
+    } else {
+      i += 1
     }
   }
-  out.push(text[start:].to_owned())
-  out
+  write_data_line(out, text[start:])
 }
 
 ///|
@@ -135,11 +132,7 @@ pub fn Event::encode(self : Event) -> String {
   // (WHATWG HTML §9.2.6). An ordinary empty payload still needs its data line.
   if !self.control_only &&
     (self.comment is None || self.kind is Some(_) || self.data.length() > 0) {
-    for line in split_lines(self.data) {
-      out.write_string_utf8("data: ")
-      out.write_string_utf8(line)
-      out.write_string_utf8("\n")
-    }
+    write_data_lines(out, self.data)
   }
   out.write_string_utf8("\n")
   @utf8.decode_lossy(out.to_bytes())
