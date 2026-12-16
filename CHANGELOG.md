@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — early EOF in known-length custom payloads
+
+`Payload::read` now reports a bad length when a custom reader ends before
+delivering the declared bytes instead of accepting a truncated body.
+
 ### Fixed — SSE finish errors remain visible
 
 Catching a sink finish error to clean up an SSE producer no longer makes the

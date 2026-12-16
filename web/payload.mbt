@@ -31,7 +31,8 @@ pub fn Payload::new(
 }
 
 ///|
-/// Read the next chunk, up to `max_len` bytes. `None` at end of body.
+/// Read the next chunk, up to `max_len` bytes. `None` at a clean end of body.
+/// EOF before a known remaining length is met raises `BodyError::BadLength`.
 ///
 /// A capped payload raises `TooLarge` as soon as the body outgrows its cap: a
 /// streamed body has no `Content-Length` to trust, so the bound is applied to
@@ -52,7 +53,7 @@ pub async fn Payload::read(self : Payload, max_len~ : Int32 = 65536) -> Bytes? {
         // "ended exactly at the cap" from "outgrew it".
         match (self.read)(1) {
           None => {
-            self.remaining = Some(0L)
+            self.finish_read()
             return None
           }
           Some(_) =>
@@ -72,7 +73,7 @@ pub async fn Payload::read(self : Payload, max_len~ : Int32 = 65536) -> Bytes? {
   }
   match (self.read)(want) {
     None => {
-      self.remaining = Some(0L)
+      self.finish_read()
       None
     }
     Some(data) => {
@@ -85,6 +86,14 @@ pub async fn Payload::read(self : Payload, max_len~ : Int32 = 65536) -> Bytes? {
       Some(data)
     }
   }
+}
+
+///|
+fn Payload::finish_read(self : Payload) -> Unit raise @http.BodyError {
+  if self.remaining is Some(remaining) && remaining > 0L {
+    raise @http.BodyError::BadLength("unexpected EOF in body")
+  }
+  self.remaining = Some(0L)
 }
 
 ///|
