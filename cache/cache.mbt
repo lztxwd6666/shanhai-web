@@ -25,11 +25,15 @@ pub async fn[C : Cache] get_or_load(
   ttl_s~ : Int64,
   load : async () -> Bytes,
 ) -> Bytes {
-  match cache.get(key) {
+  let cached = cache.get(key)
+  preserve_cache_cancellation()
+  match cached {
     Some(hit) => hit
     None => {
       let value = load()
+      preserve_cache_cancellation()
       cache.set(key, value, ttl_s~)
+      preserve_cache_cancellation()
       value
     }
   }
@@ -46,15 +50,30 @@ pub async fn[C : Cache] get_or_load_optional(
   ttl_s~ : Int64,
   load : async () -> Bytes?,
 ) -> Bytes? {
-  match cache.get(key) {
+  let cached = cache.get(key)
+  preserve_cache_cancellation()
+  match cached {
     Some(hit) => Some(hit)
-    None =>
-      match load() {
+    None => {
+      let loaded = load()
+      preserve_cache_cancellation()
+      match loaded {
         None => None
         Some(value) => {
           cache.set(key, value, ttl_s~)
+          preserve_cache_cancellation()
           Some(value)
         }
       }
+    }
+  }
+}
+
+///|
+/// A backend or loader can catch cancellation to finish cleanup. Preserve
+/// the pending cancellation before doing more work or returning success.
+async fn preserve_cache_cancellation() -> Unit noraise {
+  if @async.is_being_cancelled() {
+    @async.pause()
   }
 }

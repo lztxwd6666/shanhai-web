@@ -10,6 +10,11 @@ All notable changes to Shanhai are recorded here. The format follows
 All three supported HTTP-date formats reject impossible days of the month
 rather than rolling them into a later month.
 
+### Fixed — cancellation between cache-aside stages
+
+Cache-aside helpers preserve cancellation if a backend or loader returns
+after cleanup, rather than continuing to load or store a value.
+
 ### Added — in-process streamed upload fixtures
 
 TestKit's `with_body_chunks` supplies a fresh request body stream on each send,

@@ -49,6 +49,9 @@ unreachable without a `FLUSHDB`, which matters when the Redis is shared.
 - Use `get_or_load_optional` for a lookup that may return `None`. It stores
   only `Some(bytes)`, including empty bytes; a later miss can retry an absent
   lookup. Cache and loader errors propagate as with `get_or_load`.
+- Cache-aside helpers preserve pending cancellation after a read, loader,
+  or write finishes cleanup. A cancelled read or loader does not start
+  the next stage; this does not roll back a write already in progress.
 - `Lru` is bounded by entry count and evicts least-recently-used. Like Redis,
   it takes TTLs in seconds. The local cache measures elapsed time to millisecond
   precision, so wall-clock corrections and crossing a whole-second boundary do
