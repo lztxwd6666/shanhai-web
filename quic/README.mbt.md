@@ -2,18 +2,24 @@
 
 QUIC transport and HTTP/3 over libquiche.
 
-```moonbit nocheck
-let config = Config::new(cert_path="cert.pem", key_path="key.pem")
-let conn = Conn::accept(config, scid~, odcid~,
-  local_host="127.0.0.1", local_port=4433,
-  peer_host="127.0.0.1", peer_port=50000)
-conn.feed(packet, local_host~="127.0.0.1", local_port~=4433,
-                  peer_host~="127.0.0.1", peer_port~=50000)
-if conn.is_established() {
-  conn.enable_h3()
-  for event in conn.next_event() { ... }
+For an established connection on which HTTP/3 has already been enabled,
+`next_event()` polls for one event. Call it again after each event and stop
+when it returns `None`, which means no event is ready now.
+
+```mbt check
+///|
+pub fn drain_ready_events(
+  conn : @quic.Conn,
+  on_event : (@quic.Event) -> Unit,
+) -> Unit raise @quic.QuicError {
+  while conn.next_event() is Some(event) {
+    on_event(event)
+  }
 }
 ```
+
+This helper only drains ready events. It does not drive the QUIC connection;
+the server driver handles transport I/O and timers.
 
 ## What this package owns, and what it does not
 
