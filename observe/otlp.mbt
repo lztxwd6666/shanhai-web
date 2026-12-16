@@ -266,13 +266,22 @@ fn histogram_point(
   if max_points is Some(limit) && h.bounds.length() > limit {
     return @json.Json::object(fields)
   }
+  // Distinct integer bounds can collapse when projected to wire Doubles.
+  let explicit_bounds = []
+  let mut previous : Double? = None
+  for bound in h.bounds {
+    let projected = bound.to_double()
+    if previous is Some(value) && projected <= value {
+      return @json.Json::object(fields)
+    }
+    explicit_bounds.push(@json.Json::number(projected))
+    previous = Some(projected)
+  }
   // OTLP counts are non-cumulative, just as stored in the registry.
   fields["bucketCounts"] = @json.Json::array(
     h.counts.map(c => @json.Json::string(c.to_string())),
   )
-  fields["explicitBounds"] = @json.Json::array(
-    h.bounds.map(b => @json.Json::number(b.to_double())),
-  )
+  fields["explicitBounds"] = @json.Json::array(explicit_bounds)
   @json.Json::object(fields)
 }
 
@@ -447,6 +456,23 @@ test "otlp exports strictly increasing custom histogram bounds" {
     body.contains("\"bucketCounts\":[\"1\",\"1\",\"0\",\"1\"]"),
     msg=body,
   )
+}
+
+///|
+test "otlp histogram falls back when adjacent integer bounds round together" {
+  let registry = Registry::new()
+  registry.observe("bytes", 1L, bounds=[9007199254740992L, 9007199254740993L])
+  let body = encode_otlp(registry, service_name="test", now_unix_nano=1000L)
+  assert_false(body.contains("\"explicitBounds\""), msg=body)
+  assert_false(body.contains("\"bucketCounts\""), msg=body)
+  assert_true(body.contains("\"count\":\"1\""), msg=body)
+  assert_true(body.contains("\"sum\":1"), msg=body)
+
+  let distinct = Registry::new()
+  distinct.observe("bytes", 1L, bounds=[9007199254740992L, 9007199254740994L])
+  let body = encode_otlp(distinct, service_name="test", now_unix_nano=1000L)
+  assert_true(body.contains("\"explicitBounds\""), msg=body)
+  assert_true(body.contains("\"bucketCounts\":[\"1\",\"0\",\"0\"]"), msg=body)
 }
 
 ///|

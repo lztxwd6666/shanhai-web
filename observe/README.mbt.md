@@ -104,8 +104,10 @@ bucket. `Registry::histogram` still returns the counts alone.
 of finite bounds per histogram series (default 1000). Over the limit,
 the exporter sends count and sum without the bucket distribution. Negative
 limits are treated as zero, which retains the distribution only for series
-with no finite bounds. An omitted distribution cannot be used to calculate
-percentiles. `encode_otlp`, Prometheus rendering, and trace export are unaffected.
+with no finite bounds. The size limit does not apply to `encode_otlp`.
+Both OTLP paths also omit the distribution if distinct integer bounds round
+to the same wire number. An omitted distribution cannot be used to calculate
+percentiles. Prometheus rendering and trace export are unaffected.
 
 ## Reporting metric export acknowledgments
 
