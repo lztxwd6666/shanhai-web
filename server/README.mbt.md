@@ -72,11 +72,13 @@ Cancelling the task that runs `run`, `run_with`, `run_tls`, or `run_h3` stops
 the server gracefully:
 
 - the listening socket closes immediately, so new connects are refused;
-- a request that was already accepted finishes: its body read, `100 Continue`,
-  and dispatch are shielded, and a fixed-length response is written in full;
-- a streaming producer stops at its next await. Its chunked body is left
-  unterminated, so the client sees a truncated response rather than a complete
-  one;
+- for HTTP/1.x, once the request head has been accepted, its body read,
+  `100 Continue`, and dispatch are shielded from shutdown cancellation.
+  The response head and any buffered response body are also shielded while
+  being written, subject to successful transport writes and the drain deadline;
+- an HTTP/1.x streaming producer stays cancellable, even if it declared a
+  `Content-Length`. Cancellation can leave fewer bytes than declared; an
+  interrupted chunked response does not get a final chunk;
 - HTTP/2 sends `GOAWAY(NO_ERROR)` for the streams actually dispatched and waits
   for their responses; a WebSocket sends Close 1001.
 
