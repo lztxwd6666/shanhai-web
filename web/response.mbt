@@ -100,8 +100,8 @@ pub fn Response::header(
 }
 
 ///|
-/// Replace all field lines with the given name without affecting the producer,
-/// cookies or response body.
+/// Replace all field lines with the given name, including values queued by
+/// set_cookie when replacing Set-Cookie. The producer and body are unchanged.
 pub fn Response::replace_header(
   self : Response,
   name : String,
@@ -109,19 +109,34 @@ pub fn Response::replace_header(
 ) -> Response {
   let headers = self.inner.headers().copy()
   headers.set(name, value)
-  { ..self, inner: self.inner.with_headers(headers), }
+  { ..self.clear_queued_header(name), inner: self.inner.with_headers(headers), }
 }
 
 ///|
 /// Remove all lines for a case-insensitive response field name. Keeps the
-/// original response unchanged and preserves its body and other metadata.
+/// original response unchanged and preserves the body and unrelated metadata.
+/// Removing Set-Cookie also removes values queued by set_cookie.
 pub fn Response::remove_header(self : Response, name : StringView) -> Response {
+  let self = self.clear_queued_header(name)
   if !self.inner.headers().contains(name) {
     return self
   }
   let headers = self.inner.headers().copy()
   ignore(headers.remove(name))
   { ..self, inner: self.inner.with_headers(headers), }
+}
+
+///|
+/// Remove separately stored lines for a field being replaced or removed.
+fn Response::clear_queued_header(
+  self : Response,
+  name : StringView,
+) -> Response {
+  if !self.cookies.is_empty() && @http.ascii_eq_ignore_case(name, "Set-Cookie") {
+    { ..self, cookies: [], }
+  } else {
+    self
+  }
 }
 
 ///|

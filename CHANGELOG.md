@@ -10,6 +10,11 @@ All notable changes to Shanhai are recorded here. The format follows
 `RedisCache::delete_checked` reports whether a key was removed and propagates
 invalidation errors. The existing best-effort cache delete is unchanged.
 
+### Fixed — removing and replacing Set-Cookie
+
+Response header mutations now include lines queued by `set_cookie` when the
+field being removed or replaced is Set-Cookie.
+
 ### Fixed — idempotent local object removal
 
 Local storage treats a missing object as success in the removal itself,
