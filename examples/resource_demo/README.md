@@ -93,3 +93,14 @@ Run the verification regression tests with:
 ```sh
 moon test examples/resource_demo --target native
 ```
+
+
+To verify startup configuration without opening a listener:
+
+```sh
+status=0
+SHANHAI_PORT=not-a-port moon run examples/resource_demo --target native || status=$?
+test "$status" -eq 1
+```
+
+Expect the diagnostic `bad configuration: SHANHAI_PORT is not a number: not-a-port`.

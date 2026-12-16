@@ -39,7 +39,7 @@ async fn main {
   ) catch {
     err => {
       eprintln("bad configuration: \{err.to_string()}")
-      return
+      @env.exit(1)
     }
   }
   @server.run(app, config~) catch {
