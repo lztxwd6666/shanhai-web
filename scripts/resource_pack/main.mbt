@@ -291,7 +291,7 @@ fn split_blocks(blocks : Array[String]) -> Array[String] {
   let mut lines = 0
   for block in blocks {
     let block_lines = count_lines(block)
-    if lines > 0 && lines + block_lines > max_file_lines {
+    if lines > 0 && lines + 1 + block_lines > max_file_lines {
       files.push(@utf8.decode_lossy(current.to_bytes()))
       current = @buffer.Buffer()
       lines = 0

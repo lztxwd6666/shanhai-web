@@ -114,11 +114,22 @@ test "split_blocks keeps files under the cap" {
   let files = split_blocks(blocks)
   assert_true(files.length() >= 5)
   for body in files {
-    assert_true(count_lines(body) <= max_file_lines + 1)
+    assert_true(count_lines(body) <= max_file_lines)
   }
   // One blank separator line between two blocks in the same file.
   let joined = files.join("")
   assert_eq(count_lines(joined), 10 * 300 + (10 - files.length()))
+}
+
+///|
+test "split_blocks includes its separator in the line cap" {
+  let first = "a\n".repeat(max_file_lines / 2)
+  let fits = "b\n".repeat(max_file_lines - max_file_lines / 2 - 1)
+  let spills = fits + "b\n"
+  let oversized = "c\n".repeat(max_file_lines + 1)
+  assert_eq(split_blocks([first, fits]), [first + "\n" + fits])
+  assert_eq(split_blocks([first, spills]), [first, spills])
+  assert_eq(split_blocks([oversized, "b\n"]), [oversized, "b\n"])
 }
 
 ///|

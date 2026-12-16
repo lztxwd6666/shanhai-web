@@ -28,7 +28,7 @@ let max_total_bytes : Int64 = 8388608L
 let max_entries : Int32 = 4000
 
 ///|
-/// Hard limit on the lines of one numbered file.
+/// Line budget for a numbered file body, excluding its generated banner.
 let max_file_lines : Int32 = 700
 
 ///|
