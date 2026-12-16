@@ -470,8 +470,12 @@ fn render_histogram(out : @buffer.Buffer, h : Histogram) -> Unit {
 
 ///|
 fn bucket_labels(labels : String, bound : String) -> String {
+  let prefix = labels.trim_end(chars=" \t")
   if labels.length() == 0 {
     "{le=\"" + bound + "\"}"
+  } else if prefix.has_suffix(",") {
+    // Prometheus text permits a trailing separator in a label list.
+    "{\{prefix}le=\"\{bound}\"}"
   } else {
     "{" + labels + ",le=\"" + bound + "\"}"
   }

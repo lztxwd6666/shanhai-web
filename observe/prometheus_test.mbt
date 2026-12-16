@@ -108,3 +108,17 @@ test "custom latency bucket examples do not change registry defaults" {
   assert_true(output.contains("default_latency_ms_bucket{le=\"+Inf\"} 1"))
   assert_false(output.contains("default_latency_ms_bucket{le=\"10000\"}"))
 }
+
+///|
+test "histogram buckets reuse the optional trailing label separator" {
+  let registry = Registry::new()
+  registry.observe("wait_ms", 3L, labels="queue=\"fast,local\", \t", bounds=[5L])
+  let expected =
+    #|# TYPE wait_ms histogram
+    #|wait_ms_bucket{queue="fast,local",le="5"} 1
+    #|wait_ms_bucket{queue="fast,local",le="+Inf"} 1
+    #|wait_ms_sum{queue="fast,local", 	} 3
+    #|wait_ms_count{queue="fast,local", 	} 1
+    #|
+  assert_eq(registry.render_prometheus(), expected)
+}

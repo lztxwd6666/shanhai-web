@@ -56,8 +56,10 @@ async test "mount the metrics layer and scrape endpoint together" {
   `latency_buckets` is a copy of the built-in finite bounds, not a global
   configuration setting. Every histogram also has an implicit `+Inf` bucket.
 - Prometheus text exposition format 0.0.4, including cumulative `_bucket`,
-  `_sum`, and `_count` lines. Each metric family has one `# TYPE` line followed
-  by all of its label sets in first-use order. OTLP export decodes quoted
+  `_sum`, and `_count` lines. Buckets reuse an optional trailing label comma
+  as the separator before `le`; the registry still stores labels verbatim.
+  Each metric family has one `# TYPE` line followed by all of its label sets
+  in first-use order. OTLP export decodes quoted
   Prometheus label names and values, including embedded commas and escapes.
   It groups the label sets of each metric family as distinct data points in
   the same metric definition.
