@@ -10,6 +10,11 @@ All notable changes to Shanhai are recorded here. The format follows
 Static files and embedded resources now consider strong ETags across all
 If-Match field lines before returning a precondition failure.
 
+### Fixed — S3 multipart completion errors in HTTP 200
+
+Multipart completion reports a typed refusal when S3 sends an error
+document after the initial successful HTTP status.
+
 ### Fixed — failed chunked response writes
 
 HTTP/1.1 drops the connection without a success terminator if a chunk write

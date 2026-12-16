@@ -461,14 +461,50 @@ pub async fn MultipartUpload::complete(
   ) catch {
     _ => raise StorageError::Unavailable("request failed")
   }
-  if response.code < 200 || response.code >= 300 {
+  check_multipart_completion(response.code, body.binary())
+}
+
+///|
+fn check_multipart_completion(
+  status : Int32,
+  body : Bytes,
+) -> Unit raise StorageError {
+  if status < 200 || status >= 300 {
     raise StorageError::Refused(
       "CompleteMultipartUpload -> " +
-      response.code.to_string() +
+      status.to_string() +
       ": " +
-      @utf8.decode_lossy(body.binary()),
+      @utf8.decode_lossy(body),
     )
   }
+  // S3 can send 200 before it knows whether completion succeeded.
+  if multipart_completion_error_root(@utf8.decode_lossy(body)) {
+    raise StorageError::Refused(
+      "CompleteMultipartUpload: error in successful HTTP response",
+    )
+  }
+}
+
+///|
+/// Check the root name, not occurrences of error text in a success document.
+fn multipart_completion_error_root(text : String) -> Bool {
+  let mut root = text[:].trim_start()
+  if root.has_prefix("<?xml") &&
+    root.length() > 5 &&
+    completion_xml_space(root.code_unit_at(5)) {
+    guard root.find("?>") is Some(end) else { return false }
+    root = root[end + 2:].trim_start()
+  }
+  guard root.has_prefix("<Error") && root.length() > 6 else { return false }
+  let boundary = root.code_unit_at(6)
+  boundary == 0x3e ||
+  completion_xml_space(boundary) ||
+  root[6:].has_prefix("/>")
+}
+
+///|
+fn completion_xml_space(unit : UInt16) -> Bool {
+  unit == 0x20 || unit == 0x9 || unit == 0xa || unit == 0xd
 }
 
 ///|

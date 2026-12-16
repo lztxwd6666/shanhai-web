@@ -84,6 +84,10 @@ pub async fn upload_two_parts(
 }
 ```
 
+Amazon S3 can finish processing after sending HTTP 200. An embedded
+`Error` response document is reported as `StorageError::Refused`; HTTP 200
+alone does not establish that completion succeeded. This call does not retry.
+
 To abandon an upload that is still in progress, abort it **instead of**
 completing it:
 
