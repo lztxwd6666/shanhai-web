@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="245" viewBox="0 0 1200 245" role="img" aria-labelledby="flow-title flow-desc">
+  <title id="flow-title">A matched request in Shanhai Web</title>
+  <desc id="flow-desc">For example, a protocol driver accepts GET /users/42. The router matches /users/{id}. Optional middleware wraps the handler, which reads id as 42 and returns a JSON response with status 200.</desc>
+  <defs>
+    <linearGradient id="background" x1="0%" y1="0%" x2="100%" y2="75%">
+      <stop stop-color="#071b30"/>
+      <stop offset="1" stop-color="#0c3447"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="245" rx="22" fill="url(#background)"/>
+  <g fill="none" stroke="#70ceb9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M199 83h92m-9-8 9 8-9 8"/>
+    <path d="M429 83h92m-9-8 9 8-9 8"/>
+    <path d="M659 83h92m-9-8 9 8-9 8"/>
+    <path d="M889 83h92m-9-8 9 8-9 8"/>
+  </g>
+  <g stroke-width="2">
+    <g fill="#30363e" stroke="#f5af7f">
+      <circle cx="140" cy="83" r="45"/>
+      <circle cx="1060" cy="83" r="45"/>
+    </g>
+    <g fill="#103d4a" stroke="#5abfaa">
+      <circle cx="370" cy="83" r="45"/>
+      <circle cx="600" cy="83" r="45"/>
+      <circle cx="830" cy="83" r="45"/>
+    </g>
+  </g>
+  <g fill="none" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#ffbe8c">
+      <path d="M133 73V63h25v40h-25V93m-15-10h27m-9-9 9 9-9 9"/>
+      <path d="M1044 62h22l10 10v32h-32Zm21 1v11h10m-24 12 6 6 11-12"/>
+    </g>
+    <g stroke="#89edd6">
+      <circle cx="356" cy="69" r="5"/>
+      <circle cx="384" cy="69" r="5"/>
+      <circle cx="356" cy="97" r="5"/>
+      <path d="M356 74v18m0-1c0-12 28-1 28-17"/>
+      <path d="M600 62l23 12-23 12-23-12Zm-23 22 23 12 23-12m-46 10 23 12 23-12"/>
+      <path d="M817 71l-11 12 11 12m26-24 11 12-11 12m-8-31-10 38"/>
+    </g>
+  </g>
+  <g text-anchor="middle">
+    <g fill="#f6f8f6" font-family="Inter, Arial, Helvetica, sans-serif" font-size="28" font-weight="600" letter-spacing="-.5">
+      <text x="140" y="169">Protocol driver</text>
+      <text x="370" y="169">Route</text>
+      <text x="600" y="169">Middleware</text>
+      <text x="830" y="169">Handler</text>
+      <text x="1060" y="169">Response</text>
+    </g>
+    <g fill="#afe3db" font-family="Consolas, Menlo, monospace" font-size="23">
+      <text x="140" y="206" fill="#ffcd9e">GET /users/42</text>
+      <text x="370" y="206">/users/{id}</text>
+      <text x="600" y="206">optional</text>
+      <text x="830" y="206">id = "42"</text>
+      <text x="1060" y="206" fill="#ffcd9e">200 OK · JSON</text>
+    </g>
+  </g>
+</svg>

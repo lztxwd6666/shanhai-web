@@ -1,5 +1,7 @@
 # 山海 Shanhai
 
+![Shanhai：MoonBit 向け Web フレームワーク](docs/assets/readme-hero.svg)
+
 **[MoonBit](https://www.moonbitlang.com/) 向けの、[actix-web](https://actix.rs/) を参考にした電池付き（batteries-included）Web フレームワーク。**
 
 [![version](https://img.shields.io/badge/version-1.1.0-blue)](CHANGELOG.md)

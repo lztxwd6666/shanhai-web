@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="hero-title hero-desc">
+  <title id="hero-title">Shanhai Web · A web framework for MoonBit</title>
+  <desc id="hero-desc">The characters 山海, mountain and sea, beside a golden moon rising above coastal peaks reflected in blue water.</desc>
+  <defs>
+    <clipPath id="frame"><rect width="1200" height="360" rx="22"/></clipPath>
+    <linearGradient id="sky" x1="0%" y1="0%" x2="94%" y2="40%">
+      <stop stop-color="#071b30"/>
+      <stop offset=".54" stop-color="#0a2a40"/>
+      <stop offset="1" stop-color="#17606c"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#ffe2a3" stop-opacity=".94"/>
+      <stop offset=".36" stop-color="#ffc492" stop-opacity=".52"/>
+      <stop offset=".74" stop-color="#7cd3c7" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#7cd3c7" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="moon" x2="0%" y2="100%">
+      <stop stop-color="#fff5cd"/>
+      <stop offset=".66" stop-color="#ffc68b"/>
+      <stop offset="1" stop-color="#fb8d6f"/>
+    </linearGradient>
+    <linearGradient id="sea" x2="0%" y2="100%">
+      <stop stop-color="#3b9696"/>
+      <stop offset=".2" stop-color="#1d6376"/>
+      <stop offset=".74" stop-color="#103750"/>
+      <stop offset="1" stop-color="#0b253d"/>
+    </linearGradient>
+    <linearGradient id="dusk">
+      <stop stop-color="#071b30"/>
+      <stop offset=".42" stop-color="#071b30" stop-opacity=".98"/>
+      <stop offset=".7" stop-color="#071b30" stop-opacity=".68"/>
+      <stop offset="1" stop-color="#071b30" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="360" fill="url(#sky)"/>
+    <circle cx="944" cy="149" r="308" fill="url(#halo)"/>
+    <g fill="#e1fffb">
+      <circle cx="562" cy="98" r="1.5"/>
+      <circle cx="684" cy="43" r="1.7"/>
+      <circle cx="805" cy="80" r="1.4"/>
+      <circle cx="1131" cy="67" r="1.7"/>
+      <circle cx="1041" cy="29" r="1.2"/>
+      <path d="M749 53l1.6 6.4L757 61l-6.4 1.6L749 69l-1.6-6.4L741 61l6.4-1.6Z"/>
+      <path d="M1084 93l1.2 4.8 4.8 1.2-4.8 1.2-1.2 4.8-1.2-4.8-4.8-1.2 4.8-1.2Z"/>
+    </g>
+    <circle cx="944" cy="149" r="116" fill="none" stroke="#fff5cd" stroke-opacity=".28" stroke-width="1.5"/>
+    <circle cx="944" cy="149" r="95" fill="url(#moon)"/>
+    <path d="M795 157h70l19 3h-73ZM1000 129h91l-13 3h-90ZM961 176h108l-12 3H935Z" fill="#ffe7bb" opacity=".65"/>
+    <!-- Successive headlands open onto the sea. -->
+    <path d="M500 227l144-94 31 18 36-15 105 59 46-34 12 3 24-19 40 43 13-4 15 11 80-51 38 9 116-56v179H500Z" fill="#66a8a6"/>
+    <path d="M856 209l63-27 35 21 33-17 18 3 44-44 24 12 37-44 14 7 76-74v220H856Z" fill="#327982"/>
+    <path d="M1038 175l72-62-11 28 29-11 72-84-50 97-28 5-24 27-35 12Z" fill="#58a1a0"/>
+    <path d="M474 223l107-70 38 8 59-60 24 16 16-6 27 21 37-39 22 32 12 3 38 48 15-2 28 31 51 28 42 29H474Z" fill="#185569"/>
+    <path d="M782 93l22 32 12 3 38 48 15-2 28 31 51 28-66-17-40-24-24-32-8 9-14-37-18 8Z" fill="#53a59e"/>
+    <path d="M782 93l22 32 12 3 24 30-26-20-7 1-14-18-3 10-8-14-14 10Z" fill="#b4e1c7"/>
+    <path d="M780 100l-35 32-27-21-16 6-24-16 19 37 16-5 20 19-21 31 41-30Z" fill="#286e78"/>
+    <path d="M920 257l97-36 21-17 21-1 57-49 9 7 32-20 43-42v166H920Z" fill="#154659"/>
+    <path d="M1035 220l81-66-25 37-18 8-10 15-38 17Z" fill="#22717a"/>
+    <path d="M470 224l140-35 46-38 26 7 31 27 18-1 38 27 54 13 67 39H470Z" fill="#0b344b"/>
+    <path d="M652 191l16-17 32 24 21-4 33 24 53 16 52 29H737Z" fill="#0a273e"/>
+    <rect x="320" y="261" width="880" height="99" fill="url(#sea)"/>
+    <g stroke-linecap="round" fill="none">
+      <path d="M641 266h174m15 0h204m-265 9h54m-117 12h69m262-9h88m-181 14h40m-295 8h65m160 11h70m-404 20h86m298-3h31m-9 17h68" stroke="#86d8cb" stroke-opacity=".62" stroke-width="2"/>
+      <path d="M874 263h124m-105 5h76m-37 5h64m-126 4h74m-34 6h53m-22 7h40m-92 4h54m-27 9h45m-19 10h17m-36 12h21m-8 15h11" stroke="#ffda9e" stroke-width="3"/>
+      <path d="M933 268h25m-35 10h47m-59 10h30m21 13h13m-42 14h9" stroke="#fff5d0" stroke-width="2"/>
+    </g>
+    <path d="M1006 262l51-15 28-18 28 2 37-24 50-16v74l-67 4Z" fill="#0b2e44"/>
+    <path d="M394 281l166-65 37 6 18-8 44 26 34-4 39 23 43 10 44 15-95 1 44 6H394Z" fill="#091f36"/>
+    <path d="M1200 283l-61 12-25 12-44 6 80 3-36 6 86-1Z" fill="#0a253d"/>
+    <path d="M318 336l216-66 118 27 20 13 40 3 43 18 113 29H318Z" fill="#071b30"/>
+    <rect width="746" height="360" fill="url(#dusk)"/>
+  </g>
+  <!-- A hand-drawn seal keeps the wordmark independent of CJK font coverage. -->
+  <g transform="translate(72 67)">
+    <rect width="90" height="44" rx="7" fill="#ffae7e"/>
+    <g fill="none" stroke="#10293b" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10 16v18h25V16M22.5 8v26"/>
+      <path d="M46 9l5 3m-7 6 5 3m-4 13 6-9M60 7l-6 9m4-5h21M59 16h17l-2 20h-5M59 16l-3 15h23m-26-7h28M65 19l3 2m-4 6 3 2"/>
+    </g>
+  </g>
+  <g font-family="Inter, Arial, Helvetica, sans-serif">
+    <text x="67" y="205" font-size="85" font-weight="700" letter-spacing="-3.5" fill="#f6f8f6">Shanhai <tspan dx="6" fill="#7fe5d0">Web</tspan></text>
+    <text x="73" y="263" font-size="32" fill="#c9dce6">A web framework for MoonBit</text>
+  </g>
+</svg>

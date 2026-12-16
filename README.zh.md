@@ -1,5 +1,7 @@
 # 山海 Shanhai
 
+![山海：面向 MoonBit 的 Web 框架](docs/assets/readme-hero.svg)
+
 **一个面向 [MoonBit](https://www.moonbitlang.com/)、开箱即用的 Web 框架，设计参考 [actix-web](https://actix.rs/)。**
 
 [![version](https://img.shields.io/badge/version-1.1.0-blue)](CHANGELOG.md)
