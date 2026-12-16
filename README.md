@@ -90,24 +90,34 @@ native executable declaration.
 ## Build a service
 
 The [hello example](examples/hello/main.mbt) registers a text route and a JSON
-route on the same app. This is its route setup:
+route on the same app. Here is the full entry point:
 
 ```moonbit
-let app = @web.App::new()
-  .try_get("/", _ => @web.Response::text("hello, 山海"))
-  .try_get("/users/{id}", req => {
-    @web.Response::json({
-      "id": req.param("id").unwrap_or(""),
-      "greeting": "welcome",
+async fn main {
+  let app = @web.App::new()
+    .try_get("/", _ => @web.Response::text("hello, 山海"))
+    .try_get("/users/{id}", req => {
+      @web.Response::json({
+        "id": req.param("id").unwrap_or(""),
+        "greeting": "welcome",
+      })
     })
-  })
+  try {
+    let config = @server.Config::from_env(base=@server.Config::new())
+    @server.run_with(app, config~)
+  } catch {
+    err => {
+      eprintln("server error: " + err.to_string())
+      @env.exit(1)
+    }
+  }
+}
 ```
 
-The executable reads `@server.Config::from_env` and passes the app to
-`@server.run_with`. Route registration and middleware wrapping return an app:
-chain the calls or keep the returned value. A handler receives a request;
-extractors read path, query, or body data, and a raised `HttpError` becomes an
-HTTP response.
+Route registration and middleware wrapping return an app. Chain the calls or
+keep the returned value. A handler receives a request and may raise an error.
+Use extractors to read path, query, or body data. If a handler raises an
+`HttpError`, `Service::call_or_error` converts it to an HTTP response.
 
 ![Request flow: protocol driver, route matching, middleware and handler, response](docs/assets/readme-request-flow.svg)
 
