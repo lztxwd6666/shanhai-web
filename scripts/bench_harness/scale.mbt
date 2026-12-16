@@ -52,7 +52,7 @@ fn speedup(old : Int64, current : Int64) -> String {
 }
 
 ///|
-/// Run fast cases for long enough to measure with the millisecond clock.
+/// Aim for repeatable batches of at least five milliseconds.
 /// Compare per-operation costs, since two samples may use different counts.
 /// The ceiling also bounds work on a host whose clock fails to advance.
 fn best_of(runs : Int32, body : () -> Unit) -> Int64 {
@@ -63,17 +63,13 @@ fn best_of(runs : Int32, body : () -> Unit) -> Int64 {
       body()
     }
     for ;; {
-      let start = @env.now().reinterpret_as_int64()
-      for _ in 0..<iterations {
-        body()
-      }
-      let elapsed = @env.now().reinterpret_as_int64() - start
-      if elapsed < 5L && iterations < 512000 {
-        iterations = iterations * 2
+      let elapsed = elapsed_us(iterations, body)
+      if next_sample_iterations(elapsed, iterations) is Some(next) {
+        iterations = next
         continue
       }
-      let ns = elapsed * 1000000L / iterations.to_int64()
-      if ns > 0L && (best == 0L || ns < best) {
+      if sample_metrics(elapsed, iterations) is Some((ns, _)) &&
+        (best == 0L || ns < best) {
         best = ns
       }
       break

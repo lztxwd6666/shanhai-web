@@ -4,7 +4,7 @@ import {
   "shanhai/shanhai/http",
   "shanhai/shanhai/router",
   "shanhai/shanhai/web",
-  "moonbitlang/core/env",
+  "moonbitlang/core/bench",
 }
 
 pkgtype(kind: "executable")

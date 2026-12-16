@@ -21,6 +21,11 @@ moon build scripts/bench_harness --target native --release --target-dir _build/b
 ./_build/benchh/native/release/build/scripts/bench_harness/bench_harness.exe
 ```
 
+The in-process harness uses the toolchain's monotonic elapsed timer for current
+runs. Unresolved samples do not produce a rate. The timer does not expose
+every native clock failure (notably a failed POSIX start). The table below
+records the historical run and was not refreshed after the timer change.
+
 | Case | ns/op | ops/sec |
 |---|---|---|
 | `http.parse_head` (7 headers, 234 B head) | 6,450 | 155k |

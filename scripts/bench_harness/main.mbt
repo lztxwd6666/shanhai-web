@@ -1,27 +1,13 @@
 ///|
-/// A tiny, dependency-free benchmark harness.
-///
-/// `moon bench` on the current toolchain does not run test-block benchmarks, so
-/// this executable loops each case a fixed number of times and prints
-/// nanoseconds per operation. It is deliberately simple: the goal is a number
-/// that can be compared across commits, not a statistics suite.
+/// A dependency-free in-process benchmark harness for codecs and routing.
 fn measure(label : String, iterations : Int32, body : () -> Unit) -> Unit {
-  // Warm up so the first allocation does not dominate.
   for _ in 0..<1000 {
     body()
   }
-  let start = @env.now().reinterpret_as_int64()
-  for _ in 0..<iterations {
-    body()
-  }
-  let elapsed_ms = @env.now().reinterpret_as_int64() - start
-  let ops = iterations.to_int64()
-  if elapsed_ms <= 0 {
-    println("\{label}: <1ms for \{ops} ops")
-  } else {
-    let ns_per_op = elapsed_ms * 1000000 / ops
-    let ops_per_sec = ops * 1000 / elapsed_ms
-    println("\{label}: \{ns_per_op} ns/op  (\{ops_per_sec} ops/s)")
+  match sample_metrics(elapsed_us(iterations, body), iterations) {
+    Some((ns_per_op, ops_per_sec)) =>
+      println("\{label}: \{ns_per_op} ns/op  (\{ops_per_sec} ops/s)")
+    None => println("\{label}: unresolved timing for \{iterations} ops")
   }
 }
 
@@ -66,7 +52,7 @@ fn main {
   measure("http.format_date", 50000, () => {
     ignore(@http.format_http_date(1764979200L))
   })
-  // End-to-end routing over a realistic table: two dozen static routes ahead of
+  // In-process routing over a realistic table: static routes ahead of
   // the dynamic one. The old resolver scanned all of them twice per request.
   let mut app = @web.App::new()
   let patterns = [
