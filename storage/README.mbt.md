@@ -43,6 +43,11 @@ async test "local listings show directory entries, not nested object keys" {
 }
 ```
 
+S3 listings decode predefined and numeric XML character references once in
+ordinary scalar key text, so a key can be reused in later storage operations.
+This is not a general XML parser: it does not handle CDATA, DTDs, or custom
+entities, request URL-encoded responses, or fetch additional pages.
+
 ## SigV4
 
 The signing is Shanhai's, cross-checked against an independent implementation

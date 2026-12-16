@@ -10,6 +10,11 @@ All notable changes to Shanhai are recorded here. The format follows
 Form decoding handles plus signs and percent escapes in the same byte pass
 while keeping the existing decoding and diagnostic behavior.
 
+### Fixed — S3 listing key text
+
+S3 listings now return decoded XML key text, so object names containing
+characters such as ampersands can be reused in later storage operations.
+
 ### Added — opt-in trace context in access logs
 
 `logger_with_trace_context` includes the active trace and span IDs when

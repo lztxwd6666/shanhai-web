@@ -543,23 +543,23 @@ pub fn xml_tag(xml : String, tag : String) -> String? {
 
 ///|
 /// Every `<Key>…</Key>` in a `ListObjectsV2` response, in document order.
-fn xml_keys(xml : String) -> Array[String] {
+fn xml_keys(xml : String) -> Array[String] raise StorageError {
   let out = []
   let open = "<Key>"
   let close = "</Key>"
-  let mut rest = xml
+  let mut rest = xml[:]
   for ;; {
     let start = match rest.find(open) {
       Some(i) => i + open.length()
       None => break
     }
     let after = rest[start:]
-    let end = match after.find(close) {
-      Some(i) => i
-      None => break
+    guard after.find(close) is Some(end) &&
+      decode_s3_key_xml_text(after[:end]) is Some(key) else {
+      raise StorageError::Refused("ListObjectsV2: bad response")
     }
-    out.push(after[:end].to_owned())
-    rest = after[end + close.length():].to_owned()
+    out.push(key)
+    rest = after[end + close.length():]
   }
   out
 }
