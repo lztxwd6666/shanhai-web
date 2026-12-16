@@ -32,6 +32,7 @@ pub fn guess_type(path : StringView) -> String {
     "gz" => "application/gzip"
     "wasm" => "application/wasm"
     "mp4" => "video/mp4"
+    "vtt" => "text/vtt"
     "webm" => "video/webm"
     "mp3" => "audio/mpeg"
     "wav" => "audio/wav"
@@ -95,4 +96,10 @@ test "extension" {
   assert_eq(extension_of("/a/b/c.tar.gz"), "gz")
   assert_eq(extension_of("x"), "")
   assert_eq(extension_of(".gitignore"), "")
+}
+
+///|
+test "WebVTT caption files use their registered media type" {
+  assert_eq(guess_type("captions/english.vtt"), "text/vtt")
+  assert_eq(guess_type("captions/FRENCH.VTT"), "text/vtt")
 }
