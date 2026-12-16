@@ -102,6 +102,11 @@ already elapsed, so a short deadline is not rounded up to the polling interval.
 the rest of the histogram. Inclusive bounds and overflow placement are
 unchanged.
 
+### Added — OTLP metric export acknowledgments
+
+`export_metrics_report` reports a collector's rejected data-point count
+and optional warning without changing the status-only `export_metrics`.
+
 ### Fixed — OTLP metric histogram export budget
 
 `export_metrics` now honors `ExporterConfig.max_points` per histogram

@@ -107,6 +107,24 @@ limits are treated as zero, which retains the distribution only for series
 with no finite bounds. An omitted distribution cannot be used to calculate
 percentiles. `encode_otlp`, Prometheus rendering, and trace export are unaffected.
 
+## Reporting metric export acknowledgments
+
+Use `export_metrics_report` to distinguish full acceptance, partial acceptance
+(including warnings with zero rejected data points), and an unrecognized
+acknowledgment. It uses the same transport as `export_metrics`, which continues
+to report HTTP status only. Trace exports are unchanged.
+
+An empty successful 200 or 204 body is accepted for compatibility. For HTTP 200
+JSON, `{}` or a default `partialSuccess` object (zero or omitted count, empty or
+omitted message) means accepted. Counts can be decimal strings or plain
+nonnegative JSON integers within the signed 64-bit range. Fractional or
+exponent notation is not recognized. Unknown top-level fields alongside
+a recognized `partialSuccess` object are ignored, but unknown fields inside
+that object are not recognized. Other 2xx statuses, unexpected
+acknowledgment shapes, and invalid JSON return
+`UnrecognizedAcknowledgment`: the collector may already have written data.
+Do not retry a partial or unrecognized acknowledgment.
+
 ## Tracing
 
 The `tracing` layer records one server span per request and propagates the W3C

@@ -13,6 +13,8 @@ pub fn encode_otlp_traces(Array[Span], service_name~ : String) -> String
 
 pub async fn export_metrics(Registry, config~ : ExporterConfig) -> Unit raise ExportError
 
+pub async fn export_metrics_report(Registry, config~ : ExporterConfig) -> MetricsExportOutcome raise ExportError
+
 pub async fn export_spans(Array[Span], config~ : ExporterConfig) -> Unit raise ExportError
 
 pub let latency_buckets : Array[Int64]
@@ -65,6 +67,12 @@ pub struct Histogram {
   counts : Array[UInt64]
   mut total : UInt64
   mut sum : Int64
+}
+
+pub(all) enum MetricsExportOutcome {
+  Accepted
+  PartialSuccess(rejected_data_points~ : Int64, warning~ : String?)
+  UnrecognizedAcknowledgment
 }
 
 pub struct Registry {

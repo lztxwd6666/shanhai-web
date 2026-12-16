@@ -1,0 +1,90 @@
+///|
+/// The collector acknowledgment for an OTLP metrics export with HTTP success.
+/// Do not retry any of these outcomes: the collector may have accepted data.
+pub(all) enum MetricsExportOutcome {
+  /// Full acceptance or the empty acknowledgment used by older collectors.
+  Accepted
+  /// Some data points were rejected, or the collector returned a warning.
+  PartialSuccess(rejected_data_points~ : Int64, warning~ : String?)
+  /// The collector replied with HTTP success but acceptance is unknown.
+  UnrecognizedAcknowledgment
+}
+
+///|
+/// Export metrics and report the collector's acknowledgment, without retrying.
+/// HTTP errors retain the same ExportError behavior as export_metrics.
+pub async fn export_metrics_report(
+  registry : Registry,
+  config~ : ExporterConfig,
+) -> MetricsExportOutcome raise ExportError {
+  let body = metrics_export_payload(registry, config, now_unix_nano())
+  let (status, acknowledgment) = post_otlp_response(config, body)
+  classify_metrics_acknowledgment(status, acknowledgment.binary())
+}
+
+///|
+fn classify_metrics_acknowledgment(
+  status : Int32,
+  body : Bytes,
+) -> MetricsExportOutcome {
+  if body.is_empty() && (status == 200 || status == 204) {
+    return Accepted
+  }
+  guard status == 200 else { return UnrecognizedAcknowledgment }
+  let json = decode_metrics_acknowledgment(body) catch {
+    _ => return UnrecognizedAcknowledgment
+  }
+  guard json is @json.Object(fields) else { return UnrecognizedAcknowledgment }
+  if fields.is_empty() {
+    return Accepted
+  }
+  guard fields.get("partialSuccess") is Some(@json.Object(partial)) else {
+    return UnrecognizedAcknowledgment
+  }
+  let count = partial.get("rejectedDataPoints")
+  let warning = partial.get("errorMessage")
+  let known = (if count is None { 0 } else { 1 }) +
+    (if warning is None { 0 } else { 1 })
+  guard known == partial.length() else { return UnrecognizedAcknowledgment }
+  let rejected_data_points = match count {
+    None => 0L
+    Some(value) =>
+      match parse_metrics_rejections(value) {
+        Some(n) => n
+        None => return UnrecognizedAcknowledgment
+      }
+  }
+  let warning = match warning {
+    None | Some(@json.String("")) => None
+    Some(@json.String(message)) => Some(message)
+    _ => return UnrecognizedAcknowledgment
+  }
+  if rejected_data_points == 0L && warning is None {
+    Accepted
+  } else {
+    PartialSuccess(rejected_data_points~, warning~)
+  }
+}
+
+///|
+fn decode_metrics_acknowledgment(body : Bytes) -> @json.Json raise {
+  @json.parse(@utf8.decode(body), preserve_number_repr=true)
+}
+
+///|
+/// Parse the JSON decimal text directly so large counts are not rounded.
+fn parse_metrics_rejections(value : @json.Json) -> Int64? {
+  let literal = match value {
+    @json.String(text) | @json.Number(_, repr=Some(text)) => text
+    _ => return None
+  }
+  guard !literal.is_empty() else { return None }
+  for c in literal {
+    if c < '0' || c > '9' {
+      return None
+    }
+  }
+  Some(@string.parse_int64(literal[:])) catch {
+    _ => None
+  }
+}

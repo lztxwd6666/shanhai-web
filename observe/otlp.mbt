@@ -286,12 +286,11 @@ pub fn now_unix_nano() -> Int64 {
 /// POST one encoded OTLP/HTTP JSON body to a collector.
 ///
 /// Shared by the metrics and traces exporters so the transport rules live in
-/// one place. OTLP/HTTP expects `Content-Type: application/json`; a collector
-/// answers 200 with an empty service response.
-async fn post_otlp(
+/// one place. Legacy exporters ignore the acknowledgment.
+async fn post_otlp_response(
   config : ExporterConfig,
   body : String,
-) -> Unit raise ExportError {
+) -> (Int32, @net.MessageBody) raise ExportError {
   let payload = @utf8.encode(body)
   let headers : Map[@net.CaseInsensitiveString, String] = Map([])
   headers[@net.CaseInsensitiveString("Content-Type")] = "application/json"
@@ -304,7 +303,7 @@ async fn post_otlp(
     let (k, v) = pair
     headers[@net.CaseInsensitiveString(k)] = v
   }
-  let (response, _) = @net.Client::Client().post_binary(
+  let (response, acknowledgment) = @net.Client::Client().post_binary(
     config.endpoint,
     payload,
     extra_headers=headers,
@@ -316,6 +315,16 @@ async fn post_otlp(
       "collector answered " + response.code.to_string(),
     )
   }
+  (response.code, acknowledgment)
+}
+
+///|
+/// Post one body using the legacy status-only contract.
+async fn post_otlp(
+  config : ExporterConfig,
+  body : String,
+) -> Unit raise ExportError {
+  ignore(post_otlp_response(config, body))
 }
 
 ///|
