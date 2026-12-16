@@ -43,14 +43,38 @@ fn RedisCache::key(self : RedisCache, key : String) -> String {
 pub impl Cache for RedisCache with fn get(self, key) {
   // `@redis.get` decodes the bulk reply as text, which replaces every invalid
   // UTF-8 byte with U+FFFD. Cache values are bytes, so read the raw bulk reply.
-  let cmd = @redis.Command::from_bytes([
-    @utf8.encode("GET"),
-    @utf8.encode(self.key(key)),
-  ])
+  let cmd = redis_cache_get_command(self.key(key))
   let reply = self.conn.call(cmd) catch { _ => return None }
   match reply {
     @redis.Reply::Bulk(value) => Some(value)
     _ => None
+  }
+}
+
+///|
+/// Read one Redis cache key, distinguishing an absent key from a failed read.
+/// Values are returned as raw bytes. Connection and reply errors propagate.
+pub async fn RedisCache::get_checked(
+  self : RedisCache,
+  key : String,
+) -> Bytes? raise @redis.RedisError {
+  let reply = self.conn.call(redis_cache_get_command(self.key(key)))
+  check_redis_cache_get_reply(reply)
+}
+
+///|
+fn redis_cache_get_command(key : String) -> @redis.Command {
+  @redis.Command::from_bytes([@utf8.encode("GET"), @utf8.encode(key)])
+}
+
+///|
+fn check_redis_cache_get_reply(
+  reply : @redis.Reply,
+) -> Bytes? raise @redis.RedisError {
+  match reply {
+    @redis.Reply::Bulk(value) => Some(value)
+    @redis.Reply::Nil => None
+    _ => raise @redis.RedisError::Protocol("unexpected reply to single-key GET")
   }
 }
 

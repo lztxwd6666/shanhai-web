@@ -31,6 +31,11 @@ default typed JSON extraction.
 `RedisCache::delete_checked` reports whether a key was removed and propagates
 invalidation errors. The existing best-effort cache delete is unchanged.
 
+### Added — checked Redis cache lookup
+
+`RedisCache::get_checked` distinguishes a missing key from a failed read
+without changing existing best-effort cache callers.
+
 ### Fixed — removing and replacing Set-Cookie
 
 Response header mutations now include lines queued by `set_cookie` when the

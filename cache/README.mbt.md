@@ -44,6 +44,12 @@ absent. A connection or reply error is propagated; after a transport failure
 the deletion may still have taken effect, and the method does not retry.
 The existing `Cache::delete` for Redis remains best-effort.
 
+Use `RedisCache::get_checked` when a failed lookup must be distinguished
+from a cache miss. It returns `None` only when Redis reports the key absent,
+returns stored bytes unchanged (including empty values), and propagates
+connection or reply errors without retrying. The generic `Cache::get` on
+Redis remains best-effort and treats failures as misses.
+
 ## Semantics
 
 - `get` returns `None` on a miss; `set` takes a TTL in seconds (`0` = no expiry).
