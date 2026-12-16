@@ -69,6 +69,17 @@ test "comment-only event has no data line" {
 }
 
 ///|
+test "comment-only events fold each line break once" {
+  for comment in ["service\r\nready", "service\nready", "service\rready"] {
+    assert_eq(Event::ping(comment~).encode(), ": service ready\n\n")
+  }
+  assert_eq(
+    Event::ping(comment="service\r\n\nready").encode(),
+    ": service  ready\n\n",
+  )
+}
+
+///|
 async test "a comment does not suppress a typed event with empty data" {
   let sink = ChunkSink::new()
   let stream = Stream::new(sink)

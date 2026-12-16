@@ -94,7 +94,7 @@ pub fn Event::encode(self : Event) -> String {
     Some(c) => {
       out.write_string_utf8(": ")
       // A comment is a single line; fold any embedded line break into a space.
-      out.write_string_utf8(fold_line(c))
+      write_comment_line(out, c)
       out.write_string_utf8("\n")
     }
     None => ()
@@ -136,6 +136,19 @@ pub fn Event::encode(self : Event) -> String {
   }
   out.write_string_utf8("\n")
   @utf8.decode_lossy(out.to_bytes())
+}
+
+///|
+fn write_comment_line(out : @buffer.Buffer, value : StringView) -> Unit {
+  let mut previous_cr = false
+  for c in value {
+    match c {
+      '\n' if previous_cr => ()
+      '\r' | '\n' => out.write_string_utf8(" ")
+      _ => out.write_char_utf8(c)
+    }
+    previous_cr = c == '\r'
+  }
 }
 
 ///|
