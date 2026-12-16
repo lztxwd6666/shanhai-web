@@ -116,3 +116,31 @@ async test "streaming a text file preserves its trailing CRLF" {
   assert_eq(part.data, file)
   assert_true(reader.next() is None)
 }
+
+///|
+async test "streaming multipart skips empty chunks before and between data" {
+  let chunks = [
+    b"",
+    stream_body[:8].to_owned(),
+    b"",
+    stream_body[8:].to_owned(),
+  ]
+  let mut pos = 0
+  let payload = Payload::new(read=fn(_max) {
+    if pos == chunks.length() {
+      None
+    } else {
+      let chunk = chunks[pos]
+      pos += 1
+      Some(chunk)
+    }
+  })
+  let reader = MultipartReader::new(
+    payload, "multipart/form-data; boundary=BOUND",
+  )
+  guard reader.next() is Some(first) else { fail("missing first part") }
+  guard reader.next() is Some(second) else { fail("missing second part") }
+  assert_eq(first.data, b"first")
+  assert_eq(second.data, b"second")
+  assert_true(reader.next() is None)
+}

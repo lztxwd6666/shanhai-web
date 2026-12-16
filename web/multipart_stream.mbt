@@ -221,18 +221,21 @@ async fn MultipartReader::read_until(
 async fn MultipartReader::fill(
   self : MultipartReader,
 ) -> Bool raise @http.MultipartError {
-  let chunk = self.payload.read(max_len=16384) catch {
-    _ => raise @http.MultipartError::Malformed("body read failed")
-  }
-  match chunk {
-    None => false
-    Some(data) =>
-      if data.length() == 0 {
-        false
-      } else {
-        self.buffer.write_bytesview(data)
-        true
-      }
+  for ;; {
+    let chunk = self.payload.read(max_len=16384) catch {
+      _ => raise @http.MultipartError::Malformed("body read failed")
+    }
+    match chunk {
+      None => return false
+      Some(data) =>
+        if data.length() == 0 {
+          // Empty reads are not EOF. Yield before retrying a custom reader.
+          @async.pause()
+        } else {
+          self.buffer.write_bytesview(data)
+          return true
+        }
+    }
   }
 }
 
