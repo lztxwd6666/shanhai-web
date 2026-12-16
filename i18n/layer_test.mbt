@@ -361,3 +361,31 @@ async test "a later refusal can select the parent of an exact catalog match" {
   assert_eq(lc_header(response, "content-language"), Some("fr"))
   assert_eq(response.inner().wire_body(@http.Get), b"fr")
 }
+
+///|
+async test "ordered language fallbacks honor the default and later refusals" {
+  let catalog = lc_cat("de", [
+    ("en", []),
+    ("fr-CA", []),
+    ("fr-CH", []),
+    ("fr-FR", []),
+    ("de", []),
+  ])
+  let app = lc_app(catalog, req => {
+    @web.Response::text(catalog.locale_of(req).text())
+  })
+  for
+    (preferences, refusal, expected) in [
+      ("*, en;q=0.5", "", "de"),
+      ("*, en;q=0.5", "de;q=0, fr-CA;q=0", "fr-ch"),
+      ("fr, en;q=0.5", "fr-CA;q=0", "fr-ch"),
+      ("*, fr;q=0.8, en;q=0.5", "de;q=0", "fr-ca"),
+    ] {
+    let headers = lc_headers([
+      ("Accept-Language", preferences),
+      ("Accept-Language", refusal),
+    ])
+    let response = app.handle(lc_request(@http.Get, "/known", headers))
+    assert_eq(lc_header(response, "content-language"), Some(expected))
+  }
+}

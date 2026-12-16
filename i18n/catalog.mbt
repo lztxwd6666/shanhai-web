@@ -146,30 +146,28 @@ fn Catalog::select(
       }
       for locale in self.order {
         let text = locale.text()
-        if !is_refused(text, ranges) && starts_with_subtag(text, t) {
+        if starts_with_subtag(text, t) && !is_refused(text, ranges) {
           return Some(locale)
         }
       }
       None
     }
     None => {
-      let candidates = []
+      // A wildcard prefers the default regardless of its catalog position.
+      // If it is unavailable, return the first eligible locale in order.
+      let default_text = self.default.text()
+      if !is_refused(default_text, ranges) && !is_claimed(default_text, ranges) {
+        return Some(self.default)
+      }
       for locale in self.order {
         let text = locale.text()
-        if is_refused(text, ranges) || is_claimed(text, ranges) {
-          continue
-        }
-        candidates.push(locale)
-      }
-      if candidates.is_empty() {
-        return None
-      }
-      for locale in candidates {
-        if locale.text() == self.default.text() {
+        if text != default_text &&
+          !is_refused(text, ranges) &&
+          !is_claimed(text, ranges) {
           return Some(locale)
         }
       }
-      Some(candidates[0])
+      None
     }
   }
 }

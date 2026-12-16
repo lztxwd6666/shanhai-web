@@ -16,6 +16,12 @@ in the original migration checksum.
 workspace path for sibling checkouts such as `shanhai-web/`. Moving the
 pair together no longer breaks the generated project.
 
+### Changed — ordered language fallback
+
+Wildcard language negotiation returns the eligible default or first eligible
+locale without building a list. Concrete descendant matching skips unrelated
+locales before checking refusals.
+
 ### Changed — indexed language negotiation
 
 `Catalog::negotiate` now looks up exact and parent locales in the catalog's
