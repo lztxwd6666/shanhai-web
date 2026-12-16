@@ -239,9 +239,9 @@ pub fn Select::new(table : String) -> Select {
 
 ///|
 /// Select these columns. The default is all grouping keys or, without a group, `*`.
-/// Calling columns also clears an earlier columns_as projection.
+/// Copies the supplied list and clears an earlier columns_as projection.
 pub fn Select::columns(self : Select, columns : Array[String]) -> Select {
-  { ..self, columns, aliased_columns: None, }
+  { ..self, columns: columns.copy(), aliased_columns: None, }
 }
 
 ///|
