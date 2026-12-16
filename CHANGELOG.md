@@ -79,6 +79,12 @@ changes bindings in an existing insert.
 The drain watchdog caps each wait at the remaining time and counts time
 already elapsed, so a short deadline is not rounded up to the polling interval.
 
+### Changed — histogram bucket lookup
+
+`Registry::observe` stops at the first matching bound instead of scanning
+the rest of the histogram. Inclusive bounds and overflow placement are
+unchanged.
+
 ### Fixed — buffered span attributes
 
 `SpanBuffer::push` now snapshots each accepted span's attributes. Reusing

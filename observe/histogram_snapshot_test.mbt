@@ -34,3 +34,53 @@ test "histogram snapshot reports detached bounds counts and totals by series" {
   assert_eq(other.bounds, [5L])
   assert_eq(other.counts, [1UL, 0UL])
 }
+
+///|
+test "wide histograms include exact bounds and place gaps in the next bucket" {
+  let registry = Registry::new()
+  let bounds = Array::makei(257, i => (i - 128).to_int64() * 2L)
+  // Each finite upper bound receives itself and, for alternate buckets,
+  // a value in the gap just below it. The last observation goes to +Inf.
+  let expected = []
+  for i, bound in bounds {
+    registry.observe("offset", bound, bounds~)
+    if i % 2 == 0 {
+      registry.observe("offset", bound - 1L)
+      expected.push(2UL)
+    } else {
+      expected.push(1UL)
+    }
+  }
+  registry.observe("offset", 257L)
+  expected.push(1UL)
+  let snapshot = registry.histogram_snapshot("offset").unwrap()
+  assert_eq(snapshot.counts, expected)
+  assert_eq(snapshot.total, 387UL)
+  assert_eq(snapshot.sum, 128L)
+}
+
+///|
+test "histogram records the first match after its live bounds are reordered" {
+  let registry = Registry::new()
+  registry.observe("work_ms", 5L, bounds=[10L, 20L, 30L, 40L, 50L])
+  let histograms = registry.histograms
+  let bounds = histograms[0].bounds
+  bounds[1] = 50L
+  bounds[4] = 20L
+  registry.observe("work_ms", 45L)
+  assert_eq(registry.histogram("work_ms"), Some([1UL, 1UL, 0UL, 0UL, 0UL, 0UL]))
+}
+
+///|
+test "histogram records overflow in the last count after its live bounds shrink" {
+  let registry = Registry::new()
+  registry.observe("work_ms", 10L, bounds=[5L, 15L, 20L])
+  let histograms = registry.histograms
+  let bounds = histograms[0].bounds
+  ignore(bounds.pop())
+  registry.observe("work_ms", 40L)
+  assert_eq(registry.histogram("work_ms"), Some([0UL, 1UL, 0UL, 1UL]))
+  bounds.clear()
+  registry.observe("work_ms", 50L)
+  assert_eq(registry.histogram("work_ms"), Some([0UL, 1UL, 0UL, 2UL]))
+}

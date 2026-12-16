@@ -202,17 +202,16 @@ pub fn Registry::observe(
 fn Histogram::record(self : Histogram, value : Int64) -> Unit {
   self.total = self.total + 1UL
   self.sum = self.sum + value
-  let mut placed = false
-  for i in 0..<self.bounds.length() {
-    if !placed && value <= self.bounds[i] {
+  // Stop at the first matching bound. A recorded series' public bounds
+  // array can be edited in place, so a binary search would not be equivalent.
+  for i, bound in self.bounds {
+    if value <= bound {
       self.counts[i] = self.counts[i] + 1UL
-      placed = true
+      return
     }
   }
-  if !placed {
-    let last = self.counts.length() - 1
-    self.counts[last] = self.counts[last] + 1UL
-  }
+  let last = self.counts.length() - 1
+  self.counts[last] = self.counts[last] + 1UL
 }
 
 ///|
