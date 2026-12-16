@@ -24,6 +24,15 @@ let app = app.get(
   are rejected; containment is checked on resolved components, not string
   prefixes.
 
+## Cache validators
+
+Disk ETags include the size and full modification timestamp when available.
+This changes existing tags once on upgrade. `Last-Modified` still has
+whole-second HTTP-date precision. Tags are based on metadata, not the file
+contents: filesystems with coarse timestamps, edits that preserve timestamps,
+or a size-only fallback when the timestamp is unavailable can still produce
+the same tag for different bytes.
+
 ## Streaming
 
 A full file longer than `FilesConfig.stream_threshold` is not buffered. The

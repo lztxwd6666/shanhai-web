@@ -151,6 +151,30 @@ async fn contained_in(root : String, path : String) -> Containment {
 }
 
 ///|
+/// Last-Modified has HTTP-date precision; the metadata tag uses the full
+/// modification timestamp available from the same stat.
+fn file_validators(
+  config : FilesConfig,
+  size : Int64,
+  mtime : (Int64, Int32)?,
+) -> (String?, Int64?) {
+  let etag = if config.etags {
+    match mtime {
+      Some((sec, nanos)) => Some("\"\{sec}-\{nanos}-\{size}\"")
+      None => Some("\"\{size}\"")
+    }
+  } else {
+    None
+  }
+  let last_modified = if config.last_modified {
+    mtime.map(time => time.0)
+  } else {
+    None
+  }
+  (etag, last_modified)
+}
+
+///|
 async fn serve_file(
   config : FilesConfig,
   path : String,
@@ -159,16 +183,13 @@ async fn serve_file(
   let size = @fs.file_size(path) catch {
     _ => return @web.Response::text("not found").status(404)
   }
-  let mtime : Int64? = Some(@fs.mtime(path).sec()) catch { _ => None }
-  let etag : String? = if config.etags {
-    match mtime {
-      Some(sec) => Some("\"\{sec.to_string()}-\{size.to_string()}\"")
-      None => Some("\"\{size.to_string()}\"")
-    }
-  } else {
-    None
+  let mtime = try {
+    let time = @fs.mtime(path)
+    Some((time.sec(), time.subsec_nanos()))
+  } catch {
+    _ => None
   }
-  let last_modified : Int64? = if config.last_modified { mtime } else { None }
+  let (etag, last_modified) = file_validators(config, size, mtime)
   let mut response = @web.Response::wrap(
     @http.Response::builder(200).with_header("Content-Type", guess_type(path)),
   )
@@ -200,8 +221,8 @@ async fn serve_file(
     None => true
     Some(v) =>
       match etag {
-        // Static-file ETags are strong, so a plain comparison is a strong
-        // comparison. A weak `W/`-prefixed value never matches.
+        // Compare the current metadata tag exactly; a weak W/ value
+        // is not valid for If-Range.
         Some(tag) => v == tag
         None =>
           match last_modified {

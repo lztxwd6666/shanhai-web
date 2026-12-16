@@ -10,6 +10,11 @@ All notable changes to Shanhai are recorded here. The format follows
 `Payload::read` now reports a bad length when a custom reader ends before
 delivering the declared bytes instead of accepting a truncated body.
 
+### Fixed — subsecond disk file validators
+
+Disk file ETags now include the available subsecond modification time.
+Last-Modified remains a whole-second HTTP date.
+
 ### Fixed — SSE finish errors remain visible
 
 Catching a sink finish error to clean up an SSE producer no longer makes the
