@@ -19,14 +19,19 @@ pub fn string_length(
   min? : Int32,
   max? : Int32,
 ) -> Violation? {
-  bounded(
-    path,
-    "length",
-    value.char_length().to_int64(),
-    min.map(n => n.to_int64()),
-    max.map(n => n.to_int64()),
-    int64_arg,
-  )
+  let min = min.map(n => n.to_int64())
+  let max = max.map(n => n.to_int64())
+  let units = value.length().to_int64()
+  // Every code point occupies one or two UTF-16 units. If the entire
+  // possible interval accepts or rejects the value, no exact count is needed.
+  let fewest = (units + 1L) / 2L
+  if (min is Some(lo) && units < lo) || (max is Some(hi) && fewest > hi) {
+    return Some(bounds_violation(path, "length", min, max, int64_arg))
+  }
+  if !(min is Some(lo) && fewest < lo) && !(max is Some(hi) && units > hi) {
+    return None
+  }
+  bounded(path, "length", value.char_length().to_int64(), min, max, int64_arg)
 }
 
 ///|
@@ -112,6 +117,17 @@ fn[T : Compare] bounded(
     !(max is Some(hi) && value > hi) {
     return None
   }
+  Some(bounds_violation(path, code, min, max, encode))
+}
+
+///|
+fn[T] bounds_violation(
+  path : Array[String],
+  code : String,
+  min : T?,
+  max : T?,
+  encode : (T) -> @json.Json,
+) -> Violation {
   let args : Map[String, @json.Json] = Map([])
   if min is Some(lo) {
     args.set("min", encode(lo))
@@ -119,7 +135,7 @@ fn[T : Compare] bounded(
   if max is Some(hi) {
     args.set("max", encode(hi))
   }
-  Some({ path: path.copy(), code, args, })
+  { path: path.copy(), code, args, }
 }
 
 ///|

@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Changed — bounded Unicode length validation
+
+String length validation skips counting code points when the UTF-16 storage
+length already settles the result. Unicode semantics and error args are unchanged.
+
 ### Fixed — buffered static file range read failures
 
 A failed file open or short read now returns the existing read error response
