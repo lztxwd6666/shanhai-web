@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — split If-Match validators
+
+Static files and embedded resources now consider strong ETags across all
+If-Match field lines before returning a precondition failure.
+
 ### Fixed — failed chunked response writes
 
 HTTP/1.1 drops the connection without a success terminator if a chunk write

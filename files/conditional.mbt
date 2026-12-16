@@ -62,26 +62,9 @@ pub fn evaluate_unsafe(
   last_modified? : Int64,
   exists~ : Bool = true,
 ) -> Verdict {
-  match req.header("if-match") {
-    Some(given) =>
-      if given.trim() == "*" {
-        if exists {
-          Verdict::Proceed
-        } else {
-          Verdict::PreconditionFailed
-        }
-      } else {
-        match etag {
-          Some(current) =>
-            if etag_list_contains_strong(given, current) {
-              Verdict::Proceed
-            } else {
-              Verdict::PreconditionFailed
-            }
-          None => Verdict::PreconditionFailed
-        }
-      }
-    None =>
+  let given = req.inner().headers().get_all("if-match")
+  match given {
+    [] =>
       match req.header("if-unmodified-since") {
         Some(date_text) =>
           match (@http.parse_http_date(date_text), last_modified) {
@@ -95,6 +78,22 @@ pub fn evaluate_unsafe(
           }
         None => Verdict::Proceed
       }
+    [line] if line.trim() == "*" =>
+      if exists {
+        Verdict::Proceed
+      } else {
+        Verdict::PreconditionFailed
+      }
+    _ => {
+      if etag is Some(current) {
+        for line in given {
+          if etag_list_contains_strong(line, current) {
+            return Verdict::Proceed
+          }
+        }
+      }
+      Verdict::PreconditionFailed
+    }
   }
 }
 

@@ -323,3 +323,33 @@ async test "packed range unit extensions use the ordinary full response" {
   assert_eq(response.headers().get("etag"), full.headers().get("etag"))
   assert_eq(response.headers().get("accept-ranges"), Some("bytes"))
 }
+
+///|
+async test "packed If-Match uses strong validators across field lines" {
+  let handler = pack_handler(pack_fixture())
+  let first = handler(request(Get, "/app.css", @http.Headers::new())).inner()
+  let etag = first.headers().get("etag").unwrap()
+  let obsolete = "\"previous\""
+  for
+    (values, expected) in [
+      ([obsolete + ", " + etag], 200),
+      ([obsolete, etag], 200),
+      ([obsolete, "W/" + etag], 412),
+      (["*"], 200),
+    ] {
+    let headers = @http.Headers::new()
+    for value in values {
+      headers.add("If-Match", value)
+    }
+    let response = handler(request(Get, "/app.css", headers)).inner()
+    assert_eq(response.status().code, expected, msg=values.join(" | "))
+    let body = if expected == 200 { first.wire_body(Get) } else { b"" }
+    assert_eq(response.wire_body(Get), body)
+  }
+
+  let headers = with_header("If-Match", obsolete)
+  headers.add("If-Match", etag)
+  headers.add("If-None-Match", etag)
+  let response = handler(request(Get, "/app.css", headers)).inner()
+  assert_eq(response.status().code, 304)
+}
