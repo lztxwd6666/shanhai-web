@@ -28,6 +28,8 @@ pub fn logger(config? : LoggerConfig) -> @web.Layer
 
 pub fn logger_with_emit(LoggerConfig, (String) -> Unit) -> @web.Layer
 
+pub fn logger_with_trace_context(config? : LoggerConfig, emit? : (String) -> Unit) -> @web.Layer
+
 pub fn make_cookie(SessionConfig, String) -> String
 
 pub fn negotiate(StringView) -> String

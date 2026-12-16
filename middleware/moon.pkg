@@ -14,6 +14,7 @@ import {
   "moonbitlang/core/compress/gzip",
   "moonbitlang/core/string",
   "shanhai/shanhai/http",
+  "shanhai/shanhai/observe",
   "shanhai/shanhai/web",
   "shanhai/shanhai/util",
   "shanhai/shanhai/cache",

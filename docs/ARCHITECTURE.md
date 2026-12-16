@@ -107,9 +107,9 @@ covering them would require the server drivers to pass an arrival time into
 
 Trace context travels in `Request.extensions`, the only request-scoped channel
 the framework has. `Trace::of_request` reads `extensions["traceparent"]` only,
-so the tracing layer must be **outside the access logger**: a
-logger wrapped outside tracing returns `None` instead of silently reporting the
-upstream parent span id. The layer never writes `extensions["request-id"]`;
+so the tracing layer must be **outside the trace-aware access logger**.
+`logger_with_trace_context` reads context at entry; a logger wrapped outside
+tracing does not read the header as a fallback. The layer never writes `extensions["request-id"]`;
 that key belongs to logging.
 
 ### Explicit limits

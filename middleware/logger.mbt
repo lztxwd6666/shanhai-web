@@ -83,9 +83,33 @@ pub fn logger_with_emit(
   config : LoggerConfig,
   emit : (String) -> Unit,
 ) -> @web.Layer {
+  logger_layer(config, emit, include_trace_context=false)
+}
+
+///|
+/// Log the validated trace and span IDs active on entry to the logger.
+/// Wrap tracing first. Never read IDs directly from a request header.
+pub fn logger_with_trace_context(
+  config~ : LoggerConfig = LoggerConfig::default(),
+  emit~ : (String) -> Unit = fn(line) { println(line) },
+) -> @web.Layer {
+  logger_layer(config, emit, include_trace_context=true)
+}
+
+///|
+fn logger_layer(
+  config : LoggerConfig,
+  emit : (String) -> Unit,
+  include_trace_context~ : Bool,
+) -> @web.Layer {
   @web.Layer::new("logger", (req, next) => {
     if !config.enabled {
       return next.call_or_error(req)
+    }
+    let trace = if include_trace_context {
+      @observe.Trace::of_request(req)
+    } else {
+      None
     }
     let started = @async.now()
     let response = next.call_or_error(req)
@@ -117,9 +141,25 @@ pub fn logger_with_emit(
     }
     let line = match config.format {
       Text =>
-        render_text(req, response, elapsed, size, request_id, error_detail)
+        render_text(
+          req,
+          response,
+          elapsed,
+          size,
+          request_id,
+          error_detail,
+          trace?,
+        )
       Json =>
-        render_json(req, response, elapsed, size, request_id, error_detail)
+        render_json(
+          req,
+          response,
+          elapsed,
+          size,
+          request_id,
+          error_detail,
+          trace?,
+        )
     }
     emit(line)
     response
@@ -134,6 +174,7 @@ fn render_text(
   size : Int64?,
   request_id : String?,
   error_detail : String?,
+  trace? : @observe.Trace,
 ) -> String {
   let line = @buffer.Buffer()
   write_escaped(line, req.verb().text())
@@ -166,6 +207,12 @@ fn render_text(
     }
     None => ()
   }
+  if trace is Some(context) {
+    line.write_string_utf8(" trace_id=")
+    line.write_string_utf8(context.trace_id)
+    line.write_string_utf8(" span_id=")
+    line.write_string_utf8(context.span_id)
+  }
   @utf8.decode_lossy(line.to_bytes())
 }
 
@@ -179,6 +226,7 @@ fn render_json(
   size : Int64?,
   request_id : String?,
   error_detail : String?,
+  trace? : @observe.Trace,
 ) -> String {
   let out = @buffer.Buffer()
   out.write_string_utf8("{\"method\":\"")
@@ -211,6 +259,13 @@ fn render_json(
       out.write_string_utf8("\"")
     }
     None => ()
+  }
+  if trace is Some(context) {
+    out.write_string_utf8(",\"trace_id\":\"")
+    out.write_string_utf8(context.trace_id)
+    out.write_string_utf8("\",\"span_id\":\"")
+    out.write_string_utf8(context.span_id)
+    out.write_string_utf8("\"")
   }
   out.write_string_utf8("}")
   @utf8.decode_lossy(out.to_bytes())

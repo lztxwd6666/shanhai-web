@@ -136,7 +136,7 @@ let buffer = SpanBuffer::new()
 // Tracing must be **outside the logger**: wrap it first.
 // `Trace::of_request` reads only the extensions the tracing layer wrote, so a
 // logger wrapped outside tracing sees None instead of a wrong parent span.
-let app = app.wrap(tracing(buffer)).wrap(logger())
+let app = app.wrap(tracing(buffer)).wrap(logger_with_trace_context())
 
 // Periodically drain and export the finished spans.
 let spans = buffer.drain()

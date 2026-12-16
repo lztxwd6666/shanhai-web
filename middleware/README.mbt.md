@@ -113,6 +113,12 @@ cookie after the handler's, and the browser would keep the live one.
   Raw 5xx details are omitted by default. Only use `with_error_details()`
   when internal errors have been sanitized for your log destination.
   `logger_with_emit` takes a synchronous, non-blocking line callback.
+- **Trace context (opt-in).** Use `logger_with_trace_context()` and wrap
+  `observe.tracing(...)` first, outside the logger. This appends `trace_id`
+  and `span_id` in text or JSON when validated context is already present
+  at logger entry. The logger does not use raw request trace headers.
+  If tracing cannot create a local span, the active context can be a
+  validated parent instead. The default logger output is unchanged.
 - **Request ids.** Wrap with `request_id()` before the logger. The selected id
   goes into request extensions and a single response `X-Request-Id` field.
   Incoming ids are ignored unless `trust_incoming=true` is enabled behind a

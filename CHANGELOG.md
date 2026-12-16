@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — opt-in trace context in access logs
+
+`logger_with_trace_context` includes the active trace and span IDs when
+wrapped inside tracing. Existing logger formats are unchanged by default.
+
 ### Changed — bounded Unicode length validation
 
 String length validation skips counting code points when the UTF-16 storage
