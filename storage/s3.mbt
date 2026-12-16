@@ -443,19 +443,7 @@ pub async fn MultipartUpload::complete(
   self : MultipartUpload,
   now~ : String,
 ) -> Unit raise StorageError {
-  let sorted = sort_parts(self.parts)
-  let body = @buffer.Buffer()
-  body.write_string_utf8("<CompleteMultipartUpload>")
-  for pair in sorted {
-    let (number, etag) = pair
-    body.write_string_utf8("<Part><PartNumber>")
-    body.write_string_utf8(number.to_string())
-    body.write_string_utf8("</PartNumber><ETag>")
-    body.write_string_utf8(etag)
-    body.write_string_utf8("</ETag></Part>")
-  }
-  body.write_string_utf8("</CompleteMultipartUpload>")
-  let payload = body.to_bytes()
+  let payload = multipart_completion_xml(self.parts)
   let path = s3.object_path(self.key)
   let query = multipart_query(self.upload_id)
   let request_headers = s3.sign_request("POST", path, query, [], payload, now)
@@ -468,6 +456,30 @@ pub async fn MultipartUpload::complete(
     _ => raise StorageError::Unavailable("request failed")
   }
   check_multipart_completion(response.code, body.binary())
+}
+
+///|
+fn multipart_completion_xml(parts : Array[(Int32, String)]) -> Bytes {
+  let sorted = sort_parts(parts)
+  let body = @buffer.Buffer()
+  body.write_string_utf8("<CompleteMultipartUpload>")
+  for pair in sorted {
+    let (number, etag) = pair
+    body.write_string_utf8("<Part><PartNumber>")
+    body.write_string_utf8(number.to_string())
+    body.write_string_utf8("</PartNumber><ETag>")
+    for c in etag {
+      match c {
+        '&' => body.write_string_utf8("&amp;")
+        '<' => body.write_string_utf8("&lt;")
+        '>' => body.write_string_utf8("&gt;")
+        _ => body.write_char_utf8(c)
+      }
+    }
+    body.write_string_utf8("</ETag></Part>")
+  }
+  body.write_string_utf8("</CompleteMultipartUpload>")
+  body.to_bytes()
 }
 
 ///|

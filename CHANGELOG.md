@@ -91,6 +91,11 @@ document after the initial successful HTTP status.
 Part uploads, completion, and abort preserve opaque upload IDs when
 encoding their query parameters.
 
+### Fixed — quoted ETags in S3 multipart completion
+
+Multipart completion writes ETags as XML text while retaining the
+original quoted value.
+
 ### Fixed — failed chunked response writes
 
 HTTP/1.1 drops the connection without a success terminator if a chunk write
