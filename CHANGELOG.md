@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — in-process streamed upload fixtures
+
+TestKit's `with_body_chunks` supplies a fresh request body stream on each send,
+without opening a socket or simulating HTTP transport framing.
+
 ### Fixed — split If-Match validators
 
 Static files and embedded resources now consider strong ETags across all

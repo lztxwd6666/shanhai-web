@@ -6,11 +6,12 @@ pub struct TestRequest {
   target : String
   headers : @http.Headers
   body : Bytes
+  priv body_chunks : Array[Bytes]?
 }
 
 ///|
 pub fn TestRequest::new(verb : @http.Method, target : String) -> TestRequest {
-  { verb, target, headers: @http.Headers::new(), body: b"", }
+  { verb, target, headers: @http.Headers::new(), body: b"", body_chunks: None, }
 }
 
 ///|
@@ -39,7 +40,40 @@ pub fn TestRequest::with_header_line(
 
 ///|
 pub fn TestRequest::with_body(self : TestRequest, body : Bytes) -> TestRequest {
-  { ..self, body, }
+  { ..self, body, body_chunks: None, }
+}
+
+///|
+/// Replace the request body with an explicit in-process stream. The chunk
+/// list is copied and each send starts at the beginning. Empty chunks are
+/// skipped; an empty list still attaches a stream that is at EOF.
+/// This does not emulate transport framing or enforce driver request limits.
+pub fn TestRequest::with_body_chunks(
+  self : TestRequest,
+  chunks : ArrayView[Bytes],
+) -> TestRequest {
+  { ..self, body: b"", body_chunks: Some(chunks.to_owned()), }
+}
+
+///|
+fn fixture_payload(chunks : Array[Bytes]) -> @web.Payload {
+  let mut index = 0
+  let mut offset = 0
+  @web.Payload::new(read=fn(max_len) {
+    while index < chunks.length() && offset == chunks[index].length() {
+      index += 1
+      offset = 0
+    }
+    if index == chunks.length() {
+      return None
+    }
+    let chunk = chunks[index]
+    let count = max_len.max(0).min(chunk.length() - offset)
+    let end = offset + count
+    let part = chunk[offset:end].to_owned()
+    offset = end
+    Some(part)
+  })
 }
 
 ///|
@@ -203,8 +237,8 @@ async fn propagate_cancellation() -> Unit noraise {
 /// covers async dispatch and producer work, even if application code cleans
 /// up and returns after cancellation. The cap bounds captured response bytes;
 /// a failed capture write still fails the test if the producer handles it.
-/// Protocol upgrades, upload streaming, and wire behavior belong in a server
-/// integration test.
+/// A request body stream is opt-in via with_body_chunks. Protocol upgrades,
+/// driver upload limits, and wire behavior belong in a server integration test.
 pub async fn TestRequest::send(
   self : TestRequest,
   app : @web.App,
@@ -222,7 +256,12 @@ pub async fn TestRequest::send(
       headers=self.headers.copy(),
       body=self.body,
     )
-    let res = app.handle(@web.Request::new(inner, []))
+    let request = @web.Request::new(inner, [])
+    let request = match self.body_chunks {
+      Some(chunks) => request.with_payload(fixture_payload(chunks))
+      None => request
+    }
+    let res = app.handle(request)
     propagate_cancellation()
     if res.take_upgrade() is Some(_) {
       raise TestError::UnsupportedUpgrade

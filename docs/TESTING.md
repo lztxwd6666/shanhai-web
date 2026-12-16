@@ -105,19 +105,33 @@ backend instance for database migrations and concurrent writes.
 
 ### Streamed uploads
 
-`TestRequest::with_body` supplies buffered bytes for handlers that use
-`req.body()` or `req.json()`. It does not attach a request body stream:
-`req.body_stream()` returns `None` in TestKit even when the route was
-registered with `streaming=true`. This is separate from TestKit's support for
-capturing a streamed **response**.
+`TestRequest::with_body` supplies buffered bytes. To test a handler that
+reads `req.body_stream()`, attach a stream explicitly:
 
-To exercise an HTTP/1.x upload stream without opening a port, pass an
-ordinary HTTP request to the driver with `server.ScriptedTransport`.
-The [checked upload example](../examples/doc_snippets/streamed_upload_test.mbt)
-sends the same three bytes in both fixtures. TestKit takes the handler's
-missing-stream branch, while the HTTP driver supplies the stream and the
-handler returns `200` with body `3`. Use a real listener when checking timing
-or transport behavior.
+```moonbit
+async test "an upload handler reads in bounded chunks" {
+  let app = @web.App::new().try_post("/upload", req => {
+    let stream = req.body_stream().unwrap()
+    let mut received = 0
+    while stream.read(max_len=2) is Some(part) {
+      received += part.length()
+    }
+    @web.Response::text(received.to_string())
+  }, streaming=true)
+  let response = @testkit.TestRequest::new(@http.Post, "/upload")
+    .with_body_chunks([b"abc", b"de"])
+    .send(app)
+  assert_eq(response.text(), "5")
+}
+```
+
+Each send starts a fresh stream, and the reader can split chunks to honor
+its requested read size. An empty list attaches a stream at EOF. Calling
+`with_body`, `with_json`, or `with_form` switches the fixture back to
+buffered input. This tests the handler, not how a server frames or limits
+uploads. For HTTP/1.x driver behavior without opening a port, use
+`server.ScriptedTransport`, as in the
+[checked upload example](../examples/doc_snippets/streamed_upload_test.mbt).
 
 See the [release gates](PRODUCTION-READINESS.md) for live protocol and provider
 checks. Neither application tests nor protocol interoperability checks alone
