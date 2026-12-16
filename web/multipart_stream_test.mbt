@@ -97,3 +97,22 @@ async test "a part over its byte limit is rejected" {
   }
   assert_true(r)
 }
+
+///|
+async test "streaming a text file preserves its trailing CRLF" {
+  let content_type = "multipart/form-data; boundary=BOUND"
+  let file = b"first line\r\nsecond line\r\n"
+  let body = @buffer.Buffer()
+  body.write_bytesview(
+    b"--BOUND\r\nContent-Disposition: form-data; name=\"file\"; filename=\"notes.txt\"\r\n\r\n",
+  )
+  body.write_bytesview(file)
+  body.write_bytesview(b"\r\n--BOUND--\r\n")
+  let reader = MultipartReader::new(
+    chunked_payload(body.to_bytes(), 5),
+    content_type,
+  )
+  guard reader.next() is Some(part) else { fail("missing file") }
+  assert_eq(part.data, file)
+  assert_true(reader.next() is None)
+}

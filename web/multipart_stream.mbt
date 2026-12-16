@@ -105,15 +105,8 @@ pub async fn MultipartReader::next(
   let headers = header_block[:header_end]
   let delimiter = self.delimiter()
   let raw = self.read_until(delimiter)
-  // `raw` is the payload followed by `CRLF--boundary`. The CRLF before the
-  // delimiter is framing, not payload, so it is removed from the end-relative
-  // position, not from the last two bytes (those are inside the delimiter).
-  let cut = raw.length() - delimiter.length()
-  let data = if cut >= 2 && raw[cut - 2] == b'\r' && raw[cut - 1] == b'\n' {
-    raw[:cut - 2]
-  } else {
-    raw[:cut]
-  }
+  // The delimiter already includes the framing CRLF; preceding bytes are data.
+  let data = raw[:raw.length() - delimiter.length()]
   if data.length() > self.limits.part_bytes {
     raise @http.MultipartError::TooLarge("part exceeds its byte limit")
   }
