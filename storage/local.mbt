@@ -114,11 +114,16 @@ pub impl Storage for Local with fn put(self, key, data) {
 ///|
 pub impl Storage for Local with fn get(self, key) {
   let path = self.contained_path(key)
-  let exists = @fs.exists(path) catch { _ => false }
-  if !exists {
-    return None
-  }
-  Some(@fs.read_binary(path)) catch {
+  read_local_object(path, () => @fs.read_binary(path))
+}
+
+///|
+async fn read_local_object(
+  path : String,
+  read : async () -> Bytes,
+) -> Bytes? raise StorageError {
+  Some(read()) catch {
+    @os_error.OsError(NotFound, ..) => None
     _ => raise StorageError::Refused("cannot read " + path)
   }
 }

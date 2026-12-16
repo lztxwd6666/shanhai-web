@@ -41,6 +41,11 @@ field being removed or replaced is Set-Cookie.
 Local storage treats a missing object as success in the removal itself,
 rather than checking existence and then making a separate removal call.
 
+### Fixed — local storage read outcomes
+
+Local reads now distinguish a missing object from other read failures
+without a separate existence check.
+
 ### Fixed — route guard list ownership
 
 Registration now snapshots the guard list. Reusing a list to register another

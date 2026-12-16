@@ -6,6 +6,7 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/http",
+  "moonbitlang/core/async/os_error",
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/utf8",
   "shanhai/shanhai/http" @web,
