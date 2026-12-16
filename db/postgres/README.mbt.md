@@ -126,6 +126,10 @@ closed rather than reused.
 
 ## Migrations
 
+Migration execution ignores one UTF-8 BOM at the start of the supplied
+SQL. The checksum still covers the exact supplied text, including the BOM;
+adding or removing it changes the identity of an applied step.
+
 `migrate(conn, steps)` orders migrations by version and checks each SHA-256
 checksum under a transaction-scoped advisory lock. Setup and each step have
 their own transaction on an idle connection. The bigint key

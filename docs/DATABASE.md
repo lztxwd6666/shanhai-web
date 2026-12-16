@@ -399,6 +399,10 @@ statement timeouts still apply.
 
 ## PostgreSQL specifics
 
+The PostgreSQL migration runner ignores one leading UTF-8 BOM for SQL
+execution. The checksum still covers the original text, so adding or
+removing a BOM from an applied migration changes its identity.
+
 For a custom bound report, use `Conn::query_typed` with the existing
 `@db.RowDecoder` trait, also used by SQLite's `Statement::all_typed`.
 Rows retain the query's result order. An empty result stays empty;

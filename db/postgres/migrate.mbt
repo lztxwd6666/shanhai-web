@@ -107,7 +107,14 @@ async fn run_and_record(
   migration : @db.Migration,
   checksum : String,
 ) -> Int32 raise PgError {
-  for statement in split_statements(migration.sql()) {
+  let sql = migration.sql()
+  // The ledger hashes the original text; strip only the leading file marker
+  // from the SQL handed to the server.
+  let executable = match sql.strip_prefix("\u{feff}") {
+    Some(body) => body.to_owned()
+    None => sql
+  }
+  for statement in split_statements(executable) {
     ignore(conn.execute(statement))
   }
   conn.execute_params(
