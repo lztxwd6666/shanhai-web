@@ -142,4 +142,6 @@ unless the producer has already closed the sink by calling `finish()`.
 
 Usually, let `response` end the sink by returning from the producer. An
 explicit `finish()` ends it immediately after pending writes and stops
-automatic heartbeats without cancelling the producer's remaining work.
+automatic heartbeats without cancelling the producer's remaining work. If the
+sink cannot finish, the response fails even if the producer catches the
+error to finish its own cleanup. The sink is not asked to end again.

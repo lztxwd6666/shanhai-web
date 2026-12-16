@@ -172,8 +172,8 @@ pub fn headers() -> @http.Headers {
 /// Serve an event stream with the standard headers. The HTTP driver owns
 /// connection persistence and framing. Unless the producer explicitly calls
 /// `Stream::finish`, the sink ends only after a successful producer return.
-/// Producer errors propagate to the driver. An interrupted event write also
-/// prevents a successful end, even if the producer handled its cancellation.
+/// Producer errors propagate to the driver. An interrupted event write or
+/// failed finish prevents a successful end, even if the producer handled it.
 /// Set `heartbeat_interval_ms=0` when the producer manages its own keep-alives.
 pub fn response(
   producer : async (Stream) -> Unit,
@@ -183,10 +183,12 @@ pub fn response(
     let stream = Stream::new(sink)
     stream.run(producer, heartbeat_interval_ms~)
     // Wait for the current writer before deciding whether the stream ended.
-    // finish skips the sink if an interrupted write made the stream unusable.
+    // finish skips retrying a sink made unusable by a previous failure.
     stream.finish()
-    if stream.state is Interrupted {
-      raise Failure("SSE event write interrupted")
+    match stream.state {
+      Interrupted => raise Failure("SSE event write interrupted")
+      FinishFailed => raise Failure("SSE stream finish failed")
+      _ => ()
     }
   })
   headers().each(fn(name, value) { result = result.header(name, value) })
@@ -215,6 +217,7 @@ priv enum StreamState {
   Finished
   Failed
   Interrupted
+  FinishFailed
 }
 
 ///|
@@ -344,7 +347,9 @@ pub async fn Stream::run(
         defer self.write_lock.release()
         // A finished or interrupted stream has no more writes, but the
         // producer may still be cleaning up after its own send.
-        if self.state is Finished || self.state is Interrupted {
+        if self.state is Finished ||
+          self.state is Interrupted ||
+          self.state is FinishFailed {
           return
         }
         // Cancellation while sleeping or waiting for the lock leaves the
@@ -384,8 +389,9 @@ pub async fn Stream::finish(self : Stream) -> Unit {
   self.write_lock.acquire()
   defer self.write_lock.release()
   if self.state is Open {
-    // Do not retry a sink end that raised or was cancelled.
-    self.state = Failed
+    // Do not retry a sink end that raised or was cancelled. Keep it distinct
+    // from an ordinary write failure so the response can report the result.
+    self.state = FinishFailed
     self.sink.end()
     self.state = Finished
   }

@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — SSE finish errors remain visible
+
+Catching a sink finish error to clean up an SSE producer no longer makes the
+response report success. The end operation is not retried.
+
 ### Added — checked Redis cache invalidation
 
 `RedisCache::delete_checked` reports whether a key was removed and propagates
