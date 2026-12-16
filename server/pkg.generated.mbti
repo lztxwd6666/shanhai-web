@@ -57,6 +57,7 @@ pub(all) suberror TlsTransportError {
 pub struct ChunkedSink {
   transport : &Transport
   mut finished : Bool
+  // private fields
 }
 pub async fn ChunkedSink::finish(Self) -> Unit
 pub fn ChunkedSink::new(&Transport) -> Self

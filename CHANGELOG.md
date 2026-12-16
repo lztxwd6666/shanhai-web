@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — failed chunked response writes
+
+HTTP/1.1 drops the connection without a success terminator if a chunk write
+fails, even when the producer catches the error to clean up.
+
 ### Fixed — fragment-only client redirects
 
 A fragment-only redirect keeps the current path and query. URL fragments

@@ -378,7 +378,7 @@ async fn Connection::write_for_driver(
     None =>
       if version is @http.Http11 {
         let sink = ChunkedSink::new(self.transport)
-        guard stream_completed(produce, sink) else {
+        guard stream_completed(produce, sink) && !sink.failed else {
           self.transport.close()
           return ServeStep::Abandoned
         }
@@ -444,29 +444,37 @@ pub fn Connection::close(self : Connection) -> Unit {
 pub struct ChunkedSink {
   transport : &Transport
   mut finished : Bool
+  priv mut failed : Bool
 }
 
 ///|
 pub fn ChunkedSink::new(transport : &Transport) -> ChunkedSink {
-  { transport, finished: false, }
+  { transport, finished: false, failed: false, }
 }
 
 ///|
-/// Write the terminating zero chunk.
+/// Write the terminating zero chunk only if no previous write failed.
 pub async fn ChunkedSink::finish(self : ChunkedSink) -> Unit {
-  if !self.finished {
+  if !self.finished && !self.failed {
     self.finished = true
+    errdefer {
+      self.failed = true
+    }
     self.transport.write_all(b"0\r\n\r\n")
   }
 }
 
 ///|
 pub impl @web.BodySink for ChunkedSink with fn write(self, data) {
-  if self.finished || data.length() == 0 {
+  if self.finished || self.failed || data.length() == 0 {
     return
   }
   let buf = @buffer.Buffer()
   @http.encode_chunk(buf, data)
+  // A producer may catch this error while cleaning up. Keep the failure.
+  errdefer {
+    self.failed = true
+  }
   self.transport.write_all(buf.to_bytes())
 }
 
