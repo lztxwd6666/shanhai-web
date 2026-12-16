@@ -68,3 +68,20 @@ test "zero batch limit leaves pending spans intact" {
   assert_eq(buffer.drain_batch(10).map(span => span.name), ["one"])
   assert_true(buffer.drain_batch(10).is_empty())
 }
+
+///|
+test "span buffer snapshots a reused attribute array at each push" {
+  let buffer = SpanBuffer::new()
+  let attributes = [("batch.id", AttributeValue::IntValue(1L))]
+  let first : Span = { ..buffer_span("first", true), attributes, }
+  let encode = spans => encode_otlp_traces(spans, service_name="worker")
+  let expected_first = encode([first])
+  buffer.push(first)
+  attributes[0] = ("batch.id", AttributeValue::IntValue(2L))
+  let second : Span = { ..buffer_span("second", true), attributes, }
+  let expected_second = encode([second])
+  buffer.push(second)
+  attributes.clear()
+  assert_eq(encode(buffer.drain_batch(1)), expected_first)
+  assert_eq(encode(buffer.drain()), expected_second)
+}

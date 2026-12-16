@@ -61,6 +61,11 @@ The query builder snapshots input columns and values at each
 `Insert::set` or `Insert::row` call. Reusing a caller array no longer
 changes bindings in an existing insert.
 
+### Fixed — buffered span attributes
+
+`SpanBuffer::push` now snapshots each accepted span's attributes. Reusing
+an attribute array no longer changes earlier spans awaiting export.
+
 ### Fixed — SQLite bind diagnostics
 
 When a bind fails, the adapter reports the owning connection's SQLite

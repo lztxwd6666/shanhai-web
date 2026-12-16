@@ -29,7 +29,7 @@ pub fn SpanBuffer::new(capacity~ : Int32 = 2048) -> SpanBuffer {
 }
 
 ///|
-/// Add one span.
+/// Add one span, copying its attributes so the caller can reuse the array.
 ///
 /// Unsampled spans are ignored: the trace exists (they still propagate `-00`)
 /// but nothing is recorded. When the buffer is full the new span is dropped and
@@ -42,7 +42,7 @@ pub fn SpanBuffer::push(self : SpanBuffer, span : Span) -> Unit {
     self.dropped = self.dropped + 1UL
     return
   }
-  self.spans.push(span)
+  self.spans.push({ ..span, attributes: span.attributes.copy(), })
 }
 
 ///|
