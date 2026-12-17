@@ -118,6 +118,7 @@ pub struct App {
   /// Whether every `dynamic_index` bucket is ranked.
   mut dynamic_ranked : Bool
   priv named_routes : Map[String, @router.Pattern]
+  priv trailing_slash_redirect : Bool
 }
 
 ///|
@@ -131,6 +132,7 @@ pub fn App::new() -> App {
     dynamic_index: Map([]),
     dynamic_ranked: true,
     named_routes: Map([]),
+    trailing_slash_redirect: false,
   }
 }
 
@@ -246,6 +248,7 @@ fn App::push_route(
     dynamic_index,
     dynamic_ranked,
     named_routes: self.named_routes,
+    trailing_slash_redirect: self.trailing_slash_redirect,
   }
 }
 
@@ -314,6 +317,7 @@ pub fn App::try_route(
         dynamic_index: self.dynamic_index,
         dynamic_ranked: self.dynamic_ranked,
         named_routes: self.named_routes,
+        trailing_slash_redirect: self.trailing_slash_redirect,
       }
     }
   }
@@ -493,6 +497,7 @@ pub fn App::wrap(self : App, layer : Layer) -> App {
     dynamic_index: self.dynamic_index,
     dynamic_ranked: self.dynamic_ranked,
     named_routes: self.named_routes,
+    trailing_slash_redirect: self.trailing_slash_redirect,
   }
 }
 
@@ -508,6 +513,7 @@ pub fn App::fallback(self : App, service : Service) -> App {
     dynamic_index: self.dynamic_index,
     dynamic_ranked: self.dynamic_ranked,
     named_routes: self.named_routes,
+    trailing_slash_redirect: self.trailing_slash_redirect,
   }
 }
 
@@ -871,7 +877,16 @@ pub async fn App::handle_resolved(
       let terminal = match self.fallback {
         Some(fallback) => fallback
         None =>
-          Service::new("not-found", _ => Response::text("not found").status(404))
+          match self.trailing_slash_location(req) {
+            Some(location) =>
+              Service::new("trailing-slash-redirect", _ => {
+                Response::new(308).header("Location", location)
+              })
+            None =>
+              Service::new("not-found", _ => {
+                Response::text("not found").status(404)
+              })
+          }
       }
       run_layer(self.layers, 0, terminal, req)
     }

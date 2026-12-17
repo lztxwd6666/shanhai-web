@@ -98,6 +98,7 @@ pub fn App::try_post(Self, String, async (Request) -> Response, guards? : Array[
 pub fn App::try_put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
 pub fn App::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
 pub fn App::url_for(Self, String, params? : Map[String, String]) -> String raise NamedRouteError
+pub fn App::with_trailing_slash_redirect(Self) -> Self
 pub fn App::wrap(Self, Layer) -> Self
 
 pub(all) struct Body(Bytes)
