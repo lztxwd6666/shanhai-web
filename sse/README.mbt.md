@@ -183,3 +183,8 @@ event callback. Supply a total byte budget and return false from the callback
 to stop after an event. It distinguishes EOF, callback stop, and byte-limit
 completion. The adapter processes one stream only and does not close, connect,
 or reconnect the caller's channel.
+
+An empty `id:` field resets the current event ID. A block with only that
+field does not call the event handler; subsequent messages carry an empty
+`ReceivedEvent.id` until the stream sets another ID. Do not treat an empty ID
+on a received message as a continuation of the previous nonempty ID.

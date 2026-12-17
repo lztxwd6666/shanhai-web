@@ -63,3 +63,31 @@ async test "SSE callback consumer honors a stop within two coalesced events" {
   assert_eq(calls, 1)
   assert_eq(reads, 1)
 }
+
+///|
+async test "SSE callback observes explicit ID reset without an ID-only message" {
+  let chunks = [
+    b"id: edition-7\ndata: caf\xc3", b"\xa9\n\nid:\n\n", b"data: notes\n\ndata: index\n\n",
+  ]
+  let mut reads = 0
+  let received = []
+  let result = consume_client_events(
+    read=limit => {
+      if reads == chunks.length() {
+        None
+      } else {
+        let bytes = chunks[reads]
+        assert_true(bytes.length() <= limit)
+        reads += 1
+        Some(bytes)
+      }
+    },
+    on_event=event => {
+      received.push((event.data, event.id))
+      true
+    },
+    max_bytes=128,
+  )
+  assert_true(result is EndOfInput)
+  assert_eq(received, [("café", "edition-7"), ("notes", ""), ("index", "")])
+}
