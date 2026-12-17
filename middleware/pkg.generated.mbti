@@ -18,6 +18,8 @@ pub fn authorize_any_role(roles~ : Array[String], has_role~ : (String, String) -
 
 pub fn authorize_identity(allow~ : (String) -> Bool, key? : String) -> @web.Layer
 
+pub fn authorize_identity_async(decide~ : async (String) -> IdentityAuthorization, key? : String) -> @web.Layer
+
 pub fn basic_auth(realm~ : String, verify~ : (String, String) -> String?, key? : String) -> @web.Layer?
 
 pub fn bearer(config~ : BearerConfig) -> @web.Layer
@@ -117,6 +119,12 @@ pub fn CsrfConfig::default() -> Self
 pub(all) enum Format {
   Text
   Json
+}
+
+pub(all) enum IdentityAuthorization {
+  Allow
+  Deny
+  Unavailable
 }
 
 pub struct LoggerConfig {
