@@ -218,7 +218,34 @@ def issue_chain(work):
             )
 
 
-def check_chains():
+def check_chain_protocols(port, work):
+    """Use installed curl to verify all host/protocol pairs on this listener."""
+    failures = []
+    empty_cas = work / "empty-cas"
+    empty_cas.mkdir()
+    output = work / "curl-response"
+    for host in ("localhost", "alt.localhost"):
+        for flag, version in (("--http1.1", "1.1"), ("--http2", "2")):
+            result = subprocess.run(
+                [
+                    "curl", "--disable", "--noproxy", "*", "--silent",
+                    "--show-error", "--proto", "=https", "--max-time", "5", flag,
+                    "--cacert", str(work / "root.pem"), "--capath", str(empty_cas),
+                    "--resolve", f"{host}:{port}:127.0.0.1", "--output", str(output),
+                    "--write-out", "%{http_version} %{http_code}", f"https://{host}:{port}/",
+                ],
+                capture_output=True, text=True, timeout=7,
+            )
+            if result.returncode != 0:
+                failures.append(f"{host} HTTP/{version}: {result.stderr.strip()}")
+            elif result.stdout != f"{version} 200" or output.read_bytes() != f"host={host}".encode("ascii"):
+                failures.append(f"{host}: expected HTTP/{version} 200 and matching host body")
+            else:
+                print(f"{host}: verified HTTP/{version} 200")
+    return failures
+
+
+def check_chains(*, with_h2=False):
     failures = []
     with tempfile.TemporaryDirectory(prefix="shanhai-sni-") as folder:
         work = Path(folder)
@@ -257,6 +284,8 @@ def check_chains():
                             print(f"{host}: distinct intermediate verified over {tls.version()}")
                     except ssl.SSLCertVerificationError as exc:
                         failures.append(f"{host}: {exc.verify_message}")
+            if with_h2:
+                failures += check_chain_protocols(port, work)
         finally:
             server.kill()
             server.wait(timeout=5)
@@ -294,10 +323,15 @@ def check_shutdown():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--chains-only", action="store_true", help="run only verified chain exchanges")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--chains-only", action="store_true", help="run only verified chain exchanges")
+    modes.add_argument(
+        "--chains-with-h2", action="store_true",
+        help="run verified chain exchanges and a curl HTTP/1.1 and HTTP/2 matrix",
+    )
     args = parser.parse_args()
     failures = []
-    if not args.chains_only:
+    if not (args.chains_only or args.chains_with_h2):
         port = free_port()
         server = start(port, "context")
         try:
@@ -306,8 +340,8 @@ def main():
         finally:
             server.kill()
             server.wait(timeout=5)
-    failures += check_chains()
-    if not args.chains_only:
+    failures += check_chains(with_h2=args.chains_with_h2)
+    if not (args.chains_only or args.chains_with_h2):
         failures += check_shutdown()
     if failures:
         for failure in failures:

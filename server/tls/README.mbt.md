@@ -128,7 +128,12 @@ python3 scripts/load/tls_sni_smoke.py
 ```
 
 Add `--chains-only` to verify just the two HTTPS responses with distinct
-intermediates and a client that trusts only their shared root.
+intermediates and a client that trusts only their shared root. With an installed
+HTTP/2-enabled curl, use `--chains-with-h2` to also verify HTTP/1.1 and HTTP/2
+200 responses and matching bodies for both names on the same loopback
+listener. The opt-in mode verifies the fixture CA and DNS names and does not
+count HTTP/1.1 fallback as HTTP/2. This checks TLS/SNI and the example, not
+HostRouter behavior or a supported OpenSSL release range.
 
 `require_client_cert(ca_file=...)` applies to the default and SNI contexts.
 Each child keeps its own reference to the parent's
