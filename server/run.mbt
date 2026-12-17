@@ -267,7 +267,7 @@ async fn write_step(
 /// Returns the response to write, or `None` when the request was answered
 /// before reaching the handler (a 400/408/413/417 written here).
 async fn dispatch_request(
-  app : @web.App,
+  select_app : (@web.Request) -> @web.App,
   conn : Connection,
   config : Config,
   request : @http.Request,
@@ -283,6 +283,7 @@ async fn dispatch_request(
   if conn.peer_addr() is Some(peer) {
     probe.extensions().set(@web.PEER_ADDR_KEY, peer)
   }
+  let app = select_app(probe)
   let matched = app.lookup(probe)
   let streaming = matched.is_streaming()
   // A route may declare its own cap, smaller or larger than the default; it
@@ -391,6 +392,27 @@ pub async fn serve_connection(
   conn : Connection,
   config : Config,
 ) -> Unit {
+  serve_connection_with_app(_ => app, conn, config)
+}
+
+///|
+/// Serve HTTP/1.x on an existing connection using an app selected per request.
+/// Host routing does not configure a listener, protocol negotiation, HTTP/2,
+/// or HTTP/3. The caller retains ownership of the connection.
+pub async fn serve_host_connection(
+  router : @web.HostRouter,
+  conn : Connection,
+  config : Config,
+) -> Unit {
+  serve_connection_with_app(req => router.app_for(req), conn, config)
+}
+
+///|
+async fn serve_connection_with_app(
+  select_app : (@web.Request) -> @web.App,
+  conn : Connection,
+  config : Config,
+) -> Unit {
   let mut first = true
   for ;; {
     // Every wait has a deadline: slowloris is a request that trickles bytes
@@ -447,7 +469,7 @@ pub async fn serve_connection(
     let version = request.version()
     let keep_alive = !request.wants_close()
     let response = @async.protect_from_cancel(async fn() {
-      dispatch_request(app, conn, config, request, version, verb)
+      dispatch_request(select_app, conn, config, request, version, verb)
     })
     let step = match response {
       None => ServeStep::Abandoned

@@ -36,6 +36,8 @@ pub async fn serve_h2(@web.App, &Transport) -> Unit
 
 pub async fn serve_h2_with_prefix(@web.App, &Transport, Bytes, idle_timeout_ms? : Int32) -> Unit
 
+pub async fn serve_host_connection(@web.HostRouter, Connection, Config) -> Unit
+
 pub async fn sniff_h2(&Transport) -> (Bool, Bytes)
 
 // Errors
