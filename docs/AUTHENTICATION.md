@@ -84,6 +84,20 @@ explicit `Unavailable` outcome when the policy cannot decide. The verifier
 and policy own credential and role semantics respectively. Unrelated routes,
 including `/health` above, are outside the protected group.
 
+## Require more than one policy
+
+If report access requires both a membership check and an asynchronous
+workspace decision, pass the two callbacks in order to
+`all_identity_policies` as the `decide` callback for
+`authorize_identity_async`. Both must return `Allow`. The first `Deny`
+or `Unavailable` stops evaluation. A role match cannot turn a policy
+outage into permission to render the report.
+
+[This in-process example](../examples/doc_snippets/report_policy_test.mbt)
+uses two accepted fixture identities. A reader whose workspace policy is
+unavailable gets `503` without rendering; a reader who passes both policies
+gets the report.
+
 ## Verify the example without a server
 
 The [checked example](../examples/doc_snippets/private_report_test.mbt) uses
