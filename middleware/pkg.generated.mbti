@@ -38,6 +38,8 @@ pub fn negotiate(StringView) -> String
 
 pub fn rate_limit(decide~ : (@web.Request) -> RateLimitDecision) -> @web.Layer
 
+pub fn rate_limit_store(store~ : TokenBucketStore, key~ : (@web.Request) -> String, now~ : () -> UInt64) -> @web.Layer
+
 pub fn request_id(trust_incoming? : Bool) -> @web.Layer
 
 pub let request_id_key : String
