@@ -588,7 +588,7 @@ pub async fn run_tls(
     @tls.TlsError::BadCredentials(msg) =>
       raise StartError("bad TLS credentials: \{msg}")
     @tls.TlsError::OpenSslUnavailable =>
-      raise StartError("OpenSSL is not available on this host")
+      raise StartError(tls_load_start_message(@tls.load_status()))
     _ => raise StartError("cannot initialise TLS")
   }
   // Only this entry point owns the context. The caller-supplied variant
@@ -602,6 +602,15 @@ pub async fn run_tls(
     }
   }
   run_tls_with_context(app, ctx, config~)
+}
+
+///|
+fn tls_load_start_message(status : Int32) -> String {
+  match status {
+    1 => "OpenSSL is not available on this host"
+    2 => "OpenSSL was found but is missing a required TLS adapter symbol"
+    _ => "cannot initialise the OpenSSL TLS provider"
+  }
 }
 
 ///|

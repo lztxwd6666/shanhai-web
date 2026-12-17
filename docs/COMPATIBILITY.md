@@ -133,7 +133,10 @@ bytes (`--mtls`). With `--restart-cert`, a fresh listener served a different
 configured leaf from the same fixture CA. Both listeners returned HTTP 200
 over connections that verified the same DNS name and matched the configured
 leaf exactly. This verifies certificate replacement on restart, not hot reload
-or continuity. These checks cover one provider, not a supported version range
+or continuity. Startup through `run_tls` distinguishes a missing OpenSSL library from a
+found library missing a required TLS adapter symbol. It does not infer
+version compatibility from the library filename.
+These checks cover one provider, not a supported version range
 or mTLS over HTTP/2. The adapter remains experimental.
 
 The manual `server/tls_client_interop/memory_bio_smoke.py --shanhai` fixture
