@@ -22,6 +22,8 @@ pub fn is_valid_identifier(String) -> Bool
 
 pub fn last_error() -> String
 
+pub fn migration_manifest(Array[Migration]) -> Array[MigrationManifestEntry] raise MigrationError
+
 pub fn migration_status(Conn, Array[Migration]) -> Array[MigrationStatus] raise MigrationError
 
 pub fn order(Array[Migration]) -> Array[Migration] raise MigrationError
@@ -174,6 +176,13 @@ pub fn Migration::name(Self) -> String
 pub fn Migration::new(version~ : Int64, name~ : String, sql~ : String) -> Self
 pub fn Migration::sql(Self) -> String
 pub fn Migration::version(Self) -> Int64
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MigrationManifestEntry {
+  version : Int64
+  name : String
+  checksum : String
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum MigrationState {
