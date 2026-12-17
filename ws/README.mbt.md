@@ -64,9 +64,14 @@ expand without bound.
 The frame codec preserves RSV1 and rejects RSV2/RSV3: RSV1 belongs to this
 extension, and an unknown reserved bit is a protocol error.
 
-### Check a server's upgrade response
+### Prepare an opening request and check the response
 
-Generate a fresh `Sec-WebSocket-Key` with `generate_client_key` before
+Use `build_client_opening` with a host authority and an encoded path and query
+to build an HTTP/1.1 WebSocket opening head without extensions or subprotocols.
+Send its `wire` on the caller-selected transport and retain its `key` for
+validating that response. The builder does not open a connection.
+
+When assembling a request yourself, generate a fresh `Sec-WebSocket-Key` with `generate_client_key` before
 each opening request. If platform entropy is unavailable, stop rather than
 reusing or inventing a key.
 

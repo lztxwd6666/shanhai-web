@@ -16,6 +16,8 @@ pub fn accept_header(PerMessageDeflate) -> String
 
 pub fn accept_key(StringView) -> String
 
+pub fn build_client_opening(authority~ : StringView, target~ : StringView) -> ClientOpening raise ClientOpeningError
+
 pub fn compress_message(BytesView, config~ : PerMessageDeflate) -> Bytes?
 
 pub fn decode(BytesView, is_client~ : Bool, limits? : Limits) -> Decoded raise FrameError
@@ -53,6 +55,13 @@ pub(all) suberror ClientHandshakeError {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) suberror ClientOpeningError {
+  InvalidAuthority
+  InvalidTarget
+  EntropyUnavailable
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) suberror ClientTextError {
   InvalidMaskLength(Int32)
 }
@@ -80,6 +89,11 @@ pub(all) suberror UpgradeError {
 }
 
 // Types and methods
+pub struct ClientOpening {
+  wire : Bytes
+  key : String
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum CloseState {
   Open
