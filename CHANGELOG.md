@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Bounded cleartext HTTP/2 POST
+
+An opt-in caller-owned exchange sends one buffered body up to 16 KiB.
+Default Client transport and retry behavior are unchanged.
+
 ### Documented — JSON request and response media checks
 
 A checked handler example separates the transport's route body cap, the

@@ -146,15 +146,58 @@ pub async fn http2_get_once_detailed(
     max_body_bytes~,
     timeout_ms~,
     receive_window~,
-    decode=(frames, verb, max_body_bytes) => {
-      @http2.Decoder::new().decode_client_buffered_response_with_trailers(
-        frames,
-        stream_id=1,
-        verb~,
-        max_frames=127,
-        max_body_bytes~,
-      )
-    },
+    decode=h2_once_decode_detailed,
+  )
+}
+
+///|
+/// Send a single buffered POST over fresh caller-owned cleartext HTTP/2
+/// callbacks and return a detailed response. The body fits one DATA frame
+/// (16 KiB) and must also fit the peer's initial stream window. No retry,
+/// redirect, upload streaming, or automatic transport selection occurs.
+pub async fn http2_post_once(
+  origin : Url,
+  body : Bytes,
+  content_type~ : String,
+  write~ : async (Bytes) -> Unit,
+  read~ : async (Int32) -> Bytes?,
+  max_body_bytes~ : Int32,
+  timeout_ms~ : Int32,
+) -> @http2.ClientBufferedResponseWithTrailers raise Http2GetOnceError {
+  guard body.length() <= @http2.default_max_frame_size else {
+    raise BudgetExceeded
+  }
+  guard !content_type.is_empty() &&
+    content_type.length() <= 256 &&
+    @http.valid_field_value(content_type) &&
+    @http.trim_field_ows(content_type).length() == content_type.length() else {
+    raise InvalidOptions
+  }
+  http2_read_once(
+    Post,
+    origin,
+    write~,
+    read~,
+    max_body_bytes~,
+    timeout_ms~,
+    receive_window=h2_once_default_window,
+    upload=Some((body, content_type)),
+    decode=h2_once_decode_detailed,
+  )
+}
+
+///|
+fn h2_once_decode_detailed(
+  frames : Array[@http2.Frame],
+  verb : @http.Method,
+  max_body_bytes : Int32,
+) -> @http2.ClientBufferedResponseWithTrailers raise @http2.Http2Error {
+  @http2.Decoder::new().decode_client_buffered_response_with_trailers(
+    frames,
+    stream_id=1,
+    verb~,
+    max_frames=127,
+    max_body_bytes~,
   )
 }
 
@@ -182,6 +225,7 @@ async fn[T] http2_read_once(
   max_body_bytes~ : Int32,
   timeout_ms~ : Int32,
   receive_window~ : Int32,
+  upload~ : (Bytes, String)? = None,
   decode~ : (Array[@http2.Frame], @http.Method, Int32) -> T raise @http2.Http2Error,
 ) -> T raise Http2GetOnceError {
   guard max_body_bytes >= 0 &&
@@ -195,17 +239,32 @@ async fn[T] http2_read_once(
   } else {
     origin.path + "?" + origin.query
   }
-  // This bare request has only four pseudo-fields. Bound the encoded input and
+  // Bound the encoded input and
   // report its uncompressed field-section size to the peer's settings check.
   guard target.length() <= 8192 && origin.authority.length() <= 1024 else {
     raise BudgetExceeded
   }
-  let head_size = [
+  let fields = [
     (":method", verb.text()),
     (":scheme", "http"),
     (":authority", origin.authority),
     (":path", target),
-  ].fold(
+  ]
+  let (body, extra_fields) = match upload {
+    Some((body, content_type)) =>
+      (
+        body,
+        [
+          ("content-type", content_type),
+          ("content-length", body.length().to_string()),
+        ],
+      )
+    None => (b"", [])
+  }
+  for field in extra_fields {
+    fields.push(field)
+  }
+  let head_size = fields.fold(
     (n, field) => {
       n + 32 + @utf8.encode(field.0).length() + @utf8.encode(field.1).length()
     },
@@ -215,8 +274,8 @@ async fn[T] http2_read_once(
     verb~,
     target~,
     version=Http11,
-    headers=@http.Headers::new(),
-    body=b"",
+    headers=@http.Headers::from_array(extra_fields),
+    body~,
   )
   let request = @http2.encode_client_request_head(
     1,
@@ -239,6 +298,11 @@ async fn[T] http2_read_once(
         head_size.reinterpret_as_uint() > cap {
         raise UnsupportedPeer
       }
+      // The connection's initial send window is 65,535 bytes. The body cap
+      // is 16 KiB, so only the peer's stream window can be smaller.
+      guard body.length() <= peer.initial_window_size else {
+        raise UnsupportedPeer
+      }
       write(@http2.settings_ack_frame())
       if receive_window > h2_once_default_window {
         write(
@@ -246,8 +310,20 @@ async fn[T] http2_read_once(
         )
       }
       write(request)
+      if !body.is_empty() {
+        write(@http2.encode_data(1, body[:], end_stream=true))
+      }
       let frames = read_h2_once_response_frames(
-        read, write, peer, max_body_bytes, receive_window,
+        read,
+        write,
+        peer,
+        max_body_bytes,
+        receive_window,
+        if verb is Post {
+          Some(body.length())
+        } else {
+          None
+        },
       )
       decode(frames, verb, max_body_bytes) catch {
         err => raise Protocol(err)
@@ -319,10 +395,15 @@ async fn read_h2_once_response_frames(
   initial_peer : @http2.ClientPeerSettings,
   max_body_bytes : Int32,
   receive_window : Int32,
+  uploaded_bytes : Int32?,
 ) -> Array[@http2.Frame] {
   let frames = []
   let mut pending_head = false
   let mut head_ends_stream = false
+  let sent = uploaded_bytes.unwrap_or(0).to_int64()
+  let mut connection_send_credit = h2_once_default_window.to_int64() - sent
+  let mut stream_send_credit = initial_peer.initial_window_size.to_int64() -
+    sent
   let mut peer = initial_peer
   let mut saw_ack = false
   let mut flow_bytes = 0
@@ -363,7 +444,20 @@ async fn read_h2_once_response_frames(
           }
           saw_ack = true
         } else {
+          let previous_window = peer.initial_window_size
           peer = apply_h2_once_settings(peer, frame)
+          if uploaded_bytes is Some(_) {
+            stream_send_credit += peer.initial_window_size.to_int64() -
+              previous_window.to_int64()
+            guard stream_send_credit <= 2147483647L else {
+              raise Http2GetOnceError::Protocol(
+                @http2.Http2Error::Connection(
+                  @http2.error_flow_control(),
+                  "POST send window overflow",
+                ),
+              )
+            }
+          }
           write(@http2.settings_ack_frame())
         }
         false
@@ -375,6 +469,38 @@ async fn read_h2_once_response_frames(
         if (header.flags & @http2.flag_ack()) == 0 {
           write(@http2.ping_ack_frame(frame.payload))
         }
+        false
+      }
+      WindowUpdate if !pending_head &&
+        uploaded_bytes is Some(_) &&
+        (header.stream_id == 0 || header.stream_id == 1) => {
+        let increment = @http2.decode_u32(frame.payload[:]) catch {
+          err => raise Http2GetOnceError::Frame(err)
+        }
+        guard increment > 0 else { raise Http2GetOnceError::UnsupportedPeer }
+        if header.stream_id == 0 {
+          connection_send_credit += increment.to_int64()
+          guard connection_send_credit <= 2147483647L else {
+            raise Http2GetOnceError::Protocol(
+              @http2.Http2Error::Connection(
+                @http2.error_flow_control(),
+                "POST send connection window overflow",
+              ),
+            )
+          }
+        } else {
+          stream_send_credit += increment.to_int64()
+          guard stream_send_credit <= 2147483647L else {
+            raise Http2GetOnceError::Protocol(
+              @http2.Http2Error::Stream(
+                1,
+                @http2.error_flow_control(),
+                "POST send stream window overflow",
+              ),
+            )
+          }
+        }
+        // The entire request was already sent; no more DATA is written.
         false
       }
       Goaway if !pending_head && header.stream_id == 0 => {

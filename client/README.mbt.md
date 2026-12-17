@@ -243,3 +243,10 @@ response body to EOF under the same deadline and caller-set body cap. It does
 not treat other transfer codings as raw bodies. This is opt-in: EOF cannot
 distinguish a complete close-delimited response from an early disconnect.
 The caller still owns and closes the channel.
+
+`http2_post_once` sends one buffered body of at most 16 KiB over
+caller-owned cleartext prior-knowledge HTTP/2 callbacks. Supply the content
+type; the client writes the exact Content-Length. The body must fit the peer's
+initial stream window and is sent in at most one DATA frame. The detailed result
+keeps response trailers separate. It does not stream uploads, follow redirects,
+retry the POST, dial, or negotiate TLS.

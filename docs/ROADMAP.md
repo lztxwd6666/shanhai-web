@@ -306,7 +306,7 @@ evidence reproducible.
 
 | Horizon | Work | State / exit criteria |
 |---|---|---|
-| Now (0–3 months) | 9a Client HTTP/2 and proxy support | In progress — Opt-in cleartext HTTP/2 GET/HEAD and plain HTTP proxy exchanges ship. One detailed GET was verified against an independent nghttp2 peer. HTTPS ALPN, POST/uploads, CONNECT, and integration with the default Client remain open |
+| Now (0–3 months) | 9a Client HTTP/2 and proxy support | In progress — Opt-in cleartext HTTP/2 GET/HEAD and plain HTTP proxy exchanges ship. One detailed GET was verified against an independent nghttp2 peer. A caller-owned cleartext POST can send one buffered DATA frame; it was verified against an independent nghttp2 peer. HTTPS ALPN, streaming uploads, CONNECT, and default Client integration remain open |
 | Now | 9b Data-layer completion | In progress — SQLite/PostgreSQL share typed table declarations; MySQL preserves raw result bytes on its existing text protocol, not server-bound parameters or binary results. PG has opt-in SCRAM-PLUS and explicit prepared caching. MySQL typed CRUD and a unified abstraction remain open |
 | Now | 9c TLS and provider stability | In progress — one native OpenSSL 3.5.10 lifecycle observation is recorded in [Compatibility](COMPATIBILITY.md#verified-native-tls-loopback-observation). A verified range, broader lifecycle checks and removal of experimental status remain open |
 | Now | 9d OpenAPI document generation | In progress — explicit named static documents and a single dynamic GET fragment are available. Dynamic path aggregation, broader metadata coverage, and a pinned OpenAPI conformance check remain open. |
