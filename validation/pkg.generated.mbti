@@ -52,6 +52,11 @@ pub suberror JsonObjectSchemaError {
   UnsupportedNullProperty(String)
 }
 
+pub suberror JsonStringLengthError {
+  NegativeBound(Int32)
+  InvertedBounds(min~ : Int32, max~ : Int32)
+}
+
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub(all) struct JsonField {
@@ -81,6 +86,13 @@ pub(all) struct JsonObjectProperty {
   required : Bool
   fields : Array[JsonField]
 }
+
+pub struct JsonStringLength {
+  // private fields
+}
+pub fn JsonStringLength::new(min? : Int32, max? : Int32) -> Self raise JsonStringLengthError
+pub fn JsonStringLength::schema(Self) -> @json.Json
+pub fn JsonStringLength::validate(Self, Array[String], @json.Json) -> Violation?
 
 #derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct Violation {
