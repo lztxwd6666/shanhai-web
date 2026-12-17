@@ -5,7 +5,8 @@
  * no -lmariadb at link time.
  *
  * It uses the TEXT protocol (`mysql_real_query` + result-set walking) rather
- * than the prepared-statement protocol. The prepared protocol needs a byte-exact
+ * than prepared execution. Optional statement metadata uses only opaque
+ * MariaDB handles. Binding needs a byte-exact
  * `MYSQL_BIND` struct whose layout differs between client library versions, and
  * guessing it corrupts the stack. Values are escaped with
  * `mysql_real_escape_string` before substitution into a text query. A
@@ -24,6 +25,7 @@
 
 typedef struct MYSQL MYSQL;
 typedef struct MYSQL_RES MYSQL_RES;
+typedef struct MYSQL_STMT MYSQL_STMT;
 typedef char **MYSQL_ROW;
 
 static void *lib = 0;
@@ -137,6 +139,29 @@ int32_t sh_mysql_provider_info(int32_t release, uint8_t *buf, int32_t capacity) 
   if (size == 0 || size > (size_t)capacity) return 0;
   memcpy(buf, value, size);
   return (int32_t)size;
+}
+
+/* One-shot metadata, not prepared execution. Use MariaDB's documented
+ * close signature only after finding a MariaDB-specific symbol on the
+ * same dlopen handle that created the connection. */
+int32_t sh_mysql_prepare_parameter_count(int64_t conn, uint8_t *sql, int32_t len) {
+  if (!conn || len <= 0) return -1;
+  if (!dlsym(lib, "mariadb_get_infov")) return -2;
+  MYSQL_STMT *(*init_stmt)(MYSQL *) = dlsym(lib, "mysql_stmt_init");
+  int (*prepare)(MYSQL_STMT *, const char *, unsigned long) =
+      dlsym(lib, "mysql_stmt_prepare");
+  unsigned long (*arity)(MYSQL_STMT *) = dlsym(lib, "mysql_stmt_param_count");
+  char (*close_stmt)(MYSQL_STMT *) = dlsym(lib, "mysql_stmt_close");
+  if (!init_stmt || !prepare || !arity || !close_stmt) return -2;
+  MYSQL_STMT *stmt = init_stmt((MYSQL *)(intptr_t)conn);
+  if (!stmt) return -3;
+  int32_t count = -4;
+  if (prepare(stmt, (const char *)sql, (unsigned long)len) == 0) {
+    unsigned long parameters = arity(stmt);
+    count = parameters <= INT32_MAX ? (int32_t)parameters : -5;
+  }
+  if (close_stmt(stmt)) return -6; /* handle consumed even on close error */
+  return count;
 }
 
 static int copy_range(char *dst, size_t cap, uint8_t *src, int32_t off, int32_t len) {
