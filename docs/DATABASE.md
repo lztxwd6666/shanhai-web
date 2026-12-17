@@ -450,22 +450,33 @@ removing a BOM from an applied migration changes its identity.
 For a custom bound report, use `Conn::query_typed` with the existing
 `@db.RowDecoder` trait, also used by SQLite's `Statement::all_typed`.
 Rows retain the query's result order. An empty result stays empty;
-a rejected row raises `PgError::Decode` instead of being dropped.
+a rejected row raises `PgError::Decode` instead of being dropped. Use
+`Conn::query_optional_typed` to require zero or one result; more than one
+row raises `PgError::Decode`. `PreparedQuery::query_typed` applies the same
+row decoder when you explicitly reuse a prepared statement.
 
 - Authentication: no challenge, cleartext, MD5 and SCRAM-SHA-256 over TCP.
 - TLS: `SSLRequest` + standard-library async TLS; `Disable`/`Prefer`/`Require`/
   `VerifyFull` with system or custom roots.
 - Extended protocol with `$1..$n` parameters and typed named rows.
 - Message size capped at 64 MiB; a larger declared frame is a protocol error.
-- `COPY`, `LISTEN`/`NOTIFY`, streaming replication, binary result formats,
-  SCRAM channel binding, and cross-request prepared-statement caching are not
-  implemented.
+- `Conn::query_rows_binary` and `PreparedQuery::query_rows_binary` opt in to
+  binary decoding for booleans, byte arrays, signed SQL integers, and
+  single- and double-precision floats. Default and typed-table queries use
+  text results.
+- [Verified SCRAM channel binding](#postgresql-scram-channel-binding) and
+  [connection-owned prepared query caching](#postgresql-prepared-query-caching)
+  are opt-in. There is no automatic per-pool prepared statement cache.
+- `COPY`, `LISTEN`/`NOTIFY`, and streaming replication are not implemented.
 
 ## MySQL/MariaDB specifics
 
 - The text adapter quotes string values, not identifiers, with
   `mysql_real_escape_string`. A failed escape or invalid length raises
   `MysqlError::Encode` before the driver sends a query.
+- `Conn::prepare_parameter_count` asks MariaDB Connector/C to prepare trusted
+  SQL, read the marker count, and close the statement. It does not execute SQL
+  or bind values; normal query and execute calls still use the text protocol.
 - NULL is distinguished from the empty string.
 - `Conn::query_map` applies a caller-supplied decoder to the first result's
   positional text rows, in order, after all results are consumed. The

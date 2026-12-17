@@ -339,21 +339,25 @@ checks just the supplied SET fields. It requires the same guard as
 Acceptance executes the original bound statement, returning `Ok(count)`
 with an Int32 count, including zero if no rows matched.
 
-The driver requests text result formats over the extended query protocol.
-Numeric, UUID, timestamp and JSON values are decoded as exact text; a decoder
-can parse them as needed. A table descriptor uses bare key and column names.
-Filters may reference qualified columns, and the table itself can be
-schema-qualified (`public.users`).
+Default and typed-table queries request text result formats. Numeric, UUID,
+timestamp and JSON values can be decoded from text by the caller. A table
+descriptor uses bare key and column names. Filters may reference qualified
+columns, and the table itself can be schema-qualified (`public.users`).
+
+Binary result decoding is available through `Conn::query_rows_binary` and
+`PreparedQuery::query_rows_binary` for booleans, byte arrays, signed SQL
+integers, and single- and double-precision floats. Unsupported binary column
+types return a decode error. `Conn::prepared_cache` is explicit and belongs
+to one connection, not the pool. For standalone and pooled connections,
+`require_channel_binding=true` with `VerifyFull` requires SCRAM-SHA-256-PLUS
+instead of falling back. See the [database guide](../../docs/DATABASE.md)
+for both opt-ins.
 
 ## Not implemented
 
-- Binary result formats (text format is exact; integers and floats are parsed
-  client-side).
+- Binary decoding for types outside the supported set.
 - `LISTEN`/`NOTIFY`, `COPY`, and streaming replication.
-- Prepared-statement caching across requests (the extended protocol prepares
-  the unnamed statement per call).
-- SCRAM channel binding; the client advertises only `SCRAM-SHA-256`, which every
-  server accepts.
+- Automatic per-pool prepared statement caching.
 
 ## Verified
 
