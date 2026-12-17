@@ -49,6 +49,7 @@ pub struct Template {
   pieces : Array[Piece]
 }
 pub fn Template::concat(Array[Self]) -> Self
+pub fn Template::join(Array[Self], separator~ : Self) -> Self
 pub fn Template::new(Array[Piece]) -> Self
 pub fn Template::render(Self) -> String
 pub fn Template::render_utf8(Self) -> Bytes

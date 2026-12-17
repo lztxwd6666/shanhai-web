@@ -60,6 +60,25 @@ pub fn Template::concat(fragments : Array[Template]) -> Template {
 }
 
 ///|
+/// Join template fragments with a separator between adjacent fragments.
+///
+/// An empty or single-fragment list ignores the separator. The result owns
+/// its piece list and preserves each piece's original escaping context.
+pub fn Template::join(
+  fragments : Array[Template],
+  separator~ : Template,
+) -> Template {
+  let pieces = []
+  for index, fragment in fragments {
+    if index > 0 {
+      pieces.append(separator.pieces[:])
+    }
+    pieces.append(fragment.pieces[:])
+  }
+  { pieces, }
+}
+
+///|
 /// Render with escaping.
 ///
 /// `Text` and `Trusted` are written as-is; `Value` is HTML-escaped and

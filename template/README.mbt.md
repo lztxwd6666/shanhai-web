@@ -22,6 +22,11 @@ templates in order and render them together. The result owns its piece list.
 Each piece keeps its explicitly chosen context: composition does not infer
 what context neighboring markup puts a piece in.
 
+Use `Template::join(rows, separator=divider)` when reusable fragments need a
+separator between them. The divider is itself a template: its interpolations
+use their own escaping contexts, and it is never emitted before the first or
+after the last fragment. This does not add a template language or named blocks.
+
 `Value` is escaped; `Trusted` is rendered as-is and must be named explicitly, so
 the unsafe path is visible in the source.
 

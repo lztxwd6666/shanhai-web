@@ -47,3 +47,19 @@ test "composition keeps each piece's explicitly chosen context" {
     "<nav><a href=\"/search?q=North%20Shore\">Find</a></nav>",
   )
 }
+
+///|
+test "joining partials inserts escaped separators only between fragments" {
+  let divider = Template::new([Piece::Value(" & ")])
+  let first = Template::new([
+    Piece::Text("<b>"),
+    Piece::Value("茶"),
+    Piece::Text("</b>"),
+  ])
+  let fragments = [first, Template::new([Piece::Value("Café")])]
+  let joined = Template::join(fragments, separator=divider)
+  fragments.clear()
+  assert_eq(joined.render(), "<b>茶</b> &amp; Café")
+  assert_eq(Template::join([first], separator=divider).render(), "<b>茶</b>")
+  assert_eq(Template::join([], separator=divider).render(), "")
+}
