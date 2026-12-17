@@ -1,7 +1,12 @@
 _build/
 .mooncakes/
 .github/
-docs/
+# Ship the module README images without including the rest of the docs tree.
+/docs/*
+!/docs/assets/
+/docs/assets/*
+!/docs/assets/readme-hero.svg
+!/docs/assets/readme-request-flow.svg
 examples/
 skills/
 server/tls/test_fixtures/

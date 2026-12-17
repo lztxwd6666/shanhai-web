@@ -174,6 +174,11 @@ failure, including missing libquiche or a UDP bind error.
 workspace path for sibling checkouts such as `shanhai-web/`. Moving the
 pair together no longer breaks the generated project.
 
+### Fixed — README images in module archives
+
+Module packages now include the README banner and request-flow diagram;
+the rest of the repository docs and examples remain excluded.
+
 ### Added — render HTML templates as UTF-8 bytes
 
 `Template::render_utf8` keeps the existing escaping rules and supplies bytes
