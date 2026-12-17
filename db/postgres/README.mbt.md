@@ -346,8 +346,9 @@ columns, and the table itself can be schema-qualified (`public.users`).
 
 Binary result decoding is available through `Conn::query_rows_binary` and
 `PreparedQuery::query_rows_binary` for booleans, byte arrays, signed SQL
-integers, single- and double-precision floats, and UUIDs. UUIDs become
-canonical lowercase text, matching the text path. Unsupported binary
+integers, single- and double-precision floats, UUIDs, and `oid`. UUIDs and
+object identifiers match the text path (lowercase UUIDs and unsigned decimal
+`oid`, respectively). The named `reg*` types are not included. Unsupported binary
 column types return a decode error. `Conn::prepared_cache` is explicit and belongs
 to one connection, not the pool. For standalone and pooled connections,
 `require_channel_binding=true` with `VerifyFull` requires SCRAM-SHA-256-PLUS

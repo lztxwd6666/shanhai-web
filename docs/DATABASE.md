@@ -502,7 +502,8 @@ row decoder when you explicitly reuse a prepared statement.
 - Message size capped at 64 MiB; a larger declared frame is a protocol error.
 - `Conn::query_rows_binary` and `PreparedQuery::query_rows_binary` opt in to
   binary decoding for booleans, byte arrays, signed SQL integers, single- and
-  double-precision floats, and UUIDs (canonical lowercase text).
+  double-precision floats, UUIDs (canonical lowercase text), and plain `oid`
+  (unsigned decimal text, not the named `reg*` types).
   Default and typed-table queries use text results.
 - [Verified SCRAM channel binding](#postgresql-scram-channel-binding) and
   [connection-owned prepared query caching](#postgresql-prepared-query-caching)

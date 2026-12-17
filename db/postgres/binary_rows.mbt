@@ -1,7 +1,7 @@
 ///|
 /// Run a parameterized query with binary results for bool, bytea, and
-/// signed SQL integers, float4/float8 and UUIDs. Floats map to Real and
-/// UUIDs to canonical lowercase text;
+/// signed SQL integers, float4/float8, UUIDs and oid. Floats map to Real,
+/// UUIDs to canonical lowercase text, and oid to unsigned decimal text;
 /// NULL remains Null, and bool maps to 0 or 1.
 /// Unsupported column types raise Decode after the reply has drained.
 /// This does not undo a statement that has already executed.
@@ -47,7 +47,7 @@ async fn Conn::binary_rows_request(
 
 ///|
 fn binary_oid_supported(oid : Int32) -> Bool {
-  oid is (16 | 17 | 20 | 21 | 23 | 700 | 701 | 2950)
+  oid is (16 | 17 | 20 | 21 | 23 | 26 | 700 | 701 | 2950)
 }
 
 ///|
@@ -99,6 +99,12 @@ fn binary_value(oid : Int32, cell : BytesView) -> @db.Value raise PgError {
     20 => @db.Integer(binary_integer(cell, 8))
     21 => @db.Integer(binary_integer(cell, 2))
     23 => @db.Integer(binary_integer(cell, 4))
+    26 => {
+      guard cell.length() == 4 else {
+        raise Protocol("invalid binary oid width")
+      }
+      @db.Text(binary_bits(cell).to_string())
+    }
     700 => {
       guard cell.length() == 4 else {
         raise Protocol("invalid binary float4 width")
