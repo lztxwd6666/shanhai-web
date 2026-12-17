@@ -11,6 +11,8 @@ import {
 // Values
 pub fn named_json_body_fragment(@web.App, String, ArrayView[@validation.JsonField], body_required~ : Bool) -> @json.Json raise
 
+pub fn named_json_body_paths(@web.App, ArrayView[NamedJsonBody]) -> @json.Json raise
+
 // Errors
 #derive(Eq, @debug.Debug)
 pub suberror NamedOperationError {
@@ -18,7 +20,19 @@ pub suberror NamedOperationError {
   AmbiguousRouteName(String)
 }
 
+pub suberror NamedPathsError {
+  UnsupportedPattern(String)
+  UnsupportedMethod(String)
+  DuplicateOperationId(String)
+  DuplicatePathMethod(path~ : String, verb~ : String)
+}
+
 // Types and methods
+pub(all) struct NamedJsonBody {
+  name : String
+  fields : Array[@validation.JsonField]
+  body_required : Bool
+}
 
 // Type aliases
 
