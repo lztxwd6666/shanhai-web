@@ -27,6 +27,8 @@ typedef struct MYSQL_RES MYSQL_RES;
 typedef char **MYSQL_ROW;
 
 static void *lib = 0;
+static const char *loaded_candidate = 0;
+static const char *(*p_mysql_get_client_info)(void);
 static int load_state = -1;
 static char last_error[512];
 
@@ -87,7 +89,7 @@ int sh_mysql_load(void) {
   };
   for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
     lib = dlopen(candidates[i], RTLD_LAZY | RTLD_GLOBAL);
-    if (lib) break;
+    if (lib) { loaded_candidate = candidates[i]; break; }
   }
   if (!lib) { load_state = 1; return 1; }
   LOAD(mysql_init, "mysql_init");
@@ -111,6 +113,7 @@ int sh_mysql_load(void) {
   LOAD(mysql_errno, "mysql_errno");
   p_mysql_reset_connection = dlsym(lib, "mysql_reset_connection");
   p_mysql_select_db = dlsym(lib, "mysql_select_db");
+  p_mysql_get_client_info = dlsym(lib, "mysql_get_client_info");
   load_state = 0;
   return 0;
 }
@@ -122,6 +125,18 @@ int sh_mysql_last_error(uint8_t *buf, int32_t len) {
   if ((int32_t)n > len - 1) n = (size_t)(len - 1);
   if (len > 0) { memcpy(buf, last_error, n); buf[n] = 0; }
   return (int32_t)n;
+}
+
+/* Release information is optional and does not change client availability. */
+int32_t sh_mysql_provider_info(int32_t release, uint8_t *buf, int32_t capacity) {
+  if (sh_mysql_load() != 0 || !p_mysql_get_client_info || capacity <= 0)
+    return 0;
+  const char *value = release ? p_mysql_get_client_info() : loaded_candidate;
+  if (!value) return 0;
+  size_t size = strlen(value);
+  if (size == 0 || size > (size_t)capacity) return 0;
+  memcpy(buf, value, size);
+  return (int32_t)size;
 }
 
 static int copy_range(char *dst, size_t cap, uint8_t *src, int32_t off, int32_t len) {

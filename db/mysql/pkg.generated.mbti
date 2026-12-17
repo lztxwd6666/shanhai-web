@@ -12,6 +12,8 @@ pub fn last_error() -> String
 
 pub fn load_status() -> Int32
 
+pub fn provider_info() -> ProviderInfo?
+
 // Errors
 #derive(@debug.Debug)
 pub(all) suberror MysqlError {
@@ -53,6 +55,11 @@ pub fn Pool::close(Self) -> Unit
 pub fn Pool::new(host? : String, port? : Int32, user~ : String, password~ : String, database~ : String, max_size? : Int32) -> Self
 pub fn Pool::release(Self, Conn) -> Unit
 pub fn[T] Pool::run(Self, (Conn) -> T raise) -> T raise
+
+pub struct ProviderInfo {
+  library : String
+  release : String
+}
 
 // Type aliases
 
