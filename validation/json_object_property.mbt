@@ -15,12 +15,24 @@ pub fn validate_json_object_property(
   body : @json.Json,
   property : JsonObjectProperty,
 ) -> Array[Violation] {
+  validate_named_json_property(body, property.name, property.required, value => {
+    validate_json_object(value, property.fields[:])
+  })
+}
+
+///|
+fn validate_named_json_property(
+  body : @json.Json,
+  name : String,
+  needed : Bool,
+  check : (@json.Json) -> Array[Violation],
+) -> Array[Violation] {
   guard body is @json.Object(root) else {
     return validate_json_object(body, [])
   }
-  guard root.get(property.name) is Some(value) else {
-    return if property.required {
-      match required([property.name], (None : @json.Json?)) {
+  guard root.get(name) is Some(value) else {
+    return if needed {
+      match required([name], (None : @json.Json?)) {
         Some(issue) => [issue]
         None => []
       }
@@ -28,8 +40,8 @@ pub fn validate_json_object_property(
       []
     }
   }
-  validate_json_object(value, property.fields[:]).map(fn(issue) {
-    let path = [property.name]
+  check(value).map(fn(issue) {
+    let path = [name]
     path.append(issue.path[:])
     { ..issue, path, }
   })
@@ -42,13 +54,25 @@ pub fn validate_json_object_property(
 pub fn json_object_property_schema(
   property : JsonObjectProperty,
 ) -> @json.Json raise JsonObjectSchemaError {
-  let child = json_object_schema(property.fields[:])
+  named_json_property_schema(
+    property.name,
+    property.required,
+    json_object_schema(property.fields[:]),
+  )
+}
+
+///|
+fn named_json_property_schema(
+  name : String,
+  needed : Bool,
+  child : @json.Json,
+) -> @json.Json {
   let root : Map[String, @json.Json] = {
     "type": "object",
-    "properties": @json.Json::object(Map([(property.name, child)])),
+    "properties": @json.Json::object(Map([(name, child)])),
   }
-  if property.required {
-    root["required"] = @json.Json::array([@json.Json::string(property.name)])
+  if needed {
+    root["required"] = @json.Json::array([@json.Json::string(name)])
   }
   @json.Json::object(root)
 }
