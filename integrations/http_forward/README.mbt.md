@@ -15,7 +15,7 @@ Use a transport whose `read_some` respects the requested byte maximum, keeps
 any excess for a later read, and returns `None` only at EOF. The result has the
 same bodyless or fixed-length response scope as `HttpForwardProxy::exchange_once`. Any
 bytes already read beyond the response are reported, not interpreted as another
-response. The integration never reuses a channel, dials, retries, or falls back.
+response. The integration never reuses a channel, opens one itself, retries, or falls back.
 
 ```mbt check
 ///|
@@ -41,10 +41,24 @@ async test "own one forward exchange using a scripted channel" {
 
 [Repository layering](../../CONVENTIONS.md#2-layering-is-one-directional)
 reserves `@async/socket` access for `server`. This integration only knows the
-`server.Transport` interface. A future concrete native connector belongs in
-`server` and should return its [buffer-preserving `TcpTransport` wrapper](../../server/run.mbt)
-for the selected proxy peer. `TcpTransport::new` wraps an already-connected
-socket; it does not open one. The [bare TCP transport implementation](../../server/transport.mbt)
-does not preserve excess bytes after a bounded read, so it is not suitable for
-this integration. No concrete connector, proxy routing policy, or live
-connectivity test is included here.
+`server.Transport` interface. For a configured numeric proxy,
+`server.TcpTransport::connect_numeric` opens one explicit peer and returns the
+[buffer-preserving `TcpTransport`](../../server/run.mbt). Call it from `acquire`
+with the validated authority and `default_port=80` for plain HTTP, because the
+proxy planner omits its default port. `timeout_ms` limits establishment; the
+integration's separate deadline also covers the request and response. This
+connector has no DNS, proxy discovery, or address fallback. A hostname needs
+a separate caller-selected acquisition policy.
+
+```moonbit nocheck
+acquire=async fn(proxy_authority) {
+  @server.TcpTransport::connect_numeric(
+    proxy_authority,
+    default_port=80,
+    timeout_ms=500,
+  )
+}
+```
+
+The [bare TCP transport implementation](../../server/transport.mbt) does not
+preserve excess bytes after a bounded read, so it is not suitable here.

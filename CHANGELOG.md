@@ -32,6 +32,13 @@ for the configured proxy only. One deadline covers acquisition, writing and
 reading; the owned channel closes on success or failure. No socket connector
 or change to direct client routing is included.
 
+### Added — Explicit numeric native TCP connect
+
+`server.TcpTransport::connect_numeric` opens a single numeric peer with an
+explicit connection deadline and returns the buffer-preserving transport.
+A caller can use it for an explicitly configured plain HTTP proxy without
+DNS, discovery, retry, or a change to direct client routing.
+
 ### Added — Bounded HTTP/1.x response-head decoding
 
 The pure HTTP codec now reads a response's version, status and fields from

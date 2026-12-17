@@ -33,6 +33,19 @@ it covers byte-level protocol behaviour and the `Config::limits` head and body
 caps; head, idle, and body timeouts, `max_connections`, `reuse_port`, and
 `http2` need a blocking transport or a real port. It is not a `serve_h2` seam.
 
+## Explicit outbound TCP
+
+`TcpTransport::connect_numeric(authority, timeout_ms=...)` makes one plain
+TCP connection to a numeric IPv4 or bracketed IPv6 endpoint. It rejects
+hostnames, wildcard addresses, and a zero port. If the authority omits its
+port, supply a nonzero `default_port` explicitly. `TcpConnectError` separates
+invalid settings, expiration of the connect deadline, and connection failure.
+
+The returned `TcpTransport` retains bytes that a bounded read does not hand
+back. The caller owns it. The deadline covers connection establishment only;
+this API does not resolve hostnames, discover proxies, try other addresses,
+negotiate TLS, or pool streams.
+
 ## Streaming uploads over HTTP/1.x
 
 Set `streaming=true` on the route and read until `None`. The stream delivers

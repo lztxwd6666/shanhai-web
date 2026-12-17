@@ -47,6 +47,14 @@ pub(all) suberror StartError {
 }
 pub fn StartError::to_string(Self) -> String
 
+#derive(Eq, @debug.Debug)
+pub(all) suberror TcpConnectError {
+  BadEndpoint
+  InvalidTimeout(Int32)
+  Timeout
+  ConnectFailed
+}
+
 #derive(@debug.Debug)
 pub(all) suberror TlsTransportError {
   HandshakeFailed(String)
@@ -147,6 +155,7 @@ pub struct TcpTransport {
   tcp : @socket.Tcp
   mut pending : Bytes
 }
+pub async fn TcpTransport::connect_numeric(StringView, timeout_ms~ : Int32, default_port? : UInt16) -> Self raise TcpConnectError
 pub fn TcpTransport::new(@socket.Tcp) -> Self
 pub impl Transport for TcpTransport
 

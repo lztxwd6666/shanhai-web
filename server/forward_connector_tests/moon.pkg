@@ -1,0 +1,10 @@
+supported_targets = "-all+native"
+
+// The disposable native loopback fixture lives under the socket-owning layer.
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/socket",
+  "shanhai/shanhai/client",
+  "shanhai/shanhai/integrations/http_forward",
+  "shanhai/shanhai/server",
+} for "test"
