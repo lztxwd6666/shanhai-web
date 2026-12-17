@@ -186,7 +186,13 @@ pub async fn[T : @db.RowDecoder] Conn::query_typed(
   sql : String,
   params : Array[Param],
 ) -> Array[T] raise PgError {
-  let rows = self.query_rows(sql, params)
+  decode_query_rows(self.query_rows(sql, params))
+}
+
+///|
+fn[T : @db.RowDecoder] decode_query_rows(
+  rows : Array[@db.Row],
+) -> Array[T] raise PgError {
   let decoded = []
   for i, row in rows {
     guard @db.RowDecoder::decode(row) is Some(value) else {
