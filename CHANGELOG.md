@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Plain HTTP forward-proxy planning
+
+The client package can prepare the proxy authority, destination Host value
+and absolute-form request target separately. This does not add a proxy
+transport or change direct requests.
+
 ### Added — Local rebuild planning
 
 The development input tool can compare a saved snapshot with the current

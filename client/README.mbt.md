@@ -89,7 +89,9 @@ is not sent in the next request.
 
 - **HTTP/2.** The transport negotiates HTTP/1.1. The server side speaks HTTP/2
   (see `shanhai/http2`); the client side would need ALPN in a client binding.
-- **Proxies.** The transport supports them; this package does not surface them.
+- **Forward-proxy transport.** `Client::send` still connects directly to the
+  destination and does not use a proxy. The planner below prepares route data
+  only; it does not send requests.
 - **Automatic retries.** A retry beyond the stale-connection case needs
   idempotency knowledge the client does not have.
 - **A full cookie jar.** Cookies are keyed by host and the `Secure` attribute is
@@ -101,3 +103,17 @@ is not sent in the next request.
 port, an optional query, and IPv6 literals. An omitted path becomes `/`, so `http://host?view=compact`
 sends `/?view=compact`. A userinfo component is dropped and an empty host is
 rejected. A fragment is not part of the request target and is stripped.
+
+## Plain HTTP forward-proxy planning
+
+`HttpForwardProxy::parse` accepts an explicit plain-HTTP authority and an
+optional root slash. `HttpForwardProxy::plan` returns an `HttpForwardRoute`
+with the proxy authority to dial, the destination's `Host` field value, and
+the absolute-form target. For example, planning
+`http://catalog.test/items?order=new` with `http://relay.test:3128` keeps
+`relay.test:3128` as the proxy authority, `catalog.test` as the Host field
+value, and `http://catalog.test/items?order=new` as the request target.
+
+This only prepares data. It does not connect, discover a proxy from the
+environment, use proxy credentials, or change `Client::send`. HTTPS
+destinations require a separate transport design and are rejected here.

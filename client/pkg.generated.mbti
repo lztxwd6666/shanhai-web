@@ -41,6 +41,18 @@ pub fn Client::timeout_ms(Self, Int32) -> Self
 pub fn Client::tls_no_verify(Self) -> Self
 pub fn Client::tls_root(Self, String) -> Self
 
+pub struct HttpForwardProxy {
+  authority : String
+}
+pub fn HttpForwardProxy::parse(StringView) -> Self raise ClientError
+pub fn HttpForwardProxy::plan(Self, StringView) -> HttpForwardRoute raise ClientError
+
+pub(all) struct HttpForwardRoute {
+  proxy_authority : String
+  host : String
+  target : String
+}
+
 pub(all) struct Request {
   verb : String
   url : String
