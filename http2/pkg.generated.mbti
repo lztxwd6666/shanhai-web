@@ -91,6 +91,8 @@ pub fn parse_frame(BytesView, max_frame_size~ : Int32) -> Parsed raise FrameErro
 
 pub fn ping_ack_frame(Bytes) -> Bytes
 
+pub fn read_client_peer_settings(BytesView) -> (Array[Setting], Int32)? raise FrameError
+
 pub fn rst_stream_frame(Int32, Int32) -> Bytes
 
 pub fn server_settings() -> Array[Setting]
