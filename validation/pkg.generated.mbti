@@ -19,6 +19,8 @@ pub fn json_at(Array[String], @json.Json) -> @json.Json?
 
 pub fn json_object_array_schema(ArrayView[JsonField]) -> @json.Json raise JsonObjectSchemaError
 
+pub fn json_object_property_schema(JsonObjectProperty) -> @json.Json raise JsonObjectSchemaError
+
 pub fn json_object_schema(ArrayView[JsonField]) -> @json.Json raise JsonObjectSchemaError
 
 pub fn json_type(Array[String], @json.Json?, expected~ : JsonKind) -> Violation?
@@ -36,6 +38,8 @@ pub fn string_length(Array[String], String, min? : Int32, max? : Int32) -> Viola
 pub fn validate_json_object(@json.Json, ArrayView[JsonField]) -> Array[Violation]
 
 pub fn validate_json_object_array(@json.Json, ArrayView[JsonField]) -> Array[Violation]
+
+pub fn validate_json_object_property(@json.Json, JsonObjectProperty) -> Array[Violation]
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -60,6 +64,12 @@ pub(all) enum JsonKind {
   String
   Array
   Object
+}
+
+pub(all) struct JsonObjectProperty {
+  name : String
+  required : Bool
+  fields : Array[JsonField]
 }
 
 #derive(Eq, @debug.Debug, @json.ToJson)
