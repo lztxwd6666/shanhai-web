@@ -30,6 +30,12 @@ pub fn register_error_mapper((Error) -> HttpError?) -> Unit
 pub fn to_response(HttpError) -> (Int32, String)
 
 // Errors
+#derive(@debug.Debug)
+pub(all) suberror HostRouteError {
+  InvalidHost(String)
+  DuplicateHost(String)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) suberror HttpError {
   Status(code~ : Int32, message~ : String)
@@ -138,6 +144,14 @@ pub(all) struct HostGuard {
   host : String
 }
 pub impl Guard for HostGuard
+
+pub struct HostRouter {
+  // private fields
+}
+pub fn HostRouter::app_for(Self, Request) -> App
+pub async fn HostRouter::handle(Self, Request) -> Response
+pub fn HostRouter::new(App) -> Self
+pub fn HostRouter::with_host(Self, String, App) -> Self raise HostRouteError
 
 pub(all) struct Json[T](T)
 pub fn[T] Json::value(Self[T]) -> T
