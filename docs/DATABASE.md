@@ -22,6 +22,15 @@ Declare the name, key, projected columns, and row decoder once with
 projection and keeps its driver's write rules. This shares the declaration,
 not connections, transactions, or SQL dialects. MySQL does not implement it.
 
+## PostgreSQL SCRAM channel binding
+
+For a standalone connection, pass `require_channel_binding=true` alongside
+`ssl_mode=VerifyFull` to require SCRAM-SHA-256-PLUS over verified TLS. If the
+peer binding is unavailable or the server does not offer PLUS authentication,
+the connection fails rather than falling back. VerifyFull continues to check
+the server certificate and hostname. This opt-in was verified against
+PostgreSQL 17.12; the pool API does not expose this option.
+
 ## PostgreSQL prepared query caching
 
 Use `@postgres.Conn::prepared_cache(capacity)` on a standalone connection to

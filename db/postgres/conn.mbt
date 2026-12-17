@@ -49,6 +49,8 @@ pub(all) enum SslMode {
 /// it keeps local development working; a production deployment that sends
 /// credentials over a network should use `VerifyFull`. A positive
 /// `connect_timeout_ms` covers socket setup, TLS and authentication together.
+/// `require_channel_binding` requires VerifyFull and SCRAM-SHA-256-PLUS.
+/// It never falls back to unbound or unauthenticated startup.
 pub async fn Conn::connect(
   host~ : String = "127.0.0.1",
   port~ : UInt16 = 5432,
@@ -59,15 +61,20 @@ pub async fn Conn::connect(
   ssl_mode~ : SslMode = Prefer,
   root_cert? : String,
   connect_timeout_ms~ : Int32 = 30_000,
+  require_channel_binding~ : Bool = false,
 ) -> Conn raise PgError {
   guard connect_timeout_ms > 0 else {
     raise Invalid("connect_timeout_ms must be positive")
+  }
+  guard !require_channel_binding || ssl_mode == VerifyFull else {
+    raise Invalid("channel_binding_requires_verify_full")
   }
   @async.with_timeout(
     connect_timeout_ms,
     async fn() {
       open_connection(
         host, port, user, password, database, statement_timeout_ms, ssl_mode, root_cert,
+        require_channel_binding,
       )
     },
     error=PgError::Io("connection timed out"),
@@ -87,6 +94,7 @@ async fn open_connection(
   statement_timeout_ms : Int32,
   ssl_mode : SslMode,
   root_cert : String?,
+  require_channel_binding : Bool,
 ) -> Conn raise PgError {
   let socket = @socket.Tcp::connect_to_host(host, port~) catch {
     _ => raise Io("cannot connect to \{host}:\{port}")
@@ -169,8 +177,18 @@ async fn open_connection(
     ("application_name", "shanhai"),
     ("options", options),
   ])
+  let binding = if require_channel_binding {
+    guard tls is Some(session) else { raise Auth("tls_binding_unavailable") }
+    let bytes = session.server_endpoint_channel_binding() catch {
+      _ => raise Auth("tls_binding_unavailable")
+    }
+    guard !bytes.is_empty() else { raise Auth("tls_binding_unavailable") }
+    Some(bytes)
+  } else {
+    None
+  }
   conn.send_raw(startup)
-  conn.authenticate(user, password)
+  conn.authenticate(user, password, binding)
   ready = true
   conn
 }
@@ -245,14 +263,26 @@ async fn Conn::authenticate(
   self : Conn,
   user : String,
   password : String,
+  binding : Bytes?,
 ) -> Unit raise PgError {
+  let mut plus_verified = false
   let mut scram : ScramState = Start
   for ;; {
     let message = self.read_message()
     match message.kind {
       b'R' => {
         // Authentication request: a 4-byte code, then scheme-specific data.
+        guard message.payload.length() >= 4 else {
+          raise Protocol("short authentication request")
+        }
         let code = read_i32(message.payload, 0)
+        if binding is Some(_) &&
+          !(code == 10 ||
+          code == 11 ||
+          code == 12 ||
+          (code == 0 && plus_verified)) {
+          raise Auth("scram_plus_required")
+        }
         match code {
           0 => () // AuthenticationOk
           3 => {
@@ -277,16 +307,19 @@ async fn Conn::authenticate(
           10 => {
             // SASL: a NUL-terminated list of mechanism names.
             let mechanisms = @utf8.decode_lossy(message.payload[4:])
-            guard mechanisms.contains("SCRAM-SHA-256") else {
-              raise Auth("server offers no supported SASL mechanism")
-            }
+            let mechanism = scram_mechanism(mechanisms, binding is Some(_))
             let nonce = match @util.random_token(24) {
               Some(n) => n
               None => raise Auth("no entropy source for the SCRAM nonce")
             }
-            let first = scram_client_first(nonce, user)
+            let first = if binding is Some(_) {
+              let bare = "n=,r=" + nonce
+              { bare, message: scram_plus_header + bare, }
+            } else {
+              scram_client_first(nonce, user)
+            }
             let payload = @buffer.Buffer()
-            payload.write_string_utf8("SCRAM-SHA-256")
+            payload.write_string_utf8(mechanism)
             payload.write_byte(0)
             payload.write_byte((first.message.length() >> 24).to_byte())
             payload.write_byte((first.message.length() >> 16).to_byte())
@@ -295,12 +328,12 @@ async fn Conn::authenticate(
             payload.write_string_utf8(first.message)
             let out = payload.to_bytes()
             self.send(b'p', out)
-            scram = FirstSent(first)
+            scram = FirstSent(first, nonce)
           }
           11 =>
             // SASLContinue: the server-first message.
             match scram {
-              FirstSent(first) => {
+              FirstSent(first, nonce) => {
                 // The payload begins with the 4-byte auth code; the SCRAM
                 // message itself starts after it.
                 let raw = @utf8.decode_lossy(message.payload[4:])
@@ -313,7 +346,15 @@ async fn Conn::authenticate(
                 let server_first = parse_scram_server_first(raw) catch {
                   _ => raise Auth("server rejected SCRAM")
                 }
-                let finish = scram_client_final(password, first, server_first)
+                let finish = if binding is Some(bytes) {
+                  guard server_first.nonce.has_prefix(nonce) &&
+                    server_first.nonce.length() > nonce.length() else {
+                    raise Auth("invalid_scram_server_nonce")
+                  }
+                  scram_plus_final(password, first, server_first, bytes)
+                } else {
+                  scram_client_final(password, first, server_first)
+                }
                 let payload = @buffer.Buffer()
                 payload.write_string_utf8(finish.message)
                 self.send(b'p', payload.to_bytes())
@@ -333,6 +374,7 @@ async fn Conn::authenticate(
                 guard signature == finish.server_signature else {
                   raise Auth("server SCRAM signature did not verify")
                 }
+                plus_verified = binding is Some(_)
                 scram = Start
               }
               _ => raise Auth("SASLFinal in an unexpected state")
@@ -345,6 +387,9 @@ async fn Conn::authenticate(
         raise Server(code=err.code, message=err.message)
       }
       b'Z' => {
+        guard binding is None || plus_verified else {
+          raise Auth("scram_plus_required")
+        }
         self.status = checked_status(message.payload)
         return
       }
@@ -357,7 +402,7 @@ async fn Conn::authenticate(
 ///|
 priv enum ScramState {
   Start
-  FirstSent(ScramFirst)
+  FirstSent(ScramFirst, String)
   FinalSent(ScramFinish)
 }
 

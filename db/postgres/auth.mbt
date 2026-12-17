@@ -109,6 +109,47 @@ pub fn scram_client_final(
   first : ScramFirst,
   server_first : ScramServerFirst,
 ) -> ScramFinish {
+  scram_final_with_gs2(password, first, server_first, "biws")
+}
+
+///|
+let scram_plus_header = "p=tls-server-end-point,,"
+
+///|
+fn scram_mechanism(offers : String, plus : Bool) -> String raise PgError {
+  let expected = if plus { "SCRAM-SHA-256-PLUS" } else { "SCRAM-SHA-256" }
+  for offer in offers.split("\u0000") {
+    if offer == expected {
+      return expected
+    }
+  }
+  if plus {
+    raise Auth("scram_plus_required")
+  }
+  raise Auth("server offers no supported SASL mechanism")
+}
+
+///|
+fn scram_plus_final(
+  password : String,
+  first : ScramFirst,
+  server_first : ScramServerFirst,
+  channel_binding : Bytes,
+) -> ScramFinish {
+  let input = @buffer.Buffer()
+  input.write_string_utf8(scram_plus_header)
+  input.write_bytesview(channel_binding[:])
+  let gs2 = @base64.encode(input.to_bytes(), padding=true)
+  scram_final_with_gs2(password, first, server_first, gs2)
+}
+
+///|
+fn scram_final_with_gs2(
+  password : String,
+  first : ScramFirst,
+  server_first : ScramServerFirst,
+  gs2 : String,
+) -> ScramFinish {
   let salted = @util.pbkdf2_sha256(
     @utf8.encode(password),
     server_first.salt,
@@ -117,7 +158,7 @@ pub fn scram_client_final(
   )
   let client_key = @util.hmac_sha256(salted, b"Client Key")
   let stored_key = @util.sha256(client_key)
-  let without_proof = "c=biws,r=" + server_first.nonce
+  let without_proof = "c=" + gs2 + ",r=" + server_first.nonce
   // The auth message hashes the server's message verbatim, not a re-encoding of
   // its fields.
   let auth_message = first.bare + "," + server_first.raw + "," + without_proof
