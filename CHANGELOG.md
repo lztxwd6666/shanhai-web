@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Local rebuild planning
+
+The development input tool can compare a saved snapshot with the current
+module and report which tracked paths changed, without running a build.
+
 ### Changed — Linux-only support for the native runtime
 
 Linux is the only officially supported OS for running and deploying native

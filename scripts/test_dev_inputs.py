@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from dev_inputs import ScanError, snapshot
+from dev_inputs import BASELINE_BYTE_LIMIT, ENTRY_LIMIT, ScanError, snapshot
 
 TOOL = Path(__file__).with_name("dev_inputs.py").resolve()
 
@@ -30,9 +30,9 @@ class DevelopmentInputsTests(unittest.TestCase):
     def paths(self):
         return [stamp.path for stamp in snapshot(self.root)]
 
-    def cli(self, root=None):
+    def cli(self, root=None, *, options=()):
         return subprocess.run(
-            [sys.executable, "-B", str(TOOL), str(root or self.root)],
+            [sys.executable, "-B", str(TOOL), str(root or self.root), *options],
             capture_output=True,
             text=True,
             timeout=5,
@@ -108,6 +108,80 @@ class DevelopmentInputsTests(unittest.TestCase):
             snapshot(self.root, depth_limit=1)
         self.assertIn("app/deep/main.mbt", self.paths())
 
+
+    def baseline(self):
+        captured = self.cli()
+        self.assertEqual(captured.returncode, 0, captured.stderr)
+        path = self.parent / "saved inputs.json"
+        path.write_text(captured.stdout, encoding="utf-8")
+        return path
+
+    def test_cli_plan_lists_changes_without_writing_or_running_moon(self):
+        self.write("src/main.mbt", "old")
+        self.write("src/remove.mbt")
+        baseline = self.baseline()
+        before = baseline.read_bytes()
+        command = ("--plan-against", str(baseline))
+        unchanged = self.cli(options=command)
+        self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
+        self.assertEqual(
+            json.loads(unchanged.stdout),
+            {"rebuild": False, "added": [], "changed": [], "removed": []},
+        )
+        self.write("src/main.mbt", "edited")
+        self.write("src/z.mbt")
+        self.write("src/a.mbt")
+        self.write("_build/cache.mbt")
+        (self.root / "src/remove.mbt").unlink()
+        planned = self.cli(options=command)
+        self.assertEqual(planned.returncode, 0, planned.stderr)
+        self.assertEqual(
+            json.loads(planned.stdout),
+            {
+                "rebuild": True,
+                "added": ["src/a.mbt", "src/z.mbt"],
+                "changed": ["src/main.mbt"],
+                "removed": ["src/remove.mbt"],
+            },
+        )
+        self.assertEqual(baseline.read_bytes(), before)
+        self.assertEqual(self.cli(options=command).stdout, planned.stdout)
+
+    def assert_plan_error(self, path, message):
+        failed = self.cli(options=("--plan-against", str(path)))
+        self.assertEqual(failed.returncode, 1)
+        self.assertEqual(failed.stdout, "")
+        self.assertIn(message, failed.stderr)
+
+    def test_cli_plan_rejects_bad_shape_duplicate_fields_and_paths(self):
+        baseline = self.baseline()
+        original = json.loads(baseline.read_text(encoding="utf-8"))
+        for raw, expected in (
+            ("[", "valid JSON"),
+            ("{}", "JSON array"),
+            (json.dumps([None] * (ENTRY_LIMIT + 1)), "20,000 input records"),
+            ('[{"size":' + "9" * 100 + " }]", "oversized integer"),
+            ("[]", "moon.mod"),
+            (json.dumps(original * 2), "duplicate input path"),
+            (json.dumps([{**original[0], "path": "../escape.mbt"}]), "invalid input record"),
+            (json.dumps([{**original[0], "size": True}]), "invalid input record"),
+            ('[{"path":"moon.mod","path":"other"}]', "duplicate JSON fields"),
+        ):
+            with self.subTest(expected=expected):
+                baseline.write_text(raw, encoding="utf-8")
+                self.assert_plan_error(baseline, expected)
+
+    def test_cli_plan_rejects_oversized_and_special_baselines(self):
+        baseline = self.baseline()
+        alias = self.parent / "linked.json"
+        alias.symlink_to(baseline)
+        pipe = self.parent / "pipe.json"
+        os.mkfifo(pipe)
+        self.assert_plan_error(alias, "regular file")
+        self.assert_plan_error(pipe, "regular file")
+        with baseline.open("wb") as output:
+            output.truncate(BASELINE_BYTE_LIMIT + 1)
+        self.assert_plan_error(baseline, "16 MiB limit")
 
 if __name__ == "__main__":
     unittest.main()

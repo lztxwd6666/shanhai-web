@@ -6,7 +6,7 @@ import argparse
 import json
 import os
 import stat
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -14,6 +14,7 @@ IGNORED_DIRS = {"_build", "target", "coverage", "node_modules", "__pycache__"}
 MANIFESTS = {"moon.mod", "moon.pkg", "moon.work"}
 ENTRY_LIMIT = 20_000
 DEPTH_LIMIT = 32
+BASELINE_BYTE_LIMIT = 16 * 1024 * 1024
 
 
 class ScanError(Exception):
@@ -110,15 +111,107 @@ def snapshot(
     return tuple(sorted(inputs, key=lambda stamp: stamp.path))
 
 
+def _baseline_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ScanError("baseline contains duplicate JSON fields")
+    return fields
+
+
+def _baseline_integer(digits: str) -> int:
+    if len(digits) > 32:
+        raise ScanError("baseline contains an oversized integer")
+    return int(digits)
+
+
+def load_baseline(path: Path) -> tuple[InputStamp, ...]:
+    """Read a bounded snapshot written by this tool, without following links."""
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise ScanError("baseline must be a regular file")
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(path, flags), "rb") as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                raise ScanError("baseline must be a regular file")
+            if info.st_size > BASELINE_BYTE_LIMIT:
+                raise ScanError("baseline exceeds the 16 MiB limit")
+            data = source.read(BASELINE_BYTE_LIMIT + 1)
+            if len(data) > BASELINE_BYTE_LIMIT:
+                raise ScanError("baseline exceeds the 16 MiB limit")
+    except OSError as error:
+        raise ScanError(f"cannot read baseline: {error}") from error
+
+    try:
+        rows = json.loads(
+            data.decode("utf-8"),
+            object_pairs_hook=_baseline_object,
+            parse_int=_baseline_integer,
+        )
+    except (ValueError, RecursionError) as error:
+        raise ScanError("baseline must be a valid JSON input snapshot") from error
+    if not isinstance(rows, list) or len(rows) > ENTRY_LIMIT:
+        raise ScanError("baseline must be a JSON array of up to 20,000 input records")
+
+    records = []
+    names = {field.name for field in fields(InputStamp)}
+    seen: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict) or row.keys() != names:
+            raise ScanError("baseline contains an invalid input record")
+        name = row["path"]
+        if (
+            not isinstance(name, str)
+            or "\x00" in name
+            or any(piece in {"", ".", ".."} for piece in name.split("/"))
+            or any(type(row[key]) is not int for key in names - {"path"})
+            or any(row[key] < 0 for key in ("size", "device", "inode"))
+        ):
+            raise ScanError("baseline contains an invalid input record")
+        if name in seen:
+            raise ScanError("baseline contains a duplicate input path")
+        seen.add(name)
+        records.append(InputStamp(**row))
+    if "moon.mod" not in seen:
+        raise ScanError("baseline does not include a moon.mod input")
+    return tuple(records)
+
+
+def rebuild_plan(
+    baseline: tuple[InputStamp, ...], current: tuple[InputStamp, ...]
+) -> dict[str, object]:
+    """Compare tracked metadata without starting or authorizing a build."""
+    before = {entry.path: entry for entry in baseline}
+    after = {entry.path: entry for entry in current}
+    added = sorted(after.keys() - before.keys())
+    removed = sorted(before.keys() - after.keys())
+    changed = sorted(
+        path for path in before.keys() & after.keys() if before[path] != after[path]
+    )
+    return {
+        "rebuild": bool(added or changed or removed),
+        "added": added,
+        "changed": changed,
+        "removed": removed,
+    }
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path, help="MoonBit module directory to inspect")
+    parser.add_argument(
+        "--plan-against", type=Path, metavar="SNAPSHOT",
+        help="print a rebuild decision against a saved snapshot; never builds",
+    )
     args = parser.parse_args()
     try:
-        files = snapshot(args.project)
+        if args.plan_against is None:
+            result = [asdict(stamp) for stamp in snapshot(args.project)]
+        else:
+            baseline = load_baseline(args.plan_against)
+            result = rebuild_plan(baseline, snapshot(args.project))
     except ScanError as error:
         parser.exit(1, f"dev inputs: {error}\n")
-    print(json.dumps([asdict(stamp) for stamp in files], indent=2))
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

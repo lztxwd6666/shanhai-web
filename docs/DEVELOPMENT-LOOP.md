@@ -23,6 +23,25 @@ even if the replacement has the same size and modification time.
   Files may change during a scan, so the result is not an atomic filesystem
   snapshot. Retry a scan that fails while files are being edited.
 
-This tool does not build or run your service, reload a process, or watch in the
-background. Use it to check what would trigger a local development rebuild, not
-as a production process supervisor.
+## Plan a rebuild without running one
+
+Save a baseline for the same application, for example after a successful
+manual build, then compare it after editing:
+
+```sh
+SNAPSHOT=$(mktemp)
+python3 scripts/dev_inputs.py ../my-service > "$SNAPSHOT"
+# Edit the application before planning.
+python3 scripts/dev_inputs.py ../my-service --plan-against "$SNAPSHOT"
+rm -- "$SNAPSHOT"
+```
+
+The result is JSON with a `rebuild` boolean and sorted `added`, `changed`, and
+`removed` paths. A successful comparison exits zero regardless of whether
+inputs changed. A malformed or unreadable baseline is an error; save a new
+snapshot instead. Save and compare snapshots for the same module on the same
+machine. The baseline must be a regular file (not a symlink or pipe), at most
+16 MiB, with no more than 20,000 input records.
+
+The plan tracks metadata changes only. It does not inspect an executable,
+determine whether a deployment is current, run Moon, or update the baseline.
