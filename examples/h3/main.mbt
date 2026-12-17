@@ -12,7 +12,7 @@ async fn main {
   let app = app.get("/", _req => @web.Response::text("hello over h3")) catch {
     err => {
       eprintln("route registration failed: \{err}")
-      return
+      @env.exit(1)
     }
   }
   let app = app.get("/users/{id}", req => {
@@ -23,7 +23,7 @@ async fn main {
   }) catch {
     err => {
       eprintln("route registration failed: \{err}")
-      return
+      @env.exit(1)
     }
   }
   // Buffered binary uploads and streamed responses use the same app.
@@ -42,7 +42,7 @@ async fn main {
   ) catch {
     err => {
       eprintln("bad configuration: \{err.to_string()}")
-      return
+      @env.exit(1)
     }
   }
   @server.run_h3(
@@ -51,11 +51,13 @@ async fn main {
     "server/tls/test_fixtures/key.pem",
     config~,
   ) catch {
-    err =>
+    err => {
       match err {
         @server.StartError::StartError(m) => eprintln("server error: " + m)
-        _ => eprintln("server error")
+        _ => eprintln("server error: " + err.to_string())
       }
+      @env.exit(1)
+    }
   }
 }
 

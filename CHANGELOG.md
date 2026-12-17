@@ -163,6 +163,11 @@ unchanged.
 The runner accepts one leading BOM when executing SQL while retaining it
 in the original migration checksum.
 
+### Fixed — HTTP/3 example startup exit status
+
+The HTTP/3 example now exits nonzero on invalid configuration or startup
+failure, including missing libquiche or a UDP bind error.
+
 ### Fixed — relocatable minimal starter
 
 `sh scripts/new-project.sh ../my-service my/service` now uses a relative

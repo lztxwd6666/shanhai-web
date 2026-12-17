@@ -12,12 +12,14 @@ nothing is needed at build time. Point `SHANHAI_QUICHE_LIB` at a built
 export SHANHAI_QUICHE_LIB=/path/to/libquiche.so
 ```
 
-Without it the process exits with:
+Without libquiche, the process exits with status 1 and prints:
 
 ```console
 $ moon run examples/h3 --target native
 server error: HTTP/3 requires libquiche (set SHANHAI_QUICHE_LIB or install it)
 ```
+
+Invalid server settings and UDP bind failures also exit with status 1.
 
 Set `SHANHAI_QUIC_DEBUG=1` to turn on the transport's debug log.
 
