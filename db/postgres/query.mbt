@@ -161,6 +161,16 @@ async fn Conn::rows_request(
   request : Bytes,
 ) -> Array[@db.Row] raise PgError {
   let rows = []
+  self.visit_rows_request(request, row => rows.push(row))
+  rows
+}
+
+///|
+async fn Conn::visit_rows_request(
+  self : Conn,
+  request : Bytes,
+  visit : (@db.Row) -> Unit,
+) -> Unit raise PgError {
   let mut fields : Array[Field] = []
   self.cycle(request, message => {
     match message.kind {
@@ -170,12 +180,11 @@ async fn Conn::rows_request(
         guard cells.length() == fields.length() else {
           raise Protocol("row does not match field count")
         }
-        rows.push(row_of(fields, cells))
+        visit(row_of(fields, cells))
       }
       _ => ()
     }
   })
-  rows
 }
 
 ///|
