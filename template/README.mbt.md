@@ -120,6 +120,16 @@ fn rendered_link(href : String) -> Template {
 }
 ```
 
+## Reuse a layout with named slots
+
+`TemplateLayout::new` takes an ordered array of `LayoutPart` values:
+`Fragment` for fixed content and `Slot` for a named position with a default
+fragment. Call `compose(slots=...)` to replace only the slots needed for
+a page. `LayoutError` reports empty or duplicate declarations and unknown
+replacement names. The result is a regular `Template`; composing never
+pre-renders fragments or changes their escaping contexts. Choose the
+appropriate escaping context for each insertion position.
+
 ## Limits
 
 Auto-escaping is context-blind: it applies the rule you name and nothing else.

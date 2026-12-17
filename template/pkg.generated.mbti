@@ -3,6 +3,7 @@ package "shanhai/shanhai/template"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/set",
 }
 
 // Values
@@ -28,6 +29,13 @@ pub suberror InvalidUrl {
   InvalidScheme(String)
 }
 
+#derive(@debug.Debug)
+pub(all) suberror LayoutError {
+  EmptySlot
+  DuplicateSlot(String)
+  UnknownSlot(String)
+}
+
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub(all) enum Context {
@@ -36,6 +44,11 @@ pub(all) enum Context {
   Url
   JavaScript
   Css
+}
+
+pub(all) enum LayoutPart {
+  Fragment(Template)
+  Slot(String, Template)
 }
 
 pub(all) enum Piece {
@@ -53,6 +66,13 @@ pub fn Template::join(Array[Self], separator~ : Self) -> Self
 pub fn Template::new(Array[Piece]) -> Self
 pub fn Template::render(Self) -> String
 pub fn Template::render_utf8(Self) -> Bytes
+
+pub struct TemplateLayout {
+  parts : Array[LayoutPart]
+  names : @set.Set[String]
+}
+pub fn TemplateLayout::compose(Self, slots? : Map[String, Template]) -> Template raise LayoutError
+pub fn TemplateLayout::new(Array[LayoutPart]) -> Self raise LayoutError
 
 // Type aliases
 
