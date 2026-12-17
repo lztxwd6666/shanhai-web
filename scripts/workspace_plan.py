@@ -4,13 +4,14 @@ import json
 import re
 from pathlib import Path
 
-from dev_inputs import ScanError, load_baseline, rebuild_plan, snapshot
+from dev_inputs import ScanError, add_test_profile_argument, load_baseline, rebuild_plan, snapshot
 
 MAX_MODULES = 4
 LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,31}")
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
+    add_test_profile_argument(parser)
     parser.add_argument(
         "--module", action="append", nargs=3, required=True,
         metavar=("LABEL", "PROJECT", "SNAPSHOT"),
@@ -35,8 +36,9 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     modules = {}
     for label, project, baseline in sorted(args.module):
         try:
-            saved = load_baseline(Path(baseline))
-            modules[label] = rebuild_plan(saved, snapshot(Path(project)))
+            saved = load_baseline(Path(baseline), include_tests=args.include_tests)
+            current = snapshot(Path(project), include_tests=args.include_tests)
+            modules[label] = rebuild_plan(saved, current)
         except ScanError as error:
             parser.exit(1, f"workspace plan {label}: {error}\n")
     result = {

@@ -66,6 +66,13 @@ Snapshot capture stays within the baseline byte limit and rejects a scan
 that no longer contains the root module manifest.
 It also identifies legacy-only `moon.pkg.json` packages before emitting a plan.
 
+### Added — Test-aware local input plans
+
+`inputs --include-tests` tracks MoonBit test and doctest source files in an
+explicit test-aware snapshot. `workspace-plan --include-tests` applies this
+scope to each listed module. A build-only baseline is not compared to a
+test-aware one, and both commands only report changes without running tests.
+
 ### Added — Tasks starter environment preflight
 
 The Tasks starter accepts `--check-config` to validate its startup environment

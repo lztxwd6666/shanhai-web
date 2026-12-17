@@ -60,6 +60,37 @@ class WorkspacePlanTests(unittest.TestCase):
         )
         self.assertEqual(self.framework[1].read_bytes(), baseline)
 
+    def test_workspace_test_profile_tracks_sibling_tests_without_mixing_baselines(self):
+        app, framework = self.app[0], self.framework[0]
+        for project in (app, framework):
+            (project / "example_test.mbt").write_text("original fixture", encoding="utf-8")
+        saved = []
+        for label, project in (("app", app), ("framework", framework)):
+            captured = self.tool("inputs", project, "--include-tests")
+            self.assertEqual(captured.returncode, 0, captured.stderr)
+            baseline = self.root / f"{label} tests.json"
+            baseline.write_text(captured.stdout, encoding="utf-8")
+            saved.extend(("--module", label, project, baseline))
+        unchanged = self.tool("workspace-plan", "--include-tests", *saved)
+        self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
+        self.assertFalse(json.loads(unchanged.stdout)["rebuild"])
+
+        (framework / "example_test.mbt").write_text("edited fixture", encoding="utf-8")
+        changed = self.tool("workspace-plan", "--include-tests", *saved)
+        self.assertEqual(changed.returncode, 0, changed.stderr)
+        plan = json.loads(changed.stdout)
+        self.assertTrue(plan["rebuild"])
+        self.assertFalse(plan["modules"]["app"]["rebuild"])
+        self.assertEqual(plan["modules"]["framework"]["changed"], ["example_test.mbt"])
+
+        mixed = self.tool(
+            "workspace-plan", "--include-tests", *saved[:4], "--module", "framework", *self.framework,
+        )
+        self.assertEqual(mixed.returncode, 1)
+        self.assertEqual(mixed.stdout, "")
+        self.assertIn("workspace plan framework", mixed.stderr)
+        self.assertIn("capture a baseline with --include-tests", mixed.stderr)
+
     def test_invalid_second_comparison_never_prints_a_partial_plan(self):
         self.framework[1].write_text("not a snapshot", encoding="utf-8")
         failed = self.tool("workspace-plan", *self.modules())

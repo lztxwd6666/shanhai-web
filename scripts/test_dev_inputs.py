@@ -194,6 +194,76 @@ class DevelopmentInputsTests(unittest.TestCase):
         path.write_text(captured.stdout, encoding="utf-8")
         return path
 
+    def test_test_aware_plan_detects_tests_and_doctests_without_running_them(self):
+        self.write("cmd/main.mbt", "normal source")
+        self.write("cmd/main_test.mbt", "first fixture")
+        self.write("cmd/main_wbtest.mbt", "white-box fixture")
+        self.write("cmd/tutorial.mbt.md", "first example")
+        self.write("cmd/README.md", "ordinary notes")
+        self.write("_build/generated_test.mbt", "generated")
+        build_baseline = self.baseline()
+        captured = self.cli(options=("--include-tests",))
+        self.assertEqual(captured.returncode, 0, captured.stderr)
+        rows = json.loads(captured.stdout)["inputs"]
+        self.assertEqual(
+            [row["path"] for row in rows],
+            ["cmd/main.mbt", "cmd/main_test.mbt", "cmd/main_wbtest.mbt",
+             "cmd/tutorial.mbt.md", "moon.mod"],
+        )
+        baseline = self.parent / "test baseline.json"
+        baseline.write_text(captured.stdout, encoding="utf-8")
+        options = ("--include-tests", "--plan-against", str(baseline), "--exit-code-on-change")
+        unchanged = self.cli(options=options)
+        self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
+        self.assertFalse(json.loads(unchanged.stdout)["rebuild"])
+
+        self.write("cmd/main_test.mbt", "edited fixture")
+        self.write("cmd/tutorial.mbt.md", "edited example")
+        self.write("cmd/README.md", "edited notes")
+        (self.root / "cmd/main_wbtest.mbt").unlink()
+        self.write("cmd/second_test.mbt", "new fixture")
+        ordinary = self.cli(options=("--plan-against", str(build_baseline)))
+        self.assertEqual(ordinary.returncode, 0, ordinary.stderr)
+        self.assertFalse(json.loads(ordinary.stdout)["rebuild"])
+        changed = self.cli(options=options)
+        self.assertEqual(changed.returncode, 3, changed.stderr)
+        self.assertEqual(json.loads(changed.stdout), {
+            "rebuild": True,
+            "added": ["cmd/second_test.mbt"],
+            "changed": ["cmd/main_test.mbt", "cmd/tutorial.mbt.md"],
+            "removed": ["cmd/main_wbtest.mbt"],
+        })
+        self.assertEqual(baseline.read_text(encoding="utf-8"), captured.stdout)
+
+    def test_test_profile_format_counts_against_the_baseline_budget(self):
+        self.write('cmd/"山海"_test.mbt')
+        inputs = snapshot(self.root, include_tests=True)
+        pretty = dev_inputs.encode_snapshot(inputs, include_tests=True)
+        compact = json.dumps(json.loads(pretty), separators=(",", ":"))
+        self.assertLess(len(compact), len(pretty))
+        baseline = self.parent / "compact tests.json"
+        with patch.object(dev_inputs, "BASELINE_BYTE_LIMIT", len(compact) + 1):
+            encoded = dev_inputs.encode_snapshot(inputs, include_tests=True)
+            self.assertEqual(encoded, compact)
+            baseline.write_text(encoded + "\n", encoding="utf-8")
+            self.assertEqual(dev_inputs.load_baseline(baseline, include_tests=True), inputs)
+        with patch.object(dev_inputs, "BASELINE_BYTE_LIMIT", len(compact)):
+            with self.assertRaisesRegex(ScanError, "baseline limit"):
+                dev_inputs.encode_snapshot(inputs, include_tests=True)
+
+    def test_cli_rejects_comparisons_between_build_and_test_profiles(self):
+        build_baseline = self.baseline()
+        wrong_build = self.cli(options=("--include-tests", "--plan-against", str(build_baseline)))
+        self.assertEqual(wrong_build.returncode, 1)
+        self.assertEqual(wrong_build.stdout, "")
+        self.assertIn("capture a baseline with --include-tests", wrong_build.stderr)
+
+        captured = self.cli(options=("--include-tests",))
+        self.assertEqual(captured.returncode, 0, captured.stderr)
+        test_baseline = self.parent / "test baseline.json"
+        test_baseline.write_text(captured.stdout, encoding="utf-8")
+        self.assert_plan_error(test_baseline, "compare this baseline with --include-tests")
+
     def test_cli_plan_lists_changes_without_writing_or_running_moon(self):
         self.write("src/main.mbt", "old")
         self.write("src/remove.mbt")

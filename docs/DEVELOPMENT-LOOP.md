@@ -14,11 +14,11 @@ see changes in the set of inputs or their metadata. File replacement is visible
 even if the replacement has the same size and modification time.
 
 - Inputs are MoonBit source, C source and headers, and `moon.mod`, `moon.pkg`,
-  and `moon.work`. Tests and Markdown are not rebuild inputs. If a scanned
-  package has only a regular legacy `moon.pkg.json`, the check stops and asks
-  for `moon.pkg`, the format used by the current toolchain. A stale JSON file
-  beside a regular `moon.pkg` is not tracked; Moon may still warn about it.
-  This check does not migrate or validate package contents.
+  and `moon.work`. Tests and Markdown are not rebuild inputs by default.
+  If a scanned package has only a regular legacy `moon.pkg.json`, the check
+  stops and asks for `moon.pkg`, the format used by the current toolchain.
+  A stale JSON file beside a regular `moon.pkg` is not tracked; Moon may
+  still warn about it. This check does not migrate or validate package contents.
 - Hidden paths, build/cache directories, symlinks, special files, and nested
   modules are skipped. `moon.work` itself is tracked, but referenced workspace
   members (such as a sibling Shanhai checkout) are not scanned.
@@ -82,6 +82,28 @@ esac
 This is a decision for the tracked module only. A change in a sibling
 workspace member still needs its own check. The script does not start or
 approve a build or a process.
+
+## Look for test-only changes
+
+When deciding whether an edit warrants running tests, capture and compare a
+separate test-aware baseline. It includes the default inputs, MoonBit blackbox
+and whitebox test files (`*_test.mbt`, `*_wbtest.mbt`), and `.mbt.md` files that
+can contain doctests. The tool does not read their contents or track ordinary
+Markdown.
+
+```sh
+TEST_SNAPSHOT=$(mktemp)
+python3 scripts/shanhai.py inputs ../my-service --include-tests > "$TEST_SNAPSHOT"
+# Edit the application or tests before planning.
+python3 scripts/shanhai.py inputs ../my-service --include-tests --plan-against "$TEST_SNAPSHOT"
+rm -- "$TEST_SNAPSHOT"
+```
+
+In this mode, `rebuild` and `--exit-code-on-change` refer to changes in the
+expanded input set. A build-only snapshot cannot be compared as a test-aware
+snapshot, or vice versa. This is a metadata check, not proof that tests still
+pass: it does not track arbitrary fixture data, environment changes, or
+unlisted workspace members, and it never runs tests.
 
 ## Check a generated Tasks workspace
 
@@ -163,6 +185,11 @@ The top-level `rebuild` is true if any listed module has tracked changes.
 Pass up to four modules with distinct labels. Each uses the original scanner
 and snapshot limits; an invalid comparison produces an error instead of a
 partial report. A valid comparison exits zero whether or not anything changed.
+
+To include tests in a workspace comparison, capture each module baseline with
+`inputs --include-tests` and add `--include-tests` to `workspace-plan`. All the
+listed baselines must use the same mode; a mixed set is rejected without a
+partial report. `tasks-check --plan-against` still uses build-only baselines.
 
 This command does not read `moon.work` to find members, infer dependencies,
 update snapshots, or start a build. Only the explicitly listed modules are

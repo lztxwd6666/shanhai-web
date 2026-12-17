@@ -13,6 +13,8 @@ from pathlib import Path
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 IGNORED_DIRS = {"_build", "target", "coverage", "node_modules", "__pycache__"}
 MANIFESTS = {"moon.mod", "moon.pkg", "moon.work"}
+TEST_SUFFIXES = ("_test.mbt", "_wbtest.mbt", ".mbt.md")
+TEST_SNAPSHOT_FORMAT = "shanhai.test-inputs.v1"
 ENTRY_LIMIT = 20_000
 DEPTH_LIMIT = 32
 BASELINE_BYTE_LIMIT = 16 * 1024 * 1024
@@ -33,11 +35,10 @@ class InputStamp:
     inode: int
 
 
-def _build_input(name: str) -> bool:
-    return name in MANIFESTS or (
-        name.endswith((".mbt", ".c", ".h"))
-        and not name.endswith(("_test.mbt", "_wbtest.mbt"))
-    )
+def _tracked_input(name: str, include_tests: bool) -> bool:
+    if name.endswith(TEST_SUFFIXES):
+        return include_tests
+    return name in MANIFESTS or name.endswith((".mbt", ".c", ".h"))
 
 
 def _manifest(directory: int, name: str) -> os.stat_result | None:
@@ -50,6 +51,7 @@ def _manifest(directory: int, name: str) -> os.stat_result | None:
 def snapshot(
     root: Path,
     *,
+    include_tests: bool = False,
     entry_limit: int = ENTRY_LIMIT,
     depth_limit: int = DEPTH_LIMIT,
 ) -> tuple[InputStamp, ...]:
@@ -88,7 +90,7 @@ def snapshot(
                     modern = _manifest(directory, "moon.pkg")
                     if modern is None or not stat.S_ISREG(modern.st_mode):
                         raise ScanError(f"{path!r}: legacy package manifest; convert it to moon.pkg")
-                elif _build_input(name):
+                elif _tracked_input(name, include_tests):
                     info = entry.stat(follow_symlinks=False)
                     if stat.S_ISREG(info.st_mode):
                         inputs.append(
@@ -121,16 +123,17 @@ def snapshot(
     return tuple(sorted(inputs, key=lambda stamp: stamp.path))
 
 
-def encode_snapshot(inputs: tuple[InputStamp, ...]) -> str:
+def encode_snapshot(inputs: tuple[InputStamp, ...], *, include_tests: bool = False) -> str:
     """Render only snapshots that the baseline reader can accept by size."""
     rows = [asdict(stamp) for stamp in inputs]
+    document = {"format": TEST_SNAPSHOT_FORMAT, "inputs": rows} if include_tests else rows
     encoders = (
         json.JSONEncoder(ensure_ascii=True, indent=2),
         json.JSONEncoder(ensure_ascii=True, separators=(",", ":")),
     )
     for encoder in encoders:
         with io.StringIO() as output:
-            for chunk in encoder.iterencode(rows):
+            for chunk in encoder.iterencode(document):
                 # Escaped JSON is ASCII. Include the final stdout newline.
                 if output.tell() + len(chunk) + 1 > BASELINE_BYTE_LIMIT:
                     break
@@ -153,7 +156,7 @@ def _baseline_integer(digits: str) -> int:
     return int(digits)
 
 
-def load_baseline(path: Path) -> tuple[InputStamp, ...]:
+def load_baseline(path: Path, *, include_tests: bool = False) -> tuple[InputStamp, ...]:
     """Read a bounded snapshot written by this tool, without following links."""
     try:
         if not stat.S_ISREG(path.lstat().st_mode):
@@ -172,13 +175,23 @@ def load_baseline(path: Path) -> tuple[InputStamp, ...]:
         raise ScanError(f"cannot read baseline: {error}") from error
 
     try:
-        rows = json.loads(
+        document = json.loads(
             data.decode("utf-8"),
             object_pairs_hook=_baseline_object,
             parse_int=_baseline_integer,
         )
     except (ValueError, RecursionError) as error:
         raise ScanError("baseline must be a valid JSON input snapshot") from error
+    if isinstance(document, dict) and document.get("format") == TEST_SNAPSHOT_FORMAT:
+        if not include_tests:
+            raise ScanError("test-aware snapshot; compare this baseline with --include-tests")
+        if document.keys() != {"format", "inputs"}:
+            raise ScanError("invalid test-aware snapshot fields; capture a new baseline")
+        rows = document["inputs"]
+    elif include_tests:
+        raise ScanError("expected a test-aware snapshot; capture a baseline with --include-tests")
+    else:
+        rows = document
     if not isinstance(rows, list) or len(rows) > ENTRY_LIMIT:
         raise ScanError("baseline must be a JSON array of up to 20,000 input records")
 
@@ -225,8 +238,16 @@ def rebuild_plan(
     }
 
 
+def add_test_profile_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--include-tests", action="store_true",
+        help="track MoonBit tests and .mbt.md doctest inputs using a separate baseline format",
+    )
+
+
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("project", type=Path, help="MoonBit module directory to inspect")
+    add_test_profile_argument(parser)
     parser.add_argument(
         "--plan-against", type=Path, metavar="SNAPSHOT",
         help="print a rebuild decision against a saved snapshot; never builds",
@@ -243,10 +264,11 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     status = 0
     try:
         if args.plan_against is None:
-            output = encode_snapshot(snapshot(args.project))
+            current = snapshot(args.project, include_tests=args.include_tests)
+            output = encode_snapshot(current, include_tests=args.include_tests)
         else:
-            baseline = load_baseline(args.plan_against)
-            result = rebuild_plan(baseline, snapshot(args.project))
+            baseline = load_baseline(args.plan_against, include_tests=args.include_tests)
+            result = rebuild_plan(baseline, snapshot(args.project, include_tests=args.include_tests))
             if args.exit_code_on_change and result["rebuild"]:
                 status = REBUILD_NEEDED
             output = json.dumps(result, indent=2)
