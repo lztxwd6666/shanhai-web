@@ -83,6 +83,12 @@ an optional tracked-input rebuild plan.
 It can also render the frozen check and test command arguments without
 starting either command.
 
+### Added — Tasks starter dependency preflight
+
+`tasks-check --dependency-plan` compares the app's declared Shanhai version
+with the linked checkout. It reports local version drift separately from a
+missing or ambiguous Shanhai import and does not resolve or change dependencies.
+
 ### Added — Read-only development command front end
 
 `scripts/shanhai.py` exposes the existing `inputs` and `tasks-check` commands

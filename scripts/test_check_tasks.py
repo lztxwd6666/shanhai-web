@@ -90,6 +90,70 @@ class CheckTasksTests(unittest.TestCase):
         self.assertFalse((app / "tasks.sqlite3").exists())
         self.assertEqual(baseline.read_text(encoding="utf-8"), captured.stdout)
 
+    def test_dependency_plan_reports_local_override_without_rewriting_app(self):
+        manifest = self.app / "moon.mod"
+        original = manifest.read_text(encoding="utf-8")
+        prefix = '"shanhai/shanhai@'
+        version = original.split(prefix, 1)[1].split('"', 1)[0]
+        changed = original.replace(prefix + version, prefix + "1.99.8")
+        manifest.write_text(changed, encoding="utf-8")
+        no_moon = {**os.environ, "PATH": str(self.parent / "no-executables")}
+        result = self.tool("shanhai.py", "tasks-check", self.app, "--dependency-plan", env=no_moon)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["dependency_plan"], {
+            "module": "shanhai/shanhai",
+            "declared_version": "1.99.8",
+            "checkout_version": version,
+            "versions_match": False,
+        })
+        self.assertEqual(manifest.read_text(encoding="utf-8"), changed)
+        self.assertFalse((self.app / "_build").exists())
+        unrequested = self.check()
+        self.assertEqual(unrequested.returncode, 0, unrequested.stderr)
+        self.assertNotIn("dependency_plan", json.loads(unrequested.stdout))
+
+        manifest.write_text(original, encoding="utf-8")
+        exact = self.check("--dependency-plan")
+        self.assertEqual(exact.returncode, 0, exact.stderr)
+        self.assertTrue(json.loads(exact.stdout)["dependency_plan"]["versions_match"])
+
+    def test_dependency_plan_requires_one_active_starter_import(self):
+        manifest = self.app / "moon.mod"
+        original = manifest.read_text(encoding="utf-8")
+        declaration = next(line for line in original.splitlines() if '"shanhai/shanhai@' in line)
+        for edited, diagnostic in (
+            (original.replace(declaration, "  // " + declaration.strip()),
+             "add one shanhai/shanhai@version import"),
+            (original.replace(declaration, declaration + "\n" + declaration),
+             "add one shanhai/shanhai@version import"),
+            (original.replace(declaration, '  "shanhai/shanhai@not-a-version",'),
+             "literal release version"),
+        ):
+            with self.subTest(diagnostic=diagnostic, edited=edited):
+                manifest.write_text(edited, encoding="utf-8")
+                failed = self.check("--dependency-plan", "--command-plan")
+                self.assertEqual(failed.returncode, 1)
+                self.assertEqual(failed.stdout, "")
+                self.assertIn(diagnostic, failed.stderr)
+                self.assertEqual(manifest.read_text(encoding="utf-8"), edited)
+
+    def test_dependency_plan_is_bounded_and_ignores_line_comments(self):
+        manifest = self.app / "moon.mod"
+        original = manifest.read_text(encoding="utf-8")
+        commented = original.replace('import {', 'import { // local framework\n  // optional dependencies')
+        manifest.write_text(commented, encoding="utf-8")
+        result = self.check("--dependency-plan")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)["dependency_plan"]["versions_match"])
+
+        oversized = (commented + "// " + " " * (64 * 1024)).encode("utf-8")
+        manifest.write_bytes(oversized)
+        failed = self.check("--dependency-plan")
+        self.assertEqual(failed.returncode, 1)
+        self.assertEqual(failed.stdout, "")
+        self.assertIn("64 KiB", failed.stderr)
+        self.assertEqual(manifest.read_bytes(), oversized)
+
     def test_command_plan_is_not_emitted_for_an_invalid_workspace(self):
         (self.app / "moon.work").write_text('members = [".", "../another"]\n', encoding="utf-8")
         failed = self.check("--command-plan")

@@ -24,28 +24,39 @@ _RELEASE = re.compile(rf"{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-{_LABELS})?(?:\+{_LA
 
 
 class CheckoutMetadataError(ValueError):
-    """The local framework's module declaration is not usable by the starter."""
+    """A local module manifest is unreadable or has unsupported metadata."""
 
 
-def checkout_metadata(root: Path) -> dict[str, str]:
-    """Read the literal name and version of this checkout, not a registry."""
+def manifest_lines(root: Path) -> list[str]:
+    """Read the fixed, bounded moon.mod as UTF-8 without following links."""
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     try:
-        with os.fdopen(os.open(root / "moon.mod", flags), "rb") as source:
-            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
-                raise CheckoutMetadataError("moon.mod must be a regular file")
-            data = source.read(CHECKOUT_MANIFEST_LIMIT + 1)
+        directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            with os.fdopen(os.open("moon.mod", flags, dir_fd=directory), "rb") as source:
+                if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                    raise CheckoutMetadataError("moon.mod must be a regular file")
+                data = source.read(CHECKOUT_MANIFEST_LIMIT + 1)
+        finally:
+            os.close(directory)
     except OSError as error:
         raise CheckoutMetadataError(f"could not read moon.mod: {error}") from error
     if len(data) > CHECKOUT_MANIFEST_LIMIT:
         raise CheckoutMetadataError("moon.mod exceeds the 64 KiB checkout metadata limit")
     try:
-        lines = data.decode("utf-8").splitlines()
+        return data.decode("utf-8").splitlines()
     except UnicodeError as error:
         raise CheckoutMetadataError("moon.mod is not UTF-8") from error
 
+
+def is_release_version(version: str) -> bool:
+    return _RELEASE.fullmatch(version) is not None
+
+
+def checkout_metadata(root: Path) -> dict[str, str]:
+    """Read the literal name and version of this checkout, not a registry."""
     declarations = {}
-    for line in lines:
+    for line in manifest_lines(root):
         declaration = _DECLARATION.fullmatch(line)
         if declaration is None:
             continue
@@ -59,7 +70,7 @@ def checkout_metadata(root: Path) -> dict[str, str]:
     if declarations.get("name") != SHANHAI_MODULE:
         raise CheckoutMetadataError(f"expected module {SHANHAI_MODULE} in moon.mod")
     version = declarations.get("version", "")
-    if not _RELEASE.fullmatch(version):
+    if not is_release_version(version):
         raise CheckoutMetadataError("expected a release version declaration in moon.mod")
     return {"module": SHANHAI_MODULE, "version": version}
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import stat
 import sys
 from pathlib import Path
@@ -13,11 +14,19 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 from dev_inputs import DIRECTORY_FLAGS, ScanError, load_baseline, rebuild_plan, snapshot
-from new import tasks_workspace_members
+from new import (
+    ROOT, SHANHAI_MODULE, CheckoutMetadataError, checkout_metadata, is_release_version,
+    manifest_lines, tasks_workspace_members,
+)
 
 WORKSPACE_LIMIT = 16 * 1024
 TASKS_PACKAGE = "cmd/main"
 REQUIRED_INPUTS = {"moon.work", f"{TASKS_PACKAGE}/moon.pkg", f"{TASKS_PACKAGE}/main.mbt"}
+
+_IMPORT_KEYWORD = re.compile(r"import(?:[ \t{]|$)")
+_IMPORT_OPEN = re.compile(r"import[ \t]*\{[ \t]*(?://.*)?")
+_IMPORT_CLOSE = re.compile(r"\}[ \t]*(?://.*)?")
+_IMPORT_LITERAL = re.compile(r'"([^"\\]+)"[ \t]*,?[ \t]*(?://.*)?')
 
 
 def read_members(project: Path) -> list[str]:
@@ -55,8 +64,64 @@ def read_members(project: Path) -> list[str]:
     return members
 
 
+def declared_dependency(lines: list[str]) -> str:
+    """Inspect a single multiline starter-style import block, not Moon syntax."""
+    unsupported = "expected one multiline starter-style import block in app moon.mod"
+    opening_seen = in_imports = False
+    versions = []
+    for source_line in lines:
+        line = source_line.strip(" \t")
+        if not line or line.startswith("//"):
+            continue
+        if line.startswith("/*"):
+            raise ScanError(unsupported)
+        if _IMPORT_KEYWORD.match(line):
+            if opening_seen or not _IMPORT_OPEN.fullmatch(line):
+                raise ScanError(unsupported)
+            opening_seen = in_imports = True
+        elif in_imports:
+            if _IMPORT_CLOSE.fullmatch(line):
+                in_imports = False
+                continue
+            literal = _IMPORT_LITERAL.fullmatch(line)
+            if literal is None:
+                raise ScanError(unsupported)
+            module, _, version = literal[1].partition("@")
+            if module == SHANHAI_MODULE:
+                versions.append(version)
+    if in_imports:
+        raise ScanError(unsupported)
+    if len(versions) != 1:
+        raise ScanError("add one shanhai/shanhai@version import to app moon.mod")
+    if not is_release_version(versions[0]):
+        raise ScanError("app moon.mod needs a literal release version for shanhai/shanhai")
+    return versions[0]
+
+
+def dependency_plan(project: Path) -> dict[str, object]:
+    """Compare the starter's declared version with the linked source checkout."""
+    try:
+        declared = declared_dependency(manifest_lines(project))
+    except CheckoutMetadataError as error:
+        raise ScanError(f"app manifest: {error}") from error
+    try:
+        checkout = checkout_metadata(ROOT)["version"]
+    except CheckoutMetadataError as error:
+        raise ScanError(f"Shanhai checkout manifest: {error}") from error
+    return {
+        "module": SHANHAI_MODULE,
+        "declared_version": declared,
+        "checkout_version": checkout,
+        "versions_match": declared == checkout,
+    }
+
+
 def check_project(
-    project: Path, baseline_path: Path | None, *, include_commands: bool = False,
+    project: Path,
+    baseline_path: Path | None,
+    *,
+    include_commands: bool = False,
+    include_dependency: bool = False,
 ) -> dict[str, object]:
     current = snapshot(project)
     missing = sorted(REQUIRED_INPUTS - {entry.path for entry in current})
@@ -81,6 +146,8 @@ def check_project(
         "tracked_inputs": len(current),
         "plan": plan,
     }
+    if include_dependency:
+        result["dependency_plan"] = dependency_plan(project)
     if include_commands:
         common = [TASKS_PACKAGE, "--target", "native", "--frozen", "--deny-warn"]
         result["command_plan"] = {
@@ -100,6 +167,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="include a tracked-input comparison against a saved dev_inputs snapshot",
     )
     parser.add_argument(
+        "--dependency-plan", action="store_true",
+        help="compare the starter-style Shanhai import to the linked checkout version",
+    )
+    parser.add_argument(
         "--command-plan", action="store_true",
         help="include fixed command arguments for a frozen native check and test; never runs them",
     )
@@ -107,7 +178,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     try:
-        result = check_project(args.project, args.plan_against, include_commands=args.command_plan)
+        result = check_project(
+            args.project, args.plan_against,
+            include_commands=args.command_plan, include_dependency=args.dependency_plan,
+        )
     except (OSError, ScanError) as error:
         parser.exit(1, f"check Tasks project: {error}\n")
     print(json.dumps(result, indent=2))

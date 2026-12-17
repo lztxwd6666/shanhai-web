@@ -124,9 +124,24 @@ python3 scripts/check_tasks.py ../my-service --plan-against "$SNAPSHOT"
 ```
 
 The check is read-only. It does not run Moon, read the development token,
-open SQLite, or look inside paths named in `moon.work`. This is not a general
-workspace parser, dependency/version check, or build verification. You can
-still use `dev_inputs.py` directly for a custom layout.
+open SQLite, or follow paths named in `moon.work`. This is specific to the
+starter's layout. Use `dev_inputs.py` directly for a custom layout.
+
+If you switch or update the linked checkout, compare the app's requested
+Shanhai version to the checkout's declared version before building:
+
+```sh
+python3 scripts/shanhai.py tasks-check ../my-service --dependency-plan
+```
+
+The `dependency_plan` reports `declared_version`, `checkout_version`, and
+`versions_match`. A mismatch is still a successful report: Moon can use the
+workspace checkout instead of the requested version. If that is not what you
+intended, select the matching checkout or change the app's requirement after
+checking compatibility. A missing or repeated Shanhai import is an error.
+The optional check reads at most 64 KiB from each `moon.mod` and expects the
+starter's multiline `import { ... }` form. It does not resolve version ranges,
+query a registry, inspect other dependencies, or verify build compatibility.
 
 To preview the standard native check and test commands for a verified Tasks
 workspace, without running them:
