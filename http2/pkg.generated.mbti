@@ -154,6 +154,16 @@ pub(all) suberror HuffmanError {
 }
 
 // Types and methods
+pub struct ClientPeerSettings {
+  header_table_size : UInt32
+  max_concurrent_streams : UInt32?
+  initial_window_size : Int32
+  max_frame_size : Int32
+  max_header_list_size : UInt32?
+}
+pub fn ClientPeerSettings::apply(Self, Array[Setting]) -> Self raise Http2Error
+pub fn ClientPeerSettings::new() -> Self
+
 pub(all) struct Consumed[T](T, Int32)
 
 type ContinuationState
