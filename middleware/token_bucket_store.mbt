@@ -59,3 +59,27 @@ pub fn TokenBucketStore::take(
 pub fn TokenBucketStore::remove(self : TokenBucketStore, key : String) -> Unit {
   self.buckets.remove(key)
 }
+
+///|
+/// Remove entries whose quota has fully refilled at the given tick.
+/// Call explicitly to free slots without resetting a partially used quota.
+/// Backward ticks do not refill an entry. Recreating a removed bucket starts
+/// a new refill schedule. This scans the bounded store once; callers own
+/// timing and synchronization and no request triggers it automatically.
+pub fn TokenBucketStore::reclaim_full(
+  self : TokenBucketStore,
+  now~ : UInt64,
+) -> Int32 {
+  let ready = []
+  for key, bucket in self.buckets {
+    if now >= bucket.last_tick &&
+      (now - bucket.last_tick) / bucket.interval >=
+      bucket.capacity - bucket.tokens {
+      ready.push(key)
+    }
+  }
+  for key in ready {
+    self.buckets.remove(key)
+  }
+  ready.length()
+}

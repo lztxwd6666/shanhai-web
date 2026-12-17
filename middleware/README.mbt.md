@@ -147,3 +147,10 @@ distributed limiter. If you adopt a per-client quota, select a stable key
 from an authenticated identity or an explicitly trusted transport source,
 not from an unverified forwarded header. The application owns synchronization
 wherever it shares mutable state across concurrent execution contexts.
+
+A bounded `TokenBucketStore` does not evict entries automatically. To free
+slots without resetting a partially used quota, call `reclaim_full(now=...)`
+from application-owned maintenance. It scans the bounded store and removes
+only entries that are fully refilled at the supplied tick. A re-created
+bucket starts a new refill schedule; use the same clock and synchronization
+as admission.

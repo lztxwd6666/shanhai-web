@@ -195,6 +195,7 @@ pub struct TokenBucketStore {
   // private fields
 }
 pub fn TokenBucketStore::new(max_entries~ : Int32, capacity~ : UInt64, interval~ : UInt64) -> Self?
+pub fn TokenBucketStore::reclaim_full(Self, now~ : UInt64) -> Int32
 pub fn TokenBucketStore::remove(Self, String) -> Unit
 pub fn TokenBucketStore::take(Self, String, now~ : UInt64) -> Bool?
 
