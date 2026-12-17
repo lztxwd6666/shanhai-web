@@ -124,6 +124,9 @@ pub(all) enum Combinator {
   Not
 }
 
+pub(all) struct DecimalParamGuard(String)
+pub impl Guard for DecimalParamGuard
+
 pub(all) struct HeaderGuard {
   name : String
   value : String?
