@@ -49,3 +49,22 @@ pub fn TokenBucket::take(
     admitted,
   )
 }
+
+///|
+/// Earliest tick at or after `now` at which one token is available, assuming
+/// no other take occurs. Does not consume a token. Returns None if the next
+/// refill lies beyond the UInt64 clock range. Units are the caller's ticks,
+/// not necessarily seconds.
+pub fn TokenBucket::next_admissible_tick(
+  self : TokenBucket,
+  now~ : UInt64,
+) -> UInt64? {
+  let (state, admitted) = self.take(now~)
+  if admitted {
+    return Some(now)
+  }
+  if state.interval > 18446744073709551615UL - state.last_tick {
+    return None
+  }
+  Some(state.last_tick + state.interval)
+}

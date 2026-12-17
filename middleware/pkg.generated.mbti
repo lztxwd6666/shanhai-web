@@ -159,6 +159,7 @@ pub struct TokenBucket {
   last_tick : UInt64
 }
 pub fn TokenBucket::new(capacity~ : UInt64, interval~ : UInt64, now~ : UInt64) -> Self?
+pub fn TokenBucket::next_admissible_tick(Self, now~ : UInt64) -> UInt64?
 pub fn TokenBucket::take(Self, now~ : UInt64) -> (Self, Bool)
 
 // Type aliases
