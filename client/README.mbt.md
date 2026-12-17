@@ -90,7 +90,10 @@ is not sent in the next request.
 - **HTTP/2 on `Client::send`.** The default transport remains HTTP/1.1.
   The opt-in `http2_get_once` and `http2_head_once` use a fresh, caller-owned
   cleartext prior-knowledge stream. HEAD preserves representation length
-  metadata without reading a body. The [numeric peer integration](../integrations/http2_cleartext/README.mbt.md)
+  metadata without reading a body. `http2_get_once_with_credit` opts into
+  a fixed 1 MiB receive window before writing the GET, with a caller-selected
+  body cap at most 1 MiB. It does not replenish credit mid-response.
+  The [numeric peer integration](../integrations/http2_cleartext/README.mbt.md)
   opens and closes one TCP connection instead. Neither path uses TLS ALPN,
   upgrades HTTP/1, multiplexes, retries, or reuses the stream. HTTPS is rejected
   rather than downgraded.

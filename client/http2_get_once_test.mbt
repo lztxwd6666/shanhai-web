@@ -220,3 +220,67 @@ async test "one-shot HTTP/2 HEAD preserves representation length and stops at th
   ])
   assert_eq(result.body, b"")
 }
+
+///|
+async test "opt-in HTTP/2 receive credit admits one ordinary 70 KB response" {
+  let asset = Bytes::make(70000, b'x')
+  let response = @http2.server_settings_frame() +
+    @http2.encode_response(
+      1,
+      200,
+      [@http2.Field::{ name: "content-length", value: "70000", }],
+      asset,
+      max_frame_size=16384,
+    )
+  let writes = []
+  let mut offset = 0
+  let mut peer_verified = false
+  let result = http2_get_once_with_credit(
+    Url::parse("http://catalog.example/assets/catalog.txt"),
+    write=bytes => writes.push(bytes),
+    read=limit => {
+      if !peer_verified && offset >= @http2.server_settings_frame().length() {
+        assert_eq(writes.length(), 4)
+        assert_eq(writes[1], @http2.settings_ack_frame())
+        let start = writes[0]
+        let magic = @http2.client_preface()
+        assert_eq(start[:magic.length()].to_owned(), magic)
+        guard @http2.parse_frame(start[magic.length():], max_frame_size=16384)
+          is @http2.Parsed::Frame(initial, _) else {
+          fail("expected initial client settings")
+        }
+        let entries = @http2.decode_settings(initial.payload[:])
+        assert_true(
+          entries.any(entry => {
+            entry.id == @http2.setting_initial_window_size() &&
+            entry.value == 1048576
+          }),
+        )
+        assert_eq(writes[2], @http2.window_update_frame(0, 1048576 - 65535))
+        let peer = @http2.Http2Conn::new()
+        for frame_bytes in writes {
+          peer.feed(frame_bytes)
+        }
+        assert_true(peer.next() is Some(@http2.Event::SettingsAck))
+        assert_true(
+          peer.next() is Some(@http2.Event::WindowUpdate(stream_id=0)),
+        )
+        guard peer.next() is Some(@http2.Event::Headers(req)) else {
+          fail("expected the catalog asset request")
+        }
+        assert_eq(req.target, "/assets/catalog.txt")
+        assert_true(peer.send_credit(req.stream_id) >= asset.length())
+        peer_verified = true
+      }
+      let chunk = response[offset:offset + limit].to_owned()
+      offset += limit
+      Some(chunk)
+    },
+    max_body_bytes=70000,
+    timeout_ms=1000,
+  )
+  assert_eq(result.head.status, 200)
+  assert_eq(result.body, asset)
+  assert_eq(writes.length(), 4)
+  assert_eq(offset, response.length())
+}

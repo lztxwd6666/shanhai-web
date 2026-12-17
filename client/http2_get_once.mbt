@@ -1,4 +1,10 @@
 ///|
+let h2_once_default_window : Int32 = 65535
+
+///|
+let h2_once_large_window : Int32 = 1048576
+
+///|
 /// Typed outcomes of a single caller-owned cleartext HTTP/2 exchange.
 #derive(Debug)
 pub(all) suberror Http2GetOnceError {
@@ -34,7 +40,40 @@ pub async fn http2_get_once(
   max_body_bytes~ : Int32,
   timeout_ms~ : Int32,
 ) -> @http2.ClientBufferedResponse raise Http2GetOnceError {
-  http2_read_once(Get, origin, write~, read~, max_body_bytes~, timeout_ms~)
+  http2_read_once(
+    Get,
+    origin,
+    write~,
+    read~,
+    max_body_bytes~,
+    timeout_ms~,
+    receive_window=h2_once_default_window,
+  )
+}
+
+///|
+/// Send one bodyless GET with an opt-in 1 MiB receive window for both the
+/// connection and its single stream. The caller still chooses a body limit
+/// at most 1 MiB. DATA padding counts toward the wire window, not body size.
+/// Credit is established once, before sending the GET; it is never replenished.
+/// Ownership, frame/deadline limits, and cleartext-only behavior match
+/// http2_get_once.
+pub async fn http2_get_once_with_credit(
+  origin : Url,
+  write~ : async (Bytes) -> Unit,
+  read~ : async (Int32) -> Bytes?,
+  max_body_bytes~ : Int32,
+  timeout_ms~ : Int32,
+) -> @http2.ClientBufferedResponse raise Http2GetOnceError {
+  http2_read_once(
+    Get,
+    origin,
+    write~,
+    read~,
+    max_body_bytes~,
+    timeout_ms~,
+    receive_window=h2_once_large_window,
+  )
 }
 
 ///|
@@ -47,7 +86,15 @@ pub async fn http2_head_once(
   read~ : async (Int32) -> Bytes?,
   timeout_ms~ : Int32,
 ) -> @http2.ClientBufferedResponse raise Http2GetOnceError {
-  http2_read_once(Head, origin, write~, read~, max_body_bytes=0, timeout_ms~)
+  http2_read_once(
+    Head,
+    origin,
+    write~,
+    read~,
+    max_body_bytes=0,
+    timeout_ms~,
+    receive_window=h2_once_default_window,
+  )
 }
 
 ///|
@@ -58,8 +105,11 @@ async fn http2_read_once(
   read~ : async (Int32) -> Bytes?,
   max_body_bytes~ : Int32,
   timeout_ms~ : Int32,
+  receive_window~ : Int32,
 ) -> @http2.ClientBufferedResponse raise Http2GetOnceError {
-  guard max_body_bytes >= 0 && max_body_bytes <= 65535 && timeout_ms > 0 else {
+  guard max_body_bytes >= 0 &&
+    max_body_bytes <= receive_window &&
+    timeout_ms > 0 else {
     raise InvalidOptions
   }
   guard origin.scheme == "http" else { raise InvalidOrigin }
@@ -102,7 +152,7 @@ async fn http2_read_once(
   @async.with_timeout(
     timeout_ms,
     async fn() {
-      write(@http2.client_start_bytes())
+      write(h2_once_start(receive_window))
       let hello = read_h2_once_frame(read)
       let peer = apply_h2_once_settings(@http2.ClientPeerSettings::new(), hello)
       guard !(peer.max_concurrent_streams is Some(0U)) else {
@@ -113,8 +163,15 @@ async fn http2_read_once(
         raise UnsupportedPeer
       }
       write(@http2.settings_ack_frame())
+      if receive_window > h2_once_default_window {
+        write(
+          @http2.window_update_frame(0, receive_window - h2_once_default_window),
+        )
+      }
       write(request)
-      read_h2_once_response(read, write, peer, verb, max_body_bytes)
+      read_h2_once_response(
+        read, write, peer, verb, max_body_bytes, receive_window,
+      )
     },
     error=Http2GetOnceError::Timeout,
   ) catch {
@@ -182,6 +239,7 @@ async fn read_h2_once_response(
   initial_peer : @http2.ClientPeerSettings,
   verb : @http.Method,
   max_body_bytes : Int32,
+  receive_window : Int32,
 ) -> @http2.ClientBufferedResponse {
   let frames = []
   let mut pending_head = false
@@ -213,7 +271,7 @@ async fn read_h2_once_response(
         }
         flow_bytes += data.flow_control_bytes
         body_bytes += data.body.length()
-        guard flow_bytes <= 65535 && body_bytes <= max_body_bytes else {
+        guard flow_bytes <= receive_window && body_bytes <= max_body_bytes else {
           raise Http2GetOnceError::BudgetExceeded
         }
         frames.push(frame)
@@ -268,4 +326,19 @@ async fn read_h2_once_response(
     }
   }
   raise Http2GetOnceError::BudgetExceeded
+}
+
+///|
+fn h2_once_start(receive_window : Int32) -> Bytes {
+  if receive_window == h2_once_default_window {
+    return @http2.client_start_bytes()
+  }
+  let out = @buffer.Buffer()
+  out.write_bytesview(@http2.client_preface())
+  let settings = @http2.encode_settings([
+    @http2.Setting::{ id: @http2.setting_enable_push(), value: 0, },
+    { id: @http2.setting_initial_window_size(), value: receive_window, },
+  ])
+  @http2.encode_frame(out, Settings, 0, 0, settings)
+  out.to_bytes()
 }
