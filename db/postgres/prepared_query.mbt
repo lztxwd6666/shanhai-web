@@ -64,8 +64,8 @@ pub async fn PreparedQuery::query_rows(
 
 ///|
 /// Reuse this statement with binary results for bool, bytea and signed
-/// SQL integer and float4/float8 columns. Floats map to Real; NULL stays
-/// Null and bool maps to 0 or 1. Unsupported
+/// SQL integers, float4/float8 and UUIDs. Floats map to Real and UUIDs to
+/// canonical lowercase text. NULL stays Null and bool maps to 0 or 1. Unsupported
 /// types raise Decode after draining; a completed write is not undone.
 pub async fn PreparedQuery::query_rows_binary(
   self : PreparedQuery,
