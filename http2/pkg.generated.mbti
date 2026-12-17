@@ -4,6 +4,7 @@ package "shanhai/shanhai/http2"
 import {
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
+  "shanhai/shanhai/http",
 }
 
 // Values
@@ -24,6 +25,8 @@ pub fn decode_string(BytesView) -> Consumed[Bytes] raise HpackError
 pub fn decode_u32(BytesView) -> Int32 raise FrameError
 
 pub let default_max_frame_size : Int32
+
+pub fn encode_client_request_head(Int32, @http.Request, scheme~ : String, authority~ : String) -> Bytes raise FrameError
 
 pub fn encode_data(Int32, BytesView, end_stream~ : Bool) -> Bytes
 

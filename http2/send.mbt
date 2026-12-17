@@ -72,7 +72,6 @@ pub fn encode_headers(
   headers : Array[Field],
   end_stream~ : Bool,
 ) -> Bytes {
-  let out = @buffer.Buffer()
   let block = [Field::{ name: ":status", value: status.to_string(), }]
   for h in headers {
     // HTTP/2 header names are lowercase on the wire (RFC 9113 §8.2.1); a client
@@ -90,6 +89,16 @@ pub fn encode_headers(
       _ => block.push(Field::{ name, value: h.value, })
     }
   }
+  encode_field_block(stream_id, block, end_stream~)
+}
+
+///|
+fn encode_field_block(
+  stream_id : Int32,
+  block : Array[Field],
+  end_stream~ : Bool,
+) -> Bytes {
+  let out = @buffer.Buffer()
   let encoded = encode_fields(block)
   // The minimum is accepted by every HTTP/2 peer. Splitting at that size
   // avoids changing the public encoder signature and works for every peer.
