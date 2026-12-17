@@ -34,14 +34,27 @@ From the repository root, these focused native tests open no listener:
 ```sh
 moon test --target native server/tls/library_version_test.mbt
 moon test --target native server/tls/provider_policy_test.mbt
+moon test --target native server/tls/provider_client_verify_test.mbt
 ```
 
-One local verification on Linux x86-64 reported **OpenSSL 3.5.10** from the
-adapter and passed both test files. The fixtures cover the default policy,
-invalid certificate/key pairing, and the TLS 1.2 context minimum. That is a
-single runtime observation, not a supported OpenSSL release range, a
-handshake result, or a verification of optional features such as ALPN or
-mutual TLS. Repeat the checks in the deployment image.
+A separate offline harness compiled the unmodified adapter and exercised
+context setup on the following Linux x86-64 providers:
+
+| Loaded release | How selected for the observation | Context checks |
+|---|---|---|
+| OpenSSL 3.5.10 | Normal loader selection via `libssl.so.3` | All passed |
+| OpenSSL 1.1.1w | Harness isolated the installed `libssl.so.1.1` and its matching `libcrypto.so.1.1` in a fresh process | All passed |
+
+The checks were required symbol loading, default provider policy, the
+repository's matching PEM pair, TLS 1.2 minimum on the resulting context,
+HTTP/2 ALPN callback installation, and readback of both required-client-
+certificate verification bits. The isolated second observation does not
+change Shanhai's usual provider selection.
+
+This is not a supported release range, an endorsement of either deployment,
+a provenance check, or proof that TLS, ALPN, or mutual TLS can complete on
+the wire. Run the focused tests in the deployment image and separately
+verify the actual protocols and policies you enable.
 
 ## One certificate per name
 
