@@ -2,6 +2,8 @@
 package "shanhai/shanhai/db/schema_codegen"
 
 // Values
+pub fn render_named_row_source(RowTypeName, ArrayView[ColumnSpec]) -> String raise RowSourceError
+
 pub fn render_row_source(ArrayView[ColumnSpec]) -> String raise RowSourceError
 
 // Errors
@@ -24,6 +26,11 @@ pub(all) struct ColumnSpec {
   kind : ColumnKind
   nullable : Bool
 }
+
+pub struct RowTypeName {
+  // private fields
+}
+pub fn RowTypeName::parse(String) -> Self?
 
 // Type aliases
 

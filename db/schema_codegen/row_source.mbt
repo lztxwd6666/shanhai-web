@@ -25,16 +25,50 @@ pub suberror RowSourceError {
 }
 
 ///|
+/// A checked ASCII type identifier for generated source.
+pub struct RowTypeName {
+  priv text : String
+}
+
+///|
+/// Parse an uppercase ASCII initial followed by ASCII letters or digits.
+/// This checks the name's spelling, not collisions in the destination module.
+pub fn RowTypeName::parse(text : String) -> RowTypeName? {
+  guard !text.is_empty() else { return None }
+  let first = text.code_unit_at(0)
+  guard first >= 65 && first <= 90 else { return None }
+  guard text[:].all(fn(ch) {
+    (ch >= 'a' && ch <= 'z') ||
+    (ch >= 'A' && ch <= 'Z') ||
+    (ch >= '0' && ch <= '9')
+  }) else {
+    return None
+  }
+  Some({ text, })
+}
+
+///|
 /// Render a standalone GeneratedRow record from the supplied declarations.
 /// Empty input and duplicate names are rejected. No catalog access or file
 /// writes occur, and no database adapter or row decoder is emitted.
 pub fn render_row_source(
   columns : ArrayView[ColumnSpec],
 ) -> String raise RowSourceError {
+  render_named_row_source(RowTypeName::{ text: "GeneratedRow", }, columns)
+}
+
+///|
+/// Render the same record as render_row_source under an explicit checked name.
+pub fn render_named_row_source(
+  name : RowTypeName,
+  columns : ArrayView[ColumnSpec],
+) -> String raise RowSourceError {
   guard columns.length() > 0 else { raise EmptyColumns }
   let seen : Set[String] = Set([])
   let out = StringBuilder()
-  out.write_string("pub(all) struct GeneratedRow {\n")
+  out.write_string("pub(all) struct ")
+  out.write_string(name.text)
+  out.write_string(" {\n")
   for column in columns {
     let name = column.name
     guard !name.is_empty() &&
