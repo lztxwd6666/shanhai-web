@@ -2,6 +2,7 @@
 package "shanhai/shanhai/integrations"
 
 import {
+  "shanhai/shanhai/db",
   "shanhai/shanhai/web",
 }
 
@@ -18,7 +19,12 @@ pub fn register_db_error_mappers() -> Unit
 
 pub fn sqlite_pool_to_http(Error) -> @web.HttpError?
 
+pub fn sqlite_transaction_handler(@db.Pool, (@web.Request, @db.Conn) -> @db.TransactionDecision[@web.Response] raise) -> async (@web.Request) -> @web.Response
+
 // Errors
+pub suberror SqliteTransactionHandlerError {
+  DeferredResponse
+}
 
 // Types and methods
 

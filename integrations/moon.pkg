@@ -10,3 +10,8 @@ import {
   "shanhai/shanhai/db/postgres",
   "shanhai/shanhai/web",
 }
+
+import {
+  "moonbitlang/core/async",
+  "shanhai/shanhai/http",
+} for "test"

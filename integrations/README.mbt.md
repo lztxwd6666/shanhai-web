@@ -53,3 +53,13 @@ test "register a mapper for SQLite request errors" {
 
 Modelled on the same seam a mature framework needs for cache, auth, and mail
 drivers; each gets a mapper here rather than an import in `web`.
+
+## Explicit SQLite transactions in a handler
+
+Use `sqlite_transaction_handler(pool, callback)` when one synchronous handler
+should borrow a SQLite connection for its entire transaction. Return
+`Commit(response)` or `Rollback(response)` explicitly; the HTTP status does
+not decide the transaction outcome. A response is released only after that
+action succeeds. The adapter rejects streams and upgrades before commit and
+does not store the connection on the request. Keep the loan inside the
+callback and let the handler return a fully buffered response.
