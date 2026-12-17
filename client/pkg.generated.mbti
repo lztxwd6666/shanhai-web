@@ -15,6 +15,8 @@ pub async fn http2_get_once(Url, write~ : async (Bytes) -> Unit, read~ : async (
 
 pub async fn http2_get_once_with_credit(Url, write~ : async (Bytes) -> Unit, read~ : async (Int32) -> Bytes?, max_body_bytes~ : Int32, timeout_ms~ : Int32) -> @http2.ClientBufferedResponse raise Http2GetOnceError
 
+pub async fn http2_get_once_with_trailers(Url, write~ : async (Bytes) -> Unit, read~ : async (Int32) -> Bytes?, max_body_bytes~ : Int32, timeout_ms~ : Int32) -> @http2.ClientBufferedResponseWithTrailers raise Http2GetOnceError
+
 pub async fn http2_head_once(Url, write~ : async (Bytes) -> Unit, read~ : async (Int32) -> Bytes?, timeout_ms~ : Int32) -> @http2.ClientBufferedResponse raise Http2GetOnceError
 
 pub fn plan_http_forward_response(HttpForwardReadMethod, @shanhai/shanhai/http.ResponseHead, max_body_bytes~ : Int64) -> HttpForwardResponsePlan raise HttpForwardResponseError

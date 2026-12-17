@@ -93,6 +93,8 @@ is not sent in the next request.
   metadata without reading a body. `http2_get_once_with_credit` opts into
   a fixed 1 MiB receive window before writing the GET, with a caller-selected
   body cap at most 1 MiB. It does not replenish credit mid-response.
+  `http2_get_once_with_trailers` instead uses the default receive window and
+  returns any terminal trailer fields separately from the response head.
   The [numeric peer integration](../integrations/http2_cleartext/README.mbt.md)
   opens and closes one TCP connection instead. Neither path uses TLS ALPN,
   upgrades HTTP/1, multiplexes, retries, or reuses the stream. HTTPS is rejected

@@ -129,5 +129,5 @@ against the native `examples/h2` server. See that example's README for commands.
 For pre-collected frames, `Decoder::decode_client_buffered_response_with_trailers`
 accepts one terminal trailer section and retains its fields separately from
 the response head. It applies the same body, frame, and Content-Length limits
-as the original buffered decoder. The original decoder and the one-shot
-client transport still do not accept trailers.
+as the original buffered decoder. The original decoder and default one-shot GET still do not accept trailers.
+The client package exposes a separate opt-in one-shot GET for them.

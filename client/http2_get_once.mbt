@@ -48,6 +48,7 @@ pub async fn http2_get_once(
     max_body_bytes~,
     timeout_ms~,
     receive_window=h2_once_default_window,
+    decode=h2_once_decode_buffered,
   )
 }
 
@@ -73,6 +74,7 @@ pub async fn http2_get_once_with_credit(
     max_body_bytes~,
     timeout_ms~,
     receive_window=h2_once_large_window,
+    decode=h2_once_decode_buffered,
   )
 }
 
@@ -94,11 +96,58 @@ pub async fn http2_head_once(
     max_body_bytes=0,
     timeout_ms~,
     receive_window=h2_once_default_window,
+    decode=h2_once_decode_buffered,
   )
 }
 
 ///|
-async fn http2_read_once(
+/// Send one GET with the same ownership, deadline, and default-window bounds
+/// as http2_get_once, while allowing terminal HTTP/2 trailers. The returned
+/// trailer fields remain separate from the response head.
+pub async fn http2_get_once_with_trailers(
+  origin : Url,
+  write~ : async (Bytes) -> Unit,
+  read~ : async (Int32) -> Bytes?,
+  max_body_bytes~ : Int32,
+  timeout_ms~ : Int32,
+) -> @http2.ClientBufferedResponseWithTrailers raise Http2GetOnceError {
+  http2_read_once(
+    Get,
+    origin,
+    write~,
+    read~,
+    max_body_bytes~,
+    timeout_ms~,
+    receive_window=h2_once_default_window,
+    decode=(frames, verb, max_body_bytes) => {
+      @http2.Decoder::new().decode_client_buffered_response_with_trailers(
+        frames,
+        stream_id=1,
+        verb~,
+        max_frames=127,
+        max_body_bytes~,
+      )
+    },
+  )
+}
+
+///|
+fn h2_once_decode_buffered(
+  frames : Array[@http2.Frame],
+  verb : @http.Method,
+  max_body_bytes : Int32,
+) -> @http2.ClientBufferedResponse raise @http2.Http2Error {
+  @http2.Decoder::new().decode_client_buffered_response(
+    frames,
+    stream_id=1,
+    verb~,
+    max_frames=127,
+    max_body_bytes~,
+  )
+}
+
+///|
+async fn[T] http2_read_once(
   verb : @http.Method,
   origin : Url,
   write~ : async (Bytes) -> Unit,
@@ -106,7 +155,8 @@ async fn http2_read_once(
   max_body_bytes~ : Int32,
   timeout_ms~ : Int32,
   receive_window~ : Int32,
-) -> @http2.ClientBufferedResponse raise Http2GetOnceError {
+  decode~ : (Array[@http2.Frame], @http.Method, Int32) -> T raise @http2.Http2Error,
+) -> T raise Http2GetOnceError {
   guard max_body_bytes >= 0 &&
     max_body_bytes <= receive_window &&
     timeout_ms > 0 else {
@@ -169,9 +219,12 @@ async fn http2_read_once(
         )
       }
       write(request)
-      read_h2_once_response(
-        read, write, peer, verb, max_body_bytes, receive_window,
+      let frames = read_h2_once_response_frames(
+        read, write, peer, max_body_bytes, receive_window,
       )
+      decode(frames, verb, max_body_bytes) catch {
+        err => raise Protocol(err)
+      }
     },
     error=Http2GetOnceError::Timeout,
   ) catch {
@@ -233,14 +286,13 @@ async fn read_h2_once_frame(read : async (Int32) -> Bytes?) -> @http2.Frame {
 }
 
 ///|
-async fn read_h2_once_response(
+async fn read_h2_once_response_frames(
   read : async (Int32) -> Bytes?,
   write : async (Bytes) -> Unit,
   initial_peer : @http2.ClientPeerSettings,
-  verb : @http.Method,
   max_body_bytes : Int32,
   receive_window : Int32,
-) -> @http2.ClientBufferedResponse {
+) -> Array[@http2.Frame] {
   let frames = []
   let mut pending_head = false
   let mut head_ends_stream = false
@@ -314,15 +366,7 @@ async fn read_h2_once_response(
       _ => raise Http2GetOnceError::UnsupportedPeer
     }
     if done {
-      return @http2.Decoder::new().decode_client_buffered_response(
-        frames,
-        stream_id=1,
-        verb~,
-        max_frames=127,
-        max_body_bytes~,
-      ) catch {
-        err => raise Http2GetOnceError::Protocol(err)
-      }
+      return frames
     }
   }
   raise Http2GetOnceError::BudgetExceeded
