@@ -104,6 +104,11 @@ This records one verified combination, not a version range, distribution
 matrix, or deployment certification. Check the native libraries and verify
 the enabled protocols in each target image.
 
+Applications can call `@tls.check_provider_policy()` before binding a listener
+to check whether the loaded OpenSSL provider accepts the default server
+context policy. The check needs no certificate or key and opens no connection;
+it does not establish an OpenSSL version floor or validate a handshake.
+
 ## MoonBit toolchain
 
 Shanhai tracks the stable toolchain; a toolchain upgrade that changes behavior

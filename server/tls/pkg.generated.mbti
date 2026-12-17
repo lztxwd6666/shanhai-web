@@ -8,6 +8,8 @@ import {
 // Values
 pub fn available() -> Bool
 
+pub fn check_provider_policy() -> Unit raise TlsError
+
 pub fn last_error() -> String
 
 pub fn library_version() -> String?

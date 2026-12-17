@@ -58,6 +58,22 @@ pub fn load_status() -> Int32 {
 }
 
 ///|
+/// Check that the loaded provider can create a server context and apply the
+/// default policy. Does not load credentials, negotiate TLS, or check an
+/// OpenSSL release floor.
+pub fn check_provider_policy() -> Unit raise TlsError {
+  if !available() {
+    raise TlsError::OpenSslUnavailable
+  }
+  if shanhai_tls_check_provider_policy() != 0 {
+    raise TlsError::Protocol(last_error())
+  }
+}
+
+///|
+extern "C" fn shanhai_tls_check_provider_policy() -> Int32 = "shanhai_tls_check_provider_policy"
+
+///|
 /// TLS errors.
 #derive(Debug)
 pub(all) suberror TlsError {

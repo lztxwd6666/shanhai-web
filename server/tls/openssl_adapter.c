@@ -315,6 +315,16 @@ static int apply_policy(SSL_CTX *ctx) {
   return SH_OK;
 }
 
+/* Exercise the default server policy without credentials or a connection. */
+int shanhai_tls_check_provider_policy(void) {
+  if (shanhai_tls_load() != SH_OK) return SH_LOAD_FAIL;
+  SSL_CTX *ctx = p_SSL_CTX_new(p_TLS_server_method());
+  if (!ctx) { set_error("SSL_CTX_new"); return SH_CTX_FAIL; }
+  int status = apply_policy(ctx);
+  p_SSL_CTX_free(ctx);
+  return status;
+}
+
 /* The minimum protocol version the context will negotiate (0x0303 = TLS 1.2),
  * or 0 when the library cannot report it. */
 int shanhai_tls_ctx_min_version(int64_t ctx) {
