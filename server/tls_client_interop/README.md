@@ -19,8 +19,12 @@ client test over one owned IPv4 loopback socket. The fixture requires a
 private test CA, DNS SAN and SNI for localhost, exact h2 ALPN, and a final
 flight on the TLS 1.3 Done transition. The peer checks the HTTPS request,
 returns a body, and observes connection close. No public HTTPS client API is
-introduced by this proof. The system-root construction path is not exercised
-by the private-CA fixture.
+introduced by this proof.
+
+Add `--default-roots` to test OpenSSL's default-root loader without supplying
+an explicit CA to Shanhai. Only the test subprocess sees `SSL_CERT_FILE` set
+to the temporary root and `SSL_CERT_DIR` set to an empty directory. This verifies
+the default-loading path, not a Linux distribution's installed trust bundle.
 
 ## Proposed native verified-client boundary
 

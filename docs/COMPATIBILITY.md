@@ -139,8 +139,9 @@ or mTLS over HTTP/2. The adapter remains experimental.
 The manual `server/tls_client_interop/memory_bio_smoke.py --shanhai` fixture
 also verified a private Shanhai HTTPS HTTP/2 GET against Node on Linux.
 It uses an explicit fixture CA and requires the DNS SAN and exact `h2` ALPN.
-This is white-box evidence only: the default Client is unchanged, system
-roots were not live-tested, and no public HTTPS HTTP/2 API is provided.
+With `--default-roots`, the same fixture checks OpenSSL's default loader
+using an isolated test bundle, not the distribution's installed trust store.
+This is white-box evidence only: the default Client and public API are unchanged.
 
 ## OpenAPI scope
 

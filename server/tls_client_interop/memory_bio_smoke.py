@@ -126,7 +126,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--shanhai", action="store_true",
                         help="run the actual private Shanhai client against Node HTTP/2")
+    parser.add_argument("--default-roots", action="store_true",
+                        help="exercise default-root loading with isolated fixture trust")
     args = parser.parse_args()
+    if args.default_roots and not args.shanhai:
+        parser.error("--default-roots requires --shanhai")
     verify_provider_symbols()
     with tempfile.TemporaryDirectory(prefix="shanhai-client-tls-") as directory:
         root = Path(directory, "root.pem")
@@ -174,12 +178,18 @@ def main():
                 port = int(process.stdout.readline().strip())
                 assert 0 < port <= 65535
                 if args.shanhai:
+                    env = {**os.environ, "SHANHAI_H2_TLS_PROOF_PORT": str(port),
+                           "SHANHAI_H2_TLS_PROOF_CA": str(root)}
+                    if args.default_roots:
+                        empty_cas = Path(directory, "empty-cas")
+                        empty_cas.mkdir()
+                        env.update(SHANHAI_H2_TLS_PROOF_CA="",
+                                   SSL_CERT_FILE=str(root), SSL_CERT_DIR=str(empty_cas))
                     subprocess.run(
                         ["moon", "test", "client/http2_verified_tls_wbtest.mbt",
                          "--target", "native", "--deny-warn", "-j", "2"],
                         cwd=Path(__file__).resolve().parents[2],
-                        env={**os.environ, "SHANHAI_H2_TLS_PROOF_PORT": str(port),
-                             "SHANHAI_H2_TLS_PROOF_CA": str(root)},
+                        env=env,
                         check=True, timeout=60,
                     )
                 else:
