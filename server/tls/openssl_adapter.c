@@ -374,7 +374,15 @@ int shanhai_tls_ctx_require_client_cert(
     return SH_CTX_FAIL;
   }
   /* SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT == 0x01 | 0x02 */
-  p_SSL_CTX_set_verify((SSL_CTX *)(intptr_t)ctx, 0x03, 0);
+  SSL_CTX *ssl_ctx = (SSL_CTX *)(intptr_t)ctx;
+  p_SSL_CTX_set_verify(ssl_ctx, 0x03, 0);
+  /* The setter returns void. Verify the startup contract before reporting
+   * success; the server later reads these bits to enforce peer presence. */
+  int mode = p_SSL_CTX_get_verify_mode(ssl_ctx);
+  if (mode < 0 || (mode & 0x03) != 0x03) {
+    set_error("client certificate verification mode was not applied");
+    return SH_CTX_FAIL;
+  }
   return SH_OK;
 }
 
