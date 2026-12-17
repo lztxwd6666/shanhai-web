@@ -49,15 +49,19 @@ server.on("stream", (stream, fields) => {
   assert.equal(++exchanges, 1);
   assert.equal(stream.session.socket.alpnProtocol, "h2");
   assert.equal(stream.session.socket.servername, "localhost");
-  const method = process.argv[3].toUpperCase();
+  const mode = process.argv[3];
+  const asset = mode === "asset-exact" || mode === "asset-one-short";
+  const method = asset ? "GET" : mode.toUpperCase();
   const head = method === "HEAD";
   const post = method === "POST";
   assert.equal(fields[":method"], method);
   assert.equal(fields[":scheme"], "https");
   assert.equal(fields[":authority"], "localhost");
-  assert.equal(fields[":path"], "/catalog");
+  assert.equal(fields[":path"], asset ? "/assets/catalog.txt" : "/catalog");
+  let responseSubmitted = false;
   stream.session.once("close", () => {
-    console.log("shanhai verified h2 response and close");
+    assert.ok(responseSubmitted, "client closed before the fixture submitted a response");
+    console.log("shanhai h2 peer submitted a response and observed close");
     server.close();
   });
   const parts = [];
@@ -70,11 +74,21 @@ server.on("stream", (stream, fields) => {
     } else {
       assert.equal(Buffer.concat(parts).length, 0);
     }
+    if (asset) {
+      const body = Buffer.alloc(70_000, "x");
+      body.write("catalog:");
+      body.write("end\\n", body.length - 4);
+      stream.respond({":status": 200, "content-length": String(body.length)});
+      stream.end(body);
+      responseSubmitted = true;
+      return;
+    }
     stream.respond({
       ":status": post ? 201 : 200,
       "content-length": head ? "42" : "5",
     }, {endStream: head});
     if (!head) stream.end(post ? "saved" : "books");
+    responseSubmitted = true;
   });
 });
 server.listen(0, "127.0.0.1", () => {
@@ -172,6 +186,8 @@ def main():
     method = parser.add_mutually_exclusive_group()
     method.add_argument("--head", action="store_true",
                         help="verify a bodyless HEAD with a representation length")
+    method.add_argument("--asset", choices=("exact", "one-short"),
+                        help="verify a 70,000-byte GET against its response cap")
     method.add_argument("--post", action="store_true",
                         help="verify one bounded JSON POST through the public Client")
     parser.add_argument("--proxy", action="store_true",
@@ -179,8 +195,8 @@ def main():
     args = parser.parse_args()
     if args.proxy and not args.shanhai:
         parser.error("--proxy requires --shanhai")
-    if (args.post or args.head) and not args.shanhai:
-        parser.error("--head and --post require --shanhai")
+    if (args.post or args.head or args.asset) and not args.shanhai:
+        parser.error("--head, --post, and --asset require --shanhai")
     if args.default_roots and not args.shanhai:
         parser.error("--default-roots requires --shanhai")
     verify_provider_symbols()
@@ -220,11 +236,13 @@ def main():
                 ["openssl", *arguments], check=True, timeout=10,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
+        mode = (f"asset-{args.asset}" if args.asset else
+                "head" if args.head else "post" if args.post else "get")
         with subprocess.Popen(
             [
                 "node", "-e", NODE_H2_PEER if args.shanhai else NODE_PEER,
                 str(key), str(cert),
-                "head" if args.head else "post" if args.post else "get",
+                mode,
                 "proxy" if args.proxy else "direct",
             ],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -239,7 +257,8 @@ def main():
                            "SHANHAI_H2_TLS_PROOF_CA": str(root),
                            "SHANHAI_H2_TLS_PROOF_POST": str(int(args.post)),
                            "SHANHAI_H2_TLS_PROOF_HEAD": str(int(args.head)),
-                           "SHANHAI_H2_TLS_PROOF_PROXY": str(int(args.proxy))}
+                           "SHANHAI_H2_TLS_PROOF_PROXY": str(int(args.proxy)),
+                           "SHANHAI_H2_TLS_PROOF_ASSET": args.asset or ""}
                     if args.default_roots:
                         empty_cas = Path(directory, "empty-cas")
                         empty_cas.mkdir()
@@ -256,7 +275,7 @@ def main():
                     final_bytes = verify_handshake(port, root)
                 output, errors = process.communicate(timeout=3)
                 assert process.returncode == 0, errors
-                expected = ("shanhai verified h2 response and close" if args.shanhai
+                expected = ("shanhai h2 peer submitted a response and observed close" if args.shanhai
                             else "verified-peer-flight h2 localhost")
                 assert output.strip() == expected
             finally:
@@ -264,7 +283,9 @@ def main():
                     process.kill()
                     process.communicate(timeout=3)
     if args.shanhai:
-        print("Verified Shanhai HTTPS HTTP/2 response and peer-observed close.")
+        result = ("response-cap rejection" if args.asset == "one-short"
+                  else "response")
+        print(f"Verified Shanhai HTTPS HTTP/2 {result} and peer-observed close.")
         return
     print(f"{ssl.OPENSSL_VERSION}: verified h2 hostname, chain, "
           f"and peer-observed final flight ({final_bytes} bytes).")

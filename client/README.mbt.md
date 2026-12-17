@@ -265,7 +265,9 @@ HTTP/1.1 fallback. Response headers remain available in `Response`.
 `Client::send` remains HTTP/1.1. Reproduce the Node loopback check with
 `python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai`. Add
 `--head` to check the empty body and retained Content-Length, or `--post` to
-check an ordinary JSON upload.
+check an ordinary JSON upload. For a 70,000-byte GET that exceeds the initial
+HTTP/2 receive window, add `--asset exact` to verify it fits its configured
+cap, or `--asset one-short` to verify it is rejected at a 69,999-byte cap.
 
 
 Set `http_connect=true` to use an explicitly configured HTTP/1 proxy as

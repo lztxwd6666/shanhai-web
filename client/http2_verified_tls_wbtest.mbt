@@ -8,10 +8,14 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
   assert_true(port > 0 && port <= 65535)
   let post = @env.get_env_var("SHANHAI_H2_TLS_PROOF_POST") is Some("1")
   let head = @env.get_env_var("SHANHAI_H2_TLS_PROOF_HEAD") is Some("1")
+  let asset = @env.get_env_var("SHANHAI_H2_TLS_PROOF_ASSET").unwrap_or("")
+  let cap = match asset {
+    "exact" => 70_000L
+    "one-short" => 69_999L
+    _ => if head { 0L } else { 5L }
+  }
   assert_false(post && head)
-  let client = Client::new()
-    .timeout_ms(4000)
-    .max_body_bytes(if head { 0L } else { 5L })
+  let client = Client::new().timeout_ms(4000).max_body_bytes(cap)
   let trusted = if ca.is_empty() { client } else { client.tls_root(ca) }
   let request = if post {
     {
@@ -23,18 +27,45 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
   } else {
     Request::new(
       verb=if head { "HEAD" } else { "GET" },
-      url="https://localhost/catalog",
+      url=if asset == "exact" || asset == "one-short" {
+        "https://localhost/assets/catalog.txt"
+      } else {
+        "https://localhost/catalog"
+      },
     )
+  }
+  let use_proxy = @env.get_env_var("SHANHAI_H2_TLS_PROOF_PROXY") is Some("1")
+  if asset == "one-short" {
+    let refused = try {
+      ignore(
+        trusted.send_https2_once(
+          request,
+          peer="127.0.0.1:\{port}",
+          http_connect=use_proxy,
+        ),
+      )
+      false
+    } catch {
+      ClientError::Io(_) => true
+      _ => false
+    }
+    assert_true(refused)
+    return
   }
   let result = trusted.send_https2_once(
     request,
     peer="127.0.0.1:\{port}",
-    http_connect=@env.get_env_var("SHANHAI_H2_TLS_PROOF_PROXY") is Some("1"),
+    http_connect=use_proxy,
   )
   assert_eq(result.status, if post { 201 } else { 200 })
   if head {
     assert_eq(result.header("content-length"), Some("42"))
     assert_eq(result.body, b"")
+  } else if asset == "exact" {
+    assert_eq(result.header("content-length"), Some("70000"))
+    assert_true(
+      result.body == b"catalog:" + Bytes::make(69_988, b'x') + b"end\n",
+    )
   } else {
     assert_eq(result.body, if post { b"saved" } else { b"books" })
   }
