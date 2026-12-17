@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Explicit MySQL request transactions
+
+Buffered HTTP handlers can return an explicit commit or rollback decision on
+one borrowed MySQL connection. HTTP status does not select the transaction
+outcome; deferred responses are rejected. Connector calls remain synchronous.
+
 ### Added — Bounded cleartext HTTP/2 POST
 
 An opt-in caller-owned exchange sends one buffered body up to 16 KiB.

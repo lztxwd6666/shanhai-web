@@ -69,3 +69,15 @@ callback. It has the same explicit response decision and buffered-response
 restriction, and returns the business rollback response only after the pool
 confirms cleanup. Do not retain the connection or issue manual transaction
 control inside the callback.
+
+`mysql_transaction_handler` adapts a synchronous MySQL callback with an
+explicit `Commit(response)` or `Rollback(response)` decision. HTTP status
+does not decide the outcome, and only a buffered response can be returned.
+The callback holds one pool loan; do not retain it or issue SQL that ends
+the transaction. Use transactional tables. Connector calls still block.
+
+The MariaDB integration fixture runs only when
+`SHANHAI_MYSQL_HANDLER_TEST_DATABASE` names a fresh disposable database on
+loopback. It creates one table and leaves it for fixture inspection; do not
+point it at an application database. Connection settings use
+`SHANHAI_MYSQL_USER`, `SHANHAI_MYSQL_PASSWORD`, and `SHANHAI_MYSQL_PORT`.

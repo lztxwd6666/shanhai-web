@@ -110,3 +110,8 @@ where the account can create temporary tables. Fixtures are connection-local.
 - No connection pool and no transactions helper in this package; use
   `execute("START TRANSACTION")` / `execute("COMMIT")` explicitly, or prefer
   `db/postgres` for new networked deployments.
+
+For buffered HTTP writes, `@integrations.mysql_transaction_handler` uses
+the same checked transaction result and takes an explicit commit or rollback
+decision rather than inferring it from the response status. See
+[the transaction integrations](../../integrations/README.mbt.md).
