@@ -18,6 +18,8 @@ pub fn authorize_any_role(roles~ : Array[String], has_role~ : (String, String) -
 
 pub fn authorize_identity(allow~ : (String) -> Bool, key? : String) -> @web.Layer
 
+pub fn basic_auth(realm~ : String, verify~ : (String, String) -> String?, key? : String) -> @web.Layer?
+
 pub fn bearer(config~ : BearerConfig) -> @web.Layer
 
 pub fn bearer_async(verify~ : async (String) -> BearerVerification, key? : String) -> @web.Layer
