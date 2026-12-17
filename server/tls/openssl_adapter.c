@@ -219,6 +219,19 @@ int shanhai_tls_load(void) {
 
 int shanhai_tls_available(void) { return shanhai_tls_load() == SH_OK ? 1 : 0; }
 
+/* The loaded provider release, not the negotiated TLS protocol. */
+int shanhai_tls_library_version(uint8_t *buf, int len) {
+  if (len <= 0 || shanhai_tls_load() != SH_OK) return 0;
+  const char *(*version)(int) = dlsym(libssl, "OpenSSL_version");
+  if (!version) return 0;
+  const char *value = version(0); /* OPENSSL_VERSION */
+  if (!value) return 0;
+  size_t n = strlen(value);
+  if (n >= (size_t)len) return 0;
+  memcpy(buf, value, n);
+  return (int)n;
+}
+
 /* Copy the last error into the caller's buffer; returns the byte count. */
 int shanhai_tls_last_error(uint8_t *buf, int len) {
   size_t n = strlen(last_error);

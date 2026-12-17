@@ -13,6 +13,23 @@ pub fn available() -> Bool {
 }
 
 ///|
+/// Release string reported by the loaded OpenSSL library, if available.
+/// This is not the negotiated TLS protocol or an ABI compatibility check.
+pub fn library_version() -> String? {
+  let buf = Bytes::from_array(FixedArray::make(256, b'\x00'))
+  let n = shanhai_tls_library_version(buf, 256)
+  if n <= 0 {
+    None
+  } else {
+    Some(@utf8.decode_lossy(buf[:n]))
+  }
+}
+
+///|
+#borrow(buf)
+extern "C" fn shanhai_tls_library_version(buf : Bytes, len : Int32) -> Int32 = "shanhai_tls_library_version"
+
+///|
 /// The last error captured by the binding.
 pub fn last_error() -> String {
   // The buffer must be the SAME object C writes into: `Bytes::from_array`
