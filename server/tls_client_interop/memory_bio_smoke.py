@@ -49,7 +49,8 @@ server.on("stream", (stream, fields) => {
   assert.equal(++exchanges, 1);
   assert.equal(stream.session.socket.alpnProtocol, "h2");
   assert.equal(stream.session.socket.servername, "localhost");
-  assert.equal(fields[":method"], "GET");
+  const post = process.argv[3] === "post";
+  assert.equal(fields[":method"], post ? "POST" : "GET");
   assert.equal(fields[":scheme"], "https");
   assert.equal(fields[":authority"], "localhost");
   assert.equal(fields[":path"], "/catalog");
@@ -57,8 +58,19 @@ server.on("stream", (stream, fields) => {
     console.log("shanhai verified h2 response and close");
     server.close();
   });
-  stream.respond({":status": 200, "content-length": "5"});
-  stream.end("books");
+  const parts = [];
+  stream.on("data", chunk => parts.push(chunk));
+  stream.on("end", () => {
+    if (post) {
+      assert.equal(fields["content-type"], "application/json");
+      assert.equal(fields["content-length"], "10");
+      assert.equal(Buffer.concat(parts).toString(), '{"book":7}');
+    } else {
+      assert.equal(Buffer.concat(parts).length, 0);
+    }
+    stream.respond({":status": post ? 201 : 200, "content-length": "5"});
+    stream.end(post ? "saved" : "books");
+  });
 });
 server.listen(0, "127.0.0.1", () => console.log(server.address().port));
 """
@@ -128,7 +140,11 @@ def main():
                         help="run the actual private Shanhai client against Node HTTP/2")
     parser.add_argument("--default-roots", action="store_true",
                         help="exercise default-root loading with isolated fixture trust")
+    parser.add_argument("--post", action="store_true",
+                        help="verify one bounded JSON POST through the public Client")
     args = parser.parse_args()
+    if args.post and not args.shanhai:
+        parser.error("--post requires --shanhai")
     if args.default_roots and not args.shanhai:
         parser.error("--default-roots requires --shanhai")
     verify_provider_symbols()
@@ -169,7 +185,7 @@ def main():
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
         with subprocess.Popen(
-            ["node", "-e", NODE_H2_PEER if args.shanhai else NODE_PEER, str(key), str(cert)],
+            ["node", "-e", NODE_H2_PEER if args.shanhai else NODE_PEER, str(key), str(cert), "post" if args.post else "get"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         ) as process:
             try:
@@ -179,7 +195,8 @@ def main():
                 assert 0 < port <= 65535
                 if args.shanhai:
                     env = {**os.environ, "SHANHAI_H2_TLS_PROOF_PORT": str(port),
-                           "SHANHAI_H2_TLS_PROOF_CA": str(root)}
+                           "SHANHAI_H2_TLS_PROOF_CA": str(root),
+                           "SHANHAI_H2_TLS_PROOF_POST": str(int(args.post))}
                     if args.default_roots:
                         empty_cas = Path(directory, "empty-cas")
                         empty_cas.mkdir()

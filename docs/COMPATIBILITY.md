@@ -137,13 +137,13 @@ or continuity. These checks cover one provider, not a supported version range
 or mTLS over HTTP/2. The adapter remains experimental.
 
 The manual `server/tls_client_interop/memory_bio_smoke.py --shanhai` fixture
-also verified the opt-in Shanhai HTTPS HTTP/2 GET against Node on Linux.
+also verified the opt-in Shanhai HTTPS HTTP/2 GET and bounded POST against Node on Linux.
 It uses an explicit fixture CA and requires the DNS SAN and exact `h2` ALPN.
 With `--default-roots`, the same fixture checks OpenSSL's default loader
 using an isolated test bundle, not the distribution's installed trust store.
-`Client::send_https2_once` is a native, directly addressed, verified GET.
-The default Client::send still uses HTTP/1.1. This does not verify proxy,
-upload, or HTTP/2 pooling support.
+`Client::send_https2_once` is a native, directly addressed, verified GET or bounded POST.
+The default Client::send still uses HTTP/1.1. This does not provide proxy,
+streaming upload, or HTTP/2 pooling support.
 
 ## OpenAPI scope
 

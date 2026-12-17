@@ -91,8 +91,10 @@ async fn feed_verified_h2(
 
 ///|
 // Private exchange. The caller owns the raw stream and the outer deadline.
-async fn verified_h2_get_over_wire(
+async fn verified_h2_send_over_wire(
   origin : Url,
+  verb : @http.Method,
+  upload : (Bytes, String)?,
   ca_file : String,
   write_wire~ : async (BytesView) -> Unit,
   read_wire~ : async (Int32) -> Bytes?,
@@ -123,8 +125,9 @@ async fn verified_h2_get_over_wire(
     }
   }
   let response = http2_read_once(
-    Get,
+    verb,
     origin,
+    upload~,
     verified_https=true,
     receive_window=h2_once_large_window,
     max_body_bytes~,

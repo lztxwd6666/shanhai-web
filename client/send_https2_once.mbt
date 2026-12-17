@@ -1,5 +1,5 @@
 ///|
-/// Send one headerless, bodyless GET over verified TLS with exact h2 ALPN.
+/// Send one headerless and bodyless GET, or a bounded POST with only Content-Type over verified TLS with exact h2 ALPN.
 /// `peer` is an explicitly chosen numeric TCP endpoint; SNI and certificate
 /// checks use the DNS name in the HTTPS URL, not the numeric peer.
 /// Honors this Client's TLS roots, deadline and response cap (at most 1 MiB).
@@ -27,13 +27,10 @@ pub async fn Client::send_https2_once(
     }) else {
     raise BadUrl("HTTPS HTTP/2 requires a DNS origin")
   }
-  guard request.verb == "GET" &&
-    request.headers.is_empty() &&
-    request.body.is_empty() &&
-    self.timeout_ms > 0 &&
-    self.max_body_bytes >= 0L else {
-    raise Io("unsupported one-shot HTTPS HTTP/2 request or limits")
+  guard self.timeout_ms > 0 && self.max_body_bytes >= 0L else {
+    raise Io("unsupported one-shot HTTPS HTTP/2 limits")
   }
+  let (verb, upload) = https2_request_shape(request)
   guard self.cookies.is_empty() else {
     raise Io("one-shot HTTPS HTTP/2 does not send stored cookies")
   }
@@ -45,8 +42,10 @@ pub async fn Client::send_https2_once(
   let result = @async.with_timeout(
     self.timeout_ms,
     () => {
-      https2_get_from_peer(
+      https2_send_to_peer(
         origin,
+        verb,
+        upload,
         peer,
         ca_file,
         self.timeout_ms,
@@ -67,8 +66,10 @@ pub async fn Client::send_https2_once(
 }
 
 ///|
-async fn https2_get_from_peer(
+async fn https2_send_to_peer(
   origin : Url,
+  verb : @http.Method,
+  upload : (Bytes, String)?,
   peer : String,
   ca_file : String,
   timeout_ms : Int32,
@@ -84,8 +85,10 @@ async fn https2_get_from_peer(
   }
   let channel : &@server.Transport = tcp
   defer channel.close()
-  verified_h2_get_over_wire(
+  verified_h2_send_over_wire(
     origin,
+    verb,
+    upload,
     ca_file,
     write_wire=bytes => channel.write_all(bytes),
     read_wire=max_len => channel.read_some(max_len~),
@@ -97,4 +100,29 @@ async fn https2_get_from_peer(
       raise Connect("HTTPS HTTP/2 TLS verification failed")
     _ => raise Io("HTTPS HTTP/2 exchange failed")
   }
+}
+
+///|
+fn https2_request_shape(
+  request : Request,
+) -> (@http.Method, (Bytes, String)?) raise ClientError {
+  if request.verb == "GET" &&
+    request.headers.is_empty() &&
+    request.body.is_empty() {
+    return (Get, None)
+  }
+  guard request.verb == "POST" &&
+    request.headers.length() == 1 &&
+    request.body.length() <= @http2.default_max_frame_size else {
+    raise Io("unsupported one-shot HTTPS HTTP/2 request")
+  }
+  let (name, value) = request.headers[0]
+  guard @util.eq_ignore_case(name, "content-type") &&
+    !value.is_empty() &&
+    value.length() <= 256 &&
+    @http.valid_field_value(value) &&
+    @http.trim_field_ows(value).length() == value.length() else {
+    raise Io("HTTPS HTTP/2 POST requires one valid Content-Type")
+  }
+  (Post, Some((request.body, value)))
 }

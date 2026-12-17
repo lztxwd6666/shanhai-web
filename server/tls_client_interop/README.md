@@ -17,7 +17,8 @@ Run the same script with `--shanhai` for the actual opt-in native client method.
 starts Node's independent HTTP/2 TLS peer and runs a Shanhai client test over one owned IPv4 loopback socket. The fixture requires a
 private test CA, DNS SAN and SNI for localhost, exact h2 ALPN, and a final
 flight on the TLS 1.3 Done transition. The peer checks the HTTPS request,
-returns a body, and observes connection close. The test calls `Client::send_https2_once` directly.
+returns a body, and observes connection close. Add `--post` to check the
+JSON body and headers on Node and require HTTP 201 in the client. The test calls `Client::send_https2_once` directly.
 
 Add `--default-roots` to test OpenSSL's default-root loader without supplying
 an explicit CA to Shanhai. Only the test subprocess sees `SSL_CERT_FILE` set
