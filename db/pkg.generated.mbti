@@ -34,6 +34,8 @@ pub fn migration_status(Conn, Array[Migration]) -> Array[MigrationStatus] raise 
 
 pub fn order(Array[Migration]) -> Array[Migration] raise MigrationError
 
+pub fn parse_migration_manifest(@json.Json) -> Array[MigrationManifestEntry] raise MigrationManifestParseError
+
 pub fn row_double(Row, String) -> Double?
 
 pub fn row_int(Row, String) -> Int64?
@@ -71,6 +73,13 @@ pub(all) suberror MigrationError {
   Modified(version~ : Int64)
 }
 pub fn MigrationError::to_string(Self) -> String
+
+pub suberror MigrationManifestParseError {
+  InvalidEnvelope
+  UnsupportedSchemaVersion
+  InvalidEntry(Int32)
+  UnorderedVersion(Int64)
+}
 
 pub suberror MigrationRollbackPreviewError {
   UnconfirmedHistory(version~ : Int64, state~ : MigrationState)
