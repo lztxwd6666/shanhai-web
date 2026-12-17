@@ -40,9 +40,9 @@ def _build_input(name: str) -> bool:
     )
 
 
-def _module_manifest(directory: int) -> os.stat_result | None:
+def _manifest(directory: int, name: str) -> os.stat_result | None:
     try:
-        return os.stat("moon.mod", dir_fd=directory, follow_symlinks=False)
+        return os.stat(name, dir_fd=directory, follow_symlinks=False)
     except FileNotFoundError:
         return None
 
@@ -75,13 +75,19 @@ def snapshot(
                     # swapped for a symlink is never followed.
                     child = os.open(name, DIRECTORY_FLAGS, dir_fd=directory)
                     try:
-                        if _module_manifest(child) is not None:
+                        if _manifest(child, "moon.mod") is not None:
                             continue
                         if depth == depth_limit:
                             raise ScanError(f"scan exceeds the {depth_limit}-level limit")
                         scan(child, path + "/", depth + 1)
                     finally:
                         os.close(child)
+                elif name == "moon.pkg.json" and entry.is_file(follow_symlinks=False):
+                    # Current Moon uses a regular modern manifest if both
+                    # exist, but cannot discover a legacy-only package.
+                    modern = _manifest(directory, "moon.pkg")
+                    if modern is None or not stat.S_ISREG(modern.st_mode):
+                        raise ScanError(f"{path!r}: legacy package manifest; convert it to moon.pkg")
                 elif _build_input(name):
                     info = entry.stat(follow_symlinks=False)
                     if stat.S_ISREG(info.st_mode):
@@ -101,7 +107,7 @@ def snapshot(
     except OSError as error:
         raise ScanError(f"cannot open the module directory: {error}") from error
     try:
-        manifest = _module_manifest(directory)
+        manifest = _manifest(directory, "moon.mod")
         if manifest is None or not stat.S_ISREG(manifest.st_mode):
             raise ScanError("choose a module directory with a regular moon.mod")
         scan(directory, "", 0)

@@ -131,11 +131,37 @@ class DevelopmentInputsTests(unittest.TestCase):
         self.write("moon.work", 'members = [".", "../sibling"]\n')
         self.write("nested/moon.mod")
         self.write("nested/other.mbt")
+        self.write("nested/moon.pkg.json", "{}")
         (self.root / "elsewhere").symlink_to(outside, target_is_directory=True)
         (self.root / "linked.mbt").symlink_to(outside / "external.mbt")
+        (self.root / "moon.pkg.json").symlink_to(outside / "external.mbt")
         (self.root / "loop").symlink_to(self.root, target_is_directory=True)
         os.mkfifo(self.root / "pipe.mbt")
         self.assertEqual(self.paths(), ["moon.mod", "moon.work"])
+
+    def test_legacy_only_package_manifest_reports_migration_before_planning(self):
+        self.write("cmd/main.mbt")
+        baseline = self.baseline()
+        legacy = self.write("cmd/moon.pkg.json", '{"import": []}\n')
+        original = legacy.read_bytes()
+        failed = self.cli()
+        self.assertEqual(failed.returncode, 1)
+        self.assertEqual(failed.stdout, "")
+        self.assertIn("cmd/moon.pkg.json", failed.stderr)
+        self.assertIn("convert it to moon.pkg", failed.stderr)
+        self.assertEqual(legacy.read_bytes(), original)
+        self.assert_plan_error(baseline, "convert it to moon.pkg")
+
+    def test_legacy_package_manifest_beside_modern_manifest_is_not_tracked(self):
+        self.write("cmd/main.mbt")
+        self.write("cmd/moon.pkg")
+        legacy = self.write("cmd/moon.pkg.json", '{}\n')
+        baseline = self.baseline()
+        self.assertEqual(self.paths(), ["cmd/main.mbt", "cmd/moon.pkg", "moon.mod"])
+        legacy.write_text('{"import": []}\n', encoding="utf-8")
+        unchanged = self.cli(options=("--plan-against", str(baseline)))
+        self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
+        self.assertFalse(json.loads(unchanged.stdout)["rebuild"])
 
     def test_missing_manifest_and_symbolic_root_fail_without_output(self):
         outside = self.parent / "not-a-module"

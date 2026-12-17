@@ -64,6 +64,7 @@ The optional `--exit-code-on-change` distinguishes a valid changed plan from
 a scan or baseline error in shell workflows without changing its JSON.
 Snapshot capture stays within the baseline byte limit and rejects a scan
 that no longer contains the root module manifest.
+It also identifies legacy-only `moon.pkg.json` packages before emitting a plan.
 
 ### Added — Tasks starter environment preflight
 

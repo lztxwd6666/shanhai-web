@@ -14,7 +14,11 @@ see changes in the set of inputs or their metadata. File replacement is visible
 even if the replacement has the same size and modification time.
 
 - Inputs are MoonBit source, C source and headers, and `moon.mod`, `moon.pkg`,
-  and `moon.work`. Tests and Markdown are not rebuild inputs.
+  and `moon.work`. Tests and Markdown are not rebuild inputs. If a scanned
+  package has only a regular legacy `moon.pkg.json`, the check stops and asks
+  for `moon.pkg`, the format used by the current toolchain. A stale JSON file
+  beside a regular `moon.pkg` is not tracked; Moon may still warn about it.
+  This check does not migrate or validate package contents.
 - Hidden paths, build/cache directories, symlinks, special files, and nested
   modules are skipped. `moon.work` itself is tracked, but referenced workspace
   members (such as a sibling Shanhai checkout) are not scanned.
