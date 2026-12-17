@@ -4,10 +4,12 @@
 From the repository root:
     moon build --target native examples/https
     python3 -B scripts/load/tls_verified_loopback.py
+    python3 -B scripts/load/tls_verified_loopback.py --full-h2
 
 Requires Python 3, the installed openssl executable (for ephemeral fixtures),
 and Linux procfs for the server's mapped-library diagnostic. Exercises one
-server/runtime combination, not a release range, mTLS, or an HTTP/2 response.
+server/runtime combination, not a release range or mTLS. With --full-h2,
+requires an installed curl with HTTP/2 support and verifies a full response.
 """
 
 import argparse
@@ -54,7 +56,7 @@ def make_fixtures(work: Path) -> None:
     )
 
 
-def verify(binary: Path, work: Path) -> None:
+def verify(binary: Path, work: Path, *, full_h2: bool) -> None:
     with socket.socket() as reserving:
         reserving.bind(("127.0.0.1", 0))
         port = reserving.getsockname()[1]
@@ -119,6 +121,29 @@ def verify(binary: Path, work: Path) -> None:
                     header.extend(part)
                 assert header[3] == 4 and header[5:9] == b"\0\0\0\0"
                 print("verified h2 ALPN and first server SETTINGS frame")
+            if full_h2:
+                output = work / "h2-response.txt"
+                empty_ca_dir = work / "empty-cas"
+                empty_ca_dir.mkdir()
+                curl_version = subprocess.check_output(
+                    ["curl", "--disable", "--version"], text=True
+                ).splitlines()[0]
+                exchange = subprocess.run(
+                    [
+                        "curl", "--disable", "--noproxy", "*", "--silent",
+                        "--show-error", "--http2", "--max-time", "5",
+                        "--cacert", str(work / "trusted.pem"),
+                        "--capath", str(empty_ca_dir),
+                        "--resolve", f"fixture.test:{port}:127.0.0.1",
+                        "--output", str(output),
+                        "--write-out", "%{http_version} %{http_code}",
+                        f"https://fixture.test:{port}/",
+                    ],
+                    check=True, capture_output=True, text=True,
+                )
+                assert exchange.stdout == "2 200", exchange.stdout
+                assert output.read_bytes() == b"hello over TLS"
+                print(f"verified full h2 response: HTTP/2 200, expected body ({curl_version})")
             maps = Path(f"/proc/{server.pid}/maps").read_text().splitlines()
             paths = {x.split()[-1] for x in maps if "/libssl.so." in x}
             assert len(paths) == 1, paths
@@ -141,7 +166,12 @@ def main() -> None:
         "--binary", type=Path,
         default=Path("_build/native/debug/build/examples/https/https.exe"),
     )
-    binary = parser.parse_args().binary.resolve(strict=True)
+    parser.add_argument(
+        "--full-h2", action="store_true",
+        help="also check a full verified HTTP/2 exchange with installed curl",
+    )
+    args = parser.parse_args()
+    binary = args.binary.resolve(strict=True)
     if platform.system() != "Linux":
         parser.error("the mapped-library check requires Linux procfs")
     if not __debug__:
@@ -150,7 +180,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="shanhai-tls-verified-") as directory:
         work = Path(directory)
         make_fixtures(work)
-        verify(binary, work)
+        verify(binary, work, full_h2=args.full_h2)
 
 
 if __name__ == "__main__":
