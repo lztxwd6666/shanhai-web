@@ -22,13 +22,23 @@ fn catalog_app(contract : @validation.JsonObjectContract) -> @web.App raise {
   .try_get("/catalog/{item}", req => {
     @web.Response::text(req.param("item").unwrap_or(""))
   })
+  .try_patch("/catalog/{item}", req => {
+    let body : Json = req.json()
+    let issues = contract.validate(body)
+    if issues.is_empty() {
+      @web.Response::json(body)
+    } else {
+      @web.Response::json(@validation.errors_to_json(issues)).status(422)
+    }
+  })
+  .name_route("updateItem", @http.Patch, "/catalog/{item}")
   .name_route("readItem", @http.Get, "/catalog/{item}")
   .name_route("readCatalog", @http.Get, "/catalog")
   .name_route("addItem", @http.Post, "/catalog")
 }
 
 ///|
-fn fixture() -> String raise {
+fn fixture() -> Json raise {
   let contract = catalog_contract()
   let app = catalog_app(contract)
   @openapi.named_mixed_operation_document(
@@ -63,13 +73,25 @@ fn fixture() -> String raise {
         responses: [{ status: 200, description: "Catalog item by name", }],
       },
     ],
+    dynamic_patches=[
+      {
+        name: "updateItem",
+        parameters: [{ name: "item", kind: String, required: true, }],
+        body: contract,
+        body_required: true,
+        responses: [
+          { status: 200, description: "Updated", },
+          { status: 422, description: "Validation failed", },
+        ],
+      },
+    ],
     title="Catalog fixture",
     version="1",
-  ).stringify()
+  )
 }
 
 ///|
 fn main {
   let artifact = fixture() catch { error => abort(error.to_string()) }
-  println(artifact)
+  println(artifact.stringify())
 }

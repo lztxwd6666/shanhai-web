@@ -173,3 +173,36 @@ test "mixed document keeps a percent-encoded literal distinct from a capture" {
     Some("capture"),
   )
 }
+
+///|
+test "dynamic PATCH declaration refuses a differently named route method" {
+  let app = @web.App::new()
+    .try_post("/catalog/{item}", _ => @web.Response::text("item"))
+    .name_route("writeItem", @http.Post, "/catalog/{item}")
+  let contract = @validation.JsonObjectContract::new([])
+  let rejected = try
+    @openapi.named_mixed_operation_document(
+      app,
+      [],
+      [],
+      [],
+      dynamic_patches=[
+        {
+          name: "writeItem",
+          parameters: [{ name: "item", kind: String, required: true, }],
+          body: contract,
+          body_required: true,
+          responses: [{ status: 200, description: "Updated", }],
+        },
+      ],
+      title="Catalog",
+      version="1",
+    )
+  catch {
+    @openapi.NamedPathsError::UnsupportedMethod(verb) => Some(verb)
+    error => raise error
+  } noraise {
+    _ => None
+  }
+  assert_eq(rejected, Some("POST"))
+}

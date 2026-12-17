@@ -25,7 +25,7 @@ pub fn named_json_operation_document(@web.App, ArrayView[NamedJsonOperation], ti
 
 pub fn named_json_operation_paths(@web.App, ArrayView[NamedJsonOperation]) -> @json.Json raise
 
-pub fn named_mixed_operation_document(@web.App, ArrayView[NamedDocumentEntry], ArrayView[NamedContractOperation], ArrayView[NamedDynamicGet], title~ : String, version~ : String) -> @json.Json raise
+pub fn named_mixed_operation_document(@web.App, ArrayView[NamedDocumentEntry], ArrayView[NamedContractOperation], ArrayView[NamedDynamicGet], dynamic_patches? : ArrayView[NamedDynamicPatch], title~ : String, version~ : String) -> @json.Json raise
 
 pub fn named_operation_document(@web.App, ArrayView[NamedDocumentEntry], title~ : String, version~ : String) -> @json.Json raise
 
@@ -106,6 +106,14 @@ pub(all) enum NamedDocumentEntry {
 pub(all) struct NamedDynamicGet {
   name : String
   parameters : Array[@validation.JsonField]
+  responses : Array[ResponseDescription]
+}
+
+pub(all) struct NamedDynamicPatch {
+  name : String
+  parameters : Array[@validation.JsonField]
+  body : @validation.JsonObjectContract
+  body_required : Bool
   responses : Array[ResponseDescription]
 }
 

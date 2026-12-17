@@ -19,10 +19,23 @@ pub fn named_dynamic_get_paths(
   fields : ArrayView[@validation.JsonField],
   responses : ArrayView[ResponseDescription],
 ) -> @json.Json raise {
+  let (path, parameters) = named_dynamic_parameters(app, name, "GET", fields)
+  let operation = named_get_fields(app, name, responses)
+  operation["parameters"] = @json.Json::array(parameters)
+  @json.Json::object(Map([(path, { "get": @json.Json::object(operation) })]))
+}
+
+///|
+fn named_dynamic_parameters(
+  app : @web.App,
+  name : String,
+  verb : String,
+  fields : ArrayView[@validation.JsonField],
+) -> (String, Array[@json.Json]) raise {
   guard app.named_route(name) is Some(binding) else {
     raise NamedOperationError::UnknownRouteName(name)
   }
-  guard binding.verb == "GET" else {
+  guard binding.verb == verb else {
     raise NamedPathsError::UnsupportedMethod(binding.verb)
   }
   let pattern = @router.Pattern::compile(binding.pattern) catch {
@@ -31,7 +44,6 @@ pub fn named_dynamic_get_paths(
   guard pattern.is_dynamic() && !pattern.has_catch_all() else {
     raise NamedPathsError::UnsupportedPattern(binding.pattern)
   }
-  let operation = named_get_fields(app, name, responses)
   let declared : Set[String] = Set([])
   for field in fields {
     guard !declared.contains(field.name) else {
@@ -82,8 +94,5 @@ pub fn named_dynamic_get_paths(
       raise UnexpectedParameter(field.name)
     }
   }
-  operation["parameters"] = @json.Json::array(parameters)
-  @json.Json::object(
-    Map([(path.to_string(), { "get": @json.Json::object(operation) })]),
-  )
+  (path.to_string(), parameters)
 }

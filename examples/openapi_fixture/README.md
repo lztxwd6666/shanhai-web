@@ -8,13 +8,16 @@ moon run examples/openapi_fixture --target native --frozen --deny-warn |
 ```
 
 The [executable](main.mbt) calls `named_mixed_operation_document` with
-three explicit lists: static GET metadata, POST body contracts, and dynamic
-GET metadata. It emits one OpenAPI 3.0.3 document for the two paths:
+explicit lists for static GET metadata, POST body contracts, dynamic GET
+metadata, and dynamic PATCH contracts. It emits one OpenAPI 3.0.3 document for the two paths:
 
 - `GET /catalog` declares a query parameter and JSON response shape.
 - `POST /catalog` shares its bounded JSON object contract with the handler.
 - `GET /catalog/{item}` declares its required string capture and a response
   description. It does not infer the response body from the handler.
+- `PATCH /catalog/{item}` shares that Path Item with GET and explicitly
+  declares its capture, body contract and responses. The dynamic body
+  option supports PATCH only.
 
 Only the listed operations are emitted. The builder does not infer
 other metadata, merge component schemas, or support catch-all parameters.

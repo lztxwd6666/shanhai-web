@@ -17,3 +17,36 @@ async test "named OpenAPI POST and handler share the title contract" {
     ],
   })
 }
+
+///|
+async test "catalog merges the named PATCH with GET and keeps the body contract" {
+  let output = fixture()
+  let patch = ["paths", "/catalog/{item}", "patch"]
+  guard @validation.json_at(patch, output) is Some(operation) else {
+    fail("missing PATCH on the GET template")
+  }
+  assert_true(
+    @validation.json_at(["paths", "/catalog/{item}", "get"], output) is Some(_),
+  )
+  let contract = catalog_contract()
+  assert_eq(
+    @validation.json_at(
+      ["requestBody", "content", "application/json", "schema"],
+      operation,
+    ),
+    Some(contract.schema()),
+  )
+  let parameters : Json = [
+    {
+      "name": "item",
+      "in": "path",
+      "required": true,
+      "schema": { "type": "string" },
+    },
+  ]
+  assert_eq(@validation.json_at(["parameters"], operation), Some(parameters))
+  let app = catalog_app(contract)
+  let req = @testkit.TestRequest::new(@http.Patch, "/catalog/chair")
+  assert_eq(req.with_json({ "title": "Oak" }).send(app).status(), 200)
+  assert_eq(req.with_json({ "title": "O" }).send(app).status(), 422)
+}
