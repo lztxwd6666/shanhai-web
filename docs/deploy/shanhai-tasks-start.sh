@@ -1,5 +1,5 @@
 #!/bin/sh
-# Bridge systemd's credential and state directory to the Tasks starter.
+# Bridge file-backed credentials and persistent state to the Tasks starter.
 set -eu
 
 if [ "$#" -ne 1 ]; then
@@ -7,8 +7,8 @@ if [ "$#" -ne 1 ]; then
   exit 2
 fi
 
-: "${CREDENTIALS_DIRECTORY:?missing systemd credential directory}"
-: "${STATE_DIRECTORY:?missing systemd state directory}"
+: "${CREDENTIALS_DIRECTORY:?missing credential directory}"
+: "${STATE_DIRECTORY:?missing state directory}"
 
 token=$(cat "$CREDENTIALS_DIRECTORY/tasks-token") || {
   printf '%s\n' 'cannot read the Tasks credential' >&2

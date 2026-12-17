@@ -60,7 +60,8 @@ record.
 
 ## Application deploy checklist
 
-For an example on Linux, see [Run the Tasks starter under systemd](DEPLOY-LINUX.md).
+For examples on Linux, see [Run the Tasks starter under systemd](DEPLOY-LINUX.md)
+or [Run it in a Linux container](DEPLOY-CONTAINER.md).
 
 1. **Bind and terminate TLS deliberately.** Bind only where your platform expects
    traffic, either behind a reverse proxy or with your configured TLS listener.

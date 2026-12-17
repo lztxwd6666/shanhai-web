@@ -1,0 +1,96 @@
+# Run the Tasks starter in a Linux container
+
+This Docker example runs the [generated Tasks API](../examples/tasks/README.md)
+as a nonroot user with a persistent SQLite database. The container listens on
+all of its own interfaces; the example publishes port 8080 only on the host's
+loopback address. Keep the container network private: other containers on
+the same network can still reach its listener. Check the host firewall and
+port routing as well; see [Docker's loopback publishing caveats](https://docs.docker.com/engine/network/port-publishing/).
+Use a TLS-terminating reverse
+proxy before exposing it beyond the host. The sample's shared bearer token
+is not per-user authentication.
+
+## Build with a small context
+
+Build the release executable from the **generated application** directory:
+
+```sh
+moon build cmd/main --target native --release --frozen
+```
+
+The [Dockerfile](deploy/Dockerfile.tasks) uses the [Debian 13 slim image](https://hub.docker.com/_/debian). Build the
+binary on a compatible Linux build host with the same CPU architecture and
+a compatible libc; do not assume binaries from an arbitrary Linux host are
+interchangeable. The SQLite adapter loads `libsqlite3.so.0` at runtime, so
+the image installs [Debian's SQLite runtime package](https://packages.debian.org/en/trixie/libsqlite3-0),
+`libsqlite3-0`, not a compiler or SQLite CLI.
+
+From the **framework checkout**, copy only the reported release executable
+and the two deployment files into a new build context. Do not build from the
+generated project directory: it may contain a developer token or database.
+
+```sh
+(
+  set -eu
+  TASKS_BINARY=/path/to/main.exe
+  CONTEXT=$(mktemp -d)
+  trap 'rm -rf -- "$CONTEXT"' EXIT
+  install -m 0644 docs/deploy/Dockerfile.tasks "$CONTEXT/Dockerfile"
+  install -m 0644 docs/deploy/shanhai-tasks-start.sh "$CONTEXT/start.sh"
+  install -m 0755 "$TASKS_BINARY" "$CONTEXT/tasks"
+  docker build --tag shanhai-tasks:local "$CONTEXT"
+)
+```
+
+For a deployment release, select an approved base image by digest with the
+`BASE_IMAGE` build argument and record the base digest, runtime packages, and
+application artifact checksum.
+
+## Mount state and the credential
+
+The container runs as UID/GID `10001:10001`. With a rootful Docker daemon and
+no user namespace remapping, prepare a private writable state directory and
+a separate directory for the credential:
+
+```sh
+STATE_DIR=/var/lib/shanhai-tasks-container
+TOKEN_FILE=/etc/shanhai-tasks-container/tasks-token
+sudo install -d -o 10001 -g 10001 -m 0700 "$STATE_DIR"
+sudo install -d -m 0700 "$(dirname "$TOKEN_FILE")"
+```
+
+Provision `TOKEN_FILE` from your secret store as one fresh line of 64
+hexadecimal characters, readable by UID 10001 and not by other local users
+(for example, file owner `10001:10001` and mode `0600`). Never use the
+generated `.local-token` or supply the token as a build argument. With a
+rootless daemon or UID remapping, configure equivalent permissions for the
+mapped IDs instead; do not grant world access to make a mount work.
+
+```sh
+docker run --detach --pull=never --name shanhai-tasks \
+  --publish 127.0.0.1:8080:8080/tcp \
+  --read-only --cap-drop=ALL --security-opt no-new-privileges=true \
+  --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m \
+  --stop-timeout 40 \
+  --mount "type=bind,src=$STATE_DIR,dst=/var/lib/shanhai-tasks" \
+  --mount "type=bind,src=$TOKEN_FILE,dst=/run/credentials/tasks-token,readonly" \
+  shanhai-tasks:local
+curl --fail --silent --show-error http://127.0.0.1:8080/readyz
+```
+
+The [launcher](deploy/shanhai-tasks-start.sh) reads the credential before
+replacing itself with the Tasks process. It passes the token through that
+process's environment, not through the image or Docker's environment
+configuration. Do not dump the application's environment.
+
+## Verify before rollout
+
+- Wait for `ready` from `/readyz` before routing proxy traffic. Test a write
+  in the rollout environment and confirm it survives container replacement
+  with the same state mount. Use a SQLite-aware backup and test a restore.
+- Remove the container from traffic before stopping it. The 40-second stop
+  timeout exceeds the 30-second application drain limit. Check this behavior
+  with a request in flight.
+- Run the [deployment checklist](PRODUCTION-READINESS.md) on the host and
+  image you ship, including proxy, TLS, and recovery checks. A healthy local
+  request does not establish those results.

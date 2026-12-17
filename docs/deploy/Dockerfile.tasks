@@ -1,0 +1,24 @@
+ARG BASE_IMAGE=debian:trixie-slim
+FROM ${BASE_IMAGE}
+
+# The native SQLite adapter resolves libsqlite3.so.0 at runtime.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libsqlite3-0 \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -m 0700 -o 10001 -g 10001 /var/lib/shanhai-tasks \
+    && install -d -m 0755 /run/credentials \
+    && touch /run/credentials/tasks-token
+
+WORKDIR /app
+COPY tasks start.sh /app/
+RUN chmod 0755 /app/tasks
+
+USER 10001:10001
+ENV SHANHAI_HOST=0.0.0.0 \
+    SHANHAI_PORT=8080 \
+    SHANHAI_SHUTDOWN_TIMEOUT_MS=30000 \
+    STATE_DIRECTORY=/var/lib/shanhai-tasks \
+    CREDENTIALS_DIRECTORY=/run/credentials
+EXPOSE 8080/tcp
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/bin/sh", "/app/start.sh", "/app/tasks"]
