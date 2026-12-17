@@ -17,6 +17,8 @@ pub fn int_range(Array[String], Int64, min? : Int64, max? : Int64) -> Violation?
 
 pub fn json_at(Array[String], @json.Json) -> @json.Json?
 
+pub fn json_object_schema(ArrayView[JsonField]) -> @json.Json raise JsonObjectSchemaError
+
 pub fn json_type(Array[String], @json.Json?, expected~ : JsonKind) -> Violation?
 
 pub fn number_range(Array[String], Double, min? : Double, max? : Double) -> Violation?
@@ -32,6 +34,11 @@ pub fn string_length(Array[String], String, min? : Int32, max? : Int32) -> Viola
 pub fn validate_json_object(@json.Json, ArrayView[JsonField]) -> Array[Violation]
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub suberror JsonObjectSchemaError {
+  DuplicateProperty(String)
+  UnsupportedNullProperty(String)
+}
 
 // Types and methods
 #derive(Eq, @debug.Debug)
