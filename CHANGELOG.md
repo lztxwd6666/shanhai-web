@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Verified — TLS certificate replacement after restart
+
+An independent HTTPS client verifies and compares the configured certificates
+before and after a listener restart. This does not test hot reload.
+
 ### Documented — Role-gated HTML report
 
 A checked example composes an application-owned bearer verifier, a route-group

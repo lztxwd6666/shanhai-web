@@ -125,9 +125,12 @@ and the expected body on the same OpenSSL 3.5.10 runtime.
 
 The same verified runtime served a TLS 1.3 mutual-TLS HTTP/1.1 request and
 refused anonymous and unrelated-CA clients without sending application
-bytes (`--mtls`). This is one provider observation, not a minimum version,
-supported range, mTLS over HTTP/2, or certificate-rotation proof. The
-adapter remains experimental.
+bytes (`--mtls`). With `--restart-cert`, a fresh listener served a different
+configured leaf from the same fixture CA. Both listeners returned HTTP 200
+over connections that verified the same DNS name and matched the configured
+leaf exactly. This verifies certificate replacement on restart, not hot reload
+or continuity. These checks cover one provider, not a supported version range
+or mTLS over HTTP/2. The adapter remains experimental.
 
 ## OpenAPI scope
 

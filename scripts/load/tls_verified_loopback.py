@@ -6,16 +6,19 @@ From the repository root:
     python3 -B scripts/load/tls_verified_loopback.py
     python3 -B scripts/load/tls_verified_loopback.py --full-h2
     python3 -B scripts/load/tls_verified_loopback.py --mtls
+    python3 -B scripts/load/tls_verified_loopback.py --restart-cert
 
 Requires Python 3, the installed openssl executable (for ephemeral fixtures),
 and Linux procfs for the server's mapped-library diagnostic. Exercises one
 server/runtime combination, not a release range. --full-h2 uses installed
 curl to verify a full response; --mtls checks client authentication on a
-separate HTTPS example listener.
+separate HTTPS example listener. --restart-cert verifies certificate
+replacement across two sequential listener processes.
 """
 
 import argparse
 import ctypes
+import hashlib
 import os
 from pathlib import Path
 import platform
@@ -26,24 +29,27 @@ import tempfile
 import time
 
 
-def make_fixtures(work: Path) -> None:
-    certdir = work / "server/tls/test_fixtures"
-    certdir.mkdir(parents=True)
+def openssl(work: Path, *args: str) -> None:
+    subprocess.run(["openssl", *args], cwd=work, check=True, capture_output=True)
 
-    def openssl(*args: str) -> None:
-        subprocess.run(
-            ["openssl", *args], cwd=work, check=True, capture_output=True
-        )
+
+def make_fixtures(work: Path) -> None:
+    (work / "server/tls/test_fixtures").mkdir(parents=True)
 
     for root in ("trusted", "other"):
         openssl(
-            "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+            work, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
             "-subj", f"/CN=Shanhai local {root} fixture CA",
             "-addext", "basicConstraints=critical,CA:TRUE",
             "-keyout", f"{root}.key", "-out", f"{root}.pem",
         )
+    issue_server_certificate(work)
+
+
+def issue_server_certificate(work: Path) -> None:
+    certdir = work / "server/tls/test_fixtures"
     openssl(
-        "req", "-new", "-newkey", "rsa:2048", "-nodes",
+        work, "req", "-new", "-newkey", "rsa:2048", "-nodes",
         "-subj", "/CN=fixture.test", "-keyout", str(certdir / "key.pem"),
         "-out", "server.csr",
     )
@@ -52,7 +58,7 @@ def make_fixtures(work: Path) -> None:
         "extendedKeyUsage=serverAuth\nsubjectAltName=DNS:fixture.test\n"
     )
     openssl(
-        "x509", "-req", "-in", "server.csr", "-CA", "trusted.pem",
+        work, "x509", "-req", "-in", "server.csr", "-CA", "trusted.pem",
         "-CAkey", "trusted.key", "-CAcreateserial", "-days", "2",
         "-extfile", "server.ext", "-out", str(certdir / "cert.pem"),
     )
@@ -82,7 +88,7 @@ def make_client_fixtures(work: Path) -> None:
         )
 
 
-def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False) -> None:
+def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False) -> bytes | None:
     with socket.socket() as reserving:
         reserving.bind(("127.0.0.1", 0))
         port = reserving.getsockname()[1]
@@ -159,7 +165,7 @@ def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False) -> No
                 assert response.startswith(b"HTTP/1.1 200") and b"hello over TLS" in response
                 print(f"verified {protocol} mTLS HTTP/1.1 200 and recovery with the trusted client")
                 report_mapped_provider()
-                return
+                return None
             for ca, host, code in [
                 ("trusted.pem", "other.test", 62),
                 ("other.pem", "fixture.test", 20),
@@ -173,6 +179,8 @@ def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False) -> No
             with tls("trusted.pem") as conn:
                 assert conn.selected_alpn_protocol() == "http/1.1"
                 protocol = conn.version()
+                peer_der = conn.getpeercert(binary_form=True)
+                assert peer_der
                 conn.sendall(b"GET / HTTP/1.1\r\nHost: fixture.test\r\nConnection: close\r\n\r\n")
                 response = bytearray()
                 while chunk := conn.recv(4096):
@@ -214,6 +222,7 @@ def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False) -> No
                 assert output.read_bytes() == b"hello over TLS"
                 print(f"verified full h2 response: HTTP/2 200, expected body ({curl_version})")
             report_mapped_provider()
+            return peer_der
         finally:
             server.terminate()
             try:
@@ -221,6 +230,12 @@ def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False) -> No
             except subprocess.TimeoutExpired:
                 server.kill()
                 server.wait(timeout=5)
+
+
+def check_served_certificate(work: Path, peer_der: bytes | None) -> str:
+    pem = (work / "server/tls/test_fixtures/cert.pem").read_text()
+    assert peer_der == ssl.PEM_cert_to_DER_cert(pem), "listener served a different leaf"
+    return hashlib.sha256(peer_der).hexdigest()
 
 
 def main() -> None:
@@ -234,6 +249,7 @@ def main() -> None:
         help="also check a full verified HTTP/2 exchange with installed curl",
     )
     parser.add_argument("--mtls", action="store_true", help="also check client certificate requirements")
+    parser.add_argument("--restart-cert", action="store_true", help="verify a replacement leaf after a listener restart")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     if platform.system() != "Linux":
@@ -244,7 +260,14 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="shanhai-tls-verified-") as directory:
         work = Path(directory)
         make_fixtures(work)
-        verify(binary, work, full_h2=args.full_h2)
+        first_peer = verify(binary, work, full_h2=args.full_h2)
+        if args.restart_cert:
+            first = check_served_certificate(work, first_peer)
+            issue_server_certificate(work)
+            second_peer = verify(binary, work, full_h2=False)
+            second = check_served_certificate(work, second_peer)
+            assert first != second, "replacement leaf did not change"
+            print(f"verified different configured leaf after restart: {first} -> {second}")
         if args.mtls:
             make_client_fixtures(work)
             verify(binary, work, full_h2=False, mtls=True)
