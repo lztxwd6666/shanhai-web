@@ -22,6 +22,15 @@ Declare the name, key, projected columns, and row decoder once with
 projection and keeps its driver's write rules. This shares the declaration,
 not connections, transactions, or SQL dialects. MySQL does not implement it.
 
+## MySQL transaction callbacks
+
+`@mysql.Conn::transaction` commits when the callback returns or attempts to
+roll back when it raises, preserving the original error. Use transactional
+tables and an idle session without a manually started transaction. Nested
+helper calls, manual transaction-control statements and SQL that implicitly
+commits are outside the helper's contract. A connection is closed if rollback
+fails, and a transport error during commit does not establish the outcome.
+
 ## Design principles
 
 **Keep values separate from statement structure.** SQLite binds values into

@@ -12,6 +12,7 @@ let query_error_sentinel : Int64 = -9223372036854775807L - 1L
 pub struct Conn {
   mut handle : Int64
   mut closed : Bool
+  priv mut in_transaction_callback : Bool
 }
 
 ///|
@@ -75,7 +76,7 @@ pub fn Conn::open(
   if handle == 0L {
     raise MysqlError::Connect(last_error())
   }
-  { handle, closed: false, }
+  { handle, closed: false, in_transaction_callback: false, }
 }
 
 ///|

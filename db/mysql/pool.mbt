@@ -46,7 +46,8 @@ pub fn Pool::new(
 pub fn Pool::acquire(self : Pool) -> Conn raise PoolError {
   guard !self.closed else { raise PoolError::Closed }
   let conn = match self.idle.pop() {
-    Some(handle) => Conn::{ handle, closed: false, }
+    Some(handle) =>
+      Conn::{ handle, closed: false, in_transaction_callback: false, }
     None => {
       guard self.loans.length() < self.max_size else {
         raise PoolError::Exhausted
