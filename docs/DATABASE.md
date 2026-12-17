@@ -213,14 +213,21 @@ identifiers, read projections and general builders are unchanged.
 
 `Table::update_where` and
 `Table::delete_where` refuse an empty predicate list, and they report the
-number of affected rows, which is the answer an optimistic lock asks. The
-bare builders stay unguarded on purpose: `Update::to_sql` and
+number of affected rows. The bare builders stay unguarded on purpose: `Update::to_sql` and
 `Delete::to_sql` with no condition render a whole-table write, and that is a
 dangerous way to use them. A maintenance job that intentionally updates
 or deletes every row can use a lower-level builder or prepared statement.
 The typed methods require a condition, but cannot tell whether that condition
 matches every row.
 `PgTable::update_where` and `PgTable::delete_where` behave the same way.
+
+Do not treat an UPDATE count as a portable existence check. PostgreSQL counts
+matching rows even if an assignment keeps the old value. MySQL's text driver
+uses the default changed-row count, so the same assignment can return zero
+for an existing row. SQLite reports its native change count. For optimistic
+locking on an ordinary versioned table, include the expected version in the
+predicate and advance the version in the same UPDATE. An idempotent assignment
+alone cannot distinguish a stale version from an unchanged row across drivers.
 
 **Batch inserts.** `Table::insert_many` and `PgTable::insert_many` bind one
 multi-row INSERT inside a transaction or savepoint and require every row
