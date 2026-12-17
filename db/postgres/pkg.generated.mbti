@@ -194,6 +194,7 @@ pub struct PreparedCache {
 pub async fn PreparedCache::close(Self) -> Unit raise PgError
 pub async fn PreparedCache::invalidate(Self, String) -> Bool raise PgError
 pub async fn PreparedCache::query_rows(Self, String, Array[Param]) -> Array[@db.Row] raise PgError
+pub async fn[T : @db.RowDecoder] PreparedCache::query_typed(Self, String, Array[Param]) -> Array[T] raise PgError
 
 pub struct PreparedQuery {
   // private fields

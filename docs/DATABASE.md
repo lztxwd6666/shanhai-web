@@ -36,10 +36,21 @@ when a pool acquisition attempts to connect.
 ## PostgreSQL prepared query caching
 
 Use `@postgres.Conn::prepared_cache(capacity)` on a standalone connection to
-opt in to an exact-SQL cache for `query_rows`. It prepares on a miss, evicts
-the oldest insertion at capacity, and returns a missing-statement error
+opt in to an exact-SQL cache for `query_rows` and `query_typed`. It prepares
+on a miss, evicts the oldest insertion at capacity, and returns a missing-statement error
 without replay. Serialize operations on the cache and its owning connection,
 and close the cache when done. This does not change default queries or pools.
+
+With an application type `Reading` that implements `@db.RowDecoder`, use:
+
+```moonbit
+let rows : Array[Reading] = cache.query_typed(
+  "SELECT reading FROM samples WHERE device_id = $1",
+  [@postgres.Int(7L)],
+)
+```
+
+A decoder error returns no partial list and leaves the statement cached.
 
 ## Borrow a connection for one transaction
 

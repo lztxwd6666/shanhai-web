@@ -60,6 +60,18 @@ pub async fn PreparedCache::query_rows(
 }
 
 ///|
+/// Execute a cached query with bound values and the same row decoder as
+/// Conn::query_typed. A decoder rejection returns no partial list, does not
+/// evict the statement or undo an executed write, and occurs after draining.
+pub async fn[T : @db.RowDecoder] PreparedCache::query_typed(
+  self : PreparedCache,
+  sql : String,
+  params : Array[Param],
+) -> Array[T] raise PgError {
+  decode_query_rows(self.query_rows(sql, params))
+}
+
+///|
 /// Release cached server statements; safe to repeat after successful close.
 /// If cleanup fails or is cancelled, retire the underlying session.
 pub async fn PreparedCache::close(self : PreparedCache) -> Unit raise PgError {
