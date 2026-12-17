@@ -87,8 +87,11 @@ is not sent in the next request.
 
 ## Deliberately not here
 
-- **HTTP/2.** The transport negotiates HTTP/1.1. The server side speaks HTTP/2
-  (see `shanhai/http2`); the client side would need ALPN in a client binding.
+- **HTTP/2.** Default client transport remains HTTP/1.1. The opt-in
+  `http2_get_once` performs one bodyless GET over a fresh, caller-owned
+  cleartext HTTP/2 prior-knowledge stream. It does not dial, negotiate TLS
+  or ALPN, upgrade HTTP/1, multiplex, retry, or reuse the stream. Close the
+  stream after success or failure; HTTPS is rejected rather than downgraded.
 - **Forward-proxy transport.** `Client::send` still connects directly to the
   destination and does not use a proxy. An explicit exchange can use a
   stream you supply, but Shanhai does not open that stream.

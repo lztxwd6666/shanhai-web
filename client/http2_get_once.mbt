@@ -1,0 +1,220 @@
+///|
+/// Typed outcomes of a single caller-owned cleartext HTTP/2 exchange.
+#derive(Debug)
+pub(all) suberror Http2GetOnceError {
+  InvalidOptions
+  InvalidOrigin
+  UnsupportedPeer
+  BudgetExceeded
+  UnexpectedEof
+  InvalidReadSize
+  Timeout
+  IoFailed
+  Frame(@http2.FrameError)
+  Protocol(@http2.Http2Error)
+}
+
+///|
+/// Send one bodyless GET on a fresh caller-owned, prior-knowledge HTTP/2
+/// byte stream. The caller must close it after either outcome. There is no
+/// dial, upgrade, TLS, fallback, retry, or reuse. `write` writes all bytes;
+/// `read(limit)` returns 1..limit bytes or None for EOF, without over-reading.
+/// The cooperative deadline covers all I/O. At most 128 incoming frames,
+/// including SETTINGS, are read. DATA is capped at the default receive
+/// window, including padding, and no receive credit is replenished.
+/// This driver handles SETTINGS and one response field/body sequence only;
+/// other control frames, trailers, and multiplexing are unsupported.
+pub async fn http2_get_once(
+  origin : Url,
+  write~ : async (Bytes) -> Unit,
+  read~ : async (Int32) -> Bytes?,
+  max_body_bytes~ : Int32,
+  timeout_ms~ : Int32,
+) -> @http2.ClientBufferedResponse raise Http2GetOnceError {
+  guard max_body_bytes >= 0 && max_body_bytes <= 65535 && timeout_ms > 0 else {
+    raise InvalidOptions
+  }
+  guard origin.scheme == "http" else { raise InvalidOrigin }
+  let target = if origin.query.is_empty() {
+    origin.path
+  } else {
+    origin.path + "?" + origin.query
+  }
+  // This bare GET has only four pseudo-fields. Bound the encoded input and
+  // report its uncompressed field-section size to the peer's settings check.
+  guard target.length() <= 8192 && origin.authority.length() <= 1024 else {
+    raise BudgetExceeded
+  }
+  let head_size = [
+    (":method", "GET"),
+    (":scheme", "http"),
+    (":authority", origin.authority),
+    (":path", target),
+  ].fold(
+    (n, field) => {
+      n + 32 + @utf8.encode(field.0).length() + @utf8.encode(field.1).length()
+    },
+    init=0,
+  )
+  let req = @http.Request::new(
+    verb=Get,
+    target~,
+    version=Http11,
+    headers=@http.Headers::new(),
+    body=b"",
+  )
+  let request = @http2.encode_client_request_head(
+    1,
+    req,
+    scheme="http",
+    authority=origin.authority,
+  ) catch {
+    err => raise Frame(err)
+  }
+  @async.with_timeout(
+    timeout_ms,
+    async fn() {
+      write(@http2.client_start_bytes())
+      let hello = read_h2_once_frame(read)
+      let peer = apply_h2_once_settings(@http2.ClientPeerSettings::new(), hello)
+      guard !(peer.max_concurrent_streams is Some(0U)) else {
+        raise UnsupportedPeer
+      }
+      if peer.max_header_list_size is Some(cap) &&
+        head_size.reinterpret_as_uint() > cap {
+        raise UnsupportedPeer
+      }
+      write(@http2.settings_ack_frame())
+      write(request)
+      read_h2_once_response(read, write, peer, max_body_bytes)
+    },
+    error=Http2GetOnceError::Timeout,
+  ) catch {
+    Http2GetOnceError::_ as error => raise error
+    _ => raise IoFailed
+  }
+}
+
+///|
+fn apply_h2_once_settings(
+  peer : @http2.ClientPeerSettings,
+  frame : @http2.Frame,
+) -> @http2.ClientPeerSettings raise Http2GetOnceError {
+  guard frame.header.kind is Settings &&
+    frame.header.stream_id == 0 &&
+    (frame.header.flags & @http2.flag_ack()) == 0 else {
+    raise UnsupportedPeer
+  }
+  let entries = @http2.decode_settings(frame.payload[:]) catch {
+    err => raise Frame(err)
+  }
+  peer.apply(entries) catch {
+    err => raise Protocol(err)
+  }
+}
+
+///|
+async fn read_h2_once_exact(
+  read : async (Int32) -> Bytes?,
+  count : Int32,
+) -> Bytes {
+  let out = @buffer.Buffer()
+  while out.length() < count {
+    let limit = count - out.length()
+    // A callback may immediately return a buffered chunk. Yield so the
+    // cooperative deadline can run even when no I/O suspend is needed.
+    @async.pause()
+    guard read(limit) is Some(chunk) else {
+      raise Http2GetOnceError::UnexpectedEof
+    }
+    guard !chunk.is_empty() && chunk.length() <= limit else {
+      raise Http2GetOnceError::InvalidReadSize
+    }
+    out.write_bytesview(chunk)
+  }
+  out.to_bytes()
+}
+
+///|
+async fn read_h2_once_frame(read : async (Int32) -> Bytes?) -> @http2.Frame {
+  let bytes = read_h2_once_exact(read, 9)
+  let header = @http2.decode_frame_header(bytes[:]) catch {
+    err => raise Http2GetOnceError::Frame(err)
+  }
+  guard header.length <= @http2.default_max_frame_size else {
+    raise Http2GetOnceError::BudgetExceeded
+  }
+  { header, payload: read_h2_once_exact(read, header.length), }
+}
+
+///|
+async fn read_h2_once_response(
+  read : async (Int32) -> Bytes?,
+  write : async (Bytes) -> Unit,
+  initial_peer : @http2.ClientPeerSettings,
+  max_body_bytes : Int32,
+) -> @http2.ClientBufferedResponse {
+  let frames = []
+  let mut pending_head = false
+  let mut head_ends_stream = false
+  let mut peer = initial_peer
+  let mut saw_ack = false
+  let mut flow_bytes = 0
+  let mut body_bytes = 0
+  for _ in 0..<127 {
+    let frame = read_h2_once_frame(read)
+    let header = frame.header
+    let end = (header.flags & @http2.flag_end_stream()) != 0
+    let complete_head = (header.flags & @http2.flag_end_headers()) != 0
+    let done = match header.kind {
+      Continuation if pending_head && header.stream_id == 1 => {
+        pending_head = !complete_head
+        frames.push(frame)
+        complete_head && head_ends_stream
+      }
+      Headers if !pending_head && header.stream_id == 1 => {
+        pending_head = !complete_head
+        head_ends_stream = end
+        frames.push(frame)
+        complete_head && end
+      }
+      Data if !pending_head && header.stream_id == 1 => {
+        let data = @http2.decode_client_response_data(frame) catch {
+          err => raise Http2GetOnceError::Frame(err)
+        }
+        flow_bytes += data.flow_control_bytes
+        body_bytes += data.body.length()
+        guard flow_bytes <= 65535 && body_bytes <= max_body_bytes else {
+          raise Http2GetOnceError::BudgetExceeded
+        }
+        frames.push(frame)
+        end
+      }
+      Settings if !pending_head && header.stream_id == 0 => {
+        if (header.flags & @http2.flag_ack()) != 0 {
+          guard !saw_ack && frame.payload.is_empty() else {
+            raise Http2GetOnceError::UnsupportedPeer
+          }
+          saw_ack = true
+        } else {
+          peer = apply_h2_once_settings(peer, frame)
+          write(@http2.settings_ack_frame())
+        }
+        false
+      }
+      _ => raise Http2GetOnceError::UnsupportedPeer
+    }
+    if done {
+      return @http2.Decoder::new().decode_client_buffered_response(
+        frames,
+        stream_id=1,
+        verb=Get,
+        max_frames=127,
+        max_body_bytes~,
+      ) catch {
+        err => raise Http2GetOnceError::Protocol(err)
+      }
+    }
+  }
+  raise Http2GetOnceError::BudgetExceeded
+}

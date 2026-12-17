@@ -5,10 +5,13 @@ import {
   "moonbitlang/core/async/tls",
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
+  "shanhai/shanhai/http2",
 }
 
 // Values
 pub fn decode_http_forward_response_prefix(HttpForwardReadMethod, BytesView, max_body_bytes~ : Int32, max_informational_heads? : UInt32) -> HttpForwardResponsePrefix raise HttpForwardResponseDecodeError
+
+pub async fn http2_get_once(Url, write~ : async (Bytes) -> Unit, read~ : async (Int32) -> Bytes?, max_body_bytes~ : Int32, timeout_ms~ : Int32) -> @http2.ClientBufferedResponse raise Http2GetOnceError
 
 pub fn plan_http_forward_response(HttpForwardReadMethod, @shanhai/shanhai/http.ResponseHead, max_body_bytes~ : Int64) -> HttpForwardResponsePlan raise HttpForwardResponseError
 
@@ -22,6 +25,20 @@ pub(all) suberror ClientError {
   BadRedirect(String)
   Timeout
   BodyTooLarge(Int64)
+}
+
+#derive(@debug.Debug)
+pub(all) suberror Http2GetOnceError {
+  InvalidOptions
+  InvalidOrigin
+  UnsupportedPeer
+  BudgetExceeded
+  UnexpectedEof
+  InvalidReadSize
+  Timeout
+  IoFailed
+  Frame(@http2.FrameError)
+  Protocol(@http2.Http2Error)
 }
 
 #derive(@debug.Debug)

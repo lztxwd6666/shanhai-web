@@ -10,6 +10,7 @@ import {
   "moonbitlang/core/async/http" @net,
   "moonbitlang/core/async/tls",
   "shanhai/shanhai/http",
+  "shanhai/shanhai/http2",
   "shanhai/shanhai/util",
 }
 
