@@ -152,6 +152,15 @@ pub struct SessionStoreConfig {
 pub fn SessionStoreConfig::default() -> Self
 pub fn SessionStoreConfig::ttl(Self, Int64) -> Self?
 
+pub struct TokenBucket {
+  capacity : UInt64
+  tokens : UInt64
+  interval : UInt64
+  last_tick : UInt64
+}
+pub fn TokenBucket::new(capacity~ : UInt64, interval~ : UInt64, now~ : UInt64) -> Self?
+pub fn TokenBucket::take(Self, now~ : UInt64) -> (Self, Bool)
+
 // Type aliases
 
 // Traits

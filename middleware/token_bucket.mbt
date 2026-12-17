@@ -1,0 +1,51 @@
+///|
+/// Immutable state for a single token bucket. The caller owns the clock and
+/// any synchronization or key-to-bucket storage.
+pub struct TokenBucket {
+  capacity : UInt64
+  tokens : UInt64
+  interval : UInt64
+  last_tick : UInt64
+}
+
+///|
+/// Start full, refilling one token per interval in caller-defined tick units.
+/// A zero capacity or refill interval is invalid.
+pub fn TokenBucket::new(
+  capacity~ : UInt64,
+  interval~ : UInt64,
+  now~ : UInt64,
+) -> TokenBucket? {
+  if capacity == 0UL || interval == 0UL {
+    None
+  } else {
+    Some({ capacity, tokens: capacity, interval, last_tick: now, })
+  }
+}
+
+///|
+/// Attempt to spend one token, returning the new state and admission decision.
+/// Refill follows whole intervals from the starting tick, retaining the
+/// fractional interval and discarding excess tokens at capacity. A backward
+/// tick does not refill or rewind the clock anchor.
+pub fn TokenBucket::take(
+  self : TokenBucket,
+  now~ : UInt64,
+) -> (TokenBucket, Bool) {
+  let elapsed = if now > self.last_tick { now - self.last_tick } else { 0UL }
+  let refill = elapsed / self.interval
+  let advance = elapsed - elapsed % self.interval
+  let room = self.capacity - self.tokens
+  let tokens = self.tokens + (if refill < room { refill } else { room })
+  let admitted = tokens > 0UL
+  let tokens = if admitted { tokens - 1UL } else { tokens }
+  (
+    {
+      capacity: self.capacity,
+      tokens,
+      interval: self.interval,
+      last_tick: self.last_tick + advance,
+    },
+    admitted,
+  )
+}
