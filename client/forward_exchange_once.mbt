@@ -99,6 +99,7 @@ async fn HttpForwardProxy::exchange_forward(
   timeout_ms~ : Int32,
   max_informational_heads~ : UInt32,
   allow_eof_body~ : Bool,
+  allow_chunked_body~ : Bool = false,
 ) -> HttpForwardExchangeResult raise HttpForwardExchangeError {
   guard timeout_ms > 0 else { raise InvalidTimeout(timeout_ms) }
   guard max_body_bytes >= 0 else {
@@ -116,6 +117,7 @@ async fn HttpForwardProxy::exchange_forward(
       }
       receive_forward_response(
         read_verb, read, max_body_bytes, max_informational_heads, allow_eof_body,
+        allow_chunked_body,
       )
     },
     error=HttpForwardExchangeError::Timeout,
@@ -132,6 +134,7 @@ async fn receive_forward_response(
   max_body_bytes : Int32,
   max_informational_heads : UInt32,
   allow_eof_body : Bool,
+  allow_chunked_body : Bool,
 ) -> HttpForwardExchangeResult raise HttpForwardExchangeError {
   let mut pending = b""[:]
   let mut informational = 0U
@@ -142,6 +145,17 @@ async fn receive_forward_response(
       head,
       max_body_bytes=max_body_bytes.to_int64(),
     ) catch {
+      HttpForwardResponseError::UnsupportedFraming(@http.Chunked) as err => {
+        guard allow_chunked_body && head.status != 205 else {
+          raise Decode(Delivery(err))
+        }
+        let (body, unread) = receive_forward_chunked_body(
+          read, rest, max_body_bytes,
+        )
+        ignore(head.headers.remove("transfer-encoding"))
+        ignore(head.headers.remove("trailer"))
+        return { head, body, unread, }
+      }
       HttpForwardResponseError::UnsupportedFraming(@http.CloseDelimited) as err => {
         if allow_eof_body &&
           head.status != 205 &&
@@ -201,14 +215,27 @@ async fn receive_forward_body(
   if pending.length() >= length {
     return (pending[:length].to_owned(), pending[length:].to_owned())
   }
-  let body = @buffer.from_bytes(pending)
-  let mut remaining = length - pending.length()
+  let body = @buffer.Buffer()
+  let unread = append_forward_body(read, pending, length, body)
+  (body.to_bytes(), unread.to_owned())
+}
+
+///|
+async fn append_forward_body(
+  read : async (Int32) -> Bytes?,
+  pending : BytesView,
+  length : Int32,
+  body : @buffer.Buffer,
+) -> BytesView raise HttpForwardExchangeError {
+  let ready = pending.length().min(length)
+  body.write_bytesview(pending[:ready])
+  let mut remaining = length - ready
   while remaining > 0 {
     let chunk = read_forward_chunk(read, remaining)
     body.write_bytesview(chunk)
     remaining -= chunk.length()
   }
-  (body.to_bytes(), b"")
+  pending[ready:]
 }
 
 ///|

@@ -3,7 +3,8 @@
 /// Dial only the proxy. The destination supplies the absolute-form target and
 /// Host, and must be plain HTTP. The Client deadline includes proxy
 /// resolution, connect, write and read; the response cap also applies.
-/// Only bodyless and fixed-length responses are supported. The connection is
+/// Bodyless, fixed-length, and plain chunked responses are supported. The
+/// decoded body omits trailers and consumed chunk framing. The connection is
 /// closed after either outcome. No redirect, cookies, authentication, pooling
 /// or fallback to the direct Client::send transport is attempted.
 pub async fn Client::send_http_via_proxy(
@@ -26,7 +27,7 @@ pub async fn Client::send_http_via_proxy(
   let mut dial_error : ClientError? = None
   let mut forwarded_url = ""
   defer (if owned is Some(channel) { channel.close() })
-  let result = proxy.exchange_once(
+  let result = proxy.exchange_forward(
     read_verb,
     request.url,
     write=async fn(route, bytes) {
@@ -60,6 +61,9 @@ pub async fn Client::send_http_via_proxy(
     },
     max_body_bytes=self.max_body_bytes.min(2147483647L).to_int(),
     timeout_ms=self.timeout_ms,
+    max_informational_heads=default_forward_informational_heads,
+    allow_eof_body=false,
+    allow_chunked_body=true,
   ) catch {
     HttpForwardExchangeError::Request(err) => raise err
     HttpForwardExchangeError::Timeout => raise Timeout

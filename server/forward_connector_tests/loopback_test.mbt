@@ -124,3 +124,82 @@ async test "Client proxy response cap rejects the declared body and closes witho
     })
   })
 }
+
+///|
+async test "Client decodes an ordinary chunked proxy body and discards trailers" {
+  let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  defer listener.close()
+  let proxy = @client.HttpForwardProxy::parse(
+    "http://" + listener.local_addr().to_string(),
+  )
+  let expected = b"GET http://catalog.test/items HTTP/1.1\r\nHost: catalog.test\r\n\r\n"
+  @async.with_timeout(2000, async fn() {
+    @async.with_task_group(group => {
+      let peer = group.spawn(async fn() {
+        let tcp = listener.accept()
+        defer tcp.close()
+        assert_eq(tcp.read_exactly(expected.length()), expected)
+        tcp.write(
+          b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\nTrailer: Catalog-Status\r\n\r\n3\r\nbo",
+        )
+        @async.pause()
+        tcp.write(b"o\r\n2\r\nks\r\n0\r\nCatalog-Status: complete\r\n\r\n")
+        assert_eq(tcp.read(), None)
+      })
+      let response = @client.Client::new()
+        .timeout_ms(1000)
+        .max_body_bytes(5L)
+        .send_http_via_proxy(
+          @client.Request::new(verb="GET", url="http://catalog.test/items"),
+          proxy~,
+        )
+      assert_eq(response.status, 200)
+      assert_eq(response.body, b"books")
+      assert_eq(response.header("content-type"), Some("text/plain"))
+      assert_eq(response.header("transfer-encoding"), None)
+      assert_eq(response.header("trailer"), None)
+      assert_eq(response.header("catalog-status"), None)
+      peer.wait()
+    })
+  })
+}
+
+///|
+async test "Client applies the proxy cap across chunks before reading the remaining data" {
+  let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  defer listener.close()
+  let proxy = @client.HttpForwardProxy::parse(
+    "http://" + listener.local_addr().to_string(),
+  )
+  let expected = b"GET http://catalog.test/items HTTP/1.1\r\nHost: catalog.test\r\n\r\n"
+  @async.with_timeout(2000, async fn() {
+    @async.with_task_group(group => {
+      let peer = group.spawn(async fn() {
+        let tcp = listener.accept()
+        defer tcp.close()
+        assert_eq(tcp.read_exactly(expected.length()), expected)
+        tcp.write(
+          b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nboo\r\n2\r\n",
+        )
+        assert_eq(tcp.read(), None)
+      })
+      let refused = try {
+        ignore(
+          @client.Client::new()
+          .timeout_ms(1000)
+          .max_body_bytes(4L)
+          .send_http_via_proxy(
+            @client.Request::new(verb="GET", url="http://catalog.test/items"),
+            proxy~,
+          ),
+        )
+        false
+      } catch {
+        @client.ClientError::BodyTooLarge(4L) => true
+        _ => false
+      }
+      assert_true(refused)
+      peer.wait()
+    })
+  })
+}

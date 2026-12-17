@@ -200,9 +200,11 @@ Pass a parsed `HttpForwardProxy` to
 GET or HEAD to a plain HTTP destination. The Client contacts only the proxy;
 the request line uses the absolute destination URL and Host names that
 destination. The Client deadline includes connecting to the proxy and
-reading the response. The response cap applies to each body; HEAD, bodyless
-statuses, and fixed-length bodies are supported. Chunked and close-delimited
-responses are outside this method's scope.
+reading the response. The cap counts decoded body bytes. HEAD, bodyless
+statuses, fixed-length bodies, and plain chunked bodies are supported. For
+a decoded chunked body the Client discards trailers and removes the consumed
+`Transfer-Encoding` and `Trailer` headers. Close-delimited bodies and other
+transfer codings are outside this method's scope.
 
 The method closes the connection rather than pooling it. It neither sends nor
 stores cookies, and does not follow redirects, authenticate to the proxy,
