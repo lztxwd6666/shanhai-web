@@ -24,6 +24,8 @@ pub fn last_error() -> String
 
 pub fn migration_manifest(Array[Migration]) -> Array[MigrationManifestEntry] raise MigrationError
 
+pub fn migration_manifest_json(Array[Migration]) -> @json.Json raise MigrationError
+
 pub fn migration_status(Conn, Array[Migration]) -> Array[MigrationStatus] raise MigrationError
 
 pub fn order(Array[Migration]) -> Array[Migration] raise MigrationError
