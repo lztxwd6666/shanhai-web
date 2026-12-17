@@ -134,6 +134,7 @@ pub(all) enum Combinator {
 }
 
 pub(all) struct DecimalParamGuard(String)
+pub fn DecimalParamGuard::for_pattern(String, String) -> Self? raise @router.PatternError
 pub impl Guard for DecimalParamGuard
 
 pub(all) struct HeaderGuard {
