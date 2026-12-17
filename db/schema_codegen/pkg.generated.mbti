@@ -8,11 +8,19 @@ pub fn render_row_model_source(RowTypeName, ArrayView[ColumnSpec]) -> String rai
 
 pub fn render_row_source(ArrayView[ColumnSpec]) -> String raise RowSourceError
 
+pub fn render_table_model_source(RowTypeName, table~ : String, key~ : String, ArrayView[ColumnSpec]) -> String raise
+
 // Errors
 pub suberror RowSourceError {
   EmptyColumns
   InvalidColumn(String)
   DuplicateColumn(String)
+}
+
+pub suberror TableModelError {
+  InvalidTable(String)
+  InvalidTableColumn(String)
+  InvalidKey(String)
 }
 
 // Types and methods

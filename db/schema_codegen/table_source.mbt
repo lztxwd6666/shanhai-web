@@ -1,0 +1,50 @@
+///|
+/// A model declaration that cannot form a typed table.
+pub suberror TableModelError {
+  InvalidTable(String)
+  InvalidTableColumn(String)
+  InvalidKey(String)
+}
+
+///|
+/// Preview a row model and a table_schema factory sharing its columns and
+/// decoder. Table and column names must be bare lowercase ASCII identifiers;
+/// the key must be a declared nonnullable column. No database is inspected
+/// and no uniqueness or schema constraints are inferred.
+pub fn render_table_model_source(
+  name : RowTypeName,
+  table~ : String,
+  key~ : String,
+  columns : ArrayView[ColumnSpec],
+) -> String raise {
+  let model = render_row_model_source(name, columns)
+  guard is_bare_lower_name(table) else { raise InvalidTable(table) }
+  let mut key_found = false
+  let labels = StringBuilder()
+  for i, column in columns {
+    let label = column.name
+    guard is_bare_lower_name(label) else { raise InvalidTableColumn(label) }
+    if label == key && !column.nullable {
+      key_found = true
+    }
+    if i != 0 {
+      labels.write_string(", ")
+    }
+    labels.write_string("\"\{label}\"")
+  }
+  guard key_found else { raise InvalidKey(key) }
+  model +
+  "\npub fn \{name.text}::table_schema() -> @db.TableSchema[\{name.text}] raise @db.DbError {\n" +
+  "  @db.TableSchema::new(name=\"\{table}\", id_column=\"\{key}\", columns=[\{labels.to_string()}],\n" +
+  "    decode=row => @db.RowDecoder::decode(row))\n}\n"
+}
+
+///|
+fn is_bare_lower_name(text : String) -> Bool {
+  guard !text.is_empty() else { return false }
+  let first = text.code_unit_at(0)
+  guard (first >= 97 && first <= 122) || first == 95 else { return false }
+  text[:].all(ch => {
+    (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_'
+  })
+}
