@@ -33,6 +33,14 @@ entry reuses the catalog object contract as the `items` schema for status
 200. This documents the item shape and length constraints, not the number
 of items. Object and array declarations cannot target the same response.
 
+`POST /catalog/import` demonstrates the existing nested request fragment
+separately. The request body is required, but its `details` object may be
+omitted. If present, it must contain a numeric `edition`. The handler and
+documentation use the same `JsonObjectProperty`. The fixture explicitly
+adds response descriptions and inserts the operation into an unused path;
+the fragment does not do either automatically. The example returns accepted
+JSON, but the response shape is not inferred or declared.
+
 Only the listed operations are emitted. The builder does not infer
 other metadata, merge component schemas, or support catch-all parameters.
 Run the fixture test to send two in-process requests: an accepted title

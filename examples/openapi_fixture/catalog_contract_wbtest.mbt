@@ -119,3 +119,39 @@ async test "catalog list returns JSON items described by the array response" {
     Some(schema),
   )
 }
+
+///|
+async test "catalog import handles optional nested details using its documented request descriptor" {
+  let app = catalog_app(catalog_contract())
+  let req = @testkit.TestRequest::new(@http.Post, "/catalog/import")
+  let bodies : Array[Json] = [{}, { "details": { "edition": 2 } }]
+  for body in bodies {
+    let response = req.with_json(body).send(app)
+    assert_eq(response.status(), 200)
+    assert_eq(response.json(), body)
+  }
+  let rejected = req.with_json({ "details": { "edition": "second" } }).send(app)
+  assert_eq(rejected.status(), 422)
+  assert_eq(
+    @validation.json_at(["errors", "0", "path"], rejected.json()),
+    Some("/details/edition"),
+  )
+  let document = fixture()
+  assert_eq(
+    @validation.json_at(
+      [
+        "paths", "/catalog/import", "post", "requestBody", "content", "application/json",
+        "schema",
+      ],
+      document,
+    ),
+    Some(@validation.json_object_property_schema(import_details())),
+  )
+  assert_eq(
+    @validation.json_at(
+      ["paths", "/catalog/import", "post", "requestBody", "required"],
+      document,
+    ),
+    Some(true),
+  )
+}

@@ -7,11 +7,40 @@ fn catalog_contract() -> @validation.JsonObjectContract raise {
 }
 
 ///|
+fn import_details() -> @validation.JsonObjectProperty {
+  {
+    name: "details",
+    required: false,
+    fields: [{ name: "edition", kind: Number, required: true, }],
+  }
+}
+
+///|
+fn import_responses() -> Array[@openapi.ResponseDescription] {
+  [
+    { status: 200, description: "Catalog import received", },
+    { status: 422, description: "Validation failed", },
+  ]
+}
+
+///|
 fn catalog_app(contract : @validation.JsonObjectContract) -> @web.App raise {
   @web.App::new()
   .try_get("/catalog", _ => @web.Response::json({ "title": "A🌿" }))
   .try_get("/catalog/items", _ => {
     @web.Response::json([{ "title": "A🌿" }, { "title": "Oak" }])
+  })
+  .try_post("/catalog/import", req => {
+    let body : Json = req.json()
+    let issues = @validation.validate_json_object_property(
+      body,
+      import_details(),
+    )
+    if issues.is_empty() {
+      @web.Response::json(body)
+    } else {
+      @web.Response::json(@validation.errors_to_json(issues)).status(422)
+    }
   })
   .try_post("/catalog", req => {
     let body : Json = req.json()
@@ -37,6 +66,7 @@ fn catalog_app(contract : @validation.JsonObjectContract) -> @web.App raise {
   .name_route("updateItem", @http.Patch, "/catalog/{item}")
   .name_route("readItem", @http.Get, "/catalog/{item}")
   .name_route("listCatalogItems", @http.Get, "/catalog/items")
+  .name_route("importCatalog", @http.Post, "/catalog/import")
   .name_route("readCatalog", @http.Get, "/catalog")
   .name_route("addItem", @http.Post, "/catalog")
 }
@@ -48,7 +78,7 @@ fn fixture() -> Json raise {
   let item_fields : Array[@validation.JsonField] = [
     { name: "title", kind: String, required: true, },
   ]
-  @openapi.named_mixed_operation_document(
+  let document = @openapi.named_mixed_operation_document(
     app,
     [
       Static(
@@ -105,6 +135,25 @@ fn fixture() -> Json raise {
     title="Catalog fixture",
     version="1",
   )
+  let fragment = @openapi.named_json_object_property_fragment(
+    app,
+    "importCatalog",
+    import_details(),
+    body_required=true,
+  )
+  guard document is @json.Object(envelope) &&
+    envelope.get("paths") is Some(@json.Object(paths)) &&
+    fragment is @json.Object(operation) else {
+    abort("expected document and nested request fragment objects")
+  }
+  let import_path = app.url_for("importCatalog")
+  guard !paths.contains(import_path) else {
+    abort("catalog import path is already documented")
+  }
+  let descriptions = import_responses()
+  operation["responses"] = @openapi.response_descriptions(descriptions[:])
+  paths[import_path] = { "post": fragment }
+  document
 }
 
 ///|
