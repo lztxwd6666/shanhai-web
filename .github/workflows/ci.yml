@@ -348,32 +348,45 @@ jobs:
 
   h3:
     name: HTTP/3 (QUIC)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: moonbit-community/setup-moonbit@main
       - run: moon update
-      - name: Install client
-        run: python3 -m pip install --user aioquic
-      - name: Build
-        run: moon build examples/h3 --target native --release --target-dir _build/h3_example
-      # No hosted runner provisions libquiche, so the smoke test can only run
-      # when the library is present. The script refuses to skip silently: the
-      # caller opts in and it exits 77 (the automake "skipped" code), which
-      # this step reports as a skip rather than a pass. A runner that
-      # provisions libquiche exercises the real path.
-      - name: HTTP/3 smoke
+      - name: Build libquiche 0.30.1
+        env:
+          # Cloudflare's 0.30.1 release commit; the release has no prebuilt SDK.
+          QUICHE_REV: 7ccccc7b7f4bd4ec6bc70219fdbe491024f5cb0b
         run: |
-          set +e
-          SHANHAI_H3_ALLOW_SKIP=1 python3 scripts/load/h3_smoke.py
-          code=$?
-          set -e
-          if [ "$code" = "77" ]; then
-            echo "::notice::HTTP/3 smoke skipped: libquiche is not installed on this runner"
-            exit 0
-          fi
-          exit "$code"
+          src="$RUNNER_TEMP/shanhai-libquiche"
+          git init "$src"
+          git -C "$src" fetch --depth=1 https://github.com/cloudflare/quiche.git "$QUICHE_REV"
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$QUICHE_REV"
+          rustc --version
+          cmake --version
+          cargo build --manifest-path "$src/Cargo.toml" --package quiche --features ffi --release --target-dir "$src/target"
+          lib="$src/target/release/libquiche.so"
+          test -s "$lib"
+          echo "SHANHAI_QUICHE_LIB=$lib" >> "$GITHUB_ENV"
+      - name: Install independent HTTP/3 client
+        run: |
+          python3 -m venv "$RUNNER_TEMP/h3-client"
+          "$RUNNER_TEMP/h3-client/bin/python" -m pip install 'aioquic==1.9.3'
+      - name: Build Shanhai HTTP/3 example
+        run: moon build examples/h3 --target native --release --target-dir _build/h3_example
+      - name: Decode real HTTP/3 responses over localhost QUIC
+        run: |
+          test -s "$SHANHAI_QUICHE_LIB"
+          "$RUNNER_TEMP/h3-client/bin/python" --version
+          "$RUNNER_TEMP/h3-client/bin/python" -c 'from importlib.metadata import version; assert version("aioquic") == "1.9.3"; print("aioquic:", version("aioquic"))'
+          "$RUNNER_TEMP/h3-client/bin/python" -c 'import ctypes, os; lib = ctypes.CDLL(os.environ["SHANHAI_QUICHE_LIB"]); lib.quiche_version.restype = ctypes.c_char_p; version = lib.quiche_version(); print("libquiche:", version.decode()); raise SystemExit(version != b"0.30.1")'
+          SHANHAI_H3_ALLOW_SKIP=0 "$RUNNER_TEMP/h3-client/bin/python" scripts/load/h3_smoke.py
 
   storage-example:
     name: Storage example (route factory)
