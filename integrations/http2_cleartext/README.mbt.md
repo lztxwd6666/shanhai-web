@@ -5,6 +5,9 @@ send a bodyless GET using cleartext HTTP/2 prior knowledge, and close the
 transport. The supplied origin controls the HTTP authority and path, not
 the TCP peer. Use only for a service known to accept plaintext prior knowledge.
 
+Use `head_once_numeric` for the same one-shot connection with HEAD. The
+response body is empty; a representation `Content-Length` remains available.
+
 This native integration does not perform DNS, TLS/ALPN, protocol upgrade,
 fallback, retry, multiplexing or connection reuse. It does not alter
 `Client::send`. The callback exchange's frame and body bounds still apply.

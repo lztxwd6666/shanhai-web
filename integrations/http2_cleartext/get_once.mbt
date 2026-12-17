@@ -18,43 +18,83 @@ pub async fn get_once_numeric(
   max_body_bytes~ : Int32,
   timeout_ms~ : Int32,
 ) -> @http2.ClientBufferedResponse raise Http2NumericGetError {
+  read_once_numeric(
+    origin,
+    peer~,
+    max_body_bytes~,
+    timeout_ms~,
+    head_only=false,
+  )
+}
+
+///|
+/// Perform one HEAD on an explicitly selected numeric peer and close it.
+/// Uses the same deadline, cleartext prior knowledge, and ownership contract
+/// as get_once_numeric. Representation Content-Length is preserved.
+pub async fn head_once_numeric(
+  origin : @client.Url,
+  peer~ : StringView,
+  timeout_ms~ : Int32,
+) -> @http2.ClientBufferedResponse raise Http2NumericGetError {
+  read_once_numeric(
+    origin,
+    peer~,
+    max_body_bytes=0,
+    timeout_ms~,
+    head_only=true,
+  )
+}
+
+///|
+async fn read_once_numeric(
+  origin : @client.Url,
+  peer~ : StringView,
+  max_body_bytes~ : Int32,
+  timeout_ms~ : Int32,
+  head_only~ : Bool,
+) -> @http2.ClientBufferedResponse raise Http2NumericGetError {
   let mut transport : &@server.Transport? = None
   let mut connect_error : @server.TcpConnectError? = None
   defer (if transport is Some(channel) { channel.close() })
-  @client.http2_get_once(
-    origin,
-    write=async fn(bytes) {
-      let channel = match transport {
-        Some(already) => already
-        None => {
-          let connected = @server.TcpTransport::connect_numeric(
-            peer,
-            timeout_ms~,
-          ) catch {
-            err => {
-              connect_error = Some(err)
-              raise Http2NumericGetError::Connect(err)
-            }
+  let write = async fn(bytes : Bytes) {
+    let channel = match transport {
+      Some(already) => already
+      None => {
+        let connected = @server.TcpTransport::connect_numeric(peer, timeout_ms~) catch {
+          err => {
+            connect_error = Some(err)
+            raise Http2NumericGetError::Connect(err)
           }
-          let owned : &@server.Transport = connected
-          transport = Some(owned)
-          if @async.is_being_cancelled() {
-            @async.pause()
-          }
-          owned
         }
+        let owned : &@server.Transport = connected
+        transport = Some(owned)
+        if @async.is_being_cancelled() {
+          @async.pause()
+        }
+        owned
       }
-      channel.write_all(bytes)
-    },
-    read=async fn(limit) {
-      match transport {
-        Some(channel) => channel.read_some(max_len=limit)
-        None => None
-      }
-    },
-    max_body_bytes~,
-    timeout_ms~,
-  ) catch {
+    }
+    channel.write_all(bytes)
+  }
+  let read = async fn(limit : Int32) {
+    match transport {
+      Some(channel) => channel.read_some(max_len=limit)
+      None => None
+    }
+  }
+  try {
+    if head_only {
+      @client.http2_head_once(origin, write~, read~, timeout_ms~)
+    } else {
+      @client.http2_get_once(
+        origin,
+        write~,
+        read~,
+        max_body_bytes~,
+        timeout_ms~,
+      )
+    }
+  } catch {
     @client.Http2GetOnceError::Timeout as err => raise Exchange(err)
     err =>
       match connect_error {
