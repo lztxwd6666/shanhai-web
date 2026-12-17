@@ -90,6 +90,8 @@ pub let max_header_block : Int32
 
 pub let max_header_list_size : Int32
 
+pub fn parse_client_response_head(Array[Field]) -> ClientResponseHead?
+
 pub fn parse_frame(BytesView, max_frame_size~ : Int32) -> Parsed raise FrameError
 
 pub fn ping_ack_frame(Bytes) -> Bytes
@@ -166,6 +168,11 @@ pub struct ClientPeerSettings {
 }
 pub fn ClientPeerSettings::apply(Self, Array[Setting]) -> Self raise Http2Error
 pub fn ClientPeerSettings::new() -> Self
+
+pub struct ClientResponseHead {
+  status : Int32
+  fields : Array[Field]
+}
 
 pub(all) struct Consumed[T](T, Int32)
 
