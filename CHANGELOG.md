@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Plain HTTP forward response delivery planning
+
+The pure client planner distinguishes informational, bodyless and
+bounded fixed-length responses, and reports unsupported framing without
+reading a body or opening a connection.
+
 ### Added — Bounded HTTP/1.x response-head decoding
 
 The pure HTTP codec now reads a response's version, status and fields from

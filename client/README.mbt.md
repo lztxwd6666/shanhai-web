@@ -124,3 +124,17 @@ the buffer.
 This only prepares data and bytes. It does not connect, discover a proxy from the
 environment, use proxy credentials, or change `Client::send`. HTTPS
 destinations require a separate transport design and are rejected here.
+
+### Response delivery planning
+
+After decoding a response head with `http.parse_response_head`, use
+`plan_http_forward_response` with the original `HttpForwardReadMethod`
+and an explicit body limit. The `HttpForwardResponsePlan` either asks for a
+final head after an informational one, reports no body to read, or gives the
+exact fixed length to read. HEAD and final 204/304 responses do not consume
+body bytes. A 205 response must still have supported zero-length framing.
+
+`HttpForwardResponseError` reports unsupported upgrades, invalid framing,
+unsupported framing modes and length-limit failures. Chunked and
+close-delimited content is not supported by this planner. It never reads a
+body, runs a request, or changes direct client behavior.

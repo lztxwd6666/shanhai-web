@@ -2,13 +2,13 @@
 package "shanhai/shanhai/client"
 
 import {
-  "moonbitlang/core/async/http",
   "moonbitlang/core/async/tls",
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
 }
 
 // Values
+pub fn plan_http_forward_response(HttpForwardReadMethod, @shanhai/shanhai/http.ResponseHead, max_body_bytes~ : Int64) -> HttpForwardResponsePlan raise HttpForwardResponseError
 
 // Errors
 #derive(@debug.Debug)
@@ -22,9 +22,18 @@ pub(all) suberror ClientError {
   BodyTooLarge(Int64)
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) suberror HttpForwardResponseError {
+  InvalidBodyLimit(Int64)
+  UnsupportedUpgrade
+  InvalidFraming
+  UnsupportedFraming(@shanhai/shanhai/http.Framing)
+  BodyLimitExceeded(limit~ : Int64, declared~ : Int64)
+}
+
 // Types and methods
 pub struct Client {
-  idle : Map[String, Array[@http.ClientConnection]]
+  idle : Map[String, Array[@moonbitlang/core/async/http.ClientConnection]]
   max_idle_per_host : Int32
   cookies : Map[String, Array[String]]
   secure_cookies : Map[String, Map[String, Bool]]
@@ -52,6 +61,13 @@ pub fn HttpForwardProxy::write_head(Self, @buffer.Buffer, HttpForwardReadMethod,
 pub(all) enum HttpForwardReadMethod {
   Get
   Head
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HttpForwardResponsePlan {
+  AwaitFinal
+  NoBody
+  FixedLength(Int64)
 }
 
 pub(all) struct HttpForwardRoute {
