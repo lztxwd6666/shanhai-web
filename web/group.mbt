@@ -112,6 +112,14 @@ fn normalize_group_prefix(prefix : String) -> String {
 }
 
 ///|
+/// Return the full pattern this group would register for a relative route.
+/// Use it to validate guards that refer to prefix captures or to name the
+/// route after calling done. Does not compile or register the pattern.
+pub fn RouteGroup::route_pattern(self : RouteGroup, pattern : String) -> String {
+  join_group_path(self.prefix, pattern)
+}
+
+///|
 /// Register a route in this group.
 pub fn RouteGroup::route(
   self : RouteGroup,
@@ -122,7 +130,7 @@ pub fn RouteGroup::route(
   streaming~ : Bool = false,
   body_limit? : Int64,
 ) -> RouteGroup raise {
-  let full_pattern = join_group_path(self.prefix, pattern)
+  let full_pattern = self.route_pattern(pattern)
   let compiled = @router.Pattern::compile(full_pattern) catch {
     _ => raise RouteError::BadPattern(pattern=full_pattern)
   }
@@ -156,7 +164,7 @@ pub fn RouteGroup::try_route(
   streaming~ : Bool = false,
   body_limit? : Int64,
 ) -> RouteGroup {
-  let full_pattern = join_group_path(self.prefix, pattern)
+  let full_pattern = self.route_pattern(pattern)
   let compiled : @router.Pattern? = Some(@router.Pattern::compile(full_pattern)) catch {
     _ => None
   }

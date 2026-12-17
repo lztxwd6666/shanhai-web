@@ -316,6 +316,7 @@ pub fn RouteGroup::patch(Self, String, async (Request) -> Response, guards? : Ar
 pub fn RouteGroup::post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn RouteGroup::put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn RouteGroup::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn RouteGroup::route_pattern(Self, String) -> String
 pub fn RouteGroup::try_delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
 pub fn RouteGroup::try_get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
 pub fn RouteGroup::try_patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
