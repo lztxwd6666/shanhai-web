@@ -67,7 +67,9 @@ a scan or baseline error in shell workflows without changing its JSON.
 
 The Tasks starter accepts `--check-config` to validate its startup environment
 without opening SQLite or binding a listener. Unknown arguments are rejected
-rather than starting the service.
+rather than starting the service. A separate read-only Tasks project check
+verifies the generated workspace link to the local checkout and can include
+an optional tracked-input rebuild plan.
 
 ### Changed — Linux-only support for the native runtime
 

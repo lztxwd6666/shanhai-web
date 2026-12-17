@@ -74,3 +74,26 @@ esac
 This is a decision for the tracked module only. A change in a sibling
 workspace member still needs its own check. The script does not start or
 approve a build or a process.
+
+## Check a generated Tasks workspace
+
+Before building a project made with `scripts/new.py`, check its entry package
+and workspace link from the Shanhai checkout:
+
+```sh
+python3 scripts/check_tasks.py ../my-service
+```
+
+For a generated two-member `moon.work`, this checks that the second member
+still names this checkout. If the app moved, the error shows the expected
+relative member. It reports the number of tracked inputs and can include the
+existing rebuild plan:
+
+```sh
+python3 scripts/check_tasks.py ../my-service --plan-against "$SNAPSHOT"
+```
+
+The check is read-only. It does not run Moon, read the development token,
+open SQLite, or look inside paths named in `moon.work`. This is not a general
+workspace parser, dependency/version check, or build verification. You can
+still use `dev_inputs.py` directly for a custom layout.

@@ -14,6 +14,11 @@ EXAMPLE = ROOT / "examples" / "tasks"
 APP_FILES = ("moon.pkg", "main.mbt", "routes.mbt", "store.mbt", "tasks_wbtest.mbt")
 
 
+def tasks_workspace_members(project: Path) -> list[str]:
+    """The paired checkout layout written by the Tasks starter generator."""
+    return [".", os.path.relpath(ROOT, project)]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path, help="new directory, e.g. ../my-api")
@@ -31,7 +36,7 @@ def main():
     version = re.search(r'^version\s*=\s*"([^"]+)"', manifest, re.M)
     if not version:
         parser.error("could not read the Shanhai version from moon.mod")
-    framework = json.dumps(os.path.relpath(ROOT, target), ensure_ascii=False)
+    members = json.dumps(tasks_workspace_members(target), ensure_ascii=False)
     if target.exists() or target.is_symlink():
         parser.error(f"refusing to overwrite {target}")
     for name in (*APP_FILES, "README.md"):
@@ -49,7 +54,7 @@ def main():
     for name in APP_FILES:
         shutil.copyfile(EXAMPLE / name, app / name)
     shutil.copyfile(EXAMPLE / "README.md", target / "README.md")
-    (target / "moon.work").write_text(f'members = [".", {framework}]\n', encoding="utf-8")
+    (target / "moon.work").write_text(f"members = {members}\n", encoding="utf-8")
     (target / "moon.mod").write_text(
         f'name = "local/{target.name}"\n\nversion = "0.1.0"\n\n'
         f'import {{\n  "shanhai/shanhai@{version[1]}",\n}}\n\n'
