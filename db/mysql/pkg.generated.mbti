@@ -22,6 +22,13 @@ pub(all) suberror MysqlError {
   Decode(column~ : Int32)
 }
 
+#derive(@debug.Debug)
+pub(all) suberror PoolError {
+  Open(MysqlError)
+  Exhausted
+  Closed
+}
+
 // Types and methods
 pub struct Conn {
   mut handle : Int64
@@ -35,6 +42,15 @@ pub fn Conn::open(host? : String, port? : Int32, user~ : String, password~ : Str
 pub fn Conn::query(Self, String, Array[String]) -> Array[Array[String?]] raise MysqlError
 pub fn[T] Conn::query_map(Self, String, Array[String], decode~ : (Array[String?]) -> T raise) -> Array[T] raise
 pub fn Conn::quote(Self, StringView) -> String raise MysqlError
+
+pub struct Pool {
+  // private fields
+}
+pub fn Pool::acquire(Self) -> Conn raise PoolError
+pub fn Pool::close(Self) -> Unit
+pub fn Pool::new(host? : String, port? : Int32, user~ : String, password~ : String, database~ : String, max_size? : Int32) -> Self
+pub fn Pool::release(Self, Conn) -> Unit
+pub fn[T] Pool::run(Self, (Conn) -> T raise) -> T raise
 
 // Type aliases
 

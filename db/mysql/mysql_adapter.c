@@ -37,6 +37,8 @@ static MYSQL *(*p_mysql_real_connect)(MYSQL *, const char *, const char *,
 static void (*p_mysql_close)(MYSQL *);
 static const char *(*p_mysql_error)(MYSQL *);
 static int (*p_mysql_set_character_set)(MYSQL *, const char *);
+static int (*p_mysql_reset_connection)(MYSQL *);
+static int (*p_mysql_select_db)(MYSQL *, const char *);
 static int (*p_mysql_real_query)(MYSQL *, const char *, unsigned long);
 static MYSQL_RES *(*p_mysql_store_result)(MYSQL *);
 static MYSQL_RES *(*p_mysql_use_result)(MYSQL *);
@@ -107,6 +109,8 @@ int sh_mysql_load(void) {
   LOAD(mysql_options, "mysql_options");
   LOAD(mysql_field_count, "mysql_field_count");
   LOAD(mysql_errno, "mysql_errno");
+  p_mysql_reset_connection = dlsym(lib, "mysql_reset_connection");
+  p_mysql_select_db = dlsym(lib, "mysql_select_db");
   load_state = 0;
   return 0;
 }
@@ -125,6 +129,20 @@ static int copy_range(char *dst, size_t cap, uint8_t *src, int32_t off, int32_t 
   memcpy(dst, src + off, (size_t)len);
   dst[len] = 0;
   return 1;
+}
+
+
+/* Reuse is optional; older connectors or an unconfigured default database
+ * fall back to closing the loan rather than retaining session state. */
+int sh_mysql_reset_session(int64_t conn, uint8_t *database, int32_t len) {
+  if (!conn || len == 0 || !p_mysql_reset_connection || !p_mysql_select_db)
+    return 1;
+  char db[4096];
+  if (!copy_range(db, sizeof(db), database, 0, len)) return 1;
+  MYSQL *session = (MYSQL *)(intptr_t)conn;
+  if (p_mysql_reset_connection(session) != 0) return 1;
+  if (p_mysql_select_db(session, db) != 0) return 1;
+  return p_mysql_set_character_set(session, "utf8mb4") != 0;
 }
 
 int64_t sh_mysql_connect(
