@@ -189,6 +189,14 @@ pub struct ClientResponseHead {
   fields : Array[Field]
 }
 
+pub struct ClientResponseSequence {
+  // private fields
+}
+pub fn ClientResponseSequence::is_complete(Self) -> Bool
+pub fn ClientResponseSequence::new(Int32, @http.Method) -> Self raise Http2Error
+pub fn ClientResponseSequence::receive_data(Self, ClientResponseData) -> Self raise Http2Error
+pub fn ClientResponseSequence::receive_head(Self, ClientResponseHead, end_stream~ : Bool) -> Self raise Http2Error
+
 pub(all) struct Consumed[T](T, Int32)
 
 type ContinuationState
