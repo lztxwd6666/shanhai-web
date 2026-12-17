@@ -70,22 +70,16 @@ pub fn bearer(config~ : BearerConfig) -> @web.Layer {
       Some(v) => v
       None =>
         if config.required {
-          return @web.Response::text("unauthorized")
-            .status(401)
-            .header("WWW-Authenticate", "Bearer")
+          return bearer_challenge()
         } else {
           return next.call_or_error(req)
         }
     }
-    let token = match header.strip_prefix("Bearer ") {
-      Some(t) => t
-      None =>
-        return @web.Response::text("unauthorized")
-          .status(401)
-          .header("WWW-Authenticate", "Bearer")
+    guard bearer_credential(header) is Some(token) else {
+      return bearer_challenge()
     }
     let identity = match (config.verify, config.token) {
-      (Some(verify), _) => verify(token.to_owned())
+      (Some(verify), _) => verify(token)
       (None, Some(expected)) =>
         if @util.constant_time_eq(@utf8.encode(token), @utf8.encode(expected)) {
           Some("token")
@@ -105,6 +99,26 @@ pub fn bearer(config~ : BearerConfig) -> @web.Layer {
         .header("WWW-Authenticate", "Bearer")
     }
   })
+}
+
+///|
+fn bearer_credential(header : String) -> String? {
+  guard header.length() > 7 && @util.to_lower(header[:7]) == "bearer " else {
+    return None
+  }
+  let token = @http.trim_field_ows(header[7:])
+  if token.is_empty() {
+    None
+  } else {
+    Some(token.to_owned())
+  }
+}
+
+///|
+fn bearer_challenge() -> @web.Response {
+  @web.Response::text("unauthorized")
+  .status(401)
+  .header("WWW-Authenticate", "Bearer")
 }
 
 ///|

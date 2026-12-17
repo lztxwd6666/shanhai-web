@@ -19,26 +19,16 @@ pub fn bearer_async(
 ) -> @web.Layer {
   @web.Layer::new("bearer_async", (req, next) => {
     guard req.header("authorization") is Some(header) &&
-      header.length() > 7 &&
-      @util.to_lower(header[:7]) == "bearer " else {
-      return bearer_async_challenge()
+      bearer_credential(header) is Some(token) else {
+      return bearer_challenge()
     }
-    let token = @http.trim_field_ows(header[7:])
-    guard !token.is_empty() else { return bearer_async_challenge() }
-    match verify(token.to_owned()) {
+    match verify(token) {
       Accepted(name) => {
         req.extensions().set(key, name)
         next.call_or_error(req)
       }
-      Rejected => bearer_async_challenge()
+      Rejected => bearer_challenge()
       Unavailable => @web.Response::text("service unavailable").status(503)
     }
   })
-}
-
-///|
-fn bearer_async_challenge() -> @web.Response {
-  @web.Response::text("unauthorized")
-  .status(401)
-  .header("WWW-Authenticate", "Bearer")
 }
