@@ -11,8 +11,38 @@ pub fn rate_limit_store(
   key~ : (@web.Request) -> String,
   now~ : () -> UInt64,
 ) -> @web.Layer {
-  @web.Layer::new("rate_limit_store", (req, next) => {
-    let bucket_key = key(req)
+  rate_limit_store_by("rate_limit_store", store, req => Some(key(req)), now)
+}
+
+///|
+/// Limit by an identity set in request extensions by earlier authentication.
+/// A missing identity returns 403 without consulting the clock or store.
+/// Authentication still owns any 401 challenge. Use the same extension key
+/// as the authenticator and the same ownership rules as rate_limit_store.
+pub fn rate_limit_identity(
+  store~ : TokenBucketStore,
+  now~ : () -> UInt64,
+  key~ : String = "identity",
+) -> @web.Layer {
+  rate_limit_store_by(
+    "rate_limit_identity",
+    store,
+    req => identity(req, key~),
+    now,
+  )
+}
+
+///|
+fn rate_limit_store_by(
+  name : String,
+  store : TokenBucketStore,
+  key : (@web.Request) -> String?,
+  now : () -> UInt64,
+) -> @web.Layer {
+  @web.Layer::new(name, (req, next) => {
+    guard key(req) is Some(bucket_key) else {
+      return @web.Response::text("forbidden").status(403)
+    }
     let tick = now()
     match store.take(bucket_key, now=tick) {
       Some(true) => next.call_or_error(req)
