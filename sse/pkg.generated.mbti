@@ -17,6 +17,12 @@ pub fn last_event_id(@web.Request) -> String?
 pub fn response(async (Stream) -> Unit, heartbeat_interval_ms? : Int32) -> @web.Response
 
 // Errors
+#derive(@debug.Debug)
+pub(all) suberror EventDecodeError {
+  InvalidLimit
+  LineLimit
+  DataLimit
+}
 
 // Types and methods
 pub struct Event {
@@ -32,6 +38,18 @@ pub fn Event::encode(Self) -> String
 pub fn[T : @json.ToJson] Event::json(T, kind? : String, id? : String, retry? : Int32, comment? : String) -> Self
 pub fn Event::new(data~ : String, kind? : String, id? : String, retry? : Int32, comment? : String) -> Self
 pub fn Event::ping(comment? : String) -> Self
+
+pub struct EventDecoder {
+  // private fields
+}
+pub fn EventDecoder::feed(Self, BytesView) -> Array[ReceivedEvent] raise EventDecodeError
+pub fn EventDecoder::new(max_buffer_bytes? : Int32) -> Self raise EventDecodeError
+
+pub struct ReceivedEvent {
+  kind : String
+  data : String
+  id : String
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SendOutcome {

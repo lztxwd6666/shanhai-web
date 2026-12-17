@@ -145,3 +145,21 @@ explicit `finish()` ends it immediately after pending writes and stops
 automatic heartbeats without cancelling the producer's remaining work. If the
 sink cannot finish, the response fails even if the producer catches the
 error to finish its own cleanup. The sink is not asked to end again.
+
+## Decode incoming events
+
+Use a fresh `EventDecoder` for each SSE body after the caller verifies the
+response is an event stream. Feed consecutive byte chunks; boundaries may fall
+inside a line, a CRLF pair, or a UTF-8 character. Only a blank line dispatches
+an event, so an unfinished event at EOF is discarded. The decoder does not
+open a connection, schedule reconnection, or process the `retry` field.
+
+```mbt check
+///|
+test "decode an SSE message from two chunks" {
+  let decoder = @sse.EventDecoder::new()
+  assert_true(decoder.feed(b"event: update\ndata: read"[:]).is_empty())
+  let events = decoder.feed(b"y\n\n"[:])
+  assert_eq(events.map(e => (e.kind, e.data)), [("update", "ready")])
+}
+```
