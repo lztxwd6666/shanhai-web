@@ -79,6 +79,7 @@ pub fn MigrationError::to_string(Self) -> String
 pub suberror MigrationForwardPreviewError {
   UntrustedLedgerVersion(version~ : Int64, state~ : MigrationState)
   AppliedAfterPending(version~ : Int64, first_pending~ : Int64)
+  InvalidReportOrder(Int64)
 }
 
 pub suberror MigrationManifestParseError {
@@ -233,6 +234,7 @@ pub(all) struct MigrationStatus {
   state : MigrationState
 }
 pub fn MigrationStatus::from_rows(Array[Migration], Array[Row]) -> Array[Self] raise MigrationError
+pub fn MigrationStatus::verified_pending_suffix(Array[Self]) -> Array[Self] raise MigrationForwardPreviewError
 
 pub(all) enum OnConflict {
   DoNothing

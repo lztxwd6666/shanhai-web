@@ -161,3 +161,18 @@ pub async fn migration_status(
     e => raise Decode(e.to_string())
   }
 }
+
+///|
+/// Read an existing ledger and return its verified pending suffix.
+/// This issues the same single ordered SELECT as migration_status, without
+/// a migration lock, setup, backfill, or migration execution. Raises PgError
+/// on a read failure and MigrationForwardPreviewError on an untrusted plan.
+pub async fn migration_forward_preview(
+  conn : Conn,
+  migrations : Array[@db.Migration],
+  table~ : String = "schema_migrations",
+) -> Array[@db.MigrationStatus] {
+  @db.MigrationStatus::verified_pending_suffix(
+    migration_status(conn, migrations, table~),
+  )
+}

@@ -61,3 +61,20 @@ test "forward preview refuses changed, unverified or unknown history" {
     assert_eq(rejected, Some((2L, state)))
   }
 }
+
+///|
+test "verified suffix refuses an out-of-order caller-created status report" {
+  let refused = try {
+    ignore(
+      MigrationStatus::verified_pending_suffix([
+        { version: 5L, name: "later", state: Verified, },
+        { version: 2L, name: "earlier", state: Pending, },
+      ]),
+    )
+    None
+  } catch {
+    MigrationForwardPreviewError::InvalidReportOrder(version) => Some(version)
+    e => raise e
+  }
+  assert_eq(refused, Some(2L))
+}

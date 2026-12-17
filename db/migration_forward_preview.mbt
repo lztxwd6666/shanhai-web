@@ -3,6 +3,7 @@
 pub suberror MigrationForwardPreviewError {
   UntrustedLedgerVersion(version~ : Int64, state~ : MigrationState)
   AppliedAfterPending(version~ : Int64, first_pending~ : Int64)
+  InvalidReportOrder(Int64)
 }
 
 ///|
@@ -16,8 +17,22 @@ pub fn migration_forward_preview(
   ledger : Array[Row],
 ) -> Array[MigrationStatus] raise {
   let report = MigrationStatus::from_rows(order(migrations), ledger)
+  MigrationStatus::verified_pending_suffix(report)
+}
+
+///|
+/// Filter an ascending migration-status report to a verified pending suffix.
+/// This only checks the supplied snapshot, not its freshness or provenance.
+pub fn MigrationStatus::verified_pending_suffix(
+  report : Array[MigrationStatus],
+) -> Array[MigrationStatus] raise MigrationForwardPreviewError {
+  let mut previous : Int64? = None
   let pending : Array[MigrationStatus] = []
   for entry in report {
+    if previous is Some(version) && version >= entry.version {
+      raise InvalidReportOrder(entry.version)
+    }
+    previous = Some(entry.version)
     match entry.state {
       Pending => pending.push(entry)
       Verified =>
