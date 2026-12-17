@@ -99,6 +99,7 @@ pub async fn Conn::query_rows(Self, String, Array[Param]) -> Array[@db.Row] rais
 pub async fn Conn::query_rows_binary(Self, String, Array[Param]) -> Array[@db.Row] raise PgError
 pub async fn[T : @db.RowDecoder] Conn::query_typed(Self, String, Array[Param]) -> Array[T] raise PgError
 pub async fn[T] Conn::transaction(Self, async (Self) -> T) -> T
+pub async fn[T] Conn::with_prepared_query(Self, String, async (PreparedQuery) -> T) -> T
 
 pub(all) struct Field {
   name : String
