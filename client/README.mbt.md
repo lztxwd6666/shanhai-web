@@ -230,3 +230,9 @@ This API does not choose or open a connection, switch `Client::send` to a
 proxy, or decide whether a channel is reusable. On failure, the caller must
 handle a potentially incomplete write or response before using the channel
 again.
+
+`follow_http2_same_origin_redirects` optionally coordinates a bounded chain of
+one-shot cleartext HTTP/2 GETs. Supply a fresh detailed exchange callback and
+an explicit hop cap. It returns the final URL and response, and refuses a
+different scheme, host, or port without opening another exchange. The
+callback still owns its connection, cleanup, and deadlines.

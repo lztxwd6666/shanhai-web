@@ -11,6 +11,8 @@ import {
 // Values
 pub fn decode_http_forward_response_prefix(HttpForwardReadMethod, BytesView, max_body_bytes~ : Int32, max_informational_heads? : UInt32) -> HttpForwardResponsePrefix raise HttpForwardResponseDecodeError
 
+pub async fn follow_http2_same_origin_redirects(Url, exchange~ : async (Url) -> @http2.ClientBufferedResponseWithTrailers, max_hops~ : Int32) -> Http2RedirectResult
+
 pub async fn http2_get_once(Url, write~ : async (Bytes) -> Unit, read~ : async (Int32) -> Bytes?, max_body_bytes~ : Int32, timeout_ms~ : Int32) -> @http2.ClientBufferedResponse raise Http2GetOnceError
 
 pub async fn http2_get_once_detailed(Url, write~ : async (Bytes) -> Unit, read~ : async (Int32) -> Bytes?, max_body_bytes~ : Int32, timeout_ms~ : Int32, receive_window? : Http2ReceiveWindow) -> @http2.ClientBufferedResponseWithTrailers raise Http2GetOnceError
@@ -48,6 +50,15 @@ pub(all) suberror Http2GetOnceError {
   Frame(@http2.FrameError)
   Protocol(@http2.Http2Error)
   PeerGoaway(last_stream_id~ : Int32, error_code~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror Http2RedirectError {
+  InvalidHopBudget
+  InvalidOrigin
+  InvalidLocation
+  CrossOrigin
+  HopLimit
 }
 
 #derive(@debug.Debug)
@@ -100,6 +111,12 @@ pub fn Client::tls_root(Self, String) -> Self
 pub(all) enum Http2ReceiveWindow {
   DefaultWindow
   LargerWindow
+}
+
+pub struct Http2RedirectResult {
+  url : Url
+  response : @http2.ClientBufferedResponseWithTrailers
+  redirects : Int32
 }
 
 pub struct HttpForwardExchangeResult {
