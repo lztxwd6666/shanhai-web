@@ -9,6 +9,8 @@ import {
 }
 
 // Values
+pub fn named_get_json_response_paths(@web.App, String, ArrayView[JsonResponseDescription]) -> @json.Json raise
+
 pub fn named_get_query_paths(@web.App, String, ArrayView[@validation.JsonField], ArrayView[ResponseDescription]) -> @json.Json raise
 
 pub fn named_json_body_fragment(@web.App, String, ArrayView[@validation.JsonField], body_required~ : Bool) -> @json.Json raise
@@ -31,6 +33,10 @@ pub fn response_descriptions(ArrayView[ResponseDescription]) -> @json.Json raise
 pub suberror NamedDocumentError {
   BlankTitle
   BlankVersion
+}
+
+pub suberror NamedJsonResponseError {
+  NoContentStatus(Int32)
 }
 
 #derive(Eq, @debug.Debug)
@@ -60,6 +66,11 @@ pub suberror ResponseDescriptionError {
 }
 
 // Types and methods
+pub(all) struct JsonResponseDescription {
+  response : ResponseDescription
+  fields : Array[@validation.JsonField]?
+}
+
 pub(all) struct NamedJsonBody {
   name : String
   fields : Array[@validation.JsonField]

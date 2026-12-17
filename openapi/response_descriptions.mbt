@@ -23,8 +23,15 @@ pub suberror ResponseDescriptionError {
 pub fn response_descriptions(
   responses : ArrayView[ResponseDescription],
 ) -> @json.Json raise ResponseDescriptionError {
+  wrap_response_fields(response_description_fields(responses))
+}
+
+///|
+fn response_description_fields(
+  responses : ArrayView[ResponseDescription],
+) -> Map[String, Map[String, @json.Json]] raise ResponseDescriptionError {
   guard responses.length() > 0 else { raise EmptyResponses }
-  let out : Map[String, @json.Json] = Map([])
+  let out : Map[String, Map[String, @json.Json]] = Map([])
   for response in responses {
     let status = response.status
     guard status >= 100 && status <= 599 else { raise InvalidStatus(status) }
@@ -35,5 +42,12 @@ pub fn response_descriptions(
     }
     out[key] = { "description": @json.Json::string(response.description) }
   }
-  @json.Json::object(out)
+  out
+}
+
+///|
+fn wrap_response_fields(
+  responses : Map[String, Map[String, @json.Json]],
+) -> @json.Json {
+  @json.Json::object(responses.map((_, fields) => @json.Json::object(fields)))
 }
