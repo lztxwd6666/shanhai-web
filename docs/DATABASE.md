@@ -22,6 +22,14 @@ Declare the name, key, projected columns, and row decoder once with
 projection and keeps its driver's write rules. This shares the declaration,
 not connections, transactions, or SQL dialects. MySQL does not implement it.
 
+## PostgreSQL prepared query caching
+
+Use `@postgres.Conn::prepared_cache(capacity)` on a standalone connection to
+opt in to an exact-SQL cache for `query_rows`. It prepares on a miss, evicts
+the oldest insertion at capacity, and returns a missing-statement error
+without replay. Serialize operations on the cache and its owning connection,
+and close the cache when done. This does not change default queries or pools.
+
 ## MySQL transaction callbacks
 
 `@mysql.Conn::transaction` commits when the callback returns or attempts to

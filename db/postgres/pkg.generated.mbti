@@ -93,6 +93,7 @@ pub async fn Conn::connect(host? : String, port? : UInt16, user~ : String, passw
 pub async fn Conn::execute(Self, String) -> Int32 raise PgError
 pub async fn Conn::execute_params(Self, String, Array[Param]) -> Int32 raise PgError
 pub async fn Conn::prepare_query(Self, String) -> PreparedQuery raise PgError
+pub fn Conn::prepared_cache(Self, Int32) -> PreparedCache raise PgError
 pub async fn Conn::query(Self, String) -> Array[Array[String?]] raise PgError
 pub async fn Conn::query_params(Self, String, Array[Param]) -> Array[Array[String?]] raise PgError
 pub async fn Conn::query_rows(Self, String, Array[Param]) -> Array[@db.Row] raise PgError
@@ -183,6 +184,12 @@ pub fn Pool::live_count(Self) -> Int32
 pub fn Pool::new(host? : String, port? : UInt16, user~ : String, password~ : String, database~ : String, statement_timeout_ms? : Int32, max_size? : Int32, connect_timeout_ms? : Int32, ssl_mode? : SslMode, root_cert? : String) -> Self
 pub fn Pool::release(Self, Conn) -> Unit
 pub async fn[T] Pool::run(Self, async (Conn) -> T) -> T
+
+pub struct PreparedCache {
+  // private fields
+}
+pub async fn PreparedCache::close(Self) -> Unit raise PgError
+pub async fn PreparedCache::query_rows(Self, String, Array[Param]) -> Array[@db.Row] raise PgError
 
 pub struct PreparedQuery {
   // private fields
