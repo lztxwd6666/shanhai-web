@@ -24,6 +24,8 @@ pub fn last_error() -> String
 
 pub fn migration_append_preflight(ArrayView[MigrationManifestEntry], Array[Migration]) -> Array[MigrationManifestEntry] raise
 
+pub fn migration_forward_preview(Array[Migration], Array[Row]) -> Array[MigrationStatus] raise
+
 pub fn migration_manifest(Array[Migration]) -> Array[MigrationManifestEntry] raise MigrationError
 
 pub fn migration_manifest_json(Array[Migration]) -> @json.Json raise MigrationError
@@ -73,6 +75,11 @@ pub(all) suberror MigrationError {
   Modified(version~ : Int64)
 }
 pub fn MigrationError::to_string(Self) -> String
+
+pub suberror MigrationForwardPreviewError {
+  UntrustedLedgerVersion(version~ : Int64, state~ : MigrationState)
+  AppliedAfterPending(version~ : Int64, first_pending~ : Int64)
+}
 
 pub suberror MigrationManifestParseError {
   InvalidEnvelope

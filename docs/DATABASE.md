@@ -420,6 +420,13 @@ supplied and recorded versions in ascending order. PostgreSQL accepts the
 same optional table name as `migrate`. Each `MigrationStatus` has a version,
 a name (local when available, otherwise recorded) and a `MigrationState`:
 
+For strict forward deployment review, `@db.migration_forward_preview(steps,
+ledger)` returns the pending suffix of a verified ledger prefix. It rejects
+an unapplied lower migration followed by an applied higher one, as well as
+changed, unverified or unknown applied history. Version numbers need not be
+consecutive. Supply an ascending snapshot of version, name and checksum;
+this check takes no lock, runs no SQL and does not change runner behavior.
+
 - `Pending`: supplied only.
 - `Unknown`: recorded only, even if the stored checksum is empty.
 - `Unverified`: present in both, but the checksum is empty or NULL.

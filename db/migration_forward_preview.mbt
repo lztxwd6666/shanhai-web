@@ -1,0 +1,34 @@
+///|
+/// Why a migration history cannot be used as a verified release prefix.
+pub suberror MigrationForwardPreviewError {
+  UntrustedLedgerVersion(version~ : Int64, state~ : MigrationState)
+  AppliedAfterPending(version~ : Int64, first_pending~ : Int64)
+}
+
+///|
+/// List pending versions in ascending order only if the ledger is a verified
+/// prefix of the supplied plan. Numeric version gaps are fine; an applied
+/// step following a pending one is not. Ledger rows contain version, name,
+/// and checksum in ascending version order. This opt-in snapshot check
+/// runs no SQL, acquires no lock, and does not certify migration safety.
+pub fn migration_forward_preview(
+  migrations : Array[Migration],
+  ledger : Array[Row],
+) -> Array[MigrationStatus] raise {
+  let report = MigrationStatus::from_rows(order(migrations), ledger)
+  let pending : Array[MigrationStatus] = []
+  for entry in report {
+    match entry.state {
+      Pending => pending.push(entry)
+      Verified =>
+        if pending.get(0) is Some(first) {
+          raise AppliedAfterPending(
+            version=entry.version,
+            first_pending=first.version,
+          )
+        }
+      state => raise UntrustedLedgerVersion(version=entry.version, state~)
+    }
+  }
+  pending
+}
