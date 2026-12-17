@@ -21,6 +21,8 @@ pub struct Conn {
   mut closed : Bool
   priv mut borrower : Pool?
   priv mut busy : Bool
+  priv mut pooled : Bool
+  priv mut prepared_seq : UInt64
 }
 
 ///|
@@ -149,6 +151,8 @@ async fn open_connection(
     closed: false,
     borrower: None,
     busy: false,
+    pooled: false,
+    prepared_seq: 0UL,
   }
   // `statement_timeout` is enforced by the server, so a runaway query is
   // cancelled even if the client stops reading. Setting it in the startup

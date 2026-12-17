@@ -105,6 +105,7 @@ pub async fn Pool::acquire(self : Pool) -> Conn raise PoolError {
     conn.close()
     raise PoolError::Closed
   }
+  conn.pooled = true
   conn.borrower = Some(self)
   borrowed = true
   conn

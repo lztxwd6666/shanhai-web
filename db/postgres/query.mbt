@@ -152,9 +152,17 @@ pub async fn Conn::query_rows(
   sql : String,
   params : Array[Param],
 ) -> Array[@db.Row] raise PgError {
+  self.rows_request(extended_request(sql, params))
+}
+
+///|
+async fn Conn::rows_request(
+  self : Conn,
+  request : Bytes,
+) -> Array[@db.Row] raise PgError {
   let rows = []
   let mut fields : Array[Field] = []
-  self.cycle(extended_request(sql, params), message => {
+  self.cycle(request, message => {
     match message.kind {
       b'T' => fields = parse_row_description(message.payload)
       b'D' => {
