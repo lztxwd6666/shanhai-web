@@ -23,7 +23,7 @@ pub async fn get_once_numeric(
     peer~,
     max_body_bytes~,
     timeout_ms~,
-    head_only=false,
+    mode=DefaultGet,
   )
 }
 
@@ -36,13 +36,27 @@ pub async fn head_once_numeric(
   peer~ : StringView,
   timeout_ms~ : Int32,
 ) -> @http2.ClientBufferedResponse raise Http2NumericGetError {
-  read_once_numeric(
-    origin,
-    peer~,
-    max_body_bytes=0,
-    timeout_ms~,
-    head_only=true,
-  )
+  read_once_numeric(origin, peer~, max_body_bytes=0, timeout_ms~, mode=HeadOnly)
+}
+
+///|
+/// Perform one GET to an explicit numeric peer with opt-in 1 MiB receive
+/// credit, then close the transport. The caller selects a body limit no
+/// greater than 1 MiB. The default connector is unchanged.
+pub async fn get_once_numeric_with_credit(
+  origin : @client.Url,
+  peer~ : StringView,
+  max_body_bytes~ : Int32,
+  timeout_ms~ : Int32,
+) -> @http2.ClientBufferedResponse raise Http2NumericGetError {
+  read_once_numeric(origin, peer~, max_body_bytes~, timeout_ms~, mode=CreditGet)
+}
+
+///|
+priv enum NumericReadMode {
+  DefaultGet
+  HeadOnly
+  CreditGet
 }
 
 ///|
@@ -51,7 +65,7 @@ async fn read_once_numeric(
   peer~ : StringView,
   max_body_bytes~ : Int32,
   timeout_ms~ : Int32,
-  head_only~ : Bool,
+  mode~ : NumericReadMode,
 ) -> @http2.ClientBufferedResponse raise Http2NumericGetError {
   let mut transport : &@server.Transport? = None
   let mut connect_error : @server.TcpConnectError? = None
@@ -83,16 +97,24 @@ async fn read_once_numeric(
     }
   }
   try {
-    if head_only {
-      @client.http2_head_once(origin, write~, read~, timeout_ms~)
-    } else {
-      @client.http2_get_once(
-        origin,
-        write~,
-        read~,
-        max_body_bytes~,
-        timeout_ms~,
-      )
+    match mode {
+      HeadOnly => @client.http2_head_once(origin, write~, read~, timeout_ms~)
+      DefaultGet =>
+        @client.http2_get_once(
+          origin,
+          write~,
+          read~,
+          max_body_bytes~,
+          timeout_ms~,
+        )
+      CreditGet =>
+        @client.http2_get_once_with_credit(
+          origin,
+          write~,
+          read~,
+          max_body_bytes~,
+          timeout_ms~,
+        )
     }
   } catch {
     @client.Http2GetOnceError::Timeout as err => raise Exchange(err)

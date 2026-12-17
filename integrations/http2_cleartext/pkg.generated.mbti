@@ -11,6 +11,8 @@ import {
 // Values
 pub async fn get_once_numeric(@client.Url, peer~ : StringView, max_body_bytes~ : Int32, timeout_ms~ : Int32) -> @http2.ClientBufferedResponse raise Http2NumericGetError
 
+pub async fn get_once_numeric_with_credit(@client.Url, peer~ : StringView, max_body_bytes~ : Int32, timeout_ms~ : Int32) -> @http2.ClientBufferedResponse raise Http2NumericGetError
+
 pub async fn head_once_numeric(@client.Url, peer~ : StringView, timeout_ms~ : Int32) -> @http2.ClientBufferedResponse raise Http2NumericGetError
 
 // Errors
