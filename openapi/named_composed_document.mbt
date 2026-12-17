@@ -25,29 +25,37 @@ pub fn named_operation_document(
     assemble_named_paths(
       app,
       declarations,
-      declaration => {
-        match declaration {
-          Static(entry) => static_operation_name(entry)
-          GetWithMetadata(name~, ..) => name
-        }
-      },
-      declaration => {
-        match declaration {
-          Static(entry) => render_static_operation(app, entry)
-          GetWithMetadata(name~, query~, responses~) => {
-            let operation = named_get_json_response_fields(
-              app,
-              name,
-              responses[:],
-            )
-            attach_query_parameters(operation, query[:])
-            @json.Json::object(operation)
-          }
-        }
-      },
-      get_only=declaration => {
-        declaration is GetWithMetadata(..) || declaration is Static(Get(..))
-      },
+      named_document_entry_name,
+      declaration => render_named_document_entry(app, declaration),
+      get_only=named_document_entry_get_only,
     )
   })
+}
+
+///|
+fn named_document_entry_name(declaration : NamedDocumentEntry) -> String {
+  match declaration {
+    Static(entry) => static_operation_name(entry)
+    GetWithMetadata(name~, ..) => name
+  }
+}
+
+///|
+fn named_document_entry_get_only(declaration : NamedDocumentEntry) -> Bool {
+  declaration is GetWithMetadata(..) || declaration is Static(Get(..))
+}
+
+///|
+fn render_named_document_entry(
+  app : @web.App,
+  declaration : NamedDocumentEntry,
+) -> @json.Json raise {
+  match declaration {
+    Static(entry) => render_static_operation(app, entry)
+    GetWithMetadata(name~, query~, responses~) => {
+      let operation = named_get_json_response_fields(app, name, responses[:])
+      attach_query_parameters(operation, query[:])
+      @json.Json::object(operation)
+    }
+  }
 }
