@@ -9,6 +9,7 @@ The peer certificate is compared by the SHA-256 of its DER, the way a client
 sees it: `ssl.getpeercert(binary_form=True)` against the DER inside the PEM
 file, never the hash of the file's bytes.
 """
+import argparse
 import hashlib
 import os
 from pathlib import Path
@@ -179,8 +180,8 @@ def check_alpn(port):
 
 
 def issue_chain(work):
-    # Only the ephemeral root is trusted by the client. A handshake succeeds
-    # iff the server sends the intermediate as well as the right leaf.
+    # The client trusts only the root. The two leaves have distinct issuers,
+    # so each handshake must receive its own intermediate.
     def openssl(*args):
         subprocess.run(["openssl", *args], cwd=work, check=True, capture_output=True, timeout=15)
 
@@ -191,12 +192,17 @@ def issue_chain(work):
     request("root", "-x509", "-days", "2", "-out", "root.pem",
             "-addext", "basicConstraints=critical,CA:TRUE",
             "-addext", "keyUsage=critical,keyCertSign,cRLSign")
-    for serial, name in enumerate(("issuer", "localhost", "alt.localhost"), start=1):
+    issuers = {
+        "issuer-default": "root",
+        "issuer-alt": "root",
+        "localhost": "issuer-default",
+        "alt.localhost": "issuer-alt",
+    }
+    for serial, (name, issuer) in enumerate(issuers.items(), start=1):
         request(name, "-out", f"{name}.csr")
-        issuer = "root" if name == "issuer" else "issuer"
         extensions = (
             "basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign"
-            if name == "issuer" else
+            if issuer == "root" else
             f"basicConstraints=critical,CA:FALSE\nsubjectAltName=DNS:{name}\n"
             "keyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth"
         )
@@ -206,9 +212,9 @@ def issue_chain(work):
         openssl("x509", "-req", "-days", "2", "-in", f"{name}.csr",
                 "-CA", f"{issuer}.pem", "-CAkey", f"{issuer}.key",
                 "-set_serial", str(serial), "-extfile", "cert.ext", "-out", f"{name}.pem")
-        if name != "issuer":
+        if issuer != "root":
             (work / f"{name}.chain").write_bytes(
-                (work / f"{name}.pem").read_bytes() + (work / "issuer.pem").read_bytes()
+                (work / f"{name}.pem").read_bytes() + (work / f"{issuer}.pem").read_bytes()
             )
 
 
@@ -226,11 +232,29 @@ def check_chains():
         try:
             for host in ("localhost", "alt.localhost"):
                 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                ctx.hostname_checks_common_name = False
                 ctx.load_verify_locations(cafile=work / "root.pem")
+                ctx.set_alpn_protocols(["http/1.1"])
                 with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
                     try:
-                        with ctx.wrap_socket(raw, server_hostname=host) as tls:
-                            print(f"{host}: intermediate verified over {tls.version()}")
+                        with ctx.wrap_socket(
+                            raw, server_hostname=host, suppress_ragged_eofs=False
+                        ) as tls:
+                            digest = hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest()
+                            if digest != der_digest(work / f"{host}.pem"):
+                                failures.append(f"{host}: unexpected peer leaf")
+                            if tls.selected_alpn_protocol() != "http/1.1":
+                                failures.append(f"{host}: did not select HTTP/1.1")
+                            tls.sendall(
+                                f"GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode("ascii")
+                            )
+                            response = bytearray()
+                            while chunk := tls.recv(4096):
+                                response.extend(chunk)
+                            head, _, body = response.partition(b"\r\n\r\n")
+                            if not head.startswith(b"HTTP/1.1 200 ") or body != f"host={host}".encode("ascii"):
+                                failures.append(f"{host}: expected HTTPS 200 with the matching host body")
+                            print(f"{host}: distinct intermediate verified over {tls.version()}")
                     except ssl.SSLCertVerificationError as exc:
                         failures.append(f"{host}: {exc.verify_message}")
         finally:
@@ -269,17 +293,22 @@ def check_shutdown():
 
 
 def main():
-    port = free_port()
-    server = start(port, "context")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--chains-only", action="store_true", help="run only verified chain exchanges")
+    args = parser.parse_args()
     failures = []
-    try:
-        failures += check_certificates(port)
-        failures += check_alpn(port)
-    finally:
-        server.kill()
-        server.wait(timeout=5)
+    if not args.chains_only:
+        port = free_port()
+        server = start(port, "context")
+        try:
+            failures += check_certificates(port)
+            failures += check_alpn(port)
+        finally:
+            server.kill()
+            server.wait(timeout=5)
     failures += check_chains()
-    failures += check_shutdown()
+    if not args.chains_only:
+        failures += check_shutdown()
     if failures:
         for failure in failures:
             print(f"FAIL: {failure}")

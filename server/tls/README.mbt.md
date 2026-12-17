@@ -127,6 +127,9 @@ moon build examples/vhost --target native --release --target-dir _build/vhost_ex
 python3 scripts/load/tls_sni_smoke.py
 ```
 
+Add `--chains-only` to verify just the two HTTPS responses with distinct
+intermediates and a client that trusts only their shared root.
+
 `require_client_cert(ca_file=...)` applies to the default and SNI contexts.
 Each child keeps its own reference to the parent's
 [OpenSSL trust store](https://docs.openssl.org/3.0/man3/SSL_CTX_set_cert_store/),
