@@ -31,7 +31,7 @@ class ShanhaiCliTests(unittest.TestCase):
     def test_help_lists_only_the_read_only_commands_and_their_options(self):
         top = self.front("--help")
         self.assertEqual(top.returncode, 0, top.stderr)
-        self.assertIn("{inputs,tasks-check}", top.stdout)
+        self.assertIn("{inputs,tasks-check,workspace-plan}", top.stdout)
         inputs = self.front("inputs", "--help")
         self.assertEqual(inputs.returncode, 0, inputs.stderr)
         self.assertIn("--exit-code-on-change", inputs.stdout)
@@ -86,7 +86,7 @@ class ShanhaiCliTests(unittest.TestCase):
     def test_unknown_command_does_not_generate_or_cache_anything(self):
         shadow = self.parent / "tools"
         shadow.mkdir()
-        for name in ("shanhai.py", "check_tasks.py", "dev_inputs.py", "new.py"):
+        for name in ("shanhai.py", "check_tasks.py", "dev_inputs.py", "new.py", "workspace_plan.py"):
             script = SCRIPTS / name
             if script.is_file():
                 shutil.copyfile(script, shadow / name)

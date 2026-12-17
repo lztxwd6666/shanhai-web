@@ -100,9 +100,9 @@ still use `dev_inputs.py` directly for a custom layout.
 
 ## One entry point for read-only checks
 
-From the framework checkout, `python3 scripts/shanhai.py --help` lists both
-commands. Each subcommand accepts the options and returns the JSON and status
-of its standalone counterpart:
+From the framework checkout, `python3 scripts/shanhai.py --help` lists the
+read-only commands. The following subcommands accept the options and return
+the JSON and status of their standalone counterparts:
 
 | Subcommand | Standalone command |
 |---|---|
@@ -116,3 +116,25 @@ python3 scripts/shanhai.py tasks-check ../my-service
 
 This front end is read-only. It does not generate files, run builds, or start
 services. The separate starter generator remains `scripts/new.py`.
+
+## Compare several explicit modules
+
+For an app and a sibling checkout, save one baseline per module with `inputs`.
+Then compare both together; each `--module` names a result, a local module
+directory, and that module's saved snapshot:
+
+```sh
+python3 scripts/shanhai.py workspace-plan \
+  --module app ../my-service "$APP_SNAPSHOT" \
+  --module framework . "$FRAMEWORK_SNAPSHOT"
+```
+
+The top-level `rebuild` is true if any listed module has tracked changes.
+`modules` contains each original input plan, keyed by label in sorted order.
+Pass up to four modules with distinct labels. Each uses the original scanner
+and snapshot limits; an invalid comparison produces an error instead of a
+partial report. A valid comparison exits zero whether or not anything changed.
+
+This command does not read `moon.work` to find members, infer dependencies,
+update snapshots, or start a build. Only the explicitly listed modules are
+covered.

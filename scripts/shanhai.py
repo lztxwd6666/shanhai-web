@@ -8,6 +8,7 @@ sys.dont_write_bytecode = True
 
 import check_tasks
 import dev_inputs
+import workspace_plan
 
 
 def main() -> int:
@@ -25,6 +26,13 @@ def main() -> int:
     )
     check_tasks.add_arguments(tasks)
     tasks.set_defaults(handler=check_tasks.report, command_parser=tasks)
+
+    workspace = commands.add_parser(
+        "workspace-plan", help="compare explicit local module snapshots",
+        description=workspace_plan.__doc__,
+    )
+    workspace_plan.add_arguments(workspace)
+    workspace.set_defaults(handler=workspace_plan.report, command_parser=workspace)
 
     args = parser.parse_args()
     return args.handler(args.command_parser, args)

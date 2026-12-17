@@ -75,6 +75,8 @@ an optional tracked-input rebuild plan.
 
 `scripts/shanhai.py` exposes the existing `inputs` and `tasks-check` commands
 with shared help, JSON and exit behavior. The standalone scripts still work.
+`workspace-plan` combines the same bounded comparisons for up to four
+explicit module and snapshot pairs, without discovering or building them.
 
 ### Fixed — Retry after a Tasks starter preparation failure
 
