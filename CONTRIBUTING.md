@@ -36,6 +36,8 @@ sh scripts/benchmark.sh     # if you touched a codec or the router
    test names, and any benchmark delta. Breaking changes need a migration note
    in the PR body.
 
+For local application development, see [Inspect local development inputs](docs/DEVELOPMENT-LOOP.md).
+
 ## What gets a change rejected
 
 - A new dependency.
