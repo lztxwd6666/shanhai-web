@@ -161,6 +161,12 @@ pub(all) suberror HuffmanError {
 }
 
 // Types and methods
+pub struct ClientHeadFrames {
+  stream_id : Int32
+  head : ClientResponseHead
+  end_stream : Bool
+}
+
 pub struct ClientPeerSettings {
   header_table_size : UInt32
   max_concurrent_streams : UInt32?
@@ -194,6 +200,7 @@ pub struct Decoder {
   limit : Int32
 }
 pub fn Decoder::decode(Self, BytesView) -> Array[Field] raise HpackError
+pub fn Decoder::decode_client_head_frames(Self, Array[Frame]) -> ClientHeadFrames raise Http2Error
 pub fn Decoder::new(limit? : Int32) -> Self
 
 type Entry
