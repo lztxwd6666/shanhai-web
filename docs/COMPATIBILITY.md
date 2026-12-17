@@ -89,6 +89,21 @@ moon test testkit/query_fixture_test.mbt --target wasm --frozen --deny-warn
 This checks query handling through the app. It does not test network I/O
 or establish that a full service can be deployed on Wasm.
 
+## Native TLS and QUIC providers
+
+Install the shared libraries in the **runtime** image, not only in the build
+image. The matching version of a command-line tool in the build image is not
+evidence that the running process can load the intended library.
+
+| Feature | Runtime requirement | Verification scope |
+|---|---|---|
+| HTTPS over TCP | System OpenSSL shared libraries; the TLS adapter loads libssl dynamically. | Experimental. The HTTP/3 run below does not verify any OpenSSL release or establish a minimum supported version. Validate the selected OpenSSL provider in the deployment image. |
+| HTTP/3 over QUIC | A loadable libquiche shared library. Set `SHANHAI_QUICHE_LIB` to the intended absolute library path. | [GitHub-hosted Ubuntu 24.04 x86-64 verification](https://github.com/lztxwd6666/shanhai-web/actions/runs/49939162098/job/153922363671): libquiche 0.30.1 built from Cloudflare commit `7ccccc7b7f4bd4ec6bc70219fdbe491024f5cb0b`; aioquic 1.9.3 decoded real localhost HTTP/3 responses. |
+
+This records one verified combination, not a version range, distribution
+matrix, or deployment certification. Check the native libraries and verify
+the enabled protocols in each target image.
+
 ## MoonBit toolchain
 
 Shanhai tracks the stable toolchain; a toolchain upgrade that changes behavior
