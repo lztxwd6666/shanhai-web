@@ -14,7 +14,7 @@ async test "the listener releases an accepted socket when the TLS handshake time
   defer accepted.close()
   tls_accept_loop(
     ctx,
-    @web.App::new(),
+    _ => @web.App::new(),
     Config::new().head_timeout_ms(40),
     accepted,
   )
@@ -46,7 +46,7 @@ async test "cancelling a pending TLS handshake releases the accepted socket" {
     let started = @ref.Ref(false)
     let task = group.spawn(no_wait=true, () => {
       started.val = true
-      tls_accept_loop(ctx, @web.App::new(), Config::new(), accepted)
+      tls_accept_loop(ctx, _ => @web.App::new(), Config::new(), accepted)
     })
     assert_true(accept_wait_until(fn() { started.val }, 1_000))
     task.cancel()

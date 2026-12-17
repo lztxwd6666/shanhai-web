@@ -218,7 +218,12 @@ def issue_chain(work):
             )
 
 
-def check_chain_protocols(port, work):
+def chain_response(host, host_router):
+    prefix = "host-router=" if host_router and host == "alt.localhost" else "host="
+    return (prefix + host).encode("ascii")
+
+
+def check_chain_protocols(port, work, *, host_router=False):
     """Use installed curl to verify all host/protocol pairs on this listener."""
     failures = []
     empty_cas = work / "empty-cas"
@@ -238,21 +243,21 @@ def check_chain_protocols(port, work):
             )
             if result.returncode != 0:
                 failures.append(f"{host} HTTP/{version}: {result.stderr.strip()}")
-            elif result.stdout != f"{version} 200" or output.read_bytes() != f"host={host}".encode("ascii"):
+            elif result.stdout != f"{version} 200" or output.read_bytes() != chain_response(host, host_router):
                 failures.append(f"{host}: expected HTTP/{version} 200 and matching host body")
             else:
                 print(f"{host}: verified HTTP/{version} 200")
     return failures
 
 
-def check_chains(*, with_h2=False):
+def check_chains(*, with_h2=False, host_router=False):
     failures = []
     with tempfile.TemporaryDirectory(prefix="shanhai-sni-") as folder:
         work = Path(folder)
         issue_chain(work)
         port = free_port()
         server = start(
-            port, "context", VHOST_CERT=work / "localhost.chain",
+            port, "host-router" if host_router else "context", VHOST_CERT=work / "localhost.chain",
             VHOST_KEY=work / "localhost.key", VHOST_ALT_CERT=work / "alt.localhost.chain",
             VHOST_ALT_KEY=work / "alt.localhost.key",
         )
@@ -279,13 +284,13 @@ def check_chains(*, with_h2=False):
                             while chunk := tls.recv(4096):
                                 response.extend(chunk)
                             head, _, body = response.partition(b"\r\n\r\n")
-                            if not head.startswith(b"HTTP/1.1 200 ") or body != f"host={host}".encode("ascii"):
+                            if not head.startswith(b"HTTP/1.1 200 ") or body != chain_response(host, host_router):
                                 failures.append(f"{host}: expected HTTPS 200 with the matching host body")
                             print(f"{host}: distinct intermediate verified over {tls.version()}")
                     except ssl.SSLCertVerificationError as exc:
                         failures.append(f"{host}: {exc.verify_message}")
             if with_h2:
-                failures += check_chain_protocols(port, work)
+                failures += check_chain_protocols(port, work, host_router=host_router)
         finally:
             server.kill()
             server.wait(timeout=5)
@@ -329,9 +334,13 @@ def main():
         "--chains-with-h2", action="store_true",
         help="run verified chain exchanges and a curl HTTP/1.1 and HTTP/2 matrix",
     )
+    modes.add_argument(
+        "--host-router-matrix", action="store_true",
+        help="verify the public host-routing TLS entry point over HTTP/1.1 and HTTP/2",
+    )
     args = parser.parse_args()
     failures = []
-    if not (args.chains_only or args.chains_with_h2):
+    if not (args.chains_only or args.chains_with_h2 or args.host_router_matrix):
         port = free_port()
         server = start(port, "context")
         try:
@@ -340,8 +349,11 @@ def main():
         finally:
             server.kill()
             server.wait(timeout=5)
-    failures += check_chains(with_h2=args.chains_with_h2)
-    if not (args.chains_only or args.chains_with_h2):
+    failures += check_chains(
+        with_h2=args.chains_with_h2 or args.host_router_matrix,
+        host_router=args.host_router_matrix,
+    )
+    if not (args.chains_only or args.chains_with_h2 or args.host_router_matrix):
         failures += check_shutdown()
     if failures:
         for failure in failures:

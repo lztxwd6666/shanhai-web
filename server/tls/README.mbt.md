@@ -135,6 +135,13 @@ listener. The opt-in mode verifies the fixture CA and DNS names and does not
 count HTTP/1.1 fallback as HTTP/2. This checks TLS/SNI and the example, not
 HostRouter behavior or a supported OpenSSL release range.
 
+For per-request HTTPS host routing, pass a `@web.HostRouter` to
+`@server.run_host_tls_with_context`. It validates registered apps before
+binding, then selects the app from HTTP/1 Host or HTTP/2 authority. SNI and
+certificate selection remain independent on the caller-owned TLS context.
+The vhost smoke script's `--host-router-matrix` exercises both protocols
+and distinct application responses. This entry point does not handle HTTP/3.
+
 `require_client_cert(ca_file=...)` applies to the default and SNI contexts.
 Each child keeps its own reference to the parent's
 [OpenSSL trust store](https://docs.openssl.org/3.0/man3/SSL_CTX_set_cert_store/),

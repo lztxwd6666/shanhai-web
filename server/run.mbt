@@ -638,10 +638,35 @@ pub async fn run_tls_with_context(
   // Parity with the plaintext path: an invalid route pattern must surface
   // before the port opens, not as a silent 404 later.
   require_valid_routes(app)
+  run_tls_selecting_app(_ => app, ctx, config)
+}
+
+///|
+/// Serve a host router over a caller-owned TLS context. Validate all app
+/// routes before binding. TLS certificates and SNI stay configured on the
+/// context; HTTP/1 Host and HTTP/2 authority select the app per request.
+pub async fn run_host_tls_with_context(
+  router : @web.HostRouter,
+  ctx : @tls.Context,
+  config~ : Config,
+) -> Unit raise StartError {
+  router.check() catch {
+    @web.HttpError::Internal(message) => raise StartError(message)
+    _ => raise StartError("invalid host routes")
+  }
+  run_tls_selecting_app(req => router.app_for(req), ctx, config)
+}
+
+///|
+async fn run_tls_selecting_app(
+  select_app : (@web.Request) -> @web.App,
+  ctx : @tls.Context,
+  config : Config,
+) -> Unit raise StartError {
   let server = bind_listener(config)
   with_drain_deadline(config, async fn() {
     serve_connections(server, config, tcp => {
-      tls_accept_loop(ctx, app, config, tcp)
+      tls_accept_loop(ctx, select_app, config, tcp)
     }) catch {
       _ => ()
     }
@@ -659,7 +684,7 @@ pub async fn run_tls_with_context(
 /// quiet before completing its handshake.
 async fn tls_accept_loop(
   ctx : @tls.Context,
-  app : @web.App,
+  select_app : (@web.Request) -> @web.App,
   config : Config,
   tcp : @socket.Tcp,
 ) -> Unit {
@@ -691,22 +716,32 @@ async fn tls_accept_loop(
   defer (@async.protect_from_cancel(async fn() { tls.close_gracefully() }) catch {
     _ => ()
   })
-  let alpn = tls.alpn_selected()
+  serve_tls_transport(select_app, tls_ref, config, tls.alpn_selected())
+}
+
+///|
+/// Dispatch an already negotiated TLS transport; its caller retains ownership.
+async fn serve_tls_transport(
+  select_app : (@web.Request) -> @web.App,
+  transport : &Transport,
+  config : Config,
+  alpn : String?,
+) -> Unit {
   // Dispatch on the negotiated protocol. `h2` is a binary framing layer
   // entirely unlike HTTP/1.x, so it gets its own driver rather than a branch
   // inside the HTTP/1.x one.
   if config.http2 && alpn is Some("h2") {
-    serve_h2_with_prefix(
-      app,
-      tls_ref,
+    serve_h2_with_app(
+      select_app,
+      transport,
       b"",
       idle_timeout_ms=config.idle_timeout_ms,
     ) catch {
       _ => ()
     }
   } else {
-    let conn = Connection::new(tls_ref)
-    serve_connection(app, conn, config) catch {
+    let conn = Connection::new(transport)
+    serve_connection_with_app(select_app, conn, config) catch {
       _ => ()
     }
   }

@@ -163,6 +163,7 @@ pub struct HostRouter {
   // private fields
 }
 pub fn HostRouter::app_for(Self, Request) -> App
+pub fn HostRouter::check(Self) -> Unit raise HttpError
 pub async fn HostRouter::handle(Self, Request) -> Response
 pub fn HostRouter::new(App) -> Self
 pub fn HostRouter::with_host(Self, String, App) -> Self raise HostRouteError

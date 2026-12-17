@@ -56,8 +56,15 @@ async fn main {
   let config = @server.Config::new(host=env_host(), port~)
   let cert = env_or("VHOST_CERT", "server/tls/test_fixtures/cert.pem")
   let key = env_or("VHOST_KEY", "server/tls/test_fixtures/key.pem")
-  if env_or("VHOST_MODE", "default") == "context" {
-    serve_with_context(app, config, cert, key)
+  let mode = env_or("VHOST_MODE", "default")
+  if mode == "context" || mode == "host-router" {
+    serve_with_context(
+      app,
+      config,
+      cert,
+      key,
+      host_router=mode == "host-router",
+    )
   } else {
     @server.run_tls(app, cert, key, config~) catch {
       err => eprintln("server error: \{err}")
@@ -72,6 +79,7 @@ async fn serve_with_context(
   config : @server.Config,
   cert : String,
   key : String,
+  host_router~ : Bool,
 ) -> Unit {
   let ctx = @tls.Context::new(cert, key) catch {
     @tls.TlsError::BadCredentials(msg) => {
@@ -109,6 +117,25 @@ async fn serve_with_context(
   // ALPN offer is set here too.
   ctx.enable_h2() catch {
     _ => ()
+  }
+  if host_router {
+    defer ctx.close()
+    let independently_routed = @web.App::new().try_get("/", _ => {
+      @web.Response::text("host-router=" + alt_host())
+    })
+    let router = @web.HostRouter::new(app).with_host(
+      alt_host(),
+      independently_routed,
+    ) catch {
+      _ => {
+        eprintln("cannot register the host application")
+        return
+      }
+    }
+    @server.run_host_tls_with_context(router, ctx, config~) catch {
+      err => eprintln("server error: \{err.to_string()}")
+    }
+    return
   }
   @server.run_tls_with_context(app, ctx, config~) catch {
     err => eprintln("server error: \{err}")
