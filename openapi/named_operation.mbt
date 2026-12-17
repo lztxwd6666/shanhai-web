@@ -29,6 +29,18 @@ fn named_json_body_fields(
   fields : ArrayView[@validation.JsonField],
   body_required : Bool,
 ) -> Map[String, @json.Json] raise {
+  named_json_schema_fields(app, name, body_required, () => {
+    @validation.json_object_schema(fields)
+  })
+}
+
+///|
+fn named_json_schema_fields(
+  app : @web.App,
+  name : String,
+  body_required : Bool,
+  render_schema : () -> @json.Json raise,
+) -> Map[String, @json.Json] raise {
   guard app.named_route(name) is Some(binding) else {
     raise UnknownRouteName(name)
   }
@@ -41,7 +53,7 @@ fn named_json_body_fields(
       }
     }
   }
-  let schema = @validation.json_object_schema(fields)
+  let schema = render_schema()
   {
     "operationId": @json.Json::string(name),
     "requestBody": {

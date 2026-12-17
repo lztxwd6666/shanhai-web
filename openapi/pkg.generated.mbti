@@ -13,6 +13,8 @@ pub fn named_json_body_fragment(@web.App, String, ArrayView[@validation.JsonFiel
 
 pub fn named_json_body_paths(@web.App, ArrayView[NamedJsonBody]) -> @json.Json raise
 
+pub fn named_json_object_property_fragment(@web.App, String, @validation.JsonObjectProperty, body_required~ : Bool) -> @json.Json raise
+
 pub fn named_json_operation_document(@web.App, ArrayView[NamedJsonOperation], title~ : String, version~ : String) -> @json.Json raise
 
 pub fn named_json_operation_paths(@web.App, ArrayView[NamedJsonOperation]) -> @json.Json raise
