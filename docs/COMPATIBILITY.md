@@ -148,6 +148,8 @@ roots were not live-tested, and no public HTTPS HTTP/2 API is provided.
 GET and JSON POST, PUT, and PATCH operations. Supply the metadata you want
 documented. GET supports declared string query parameters and JSON object
 response shapes; JSON request bodies can reuse validation object contracts.
+Standalone body fragments do not check the route method. Use a body fragment
+for POST, PUT, or PATCH and a response-only declaration for GET.
 A named dynamic GET with explicit required string path parameters can emit
 a single Paths fragment, not a set of dynamic paths.
 

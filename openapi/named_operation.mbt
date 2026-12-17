@@ -13,6 +13,9 @@ pub suberror NamedOperationError {
 /// not a complete OpenAPI operation: it does not include responses or paths.
 /// This does not infer or enforce handler behavior. Declaring the body itself
 /// required is separate from requiring fields inside a present body.
+///
+/// This helper does not check the route method. Use this fragment for POST,
+/// PUT, or PATCH; document GET with a response-only declaration.
 pub fn named_json_body_fragment(
   app : @web.App,
   name : String,
