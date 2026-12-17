@@ -20,7 +20,7 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
   assert_false(post && head)
   let client = Client::new().timeout_ms(4000).max_body_bytes(cap)
   let trusted = if ca.is_empty() { client } else { client.tls_root(ca) }
-  let request = if resolve_origin {
+  let request = if resolve_origin && !post {
     let path = if redirect { "/library/old" } else { "/catalog" }
     Request::new(
       verb=if head { "HEAD" } else { "GET" },
@@ -29,7 +29,11 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
   } else if post {
     {
       verb: "POST",
-      url: "https://localhost/catalog",
+      url: if resolve_origin {
+        "https://localhost:\{port}/catalog"
+      } else {
+        "https://localhost/catalog"
+      },
       headers: [("Content-Type", "application/json")],
       body: b"{\"book\":7}",
     }
@@ -179,5 +183,31 @@ test "HTTPS HTTP/2 permits one bounded Accept field for GET and HEAD only" {
       let result = Ok(https2_request_shape(rejected)) catch { _ => Err(()) }
       assert_true(result is Err(_))
     }
+  }
+}
+
+///|
+test "HTTPS HTTP/2 POST allows Accept alongside Content-Type in either order" {
+  let request = Request::new(verb="POST", url="https://catalog.example/")
+  let accept = request.header("Accept", "application/json")
+  let body_type = request.header("Content-Type", "application/json")
+  for
+    candidate in [
+      accept.header("Content-Type", "application/json"),
+      body_type.header("Accept", "application/json"),
+    ] {
+    assert_true(
+      https2_request_shape(candidate)
+      is (Post, Some(_), Some("application/json")),
+    )
+  }
+  for
+    candidate in [
+      accept,
+      accept.header("Accept", "text/plain"),
+      body_type.header("Cookie", "theme=light"),
+    ] {
+    let result = Ok(https2_request_shape(candidate)) catch { _ => Err(()) }
+    assert_true(result is Err(_))
   }
 }

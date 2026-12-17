@@ -14,8 +14,8 @@ pub async fn Client::send_https2(
 }
 
 ///|
-/// Send a bodyless GET or HEAD with optional Accept, or a bounded POST with only
-/// Content-Type, over verified TLS with exact h2 ALPN. HEAD returns no body
+/// Send a bodyless GET or HEAD, or a bounded POST with Content-Type, over
+/// verified TLS with exact h2 ALPN. Each method permits one optional Accept. HEAD returns no body
 /// and retains response headers such as the representation's Content-Length.
 /// `peer` is an explicitly chosen numeric TCP endpoint; SNI and certificate
 /// checks use the DNS name in the HTTPS URL, not the numeric peer.
@@ -198,26 +198,46 @@ fn https2_request_shape(
     }
     guard request.headers is [(name, value)] &&
       @util.eq_ignore_case(name, "accept") &&
-      !value.is_empty() &&
-      value.length() <= 256 &&
-      value.iter().all(c => c >= ' ' && c <= '~') &&
-      @http.trim_field_ows(value).length() == value.length() else {
+      https2_valid_accept(value) else {
       raise Io("HTTPS HTTP/2 GET and HEAD accept only one bounded Accept field")
     }
     return (verb, None, Some(value))
   }
   guard request.verb == "POST" &&
-    request.headers.length() == 1 &&
+    request.headers.length() <= 2 &&
     request.body.length() <= @http2.default_max_frame_size else {
     raise Io("unsupported one-shot HTTPS HTTP/2 request")
   }
-  let (name, value) = request.headers[0]
-  guard @util.eq_ignore_case(name, "content-type") &&
-    !value.is_empty() &&
-    value.length() <= 256 &&
-    @http.valid_field_value(value) &&
-    @http.trim_field_ows(value).length() == value.length() else {
+  let mut content_type = None
+  let mut accept = None
+  for (name, value) in request.headers {
+    if @util.eq_ignore_case(name, "content-type") &&
+      content_type is None &&
+      !value.is_empty() &&
+      value.length() <= 256 &&
+      @http.valid_field_value(value) &&
+      @http.trim_field_ows(value).length() == value.length() {
+      content_type = Some(value)
+    } else if @util.eq_ignore_case(name, "accept") &&
+      accept is None &&
+      https2_valid_accept(value) {
+      accept = Some(value)
+    } else {
+      raise Io(
+        "HTTPS HTTP/2 POST requires Content-Type and allows one optional Accept",
+      )
+    }
+  }
+  guard content_type is Some(value) else {
     raise Io("HTTPS HTTP/2 POST requires one valid Content-Type")
   }
-  (Post, Some((request.body, value)), None)
+  (Post, Some((request.body, value)), accept)
+}
+
+///|
+fn https2_valid_accept(value : String) -> Bool {
+  !value.is_empty() &&
+  value.length() <= 256 &&
+  value.iter().all(c => c >= ' ' && c <= '~') &&
+  @http.trim_field_ows(value).length() == value.length()
 }

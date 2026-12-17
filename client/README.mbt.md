@@ -280,7 +280,7 @@ resolution through the response. It never tries another address or falls
 back to HTTP/1.1, and does not follow redirects.
 
 `Client::send_https2_once(request, peer=...)` sends one request to a numeric TCP endpoint.
-GET and HEAD must be bodyless. They may carry one Accept field of at most 256
+GET and HEAD must be bodyless. All three methods may carry one Accept field of at most 256
 printable ASCII bytes, with no surrounding whitespace. No other custom request
 headers are accepted for GET or HEAD. HEAD returns an empty body and
 preserves representation headers such as Content-Length. POST accepts one
@@ -293,10 +293,11 @@ HTTP/1.1 fallback. Response headers remain available in `Response`.
 `Client::send` remains HTTP/1.1. Reproduce the Node loopback check with
 `python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai`. Add
 `--origin` for a direct GET to a resolved localhost URL on the fixture port.
-Add `--accept` to verify a standard Accept field on GET or HEAD.
+Add `--accept` to verify a standard Accept field.
 For the explicit-peer path, add
 `--head` to check the empty body and retained Content-Length, or `--post` to
-check an ordinary JSON upload. For a 70,000-byte GET that exceeds the initial
+check an ordinary JSON upload. Combine `--origin --post --accept` to verify
+that workflow on the resolved-origin path. For a 70,000-byte GET that exceeds the initial
 HTTP/2 receive window, add `--asset exact` to verify it fits its configured
 cap, or `--asset one-short` to verify it is rejected at a 69,999-byte cap.
 

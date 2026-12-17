@@ -224,14 +224,14 @@ def main():
                         help="verify CONNECT via an independent fixed loopback proxy")
     parser.add_argument("--accept", action="store_true", help="verify an Accept field")
     args = parser.parse_args()
-    if args.accept and (not args.shanhai or args.post):
-        parser.error("--accept requires a Shanhai GET or HEAD")
+    if args.accept and not args.shanhai:
+        parser.error("--accept requires --shanhai")
     if args.proxy and not args.shanhai:
         parser.error("--proxy requires --shanhai")
     if any((args.post, args.head, args.asset, args.redirect, args.origin)) and not args.shanhai:
         parser.error("--head, --post, --asset, --redirect, and --origin require --shanhai")
-    if args.origin and (args.head or args.post or args.asset):
-        parser.error("--origin supports GET or a redirect fixture")
+    if args.origin and (args.head or args.asset):
+        parser.error("--origin supports GET, POST or a redirect fixture")
     if args.origin and args.proxy:
         parser.error("--origin is direct and cannot use --proxy")
     if args.default_roots and not args.shanhai:
