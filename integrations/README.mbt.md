@@ -63,3 +63,9 @@ not decide the transaction outcome. A response is released only after that
 action succeeds. The adapter rejects streams and upgrades before commit and
 does not store the connection on the request. Keep the loan inside the
 callback and let the handler return a fully buffered response.
+
+Use `postgres_transaction_handler` for the PostgreSQL pool's asynchronous
+callback. It has the same explicit response decision and buffered-response
+restriction, and returns the business rollback response only after the pool
+confirms cleanup. Do not retain the connection or issue manual transaction
+control inside the callback.

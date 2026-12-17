@@ -33,8 +33,13 @@ pub fn sqlite_transaction_handler(
 fn require_buffered_response(
   response : @web.Response,
 ) -> @web.Response raise SqliteTransactionHandlerError {
-  guard !response.is_streaming() && response.take_upgrade() is None else {
-    raise DeferredResponse
+  guard !has_deferred_response(response) else {
+    raise SqliteTransactionHandlerError::DeferredResponse
   }
   response
+}
+
+///|
+fn has_deferred_response(response : @web.Response) -> Bool {
+  response.is_streaming() || response.take_upgrade() is Some(_)
 }

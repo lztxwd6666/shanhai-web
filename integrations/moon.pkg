@@ -15,3 +15,8 @@ import {
   "moonbitlang/core/async",
   "shanhai/shanhai/http",
 } for "test"
+
+import {
+  "moonbitlang/core/async",
+  "shanhai/shanhai/http",
+} for "wbtest"

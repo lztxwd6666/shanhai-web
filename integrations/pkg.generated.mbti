@@ -3,6 +3,7 @@ package "shanhai/shanhai/integrations"
 
 import {
   "shanhai/shanhai/db",
+  "shanhai/shanhai/db/postgres",
   "shanhai/shanhai/web",
 }
 
@@ -15,6 +16,8 @@ pub fn pg_pool_to_http(Error) -> @web.HttpError?
 
 pub fn pg_to_http(Error) -> @web.HttpError?
 
+pub fn postgres_transaction_handler(@postgres.Pool, async (@web.Request, @postgres.Conn) -> @db.TransactionDecision[@web.Response]) -> async (@web.Request) -> @web.Response
+
 pub fn register_db_error_mappers() -> Unit
 
 pub fn sqlite_pool_to_http(Error) -> @web.HttpError?
@@ -22,6 +25,10 @@ pub fn sqlite_pool_to_http(Error) -> @web.HttpError?
 pub fn sqlite_transaction_handler(@db.Pool, (@web.Request, @db.Conn) -> @db.TransactionDecision[@web.Response] raise) -> async (@web.Request) -> @web.Response
 
 // Errors
+pub suberror PostgresTransactionHandlerError {
+  DeferredResponse
+}
+
 pub suberror SqliteTransactionHandlerError {
   DeferredResponse
 }
