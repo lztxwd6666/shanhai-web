@@ -66,7 +66,9 @@ def main():
         token.write(secrets.token_hex(32) + "\n")
     print(f"cd {shlex.quote(str(target))}")
     print("moon test cmd/main --target native")
-    print('TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native')
+    run = 'TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native'
+    print(run + " -- --check-config")
+    print(run)
 
 
 if __name__ == "__main__":

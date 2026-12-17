@@ -61,6 +61,12 @@ transport or change direct requests.
 The development input tool can compare a saved snapshot with the current
 module and report which tracked paths changed, without running a build.
 
+### Added — Tasks starter environment preflight
+
+The Tasks starter accepts `--check-config` to validate its startup environment
+without opening SQLite or binding a listener. Unknown arguments are rejected
+rather than starting the service.
+
 ### Changed — Linux-only support for the native runtime
 
 Linux is the only officially supported OS for running and deploying native

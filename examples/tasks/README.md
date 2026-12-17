@@ -26,6 +26,21 @@ The generator refuses to overwrite existing paths. It writes a relative
 or update the workspace path after moving either. Limit commands such as
 `moon fmt cmd/main` to your own package; the workspace includes Shanhai.
 
+## Check environment configuration
+
+In a generated project, the same environment parser used by normal startup
+can run without opening the database or binding a listener:
+
+```sh
+TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native -- --check-config
+```
+
+A packaged binary accepts `--check-config` directly with the intended
+service environment. The check validates the token format and nonempty database
+path, and applies the framework's environment parser and range checks. It
+does not check database permissions, run migrations, or test the listener address.
+It exits nonzero on invalid settings or an unknown command-line flag.
+
 ## Try the API
 
 In a second terminal in the generated project directory:
