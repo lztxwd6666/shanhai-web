@@ -121,55 +121,89 @@ pub async fn serve_forever(
   server : @socket.TcpServer,
   config : Config,
 ) -> Unit {
+  serve_plain_with_app(_ => app, server, config)
+}
+
+///|
+/// Serve an existing plaintext TCP listener using host-specific apps.
+/// HTTP/1.x and HTTP/2 prior knowledge select the app per request or stream.
+/// The caller owns binding and route configuration, as with serve_forever;
+/// this does not configure TLS, ALPN, SNI, or HTTP/3.
+pub async fn serve_host_forever(
+  router : @web.HostRouter,
+  server : @socket.TcpServer,
+  config : Config,
+) -> Unit {
+  serve_plain_with_app(req => router.app_for(req), server, config)
+}
+
+///|
+async fn serve_plain_with_app(
+  select_app : (@web.Request) -> @web.App,
+  server : @socket.TcpServer,
+  config : Config,
+) -> Unit {
   serve_connections(server, config, tcp => {
     // The connection closes when its handler ends, including on cancellation
     // unwind. `serve_connections` never closes a connection socket itself.
     let wrapper = TcpTransport::new(tcp)
     let transport : &Transport = wrapper
     defer Transport::close(wrapper)
-    // A plaintext connection may be HTTP/1.x or HTTP/2 with prior knowledge.
-    // The two are distinguishable by the first bytes on the wire: the HTTP/2
-    // preface starts with `PRI * HTTP/2.0`, which is not a valid HTTP/1.x
-    // request line. Detecting it here means one port serves both, with no
-    // separate h2c entry point to configure.
-    let start = @async.now()
-    let (is_h2, prefix) = @async.with_timeout(
-      config.head_timeout_ms,
-      async fn() { sniff_h2(transport) },
-      error=TimeoutSentinel,
-    ) catch {
-      // A protocol has not been selected yet. Close quietly rather than
-      // writing HTTP/1 bytes to an unknown peer.
-      _ => return
-    }
-    if prefix.length() == 0 {
-      return
-    }
-    if is_h2 {
-      serve_h2_with_prefix(
-        app,
-        transport,
-        prefix,
-        idle_timeout_ms=config.idle_timeout_ms,
-      ) catch {
-        _ => ()
-      }
-    } else {
-      // The first head has one deadline, not a fresh allowance after
-      // protocol detection. All later requests use the idle deadline.
-      let elapsed = @async.now() - start
-      guard elapsed < config.head_timeout_ms.to_int64() else { return }
-      let remaining = if elapsed > 0L {
-        config.head_timeout_ms - elapsed.to_int()
-      } else {
-        config.head_timeout_ms
-      }
-      let conn = Connection::with_prefix(transport, prefix)
-      serve_connection(app, conn, { ..config, head_timeout_ms: remaining, }) catch {
-        _ => ()
-      }
-    }
+    serve_plain_transport(select_app, transport, config)
   })
+}
+
+///|
+async fn serve_plain_transport(
+  select_app : (@web.Request) -> @web.App,
+  transport : &Transport,
+  config : Config,
+) -> Unit {
+  // A plaintext connection may be HTTP/1.x or HTTP/2 with prior knowledge.
+  // The two are distinguishable by the first bytes on the wire: the HTTP/2
+  // preface starts with `PRI * HTTP/2.0`, which is not a valid HTTP/1.x
+  // request line. Detecting it here means one port serves both, with no
+  // separate h2c entry point to configure.
+  let start = @async.now()
+  let (is_h2, prefix) = @async.with_timeout(
+    config.head_timeout_ms,
+    async fn() { sniff_h2(transport) },
+    error=TimeoutSentinel,
+  ) catch {
+    // A protocol has not been selected yet. Close quietly rather than
+    // writing HTTP/1 bytes to an unknown peer.
+    _ => return
+  }
+  if prefix.length() == 0 {
+    return
+  }
+  if is_h2 {
+    serve_h2_with_app(
+      select_app,
+      transport,
+      prefix,
+      idle_timeout_ms=config.idle_timeout_ms,
+    ) catch {
+      _ => ()
+    }
+  } else {
+    // The first head has one deadline, not a fresh allowance after
+    // protocol detection. All later requests use the idle deadline.
+    let elapsed = @async.now() - start
+    guard elapsed < config.head_timeout_ms.to_int64() else { return }
+    let remaining = if elapsed > 0L {
+      config.head_timeout_ms - elapsed.to_int()
+    } else {
+      config.head_timeout_ms
+    }
+    let conn = Connection::with_prefix(transport, prefix)
+    serve_connection_with_app(select_app, conn, {
+      ..config,
+      head_timeout_ms: remaining,
+    }) catch {
+      _ => ()
+    }
+  }
 }
 
 ///|
