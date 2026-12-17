@@ -17,6 +17,8 @@ pub fn int_range(Array[String], Int64, min? : Int64, max? : Int64) -> Violation?
 
 pub fn json_at(Array[String], @json.Json) -> @json.Json?
 
+pub fn json_object_array_schema(ArrayView[JsonField]) -> @json.Json raise JsonObjectSchemaError
+
 pub fn json_object_schema(ArrayView[JsonField]) -> @json.Json raise JsonObjectSchemaError
 
 pub fn json_type(Array[String], @json.Json?, expected~ : JsonKind) -> Violation?
@@ -32,6 +34,8 @@ pub fn required_at(Array[String], @json.Json) -> Violation?
 pub fn string_length(Array[String], String, min? : Int32, max? : Int32) -> Violation?
 
 pub fn validate_json_object(@json.Json, ArrayView[JsonField]) -> Array[Violation]
+
+pub fn validate_json_object_array(@json.Json, ArrayView[JsonField]) -> Array[Violation]
 
 // Errors
 #derive(Eq, @debug.Debug)
