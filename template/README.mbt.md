@@ -130,6 +130,34 @@ replacement names. The result is a regular `Template`; composing never
 pre-renders fragments or changes their escaping contexts. Choose the
 appropriate escaping context for each insertion position.
 
+## Join only visible items
+
+An empty template still occupies a position in `Template::join`. If an
+optional item is hidden, omit its fragment before joining so it does not
+leave a separator. Choose an explicit fallback when no items are visible.
+
+```mbt check
+///|
+test "optional notices do not leave separators" {
+  let render = fn(notices : Array[String?]) {
+    let visible = notices.filter_map(fn(notice) {
+      notice.map(label => Template::new([Piece::Value(label)]))
+    })
+    if visible.is_empty() {
+      Template::new([Piece::Text("No notices")]).render()
+    } else {
+      Template::join(visible, separator=Template::new([Piece::Text(" | ")])).render()
+    }
+  }
+  assert_eq(
+    render([Some("Maps & trails"), None, Some("Hours")]),
+    "Maps &amp; trails | Hours",
+  )
+  assert_eq(render([None, Some("Hours")]), "Hours")
+  assert_eq(render([None]), "No notices")
+}
+```
+
 ## Limits
 
 Auto-escaping is context-blind: it applies the rule you name and nothing else.
