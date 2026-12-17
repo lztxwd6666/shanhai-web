@@ -20,6 +20,29 @@ match tls.handshake() {
 
 The binding is verified end to end against `curl` over TLS 1.3.
 
+## Check the OpenSSL library in the runtime image
+
+A build without OpenSSL headers does not prove the runtime can load the
+provider. Before opening a listener, call `check_provider_policy()` to check
+that the selected library can create a server context and apply the default
+policy. Log `library_version()` separately: it reports the release string from
+the loaded library when available, not the version printed by the
+`openssl` command or the protocol negotiated by a connection.
+
+From the repository root, these focused native tests open no listener:
+
+```sh
+moon test --target native server/tls/library_version_test.mbt
+moon test --target native server/tls/provider_policy_test.mbt
+```
+
+One local verification on Linux x86-64 reported **OpenSSL 3.5.10** from the
+adapter and passed both test files. The fixtures cover the default policy,
+invalid certificate/key pairing, and the TLS 1.2 context minimum. That is a
+single runtime observation, not a supported OpenSSL release range, a
+handshake result, or a verification of optional features such as ALPN or
+mutual TLS. Repeat the checks in the deployment image.
+
 ## One certificate per name
 
 A context holds one certificate by default. `Context::add_host` registers
