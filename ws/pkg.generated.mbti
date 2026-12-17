@@ -22,6 +22,8 @@ pub fn compress_message(BytesView, config~ : PerMessageDeflate) -> Bytes?
 
 pub fn decode(BytesView, is_client~ : Bool, limits? : Limits) -> Decoded raise FrameError
 
+pub fn decode_client_text(BytesView, limits? : Limits) -> (String, Int32)? raise ClientTextDecodeError
+
 pub fn decompress_message(BytesView, max_out~ : Int32) -> Bytes?
 
 pub let default_limits : Limits
@@ -74,6 +76,13 @@ pub(all) suberror ClientOpeningExchangeError {
   HeadLimit
   Parse(@http.ParseError)
   Handshake(ClientHandshakeError)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror ClientTextDecodeError {
+  Frame(FrameError)
+  NotCompleteText
+  InvalidUtf8
 }
 
 #derive(Eq, @debug.Debug)

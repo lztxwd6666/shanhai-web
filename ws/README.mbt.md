@@ -86,3 +86,8 @@ caller-owned byte callbacks. It bounds the response head with the HTTP parser
 limits and applies a cooperative deadline. After success, process the returned
 `unread` bytes before reading again: a peer's first message can arrive with the
 upgrade head. The function does not close the channel or exchange frames.
+
+Use `decode_client_text` for a complete, uncompressed server text frame. It
+returns the decoded text and the number of bytes consumed, or `None` if the
+caller needs to read more. It does not receive fragmented messages or handle
+control frames; keep any unconsumed bytes for the next read.

@@ -33,6 +33,7 @@ async test "WebSocket opening exchange preserves coalesced first message bytes" 
   assert_eq(reads, 2)
   assert_eq(upgrade.head.status, 101)
   assert_eq(upgrade.unread, b"\x81\x05books")
+  assert_eq(decode_client_text(upgrade.unread[:]), Some(("books", 7)))
 }
 
 ///|
