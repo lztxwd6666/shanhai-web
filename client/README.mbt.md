@@ -193,6 +193,23 @@ The caller must treat EOF while incomplete as a failed read. Chunked and
 close-delimited delivery are still unsupported, and an unconsumed suffix does
 not imply the connection can be reused.
 
+### Send through a proxy with Client
+
+Pass a parsed `HttpForwardProxy` to
+`client.send_http_via_proxy(request, proxy=...)` to send a headerless, bodyless
+GET or HEAD to a plain HTTP destination. The Client contacts only the proxy;
+the request line uses the absolute destination URL and Host names that
+destination. The Client deadline includes connecting to the proxy and
+reading the response. The response cap applies to each body; HEAD, bodyless
+statuses, and fixed-length bodies are supported. Chunked and close-delimited
+responses are outside this method's scope.
+
+The method closes the connection rather than pooling it. It neither sends nor
+stores cookies, and does not follow redirects, authenticate to the proxy,
+retry or fall back to a direct connection. It leaves `Client::send` unchanged.
+Use the callback API below when you need to acquire or own the connection
+yourself.
+
 ### Exchange on a caller-owned channel
 
 `HttpForwardProxy::exchange_once` runs one GET or HEAD using your callbacks

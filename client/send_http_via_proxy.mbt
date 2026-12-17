@@ -1,0 +1,107 @@
+///|
+/// Send one headerless, bodyless GET or HEAD via an explicit plain HTTP proxy.
+/// Dial only the proxy. The destination supplies the absolute-form target and
+/// Host, and must be plain HTTP. The Client deadline includes proxy
+/// resolution, connect, write and read; the response cap also applies.
+/// Only bodyless and fixed-length responses are supported. The connection is
+/// closed after either outcome. No redirect, cookies, authentication, pooling
+/// or fallback to the direct Client::send transport is attempted.
+pub async fn Client::send_http_via_proxy(
+  self : Client,
+  request : Request,
+  proxy~ : HttpForwardProxy,
+) -> Response raise ClientError {
+  guard request.headers.is_empty() && request.body.is_empty() else {
+    raise Io("HTTP proxy requests must be headerless and bodyless")
+  }
+  let read_verb : HttpForwardReadMethod = match request.verb {
+    "GET" => Get
+    "HEAD" => Head
+    _ => raise Io("HTTP proxy requests require GET or HEAD")
+  }
+  guard self.timeout_ms > 0 && self.max_body_bytes >= 0L else {
+    raise Io("unsupported HTTP proxy exchange limits")
+  }
+  let mut owned : &@server.Transport? = None
+  let mut dial_error : ClientError? = None
+  let mut forwarded_url = ""
+  defer (if owned is Some(channel) { channel.close() })
+  let result = proxy.exchange_once(
+    read_verb,
+    request.url,
+    write=async fn(route, bytes) {
+      forwarded_url = route.target
+      // The bounded exchange invokes this only after validating the full head.
+      let acquired = Ok(
+        connect_http_forward_peer(route.proxy_authority, self.timeout_ms),
+      ) catch {
+        err => Err(err)
+      }
+      let channel = match acquired {
+        Ok(channel) => channel
+        Err(err) => {
+          // The callback API reports callback errors generically. Preserve
+          // the connector's typed failure for the Client facade.
+          dial_error = Some(err)
+          raise err
+        }
+      }
+      owned = Some(channel)
+      if @async.is_being_cancelled() {
+        @async.pause()
+      }
+      channel.write_all(bytes)
+    },
+    read=async fn(limit) {
+      match owned {
+        Some(channel) => channel.read_some(max_len=limit)
+        None => None
+      }
+    },
+    max_body_bytes=self.max_body_bytes.min(2147483647L).to_int(),
+    timeout_ms=self.timeout_ms,
+  ) catch {
+    HttpForwardExchangeError::Request(err) => raise err
+    HttpForwardExchangeError::Timeout => raise Timeout
+    HttpForwardExchangeError::CallbackFailed if dial_error is Some(err) =>
+      raise err
+    HttpForwardExchangeError::Decode(Delivery(BodyLimitExceeded(limit~, ..))) =>
+      raise BodyTooLarge(limit)
+    _ => raise Io("HTTP proxy exchange failed")
+  }
+  let headers = []
+  result.head.headers.each((name, value) => headers.push((name, value)))
+  {
+    status: result.head.status,
+    headers,
+    body: result.body,
+    url: forwarded_url,
+  }
+}
+
+///|
+async fn connect_http_forward_peer(
+  authority : String,
+  timeout_ms : Int32,
+) -> &@server.Transport raise ClientError {
+  let endpoint = Url::parse("http://" + authority)
+  let tcp = try {
+    if endpoint.host.has_prefix("[") {
+      @server.TcpTransport::connect_numeric(
+        authority,
+        timeout_ms~,
+        default_port=80,
+      )
+    } else {
+      @server.TcpTransport::connect_host_once(
+        endpoint.host,
+        port=endpoint.port.to_uint16(),
+        timeout_ms~,
+      )
+    }
+  } catch {
+    @server.TcpConnectError::Timeout => raise Timeout
+    _ => raise Connect("cannot connect to HTTP proxy")
+  }
+  tcp
+}
