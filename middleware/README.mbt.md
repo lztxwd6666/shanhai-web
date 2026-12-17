@@ -160,3 +160,11 @@ from application-owned maintenance. It scans the bounded store and removes
 only entries that are fully refilled at the supplied tick. A re-created
 bucket starts a new refill schedule; use the same clock and synchronization
 as admission.
+
+For a real HTTP/1.1 smoke check, run
+`moon run server/rate_limit_interop --target native --frozen --deny-warn`
+with Python 3 installed. A private loopback listener accepts one request and
+rejects the second, on a separate TCP connection, with 429 and
+`Retry-After: 10`. The fixture uses a fixed tick for repeatability. It checks
+the shared quota and response headers, not refill timing, multi-instance
+coordination, or an IP-based quota.
