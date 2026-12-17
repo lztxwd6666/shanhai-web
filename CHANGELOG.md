@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Bounded HTTP/1.x response-head decoding
+
+The pure HTTP codec now reads a response's version, status and fields from
+a byte prefix. It reports the consumed head length without consuming body
+bytes or opening a connection.
+
 ### Added — Plain HTTP forward-proxy request heads
 
 A pure writer can encode a bodyless GET or HEAD request for an explicit

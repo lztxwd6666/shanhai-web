@@ -69,6 +69,8 @@ pub fn parse_request(StringView) -> Array[(String, String)]
 
 pub fn parse_request_strict(StringView) -> Array[(String, String)] raise CookieError
 
+pub fn parse_response_head(BytesView, limits? : Limits) -> ParsedResponseHead raise ParseError
+
 pub fn parse_set_cookie(StringView) -> Cookie raise CookieError
 
 pub fn part_named(Array[Part], StringView) -> Part?
@@ -246,6 +248,11 @@ pub(all) enum Parsed {
   Incomplete
 }
 
+pub(all) enum ParsedResponseHead {
+  Complete(ResponseHead, Int32)
+  Incomplete
+}
+
 pub(all) struct Part {
   name : String
   filename : String?
@@ -305,6 +312,12 @@ pub fn Response::with_text(Self, StringView) -> Self
 pub fn Response::write_head(Self, @buffer.Buffer, Version, Method) -> Unit
 pub fn Response::write_head_with(Self, @buffer.Buffer, Version, Method, extra~ : Array[(String, String)]) -> Unit
 pub fn Response::write_stream_head(Self, @buffer.Buffer, Version, Method, length~ : Int64?, cookies? : Array[String]) -> Unit
+
+pub struct ResponseHead {
+  version : Version
+  status : Int32
+  headers : Headers
+}
 
 pub struct Status {
   code : Int32

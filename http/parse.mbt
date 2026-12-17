@@ -1,5 +1,5 @@
 ///|
-/// Errors produced while parsing an HTTP/1.x request.
+/// Errors produced while parsing an HTTP/1.x message head.
 #derive(Debug, Eq)
 pub(all) suberror ParseError {
   /// The peer sent bytes that cannot be a message.
@@ -13,9 +13,9 @@ pub(all) suberror ParseError {
 }
 
 ///|
-/// Hard limits applied to a request head.
+/// Hard limits applied to a request or response head.
 pub struct Limits {
-  /// Maximum bytes of the head (request line + all header lines).
+  /// Maximum bytes of the head, including the terminating empty line.
   head : Int32
   /// Maximum number of header fields.
   fields : Int32

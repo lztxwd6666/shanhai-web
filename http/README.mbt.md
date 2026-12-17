@@ -1,7 +1,7 @@
 # shanhai/http
 
 Wire types and pure codecs for HTTP/1.x: methods, statuses, headers, request
-heads, body framing, and URI percent coding.
+and response heads, body framing, and URI percent coding.
 
 Nothing here opens a socket or performs IO. Everything compiles on every
 backend, which is what lets the same parser serve a TCP server, a test
@@ -26,6 +26,16 @@ test "read the path and query from an HTTP request head" {
 }
 ```
 
+### Response heads
+
+Use `parse_response_head` for the start of an HTTP/1.x response.
+`ParsedResponseHead::Complete(head, consumed)` returns a `ResponseHead`
+with the version, numeric status and fields. The reason phrase is ignored.
+`consumed` ends at the empty line, even when the buffer also contains body
+bytes. The parser does not read a response body or decide whether one is
+allowed; a HEAD response can have a Content-Length field without a body.
+`Incomplete` means more bytes are needed within the head budget.
+
 ## Limits
 
 Every parser accepts an explicit `Limits` value. The defaults follow common
@@ -33,7 +43,7 @@ production HTTP servers and are defined once in `parse.mbt`:
 
 | knob | default | meaning |
 |---|---|---|
-| `head` | 16 KiB | request line + all header lines |
+| `head` | 16 KiB | request or status line, all header lines, and terminating empty line |
 | `fields` | 100 | header field count |
 | `line` | 8 KiB | a single header line |
 
