@@ -1,0 +1,12 @@
+supported_targets = "-all+native"
+
+// The socket-owning layer hosts the disposable HTTP/2 loopback test.
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/buffer",
+  "shanhai/shanhai/client",
+  "shanhai/shanhai/http2",
+  "shanhai/shanhai/integrations/http2_cleartext",
+  "shanhai/shanhai/server",
+} for "test"

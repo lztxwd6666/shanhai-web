@@ -1,0 +1,25 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/integrations/http2_cleartext"
+
+import {
+  "moonbitlang/core/debug",
+  "shanhai/shanhai/client",
+  "shanhai/shanhai/http2",
+  "shanhai/shanhai/server",
+}
+
+// Values
+pub async fn get_once_numeric(@client.Url, peer~ : StringView, max_body_bytes~ : Int32, timeout_ms~ : Int32) -> @http2.ClientBufferedResponse raise Http2NumericGetError
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror Http2NumericGetError {
+  Connect(@server.TcpConnectError)
+  Exchange(@client.Http2GetOnceError)
+}
+
+// Types and methods
+
+// Type aliases
+
+// Traits
