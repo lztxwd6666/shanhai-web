@@ -1,5 +1,5 @@
 ///|
-/// Follow at most max_hops redirects for one headerless, bodyless HTTPS HTTP/2
+/// Follow at most max_hops redirects for one bodyless HTTPS HTTP/2
 /// GET or HEAD. Every hop uses a fresh verified TLS connection, the original
 /// HTTPS origin and the same explicit numeric peer (or fixed CONNECT proxy).
 /// Client::timeout_ms covers the entire chain. Per-response limits and
@@ -13,7 +13,7 @@ pub async fn Client::send_https2_follow_same_origin(
   max_hops~ : Int32,
   http_connect~ : Bool = false,
 ) -> Response raise ClientError {
-  let (verb, _) = https2_request_shape(request)
+  let (verb, _, _) = https2_request_shape(request)
   guard verb is (@http.Get | @http.Head) else {
     raise Io("HTTPS HTTP/2 redirects require GET or HEAD")
   }

@@ -41,6 +41,11 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
       },
     )
   }
+  let request = if @env.get_env_var("SHANHAI_H2_TLS_PROOF_ACCEPT") is Some("1") {
+    request.header("Accept", "application/json, text/plain;q=0.5")
+  } else {
+    request
+  }
   let use_proxy = @env.get_env_var("SHANHAI_H2_TLS_PROOF_PROXY") is Some("1")
   if asset == "one-short" {
     let refused = try {
@@ -94,7 +99,7 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
 ///|
 async test "one-shot HTTPS HTTP/2 rejects unsupported options before acquiring a peer" {
   let headers = Request::new(verb="GET", url="https://example.test/").header(
-    "accept", "text/plain",
+    "x-example", "text/plain",
   )
   let client = Client::new()
   let rejected = try {
@@ -113,7 +118,7 @@ test "HTTPS HTTP/2 POST requires a single Content-Type and one-frame body" {
     "Content-Type", "application/json",
   )
   let accepted = { ..post, body: Bytes::make(16384, b'x'), }
-  assert_true(https2_request_shape(accepted) is (Post, Some(_)))
+  assert_true(https2_request_shape(accepted) is (Post, Some(_), None))
   for
     rejected in [
       { ..post, body: Bytes::make(16385, b'x'), },
@@ -147,5 +152,24 @@ async test "resolved-origin HTTPS HTTP/2 rejects zero or out-of-range ports befo
       _ => false
     }
     assert_true(rejected)
+  }
+}
+
+///|
+test "HTTPS HTTP/2 permits one bounded Accept field for GET and HEAD only" {
+  for verb in ["GET", "HEAD"] {
+    let request = Request::new(verb~, url="https://catalog.example/")
+    let accept = request.header("aCcEpT", "text/plain")
+    assert_true(https2_request_shape(accept) is (_, None, Some("text/plain")))
+    for
+      rejected in [
+        accept.header("accept", "application/json"),
+        request.header("accept", " text/plain"),
+        request.header("accept", "text/plain\n"),
+        request.header("cookie", "theme=light"),
+      ] {
+      let result = Ok(https2_request_shape(rejected)) catch { _ => Err(()) }
+      assert_true(result is Err(_))
+    }
   }
 }

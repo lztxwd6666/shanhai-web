@@ -5,7 +5,7 @@ async test "HTTPS2 HEAD writes a bodyless request and retains the representation
     url="https://catalog.example/books?sort=title",
   )
   let origin = Url::parse(request.url)
-  let (verb, upload) = https2_request_shape(request)
+  let (verb, upload, accept) = https2_request_shape(request)
   assert_true(verb is @http.Head && upload is None)
   let reply = @http2.server_settings_frame() +
     @http2.encode_headers(
@@ -34,6 +34,7 @@ async test "HTTPS2 HEAD writes a bodyless request and retains the representation
     timeout_ms=1000,
     receive_window=h2_once_large_window,
     upload~,
+    accept~,
     verified_https=true,
     decode=h2_once_decode_buffered,
   )
@@ -65,7 +66,7 @@ async test "HTTPS2 HEAD accepts no custom request headers or content" {
   let head = Request::new(verb="HEAD", url="https://catalog.example/books")
   for
     rejected in [
-      head.header("accept", "application/json"),
+      head.header("x-example", "application/json"),
       { ..head, body: b"unsupported", },
     ] {
     let blocked = try {

@@ -63,6 +63,8 @@ server.on("stream", (stream, fields) => {
   const head = method === "HEAD";
   const post = method === "POST";
   assert.equal(fields[":method"], method);
+  assert.equal(fields.accept, process.argv[6] === "accept"
+    ? "application/json, text/plain;q=0.5" : undefined);
   assert.equal(fields[":scheme"], "https");
   const expectedAuthority = resolveOrigin
     ? "localhost:" + server.address().port : "localhost";
@@ -220,7 +222,10 @@ def main():
                         help="verify one bounded JSON POST through the public Client")
     parser.add_argument("--proxy", action="store_true",
                         help="verify CONNECT via an independent fixed loopback proxy")
+    parser.add_argument("--accept", action="store_true", help="verify an Accept field")
     args = parser.parse_args()
+    if args.accept and (not args.shanhai or args.post):
+        parser.error("--accept requires a Shanhai GET or HEAD")
     if args.proxy and not args.shanhai:
         parser.error("--proxy requires --shanhai")
     if any((args.post, args.head, args.asset, args.redirect, args.origin)) and not args.shanhai:
@@ -281,6 +286,7 @@ def main():
                 mode,
                 "origin" if args.origin else "proxy" if args.proxy else "direct",
                 listen_on,
+                "accept" if args.accept else "no-accept",
             ],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         ) as process:
@@ -293,6 +299,7 @@ def main():
                     env = {**os.environ, "SHANHAI_H2_TLS_PROOF_PORT": str(port),
                            "SHANHAI_H2_TLS_PROOF_CA": str(root),
                            "SHANHAI_H2_TLS_PROOF_POST": str(int(args.post)),
+                           "SHANHAI_H2_TLS_PROOF_ACCEPT": str(int(args.accept)),
                            "SHANHAI_H2_TLS_PROOF_ORIGIN": str(int(args.origin)),
                            "SHANHAI_H2_TLS_PROOF_HEAD": str(int(args.head or args.redirect == "head")),
                            "SHANHAI_H2_TLS_PROOF_REDIRECT": str(int(bool(args.redirect))),

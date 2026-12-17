@@ -226,6 +226,7 @@ async fn[T] http2_read_once(
   timeout_ms~ : Int32,
   receive_window~ : Int32,
   upload~ : (Bytes, String)? = None,
+  accept~ : String? = None,
   verified_https~ : Bool = false,
   decode~ : (Array[@http2.Frame], @http.Method, Int32) -> T raise @http2.Http2Error,
 ) -> T raise Http2GetOnceError {
@@ -262,6 +263,9 @@ async fn[T] http2_read_once(
         ],
       )
     None => (b"", [])
+  }
+  if accept is Some(value) {
+    extra_fields.push(("accept", value))
   }
   for field in extra_fields {
     fields.push(field)

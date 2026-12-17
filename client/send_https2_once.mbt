@@ -13,7 +13,7 @@ pub async fn Client::send_https2(
 }
 
 ///|
-/// Send a headerless and bodyless GET or HEAD, or a bounded POST with only
+/// Send a bodyless GET or HEAD with optional Accept, or a bounded POST with only
 /// Content-Type, over verified TLS with exact h2 ALPN. HEAD returns no body
 /// and retains response headers such as the representation's Content-Length.
 /// `peer` is an explicitly chosen numeric TCP endpoint; SNI and certificate
@@ -61,7 +61,7 @@ async fn Client::send_https2_selected(
   guard self.timeout_ms > 0 && self.max_body_bytes >= 0L else {
     raise Io("unsupported one-shot HTTPS HTTP/2 limits")
   }
-  let (verb, upload) = https2_request_shape(request)
+  let (verb, upload, accept) = https2_request_shape(request)
   guard self.cookies.is_empty() else {
     raise Io("one-shot HTTPS HTTP/2 does not send stored cookies")
   }
@@ -77,6 +77,7 @@ async fn Client::send_https2_selected(
         origin,
         verb,
         upload,
+        accept,
         peer,
         http_connect,
         ca_file,
@@ -102,6 +103,7 @@ async fn https2_send_to_peer(
   origin : Url,
   verb : @http.Method,
   upload : (Bytes, String)?,
+  accept : String?,
   peer : String?,
   http_connect : Bool,
   ca_file : String,
@@ -138,6 +140,7 @@ async fn https2_send_to_peer(
     origin,
     verb,
     upload,
+    accept,
     ca_file,
     write_wire=bytes => channel.write_all(bytes),
     read_wire=max_len => {
@@ -167,13 +170,22 @@ async fn https2_send_to_peer(
 ///|
 fn https2_request_shape(
   request : Request,
-) -> (@http.Method, (Bytes, String)?) raise ClientError {
-  if request.headers.is_empty() && request.body.is_empty() {
-    match request.verb {
-      "GET" => return (Get, None)
-      "HEAD" => return (Head, None)
-      _ => ()
+) -> (@http.Method, (Bytes, String)?, String?) raise ClientError {
+  if (request.verb == "GET" || request.verb == "HEAD") &&
+    request.body.is_empty() {
+    let verb = if request.verb == "GET" { @http.Get } else { @http.Head }
+    if request.headers.is_empty() {
+      return (verb, None, None)
     }
+    guard request.headers is [(name, value)] &&
+      @util.eq_ignore_case(name, "accept") &&
+      !value.is_empty() &&
+      value.length() <= 256 &&
+      value.iter().all(c => c >= ' ' && c <= '~') &&
+      @http.trim_field_ows(value).length() == value.length() else {
+      raise Io("HTTPS HTTP/2 GET and HEAD accept only one bounded Accept field")
+    }
+    return (verb, None, Some(value))
   }
   guard request.verb == "POST" &&
     request.headers.length() == 1 &&
@@ -188,5 +200,5 @@ fn https2_request_shape(
     @http.trim_field_ows(value).length() == value.length() else {
     raise Io("HTTPS HTTP/2 POST requires one valid Content-Type")
   }
-  (Post, Some((request.body, value)))
+  (Post, Some((request.body, value)), None)
 }

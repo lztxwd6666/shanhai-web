@@ -280,7 +280,9 @@ resolution through the response. It never tries another address or falls
 back to HTTP/1.1, and does not follow redirects.
 
 `Client::send_https2_once(request, peer=...)` sends one request to a numeric TCP endpoint.
-GET and HEAD must be headerless and bodyless. HEAD returns an empty body and
+GET and HEAD must be bodyless. They may carry one Accept field of at most 256
+printable ASCII bytes, with no surrounding whitespace. No other custom request
+headers are accepted for GET or HEAD. HEAD returns an empty body and
 preserves representation headers such as Content-Length. POST accepts one
 Content-Type header and a buffered body up to one DATA frame (16 KiB),
 subject to peer credit. The URL supplies the DNS hostname and authority; TLS
@@ -291,6 +293,7 @@ HTTP/1.1 fallback. Response headers remain available in `Response`.
 `Client::send` remains HTTP/1.1. Reproduce the Node loopback check with
 `python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai`. Add
 `--origin` for a direct GET to a resolved localhost URL on the fixture port.
+Add `--accept` to verify a standard Accept field on GET or HEAD.
 For the explicit-peer path, add
 `--head` to check the empty body and retained Content-Length, or `--post` to
 check an ordinary JSON upload. For a 70,000-byte GET that exceeds the initial
@@ -307,7 +310,8 @@ Proxy credentials and automatic proxy discovery are not supported. Add
 ### Opt-in same-origin HTTPS HTTP/2 redirects
 
 Use `Client::send_https2_follow_same_origin(request, peer=..., max_hops=...)`
-for a headerless, bodyless GET or HEAD when redirects are expected.
+for a bodyless GET or HEAD when redirects are expected. An optional Accept
+field is retained on each same-origin follow-up.
 Only 301, 302, 303, 307 and 308 with one nonempty Location are followed.
 The method stays GET or HEAD, including for a 303. The final `Response.url`
 reflects the resolved path and query.
