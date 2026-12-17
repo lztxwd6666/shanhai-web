@@ -1,0 +1,9 @@
+supported_targets = "-all+native"
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "shanhai/shanhai/client",
+  "shanhai/shanhai/integrations/http2_cleartext",
+} for "test"
