@@ -36,6 +36,8 @@ pub fn make_cookie(SessionConfig, String) -> String
 
 pub fn negotiate(StringView) -> String
 
+pub fn rate_limit(decide~ : (@web.Request) -> RateLimitDecision) -> @web.Layer
+
 pub fn request_id(trust_incoming? : Bool) -> @web.Layer
 
 pub let request_id_key : String
@@ -113,6 +115,11 @@ pub fn LoggerConfig::disabled() -> Self
 pub fn LoggerConfig::json(Self) -> Self
 pub fn LoggerConfig::with_error_details(Self) -> Self
 pub fn LoggerConfig::without_response_size(Self) -> Self
+
+pub(all) enum RateLimitDecision {
+  Allow
+  Reject(UInt32?)
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SecurityHeaders {
