@@ -80,3 +80,9 @@ to `validate_client_handshake` with the nonce and exact subprotocol offers
 that were sent. A successful result contains the selected subprotocol, if
 any. A non-101 HTTP response is not a WebSocket upgrade. The helper does not
 send a request, negotiate extensions, or open a connection.
+
+Use `exchange_client_opening` to write and check the opening over
+caller-owned byte callbacks. It bounds the response head with the HTTP parser
+limits and applies a cooperative deadline. After success, process the returned
+`unread` bytes before reading again: a peer's first message can arrive with the
+upgrade head. The function does not close the channel or exchange frames.

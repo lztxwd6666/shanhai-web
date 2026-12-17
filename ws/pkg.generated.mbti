@@ -30,6 +30,8 @@ pub fn encode(Frame, mask? : Bytes) -> Bytes
 
 pub fn encode_client_text(StringView, mask~ : Bytes) -> Bytes raise ClientTextError
 
+pub async fn exchange_client_opening(authority~ : StringView, target~ : StringView, write~ : async (Bytes) -> Unit, read~ : async (Int32) -> Bytes?, timeout_ms~ : Int32) -> ClientOpeningExchange raise ClientOpeningExchangeError
+
 pub fn generate_client_key() -> String?
 
 pub fn negotiate(@web.Request) -> PerMessageDeflate?
@@ -59,6 +61,19 @@ pub(all) suberror ClientOpeningError {
   InvalidAuthority
   InvalidTarget
   EntropyUnavailable
+}
+
+#derive(@debug.Debug)
+pub(all) suberror ClientOpeningExchangeError {
+  InvalidDeadline
+  Build(ClientOpeningError)
+  Timeout
+  IoFailed
+  UnexpectedEof
+  InvalidReadSize
+  HeadLimit
+  Parse(@http.ParseError)
+  Handshake(ClientHandshakeError)
 }
 
 #derive(Eq, @debug.Debug)
@@ -92,6 +107,11 @@ pub(all) suberror UpgradeError {
 pub struct ClientOpening {
   wire : Bytes
   key : String
+}
+
+pub struct ClientOpeningExchange {
+  head : @http.ResponseHead
+  unread : Bytes
 }
 
 #derive(Eq, @debug.Debug)
