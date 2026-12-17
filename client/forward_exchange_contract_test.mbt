@@ -57,14 +57,14 @@ test "forward GET accumulates short prefixes and delivers only the fixed body" {
   let end = wire.length() - suffix.length()
   for size in 0..<end {
     assert_true(
-      scripted_http_forward_response(Get, wire[:size], max_body_bytes=5L)
-      is None,
+      decode_http_forward_response_prefix(Get, wire[:size], max_body_bytes=5)
+      is Incomplete,
     )
   }
   for size in [end, wire.length()] {
     let prefix = wire[:size]
-    guard scripted_http_forward_response(Get, prefix, max_body_bytes=5L)
-      is Some((head, body, consumed)) else {
+    guard decode_http_forward_response_prefix(Get, prefix, max_body_bytes=5)
+      is Complete(head, body, consumed) else {
       fail("expected a complete forward GET response")
     }
     assert_eq(head.status, 200)
@@ -73,35 +73,4 @@ test "forward GET accumulates short prefixes and delivers only the fixed body" {
     assert_eq(prefix[consumed:], wire[end:size])
   }
   assert_eq(wire[end:], suffix)
-}
-
-///|
-/// Test-only decoder script: replay an accumulated prefix, retaining it all
-/// until there is a final bodyless or fixed-length response. Connection-level
-/// deadlines, EOF reporting, and interim-head budgets belong to a transport.
-fn scripted_http_forward_response(
-  read_verb : HttpForwardReadMethod,
-  prefix : BytesView,
-  max_body_bytes~ : Int64,
-) -> (@http.ResponseHead, BytesView, Int32)? raise Error {
-  let mut offset = 0
-  while offset < prefix.length() {
-    guard @http.parse_response_head(prefix[offset:])
-      is Complete(head, head_size) else {
-      return None
-    }
-    offset += head_size
-    match plan_http_forward_response(read_verb, head, max_body_bytes~) {
-      AwaitFinal => ()
-      NoBody => return Some((head, prefix[offset:offset], offset))
-      FixedLength(length) => {
-        guard length <= (prefix.length() - offset).to_int64() else {
-          return None
-        }
-        let consumed = offset + length.to_int()
-        return Some((head, prefix[offset:consumed], consumed))
-      }
-    }
-  }
-  None
 }

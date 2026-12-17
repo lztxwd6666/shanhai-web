@@ -138,3 +138,42 @@ body bytes. A 205 response must still have supported zero-length framing.
 unsupported framing modes and length-limit failures. Chunked and
 close-delimited content is not supported by this planner. It never reads a
 body, runs a request, or changes direct client behavior.
+
+### Buffered response decoding
+
+`decode_http_forward_response_prefix` combines head decoding and planning
+for one already-buffered GET or HEAD response. Its `HttpForwardResponsePrefix`
+is `Incomplete` until the final head and its supported body are present, or
+`Complete(head, body, consumed)` with a borrowed `BytesView` and the exact
+boundary. Keep the entire input when incomplete and retry with a longer
+prefix. This stateless decoder can reparse the heads on each call.
+
+Pass a nonnegative `max_body_bytes` that fits the caller's buffer budget.
+Each head uses the standard HTTP limits, and at most eight informational
+heads are skipped by default. `max_informational_heads` changes that count;
+zero rejects informational heads. `HttpForwardResponseDecodeError` distinguishes
+head decoding, delivery, and informational-limit failures. The body and all
+preceding heads must fit in one byte view.
+
+```mbt check
+///|
+test "decode already-buffered forward response bytes" {
+  let wire = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"
+  guard @client.decode_http_forward_response_prefix(
+      @client.Get,
+      wire,
+      max_body_bytes=64,
+    )
+    is @client.HttpForwardResponsePrefix::Complete(head, body, consumed) else {
+    fail("expected a complete buffered response")
+  }
+  assert_eq(head.status, 200)
+  assert_eq(body, b"hello")
+  assert_eq(consumed, wire.length())
+}
+```
+
+The decoder does not read from a connection, infer EOF, or follow redirects.
+The caller must treat EOF while incomplete as a failed read. Chunked and
+close-delimited delivery are still unsupported, and an unconsumed suffix does
+not imply the connection can be reused.

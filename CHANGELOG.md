@@ -11,6 +11,13 @@ The pure client planner distinguishes informational, bodyless and
 bounded fixed-length responses, and reports unsupported framing without
 reading a body or opening a connection.
 
+### Added — Buffered plain HTTP forward responses
+
+The pure client decoder combines the response head and delivery plan to
+return an exact borrowed body and consumed boundary. Short prefixes remain
+incomplete; informational replies and body sizes are bounded. No connection
+or transport is added.
+
 ### Added — Bounded HTTP/1.x response-head decoding
 
 The pure HTTP codec now reads a response's version, status and fields from
