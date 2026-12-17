@@ -136,8 +136,11 @@ leaf exactly. This verifies certificate replacement on restart, not hot reload
 or continuity. Startup through `run_tls` distinguishes a missing OpenSSL library from a
 found library missing a required TLS adapter symbol. It does not infer
 version compatibility from the library filename.
-These checks cover one provider, not a supported version range
-or mTLS over HTTP/2. The adapter remains experimental.
+With `--mtls --full-h2`, the same curl build used a fixture client certificate
+and verified the server CA and DNS name, receiving an exact HTTP/2 200
+response on the mutual-TLS listener. This covers one provider with one
+positive mTLS HTTP/2 exchange, not a supported version range. The adapter
+remains experimental.
 
 The manual `server/tls_client_interop/memory_bio_smoke.py --shanhai` fixture
 also verified the opt-in Shanhai HTTPS HTTP/2 GET and bounded POST against Node on Linux.

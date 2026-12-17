@@ -113,7 +113,7 @@ builds on the previous one's transport and connection management.
 | 5d | **HTTP/2 cleartext (h2c)** | **done** — prior-knowledge detection: the plaintext listener sniffs the `PRI * HTTP/2.0` preface and dispatches to the HTTP/2 driver, so one port serves 1.x and h2. Verified with hyper-h2 (200, JSON, 404). The `Upgrade: h2c` dance is deliberately not implemented: no browser sends it. |
 | 5e | **HTTP/3 (QUIC)** | **done** — `quic/` binds libquiche (QUIC transport + HTTP/3/QPACK) with `dlopen` and owns a UDP socket; `server/h3.mbt` routes datagrams to connections by connection id, creates the H3 layer when the handshake completes, and maps H3 events to `App`. Verified end to end with `aioquic` (`scripts/load/h3_smoke.py`) on a host that provides `libquiche`: a plain and a JSON response over QUIC. The hosted Linux `h3` job requires the pinned library and runs with skipping disabled. A host without libquiche still serves HTTP/1.x and HTTP/2. |
 | 5f | **WebSocket extensions** | **done** — `permessage-deflate` (RFC 7692): negotiation from `Sec-WebSocket-Extensions`, RSV1 on the first frame, per-message raw DEFLATE (`util/deflate`, zlib via `dlopen`), a decompression cap, and `ws.accept` to serve a connection. Verified with the Python `websockets` library both with and without the extension. |
-| 5g | **Client** | **done** — `client`: URL parsing, connection pooling keyed by origin with a one-shot stale-connection retry, redirect following with RFC 9110 method rewriting, and a per-host cookie jar. Verified against a live Shanhai server. **In progress (Phase 9a):** HTTP/2 client start (preface and initial SETTINGS encoding) and plain-HTTP forward-proxy route planning. **Verified slice:** opt-in one-shot HTTPS HTTP/2 GET, HEAD, and bounded POST with exact ALPN and an explicit numeric peer. **Open:** default Client integration, streaming HTTPS HTTP/2 uploads, and proxy authentication. Explicit unauthenticated HTTP/1 CONNECT for this slice is verified |
+| 5g | **Client** | **done** — `client`: URL parsing, connection pooling keyed by origin with a one-shot stale-connection retry, redirect following with RFC 9110 method rewriting, and a per-host cookie jar. Verified against a live Shanhai server. **In progress (Phase 9a):** HTTP/2 client start (preface and initial SETTINGS encoding) and plain-HTTP forward-proxy route planning. **Verified slice:** opt-in HTTPS HTTP/2 GET, HEAD, and bounded buffered POST with verified origin TLS and required ALPN, direct or with an explicit numeric peer. Explicit unauthenticated HTTP/1 CONNECT is available through a configured peer. **Open:** default Client integration, streaming HTTPS HTTP/2 uploads, and proxy authentication |
 
 ### HTTP/3 (QUIC): what is Shanhai's and what is the transport's
 
@@ -205,7 +205,7 @@ protocol is small and the pool design gets exercised against something simple.
 | 7f | Server-side session store | **done** — `middleware.session_store` keeps an opaque id in the cookie and the payload in a `cache.Cache` (LRU or Redis) |
 | 7h | Rate-limit hook | **done (hook only)** — `middleware.rate_limit(decide~)` applies an application-owned allow/reject decision once per request, returning 429 with optional `Retry-After`; counters, clocks, client identification and shared backends stay outside the layer. Built-in policies/backends are Phase 9g |
 | 7i | OpenAPI and JSON-object validation | **in progress** — explicitly selected named static GET and JSON POST/PUT/PATCH routes can produce OpenAPI 3.0.3 documents, with supported declared query, body and response metadata. Shared validation contracts can describe JSON request bodies. An isolated named dynamic GET can emit a path-parameter fragment. No handler reflection, automatic validation, or inference. |
-| 7j | Routing ergonomics | **in progress** — named routes and reverse paths (`App::name_route`, `named_route`, `url_for`) cover static and single-segment dynamic patterns; opt-in `App::with_trailing_slash_redirect()` returns 308 for GET/HEAD misses on unguarded static routes; `HostRouter` dispatches exact-host apps in-process and in the HTTP/1 driver. Residual work is Phase 9e |
+| 7j | Routing ergonomics | **in progress** — named routes and reverse paths (`App::name_route`, `named_route`, `url_for`) cover static and single-segment dynamic patterns; opt-in `App::with_trailing_slash_redirect()` returns 308 for GET/HEAD misses on unguarded static routes; `HostRouter` dispatches exact-host apps in-process and through opt-in HTTP/1.x and HTTP/2 listeners, including TLS. Residual work is Phase 9e |
 
 ## Phase 0 — Correctness (before any new feature)
 
@@ -306,11 +306,11 @@ evidence reproducible.
 
 | Horizon | Work | State / exit criteria |
 |---|---|---|
-| Now (0–3 months) | 9a Client HTTP/2 and proxy support | In progress — Opt-in cleartext HTTP/2 GET/HEAD and plain HTTP proxy exchanges ship. One detailed GET was verified against an independent nghttp2 peer. A caller-owned cleartext POST can send one buffered DATA frame; it was verified against an independent nghttp2 peer. HTTPS ALPN, streaming uploads, CONNECT, and default Client integration remain open |
+| Now (0–3 months) | 9a Client HTTP/2 and proxy support | In progress — Opt-in cleartext HTTP/2 GET/HEAD and plain HTTP proxy exchanges ship. One detailed GET was verified against an independent nghttp2 peer. A caller-owned cleartext POST can send one buffered DATA frame; it was verified against an independent nghttp2 peer. Opt-in verified HTTPS/2 GET, HEAD and bounded buffered POST ship, including direct origin dialing or explicit unauthenticated HTTP/1 CONNECT through a configured peer. The HTTPS/2 APIs require ALPN `h2`; default `Client::send` stays HTTP/1.1. Streaming uploads, proxy authentication and default integration remain open |
 | Now | 9b Data-layer completion | In progress — SQLite/PostgreSQL share typed table declarations; MySQL preserves raw result bytes on its existing text protocol, not server-bound parameters or binary results. PG has opt-in SCRAM-PLUS and explicit prepared caching. A [MySQL HTTP transaction example](../examples/mysql_transaction/README.md) verifies commit and rollback with independent SQL readback. MySQL typed CRUD and a unified abstraction remain open |
 | Now | 9c TLS and provider stability | In progress — one native OpenSSL 3.5.10 lifecycle observation is recorded in [Compatibility](COMPATIBILITY.md#verified-native-tls-loopback-observation). A verified range, broader lifecycle checks and removal of experimental status remain open |
-| Now | 9d OpenAPI document generation | In progress — explicit named static documents and a single dynamic GET fragment are available. Dynamic path aggregation, broader metadata coverage, and a pinned OpenAPI conformance check remain open. |
-| Now | 9e Routing residuals | In progress — Segment-list catch-all reversal and opt-in plaintext HostRouter for HTTP/1.x and prior-knowledge HTTP/2 ship. Structural constraints, TLS/HTTP/3 listener routing, and wildcard hosts remain open |
+| Now | 9d OpenAPI document generation | In progress — explicitly selected static operations, templated GET/PATCH and caller-declared JSON object and object-array response schemas ship in mixed documents. The [catalog fixture](../examples/openapi_fixture/README.md) provides a byte comparison and an independent OpenAPI 3.0 structural check, not full conformance. Broader metadata coverage and automatic validation remain open. |
+| Now | 9e Routing residuals | In progress — Segment-list catch-all reversal and opt-in exact-host selection for plaintext HTTP/1.x and prior-knowledge HTTP/2 ship. The caller-configured TLS listener selects by HTTP/1 Host or HTTP/2 authority; [commit `76464f5`](https://github.com/lztxwd6666/shanhai-web/commit/76464f58bb10ef73c967cde830a13a81f6cd1a67) records independent curl checks. The HTTPS example also verifies a full mTLS HTTP/2 response; see [TLS evidence](COMPATIBILITY.md#verified-native-tls-loopback-observation). Structural constraints, HTTP/3 listener routing and wildcard hosts remain open |
 | Next (3–6 months) | 9f Schema codegen, migrations, transactions | Open — schema-to-type generation, down migrations and backend parity, request-scoped transaction helper |
 | Next | 9g Built-in rate limiting and auth breadth | Open — reusable token-bucket/fixed-window policies with memory/Redis backends; Basic/JWT/OIDC hooks and RBAC examples |
 | Next | 9h Template engine decision | Open — decide whether to add a template language (conditionals, loops, inheritance, partials) or keep programmatic templates and document the boundary |
@@ -339,11 +339,11 @@ These are real gaps, recorded so they are not mistaken for missing intent.
   a constraint such as `{id:\d+}`. For inbound matching,
   `DecimalParamGuard("id")` checks ASCII digits on a captured segment as a
   route guard; it does not parse a number or constrain reverse paths.
-- **Host routing at listener level.** `HostGuard` still filters routes within
-  one app. `HostRouter` selects independent apps by exact host with a default
-  app, and `serve_host_connection` uses it per request on an existing HTTP/1.x
-  connection. The listener APIs and HTTP/2 and HTTP/3 drivers do not accept a
-  `HostRouter`; wildcard host selection is not provided.
+- **HTTP/3 and wildcard host routing.** `HostGuard` filters routes within an
+  app. `HostRouter` selects independent apps by exact host with a default app
+  on opt-in plaintext and TLS HTTP/1.x and HTTP/2 paths. TLS certificate/SNI
+  selection stays on the caller's TLS context; it is not app selection.
+  HTTP/3 and wildcard host selection are not provided.
 - **Full template language.** The shipped template package is programmatic and
   escape-safe; a parsing template language is a separate decision (Phase 9h).
 - **Native platforms other than Linux.** macOS and Windows native builds are

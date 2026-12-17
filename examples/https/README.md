@@ -8,3 +8,15 @@ moon run examples/https --target native
 curl -k https://127.0.0.1:8443/
 curl -k https://127.0.0.1:8443/health
 ```
+
+To reproduce a verified mutual-TLS HTTP/2 exchange on Linux, build the example
+and run the owned-loopback fixture with an HTTP/2-enabled curl:
+
+```sh
+moon build --target native examples/https
+python3 -B scripts/load/tls_verified_loopback.py --mtls --full-h2
+```
+
+The fixture creates short-lived test certificates, verifies the CA and DNS
+name, and checks the negotiated HTTP version and response body. It does not
+disable verification, accept HTTP/1.1 fallback, or establish a provider range.

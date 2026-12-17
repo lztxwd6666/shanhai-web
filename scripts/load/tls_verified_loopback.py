@@ -6,6 +6,7 @@ From the repository root:
     python3 -B scripts/load/tls_verified_loopback.py
     python3 -B scripts/load/tls_verified_loopback.py --full-h2
     python3 -B scripts/load/tls_verified_loopback.py --mtls
+    python3 -B scripts/load/tls_verified_loopback.py --mtls --full-h2
     python3 -B scripts/load/tls_verified_loopback.py --restart-cert
     python3 -B scripts/load/tls_verified_loopback.py --tls12
 
@@ -13,7 +14,8 @@ Requires Python 3, the installed openssl executable (for ephemeral fixtures),
 and Linux procfs for the server's mapped-library diagnostic. Exercises one
 server/runtime combination, not a release range. --full-h2 uses installed
 curl to verify a full response; --mtls checks client authentication on a
-separate HTTPS example listener. --restart-cert verifies certificate
+separate HTTPS example listener. Combine the flags to verify a positive
+HTTP/2 response on that mTLS listener. --restart-cert verifies certificate
 replacement across two sequential listener processes. --tls12 pins one
 verified HTTP/1.1 exchange to TLS 1.2.
 """
@@ -149,6 +151,36 @@ def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False, tls12
                     response.extend(chunk)
                 return conn.version(), bytes(response)
 
+        def get_http2(client=None):
+            output = work / "h2-response.txt"
+            empty_ca_dir = work / "empty-cas"
+            empty_ca_dir.mkdir(exist_ok=True)
+            curl_version = subprocess.check_output(
+                ["curl", "--disable", "--version"], text=True
+            ).splitlines()[0]
+            credential = [] if client is None else [
+                "--cert", str(work / f"{client}.pem"),
+                "--key", str(work / f"{client}.key"),
+            ]
+            exchange = subprocess.run(
+                [
+                    "curl", "--disable", "--noproxy", "*", "--silent",
+                    "--show-error", "--http2", "--max-time", "5",
+                    "--cacert", str(work / "trusted.pem"),
+                    "--capath", str(empty_ca_dir),
+                    *credential,
+                    "--resolve", f"fixture.test:{port}:127.0.0.1",
+                    "--output", str(output),
+                    "--write-out", "%{http_version} %{http_code}",
+                    f"https://fixture.test:{port}/",
+                ],
+                check=True, capture_output=True, text=True,
+            )
+            assert exchange.stdout == "2 200", exchange.stdout
+            assert output.read_bytes() == b"hello over TLS"
+            mode = "mTLS h2" if client is not None else "full h2"
+            print(f"verified {mode} response: HTTP/2 200, expected body ({curl_version})")
+
         try:
             if mtls:
                 protocol, response = get_http1("member")
@@ -169,6 +201,8 @@ def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False, tls12
                 _, response = get_http1("member")
                 assert response.startswith(b"HTTP/1.1 200") and b"hello over TLS" in response
                 print(f"verified {protocol} mTLS HTTP/1.1 200 and recovery with the trusted client")
+                if full_h2:
+                    get_http2("member")
                 report_mapped_provider()
                 return None
             if tls12:
@@ -213,28 +247,7 @@ def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False, tls12
                 assert header[3] == 4 and header[5:9] == b"\0\0\0\0"
                 print("verified h2 ALPN and first server SETTINGS frame")
             if full_h2:
-                output = work / "h2-response.txt"
-                empty_ca_dir = work / "empty-cas"
-                empty_ca_dir.mkdir()
-                curl_version = subprocess.check_output(
-                    ["curl", "--disable", "--version"], text=True
-                ).splitlines()[0]
-                exchange = subprocess.run(
-                    [
-                        "curl", "--disable", "--noproxy", "*", "--silent",
-                        "--show-error", "--http2", "--max-time", "5",
-                        "--cacert", str(work / "trusted.pem"),
-                        "--capath", str(empty_ca_dir),
-                        "--resolve", f"fixture.test:{port}:127.0.0.1",
-                        "--output", str(output),
-                        "--write-out", "%{http_version} %{http_code}",
-                        f"https://fixture.test:{port}/",
-                    ],
-                    check=True, capture_output=True, text=True,
-                )
-                assert exchange.stdout == "2 200", exchange.stdout
-                assert output.read_bytes() == b"hello over TLS"
-                print(f"verified full h2 response: HTTP/2 200, expected body ({curl_version})")
+                get_http2()
             report_mapped_provider()
             return peer_der
         finally:
@@ -287,7 +300,7 @@ def main() -> None:
             verify(binary, work, full_h2=False, tls12=True)
         if args.mtls:
             make_client_fixtures(work)
-            verify(binary, work, full_h2=False, mtls=True)
+            verify(binary, work, full_h2=args.full_h2, mtls=True)
 
 
 if __name__ == "__main__":
