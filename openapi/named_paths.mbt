@@ -24,10 +24,27 @@ pub fn named_json_body_paths(
   app : @web.App,
   declarations : ArrayView[NamedJsonBody],
 ) -> @json.Json raise {
+  assemble_named_paths(app, declarations, d => d.name, declaration => {
+    named_json_body_fragment(
+      app,
+      declaration.name,
+      declaration.fields[:],
+      body_required=declaration.body_required,
+    )
+  })
+}
+
+///|
+fn[T] assemble_named_paths(
+  app : @web.App,
+  declarations : ArrayView[T],
+  route_name : (T) -> String,
+  operation : (T) -> @json.Json raise,
+) -> @json.Json raise {
   let paths : Map[String, Map[String, @json.Json]] = Map([])
   let names : Set[String] = Set([])
   for declaration in declarations {
-    let name = declaration.name
+    let name = route_name(declaration)
     guard !names.contains(name) else { raise DuplicateOperationId(name) }
     guard app.named_route(name) is Some(binding) else {
       raise NamedOperationError::UnknownRouteName(name)
@@ -53,12 +70,7 @@ pub fn named_json_body_paths(
     guard !operations.contains(verb) else {
       raise DuplicatePathMethod(path~, verb~)
     }
-    operations[verb] = named_json_body_fragment(
-      app,
-      name,
-      declaration.fields[:],
-      body_required=declaration.body_required,
-    )
+    operations[verb] = operation(declaration)
     names.insert(name)
   }
   @json.Json::object(

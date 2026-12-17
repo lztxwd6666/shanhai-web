@@ -19,6 +19,16 @@ pub fn named_json_body_fragment(
   fields : ArrayView[@validation.JsonField],
   body_required~ : Bool,
 ) -> @json.Json raise {
+  @json.Json::object(named_json_body_fields(app, name, fields, body_required))
+}
+
+///|
+fn named_json_body_fields(
+  app : @web.App,
+  name : String,
+  fields : ArrayView[@validation.JsonField],
+  body_required : Bool,
+) -> Map[String, @json.Json] raise {
   guard app.named_route(name) is Some(binding) else {
     raise UnknownRouteName(name)
   }
