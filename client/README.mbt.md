@@ -95,6 +95,8 @@ is not sent in the next request.
   body cap at most 1 MiB. It does not replenish credit mid-response.
   `http2_get_once_with_trailers` instead uses the default receive window and
   returns any terminal trailer fields separately from the response head.
+  `http2_get_once_detailed` combines this result with an explicit
+  `Http2ReceiveWindow` choice.
   The [numeric peer integration](../integrations/http2_cleartext/README.mbt.md)
   opens and closes one TCP connection instead. Neither path uses TLS ALPN,
   upgrades HTTP/1, multiplexes, retries, or reuses the stream. HTTPS is rejected

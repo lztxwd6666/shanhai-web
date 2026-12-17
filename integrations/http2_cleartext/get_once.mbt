@@ -67,6 +67,58 @@ async fn read_once_numeric(
   timeout_ms~ : Int32,
   mode~ : NumericReadMode,
 ) -> @http2.ClientBufferedResponse raise Http2NumericGetError {
+  with_numeric_transport(peer, timeout_ms, async fn(write, read) {
+    match mode {
+      HeadOnly => @client.http2_head_once(origin, write~, read~, timeout_ms~)
+      DefaultGet =>
+        @client.http2_get_once(
+          origin,
+          write~,
+          read~,
+          max_body_bytes~,
+          timeout_ms~,
+        )
+      CreditGet =>
+        @client.http2_get_once_with_credit(
+          origin,
+          write~,
+          read~,
+          max_body_bytes~,
+          timeout_ms~,
+        )
+    }
+  })
+}
+
+///|
+/// Perform one detailed GET to an explicitly selected numeric plaintext peer.
+/// Trailers are returned separately. The receive window can be enlarged
+/// without opting into DNS, TLS, reuse, fallback, or a separate connector.
+pub async fn get_once_numeric_detailed(
+  origin : @client.Url,
+  peer~ : StringView,
+  max_body_bytes~ : Int32,
+  timeout_ms~ : Int32,
+  receive_window~ : @client.Http2ReceiveWindow = DefaultWindow,
+) -> @http2.ClientBufferedResponseWithTrailers raise Http2NumericGetError {
+  with_numeric_transport(peer, timeout_ms, async fn(write, read) {
+    @client.http2_get_once_detailed(
+      origin,
+      write~,
+      read~,
+      max_body_bytes~,
+      timeout_ms~,
+      receive_window~,
+    )
+  })
+}
+
+///|
+async fn[T] with_numeric_transport(
+  peer : StringView,
+  timeout_ms : Int32,
+  exchange : async (async (Bytes) -> Unit, async (Int32) -> Bytes?) -> T,
+) -> T raise Http2NumericGetError {
   let mut transport : &@server.Transport? = None
   let mut connect_error : @server.TcpConnectError? = None
   defer (if transport is Some(channel) { channel.close() })
@@ -96,32 +148,13 @@ async fn read_once_numeric(
       None => None
     }
   }
-  try {
-    match mode {
-      HeadOnly => @client.http2_head_once(origin, write~, read~, timeout_ms~)
-      DefaultGet =>
-        @client.http2_get_once(
-          origin,
-          write~,
-          read~,
-          max_body_bytes~,
-          timeout_ms~,
-        )
-      CreditGet =>
-        @client.http2_get_once_with_credit(
-          origin,
-          write~,
-          read~,
-          max_body_bytes~,
-          timeout_ms~,
-        )
-    }
-  } catch {
+  exchange(write, read) catch {
     @client.Http2GetOnceError::Timeout as err => raise Exchange(err)
-    err =>
+    @client.Http2GetOnceError::_ as err =>
       match connect_error {
         Some(failed) => raise Connect(failed)
         None => raise Exchange(err)
       }
+    _ => raise Exchange(@client.Http2GetOnceError::IoFailed)
   }
 }

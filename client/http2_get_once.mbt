@@ -111,6 +111,33 @@ pub async fn http2_get_once_with_trailers(
   max_body_bytes~ : Int32,
   timeout_ms~ : Int32,
 ) -> @http2.ClientBufferedResponseWithTrailers raise Http2GetOnceError {
+  http2_get_once_detailed(origin, write~, read~, max_body_bytes~, timeout_ms~)
+}
+
+///|
+/// Receive-window policy for a one-shot HTTP/2 exchange.
+pub(all) enum Http2ReceiveWindow {
+  DefaultWindow
+  LargerWindow
+}
+
+///|
+/// Send one GET returning its head, body and separate terminal trailers.
+/// Use the default receive window or opt into 1 MiB with LargerWindow.
+/// Connection ownership, callback, cleartext and timeout rules are those
+/// of http2_get_once. The caller's body cap must fit the chosen window.
+pub async fn http2_get_once_detailed(
+  origin : Url,
+  write~ : async (Bytes) -> Unit,
+  read~ : async (Int32) -> Bytes?,
+  max_body_bytes~ : Int32,
+  timeout_ms~ : Int32,
+  receive_window~ : Http2ReceiveWindow = DefaultWindow,
+) -> @http2.ClientBufferedResponseWithTrailers raise Http2GetOnceError {
+  let receive_window = match receive_window {
+    DefaultWindow => h2_once_default_window
+    LargerWindow => h2_once_large_window
+  }
   http2_read_once(
     Get,
     origin,
@@ -118,7 +145,7 @@ pub async fn http2_get_once_with_trailers(
     read~,
     max_body_bytes~,
     timeout_ms~,
-    receive_window=h2_once_default_window,
+    receive_window~,
     decode=(frames, verb, max_body_bytes) => {
       @http2.Decoder::new().decode_client_buffered_response_with_trailers(
         frames,

@@ -13,6 +13,8 @@ pub fn decode_http_forward_response_prefix(HttpForwardReadMethod, BytesView, max
 
 pub async fn http2_get_once(Url, write~ : async (Bytes) -> Unit, read~ : async (Int32) -> Bytes?, max_body_bytes~ : Int32, timeout_ms~ : Int32) -> @http2.ClientBufferedResponse raise Http2GetOnceError
 
+pub async fn http2_get_once_detailed(Url, write~ : async (Bytes) -> Unit, read~ : async (Int32) -> Bytes?, max_body_bytes~ : Int32, timeout_ms~ : Int32, receive_window? : Http2ReceiveWindow) -> @http2.ClientBufferedResponseWithTrailers raise Http2GetOnceError
+
 pub async fn http2_get_once_with_credit(Url, write~ : async (Bytes) -> Unit, read~ : async (Int32) -> Bytes?, max_body_bytes~ : Int32, timeout_ms~ : Int32) -> @http2.ClientBufferedResponse raise Http2GetOnceError
 
 pub async fn http2_get_once_with_trailers(Url, write~ : async (Bytes) -> Unit, read~ : async (Int32) -> Bytes?, max_body_bytes~ : Int32, timeout_ms~ : Int32) -> @http2.ClientBufferedResponseWithTrailers raise Http2GetOnceError
@@ -94,6 +96,11 @@ pub async fn Client::send(Self, Request) -> Response raise ClientError
 pub fn Client::timeout_ms(Self, Int32) -> Self
 pub fn Client::tls_no_verify(Self) -> Self
 pub fn Client::tls_root(Self, String) -> Self
+
+pub(all) enum Http2ReceiveWindow {
+  DefaultWindow
+  LargerWindow
+}
 
 pub struct HttpForwardExchangeResult {
   head : @shanhai/shanhai/http.ResponseHead
