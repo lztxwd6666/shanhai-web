@@ -75,6 +75,11 @@ helper calls, manual transaction-control statements and SQL that implicitly
 commits are outside the helper's contract. A connection is closed if rollback
 fails, and a transport error during commit does not establish the outcome.
 
+For an HTTP handler using explicit decisions, run the
+[MySQL transaction example](../examples/mysql_transaction/README.md).
+Two HTTP 200 responses represent opposite transaction decisions; an
+independent SQL query checks that only the committed row persists.
+
 ## Design principles
 
 **Keep values separate from statement structure.** SQLite binds values into
