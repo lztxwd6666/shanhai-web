@@ -153,11 +153,7 @@ pub fn[T] Conn::transaction(self : Conn, body : (Conn) -> T raise) -> T raise {
     self.exec("RELEASE SAVEPOINT " + name)
     return value
   }
-  self.exec("BEGIN IMMEDIATE")
-  errdefer rollback(self)
-  let value = self.run_transaction_body(body)
-  self.exec("COMMIT")
-  value
+  self.transaction_top_level(conn => Commit(body(conn)))
 }
 
 ///|

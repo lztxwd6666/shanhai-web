@@ -253,6 +253,7 @@ pub fn Pool::new(path~ : String, max_size? : Int32) -> Self
 pub fn Pool::release(Self, Conn) -> Unit
 pub fn[T] Pool::run(Self, (Conn) -> T raise) -> T raise
 pub fn[T] Pool::transaction(Self, (Conn) -> T raise) -> T raise
+pub fn[T] Pool::transaction_decide(Self, (Conn) -> TransactionDecision[T] raise) -> T raise
 
 pub(all) enum Predicate {
   Eq(String, Value)
@@ -402,6 +403,11 @@ pub struct TableSchema[T] {
 }
 pub fn[T] TableSchema::columns(Self[T]) -> Array[String]
 pub fn[T] TableSchema::new(name~ : String, id_column~ : String, columns~ : Array[String], decode~ : (Row) -> T?) -> Self[T] raise DbError
+
+pub(all) enum TransactionDecision[T] {
+  Commit(T)
+  Rollback(T)
+}
 
 pub struct Update {
   table : String
