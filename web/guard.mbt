@@ -58,6 +58,14 @@ pub(all) struct HostGuard {
 }
 
 ///|
+/// Validate a configured host before attaching a route guard. Returns None
+/// when HTTP host normalization rejects the authority. Matching remains
+/// exact on the normalized host identity; the port is not part of it.
+pub fn HostGuard::new(authority : String) -> HostGuard? {
+  @http.normalize_host(authority).map(host => { host, })
+}
+
+///|
 pub impl Guard for HostGuard with fn check(self, req) {
   match (req.host(), @http.normalize_host(self.host)) {
     (Some(actual), Some(expected)) => actual == expected

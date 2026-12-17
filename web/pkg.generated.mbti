@@ -147,6 +147,7 @@ pub impl Guard for HeaderGuard
 pub(all) struct HostGuard {
   host : String
 }
+pub fn HostGuard::new(String) -> Self?
 pub impl Guard for HostGuard
 
 pub struct HostRouter {
