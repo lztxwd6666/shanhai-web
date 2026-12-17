@@ -8,10 +8,18 @@ pub async fn Conn::query_rows_binary(
   sql : String,
   params : Array[Param],
 ) -> Array[@db.Row] raise PgError {
+  self.binary_rows_request(extended_request(sql, params, binary=true))
+}
+
+///|
+async fn Conn::binary_rows_request(
+  self : Conn,
+  request : Bytes,
+) -> Array[@db.Row] raise PgError {
   let rows = []
   let mut fields : Array[Field] = []
   let mut unsupported : Int32? = None
-  self.cycle(extended_request(sql, params, binary=true), message => {
+  self.cycle(request, message => {
     match message.kind {
       b'T' => {
         fields = parse_row_description(message.payload)

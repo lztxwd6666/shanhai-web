@@ -187,6 +187,7 @@ pub struct PreparedQuery {
 }
 pub async fn PreparedQuery::close(Self) -> Unit raise PgError
 pub async fn PreparedQuery::query_rows(Self, Array[Param]) -> Array[@db.Row] raise PgError
+pub async fn PreparedQuery::query_rows_binary(Self, Array[Param]) -> Array[@db.Row] raise PgError
 
 pub(all) struct ScramFinish {
   message : String

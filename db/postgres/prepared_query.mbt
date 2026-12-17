@@ -59,17 +59,37 @@ pub async fn PreparedQuery::query_rows(
   self : PreparedQuery,
   params : Array[Param],
 ) -> Array[@db.Row] raise PgError {
+  self.owner.rows_request(self.request(params, binary=false))
+}
+
+///|
+/// Reuse this statement with binary results for bool, bytea and signed
+/// SQL integer columns. NULL stays Null; bool maps to 0 or 1. Unsupported
+/// types raise Decode after draining; a completed write is not undone.
+pub async fn PreparedQuery::query_rows_binary(
+  self : PreparedQuery,
+  params : Array[Param],
+) -> Array[@db.Row] raise PgError {
+  self.owner.binary_rows_request(self.request(params, binary=true))
+}
+
+///|
+fn PreparedQuery::request(
+  self : PreparedQuery,
+  params : Array[Param],
+  binary~ : Bool,
+) -> Bytes raise PgError {
   guard !self.closed else { raise Invalid("prepared_query_closed") }
   guard !self.owner.closed else { raise Io("connection is closed") }
   guard params.length() == self.arity else {
     raise Invalid("expected_params=" + self.arity.to_string())
   }
   let request = @buffer.Buffer()
-  encode_bind(request, "", self.name, params)
+  encode_bind_results(request, "", self.name, params, binary~)
   encode_describe(request, b'P', "")
   encode_execute(request, "", 0)
   encode_sync(request)
-  self.owner.rows_request(request.to_bytes())
+  request.to_bytes()
 }
 
 ///|

@@ -88,3 +88,33 @@ async test "pooled PostgreSQL connections reject prepared handles even after rel
     [Some("ready")],
   ])
 }
+
+///|
+async test "prepared PostgreSQL queries can reuse binary results" {
+  guard local_pg() is Some(conn) else { return }
+  defer conn.close()
+  let sql = "SELECT $1::bigint AS amount, $2::bool AS enabled, decode('00ff', 'hex') AS payload, NULL::integer AS missing"
+  let query = conn.prepare_query(sql)
+  for n in [7L, -12L] {
+    let rows = query.query_rows_binary([Int(n), Bool(true)])
+    assert_eq(@db.row_int(rows[0], "amount"), Some(n))
+    assert_eq(@db.row_int(rows[0], "enabled"), Some(1L))
+    assert_eq(rows[0].values[2], @db.Blob(b"\x00\xff"))
+    assert_eq(@db.row_int(rows[0], "missing"), None)
+  }
+  assert_eq(query.query_rows([Int(8L), Bool(false)]).length(), 1)
+  let lookup = "SELECT count(*) FROM pg_prepared_statements WHERE statement = $1"
+  assert_eq(conn.query_params(lookup, [Text(sql)]), [[Some("1")]])
+  query.close()
+  let unsupported = conn.prepare_query("SELECT $1::text")
+  let rejected = try {
+    ignore(unsupported.query_rows_binary([Text("normal")]))
+    false
+  } catch {
+    PgError::Decode("unsupported_binary_type_oid=25") => true
+    e => raise e
+  }
+  assert_true(rejected)
+  assert_eq(unsupported.query_rows([Text("ready")]).length(), 1)
+  unsupported.close()
+}
