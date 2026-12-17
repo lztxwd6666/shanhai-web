@@ -12,6 +12,8 @@ import {
 // Values
 pub async fn consume_client_events(read~ : async (Int32) -> Bytes?, on_event~ : async (ReceivedEvent) -> Bool, max_bytes~ : Int32, max_buffer_bytes? : Int32) -> ClientEventEnd
 
+pub async fn consume_client_events_with_cursor(read~ : async (Int32) -> Bytes?, on_event~ : async (ReceivedEvent) -> Bool, max_bytes~ : Int32, max_buffer_bytes? : Int32) -> (ClientEventEnd, String?)
+
 pub fn headers() -> @http.Headers
 
 pub fn last_event_id(@web.Request) -> String?

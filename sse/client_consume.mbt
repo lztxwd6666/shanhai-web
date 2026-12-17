@@ -29,6 +29,29 @@ pub async fn consume_client_events(
   max_bytes~ : Int32,
   max_buffer_bytes~ : Int32 = 65536,
 ) -> ClientEventEnd {
+  consume_client_events_with_cursor(
+    read~,
+    on_event~,
+    max_bytes~,
+    max_buffer_bytes~,
+  ).0
+}
+
+///|
+/// Consume one stream and report an ID update only after observed EOF.
+/// `Some("")` clears the caller's previous cursor; `None` at EOF means
+/// this stream completed no ID update. An ID line in an unfinished block is
+/// not committed. An ID-only block does not invoke the event callback.
+///
+/// Callback stop and byte-budget exhaustion always return no cursor update;
+/// they may leave predecoded events undelivered. The caller still owns the
+/// channel and all reconnection decisions.
+pub async fn consume_client_events_with_cursor(
+  read~ : async (Int32) -> Bytes?,
+  on_event~ : async (ReceivedEvent) -> Bool,
+  max_bytes~ : Int32,
+  max_buffer_bytes~ : Int32 = 65536,
+) -> (ClientEventEnd, String?) {
   guard max_bytes >= 0 else { raise ClientEventReadError::InvalidByteBudget }
   let decoder = EventDecoder::new(max_buffer_bytes~)
   let mut remaining = max_bytes
@@ -36,16 +59,18 @@ pub async fn consume_client_events(
     // A caller reading from a buffer may not otherwise suspend.
     @async.pause()
     let limit = if remaining < 8192 { remaining } else { 8192 }
-    guard read(limit) is Some(chunk) else { return EndOfInput }
+    guard read(limit) is Some(chunk) else {
+      return (EndOfInput, decoder.committed_id)
+    }
     guard !chunk.is_empty() && chunk.length() <= limit else {
       raise ClientEventReadError::InvalidChunkSize(limit~, got=chunk.length())
     }
     remaining -= chunk.length()
     for event in decoder.feed(chunk[:]) {
       if !on_event(event) {
-        return StoppedByConsumer
+        return (StoppedByConsumer, None)
       }
     }
   }
-  ByteLimitReached
+  (ByteLimitReached, None)
 }

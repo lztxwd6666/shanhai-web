@@ -188,3 +188,10 @@ An empty `id:` field resets the current event ID. A block with only that
 field does not call the event handler; subsequent messages carry an empty
 `ReceivedEvent.id` until the stream sets another ID. Do not treat an empty ID
 on a received message as a continuation of the previous nonempty ID.
+
+Use `consume_client_events_with_cursor` to retrieve the last completed ID
+change after EOF, including changes from blocks that contain no event data.
+At EOF, `Some("")` clears a saved cursor and `None` leaves it unchanged.
+On callback stop or byte-limit completion, the cursor update is always
+`None`: the reader may have decoded events the callback did not receive.
+The caller decides whether and how to reconnect.

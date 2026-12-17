@@ -25,6 +25,8 @@ pub struct EventDecoder {
   priv mut data : @buffer.Buffer
   priv mut kind : String
   priv mut id : String
+  priv mut pending_id : Bool
+  priv mut committed_id : String?
   priv mut first_line : Bool
   priv mut skip_lf : Bool
 }
@@ -42,6 +44,8 @@ pub fn EventDecoder::new(
     data: @buffer.Buffer(),
     kind: "",
     id: "",
+    pending_id: false,
+    committed_id: None,
     first_line: true,
     skip_lf: false,
   }
@@ -94,6 +98,10 @@ fn EventDecoder::finish_line(
     @utf8.decode_lossy(bytes)
   }
   if line.is_empty() {
+    if self.pending_id {
+      self.committed_id = Some(self.id)
+      self.pending_id = false
+    }
     let kind = if self.kind.is_empty() { "message" } else { self.kind }
     self.kind = ""
     guard self.data.length() > 0 else { return None }
@@ -114,7 +122,10 @@ fn EventDecoder::finish_line(
   }
   match name {
     "event" => self.kind = value.to_owned()
-    "id" if !value.contains("\u0000") => self.id = value.to_owned()
+    "id" if !value.contains("\u0000") => {
+      self.id = value.to_owned()
+      self.pending_id = true
+    }
     "data" => {
       let encoded = @utf8.encode(value)
       guard encoded.length() < self.max_buffer_bytes - self.data.length() else {
