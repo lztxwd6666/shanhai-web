@@ -6,9 +6,13 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
   }
   let port = @string.parse_int(raw)
   assert_true(port > 0 && port <= 65535)
-  let client = Client::new().timeout_ms(4000).max_body_bytes(5L)
-  let trusted = if ca.is_empty() { client } else { client.tls_root(ca) }
   let post = @env.get_env_var("SHANHAI_H2_TLS_PROOF_POST") is Some("1")
+  let head = @env.get_env_var("SHANHAI_H2_TLS_PROOF_HEAD") is Some("1")
+  assert_false(post && head)
+  let client = Client::new()
+    .timeout_ms(4000)
+    .max_body_bytes(if head { 0L } else { 5L })
+  let trusted = if ca.is_empty() { client } else { client.tls_root(ca) }
   let request = if post {
     {
       verb: "POST",
@@ -17,7 +21,10 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
       body: b"{\"book\":7}",
     }
   } else {
-    Request::new(verb="GET", url="https://localhost/catalog")
+    Request::new(
+      verb=if head { "HEAD" } else { "GET" },
+      url="https://localhost/catalog",
+    )
   }
   let result = trusted.send_https2_once(
     request,
@@ -25,7 +32,12 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
     http_connect=@env.get_env_var("SHANHAI_H2_TLS_PROOF_PROXY") is Some("1"),
   )
   assert_eq(result.status, if post { 201 } else { 200 })
-  assert_eq(result.body, if post { b"saved" } else { b"books" })
+  if head {
+    assert_eq(result.header("content-length"), Some("42"))
+    assert_eq(result.body, b"")
+  } else {
+    assert_eq(result.body, if post { b"saved" } else { b"books" })
+  }
 }
 
 ///|

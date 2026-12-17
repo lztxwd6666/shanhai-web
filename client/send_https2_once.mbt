@@ -1,5 +1,7 @@
 ///|
-/// Send one headerless and bodyless GET, or a bounded POST with only Content-Type over verified TLS with exact h2 ALPN.
+/// Send a headerless and bodyless GET or HEAD, or a bounded POST with only
+/// Content-Type, over verified TLS with exact h2 ALPN. HEAD returns no body
+/// and retains response headers such as the representation's Content-Length.
 /// `peer` is an explicitly chosen numeric TCP endpoint; SNI and certificate
 /// checks use the DNS name in the HTTPS URL, not the numeric peer.
 /// Honors this Client's TLS roots, deadline and response cap (at most 1 MiB).
@@ -110,7 +112,11 @@ async fn https2_send_to_peer(
         Some(chunk)
       }
     },
-    max_body_bytes=max_body_bytes.min(1048576L).to_int(),
+    max_body_bytes=if verb is @http.Head {
+      0
+    } else {
+      max_body_bytes.min(1048576L).to_int()
+    },
     timeout_ms~,
   ) catch {
     Http2GetOnceError::Timeout => raise Timeout
@@ -124,10 +130,12 @@ async fn https2_send_to_peer(
 fn https2_request_shape(
   request : Request,
 ) -> (@http.Method, (Bytes, String)?) raise ClientError {
-  if request.verb == "GET" &&
-    request.headers.is_empty() &&
-    request.body.is_empty() {
-    return (Get, None)
+  if request.headers.is_empty() && request.body.is_empty() {
+    match request.verb {
+      "GET" => return (Get, None)
+      "HEAD" => return (Head, None)
+      _ => ()
+    }
   }
   guard request.verb == "POST" &&
     request.headers.length() == 1 &&

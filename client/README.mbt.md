@@ -251,18 +251,21 @@ initial stream window and is sent in at most one DATA frame. The detailed result
 keeps response trailers separate. It does not stream uploads, follow redirects,
 retry the POST, dial, or negotiate TLS.
 
-### Opt-in verified HTTPS HTTP/2 GET and POST
+### Opt-in verified HTTPS HTTP/2 GET, HEAD and POST
 
 `Client::send_https2_once(request, peer=...)` sends one request to a numeric TCP endpoint.
-GET must be headerless and bodyless. POST accepts one Content-Type header and
-a buffered body up to one DATA frame (16 KiB), subject to peer credit. The URL supplies the DNS hostname and authority;
-TLS verifies that hostname, uses configured trusted roots and requires `h2`
-ALPN. The per-attempt timeout and response limit apply, up to 1 MiB.
+GET and HEAD must be headerless and bodyless. HEAD returns an empty body and
+preserves representation headers such as Content-Length. POST accepts one
+Content-Type header and a buffered body up to one DATA frame (16 KiB),
+subject to peer credit. The URL supplies the DNS hostname and authority; TLS
+verifies that hostname, uses configured trusted roots and requires `h2` ALPN.
+The per-attempt timeout and response limit apply, up to 1 MiB.
 No unverified trust, cookie jar, redirect following, pooling, retry, or
 HTTP/1.1 fallback. Response headers remain available in `Response`.
 `Client::send` remains HTTP/1.1. Reproduce the Node loopback check with
-`python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai`; add
-`--post` for the ordinary JSON upload check.
+`python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai`. Add
+`--head` to check the empty body and retained Content-Length, or `--post` to
+check an ordinary JSON upload.
 
 
 Set `http_connect=true` to use an explicitly configured HTTP/1 proxy as

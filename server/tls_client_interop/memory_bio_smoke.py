@@ -49,8 +49,10 @@ server.on("stream", (stream, fields) => {
   assert.equal(++exchanges, 1);
   assert.equal(stream.session.socket.alpnProtocol, "h2");
   assert.equal(stream.session.socket.servername, "localhost");
-  const post = process.argv[3] === "post";
-  assert.equal(fields[":method"], post ? "POST" : "GET");
+  const method = process.argv[3].toUpperCase();
+  const head = method === "HEAD";
+  const post = method === "POST";
+  assert.equal(fields[":method"], method);
   assert.equal(fields[":scheme"], "https");
   assert.equal(fields[":authority"], "localhost");
   assert.equal(fields[":path"], "/catalog");
@@ -68,8 +70,11 @@ server.on("stream", (stream, fields) => {
     } else {
       assert.equal(Buffer.concat(parts).length, 0);
     }
-    stream.respond({":status": post ? 201 : 200, "content-length": "5"});
-    stream.end(post ? "saved" : "books");
+    stream.respond({
+      ":status": post ? 201 : 200,
+      "content-length": head ? "42" : "5",
+    }, {endStream: head});
+    if (!head) stream.end(post ? "saved" : "books");
   });
 });
 server.listen(0, "127.0.0.1", () => {
@@ -164,15 +169,18 @@ def main():
                         help="run the actual private Shanhai client against Node HTTP/2")
     parser.add_argument("--default-roots", action="store_true",
                         help="exercise default-root loading with isolated fixture trust")
-    parser.add_argument("--post", action="store_true",
+    method = parser.add_mutually_exclusive_group()
+    method.add_argument("--head", action="store_true",
+                        help="verify a bodyless HEAD with a representation length")
+    method.add_argument("--post", action="store_true",
                         help="verify one bounded JSON POST through the public Client")
     parser.add_argument("--proxy", action="store_true",
                         help="verify CONNECT via an independent fixed loopback proxy")
     args = parser.parse_args()
     if args.proxy and not args.shanhai:
         parser.error("--proxy requires --shanhai")
-    if args.post and not args.shanhai:
-        parser.error("--post requires --shanhai")
+    if (args.post or args.head) and not args.shanhai:
+        parser.error("--head and --post require --shanhai")
     if args.default_roots and not args.shanhai:
         parser.error("--default-roots requires --shanhai")
     verify_provider_symbols()
@@ -213,7 +221,12 @@ def main():
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
         with subprocess.Popen(
-            ["node", "-e", NODE_H2_PEER if args.shanhai else NODE_PEER, str(key), str(cert), "post" if args.post else "get", "proxy" if args.proxy else "direct"],
+            [
+                "node", "-e", NODE_H2_PEER if args.shanhai else NODE_PEER,
+                str(key), str(cert),
+                "head" if args.head else "post" if args.post else "get",
+                "proxy" if args.proxy else "direct",
+            ],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         ) as process:
             try:
@@ -225,6 +238,7 @@ def main():
                     env = {**os.environ, "SHANHAI_H2_TLS_PROOF_PORT": str(port),
                            "SHANHAI_H2_TLS_PROOF_CA": str(root),
                            "SHANHAI_H2_TLS_PROOF_POST": str(int(args.post)),
+                           "SHANHAI_H2_TLS_PROOF_HEAD": str(int(args.head)),
                            "SHANHAI_H2_TLS_PROOF_PROXY": str(int(args.proxy))}
                     if args.default_roots:
                         empty_cas = Path(directory, "empty-cas")
