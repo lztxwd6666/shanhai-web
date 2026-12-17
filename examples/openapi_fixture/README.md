@@ -19,6 +19,15 @@ metadata, and dynamic PATCH contracts. It emits one OpenAPI 3.0.3 document for t
   declares its capture, body contract and responses. The dynamic body
   option supports PATCH only.
 
+The example also passes `response_fields` to add JSON object schemas to the
+declared POST 201 and PATCH 200 responses. Keys are operation ID and exact
+status. The existing descriptions stay intact, and 422 remains description-only.
+The builder rejects unknown operation IDs, undeclared statuses, bodyless
+statuses, and attempts to replace already-declared response content.
+Invalid operation IDs, statuses missing from the operation, and duplicate
+content report `NamedMixedResponseError`; content on a bodyless status
+reports `NamedJsonResponseError`.
+
 Only the listed operations are emitted. The builder does not infer
 other metadata, merge component schemas, or support catch-all parameters.
 Run the fixture test to send two in-process requests: an accepted title

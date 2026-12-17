@@ -41,6 +41,9 @@ fn catalog_app(contract : @validation.JsonObjectContract) -> @web.App raise {
 fn fixture() -> Json raise {
   let contract = catalog_contract()
   let app = catalog_app(contract)
+  let item_fields : Array[@validation.JsonField] = [
+    { name: "title", kind: String, required: true, },
+  ]
   @openapi.named_mixed_operation_document(
     app,
     [
@@ -85,6 +88,10 @@ fn fixture() -> Json raise {
         ],
       },
     ],
+    response_fields=Map([
+      ("addItem", Map([(201, item_fields)])),
+      ("updateItem", Map([(200, item_fields)])),
+    ]),
     title="Catalog fixture",
     version="1",
   )

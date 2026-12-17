@@ -50,3 +50,47 @@ async test "catalog merges the named PATCH with GET and keeps the body contract"
   assert_eq(req.with_json({ "title": "Oak" }).send(app).status(), 200)
   assert_eq(req.with_json({ "title": "O" }).send(app).status(), 422)
 }
+
+///|
+async test "documented success response fields agree with the static and templated handlers" {
+  let app = catalog_app(catalog_contract())
+  let document = fixture()
+  let payload : Json = { "title": "Oak" }
+  let fields : Array[@validation.JsonField] = [
+    { name: "title", kind: String, required: true, },
+  ]
+  for
+    (verb, path, template, verb_name, status) in [
+      (@http.Post, "/catalog", "/catalog", "post", 201),
+      (@http.Patch, "/catalog/chair", "/catalog/{item}", "patch", 200),
+    ] {
+    let response = @testkit.TestRequest::new(verb, path)
+      .with_json(payload)
+      .send(app)
+    assert_eq(response.status(), status)
+    assert_eq(response.json(), payload)
+    assert_eq(
+      @validation.json_at(
+        [
+          "paths",
+          template,
+          verb_name,
+          "responses",
+          status.to_string(),
+          "content",
+          "application/json",
+          "schema",
+        ],
+        document,
+      ),
+      Some(@validation.json_object_schema(fields[:])),
+    )
+    assert_eq(
+      @validation.json_at(
+        ["paths", template, verb_name, "responses", "422", "content"],
+        document,
+      ),
+      None,
+    )
+  }
+}

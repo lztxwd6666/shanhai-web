@@ -25,7 +25,7 @@ pub fn named_json_operation_document(@web.App, ArrayView[NamedJsonOperation], ti
 
 pub fn named_json_operation_paths(@web.App, ArrayView[NamedJsonOperation]) -> @json.Json raise
 
-pub fn named_mixed_operation_document(@web.App, ArrayView[NamedDocumentEntry], ArrayView[NamedContractOperation], ArrayView[NamedDynamicGet], dynamic_patches? : ArrayView[NamedDynamicPatch], title~ : String, version~ : String) -> @json.Json raise
+pub fn named_mixed_operation_document(@web.App, ArrayView[NamedDocumentEntry], ArrayView[NamedContractOperation], ArrayView[NamedDynamicGet], dynamic_patches? : ArrayView[NamedDynamicPatch], response_fields? : Map[String, Map[Int32, Array[@validation.JsonField]]], title~ : String, version~ : String) -> @json.Json raise
 
 pub fn named_operation_document(@web.App, ArrayView[NamedDocumentEntry], title~ : String, version~ : String) -> @json.Json raise
 
@@ -57,6 +57,12 @@ pub suberror NamedJsonResponseError {
 
 pub suberror NamedMixedDocumentError {
   EquivalentDynamicPaths(String, String)
+}
+
+pub suberror NamedMixedResponseError {
+  UnknownResponseOperation(String)
+  UnknownResponseStatus(operation~ : String, status~ : Int32)
+  ResponseContentAlreadyDeclared(operation~ : String, status~ : Int32)
 }
 
 #derive(Eq, @debug.Debug)

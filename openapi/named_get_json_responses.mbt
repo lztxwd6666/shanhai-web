@@ -44,17 +44,25 @@ fn named_get_json_response_fields(
   for entry in responses {
     if entry.fields is Some(fields) {
       let status = entry.response.status
-      guard status >= 200 && status != 204 && status != 205 && status != 304 else {
-        raise NoContentStatus(status)
-      }
-      let schema = @validation.json_object_schema(fields[:])
-      entries[status.to_string()]["content"] = {
-        "application/json": { "schema": schema },
-      }
+      entries[status.to_string()]["content"] = json_response_content(
+        status,
+        fields[:],
+      )
     }
   }
   {
     "operationId": @json.Json::string(route),
     "responses": wrap_response_fields(entries),
   }
+}
+
+///|
+fn json_response_content(
+  status : Int32,
+  fields : ArrayView[@validation.JsonField],
+) -> @json.Json raise {
+  guard status >= 200 && status != 204 && status != 205 && status != 304 else {
+    raise NamedJsonResponseError::NoContentStatus(status)
+  }
+  { "application/json": { "schema": @validation.json_object_schema(fields) } }
 }
