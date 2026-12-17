@@ -185,6 +185,7 @@ pub fn Pool::new(host? : String, port? : UInt16, user~ : String, password~ : Str
 pub fn Pool::release(Self, Conn) -> Unit
 pub async fn[T] Pool::run(Self, async (Conn) -> T) -> T
 pub async fn[T] Pool::transaction(Self, async (Conn) -> T) -> T
+pub async fn[T, E] Pool::transaction_result(Self, async (Conn) -> Result[T, E]) -> Result[T, E]
 
 pub struct PreparedCache {
   // private fields
