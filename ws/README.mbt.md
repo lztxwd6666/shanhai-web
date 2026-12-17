@@ -91,3 +91,6 @@ Use `decode_client_text` for a complete, uncompressed server text frame. It
 returns the decoded text and the number of bytes consumed, or `None` if the
 caller needs to read more. It does not receive fragmented messages or handle
 control frames; keep any unconsumed bytes for the next read.
+A single opening read can contain a complete frame and the start of the next
+one. Remove only the bytes counted as consumed. If the remaining bytes decode
+to `None`, append the next caller-owned chunk before decoding again.

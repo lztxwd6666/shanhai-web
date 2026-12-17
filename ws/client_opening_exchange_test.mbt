@@ -1,8 +1,15 @@
 ///|
 async test "WebSocket opening exchange preserves coalesced first message bytes" {
-  let mut chunks = []
+  let mut chunks : Array[Bytes] = []
   let mut writes = 0
   let mut reads = 0
+  let read : async (Int32) -> Bytes? = limit => {
+    guard reads < chunks.length() else { fail("unexpected additional read") }
+    let chunk = chunks[reads]
+    reads += 1
+    assert_true(chunk.length() <= limit)
+    Some(chunk)
+  }
   let upgrade = exchange_client_opening(
     authority="catalog.example:8080",
     target="/events/books",
@@ -19,21 +26,33 @@ async test "WebSocket opening exchange preserves coalesced first message bytes" 
       let out = @buffer.Buffer()
       @http.encode_response(out, response.inner(), Http11, Get)
       let head = out.to_bytes()
-      chunks = [head[:12].to_owned(), head[12:].to_owned() + b"\x81\x05books"]
+      chunks = [
+        head[:12].to_owned(),
+        head[12:].to_owned() + b"\x81\x05books\x81\x05caf\xc3",
+        b"\xa9\x81\x04maps",
+      ]
     },
-    read=limit => {
-      guard reads < chunks.length() else { fail("read after accepted opening") }
-      let chunk = chunks[reads]
-      reads += 1
-      assert_true(chunk.length() <= limit)
-      Some(chunk)
-    },
+    read~,
   )
   assert_eq(writes, 1)
   assert_eq(reads, 2)
   assert_eq(upgrade.head.status, 101)
-  assert_eq(upgrade.unread, b"\x81\x05books")
-  assert_eq(decode_client_text(upgrade.unread[:]), Some(("books", 7)))
+  assert_eq(upgrade.unread, b"\x81\x05books\x81\x05caf\xc3")
+  guard decode_client_text(upgrade.unread[:]) is Some((first, used)) else {
+    fail("expected first complete frame")
+  }
+  assert_eq(first, "books")
+  let suffix = upgrade.unread[used:]
+  assert_eq(decode_client_text(suffix), None)
+  assert_eq(reads, 2)
+  let more = read(128).unwrap()
+  let pending = suffix.to_owned() + more
+  guard decode_client_text(pending[:]) is Some((second, used)) else {
+    fail("expected completed second frame")
+  }
+  assert_eq(second, "café")
+  assert_eq(decode_client_text(pending[used:]), Some(("maps", 6)))
+  assert_eq(reads, 3)
 }
 
 ///|
