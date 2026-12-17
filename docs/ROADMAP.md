@@ -84,7 +84,7 @@ builds on the previous one's transport and connection management.
 | 5b | **HTTP/1.1 completion** | **done** — `Expect: 100-continue` answered before the body (unsupported expectations are 417), absolute-form and asterisk-form targets, `multipart/byteranges` for multi-range, streaming request bodies, and a bounded pipeline (responses are written in request order; a peer that pipelines more than it reads is bounded by the socket buffer and the head deadline). **Out of scope by design:** CONNECT authority-form is a proxy feature, and Shanhai is an origin server. |
 | 5c | **HTTP/2 over TLS (ALPN `h2`)** | **done** — `http2/` implements HPACK (static + dynamic + Huffman, verified against RFC 7541 vectors), framing, flow control, `SETTINGS`/`GOAWAY`/`RST_STREAM`, and path validation; `server/tls` exposes ALPN. Verified with `curl --http2` (HTTP/2 200). Streams on one connection are dispatched concurrently — see the note below. |
 | 5d | **HTTP/2 cleartext (h2c)** | **done** — prior-knowledge detection: the plaintext listener sniffs the `PRI * HTTP/2.0` preface and dispatches to the HTTP/2 driver, so one port serves 1.x and h2. Verified with hyper-h2 (200, JSON, 404). The `Upgrade: h2c` dance is deliberately not implemented: no browser sends it. |
-| 5e | **HTTP/3 (QUIC)** | **done** — `quic/` binds libquiche (QUIC transport + HTTP/3/QPACK) with `dlopen` and owns a UDP socket; `server/h3.mbt` routes datagrams to connections by connection id, creates the H3 layer when the handshake completes, and maps H3 events to `App`. Verified end to end with `aioquic` (`scripts/load/h3_smoke.py`) on a host that provides `libquiche`: a plain and a JSON response over QUIC. The CI `h3` job skips (green) when the library is absent, so a bare runner does not exercise this path. A host without libquiche still serves HTTP/1.x and HTTP/2. |
+| 5e | **HTTP/3 (QUIC)** | **done** — `quic/` binds libquiche (QUIC transport + HTTP/3/QPACK) with `dlopen` and owns a UDP socket; `server/h3.mbt` routes datagrams to connections by connection id, creates the H3 layer when the handshake completes, and maps H3 events to `App`. Verified end to end with `aioquic` (`scripts/load/h3_smoke.py`) on a host that provides `libquiche`: a plain and a JSON response over QUIC. The hosted Linux `h3` job requires the pinned library and runs with skipping disabled. A host without libquiche still serves HTTP/1.x and HTTP/2. |
 | 5f | **WebSocket extensions** | **done** — `permessage-deflate` (RFC 7692): negotiation from `Sec-WebSocket-Extensions`, RSV1 on the first frame, per-message raw DEFLATE (`util/deflate`, zlib via `dlopen`), a decompression cap, and `ws.accept` to serve a connection. Verified with the Python `websockets` library both with and without the extension. |
 | 5g | **Client** | **done** — `client`: URL parsing, connection pooling keyed by origin with a one-shot stale-connection retry, redirect following with RFC 9110 method rewriting, and a per-host cookie jar. Verified against a live Shanhai server. **Open:** HTTP/2 client (needs a client-side ALPN binding) and proxy support |
 
@@ -107,9 +107,12 @@ What Shanhai implements:
   the HTTP/3 layer on handshake completion, the request/response mapping, and
   response header filtering.
 
-Verified end to end with **aioquic**: a plain and a JSON response over QUIC, on a
-host that provides `libquiche`. The CI `h3` job exits green when the library is
-absent, so a bare runner reports a skip rather than exercising this path.
+The [hosted Linux HTTP/3 job](https://github.com/lztxwd6666/shanhai-web/actions/runs/49946248999/job/153946597847)
+verified two HTTP 200 responses with the expected plain-text and JSON bodies
+using libquiche 0.30.1 and aioquic 1.9.3. The [workflow](../.github/workflows/ci.yml)
+builds and checks that library, checks the client version, and runs the smoke
+with `SHANHAI_H3_ALLOW_SKIP=0`. Missing prerequisites do not pass as a skip.
+This run verifies that combination, not other versions or platforms.
 
 What the transport owns:
 
@@ -154,9 +157,9 @@ ship**; [DATABASE.md](DATABASE.md) records the shape and the open edges.
 | 6b | `db.Pool` | **done** — bounded pool over SQLite connections, and typed row decoding with `RowDecoder` / `Statement::all_typed` / `one_typed` and `row_int`/`row_text`/`row_double` helpers |
 | 6c | `redis` RESP client | **done** — pure MoonBit RESP over the async socket, typed commands, `redis.Pool` (bounded, fails fast, closes a connection that errored mid-command), integration tests against a real server |
 | 6d | `cache.Cache` trait + LRU + Redis backends | **done** — bounded LRU, versioned-key Redis backend, `get_or_load` |
-| 6e | PostgreSQL wire protocol | **done** — `db/postgres`: startup, MD5, SCRAM-SHA-256, simple query, extended query with `$n` parameters, named typed rows (common OIDs), transactions with savepoints, bounded async pool, TLS via `SSLRequest`, message caps, server-side `statement_timeout`. Verified against a live PostgreSQL 16. **Open:** binary result formats, prepared-statement cache, channel binding |
+| 6e | PostgreSQL wire protocol | **done** — `db/postgres`: startup, MD5, SCRAM-SHA-256, simple query, extended query with `$n` parameters, named typed rows (common OIDs), transactions with savepoints, bounded async pool, TLS via `SSLRequest`, message caps, server-side `statement_timeout`. Verified against a live PostgreSQL 16. Opt-in binary results cover bool, bytea, and signed SQL integers. `Conn::prepare_query` supports explicit reuse on its owning connection, with text or supported binary results. **Open:** broader binary type coverage, an automatic prepared-statement cache, channel binding |
 | 6f | Postgres SCRAM-SHA-256, type OIDs, TLS | **done** — SCRAM pinned to independent vectors; common OIDs map to `Value`; TLS uses the standard-library async client with `Disable`/`Prefer`/`Require`/`VerifyFull`. **Open:** SCRAM-SHA-256-PLUS channel binding |
-| 6g | MySQL/MariaDB driver | **done** — `db/mysql` binds `libmariadb` with `dlopen`; text protocol with `mysql_real_escape_string`. NULL is distinct from `''`; connect/read/write timeouts; result-set errors surface instead of truncating. **Open:** typed/binary results and a pool (text protocol limitation) |
+| 6g | MySQL/MariaDB driver | **done** — `db/mysql` binds `libmariadb` with `dlopen`; text protocol with `mysql_real_escape_string`. NULL is distinct from `''`; connect/read/write timeouts; result-set errors surface instead of truncating. A bounded synchronous `Pool` ships; reuse requires resetting the session and restoring the configured database. **Open:** typed/binary results |
 | 6h | migrations + server-side session store | **done** — `@db.run`: versioned, ordered, one-transaction-per-step SQL migrations with `schema_migrations`, SHA-256 checksums, in-place upgrade of a pre-checksum table, and idempotent re-runs. Server-side sessions ship (`middleware.session_store` over `cache.Cache`, Phase 7f) |
 
 Ordering rationale: the pool and cache shape everything else, so they come
@@ -275,15 +278,21 @@ These are real gaps, recorded so they are not mistaken for missing intent.
 - **Catch-all reverse paths.** `App::name_route` and `App::url_for` support
   registered static and single-segment patterns. Naming a catch-all pattern
   is deferred until its multi-segment parameter contract is defined.
-- **Parameter constraints.** `{id}` captures any non-empty segment; a numeric
-  id cannot be constrained at the route, so the handler validates and the 404
-  versus 400 distinction is the handler's choice. A `{id:\d+}` syntax would
-  move it to registration.
-- **Trailing-slash redirect.** `/users` and `/users/` are distinct routes, and
-  a request for the wrong one is a 404. A 301 option on `App` would help a
-  migrated service.
-- **Per-host routing.** `HostGuard` is a boolean predicate; two virtual hosts
-  cannot have different route tables on one listener.
+- **Registration-time parameter constraints.** A pattern still cannot declare
+  a constraint such as `{id:\d+}`. For inbound matching,
+  `DecimalParamGuard("id")` checks ASCII digits on a captured segment as a
+  route guard; it does not parse a number or constrain reverse paths.
+- **Host routing at listener level.** `HostGuard` still filters routes within
+  one app. `HostRouter` selects independent apps by exact host with a default
+  app, and `serve_host_connection` uses it per request on an existing HTTP/1.x
+  connection. The listener APIs and HTTP/2 and HTTP/3 drivers do not accept a
+  `HostRouter`; wildcard host selection is not provided.
+
+**Already shipped:** `App::with_trailing_slash_redirect` opts in to a
+query-preserving 308 for GET/HEAD misses when the one-slash alternative has an
+eligible unguarded static route. It does not retry a guard rejection or
+redirect to a guarded or dynamic target. Without the opt-in, the two spellings
+remain distinct.
 
 ## Quality gates per phase
 
