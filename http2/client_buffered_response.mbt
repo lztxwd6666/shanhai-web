@@ -9,7 +9,8 @@ pub struct ClientBufferedResponse {
 ///|
 /// Decode a prefix containing one complete, non-interleaved GET/HEAD response.
 /// Frames must already be parsed and contain only this stream until its end;
-/// the caller handles connection control, flow credit, and content lengths.
+/// the caller handles connection control and flow credit. For responses that
+/// can carry content, any Content-Length must match the decoded body.
 /// Informational heads are decoded but not retained. Trailers are unsupported.
 /// Do not replay a prefix on the same decoder after failure.
 pub fn Decoder::decode_client_buffered_response(
@@ -67,8 +68,56 @@ pub fn Decoder::decode_client_buffered_response(
       body.write_bytesview(data.body)
     }
     if sequence.is_complete() && final_head is Some(head) {
+      check_client_response_length(stream_id, verb, head, body.length())
       return { head, body: body.to_bytes(), consumed_frames: i + 1, }
     }
   }
   raise Stream(stream_id, error_protocol(), "incomplete buffered response")
+}
+
+///|
+fn check_client_response_length(
+  stream_id : Int32,
+  verb : @http.Method,
+  head : ClientResponseHead,
+  body_bytes : Int32,
+) -> Unit raise Http2Error {
+  if verb is @http.Head ||
+    head.status == 204 ||
+    head.status == 205 ||
+    head.status == 304 {
+    return
+  }
+  let lengths = @http.Headers::new()
+  for field in head.fields {
+    if field.name == "content-length" {
+      lengths.add(field.name, field.value)
+    }
+  }
+  guard !lengths.is_empty() else { return }
+  let framing = @http.framing_of(lengths, is_request=false) catch {
+    _ =>
+      raise Stream(
+        stream_id,
+        error_protocol(),
+        "invalid response Content-Length",
+      )
+  }
+  let expected = match framing {
+    @http.Framing::None => 0L
+    @http.Framing::Length(length) => length
+    _ =>
+      raise Stream(
+        stream_id,
+        error_protocol(),
+        "invalid response Content-Length",
+      )
+  }
+  guard body_bytes.to_int64() == expected else {
+    raise Stream(
+      stream_id,
+      error_protocol(),
+      "response body length does not match Content-Length",
+    )
+  }
 }
