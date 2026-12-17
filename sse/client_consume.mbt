@@ -1,0 +1,51 @@
+///|
+/// Why a bounded SSE consumption call finished normally.
+pub(all) enum ClientEventEnd {
+  EndOfInput
+  StoppedByConsumer
+  ByteLimitReached
+}
+
+///|
+/// The callback or byte budget did not meet the decoder adapter contract.
+#derive(Debug, Eq)
+pub(all) suberror ClientEventReadError {
+  InvalidByteBudget
+  InvalidChunkSize(limit~ : Int32, got~ : Int32)
+}
+
+///|
+/// Decode events from caller-owned byte chunks and deliver them in order.
+/// `read(limit)` must return 1..limit bytes or None for EOF.
+/// `on_event` returns false to stop; later events from that chunk are not
+/// delivered. A chunk is decoded before any of its events are delivered.
+/// No further read is made after stopping or reaching max_bytes.
+/// This is a one-shot adapter: its decoder is discarded on return, including
+/// any unfinished event. The caller owns the channel, cancellation and
+/// media-type verification; there is no network setup or retry.
+pub async fn consume_client_events(
+  read~ : async (Int32) -> Bytes?,
+  on_event~ : async (ReceivedEvent) -> Bool,
+  max_bytes~ : Int32,
+  max_buffer_bytes~ : Int32 = 65536,
+) -> ClientEventEnd {
+  guard max_bytes >= 0 else { raise ClientEventReadError::InvalidByteBudget }
+  let decoder = EventDecoder::new(max_buffer_bytes~)
+  let mut remaining = max_bytes
+  while remaining > 0 {
+    // A caller reading from a buffer may not otherwise suspend.
+    @async.pause()
+    let limit = if remaining < 8192 { remaining } else { 8192 }
+    guard read(limit) is Some(chunk) else { return EndOfInput }
+    guard !chunk.is_empty() && chunk.length() <= limit else {
+      raise ClientEventReadError::InvalidChunkSize(limit~, got=chunk.length())
+    }
+    remaining -= chunk.length()
+    for event in decoder.feed(chunk[:]) {
+      if !on_event(event) {
+        return StoppedByConsumer
+      }
+    }
+  }
+  ByteLimitReached
+}

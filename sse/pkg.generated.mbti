@@ -10,6 +10,8 @@ import {
 }
 
 // Values
+pub async fn consume_client_events(read~ : async (Int32) -> Bytes?, on_event~ : async (ReceivedEvent) -> Bool, max_bytes~ : Int32, max_buffer_bytes? : Int32) -> ClientEventEnd
+
 pub fn headers() -> @http.Headers
 
 pub fn last_event_id(@web.Request) -> String?
@@ -17,6 +19,12 @@ pub fn last_event_id(@web.Request) -> String?
 pub fn response(async (Stream) -> Unit, heartbeat_interval_ms? : Int32) -> @web.Response
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ClientEventReadError {
+  InvalidByteBudget
+  InvalidChunkSize(limit~ : Int32, got~ : Int32)
+}
+
 #derive(@debug.Debug)
 pub(all) suberror EventDecodeError {
   InvalidLimit
@@ -25,6 +33,12 @@ pub(all) suberror EventDecodeError {
 }
 
 // Types and methods
+pub(all) enum ClientEventEnd {
+  EndOfInput
+  StoppedByConsumer
+  ByteLimitReached
+}
+
 pub struct Event {
   kind : String?
   data : String

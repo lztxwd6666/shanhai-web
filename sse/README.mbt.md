@@ -163,3 +163,9 @@ test "decode an SSE message from two chunks" {
   assert_eq(events.map(e => (e.kind, e.data)), [("update", "ready")])
 }
 ```
+
+`consume_client_events` adapts a caller-owned chunk reader to an asynchronous
+event callback. Supply a total byte budget and return false from the callback
+to stop after an event. It distinguishes EOF, callback stop, and byte-limit
+completion. The adapter processes one stream only and does not close, connect,
+or reconnect the caller's channel.
