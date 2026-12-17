@@ -167,6 +167,11 @@ pub struct ClientBufferedResponse {
   consumed_frames : Int32
 }
 
+pub struct ClientBufferedResponseWithTrailers {
+  response : ClientBufferedResponse
+  trailers : Array[Field]
+}
+
 pub struct ClientHeadFrames {
   stream_id : Int32
   head : ClientResponseHead
@@ -215,6 +220,7 @@ pub struct Decoder {
 }
 pub fn Decoder::decode(Self, BytesView) -> Array[Field] raise HpackError
 pub fn Decoder::decode_client_buffered_response(Self, Array[Frame], stream_id~ : Int32, verb~ : @http.Method, max_frames~ : Int32, max_body_bytes~ : Int32) -> ClientBufferedResponse raise Http2Error
+pub fn Decoder::decode_client_buffered_response_with_trailers(Self, Array[Frame], stream_id~ : Int32, verb~ : @http.Method, max_frames~ : Int32, max_body_bytes~ : Int32) -> ClientBufferedResponseWithTrailers raise Http2Error
 pub fn Decoder::decode_client_head_frames(Self, Array[Frame]) -> ClientHeadFrames raise Http2Error
 pub fn Decoder::new(limit? : Int32) -> Self
 

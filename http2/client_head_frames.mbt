@@ -15,6 +15,25 @@ pub fn Decoder::decode_client_head_frames(
   self : Decoder,
   frames : Array[Frame],
 ) -> ClientHeadFrames raise Http2Error {
+  let (stream_id, fields, end_stream) = self.decode_client_field_frames(frames)
+  guard parse_client_response_head(fields) is Some(head) else {
+    raise Stream(stream_id, error_protocol(), "invalid response head")
+  }
+  guard !end_stream || head.status >= 200 else {
+    raise Stream(
+      stream_id,
+      error_protocol(),
+      "informational response ended stream",
+    )
+  }
+  { stream_id, head, end_stream, }
+}
+
+///|
+fn Decoder::decode_client_field_frames(
+  self : Decoder,
+  frames : Array[Frame],
+) -> (Int32, Array[Field], Bool) raise Http2Error {
   guard frames.get(0) is Some(first) && first.header.kind is Headers else {
     raise Connection(error_protocol(), "expected response HEADERS")
   }
@@ -50,16 +69,5 @@ pub fn Decoder::decode_client_head_frames(
         "invalid response field compression",
       )
   }
-  guard parse_client_response_head(fields) is Some(head) else {
-    raise Stream(stream_id, error_protocol(), "invalid response head")
-  }
-  let end_stream = (first.header.flags & flag_end_stream()) != 0
-  guard !end_stream || head.status >= 200 else {
-    raise Stream(
-      stream_id,
-      error_protocol(),
-      "informational response ended stream",
-    )
-  }
-  { stream_id, head, end_stream, }
+  (stream_id, fields, (first.header.flags & flag_end_stream()) != 0)
 }
