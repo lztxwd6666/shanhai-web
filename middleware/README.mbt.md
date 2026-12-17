@@ -130,3 +130,20 @@ cookie after the handler's, and the browser would keep the live one.
   the body before the check, and every modern client can set a header.
 - **Bearer** verifies the token and writes an identity into the request
   extensions; authorization policy is the application's decision.
+
+## Rate-limit composition
+
+`rate_limit(decide=...)` turns an application policy into admission or a 429
+response. It doesn't select an identity, key or clock. For example, the
+in-process fixture `middleware/rate_limit_composition_test.mbt` gives one
+app a shared `TokenBucket`: it captures a caller-controlled clock in whole
+seconds, saves the state returned by `take`, and computes an optional
+`Retry-After` as the predicted tick minus the current tick after rejection.
+A delay that cannot be represented is omitted, not truncated. If your clock
+uses finer ticks, convert the remaining duration to seconds and round up.
+
+This fixture represents one endpoint-wide quota, not a per-client or
+distributed limiter. If you adopt a per-client quota, select a stable key
+from an authenticated identity or an explicitly trusted transport source,
+not from an unverified forwarded header. The application owns synchronization
+wherever it shares mutable state across concurrent execution contexts.
