@@ -21,12 +21,13 @@ class CheckTasksTests(unittest.TestCase):
         result = self.tool("new.py", self.app)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def tool(self, name, *args):
+    def tool(self, name, *args, env=None):
         return subprocess.run(
             [sys.executable, "-B", str(SCRIPTS / name), *args],
             capture_output=True,
             text=True,
             timeout=5,
+            env=env,
         )
 
     def check(self, *args):
@@ -56,6 +57,45 @@ class CheckTasksTests(unittest.TestCase):
         )
         self.assertEqual(workspace.read_bytes(), original)
         self.assertEqual(baseline.read_text(encoding="utf-8"), snapshot.stdout)
+
+    def test_command_plan_is_fixed_argv_and_does_not_need_moon(self):
+        parent = self.parent / "folder with spaces"
+        parent.mkdir()
+        app = parent / "my-api"
+        generated = self.tool("new.py", app)
+        self.assertEqual(generated.returncode, 0, generated.stderr)
+        baseline = self.parent / "baseline.json"
+        captured = self.tool("dev_inputs.py", app)
+        self.assertEqual(captured.returncode, 0, captured.stderr)
+        baseline.write_text(captured.stdout, encoding="utf-8")
+        with (app / "cmd/main/tasks_wbtest.mbt").open("a", encoding="utf-8") as test_source:
+            test_source.write("\n// Test files are not tracked inputs.\n")
+        invocation = ("tasks-check", app, "--plan-against", baseline, "--command-plan")
+        env = {**os.environ, "PATH": str(self.parent / "no-executables")}
+        result = self.tool("shanhai.py", *invocation, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertFalse(report["plan"]["rebuild"])
+        self.assertEqual(report["command_plan"], {
+            "cwd": str(app),
+            "commands": {
+                "check": ["moon", "check", "cmd/main", "--target", "native", "--frozen", "--deny-warn", "--no-mbti"],
+                "test": ["moon", "test", "cmd/main", "--target", "native", "--frozen", "--deny-warn"],
+            },
+        })
+        repeated = self.tool("shanhai.py", *invocation, env=env)
+        self.assertEqual(repeated.returncode, 0, repeated.stderr)
+        self.assertEqual(repeated.stdout, result.stdout)
+        self.assertFalse((app / "_build").exists())
+        self.assertFalse((app / "tasks.sqlite3").exists())
+        self.assertEqual(baseline.read_text(encoding="utf-8"), captured.stdout)
+
+    def test_command_plan_is_not_emitted_for_an_invalid_workspace(self):
+        (self.app / "moon.work").write_text('members = [".", "../another"]\n', encoding="utf-8")
+        failed = self.check("--command-plan")
+        self.assertEqual(failed.returncode, 1)
+        self.assertEqual(failed.stdout, "")
+        self.assertIn("does not point to this Shanhai checkout", failed.stderr)
 
     def test_moved_project_requires_the_correct_local_checkout_member(self):
         nested = self.parent / "another parent"

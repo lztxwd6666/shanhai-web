@@ -16,7 +16,8 @@ from dev_inputs import DIRECTORY_FLAGS, ScanError, load_baseline, rebuild_plan, 
 from new import tasks_workspace_members
 
 WORKSPACE_LIMIT = 16 * 1024
-REQUIRED_INPUTS = {"moon.work", "cmd/main/moon.pkg", "cmd/main/main.mbt"}
+TASKS_PACKAGE = "cmd/main"
+REQUIRED_INPUTS = {"moon.work", f"{TASKS_PACKAGE}/moon.pkg", f"{TASKS_PACKAGE}/main.mbt"}
 
 
 def read_members(project: Path) -> list[str]:
@@ -54,7 +55,9 @@ def read_members(project: Path) -> list[str]:
     return members
 
 
-def check_project(project: Path, baseline_path: Path | None) -> dict[str, object]:
+def check_project(
+    project: Path, baseline_path: Path | None, *, include_commands: bool = False,
+) -> dict[str, object]:
     current = snapshot(project)
     missing = sorted(REQUIRED_INPUTS - {entry.path for entry in current})
     if missing:
@@ -73,11 +76,21 @@ def check_project(project: Path, baseline_path: Path | None) -> dict[str, object
         None if baseline_path is None
         else rebuild_plan(load_baseline(baseline_path), current)
     )
-    return {
+    result: dict[str, object] = {
         "workspace_matches_checkout": True,
         "tracked_inputs": len(current),
         "plan": plan,
     }
+    if include_commands:
+        common = [TASKS_PACKAGE, "--target", "native", "--frozen", "--deny-warn"]
+        result["command_plan"] = {
+            "cwd": str(project),
+            "commands": {
+                "check": ["moon", "check", *common, "--no-mbti"],
+                "test": ["moon", "test", *common],
+            },
+        }
+    return result
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -86,11 +99,15 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--plan-against", type=Path, metavar="SNAPSHOT",
         help="include a tracked-input comparison against a saved dev_inputs snapshot",
     )
+    parser.add_argument(
+        "--command-plan", action="store_true",
+        help="include fixed command arguments for a frozen native check and test; never runs them",
+    )
 
 
 def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     try:
-        result = check_project(args.project, args.plan_against)
+        result = check_project(args.project, args.plan_against, include_commands=args.command_plan)
     except (OSError, ScanError) as error:
         parser.exit(1, f"check Tasks project: {error}\n")
     print(json.dumps(result, indent=2))

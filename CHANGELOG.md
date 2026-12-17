@@ -73,6 +73,8 @@ without opening SQLite or binding a listener. Unknown arguments are rejected
 rather than starting the service. A separate read-only Tasks project check
 verifies the generated workspace link to the local checkout and can include
 an optional tracked-input rebuild plan.
+It can also render the frozen check and test command arguments without
+starting either command.
 
 ### Added — Read-only development command front end
 

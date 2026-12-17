@@ -106,6 +106,22 @@ open SQLite, or look inside paths named in `moon.work`. This is not a general
 workspace parser, dependency/version check, or build verification. You can
 still use `dev_inputs.py` directly for a custom layout.
 
+To preview the standard native check and test commands for a verified Tasks
+workspace, without running them:
+
+```sh
+python3 scripts/shanhai.py tasks-check ../my-service --command-plan
+```
+
+The JSON adds a `command_plan` with a working directory and separate `check`
+and `test` argument arrays. It only lists the generated `cmd/main` package.
+Both commands use `--frozen`, which disables dependency sync; the check also
+uses `--no-mbti` to avoid rewriting generated package interface files. The command
+preview is independent of a saved input plan: tests and sibling workspace
+sources are not tracked by that plan, so unchanged inputs don't imply a test
+can be skipped. The preview does not run Moon. Only run the listed commands
+yourself in a project you trust; `--frozen` is not a sandbox.
+
 ## One entry point for read-only checks
 
 From the framework checkout, `python3 scripts/shanhai.py --help` lists the
