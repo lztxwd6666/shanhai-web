@@ -19,7 +19,11 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
   } else {
     Request::new(verb="GET", url="https://localhost/catalog")
   }
-  let result = trusted.send_https2_once(request, peer="127.0.0.1:\{port}")
+  let result = trusted.send_https2_once(
+    request,
+    peer="127.0.0.1:\{port}",
+    http_connect=@env.get_env_var("SHANHAI_H2_TLS_PROOF_PROXY") is Some("1"),
+  )
   assert_eq(result.status, if post { 201 } else { 200 })
   assert_eq(result.body, if post { b"saved" } else { b"books" })
 }

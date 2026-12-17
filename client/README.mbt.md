@@ -258,8 +258,15 @@ GET must be headerless and bodyless. POST accepts one Content-Type header and
 a buffered body up to one DATA frame (16 KiB), subject to peer credit. The URL supplies the DNS hostname and authority;
 TLS verifies that hostname, uses configured trusted roots and requires `h2`
 ALPN. The per-attempt timeout and response limit apply, up to 1 MiB.
-No unverified trust, cookie jar, redirect following, proxy, pooling, retry, or
+No unverified trust, cookie jar, redirect following, pooling, retry, or
 HTTP/1.1 fallback. Response headers remain available in `Response`.
 `Client::send` remains HTTP/1.1. Reproduce the Node loopback check with
 `python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai`; add
 `--post` for the ordinary JSON upload check.
+
+
+Set `http_connect=true` to use an explicitly configured HTTP/1 proxy as
+`peer`, including its numeric address and port. A successful CONNECT is
+required before TLS starts, and TLS still verifies the original DNS origin.
+Proxy credentials and automatic proxy discovery are not supported. Add
+`--proxy` to the loopback check to reproduce the fixed proxy path.

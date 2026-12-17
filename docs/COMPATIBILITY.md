@@ -142,8 +142,9 @@ It uses an explicit fixture CA and requires the DNS SAN and exact `h2` ALPN.
 With `--default-roots`, the same fixture checks OpenSSL's default loader
 using an isolated test bundle, not the distribution's installed trust store.
 `Client::send_https2_once` is a native, directly addressed, verified GET or bounded POST.
-The default Client::send still uses HTTP/1.1. This does not provide proxy,
-streaming upload, or HTTP/2 pooling support.
+The default Client::send still uses HTTP/1.1. An explicit HTTP/1 CONNECT proxy is
+also covered by an independent loopback test. This does not provide proxy
+authentication, streaming upload, or HTTP/2 pooling.
 
 ## OpenAPI scope
 

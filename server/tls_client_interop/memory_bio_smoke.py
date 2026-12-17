@@ -72,7 +72,31 @@ server.on("stream", (stream, fields) => {
     stream.end(post ? "saved" : "books");
   });
 });
-server.listen(0, "127.0.0.1", () => console.log(server.address().port));
+server.listen(0, "127.0.0.1", () => {
+  if (process.argv[4] !== "proxy") {
+    console.log(server.address().port);
+    return;
+  }
+  const http = require("node:http");
+  const net = require("node:net");
+  const proxy = http.createServer();
+  let connects = 0;
+  proxy.on("connect", (req, downstream, head) => {
+    assert.equal(++connects, 1);
+    assert.equal(req.url, "localhost:443");
+    assert.equal(req.headers.host, "localhost:443");
+    assert.equal(head.length, 0);
+    const upstream = net.connect(server.address().port, "127.0.0.1", () => {
+      downstream.write("HTTP/1.1 200 Connection Established\\r\\n\\r\\n");
+      upstream.pipe(downstream);
+      downstream.pipe(upstream);
+    });
+    downstream.once("close", () => upstream.destroy());
+    upstream.once("close", () => downstream.end());
+  });
+  server.once("close", () => proxy.close());
+  proxy.listen(0, "127.0.0.1", () => console.log(proxy.address().port));
+});
 """
 
 
@@ -142,7 +166,11 @@ def main():
                         help="exercise default-root loading with isolated fixture trust")
     parser.add_argument("--post", action="store_true",
                         help="verify one bounded JSON POST through the public Client")
+    parser.add_argument("--proxy", action="store_true",
+                        help="verify CONNECT via an independent fixed loopback proxy")
     args = parser.parse_args()
+    if args.proxy and not args.shanhai:
+        parser.error("--proxy requires --shanhai")
     if args.post and not args.shanhai:
         parser.error("--post requires --shanhai")
     if args.default_roots and not args.shanhai:
@@ -185,7 +213,7 @@ def main():
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
         with subprocess.Popen(
-            ["node", "-e", NODE_H2_PEER if args.shanhai else NODE_PEER, str(key), str(cert), "post" if args.post else "get"],
+            ["node", "-e", NODE_H2_PEER if args.shanhai else NODE_PEER, str(key), str(cert), "post" if args.post else "get", "proxy" if args.proxy else "direct"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         ) as process:
             try:
@@ -196,7 +224,8 @@ def main():
                 if args.shanhai:
                     env = {**os.environ, "SHANHAI_H2_TLS_PROOF_PORT": str(port),
                            "SHANHAI_H2_TLS_PROOF_CA": str(root),
-                           "SHANHAI_H2_TLS_PROOF_POST": str(int(args.post))}
+                           "SHANHAI_H2_TLS_PROOF_POST": str(int(args.post)),
+                           "SHANHAI_H2_TLS_PROOF_PROXY": str(int(args.proxy))}
                     if args.default_roots:
                         empty_cas = Path(directory, "empty-cas")
                         empty_cas.mkdir()

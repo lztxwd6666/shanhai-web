@@ -18,7 +18,9 @@ starts Node's independent HTTP/2 TLS peer and runs a Shanhai client test over on
 private test CA, DNS SAN and SNI for localhost, exact h2 ALPN, and a final
 flight on the TLS 1.3 Done transition. The peer checks the HTTPS request,
 returns a body, and observes connection close. Add `--post` to check the
-JSON body and headers on Node and require HTTP 201 in the client. The test calls `Client::send_https2_once` directly.
+JSON body and headers on Node and require HTTP 201 in the client. Add `--proxy`
+to connect via Node's HTTP/1 CONNECT handler, fixed to that fixture's own
+loopback TLS endpoint. The client still verifies the origin hostname. The test calls `Client::send_https2_once` directly.
 
 Add `--default-roots` to test OpenSSL's default-root loader without supplying
 an explicit CA to Shanhai. Only the test subprocess sees `SSL_CERT_FILE` set

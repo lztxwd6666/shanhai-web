@@ -4,12 +4,14 @@
 /// checks use the DNS name in the HTTPS URL, not the numeric peer.
 /// Honors this Client's TLS roots, deadline and response cap (at most 1 MiB).
 /// A nonempty cookie jar is rejected. There is no redirect, cookie processing,
-/// pooling, fallback, retry or proxy.
+/// pooling, fallback or retry. When http_connect=true, peer is an explicit
+/// HTTP/1 proxy endpoint with a required port; proxy authentication is not used.
 /// The connection is always closed. The normal Client::send is unchanged.
 pub async fn Client::send_https2_once(
   self : Client,
   request : Request,
   peer~ : String,
+  http_connect~ : Bool = false,
 ) -> Response raise ClientError {
   let origin = Url::parse(request.url)
   guard origin.scheme == "https" &&
@@ -47,6 +49,7 @@ pub async fn Client::send_https2_once(
         verb,
         upload,
         peer,
+        http_connect,
         ca_file,
         self.timeout_ms,
         self.max_body_bytes,
@@ -71,6 +74,7 @@ async fn https2_send_to_peer(
   verb : @http.Method,
   upload : (Bytes, String)?,
   peer : String,
+  http_connect : Bool,
   ca_file : String,
   timeout_ms : Int32,
   max_body_bytes : Int64,
@@ -78,20 +82,34 @@ async fn https2_send_to_peer(
   let tcp = @server.TcpTransport::connect_numeric(
     peer,
     timeout_ms~,
-    default_port=origin.port.to_uint16(),
+    default_port=if http_connect { 0 } else { origin.port.to_uint16() },
   ) catch {
     @server.TcpConnectError::Timeout => raise Timeout
     _ => raise Connect("cannot connect to HTTPS HTTP/2 peer")
   }
   let channel : &@server.Transport = tcp
   defer channel.close()
+  let mut prefix = if http_connect {
+    establish_https2_tunnel(origin, channel)
+  } else {
+    b""[:]
+  }
   verified_h2_send_over_wire(
     origin,
     verb,
     upload,
     ca_file,
     write_wire=bytes => channel.write_all(bytes),
-    read_wire=max_len => channel.read_some(max_len~),
+    read_wire=max_len => {
+      if prefix.is_empty() {
+        channel.read_some(max_len~)
+      } else {
+        let size = prefix.length().min(max_len)
+        let chunk = prefix[:size].to_owned()
+        prefix = prefix[size:]
+        Some(chunk)
+      }
+    },
     max_body_bytes=max_body_bytes.min(1048576L).to_int(),
     timeout_ms~,
   ) catch {
