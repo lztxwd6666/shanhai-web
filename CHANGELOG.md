@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Documented — Role-gated HTML report
+
+A checked example composes an application-owned bearer verifier, a route-group
+role policy, and an escaped template. In-process tests distinguish 401, 403,
+and verifier outages from private HTML rendered with `Cache-Control: no-store`.
+
 ### Added — Explicit MySQL request transactions
 
 Buffered HTTP handlers can return an explicit commit or rollback decision on

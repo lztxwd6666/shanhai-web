@@ -27,6 +27,12 @@ let app = app
 Wrap order is outermost-first: the first `wrap` is the layer a request enters
 first.
 
+## Authentication and authorization
+
+For a complete [private report example](../docs/AUTHENTICATION.md), combine an
+application-owned bearer verifier, a route-group role policy, and escaped
+HTML that isn't cached. Its in-process tests distinguish 401, 403, and 503.
+
 ## Sessions
 
 Two backends share one contract: a handler reads the payload from
