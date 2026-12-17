@@ -1,0 +1,30 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/db/schema_codegen"
+
+// Values
+pub fn render_row_source(ArrayView[ColumnSpec]) -> String raise RowSourceError
+
+// Errors
+pub suberror RowSourceError {
+  EmptyColumns
+  InvalidColumn(String)
+  DuplicateColumn(String)
+}
+
+// Types and methods
+pub(all) enum ColumnKind {
+  Integer
+  Real
+  Text
+  Blob
+}
+
+pub(all) struct ColumnSpec {
+  name : String
+  kind : ColumnKind
+  nullable : Bool
+}
+
+// Type aliases
+
+// Traits
