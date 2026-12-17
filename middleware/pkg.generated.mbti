@@ -14,6 +14,8 @@ pub const SESSION_KEY : String = "session"
 
 pub const SESSION_NEW_KEY : String = "session-new"
 
+pub fn authorize_identity(allow~ : (String) -> Bool, key? : String) -> @web.Layer
+
 pub fn bearer(config~ : BearerConfig) -> @web.Layer
 
 pub fn compress(config? : CompressConfig) -> @web.Layer

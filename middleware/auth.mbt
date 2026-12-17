@@ -41,9 +41,25 @@ pub fn BearerConfig::custom(verify~ : (String) -> String?) -> BearerConfig {
 }
 
 ///|
-/// Write the identity of the authenticated caller into the request extensions.
+/// Read the authenticated identity from the request extensions.
 pub fn identity(req : @web.Request, key~ : String = "identity") -> String? {
   req.extensions().get(key)
+}
+
+///|
+/// Apply an application policy to the request-local authenticated identity.
+/// Missing and denied identities both get 403. Install after authentication;
+/// the authenticator is responsible for 401 responses and challenges.
+pub fn authorize_identity(
+  allow~ : (String) -> Bool,
+  key~ : String = "identity",
+) -> @web.Layer {
+  @web.Layer::new("authorize_identity", (req, next) => {
+    match identity(req, key~) {
+      Some(name) if allow(name) => next.call_or_error(req)
+      _ => @web.Response::text("forbidden").status(403)
+    }
+  })
 }
 
 ///|
