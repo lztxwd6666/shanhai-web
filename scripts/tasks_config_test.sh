@@ -1,5 +1,5 @@
 #!/bin/sh
-# Exercise configuration validation through a disposable generated Tasks app.
+# Exercise configuration and SQLite runtime preflights through a generated Tasks app.
 set -eu
 unset CDPATH
 cd "$(dirname "$0")/.."
@@ -36,6 +36,16 @@ grep -Fq 'tasks: environment configuration accepted' "$tmp/valid.log"
 ! grep -Fq "$fixture_token" "$tmp/valid.log" || fail 'check-config printed the token'
 ! grep -Fq "$fixture_db" "$tmp/valid.log" || fail 'check-config printed the database path'
 
+# The provider probe must not use these deliberately invalid service settings.
+run unused-probe-token "$fixture_db" 0 --check-sqlite > "$tmp/sqlite.log" 2>&1 || {
+  cat "$tmp/sqlite.log" >&2
+  fail 'check-sqlite rejected a usable runtime or used service settings'
+}
+grep -Fq 'tasks: SQLite in-memory check passed' "$tmp/sqlite.log"
+! grep -Fq 'unused-probe-token' "$tmp/sqlite.log" || fail 'check-sqlite printed the token'
+! grep -Fq "$fixture_db" "$tmp/sqlite.log" || fail 'check-sqlite printed the database path'
+[ ! -e "$tmp/absent-parent" ] || fail 'check-sqlite touched the database directory'
+
 reject() {
   expected=$1
   shift
@@ -47,7 +57,7 @@ reject() {
 reject 'TASKS_TOKEN must be 64 hexadecimal characters' invalid "$fixture_db" 8080 --check-config
 reject 'SHANHAI_PORT must be between 1 and 65535' "$fixture_token" "$fixture_db" 0 --check-config
 reject 'TASKS_DB cannot be empty' "$fixture_token" '' 8080 --check-config
-reject 'usage: tasks [--check-config]' "$fixture_token" "$fixture_db" 8080 --check-confgi
+reject 'usage: tasks [--check-config | --check-sqlite]' "$fixture_token" "$fixture_db" 8080 --check-confgi
 reject 'unable to open database file' "$fixture_token" "$fixture_db" 8080
 [ ! -e "$tmp/absent-parent" ] || fail 'check-config touched the database directory'
-printf '%s\n' 'Generated Tasks configuration preflight and errors passed.'
+printf '%s\n' 'Generated Tasks configuration and SQLite runtime preflights passed.'

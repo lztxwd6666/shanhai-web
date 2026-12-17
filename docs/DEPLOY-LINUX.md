@@ -15,9 +15,9 @@ From the **generated application** directory, build the release binary:
 moon build cmd/main --target native --release --frozen
 ```
 
-Use the executable path reported by Moon. Check that the runtime host has
-SQLite available to the deployed binary; the framework loads it at runtime.
-The example files below are from the **framework checkout**.
+Use the executable path reported by Moon. The framework loads SQLite at
+runtime; the target host must provide a compatible `libsqlite3`. The example
+files below are from the **framework checkout**.
 
 On the host, put the verified release binary and the launcher in a directory
 owned by root. Replace `TASKS_BINARY` with the path to the release artifact.
@@ -30,6 +30,16 @@ sudo install -m 0644 docs/deploy/shanhai-tasks-start.sh /opt/shanhai-tasks/start
 sudo install -m 0644 docs/deploy/shanhai-tasks.service /etc/systemd/system/shanhai-tasks.service
 sudo install -d -m 0700 /etc/shanhai-tasks
 ```
+
+On the target host, check the installed binary before provisioning credentials:
+
+```sh
+/opt/shanhai-tasks/tasks --check-sqlite
+```
+
+This runs a query against a temporary in-memory SQLite database, not the
+service's database. A successful probe does not establish that the service
+can open its state directory or migrate existing data.
 
 Provision `/etc/shanhai-tasks/token` through your secret store. The file must
 be owned by root, mode `0600`, with a fresh 64-character hexadecimal token

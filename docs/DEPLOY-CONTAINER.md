@@ -46,6 +46,16 @@ For a deployment release, select an approved base image by digest with the
 `BASE_IMAGE` build argument and record the base digest, runtime packages, and
 application artifact checksum.
 
+Check the locally built image's SQLite runtime before mounting credentials or
+state. This invokes the binary directly and exits after running an in-memory
+query, without starting the listener:
+
+```sh
+docker run --rm --pull=never --network none --read-only \
+  --cap-drop=ALL --security-opt no-new-privileges=true \
+  --entrypoint /app/tasks shanhai-tasks:local --check-sqlite
+```
+
 ## Mount state and the credential
 
 The container runs as UID/GID `10001:10001`. With a rootful Docker daemon and

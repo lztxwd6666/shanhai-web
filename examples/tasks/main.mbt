@@ -45,6 +45,14 @@ async fn serve(settings : StartupSettings) -> Unit {
 }
 
 ///|
+/// Exercise the same SQLite adapter as startup without using its configuration.
+fn check_sqlite() -> Unit raise @db.DbError {
+  let conn = @db.Conn::memory()
+  defer conn.close()
+  conn.exec("SELECT 1")
+}
+
+///|
 async fn run_command() -> Unit {
   match @env.args() {
     [_] => serve(startup_settings())
@@ -52,7 +60,18 @@ async fn run_command() -> Unit {
       ignore(startup_settings())
       println("tasks: environment configuration accepted")
     }
-    _ => raise Failure("usage: tasks [--check-config]")
+    [_, "--check-sqlite"] => {
+      check_sqlite() catch {
+        @db.DbError::Unavailable =>
+          raise Failure(
+            "SQLite runtime unavailable; verify libsqlite3 on this host",
+          )
+        error =>
+          raise Failure("SQLite in-memory check failed: " + error.to_string())
+      }
+      println("tasks: SQLite in-memory check passed")
+    }
+    _ => raise Failure("usage: tasks [--check-config | --check-sqlite]")
   }
 }
 

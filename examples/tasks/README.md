@@ -43,6 +43,21 @@ path, and applies the framework's environment parser and range checks. It
 does not check database permissions, run migrations, or test the listener address.
 It exits nonzero on invalid settings or an unknown command-line flag.
 
+## Check the SQLite runtime
+
+On the Linux machine that will run a built Tasks binary, check its SQLite
+adapter before provisioning any service credentials:
+
+```sh
+/path/to/main.exe --check-sqlite
+```
+
+The binary opens an in-memory SQLite connection, runs `SELECT 1`, and exits
+nonzero if either step fails. It does not read `TASKS_TOKEN`, open `TASKS_DB`,
+or bind a listener. Unlike `--check-config`, this verifies that the running
+artifact can use `libsqlite3`, but not that it can write the deployed state
+volume, run your migrations, or become ready to serve.
+
 ## Try the API
 
 In a second terminal in the generated project directory:

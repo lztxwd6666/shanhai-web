@@ -83,6 +83,12 @@ an optional tracked-input rebuild plan.
 It can also render the frozen check and test command arguments without
 starting either command.
 
+### Added — Tasks SQLite runtime preflight
+
+The packaged Tasks binary accepts `--check-sqlite` to exercise `libsqlite3`
+with a single in-memory query, separately from `--check-config`. It needs no
+service credentials, database file, or listener.
+
 ### Added — Deployment launcher configuration preflight
 
 The Tasks deployment launcher accepts only the normal startup or the existing
