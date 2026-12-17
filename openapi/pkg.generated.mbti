@@ -13,6 +13,8 @@ pub fn named_json_body_fragment(@web.App, String, ArrayView[@validation.JsonFiel
 
 pub fn named_json_body_paths(@web.App, ArrayView[NamedJsonBody]) -> @json.Json raise
 
+pub fn response_descriptions(ArrayView[ResponseDescription]) -> @json.Json raise ResponseDescriptionError
+
 // Errors
 #derive(Eq, @debug.Debug)
 pub suberror NamedOperationError {
@@ -27,11 +29,23 @@ pub suberror NamedPathsError {
   DuplicatePathMethod(path~ : String, verb~ : String)
 }
 
+pub suberror ResponseDescriptionError {
+  EmptyResponses
+  InvalidStatus(Int32)
+  DuplicateStatus(Int32)
+  BlankDescription(Int32)
+}
+
 // Types and methods
 pub(all) struct NamedJsonBody {
   name : String
   fields : Array[@validation.JsonField]
   body_required : Bool
+}
+
+pub(all) struct ResponseDescription {
+  status : Int32
+  description : String
 }
 
 // Type aliases
