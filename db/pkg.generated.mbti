@@ -26,6 +26,8 @@ pub fn migration_manifest(Array[Migration]) -> Array[MigrationManifestEntry] rai
 
 pub fn migration_manifest_json(Array[Migration]) -> @json.Json raise MigrationError
 
+pub fn migration_rollback_preview(Array[Migration], Array[Row], keep_through~ : Int64) -> Array[MigrationStatus] raise
+
 pub fn migration_status(Conn, Array[Migration]) -> Array[MigrationStatus] raise MigrationError
 
 pub fn order(Array[Migration]) -> Array[Migration] raise MigrationError
@@ -60,6 +62,10 @@ pub(all) suberror MigrationError {
   Modified(version~ : Int64)
 }
 pub fn MigrationError::to_string(Self) -> String
+
+pub suberror MigrationRollbackPreviewError {
+  UnconfirmedHistory(version~ : Int64, state~ : MigrationState)
+}
 
 #derive(@debug.Debug)
 pub(all) suberror PoolError {
