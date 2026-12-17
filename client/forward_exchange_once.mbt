@@ -25,6 +25,8 @@ pub(all) suberror HttpForwardExchangeError {
   UnexpectedEof
   /// A callback must return at least one byte and no more than requested.
   InvalidReadSize(limit~ : Int32, got~ : Int32)
+  /// A close-delimited body exceeded the caller's byte cap.
+  EofBodyLimit(Int32)
 }
 
 ///|
@@ -47,6 +49,57 @@ pub async fn HttpForwardProxy::exchange_once(
   timeout_ms~ : Int32,
   max_informational_heads~ : UInt32 = default_forward_informational_heads,
 ) -> HttpForwardExchangeResult raise HttpForwardExchangeError {
+  self.exchange_forward(
+    read_verb,
+    destination,
+    write~,
+    read~,
+    max_body_bytes~,
+    timeout_ms~,
+    max_informational_heads~,
+    allow_eof_body=false,
+  )
+}
+
+///|
+/// Opt in to an unencoded, close-delimited response body for a legacy proxy.
+/// Fixed-length and bodyless responses keep the exchange_once behavior.
+/// EOF terminates close-delimited bodies, so this mode cannot distinguish
+/// a complete legacy body from a connection that ended early.
+pub async fn HttpForwardProxy::exchange_once_with_eof_body(
+  self : HttpForwardProxy,
+  read_verb : HttpForwardReadMethod,
+  destination : StringView,
+  write~ : async (HttpForwardRoute, BytesView) -> Unit,
+  read~ : async (Int32) -> Bytes?,
+  max_body_bytes~ : Int32,
+  timeout_ms~ : Int32,
+  max_informational_heads~ : UInt32 = default_forward_informational_heads,
+) -> HttpForwardExchangeResult raise HttpForwardExchangeError {
+  self.exchange_forward(
+    read_verb,
+    destination,
+    write~,
+    read~,
+    max_body_bytes~,
+    timeout_ms~,
+    max_informational_heads~,
+    allow_eof_body=true,
+  )
+}
+
+///|
+async fn HttpForwardProxy::exchange_forward(
+  self : HttpForwardProxy,
+  read_verb : HttpForwardReadMethod,
+  destination : StringView,
+  write~ : async (HttpForwardRoute, BytesView) -> Unit,
+  read~ : async (Int32) -> Bytes?,
+  max_body_bytes~ : Int32,
+  timeout_ms~ : Int32,
+  max_informational_heads~ : UInt32,
+  allow_eof_body~ : Bool,
+) -> HttpForwardExchangeResult raise HttpForwardExchangeError {
   guard timeout_ms > 0 else { raise InvalidTimeout(timeout_ms) }
   guard max_body_bytes >= 0 else {
     raise Decode(Delivery(InvalidBodyLimit(max_body_bytes.to_int64())))
@@ -62,7 +115,7 @@ pub async fn HttpForwardProxy::exchange_once(
         _ => raise CallbackFailed
       }
       receive_forward_response(
-        read_verb, read, max_body_bytes, max_informational_heads,
+        read_verb, read, max_body_bytes, max_informational_heads, allow_eof_body,
       )
     },
     error=HttpForwardExchangeError::Timeout,
@@ -78,6 +131,7 @@ async fn receive_forward_response(
   read : async (Int32) -> Bytes?,
   max_body_bytes : Int32,
   max_informational_heads : UInt32,
+  allow_eof_body : Bool,
 ) -> HttpForwardExchangeResult raise HttpForwardExchangeError {
   let mut pending = b""[:]
   let mut informational = 0U
@@ -88,6 +142,15 @@ async fn receive_forward_response(
       head,
       max_body_bytes=max_body_bytes.to_int64(),
     ) catch {
+      HttpForwardResponseError::UnsupportedFraming(@http.CloseDelimited) as err => {
+        if allow_eof_body &&
+          head.status != 205 &&
+          !head.headers.contains("transfer-encoding") {
+          let body = receive_forward_eof_body(read, rest, max_body_bytes)
+          return { head, body, unread: b"", }
+        }
+        raise Decode(Delivery(err))
+      }
       err => raise Decode(Delivery(err))
     }
     match plan {
@@ -149,10 +212,45 @@ async fn receive_forward_body(
 }
 
 ///|
+async fn receive_forward_eof_body(
+  read : async (Int32) -> Bytes?,
+  pending : BytesView,
+  max_body_bytes : Int32,
+) -> Bytes raise HttpForwardExchangeError {
+  guard pending.length() <= max_body_bytes else {
+    raise EofBodyLimit(max_body_bytes)
+  }
+  let body = @buffer.from_bytes(pending)
+  for ;; {
+    let remaining = max_body_bytes - body.length()
+    // An exact-limit body still needs EOF; permit a one-byte probe.
+    let limit = if remaining > 0 { remaining } else { 1 }
+    guard try_read_forward_chunk(read, limit) is Some(chunk) else {
+      return body.to_bytes()
+    }
+    guard chunk.length() <= remaining else {
+      raise EofBodyLimit(max_body_bytes)
+    }
+    body.write_bytesview(chunk)
+  }
+}
+
+///|
 async fn read_forward_chunk(
   read : async (Int32) -> Bytes?,
   remaining : Int32,
 ) -> Bytes raise HttpForwardExchangeError {
+  guard try_read_forward_chunk(read, remaining) is Some(chunk) else {
+    raise UnexpectedEof
+  }
+  chunk
+}
+
+///|
+async fn try_read_forward_chunk(
+  read : async (Int32) -> Bytes?,
+  remaining : Int32,
+) -> Bytes? raise HttpForwardExchangeError {
   // Even an immediately completing callback must allow the deadline to run.
   @async.pause()
   let limit = remaining.min(forward_exchange_chunk_limit)
@@ -160,9 +258,9 @@ async fn read_forward_chunk(
   if @async.is_being_cancelled() {
     @async.pause()
   }
-  guard received is Some(chunk) else { raise UnexpectedEof }
+  guard received is Some(chunk) else { return None }
   guard chunk.length() > 0 && chunk.length() <= limit else {
     raise InvalidReadSize(limit~, got=chunk.length())
   }
-  chunk
+  Some(chunk)
 }

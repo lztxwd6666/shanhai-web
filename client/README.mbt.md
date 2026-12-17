@@ -236,3 +236,10 @@ one-shot cleartext HTTP/2 GETs. Supply a fresh detailed exchange callback and
 an explicit hop cap. It returns the final URL and response, and refuses a
 different scheme, host, or port without opening another exchange. The
 callback still owns its connection, cleanup, and deadlines.
+
+For a legacy plain proxy that sends neither Content-Length nor
+Transfer-Encoding, `HttpForwardProxy::exchange_once_with_eof_body` can read the
+response body to EOF under the same deadline and caller-set body cap. It does
+not treat other transfer codings as raw bodies. This is opt-in: EOF cannot
+distinguish a complete close-delimited response from an early disconnect.
+The caller still owns and closes the channel.

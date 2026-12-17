@@ -70,6 +70,7 @@ pub(all) suberror HttpForwardExchangeError {
   CallbackFailed
   UnexpectedEof
   InvalidReadSize(limit~ : Int32, got~ : Int32)
+  EofBodyLimit(Int32)
 }
 
 #derive(Eq, @debug.Debug)
@@ -129,6 +130,7 @@ pub struct HttpForwardProxy {
   authority : String
 }
 pub async fn HttpForwardProxy::exchange_once(Self, HttpForwardReadMethod, StringView, write~ : async (HttpForwardRoute, BytesView) -> Unit, read~ : async (Int32) -> Bytes?, max_body_bytes~ : Int32, timeout_ms~ : Int32, max_informational_heads? : UInt32) -> HttpForwardExchangeResult raise HttpForwardExchangeError
+pub async fn HttpForwardProxy::exchange_once_with_eof_body(Self, HttpForwardReadMethod, StringView, write~ : async (HttpForwardRoute, BytesView) -> Unit, read~ : async (Int32) -> Bytes?, max_body_bytes~ : Int32, timeout_ms~ : Int32, max_informational_heads? : UInt32) -> HttpForwardExchangeResult raise HttpForwardExchangeError
 pub fn HttpForwardProxy::parse(StringView) -> Self raise ClientError
 pub fn HttpForwardProxy::plan(Self, StringView) -> HttpForwardRoute raise ClientError
 pub fn HttpForwardProxy::write_head(Self, @buffer.Buffer, HttpForwardReadMethod, StringView) -> HttpForwardRoute raise ClientError
