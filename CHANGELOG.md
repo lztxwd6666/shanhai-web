@@ -5,6 +5,15 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Explicit named-route OpenAPI documents
+
+The OpenAPI package documents selected named static GET and JSON POST, PUT,
+and PATCH routes from explicit parameters, request bodies, and response
+descriptions or schemas. A declared JSON object contract can supply request
+body schema and be used separately for validation. A named dynamic GET can
+produce a single path-parameter fragment. No handler behavior is inferred
+or enforced.
+
 ### Added — Plain HTTP forward response delivery planning
 
 The pure client planner distinguishes informational, bodyless and

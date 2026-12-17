@@ -32,6 +32,7 @@ build on.
 | `db` | medium | SQLite (`dlopen`), PostgreSQL (wire protocol v3), and MySQL/MariaDB (`dlopen`'d `libmariadb`); the `Value` model is stable. |
 | `db/postgres`, `db/mysql`, `redis`, `cache`, `storage`, `template`, `client`, `quic`, `http2` | medium | Shipped and tested; extension points and protocol edge cases will add API. |
 | `i18n`, `resource` | medium | Shipped and tested; extension points will add API. |
+| `openapi` | medium | Explicit named-operation documents and fragments; no automatic route or handler inference. |
 
 ## Behavior changes in 1.x
 
@@ -69,7 +70,7 @@ but neither a successful build nor a source code path implies support.
 |---|---|
 | `native` on Linux | Supported for running and deploying services. |
 | `native` on macOS, Windows, or other operating systems | Unsupported. |
-| `wasm` | Selected packages support this backend, including `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, and `resource`. This does not include the HTTP server or socket transports. |
+| `wasm` | Selected packages support this backend, including `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, `resource`, and `openapi`. This does not include the HTTP server or socket transports. |
 | `js` | not tested |
 | `wasm-gc` | not supported by the module; a check for this target is not evidence of compatibility |
 
@@ -108,6 +109,21 @@ Applications can call `@tls.check_provider_policy()` before binding a listener
 to check whether the loaded OpenSSL provider accepts the default server
 context policy. The check needs no certificate or key and opens no connection;
 it does not establish an OpenSSL version floor or validate a handshake.
+
+## OpenAPI scope
+
+`openapi` emits OpenAPI 3.0.3 documents for explicitly selected named static
+GET and JSON POST, PUT, and PATCH operations. Supply the metadata you want
+documented. GET supports declared string query parameters and JSON object
+response shapes; JSON request bodies can reuse validation object contracts.
+A named dynamic GET with explicit required string path parameters can emit
+a single Paths fragment, not a set of dynamic paths.
+
+Use `named_operation_document` for those supported static operations, or
+`named_operation_document_with_contracts` for explicit validation-backed
+request bodies in the same document. Neither invokes handlers, inspects
+responses, nor installs validation. This scope does not establish full
+OpenAPI conformance.
 
 ## MoonBit toolchain
 
