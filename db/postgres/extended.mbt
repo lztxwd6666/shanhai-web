@@ -78,6 +78,17 @@ pub fn encode_bind(
   statement : String,
   params : Array[Param],
 ) -> Unit {
+  encode_bind_results(out, portal, statement, params, binary=false)
+}
+
+///|
+fn encode_bind_results(
+  out : @buffer.Buffer,
+  portal : String,
+  statement : String,
+  params : Array[Param],
+  binary~ : Bool,
+) -> Unit {
   let payload = @buffer.Buffer()
   payload.write_string_utf8(portal)
   payload.write_byte(0)
@@ -107,9 +118,13 @@ pub fn encode_bind(
         write_value(payload, @utf8.encode("\\x" + @util.hex(bytes)))
     }
   }
-  // One result format: text.
+  // Zero codes selects text; a single binary code applies to every column.
   payload.write_byte(0)
-  payload.write_byte(0)
+  payload.write_byte(if binary { 1 } else { 0 })
+  if binary {
+    payload.write_byte(0)
+    payload.write_byte(1)
+  }
   encode_message(out, b'B', payload.to_bytes())
 }
 

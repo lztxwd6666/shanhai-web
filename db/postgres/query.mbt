@@ -64,15 +64,20 @@ fn simple_request(sql : String) -> Bytes raise PgError {
 }
 
 ///|
-fn extended_request(sql : String, params : Array[Param]) -> Bytes raise PgError {
+fn extended_request(
+  sql : String,
+  params : Array[Param],
+  binary~ : Bool = false,
+) -> Bytes raise PgError {
   // Bind stores the parameter count in an unsigned 16-bit field.
   guard params.length() <= 65535 else {
     raise Invalid("PostgreSQL allows at most 65535 parameters")
   }
   let out = @buffer.Buffer()
   encode_parse(out, "", sql, [])
-  encode_bind(out, "", "", params)
-  encode_describe(out, b'S', "")
+  encode_bind_results(out, "", "", params, binary~)
+  // Portal descriptions include the result formats selected in Bind.
+  encode_describe(out, if binary { b'P' } else { b'S' }, "")
   encode_execute(out, "", 0)
   encode_sync(out)
   out.to_bytes()

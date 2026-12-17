@@ -95,6 +95,7 @@ pub async fn Conn::execute_params(Self, String, Array[Param]) -> Int32 raise PgE
 pub async fn Conn::query(Self, String) -> Array[Array[String?]] raise PgError
 pub async fn Conn::query_params(Self, String, Array[Param]) -> Array[Array[String?]] raise PgError
 pub async fn Conn::query_rows(Self, String, Array[Param]) -> Array[@db.Row] raise PgError
+pub async fn Conn::query_rows_binary(Self, String, Array[Param]) -> Array[@db.Row] raise PgError
 pub async fn[T : @db.RowDecoder] Conn::query_typed(Self, String, Array[Param]) -> Array[T] raise PgError
 pub async fn[T] Conn::transaction(Self, async (Self) -> T) -> T
 
