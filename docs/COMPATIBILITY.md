@@ -110,6 +110,19 @@ to check whether the loaded OpenSSL provider accepts the default server
 context policy. The check needs no certificate or key and opens no connection;
 it does not establish an OpenSSL version floor or validate a handshake.
 
+### Verified native TLS loopback observation
+
+On Linux x86-64, the native HTTPS example loaded OpenSSL 3.5.10. A separate
+CPython 3.12.16 client using OpenSSL 3.5.10 rejected a wrong DNS name and an
+unrelated CA, then received a verified TLS 1.3 HTTP/1.1 200 and clean TLS
+closure. A separate verified connection negotiated `h2` and received server
+SETTINGS. Reproduce with `moon build --target native examples/https` followed
+by `python3 -B scripts/load/tls_verified_loopback.py` on an isolated machine.
+
+This is one provider observation, not a minimum version, supported range,
+completed HTTP/2 request, mTLS, or certificate-rotation proof. The adapter
+remains experimental.
+
 ## OpenAPI scope
 
 `openapi` emits OpenAPI 3.0.3 documents for explicitly selected named static

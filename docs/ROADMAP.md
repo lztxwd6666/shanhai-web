@@ -306,11 +306,11 @@ evidence reproducible.
 
 | Horizon | Work | State / exit criteria |
 |---|---|---|
-| Now (0–3 months) | 9a Client HTTP/2 and proxy support | In progress — HTTP/2 client preface/settings encoding and plain-HTTP forward-proxy route planning shipped; ALPN transport and proxy execution remain, with pool/retry semantics preserved |
-| Now | 9b Data-layer completion | In progress — shared typed table schema descriptors (`db.schema_descriptor`, PostgreSQL counterpart) shipped; MySQL typed CRUD/binary results, PG channel binding and automatic prepared cache, and a unified abstraction across the three SQL backends remain |
-| Now | 9c TLS and provider stability | In progress — move `server/tls` out of experimental with a verified OpenSSL version matrix and startup diagnostics (`library_version()` exists; it is diagnostic only) |
+| Now (0–3 months) | 9a Client HTTP/2 and proxy support | In progress — Opt-in cleartext HTTP/2 GET/HEAD and plain HTTP proxy exchanges ship. One detailed GET was verified against an independent nghttp2 peer. HTTPS ALPN, POST/uploads, CONNECT, and integration with the default Client remain open |
+| Now | 9b Data-layer completion | In progress — SQLite/PostgreSQL share typed table declarations; MySQL preserves raw result bytes on its existing text protocol, not server-bound parameters or binary results. PG has opt-in SCRAM-PLUS and explicit prepared caching. MySQL typed CRUD and a unified abstraction remain open |
+| Now | 9c TLS and provider stability | In progress — one native OpenSSL 3.5.10 lifecycle observation is recorded in [Compatibility](COMPATIBILITY.md#verified-native-tls-loopback-observation). A verified range, broader lifecycle checks and removal of experimental status remain open |
 | Now | 9d OpenAPI document generation | In progress — explicit named static documents and a single dynamic GET fragment are available. Dynamic path aggregation, broader metadata coverage, and a pinned OpenAPI conformance check remain open. |
-| Now | 9e Routing residuals | In progress — segment-list catch-all reversal shipped; remaining work includes parameter-constraint syntax (`{id:\d+}`), host routing in HTTP/2 and HTTP/3 drivers, wildcard hosts/listener wiring |
+| Now | 9e Routing residuals | In progress — Segment-list catch-all reversal and opt-in plaintext HostRouter for HTTP/1.x and prior-knowledge HTTP/2 ship. Structural constraints, TLS/HTTP/3 listener routing, and wildcard hosts remain open |
 | Next (3–6 months) | 9f Schema codegen, migrations, transactions | Open — schema-to-type generation, down migrations and backend parity, request-scoped transaction helper |
 | Next | 9g Built-in rate limiting and auth breadth | Open — reusable token-bucket/fixed-window policies with memory/Redis backends; Basic/JWT/OIDC hooks and RBAC examples |
 | Next | 9h Template engine decision | Open — decide whether to add a template language (conditionals, loops, inheritance, partials) or keep programmatic templates and document the boundary |
