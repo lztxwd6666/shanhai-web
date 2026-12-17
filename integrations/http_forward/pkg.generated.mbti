@@ -1,0 +1,18 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/integrations/http_forward"
+
+import {
+  "shanhai/shanhai/client",
+  "shanhai/shanhai/server",
+}
+
+// Values
+pub async fn exchange_owned(@client.HttpForwardProxy, @client.HttpForwardReadMethod, StringView, acquire~ : async (String) -> &@server.Transport, max_body_bytes~ : Int32, timeout_ms~ : Int32) -> @client.HttpForwardExchangeResult raise @client.HttpForwardExchangeError
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -25,6 +25,13 @@ callbacks with one deadline, bounded reads, and explicit incomplete-response
 EOF. The caller owns the stream and receives any buffered unread bytes.
 Direct client routing is unchanged.
 
+### Added — Owned forward HTTP transport integration
+
+An optional native integration acquires a caller-provided server transport
+for the configured proxy only. One deadline covers acquisition, writing and
+reading; the owned channel closes on success or failure. No socket connector
+or change to direct client routing is included.
+
 ### Added — Bounded HTTP/1.x response-head decoding
 
 The pure HTTP codec now reads a response's version, status and fields from
