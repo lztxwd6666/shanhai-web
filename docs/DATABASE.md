@@ -63,6 +63,8 @@ constraints still apply. This is explicit, not per-request middleware.
 On PostgreSQL, use `conn.read_snapshot(async fn(tx) { ... })` for a read-only
 Repeatable Read snapshot shared by several report queries. It requires an
 idle connection and cannot replace the isolation of an active transaction.
+With a PostgreSQL pool, use `pool.read_snapshot` to hold one loan for the
+entire report and release it after the transaction finishes.
 
 ## MySQL transaction callbacks
 
