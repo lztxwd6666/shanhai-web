@@ -42,8 +42,8 @@ dependency is the MoonBit standard library (`moonbitlang/core`).
 - No `moon add <third-party>` without an accepted design proposal.
 - If the standard library lacks something, build it in Shanhai and upstream it
   later; never vendor a dependency to save a day.
-- The one exception is the Rust reference at `../actix-web`, which is read for
-  **behavior**, never copied as code.
+- Other web frameworks may be read as references for **behavior**, never
+  copied as code.
 
 ## 4. Style
 

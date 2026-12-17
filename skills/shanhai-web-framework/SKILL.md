@@ -1,13 +1,12 @@
 ---
 name: shanhai-web-framework
-description: Build web services with the Shanhai MoonBit framework. Use when the user asks to create a MoonBit HTTP server, add routes, middleware, extractors, static files, WebSockets, SSE, sessions, CORS, TLS/HTTPS, or observability, or to port an actix-web service to MoonBit.
+description: Build web services with the Shanhai MoonBit framework. Use when the user asks to create a MoonBit HTTP server, add routes, middleware, extractors, static files, WebSockets, SSE, sessions, CORS, TLS/HTTPS, or observability.
 ---
 
 # Shanhai Web Framework
 
-Shanhai (山海) is a batteries-included web framework for MoonBit, modeled on
-actix-web. It runs on the native backend (`linux`, `macos`) over
-`moonbitlang/core/async`.
+Shanhai (山海) is a batteries-included web framework for MoonBit. It runs on the
+native backend (Linux) over `moonbitlang/core/async`.
 
 Repository layout:
 
@@ -97,9 +96,8 @@ let app = app
   .wrap(@observe.metrics(registry))
 ```
 
-First `wrap` call is the outermost layer. Note this is the **opposite** of
-actix-web, where the last `wrap` is outermost; a stack copied from actix runs in
-reverse, which silently inverts a security stack.
+First `wrap` call is the outermost layer; registration order is execution
+order. Getting the order wrong silently inverts a security stack.
 
 ## TLS
 

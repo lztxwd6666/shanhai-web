@@ -28,8 +28,8 @@ test "read the path and query from an HTTP request head" {
 
 ## Limits
 
-Every parser accepts an explicit `Limits` value. Defaults match actix-web /
-nginx / Go and are defined once in `parse.mbt`:
+Every parser accepts an explicit `Limits` value. The defaults follow common
+production HTTP servers and are defined once in `parse.mbt`:
 
 | knob | default | meaning |
 |---|---|---|

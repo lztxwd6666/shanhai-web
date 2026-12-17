@@ -1,8 +1,8 @@
 ///|
 /// Typed extraction from a request.
 ///
-/// actix-web gets its extractor ergonomics from a generic `Handler<Args>` plus
-/// associated types. MoonBit has neither, so Shanhai uses two mechanisms:
+/// A generic `Handler<Args>` extractor API would need generic trait parameters
+/// and associated types. MoonBit has neither, so Shanhai uses two mechanisms:
 ///
 /// 1. methods on `Request` that raise `HttpError` (`req.json()`, `req.query()`);
 /// 2. `Extractor[T]` values you pass explicitly, for extractors a user supplies.

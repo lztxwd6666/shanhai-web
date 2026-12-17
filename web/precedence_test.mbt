@@ -1,5 +1,5 @@
 ///|
-/// Route resolution must follow actix-web precedence, not registration order:
+/// Route resolution uses static-first precedence, not registration order:
 /// a static pattern wins over a dynamic one even when the dynamic route was
 /// registered first. This is the classic `/users/{id}` vs `/users/me` pair that
 /// every auth system registers.

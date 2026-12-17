@@ -2,8 +2,8 @@
 /// The shape every handler has.
 ///
 /// MoonBit has no impls for function types and no associated types, so the
-/// framework cannot dispatch an arity-generic `Handler<Args>` the way actix
-/// does. Instead one shape is used everywhere — `async (Request) -> Response` —
+/// framework cannot dispatch an arity-generic `Handler<Args>`. Instead one
+/// shape is used everywhere — `async (Request) -> Response` —
 /// and extraction happens through explicit accessors (`req.json()`, `req.query()`)
 /// or through typed wrappers that call those accessors.
 ///

@@ -1695,8 +1695,8 @@ to run behind TLS.
 ### `router`
 
 - Pattern compiler: static, `{name}`, `{name:*}`.
-- Route table with actix-web precedence: static first, then longest static
-  prefix, then registration order.
+- Route table precedence: static first, then longest static prefix, then
+  registration order.
 
 ### `util`
 

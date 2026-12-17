@@ -2,7 +2,7 @@
 /// A route guard: a predicate over a request that decides whether the route
 /// may handle it.
 ///
-/// Guards run after path matching, before the handler, exactly as in actix-web.
+/// Guards run after path matching, before the handler.
 /// A failed guard behaves like a non-match: if no other route matches, the
 /// request is a 404 (or 405 when a methodless route matched the path).
 pub(open) trait Guard {

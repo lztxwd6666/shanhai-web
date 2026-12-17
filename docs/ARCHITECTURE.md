@@ -3,11 +3,10 @@
 ## Why Shanhai exists
 
 MoonBit has a usable async runtime, an HTTP client, and enough of a standard
-library to write a server. It does not have a web framework. actix-web is the
-reference: a fast HTTP/1.1 + HTTP/2 server with typed extractors, guards, and a
-composable service stack. Shanhai brings that structure to MoonBit, and fills
-the gaps a framework needs but neither MoonBit nor actix ships in a single
-place: SSE, CORS, signed sessions, metrics, and a static-file server.
+library to write a server. It does not have a complete web framework. Shanhai
+provides one: a fast HTTP/1.1, HTTP/2, and HTTP/3 server with typed extractors,
+guards, a composable service stack, and the pieces a real service needs in one
+place — SSE, CORS, signed sessions, metrics, and a static-file server.
 
 Two constraints shaped every decision:
 

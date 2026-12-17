@@ -51,7 +51,7 @@ pub suberror PatternError {
 ///|
 /// Compile a route pattern.
 ///
-/// Syntax mirrors actix-web's `ResourceDef`:
+/// Pattern syntax:
 /// - `/users` matches only `/users`;
 /// - `/users/{id}` captures one non-empty segment;
 /// - `/users/{id}/profile` matches three segments;

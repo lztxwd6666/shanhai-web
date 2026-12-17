@@ -23,7 +23,7 @@ build on.
 | Package | Stability | Notes |
 |---|---|---|
 | `http` | high | Wire formats are fixed by RFCs; the API is small and settled. |
-| `router` | high | Pattern syntax follows actix-web; precedence is documented. Paths are matched on a canonical (percent-decoded once) form. |
+| `router` | high | Pattern syntax and precedence are documented and stable. Paths are matched on a canonical (percent-decoded once) form. |
 | `util` | medium | Small helpers; SHA-1/HMAC are protocol-driven and stable. |
 | `web` | **medium** | The framework layer is where the API will still move. |
 | `server` | medium | The driver works; timeouts and graceful drain are settled, but the API may still move. |

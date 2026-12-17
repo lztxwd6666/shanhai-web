@@ -1,12 +1,39 @@
 # Shanhai Roadmap
 
+Shanhai is the production web framework for MoonBit: a protocol-complete,
+dependency-free core with the batteries a real service needs — TLS, HTTP/1.0
+through HTTP/3, WebSocket, SSE, SQL, Redis, cache, S3 storage, validation, and
+OpenTelemetry.
+
+**Why now.** MoonBit has an async runtime and an HTTP client, but no integrated
+framework that takes a service from its first route to production. The language
+ecosystem is still forming, and the standard for backend development in MoonBit
+is not yet claimed. Shanhai combines a native Linux server with embeddable Wasm
+libraries from one codebase, keeps the dependency surface to
+`moonbitlang/core`, and treats wire-level correctness as a first-class feature
+that teams can audit and reproduce.
+
+## Status snapshot (2026-12-17)
+
+| Signal | Current state |
+|---|---|
+| Codebase | 46 packages, ~43k non-test MoonBit lines, 1,153 `pub` symbols |
+| Verification | 1,991 tests on native; 419 test files; native and selected-wasm `--deny-warn` checks |
+| Protocol surface | HTTP/1.0, 1.1, 2 (h2c and ALPN), 3 over QUIC, WebSocket (`permessage-deflate`), SSE |
+| Data and services | SQLite, PostgreSQL (extended protocol, SCRAM, TLS), MySQL/MariaDB, Redis, cache, migrations, S3-compatible storage |
+| Production tooling | Graceful shutdown, timeouts, body/header caps, structured logs, Prometheus/OTLP metrics and traces, TestKit |
+| Platform policy | Linux is the only supported native OS; selected packages target Wasm ([COMPATIBILITY.md](COMPATIBILITY.md)) |
+| Verified HTTP/3 | Hosted Ubuntu 24.04 run with libquiche 0.30.1 + aioquic 1.9.3 decoding real responses ([COMPATIBILITY.md](COMPATIBILITY.md#native-tls-and-quic-providers)) |
+
 The plan is organized by *shippable phases*, each of which leaves the framework
-usable and tested. Phase 1 (HTTP/1.1 core) is complete. Phase 0 is the
-correctness work that must land before any new feature; phases 2+ are ordered so
+usable and tested. Phases 0–8 are the shipped foundation; Phase 9 is the active
+production-maturity work, written as Now / Next / Later horizons. Phase 0 is the
+correctness work that had to land before new features; phases 2+ are ordered so
 that each one can ship without breaking the previous.
 
 **Guiding constraint:** a framework is mature when its documented surface is
-entirely real and its defaults are safe. Every phase below is judged against
+entirely real, its defaults are safe, and a new team can reach production
+without assembling the stack themselves. Every phase below is judged against
 that, not against feature count.
 
 Linux is the supported OS for native service execution and deployment. Wasm
@@ -32,8 +59,8 @@ remains a library target where a package declares it. See the
 | CORS | preflight, origin policy, credentials | done |
 | Compression | gzip negotiation with q-values | done |
 | Observability | metrics registry + Prometheus text, access log | done |
-| TLS | own OpenSSL binding via memory BIOs, HTTPS e2e verified | done |
-| Tests | 1160 tests on a clean native run (787 at the original 1.0 snapshot), scripted-transport driver tests | done |
+| TLS | own OpenSSL binding via memory BIOs, HTTPS e2e verified; stability is experimental per [COMPATIBILITY.md](COMPATIBILITY.md) | done |
+| Tests | 1,985 tests on a clean native run (1,160 at the 1.1 snapshot, 787 at the original 1.0 snapshot), scripted-transport driver tests | done |
 
 **Exit criteria met:** a service with routes, JSON, static files, HTTPS, CORS,
 sessions, compression, and metrics runs and answers correctly under `curl`;
@@ -49,7 +76,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 2d | Route introspection | **done** — `App::routes()` returns method, pattern, guard count |
 | 2e | Typed handler adapters | **done** — `Request::param_typed[T]` via a `FromParam` trait (String/Int64/Int32/Bool), so a path segment is parsed and validated in one step and a bad value is a 400. A generic `Handler<Args>` stays blocked by the language (no bound generic function types) |
 | 2f | Streaming multipart | **done** — see 3e (`MultipartReader` over a `Payload`) |
-| 2g | Value validation | **done** — `validation/`, a pure leaf package with presence, Unicode length, integer range and choice rules, `Violation` (`path`/`code`/`args`) and `errors_to_json(errors, message?)`, which renders a versioned `422` envelope. Rules are plain functions aggregated with `Array::filter_map`; no schema DSL, no automatic execution, no `HttpError` variant. See `docs/EXTRACTORS.md` |
+| 2g | Value validation | **done** — `validation/`, a pure leaf package with presence, Unicode length, integer range and choice rules, `Violation` (`path`/`code`/`args`) and `errors_to_json(errors, message?)`, which renders a versioned `422` envelope. Rules are plain functions aggregated with `Array::filter_map`; no automatic execution, no `HttpError` variant. Explicit `JsonField` descriptors drive `validate_json_object` and `json_object_schema` for top-level JSON objects and shared schema fragments. See `docs/EXTRACTORS.md`; full OpenAPI integration is Phase 9d. |
 
 ## Phase 3 — Streaming and backpressure
 
@@ -86,7 +113,7 @@ builds on the previous one's transport and connection management.
 | 5d | **HTTP/2 cleartext (h2c)** | **done** — prior-knowledge detection: the plaintext listener sniffs the `PRI * HTTP/2.0` preface and dispatches to the HTTP/2 driver, so one port serves 1.x and h2. Verified with hyper-h2 (200, JSON, 404). The `Upgrade: h2c` dance is deliberately not implemented: no browser sends it. |
 | 5e | **HTTP/3 (QUIC)** | **done** — `quic/` binds libquiche (QUIC transport + HTTP/3/QPACK) with `dlopen` and owns a UDP socket; `server/h3.mbt` routes datagrams to connections by connection id, creates the H3 layer when the handshake completes, and maps H3 events to `App`. Verified end to end with `aioquic` (`scripts/load/h3_smoke.py`) on a host that provides `libquiche`: a plain and a JSON response over QUIC. The hosted Linux `h3` job requires the pinned library and runs with skipping disabled. A host without libquiche still serves HTTP/1.x and HTTP/2. |
 | 5f | **WebSocket extensions** | **done** — `permessage-deflate` (RFC 7692): negotiation from `Sec-WebSocket-Extensions`, RSV1 on the first frame, per-message raw DEFLATE (`util/deflate`, zlib via `dlopen`), a decompression cap, and `ws.accept` to serve a connection. Verified with the Python `websockets` library both with and without the extension. |
-| 5g | **Client** | **done** — `client`: URL parsing, connection pooling keyed by origin with a one-shot stale-connection retry, redirect following with RFC 9110 method rewriting, and a per-host cookie jar. Verified against a live Shanhai server. **Open:** HTTP/2 client (needs a client-side ALPN binding) and proxy support |
+| 5g | **Client** | **done** — `client`: URL parsing, connection pooling keyed by origin with a one-shot stale-connection retry, redirect following with RFC 9110 method rewriting, and a per-host cookie jar. Verified against a live Shanhai server. **In progress (Phase 9a):** HTTP/2 client start (preface and initial SETTINGS encoding) and plain-HTTP forward-proxy route planning. **Open:** HTTP/2 transport with ALPN and proxy connection handling |
 
 ### HTTP/3 (QUIC): what is Shanhai's and what is the transport's
 
@@ -157,10 +184,10 @@ ship**; [DATABASE.md](DATABASE.md) records the shape and the open edges.
 | 6b | `db.Pool` | **done** — bounded pool over SQLite connections, and typed row decoding with `RowDecoder` / `Statement::all_typed` / `one_typed` and `row_int`/`row_text`/`row_double` helpers |
 | 6c | `redis` RESP client | **done** — pure MoonBit RESP over the async socket, typed commands, `redis.Pool` (bounded, fails fast, closes a connection that errored mid-command), integration tests against a real server |
 | 6d | `cache.Cache` trait + LRU + Redis backends | **done** — bounded LRU, versioned-key Redis backend, `get_or_load` |
-| 6e | PostgreSQL wire protocol | **done** — `db/postgres`: startup, MD5, SCRAM-SHA-256, simple query, extended query with `$n` parameters, named typed rows (common OIDs), transactions with savepoints, bounded async pool, TLS via `SSLRequest`, message caps, server-side `statement_timeout`. Verified against a live PostgreSQL 16. Opt-in binary results cover bool, bytea, and signed SQL integers. `Conn::prepare_query` supports explicit reuse on its owning connection, with text or supported binary results. **Open:** broader binary type coverage, an automatic prepared-statement cache, channel binding |
-| 6f | Postgres SCRAM-SHA-256, type OIDs, TLS | **done** — SCRAM pinned to independent vectors; common OIDs map to `Value`; TLS uses the standard-library async client with `Disable`/`Prefer`/`Require`/`VerifyFull`. **Open:** SCRAM-SHA-256-PLUS channel binding |
-| 6g | MySQL/MariaDB driver | **done** — `db/mysql` binds `libmariadb` with `dlopen`; text protocol with `mysql_real_escape_string`. NULL is distinct from `''`; connect/read/write timeouts; result-set errors surface instead of truncating. A bounded synchronous `Pool` ships; reuse requires resetting the session and restoring the configured database. **Open:** typed/binary results |
-| 6h | migrations + server-side session store | **done** — `@db.run`: versioned, ordered, one-transaction-per-step SQL migrations with `schema_migrations`, SHA-256 checksums, in-place upgrade of a pre-checksum table, and idempotent re-runs. Server-side sessions ship (`middleware.session_store` over `cache.Cache`, Phase 7f) |
+| 6e | PostgreSQL wire protocol | **done** — `db/postgres`: startup, MD5, SCRAM-SHA-256, simple query, extended query with `$n` parameters, named typed rows (common OIDs), transactions with savepoints, bounded async pool, TLS via `SSLRequest`, message caps, server-side `statement_timeout`. Verified against a live PostgreSQL 16. Opt-in binary results cover bool, bytea, and signed SQL integers. `Conn::prepare_query` supports explicit reuse on its owning connection, with text or supported binary results. **Open:** broader binary type coverage, an automatic prepared-statement cache, channel binding (Phase 9b) |
+| 6f | Postgres SCRAM-SHA-256, type OIDs, TLS | **done** — SCRAM pinned to independent vectors; common OIDs map to `Value`; TLS uses the standard-library async client with `Disable`/`Prefer`/`Require`/`VerifyFull`. **Open:** SCRAM-SHA-256-PLUS channel binding (Phase 9b) |
+| 6g | MySQL/MariaDB driver | **done** — `db/mysql` binds `libmariadb` with `dlopen`; text protocol with `mysql_real_escape_string`. NULL is distinct from `''`; connect/read/write timeouts; result-set errors surface instead of truncating. A bounded synchronous `Pool` ships; reuse requires resetting the session and restoring the configured database. **Open:** typed/binary results and typed table CRUD (text protocol limitation; Phase 9b) |
+| 6h | migrations + server-side session store | **done** — `@db.run`: versioned, ordered, one-transaction-per-step SQL migrations with `schema_migrations`, SHA-256 checksums, in-place upgrade of a pre-checksum table, and idempotent re-runs. Server-side sessions ship (`middleware.session_store` over `cache.Cache`, Phase 7f). **Open:** schema-to-type generation, down migrations, and request-scoped transaction helpers (Phase 9f) |
 
 Ordering rationale: the pool and cache shape everything else, so they come
 before the second and third SQL drivers; Redis before Postgres because the
@@ -172,12 +199,13 @@ protocol is small and the pool design gets exercised against something simple.
 |---|---|---|
 | 7a | Security headers | **done** — `middleware.security_headers` with strict defaults and a `plaintext()` variant that omits HSTS |
 | 7b | CSRF | **done** — double-submit token in a header; safe methods exempt |
-| 7c | Bearer auth | **done** — fixed token or a verifier callback; the identity goes into the request extensions, authorization stays the application's policy |
-| 7d | Templates | **done** (minimal) — `template.Template` escapes every value; `Trusted` is the explicit unsafe path. Not a template language: MoonBit has no macros, so a run-time template language is a separate project |
+| 7c | Auth and authorization | **done** — fixed token or verifier callback puts the identity in request extensions (`middleware.bearer`); `authorize_identity(allow~)` applies an application policy to that identity as a 403 layer. Broader authenticators (Basic/JWT/OIDC) are Phase 9g |
+| 7d | Templates | **done** (minimal) — `template.Template` escapes every value; `Trusted` is the explicit unsafe path; `Template::join` composes fragment lists with a separator. Not a template language; a parsing template engine decision is Phase 9h |
 | 7e | Password hashing | **done** — `util`: scrypt (RFC 7914, all three vectors), PBKDF2-HMAC-SHA256 (RFC 8018), and `hash_password`/`verify_password` with a self-describing `$scrypt$n=…$salt$hash` string, constant-time verification, and `needs_rehash` |
 | 7f | Server-side session store | **done** — `middleware.session_store` keeps an opaque id in the cookie and the payload in a `cache.Cache` (LRU or Redis) |
-- **OpenAPI.** Route metadata to an OpenAPI document, driven by the typed
-  extractors from Phase 2.
+| 7h | Rate-limit hook | **done (hook only)** — `middleware.rate_limit(decide~)` applies an application-owned allow/reject decision once per request, returning 429 with optional `Retry-After`; counters, clocks, client identification and shared backends stay outside the layer. Built-in policies/backends are Phase 9g |
+| 7i | OpenAPI and JSON-object validation | **in progress** — shared `validation.JsonField` descriptors drive `validate_json_object` and `json_object_schema`; `openapi.named_json_body_fragment` renders a request-body fragment for a named route. Full path/response documents and automatic route integration are Phase 9d |
+| 7j | Routing ergonomics | **in progress** — named routes and reverse paths (`App::name_route`, `named_route`, `url_for`) cover static and single-segment dynamic patterns; opt-in `App::with_trailing_slash_redirect()` returns 308 for GET/HEAD misses on unguarded static routes; `HostRouter` dispatches exact-host apps in-process and in the HTTP/1 driver. Residual work is Phase 9e |
 
 ## Phase 0 — Correctness (before any new feature)
 
@@ -262,16 +290,48 @@ which covers AWS S3, MinIO, Cloudflare R2, Backblaze B2, and the rest.
 - **TLS.** MinIO is usually HTTPS; the client must trust a local CA or accept an
   explicit `NoVerification` for development, never silently.
 
+## Phase 9 — Production maturity (in progress)
+
+The protocol core and batteries phases are complete. Phase 9 turns that
+foundation into a framework a team can adopt end to end: complete the client
+and data layers, close the remaining framework-table stakes, and make release
+evidence reproducible.
+
+**North-star outcomes**
+
+- A new service goes from `git clone` to a deployed Linux binary in under ten minutes using the documented path.
+- Every advertised protocol has a real client-driven test on the release path with no silent skip.
+- One coherent data-access surface spans SQLite, PostgreSQL, and MySQL, with schema generation and transactional helpers.
+- Performance, fuzz, and coverage claims are reproducible from checked-in commands and enforced as regressions.
+
+| Horizon | Work | State / exit criteria |
+|---|---|---|
+| Now (0–3 months) | 9a Client HTTP/2 and proxy support | In progress — HTTP/2 client preface/settings encoding and plain-HTTP forward-proxy route planning shipped; ALPN transport and proxy execution remain, with pool/retry semantics preserved |
+| Now | 9b Data-layer completion | In progress — shared typed table schema descriptors (`db.schema_descriptor`, PostgreSQL counterpart) shipped; MySQL typed CRUD/binary results, PG channel binding and automatic prepared cache, and a unified abstraction across the three SQL backends remain |
+| Now | 9c TLS and provider stability | In progress — move `server/tls` out of experimental with a verified OpenSSL version matrix and startup diagnostics (`library_version()` exists; it is diagnostic only) |
+| Now | 9d OpenAPI document generation | In progress — complete paths, parameters, responses, and validation/schema single source beyond the current named request-body fragment |
+| Now | 9e Routing residuals | In progress — catch-all reverse paths, parameter-constraint syntax (`{id:\d+}`), host routing in HTTP/2 and HTTP/3 drivers, wildcard hosts/listener wiring |
+| Next (3–6 months) | 9f Schema codegen, migrations, transactions | Open — schema-to-type generation, down migrations and backend parity, request-scoped transaction helper |
+| Next | 9g Built-in rate limiting and auth breadth | Open — reusable token-bucket/fixed-window policies with memory/Redis backends; Basic/JWT/OIDC hooks and RBAC examples |
+| Next | 9h Template engine decision | Open — decide whether to add a template language (conditionals, loops, inheritance, partials) or keep programmatic templates and document the boundary |
+| Next | 9i CLI and development loop | Open — unified CLI (`new`, `generate`, `migrate`, config check), file-watch dev server, building on `scripts/dev_inputs.py` |
+| Later (6–12 months) | 9j Performance and reliability evidence | Open — reproducible end-to-end load report in `PERFORMANCE.md`, fuzz targets for every wire/parser surface, absolute coverage floors |
+| Later | 9k Distribution and ecosystem | Open — release cadence and adoption path within the standing decision not to publish mooncakes; starter kits and integration guides |
+| Later | 9l Platform expansion decision | Open — Linux is supported today; revisit macOS/Windows only with a concrete loader and CI matrix |
+
+Each item is done only when its exit criteria, tests, documentation, and
+`CHANGELOG.md` entry land together under the quality gates below.
+
 ## Deliberately not planned
 
 - **Proc-macro routing sugar** (`#[get("/")]`). MoonBit has no user-defined
   attribute macros. Registration API only.
 - **A generic `Handler<Args>` trait.** Not expressible; see the extractor
   adapters instead.
-- **Actor integration** (actix-web-actors). Deprecated upstream, and MoonBit's
-  async model does not need it.
+- **Actor integration.** The actor model adds no value here; MoonBit's async
+  model already covers the concurrency needs.
 
-## Open, not planned for 1.x
+## Known gaps and deferred items
 
 These are real gaps, recorded so they are not mistaken for missing intent.
 
@@ -287,6 +347,10 @@ These are real gaps, recorded so they are not mistaken for missing intent.
   app, and `serve_host_connection` uses it per request on an existing HTTP/1.x
   connection. The listener APIs and HTTP/2 and HTTP/3 drivers do not accept a
   `HostRouter`; wildcard host selection is not provided.
+- **Full template language.** The shipped template package is programmatic and
+  escape-safe; a parsing template language is a separate decision (Phase 9h).
+- **Native platforms other than Linux.** macOS and Windows native builds are
+  unsupported per [COMPATIBILITY.md](COMPATIBILITY.md#platform-support).
 
 **Already shipped:** `App::with_trailing_slash_redirect` opts in to a
 query-preserving 308 for GET/HEAD misses when the one-slash alternative has an
@@ -303,9 +367,12 @@ Every phase must satisfy, before it is declared done:
 2. `moon test --target native` green on Linux, including a driver test for any
    new protocol behavior.
 3. Byte-exact tests for any new codec; truncation tests for any new parser.
-4. Example added or updated under `examples/`.
-5. README and package documentation updated in the same change.
+4. Example added or updated under `examples/`, and the examples type-check gate
+   passes.
+5. README and package documentation updated in the same change; the
+   documentation contract gate (`scripts/ci/contract_gate.py`) passes.
 6. `CHANGELOG.md` entry.
+7. Coverage does not regress against `scripts/ci/coverage-baseline.txt`.
 
 **Coverage debt (recorded 2026-12-10).** The `web` line in
 `scripts/ci/coverage-baseline.txt` was stale at 84.8 while a clean checkout of

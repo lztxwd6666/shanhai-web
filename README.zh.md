@@ -2,7 +2,7 @@
 
 ![山海：面向 MoonBit 的 Web 框架](docs/assets/readme-hero.svg)
 
-**一个面向 [MoonBit](https://www.moonbitlang.com/)、开箱即用的 Web 框架，设计参考 [actix-web](https://actix.rs/)。**
+**一个面向 [MoonBit](https://www.moonbitlang.com/)、开箱即用的 Web 框架。**
 
 [![version](https://img.shields.io/badge/version-1.1.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
@@ -58,7 +58,6 @@ $ curl localhost:8080/users/42
 - [包结构](#包结构)
 - [示例](#示例)
 - [测试与质量门禁](#测试与质量门禁)
-- [从 actix-web 迁移](#从-actix-web-迁移)
 - [参与贡献](#参与贡献)
 - [路线图](#路线图)
 - [许可证](#许可证)
@@ -67,9 +66,9 @@ $ curl localhost:8080/users/42
 
 ## 为什么选择山海
 
-MoonBit 已经有异步运行时和 HTTP 客户端，但还没有 Web 框架。山海把 actix-web
-的结构带到 MoonBit，并补齐了真实服务需要、而 MoonBit 或 actix 都没有集中提供的
-能力：SSE、CORS、签名会话、安全响应头、CSRF、指标监控、对象存储与静态文件服务。
+MoonBit 已经有异步运行时和 HTTP 客户端，山海在其上提供面向真实服务的完整 Web
+框架，并补齐了实际服务需要、而 MoonBit 生态尚未集中提供的能力：SSE、CORS、
+签名会话、安全响应头、CSRF、指标监控、对象存储与静态文件服务。
 
 四个原则塑造了每一个设计决策：
 
@@ -91,7 +90,7 @@ MoonBit 已经有异步运行时和 HTTP 客户端，但还没有 Web 框架。�
 
 | 领域 | 提供的能力 |
 |---|---|
-| **路由** | 静态、`{param}`、`{path:*}` 三种模式，遵循 actix-web 优先级；自动 `405` + `Allow`、`404` 与 `OPTIONS` |
+| **路由** | 静态、`{param}`、`{path:*}` 三种模式，按确定的优先级匹配（静态优先）；自动 `405` + `Allow`、`404` 与 `OPTIONS` |
 | **处理器** | 统一形态 `async (Request) -> Response`；以方法形式提取（`param`、`param_typed`、`query`、`json`、`form`、`multipart`）；抛出的 `HttpError` 会映射为对应状态码 |
 | **响应** | `text`、`html`、`json`、`bytes`、`stream`、重定向、`204`、Cookie；单一 `HttpError` 自动映射为正确状态码 |
 | **中间件** | 访问日志（文本或 JSON）、CORS、gzip、签名会话与服务端会话、安全响应头、CSRF、Bearer 认证、指标 |
@@ -207,7 +206,7 @@ pkgtype(kind: "executable")
 | `/users/{id}` | 一个非空路径段 | `id` |
 | `/files/{path:*}` | `/files/` 之后的全部内容 | `path` |
 
-优先级遵循 actix-web：**静态模式优先**，其次按前导静态段的数量对动态模式排序；
+优先级规则：**静态模式优先**，其次按前导静态段的数量对动态模式排序；
 前导静态段数相同的动态模式由注册顺序决定。无守卫的通配路由先注册时，会让同前缀
 的动态路由不可达（`App::check` 在启动时拒绝该注册）；后注册时，它只服务更早路由
 不匹配的路径。带守卫的路由可能拒绝请求，因此它从不能证明会遮蔽后注册的路由，
@@ -308,7 +307,7 @@ SSE 包便构建在生产者收到的 sink 之上。
 ### 中间件
 
 中间件是一个 `Layer`：一个名字，外加 `async (Request, Service) -> Response`。
-**第一个** `wrap` 是最外层（按注册顺序从上到下）。这与 actix-web 相反——actix 里最后一个 `wrap` 最外层，从 actix 抄来的栈会反向执行。
+**第一个** `wrap` 是最外层（按注册顺序从上到下）。
 
 ```moonbit
 let app = app
@@ -785,22 +784,6 @@ CI 强制的远不止单元测试：
 
 ---
 
-## 从 actix-web 迁移
-
-| actix-web | 山海 |
-|---|---|
-| `#[get("/")]` | `app.get("/", handler)`（无宏；MoonBit 没有宏） |
-| `Handler<Args>` + `web::Path<T>` | 统一处理器形态；`req.param` / `param_typed` |
-| `web::Json<T>` | `let v : T = req.json()` |
-| `App::data::<T>()` | 通过 `&Deps` 参数的路由工厂 |
-| `wrap(mw)` | `wrap(layer)`，最外层最先执行 |
-| `awc` | `shanhai/client` |
-
-处理器模型为何不同，见 [docs/EXTRACTORS.md](docs/EXTRACTORS.md)；分层图与请求
-生命周期见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
-
----
-
 ## 参与贡献
 
 先读 [CONVENTIONS.md](CONVENTIONS.md)——它很短，而且会被强制执行。最让人意外的
@@ -822,10 +805,10 @@ moon test  --target native
 
 ## 路线图
 
-1.0 版本已提供从 HTTP/1.0 到 HTTP/3、WebSocket 压缩、HTTP 客户端、
+1.1 版本已提供从 HTTP/1.0 到 HTTP/3、WebSocket 压缩、HTTP 客户端、
 SQLite/PostgreSQL/MySQL、Redis、缓存、迁移、S3 存储、OpenTelemetry 与密码哈希。
-分阶段计划与有意延后的项目（过程宏路由、泛型 `Handler<Args>`、actor 集成、
-OpenAPI 生成）见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+分阶段计划与有意延后的项目（过程宏路由、泛型 `Handler<Args>`、actor 集成等）
+见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
 配套文档：
 

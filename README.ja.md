@@ -2,7 +2,7 @@
 
 ![Shanhai：MoonBit 向け Web フレームワーク](docs/assets/readme-hero.svg)
 
-**[MoonBit](https://www.moonbitlang.com/) 向けの、[actix-web](https://actix.rs/) を参考にした電池付き（batteries-included）Web フレームワーク。**
+**[MoonBit](https://www.moonbitlang.com/) 向けの、電池付き（batteries-included）Web フレームワーク。**
 
 [![version](https://img.shields.io/badge/version-1.1.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
@@ -55,7 +55,6 @@ $ curl localhost:8080/users/42
 - [パッケージ](#パッケージ)
 - [サンプル](#サンプル)
 - [テストと品質ゲート](#テストと品質ゲート)
-- [actix-web からの移行](#actix-web-からの移行)
 - [コントリビュート](#コントリビュート)
 - [ロードマップ](#ロードマップ)
 - [ライセンス](#ライセンス)
@@ -64,7 +63,7 @@ $ curl localhost:8080/users/42
 
 ## なぜ Shanhai か
 
-MoonBit には非同期ランタイムと HTTP クライアントがありますが、Web フレームワークはありません。Shanhai は actix-web の構造を MoonBit に持ち込み、MoonBit にも actix にも一箇所で揃っていない、実際のサービスが必要とする機能を補います。SSE、CORS、署名付きセッション、セキュリティヘッダ、CSRF、メトリクス、オブジェクトストレージ、静的ファイル配信です。
+MoonBit には非同期ランタイムと HTTP クライアントがあります。Shanhai はその上に実際のサービス向けの Web フレームワークを提供し、MoonBit エコシステムにまだ一箇所で揃っていない機能を補います。SSE、CORS、署名付きセッション、セキュリティヘッダ、CSRF、メトリクス、オブジェクトストレージ、静的ファイル配信です。
 
 4 つの原則がすべての設計判断を形づくります。
 
@@ -79,7 +78,7 @@ MoonBit には非同期ランタイムと HTTP クライアントがあります
 
 | 領域 | 提供するもの |
 |---|---|
-| **ルーティング** | 静的、`{param}`、`{path:*}` パターン。actix-web の優先順位に従い、`405` と `Allow`、`404`、`OPTIONS` を自動処理 |
+| **ルーティング** | 静的、`{param}`、`{path:*}` パターン。決まった優先順位（静的優先）でマッチし、`405` と `Allow`、`404`、`OPTIONS` を自動処理 |
 | **ハンドラ** | 単一の形 `async (Request) -> Response`。抽出はメソッド（`param`、`param_typed`、`query`、`json`、`form`、`multipart`）。送出された `HttpError` は対応するステータスへ写像 |
 | **レスポンス** | `text`、`html`、`json`、`bytes`、`stream`、リダイレクト、`204`、Cookie。単一の `HttpError` が正しいステータスへ写像 |
 | **ミドルウェア** | アクセスログ（テキストまたは JSON）、CORS、gzip、署名付き・サーバー側セッション、セキュリティヘッダ、CSRF、Bearer 認証、メトリクス |
@@ -189,7 +188,7 @@ pkgtype(kind: "executable")
 | `/users/{id}` | 空でない 1 セグメント | `id` |
 | `/files/{path:*}` | `/files/` 以降すべて | `path` |
 
-優先順位は actix-web と同じです。**静的パターンが先**、次に先頭の静的セグメント数で動的パターンを並べ、同じセグメント数では登録順で決まります。ガードのないキャッチオールを先に登録すると、同プレフィックスの動的ルートは不可達になります（`App::check` が起動時に拒否します）。後に登録した場合は、先のルートが扱わないパスだけを扱います。ガード付きのルートはリクエストを拒否し得るため、後から登録されたルートを確実に覆うことはなく、`App::check` はその登録を受け入れます。静的ルートは、登録順にかかわらず、キャッチオールに覆われることはありません。
+優先順位は次のとおりです。**静的パターンが先**、次に先頭の静的セグメント数で動的パターンを並べ、同じセグメント数では登録順で決まります。ガードのないキャッチオールを先に登録すると、同プレフィックスの動的ルートは不可達になります（`App::check` が起動時に拒否します）。後に登録した場合は、先のルートが扱わないパスだけを扱います。ガード付きのルートはリクエストを拒否し得るため、後から登録されたルートを確実に覆うことはなく、`App::check` はその登録を受け入れます。静的ルートは、登録順にかかわらず、キャッチオールに覆われることはありません。
 
 ```moonbit
 let app = @web.App::new()
@@ -281,7 +280,7 @@ let app = app.try_post(
 
 ### ミドルウェア
 
-ミドルウェアは `Layer` です。名前と `async (Request, Service) -> Response` を持ちます。**最初の** `wrap` が最外側です（登録順に上から下）。actix-web とは逆で、actix では最後の `wrap` が最外側になります。
+ミドルウェアは `Layer` です。名前と `async (Request, Service) -> Response` を持ちます。**最初の** `wrap` が最外側です（登録順に上から下）。
 
 ```moonbit
 let app = app
@@ -706,21 +705,6 @@ CI が強制するのはユニットテストだけではありません。
 
 ---
 
-## actix-web からの移行
-
-| actix-web | Shanhai |
-|---|---|
-| `#[get("/")]` | `app.get("/", handler)`（マクロなし。MoonBit にマクロはない） |
-| `Handler<Args>` + `web::Path<T>` | 単一のハンドラ形。`req.param` / `param_typed` |
-| `web::Json<T>` | `let v : T = req.json()` |
-| `App::data::<T>()` | `&Deps` パラメータによるルートファクトリ |
-| `wrap(mw)` | `wrap(layer)`、最外側が先 |
-| `awc` | `shanhai/client` |
-
-ハンドラモデルが異なる理由は [docs/EXTRACTORS.md](docs/EXTRACTORS.md)、階層グラフとリクエストライフサイクルは [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) を参照してください。
-
----
-
 ## コントリビュート
 
 まず [CONVENTIONS.md](CONVENTIONS.md) を読んでください。短く、そして強制されます。最も驚かれるルールは **サードパーティ MoonBit パッケージの禁止** です。標準ライブラリに欠けているものがあれば、ここで実装し、別途アップストリームへの提案を行ってください。
@@ -739,7 +723,7 @@ moon test  --target native
 
 ## ロードマップ
 
-1.0 は HTTP/1.0 から HTTP/3、WebSocket 圧縮、HTTP クライアント、SQLite/PostgreSQL/MySQL、Redis、キャッシュ、マイグレーション、S3 ストレージ、OpenTelemetry、パスワードハッシュを搭載しています。段階的計画と意図的に延期した項目（プロシージャマクロのルーティング、汎用 `Handler<Args>`、actor 統合、OpenAPI 生成）は [docs/ROADMAP.md](docs/ROADMAP.md) を参照してください。
+1.1 は HTTP/1.0 から HTTP/3、WebSocket 圧縮、HTTP クライアント、SQLite/PostgreSQL/MySQL、Redis、キャッシュ、マイグレーション、S3 ストレージ、OpenTelemetry、パスワードハッシュを搭載しています。段階的計画と意図的に延期した項目（プロシージャマクロのルーティング、汎用 `Handler<Args>`、actor 統合など）は [docs/ROADMAP.md](docs/ROADMAP.md) を参照してください。
 
 関連ドキュメント:
 

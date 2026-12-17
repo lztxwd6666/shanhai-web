@@ -1,11 +1,10 @@
 # Handlers and Extractors
 
-actix-web gives handler parameters superpowers through `Handler<Args>`: the
-framework picks the right arity-1, arity-2, or arity-3 implementation by looking
-at the tuple of extractor types in the function signature. MoonBit cannot express
-that — it has no generic trait parameters, no associated types, and no trait impls
-for function types — so Shanhai takes a different route and documents exactly
-what changes.
+A generic `Handler<Args>` style gives handler parameters typed values by picking
+an arity-1, arity-2, or arity-3 implementation from the tuple of extractor types
+in the function signature. MoonBit cannot express that — it has no generic trait
+parameters, no associated types, and no trait impls for function types — so
+Shanhai uses an explicit-method style instead and documents the mapping.
 
 ## The one handler shape
 
@@ -24,15 +23,15 @@ let app = app.get("/users/{id}", req => {
 
 ## Extraction
 
-| What | actix-web | Shanhai |
-|---|---|---|
-| Path parameter | `web::Path<String>` | `req.param("id") : String?` |
-| Query string | `web::Query<T>` | `req.query() : @http.Query` |
-| JSON body | `web::Json<T>` | `let v : T = req.json()` |
-| Raw body | `web::Bytes` | `req.body() : Bytes` |
-| Body as UTF-8 | `String` | `let s : String = @web.extract(req)` |
-| Header | `web::Header<T>` | `req.header("name")` / `req.require_header("name")` |
-| Request itself | `HttpRequest` | the `Request` argument |
+| What | Shanhai |
+|---|---|
+| Path parameter | `req.param("id") : String?` |
+| Query string | `req.query() : @http.Query` |
+| JSON body | `let v : T = req.json()` |
+| Raw body | `req.body() : Bytes` |
+| Body as UTF-8 | `let s : String = @web.extract(req)` |
+| Header | `req.header("name")` / `req.require_header("name")` |
+| Request itself | the `Request` argument |
 
 `req.json()` decodes a JSON body into a type that implements `@json.FromJson`.
 To read other parts of a request into a custom type, implement
@@ -79,7 +78,7 @@ Three concrete MoonBit limitations, each verified against the toolchain:
 3. **No impls for function types.** `impl Handler for ((Int) -> Int)` fails with
    "Invalid type for self: must be a type constructor".
 
-The tuple-extractor trick in actix depends on all three. Shanhai avoids
+The tuple-extractor trick depends on all three. Shanhai avoids
 compensating hacks (such as a fixed family of `Handler1`/`Handler2` traits with
 duplicated bodies) because the explicit-method style is shorter at the call site
 and produces better diagnostics.

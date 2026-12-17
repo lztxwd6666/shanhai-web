@@ -2,7 +2,7 @@
 
 ![Shanhai: web framework for MoonBit](docs/assets/readme-hero.svg)
 
-**Build HTTP services in [MoonBit](https://www.moonbitlang.com/) with actix-web-inspired routing and middleware.**
+**Build HTTP services in [MoonBit](https://www.moonbitlang.com/) with explicit routing, composable middleware, and a protocol-complete, dependency-free core.**
 
 [![Module version](https://img.shields.io/badge/version-1.1.0-blue)](CHANGELOG.md)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
@@ -140,10 +140,10 @@ for the layer boundaries and request lifecycle.
 | Expose metrics, trace requests, or make outbound calls | [Observability](observe/README.mbt.md) · [HTTP client](client/README.mbt.md) |
 | Test a route without a listening socket | [TestKit guide](docs/TESTING.md) |
 
-Coming from actix-web? Use explicit route registration rather than route
-attributes, extract values from the request instead of typed handler
-arguments, and read middleware in registration order: the first `wrap` is
-outermost. The [extractor guide](docs/EXTRACTORS.md) explains the design.
+Routes are registered explicitly rather than through attributes, values are
+extracted from the request, and middleware runs in registration order: the
+first `wrap` is outermost. The [extractor guide](docs/EXTRACTORS.md) explains
+the handler design.
 
 ## Examples
 

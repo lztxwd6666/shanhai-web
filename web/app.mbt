@@ -482,9 +482,8 @@ pub fn App::try_patch(
 /// Wrap the app in a middleware layer.
 ///
 /// The **first** `wrap` is the outermost layer: registration order is
-/// execution order. This is the reverse of actix-web, where the last `wrap`
-/// wraps everything, so a stack moved from actix runs backwards. The ordering
-/// is pinned by `web/coverage2_test.mbt` (`a-in, b-in, handler, b-out, a-out`).
+/// execution order. The ordering is pinned by `web/coverage2_test.mbt`
+/// (`a-in, b-in, handler, b-out, a-out`).
 pub fn App::wrap(self : App, layer : Layer) -> App {
   let layers = self.layers.copy()
   layers.push(layer)
@@ -811,7 +810,7 @@ pub fn Resolved::body_limit(self : Resolved) -> Int64? {
 /// Dispatch one request through the middleware stack and route table.
 ///
 /// The layer chain is built from the inside out so the first `wrap` call is the
-/// outermost, matching actix-web's `App::wrap` semantics.
+/// outermost.
 pub async fn App::handle(self : App, req : Request) -> Response {
   self.handle_resolved(req, self.lookup(req))
 }

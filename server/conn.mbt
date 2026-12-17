@@ -41,8 +41,7 @@ const READ_CHUNK : Int32 = 8192
 const INITIAL_CAPACITY : Int32 = 16384
 
 ///|
-/// The maximum body size buffered by default (2 MiB, matching actix-web's
-/// `PayloadConfig` default).
+/// The maximum body size buffered by default (2 MiB; overridable per route).
 pub let default_body_limit : Int64 = 2L * 1024L * 1024L
 
 ///|

@@ -29,8 +29,8 @@ description: Shanhai route pattern syntax, matching precedence, and route-table 
    unreachable, which `App::check` rejects at startup; registered after one, it
    serves only the paths the earlier route does not match.
 
-This matches actix-web's `ResourceDef` ordering closely enough that routes ported
-from actix keep their meaning.
+Precedence is deterministic and documented, so route behavior is preserved
+across refactors.
 
 ## Method mismatch
 
