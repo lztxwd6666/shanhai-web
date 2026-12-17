@@ -5,6 +5,7 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
+  "shanhai/shanhai/http",
   "shanhai/shanhai/web",
 }
 
@@ -33,7 +34,20 @@ pub fn upgrade_response(@web.Request, String, deflate? : PerMessageDeflate) -> @
 
 pub fn validate(@web.Request) -> String raise UpgradeError
 
+pub fn validate_client_handshake(@http.ResponseHead, StringView, offered_protocols? : Array[String]) -> String? raise ClientHandshakeError
+
 // Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ClientHandshakeError {
+  HttpStatus(Int32)
+  HttpVersion
+  MissingUpgrade
+  MissingConnectionUpgrade
+  AcceptMismatch
+  UnsupportedExtensions
+  UnofferedSubprotocol
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) suberror FrameError {
   Incomplete

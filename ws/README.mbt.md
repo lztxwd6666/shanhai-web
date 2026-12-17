@@ -63,3 +63,11 @@ expand without bound.
 
 The frame codec preserves RSV1 and rejects RSV2/RSV3: RSV1 belongs to this
 extension, and an unknown reserved bit is a protocol error.
+
+### Check a server's upgrade response
+
+For an extension-free opening handshake, pass the parsed HTTP response head
+to `validate_client_handshake` with the nonce and exact subprotocol offers
+that were sent. A successful result contains the selected subprotocol, if
+any. A non-101 HTTP response is not a WebSocket upgrade. The helper does not
+send a request, negotiate extensions, or open a connection.
