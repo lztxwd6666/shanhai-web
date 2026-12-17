@@ -8,3 +8,9 @@ import {
   "shanhai/shanhai/validation",
   "shanhai/shanhai/web",
 }
+
+import {
+  "moonbitlang/core/async",
+  "shanhai/shanhai/http",
+  "shanhai/shanhai/testkit",
+} for "wbtest"

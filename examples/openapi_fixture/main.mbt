@@ -1,18 +1,32 @@
 ///|
-fn fixture() -> String raise {
-  let app = @web.App::new()
-    .try_get("/catalog", _ => @web.Response::text("not invoked"))
-    .try_post("/catalog", _ => @web.Response::text("not invoked"))
-    .name_route("readCatalog", @http.Get, "/catalog")
-    .name_route("addItem", @http.Post, "/catalog")
-  let contract = @validation.JsonObjectContract::new(
+fn catalog_contract() -> @validation.JsonObjectContract raise {
+  @validation.JsonObjectContract::new(
     [{ name: "title", kind: String, required: true, }],
     lengths=Map([("title", @validation.JsonStringLength::new(min=2, max=3))]),
   )
-  let good : Json = { "title": "A🌿" }
-  let bad : Json = { "title": "🌿" }
-  assert_true(contract.validate(good).is_empty())
-  assert_true(contract.validate(bad).length() == 1)
+}
+
+///|
+fn catalog_app(contract : @validation.JsonObjectContract) -> @web.App raise {
+  @web.App::new()
+  .try_get("/catalog", _ => @web.Response::json({ "title": "A🌿" }))
+  .try_post("/catalog", req => {
+    let body : Json = req.json()
+    let issues = contract.validate(body)
+    if issues.is_empty() {
+      @web.Response::json(body).status(201)
+    } else {
+      @web.Response::json(@validation.errors_to_json(issues)).status(422)
+    }
+  })
+  .name_route("readCatalog", @http.Get, "/catalog")
+  .name_route("addItem", @http.Post, "/catalog")
+}
+
+///|
+fn fixture() -> String raise {
+  let contract = catalog_contract()
+  let app = catalog_app(contract)
   @openapi.named_operation_document_with_contracts(
     app,
     [
@@ -32,7 +46,10 @@ fn fixture() -> String raise {
         name: "addItem",
         body: contract,
         body_required: true,
-        responses: [{ status: 201, description: "Created", }],
+        responses: [
+          { status: 201, description: "Created", },
+          { status: 422, description: "Validation failed", },
+        ],
       },
     ],
     title="Catalog fixture",
