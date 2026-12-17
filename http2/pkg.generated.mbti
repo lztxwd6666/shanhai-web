@@ -9,6 +9,8 @@ import {
 // Values
 pub fn client_preface() -> Bytes
 
+pub fn client_start_bytes() -> Bytes
+
 pub fn decode_frame_header(BytesView) -> FrameHeader raise FrameError
 
 pub fn decode_goaway(BytesView) -> Goaway raise FrameError
