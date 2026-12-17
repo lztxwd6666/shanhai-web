@@ -188,6 +188,7 @@ pub struct PreparedQuery {
   // private fields
 }
 pub async fn PreparedQuery::close(Self) -> Unit raise PgError
+pub async fn PreparedQuery::execute(Self, Array[Param]) -> Int32 raise PgError
 pub async fn PreparedQuery::query_rows(Self, Array[Param]) -> Array[@db.Row] raise PgError
 pub async fn PreparedQuery::query_rows_binary(Self, Array[Param]) -> Array[@db.Row] raise PgError
 
