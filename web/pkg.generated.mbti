@@ -87,6 +87,7 @@ pub async fn App::handle_resolved(Self, Request, Resolved) -> Response
 pub fn App::invalid_patterns(Self) -> Array[String]
 pub fn App::lookup(Self, Request) -> Resolved
 pub fn App::name_route(Self, String, @http.Method, String) -> Self raise NamedRouteError
+pub fn App::name_route_with_tail(Self, String, @http.Method, String) -> Self raise NamedRouteError
 pub fn App::named_route(Self, String) -> NamedRouteInfo?
 pub fn App::new() -> Self
 pub fn App::patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
@@ -105,6 +106,7 @@ pub fn App::try_post(Self, String, async (Request) -> Response, guards? : Array[
 pub fn App::try_put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
 pub fn App::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
 pub fn App::url_for(Self, String, params? : Map[String, String]) -> String raise NamedRouteError
+pub fn App::url_for_with_tail(Self, String, tail~ : Array[String], params? : Map[String, String]) -> String raise NamedRouteError
 pub fn App::with_trailing_slash_redirect(Self) -> Self
 pub fn App::wrap(Self, Layer) -> Self
 

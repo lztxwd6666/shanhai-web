@@ -310,7 +310,7 @@ evidence reproducible.
 | Now | 9b Data-layer completion | In progress — shared typed table schema descriptors (`db.schema_descriptor`, PostgreSQL counterpart) shipped; MySQL typed CRUD/binary results, PG channel binding and automatic prepared cache, and a unified abstraction across the three SQL backends remain |
 | Now | 9c TLS and provider stability | In progress — move `server/tls` out of experimental with a verified OpenSSL version matrix and startup diagnostics (`library_version()` exists; it is diagnostic only) |
 | Now | 9d OpenAPI document generation | In progress — complete paths, parameters, responses, and validation/schema single source beyond the current named request-body fragment |
-| Now | 9e Routing residuals | In progress — catch-all reverse paths, parameter-constraint syntax (`{id:\d+}`), host routing in HTTP/2 and HTTP/3 drivers, wildcard hosts/listener wiring |
+| Now | 9e Routing residuals | In progress — segment-list catch-all reversal shipped; remaining work includes parameter-constraint syntax (`{id:\d+}`), host routing in HTTP/2 and HTTP/3 drivers, wildcard hosts/listener wiring |
 | Next (3–6 months) | 9f Schema codegen, migrations, transactions | Open — schema-to-type generation, down migrations and backend parity, request-scoped transaction helper |
 | Next | 9g Built-in rate limiting and auth breadth | Open — reusable token-bucket/fixed-window policies with memory/Redis backends; Basic/JWT/OIDC hooks and RBAC examples |
 | Next | 9h Template engine decision | Open — decide whether to add a template language (conditionals, loops, inheritance, partials) or keep programmatic templates and document the boundary |
@@ -335,9 +335,6 @@ Each item is done only when its exit criteria, tests, documentation, and
 
 These are real gaps, recorded so they are not mistaken for missing intent.
 
-- **Catch-all reverse paths.** `App::name_route` and `App::url_for` support
-  registered static and single-segment patterns. Naming a catch-all pattern
-  is deferred until its multi-segment parameter contract is defined.
 - **Registration-time parameter constraints.** A pattern still cannot declare
   a constraint such as `{id:\d+}`. For inbound matching,
   `DecimalParamGuard("id")` checks ASCII digits on a captured segment as a
@@ -357,6 +354,10 @@ query-preserving 308 for GET/HEAD misses when the one-slash alternative has an
 eligible unguarded static route. It does not retry a guard rejection or
 redirect to a guarded or dynamic target. Without the opt-in, the two spellings
 remain distinct.
+
+Catch-all reversal also ships through `App::name_route_with_tail` and
+`App::url_for_with_tail`, which take a list of decoded segments. The older
+naming and reversal APIs keep their existing catch-all rejection behavior.
 
 ## Quality gates per phase
 

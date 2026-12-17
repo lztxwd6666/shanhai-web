@@ -24,6 +24,29 @@ pub fn App::name_route(
   verb : @http.Method,
   pattern : String,
 ) -> App raise NamedRouteError {
+  self.name_route_impl(name, verb, pattern, allow_tail=false)
+}
+
+///|
+/// Bind a name for segment-list reverse routing. Unlike name_route, this
+/// permits a registered terminal catch-all. Existing matching is unchanged.
+pub fn App::name_route_with_tail(
+  self : App,
+  name : String,
+  verb : @http.Method,
+  pattern : String,
+) -> App raise NamedRouteError {
+  self.name_route_impl(name, verb, pattern, allow_tail=true)
+}
+
+///|
+fn App::name_route_impl(
+  self : App,
+  name : String,
+  verb : @http.Method,
+  pattern : String,
+  allow_tail~ : Bool,
+) -> App raise NamedRouteError {
   if name.is_empty() {
     raise NamedRouteError::EmptyName
   }
@@ -32,7 +55,7 @@ pub fn App::name_route(
   }
   for route in self.routes {
     if route.verb == verb && route.pattern.source() == pattern {
-      if route.pattern.has_catch_all() {
+      if route.pattern.has_catch_all() && !allow_tail {
         raise NamedRouteError::UnsupportedCatchAll(name)
       }
       let named_routes = self.named_routes.copy()
@@ -72,8 +95,35 @@ pub fn App::url_for(
   name : String,
   params~ : Map[String, String] = Map([]),
 ) -> String raise NamedRouteError {
+  self.url_for_impl(name, params, None)
+}
+
+///|
+/// Generate a canonical path using decoded, individual catch-all segments.
+/// An empty tail emits the catch-all's trailing separator. Use params for
+/// ordinary captures; passing a tail on a route without a catch-all is an
+/// unexpected tail parameter. url_for still rejects catch-all reversal.
+pub fn App::url_for_with_tail(
+  self : App,
+  name : String,
+  tail~ : Array[String],
+  params~ : Map[String, String] = Map([]),
+) -> String raise NamedRouteError {
+  self.url_for_impl(name, params, Some(tail))
+}
+
+///|
+fn App::url_for_impl(
+  self : App,
+  name : String,
+  params : Map[String, String],
+  tail : Array[String]?,
+) -> String raise NamedRouteError {
   guard self.named_routes.get(name) is Some((_, pattern)) else {
     raise NamedRouteError::UnknownName(name)
+  }
+  if tail is Some(_) && !pattern.has_catch_all() {
+    raise NamedRouteError::UnexpectedParameter("tail")
   }
   let out = @buffer.Buffer()
   let used : Set[String] = Set([])
@@ -91,8 +141,20 @@ pub fn App::url_for(
         used.insert(parameter)
         out.write_string_utf8(@percent.encode(value))
       }
-      @router.Segment::CatchAll(_) =>
-        raise NamedRouteError::UnsupportedCatchAll(name)
+      @router.Segment::CatchAll(parameter) => {
+        guard tail is Some(values) else {
+          raise NamedRouteError::UnsupportedCatchAll(name)
+        }
+        for index, value in values {
+          guard valid_url_segment(value) else {
+            raise NamedRouteError::InvalidParameter(parameter)
+          }
+          if index > 0 {
+            out.write_byte(b'/')
+          }
+          out.write_string_utf8(@percent.encode(value))
+        }
+      }
     }
   }
   for parameter, _ in params {
