@@ -222,6 +222,7 @@ pub fn Request::json_value_with_number_repr(Self) -> @json.Json raise
 pub fn Request::matched_route_pattern(Self) -> String?
 pub fn Request::multipart(Self, limits? : @http.MultipartLimits) -> Array[@http.Part] raise
 pub async fn Request::multipart_stream(Self, limits? : @http.MultipartLimits) -> Array[@http.Part]
+pub fn Request::negotiate_media_type(Self, Array[String]) -> String?
 pub fn Request::new(@http.Request, Array[(String, String)]) -> Self
 pub fn Request::param(Self, StringView) -> String?
 pub fn[T : FromParam] Request::param_typed(Self, String) -> T raise
