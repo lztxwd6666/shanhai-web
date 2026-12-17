@@ -146,6 +146,20 @@ automatic heartbeats without cancelling the producer's remaining work. If the
 sink cannot finish, the response fails even if the producer catches the
 error to finish its own cleanup. The sink is not asked to end again.
 
+### Verify resume over HTTP/1.1
+
+Run the opt-in native fixture from the repository root:
+
+```sh
+moon run server/sse_interop --target native --frozen --deny-warn
+```
+
+It needs Python 3.9 or newer. The example starts its own IPv4 loopback
+listener and uses Python's HTTP client to check headers, chunked framing,
+and the exact event bodies across two connections. The second request
+supplies the first event's ID as `Last-Event-ID`. This checks the example's
+explicit checkpoint handling, not automatic reconnection or durable replay.
+
 ## Decode incoming events
 
 Use a fresh `EventDecoder` for each SSE body after the caller verifies the
