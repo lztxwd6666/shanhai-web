@@ -14,6 +14,14 @@ what happened — not a query DSL.
 | `db/mysql` | MySQL text protocol via `dlopen`'d `libmariadb` | synchronous |
 | `db` (migrations: `migrate.mbt`, `@db.run`/`@db.Migration`) | versioned SQL steps over `db.Conn` | synchronous |
 
+## Share a typed table declaration
+
+Declare the name, key, projected columns, and row decoder once with
+`@db.TableSchema::new`. Pass it to `@db.Table::from_schema` for SQLite or
+`@postgres.PgTable::from_schema` for PostgreSQL. Each handle owns its own
+projection and keeps its driver's write rules. This shares the declaration,
+not connections, transactions, or SQL dialects. MySQL does not implement it.
+
 ## Design principles
 
 **Keep values separate from statement structure.** SQLite binds values into
