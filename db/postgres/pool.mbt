@@ -16,6 +16,7 @@ pub struct Pool {
   priv connect_timeout_ms : Int32
   priv ssl_mode : SslMode
   priv root_cert : String?
+  priv require_channel_binding : Bool
   max_size : Int32
   idle : Array[Conn]
   mut live : Int32
@@ -36,7 +37,8 @@ pub(all) suberror PoolError {
 
 ///|
 /// Build an empty pool. Connections open lazily, with the same TLS and
-/// timeout options as `Conn::connect`.
+/// timeout options as `Conn::connect`. Requiring channel binding also
+/// requires VerifyFull; any connection failure is reported on acquisition.
 pub fn Pool::new(
   host~ : String = "127.0.0.1",
   port~ : UInt16 = 5432,
@@ -48,6 +50,7 @@ pub fn Pool::new(
   connect_timeout_ms~ : Int32 = 30_000,
   ssl_mode~ : SslMode = Prefer,
   root_cert? : String,
+  require_channel_binding~ : Bool = false,
 ) -> Pool {
   {
     host,
@@ -59,6 +62,7 @@ pub fn Pool::new(
     connect_timeout_ms,
     ssl_mode,
     root_cert,
+    require_channel_binding,
     max_size,
     idle: [],
     live: 0,
@@ -98,6 +102,7 @@ pub async fn Pool::acquire(self : Pool) -> Conn raise PoolError {
     connect_timeout_ms=self.connect_timeout_ms,
     ssl_mode=self.ssl_mode,
     root_cert?=self.root_cert,
+    require_channel_binding=self.require_channel_binding,
   ) catch {
     e => raise PoolError::Open(e)
   }

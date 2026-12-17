@@ -29,7 +29,9 @@ For a standalone connection, pass `require_channel_binding=true` alongside
 peer binding is unavailable or the server does not offer PLUS authentication,
 the connection fails rather than falling back. VerifyFull continues to check
 the server certificate and hostname. This opt-in was verified against
-PostgreSQL 17.12; the pool API does not expose this option.
+PostgreSQL 17.12. Pass the same option to `@postgres.Pool::new` to enforce
+it for each pooled connection. Errors opening a connection are reported
+when a pool acquisition attempts to connect.
 
 ## PostgreSQL prepared query caching
 
