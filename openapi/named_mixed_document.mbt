@@ -28,7 +28,9 @@ pub suberror NamedMixedDocumentError {
 /// contract. Both dynamic methods require explicit string captures and
 /// response descriptions. Optional response fields add JSON object schemas
 /// by selected operation ID and already-declared status. They cannot replace
-/// content declared by detailed static GET metadata. No metadata is inferred.
+/// content declared by detailed static GET metadata. Array responses use a
+/// supplied object contract for each item and share the same status and
+/// collision checks. No metadata is inferred.
 pub fn named_mixed_operation_document(
   app : @web.App,
   declarations : ArrayView[NamedDocumentEntry],
@@ -37,6 +39,10 @@ pub fn named_mixed_operation_document(
   dynamic_patches~ : ArrayView[NamedDynamicPatch] = [],
   response_fields~ : Map[String, Map[Int32, Array[@validation.JsonField]]] = Map([],
   ),
+  response_array_items~ : Map[
+    String,
+    Map[Int32, @validation.JsonObjectContract],
+  ] = Map([]),
   title~ : String,
   version~ : String,
 ) -> @json.Json raise {
@@ -109,7 +115,13 @@ pub fn named_mixed_operation_document(
     )
     names.insert(name)
   }
-  attach_mixed_response_fields(paths, response_fields)
+  attach_mixed_response_content(paths, response_fields, fields => {
+    @validation.json_object_schema(fields[:])
+  })
+  attach_mixed_response_content(paths, response_array_items, contract => {
+    "type": "array",
+    "items": contract.schema(),
+  })
   document
 }
 

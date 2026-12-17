@@ -94,3 +94,28 @@ async test "documented success response fields agree with the static and templat
     )
   }
 }
+
+///|
+async test "catalog list returns JSON items described by the array response" {
+  let contract = catalog_contract()
+  let response = @testkit.TestRequest::new(@http.Get, "/catalog/items").send(
+    catalog_app(contract),
+  )
+  assert_eq(response.status(), 200)
+  let expected : Array[Json] = [{ "title": "A🌿" }, { "title": "Oak" }]
+  assert_eq(response.json(), Json::array(expected))
+  for item in expected {
+    assert_eq(contract.validate(item).length(), 0)
+  }
+  let schema : Json = { "type": "array", "items": contract.schema() }
+  assert_eq(
+    @validation.json_at(
+      [
+        "paths", "/catalog/items", "get", "responses", "200", "content", "application/json",
+        "schema",
+      ],
+      fixture(),
+    ),
+    Some(schema),
+  )
+}

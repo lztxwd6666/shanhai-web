@@ -10,6 +10,9 @@ fn catalog_contract() -> @validation.JsonObjectContract raise {
 fn catalog_app(contract : @validation.JsonObjectContract) -> @web.App raise {
   @web.App::new()
   .try_get("/catalog", _ => @web.Response::json({ "title": "A🌿" }))
+  .try_get("/catalog/items", _ => {
+    @web.Response::json([{ "title": "A🌿" }, { "title": "Oak" }])
+  })
   .try_post("/catalog", req => {
     let body : Json = req.json()
     let issues = contract.validate(body)
@@ -33,6 +36,7 @@ fn catalog_app(contract : @validation.JsonObjectContract) -> @web.App raise {
   })
   .name_route("updateItem", @http.Patch, "/catalog/{item}")
   .name_route("readItem", @http.Get, "/catalog/{item}")
+  .name_route("listCatalogItems", @http.Get, "/catalog/items")
   .name_route("readCatalog", @http.Get, "/catalog")
   .name_route("addItem", @http.Post, "/catalog")
 }
@@ -47,6 +51,11 @@ fn fixture() -> Json raise {
   @openapi.named_mixed_operation_document(
     app,
     [
+      Static(
+        Get(name="listCatalogItems", responses=[
+          { status: 200, description: "Catalog items", },
+        ]),
+      ),
       GetWithMetadata(
         name="readCatalog",
         query=[{ name: "locale", kind: String, required: false, }],
@@ -92,6 +101,7 @@ fn fixture() -> Json raise {
       ("addItem", Map([(201, item_fields)])),
       ("updateItem", Map([(200, item_fields)])),
     ]),
+    response_array_items=Map([("listCatalogItems", Map([(200, contract)]))]),
     title="Catalog fixture",
     version="1",
   )

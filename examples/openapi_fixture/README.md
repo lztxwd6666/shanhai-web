@@ -9,7 +9,7 @@ moon run examples/openapi_fixture --target native --frozen --deny-warn |
 
 The [executable](main.mbt) calls `named_mixed_operation_document` with
 explicit lists for static GET metadata, POST body contracts, dynamic GET
-metadata, and dynamic PATCH contracts. It emits one OpenAPI 3.0.3 document for the two paths:
+metadata, and dynamic PATCH contracts. It emits one OpenAPI 3.0.3 document for the selected paths:
 
 - `GET /catalog` declares a query parameter and JSON response shape.
 - `POST /catalog` shares its bounded JSON object contract with the handler.
@@ -27,6 +27,11 @@ statuses, and attempts to replace already-declared response content.
 Invalid operation IDs, statuses missing from the operation, and duplicate
 content report `NamedMixedResponseError`; content on a bodyless status
 reports `NamedJsonResponseError`.
+
+`GET /catalog/items` returns a JSON array. Its explicit `response_array_items`
+entry reuses the catalog object contract as the `items` schema for status
+200. This documents the item shape and length constraints, not the number
+of items. Object and array declarations cannot target the same response.
 
 Only the listed operations are emitted. The builder does not infer
 other metadata, merge component schemas, or support catch-all parameters.

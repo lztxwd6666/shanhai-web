@@ -61,8 +61,18 @@ fn json_response_content(
   status : Int32,
   fields : ArrayView[@validation.JsonField],
 ) -> @json.Json raise {
+  json_response_content_with(status, () => {
+    @validation.json_object_schema(fields)
+  })
+}
+
+///|
+fn json_response_content_with(
+  status : Int32,
+  schema : () -> @json.Json raise,
+) -> @json.Json raise {
   guard status >= 200 && status != 204 && status != 205 && status != 304 else {
     raise NamedJsonResponseError::NoContentStatus(status)
   }
-  { "application/json": { "schema": @validation.json_object_schema(fields) } }
+  { "application/json": { "schema": schema() } }
 }

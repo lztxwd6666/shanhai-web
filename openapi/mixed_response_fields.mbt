@@ -7,9 +7,10 @@ pub suberror NamedMixedResponseError {
 }
 
 ///|
-fn attach_mixed_response_fields(
+fn[T] attach_mixed_response_content(
   paths : Map[String, @json.Json],
-  declarations : Map[String, Map[Int32, Array[@validation.JsonField]]],
+  declarations : Map[String, Map[Int32, T]],
+  render : (T) -> @json.Json raise,
 ) -> Unit raise {
   guard !declarations.is_empty() else { return }
   let responses_by_operation : Map[String, Map[String, @json.Json]] = Map([])
@@ -27,7 +28,7 @@ fn attach_mixed_response_fields(
     guard responses_by_operation.get(operation) is Some(responses) else {
       raise NamedMixedResponseError::UnknownResponseOperation(operation)
     }
-    for status, fields in statuses {
+    for status, descriptor in statuses {
       guard responses.get(status.to_string()) is Some(@json.Object(response)) else {
         raise NamedMixedResponseError::UnknownResponseStatus(
           operation~,
@@ -40,7 +41,9 @@ fn attach_mixed_response_fields(
           status~,
         )
       }
-      response["content"] = json_response_content(status, fields[:])
+      response["content"] = json_response_content_with(status, () => {
+        render(descriptor)
+      })
     }
   }
 }
