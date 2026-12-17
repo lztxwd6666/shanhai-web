@@ -1,9 +1,10 @@
 ///|
 /// The buffered JSON route from docs/EXTRACTORS.md.
-fn negotiated_counter() -> @web.App {
+fn negotiated_counter(on_dispatch~ : () -> Unit = () => ()) -> @web.App {
   @web.App::new().try_post(
     "/counter",
     req => {
+      on_dispatch()
       let media = req
         .header("Content-Type")
         .unwrap_or("")
@@ -37,6 +38,7 @@ async fn counter_response(
   body : Bytes,
   content_type~ : String? = Some("application/json"),
   accept~ : String? = None,
+  on_dispatch~ : () -> Unit = () => (),
 ) -> String {
   let input = StringBuilder()
   input.write_string(
@@ -54,7 +56,7 @@ async fn counter_response(
     @utf8.encode(input.to_string()) + body,
   )
   @server.serve_connection(
-    negotiated_counter(),
+    negotiated_counter(on_dispatch~),
     @server.Connection::new(io),
     @server.Config::new(),
   )
@@ -91,4 +93,27 @@ async test "counter keeps route limits separate from JSON syntax and shape error
     accept=Some("text/plain"),
   )
   assert_true(above_limit.has_prefix("HTTP/1.1 413 "), msg=above_limit)
+}
+
+///|
+async test "counter rejects the same malformed input at the correct layer" {
+  let mut dispatched = 0
+  let on_dispatch = () => dispatched = dispatched + 1
+  let oversized = counter_response(
+    b"{        ",
+    content_type=Some("text/plain"),
+    on_dispatch~,
+  )
+  assert_true(oversized.has_prefix("HTTP/1.1 413 "), msg=oversized)
+  assert_eq(dispatched, 0)
+  let wrong_type = counter_response(
+    b"{",
+    content_type=Some("text/plain"),
+    on_dispatch~,
+  )
+  assert_true(wrong_type.has_prefix("HTTP/1.1 415 "), msg=wrong_type)
+  assert_eq(dispatched, 1)
+  let decode_error = counter_response(b"{", on_dispatch~)
+  assert_true(decode_error.has_prefix("HTTP/1.1 400 "), msg=decode_error)
+  assert_eq(dispatched, 2)
 }
