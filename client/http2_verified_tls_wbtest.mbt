@@ -8,6 +8,8 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
   assert_true(port > 0 && port <= 65535)
   let resolve_origin = @env.get_env_var("SHANHAI_H2_TLS_PROOF_ORIGIN")
     is Some("1")
+  let large_post = @env.get_env_var("SHANHAI_H2_TLS_PROOF_LARGE_POST")
+    is Some("1")
   let post = @env.get_env_var("SHANHAI_H2_TLS_PROOF_POST") is Some("1")
   let head = @env.get_env_var("SHANHAI_H2_TLS_PROOF_HEAD") is Some("1")
   let redirect = @env.get_env_var("SHANHAI_H2_TLS_PROOF_REDIRECT") is Some("1")
@@ -34,8 +36,21 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
       } else {
         "https://localhost/catalog"
       },
-      headers: [("Content-Type", "application/json")],
-      body: b"{\"book\":7}",
+      headers: [
+        (
+          "Content-Type",
+          if large_post {
+            "application/octet-stream"
+          } else {
+            "application/json"
+          },
+        ),
+      ],
+      body: if large_post {
+        b"catalog:" + Bytes::make(20468, b'x') + b"done"
+      } else {
+        b"{\"book\":7}"
+      },
     }
   } else {
     Request::new(
@@ -125,15 +140,15 @@ async test "one-shot HTTPS HTTP/2 rejects unsupported options before acquiring a
 }
 
 ///|
-test "HTTPS HTTP/2 POST requires a single Content-Type and one-frame body" {
+test "HTTPS HTTP/2 POST requires a single Content-Type and bounded body" {
   let post = Request::new(verb="POST", url="https://example.test/").header(
     "Content-Type", "application/json",
   )
-  let accepted = { ..post, body: Bytes::make(16384, b'x'), }
+  let accepted = { ..post, body: Bytes::make(32768, b'x'), }
   assert_true(https2_request_shape(accepted) is (Post, Some(_), None))
   for
     rejected in [
-      { ..post, body: Bytes::make(16385, b'x'), },
+      { ..post, body: Bytes::make(32769, b'x'), },
       post.header("content-type", "text/plain"),
       { ..post, headers: [], },
     ] {

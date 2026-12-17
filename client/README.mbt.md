@@ -284,8 +284,9 @@ GET and HEAD must be bodyless. All three methods may carry one Accept field of a
 printable ASCII bytes, with no surrounding whitespace. No other custom request
 headers are accepted for GET or HEAD. HEAD returns an empty body and
 preserves representation headers such as Content-Length. POST accepts one
-Content-Type header and a buffered body up to one DATA frame (16 KiB),
-subject to peer credit. The URL supplies the DNS hostname and authority; TLS
+Content-Type header and a buffered body up to 32 KiB in at most two DATA
+frames. The entire body must fit the peer’s initial stream credit before the
+request head is sent. The URL supplies the DNS hostname and authority; TLS
 verifies that hostname, uses configured trusted roots and requires `h2` ALPN.
 The per-attempt timeout and response limit apply, up to 1 MiB.
 No unverified trust, cookie jar, redirect following, pooling, retry, or
@@ -297,7 +298,8 @@ Add `--accept` to verify a standard Accept field.
 For the explicit-peer path, add
 `--head` to check the empty body and retained Content-Length, or `--post` to
 check an ordinary JSON upload. Combine `--origin --post --accept` to verify
-that workflow on the resolved-origin path. For a 70,000-byte GET that exceeds the initial
+that workflow on the resolved-origin path. Add `--large-post` for a
+20 KiB binary upload over two DATA frames. For a 70,000-byte GET that exceeds the initial
 HTTP/2 receive window, add `--asset exact` to verify it fits its configured
 cap, or `--asset one-short` to verify it is rejected at a 69,999-byte cap.
 

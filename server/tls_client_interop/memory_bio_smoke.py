@@ -84,7 +84,14 @@ server.on("stream", (stream, fields) => {
   const parts = [];
   stream.on("data", chunk => parts.push(chunk));
   stream.on("end", () => {
-    if (post) {
+    if (post && process.argv[7] === "large") {
+      assert.equal(fields["content-type"], "application/octet-stream");
+      assert.equal(fields["content-length"], "20480");
+      const expected = Buffer.alloc(20480, "x");
+      expected.write("catalog:");
+      expected.write("done", 20476);
+      assert.deepEqual(Buffer.concat(parts), expected);
+    } else if (post) {
       assert.equal(fields["content-type"], "application/json");
       assert.equal(fields["content-length"], "10");
       assert.equal(Buffer.concat(parts).toString(), '{"book":7}');
@@ -223,7 +230,10 @@ def main():
     parser.add_argument("--proxy", action="store_true",
                         help="verify CONNECT via an independent fixed loopback proxy")
     parser.add_argument("--accept", action="store_true", help="verify an Accept field")
+    parser.add_argument("--large-post", action="store_true", help="send a two-frame upload")
     args = parser.parse_args()
+    if args.large_post and not args.post:
+        parser.error("--large-post requires --post")
     if args.accept and not args.shanhai:
         parser.error("--accept requires --shanhai")
     if args.proxy and not args.shanhai:
@@ -289,6 +299,7 @@ def main():
                 "origin" if args.origin else "proxy" if args.proxy else "direct",
                 listen_on,
                 "accept" if args.accept else "no-accept",
+                "large" if args.large_post else "small",
             ],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         ) as process:
@@ -300,6 +311,7 @@ def main():
                 if args.shanhai:
                     env = {**os.environ, "SHANHAI_H2_TLS_PROOF_PORT": str(port),
                            "SHANHAI_H2_TLS_PROOF_CA": str(root),
+                           "SHANHAI_H2_TLS_PROOF_LARGE_POST": str(int(args.large_post)),
                            "SHANHAI_H2_TLS_PROOF_POST": str(int(args.post)),
                            "SHANHAI_H2_TLS_PROOF_ACCEPT": str(int(args.accept)),
                            "SHANHAI_H2_TLS_PROOF_ORIGIN": str(int(args.origin)),

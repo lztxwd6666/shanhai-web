@@ -205,7 +205,7 @@ fn https2_request_shape(
   }
   guard request.verb == "POST" &&
     request.headers.length() <= 2 &&
-    request.body.length() <= @http2.default_max_frame_size else {
+    request.body.length() <= 32768 else {
     raise Io("unsupported one-shot HTTPS HTTP/2 request")
   }
   let mut content_type = None

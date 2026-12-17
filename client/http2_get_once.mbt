@@ -304,8 +304,8 @@ async fn[T] http2_read_once(
         head_size.reinterpret_as_uint() > cap {
         raise UnsupportedPeer
       }
-      // The connection's initial send window is 65,535 bytes. The body cap
-      // is 16 KiB, so only the peer's stream window can be smaller.
+      // Public callers cap uploads at 16 or 32 KiB, below the initial
+      // connection window. The entire body must fit the peer's stream window.
       guard body.length() <= peer.initial_window_size else {
         raise UnsupportedPeer
       }
@@ -316,8 +316,18 @@ async fn[T] http2_read_once(
         )
       }
       write(request)
-      if !body.is_empty() {
-        write(@http2.encode_data(1, body[:], end_stream=true))
+      let mut offset = 0
+      while offset < body.length() {
+        let end = offset +
+          (body.length() - offset).min(@http2.default_max_frame_size)
+        write(
+          @http2.encode_data(
+            1,
+            body[offset:end],
+            end_stream=end == body.length(),
+          ),
+        )
+        offset = end
       }
       let frames = read_h2_once_response_frames(
         read,
