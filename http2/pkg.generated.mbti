@@ -12,6 +12,8 @@ pub fn client_preface() -> Bytes
 
 pub fn client_start_bytes() -> Bytes
 
+pub fn decode_client_response_data(Frame) -> ClientResponseData raise FrameError
+
 pub fn decode_frame_header(BytesView) -> FrameHeader raise FrameError
 
 pub fn decode_goaway(BytesView) -> Goaway raise FrameError
@@ -168,6 +170,13 @@ pub struct ClientPeerSettings {
 }
 pub fn ClientPeerSettings::apply(Self, Array[Setting]) -> Self raise Http2Error
 pub fn ClientPeerSettings::new() -> Self
+
+pub struct ClientResponseData {
+  stream_id : Int32
+  body : Bytes
+  flow_control_bytes : Int32
+  end_stream : Bool
+}
 
 pub struct ClientResponseHead {
   status : Int32
