@@ -117,7 +117,7 @@ pub struct App {
   dynamic_index : Map[Int32, Array[Route]]
   /// Whether every `dynamic_index` bucket is ranked.
   mut dynamic_ranked : Bool
-  priv named_routes : Map[String, @router.Pattern]
+  priv named_routes : Map[String, (@http.Method, @router.Pattern)]
   priv trailing_slash_redirect : Bool
 }
 

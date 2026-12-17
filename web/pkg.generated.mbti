@@ -87,6 +87,7 @@ pub async fn App::handle_resolved(Self, Request, Resolved) -> Response
 pub fn App::invalid_patterns(Self) -> Array[String]
 pub fn App::lookup(Self, Request) -> Resolved
 pub fn App::name_route(Self, String, @http.Method, String) -> Self raise NamedRouteError
+pub fn App::named_route(Self, String) -> NamedRouteInfo?
 pub fn App::new() -> Self
 pub fn App::patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn App::post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
@@ -177,6 +178,12 @@ pub struct MultipartReader {
 }
 pub fn MultipartReader::new(Payload, StringView, limits? : @http.MultipartLimits) -> Self raise @http.MultipartError
 pub async fn MultipartReader::next(Self) -> @http.Part? raise @http.MultipartError
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NamedRouteInfo {
+  verb : String
+  pattern : String
+}
 
 pub struct Payload {
   read : async (Int32) -> Bytes?

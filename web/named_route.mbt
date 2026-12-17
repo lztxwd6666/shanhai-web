@@ -36,11 +36,31 @@ pub fn App::name_route(
         raise NamedRouteError::UnsupportedCatchAll(name)
       }
       let named_routes = self.named_routes.copy()
-      named_routes[name] = route.pattern
+      named_routes[name] = (route.verb, route.pattern)
       return { ..self, named_routes, }
     }
   }
   raise NamedRouteError::UnregisteredRoute(verb=verb.text(), pattern~)
+}
+
+///|
+/// The declared method and pattern bound to an application route name.
+#derive(Debug, Eq)
+pub(all) struct NamedRouteInfo {
+  verb : String
+  pattern : String
+}
+
+///|
+/// Inspect a name binding without matching a request or running the handler.
+/// An unknown name returns None. Patterns retain their registration syntax.
+pub fn App::named_route(self : App, name : String) -> NamedRouteInfo? {
+  self.named_routes
+  .get(name)
+  .map(fn(binding) {
+    let (verb, pattern) = binding
+    { verb: verb.text(), pattern: pattern.source(), }
+  })
 }
 
 ///|
@@ -52,7 +72,7 @@ pub fn App::url_for(
   name : String,
   params~ : Map[String, String] = Map([]),
 ) -> String raise NamedRouteError {
-  guard self.named_routes.get(name) is Some(pattern) else {
+  guard self.named_routes.get(name) is Some((_, pattern)) else {
     raise NamedRouteError::UnknownName(name)
   }
   let out = @buffer.Buffer()
