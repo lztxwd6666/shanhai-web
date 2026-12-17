@@ -19,6 +19,10 @@ fn catalog_app(contract : @validation.JsonObjectContract) -> @web.App raise {
       @web.Response::json(@validation.errors_to_json(issues)).status(422)
     }
   })
+  .try_get("/catalog/{item}", req => {
+    @web.Response::text(req.param("item").unwrap_or(""))
+  })
+  .name_route("readItem", @http.Get, "/catalog/{item}")
   .name_route("readCatalog", @http.Get, "/catalog")
   .name_route("addItem", @http.Post, "/catalog")
 }
@@ -27,7 +31,7 @@ fn catalog_app(contract : @validation.JsonObjectContract) -> @web.App raise {
 fn fixture() -> String raise {
   let contract = catalog_contract()
   let app = catalog_app(contract)
-  @openapi.named_operation_document_with_contracts(
+  @openapi.named_mixed_operation_document(
     app,
     [
       GetWithMetadata(
@@ -50,6 +54,13 @@ fn fixture() -> String raise {
           { status: 201, description: "Created", },
           { status: 422, description: "Validation failed", },
         ],
+      },
+    ],
+    [
+      {
+        name: "readItem",
+        parameters: [{ name: "item", kind: String, required: true, }],
+        responses: [{ status: 200, description: "Catalog item by name", }],
       },
     ],
     title="Catalog fixture",

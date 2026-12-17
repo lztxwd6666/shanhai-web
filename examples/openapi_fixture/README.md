@@ -7,9 +7,17 @@ moon run examples/openapi_fixture --target native --frozen --deny-warn |
   cmp examples/openapi_fixture/catalog-openapi.json -
 ```
 
-The executable emits an OpenAPI 3.0.3 document for a named static GET and POST.
-The GET declares a query parameter and JSON response shape. The POST handler
-and the document generator use the same bounded JSON object contract.
+The [executable](main.mbt) calls `named_mixed_operation_document` with
+three explicit lists: static GET metadata, POST body contracts, and dynamic
+GET metadata. It emits one OpenAPI 3.0.3 document for the two paths:
+
+- `GET /catalog` declares a query parameter and JSON response shape.
+- `POST /catalog` shares its bounded JSON object contract with the handler.
+- `GET /catalog/{item}` declares its required string capture and a response
+  description. It does not infer the response body from the handler.
+
+Only the listed operations are emitted. The builder does not infer
+other metadata, merge component schemas, or support catch-all parameters.
 Run the fixture test to send two in-process requests: an accepted title
 returns 201, and a title shorter than the schema allows returns 422 with
 a `length` violation. The generator itself only emits the document;
@@ -53,7 +61,7 @@ to current generator output and the fixture test to check handler behavior.
 
 ### Document a templated GET path
 
-The document builders used above select static routes. For a single named
+To document a dynamic GET separately from the mixed builder, for a single named
 GET such as `/catalog/{item}`, use
 [`named_dynamic_get_paths`](../../openapi/named_dynamic_get.mbt) and place its
 result directly under `paths` in an OpenAPI document you assemble:
