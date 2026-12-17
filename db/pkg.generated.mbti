@@ -22,6 +22,8 @@ pub fn is_valid_identifier(String) -> Bool
 
 pub fn last_error() -> String
 
+pub fn migration_append_preflight(ArrayView[MigrationManifestEntry], Array[Migration]) -> Array[MigrationManifestEntry] raise
+
 pub fn migration_manifest(Array[Migration]) -> Array[MigrationManifestEntry] raise MigrationError
 
 pub fn migration_manifest_json(Array[Migration]) -> @json.Json raise MigrationError
@@ -53,6 +55,13 @@ pub(all) suberror DbError {
 }
 pub fn DbError::to_string(Self) -> String
 pub impl Show for DbError
+
+pub suberror MigrationAppendError {
+  InvalidBaselineOrder(Int64)
+  MissingBaselineVersion(Int64)
+  InsertedBeforeBaseline(version~ : Int64, before~ : Int64)
+  ChangedBaselineSql(Int64)
+}
 
 #derive(@debug.Debug)
 pub(all) suberror MigrationError {
