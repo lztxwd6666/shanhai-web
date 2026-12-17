@@ -46,6 +46,10 @@ pub fn validate_json_object_array_property(@json.Json, JsonObjectArrayProperty) 
 pub fn validate_json_object_property(@json.Json, JsonObjectProperty) -> Array[Violation]
 
 // Errors
+pub suberror JsonObjectContractError {
+  NotStringProperty(String)
+}
+
 #derive(Eq, @debug.Debug)
 pub suberror JsonObjectSchemaError {
   DuplicateProperty(String)
@@ -80,6 +84,13 @@ pub(all) struct JsonObjectArrayProperty {
   required : Bool
   fields : Array[JsonField]
 }
+
+pub struct JsonObjectContract {
+  // private fields
+}
+pub fn JsonObjectContract::new(ArrayView[JsonField], lengths? : Map[String, JsonStringLength]) -> Self raise
+pub fn JsonObjectContract::schema(Self) -> @json.Json raise JsonObjectSchemaError
+pub fn JsonObjectContract::validate(Self, @json.Json) -> Array[Violation]
 
 pub(all) struct JsonObjectProperty {
   name : String
