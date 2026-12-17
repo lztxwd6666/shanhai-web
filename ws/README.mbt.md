@@ -66,6 +66,10 @@ extension, and an unknown reserved bit is a protocol error.
 
 ### Check a server's upgrade response
 
+Generate a fresh `Sec-WebSocket-Key` with `generate_client_key` before
+each opening request. If platform entropy is unavailable, stop rather than
+reusing or inventing a key.
+
 For an extension-free opening handshake, pass the parsed HTTP response head
 to `validate_client_handshake` with the nonce and exact subprotocol offers
 that were sent. A successful result contains the selected subprotocol, if

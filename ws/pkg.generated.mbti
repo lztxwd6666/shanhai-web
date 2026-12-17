@@ -28,6 +28,8 @@ pub fn encode(Frame, mask? : Bytes) -> Bytes
 
 pub fn encode_client_text(StringView, mask~ : Bytes) -> Bytes raise ClientTextError
 
+pub fn generate_client_key() -> String?
+
 pub fn negotiate(@web.Request) -> PerMessageDeflate?
 
 pub fn origin_allowed(@web.Request, Array[String], allow_absent? : Bool) -> Bool
