@@ -79,13 +79,42 @@ async fn PreparedCache::discard(
   self : PreparedCache,
   index : Int32,
 ) -> Unit noraise {
+  self.close_entry(index) catch {
+    _ => ()
+  }
+}
+
+///|
+async fn PreparedCache::close_entry(
+  self : PreparedCache,
+  index : Int32,
+) -> Unit raise PgError {
   let (_, query) = self.entries.remove(index)
   let mut complete = false
   defer (if !complete { self.conn.close() })
-  try {
-    query.close()
-    complete = true
-  } catch {
-    _ => ()
+  query.close()
+  complete = true
+}
+
+///|
+/// Deallocate the entry for exactly this SQL, returning false if not cached.
+/// The next explicit query prepares it again; other entries keep their order.
+/// If cleanup fails or is cancelled, retire the underlying session.
+pub async fn PreparedCache::invalidate(
+  self : PreparedCache,
+  sql : String,
+) -> Bool raise PgError {
+  guard !self.closed else { raise Invalid("prepared_cache_closed") }
+  guard !self.busy else { raise Invalid("prepared_cache_busy") }
+  self.busy = true
+  defer {
+    self.busy = false
   }
+  for index, entry in self.entries {
+    if entry.0 == sql {
+      self.close_entry(index)
+      return true
+    }
+  }
+  false
 }
