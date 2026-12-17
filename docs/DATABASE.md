@@ -60,6 +60,10 @@ Do not retain the connection past the callback. PostgreSQL callbacks are async;
 SQLite and MySQL callbacks are synchronous. Backend transaction and SQL
 constraints still apply. This is explicit, not per-request middleware.
 
+On PostgreSQL, use `conn.read_snapshot(async fn(tx) { ... })` for a read-only
+Repeatable Read snapshot shared by several report queries. It requires an
+idle connection and cannot replace the isolation of an active transaction.
+
 ## MySQL transaction callbacks
 
 `@mysql.Conn::transaction` commits when the callback returns or attempts to

@@ -13,6 +13,28 @@
 /// rejects ordinary commands until rollback. A callback that catches that
 /// error without recovering cannot turn a rollback into apparent success.
 pub async fn[T] Conn::transaction(self : Conn, body : async (Conn) -> T) -> T {
+  self.transaction_with_begin("BEGIN", body)
+}
+
+///|
+/// Run a top-level read-only Repeatable Read transaction for consistent
+/// multi-query reports. An existing transaction cannot change its snapshot
+/// through this helper. Callback errors use the normal rollback policy.
+pub async fn[T] Conn::read_snapshot(self : Conn, body : async (Conn) -> T) -> T {
+  guard self.status == b'I' else {
+    raise PgError::Invalid("read_snapshot_requires_idle_connection")
+  }
+  self.transaction_with_begin(
+    "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY", body,
+  )
+}
+
+///|
+async fn[T] Conn::transaction_with_begin(
+  self : Conn,
+  begin : String,
+  body : async (Conn) -> T,
+) -> T {
   guard self.status != b'E' else {
     raise PgError::Invalid(
       "transaction needs rollback before another transaction",
@@ -28,7 +50,7 @@ pub async fn[T] Conn::transaction(self : Conn, body : async (Conn) -> T) -> T {
   if nested {
     ignore(self.execute("SAVEPOINT " + savepoint))
   } else {
-    ignore(self.execute("BEGIN"))
+    ignore(self.execute(begin))
   }
   // Run the body and keep its outcome. Cleanup is explicit rather than an
   // errdefer because the rollback itself is an async database round trip.
