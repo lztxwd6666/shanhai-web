@@ -43,6 +43,19 @@ pub(all) suberror HttpError {
 }
 
 #derive(@debug.Debug)
+pub(all) suberror NamedRouteError {
+  EmptyName
+  DuplicateName(String)
+  UnregisteredRoute(verb~ : String, pattern~ : String)
+  UnsupportedCatchAll(String)
+  UnknownName(String)
+  MissingParameter(String)
+  UnexpectedParameter(String)
+  InvalidParameter(String)
+  InvalidPath(String)
+}
+
+#derive(@debug.Debug)
 pub(all) suberror RouteError {
   BadPattern(pattern~ : String)
 }
@@ -56,6 +69,7 @@ pub struct App {
   static_paths : Map[String, Array[Route]]
   dynamic_index : Map[Int32, Array[Route]]
   mut dynamic_ranked : Bool
+  // private fields
 }
 pub fn App::check(Self) -> Unit raise
 pub fn App::delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
@@ -66,6 +80,7 @@ pub async fn App::handle(Self, Request) -> Response
 pub async fn App::handle_resolved(Self, Request, Resolved) -> Response
 pub fn App::invalid_patterns(Self) -> Array[String]
 pub fn App::lookup(Self, Request) -> Resolved
+pub fn App::name_route(Self, String, @http.Method, String) -> Self raise NamedRouteError
 pub fn App::new() -> Self
 pub fn App::patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn App::post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
@@ -82,6 +97,7 @@ pub fn App::try_patch(Self, String, async (Request) -> Response, guards? : Array
 pub fn App::try_post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
 pub fn App::try_put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
 pub fn App::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
+pub fn App::url_for(Self, String, params? : Map[String, String]) -> String raise NamedRouteError
 pub fn App::wrap(Self, Layer) -> Self
 
 pub(all) struct Body(Bytes)

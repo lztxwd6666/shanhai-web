@@ -272,10 +272,9 @@ which covers AWS S3, MinIO, Cloudflare R2, Backblaze B2, and the rest.
 
 These are real gaps, recorded so they are not mistaken for missing intent.
 
-- **Named routes and reverse URL generation.** A pattern has no name, so a
-  redirect or a link is a hand-built string; renaming a path means finding
-  every literal. A `Route::name` plus `App::url_for(name, params)` would fix
-  it; it needs a name-to-pattern map on `App`.
+- **Catch-all reverse paths.** `App::name_route` and `App::url_for` support
+  registered static and single-segment patterns. Naming a catch-all pattern
+  is deferred until its multi-segment parameter contract is defined.
 - **Parameter constraints.** `{id}` captures any non-empty segment; a numeric
   id cannot be constrained at the route, so the handler validates and the 404
   versus 400 distinction is the handler's choice. A `{id:\d+}` syntax would

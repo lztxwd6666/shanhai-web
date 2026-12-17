@@ -117,6 +117,7 @@ pub struct App {
   dynamic_index : Map[Int32, Array[Route]]
   /// Whether every `dynamic_index` bucket is ranked.
   mut dynamic_ranked : Bool
+  priv named_routes : Map[String, @router.Pattern]
 }
 
 ///|
@@ -129,6 +130,7 @@ pub fn App::new() -> App {
     static_paths: Map([]),
     dynamic_index: Map([]),
     dynamic_ranked: true,
+    named_routes: Map([]),
   }
 }
 
@@ -243,6 +245,7 @@ fn App::push_route(
     static_paths,
     dynamic_index,
     dynamic_ranked,
+    named_routes: self.named_routes,
   }
 }
 
@@ -310,6 +313,7 @@ pub fn App::try_route(
         static_paths: self.static_paths,
         dynamic_index: self.dynamic_index,
         dynamic_ranked: self.dynamic_ranked,
+        named_routes: self.named_routes,
       }
     }
   }
@@ -488,6 +492,7 @@ pub fn App::wrap(self : App, layer : Layer) -> App {
     static_paths: self.static_paths,
     dynamic_index: self.dynamic_index,
     dynamic_ranked: self.dynamic_ranked,
+    named_routes: self.named_routes,
   }
 }
 
@@ -502,6 +507,7 @@ pub fn App::fallback(self : App, service : Service) -> App {
     static_paths: self.static_paths,
     dynamic_index: self.dynamic_index,
     dynamic_ranked: self.dynamic_ranked,
+    named_routes: self.named_routes,
   }
 }
 
