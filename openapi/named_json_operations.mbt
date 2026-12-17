@@ -17,14 +17,22 @@ pub fn named_json_operation_paths(
   declarations : ArrayView[NamedJsonOperation],
 ) -> @json.Json raise {
   assemble_named_paths(app, declarations, d => d.body.name, declaration => {
-    let body = declaration.body
-    let operation = named_json_body_fields(
-      app,
-      body.name,
-      body.fields[:],
-      body.body_required,
-    )
-    operation["responses"] = response_descriptions(declaration.responses[:])
-    @json.Json::object(operation)
+    named_json_operation_fields(app, declaration)
   })
+}
+
+///|
+fn named_json_operation_fields(
+  app : @web.App,
+  declaration : NamedJsonOperation,
+) -> @json.Json raise {
+  let body = declaration.body
+  let operation = named_json_body_fields(
+    app,
+    body.name,
+    body.fields[:],
+    body.body_required,
+  )
+  operation["responses"] = response_descriptions(declaration.responses[:])
+  @json.Json::object(operation)
 }

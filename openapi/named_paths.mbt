@@ -40,6 +40,7 @@ fn[T] assemble_named_paths(
   declarations : ArrayView[T],
   route_name : (T) -> String,
   operation : (T) -> @json.Json raise,
+  get_only~ : (T) -> Bool = _ => false,
 ) -> @json.Json raise {
   let paths : Map[String, Map[String, @json.Json]] = Map([])
   let names : Set[String] = Set([])
@@ -52,11 +53,16 @@ fn[T] assemble_named_paths(
     guard !binding.pattern.contains("{") else {
       raise UnsupportedPattern(binding.pattern)
     }
-    let verb = match binding.verb {
-      "POST" => "post"
-      "PUT" => "put"
-      "PATCH" => "patch"
-      other => raise UnsupportedMethod(other)
+    let verb = if get_only(declaration) {
+      guard binding.verb == "GET" else { raise UnsupportedMethod(binding.verb) }
+      "get"
+    } else {
+      match binding.verb {
+        "POST" => "post"
+        "PUT" => "put"
+        "PATCH" => "patch"
+        other => raise UnsupportedMethod(other)
+      }
     }
     let path = app.url_for(name)
     let operations = match paths.get(path) {

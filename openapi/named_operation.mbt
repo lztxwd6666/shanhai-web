@@ -41,6 +41,22 @@ fn named_json_schema_fields(
   body_required : Bool,
   render_schema : () -> @json.Json raise,
 ) -> Map[String, @json.Json] raise {
+  require_unique_named_route(app, name)
+  let schema = render_schema()
+  {
+    "operationId": @json.Json::string(name),
+    "requestBody": {
+      "required": @json.to_json(body_required),
+      "content": { "application/json": { "schema": schema } },
+    },
+  }
+}
+
+///|
+fn require_unique_named_route(
+  app : @web.App,
+  name : String,
+) -> Unit raise NamedOperationError {
   guard app.named_route(name) is Some(binding) else {
     raise UnknownRouteName(name)
   }
@@ -52,13 +68,5 @@ fn named_json_schema_fields(
         raise AmbiguousRouteName(name)
       }
     }
-  }
-  let schema = render_schema()
-  {
-    "operationId": @json.Json::string(name),
-    "requestBody": {
-      "required": @json.to_json(body_required),
-      "content": { "application/json": { "schema": schema } },
-    },
   }
 }
