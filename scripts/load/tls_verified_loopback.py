@@ -7,13 +7,15 @@ From the repository root:
     python3 -B scripts/load/tls_verified_loopback.py --full-h2
     python3 -B scripts/load/tls_verified_loopback.py --mtls
     python3 -B scripts/load/tls_verified_loopback.py --restart-cert
+    python3 -B scripts/load/tls_verified_loopback.py --tls12
 
 Requires Python 3, the installed openssl executable (for ephemeral fixtures),
 and Linux procfs for the server's mapped-library diagnostic. Exercises one
 server/runtime combination, not a release range. --full-h2 uses installed
 curl to verify a full response; --mtls checks client authentication on a
 separate HTTPS example listener. --restart-cert verifies certificate
-replacement across two sequential listener processes.
+replacement across two sequential listener processes. --tls12 pins one
+verified HTTP/1.1 exchange to TLS 1.2.
 """
 
 import argparse
@@ -88,7 +90,7 @@ def make_client_fixtures(work: Path) -> None:
         )
 
 
-def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False) -> bytes | None:
+def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False, tls12: bool = False) -> bytes | None:
     with socket.socket() as reserving:
         reserving.bind(("127.0.0.1", 0))
         port = reserving.getsockname()[1]
@@ -111,10 +113,13 @@ def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False) -> by
                     time.sleep(0.02)
             raise AssertionError("local TLS server did not become ready")
 
-        def tls(ca, name="fixture.test", alpn="http/1.1", client=None):
+        def tls(ca, name="fixture.test", alpn="http/1.1", client=None, version=None):
             ctx = ssl.create_default_context(cafile=str(work / ca))
             ctx.hostname_checks_common_name = False
             ctx.set_alpn_protocols([alpn])
+            if version is not None:
+                ctx.minimum_version = version
+                ctx.maximum_version = version
             if client is not None:
                 ctx.load_cert_chain(str(work / f"{client}.pem"), str(work / f"{client}.key"))
             with_raw = connect()
@@ -135,8 +140,8 @@ def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False) -> by
             loaded.restype = ctypes.c_char_p
             print("mapped server OpenSSL:", loaded(0).decode())
 
-        def get_http1(client, received=None):
-            with tls("trusted.pem", client=client) as conn:
+        def get_http1(client=None, received=None, version=None):
+            with tls("trusted.pem", client=client, version=version) as conn:
                 assert conn.selected_alpn_protocol() == "http/1.1"
                 conn.sendall(b"GET / HTTP/1.1\r\nHost: fixture.test\r\nConnection: close\r\n\r\n")
                 response = received if received is not None else bytearray()
@@ -164,6 +169,15 @@ def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False) -> by
                 _, response = get_http1("member")
                 assert response.startswith(b"HTTP/1.1 200") and b"hello over TLS" in response
                 print(f"verified {protocol} mTLS HTTP/1.1 200 and recovery with the trusted client")
+                report_mapped_provider()
+                return None
+            if tls12:
+                protocol, response = get_http1(version=ssl.TLSVersion.TLSv1_2)
+                head, sep, body = response.partition(b"\r\n\r\n")
+                assert protocol == "TLSv1.2", protocol
+                assert head.splitlines()[0].startswith(b"HTTP/1.1 200 "), head
+                assert sep and body == b"hello over TLS", body
+                print("verified TLS 1.2 HTTP/1.1 200, expected body, clean TLS close")
                 report_mapped_provider()
                 return None
             for ca, host, code in [
@@ -250,6 +264,7 @@ def main() -> None:
     )
     parser.add_argument("--mtls", action="store_true", help="also check client certificate requirements")
     parser.add_argument("--restart-cert", action="store_true", help="verify a replacement leaf after a listener restart")
+    parser.add_argument("--tls12", action="store_true", help="also check a verified TLS 1.2 HTTP/1.1 response")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     if platform.system() != "Linux":
@@ -268,6 +283,8 @@ def main() -> None:
             second = check_served_certificate(work, second_peer)
             assert first != second, "replacement leaf did not change"
             print(f"verified different configured leaf after restart: {first} -> {second}")
+        if args.tls12:
+            verify(binary, work, full_h2=False, tls12=True)
         if args.mtls:
             make_client_fixtures(work)
             verify(binary, work, full_h2=False, mtls=True)

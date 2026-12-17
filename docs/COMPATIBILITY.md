@@ -123,6 +123,10 @@ Run the same script with `--full-h2` to reproduce an independent HTTP/2
 exchange. Verified curl 8.14.1 with nghttp2 1.64.0 decoded a full HTTP/2 200
 and the expected body on the same OpenSSL 3.5.10 runtime.
 
+With `--tls12`, an independent client pinned to TLS 1.2 verified the
+certificate and DNS name, received the expected HTTP/1.1 200 response and
+body, and observed clean TLS closure. The server again used OpenSSL 3.5.10.
+
 The same verified runtime served a TLS 1.3 mutual-TLS HTTP/1.1 request and
 refused anonymous and unrelated-CA clients without sending application
 bytes (`--mtls`). With `--restart-cert`, a fresh listener served a different
