@@ -24,6 +24,17 @@ pub(all) suberror ClientError {
   BodyTooLarge(Int64)
 }
 
+#derive(@debug.Debug)
+pub(all) suberror HttpForwardExchangeError {
+  InvalidTimeout(Int32)
+  Request(ClientError)
+  Decode(HttpForwardResponseDecodeError)
+  Timeout
+  CallbackFailed
+  UnexpectedEof
+  InvalidReadSize(limit~ : Int32, got~ : Int32)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) suberror HttpForwardResponseDecodeError {
   DecodeHead(@shanhai/shanhai/http.ParseError)
@@ -60,9 +71,16 @@ pub fn Client::timeout_ms(Self, Int32) -> Self
 pub fn Client::tls_no_verify(Self) -> Self
 pub fn Client::tls_root(Self, String) -> Self
 
+pub struct HttpForwardExchangeResult {
+  head : @shanhai/shanhai/http.ResponseHead
+  body : Bytes
+  unread : Bytes
+}
+
 pub struct HttpForwardProxy {
   authority : String
 }
+pub async fn HttpForwardProxy::exchange_once(Self, HttpForwardReadMethod, StringView, write~ : async (HttpForwardRoute, BytesView) -> Unit, read~ : async (Int32) -> Bytes?, max_body_bytes~ : Int32, timeout_ms~ : Int32, max_informational_heads? : UInt32) -> HttpForwardExchangeResult raise HttpForwardExchangeError
 pub fn HttpForwardProxy::parse(StringView) -> Self raise ClientError
 pub fn HttpForwardProxy::plan(Self, StringView) -> HttpForwardRoute raise ClientError
 pub fn HttpForwardProxy::write_head(Self, @buffer.Buffer, HttpForwardReadMethod, StringView) -> HttpForwardRoute raise ClientError

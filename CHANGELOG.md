@@ -18,6 +18,13 @@ return an exact borrowed body and consumed boundary. Short prefixes remain
 incomplete; informational replies and body sizes are bounded. No connection
 or transport is added.
 
+### Added — Single HTTP forward exchange on caller-owned callbacks
+
+A plain HTTP GET or HEAD can run once over caller-supplied write and read
+callbacks with one deadline, bounded reads, and explicit incomplete-response
+EOF. The caller owns the stream and receives any buffered unread bytes.
+Direct client routing is unchanged.
+
 ### Added — Bounded HTTP/1.x response-head decoding
 
 The pure HTTP codec now reads a response's version, status and fields from

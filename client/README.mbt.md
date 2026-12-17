@@ -90,8 +90,8 @@ is not sent in the next request.
 - **HTTP/2.** The transport negotiates HTTP/1.1. The server side speaks HTTP/2
   (see `shanhai/http2`); the client side would need ALPN in a client binding.
 - **Forward-proxy transport.** `Client::send` still connects directly to the
-  destination and does not use a proxy. The planner below prepares route data
-  only; it does not send requests.
+  destination and does not use a proxy. An explicit exchange can use a
+  stream you supply, but Shanhai does not open that stream.
 - **Automatic retries.** A retry beyond the stale-connection case needs
   idempotency knowledge the client does not have.
 - **A full cookie jar.** Cookies are keyed by host and the `Secure` attribute is
@@ -121,9 +121,9 @@ and writes one destination Host field. It does not accept extra fields or a
 body. Input and head sizes are bounded; a rejected request does not modify
 the buffer.
 
-This only prepares data and bytes. It does not connect, discover a proxy from the
-environment, use proxy credentials, or change `Client::send`. HTTPS
-destinations require a separate transport design and are rejected here.
+These planning helpers only prepare data and bytes. The plain HTTP path does
+not discover a proxy from the environment, use proxy credentials, or change
+`Client::send`. HTTPS destinations are not supported by this path.
 
 ### Response delivery planning
 
@@ -177,3 +177,41 @@ The decoder does not read from a connection, infer EOF, or follow redirects.
 The caller must treat EOF while incomplete as a failed read. Chunked and
 close-delimited delivery are still unsupported, and an unconsumed suffix does
 not imply the connection can be reused.
+
+### Exchange on a caller-owned channel
+
+`HttpForwardProxy::exchange_once` runs one GET or HEAD using your callbacks
+for the same channel to the configured proxy. `write(route, bytes)` must write
+the complete request head; the route identifies the proxy, not the origin the
+request names. `read(limit)` must return 1 to `limit` bytes from that channel,
+or `None` at EOF. The callback is never asked for more than 8 KiB at once.
+
+Pass an explicit body cap and a positive `timeout_ms`. The deadline covers the
+write and all reads together. It is cooperative: callbacks must yield and
+respect cancellation. `HttpForwardExchangeError` reports timeout, premature
+EOF, and other failures without retrying. A successful
+`HttpForwardExchangeResult` contains the final head, owned body, and any
+bytes read ahead in `unread`. Only bodyless and fixed-length replies are
+supported; the caller still owns the channel, cleanup, and unread bytes.
+
+```mbt check
+///|
+async test "exchange one forward request with in-memory callbacks" {
+  let proxy = @client.HttpForwardProxy::parse("http://relay.test:3128")
+  let result = proxy.exchange_once(
+    @client.Get,
+    "http://catalog.test/items",
+    write=(route, _) => assert_eq(route.proxy_authority, "relay.test:3128"),
+    read=_ => Some(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"),
+    max_body_bytes=64,
+    timeout_ms=1000,
+  )
+  assert_eq(result.head.status, 200)
+  assert_eq(result.body, b"hello")
+}
+```
+
+This API does not choose or open a connection, switch `Client::send` to a
+proxy, or decide whether a channel is reusable. On failure, the caller must
+handle a potentially incomplete write or response before using the channel
+again.

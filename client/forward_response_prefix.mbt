@@ -1,4 +1,7 @@
 ///|
+let default_forward_informational_heads : UInt32 = 8
+
+///|
 /// Progress reading one buffered, bodyless or fixed-length HTTP/1 response.
 pub(all) enum HttpForwardResponsePrefix {
   /// Keep the whole input and supply a longer prefix; no bytes were consumed.
@@ -28,7 +31,7 @@ pub fn decode_http_forward_response_prefix(
   read_verb : HttpForwardReadMethod,
   prefix : BytesView,
   max_body_bytes~ : Int32,
-  max_informational_heads~ : UInt32 = 8,
+  max_informational_heads~ : UInt32 = default_forward_informational_heads,
 ) -> HttpForwardResponsePrefix raise HttpForwardResponseDecodeError {
   guard max_body_bytes >= 0 else {
     raise Delivery(InvalidBodyLimit(max_body_bytes.to_int64()))

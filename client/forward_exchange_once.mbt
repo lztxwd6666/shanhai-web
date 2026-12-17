@@ -1,0 +1,168 @@
+///|
+/// The final response of one caller-owned HTTP forward exchange.
+pub struct HttpForwardExchangeResult {
+  head : @http.ResponseHead
+  body : Bytes
+  /// Extra bytes that arrived with the final head or body, not parsed again.
+  unread : Bytes
+}
+
+///|
+/// A failed single HTTP forward exchange; no errors result in a retry.
+#derive(Debug)
+pub(all) suberror HttpForwardExchangeError {
+  /// The deadline must be positive.
+  InvalidTimeout(Int32)
+  /// The request could not be prepared; neither callback was invoked.
+  Request(ClientError)
+  /// The response could not be decoded or supported.
+  Decode(HttpForwardResponseDecodeError)
+  /// The write/read deadline expired.
+  Timeout
+  /// A caller-owned callback failed.
+  CallbackFailed
+  /// The callback reported EOF before the response was complete.
+  UnexpectedEof
+  /// A callback must return at least one byte and no more than requested.
+  InvalidReadSize(limit~ : Int32, got~ : Int32)
+}
+
+///|
+let forward_exchange_chunk_limit : Int32 = 8192
+
+///|
+/// Send one GET or HEAD via callbacks for the same caller-owned proxy stream.
+/// `write` receives the validated route and must write the whole head once.
+/// `read(limit)` returns up to `limit` bytes or `None` for EOF, never empty data.
+/// The cooperative deadline covers both callbacks. The caller owns peer
+/// selection, connection lifetime and any unread bytes; there is no dial,
+/// fallback, retry, redirect, or close in this operation.
+pub async fn HttpForwardProxy::exchange_once(
+  self : HttpForwardProxy,
+  read_verb : HttpForwardReadMethod,
+  destination : StringView,
+  write~ : async (HttpForwardRoute, BytesView) -> Unit,
+  read~ : async (Int32) -> Bytes?,
+  max_body_bytes~ : Int32,
+  timeout_ms~ : Int32,
+  max_informational_heads~ : UInt32 = default_forward_informational_heads,
+) -> HttpForwardExchangeResult raise HttpForwardExchangeError {
+  guard timeout_ms > 0 else { raise InvalidTimeout(timeout_ms) }
+  guard max_body_bytes >= 0 else {
+    raise Decode(Delivery(InvalidBodyLimit(max_body_bytes.to_int64())))
+  }
+  let request = @buffer.Buffer()
+  let route = self.write_head(request, read_verb, destination) catch {
+    err => raise Request(err)
+  }
+  @async.with_timeout(
+    timeout_ms,
+    async fn() {
+      write(route, request.to_bytes()) catch {
+        _ => raise CallbackFailed
+      }
+      receive_forward_response(
+        read_verb, read, max_body_bytes, max_informational_heads,
+      )
+    },
+    error=HttpForwardExchangeError::Timeout,
+  ) catch {
+    HttpForwardExchangeError::_ as err => raise err
+    _ => raise CallbackFailed
+  }
+}
+
+///|
+async fn receive_forward_response(
+  read_verb : HttpForwardReadMethod,
+  read : async (Int32) -> Bytes?,
+  max_body_bytes : Int32,
+  max_informational_heads : UInt32,
+) -> HttpForwardExchangeResult raise HttpForwardExchangeError {
+  let mut pending = b""[:]
+  let mut informational = 0U
+  for ;; {
+    let (head, rest) = receive_forward_head(read, pending)
+    let plan = plan_http_forward_response(
+      read_verb,
+      head,
+      max_body_bytes=max_body_bytes.to_int64(),
+    ) catch {
+      err => raise Decode(Delivery(err))
+    }
+    match plan {
+      AwaitFinal => {
+        guard informational < max_informational_heads else {
+          raise Decode(InformationalLimit(max_informational_heads))
+        }
+        informational += 1U
+        pending = rest
+      }
+      NoBody => return { head, body: b"", unread: rest.to_owned(), }
+      FixedLength(n) => {
+        let (body, unread) = receive_forward_body(read, rest, n.to_int())
+        return { head, body, unread, }
+      }
+    }
+  }
+}
+
+///|
+async fn receive_forward_head(
+  read : async (Int32) -> Bytes?,
+  pending : BytesView,
+) -> (@http.ResponseHead, BytesView) raise HttpForwardExchangeError {
+  let buffer = @buffer.from_bytes(pending)
+  for ;; {
+    let prefix = buffer.to_bytes()
+    let decoded = @http.parse_response_head(prefix) catch {
+      err => raise Decode(DecodeHead(err))
+    }
+    match decoded {
+      Complete(head, consumed) => return (head, prefix[consumed:])
+      Incomplete => {
+        let remaining = @http.default_limits.head - buffer.length()
+        let chunk = read_forward_chunk(read, remaining)
+        buffer.write_bytesview(chunk)
+      }
+    }
+  }
+}
+
+///|
+async fn receive_forward_body(
+  read : async (Int32) -> Bytes?,
+  pending : BytesView,
+  length : Int32,
+) -> (Bytes, Bytes) raise HttpForwardExchangeError {
+  if pending.length() >= length {
+    return (pending[:length].to_owned(), pending[length:].to_owned())
+  }
+  let body = @buffer.from_bytes(pending)
+  let mut remaining = length - pending.length()
+  while remaining > 0 {
+    let chunk = read_forward_chunk(read, remaining)
+    body.write_bytesview(chunk)
+    remaining -= chunk.length()
+  }
+  (body.to_bytes(), b"")
+}
+
+///|
+async fn read_forward_chunk(
+  read : async (Int32) -> Bytes?,
+  remaining : Int32,
+) -> Bytes raise HttpForwardExchangeError {
+  // Even an immediately completing callback must allow the deadline to run.
+  @async.pause()
+  let limit = remaining.min(forward_exchange_chunk_limit)
+  let received = read(limit) catch { _ => raise CallbackFailed }
+  if @async.is_being_cancelled() {
+    @async.pause()
+  }
+  guard received is Some(chunk) else { raise UnexpectedEof }
+  guard chunk.length() > 0 && chunk.length() <= limit else {
+    raise InvalidReadSize(limit~, got=chunk.length())
+  }
+  chunk
+}
