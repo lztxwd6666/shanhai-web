@@ -1,0 +1,70 @@
+# Run the Tasks starter under systemd
+
+This example runs the [generated Tasks API](../examples/tasks/README.md) on
+a Linux host with systemd. It keeps the listener on loopback, uses a
+systemd-managed state directory for SQLite, and loads the bearer token from
+a credential file. Put a TLS-terminating reverse proxy in front of it before
+exposing the service beyond the host. The starter's shared bearer token is
+not per-user authentication.
+
+## Build and prepare
+
+From the **generated application** directory, build the release binary:
+
+```sh
+moon build cmd/main --target native --release --frozen
+```
+
+Use the executable path reported by Moon. Check that the runtime host has
+SQLite available to the deployed binary; the framework loads it at runtime.
+The example files below are from the **framework checkout**.
+
+On the host, put the verified release binary and the launcher in a directory
+owned by root. Replace `TASKS_BINARY` with the path to the release artifact.
+
+```sh
+TASKS_BINARY=/path/to/main.exe
+sudo install -d -m 0755 /opt/shanhai-tasks
+sudo install -m 0755 "$TASKS_BINARY" /opt/shanhai-tasks/tasks
+sudo install -m 0644 docs/deploy/shanhai-tasks-start.sh /opt/shanhai-tasks/start.sh
+sudo install -m 0644 docs/deploy/shanhai-tasks.service /etc/systemd/system/shanhai-tasks.service
+sudo install -d -m 0700 /etc/shanhai-tasks
+```
+
+Provision `/etc/shanhai-tasks/token` through your secret store. The file must
+be owned by root, mode `0600`, with a fresh 64-character hexadecimal token
+on one line. Do not copy the development `.local-token`. The unit supplies the
+file via `LoadCredential`; the launcher exports `TASKS_TOKEN` only in the
+service process. Do not log or dump that process's environment.
+
+## Start and verify
+
+Check the [unit](deploy/shanhai-tasks.service) against the systemd version on
+the rollout host. Review any diagnostics before enabling it.
+
+```sh
+sudo systemd-analyze verify /etc/systemd/system/shanhai-tasks.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now shanhai-tasks.service
+curl --fail --show-error --silent http://127.0.0.1:8080/readyz
+```
+
+The readiness check must return `ready` before the reverse proxy sends
+traffic. A unit that systemd reports as running may still be starting or
+unable to read the database. Review diagnostics with
+`sudo journalctl -u shanhai-tasks.service`.
+
+## State and shutdown
+
+- `DynamicUser` runs the application without a persistent login account.
+  `StateDirectory=shanhai-tasks` gives it a persistent, writable state
+  directory even though the system is otherwise read-only to the service.
+  The launcher uses that directory for `tasks.sqlite3`. Use a SQLite-aware
+  backup and test its restore before a release that changes the schema.
+- For a rollout, remove the instance from traffic before stopping it. The unit
+  allows 40 seconds for systemd's stop operation, longer than Shanhai's
+  configured 30-second drain limit. Test shutdown with in-flight requests
+  on your host.
+- A local readiness response does not check public TLS, reverse-proxy
+  behavior, or recovery. Apply the [deployment checklist](PRODUCTION-READINESS.md)
+  to the configuration you actually run.
