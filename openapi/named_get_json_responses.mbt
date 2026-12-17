@@ -26,26 +26,35 @@ pub fn named_get_json_response_paths(
     [name],
     value => value,
     route => {
-      require_unique_named_route(app, route)
-      let descriptions = responses.map(entry => entry.response)
-      let entries = response_description_fields(descriptions[:])
-      for entry in responses {
-        if entry.fields is Some(fields) {
-          let status = entry.response.status
-          guard status >= 200 && status != 204 && status != 205 && status != 304 else {
-            raise NoContentStatus(status)
-          }
-          let schema = @validation.json_object_schema(fields[:])
-          entries[status.to_string()]["content"] = {
-            "application/json": { "schema": schema },
-          }
-        }
-      }
-      {
-        "operationId": @json.Json::string(route),
-        "responses": wrap_response_fields(entries),
-      }
+      @json.Json::object(named_get_json_response_fields(app, route, responses))
     },
     get_only=_ => true,
   )
+}
+
+///|
+fn named_get_json_response_fields(
+  app : @web.App,
+  route : String,
+  responses : ArrayView[JsonResponseDescription],
+) -> Map[String, @json.Json] raise {
+  require_unique_named_route(app, route)
+  let descriptions = responses.map(entry => entry.response)
+  let entries = response_description_fields(descriptions[:])
+  for entry in responses {
+    if entry.fields is Some(fields) {
+      let status = entry.response.status
+      guard status >= 200 && status != 204 && status != 205 && status != 304 else {
+        raise NoContentStatus(status)
+      }
+      let schema = @validation.json_object_schema(fields[:])
+      entries[status.to_string()]["content"] = {
+        "application/json": { "schema": schema },
+      }
+    }
+  }
+  {
+    "operationId": @json.Json::string(route),
+    "responses": wrap_response_fields(entries),
+  }
 }

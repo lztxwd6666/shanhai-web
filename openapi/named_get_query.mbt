@@ -26,30 +26,38 @@ pub fn named_get_query_paths(
     value => value,
     route => {
       let operation = named_get_fields(app, route, responses)
-      let parameters = []
-      let names : Set[String] = Set([])
-      for field in fields {
-        guard !field.name.trim().is_empty() else { raise BlankParameterName }
-        guard !names.contains(field.name) else {
-          raise DuplicateParameter(field.name)
-        }
-        guard field.kind is @validation.JsonKind::String else {
-          raise UnsupportedKind(field.name)
-        }
-        names.insert(field.name)
-        let item : @json.Json = {
-          "name": @json.Json::string(field.name),
-          "in": "query",
-          "required": @json.to_json(field.required),
-          "schema": { "type": "string" },
-        }
-        parameters.push(item)
-      }
-      if !parameters.is_empty() {
-        operation["parameters"] = @json.Json::array(parameters)
-      }
+      attach_query_parameters(operation, fields)
       @json.Json::object(operation)
     },
     get_only=_ => true,
   )
+}
+
+///|
+fn attach_query_parameters(
+  operation : Map[String, @json.Json],
+  fields : ArrayView[@validation.JsonField],
+) -> Unit raise NamedQueryError {
+  let parameters = []
+  let names : Set[String] = Set([])
+  for field in fields {
+    guard !field.name.trim().is_empty() else { raise BlankParameterName }
+    guard !names.contains(field.name) else {
+      raise DuplicateParameter(field.name)
+    }
+    guard field.kind is @validation.JsonKind::String else {
+      raise UnsupportedKind(field.name)
+    }
+    names.insert(field.name)
+    let item : @json.Json = {
+      "name": @json.Json::string(field.name),
+      "in": "query",
+      "required": @json.to_json(field.required),
+      "schema": { "type": "string" },
+    }
+    parameters.push(item)
+  }
+  if !parameters.is_empty() {
+    operation["parameters"] = @json.Json::array(parameters)
+  }
 }

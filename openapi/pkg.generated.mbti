@@ -23,6 +23,8 @@ pub fn named_json_operation_document(@web.App, ArrayView[NamedJsonOperation], ti
 
 pub fn named_json_operation_paths(@web.App, ArrayView[NamedJsonOperation]) -> @json.Json raise
 
+pub fn named_operation_document(@web.App, ArrayView[NamedDocumentEntry], title~ : String, version~ : String) -> @json.Json raise
+
 pub fn named_static_operation_document(@web.App, ArrayView[NamedStaticOperation], title~ : String, version~ : String) -> @json.Json raise
 
 pub fn named_static_operation_paths(@web.App, ArrayView[NamedStaticOperation]) -> @json.Json raise
@@ -69,6 +71,11 @@ pub suberror ResponseDescriptionError {
 pub(all) struct JsonResponseDescription {
   response : ResponseDescription
   fields : Array[@validation.JsonField]?
+}
+
+pub(all) enum NamedDocumentEntry {
+  Static(NamedStaticOperation)
+  GetWithMetadata(name~ : String, query~ : Array[@validation.JsonField], responses~ : Array[JsonResponseDescription])
 }
 
 pub(all) struct NamedJsonBody {

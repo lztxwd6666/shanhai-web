@@ -17,21 +17,30 @@ pub fn named_static_operation_paths(
   assemble_named_paths(
     app,
     declarations,
-    declaration => {
-      match declaration {
-        Get(name~, ..) => name
-        JsonBody(entry) => entry.body.name
-      }
-    },
-    declaration => {
-      match declaration {
-        Get(name~, responses~) =>
-          @json.Json::object(named_get_fields(app, name, responses[:]))
-        JsonBody(entry) => named_json_operation_fields(app, entry)
-      }
-    },
+    static_operation_name,
+    declaration => render_static_operation(app, declaration),
     get_only=declaration => declaration is Get(..),
   )
+}
+
+///|
+fn static_operation_name(declaration : NamedStaticOperation) -> String {
+  match declaration {
+    Get(name~, ..) => name
+    JsonBody(entry) => entry.body.name
+  }
+}
+
+///|
+fn render_static_operation(
+  app : @web.App,
+  declaration : NamedStaticOperation,
+) -> @json.Json raise {
+  match declaration {
+    Get(name~, responses~) =>
+      @json.Json::object(named_get_fields(app, name, responses[:]))
+    JsonBody(entry) => named_json_operation_fields(app, entry)
+  }
 }
 
 ///|
