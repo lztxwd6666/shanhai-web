@@ -15,6 +15,7 @@ MANIFESTS = {"moon.mod", "moon.pkg", "moon.work"}
 ENTRY_LIMIT = 20_000
 DEPTH_LIMIT = 32
 BASELINE_BYTE_LIMIT = 16 * 1024 * 1024
+REBUILD_NEEDED = 3
 
 
 class ScanError(Exception):
@@ -195,24 +196,35 @@ def rebuild_plan(
         "removed": removed,
     }
 
-def main() -> None:
+
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path, help="MoonBit module directory to inspect")
     parser.add_argument(
         "--plan-against", type=Path, metavar="SNAPSHOT",
         help="print a rebuild decision against a saved snapshot; never builds",
     )
+    parser.add_argument(
+        "--exit-code-on-change", action="store_true",
+        help="with --plan-against, exit 3 when tracked inputs changed",
+    )
     args = parser.parse_args()
+    if args.exit_code_on_change and args.plan_against is None:
+        parser.error("--exit-code-on-change requires --plan-against")
+    status = 0
     try:
         if args.plan_against is None:
             result = [asdict(stamp) for stamp in snapshot(args.project)]
         else:
             baseline = load_baseline(args.plan_against)
             result = rebuild_plan(baseline, snapshot(args.project))
+            if args.exit_code_on_change and result["rebuild"]:
+                status = REBUILD_NEEDED
     except ScanError as error:
         parser.exit(1, f"dev inputs: {error}\n")
     print(json.dumps(result, indent=2))
+    return status
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

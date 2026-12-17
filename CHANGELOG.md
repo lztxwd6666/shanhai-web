@@ -60,6 +60,8 @@ transport or change direct requests.
 
 The development input tool can compare a saved snapshot with the current
 module and report which tracked paths changed, without running a build.
+The optional `--exit-code-on-change` distinguishes a valid changed plan from
+a scan or baseline error in shell workflows without changing its JSON.
 
 ### Added — Tasks starter environment preflight
 

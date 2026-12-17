@@ -147,6 +147,35 @@ class DevelopmentInputsTests(unittest.TestCase):
         self.assertEqual(baseline.read_bytes(), before)
         self.assertEqual(self.cli(options=command).stdout, planned.stdout)
 
+    def test_cli_plan_exit_codes_distinguish_changes_from_errors(self):
+        baseline = self.baseline()
+        options = ("--plan-against", str(baseline))
+        checked = (*options, "--exit-code-on-change")
+        unchanged = self.cli(options=checked)
+        self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
+        self.assertFalse(json.loads(unchanged.stdout)["rebuild"])
+
+        self.write("command with spaces.mbt")
+        normal = self.cli(options=options)
+        changed = self.cli(options=checked)
+        self.assertEqual(normal.returncode, 0, normal.stderr)
+        self.assertEqual(changed.returncode, 3, changed.stderr)
+        self.assertEqual(changed.stderr, "")
+        self.assertEqual(changed.stdout, normal.stdout)
+        self.assertEqual(json.loads(changed.stdout)["added"], ["command with spaces.mbt"])
+
+        baseline.write_text("not a snapshot", encoding="utf-8")
+        failed = self.cli(options=checked)
+        self.assertEqual(failed.returncode, 1)
+        self.assertEqual(failed.stdout, "")
+        self.assertIn("valid JSON", failed.stderr)
+
+    def test_cli_change_exit_codes_require_a_baseline(self):
+        invalid = self.cli(options=("--exit-code-on-change",))
+        self.assertEqual(invalid.returncode, 2)
+        self.assertEqual(invalid.stdout, "")
+        self.assertIn("--exit-code-on-change requires --plan-against", invalid.stderr)
+
     def assert_plan_error(self, path, message):
         failed = self.cli(options=("--plan-against", str(path)))
         self.assertEqual(failed.returncode, 1)

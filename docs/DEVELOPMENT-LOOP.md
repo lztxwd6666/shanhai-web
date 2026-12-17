@@ -45,3 +45,32 @@ machine. The baseline must be a regular file (not a symlink or pipe), at most
 
 The plan tracks metadata changes only. It does not inspect an executable,
 determine whether a deployment is current, run Moon, or update the baseline.
+
+### Use the plan in a shell
+
+With `--plan-against`, opt in to `--exit-code-on-change` for a distinct status:
+
+| Exit status | Meaning |
+|---|---|
+| `0` | The comparison succeeded and tracked inputs are unchanged. |
+| `3` | The comparison succeeded and tracked inputs changed. |
+| `1` | The scan or baseline failed; there is no valid plan. |
+| `2` | The command-line arguments were invalid. |
+
+The tool still prints the same JSON on `0` or `3`. Without the new option,
+both successful comparisons still exit `0`.
+
+```sh
+status=0
+python3 scripts/dev_inputs.py ../my-service --plan-against "$SNAPSHOT" \
+  --exit-code-on-change || status=$?
+case "$status" in
+  0) echo "No tracked module inputs changed" ;;
+  3) echo "Tracked module inputs changed; a local check may be useful" ;;
+  *) echo "Could not compare inputs" >&2; exit "$status" ;;
+esac
+```
+
+This is a decision for the tracked module only. A change in a sibling
+workspace member still needs its own check. The script does not start or
+approve a build or a process.
