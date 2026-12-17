@@ -47,6 +47,7 @@ pub fn Conn::query(Self, String, Array[String]) -> Array[Array[String?]] raise M
 pub fn[T] Conn::query_map(Self, String, Array[String], decode~ : (Array[String?]) -> T raise) -> Array[T] raise
 pub fn Conn::quote(Self, StringView) -> String raise MysqlError
 pub fn[T] Conn::transaction(Self, (Self) -> T raise) -> T raise
+pub fn[T, E] Conn::transaction_result(Self, (Self) -> Result[T, E] raise) -> Result[T, E] raise
 
 pub struct Pool {
   // private fields
@@ -57,6 +58,7 @@ pub fn Pool::new(host? : String, port? : Int32, user~ : String, password~ : Stri
 pub fn Pool::release(Self, Conn) -> Unit
 pub fn[T] Pool::run(Self, (Conn) -> T raise) -> T raise
 pub fn[T] Pool::transaction(Self, (Conn) -> T raise) -> T raise
+pub fn[T, E] Pool::transaction_result(Self, (Conn) -> Result[T, E] raise) -> Result[T, E] raise
 
 pub struct ProviderInfo {
   library : String
