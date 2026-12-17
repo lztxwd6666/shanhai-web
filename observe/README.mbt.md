@@ -175,10 +175,11 @@ The span covers the middleware chain and the handler **after dispatch**. The
 server phases before dispatch — head parsing, routing, body reading, and the
 400/408/413/417/431 early exits — are **pre-dispatch** and never appear in a
 trace. The built-in tracing layer uses the request method as the span
-name and the concrete path as `url.path`. Application and group middleware
-can read the selected route's registered pattern, including any group
-prefix, with `req.matched_route_pattern()`. This does not change the
-built-in span name or `url.path`.
+name and the concrete path as `url.path`. When a route was matched, it also
+records the registered pattern (including any group prefix) as `http.route`.
+Application and group middleware can read that same pattern with
+`req.matched_route_pattern()`. No route attribute is added when the pattern
+is unavailable.
 
 ```mbt check
 ///|

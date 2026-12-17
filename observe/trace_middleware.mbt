@@ -9,10 +9,9 @@
 /// `extensions["tracestate"]`; without a valid inbound context it is removed so
 /// an orphaned state cannot propagate.
 ///
-/// The span name is the request method. The matched route template is not
-/// visible to middleware, and per the OTel HTTP convention an unknown route
-/// keeps the span name at the method, with the concrete path in `url.path`, so
-/// attacker-controlled paths cannot explode span-name cardinality.
+/// The span name remains the request method. If routing supplied a registered
+/// pattern, it is recorded as http.route. The concrete path is recorded
+/// independently as url.path, and is never used as a fallback for http.route.
 ///
 /// The span is recorded only when sampled; an unsampled request still gets a
 /// fresh span id and propagates `-00`, so the trace chain stays connected.
@@ -80,7 +79,7 @@ pub fn tracing(buffer : SpanBuffer, sample_ratio~ : Double = 1.0) -> @web.Layer 
         } else {
           SpanStatus::Unset
         }
-        let finished = current
+        let annotated = current
           .attribute(
             "http.request.method",
             AttributeValue::StringValue(method_text),
@@ -90,8 +89,15 @@ pub fn tracing(buffer : SpanBuffer, sample_ratio~ : Double = 1.0) -> @web.Layer 
             "http.response.status_code",
             AttributeValue::IntValue(status.to_int64()),
           )
-          .finish(status=span_status)
-        buffer.push(finished)
+        let annotated = match req.matched_route_pattern() {
+          Some(pattern) =>
+            annotated.attribute(
+              "http.route",
+              AttributeValue::StringValue(pattern),
+            )
+          None => annotated
+        }
+        buffer.push(annotated.finish(status=span_status))
       }
       _ => ()
     }

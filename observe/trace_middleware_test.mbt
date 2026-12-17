@@ -326,3 +326,46 @@ async test "tracing propagates mixed sampling without changing span accounting" 
     _ => fail("a sampled response lost its status")
   }
 }
+
+///|
+async test "tracing records the registered route rather than guessing from the path" {
+  let buffer = SpanBuffer::new()
+  let layer = tracing(buffer)
+  let app = @web.App::new()
+    .wrap(layer)
+    .group("/archive")
+    .get("/notes/{id}", _ => @web.Response::text("note"))
+    .done()
+  for target in ["/archive/notes/42", "/archive/notes/77"] {
+    let response = app.handle(traced_request(target, @http.Headers::new()))
+    assert_eq(response.inner().status().code, 200)
+  }
+  let spans = buffer.drain()
+  assert_eq(spans.length(), 2)
+  for index, span in spans {
+    assert_eq(span.name, "GET")
+    guard attribute_value(span, "http.route")
+      is Some(AttributeValue::StringValue(route)) else {
+      fail("missing registered http.route")
+    }
+    assert_eq(route, "/archive/notes/{id}")
+    let path = if index == 0 {
+      "/archive/notes/42"
+    } else {
+      "/archive/notes/77"
+    }
+    guard attribute_value(span, "url.path")
+      is Some(AttributeValue::StringValue(actual)) else {
+      fail("missing concrete url.path")
+    }
+    assert_eq(actual, path)
+  }
+  let response = (layer.func)(
+    traced_request("/standalone", @http.Headers::new()),
+    ok_service(),
+  )
+  assert_eq(response.inner().status().code, 200)
+  let spans = buffer.drain()
+  assert_eq(spans.length(), 1)
+  assert_true(attribute_value(spans[0], "http.route") is None)
+}
