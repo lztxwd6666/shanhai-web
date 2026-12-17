@@ -29,9 +29,18 @@ pub fn required_at(Array[String], @json.Json) -> Violation?
 
 pub fn string_length(Array[String], String, min? : Int32, max? : Int32) -> Violation?
 
+pub fn validate_json_object(@json.Json, ArrayView[JsonField]) -> Array[Violation]
+
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct JsonField {
+  name : String
+  kind : JsonKind
+  required : Bool
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum JsonKind {
   Null
