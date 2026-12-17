@@ -20,11 +20,13 @@ python3 scripts/new.py ../my-api
 cd ../my-api
 ```
 
-The generator refuses to overwrite existing paths. It writes a relative
-`moon.work` reference to the checkout and a random development token in
-`.local-token` (owner-only, ignored by Git). Keep both directories together,
-or update the workspace path after moving either. Limit commands such as
-`moon fmt cmd/main` to your own package; the workspace includes Shanhai.
+The generator prepares files privately before creating the destination and
+refuses to overwrite existing paths. If it reports that no project files were
+published, fix the preparation error and retry the same destination. It writes
+a relative `moon.work` reference to the checkout and a random development
+token in `.local-token` (owner-only, ignored by Git). Keep both directories
+together, or update the workspace path after moving either. Limit commands
+such as `moon fmt cmd/main` to your own package; the workspace includes Shanhai.
 
 ## Check environment configuration
 

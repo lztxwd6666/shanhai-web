@@ -76,6 +76,12 @@ an optional tracked-input rebuild plan.
 `scripts/shanhai.py` exposes the existing `inputs` and `tasks-check` commands
 with shared help, JSON and exit behavior. The standalone scripts still work.
 
+### Fixed — Retry after a Tasks starter preparation failure
+
+The generator stages files before creating the destination, so a source or
+preparation error no longer leaves a partial project that blocks a retry.
+A destination created by another process during preparation is left intact.
+
 ### Changed — Linux-only support for the native runtime
 
 Linux is the only officially supported OS for running and deploying native
