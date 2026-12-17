@@ -92,6 +92,63 @@ still satisfies `Handler`, because MoonBit infers the effect), and
 `Service::call_or_error` turns any error that does escape into the matching
 response.
 
+### Check the request media type and negotiate the response
+
+`Content-Type` describes the body the caller sent. `Accept` says which response
+representations the caller wants. `req.json()` does not check either header.
+In this buffered `POST /counter` example, the HTTP driver enforces the route's
+8-byte example cap before calling the handler; choose a limit that fits your
+actual endpoint. The handler checks the two headers separately, then decodes a
+JSON integer.
+
+```moonbit
+fn negotiated_counter() -> @web.App {
+  @web.App::new().try_post(
+    "/counter",
+    req => {
+      let media = req
+        .header("Content-Type")
+        .unwrap_or("")
+        .split(";")
+        .next()
+        .unwrap_or("")
+      if !@http.ascii_eq_ignore_case(
+          @http.trim_field_ows(media),
+          "application/json",
+        ) {
+        raise @web.HttpError::Status(
+          code=415,
+          message="expected application/json",
+        )
+      }
+      if req.negotiate_media_type(["application/json"]) is None {
+        return @web.Response::text("no acceptable response")
+          .status(406)
+          .vary("Accept")
+      }
+      let count : Int32 = req.json()
+      @web.Response::json(count).vary("Accept")
+    },
+    body_limit=8L,
+  )
+}
+```
+
+| Request | Result |
+|---|---|
+| Body exceeds the route's byte cap | `413` before dispatch, regardless of either media header |
+| Body within the cap but `Content-Type` is missing or not `application/json` | `415` |
+| JSON input media type but `Accept` rules out the only offered response | `406` from the handler |
+| Both media checks pass but JSON syntax or shape is wrong | `400` from `req.json()` |
+| Valid integer JSON and an acceptable response (including absent `Accept`) | `200` with JSON |
+
+The input check ignores media type case and parameters; it does not validate
+parameters or accept other JSON-suffixed subtypes. The two negotiated
+outcomes include `Vary: Accept`. The [checked example](../examples/doc_snippets/request_media_test.mbt)
+uses the HTTP/1.1 driver with an in-memory transport, because dispatching an
+already-buffered request directly to the app does not run the transport's
+body limit.
+
 ## Validation
 
 `validation` is a pure leaf package. Its rules return `Violation?`, and
@@ -102,7 +159,7 @@ membership. Custom rules return the same record.
 
 The contract is two-stage:
 
-1. **The body is decoded first.** `req.json()` answers `400` when the body is
+1. **Decode before validating.** `req.json()` answers `400` when the body is
    not UTF-8, is not JSON, or does not match the shape of the target type.
    That path is unchanged: a shape failure is one `400` with no field detail.
 2. **A decoded value is checked by rules.** A value that decoded cleanly can

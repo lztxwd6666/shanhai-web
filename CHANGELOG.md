@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Documented — JSON request and response media checks
+
+A checked handler example separates the transport's route body cap, the
+request `Content-Type`, response `Accept`, and typed JSON decoding, with
+in-memory HTTP/1.1 examples for 413, 415, 406, and 400.
+
 ### Added — MySQL raw result bytes
 
 Read exact positional result bytes on the existing text protocol and distinguish
