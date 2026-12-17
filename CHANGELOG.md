@@ -71,6 +71,11 @@ rather than starting the service. A separate read-only Tasks project check
 verifies the generated workspace link to the local checkout and can include
 an optional tracked-input rebuild plan.
 
+### Added — Read-only development command front end
+
+`scripts/shanhai.py` exposes the existing `inputs` and `tasks-check` commands
+with shared help, JSON and exit behavior. The standalone scripts still work.
+
 ### Changed — Linux-only support for the native runtime
 
 Linux is the only officially supported OS for running and deploying native

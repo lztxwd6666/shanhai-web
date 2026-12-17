@@ -97,3 +97,22 @@ The check is read-only. It does not run Moon, read the development token,
 open SQLite, or look inside paths named in `moon.work`. This is not a general
 workspace parser, dependency/version check, or build verification. You can
 still use `dev_inputs.py` directly for a custom layout.
+
+## One entry point for read-only checks
+
+From the framework checkout, `python3 scripts/shanhai.py --help` lists both
+commands. Each subcommand accepts the options and returns the JSON and status
+of its standalone counterpart:
+
+| Subcommand | Standalone command |
+|---|---|
+| `inputs` | `scripts/dev_inputs.py` |
+| `tasks-check` | `scripts/check_tasks.py` |
+
+```sh
+python3 scripts/shanhai.py inputs ../my-service --plan-against "$SNAPSHOT"
+python3 scripts/shanhai.py tasks-check ../my-service
+```
+
+This front end is read-only. It does not generate files, run builds, or start
+services. The separate starter generator remains `scripts/new.py`.

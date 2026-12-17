@@ -197,8 +197,7 @@ def rebuild_plan(
     }
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("project", type=Path, help="MoonBit module directory to inspect")
     parser.add_argument(
         "--plan-against", type=Path, metavar="SNAPSHOT",
@@ -208,7 +207,9 @@ def main() -> int:
         "--exit-code-on-change", action="store_true",
         help="with --plan-against, exit 3 when tracked inputs changed",
     )
-    args = parser.parse_args()
+
+
+def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if args.exit_code_on_change and args.plan_against is None:
         parser.error("--exit-code-on-change requires --plan-against")
     status = 0
@@ -224,6 +225,12 @@ def main() -> int:
         parser.exit(1, f"dev inputs: {error}\n")
     print(json.dumps(result, indent=2))
     return status
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_arguments(parser)
+    return report(parser, parser.parse_args())
 
 
 if __name__ == "__main__":

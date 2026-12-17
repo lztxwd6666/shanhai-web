@@ -80,20 +80,28 @@ def check_project(project: Path, baseline_path: Path | None) -> dict[str, object
     }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("project", type=Path, help="generated Tasks module directory")
     parser.add_argument(
         "--plan-against", type=Path, metavar="SNAPSHOT",
         help="include a tracked-input comparison against a saved dev_inputs snapshot",
     )
-    args = parser.parse_args()
+
+
+def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     try:
-        report = check_project(args.project, args.plan_against)
+        result = check_project(args.project, args.plan_against)
     except (OSError, ScanError) as error:
         parser.exit(1, f"check Tasks project: {error}\n")
-    print(json.dumps(report, indent=2))
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_arguments(parser)
+    return report(parser, parser.parse_args())
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

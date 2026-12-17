@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Read-only local Shanhai development commands."""
+import argparse
+import sys
+
+# Importing the fixed local handlers must not write a bytecode cache.
+sys.dont_write_bytecode = True
+
+import check_tasks
+import dev_inputs
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(required=True)
+
+    inputs = commands.add_parser(
+        "inputs", help="inspect module inputs or plan a rebuild", description=dev_inputs.__doc__,
+    )
+    dev_inputs.add_arguments(inputs)
+    inputs.set_defaults(handler=dev_inputs.report, command_parser=inputs)
+
+    tasks = commands.add_parser(
+        "tasks-check", help="check a generated Tasks workspace", description=check_tasks.__doc__,
+    )
+    check_tasks.add_arguments(tasks)
+    tasks.set_defaults(handler=check_tasks.report, command_parser=tasks)
+
+    args = parser.parse_args()
+    return args.handler(args.command_parser, args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
