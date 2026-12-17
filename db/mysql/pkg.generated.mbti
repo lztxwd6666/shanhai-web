@@ -56,6 +56,7 @@ pub fn Pool::close(Self) -> Unit
 pub fn Pool::new(host? : String, port? : Int32, user~ : String, password~ : String, database~ : String, max_size? : Int32) -> Self
 pub fn Pool::release(Self, Conn) -> Unit
 pub fn[T] Pool::run(Self, (Conn) -> T raise) -> T raise
+pub fn[T] Pool::transaction(Self, (Conn) -> T raise) -> T raise
 
 pub struct ProviderInfo {
   library : String

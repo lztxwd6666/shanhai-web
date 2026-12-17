@@ -41,6 +41,14 @@ the oldest insertion at capacity, and returns a missing-statement error
 without replay. Serialize operations on the cache and its owning connection,
 and close the cache when done. This does not change default queries or pools.
 
+## Borrow a connection for one transaction
+
+SQLite, PostgreSQL, and MySQL pools offer `Pool::transaction`. The callback
+receives one connection; commit or rollback runs before returning the loan.
+Do not retain the connection past the callback. PostgreSQL callbacks are async;
+SQLite and MySQL callbacks are synchronous. Backend transaction and SQL
+constraints still apply. This is explicit, not per-request middleware.
+
 ## MySQL transaction callbacks
 
 `@mysql.Conn::transaction` commits when the callback returns or attempts to

@@ -184,6 +184,7 @@ pub fn Pool::live_count(Self) -> Int32
 pub fn Pool::new(host? : String, port? : UInt16, user~ : String, password~ : String, database~ : String, statement_timeout_ms? : Int32, max_size? : Int32, connect_timeout_ms? : Int32, ssl_mode? : SslMode, root_cert? : String, require_channel_binding? : Bool) -> Self
 pub fn Pool::release(Self, Conn) -> Unit
 pub async fn[T] Pool::run(Self, async (Conn) -> T) -> T
+pub async fn[T] Pool::transaction(Self, async (Conn) -> T) -> T
 
 pub struct PreparedCache {
   // private fields
