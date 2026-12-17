@@ -107,6 +107,7 @@ pub fn Client::max_body_bytes(Self, Int64) -> Self
 pub fn Client::new() -> Self
 pub fn Client::pool_size(Self) -> Int32
 pub async fn Client::send(Self, Request) -> Response raise ClientError
+pub async fn Client::send_https2_once(Self, Request, peer~ : String) -> Response raise ClientError
 pub fn Client::timeout_ms(Self, Int32) -> Self
 pub fn Client::tls_no_verify(Self) -> Self
 pub fn Client::tls_root(Self, String) -> Self

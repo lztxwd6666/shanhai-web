@@ -250,3 +250,14 @@ type; the client writes the exact Content-Length. The body must fit the peer's
 initial stream window and is sent in at most one DATA frame. The detailed result
 keeps response trailers separate. It does not stream uploads, follow redirects,
 retry the POST, dial, or negotiate TLS.
+
+### Opt-in verified HTTPS HTTP/2 GET
+
+`Client::send_https2_once(request, peer=...)` sends one headerless, bodyless
+GET to a numeric TCP endpoint. The URL supplies the DNS hostname and authority;
+TLS verifies that hostname, uses configured trusted roots and requires `h2`
+ALPN. The per-attempt timeout and response limit apply, up to 1 MiB.
+No unverified trust, cookie jar, redirect following, proxy, pooling, retry, or
+HTTP/1.1 fallback. Response headers remain available in `Response`.
+`Client::send` remains HTTP/1.1. Reproduce the Node loopback check with
+`python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai`.

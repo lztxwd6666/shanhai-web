@@ -1,0 +1,100 @@
+///|
+/// Send one headerless, bodyless GET over verified TLS with exact h2 ALPN.
+/// `peer` is an explicitly chosen numeric TCP endpoint; SNI and certificate
+/// checks use the DNS name in the HTTPS URL, not the numeric peer.
+/// Honors this Client's TLS roots, deadline and response cap (at most 1 MiB).
+/// A nonempty cookie jar is rejected. There is no redirect, cookie processing,
+/// pooling, fallback, retry or proxy.
+/// The connection is always closed. The normal Client::send is unchanged.
+pub async fn Client::send_https2_once(
+  self : Client,
+  request : Request,
+  peer~ : String,
+) -> Response raise ClientError {
+  let origin = Url::parse(request.url)
+  guard origin.scheme == "https" &&
+    origin.host
+    .iter()
+    .any(c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) &&
+    origin.host
+    .iter()
+    .all(c => {
+      c == '.' ||
+      c == '-' ||
+      (c >= '0' && c <= '9') ||
+      (c >= 'a' && c <= 'z') ||
+      (c >= 'A' && c <= 'Z')
+    }) else {
+    raise BadUrl("HTTPS HTTP/2 requires a DNS origin")
+  }
+  guard request.verb == "GET" &&
+    request.headers.is_empty() &&
+    request.body.is_empty() &&
+    self.timeout_ms > 0 &&
+    self.max_body_bytes >= 0L else {
+    raise Io("unsupported one-shot HTTPS HTTP/2 request or limits")
+  }
+  guard self.cookies.is_empty() else {
+    raise Io("one-shot HTTPS HTTP/2 does not send stored cookies")
+  }
+  let ca_file = match self.tls_trust {
+    SystemRoot => ""
+    CustomPemFile(path) if !path.is_empty() => path
+    _ => raise Connect("HTTPS HTTP/2 requires verified TLS trust")
+  }
+  let result = @async.with_timeout(
+    self.timeout_ms,
+    () => {
+      https2_get_from_peer(
+        origin,
+        peer,
+        ca_file,
+        self.timeout_ms,
+        self.max_body_bytes,
+      )
+    },
+    error=ClientError::Timeout,
+  ) catch {
+    ClientError::_ as error => raise error
+    _ => raise Io("HTTPS HTTP/2 exchange failed")
+  }
+  {
+    status: result.head.status,
+    headers: result.head.fields.map(f => (f.name, f.value)),
+    body: result.body,
+    url: origin.to_string(),
+  }
+}
+
+///|
+async fn https2_get_from_peer(
+  origin : Url,
+  peer : String,
+  ca_file : String,
+  timeout_ms : Int32,
+  max_body_bytes : Int64,
+) -> @http2.ClientBufferedResponse raise ClientError {
+  let tcp = @server.TcpTransport::connect_numeric(
+    peer,
+    timeout_ms~,
+    default_port=origin.port.to_uint16(),
+  ) catch {
+    @server.TcpConnectError::Timeout => raise Timeout
+    _ => raise Connect("cannot connect to HTTPS HTTP/2 peer")
+  }
+  let channel : &@server.Transport = tcp
+  defer channel.close()
+  verified_h2_get_over_wire(
+    origin,
+    ca_file,
+    write_wire=bytes => channel.write_all(bytes),
+    read_wire=max_len => channel.read_some(max_len~),
+    max_body_bytes=max_body_bytes.min(1048576L).to_int(),
+    timeout_ms~,
+  ) catch {
+    Http2GetOnceError::Timeout => raise Timeout
+    Http2GetOnceError::InvalidOrigin =>
+      raise Connect("HTTPS HTTP/2 TLS verification failed")
+    _ => raise Io("HTTPS HTTP/2 exchange failed")
+  }
+}

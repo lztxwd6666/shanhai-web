@@ -12,6 +12,8 @@ import {
   "shanhai/shanhai/http",
   "shanhai/shanhai/http2",
   "shanhai/shanhai/util",
+  "shanhai/shanhai/server",
+  "shanhai/shanhai/server/tls" @provider,
 }
 
 import {
@@ -26,6 +28,4 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
-  "shanhai/shanhai/server",
-  "shanhai/shanhai/server/tls" @provider,
 } for "wbtest"

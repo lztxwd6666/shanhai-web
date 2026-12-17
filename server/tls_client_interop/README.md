@@ -13,13 +13,11 @@ reports completion and that flushing it lets the independent peer finish.
 The default mode does not run Shanhai's client or exchange HTTP/2 application
 bytes. It does not prove that these symbols exist on other providers.
 
-Run the same script with `--shanhai` for the actual native private path. It
-starts Node's independent HTTP/2 TLS peer and runs a Shanhai white-box
-client test over one owned IPv4 loopback socket. The fixture requires a
+Run the same script with `--shanhai` for the actual opt-in native client method. It
+starts Node's independent HTTP/2 TLS peer and runs a Shanhai client test over one owned IPv4 loopback socket. The fixture requires a
 private test CA, DNS SAN and SNI for localhost, exact h2 ALPN, and a final
 flight on the TLS 1.3 Done transition. The peer checks the HTTPS request,
-returns a body, and observes connection close. No public HTTPS client API is
-introduced by this proof.
+returns a body, and observes connection close. The test calls `Client::send_https2_once` directly.
 
 Add `--default-roots` to test OpenSSL's default-root loader without supplying
 an explicit CA to Shanhai. Only the test subprocess sees `SSL_CERT_FILE` set
