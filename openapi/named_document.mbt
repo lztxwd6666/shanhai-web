@@ -19,9 +19,35 @@ pub fn named_json_operation_document(
   title~ : String,
   version~ : String,
 ) -> @json.Json raise {
+  named_document_envelope(title, version, () => {
+    named_json_operation_paths(app, declarations)
+  })
+}
+
+///|
+/// Render a document for explicitly selected static GET and JSON-body routes.
+/// GET has no request body. Responses and application info are supplied by
+/// the caller; no handlers, dynamic paths, or runtime behavior are inferred.
+pub fn named_static_operation_document(
+  app : @web.App,
+  declarations : ArrayView[NamedStaticOperation],
+  title~ : String,
+  version~ : String,
+) -> @json.Json raise {
+  named_document_envelope(title, version, () => {
+    named_static_operation_paths(app, declarations)
+  })
+}
+
+///|
+fn named_document_envelope(
+  title : String,
+  version : String,
+  render_paths : () -> @json.Json raise,
+) -> @json.Json raise {
   guard !title.trim().is_empty() else { raise BlankTitle }
   guard !version.trim().is_empty() else { raise BlankVersion }
-  let paths = named_json_operation_paths(app, declarations)
+  let paths = render_paths()
   {
     "openapi": "3.0.3",
     "info": {
