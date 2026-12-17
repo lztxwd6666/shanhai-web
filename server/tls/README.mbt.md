@@ -23,11 +23,30 @@ The binding is verified end to end against `curl` over TLS 1.3.
 ## Check the OpenSSL library in the runtime image
 
 A build without OpenSSL headers does not prove the runtime can load the
-provider. Before opening a listener, call `check_provider_policy()` to check
-that the selected library can create a server context and apply the default
-policy. Log `library_version()` separately: it reports the release string from
-the loaded library when available, not the version printed by the
-`openssl` command or the protocol negotiated by a connection.
+provider. On Linux the adapter tries `libssl.so.3`, `libssl.so.1.1`, then
+`libssl.so`. It checks required symbols on the first library that opens; an
+ABI failure does not fall back to the next candidate. These are loader
+names, not a supported release range.
+
+At startup, `server.run_tls` reports:
+
+- No candidate opened: `OpenSSL is not available on this host`.
+- A candidate opened but lacks a required symbol:
+  `OpenSSL was found but is missing a required TLS adapter symbol`.
+
+Before opening a listener, a deployment can check the selected library and
+record its release in the same process (let the error abort startup):
+
+```moonbit nocheck
+fn check_tls_runtime() -> Unit raise @tls.TlsError {
+  @tls.check_provider_policy()
+  println(@tls.library_version().unwrap_or("OpenSSL release unavailable"))
+}
+```
+
+The policy check creates a temporary server context with no credentials and
+opens no connection. The release string comes from the loaded library, not
+the `openssl` command or a negotiated TLS version.
 
 From the repository root, these focused native tests open no listener:
 
