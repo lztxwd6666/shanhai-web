@@ -7,6 +7,12 @@ kinds are `Integer`, `Real`, `Text` and `Blob`.
 
 `RowSourceError` reports empty declarations, invalid column names and duplicate
 names. A name must use lowercase ASCII letters, digits or underscores. This
-package does not read a database, inspect migration SQL, write files, or
-generate decoders. Use `RowTypeName::parse` and `render_named_row_source` to emit different
+package does not read a database, inspect migration SQL, or write files. Use
+`RowTypeName::parse` and `render_named_row_source` to emit different
 record names in one package. Callers must ensure those names are unique.
+
+For a record plus a native row decoder, use `render_row_model_source` with
+the same checked name and declarations. The destination package imports
+`shanhai/shanhai/db` as `@db`. The generated decoder uses exact scalar tags
+and unique labels, so a required NULL, missing or duplicate label, or a
+different value tag rejects the row. A nullable label accepts SQL NULL.

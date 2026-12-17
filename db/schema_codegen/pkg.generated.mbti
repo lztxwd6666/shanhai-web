@@ -4,6 +4,8 @@ package "shanhai/shanhai/db/schema_codegen"
 // Values
 pub fn render_named_row_source(RowTypeName, ArrayView[ColumnSpec]) -> String raise RowSourceError
 
+pub fn render_row_model_source(RowTypeName, ArrayView[ColumnSpec]) -> String raise RowSourceError
+
 pub fn render_row_source(ArrayView[ColumnSpec]) -> String raise RowSourceError
 
 // Errors
