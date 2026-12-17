@@ -21,7 +21,11 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
   let client = Client::new().timeout_ms(4000).max_body_bytes(cap)
   let trusted = if ca.is_empty() { client } else { client.tls_root(ca) }
   let request = if resolve_origin {
-    Request::new(verb="GET", url="https://localhost:\{port}/catalog")
+    let path = if redirect { "/library/old" } else { "/catalog" }
+    Request::new(
+      verb=if head { "HEAD" } else { "GET" },
+      url="https://localhost:\{port}" + path,
+    )
   } else if post {
     {
       verb: "POST",
@@ -65,7 +69,9 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
     return
   }
   let peer = "127.0.0.1:\{port}"
-  let result = if resolve_origin {
+  let result = if resolve_origin && redirect {
+    trusted.send_https2_follow_same_origin(request, max_hops=1)
+  } else if resolve_origin {
     trusted.send_https2(request)
   } else if redirect {
     trusted.send_https2_follow_same_origin(
@@ -77,7 +83,9 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
   } else {
     trusted.send_https2_once(request, peer~, http_connect=use_proxy)
   }
-  if resolve_origin {
+  if resolve_origin && redirect {
+    assert_eq(result.url, "https://localhost:\{port}/catalog?sort=title")
+  } else if resolve_origin {
     assert_eq(result.url, "https://localhost:\{port}/catalog")
   } else if redirect {
     assert_eq(result.url, "https://localhost/catalog?sort=title")

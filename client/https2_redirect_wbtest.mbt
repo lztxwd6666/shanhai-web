@@ -146,3 +146,23 @@ async test "HTTPS2 redirect wrapper does not replay a POST" {
   }
   assert_true(refused)
 }
+
+///|
+async test "HTTPS2 redirect CONNECT requires an explicit proxy peer" {
+  let request = Request::new(verb="GET", url="https://catalog.example/books")
+  let rejected = try {
+    ignore(
+      Client::new().send_https2_follow_same_origin(
+        request,
+        max_hops=1,
+        http_connect=true,
+      ),
+    )
+    false
+  } catch {
+    ClientError::Connect("HTTPS HTTP/2 CONNECT requires an explicit peer") =>
+      true
+    _ => false
+  }
+  assert_true(rejected)
+}

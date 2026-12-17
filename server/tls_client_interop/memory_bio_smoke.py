@@ -210,7 +210,7 @@ def main():
     parser.add_argument("--default-roots", action="store_true",
                         help="exercise default-root loading with isolated fixture trust")
     method = parser.add_mutually_exclusive_group()
-    method.add_argument("--origin", action="store_true",
+    parser.add_argument("--origin", action="store_true",
                         help="verify an ordinary GET to the resolved URL origin")
     method.add_argument("--redirect", choices=("get", "head"),
                         help="verify a relative same-origin redirect")
@@ -230,6 +230,8 @@ def main():
         parser.error("--proxy requires --shanhai")
     if any((args.post, args.head, args.asset, args.redirect, args.origin)) and not args.shanhai:
         parser.error("--head, --post, --asset, --redirect, and --origin require --shanhai")
+    if args.origin and (args.head or args.post or args.asset):
+        parser.error("--origin supports GET or a redirect fixture")
     if args.origin and args.proxy:
         parser.error("--origin is direct and cannot use --proxy")
     if args.default_roots and not args.shanhai:

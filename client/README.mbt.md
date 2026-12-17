@@ -317,7 +317,10 @@ The method stays GET or HEAD, including for a 303. The final `Response.url`
 reflects the resolved path and query.
 
 Every hop uses freshly verified TLS, the original HTTPS authority, and the
-same numeric endpoint or explicit CONNECT proxy. A different scheme, host or
+same numeric endpoint or explicit CONNECT proxy. If you omit `peer=`, the
+first connection resolves the URL hostname; the remaining hops use the
+connected numeric address without resolving again. CONNECT still requires
+an explicit peer. A different scheme, host or
 port is rejected rather than contacted. The response cap applies to each
 hop, but `Client::timeout_ms` is one budget for the entire chain. A hop limit of
 zero permits the initial request; the maximum is 16. No cookies, pooling,
@@ -326,4 +329,5 @@ redirects.
 
 Reproduce a relative redirect over loopback TLS with
 `python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --redirect get`
-or use `--redirect head` for a bodyless 303 follow-up.
+or use `--redirect head` for a bodyless 303 follow-up. Add `--origin`
+to resolve and pin the first connection instead of supplying a numeric peer.

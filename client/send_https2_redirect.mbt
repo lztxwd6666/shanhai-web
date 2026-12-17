@@ -1,7 +1,8 @@
 ///|
 /// Follow at most max_hops redirects for one bodyless HTTPS HTTP/2
 /// GET or HEAD. Every hop uses a fresh verified TLS connection, the original
-/// HTTPS origin and the same explicit numeric peer (or fixed CONNECT proxy).
+/// HTTPS origin and one pinned numeric peer. Without peer=, resolve the first
+/// connection from the URL, then reuse its peer address. CONNECT requires peer=.
 /// Client::timeout_ms covers the entire chain. Per-response limits and
 /// trust settings match send_https2_once. Zero hops permits only the initial
 /// exchange; the maximum is 16. HEAD stays HEAD, including after a 303.
@@ -9,7 +10,7 @@
 pub async fn Client::send_https2_follow_same_origin(
   self : Client,
   request : Request,
-  peer~ : String,
+  peer? : String,
   max_hops~ : Int32,
   http_connect~ : Bool = false,
 ) -> Response raise ClientError {
@@ -17,13 +18,19 @@ pub async fn Client::send_https2_follow_same_origin(
   guard verb is (@http.Get | @http.Head) else {
     raise Io("HTTPS HTTP/2 redirects require GET or HEAD")
   }
+  guard !http_connect || peer is Some(_) else {
+    raise Connect("HTTPS HTTP/2 CONNECT requires an explicit peer")
+  }
   let origin = Url::parse(request.url)
+  let mut selected = peer
   follow_https2_chain(origin, timeout_ms=self.timeout_ms, max_hops~, exchange=url => {
-    self.send_https2_once(
+    let (response, connected_peer) = self.send_https2_selected(
       { ..request, url: url.to_string(), },
-      peer~,
-      http_connect~,
+      selected,
+      http_connect,
     )
+    selected = Some(connected_peer)
+    response
   })
 }
 

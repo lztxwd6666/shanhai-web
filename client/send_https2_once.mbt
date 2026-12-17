@@ -9,7 +9,8 @@ pub async fn Client::send_https2(
   self : Client,
   request : Request,
 ) -> Response raise ClientError {
-  self.send_https2_selected(request, None, false)
+  let (response, _) = self.send_https2_selected(request, None, false)
+  response
 }
 
 ///|
@@ -29,7 +30,12 @@ pub async fn Client::send_https2_once(
   peer~ : String,
   http_connect~ : Bool = false,
 ) -> Response raise ClientError {
-  self.send_https2_selected(request, Some(peer), http_connect)
+  let (response, _) = self.send_https2_selected(
+    request,
+    Some(peer),
+    http_connect,
+  )
+  response
 }
 
 ///|
@@ -38,7 +44,7 @@ async fn Client::send_https2_selected(
   request : Request,
   peer : String?,
   http_connect : Bool,
-) -> Response raise ClientError {
+) -> (Response, String) raise ClientError {
   let origin = Url::parse(request.url)
   guard origin.scheme == "https" &&
     origin.host
@@ -70,7 +76,7 @@ async fn Client::send_https2_selected(
     CustomPemFile(path) if !path.is_empty() => path
     _ => raise Connect("HTTPS HTTP/2 requires verified TLS trust")
   }
-  let result = @async.with_timeout(
+  let (result, endpoint) = @async.with_timeout(
     self.timeout_ms,
     () => {
       https2_send_to_peer(
@@ -90,12 +96,15 @@ async fn Client::send_https2_selected(
     ClientError::_ as error => raise error
     _ => raise Io("HTTPS HTTP/2 exchange failed")
   }
-  {
-    status: result.head.status,
-    headers: result.head.fields.map(f => (f.name, f.value)),
-    body: result.body,
-    url: origin.to_string(),
-  }
+  (
+    {
+      status: result.head.status,
+      headers: result.head.fields.map(f => (f.name, f.value)),
+      body: result.body,
+      url: origin.to_string(),
+    },
+    endpoint,
+  )
 }
 
 ///|
@@ -109,7 +118,7 @@ async fn https2_send_to_peer(
   ca_file : String,
   timeout_ms : Int32,
   max_body_bytes : Int64,
-) -> @http2.ClientBufferedResponse raise ClientError {
+) -> (@http2.ClientBufferedResponse, String) raise ClientError {
   let tcp = try {
     match peer {
       Some(endpoint) =>
@@ -136,7 +145,16 @@ async fn https2_send_to_peer(
   } else {
     b""[:]
   }
-  verified_h2_send_over_wire(
+  let endpoint = match peer {
+    Some(endpoint) => endpoint
+    None =>
+      match channel.peer_addr() {
+        Some(endpoint) => endpoint
+        None =>
+          raise Connect("HTTPS HTTP/2 could not identify the connected peer")
+      }
+  }
+  let result = verified_h2_send_over_wire(
     origin,
     verb,
     upload,
@@ -165,6 +183,7 @@ async fn https2_send_to_peer(
       raise Connect("HTTPS HTTP/2 TLS verification failed")
     _ => raise Io("HTTPS HTTP/2 exchange failed")
   }
+  (result, endpoint)
 }
 
 ///|
