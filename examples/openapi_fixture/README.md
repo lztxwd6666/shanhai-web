@@ -50,3 +50,36 @@ A successful check verifies the document's structure against that schema.
 It does not test every OpenAPI rule or whether responses match their
 documented shapes. Use the byte comparison above to tie the checked-in JSON
 to current generator output and the fixture test to check handler behavior.
+
+### Document a templated GET path
+
+The document builders used above select static routes. For a single named
+GET such as `/catalog/{item}`, use
+[`named_dynamic_get_paths`](../../openapi/named_dynamic_get.mbt) and place its
+result directly under `paths` in an OpenAPI document you assemble:
+
+```moonbit
+let app = @web.App::new()
+  .try_get("/catalog/{item}", req => {
+    @web.Response::text(req.param("item").unwrap_or(""))
+  })
+  .name_route("readItem", @http.Get, "/catalog/{item}")
+let paths = @openapi.named_dynamic_get_paths(
+  app,
+  "readItem",
+  [{ name: "item", kind: String, required: true, }],
+  [{ status: 200, description: "Catalog item", }],
+)
+let document : Json = {
+  "openapi": "3.0.3",
+  "info": { "title": "Catalog lookup", "version": "1" },
+  "paths": paths,
+}
+```
+
+The fragment supplies the matching `in: path` parameter and required string
+schema. Declare each capture explicitly; a catch-all is not supported.
+The helper returns a single Paths fragment, not a complete document, and
+does not merge it into the static fixture above. The fragment describes the
+route without invoking its handler or inferring a response schema.
+See the [checked example](dynamic_paths_wbtest.mbt) for the emitted shape.
