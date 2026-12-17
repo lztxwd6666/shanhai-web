@@ -1,0 +1,89 @@
+///|
+/// A path parameter declaration does not describe the named route template.
+pub suberror NamedDynamicGetError {
+  DuplicateCapture(String)
+  DuplicateParameter(String)
+  MissingParameter(String)
+  UnexpectedParameter(String)
+  InvalidParameter(String)
+}
+
+///|
+/// Document one named dynamic GET with explicit required string parameters
+/// and response descriptions. Capture-all templates and static routes are
+/// excluded. The path literals retain router canonical spelling. This is a
+/// single Paths fragment, not aggregation or runtime route validation.
+pub fn named_dynamic_get_paths(
+  app : @web.App,
+  name : String,
+  fields : ArrayView[@validation.JsonField],
+  responses : ArrayView[ResponseDescription],
+) -> @json.Json raise {
+  guard app.named_route(name) is Some(binding) else {
+    raise NamedOperationError::UnknownRouteName(name)
+  }
+  guard binding.verb == "GET" else {
+    raise NamedPathsError::UnsupportedMethod(binding.verb)
+  }
+  let pattern = @router.Pattern::compile(binding.pattern) catch {
+    _ => raise NamedPathsError::UnsupportedPattern(binding.pattern)
+  }
+  guard pattern.is_dynamic() && !pattern.has_catch_all() else {
+    raise NamedPathsError::UnsupportedPattern(binding.pattern)
+  }
+  let operation = named_get_fields(app, name, responses)
+  let declared : Set[String] = Set([])
+  for field in fields {
+    guard !declared.contains(field.name) else {
+      raise NamedDynamicGetError::DuplicateParameter(field.name)
+    }
+    guard field.required && field.kind is @validation.JsonKind::String else {
+      raise InvalidParameter(field.name)
+    }
+    declared.insert(field.name)
+  }
+  let path = StringBuilder()
+  let used : Set[String] = Set([])
+  let parameters = []
+  for segment in pattern.segments() {
+    path.write_char('/')
+    match segment {
+      @router.Segment::Static(text) => {
+        let literal = "/" + text
+        guard @web.canonicalize_path(literal) is Canonical(canonical) &&
+          canonical == literal else {
+          raise NamedPathsError::UnsupportedPattern(binding.pattern)
+        }
+        path.write_string(text)
+      }
+      @router.Segment::Dynamic(capture) => {
+        guard !used.contains(capture) else { raise DuplicateCapture(capture) }
+        guard declared.contains(capture) else {
+          raise MissingParameter(capture)
+        }
+        used.insert(capture)
+        path.write_char('{')
+        path.write_string(capture)
+        path.write_char('}')
+        let parameter : @json.Json = {
+          "name": @json.Json::string(capture),
+          "in": "path",
+          "required": true,
+          "schema": { "type": "string" },
+        }
+        parameters.push(parameter)
+      }
+      @router.Segment::CatchAll(_) =>
+        raise NamedPathsError::UnsupportedPattern(binding.pattern)
+    }
+  }
+  for field in fields {
+    guard used.contains(field.name) else {
+      raise UnexpectedParameter(field.name)
+    }
+  }
+  operation["parameters"] = @json.Json::array(parameters)
+  @json.Json::object(
+    Map([(path.to_string(), { "get": @json.Json::object(operation) })]),
+  )
+}

@@ -9,6 +9,8 @@ import {
 }
 
 // Values
+pub fn named_dynamic_get_paths(@web.App, String, ArrayView[@validation.JsonField], ArrayView[ResponseDescription]) -> @json.Json raise
+
 pub fn named_get_json_response_paths(@web.App, String, ArrayView[JsonResponseDescription]) -> @json.Json raise
 
 pub fn named_get_query_paths(@web.App, String, ArrayView[@validation.JsonField], ArrayView[ResponseDescription]) -> @json.Json raise
@@ -37,6 +39,14 @@ pub fn response_descriptions(ArrayView[ResponseDescription]) -> @json.Json raise
 pub suberror NamedDocumentError {
   BlankTitle
   BlankVersion
+}
+
+pub suberror NamedDynamicGetError {
+  DuplicateCapture(String)
+  DuplicateParameter(String)
+  MissingParameter(String)
+  UnexpectedParameter(String)
+  InvalidParameter(String)
 }
 
 pub suberror NamedJsonResponseError {
