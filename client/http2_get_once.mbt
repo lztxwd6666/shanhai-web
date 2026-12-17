@@ -12,6 +12,8 @@ pub(all) suberror Http2GetOnceError {
   IoFailed
   Frame(@http2.FrameError)
   Protocol(@http2.Http2Error)
+  /// The peer stopped before this GET could finish; no retry was attempted.
+  PeerGoaway(last_stream_id~ : Int32, error_code~ : Int32)
 }
 
 ///|
@@ -22,8 +24,9 @@ pub(all) suberror Http2GetOnceError {
 /// The cooperative deadline covers all I/O. At most 128 incoming frames,
 /// including SETTINGS, are read. DATA is capped at the default receive
 /// window, including padding, and no receive credit is replenished.
-/// This driver handles SETTINGS and one response field/body sequence only;
-/// other control frames, trailers, and multiplexing are unsupported.
+/// This driver handles SETTINGS, GOAWAY, and one response field/body sequence.
+/// A graceful GOAWAY that includes stream 1 lets it finish. Other control
+/// frames, trailers, and multiplexing are unsupported.
 pub async fn http2_get_once(
   origin : Url,
   write~ : async (Bytes) -> Unit,
@@ -199,6 +202,19 @@ async fn read_h2_once_response(
         } else {
           peer = apply_h2_once_settings(peer, frame)
           write(@http2.settings_ack_frame())
+        }
+        false
+      }
+      Goaway if !pending_head && header.stream_id == 0 => {
+        let shutdown = @http2.decode_goaway(frame.payload[:]) catch {
+          err => raise Http2GetOnceError::Frame(err)
+        }
+        guard shutdown.error_code == @http2.error_no_error() &&
+          shutdown.last_stream_id >= 1 else {
+          raise Http2GetOnceError::PeerGoaway(
+            last_stream_id=shutdown.last_stream_id,
+            error_code=shutdown.error_code,
+          )
         }
         false
       }

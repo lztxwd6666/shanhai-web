@@ -98,3 +98,54 @@ async test "one-shot HTTP/2 cooperative deadline covers the receive callback" {
   assert_true(timed_out)
   assert_eq(writes, 1)
 }
+
+///|
+async test "graceful HTTP/2 GOAWAY lets the accepted GET finish" {
+  let bytes = @http2.server_settings_frame() +
+    @http2.goaway_frame(1, @http2.error_no_error()) +
+    @http2.encode_response(1, 200, [], b"books", max_frame_size=16384)
+  let mut offset = 0
+  let result = http2_get_once(
+    Url::parse("http://catalog.example/books"),
+    write=_ => (),
+    read=limit => {
+      let chunk = bytes[offset:offset + limit].to_owned()
+      offset += limit
+      Some(chunk)
+    },
+    max_body_bytes=5,
+    timeout_ms=1000,
+  )
+  assert_eq(result.body, b"books")
+  assert_eq(offset, bytes.length())
+}
+
+///|
+async test "HTTP/2 GOAWAY reports an unprocessed GET without retrying" {
+  let bytes = @http2.server_settings_frame() +
+    @http2.goaway_frame(0, @http2.error_no_error())
+  let mut offset = 0
+  let mut writes = 0
+  let stopped = try {
+    ignore(
+      http2_get_once(
+        Url::parse("http://catalog.example/books"),
+        write=_ => writes += 1,
+        read=limit => {
+          let chunk = bytes[offset:offset + limit].to_owned()
+          offset += limit
+          Some(chunk)
+        },
+        max_body_bytes=5,
+        timeout_ms=1000,
+      ),
+    )
+    false
+  } catch {
+    Http2GetOnceError::PeerGoaway(last_stream_id=0, error_code=0) => true
+    _ => false
+  }
+  assert_true(stopped)
+  assert_eq(writes, 3)
+  assert_eq(offset, bytes.length())
+}

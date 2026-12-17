@@ -39,6 +39,7 @@ pub(all) suberror Http2GetOnceError {
   IoFailed
   Frame(@http2.FrameError)
   Protocol(@http2.Http2Error)
+  PeerGoaway(last_stream_id~ : Int32, error_code~ : Int32)
 }
 
 #derive(@debug.Debug)
