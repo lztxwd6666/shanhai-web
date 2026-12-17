@@ -24,7 +24,7 @@ pub(all) suberror Http2GetOnceError {
 /// The cooperative deadline covers all I/O. At most 128 incoming frames,
 /// including SETTINGS, are read. DATA is capped at the default receive
 /// window, including padding, and no receive credit is replenished.
-/// This driver handles SETTINGS, GOAWAY, and one response field/body sequence.
+/// This driver handles SETTINGS, PING, GOAWAY, and one response field/body sequence.
 /// A graceful GOAWAY that includes stream 1 lets it finish. Other control
 /// frames, trailers, and multiplexing are unsupported.
 pub async fn http2_get_once(
@@ -202,6 +202,15 @@ async fn read_h2_once_response(
         } else {
           peer = apply_h2_once_settings(peer, frame)
           write(@http2.settings_ack_frame())
+        }
+        false
+      }
+      Ping if !pending_head && header.stream_id == 0 => {
+        guard frame.payload.length() == 8 else {
+          raise Http2GetOnceError::UnsupportedPeer
+        }
+        if (header.flags & @http2.flag_ack()) == 0 {
+          write(@http2.ping_ack_frame(frame.payload))
         }
         false
       }

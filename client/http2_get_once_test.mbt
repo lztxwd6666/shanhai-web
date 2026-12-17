@@ -149,3 +149,31 @@ async test "HTTP/2 GOAWAY reports an unprocessed GET without retrying" {
   assert_eq(writes, 3)
   assert_eq(offset, bytes.length())
 }
+
+///|
+async test "one-shot HTTP/2 GET acknowledges an ordinary peer PING" {
+  let ping = b"\x00\x00\x08\x06\x00\x00\x00\x00\x00catalog!"
+  let ack = b"\x00\x00\x08\x06\x01\x00\x00\x00\x00catalog!"
+  let prefix = @http2.server_settings_frame() + ping
+  let bytes = prefix +
+    @http2.encode_response(1, 200, [], b"books", max_frame_size=16384)
+  let mut offset = 0
+  let writes = []
+  let result = http2_get_once(
+    Url::parse("http://catalog.example/books"),
+    write=bytes => writes.push(bytes),
+    read=limit => {
+      if offset >= prefix.length() {
+        assert_eq(writes.length(), 4)
+        assert_eq(writes[3], ack)
+      }
+      let chunk = bytes[offset:offset + limit].to_owned()
+      offset += limit
+      Some(chunk)
+    },
+    max_body_bytes=5,
+    timeout_ms=1000,
+  )
+  assert_eq(result.body, b"books")
+  assert_eq(writes.length(), 4)
+}
