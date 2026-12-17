@@ -20,6 +20,32 @@ pub async fn serve_h2_with_prefix(
   prefix : Bytes,
   idle_timeout_ms~ : Int32 = 15_000,
 ) -> Unit {
+  serve_h2_with_app(_ => app, transport, prefix, idle_timeout_ms~)
+}
+
+///|
+/// Serve HTTP/2 over a caller-owned transport, selecting an app by host on
+/// each stream before choosing its route and body policy. This does not
+/// configure a listener or TLS.
+pub async fn serve_host_h2(
+  router : @web.HostRouter,
+  transport : &Transport,
+) -> Unit {
+  serve_h2_with_app(
+    req => router.app_for(req),
+    transport,
+    b"",
+    idle_timeout_ms=15_000,
+  )
+}
+
+///|
+async fn serve_h2_with_app(
+  select_app : (@web.Request) -> @web.App,
+  transport : &Transport,
+  prefix : Bytes,
+  idle_timeout_ms~ : Int32,
+) -> Unit {
   let conn = @http2.Http2Conn::new()
   if prefix.length() > 0 {
     conn.feed(prefix)
@@ -37,7 +63,7 @@ pub async fn serve_h2_with_prefix(
   let window_cond = @async.Cond::Cond()
   @async.with_task_group(group => {
     let reader : H2Reader = {
-      app,
+      select_app,
       group,
       conn,
       transport,

@@ -3,6 +3,7 @@
 /// A streaming route can empty it between DATA frames; a buffered route
 /// receives one snapshot after END_STREAM.
 priv struct H2Incoming {
+  app : @web.App
   probe : @web.Request
   matched : @web.Resolved
   limit : Int64

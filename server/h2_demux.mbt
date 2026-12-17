@@ -3,7 +3,7 @@
 /// Each pending stream owns the route decision and cap selected by its own
 /// request head. A slow upload cannot hold back dispatch of another stream.
 priv struct H2Reader {
-  app : @web.App
+  select_app : (@web.Request) -> @web.App
   group : @async.TaskGroup
   conn : @http2.Http2Conn
   transport : &Transport
@@ -34,7 +34,8 @@ async fn H2Reader::head(self : H2Reader, req : @http2.StreamRequest) -> Unit {
   if self.transport.peer_addr() is Some(peer) {
     probe.extensions().set(@web.PEER_ADDR_KEY, peer)
   }
-  let matched = self.app.lookup(probe)
+  let app = (self.select_app)(probe)
+  let matched = app.lookup(probe)
   let cap = matched.body_limit().unwrap_or(default_body_limit)
   let limit = if cap > max_buffered_body { max_buffered_body } else { cap }
   // RFC 9110 §10.1.1: a waiting sender needs an immediate final status
@@ -66,10 +67,11 @@ async fn H2Reader::head(self : H2Reader, req : @http2.StreamRequest) -> Unit {
       }
   }
   if !req.has_body && !matched.is_streaming() {
-    self.dispatch(id, probe, matched)
+    self.dispatch(id, app, probe, matched)
     return
   }
   let incoming : H2Incoming = {
+    app,
     probe,
     matched,
     limit,
@@ -83,7 +85,7 @@ async fn H2Reader::head(self : H2Reader, req : @http2.StreamRequest) -> Unit {
     self.pending[id] = incoming
   }
   if matched.is_streaming() {
-    self.dispatch(id, probe.with_payload(incoming.payload()), matched)
+    self.dispatch(id, app, probe.with_payload(incoming.payload()), matched)
   }
 }
 
@@ -124,6 +126,7 @@ async fn H2Reader::data(
   } else if end {
     self.dispatch(
       id,
+      incoming.app,
       incoming.probe.with_body(incoming.buffer.to_bytes()),
       incoming.matched,
     )
@@ -156,6 +159,7 @@ fn H2Reader::stop_reading(self : H2Reader) -> Unit {
 fn H2Reader::dispatch(
   self : H2Reader,
   id : Int32,
+  app : @web.App,
   request : @web.Request,
   matched : @web.Resolved,
 ) -> Unit {
@@ -167,7 +171,7 @@ fn H2Reader::dispatch(
   self.group.spawn_bg(no_wait=false, () => {
     guard self.conn.has_stream(id) else { return }
     let response = @async.protect_from_cancel(async fn() {
-      self.app.handle_resolved(request, matched)
+      app.handle_resolved(request, matched)
     })
     guard self.conn.has_stream(id) else { return }
     self.respond(id, request.verb(), response)
