@@ -83,6 +83,13 @@ an optional tracked-input rebuild plan.
 It can also render the frozen check and test command arguments without
 starting either command.
 
+### Added — Deployment launcher configuration preflight
+
+The Tasks deployment launcher accepts only the normal startup or the existing
+`--check-config` mode. The systemd example validates the service credential
+and environment before running the listener; the Docker example documents a
+configuration-only invocation without a network or writable state mount.
+
 ### Added — Tasks starter dependency preflight
 
 `tasks-check --dependency-plan` compares the app's declared Shanhai version

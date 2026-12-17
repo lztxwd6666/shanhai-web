@@ -66,6 +66,21 @@ generated `.local-token` or supply the token as a build argument. With a
 rootless daemon or UID remapping, configure equivalent permissions for the
 mapped IDs instead; do not grant world access to make a mount work.
 
+Before starting the service, you can check the credential and environment
+with the same image and launcher without publishing a port or opening the
+SQLite database. The preflight uses a read-only state mount, so it does not
+check the actual deployment's database permissions or readiness.
+
+```sh
+docker run --rm --pull=never --network none --read-only \
+  --cap-drop=ALL --security-opt no-new-privileges=true \
+  --mount "type=bind,src=$STATE_DIR,dst=/var/lib/shanhai-tasks,readonly" \
+  --mount "type=bind,src=$TOKEN_FILE,dst=/run/credentials/tasks-token,readonly" \
+  shanhai-tasks:local --check-config
+```
+
+Start the service after the configuration check passes:
+
 ```sh
 docker run --detach --pull=never --name shanhai-tasks \
   --publish 127.0.0.1:8080:8080/tcp \

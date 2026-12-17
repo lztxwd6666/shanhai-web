@@ -40,7 +40,12 @@ service process. Do not log or dump that process's environment.
 ## Start and verify
 
 Check the [unit](deploy/shanhai-tasks.service) against the systemd version on
-the rollout host. Review any diagnostics before enabling it.
+the rollout host. `systemd-analyze verify` checks the unit, not the contents
+of its credential file. At startup `ExecStartPre` runs the Tasks binary's
+`--check-config` through the same launcher, with the unit's credential,
+state directory, and environment. Invalid settings prevent `ExecStart` for
+that attempt; check the journal for the cause. The preflight does not open
+the database or bind a listener, and does not replace the readiness check.
 
 ```sh
 sudo systemd-analyze verify /etc/systemd/system/shanhai-tasks.service

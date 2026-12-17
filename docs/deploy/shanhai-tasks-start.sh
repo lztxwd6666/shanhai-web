@@ -2,10 +2,13 @@
 # Bridge file-backed credentials and persistent state to the Tasks starter.
 set -eu
 
-if [ "$#" -ne 1 ]; then
-  printf '%s\n' 'usage: start.sh <tasks executable>' >&2
-  exit 2
-fi
+case "$#:${2-}" in
+  1:|2:--check-config) ;;
+  *)
+    printf '%s\n' 'usage: start.sh <tasks executable> [--check-config]' >&2
+    exit 2
+    ;;
+esac
 
 : "${CREDENTIALS_DIRECTORY:?missing credential directory}"
 : "${STATE_DIRECTORY:?missing state directory}"
@@ -27,4 +30,4 @@ fi
 
 export TASKS_TOKEN="$token"
 export TASKS_DB="$STATE_DIRECTORY/tasks.sqlite3"
-exec "$1"
+exec "$@"

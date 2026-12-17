@@ -11,6 +11,7 @@ LoadCredential=tasks-token:/etc/shanhai-tasks/token
 Environment=SHANHAI_HOST=127.0.0.1
 Environment=SHANHAI_PORT=8080
 Environment=SHANHAI_SHUTDOWN_TIMEOUT_MS=30000
+ExecStartPre=/bin/sh /opt/shanhai-tasks/start.sh /opt/shanhai-tasks/tasks --check-config
 ExecStart=/bin/sh /opt/shanhai-tasks/start.sh /opt/shanhai-tasks/tasks
 Restart=on-failure
 RestartSec=5s
