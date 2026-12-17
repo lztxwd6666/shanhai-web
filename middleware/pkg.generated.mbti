@@ -18,6 +18,8 @@ pub fn authorize_identity(allow~ : (String) -> Bool, key? : String) -> @web.Laye
 
 pub fn bearer(config~ : BearerConfig) -> @web.Layer
 
+pub fn bearer_async(verify~ : async (String) -> BearerVerification, key? : String) -> @web.Layer
+
 pub fn compress(config? : CompressConfig) -> @web.Layer
 
 pub fn cors(config~ : CorsConfig) -> @web.Layer
@@ -73,6 +75,12 @@ pub struct BearerConfig {
 }
 pub fn BearerConfig::custom(verify~ : (String) -> String?) -> Self
 pub fn BearerConfig::fixed(token~ : String) -> Self
+
+pub(all) enum BearerVerification {
+  Accepted(String)
+  Rejected
+  Unavailable
+}
 
 pub struct CompressConfig {
   gzip : Bool
