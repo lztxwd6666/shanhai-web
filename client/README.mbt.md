@@ -114,6 +114,13 @@ the absolute-form target. For example, planning
 `relay.test:3128` as the proxy authority, `catalog.test` as the Host field
 value, and `http://catalog.test/items?order=new` as the request target.
 
-This only prepares data. It does not connect, discover a proxy from the
+For a bodyless request, `HttpForwardProxy::write_head` accepts a
+`HttpForwardReadMethod` (`Get` or `Head`), appends the HTTP/1.1 head to a buffer,
+and returns the matching `HttpForwardRoute`. It uses the shared HTTP encoder
+and writes one destination Host field. It does not accept extra fields or a
+body. Input and head sizes are bounded; a rejected request does not modify
+the buffer.
+
+This only prepares data and bytes. It does not connect, discover a proxy from the
 environment, use proxy credentials, or change `Client::send`. HTTPS
 destinations require a separate transport design and are rejected here.

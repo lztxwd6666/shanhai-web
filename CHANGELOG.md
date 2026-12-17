@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Plain HTTP forward-proxy request heads
+
+A pure writer can encode a bodyless GET or HEAD request for an explicit
+forward route, with one destination Host field. The writer does not send it.
+
 ### Added — Plain HTTP forward-proxy planning
 
 The client package can prepare the proxy authority, destination Host value

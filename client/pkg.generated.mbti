@@ -4,6 +4,7 @@ package "shanhai/shanhai/client"
 import {
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/tls",
+  "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
 }
 
@@ -46,6 +47,12 @@ pub struct HttpForwardProxy {
 }
 pub fn HttpForwardProxy::parse(StringView) -> Self raise ClientError
 pub fn HttpForwardProxy::plan(Self, StringView) -> HttpForwardRoute raise ClientError
+pub fn HttpForwardProxy::write_head(Self, @buffer.Buffer, HttpForwardReadMethod, StringView) -> HttpForwardRoute raise ClientError
+
+pub(all) enum HttpForwardReadMethod {
+  Get
+  Head
+}
 
 pub(all) struct HttpForwardRoute {
   proxy_authority : String
