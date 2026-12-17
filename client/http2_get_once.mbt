@@ -12,7 +12,7 @@ pub(all) suberror Http2GetOnceError {
   IoFailed
   Frame(@http2.FrameError)
   Protocol(@http2.Http2Error)
-  /// The peer stopped before this GET could finish; no retry was attempted.
+  /// The peer stopped before this request could finish; no retry was attempted.
   PeerGoaway(last_stream_id~ : Int32, error_code~ : Int32)
 }
 
@@ -34,6 +34,31 @@ pub async fn http2_get_once(
   max_body_bytes~ : Int32,
   timeout_ms~ : Int32,
 ) -> @http2.ClientBufferedResponse raise Http2GetOnceError {
+  http2_read_once(Get, origin, write~, read~, max_body_bytes~, timeout_ms~)
+}
+
+///|
+/// Send one HEAD on a fresh caller-owned cleartext HTTP/2 byte stream.
+/// Uses the same I/O, deadline, and ownership contract as http2_get_once.
+/// The response has no body; representation Content-Length is preserved.
+pub async fn http2_head_once(
+  origin : Url,
+  write~ : async (Bytes) -> Unit,
+  read~ : async (Int32) -> Bytes?,
+  timeout_ms~ : Int32,
+) -> @http2.ClientBufferedResponse raise Http2GetOnceError {
+  http2_read_once(Head, origin, write~, read~, max_body_bytes=0, timeout_ms~)
+}
+
+///|
+async fn http2_read_once(
+  verb : @http.Method,
+  origin : Url,
+  write~ : async (Bytes) -> Unit,
+  read~ : async (Int32) -> Bytes?,
+  max_body_bytes~ : Int32,
+  timeout_ms~ : Int32,
+) -> @http2.ClientBufferedResponse raise Http2GetOnceError {
   guard max_body_bytes >= 0 && max_body_bytes <= 65535 && timeout_ms > 0 else {
     raise InvalidOptions
   }
@@ -43,13 +68,13 @@ pub async fn http2_get_once(
   } else {
     origin.path + "?" + origin.query
   }
-  // This bare GET has only four pseudo-fields. Bound the encoded input and
+  // This bare request has only four pseudo-fields. Bound the encoded input and
   // report its uncompressed field-section size to the peer's settings check.
   guard target.length() <= 8192 && origin.authority.length() <= 1024 else {
     raise BudgetExceeded
   }
   let head_size = [
-    (":method", "GET"),
+    (":method", verb.text()),
     (":scheme", "http"),
     (":authority", origin.authority),
     (":path", target),
@@ -60,7 +85,7 @@ pub async fn http2_get_once(
     init=0,
   )
   let req = @http.Request::new(
-    verb=Get,
+    verb~,
     target~,
     version=Http11,
     headers=@http.Headers::new(),
@@ -89,7 +114,7 @@ pub async fn http2_get_once(
       }
       write(@http2.settings_ack_frame())
       write(request)
-      read_h2_once_response(read, write, peer, max_body_bytes)
+      read_h2_once_response(read, write, peer, verb, max_body_bytes)
     },
     error=Http2GetOnceError::Timeout,
   ) catch {
@@ -155,6 +180,7 @@ async fn read_h2_once_response(
   read : async (Int32) -> Bytes?,
   write : async (Bytes) -> Unit,
   initial_peer : @http2.ClientPeerSettings,
+  verb : @http.Method,
   max_body_bytes : Int32,
 ) -> @http2.ClientBufferedResponse {
   let frames = []
@@ -233,7 +259,7 @@ async fn read_h2_once_response(
       return @http2.Decoder::new().decode_client_buffered_response(
         frames,
         stream_id=1,
-        verb=Get,
+        verb~,
         max_frames=127,
         max_body_bytes~,
       ) catch {

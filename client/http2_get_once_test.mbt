@@ -177,3 +177,46 @@ async test "one-shot HTTP/2 GET acknowledges an ordinary peer PING" {
   assert_eq(result.body, b"books")
   assert_eq(writes.length(), 4)
 }
+
+///|
+async test "one-shot HTTP/2 HEAD preserves representation length and stops at the head" {
+  let bytes = @http2.server_settings_frame() +
+    @http2.encode_headers(
+      1,
+      200,
+      [@http2.Field::{ name: "content-length", value: "42", }],
+      end_stream=true,
+    )
+  let mut offset = 0
+  let writes = []
+  let result = http2_head_once(
+    Url::parse("http://catalog.example/books"),
+    write=bytes => writes.push(bytes),
+    read=limit => {
+      guard offset + limit <= bytes.length() else {
+        fail("read beyond HEAD response")
+      }
+      let chunk = bytes[offset:offset + limit].to_owned()
+      offset += limit
+      Some(chunk)
+    },
+    timeout_ms=1000,
+  )
+  assert_eq(offset, bytes.length())
+  assert_eq(writes.length(), 3)
+  let server = @http2.Http2Conn::new()
+  server.feed(writes[0])
+  server.feed(writes[1])
+  server.feed(writes[2])
+  assert_true(server.next() is Some(@http2.Event::SettingsAck))
+  guard server.next() is Some(@http2.Event::Headers(req)) else {
+    fail("expected catalog HEAD")
+  }
+  assert_eq(req.verb, "HEAD")
+  assert_false(req.has_body)
+  assert_eq(result.head.status, 200)
+  assert_eq(result.head.fields.map(f => (f.name, f.value)), [
+    ("content-length", "42"),
+  ])
+  assert_eq(result.body, b"")
+}
