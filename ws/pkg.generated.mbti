@@ -26,6 +26,8 @@ pub let default_limits : Limits
 
 pub fn encode(Frame, mask? : Bytes) -> Bytes
 
+pub fn encode_client_text(StringView, mask~ : Bytes) -> Bytes raise ClientTextError
+
 pub fn negotiate(@web.Request) -> PerMessageDeflate?
 
 pub fn origin_allowed(@web.Request, Array[String], allow_absent? : Bool) -> Bool
@@ -46,6 +48,11 @@ pub(all) suberror ClientHandshakeError {
   AcceptMismatch
   UnsupportedExtensions
   UnofferedSubprotocol
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror ClientTextError {
+  InvalidMaskLength(Int32)
 }
 
 #derive(Eq, @debug.Debug)
