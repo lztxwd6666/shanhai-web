@@ -141,3 +141,12 @@ position.
 This is not a template language. MoonBit has no macros, so a template language
 would be interpreted at run time; that is a separate project. `Template` covers
 the common case: a page assembled from literal markup and values.
+
+## Runnable catalog example
+
+Run `SHANHAI_HOST=127.0.0.1 moon run examples/catalog_view --target native`
+and open `http://127.0.0.1:8080/catalog` and `/catalog/specials`.
+Both pages reuse one layout, one escaped card, and the same footer. The first
+joins two cards with a divider; the second overrides the title and shows
+only the featured card. This is programmatic composition, not a file-based
+template language, automatic inheritance, or hot reload.
