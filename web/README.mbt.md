@@ -253,3 +253,17 @@ host is not part of the route key: every host's routes are scanned in
 registration order. A deployment that needs a different certificate per host
 registers the certificates with `tls.Context::add_host` and starts the server
 with `server.run_tls_with_context`.
+
+## Negotiate explicit response representations
+
+`representations` builds one route handler from an ordered list of
+`(media_type, handler)` offers. Use bare media types such as
+`application/json` and `text/html` as selection keys. An absent Accept field
+uses the first offer; an unacceptable request returns 406 unless you supply
+a fallback handler. Only the selected handler or fallback runs. Each
+response merges `Accept` into its existing `Vary` without replacing `Vary: *`.
+
+Each handler remains responsible for its response status, body and
+`Content-Type`, including any parameters. The offer keys do not negotiate
+media parameters. Configuration errors report empty, invalid, or duplicate
+offers before you register the route.

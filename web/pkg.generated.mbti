@@ -27,6 +27,8 @@ pub fn map_error(Error) -> HttpError?
 
 pub fn register_error_mapper((Error) -> HttpError?) -> Unit
 
+pub fn representations(Array[(String, async (Request) -> Response)], fallback? : async (Request) -> Response) -> (async (Request) -> Response) raise RepresentationError
+
 pub fn to_response(HttpError) -> (Int32, String)
 
 // Errors
@@ -59,6 +61,13 @@ pub(all) suberror NamedRouteError {
   UnexpectedParameter(String)
   InvalidParameter(String)
   InvalidPath(String)
+}
+
+#derive(@debug.Debug)
+pub(all) suberror RepresentationError {
+  EmptyOffers
+  InvalidOffer(String)
+  DuplicateOffer(String)
 }
 
 #derive(@debug.Debug)
