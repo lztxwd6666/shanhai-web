@@ -47,3 +47,15 @@ pub fn MigrationStatus::verified_pending_suffix(
   }
   pending
 }
+
+///|
+/// Read the existing SQLite ledger and return its verified pending suffix.
+/// Uses the same ordered SELECT as migration_status, without creating or
+/// upgrading the ledger or running a migration. Read errors are raised as
+/// MigrationError and inconsistent history as MigrationForwardPreviewError.
+pub fn Conn::migration_forward_preview(
+  self : Conn,
+  migrations : Array[Migration],
+) -> Array[MigrationStatus] raise {
+  MigrationStatus::verified_pending_suffix(migration_status(self, migrations))
+}

@@ -426,9 +426,10 @@ an unapplied lower migration followed by an applied higher one, as well as
 changed, unverified or unknown applied history. Version numbers need not be
 consecutive. Supply an ascending snapshot of version, name and checksum;
 this check takes no lock, runs no SQL and does not change runner behavior.
+SQLite applications can use `conn.migration_forward_preview(steps)` and
 PostgreSQL applications can use `@postgres.migration_forward_preview(conn,
-steps, table=...)` to read an existing ledger and apply the same policy
-with one ordered SELECT and no migration advisory lock.
+steps, table=...)` to read the existing ledger and apply the same policy
+with one ordered SELECT, without creating the ledger or taking a migration lock.
 
 - `Pending`: supplied only.
 - `Unknown`: recorded only, even if the stored checksum is empty.
