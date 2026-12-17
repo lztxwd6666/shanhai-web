@@ -267,3 +267,45 @@ Each handler remains responsible for its response status, body and
 `Content-Type`, including any parameters. The offer keys do not negotiate
 media parameters. Configuration errors report empty, invalid, or duplicate
 offers before you register the route.
+
+## Named reverse paths and route priority
+
+`app.url_for` formats the named route's pattern. It does not reserve the
+generated path for that route or run its guards. For example, if a catalog
+has both `/books/{slug}` and `/books/latest`, the value `latest` produces
+`/books/latest`, which goes to the static handler. If a link must reach the
+dynamic handler, don't use slugs reserved by static routes or ruled out by
+its guards. The same limitation applies to `url_for_with_tail`.
+
+```moonbit nocheck
+///|
+async test "a named reverse path follows normal route priority" {
+  let app = App::new()
+    .try_get("/books/{slug}", req => {
+      Response::text("book:" + req.param("slug").unwrap_or(""))
+    })
+    .try_get("/books/latest", _ => Response::text("latest books"))
+    .name_route("book", @http.Get, "/books/{slug}")
+  for
+    (slug, expected) in [
+      ("latest", b"latest books"),
+      ("summer", b"book:summer"),
+    ] {
+    let target = app.url_for("book", params=Map([("slug", slug)]))
+    assert_eq(target, "/books/" + slug)
+    let request = Request::new(
+      @http.Request::new(
+        verb=@http.Get,
+        target~,
+        version=@http.Http11,
+        headers=@http.Headers::new(),
+        body=b"",
+      ),
+      [],
+    )
+    let response = app.handle(request).inner()
+    assert_eq(response.status().code, 200)
+    assert_eq(response.body().bytes_of(), expected)
+  }
+}
+```
