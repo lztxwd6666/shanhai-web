@@ -9,6 +9,8 @@ import {
 }
 
 // Values
+pub fn named_get_query_paths(@web.App, String, ArrayView[@validation.JsonField], ArrayView[ResponseDescription]) -> @json.Json raise
+
 pub fn named_json_body_fragment(@web.App, String, ArrayView[@validation.JsonField], body_required~ : Bool) -> @json.Json raise
 
 pub fn named_json_body_paths(@web.App, ArrayView[NamedJsonBody]) -> @json.Json raise
@@ -42,6 +44,12 @@ pub suberror NamedPathsError {
   UnsupportedMethod(String)
   DuplicateOperationId(String)
   DuplicatePathMethod(path~ : String, verb~ : String)
+}
+
+pub suberror NamedQueryError {
+  BlankParameterName
+  DuplicateParameter(String)
+  UnsupportedKind(String)
 }
 
 pub suberror ResponseDescriptionError {

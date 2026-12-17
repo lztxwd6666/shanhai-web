@@ -1,0 +1,55 @@
+///|
+/// An unsupported explicit query parameter declaration.
+pub suberror NamedQueryError {
+  BlankParameterName
+  DuplicateParameter(String)
+  UnsupportedKind(String)
+}
+
+///|
+/// Document query parameters for one selected named static GET route.
+///
+/// Only literal nonblank, distinct string keys are supported. The same
+/// JsonField descriptor can check a JSON object the application has built
+/// from query values. The function does not read a request, coerce values,
+/// define how repeated query values are interpreted, or enforce validation.
+/// Response descriptions remain explicit; GET has no request body.
+pub fn named_get_query_paths(
+  app : @web.App,
+  name : String,
+  fields : ArrayView[@validation.JsonField],
+  responses : ArrayView[ResponseDescription],
+) -> @json.Json raise {
+  assemble_named_paths(
+    app,
+    [name],
+    value => value,
+    route => {
+      let operation = named_get_fields(app, route, responses)
+      let parameters = []
+      let names : Set[String] = Set([])
+      for field in fields {
+        guard !field.name.trim().is_empty() else { raise BlankParameterName }
+        guard !names.contains(field.name) else {
+          raise DuplicateParameter(field.name)
+        }
+        guard field.kind is @validation.JsonKind::String else {
+          raise UnsupportedKind(field.name)
+        }
+        names.insert(field.name)
+        let item : @json.Json = {
+          "name": @json.Json::string(field.name),
+          "in": "query",
+          "required": @json.to_json(field.required),
+          "schema": { "type": "string" },
+        }
+        parameters.push(item)
+      }
+      if !parameters.is_empty() {
+        operation["parameters"] = @json.Json::array(parameters)
+      }
+      @json.Json::object(operation)
+    },
+    get_only=_ => true,
+  )
+}

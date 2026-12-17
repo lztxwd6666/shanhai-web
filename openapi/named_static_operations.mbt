@@ -25,16 +25,24 @@ pub fn named_static_operation_paths(
     },
     declaration => {
       match declaration {
-        Get(name~, responses~) => {
-          require_unique_named_route(app, name)
-          {
-            "operationId": @json.Json::string(name),
-            "responses": response_descriptions(responses[:]),
-          }
-        }
+        Get(name~, responses~) =>
+          @json.Json::object(named_get_fields(app, name, responses[:]))
         JsonBody(entry) => named_json_operation_fields(app, entry)
       }
     },
     get_only=declaration => declaration is Get(..),
   )
+}
+
+///|
+fn named_get_fields(
+  app : @web.App,
+  name : String,
+  responses : ArrayView[ResponseDescription],
+) -> Map[String, @json.Json] raise {
+  require_unique_named_route(app, name)
+  {
+    "operationId": @json.Json::string(name),
+    "responses": response_descriptions(responses),
+  }
 }
