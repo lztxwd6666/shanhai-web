@@ -225,7 +225,10 @@ fn recorded_checksum(conn : Conn, version : Int64) -> String? raise DbError {
 pub fn order(
   migrations : Array[Migration],
 ) -> Array[Migration] raise MigrationError {
-  let ordered = sort_migrations(migrations)
+  let ordered = migrations.copy()
+  ordered
+  .mut_view()
+  .stable_sort_by((left, right) => left.version.compare(right.version))
   let mut previous : Int64? = None
   for m in ordered {
     match previous {
@@ -238,24 +241,6 @@ pub fn order(
     previous = Some(m.version)
   }
   ordered
-}
-
-///|
-fn sort_migrations(migrations : Array[Migration]) -> Array[Migration] {
-  let items = migrations.copy()
-  let n = items.length()
-  let mut i = 1
-  while i < n {
-    let cur = items[i]
-    let mut j = i
-    while j > 0 && items[j - 1].version > cur.version {
-      items[j] = items[j - 1]
-      j = j - 1
-    }
-    items[j] = cur
-    i = i + 1
-  }
-  items
 }
 
 ///|
