@@ -1,14 +1,14 @@
 ///|
-/// A failure to open one explicit numeric TCP peer.
+/// A failure to open one selected TCP peer.
 #derive(Debug, Eq)
 pub(all) suberror TcpConnectError {
-  /// The endpoint must be a numeric IPv4 or bracketed IPv6 authority.
+  /// The endpoint is not valid for the selected numeric or hostname API.
   BadEndpoint
   /// The connection deadline must be positive.
   InvalidTimeout(Int32)
   /// The connection deadline elapsed.
   Timeout
-  /// The single connection attempt failed.
+  /// Address resolution or the single connection attempt failed.
   ConnectFailed
 }
 
@@ -25,12 +25,53 @@ pub async fn TcpTransport::connect_numeric(
 ) -> TcpTransport raise TcpConnectError {
   guard timeout_ms > 0 else { raise InvalidTimeout(timeout_ms) }
   let peer = parse_numeric_tcp_peer(authority, default_port~)
+  connect_tcp_once(timeout_ms, () => @socket.Tcp::connect(peer))
+}
+
+///|
+/// Resolve one hostname to its first OS-selected address, then attempt that
+/// address once. This does not race addresses or fall back to another result.
+/// A single deadline covers resolution and connection. The caller owns the
+/// returned transport and its subsequent I/O.
+pub async fn TcpTransport::connect_host_once(
+  host : StringView,
+  port~ : UInt16,
+  timeout_ms~ : Int32,
+) -> TcpTransport raise TcpConnectError {
+  guard timeout_ms > 0 else { raise InvalidTimeout(timeout_ms) }
+  guard port != 0 &&
+    host.length() <= 254 &&
+    !host.contains(":") &&
+    !host.contains("%") &&
+    !host.has_prefix("[") &&
+    @http.normalize_host(host) is Some(_) else {
+    raise BadEndpoint
+  }
+  connect_tcp_once(timeout_ms, async fn() {
+    let peer = @socket.Addr::resolve(host, port~)
+    guard peer.ip != @socket.IpAddr::v4(0) &&
+      peer.ip != @socket.IpAddr::v6(Bytes::make(16, 0)) else {
+      raise TcpConnectError::BadEndpoint
+    }
+    // Do not start a connection if cancellation arrived during resolution.
+    if @async.is_being_cancelled() {
+      @async.pause()
+    }
+    @socket.Tcp::connect(peer)
+  })
+}
+
+///|
+async fn connect_tcp_once(
+  timeout_ms : Int32,
+  open : async () -> @socket.Tcp,
+) -> TcpTransport raise TcpConnectError {
   let mut owned : @socket.Tcp? = None
   defer (if owned is Some(tcp) { tcp.close() })
   let tcp = @async.with_timeout(
     timeout_ms,
     async fn() {
-      let tcp = @socket.Tcp::connect(peer)
+      let tcp = open()
       owned = Some(tcp)
       if @async.is_being_cancelled() {
         @async.pause()
@@ -39,7 +80,7 @@ pub async fn TcpTransport::connect_numeric(
     },
     error=TcpConnectError::Timeout,
   ) catch {
-    TcpConnectError::Timeout => raise Timeout
+    TcpConnectError::_ as err => raise err
     _ => raise ConnectFailed
   }
   owned = None

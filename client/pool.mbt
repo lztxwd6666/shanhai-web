@@ -12,8 +12,8 @@
 /// 3. **Cookies.** `Set-Cookie` values are stored per host and sent back.
 ///
 /// The normal send path negotiates HTTP/1.1 and has no proxy support.
-/// A stale-connection retry happens only for idempotent methods. An explicit
-/// one-shot HTTPS HTTP/2 GET is available separately.
+/// A stale-connection retry happens only for idempotent methods.
+/// The verified HTTPS HTTP/2 methods are separate opt-ins.
 pub struct Client {
   /// Idle connections keyed by origin.
   idle : Map[String, Array[@net.ClientConnection]]

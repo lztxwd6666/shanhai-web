@@ -46,6 +46,7 @@ const server = h2.createSecureServer({
 });
 const mode = process.argv[3];
 const redirect = mode.startsWith("redirect-");
+const resolveOrigin = process.argv[4] === "origin";
 const expectedExchanges = redirect ? 2 : 1;
 let exchanges = 0;
 let closedSessions = 0;
@@ -63,7 +64,9 @@ server.on("stream", (stream, fields) => {
   const post = method === "POST";
   assert.equal(fields[":method"], method);
   assert.equal(fields[":scheme"], "https");
-  assert.equal(fields[":authority"], "localhost");
+  const expectedAuthority = resolveOrigin
+    ? "localhost:" + server.address().port : "localhost";
+  assert.equal(fields[":authority"], expectedAuthority);
   const expectedPath = redirect
     ? (exchange === 1 ? "/library/old" : "/catalog?sort=title")
     : (asset ? "/assets/catalog.txt" : "/catalog");
@@ -112,7 +115,7 @@ server.on("stream", (stream, fields) => {
     responseSubmitted = true;
   });
 });
-server.listen(0, "127.0.0.1", () => {
+server.listen(0, process.argv[5], () => {
   if (process.argv[4] !== "proxy") {
     console.log(server.address().port);
     return;
@@ -205,6 +208,8 @@ def main():
     parser.add_argument("--default-roots", action="store_true",
                         help="exercise default-root loading with isolated fixture trust")
     method = parser.add_mutually_exclusive_group()
+    method.add_argument("--origin", action="store_true",
+                        help="verify an ordinary GET to the resolved URL origin")
     method.add_argument("--redirect", choices=("get", "head"),
                         help="verify a relative same-origin redirect")
     method.add_argument("--head", action="store_true",
@@ -218,8 +223,10 @@ def main():
     args = parser.parse_args()
     if args.proxy and not args.shanhai:
         parser.error("--proxy requires --shanhai")
-    if (args.post or args.head or args.asset or args.redirect) and not args.shanhai:
-        parser.error("--head, --post, --asset, and --redirect require --shanhai")
+    if any((args.post, args.head, args.asset, args.redirect, args.origin)) and not args.shanhai:
+        parser.error("--head, --post, --asset, --redirect, and --origin require --shanhai")
+    if args.origin and args.proxy:
+        parser.error("--origin is direct and cannot use --proxy")
     if args.default_roots and not args.shanhai:
         parser.error("--default-roots requires --shanhai")
     verify_provider_symbols()
@@ -262,12 +269,18 @@ def main():
         mode = (f"redirect-{args.redirect}" if args.redirect else
                 f"asset-{args.asset}" if args.asset else
                 "head" if args.head else "post" if args.post else "get")
+        # Bind the one OS-selected localhost address, never a wildcard.
+        listen_on = "127.0.0.1"
+        if args.origin:
+            listen_on = socket.getaddrinfo("localhost", 0, type=socket.SOCK_STREAM)[0][4][0]
+            assert listen_on in ("127.0.0.1", "::1"), listen_on
         with subprocess.Popen(
             [
                 "node", "-e", NODE_H2_PEER if args.shanhai else NODE_PEER,
                 str(key), str(cert),
                 mode,
-                "proxy" if args.proxy else "direct",
+                "origin" if args.origin else "proxy" if args.proxy else "direct",
+                listen_on,
             ],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         ) as process:
@@ -280,6 +293,7 @@ def main():
                     env = {**os.environ, "SHANHAI_H2_TLS_PROOF_PORT": str(port),
                            "SHANHAI_H2_TLS_PROOF_CA": str(root),
                            "SHANHAI_H2_TLS_PROOF_POST": str(int(args.post)),
+                           "SHANHAI_H2_TLS_PROOF_ORIGIN": str(int(args.origin)),
                            "SHANHAI_H2_TLS_PROOF_HEAD": str(int(args.head or args.redirect == "head")),
                            "SHANHAI_H2_TLS_PROOF_REDIRECT": str(int(bool(args.redirect))),
                            "SHANHAI_H2_TLS_PROOF_PROXY": str(int(args.proxy)),

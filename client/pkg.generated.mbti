@@ -107,6 +107,7 @@ pub fn Client::max_body_bytes(Self, Int64) -> Self
 pub fn Client::new() -> Self
 pub fn Client::pool_size(Self) -> Int32
 pub async fn Client::send(Self, Request) -> Response raise ClientError
+pub async fn Client::send_https2(Self, Request) -> Response raise ClientError
 pub async fn Client::send_https2_follow_same_origin(Self, Request, peer~ : String, max_hops~ : Int32, http_connect? : Bool) -> Response raise ClientError
 pub async fn Client::send_https2_once(Self, Request, peer~ : String, http_connect? : Bool) -> Response raise ClientError
 pub fn Client::timeout_ms(Self, Int32) -> Self

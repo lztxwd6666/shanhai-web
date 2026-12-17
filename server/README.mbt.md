@@ -46,6 +46,12 @@ back. The caller owns it. The deadline covers connection establishment only;
 this API does not resolve hostnames, discover proxies, try other addresses,
 negotiate TLS, or pool streams.
 
+For a hostname, `TcpTransport::connect_host_once(host, port=..., timeout_ms=...)`
+resolves the first address selected by the OS and tries it once. Its single
+deadline covers resolution and connect. The returned transport has the same
+ownership and pending-byte behavior; it does not try other addresses or
+negotiate TLS.
+
 ## Streaming uploads over HTTP/1.x
 
 Set `streaming=true` on the route and read until `None`. The stream delivers

@@ -253,6 +253,13 @@ retry the POST, dial, or negotiate TLS.
 
 ### Opt-in verified HTTPS HTTP/2 GET, HEAD and POST
 
+Use `Client::send_https2(request)` for a direct request to an HTTPS URL.
+It resolves the URL hostname and makes one TCP attempt to the first address
+returned by the OS, using the URL's port. The original hostname still supplies
+SNI, certificate verification and HTTP/2 authority. One deadline covers
+resolution through the response. It never tries another address or falls
+back to HTTP/1.1, and does not follow redirects.
+
 `Client::send_https2_once(request, peer=...)` sends one request to a numeric TCP endpoint.
 GET and HEAD must be headerless and bodyless. HEAD returns an empty body and
 preserves representation headers such as Content-Length. POST accepts one
@@ -264,6 +271,8 @@ No unverified trust, cookie jar, redirect following, pooling, retry, or
 HTTP/1.1 fallback. Response headers remain available in `Response`.
 `Client::send` remains HTTP/1.1. Reproduce the Node loopback check with
 `python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai`. Add
+`--origin` for a direct GET to a resolved localhost URL on the fixture port.
+For the explicit-peer path, add
 `--head` to check the empty body and retained Content-Length, or `--post` to
 check an ordinary JSON upload. For a 70,000-byte GET that exceeds the initial
 HTTP/2 receive window, add `--asset exact` to verify it fits its configured

@@ -1,4 +1,18 @@
 ///|
+/// Send one verified HTTPS HTTP/2 request directly to its URL origin.
+/// Resolve the hostname once and try the first OS-selected address only.
+/// The URL hostname still supplies SNI, certificate verification and authority.
+/// GET, HEAD and POST use the same request limits as send_https2_once.
+/// Client::timeout_ms covers resolution, connect, TLS and the exchange.
+/// No redirects, cookies, proxy, retries or HTTP/1.1 fallback are attempted.
+pub async fn Client::send_https2(
+  self : Client,
+  request : Request,
+) -> Response raise ClientError {
+  self.send_https2_selected(request, None, false)
+}
+
+///|
 /// Send a headerless and bodyless GET or HEAD, or a bounded POST with only
 /// Content-Type, over verified TLS with exact h2 ALPN. HEAD returns no body
 /// and retains response headers such as the representation's Content-Length.
@@ -15,6 +29,16 @@ pub async fn Client::send_https2_once(
   peer~ : String,
   http_connect~ : Bool = false,
 ) -> Response raise ClientError {
+  self.send_https2_selected(request, Some(peer), http_connect)
+}
+
+///|
+async fn Client::send_https2_selected(
+  self : Client,
+  request : Request,
+  peer : String?,
+  http_connect : Bool,
+) -> Response raise ClientError {
   let origin = Url::parse(request.url)
   guard origin.scheme == "https" &&
     origin.host
@@ -30,6 +54,9 @@ pub async fn Client::send_https2_once(
       (c >= 'A' && c <= 'Z')
     }) else {
     raise BadUrl("HTTPS HTTP/2 requires a DNS origin")
+  }
+  guard origin.port >= 1 && origin.port <= 65535 else {
+    raise BadUrl("HTTPS HTTP/2 requires a port between 1 and 65535")
   }
   guard self.timeout_ms > 0 && self.max_body_bytes >= 0L else {
     raise Io("unsupported one-shot HTTPS HTTP/2 limits")
@@ -75,17 +102,28 @@ async fn https2_send_to_peer(
   origin : Url,
   verb : @http.Method,
   upload : (Bytes, String)?,
-  peer : String,
+  peer : String?,
   http_connect : Bool,
   ca_file : String,
   timeout_ms : Int32,
   max_body_bytes : Int64,
 ) -> @http2.ClientBufferedResponse raise ClientError {
-  let tcp = @server.TcpTransport::connect_numeric(
-    peer,
-    timeout_ms~,
-    default_port=if http_connect { 0 } else { origin.port.to_uint16() },
-  ) catch {
+  let tcp = try {
+    match peer {
+      Some(endpoint) =>
+        @server.TcpTransport::connect_numeric(
+          endpoint,
+          timeout_ms~,
+          default_port=if http_connect { 0 } else { origin.port.to_uint16() },
+        )
+      None =>
+        @server.TcpTransport::connect_host_once(
+          origin.host,
+          port=origin.port.to_uint16(),
+          timeout_ms~,
+        )
+    }
+  } catch {
     @server.TcpConnectError::Timeout => raise Timeout
     _ => raise Connect("cannot connect to HTTPS HTTP/2 peer")
   }

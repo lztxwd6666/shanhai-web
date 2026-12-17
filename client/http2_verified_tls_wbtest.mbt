@@ -6,6 +6,8 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
   }
   let port = @string.parse_int(raw)
   assert_true(port > 0 && port <= 65535)
+  let resolve_origin = @env.get_env_var("SHANHAI_H2_TLS_PROOF_ORIGIN")
+    is Some("1")
   let post = @env.get_env_var("SHANHAI_H2_TLS_PROOF_POST") is Some("1")
   let head = @env.get_env_var("SHANHAI_H2_TLS_PROOF_HEAD") is Some("1")
   let redirect = @env.get_env_var("SHANHAI_H2_TLS_PROOF_REDIRECT") is Some("1")
@@ -18,7 +20,9 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
   assert_false(post && head)
   let client = Client::new().timeout_ms(4000).max_body_bytes(cap)
   let trusted = if ca.is_empty() { client } else { client.tls_root(ca) }
-  let request = if post {
+  let request = if resolve_origin {
+    Request::new(verb="GET", url="https://localhost:\{port}/catalog")
+  } else if post {
     {
       verb: "POST",
       url: "https://localhost/catalog",
@@ -56,7 +60,9 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
     return
   }
   let peer = "127.0.0.1:\{port}"
-  let result = if redirect {
+  let result = if resolve_origin {
+    trusted.send_https2(request)
+  } else if redirect {
     trusted.send_https2_follow_same_origin(
       request,
       peer~,
@@ -66,7 +72,9 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
   } else {
     trusted.send_https2_once(request, peer~, http_connect=use_proxy)
   }
-  if redirect {
+  if resolve_origin {
+    assert_eq(result.url, "https://localhost:\{port}/catalog")
+  } else if redirect {
     assert_eq(result.url, "https://localhost/catalog?sort=title")
   }
   assert_eq(result.status, if post { 201 } else { 200 })
@@ -120,5 +128,24 @@ test "HTTPS HTTP/2 POST requires a single Content-Type and one-frame body" {
       _ => false
     }
     assert_true(blocked)
+  }
+}
+
+///|
+async test "resolved-origin HTTPS HTTP/2 rejects zero or out-of-range ports before DNS" {
+  for port in [0, 65536] {
+    let rejected = try {
+      ignore(
+        Client::new().send_https2(
+          Request::new(verb="GET", url="https://localhost:\{port}/catalog"),
+        ),
+      )
+      false
+    } catch {
+      ClientError::BadUrl("HTTPS HTTP/2 requires a port between 1 and 65535") =>
+        true
+      _ => false
+    }
+    assert_true(rejected)
   }
 }
