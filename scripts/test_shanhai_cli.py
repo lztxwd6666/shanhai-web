@@ -31,7 +31,7 @@ class ShanhaiCliTests(unittest.TestCase):
     def test_help_lists_only_the_read_only_commands_and_their_options(self):
         top = self.front("--help")
         self.assertEqual(top.returncode, 0, top.stderr)
-        self.assertIn("{inputs,tasks-check,workspace-plan}", top.stdout)
+        self.assertIn("{inputs,tasks-check,workspace-plan,version}", top.stdout)
         inputs = self.front("inputs", "--help")
         self.assertEqual(inputs.returncode, 0, inputs.stderr)
         self.assertIn("--exit-code-on-change", inputs.stdout)
@@ -82,6 +82,62 @@ class ShanhaiCliTests(unittest.TestCase):
         self.assertEqual(wrapped.returncode, direct.returncode)
         self.assertEqual(wrapped.stdout, direct.stdout)
         self.assertFalse(json.loads(wrapped.stdout)["plan"]["rebuild"])
+
+    def test_version_matches_the_generated_dependency(self):
+        version = self.front("version")
+        self.assertEqual(version.returncode, 0, version.stderr)
+        checkout = json.loads(version.stdout)
+        self.assertEqual(checkout["module"], "shanhai/shanhai")
+        self.assertIn("version", checkout)
+        app = self.parent / "my-api"
+        generated = self.tool("new.py", app)
+        self.assertEqual(generated.returncode, 0, generated.stderr)
+        dependency = f'{checkout["module"]}@{checkout["version"]}'
+        self.assertIn(json.dumps(dependency), (app / "moon.mod").read_text(encoding="utf-8"))
+
+    def test_invalid_checkout_metadata_is_rejected_without_generation(self):
+        checkout = self.parent / "checkout"
+        shadow = checkout / "scripts"
+        shadow.mkdir(parents=True)
+        for name in ("shanhai.py", "check_tasks.py", "dev_inputs.py", "new.py", "workspace_plan.py"):
+            shutil.copyfile(SCRIPTS / name, shadow / name)
+        manifest = checkout / "moon.mod"
+        manifest.write_text('name = "shanhai/shanhai"\nversion = "1.2.3-rc.1+local"\n', encoding="utf-8")
+
+        def invoke(script, *args):
+            return subprocess.run(
+                [sys.executable, "-B", str(shadow / script), *args],
+                capture_output=True, text=True, timeout=5,
+            )
+
+        supported = invoke("shanhai.py", "version")
+        self.assertEqual(supported.returncode, 0, supported.stderr)
+        self.assertEqual(json.loads(supported.stdout)["version"], "1.2.3-rc.1+local")
+        with manifest.open("a", encoding="utf-8") as output:
+            output.write('version = "1.2.4"\n')
+        invalid = invoke("shanhai.py", "version")
+        self.assertEqual(invalid.returncode, 1)
+        self.assertEqual(invalid.stdout, "")
+        self.assertIn("duplicate version declaration", invalid.stderr)
+        target = self.parent / "not-created"
+        generation = invoke("new.py", target)
+        self.assertEqual(generation.returncode, 1)
+        self.assertIn("duplicate version declaration", generation.stderr)
+        self.assertFalse(target.exists())
+
+        other = manifest.rename(checkout / "other.mod")
+        manifest.symlink_to(other)
+        linked = invoke("shanhai.py", "version")
+        self.assertEqual(linked.returncode, 1)
+        self.assertEqual(linked.stdout, "")
+        self.assertIn("could not read moon.mod", linked.stderr)
+        manifest.unlink()
+        with manifest.open("wb") as output:
+            output.truncate(64 * 1024 + 1)
+        oversized = invoke("shanhai.py", "version")
+        self.assertEqual(oversized.returncode, 1)
+        self.assertEqual(oversized.stdout, "")
+        self.assertIn("64 KiB", oversized.stderr)
 
     def test_unknown_command_does_not_generate_or_cache_anything(self):
         shadow = self.parent / "tools"

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only local Shanhai development commands."""
 import argparse
+import json
 import sys
 
 # Importing the fixed local handlers must not write a bytecode cache.
@@ -8,7 +9,17 @@ sys.dont_write_bytecode = True
 
 import check_tasks
 import dev_inputs
+import new
 import workspace_plan
+
+
+def report_version(parser: argparse.ArgumentParser, _args: argparse.Namespace) -> int:
+    try:
+        metadata = new.checkout_metadata(new.ROOT)
+    except new.CheckoutMetadataError as error:
+        parser.exit(1, f"checkout version: {error}\n")
+    print(json.dumps(metadata, indent=2))
+    return 0
 
 
 def main() -> int:
@@ -33,6 +44,11 @@ def main() -> int:
     )
     workspace_plan.add_arguments(workspace)
     workspace.set_defaults(handler=workspace_plan.report, command_parser=workspace)
+
+    version = commands.add_parser(
+        "version", help="show this checkout's declared module and version",
+    )
+    version.set_defaults(handler=report_version, command_parser=version)
 
     args = parser.parse_args()
     return args.handler(args.command_parser, args)

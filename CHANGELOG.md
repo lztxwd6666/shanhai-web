@@ -82,6 +82,7 @@ starting either command.
 with shared help, JSON and exit behavior. The standalone scripts still work.
 `workspace-plan` combines the same bounded comparisons for up to four
 explicit module and snapshot pairs, without discovering or building them.
+`version` reports the local checkout declaration used by Tasks generation.
 
 ### Fixed — Retry after a Tasks starter preparation failure
 

@@ -141,6 +141,11 @@ python3 scripts/shanhai.py tasks-check ../my-service
 This front end is read-only. It does not generate files, run builds, or start
 services. The separate starter generator remains `scripts/new.py`.
 
+Use `python3 scripts/shanhai.py version` to print the local checkout's declared
+module and version as JSON. This is the same metadata the Tasks generator uses
+for its framework dependency. It reads the checkout's `moon.mod`, not the
+installed toolchain, Git history, or the published registry.
+
 ## Compare several explicit modules
 
 For an app and a sibling checkout, save one baseline per module with `inputs`.

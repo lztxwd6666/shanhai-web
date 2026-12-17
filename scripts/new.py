@@ -7,12 +7,61 @@ import re
 import secrets
 import shlex
 import shutil
+import stat
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "tasks"
 APP_FILES = ("moon.pkg", "main.mbt", "routes.mbt", "store.mbt", "tasks_wbtest.mbt")
+CHECKOUT_MANIFEST_LIMIT = 64 * 1024
+SHANHAI_MODULE = "shanhai/shanhai"
+_DECLARATION = re.compile(r"[ \t]*(name|version)[ \t]*=[ \t]*(.*)")
+_LITERAL = re.compile(r'"([^"\\]+)"[ \t]*(?://.*)?')
+_NUMBER = r"(?:0|[1-9][0-9]*)"
+_LABELS = r"[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*"
+_RELEASE = re.compile(rf"{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-{_LABELS})?(?:\+{_LABELS})?")
+
+
+class CheckoutMetadataError(ValueError):
+    """The local framework's module declaration is not usable by the starter."""
+
+
+def checkout_metadata(root: Path) -> dict[str, str]:
+    """Read the literal name and version of this checkout, not a registry."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    try:
+        with os.fdopen(os.open(root / "moon.mod", flags), "rb") as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise CheckoutMetadataError("moon.mod must be a regular file")
+            data = source.read(CHECKOUT_MANIFEST_LIMIT + 1)
+    except OSError as error:
+        raise CheckoutMetadataError(f"could not read moon.mod: {error}") from error
+    if len(data) > CHECKOUT_MANIFEST_LIMIT:
+        raise CheckoutMetadataError("moon.mod exceeds the 64 KiB checkout metadata limit")
+    try:
+        lines = data.decode("utf-8").splitlines()
+    except UnicodeError as error:
+        raise CheckoutMetadataError("moon.mod is not UTF-8") from error
+
+    declarations = {}
+    for line in lines:
+        declaration = _DECLARATION.fullmatch(line)
+        if declaration is None:
+            continue
+        name, rendered = declaration.groups()
+        if name in declarations:
+            raise CheckoutMetadataError(f"duplicate {name} declaration in moon.mod")
+        literal = _LITERAL.fullmatch(rendered)
+        if literal is None:
+            raise CheckoutMetadataError(f"expected a literal {name} declaration in moon.mod")
+        declarations[name] = literal[1]
+    if declarations.get("name") != SHANHAI_MODULE:
+        raise CheckoutMetadataError(f"expected module {SHANHAI_MODULE} in moon.mod")
+    version = declarations.get("version", "")
+    if not _RELEASE.fullmatch(version):
+        raise CheckoutMetadataError("expected a release version declaration in moon.mod")
+    return {"module": SHANHAI_MODULE, "version": version}
 
 
 def tasks_workspace_members(project: Path) -> list[str]:
@@ -31,7 +80,7 @@ def prepare_starter(stage: Path, target: Path, version: str) -> None:
     (stage / "moon.work").write_text(f"members = {members}\n", encoding="utf-8")
     (stage / "moon.mod").write_text(
         f'name = "local/{target.name}"\n\nversion = "0.1.0"\n\n'
-        f'import {{\n  "shanhai/shanhai@{version}",\n}}\n\n'
+        f'import {{\n  "{SHANHAI_MODULE}@{version}",\n}}\n\n'
         'preferred_target = "native"\n\nsupported_targets = "-all+native"\n',
         encoding="utf-8",
     )
@@ -58,10 +107,10 @@ def main():
         parser.error(f"parent does not exist: {target.parent}")
 
     # moon.work resolves the import locally; the version tracks the checkout.
-    manifest = (ROOT / "moon.mod").read_text(encoding="utf-8")
-    version = re.search(r'^version\s*=\s*"([^"]+)"', manifest, re.M)
-    if not version:
-        parser.error("could not read the Shanhai version from moon.mod")
+    try:
+        version = checkout_metadata(ROOT)["version"]
+    except CheckoutMetadataError as error:
+        parser.exit(1, f"could not prepare Tasks starter: {error}\n")
     if target.exists() or target.is_symlink():
         parser.error(f"refusing to overwrite {target}")
     for name in (*APP_FILES, "README.md"):
@@ -73,7 +122,7 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix=".shanhai-tasks-", dir=target.parent) as staging:
             stage = Path(staging)
-            prepare_starter(stage, target, version[1])
+            prepare_starter(stage, target, version)
             # Reserve the name only after all source and generated files are
             # ready. The second check is atomic with competing creators.
             try:
