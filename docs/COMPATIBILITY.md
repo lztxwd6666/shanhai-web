@@ -136,6 +136,12 @@ leaf exactly. This verifies certificate replacement on restart, not hot reload
 or continuity. These checks cover one provider, not a supported version range
 or mTLS over HTTP/2. The adapter remains experimental.
 
+The manual `server/tls_client_interop/memory_bio_smoke.py --shanhai` fixture
+also verified a private Shanhai HTTPS HTTP/2 GET against Node on Linux.
+It uses an explicit fixture CA and requires the DNS SAN and exact `h2` ALPN.
+This is white-box evidence only: the default Client is unchanged, system
+roots were not live-tested, and no public HTTPS HTTP/2 API is provided.
+
 ## OpenAPI scope
 
 `openapi` emits OpenAPI 3.0.3 documents for explicitly selected named static

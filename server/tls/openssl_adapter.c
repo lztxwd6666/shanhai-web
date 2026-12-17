@@ -501,9 +501,8 @@ void shanhai_tls_ctx_free(int64_t ctx) {
 
 /* Connection ---------------------------------------------------------------- */
 
-int64_t shanhai_tls_conn_new(int64_t ctx) {
-  if (!ctx) { set_error("null ctx"); return 0; }
-  SSL *ssl = p_SSL_new((SSL_CTX *)(intptr_t)ctx);
+static SSL *new_bio_connection(SSL_CTX *ctx) {
+  SSL *ssl = p_SSL_new(ctx);
   if (!ssl) { set_error("SSL_new"); return 0; }
   BIO *rbio = p_BIO_new(p_BIO_s_mem());
   BIO *wbio = p_BIO_new(p_BIO_s_mem());
@@ -515,8 +514,76 @@ int64_t shanhai_tls_conn_new(int64_t ctx) {
     return 0;
   }
   p_SSL_set_bio(ssl, rbio, wbio); /* SSL owns the BIOs */
+  return ssl;
+}
+
+int64_t shanhai_tls_conn_new(int64_t ctx) {
+  if (!ctx) { set_error("null ctx"); return 0; }
+  SSL *ssl = new_bio_connection((SSL_CTX *)(intptr_t)ctx);
+  if (!ssl) return 0;
   p_SSL_set_accept_state(ssl);
   return (int64_t)(intptr_t)ssl;
+}
+
+/* Private bridge for the verified HTTP/2 client path. Resolve client-only
+ * symbols here so missing client support never changes server availability. */
+int64_t shanhai_tls_verified_h2_new(
+  uint8_t *host, int32_t host_len, uint8_t *ca, int32_t ca_len
+) {
+  if (shanhai_tls_load() != SH_OK) return 0;
+  const SSL_METHOD *(*client_method)(void) = dlsym(libssl, "TLS_client_method");
+  int (*default_roots)(SSL_CTX *) = dlsym(libssl, "SSL_CTX_set_default_verify_paths");
+  void (*connect_state)(SSL *) = dlsym(libssl, "SSL_set_connect_state");
+  int (*set_host)(SSL *, const char *) = dlsym(libssl, "SSL_set1_host");
+  void (*host_flags)(SSL *, unsigned int) = dlsym(libssl, "SSL_set_hostflags");
+  long (*ssl_ctrl)(SSL *, int, long, void *) = dlsym(libssl, "SSL_ctrl");
+  int (*set_alpn)(SSL *, const unsigned char *, unsigned int) =
+    dlsym(libssl, "SSL_set_alpn_protos");
+  if (!client_method || !connect_state || !set_host || !host_flags ||
+      !ssl_ctrl || !set_alpn || !p_SSL_CTX_set_verify ||
+      !p_SSL_get0_alpn_selected || !dlsym(libssl, "SSL_get_verify_result"))
+    return 0;
+  char hostname[256], ca_file[4096];
+  if (host_len <= 0 || !copy_range(hostname, sizeof(hostname), host, 0, host_len) ||
+      memchr(hostname, 0, (size_t)host_len) || ca_len < 0)
+    return 0;
+  if (ca_len && (!copy_range(ca_file, sizeof(ca_file), ca, 0, ca_len) ||
+      memchr(ca_file, 0, (size_t)ca_len))) return 0;
+  SSL_CTX *ctx = p_SSL_CTX_new(client_method());
+  if (!ctx) return 0;
+  SSL *ssl = 0;
+  if (apply_policy(ctx) != SH_OK) goto done;
+  p_SSL_CTX_set_verify(ctx, 1, 0); /* SSL_VERIFY_PEER; default verifier. */
+  if (ca_len) {
+    if (!p_SSL_CTX_load_verify_locations ||
+        p_SSL_CTX_load_verify_locations(ctx, ca_file, 0) != 1) goto done;
+  } else if (!default_roots || default_roots(ctx) != 1) goto done;
+  ssl = new_bio_connection(ctx);
+  if (ssl) {
+    static const unsigned char h2[] = {2, 'h', '2'};
+    host_flags(ssl, 0x20); /* X509_CHECK_FLAG_NEVER_CHECK_SUBJECT */
+    if (set_host(ssl, hostname) != 1 ||
+        ssl_ctrl(ssl, 55, TLSEXT_NAMETYPE_host_name, hostname) != 1 ||
+        set_alpn(ssl, h2, sizeof(h2)) != 0) {
+      p_SSL_free(ssl);
+      ssl = 0;
+    } else {
+      connect_state(ssl);
+    }
+  }
+done:
+  p_SSL_CTX_free(ctx); /* SSL_new retains its own context reference. */
+  return (int64_t)(intptr_t)ssl;
+}
+
+int shanhai_tls_verified_h2_ready(int64_t handle) {
+  SSL *ssl = (SSL *)(intptr_t)handle;
+  long (*verify_result)(const SSL *) = dlsym(libssl, "SSL_get_verify_result");
+  if (!ssl || !verify_result || verify_result(ssl) != 0) return 0;
+  const unsigned char *selected = 0;
+  unsigned int n = 0;
+  p_SSL_get0_alpn_selected(ssl, &selected, &n);
+  return n == 2 && selected && memcmp(selected, "h2", 2) == 0;
 }
 
 void shanhai_tls_conn_free(int64_t ssl) {

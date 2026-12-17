@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Explicit loopback-only feasibility smoke for a verified h2 TLS client."""
+import argparse
 import ctypes
 import ctypes.util
 from pathlib import Path
+import os
 import select
 import socket
 import ssl
@@ -27,6 +29,36 @@ server.once("secureConnection", socket => {
   console.log("verified-peer-flight h2 localhost");
   socket.end();
   server.close();
+});
+server.listen(0, "127.0.0.1", () => console.log(server.address().port));
+"""
+
+
+NODE_H2_PEER = """
+const assert = require("node:assert/strict");
+const h2 = require("node:http2");
+const fs = require("node:fs");
+const server = h2.createSecureServer({
+  key: fs.readFileSync(process.argv[1]),
+  cert: fs.readFileSync(process.argv[2]),
+  minVersion: "TLSv1.3",
+  allowHTTP1: false,
+});
+let exchanges = 0;
+server.on("stream", (stream, fields) => {
+  assert.equal(++exchanges, 1);
+  assert.equal(stream.session.socket.alpnProtocol, "h2");
+  assert.equal(stream.session.socket.servername, "localhost");
+  assert.equal(fields[":method"], "GET");
+  assert.equal(fields[":scheme"], "https");
+  assert.equal(fields[":authority"], "localhost");
+  assert.equal(fields[":path"], "/catalog");
+  stream.session.once("close", () => {
+    console.log("shanhai verified h2 response and close");
+    server.close();
+  });
+  stream.respond({":status": 200, "content-length": "5"});
+  stream.end("books");
 });
 server.listen(0, "127.0.0.1", () => console.log(server.address().port));
 """
@@ -91,6 +123,10 @@ def verify_handshake(port, cert):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--shanhai", action="store_true",
+                        help="run the actual private Shanhai client against Node HTTP/2")
+    args = parser.parse_args()
     verify_provider_symbols()
     with tempfile.TemporaryDirectory(prefix="shanhai-client-tls-") as directory:
         root = Path(directory, "root.pem")
@@ -129,7 +165,7 @@ def main():
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
         with subprocess.Popen(
-            ["node", "-e", NODE_PEER, str(key), str(cert)],
+            ["node", "-e", NODE_H2_PEER if args.shanhai else NODE_PEER, str(key), str(cert)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         ) as process:
             try:
@@ -137,14 +173,29 @@ def main():
                     raise TimeoutError("loopback peer did not start")
                 port = int(process.stdout.readline().strip())
                 assert 0 < port <= 65535
-                final_bytes = verify_handshake(port, root)
+                if args.shanhai:
+                    subprocess.run(
+                        ["moon", "test", "client/http2_verified_tls_wbtest.mbt",
+                         "--target", "native", "--deny-warn", "-j", "2"],
+                        cwd=Path(__file__).resolve().parents[2],
+                        env={**os.environ, "SHANHAI_H2_TLS_PROOF_PORT": str(port),
+                             "SHANHAI_H2_TLS_PROOF_CA": str(root)},
+                        check=True, timeout=60,
+                    )
+                else:
+                    final_bytes = verify_handshake(port, root)
                 output, errors = process.communicate(timeout=3)
                 assert process.returncode == 0, errors
-                assert output.strip() == "verified-peer-flight h2 localhost"
+                expected = ("shanhai verified h2 response and close" if args.shanhai
+                            else "verified-peer-flight h2 localhost")
+                assert output.strip() == expected
             finally:
                 if process.poll() is None:
                     process.kill()
                     process.communicate(timeout=3)
+    if args.shanhai:
+        print("Verified Shanhai HTTPS HTTP/2 response and peer-observed close.")
+        return
     print(f"{ssl.OPENSSL_VERSION}: verified h2 hostname, chain, "
           f"and peer-observed final flight ({final_bytes} bytes).")
 

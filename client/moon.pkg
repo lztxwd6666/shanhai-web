@@ -21,3 +21,11 @@ import {
   "shanhai/shanhai/http",
   "shanhai/shanhai/server",
 } for "test"
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "shanhai/shanhai/server",
+  "shanhai/shanhai/server/tls" @provider,
+} for "wbtest"

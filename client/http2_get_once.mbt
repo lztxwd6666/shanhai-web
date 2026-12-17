@@ -226,6 +226,7 @@ async fn[T] http2_read_once(
   timeout_ms~ : Int32,
   receive_window~ : Int32,
   upload~ : (Bytes, String)? = None,
+  verified_https~ : Bool = false,
   decode~ : (Array[@http2.Frame], @http.Method, Int32) -> T raise @http2.Http2Error,
 ) -> T raise Http2GetOnceError {
   guard max_body_bytes >= 0 &&
@@ -233,7 +234,8 @@ async fn[T] http2_read_once(
     timeout_ms > 0 else {
     raise InvalidOptions
   }
-  guard origin.scheme == "http" else { raise InvalidOrigin }
+  let scheme = if verified_https { "https" } else { "http" }
+  guard origin.scheme == scheme else { raise InvalidOrigin }
   let target = if origin.query.is_empty() {
     origin.path
   } else {
@@ -246,7 +248,7 @@ async fn[T] http2_read_once(
   }
   let fields = [
     (":method", verb.text()),
-    (":scheme", "http"),
+    (":scheme", scheme),
     (":authority", origin.authority),
     (":path", target),
   ]
@@ -280,7 +282,7 @@ async fn[T] http2_read_once(
   let request = @http2.encode_client_request_head(
     1,
     req,
-    scheme="http",
+    scheme~,
     authority=origin.authority,
   ) catch {
     err => raise Frame(err)
