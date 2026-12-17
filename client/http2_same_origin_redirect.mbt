@@ -47,21 +47,38 @@ pub async fn follow_http2_same_origin_redirects(
   let mut redirects = 0
   for ;; {
     let response = exchange(url)
-    let status = response.response.head.status
-    guard status is (301 | 302 | 303 | 307 | 308) else {
+    let locations = response.response.head.fields
+      .filter(field => field.name == "location")
+      .map(field => field.value)
+    guard next_http2_redirect(
+        url,
+        response.response.head.status,
+        locations,
+        can_follow=redirects < max_hops,
+      )
+      is Some(next) else {
       return { url, response, redirects, }
     }
-    let locations = response.response.head.fields.filter(field => {
-      field.name == "location"
-    })
-    guard !locations.is_empty() else { return { url, response, redirects, } }
-    guard locations is [field] && !field.value.is_empty() else {
-      raise Http2RedirectError::InvalidLocation
-    }
-    guard redirects < max_hops else { raise Http2RedirectError::HopLimit }
-    url = resolve_http2_same_origin_target(url, field.value)
+    url = next
     redirects += 1
   }
+}
+
+///|
+fn next_http2_redirect(
+  base : Url,
+  status : Int32,
+  locations : Array[String],
+  can_follow~ : Bool,
+) -> Url? raise Http2RedirectError {
+  guard status is (301 | 302 | 303 | 307 | 308) && !locations.is_empty() else {
+    return None
+  }
+  guard locations is [location] && !location.is_empty() else {
+    raise Http2RedirectError::InvalidLocation
+  }
+  guard can_follow else { raise Http2RedirectError::HopLimit }
+  Some(resolve_http2_same_origin_target(base, location))
 }
 
 ///|
@@ -70,7 +87,7 @@ fn resolve_http2_same_origin_target(
   location : String,
 ) -> Url raise Http2RedirectError {
   if reference_scheme(location) is Some(scheme) {
-    guard @util.eq_ignore_case(scheme, "http") else { raise CrossOrigin }
+    guard @util.eq_ignore_case(scheme, base.scheme) else { raise CrossOrigin }
     guard location[scheme.length():].has_prefix("://") else {
       raise InvalidLocation
     }

@@ -275,3 +275,23 @@ Set `http_connect=true` to use an explicitly configured HTTP/1 proxy as
 required before TLS starts, and TLS still verifies the original DNS origin.
 Proxy credentials and automatic proxy discovery are not supported. Add
 `--proxy` to the loopback check to reproduce the fixed proxy path.
+
+### Opt-in same-origin HTTPS HTTP/2 redirects
+
+Use `Client::send_https2_follow_same_origin(request, peer=..., max_hops=...)`
+for a headerless, bodyless GET or HEAD when redirects are expected.
+Only 301, 302, 303, 307 and 308 with one nonempty Location are followed.
+The method stays GET or HEAD, including for a 303. The final `Response.url`
+reflects the resolved path and query.
+
+Every hop uses freshly verified TLS, the original HTTPS authority, and the
+same numeric endpoint or explicit CONNECT proxy. A different scheme, host or
+port is rejected rather than contacted. The response cap applies to each
+hop, but `Client::timeout_ms` is one budget for the entire chain. A hop limit of
+zero permits the initial request; the maximum is 16. No cookies, pooling,
+POST replay, or fallback are added, and `send_https2_once` still does not follow
+redirects.
+
+Reproduce a relative redirect over loopback TLS with
+`python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --redirect get`
+or use `--redirect head` for a bodyless 303 follow-up.

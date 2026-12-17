@@ -8,6 +8,7 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
   assert_true(port > 0 && port <= 65535)
   let post = @env.get_env_var("SHANHAI_H2_TLS_PROOF_POST") is Some("1")
   let head = @env.get_env_var("SHANHAI_H2_TLS_PROOF_HEAD") is Some("1")
+  let redirect = @env.get_env_var("SHANHAI_H2_TLS_PROOF_REDIRECT") is Some("1")
   let asset = @env.get_env_var("SHANHAI_H2_TLS_PROOF_ASSET").unwrap_or("")
   let cap = match asset {
     "exact" => 70_000L
@@ -29,6 +30,8 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
       verb=if head { "HEAD" } else { "GET" },
       url=if asset == "exact" || asset == "one-short" {
         "https://localhost/assets/catalog.txt"
+      } else if redirect {
+        "https://localhost/library/old"
       } else {
         "https://localhost/catalog"
       },
@@ -52,11 +55,20 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
     assert_true(refused)
     return
   }
-  let result = trusted.send_https2_once(
-    request,
-    peer="127.0.0.1:\{port}",
-    http_connect=use_proxy,
-  )
+  let peer = "127.0.0.1:\{port}"
+  let result = if redirect {
+    trusted.send_https2_follow_same_origin(
+      request,
+      peer~,
+      max_hops=1,
+      http_connect=use_proxy,
+    )
+  } else {
+    trusted.send_https2_once(request, peer~, http_connect=use_proxy)
+  }
+  if redirect {
+    assert_eq(result.url, "https://localhost/catalog?sort=title")
+  }
   assert_eq(result.status, if post { 201 } else { 200 })
   if head {
     assert_eq(result.header("content-length"), Some("42"))

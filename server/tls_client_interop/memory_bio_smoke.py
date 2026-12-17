@@ -44,25 +44,37 @@ const server = h2.createSecureServer({
   minVersion: "TLSv1.3",
   allowHTTP1: false,
 });
+const mode = process.argv[3];
+const redirect = mode.startsWith("redirect-");
+const expectedExchanges = redirect ? 2 : 1;
 let exchanges = 0;
+let closedSessions = 0;
+let firstSession;
 server.on("stream", (stream, fields) => {
-  assert.equal(++exchanges, 1);
+  const exchange = ++exchanges;
+  assert.ok(exchange <= expectedExchanges);
+  if (exchange === 1) firstSession = stream.session;
+  else assert.notEqual(firstSession, stream.session);
   assert.equal(stream.session.socket.alpnProtocol, "h2");
   assert.equal(stream.session.socket.servername, "localhost");
-  const mode = process.argv[3];
   const asset = mode === "asset-exact" || mode === "asset-one-short";
-  const method = asset ? "GET" : mode.toUpperCase();
+  const method = asset ? "GET" : mode.replace(/^redirect-/, "").toUpperCase();
   const head = method === "HEAD";
   const post = method === "POST";
   assert.equal(fields[":method"], method);
   assert.equal(fields[":scheme"], "https");
   assert.equal(fields[":authority"], "localhost");
-  assert.equal(fields[":path"], asset ? "/assets/catalog.txt" : "/catalog");
+  const expectedPath = redirect
+    ? (exchange === 1 ? "/library/old" : "/catalog?sort=title")
+    : (asset ? "/assets/catalog.txt" : "/catalog");
+  assert.equal(fields[":path"], expectedPath);
   let responseSubmitted = false;
   stream.session.once("close", () => {
     assert.ok(responseSubmitted, "client closed before the fixture submitted a response");
-    console.log("shanhai h2 peer submitted a response and observed close");
-    server.close();
+    if (++closedSessions === expectedExchanges) {
+      console.log("shanhai h2 peer submitted a response and observed close");
+      server.close();
+    }
   });
   const parts = [];
   stream.on("data", chunk => parts.push(chunk));
@@ -73,6 +85,15 @@ server.on("stream", (stream, fields) => {
       assert.equal(Buffer.concat(parts).toString(), '{"book":7}');
     } else {
       assert.equal(Buffer.concat(parts).length, 0);
+    }
+    if (redirect && exchange === 1) {
+      stream.respond({
+        ":status": head ? 303 : 308,
+        "location": "../catalog?sort=title",
+        "content-length": "0",
+      }, {endStream: true});
+      responseSubmitted = true;
+      return;
     }
     if (asset) {
       const body = Buffer.alloc(70_000, "x");
@@ -101,7 +122,7 @@ server.listen(0, "127.0.0.1", () => {
   const proxy = http.createServer();
   let connects = 0;
   proxy.on("connect", (req, downstream, head) => {
-    assert.equal(++connects, 1);
+    assert.ok(++connects <= expectedExchanges);
     assert.equal(req.url, "localhost:443");
     assert.equal(req.headers.host, "localhost:443");
     assert.equal(head.length, 0);
@@ -184,6 +205,8 @@ def main():
     parser.add_argument("--default-roots", action="store_true",
                         help="exercise default-root loading with isolated fixture trust")
     method = parser.add_mutually_exclusive_group()
+    method.add_argument("--redirect", choices=("get", "head"),
+                        help="verify a relative same-origin redirect")
     method.add_argument("--head", action="store_true",
                         help="verify a bodyless HEAD with a representation length")
     method.add_argument("--asset", choices=("exact", "one-short"),
@@ -195,8 +218,8 @@ def main():
     args = parser.parse_args()
     if args.proxy and not args.shanhai:
         parser.error("--proxy requires --shanhai")
-    if (args.post or args.head or args.asset) and not args.shanhai:
-        parser.error("--head, --post, and --asset require --shanhai")
+    if (args.post or args.head or args.asset or args.redirect) and not args.shanhai:
+        parser.error("--head, --post, --asset, and --redirect require --shanhai")
     if args.default_roots and not args.shanhai:
         parser.error("--default-roots requires --shanhai")
     verify_provider_symbols()
@@ -236,7 +259,8 @@ def main():
                 ["openssl", *arguments], check=True, timeout=10,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
-        mode = (f"asset-{args.asset}" if args.asset else
+        mode = (f"redirect-{args.redirect}" if args.redirect else
+                f"asset-{args.asset}" if args.asset else
                 "head" if args.head else "post" if args.post else "get")
         with subprocess.Popen(
             [
@@ -256,7 +280,8 @@ def main():
                     env = {**os.environ, "SHANHAI_H2_TLS_PROOF_PORT": str(port),
                            "SHANHAI_H2_TLS_PROOF_CA": str(root),
                            "SHANHAI_H2_TLS_PROOF_POST": str(int(args.post)),
-                           "SHANHAI_H2_TLS_PROOF_HEAD": str(int(args.head)),
+                           "SHANHAI_H2_TLS_PROOF_HEAD": str(int(args.head or args.redirect == "head")),
+                           "SHANHAI_H2_TLS_PROOF_REDIRECT": str(int(bool(args.redirect))),
                            "SHANHAI_H2_TLS_PROOF_PROXY": str(int(args.proxy)),
                            "SHANHAI_H2_TLS_PROOF_ASSET": args.asset or ""}
                     if args.default_roots:
