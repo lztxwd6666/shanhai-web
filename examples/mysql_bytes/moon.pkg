@@ -1,0 +1,10 @@
+supported_targets = "-all+native"
+
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "shanhai/shanhai/db/mysql",
+  "shanhai/shanhai/util",
+}
+
+pkgtype(kind: "executable")

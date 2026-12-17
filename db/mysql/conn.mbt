@@ -142,6 +142,33 @@ pub fn Conn::query(
   sql : String,
   params : Array[String],
 ) -> Array[Array[String?]] raise MysqlError {
+  self.query_cells(sql, params, (col, raw) => {
+    @utf8.decode(raw) catch {
+      _ => raise MysqlError::Decode(column=col)
+    }
+  })
+}
+
+///|
+/// Return owned positional bytes from the first result, without UTF-8
+/// decoding or type inference. SQL NULL is None, empty bytes are Some(b"").
+/// Later results are drained. Input values still use the existing text
+/// protocol quoting; this is not server-side parameter binding.
+pub fn Conn::query_bytes(
+  self : Conn,
+  sql : String,
+  params : Array[String],
+) -> Array[Array[Bytes?]] raise MysqlError {
+  self.query_cells(sql, params, (_, raw) => raw.to_owned())
+}
+
+///|
+fn[T] Conn::query_cells(
+  self : Conn,
+  sql : String,
+  params : Array[String],
+  convert : (Int32, BytesView) -> T raise MysqlError,
+) -> Array[Array[T?]] raise MysqlError {
   let text = self.interpolate(sql, params)
   let bytes = @utf8.encode(text)
   let insert_id = @ref.Ref(0L)
@@ -154,7 +181,7 @@ pub fn Conn::query(
     []
   } else {
     errdefer self.drain_results_quietly()
-    self.read_rows(result)
+    self.read_rows(result, convert)
   }
   self.drain_results()
   rows
@@ -178,10 +205,11 @@ pub fn[T] Conn::query_map(
 }
 
 ///|
-fn Conn::read_rows(
+fn[T] Conn::read_rows(
   self : Conn,
   res : Int64,
-) -> Array[Array[String?]] raise MysqlError {
+  convert : (Int32, BytesView) -> T raise MysqlError,
+) -> Array[Array[T?]] raise MysqlError {
   defer sh_mysql_result_free(res)
   let columns = sh_mysql_result_columns(res)
   let rows = []
@@ -201,12 +229,7 @@ fn Conn::read_rows(
       } else {
         let buf = Bytes::from_array(FixedArray::make(n + 1, b'\x00'))
         let copied = sh_mysql_value(c, buf, n + 1)
-        // This adapter exposes UTF-8 text. Report non-text bytes instead of
-        // silently replacing them with U+FFFD.
-        let text = @utf8.decode(buf[:copied]) catch {
-          _ => raise MysqlError::Decode(column=c)
-        }
-        row.push(Some(text))
+        row.push(Some(convert(c, buf[:copied])))
       }
     }
     rows.push(row)

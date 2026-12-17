@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — MySQL raw result bytes
+
+Read exact positional result bytes on the existing text protocol and distinguish
+empty values from SQL NULL. A local example demonstrates both.
+
 ### Added — Explicit named-route OpenAPI documents
 
 The OpenAPI package documents selected named static GET and JSON POST, PUT,

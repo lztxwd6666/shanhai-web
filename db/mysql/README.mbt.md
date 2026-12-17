@@ -51,6 +51,19 @@ can distinguish SQL NULL (`None`) from empty text (`Some("")`). This is a
 mapper over the existing text rows, not named-column metadata or a typed
 table layer. The mapper's live test was verified on MariaDB, not Oracle MySQL.
 
+Use `query_bytes(sql, params)` for binary columns or other results that
+should not be decoded as UTF-8. Cells are owned bytes in result order;
+SQL NULL is `None`, distinct from `Some(b"")`. For example:
+
+```moonbit nocheck
+let rows = conn.query_bytes("SELECT UNHEX(?), NULL", ["00ff41"])
+assert_eq(rows, [[Some(b"\x00\xffA"), None]])
+```
+
+This changes result decoding only. Parameters are still quoted strings
+on the text protocol, not server-side binds or binary write parameters. See the
+[local binary result example](../../examples/mysql_bytes/README.md).
+
 For a stored routine that returns several results, both methods consume
 the remaining results before returning. Neither method exposes later row
 sets. A server error in a later result still raises `MysqlError::Query`.

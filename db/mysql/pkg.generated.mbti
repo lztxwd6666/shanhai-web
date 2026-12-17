@@ -44,6 +44,7 @@ pub fn Conn::interpolate(Self, StringView, Array[String]) -> String raise MysqlE
 pub fn Conn::open(host? : String, port? : Int32, user~ : String, password~ : String, database~ : String, connect_timeout_ms? : Int32, read_timeout_ms? : Int32, write_timeout_ms? : Int32) -> Self raise MysqlError
 pub fn Conn::prepare_parameter_count(Self, String) -> Int32 raise MysqlError
 pub fn Conn::query(Self, String, Array[String]) -> Array[Array[String?]] raise MysqlError
+pub fn Conn::query_bytes(Self, String, Array[String]) -> Array[Array[Bytes?]] raise MysqlError
 pub fn[T] Conn::query_map(Self, String, Array[String], decode~ : (Array[String?]) -> T raise) -> Array[T] raise
 pub fn Conn::quote(Self, StringView) -> String raise MysqlError
 pub fn[T] Conn::transaction(Self, (Self) -> T raise) -> T raise
