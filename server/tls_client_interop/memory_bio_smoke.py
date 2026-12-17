@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Explicit loopback-only feasibility smoke for a verified h2 TLS client."""
+import ctypes
+import ctypes.util
+from pathlib import Path
+import select
+import socket
+import ssl
+import subprocess
+import tempfile
+import time
+
+
+NODE_PEER = """
+const tls = require("node:tls");
+const fs = require("node:fs");
+const server = tls.createServer({
+  key: fs.readFileSync(process.argv[1]),
+  cert: fs.readFileSync(process.argv[2]),
+  minVersion: "TLSv1.3",
+  ALPNProtocols: ["h2"],
+});
+server.once("secureConnection", socket => {
+  if (socket.alpnProtocol !== "h2" || socket.servername !== "localhost") {
+    throw new Error("unexpected ALPN or SNI");
+  }
+  console.log("verified-peer-flight h2 localhost");
+  socket.end();
+  server.close();
+});
+server.listen(0, "127.0.0.1", () => console.log(server.address().port));
+"""
+
+
+def verify_provider_symbols():
+    provider = ctypes.util.find_library("ssl")
+    if provider is None:
+        raise RuntimeError("OpenSSL shared provider unavailable")
+    lib = ctypes.CDLL(provider)
+    for symbol in (
+        "TLS_client_method",
+        "SSL_set_connect_state",
+        "SSL_CTX_set_default_verify_paths",
+        "SSL_CTX_load_verify_locations",
+        "SSL_CTX_set_verify",
+        "SSL_set1_host",
+        "SSL_ctrl",  # SNI through SSL_set_tlsext_host_name
+        "SSL_set_alpn_protos",
+        "SSL_get0_alpn_selected",
+        "SSL_get_verify_result",
+        "SSL_do_handshake",
+        "BIO_read",
+        "BIO_write",
+    ):
+        getattr(lib, symbol)
+
+
+def verify_handshake(port, cert):
+    ctx = ssl.create_default_context(cafile=str(cert))
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    ctx.set_alpn_protocols(["h2"])
+    assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
+    incoming = ssl.MemoryBIO()
+    outgoing = ssl.MemoryBIO()
+    channel = ctx.wrap_bio(incoming, outgoing, server_hostname="localhost")
+    deadline = time.monotonic() + 3
+    with socket.create_connection(("127.0.0.1", port), timeout=3) as peer:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("TLS handshake deadline expired")
+            peer.settimeout(remaining)
+            try:
+                channel.do_handshake()
+            except ssl.SSLWantReadError:
+                pending = outgoing.read()
+                if pending:
+                    peer.sendall(pending)
+                data = peer.recv(16_384)
+                if not data:
+                    raise EOFError("TLS peer closed before the handshake completed")
+                incoming.write(data)
+                continue
+            assert channel.selected_alpn_protocol() == "h2"
+            assert channel.getpeercert()
+            pending = outgoing.read()
+            # TLS 1.3 OpenSSL can report Done while Finished is still buffered.
+            assert pending, "the Done transition must exercise a final write"
+            peer.sendall(pending)
+            return len(pending)
+
+
+def main():
+    verify_provider_symbols()
+    with tempfile.TemporaryDirectory(prefix="shanhai-client-tls-") as directory:
+        root = Path(directory, "root.pem")
+        root_key = Path(directory, "root.key")
+        csr = Path(directory, "localhost.csr")
+        cert = Path(directory, "localhost.pem")
+        key = Path(directory, "localhost.key")
+        extensions = Path(directory, "leaf.ext")
+        extensions.write_text(
+            "basicConstraints=critical,CA:FALSE\n"
+            "keyUsage=critical,digitalSignature,keyEncipherment\n"
+            "extendedKeyUsage=serverAuth\n"
+            "subjectAltName=DNS:localhost\n",
+            encoding="ascii",
+        )
+        commands = [
+            [
+                "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                "-subj", "/CN=Shanhai loopback root",
+                "-addext", "basicConstraints=critical,CA:TRUE",
+                "-days", "1", "-keyout", str(root_key), "-out", str(root),
+            ],
+            [
+                "req", "-new", "-newkey", "rsa:2048", "-nodes",
+                "-subj", "/CN=localhost", "-keyout", str(key), "-out", str(csr),
+            ],
+            [
+                "x509", "-req", "-in", str(csr), "-CA", str(root), "-CAkey",
+                str(root_key), "-CAcreateserial", "-days", "1", "-extfile",
+                str(extensions), "-out", str(cert),
+            ],
+        ]
+        for arguments in commands:
+            subprocess.run(
+                ["openssl", *arguments], check=True, timeout=10,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        with subprocess.Popen(
+            ["node", "-e", NODE_PEER, str(key), str(cert)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        ) as process:
+            try:
+                if not select.select([process.stdout], [], [], 3)[0]:
+                    raise TimeoutError("loopback peer did not start")
+                port = int(process.stdout.readline().strip())
+                assert 0 < port <= 65535
+                final_bytes = verify_handshake(port, root)
+                output, errors = process.communicate(timeout=3)
+                assert process.returncode == 0, errors
+                assert output.strip() == "verified-peer-flight h2 localhost"
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate(timeout=3)
+    print(f"{ssl.OPENSSL_VERSION}: verified h2 hostname, chain, "
+          f"and peer-observed final flight ({final_bytes} bytes).")
+
+
+if __name__ == "__main__":
+    main()
