@@ -1,12 +1,15 @@
 # Production readiness and release gates
 
-Use this checklist for the **specific** target, protocols, and adapters you intend to
-deploy. A clean local test suite is a baseline. In particular, a job that skips a
+Linux is the only officially supported OS for native deployments. Use this
+checklist for the **specific** Linux environment, protocols, and adapters you
+intend to deploy. A clean local test suite is a baseline. A job that skips a
 native library or a backing service has not verified that feature.
 
 ## Build and compatibility
 
-From a clean checkout with the same MoonBit toolchain used for deployment:
+On Linux, start from a clean checkout with the same MoonBit toolchain used for
+deployment. The Wasm check covers selected libraries only; it does not verify
+a deployment.
 
 ```sh
 moon version --all

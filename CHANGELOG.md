@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Changed — Linux-only support for the native runtime
+
+Linux is the only officially supported OS for running and deploying native
+services. Native builds on other operating systems are unsupported. Selected
+Wasm library targets are unchanged.
+
 ### Fixed — early EOF in known-length custom payloads
 
 `Payload::read` now reports a bad length when a custom reader ends before

@@ -20,7 +20,8 @@ upstreaming it separately.
    server behavior, a scripted-transport one.
 4. **Implement** to the conventions: files under 800 lines, doc comment on every
    `pub`, no `panic()` on peer input.
-5. **Verify** locally:
+5. **Verify** locally. Run native checks on Linux as required by the
+   [platform support policy](docs/COMPATIBILITY.md#platform-support):
 
 ```bash
 moon fmt --check

@@ -9,6 +9,10 @@ that each one can ship without breaking the previous.
 entirely real and its defaults are safe. Every phase below is judged against
 that, not against feature count.
 
+Linux is the supported OS for native service execution and deployment. Wasm
+remains a library target where a package declares it. See the
+[platform support policy](COMPATIBILITY.md#platform-support).
+
 ## Phase 1 — HTTP/1.1 core (complete)
 
 | Area | Deliverable | State |
@@ -286,9 +290,10 @@ These are real gaps, recorded so they are not mistaken for missing intent.
 
 Every phase must satisfy, before it is declared done:
 
-1. `moon check --deny-warn` clean on `native` and `wasm`.
-2. `moon test --target native` green, including a driver test for any new
-   protocol behavior.
+1. `moon check --deny-warn` clean on Linux for `native`, and on `wasm` for
+   packages that support it.
+2. `moon test --target native` green on Linux, including a driver test for any
+   new protocol behavior.
 3. Byte-exact tests for any new codec; truncation tests for any new parser.
 4. Example added or updated under `examples/`.
 5. README and package documentation updated in the same change.

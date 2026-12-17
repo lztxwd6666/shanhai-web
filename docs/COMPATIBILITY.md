@@ -61,10 +61,14 @@ that let one resource be reached by two spellings.
 
 ## Platform support
 
+Linux is the only officially supported OS for the native runtime and service
+deployment. You can experiment with native builds on other operating systems,
+but neither a successful build nor a source code path implies support.
+
 | Target | Status |
 |---|---|
-| `native` (linux, macos) | supported; the test suite runs here |
-| `native` (windows) | not tested; the TLS binding is unix-only (`dlopen`) |
+| `native` on Linux | Supported for running and deploying services. |
+| `native` on macOS, Windows, or other operating systems | Unsupported. |
 | `wasm` | Selected packages support this backend, including `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, and `resource`. This does not include the HTTP server or socket transports. |
 | `js` | not tested |
 | `wasm-gc` | not supported by the module; a check for this target is not evidence of compatibility |
