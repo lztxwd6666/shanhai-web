@@ -1,6 +1,7 @@
 ///|
 /// Run a parameterized query with binary results for bool, bytea, and
-/// signed SQL integer columns. NULL remains Null, and bool maps to 0 or 1.
+/// signed SQL integer and float4/float8 columns. Floats map to Real;
+/// NULL remains Null, and bool maps to 0 or 1.
 /// Unsupported column types raise Decode after the reply has drained.
 /// This does not undo a statement that has already executed.
 pub async fn Conn::query_rows_binary(
@@ -45,7 +46,7 @@ async fn Conn::binary_rows_request(
 
 ///|
 fn binary_oid_supported(oid : Int32) -> Bool {
-  oid is (16 | 17 | 20 | 21 | 23)
+  oid is (16 | 17 | 20 | 21 | 23 | 700 | 701)
 }
 
 ///|
@@ -97,6 +98,18 @@ fn binary_value(oid : Int32, cell : BytesView) -> @db.Value raise PgError {
     20 => @db.Integer(binary_integer(cell, 8))
     21 => @db.Integer(binary_integer(cell, 2))
     23 => @db.Integer(binary_integer(cell, 4))
+    700 => {
+      guard cell.length() == 4 else {
+        raise Protocol("invalid binary float4 width")
+      }
+      @db.Real(Float::reinterpret_from_int(read_i32(cell, 0)).to_double())
+    }
+    701 => {
+      guard cell.length() == 8 else {
+        raise Protocol("invalid binary float8 width")
+      }
+      @db.Real(binary_bits(cell).reinterpret_as_double())
+    }
     _ => raise Decode("unsupported_binary_type_oid=" + oid.to_string())
   }
 }
@@ -106,10 +119,15 @@ fn binary_integer(cell : BytesView, width : Int32) -> Int64 raise PgError {
   guard cell.length() == width else {
     raise Protocol("invalid binary integer width")
   }
+  let shift = (8 - width) * 8
+  (binary_bits(cell) << shift).reinterpret_as_int64() >> shift
+}
+
+///|
+fn binary_bits(cell : BytesView) -> UInt64 {
   let mut bits = 0UL
   for byte in cell {
     bits = (bits << 8) | byte.to_int().to_uint64()
   }
-  let shift = (8 - width) * 8
-  (bits << shift).reinterpret_as_int64() >> shift
+  bits
 }
