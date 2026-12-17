@@ -123,8 +123,11 @@ Run the same script with `--full-h2` to reproduce an independent HTTP/2
 exchange. Verified curl 8.14.1 with nghttp2 1.64.0 decoded a full HTTP/2 200
 and the expected body on the same OpenSSL 3.5.10 runtime.
 
-This is one provider observation, not a minimum version, supported range,
-mTLS, or certificate-rotation proof. The adapter remains experimental.
+The same verified runtime served a TLS 1.3 mutual-TLS HTTP/1.1 request and
+refused anonymous and unrelated-CA clients without sending application
+bytes (`--mtls`). This is one provider observation, not a minimum version,
+supported range, mTLS over HTTP/2, or certificate-rotation proof. The
+adapter remains experimental.
 
 ## OpenAPI scope
 

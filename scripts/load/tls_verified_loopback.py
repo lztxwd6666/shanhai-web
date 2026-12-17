@@ -5,11 +5,13 @@ From the repository root:
     moon build --target native examples/https
     python3 -B scripts/load/tls_verified_loopback.py
     python3 -B scripts/load/tls_verified_loopback.py --full-h2
+    python3 -B scripts/load/tls_verified_loopback.py --mtls
 
 Requires Python 3, the installed openssl executable (for ephemeral fixtures),
 and Linux procfs for the server's mapped-library diagnostic. Exercises one
-server/runtime combination, not a release range or mTLS. With --full-h2,
-requires an installed curl with HTTP/2 support and verifies a full response.
+server/runtime combination, not a release range. --full-h2 uses installed
+curl to verify a full response; --mtls checks client authentication on a
+separate HTTPS example listener.
 """
 
 import argparse
@@ -56,13 +58,39 @@ def make_fixtures(work: Path) -> None:
     )
 
 
-def verify(binary: Path, work: Path, *, full_h2: bool) -> None:
+def make_client_fixtures(work: Path) -> None:
+    (work / "client.ext").write_text(
+        "basicConstraints=critical,CA:FALSE\nextendedKeyUsage=clientAuth\n"
+    )
+    for name, issuer in [("member", "other"), ("nonmember", "trusted")]:
+        subprocess.run(
+            [
+                "openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes",
+                "-subj", f"/CN=Shanhai fixture {name}", "-keyout", f"{name}.key",
+                "-out", f"{name}.csr",
+            ],
+            cwd=work, check=True, capture_output=True,
+        )
+        subprocess.run(
+            [
+                "openssl", "x509", "-req", "-in", f"{name}.csr",
+                "-CA", f"{issuer}.pem", "-CAkey", f"{issuer}.key",
+                "-CAcreateserial", "-days", "2", "-extfile", "client.ext",
+                "-out", f"{name}.pem",
+            ],
+            cwd=work, check=True, capture_output=True,
+        )
+
+
+def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False) -> None:
     with socket.socket() as reserving:
         reserving.bind(("127.0.0.1", 0))
         port = reserving.getsockname()[1]
 
     env = {k: v for k, v in os.environ.items() if not k.startswith("SHANHAI_")}
     env.update(SHANHAI_HOST="127.0.0.1", SHANHAI_PORT=str(port))
+    if mtls:
+        env["SHANHAI_MTLS_CA"] = str(work / "other.pem")
     with subprocess.Popen(
         [str(binary)], env=env, cwd=work,
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
@@ -77,10 +105,12 @@ def verify(binary: Path, work: Path, *, full_h2: bool) -> None:
                     time.sleep(0.02)
             raise AssertionError("local TLS server did not become ready")
 
-        def tls(ca, name="fixture.test", alpn="http/1.1"):
+        def tls(ca, name="fixture.test", alpn="http/1.1", client=None):
             ctx = ssl.create_default_context(cafile=str(work / ca))
             ctx.hostname_checks_common_name = False
             ctx.set_alpn_protocols([alpn])
+            if client is not None:
+                ctx.load_cert_chain(str(work / f"{client}.pem"), str(work / f"{client}.key"))
             with_raw = connect()
             try:
                 return ctx.wrap_socket(
@@ -90,7 +120,46 @@ def verify(binary: Path, work: Path, *, full_h2: bool) -> None:
                 with_raw.close()
                 raise
 
+        def report_mapped_provider():
+            maps = Path(f"/proc/{server.pid}/maps").read_text().splitlines()
+            paths = {x.split()[-1] for x in maps if "/libssl.so." in x}
+            assert len(paths) == 1, paths
+            loaded = ctypes.CDLL(paths.pop()).OpenSSL_version
+            loaded.argtypes = [ctypes.c_int]
+            loaded.restype = ctypes.c_char_p
+            print("mapped server OpenSSL:", loaded(0).decode())
+
+        def get_http1(client, received=None):
+            with tls("trusted.pem", client=client) as conn:
+                assert conn.selected_alpn_protocol() == "http/1.1"
+                conn.sendall(b"GET / HTTP/1.1\r\nHost: fixture.test\r\nConnection: close\r\n\r\n")
+                response = received if received is not None else bytearray()
+                while chunk := conn.recv(4096):
+                    response.extend(chunk)
+                return conn.version(), bytes(response)
+
         try:
+            if mtls:
+                protocol, response = get_http1("member")
+                assert response.startswith(b"HTTP/1.1 200") and b"hello over TLS" in response
+                for client, alert in (
+                    (None, "TLSV13_ALERT_CERTIFICATE_REQUIRED"),
+                    ("nonmember", "TLSV1_ALERT_UNKNOWN_CA"),
+                ):
+                    observed = bytearray()
+                    try:
+                        get_http1(client, received=observed)
+                    except ssl.SSLError as exc:
+                        assert exc.reason == alert, exc
+                        print(f"mTLS declined {client or 'anonymous'}: {exc.reason}")
+                    else:
+                        print(f"mTLS closed the {client or 'anonymous'} connection")
+                    assert not observed, "unapproved client received application bytes"
+                _, response = get_http1("member")
+                assert response.startswith(b"HTTP/1.1 200") and b"hello over TLS" in response
+                print(f"verified {protocol} mTLS HTTP/1.1 200 and recovery with the trusted client")
+                report_mapped_provider()
+                return
             for ca, host, code in [
                 ("trusted.pem", "other.test", 62),
                 ("other.pem", "fixture.test", 20),
@@ -144,13 +213,7 @@ def verify(binary: Path, work: Path, *, full_h2: bool) -> None:
                 assert exchange.stdout == "2 200", exchange.stdout
                 assert output.read_bytes() == b"hello over TLS"
                 print(f"verified full h2 response: HTTP/2 200, expected body ({curl_version})")
-            maps = Path(f"/proc/{server.pid}/maps").read_text().splitlines()
-            paths = {x.split()[-1] for x in maps if "/libssl.so." in x}
-            assert len(paths) == 1, paths
-            loaded = ctypes.CDLL(paths.pop()).OpenSSL_version
-            loaded.argtypes = [ctypes.c_int]
-            loaded.restype = ctypes.c_char_p
-            print("mapped server OpenSSL:", loaded(0).decode())
+            report_mapped_provider()
         finally:
             server.terminate()
             try:
@@ -170,6 +233,7 @@ def main() -> None:
         "--full-h2", action="store_true",
         help="also check a full verified HTTP/2 exchange with installed curl",
     )
+    parser.add_argument("--mtls", action="store_true", help="also check client certificate requirements")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     if platform.system() != "Linux":
@@ -181,6 +245,9 @@ def main() -> None:
         work = Path(directory)
         make_fixtures(work)
         verify(binary, work, full_h2=args.full_h2)
+        if args.mtls:
+            make_client_fixtures(work)
+            verify(binary, work, full_h2=False, mtls=True)
 
 
 if __name__ == "__main__":
