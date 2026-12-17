@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import stat
@@ -109,7 +110,28 @@ def snapshot(
     finally:
         os.close(directory)
 
+    if not any(item.path == "moon.mod" for item in inputs):
+        raise ScanError("regular moon.mod disappeared during the input scan")
     return tuple(sorted(inputs, key=lambda stamp: stamp.path))
+
+
+def encode_snapshot(inputs: tuple[InputStamp, ...]) -> str:
+    """Render only snapshots that the baseline reader can accept by size."""
+    rows = [asdict(stamp) for stamp in inputs]
+    encoders = (
+        json.JSONEncoder(ensure_ascii=True, indent=2),
+        json.JSONEncoder(ensure_ascii=True, separators=(",", ":")),
+    )
+    for encoder in encoders:
+        with io.StringIO() as output:
+            for chunk in encoder.iterencode(rows):
+                # Escaped JSON is ASCII. Include the final stdout newline.
+                if output.tell() + len(chunk) + 1 > BASELINE_BYTE_LIMIT:
+                    break
+                output.write(chunk)
+            else:
+                return output.getvalue()
+    raise ScanError("snapshot exceeds the 16 MiB baseline limit even in compact form")
 
 
 def _baseline_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -215,15 +237,16 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     status = 0
     try:
         if args.plan_against is None:
-            result = [asdict(stamp) for stamp in snapshot(args.project)]
+            output = encode_snapshot(snapshot(args.project))
         else:
             baseline = load_baseline(args.plan_against)
             result = rebuild_plan(baseline, snapshot(args.project))
             if args.exit_code_on_change and result["rebuild"]:
                 status = REBUILD_NEEDED
+            output = json.dumps(result, indent=2)
     except ScanError as error:
         parser.exit(1, f"dev inputs: {error}\n")
-    print(json.dumps(result, indent=2))
+    print(output)
     return status
 
 

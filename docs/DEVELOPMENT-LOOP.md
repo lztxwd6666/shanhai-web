@@ -20,8 +20,12 @@ even if the replacement has the same size and modification time.
   members (such as a sibling Shanhai checkout) are not scanned.
 - The scan stops with an error, without printing a partial list, after 20,000
   directory entries or if a source directory is more than 32 levels deep.
-  Files may change during a scan, so the result is not an atomic filesystem
-  snapshot. Retry a scan that fails while files are being edited.
+  The root `moon.mod` must remain present long enough to be included. Files may
+  change during a scan, so the result is not an atomic filesystem snapshot.
+  Retry a scan that fails while files are being edited.
+- Capture uses indented JSON when it fits the baseline reader's 16 MiB limit.
+  It falls back to compact JSON without changing the fields, or fails without
+  emitting a snapshot if even compact JSON exceeds the limit.
 
 ## Plan a rebuild without running one
 

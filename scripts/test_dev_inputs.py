@@ -1,12 +1,17 @@
 """Offline fixtures for the one-shot developer input scanner."""
+import contextlib
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import asdict
 from pathlib import Path
+from unittest.mock import patch
 
+import dev_inputs
 from dev_inputs import BASELINE_BYTE_LIMIT, ENTRY_LIMIT, ScanError, snapshot
 
 TOOL = Path(__file__).with_name("dev_inputs.py").resolve()
@@ -57,6 +62,53 @@ class DevelopmentInputsTests(unittest.TestCase):
             ],
         )
         self.assertNotIn(str(self.parent), first.stdout)
+
+    def test_snapshot_fits_the_baseline_budget_in_compact_form(self):
+        self.write('src/"山海".mbt')
+        inputs = snapshot(self.root)
+        rows = [asdict(item) for item in inputs]
+        compact = json.dumps(rows, separators=(",", ":")) + "\n"
+        pretty = json.dumps(rows, indent=2) + "\n"
+        self.assertLess(len(compact.encode("ascii")), len(pretty.encode("ascii")))
+        output = io.StringIO()
+        with (
+            patch.object(dev_inputs, "BASELINE_BYTE_LIMIT", len(compact.encode("ascii"))),
+            patch.object(sys, "argv", ["dev_inputs.py", str(self.root)]),
+            contextlib.redirect_stdout(output),
+        ):
+            self.assertEqual(dev_inputs.main(), 0)
+            self.assertEqual(output.getvalue(), compact)
+            saved = self.parent / "compact.json"
+            saved.write_text(output.getvalue(), encoding="utf-8")
+            self.assertEqual(dev_inputs.load_baseline(saved), inputs)
+
+    def test_snapshot_that_cannot_fit_has_no_partial_output(self):
+        rows = [asdict(item) for item in snapshot(self.root)]
+        compact = json.dumps(rows, separators=(",", ":"))
+        output = io.StringIO()
+        errors = io.StringIO()
+        with (
+            patch.object(dev_inputs, "BASELINE_BYTE_LIMIT", len(compact.encode("ascii"))),
+            patch.object(sys, "argv", ["dev_inputs.py", str(self.root)]),
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(errors),
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            dev_inputs.main()
+        self.assertEqual(stopped.exception.code, 1)
+        self.assertEqual(output.getvalue(), "")
+        self.assertIn("baseline limit", errors.getvalue())
+
+    def test_root_manifest_removed_before_scan_does_not_yield_a_snapshot(self):
+        original = os.scandir
+
+        def after_manifest_check(directory):
+            (self.root / "moon.mod").unlink()
+            return original(directory)
+
+        with patch.object(dev_inputs.os, "scandir", side_effect=after_manifest_check):
+            with self.assertRaisesRegex(ScanError, "moon.mod disappeared"):
+                snapshot(self.root)
 
     def test_add_delete_and_same_size_replace_change_snapshot(self):
         main = self.write("main.mbt", "first")
