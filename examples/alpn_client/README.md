@@ -60,3 +60,18 @@ python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --proxy --pos
 python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --alpn http/1.1 --proxy --post --default-client --large-post --accept
 python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --alpn http/1.1 --proxy --post --default-client --large-post --accept --close-post
 ```
+
+For plain HTTP through a trusted forward proxy you control, use `forward=`
+instead of the CA and CONNECT options. Append `head` for HEAD:
+
+```sh
+moon run examples/alpn_client --target native -- http://catalog.example.test/books forward=http://127.0.0.1:3128
+moon run examples/alpn_client --target native -- http://catalog.example.test/books forward=http://127.0.0.1:3128 head
+python3 -B client/interop/forward_smoke.py
+```
+
+This configuration sends only headerless, bodyless GET/HEAD. The loopback
+smoke checks the exact target and Host, bounded chunked response, bodyless
+HEAD, same-origin redirect, and no retry after an ordinary failed exchange.
+There is no cookie jar participation, authentication, pooling, streaming,
+cross-origin redirect, or direct fallback.

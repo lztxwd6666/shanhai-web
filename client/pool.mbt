@@ -11,13 +11,15 @@
 ///    number of times, with the method rewritten per RFC 9110 §15.4.
 /// 3. **Cookies.** `Set-Cookie` values are stored per host and sent back.
 ///
-/// The normal send path is direct; eligible HTTPS reads negotiate HTTP/2 or HTTP/1.1.
-/// A stale-connection retry happens only for idempotent methods.
+/// Sends are direct unless configured for a proxy. Eligible direct HTTPS
+/// requests negotiate HTTP/2 or HTTP/1.1.
+/// Direct stale-connection retries are limited to idempotent methods.
 /// The verified HTTPS HTTP/2 methods are separate opt-ins.
 pub struct Client {
   /// Idle connections keyed by origin.
   idle : Map[String, Array[@net.ClientConnection]]
   priv connect_proxy : HttpForwardProxy?
+  priv forward_proxy : HttpForwardProxy?
   priv negotiated_idle : Map[(String, String), Array[HttpsClientLease]]
   /// The most idle connections kept per origin.
   max_idle_per_host : Int32
@@ -43,6 +45,7 @@ pub fn Client::new() -> Client {
   {
     idle: Map([]),
     connect_proxy: None,
+    forward_proxy: None,
     negotiated_idle: Map([]),
     max_idle_per_host: 4,
     cookies: Map([]),
@@ -57,12 +60,25 @@ pub fn Client::new() -> Client {
 ///|
 /// Configure unauthenticated HTTP CONNECT for eligible verified HTTPS requests.
 /// Unsupported requests and cross-origin redirects fail without going direct.
-/// A tunnel is owned by one exchange and is not pooled.
+/// A tunnel is owned by one exchange and is not pooled. Replaces any
+/// plain HTTP forward-proxy configuration.
 pub fn Client::https_connect_proxy(
   self : Client,
   proxy : HttpForwardProxy,
 ) -> Client {
-  { ..self, connect_proxy: Some(proxy), }
+  { ..self, connect_proxy: Some(proxy), forward_proxy: None, }
+}
+
+///|
+/// Configure a trusted unauthenticated plain HTTP forward proxy for headerless,
+/// bodyless GET/HEAD sent with `send`. Replaces any CONNECT configuration.
+/// Only same-origin redirects are followed, with a fresh connection per hop.
+/// No cookies, authentication, retries, pooling, or direct fallback.
+pub fn Client::http_forward_proxy(
+  self : Client,
+  proxy : HttpForwardProxy,
+) -> Client {
+  { ..self, connect_proxy: None, forward_proxy: Some(proxy), }
 }
 
 ///|
@@ -193,6 +209,11 @@ pub async fn Client::send(
     if self.connect_proxy is Some(_) && !same_origin(url, next) {
       raise ClientError::BadRedirect(
         "configured HTTPS CONNECT does not follow cross-origin redirects",
+      )
+    }
+    if self.forward_proxy is Some(_) && !same_origin(url, next) {
+      raise ClientError::BadRedirect(
+        "configured HTTP forwarding does not follow cross-origin redirects",
       )
     }
     // RFC 9110 §15.4: 303 always becomes GET; 301/302 become GET for a
@@ -404,6 +425,9 @@ async fn Client::send_once(
   url : Url,
   full_url : String,
 ) -> Response raise ClientError {
+  if self.forward_proxy is Some(proxy) {
+    return self.send_http_via_proxy(request, proxy~)
+  }
   if self.negotiated_eligible(request, url) {
     return self.send_negotiated(request, url)
   }

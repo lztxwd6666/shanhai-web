@@ -104,6 +104,7 @@ pub struct Client {
   // private fields
 }
 pub fn Client::close(Self) -> Unit
+pub fn Client::http_forward_proxy(Self, HttpForwardProxy) -> Self
 pub fn Client::https_connect_proxy(Self, HttpForwardProxy) -> Self
 pub fn Client::max_body_bytes(Self, Int64) -> Self
 pub fn Client::new() -> Self

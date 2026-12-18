@@ -319,6 +319,36 @@ POST transport failure is never retried. Explicit same-origin redirects
 still follow the normal Client method rules. To send direct again, use
 the client without this configuration.
 
+### Configure plain HTTP forwarding on the default Client
+
+Use a plain HTTP proxy you trust with the destination URL and response data:
+
+```moonbit nocheck
+///|
+let client = @client.Client::new().http_forward_proxy(
+  @client.HttpForwardProxy::parse("http://127.0.0.1:3128"),
+)
+
+///|
+let response = client.send(
+  @client.Request::new(verb="GET", url="http://catalog.example.test/books"),
+)
+```
+
+This configuration sends only headerless, bodyless GET/HEAD to plain HTTP
+origins. The client dials the proxy and writes the origin's absolute-form URL
+(without its fragment) and Host. It supports bounded fixed-length and chunked
+responses and uses the configured timeout per hop. `send` follows only
+same-origin redirects, using a fresh proxy connection per hop. Headers and
+bodies on requests are rejected, and the cookie jar is not used or updated.
+
+There is no proxy authentication, automatic discovery, pooling, streaming,
+retry, or direct fallback. The last explicit proxy configuration replaces
+the previous one: `http_forward_proxy` selects plain HTTP forwarding and
+`https_connect_proxy` selects HTTPS CONNECT. Clients without either
+configuration retain direct behavior. See the
+[runnable example](../examples/alpn_client/README.md).
+
 ### Opt-in verified HTTPS HTTP/2 GET, HEAD and POST
 
 Use `Client::send_https2(request)` for a direct request to an HTTPS URL.
