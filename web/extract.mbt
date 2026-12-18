@@ -48,7 +48,8 @@ pub impl Extractor for Bytes with fn extract(req : Request) {
 
 ///|
 pub impl Extractor for String with fn extract(req : Request) {
-  @utf8.decode(req.body()) catch {
+  let body = req.body()
+  @utf8.decode(body) catch {
     _ => raise HttpError::BadRequest("body is not valid UTF-8")
   }
 }
@@ -57,7 +58,8 @@ pub impl Extractor for String with fn extract(req : Request) {
 pub impl[T : @json.FromJson] Extractor for Json[T] with fn extract(
   req : Request,
 ) {
-  let text = @utf8.decode(req.body()) catch {
+  let body = req.body()
+  let text = @utf8.decode(body) catch {
     _ => raise HttpError::BadRequest("body is not valid UTF-8")
   }
   let parsed = @json.parse(text) catch {

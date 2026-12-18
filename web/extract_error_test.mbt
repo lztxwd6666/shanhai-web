@@ -48,3 +48,51 @@ async test "an over-cap payload is a 413, not a 500" {
   let res = svc.call_or_error(req)
   assert_eq(res.inner().status().code, 413)
 }
+
+///|
+async test "typed text and JSON distinguish streamed from invalid buffered input" {
+  let services = [
+    Service::new("text", r => {
+      let value : String = extract(r)
+      Response::text(value)
+    }),
+    Service::new("json", r => {
+      let value : Json[Int32] = extract(r)
+      Response::json(value.value())
+    }),
+  ]
+  let buffered = Request::new(
+    @http.Request::new(
+      verb=Post,
+      target="/echo",
+      version=Http11,
+      headers=@http.Headers::new(),
+      body=b"42",
+    ),
+    [],
+  )
+  let reads = @ref.Ref(0)
+  let streamed = buffered
+    .with_body(b"")
+    .with_payload(
+      Payload::new(read=fn(_) {
+        reads.val = reads.val + 1
+        Some(b"42")
+      }),
+    )
+  let messages = []
+  for svc in services {
+    let response = svc.call_or_error(streamed)
+    assert_eq(response.inner().status().code, 400)
+    messages.push(@utf8.decode(response.inner().body().bytes_of()))
+    let invalid = svc.call_or_error(buffered.with_body(b"\xff"))
+    assert_eq(invalid.inner().status().code, 400)
+    assert_eq(invalid.inner().body().bytes_of(), b"body is not valid UTF-8")
+    let ok = svc.call_or_error(buffered)
+    assert_eq(ok.inner().status().code, 200)
+    assert_eq(ok.inner().body().bytes_of(), b"42")
+  }
+  assert_eq(reads.val, 0)
+  let guidance = "route streams its body; use body_stream() instead of body()"
+  assert_eq(messages, [guidance, guidance])
+}
