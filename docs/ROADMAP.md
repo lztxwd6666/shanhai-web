@@ -13,12 +13,12 @@ libraries from one codebase, keeps the dependency surface to
 `moonbitlang/core`, and treats wire-level correctness as a first-class feature
 that teams can audit and reproduce.
 
-## Status snapshot (2026-12-17)
+## Status snapshot (2026-12-18)
 
 | Signal | Current state |
 |---|---|
-| Codebase | 46 packages, ~43k non-test MoonBit lines, 1,153 `pub` symbols |
-| Verification | 1,991 tests on native; 419 test files; native and selected-wasm `--deny-warn` checks |
+| Codebase | 66 packages, ~53k non-test MoonBit lines, 1,329 `pub` symbols |
+| Verification | 2,320 tests on native; 575 test files; native and selected-wasm `--deny-warn` checks |
 | Protocol surface | HTTP/1.0, 1.1, 2 (h2c and ALPN), 3 over QUIC, WebSocket (`permessage-deflate`), SSE |
 | Data and services | SQLite, PostgreSQL (extended protocol, SCRAM, TLS), MySQL/MariaDB, Redis, cache, migrations, S3-compatible storage |
 | Production tooling | Graceful shutdown, timeouts, body/header caps, structured logs, Prometheus/OTLP metrics and traces, TestKit |
