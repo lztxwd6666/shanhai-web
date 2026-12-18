@@ -5,6 +5,13 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Read-only SQLite migration preview from the unified CLI
+
+`shanhai.py migrate` compares explicitly listed SQL files with the existing
+ledger of a quiescent local SQLite snapshot. It prints the verified pending
+suffix as JSON, and refuses drift or missing ledger metadata. There is no
+apply or rollback mode.
+
 ### Added — Generate a SQLite model from the unified CLI
 
 `shanhai.py generate` previews a typed model for one `STRICT` table copied

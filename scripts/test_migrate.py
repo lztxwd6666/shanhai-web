@@ -1,0 +1,109 @@
+"""Offline input and read-only CLI fixtures for the SQLite migration preview."""
+
+import argparse
+import contextlib
+import io
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import migrate
+from sqlite_snapshot import SnapshotError
+
+
+class MigrationPreviewTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.sql = self.root / "create notes.sql"
+        self.content = "-- Café\r\nCREATE TABLE notes (id INTEGER PRIMARY KEY);\r\n".encode()
+        self.sql.write_bytes(self.content)
+        self.step = ["2", "Create notes", str(self.sql)]
+        self.parser = argparse.ArgumentParser()
+        migrate.add_arguments(self.parser)
+
+    def test_retains_the_exact_sql_bytes_and_accepts_large_versions(self):
+        version = "9223372036854775807"
+        steps = migrate.read_plan([[version, "Initial", str(self.sql)]])
+        self.assertEqual(steps, [{"version": version, "name": "Initial", "sql": self.content.decode()}])
+        self.assertEqual(steps[0]["sql"].encode(), self.content)
+
+    def test_version_must_be_canonical_and_unique(self):
+        for version in ("02", "+2", "-0", " 2", "9223372036854775808"):
+            with self.subTest(version=version), self.assertRaisesRegex(migrate.PreviewError, "canonical"):
+                migrate.read_plan([[version, "Notes", str(self.sql)]])
+        with self.assertRaisesRegex(migrate.PreviewError, "duplicate migration version 2"):
+            migrate.read_plan([self.step, self.step])
+
+    def test_rejects_excessive_count_and_sql_before_reading_extra_data(self):
+        with patch.object(migrate, "read_sql") as read:
+            with self.assertRaisesRegex(migrate.PreviewError, "between 1 and 64"):
+                migrate.read_plan([self.step] * 65)
+            read.assert_not_called()
+        with patch.object(migrate, "MAX_SQL_BYTES", len(self.content) - 1):
+            with self.assertRaisesRegex(migrate.PreviewError, "per-step"):
+                migrate.read_plan([self.step])
+        with patch.object(migrate, "MAX_PLAN_SQL_BYTES", len(self.content) * 2 - 1):
+            with self.assertRaisesRegex(migrate.PreviewError, "total limit"):
+                migrate.read_plan([self.step, ["3", "More", str(self.sql)]])
+
+    def test_nonregular_files_and_invalid_sql_text_are_rejected(self):
+        with self.assertRaisesRegex(SnapshotError, "regular file"):
+            migrate.read_plan([["2", "Notes", str(self.root)]])
+        for content, diagnostic in ((b"\xff", "valid UTF-8"), (b"select\0 X", "must not contain NUL")):
+            with self.subTest(diagnostic=diagnostic):
+                self.sql.write_bytes(content)
+                with self.assertRaisesRegex(migrate.PreviewError, diagnostic):
+                    migrate.read_plan([self.step])
+
+    def test_uses_a_private_snapshot_and_data_plan_not_the_original_paths(self):
+        database = self.root / "release copy.sqlite3"
+        conn = sqlite3.connect(database)
+        try:
+            conn.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY)")
+        finally:
+            conn.close()
+        original = database.read_bytes()
+        args = self.parser.parse_args(["--sqlite", str(database), "--step", *self.step])
+        report = b'{"schema_version":1,"pending":[]}\n'
+        output = io.BytesIO()
+        stdout = io.TextIOWrapper(output, encoding="utf-8")
+
+        def verify_private(snapshot, plan, target):
+            self.assertNotEqual(snapshot, database)
+            self.assertEqual(snapshot.read_bytes(), original)
+            self.assertEqual(target.parent, snapshot.parent)
+            self.assertEqual(plan.parent, snapshot.parent)
+            self.assertEqual(json.loads(plan.read_bytes())[0]["sql"].encode(), self.content)
+            return report
+
+        with patch.object(migrate, "native_preview", side_effect=verify_private):
+            with contextlib.redirect_stdout(stdout):
+                self.assertEqual(migrate.report(self.parser, args), 0)
+                stdout.flush()
+        self.assertEqual(output.getvalue(), report)
+        self.assertEqual(database.read_bytes(), original)
+        self.assertEqual(sorted(self.root.iterdir()), sorted([self.sql, database]))
+
+    def test_no_apply_mode_or_default_database(self):
+        runner = Path(__file__).with_name("shanhai.py")
+        for options in (
+            ("--step", *self.step),
+            ("--sqlite", str(self.root / "not-opened.sqlite3"), "--step", *self.step, "--apply"),
+        ):
+            result = subprocess.run(
+                [sys.executable, "-B", runner, "migrate", *options], timeout=5, capture_output=True,
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.stdout, b"")
+        self.assertEqual(list(self.root.iterdir()), [self.sql])
+
+
+if __name__ == "__main__":
+    unittest.main()

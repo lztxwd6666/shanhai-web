@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import generate
+import sqlite_snapshot
 
 
 class GenerateSqliteTests(unittest.TestCase):
@@ -41,7 +42,7 @@ class GenerateSqliteTests(unittest.TestCase):
         finally:
             connection.close()
         self.assertFalse(Path(f"{self.database}-wal").exists())
-        with self.assertRaisesRegex(generate.GenerateError, "WAL is not supported"):
+        with self.assertRaisesRegex(sqlite_snapshot.SnapshotError, "WAL is not supported"):
             generate.copy_snapshot(self.database, self.snapshot)
         self.assertFalse(self.snapshot.exists())
 
@@ -51,13 +52,13 @@ class GenerateSqliteTests(unittest.TestCase):
             connection.execute("BEGIN IMMEDIATE")
             connection.execute("INSERT INTO notes DEFAULT VALUES")
             self.assertTrue(Path(f"{self.database}-journal").is_file())
-            with self.assertRaisesRegex(generate.GenerateError, "without sidecars"):
+            with self.assertRaisesRegex(sqlite_snapshot.SnapshotError, "without sidecars"):
                 generate.copy_snapshot(self.database, self.snapshot)
         finally:
             connection.rollback()
             connection.close()
-        with patch.object(generate, "MAX_SNAPSHOT_BYTES", 100):
-            with self.assertRaisesRegex(generate.GenerateError, "generation limit"):
+        with patch.object(sqlite_snapshot, "MAX_SNAPSHOT_BYTES", 100):
+            with self.assertRaisesRegex(sqlite_snapshot.SnapshotError, "preview limit"):
                 generate.copy_snapshot(self.database, self.snapshot)
         self.assertFalse(self.snapshot.exists())
 

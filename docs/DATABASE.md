@@ -464,6 +464,12 @@ a ledger, executes steps, backfills checksums or requests the runner's
 writer or advisory lock. This is a snapshot, not a reservation: another
 runner may commit after the read.
 
+For a standalone SQLite check from a trusted checkout, use
+[`shanhai.py migrate`](DEVELOPMENT-LOOP.md#preview-pending-sqlite-migrations)
+against an explicit rollback-journal snapshot and the full list of SQL files.
+The CLI opens only a private copy read-only, prints the verified pending
+suffix as JSON, and has no apply or rollback mode.
+
 **Concurrency:** on an idle SQLite connection the runner acquires the
 writer lock for ledger setup and again for each step. It rereads the version
 under that lock before applying or backfilling it. Competing writers can

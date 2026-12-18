@@ -11,6 +11,10 @@ import unittest
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
+HANDLERS = (
+    "shanhai.py", "check_tasks.py", "dev_inputs.py", "generate.py",
+    "migrate.py", "new.py", "sqlite_snapshot.py", "workspace_plan.py",
+)
 
 
 class ShanhaiCliTests(unittest.TestCase):
@@ -34,7 +38,7 @@ class ShanhaiCliTests(unittest.TestCase):
     def test_help_lists_project_generation_and_check_options(self):
         top = self.front("--help")
         self.assertEqual(top.returncode, 0, top.stderr)
-        self.assertIn("{new,generate,inputs,tasks-check,workspace-plan,version}", top.stdout)
+        self.assertIn("{new,generate,migrate,inputs,tasks-check,workspace-plan,version}", top.stdout)
         starter = self.front("new", "--help")
         self.assertEqual(starter.returncode, 0, starter.stderr)
         self.assertIn("destination", starter.stdout)
@@ -42,6 +46,10 @@ class ShanhaiCliTests(unittest.TestCase):
         self.assertEqual(generate.returncode, 0, generate.stderr)
         self.assertIn("--sqlite", generate.stdout)
         self.assertIn("--output", generate.stdout)
+        migration = self.front("migrate", "--help")
+        self.assertEqual(migration.returncode, 0, migration.stderr)
+        self.assertIn("--step VERSION NAME SQL_FILE", migration.stdout)
+        self.assertNotIn("--apply", migration.stdout)
         self.assertEqual(list(self.parent.iterdir()), [])
         inputs = self.front("inputs", "--help")
         self.assertEqual(inputs.returncode, 0, inputs.stderr)
@@ -150,7 +158,7 @@ class ShanhaiCliTests(unittest.TestCase):
         checkout = self.parent / "checkout"
         shadow = checkout / "scripts"
         shadow.mkdir(parents=True)
-        for name in ("shanhai.py", "check_tasks.py", "dev_inputs.py", "generate.py", "new.py", "workspace_plan.py"):
+        for name in HANDLERS:
             shutil.copyfile(SCRIPTS / name, shadow / name)
         manifest = checkout / "moon.mod"
         manifest.write_text('name = "shanhai/shanhai"\nversion = "1.2.3-rc.1+local"\n', encoding="utf-8")
@@ -193,7 +201,7 @@ class ShanhaiCliTests(unittest.TestCase):
     def test_unknown_command_does_not_generate_or_cache_anything(self):
         shadow = self.parent / "tools"
         shadow.mkdir()
-        for name in ("shanhai.py", "check_tasks.py", "dev_inputs.py", "generate.py", "new.py", "workspace_plan.py"):
+        for name in HANDLERS:
             script = SCRIPTS / name
             if script.is_file():
                 shutil.copyfile(script, shadow / name)

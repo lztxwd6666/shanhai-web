@@ -212,6 +212,47 @@ See the [supported table shapes](../db/sqlite_codegen/README.mbt.md). Run
 verify the source database stays unchanged during CLI generation, compile the
 fresh output, and check a typed write with independent SQLite readback.
 
+## Preview pending SQLite migrations
+
+From a trusted checkout, supply a quiescent rollback-journal database copy
+with an existing `schema_migrations` ledger and one `--step VERSION NAME
+SQL_FILE` per migration in the complete candidate plan, including the applied
+prefix:
+
+```sh
+python3 scripts/shanhai.py migrate --sqlite ./release-copy.sqlite3 \
+  --step 2 "Create notes" ./migrations/002-notes.sql \
+  --step 5 "Create work log" ./migrations/005-work-log.sql
+```
+
+If version 2 was applied with the matching SQL and version 5 is pending, the
+result is:
+
+```json
+{"schema_version":1,"pending":[{"version":"5","name":"Create work log"}]}
+```
+
+Entries are in ascending version order. Versions are canonical signed 64-bit
+decimal strings; the JSON keeps them as strings to preserve precision. A
+successful comparison with nothing pending returns `"pending":[]`. A missing
+ledger or checksum column, changed or unverified checksums, unknown ledger
+versions, or a gap in the applied prefix causes a nonzero exit and no report.
+Numeric version gaps are allowed. Labels may change without changing SQL
+identity.
+
+The command reads only the listed regular UTF-8 SQL files (no final symlinks).
+The limit is 64 steps, 128 UTF-8 bytes per name, 256 KiB of SQL per step, and
+1 MiB of SQL total. SQL is passed as text for checksums, not run or syntax
+checked; even changing line endings changes SQL identity. Like `generate`,
+the command rejects WAL and SQLite journal sidecars and opens only a private
+copy (up to 64 MiB) read-only. File-change checks are not a concurrency
+guarantee. Do not target a busy or production database. The fixed native
+preview builds in temporary storage with `--frozen`; it never writes a ledger,
+applies SQL, or rolls back. This is not schema validation or deploy approval.
+
+Run [the disposable SQLite fixture](../examples/sqlite_migrations/README.md)
+to verify the CLI against an independently seeded ledger.
+
 ## Compare several explicit modules
 
 For an app and a sibling checkout, save one baseline per module with `inputs`.

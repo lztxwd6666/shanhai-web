@@ -10,6 +10,7 @@ sys.dont_write_bytecode = True
 import check_tasks
 import dev_inputs
 import generate
+import migrate
 import new
 import workspace_plan
 
@@ -39,6 +40,13 @@ def main() -> int:
     )
     generate.add_arguments(generation)
     generation.set_defaults(handler=generate.report, command_parser=generation)
+
+    migration = commands.add_parser(
+        "migrate", help="preview pending migrations on a local SQLite snapshot",
+        description=migrate.__doc__,
+    )
+    migrate.add_arguments(migration)
+    migration.set_defaults(handler=migrate.report, command_parser=migration)
 
     inputs = commands.add_parser(
         "inputs", help="inspect module inputs or plan a rebuild", description=dev_inputs.__doc__,

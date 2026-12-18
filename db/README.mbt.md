@@ -654,3 +654,9 @@ Only exact SQL checksums are compared, not labels or physical schema.
 `MigrationStatus::from_rows` performs the same comparison without I/O
 given `order(steps)` and ledger rows ordered by version, each containing
 version, name and checksum in that order.
+
+`Conn::migration_forward_preview(steps)` only reports pending steps after a
+verified applied prefix. From a checkout,
+[`shanhai.py migrate`](../docs/DEVELOPMENT-LOOP.md#preview-pending-sqlite-migrations)
+uses that check on an explicit local SQLite snapshot and migration SQL files
+without applying or rolling back migrations.
