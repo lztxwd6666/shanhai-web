@@ -10,6 +10,7 @@ From the repository root:
     python3 -B scripts/load/tls_verified_loopback.py --restart-cert
     python3 -B scripts/load/tls_verified_loopback.py --tls12
     python3 -B scripts/load/tls_verified_loopback.py --tls12 --full-h2
+    python3 -B scripts/load/tls_verified_loopback.py --tls12 --full-h2 --mtls
 
 Requires Python 3, the installed openssl executable (for ephemeral fixtures),
 and Linux procfs for the server's mapped-library diagnostic. Exercises one
@@ -196,6 +197,10 @@ def verify(
                 mode += f" with TLS {tls_version} pinned"
             print(f"verified {mode} response: HTTP/2 200, expected body ({curl_version})")
 
+        def get_pinned_http2(client=None):
+            for version in ("1.2", "1.3"):
+                get_http2(client, tls_version=version)
+
         try:
             if mtls:
                 protocol, response = get_http1("member")
@@ -217,7 +222,10 @@ def verify(
                 assert response.startswith(b"HTTP/1.1 200") and b"hello over TLS" in response
                 print(f"verified {protocol} mTLS HTTP/1.1 200 and recovery with the trusted client")
                 if full_h2:
-                    get_http2("member")
+                    if tls12:
+                        get_pinned_http2("member")
+                    else:
+                        get_http2("member")
                 report_mapped_provider()
                 return None
             if tls12:
@@ -228,8 +236,7 @@ def verify(
                 assert sep and body == b"hello over TLS", body
                 print("verified TLS 1.2 HTTP/1.1 200, expected body, clean TLS close")
                 if full_h2:
-                    for version in ("1.2", "1.3"):
-                        get_http2(tls_version=version)
+                    get_pinned_http2()
                 report_mapped_provider()
                 return None
             for ca, host, code in [
@@ -321,7 +328,7 @@ def main() -> None:
             verify(binary, work, full_h2=args.full_h2, tls12=True)
         if args.mtls:
             make_client_fixtures(work)
-            verify(binary, work, full_h2=args.full_h2, mtls=True)
+            verify(binary, work, full_h2=args.full_h2, mtls=True, tls12=args.tls12)
 
 
 if __name__ == "__main__":

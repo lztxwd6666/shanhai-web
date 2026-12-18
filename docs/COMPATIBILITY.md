@@ -129,7 +129,10 @@ body, and observed clean TLS closure. The server again used OpenSSL 3.5.10.
 With `--tls12 --full-h2`, the same Linux x86-64 server provider and
 curl/nghttp2 combination also returned HTTP/2 200 and the expected body
 in two verified exchanges, one pinned to TLS 1.2 and one pinned to TLS 1.3.
-This is one provider observation, not a verified OpenSSL release range.
+Adding `--mtls` also verified HTTP/2 200 and the expected body with a trusted
+fixture client certificate, pinned separately to TLS 1.2 and TLS 1.3 on the
+mutual-TLS listener. These are positive exchanges on one provider, not a
+verified OpenSSL release range.
 
 The same verified runtime served a TLS 1.3 mutual-TLS HTTP/1.1 request and
 refused anonymous and unrelated-CA clients without sending application
