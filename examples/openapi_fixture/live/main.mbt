@@ -3,17 +3,35 @@ async fn main {
   let contract = @validation.JsonObjectContract::new([
     { name: "title", kind: String, required: true, },
   ])
+  let locale : @validation.JsonField = {
+    name: "locale",
+    kind: String,
+    required: true,
+  }
   let lookup_contract = @validation.JsonObjectContract::new([
     { name: "item", kind: String, required: true, },
+    locale,
   ])
   let app = @web.App::new()
     .try_post("/catalog", req => catalog_write(req, contract, 201))
     .try_get("/catalog/{item}", req => {
-      catalog_reply(
-        { "item": req.param("item").unwrap_or("") },
-        lookup_contract,
-        200,
-      )
+      let query : Json = match req.query().get(locale.name) {
+        Some(value) => { "locale": value }
+        None => {}
+      }
+      let issues = @validation.validate_json_object(query, [locale])
+      if issues.is_empty() {
+        catalog_reply(
+          {
+            "item": req.param("item").unwrap_or(""),
+            "locale": req.query().get(locale.name).unwrap_or(""),
+          },
+          lookup_contract,
+          200,
+        )
+      } else {
+        @web.Response::json(@validation.errors_to_json(issues)).status(422)
+      }
     })
     .try_patch("/catalog/{item}", req => catalog_write(req, contract, 200))
     .name_route("create", @http.Post, "/catalog")
@@ -44,7 +62,10 @@ async fn main {
         {
           name: "lookup",
           body: None,
-          responses: [{ status: 200, description: "Lookup", }],
+          responses: [
+            { status: 200, description: "Lookup", },
+            { status: 422, description: "Validation failed", },
+          ],
         },
         {
           name: "update",
@@ -57,6 +78,7 @@ async fn main {
         ("lookup", Map([(200, lookup_contract)])),
         ("update", Map([(200, contract)])),
       ]),
+      query_fields=Map([("lookup", [locale])]),
       title="Live catalog",
       version="1",
     )

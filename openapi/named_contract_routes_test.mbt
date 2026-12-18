@@ -81,3 +81,46 @@ test "aggregated response contracts preserve explicit descriptions and refuse un
   }
   assert_eq(rejected, Some(("read", 201)))
 }
+
+///|
+test "aggregated GET query fields preserve the generated path parameter" {
+  let app = @web.App::new()
+    .try_get("/catalog/{item}", _ => @web.Response::text("item"))
+    .name_route("read", @http.Get, "/catalog/{item}")
+  let document = @openapi.named_contract_routes_document(
+    app,
+    [
+      {
+        name: "read",
+        body: None,
+        responses: [{ status: 200, description: "Item", }],
+      },
+    ],
+    query_fields=Map([
+      ("read", [{ name: "locale", kind: String, required: true, }]),
+    ]),
+    title="Catalog",
+    version="1",
+  )
+  let expected : Json = [
+    {
+      "name": "item",
+      "in": "path",
+      "required": true,
+      "schema": { "type": "string" },
+    },
+    {
+      "name": "locale",
+      "in": "query",
+      "required": true,
+      "schema": { "type": "string" },
+    },
+  ]
+  assert_eq(
+    @validation.json_at(
+      ["paths", "/catalog/{item}", "get", "parameters"],
+      document,
+    ),
+    Some(expected),
+  )
+}

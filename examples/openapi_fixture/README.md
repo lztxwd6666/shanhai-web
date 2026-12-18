@@ -156,3 +156,7 @@ independent HTTP client. It validates those live response bodies against explici
 object schemas emitted from the same contracts used by the example. No
 handler response schema is inferred. It stops the fixture after
 the check and does not use a remote server.
+
+The live GET uses `/catalog/oak?locale=en`. Its shared `locale` descriptor
+checks the decoded value and documents a required string query parameter
+alongside the generated required `item` path parameter.

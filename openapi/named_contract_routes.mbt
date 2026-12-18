@@ -20,12 +20,15 @@ pub suberror NamedRouteContractError {
 /// bindings. Body contracts and responses remain explicit. Other methods and
 /// catch-all routes are rejected. Optional response contracts add JSON
 /// object schemas to explicit operation IDs and declared response statuses.
-/// No handler reflection or runtime validation occurs here.
+/// Optional query fields declare string parameters on selected GET routes;
+/// they coexist with path captures. No handler reflection or runtime
+/// validation occurs here.
 pub fn named_contract_routes_document(
   app : @web.App,
   declarations : ArrayView[NamedRouteContract],
   response_contracts~ : Map[String, Map[Int32, @validation.JsonObjectContract]] = Map([],
   ),
+  query_fields~ : Map[String, Array[@validation.JsonField]] = Map([]),
   title~ : String,
   version~ : String,
 ) -> @json.Json raise {
@@ -85,6 +88,12 @@ pub fn named_contract_routes_document(
       } else {
         app.url_for(name)
       }
+      if query_fields.get(name) is Some(fields) {
+        guard verb == "GET" else {
+          raise NamedPathsError::UnsupportedMethod(verb)
+        }
+        attach_query_parameters(operation, fields[:])
+      }
       insert_dynamic_operation(
         paths,
         shapes,
@@ -93,6 +102,11 @@ pub fn named_contract_routes_document(
         @json.Json::object(operation),
       )
       names.insert(name)
+    }
+    for name, _ in query_fields {
+      guard names.contains(name) else {
+        raise NamedOperationError::UnknownRouteName(name)
+      }
     }
     attach_mixed_response_content(paths, response_contracts, body => {
       body.schema()

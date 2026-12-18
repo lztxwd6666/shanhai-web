@@ -36,7 +36,7 @@ def check(binary, schema_path):
             raise RuntimeError("fixture did not accept connections")
         for verb, path, template, payload, expected_status, expected_body in [
             ("POST", "/catalog", "/catalog", {"title": "Oak"}, 201, {"title": "Oak"}),
-            ("GET", "/catalog/oak", "/catalog/{item}", None, 200, {"item": "oak"}),
+            ("GET", "/catalog/oak?locale=en", "/catalog/{item}", None, 200, {"item": "oak", "locale": "en"}),
             ("PATCH", "/catalog/oak", "/catalog/{item}", {"title": "Ash"}, 200, {"title": "Ash"}),
         ]:
             operation = document["paths"][template][verb.lower()]
@@ -47,8 +47,12 @@ def check(binary, schema_path):
                 request_schema = operation["requestBody"]["content"]["application/json"]["schema"]
                 Draft4Validator(request_schema).validate(payload)
             if "{item}" in template:
-                assert operation["parameters"] == [
+                assert [p for p in operation["parameters"] if p["in"] == "path"] == [
                     {"name": "item", "in": "path", "required": True, "schema": {"type": "string"}},
+                ]
+            if verb == "GET":
+                assert [p for p in operation["parameters"] if p["in"] == "query"] == [
+                    {"name": "locale", "in": "query", "required": True, "schema": {"type": "string"}},
                 ]
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
             try:

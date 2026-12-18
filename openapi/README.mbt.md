@@ -12,3 +12,9 @@ to describe an `application/json` object response. The same contract can
 validate JSON in application code; emitting a document does not install
 validation or infer response metadata. See the
 [live catalog example](../examples/openapi_fixture/README.md).
+
+Pass `query_fields` keyed by selected GET operation ID to document explicit
+string query parameters, including on templated paths. Path captures and
+query parameters coexist. The caller still decodes the query and chooses
+how repeated values are handled. The live catalog demonstrates the same
+required `locale` descriptor in its generated document and handler.

@@ -38,7 +38,10 @@ fn attach_query_parameters(
   operation : Map[String, @json.Json],
   fields : ArrayView[@validation.JsonField],
 ) -> Unit raise NamedQueryError {
-  let parameters = []
+  let parameters = match operation.get("parameters") {
+    Some(@json.Array(existing)) => existing.copy()
+    _ => []
+  }
   let names : Set[String] = Set([])
   for field in fields {
     guard !field.name.trim().is_empty() else { raise BlankParameterName }
