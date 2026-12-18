@@ -116,6 +116,40 @@ With the loopback fixture and cookie case it covered 1141 of 1554 points.
 This local measurement does not replace the hosted coverage job, whose
 instrumented test step does not run this fixture.
 
+### Isolated HTTPS HTTP/1.1 and CONNECT cases
+
+In a scratch checkout, clear coverage counters before each case so they do not
+accumulate. Run with no fixture environment variables set before starting:
+
+```sh
+moon coverage clean
+moon test client/http2_verified_tls_wbtest.mbt --target native --deny-warn -j 2 --enable-coverage
+moon coverage report -f full_summary
+
+moon coverage clean
+python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --alpn http/1.1 --coverage
+moon coverage report -f full_summary
+
+moon coverage clean
+python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --proxy --coverage
+moon coverage report -f full_summary
+```
+
+At `37a770a` plus the harness instrumentation option, summing covered / total
+instrumented points across `client/*.mbt` rows gave:
+
+| Same focused test file | Covered / total |
+|---|---:|
+| No independent peer enabled | 112 / 1554 |
+| Independent HTTPS HTTP/1.1 ALPN peer | 436 / 1554 |
+| Independent HTTP CONNECT proxy to verified HTTPS/2 origin | 362 / 1554 |
+
+Each run reported 8/8; peer-specific tests in the file are conditional. The
+live runs also verified the selected protocol or the tunneled HTTP/2 response
+and peer-observed close. These counts isolate each run, overlap, and must
+not be added to each other or to the full-suite measurement. They do not
+change the coverage baseline or establish a new threshold.
+
 ## End-to-end throughput
 
 ```sh

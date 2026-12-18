@@ -308,6 +308,7 @@ def verify_handshake(port, cert):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--coverage", action="store_true", help="instrument native client tests")
     parser.add_argument("--shanhai", action="store_true",
                         help="run the actual private Shanhai client against Node HTTP/2")
     parser.add_argument("--default-roots", action="store_true",
@@ -340,6 +341,8 @@ def main():
     parser.add_argument("--raw-eof", action="store_true", help="close an HTTP/1 body by TCP EOF")
     parser.add_argument("--close-post", action="store_true", help="close after receiving a complete POST")
     args = parser.parse_args()
+    if args.coverage and not args.shanhai:
+        parser.error("--coverage requires --shanhai")
     if args.close_post and not (args.default_client and args.post and args.alpn == "http/1.1"):
         parser.error("--close-post requires the default HTTP/1.1 POST fixture")
     if args.raw_eof and args.alpn != "http/1.1":
@@ -475,7 +478,8 @@ def main():
                                    SSL_CERT_FILE=str(root), SSL_CERT_DIR=str(empty_cas))
                     subprocess.run(
                         ["moon", "test", "client/http2_verified_tls_wbtest.mbt",
-                         "--target", "native", "--deny-warn", "-j", "2"],
+                         "--target", "native", "--deny-warn", "-j", "2",
+                         *(["--enable-coverage"] if args.coverage else [])],
                         cwd=Path(__file__).resolve().parents[2],
                         env=env,
                         check=True, timeout=60,
