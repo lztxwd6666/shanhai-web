@@ -120,6 +120,15 @@ constant result (`SELECT 1 ... LIMIT 1`) without ordering or decoding.
 An empty predicate list tests whether the table is nonempty. Separate read
 calls are not one snapshot by default.
 
+**Typed optional queries.** Use SQLite `Statement::optional_typed(values)`
+or PostgreSQL `Conn::query_optional_typed(sql, params)` for a custom
+query that should return zero or one row. For example, a lookup by an
+imported reference can report duplicates instead of picking the first
+match. A second row raises a decode error before the row decoder runs.
+SQLite resets the statement, including on failure. Use its existing
+`one_typed` if you deliberately want only the first match. Neither
+optional method rolls back an executed write on a decode error.
+
 **Typed key lookups.** `find(conn, key)` on SQLite or PostgreSQL returns
 `None` when no row matches the declared key. It decodes exactly one
 matching row. If two or more rows match (for example, in a view without a

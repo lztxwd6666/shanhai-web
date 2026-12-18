@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Strict optional typed reads for SQLite
+
+`Statement::optional_typed` decodes zero or one row and reports duplicates
+before decoding, while `one_typed` continues to return the first row.
+
+
 ### Added — Check generated SQLite model freshness
 
 `shanhai.py generate --check FILE` compares an existing model with freshly

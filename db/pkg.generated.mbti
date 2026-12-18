@@ -358,6 +358,7 @@ pub fn Statement::execute(Self, Array[Value]) -> Unit raise DbError
 pub fn Statement::finalize(Self) -> Unit
 pub fn Statement::first(Self, Array[Value]) -> Row? raise DbError
 pub fn[T : RowDecoder] Statement::one_typed(Self, Array[Value]) -> T? raise DbError
+pub fn[T : RowDecoder] Statement::optional_typed(Self, Array[Value]) -> T? raise DbError
 pub fn Statement::parameter_count(Self) -> Int32
 pub fn Statement::reset(Self) -> Unit raise DbError
 pub fn Statement::row(Self) -> Row
