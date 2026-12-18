@@ -78,7 +78,7 @@ MoonBit には非同期ランタイムと HTTP クライアントがあります
 
 | 領域 | 提供するもの |
 |---|---|
-| **ルーティング** | 静的、`{param}`、`{path:*}` パターン。決まった優先順位（静的優先）でマッチし、`405` と `Allow`、`404`、`OPTIONS` を自動処理 |
+| **ルーティング** | 静的、`{param}`、`{path:*}` パターンと `{id:\\d+}`/`{name:\\w+}` 制約セグメント。決まった優先順位（静的優先）でマッチし、`405` と `Allow`、`404`、`OPTIONS` を自動処理 |
 | **ハンドラ** | 単一の形 `async (Request) -> Response`。抽出はメソッド（`param`、`param_typed`、`query`、`json`、`form`、`multipart`）。送出された `HttpError` は対応するステータスへ写像 |
 | **レスポンス** | `text`、`html`、`json`、`bytes`、`stream`、リダイレクト、`204`、Cookie。単一の `HttpError` が正しいステータスへ写像 |
 | **ミドルウェア** | アクセスログ（テキストまたは JSON）、CORS、gzip、署名付き・サーバー側セッション、セキュリティヘッダ、CSRF、Bearer 認証、メトリクス |

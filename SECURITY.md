@@ -30,7 +30,13 @@ should check:
   refuses a key that does not match the leaf, but it will not renew anything.
 - **Session secrets** must be at least 16 random bytes; the framework will not
   generate one for you and will not warn about a weak one.
-- **Rate limiting** and **authentication** are application concerns; Shanhai
-  provides the middleware primitive but no policy.
-- **Request bodies** are capped; the cap is per server config, so raise it
-  deliberately.
+- **Rate limiting** and **authentication** remain application policies:
+  Shanhai ships `rate_limit(decide=...)`, bounded in-process token buckets,
+  `redis_rate_limit`/`redis_rate_limit_identity` (fixed window with explicit
+  fail-open/fail-closed), `bearer` / `bearer_async`, `basic_auth`, `jwt_hs256`
+  (HS256 only), and identity role/policy layers. The application still chooses
+  keys, trust boundaries, credentials, clocks, and backend policy; do not key
+  on unverified proxy headers. JWKS/RS256/OIDC discovery are not built in.
+- **Request bodies** are capped; JSON decoding also has a 2 MiB limit, the cap
+  is per server config, and multipart has its own part/total limits, so raise
+  them deliberately.

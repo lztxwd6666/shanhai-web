@@ -99,6 +99,15 @@ let app = app
 First `wrap` call is the outermost layer; registration order is execution
 order. Getting the order wrong silently inverts a security stack.
 
+For authentication and admission, compose `middleware.bearer` or
+`bearer_async` with `authorize_identity`/`authorize_any_role`, or verify HS256
+Bearer JWTs with `jwt_hs256` (only HS256, claims exp/nbf/iat/iss/aud/sub).
+Rate limits are application-owned via `rate_limit(decide=...)` or the bounded
+in-process token-bucket store; `redis_rate_limit`/`redis_rate_limit_identity`
+provide a shared fixed window with explicit fail-open/fail-closed behavior.
+Route patterns also accept the closed ASCII constraints `{id:\\d+}` and
+`{name:\\w+}`.
+
 ## TLS
 
 ```moonbit

@@ -90,7 +90,7 @@ MoonBit 已经有异步运行时和 HTTP 客户端，山海在其上提供面向
 
 | 领域 | 提供的能力 |
 |---|---|
-| **路由** | 静态、`{param}`、`{path:*}` 三种模式，按确定的优先级匹配（静态优先）；自动 `405` + `Allow`、`404` 与 `OPTIONS` |
+| **路由** | 静态、`{param}`、`{path:*}` 模式及 `{id:\\d+}`/`{name:\\w+}` 约束段，按确定的优先级匹配（静态优先）；自动 `405` + `Allow`、`404` 与 `OPTIONS` |
 | **处理器** | 统一形态 `async (Request) -> Response`；以方法形式提取（`param`、`param_typed`、`query`、`json`、`form`、`multipart`）；抛出的 `HttpError` 会映射为对应状态码 |
 | **响应** | `text`、`html`、`json`、`bytes`、`stream`、重定向、`204`、Cookie；单一 `HttpError` 自动映射为正确状态码 |
 | **中间件** | 访问日志（文本或 JSON）、CORS、gzip、签名会话与服务端会话、安全响应头、CSRF、Bearer 认证、指标 |
