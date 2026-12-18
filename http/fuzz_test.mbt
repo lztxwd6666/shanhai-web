@@ -176,3 +176,28 @@ test "fuzz: cookie parsing is total" {
     }
   }
 }
+
+///|
+/// URI percent/form decoders and query parsing must be total over arbitrary
+/// and mutated text.
+test "fuzz: URI decoders and query parsing are total" {
+  let rng = FuzzRng::new(0x1357)
+  let seed = b"a=1&b=hello+world&c=%E4%B8%96%E7%95%8C&d=%2F%00"
+  for _ in 0..<2000 {
+    let data = if (rng.next() & 1) == 0 {
+      random_bytes(rng, 128)
+    } else {
+      mutate(rng, seed)
+    }
+    let text = @utf8.decode_lossy(data)
+    ignore(percent_decode(text)) catch {
+      _ => ()
+    }
+    ignore(form_decode(text)) catch {
+      _ => ()
+    }
+    ignore(Query::parse(text)) catch {
+      _ => ()
+    }
+  }
+}
