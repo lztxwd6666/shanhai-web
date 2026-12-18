@@ -1,12 +1,19 @@
 ///|
 async fn main {
   guard @env.args() is [_, url, ..] else {
-    println("usage: alpn_client https://hostname/path [ca.pem] [post]")
+    println(
+      "usage: alpn_client https://hostname/path [ca.pem] [post|proxy=http://host:port]",
+    )
     return
   }
   let client = @client.Client::new()
   let client = match @env.args() {
     [_, _, ca, ..] => client.tls_root(ca)
+    _ => client
+  }
+  let client = match @env.args() {
+    [_, _, _, option, ..] if option.has_prefix("proxy=") =>
+      client.https_connect_proxy(@client.HttpForwardProxy::parse(option[6:]))
     _ => client
   }
   defer client.close()

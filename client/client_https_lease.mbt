@@ -4,6 +4,7 @@
 priv struct HttpsClientLease {
   raw : &@server.Transport
   handle : Int64
+  read_wire : async (Int32) -> Bytes?
   protocol : VerifiedClientProtocol
   mut closed : Bool
 }
@@ -13,18 +14,34 @@ async fn HttpsClientLease::open(
   raw : &@server.Transport,
   hostname : String,
   ca_file : String,
+  tunnel? : Url,
 ) -> HttpsClientLease {
   let mut handed_off = false
   defer (if !handed_off { raw.close() })
+  let mut pending = if tunnel is Some(origin) {
+    establish_https2_tunnel(origin, raw)
+  } else {
+    b""[:]
+  }
+  let read_wire : async (Int32) -> Bytes? = max_len => {
+    if pending.is_empty() {
+      raw.read_some(max_len~)
+    } else {
+      let size = pending.length().min(max_len)
+      let chunk = pending[:size].to_owned()
+      pending = pending[size:]
+      Some(chunk)
+    }
+  }
   let (handle, protocol) = open_verified_client_tls(
     hostname,
     ca_file,
     write_wire=bytes => raw.write_all(bytes),
-    read_wire=max_len => raw.read_some(max_len~),
+    read_wire~,
     allow_h1=true,
   )
   handed_off = true
-  { raw, handle, protocol, closed: false, }
+  { raw, handle, read_wire, protocol, closed: false, }
 }
 
 ///|
@@ -52,7 +69,7 @@ async fn HttpsClientLease::write(
       }
       self.raw.write_all(data)
     },
-    max_len => self.raw.read_some(max_len~),
+    self.read_wire,
   )
 }
 
@@ -66,7 +83,7 @@ async fn HttpsClientLease::read(
     self.handle,
     limit,
     data => self.raw.write_all(data),
-    max_len => self.raw.read_some(max_len~),
+    self.read_wire,
     allow_unnotified_eof=self.protocol is H1,
   )
 }

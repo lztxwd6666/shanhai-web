@@ -17,6 +17,7 @@
 pub struct Client {
   /// Idle connections keyed by origin.
   idle : Map[String, Array[@net.ClientConnection]]
+  priv connect_proxy : HttpForwardProxy?
   priv negotiated_idle : Map[(String, String), Array[HttpsClientLease]]
   /// The most idle connections kept per origin.
   max_idle_per_host : Int32
@@ -41,6 +42,7 @@ pub struct Client {
 pub fn Client::new() -> Client {
   {
     idle: Map([]),
+    connect_proxy: None,
     negotiated_idle: Map([]),
     max_idle_per_host: 4,
     cookies: Map([]),
@@ -50,6 +52,17 @@ pub fn Client::new() -> Client {
     max_body_bytes: 16L * 1024L * 1024L,
     tls_trust: @tls.SystemRoot,
   }
+}
+
+///|
+/// Configure unauthenticated HTTP CONNECT for eligible verified HTTPS reads.
+/// Unsupported requests and cross-origin redirects fail without going direct.
+/// A tunnel is owned by one exchange and is not pooled.
+pub fn Client::https_connect_proxy(
+  self : Client,
+  proxy : HttpForwardProxy,
+) -> Client {
+  { ..self, connect_proxy: Some(proxy), }
 }
 
 ///|
@@ -177,6 +190,11 @@ pub async fn Client::send(
     }
     let next_url = resolve_redirect(url, location)
     let next = Url::parse(next_url)
+    if self.connect_proxy is Some(_) && !same_origin(url, next) {
+      raise ClientError::BadRedirect(
+        "configured HTTPS CONNECT does not follow cross-origin redirects",
+      )
+    }
     // RFC 9110 §15.4: 303 always becomes GET; 301/302 become GET for a
     // non-GET (historic browser behavior, now specified); 307/308 preserve.
     let (verb, body) = if status == 303 {
@@ -388,6 +406,9 @@ async fn Client::send_once(
 ) -> Response raise ClientError {
   if self.negotiated_eligible(request, url) {
     return self.send_negotiated(request, url)
+  }
+  if self.connect_proxy is Some(_) {
+    raise Io("request is outside the configured HTTPS CONNECT scope")
   }
   let origin = origin_of(url)
   let path = if url.query.length() > 0 {

@@ -101,8 +101,8 @@ is not sent in the next request.
   opens and closes one TCP connection instead. Neither path uses TLS ALPN,
   upgrades HTTP/1, multiplexes, retries, or reuses the stream. HTTPS is rejected
   rather than downgraded.
-- **Implicit forward proxy.** `Client::send` still connects directly to the
-  destination. `HttpForwardProxy::exchange_once` uses caller-supplied callbacks;
+- **Implicit forward proxy.** `Client::send` connects directly unless you
+  explicitly configure HTTPS CONNECT. `HttpForwardProxy::exchange_once` uses caller-supplied callbacks;
   the [owned transport integration](../integrations/http_forward/README.mbt.md)
   can use an explicitly configured numeric proxy via the server connector.
   The plain HTTP path does not discover a proxy, fall back to a direct request,
@@ -299,6 +299,22 @@ Negotiated HTTP/2 requests use fresh connections for buffered responses;
 there is no HTTP/2 multiplexing, connection pooling, or streaming.
 Redirects still use the default Client's method and credential rules.
 See the [runnable example](../examples/alpn_client/README.md).
+
+### Configure HTTP CONNECT on the default Client
+
+Call `client.https_connect_proxy(HttpForwardProxy::parse(...))`, then use
+`Client::send`. This configuration is only for eligible verified HTTPS GET
+and HEAD, with the same optional Accept field as direct negotiation. Plain
+HTTP, POST, non-DNS destinations, unverified trust, and unsupported request
+shapes fail rather than connecting directly. Cross-origin redirects fail;
+same-origin redirects open a new tunnel, preserving the normal redirect
+method rules.
+
+Only the origin authority is sent in the CONNECT request. TLS verification,
+SNI, request headers, and applicable jar cookies still belong to the origin.
+There is no proxy authentication, automatic discovery, reuse of tunnels, or
+fallback after a tunnel, TLS, or request failure. To send direct again, use
+the client without this configuration.
 
 ### Opt-in verified HTTPS HTTP/2 GET, HEAD and POST
 

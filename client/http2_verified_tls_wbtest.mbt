@@ -92,7 +92,14 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
   let peer = "127.0.0.1:\{port}"
   let default_client = @env.get_env_var("SHANHAI_H2_TLS_PROOF_DEFAULT")
     is Some("1")
-  let result = if default_client {
+  let result = if default_client && use_proxy {
+    let proxied = trusted.https_connect_proxy(
+      HttpForwardProxy::parse("http://" + peer),
+    )
+    let response = proxied.send(request)
+    assert_eq(proxied.pool_size(), 0)
+    response
+  } else if default_client {
     trusted.send(request)
   } else if resolve_origin && redirect {
     trusted.send_https2_follow_same_origin(request, max_hops=1)
@@ -313,6 +320,22 @@ async test "verified TLS dispatch reports the protocol on its owned handle" {
     assert_eq(response.status, 201)
     assert_eq(response.body, b"saved")
     assert_eq(client.pool_size(), 1)
+    return
+  }
+  if expected == "http/1.1" &&
+    @env.get_env_var("SHANHAI_H2_TLS_PROOF_PROXY") is Some("1") {
+    let proxy = HttpForwardProxy::parse("http://127.0.0.1:" + port)
+    let client = Client::new()
+      .tls_root(ca)
+      .timeout_ms(3000)
+      .https_connect_proxy(proxy)
+    defer client.close()
+    let response = client.send(
+      Request::new(verb="GET", url="https://localhost/catalog"),
+    )
+    assert_eq(response.status, 200)
+    assert_eq(response.body, b"books")
+    assert_eq(client.pool_size(), 0)
     return
   }
   if expected != "h2" {

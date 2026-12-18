@@ -36,3 +36,17 @@ suite verifies the exact payload and a 201 on both protocols:
 python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --alpn http/1.1 --post --default-client --accept
 python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --origin --post --default-client --accept
 ```
+
+For a GET through a proxy you control, pass a validated plain HTTP CONNECT
+proxy address. This form still calls `Client::send` and sends the request
+only inside the verified TLS tunnel:
+
+```sh
+moon run examples/alpn_client --target native -- https://localhost/catalog ./root.pem proxy=http://127.0.0.1:3128
+python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --proxy --default-client --accept
+python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --alpn http/1.1 --proxy --default-client
+```
+
+The configured proxy supports eligible HTTPS GET and HEAD only. It does not
+make direct requests, pool tunnels, forward credentials to the proxy, or
+follow redirects to another origin.

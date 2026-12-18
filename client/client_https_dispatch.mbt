@@ -23,10 +23,16 @@ fn Client::negotiated_eligible(
     self.tls_trust is NoVerification ||
     self.tls_trust is CustomPemFile("") ||
     !@http.valid_field_value(jar_cookie) ||
-    self.idle.get(origin_of(url)).unwrap_or([]).length() > 0 ||
+    (
+      self.connect_proxy is None &&
+      self.idle.get(origin_of(url)).unwrap_or([]).length() > 0
+    ) ||
     !url.path.has_prefix("/") ||
     !(url.path + url.query).iter().all(c => c >= '!' && c <= '~') ||
-    (request.verb == "POST" && request.body.is_empty()) ||
+    (
+      request.verb == "POST" &&
+      (request.body.is_empty() || self.connect_proxy is Some(_))
+    ) ||
     !url.host
     .iter()
     .all(c => {
@@ -64,7 +70,7 @@ async fn Client::send_negotiated(
   let response = @async.with_timeout(
     self.timeout_ms,
     async fn() {
-      let cached = if allow_idle {
+      let cached = if allow_idle && self.connect_proxy is None {
         self.negotiated_idle.get(key).bind(list => list.pop())
       } else {
         None
@@ -73,15 +79,27 @@ async fn Client::send_negotiated(
       let lease = match cached {
         Some(lease) => lease
         None => {
-          let raw = @server.TcpTransport::connect_host(
-            url.host,
-            port=url.port.to_uint16(),
-            timeout_ms=self.timeout_ms,
-          ) catch {
-            @server.TcpConnectError::Timeout => raise ClientError::Timeout
-            _ => raise ClientError::Connect("cannot connect to HTTPS origin")
+          let raw : &@server.Transport = match self.connect_proxy {
+            Some(proxy) =>
+              connect_http_forward_peer(proxy.authority, self.timeout_ms)
+            None =>
+              @server.TcpTransport::connect_host(
+                url.host,
+                port=url.port.to_uint16(),
+                timeout_ms=self.timeout_ms,
+              ) catch {
+                @server.TcpConnectError::Timeout => raise ClientError::Timeout
+                _ =>
+                  raise ClientError::Connect("cannot connect to HTTPS origin")
+              }
           }
-          HttpsClientLease::open(raw, url.host, ca) catch {
+          let tunnel = if self.connect_proxy is Some(_) {
+            Some(url)
+          } else {
+            None
+          }
+          HttpsClientLease::open(raw, url.host, ca, tunnel?) catch {
+            ClientError::_ as err => raise err
             _ => raise ClientError::Connect("HTTPS TLS negotiation failed")
           }
         }
@@ -128,7 +146,9 @@ async fn Client::send_negotiated(
           result.head.headers.each((name, value) => {
             fields.push((@util.to_lower(name), value))
           })
-          if reusable && self.max_idle_per_host > 0 {
+          if reusable &&
+            self.max_idle_per_host > 0 &&
+            self.connect_proxy is None {
             let list = self.negotiated_idle.get_or_init(key, () => [])
             if self.idle_count_for_origin(key.0) < self.max_idle_per_host {
               list.push(lease)
@@ -246,4 +266,29 @@ test "default POST candidate keeps existing bounded request shape" {
   assert_false(client.negotiated_eligible(oversized, url))
   let duplicate = request.header("content-type", "text/plain").body(b"{}")
   assert_false(client.negotiated_eligible(duplicate, url))
+}
+
+///|
+async test "configured CONNECT fails unsupported requests instead of going direct" {
+  let client = Client::new().https_connect_proxy(
+    HttpForwardProxy::parse("http://127.0.0.1:1"),
+  )
+  for
+    request in [
+      Request::new(verb="GET", url="http://localhost/catalog"),
+      Request::new(verb="POST", url="https://localhost/catalog")
+      .header("Content-Type", "text/plain")
+      .body(b"catalog"),
+      Request::new(verb="GET", url="https://localhost/catalog").header(
+        "X-Example", "catalog",
+      ),
+    ] {
+    let result = Ok(client.send(request)) catch { err => Err(err) }
+    assert_true(
+      result
+      is Err(
+        ClientError::Io("request is outside the configured HTTPS CONNECT scope"),
+      ),
+    )
+  }
 }

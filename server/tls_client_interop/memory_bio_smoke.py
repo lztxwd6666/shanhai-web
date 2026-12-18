@@ -13,6 +13,38 @@ import tempfile
 import time
 
 
+NODE_LISTEN = """
+function fixtureListen(server, expectedExchanges) {
+  const assert = require("node:assert/strict");
+  server.listen(0, process.argv[5], () => {
+    if (process.argv[4] !== "proxy") {
+      console.log(server.address().port);
+      return;
+    }
+    const http = require("node:http");
+    const net = require("node:net");
+    const proxy = http.createServer();
+    let connects = 0;
+    proxy.on("connect", (req, downstream, head) => {
+      assert.ok(++connects <= expectedExchanges);
+      assert.equal(req.url, "localhost:443");
+      assert.equal(req.headers.host, "localhost:443");
+      assert.deepEqual(Object.keys(req.headers), ["host"]);
+      assert.equal(head.length, 0);
+      const upstream = net.connect(server.address().port, "127.0.0.1", () => {
+        downstream.write("HTTP/1.1 200 Connection Established\\r\\n\\r\\n");
+        upstream.pipe(downstream);
+        downstream.pipe(upstream);
+      });
+      downstream.once("close", () => upstream.destroy());
+      upstream.once("close", () => downstream.end());
+    });
+    server.once("close", () => proxy.close());
+    proxy.listen(0, "127.0.0.1", () => console.log(proxy.address().port));
+  });
+}
+"""
+
 NODE_PEER = """
 const tls = require("node:tls");
 const fs = require("node:fs");
@@ -73,7 +105,8 @@ server.once("secureConnection", socket => {
       request += data.toString("ascii");
       if (!request.endsWith("\\r\\n\\r\\n")) return;
       const cookie = count === 1 ? "Cookie: theme=light\\r\\n" : "";
-      if (request !== "GET /catalog HTTP/1.1\\r\\nHost: localhost:" + server.address().port + "\\r\\nAccept-Encoding: identity\\r\\n" + cookie + "\\r\\n") {
+      const authority = process.argv[4] === "proxy" ? "localhost" : "localhost:" + server.address().port;
+      if (request !== "GET /catalog HTTP/1.1\\r\\nHost: " + authority + "\\r\\nAccept-Encoding: identity\\r\\n" + cookie + "\\r\\n") {
         throw new Error("unexpected adopted request");
       }
       if (process.argv[12] === "raw-eof") {
@@ -95,7 +128,7 @@ server.once("secureConnection", socket => {
       }
       socket.write("HTTP/1.1 200 OK\\r\\nTransfer-Encoding: chunked\\r\\n" + (count === 0 ? "Set-Cookie: theme=light\\r\\n" : "") + "\\r\\n5\\r\\nbooks\\r\\n0\\r\\n\\r\\n");
       request = "";
-      if (++count === 2) {
+      if (++count === (process.argv[4] === "proxy" ? 1 : 2)) {
         console.log("verified-peer-flight " + protocol + " localhost");
         socket.once("close", () => server.close());
       }
@@ -106,7 +139,7 @@ server.once("secureConnection", socket => {
   socket.end();
   server.close();
 });
-server.listen(0, process.argv[5], () => console.log(server.address().port));
+fixtureListen(server, 1);
 """
 
 
@@ -205,31 +238,7 @@ server.on("stream", (stream, fields) => {
     responseSubmitted = true;
   });
 });
-server.listen(0, process.argv[5], () => {
-  if (process.argv[4] !== "proxy") {
-    console.log(server.address().port);
-    return;
-  }
-  const http = require("node:http");
-  const net = require("node:net");
-  const proxy = http.createServer();
-  let connects = 0;
-  proxy.on("connect", (req, downstream, head) => {
-    assert.ok(++connects <= expectedExchanges);
-    assert.equal(req.url, "localhost:443");
-    assert.equal(req.headers.host, "localhost:443");
-    assert.equal(head.length, 0);
-    const upstream = net.connect(server.address().port, "127.0.0.1", () => {
-      downstream.write("HTTP/1.1 200 Connection Established\\r\\n\\r\\n");
-      upstream.pipe(downstream);
-      downstream.pipe(upstream);
-    });
-    downstream.once("close", () => upstream.destroy());
-    upstream.once("close", () => downstream.end());
-  });
-  server.once("close", () => proxy.close());
-  proxy.listen(0, "127.0.0.1", () => console.log(proxy.address().port));
-});
+fixtureListen(server, expectedExchanges);
 """
 
 
@@ -337,9 +346,9 @@ def main():
         parser.error("--delay requires --alpn http/1.1")
     if args.common_name and not args.alpn:
         parser.error("--common-name requires an ALPN fixture")
-    if args.default_client and not (args.shanhai and ((args.origin and (args.redirect or args.post))
+    if args.default_client and not (args.shanhai and ((args.proxy and not args.post) or (args.origin and (args.redirect or args.post))
                                                       or (args.post and args.alpn == "http/1.1"))):
-        parser.error("--default-client requires a Shanhai origin redirect/POST or HTTP/1.1 POST")
+        parser.error("--default-client requires a Shanhai origin redirect/POST, HTTP/1.1 POST, or proxy GET/HEAD")
     if args.alpn and not args.shanhai:
         parser.error("--alpn requires --shanhai")
     if args.large_post and not args.post:
@@ -398,7 +407,7 @@ def main():
                 "head" if args.head else "post" if args.post else "get")
         # Bind the one OS-selected localhost address, never a wildcard.
         listen_on = "127.0.0.1"
-        if args.origin or args.alpn in ("http/1.1", "none") or args.common_name:
+        if not args.proxy and (args.origin or args.alpn in ("http/1.1", "none") or args.common_name):
             loopbacks = list(dict.fromkeys(entry[4][0] for entry in
                                           socket.getaddrinfo("localhost", 0, type=socket.SOCK_STREAM)))
             if args.alternate_loopback:
@@ -407,7 +416,7 @@ def main():
             assert listen_on in ("127.0.0.1", "::1"), listen_on
         with subprocess.Popen(
             [
-                "node", "-e", NODE_H2_PEER if args.shanhai and not args.alpn else NODE_PEER,
+                "node", "-e", NODE_LISTEN + (NODE_H2_PEER if args.shanhai and not args.alpn else NODE_PEER),
                 str(key), str(cert),
                 (args.alpn or "h2") if args.alpn or not args.shanhai else mode,
                 "default-post" if args.default_client and args.post and args.alpn else
