@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Fail when package coverage drops below its recorded baseline.
 
-`moon coverage analyze -- -f summary` reports files with uncovered lines as
-`<path>: hit/total`. The recorded baseline uses that same report format.
+`moon coverage analyze -- -f summary` reports files with uncovered instrumented
+points as `<path>: hit/total`. Fully covered files are omitted; an absent
+package is not evaluated. The baseline uses that same report format.
 This script rolls up the reported files per package, compares each against
 `coverage-baseline.txt`, and exits nonzero on a regression.
 
@@ -139,9 +140,8 @@ def main() -> int:
         if pct < 80:
             below_target.append(f"  {pkg:24s} {pct:5.1f}%")
         if pkg not in baseline:
-            # A new package has no history; record it rather than fail, and say
-            # so. The next run enforces it.
-            print(f"note: {pkg} is new (no baseline); recording {pct:.1f}%")
+            # Reporting is read-only unless --write-baseline is requested.
+            print(f"note: {pkg} has no baseline; reported {pct:.1f}% (not written)")
             continue
         # A package whose baseline was recorded on a host with a live service
         # (Redis, MinIO, PostgreSQL, MariaDB) cannot reach that number on a
@@ -159,10 +159,12 @@ def main() -> int:
                 f"  {pkg:24s} {baseline[pkg]:5.1f}% -> {pct:5.1f}%  (-{drop:.1f})"
             )
 
-    print(f"total: {sum(h for h, _ in packages.values())}/{sum(t for _, t in packages.values())} lines")
+    hits = sum(h for h, _ in packages.values())
+    points = sum(t for _, t in packages.values())
+    print(f"reported files: {hits}/{points} instrumented points")
     if below_target:
         # Informational: the packages a change should aim to raise, not a gate.
-        print(f"below 80% ({len(below_target)}):")
+        print(f"below 80% in reported files ({len(below_target)}):")
         print("\n".join(below_target))
     if skipped:
         print(f"skipped ({len(skipped)}): live service not available")
@@ -178,7 +180,7 @@ def main() -> int:
         )
         return 1
 
-    print("\nno package regressed")
+    print("\nno reported package regressed")
     return 0
 
 

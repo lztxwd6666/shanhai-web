@@ -55,6 +55,26 @@ class CoverageGateTest(unittest.TestCase):
             self.assertIn("coverage regressions", result.stderr)
             self.assertIn("http", result.stderr)
 
+    def test_summary_labels_only_its_reported_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            gate = root / "coverage_gate.py"
+            copyfile(Path(__file__).with_name(gate.name), gate)
+            baseline = root / "coverage-baseline.txt"
+            original = b"http 85\nrouter 80\n"
+            baseline.write_bytes(original)
+            report = root / "coverage.txt"
+            report.write_text("http/parse.mbt: 90/100\nweb/app.mbt: 5/10\n", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(gate), str(report)], capture_output=True, text=True, check=True,
+            )
+            self.assertIn("reported files: 95/110 instrumented points", result.stdout)
+            self.assertIn("below 80% in reported files (1):", result.stdout)
+            self.assertIn("web has no baseline; reported 50.0% (not written)", result.stdout)
+            self.assertIn("no reported package regressed", result.stdout)
+            self.assertNotIn("router", result.stdout + result.stderr)
+            self.assertEqual(baseline.read_bytes(), original)
+
     def test_full_refresh_still_updates_and_creates_baseline(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
