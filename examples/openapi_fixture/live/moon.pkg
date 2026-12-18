@@ -1,0 +1,12 @@
+supported_targets = "-all+native"
+
+pkgtype(kind: "executable")
+
+import {
+  "moonbitlang/core/env",
+  "shanhai/shanhai/http",
+  "shanhai/shanhai/openapi",
+  "shanhai/shanhai/server",
+  "shanhai/shanhai/validation",
+  "shanhai/shanhai/web",
+}

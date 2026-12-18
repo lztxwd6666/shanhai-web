@@ -9,6 +9,8 @@ import {
 }
 
 // Values
+pub fn named_contract_routes_document(@web.App, ArrayView[NamedRouteContract], title~ : String, version~ : String) -> @json.Json raise
+
 pub fn named_dynamic_get_paths(@web.App, String, ArrayView[@validation.JsonField], ArrayView[ResponseDescription]) -> @json.Json raise
 
 pub fn named_get_json_response_paths(@web.App, String, ArrayView[JsonResponseDescription]) -> @json.Json raise
@@ -84,6 +86,11 @@ pub suberror NamedQueryError {
   UnsupportedKind(String)
 }
 
+pub suberror NamedRouteContractError {
+  UnexpectedBody(String)
+  MissingBody(String)
+}
+
 pub suberror ResponseDescriptionError {
   EmptyResponses
   InvalidStatus(Int32)
@@ -131,6 +138,12 @@ pub(all) struct NamedJsonBody {
 
 pub(all) struct NamedJsonOperation {
   body : NamedJsonBody
+  responses : Array[ResponseDescription]
+}
+
+pub(all) struct NamedRouteContract {
+  name : String
+  body : (@validation.JsonObjectContract, Bool)?
   responses : Array[ResponseDescription]
 }
 

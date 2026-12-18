@@ -155,3 +155,53 @@ async test "catalog import handles optional nested details using its documented 
     Some(true),
   )
 }
+
+///|
+async test "aggregated catalog resolves registered static and templated operations" {
+  let document = aggregate_fixture()
+  let contract = catalog_contract()
+  let response = @testkit.TestRequest::new(@http.Patch, "/catalog/oak")
+    .with_json({ "title": "Oak" })
+    .send(catalog_app(contract))
+  assert_eq(response.status(), 200)
+  assert_eq(
+    @validation.json_at(
+      ["paths", "/catalog", "post", "responses", "201", "description"],
+      document,
+    ),
+    Some("Created"),
+  )
+  assert_eq(
+    @validation.json_at(
+      ["paths", "/catalog/{item}", "get", "operationId"],
+      document,
+    ),
+    Some("readItem"),
+  )
+  let params : Json = [
+    {
+      "name": "item",
+      "in": "path",
+      "required": true,
+      "schema": { "type": "string" },
+    },
+  ]
+  assert_eq(
+    @validation.json_at(
+      ["paths", "/catalog/{item}", "patch", "parameters"],
+      document,
+    ),
+    Some(params),
+  )
+  assert_eq(
+    @validation.json_at(
+      [
+        "paths", "/catalog/{item}", "patch", "requestBody", "content", "application/json",
+        "schema",
+      ],
+      document,
+    ),
+    Some(contract.schema()),
+  )
+  assert_eq(@validation.json_at(["paths", "/catalog/import"], document), None)
+}

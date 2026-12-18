@@ -1,0 +1,95 @@
+///|
+/// Explicit metadata for an operation selected by its App route name.
+/// A body, when supplied, contains the contract and whether the body is required.
+pub(all) struct NamedRouteContract {
+  name : String
+  body : (@validation.JsonObjectContract, Bool)?
+  responses : Array[ResponseDescription]
+}
+
+///|
+/// The selected method does not match the supplied request-body metadata.
+pub suberror NamedRouteContractError {
+  UnexpectedBody(String)
+  MissingBody(String)
+}
+
+///|
+/// Aggregate caller-selected named GET, POST, PUT and PATCH routes into a
+/// document. Methods, canonical paths and string path captures come from App
+/// bindings. Body contracts and responses remain explicit. Other methods and
+/// catch-all routes are rejected. No handler reflection or validation occurs.
+pub fn named_contract_routes_document(
+  app : @web.App,
+  declarations : ArrayView[NamedRouteContract],
+  title~ : String,
+  version~ : String,
+) -> @json.Json raise {
+  named_document_envelope(title, version, () => {
+    let paths : Map[String, @json.Json] = Map([])
+    let shapes : Map[String, String] = Map([])
+    let names : Set[String] = Set([])
+    for declaration in declarations {
+      let name = declaration.name
+      guard !names.contains(name) else {
+        raise NamedPathsError::DuplicateOperationId(name)
+      }
+      guard app.named_route(name) is Some(binding) else {
+        raise NamedOperationError::UnknownRouteName(name)
+      }
+      let verb = binding.verb
+      let pattern = @router.Pattern::compile(binding.pattern) catch {
+        _ => raise NamedPathsError::UnsupportedPattern(binding.pattern)
+      }
+      guard !pattern.has_catch_all() else {
+        raise NamedPathsError::UnsupportedPattern(binding.pattern)
+      }
+      let operation = match verb {
+        "GET" => {
+          guard declaration.body is None else {
+            raise NamedRouteContractError::UnexpectedBody(name)
+          }
+          named_get_fields(app, name, declaration.responses[:])
+        }
+        "POST" | "PUT" | "PATCH" => {
+          guard declaration.body is Some((body, needed)) else {
+            raise NamedRouteContractError::MissingBody(name)
+          }
+          let fields = named_json_schema_fields(app, name, needed, () => {
+            body.schema()
+          })
+          fields["responses"] = response_descriptions(declaration.responses[:])
+          fields
+        }
+        _ => raise NamedPathsError::UnsupportedMethod(verb)
+      }
+      let path = if pattern.is_dynamic() {
+        let fields : Array[@validation.JsonField] = []
+        for segment in pattern.segments() {
+          if segment is @router.Segment::Dynamic(capture) {
+            fields.push({ name: capture, kind: String, required: true, })
+          }
+        }
+        let (path, parameters) = named_dynamic_parameters(
+          app,
+          name,
+          verb,
+          fields[:],
+        )
+        operation["parameters"] = @json.Json::array(parameters)
+        path
+      } else {
+        app.url_for(name)
+      }
+      insert_dynamic_operation(
+        paths,
+        shapes,
+        path,
+        verb.to_lower(),
+        @json.Json::object(operation),
+      )
+      names.insert(name)
+    }
+    @json.Json::object(paths)
+  })
+}

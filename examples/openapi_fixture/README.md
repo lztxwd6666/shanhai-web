@@ -116,3 +116,42 @@ The helper returns a single Paths fragment, not a complete document, and
 does not merge it into the static fixture above. The fragment describes the
 route without invoking its handler or inferring a response schema.
 See the [checked example](dynamic_paths_wbtest.mbt) for the emitted shape.
+
+### Aggregate selected routes by name
+
+The [aggregate fixture](main.mbt) lists route names, explicit response
+descriptions, and request contracts where needed. The builder reads the
+registered methods, paths and required string captures from the named App
+bindings, so GET and PATCH at the same template share one Path Item.
+
+```sh
+moon run examples/openapi_fixture --target native --frozen --deny-warn -- aggregate |
+  cmp examples/openapi_fixture/catalog-aggregated-openapi.json -
+```
+
+Use this mode for selected GET, POST, PUT and PATCH operations with no
+extra OpenAPI metadata. GET cannot declare a body; a write operation must
+supply a contract and body-presence flag. Unsupported methods and catch-all
+routes are rejected. Unselected routes are not included. The builder does
+not inspect handlers, infer parameter types from request decoding, or infer
+response schemas. To independently check the generated OpenAPI structure,
+use the schema recipe above with `catalog-aggregated-openapi.json`.
+
+### Verify against a live loopback service
+
+The native-only [live fixture](live/main.mbt) builds one app for both document
+emission and listening. With the dated OpenAPI schema saved locally and
+`jsonschema` already installed, run:
+
+```sh
+moon build examples/openapi_fixture/live --target native --frozen --deny-warn
+python3 -B examples/openapi_fixture/live/check.py \
+  _build/native/debug/build/examples/openapi_fixture/live/live.exe \
+  /path/to/openapi-3.0-schema.json
+```
+
+The script validates the emitted document, starts its own IPv4 loopback
+listener, and checks POST/GET/PATCH statuses and JSON payloads with Python's
+independent HTTP client. The expected response bodies are test expectations,
+not response schemas inferred from the handlers. It stops the fixture after
+the check and does not use a remote server.

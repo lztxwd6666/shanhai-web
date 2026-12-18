@@ -1,0 +1,75 @@
+"""Check generated schema and live catalog over owned IPv4 loopback."""
+import http.client
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+
+from jsonschema import Draft4Validator
+
+
+def check(binary, schema_path):
+    binary = str(Path(binary).resolve())
+    document = json.loads(subprocess.check_output([binary], timeout=5))
+    schema = json.loads(Path(schema_path).read_text(encoding="utf-8"))
+    Draft4Validator(schema).validate(document)
+
+    with socket.socket() as reserve:
+        reserve.bind(("127.0.0.1", 0))
+        port = reserve.getsockname()[1]
+    process = subprocess.Popen(
+        [binary, "serve"], env={**os.environ, "SHANHAI_PORT": str(port)},
+    )
+    try:
+        for _ in range(50):
+            if process.poll() is not None:
+                raise RuntimeError("fixture exited before accepting requests")
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                    break
+            except OSError:
+                time.sleep(0.05)
+        else:
+            raise RuntimeError("fixture did not accept connections")
+        for verb, path, template, payload, expected_status, expected_body in [
+            ("POST", "/catalog", "/catalog", {"title": "Oak"}, 201, {"title": "Oak"}),
+            ("GET", "/catalog/oak", "/catalog/{item}", None, 200, {"item": "oak"}),
+            ("PATCH", "/catalog/oak", "/catalog/{item}", {"title": "Ash"}, 200, {"title": "Ash"}),
+        ]:
+            operation = document["paths"][template][verb.lower()]
+            assert str(expected_status) in operation["responses"], operation
+            if payload is not None:
+                request_schema = operation["requestBody"]["content"]["application/json"]["schema"]
+                Draft4Validator(request_schema).validate(payload)
+            if "{item}" in template:
+                assert operation["parameters"] == [
+                    {"name": "item", "in": "path", "required": True, "schema": {"type": "string"}},
+                ]
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            try:
+                kwargs = {} if payload is None else {
+                    "body": json.dumps(payload),
+                    "headers": {"Content-Type": "application/json"},
+                }
+                conn.request(verb, path, **kwargs)
+                reply = conn.getresponse()
+                assert reply.status == expected_status, (verb, reply.status)
+                assert reply.getheader("Content-Type").split(";", 1)[0] == "application/json"
+                assert json.loads(reply.read()) == expected_body, verb
+            finally:
+                conn.close()
+        print("OpenAPI structure and live catalog POST 201, GET 200, PATCH 200 passed")
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+if __name__ == "__main__":
+    check(*sys.argv[1:])

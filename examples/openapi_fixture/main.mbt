@@ -157,7 +157,50 @@ fn fixture() -> Json raise {
 }
 
 ///|
+fn aggregate_fixture() -> Json raise {
+  let contract = catalog_contract()
+  let app = catalog_app(contract)
+  @openapi.named_contract_routes_document(
+    app,
+    [
+      {
+        name: "addItem",
+        body: Some((contract, true)),
+        responses: [
+          { status: 201, description: "Created", },
+          { status: 422, description: "Validation failed", },
+        ],
+      },
+      {
+        name: "readItem",
+        body: None,
+        responses: [{ status: 200, description: "Catalog item by name", }],
+      },
+      {
+        name: "updateItem",
+        body: Some((contract, true)),
+        responses: [
+          { status: 200, description: "Updated", },
+          { status: 422, description: "Validation failed", },
+        ],
+      },
+    ],
+    title="Aggregated catalog",
+    version="1",
+  )
+}
+
+///|
 fn main {
-  let artifact = fixture() catch { error => abort(error.to_string()) }
+  let args = @env.args()
+  let artifact = try {
+    if args.length() == 2 && args[1] == "aggregate" {
+      aggregate_fixture()
+    } else {
+      fixture()
+    }
+  } catch {
+    error => abort(error.to_string())
+  }
   println(artifact.stringify())
 }
