@@ -162,3 +162,34 @@ moon run examples/hello --target native
 The second command starts a server. In another terminal, run
 `curl http://127.0.0.1:8080/` with the default configuration to verify the
 live listener, then stop the server.
+
+## SSE valid-stream chunk boundaries
+
+The in-process decoder check feeds the same complete 79-byte catalog stream in
+two pieces at every byte offset, including both empty-piece cases and the
+boundaries inside UTF-8 and CRLF. Each split must produce the same two events,
+with multiline data and the inherited event ID. The Python standard-library
+reference independently checks the same bytes and expected tuples as a whole
+stream, using universal newline decoding. It is a fixture-specific reference,
+not a general SSE client.
+
+```sh
+python3 scripts/check_sse_chunk_fixture.py
+moon test --package shanhai/shanhai/sse --file chunk_boundaries_test.mbt --target native --frozen --deny-warn -j 1
+moon test --package shanhai/shanhai/sse --file chunk_boundaries_test.mbt --target wasm --frozen --deny-warn -j 1
+```
+
+The existing native SSE example independently serves the same catalog event
+data over HTTP/1.1 on an ephemeral loopback port. Python's `http.client`
+checks chunked framing and exact decoded bytes with 128-byte and 3-byte
+application reads on separate connections, then checks resume from the first
+event ID on a third connection. The live example assigns a distinct ID to both
+events for resume; the offline parser fixture checks inherited IDs instead.
+Read sizes do not control TCP packet boundaries.
+
+```sh
+moon run server/sse_interop --target native --frozen
+```
+
+These checks cover a fixed valid example, not a fuzz campaign, broad protocol
+conformance, a coverage percentage, or a speed claim.

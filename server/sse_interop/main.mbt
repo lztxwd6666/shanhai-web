@@ -9,8 +9,8 @@ fn with_events(app : @web.App) -> @web.App {
     @sse.response(
       async fn(stream) {
         let events = [
-          @sse.Event::new(data="one", id="1"),
-          @sse.Event::new(data="two", id="2"),
+          @sse.Event::new(data="café\ntea", id="1", kind="update"),
+          @sse.Event::new(data="maps", id="2"),
         ]
         for i in first..<events.length() {
           if stream.try_send(events[i]) is @sse.Disconnected {
@@ -28,7 +28,7 @@ let verifier : String =
   #|import http.client
   #|import sys
   #|
-  #|def read_events(headers):
+  #|def read_events(headers, piece_size=128):
   #|    conn = http.client.HTTPConnection(sys.argv[1], timeout=2)
   #|    try:
   #|        conn.request("GET", "/events", headers=headers)
@@ -38,16 +38,23 @@ let verifier : String =
   #|        assert response.getheader("Content-Type") == "text/event-stream"
   #|        assert response.getheader("Cache-Control") == "no-cache"
   #|        assert response.getheader("X-Accel-Buffering") == "no"
-  #|        return response.read(128)
+  #|        body = bytearray()
+  #|        while len(body) < 128:
+  #|            piece = response.read(min(piece_size, 128 - len(body)))
+  #|            if not piece:
+  #|                return bytes(body)
+  #|            body.extend(piece)
+  #|        raise AssertionError("fixture exceeded its 127-byte budget")
   #|    finally:
   #|        conn.close()
   #|
   #|first = read_events({})
-  #|assert first == b"id: 1\ndata: one\n\nid: 2\ndata: two\n\n", first
+  #|assert first == "id: 1\nevent: update\ndata: café\ndata: tea\n\nid: 2\ndata: maps\n\n".encode("utf-8"), first
+  #|assert read_events({}, piece_size=3) == first
   #|checkpoint = first.splitlines()[0].removeprefix(b"id: ").decode("ascii")
   #|suffix = read_events({"Last-Event-ID": checkpoint})
-  #|assert suffix == b"id: 2\ndata: two\n\n", suffix
-  #|print("verified SSE replay over two independent HTTP/1.1 connections")
+  #|assert suffix == b"id: 2\ndata: maps\n\n", suffix
+  #|print("verified SSE delivery with two body read sizes and resume over three HTTP/1.1 connections")
 
 ///|
 async fn main {
