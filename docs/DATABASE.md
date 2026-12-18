@@ -66,6 +66,15 @@ idle connection and cannot replace the isolation of an active transaction.
 With a PostgreSQL pool, use `pool.read_snapshot` to hold one loan for the
 entire report and release it after the transaction finishes.
 
+For a typed business outcome on SQLite, return `@db.Commit(Ok(value))`
+or `@db.Rollback(Err(reason))` from `@db.Pool::transaction_decide`. The
+decision is acknowledged before the value returns. The generated SQLite
+model fixture tests a committed insert and a declined update plus insert
+against an independent SQLite reader. PostgreSQL and MySQL also expose
+`Pool::transaction_result` for business decisions, but choose their own
+error and connection handling; the SQLite fixture does not verify those
+drivers or MySQL parameter binding.
+
 ## MySQL transaction callbacks
 
 `@mysql.Conn::transaction` commits when the callback returns or attempts to

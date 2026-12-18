@@ -36,19 +36,33 @@ test "generated model reads and writes the external disposable fixture" {
   }
   assert_true(rejected)
   reader.close()
-  let conn = @db.Conn::open(path~)
-  defer conn.close()
+  let pool = @db.Pool::new(path~, max_size=1)
+  defer pool.close()
   let table = @db.Table::from_schema(@sqlite_model.Note::table_schema())
-  let before = table.find(conn, @db.Integer(1L)).unwrap()
-  assert_eq(before.field_body, "from python")
-  assert_eq(before.field_payload, None)
-  let id = table.insert(conn, [
-    ("body", @db.Text("from moonbit")),
-    ("payload", @db.Blob(b"\x00\xff")),
-  ])
-  assert_eq(id, 2L)
-  assert_eq(
-    table.find(conn, @db.Integer(id)).unwrap().field_payload,
-    Some(b"\x00\xff"),
-  )
+  let saved : Result[Int64, String] = pool.transaction_decide(conn => {
+    let before = table.find(conn, @db.Integer(1L)).unwrap()
+    assert_eq(before.field_body, "from python")
+    assert_eq(before.field_payload, None)
+    let id = table.insert(conn, [
+      ("body", @db.Text("from moonbit")),
+      ("payload", @db.Blob(b"\x00\xff")),
+    ])
+    @db.Commit(Ok(id))
+  })
+  assert_eq(saved, Ok(2L))
+  let declined : Result[Int64, String] = pool.transaction_decide(conn => {
+    assert_eq(
+      table.update(conn, @db.Integer(1L), [
+        ("body", @db.Text("rollback this update")),
+      ]),
+      1L,
+    )
+    ignore(table.insert(conn, [("body", @db.Text("rollback this insert"))]))
+    @db.Rollback(Err("declined"))
+  })
+  assert_eq(declined, Err("declined"))
+  pool.run(conn => {
+    let found = table.find(conn, @db.Integer(2L)).unwrap()
+    assert_eq(found.field_payload, Some(b"\x00\xff"))
+  })
 }
