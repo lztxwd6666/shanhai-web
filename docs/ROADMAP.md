@@ -315,7 +315,7 @@ evidence reproducible.
 | Next | 9g Built-in rate limiting and auth breadth | Open — reusable token-bucket/fixed-window policies with memory/Redis backends; Basic/JWT/OIDC hooks and RBAC examples |
 | Next | 9h Template engine decision | Open — decide whether to add a template language (conditionals, loops, inheritance, partials) or keep programmatic templates and document the boundary |
 | Next | 9i CLI and development loop | Open — unified CLI (`new`, `generate`, `migrate`, config check), file-watch dev server, building on `scripts/dev_inputs.py` |
-| Later (6–12 months) | 9j Performance and reliability evidence | Open — reproducible end-to-end load report in `PERFORMANCE.md`, fuzz targets for every wire/parser surface, absolute coverage floors |
+| Later (6–12 months) | 9j Performance and reliability evidence | In progress — [paced HTTP/1.1 loopback latency](PERFORMANCE.md#paced-http11-loopback-latency) is reproducible; broader end-to-end performance evidence, parser fuzz targets and absolute coverage floors remain open |
 | Later | 9k Distribution and ecosystem | Open — release cadence and adoption path within the standing decision not to publish mooncakes; starter kits and integration guides |
 | Later | 9l Platform expansion decision | Open — Linux is supported today; revisit macOS/Windows only with a concrete loader and CI matrix |
 

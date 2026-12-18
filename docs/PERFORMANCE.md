@@ -44,7 +44,33 @@ request does not scan the table.
 The parse cost of a 234-byte head is ~6.5 µs, so parsing is not the bottleneck
 for any realistic service; JSON decoding and database round-trips dominate.
 
-## End-to-end throughput
+## Paced HTTP/1.1 loopback latency
+
+```sh
+moon build examples/hello --target native --release --frozen --deny-warn
+python3 -B scripts/load/hello_latency_smoke.py \
+  _build/native/release/build/examples/hello/hello.exe
+```
+
+This runs the real `examples/hello` executable on IPv4 loopback. A separate
+Python stdlib HTTP client uses one keep-alive connection for five warm-up
+requests and 40 timed `GET /` requests. Starts are spaced at least 50 ms
+apart, each socket operation has a two-second timeout, and an unexpected
+HTTP version, status, connection policy, or body aborts the run. Timing
+starts before the request and ends after reading the body; it excludes
+startup and the readiness connection. Percentiles use nearest rank, so
+with 40 samples p99 is the maximum.
+
+| Source | Environment | Responses | P50 | P99 / max |
+|---|---|---:|---:|---:|
+| `f574b29`, 2026-12-18 | Linux 6.18.64 x86-64, virtual AMD EPYC 9V74; Moon 0.1.20261207 / moonc 1.0.0-rc2; CPython 3.12.16 | 40/40 | 0.580 ms | 1.585 ms |
+
+The client and server shared one managed VM, and CPU quota was not recorded.
+This is a single paced HTTP/1.1 smoke measurement, not a throughput ceiling,
+a regression threshold, or evidence for TLS, HTTP/2, HTTP/3, or production
+capacity. The sample below is a separate historical benchmark.
+
+## Historical end-to-end throughput
 
 ```sh
 moon build examples/hello --target native --release --target-dir _build/bench_hello
