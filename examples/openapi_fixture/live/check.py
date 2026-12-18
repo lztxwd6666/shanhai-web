@@ -66,7 +66,7 @@ def check(binary, schema_path):
             try:
                 kwargs = {} if payload is None else {
                     "body": json.dumps(payload),
-                    "headers": {"Content-Type": "application/json"},
+                    "headers": {"Content-Type": "Application/JSON; charset=utf-8"},
                 }
                 conn.request(verb, path, **kwargs)
                 reply = conn.getresponse()
@@ -77,6 +77,26 @@ def check(binary, schema_path):
                 Draft4Validator(response_schema).validate(actual_body)
             finally:
                 conn.close()
+        for verb, route, path in [
+            ("POST", "/catalog", "/catalog"),
+            ("PATCH", "/catalog/{item}", "/catalog/oak"),
+        ]:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            try:
+                conn.request(
+                    verb, path, body='{"title":"Oak"}',
+                    headers={"Content-Type": "text/plain"},
+                )
+                reply = conn.getresponse()
+                assert reply.status == 415, (verb, reply.status)
+                assert reply.read() == b"Expected application/json"
+                operation = document["paths"][route][verb.lower()]
+                assert operation["responses"]["415"] == {
+                    "description": "Unsupported media type",
+                }
+            finally:
+                conn.close()
+
         rejected_schema = document["paths"]["/catalog"]["post"]["responses"]["422"][
             "content"
         ]["application/json"]["schema"]
@@ -131,7 +151,7 @@ def check(binary, schema_path):
             assert reply.status == 404 and reply.read() == b"Item not found"
         finally:
             conn.close()
-        print("OpenAPI structure and live POST 201/422, GET 200, HEAD 202, PATCH 200, DELETE 204 then 404 passed")
+        print("OpenAPI structure and live POST 201/415/422, GET 200, HEAD 202, PATCH 200/415, DELETE 204 then 404 passed")
     finally:
         process.terminate()
         try:

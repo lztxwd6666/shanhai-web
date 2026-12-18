@@ -156,6 +156,13 @@ registered as `/catal%6Fg/{item}`; the document and live client both use
 `/catalog/{item}`. This checks named routes only and does not infer handler
 contracts.
 
+The fixture's POST and PATCH handlers explicitly require the
+`application/json` media type. The verifier sends JSON with
+`Application/JSON; charset=utf-8` and checks that the same valid payload
+labeled `text/plain` gets a documented 415. These 415 entries describe the
+status only. The policy belongs to the handlers; emitting a JSON
+`requestBody` does not enforce it at runtime.
+
 The live POST also checks a 422 response for JSON missing its required title.
 Its schema declares a numeric version and an errors array. The verifier checks
 the actual version and violation separately; the schema does not constrain

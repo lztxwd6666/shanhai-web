@@ -71,6 +71,7 @@ async fn main {
     ) => {
       [
         { status: code, description, },
+        { status: 415, description: "Unsupported media type", },
         { status: 422, description: "Validation failed", },
       ]
     }
@@ -180,6 +181,11 @@ fn catalog_write(
   contract : @validation.JsonObjectContract,
   status : Int32,
 ) -> @web.Response raise {
+  let content_type = req.header("Content-Type").unwrap_or("")
+  let media = content_type.split(";").next().unwrap_or("").trim()
+  guard @http.ascii_eq_ignore_case(media, "application/json") else {
+    return @web.Response::text("Expected application/json").status(415)
+  }
   let body : Json = req.json()
   let issues = contract.validate(body)
   if issues.is_empty() {
