@@ -30,3 +30,28 @@ async test "nested group exposes registration spelling for guards and named rout
   assert_eq(response.status().code, 200)
   assert_eq(response.body().bytes_of(), b"007")
 }
+
+///|
+async test "a relative group route also mounts without a prefix" {
+  for
+    (mount, target) in [
+      ("", "/books/latest"),
+      ("/", "/books/latest"),
+      ("/catalog/", "/catalog/books/latest"),
+    ] {
+    let group = App::new().group(mount)
+    let app = group
+      .try_get("books/latest", _ => Response::text("latest"))
+      .done()
+    let response = group_call(app, target, @http.Headers::new())
+    assert_eq(response.inner().status().code, 200)
+    assert_eq(group_body(response), "latest")
+    app.check()
+    let pattern = group.route_pattern("books/latest")
+    assert_eq(pattern, target)
+    assert_eq(
+      app.name_route("latest", @http.Get, pattern).url_for("latest"),
+      target,
+    )
+  }
+}

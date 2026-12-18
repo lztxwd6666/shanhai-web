@@ -58,9 +58,6 @@ pub fn App::group(
 /// Join a group prefix to a route pattern, without doubling or dropping a
 /// slash.
 fn join_group_path(prefix : String, pattern : String) -> String {
-  if prefix.length() == 0 {
-    return pattern
-  }
   if pattern.is_empty() {
     return prefix
   }

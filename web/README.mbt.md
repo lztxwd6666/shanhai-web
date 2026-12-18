@@ -202,6 +202,10 @@ or guards without adding a path segment. A group's layers run inside the
 app-wide layers and outside the handler. If a grouped route fails to compile,
 the registration error reports the full pattern, including all group prefixes.
 
+A relative child pattern works with or without a group prefix. For example,
+`"books/latest"` registers `/books/latest` in a prefix-free group and
+`/catalog/books/latest` under `/catalog`.
+
 For a group under `/catalog`, register the route pattern `""` to serve exactly
 `/catalog` with its group middleware. Register `"/"` to serve `/catalog/`
 instead. These are distinct paths and can have separate handlers.
