@@ -61,7 +61,9 @@ the database or bind a listener, and does not replace the readiness check.
 sudo systemd-analyze verify /etc/systemd/system/shanhai-tasks.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now shanhai-tasks.service
-curl --fail --show-error --silent http://127.0.0.1:8080/readyz
+curl --fail --silent --show-error --noproxy 127.0.0.1 \
+  --retry 8 --retry-connrefused --retry-delay 1 --retry-max-time 10 --max-time 2 \
+  http://127.0.0.1:8080/readyz
 ```
 
 The readiness check must return `ready` before the reverse proxy sends

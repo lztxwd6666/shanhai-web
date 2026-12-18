@@ -100,7 +100,9 @@ docker run --detach --pull=never --name shanhai-tasks \
   --mount "type=bind,src=$STATE_DIR,dst=/var/lib/shanhai-tasks" \
   --mount "type=bind,src=$TOKEN_FILE,dst=/run/credentials/tasks-token,readonly" \
   shanhai-tasks:local
-curl --fail --silent --show-error http://127.0.0.1:8080/readyz
+curl --fail --silent --show-error --noproxy 127.0.0.1 \
+  --retry 8 --retry-connrefused --retry-delay 1 --retry-max-time 10 --max-time 2 \
+  http://127.0.0.1:8080/readyz
 ```
 
 The [launcher](deploy/shanhai-tasks-start.sh) reads the credential before
