@@ -92,10 +92,18 @@ def make_client_fixtures(work: Path) -> None:
         )
 
 
-def verify(binary: Path, work: Path, *, full_h2: bool, mtls: bool = False, tls12: bool = False) -> bytes | None:
+def loopback_port() -> int:
     with socket.socket() as reserving:
         reserving.bind(("127.0.0.1", 0))
-        port = reserving.getsockname()[1]
+        return reserving.getsockname()[1]
+
+
+def verify(
+    binary: Path, work: Path, *, full_h2: bool, mtls: bool = False,
+    tls12: bool = False, port: int | None = None,
+) -> bytes | None:
+    if port is None:
+        port = loopback_port()
 
     env = {k: v for k, v in os.environ.items() if not k.startswith("SHANHAI_")}
     env.update(SHANHAI_HOST="127.0.0.1", SHANHAI_PORT=str(port))
@@ -276,7 +284,7 @@ def main() -> None:
         help="also check a full verified HTTP/2 exchange with installed curl",
     )
     parser.add_argument("--mtls", action="store_true", help="also check client certificate requirements")
-    parser.add_argument("--restart-cert", action="store_true", help="verify a replacement leaf after a listener restart")
+    parser.add_argument("--restart-cert", action="store_true", help="verify a replacement leaf after restarting on the same owned loopback address")
     parser.add_argument("--tls12", action="store_true", help="also check a verified TLS 1.2 HTTP/1.1 response")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
@@ -288,14 +296,15 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="shanhai-tls-verified-") as directory:
         work = Path(directory)
         make_fixtures(work)
-        first_peer = verify(binary, work, full_h2=args.full_h2)
+        restart_port = loopback_port() if args.restart_cert else None
+        first_peer = verify(binary, work, full_h2=args.full_h2, port=restart_port)
         if args.restart_cert:
             first = check_served_certificate(work, first_peer)
             issue_server_certificate(work)
-            second_peer = verify(binary, work, full_h2=False)
+            second_peer = verify(binary, work, full_h2=False, port=restart_port)
             second = check_served_certificate(work, second_peer)
             assert first != second, "replacement leaf did not change"
-            print(f"verified different configured leaf after restart: {first} -> {second}")
+            print(f"verified different configured leaf after rebind on 127.0.0.1:{restart_port}: {first} -> {second}")
         if args.tls12:
             verify(binary, work, full_h2=False, tls12=True)
         if args.mtls:

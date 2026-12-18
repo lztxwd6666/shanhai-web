@@ -20,3 +20,7 @@ python3 -B scripts/load/tls_verified_loopback.py --mtls --full-h2
 The fixture creates short-lived test certificates, verifies the CA and DNS
 name, and checks the negotiated HTTP version and response body. It does not
 disable verification, accept HTTP/1.1 fallback, or establish a provider range.
+
+To verify certificate replacement after a process restart, rerun the fixture
+with `--restart-cert`. It checks the new leaf on the same loopback address
+and port after the old listener has stopped. This is not a hot-reload test.

@@ -129,8 +129,9 @@ body, and observed clean TLS closure. The server again used OpenSSL 3.5.10.
 
 The same verified runtime served a TLS 1.3 mutual-TLS HTTP/1.1 request and
 refused anonymous and unrelated-CA clients without sending application
-bytes (`--mtls`). With `--restart-cert`, a fresh listener served a different
-configured leaf from the same fixture CA. Both listeners returned HTTP 200
+bytes (`--mtls`). With `--restart-cert`, a fresh listener rebound the same
+owned loopback address and port, then served a different configured leaf
+from the same fixture CA. Both listeners returned HTTP 200
 over connections that verified the same DNS name and matched the configured
 leaf exactly. This verifies certificate replacement on restart, not hot reload
 or continuity. Startup through `run_tls` distinguishes a missing OpenSSL library from a
