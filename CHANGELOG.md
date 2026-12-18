@@ -5,6 +5,13 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Improved — Start Tasks development from any directory
+
+The Tasks generator prints a copyable `dev` command with quoted absolute
+paths, and its API example distinguishes the development token from the
+manual-run token.
+
+
 ### Added — Foreground Tasks development loop
 
 `shanhai.py dev PROJECT --port PORT` builds a trusted generated Tasks starter

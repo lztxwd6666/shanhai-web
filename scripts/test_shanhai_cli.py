@@ -78,6 +78,11 @@ class ShanhaiCliTests(unittest.TestCase):
         self.assertEqual([p.name for p in projects.iterdir()], [app.name])
         legacy = self.tool("new.py", direct, env=no_moon)
         self.assertEqual(legacy.returncode, 0, legacy.stderr)
+        for result, target in ((generated, app), (legacy, direct)):
+            command = shlex.split(result.stdout.splitlines()[-1])
+            self.assertEqual(command, [
+                "python3", str(SCRIPTS / "shanhai.py"), "dev", str(target), "--port", "8080",
+            ])
         shared = [
             "moon.mod", "moon.work", "README.md", ".gitignore", ".moonignore",
             ".dockerignore", "cmd/main/moon.pkg", "cmd/main/main.mbt",

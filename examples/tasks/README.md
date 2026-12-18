@@ -6,12 +6,12 @@ and `libsqlite3`. No database server or Mooncakes download is required.
 
 ## Foreground edit and rebuild
 
-For a project scaffolded with `shanhai.py new`, use
-`python3 scripts/shanhai.py dev PROJECT --port PORT`
-from the Shanhai checkout. It runs on IPv4 loopback with disposable private
-SQLite state. Bad builds keep the previous worker serving; successful builds
-restart it. Run `python3 examples/tasks/verify_dev.py` from the checkout to
-reproduce both paths with an independent HTTP client.
+For a project scaffolded with `shanhai.py new`, copy the final `dev` command
+printed by the generator. Both paths are quoted and absolute, so you can run
+it from any directory. Change the suggested port if needed. It runs on IPv4
+loopback with disposable private SQLite state. Bad builds keep the previous
+worker serving; successful builds restart it. Run `python3 examples/tasks/verify_dev.py`
+from the checkout to reproduce both paths with an independent HTTP client.
 
 ## Start
 
@@ -69,11 +69,15 @@ volume, run your migrations, or become ready to serve.
 
 ## Try the API
 
-In a second terminal in the generated project directory:
+In a second terminal, use the port of your running service. For the manual
+start above, use `.local-token` from the generated project directory. For
+`shanhai.py dev`, set `token_file` to the exact disposable token file path
+printed by that command instead. The dev service does not use `.local-token`.
 
 ```sh
 base=http://127.0.0.1:8080
-auth="Authorization: Bearer $(cat .local-token)"
+token_file=.local-token
+auth="Authorization: Bearer $(cat -- "$token_file")"
 curl -i "$base/readyz"
 curl -i -H "$auth" -H 'Content-Type: application/json' \
   -d '{"title":"Ship the API","done":false}' "$base/api/tasks"

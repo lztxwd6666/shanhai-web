@@ -1,9 +1,10 @@
-"""Verify three ordinary HTTP responses from the owned Tasks dev loop on Linux."""
+"""Run the generated dev command and verify its owned IPv4 Tasks service."""
 
 import http.client
 import os
 from pathlib import Path
 import re
+import shlex
 import signal
 import socket
 import stat
@@ -53,7 +54,12 @@ def started(text, previous=None):
     return None
 
 
-def owned_get(process, child, port, expected):
+def owned_get(process, child, port, expected, *, path="/livez", token=None):
+    headers = {"Connection": "close"}
+    content_type = "text/plain; charset=utf-8"
+    if token is not None:
+        headers["Authorization"] = "Bearer " + token
+        content_type = "application/json"
     if not is_child(process, child) or not owns_socket(child, port, "0A"):
         raise RuntimeError("refusing to connect without verified child listener ownership")
     client = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
@@ -67,22 +73,32 @@ def owned_get(process, child, port, expected):
             time.sleep(0.025)
         else:
             raise RuntimeError("refusing to send a request to an unverified accepted socket")
-        client.request("GET", "/livez", headers={"Connection": "close"})
+        client.request("GET", path, headers=headers)
         with client.getresponse() as response:
             got = (response.version, response.status, response.getheader("Content-Type"), response.read(20))
-        if got != (11, 200, "text/plain; charset=utf-8", expected):
+        if got != (11, 200, content_type, expected):
             raise RuntimeError(f"unexpected owned Tasks response: {got!r}")
     finally:
         client.close()
 
 
-def run_edits(process, log, routes, port):
-    old = wait_log(process, log, started, 55)
-    owned_get(process, old, port, b"ok")
+def source_helper(project):
+    routes = project / "cmd/main/routes.mbt"
     original = routes.read_text(encoding="utf-8")
     if original.count(ORIGINAL) != 1:
         raise RuntimeError("the generated Tasks liveness route has changed")
-    routes.write_text(original.replace(ORIGINAL, '@web.Response::text(42)'), encoding="utf-8")
+    routes.write_text(
+        original.replace(ORIGINAL, "@web.Response::text(live_text())"), encoding="utf-8",
+    )
+    helper = routes.with_name("live_text.mbt")
+    helper.write_text('fn live_text() -> String { "ok" }\n', encoding="utf-8")
+    return helper
+
+
+def run_edits(process, log, helper, port):
+    old = wait_log(process, log, started, 55)
+    owned_get(process, old, port, b"ok")
+    helper.write_text("fn live_text() -> String { 42 }\n", encoding="utf-8")
     wait_log(
         process, log,
         lambda text: True if ("dev: build failed; keeping last good server:" in text
@@ -91,7 +107,7 @@ def run_edits(process, log, routes, port):
     )
     owned_get(process, old, port, b"ok")
 
-    routes.write_text(original.replace(ORIGINAL, '@web.Response::text("reloaded")'), encoding="utf-8")
+    helper.write_text('fn live_text() -> String { "reloaded" }\n', encoding="utf-8")
     new = wait_log(process, log, lambda text: started(text, old), 55)
     owned_get(process, new, port, b"reloaded")
     if is_child(process, old):
@@ -99,12 +115,43 @@ def run_edits(process, log, routes, port):
     return new
 
 
+def development_command(project, cwd):
+    generated = subprocess.run(
+        [*CLI, "new", str(project)], cwd=cwd, check=True, capture_output=True, text=True, timeout=5,
+    )
+    command = shlex.split(generated.stdout.splitlines()[-1])
+    expected = ["python3", str(ROOT / "scripts/shanhai.py"), "dev", str(project), "--port", "8080"]
+    if command != expected:
+        raise RuntimeError("new did not print a copyable absolute dev command")
+    return command
+
+
+def temporary_token(log, temporary):
+    prefix = "dev: disposable development token file: "
+    for line in log.read_text(encoding="utf-8").splitlines():
+        if line.startswith(prefix):
+            token_file = Path(line.removeprefix(prefix))
+            if (
+                token_file.name != "token" or token_file.parent.parent != temporary
+                or token_file.is_symlink() or not token_file.resolve().is_relative_to(temporary)
+            ):
+                raise RuntimeError("dev token path is not in this fixture's temporary directory")
+            info = token_file.stat()
+            if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size != 65:
+                raise RuntimeError("development token is not a private temporary file")
+            return token_file.read_text(encoding="ascii").strip()
+    raise RuntimeError("dev did not report its temporary token file")
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="shanhai-dev-fixture-") as directory:
         root = Path(directory)
-        temporary = root / "temporary"
-        temporary.mkdir()
-        project = root / "owned-tasks"
+        temporary = root / "temporary with spaces"
+        cwd = root / "another directory"
+        projects = root / "projects with spaces"
+        for folder in (temporary, cwd, projects):
+            folder.mkdir()
+        project = projects / "owned-tasks"
         log = root / "foreground.log"
         ignored_database = root / "unchanged.sqlite3"
         ignored_database.write_bytes(b"must not be opened or written")
@@ -112,20 +159,20 @@ def main():
             os.environ, TMPDIR=str(temporary), TASKS_DB=str(ignored_database),
             TASKS_TOKEN="unused-fixture", SHANHAI_PORT="0",
         )
-        subprocess.run([*CLI, "new", str(project)], check=True, capture_output=True, timeout=5)
+        command = development_command(project, cwd)
+        helper = source_helper(project)
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reserve:
             reserve.bind(("127.0.0.1", 0))
             port = reserve.getsockname()[1]
         with log.open("wb") as output:
             process = subprocess.Popen(
-                [*CLI, "dev", str(project), "--port", str(port)],
+                [*command[:-1], str(port)], cwd=cwd,
                 env=environment, stdout=output, stderr=output,
             )
             try:
-                run_edits(process, log, project / "cmd/main/routes.mbt", port)
-                token = next(temporary.glob("shanhai-dev-*/token"))
-                if stat.S_IMODE(token.stat().st_mode) != 0o600 or token.stat().st_size != 65:
-                    raise RuntimeError("development token is not a private temporary file")
+                worker = run_edits(process, log, helper, port)
+                token = temporary_token(log, temporary)
+                owned_get(process, worker, port, b"[]", path="/api/tasks", token=token)
             finally:
                 if process.poll() is None:
                     process.send_signal(signal.SIGTERM)
@@ -137,7 +184,9 @@ def main():
             released.bind(("127.0.0.1", port))
         if list(project.glob("*.sqlite3*")) or ignored_database.read_bytes() != b"must not be opened or written":
             raise RuntimeError("foreground dev did not isolate its database")
-        print("Owned IPv4 HTTP/1.1: original, last good after compile failure, valid edit, and teardown verified")
+        if token.encode("ascii") in log.read_bytes():
+            raise RuntimeError("the disposable development token was logged")
+        print("Copyable dev command, same-package reload, authenticated HTTP/1.1 and teardown verified")
 
 
 if __name__ == "__main__":

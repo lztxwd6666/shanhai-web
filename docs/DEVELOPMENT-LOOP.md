@@ -169,8 +169,11 @@ python3 scripts/shanhai.py tasks-check ../my-service --dependency-plan
 ```
 
 `new` uses the same generator as `python3 scripts/new.py ../my-service`.
-It writes only the new project, refuses to overwrite existing paths, and prints
-the next commands; it does not execute Moon or start the service.
+It writes only the new project and refuses to overwrite existing paths. It
+prints a foreground `dev` command with both paths absolute and shell-quoted,
+so you can copy that line from any directory, including paths with spaces.
+Change its suggested port if 8080 is in use. Scaffolding does not execute Moon
+or start the service.
 
 On Linux, run `sh scripts/load/tasks_cli_new_smoke.sh .` from this checkout
 to reproduce generation, verify overwrite refusal, and build and run the
@@ -226,7 +229,10 @@ the token value itself is not printed. Ctrl+C or SIGTERM stops the owned
 child and removes the temporary state. This is for local development,
 not a daemon, production supervisor, or persistent database.
 
-To reproduce the live loop, run `python3 examples/tasks/verify_dev.py`.
+To reproduce the live loop, run `python3 examples/tasks/verify_dev.py`. It
+uses the command printed by `new` from another working directory, edits a
+helper in the same package and verifies an authenticated request using only
+the disposable dev token.
 
 ## Generate a model from a local SQLite snapshot
 

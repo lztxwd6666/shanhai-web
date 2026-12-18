@@ -161,6 +161,10 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     run = 'TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native'
     print(run + " -- --check-config")
     print(run)
+    print("# Or run the foreground development loop from any directory:")
+    print(shlex.join([
+        "python3", str(ROOT / "scripts/shanhai.py"), "dev", str(target), "--port", "8080",
+    ]))
     return 0
 
 
