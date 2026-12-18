@@ -214,7 +214,7 @@ pub struct Select {
   priv aliased_columns : Array[(String, String)]?
   priv grouping : Grouping?
   priv joins : Array[Join]
-  priv having_terms : Array[(String, Comparison, Value)]
+  priv having_terms : Array[(String, HavingTest)]
 }
 
 ///|

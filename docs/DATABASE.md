@@ -219,6 +219,10 @@ For a grouped query declaring `("rows_n", CountAll)`, use
 rows. Name a declared aggregate exactly. The builder compares the aggregate
 itself, binds thresholds after WHERE values and joins comparisons with AND.
 The unpaged total counts only groups that pass HAVING.
+Use `having_null("gross")` to look for groups whose sum is NULL or
+`having_not_null("gross")` to keep known totals, including zero. These
+checks add no placeholder. Both the page and the total keep the same
+groups; `where_null` instead filters the input rows before aggregation.
 
 **The typed tables guard their writes.** `Table` and `PgTable` only accept
 assignments whose spelling exactly matches a name declared in `columns` at

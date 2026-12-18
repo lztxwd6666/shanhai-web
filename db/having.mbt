@@ -10,6 +10,13 @@ pub(all) enum Comparison {
 }
 
 ///|
+priv enum HavingTest {
+  Threshold(Comparison, Value)
+  AggregateNull
+  AggregateNotNull
+}
+
+///|
 /// Filter grouped results by the exact name of a projected aggregate.
 /// Multiple comparisons combine with AND; WHERE values are bound first.
 pub fn Select::having(
@@ -18,10 +25,30 @@ pub fn Select::having(
   comparison : Comparison,
   value : Value,
 ) -> Select {
-  {
-    ..self,
-    having_terms: append(self.having_terms, (label, comparison, value)),
-  }
+  self.add_having_test(label, Threshold(comparison, value))
+}
+
+///|
+/// Keep results for which the named aggregate is SQL NULL. The label must
+/// exactly match a declared aggregate. This does not filter input rows.
+pub fn Select::having_null(self : Select, label : String) -> Select {
+  self.add_having_test(label, AggregateNull)
+}
+
+///|
+/// Keep results for which the named aggregate is not SQL NULL. A computed
+/// zero is not NULL. The label must exactly match a declared aggregate.
+pub fn Select::having_not_null(self : Select, label : String) -> Select {
+  self.add_having_test(label, AggregateNotNull)
+}
+
+///|
+fn Select::add_having_test(
+  self : Select,
+  label : String,
+  check : HavingTest,
+) -> Select {
+  { ..self, having_terms: append(self.having_terms, (label, check)), }
 }
 
 ///|
@@ -75,18 +102,26 @@ fn Select::render_having(self : Select, r : Render) -> Unit raise DbError {
     declared.set(label, aggregate)
   }
   r.write(" HAVING ")
-  for i, (label, comparison, value) in self.having_terms {
+  for i, (label, check) in self.having_terms {
     guard declared.get(label) is Some(aggregate) else {
       raise DbError::Invalid("unknown aggregate: " + label)
     }
-    check_having_value(aggregate.value_kind(), value)
+    if check is Threshold(_, value) {
+      check_having_value(aggregate.value_kind(), value)
+    }
     if i > 0 {
       r.write(" AND ")
     }
     // PostgreSQL does not resolve output aliases here. SQLite can instead
     // resolve a colliding input column, silently filtering the wrong groups.
     r.measure(aggregate)
-    r.write(comparison.operator())
-    r.param(value)
+    match check {
+      Threshold(comparison, value) => {
+        r.write(comparison.operator())
+        r.param(value)
+      }
+      AggregateNull => r.write(" IS NULL")
+      AggregateNotNull => r.write(" IS NOT NULL")
+    }
   }
 }

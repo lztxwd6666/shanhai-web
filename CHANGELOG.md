@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Check aggregate results for NULL
+
+`Select::having_null` and `having_not_null` filter named aggregate results
+after grouping, without removing input rows or binding a threshold.
+
+
 ### Added — Strict optional typed reads for SQLite
 
 `Statement::optional_typed` decodes zero or one row and reports duplicates

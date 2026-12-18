@@ -328,7 +328,12 @@ order. Both the page and the total exclude groups below the threshold.
 
 Use an integer for counts and a number for sums and averages. Match the
 database's result type; for example, compare an integer sum to an integer
-on PostgreSQL. NULL and nonfinite thresholds are rejected.
+on PostgreSQL. NULL and nonfinite thresholds are rejected. To filter
+on the aggregate's NULL result itself, use `having_null("gross")` or
+`having_not_null("gross")`. For a sum, this separates groups with no known
+amount from groups with a known amount, including zero. Unlike `where_null`,
+it does not remove input rows. Both methods use exact aggregate labels,
+combine with other HAVING tests using AND, and do not bind a value.
 
 For one report across all matching rows, use `aggregate` instead of
 `group_by`:
