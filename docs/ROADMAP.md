@@ -18,7 +18,7 @@ that teams can audit and reproduce.
 | Signal | Current state |
 |---|---|
 | Codebase | 66 packages, ~53k non-test MoonBit lines, 1,329 `pub` symbols |
-| Verification | 2,338 tests on native; 582 test files; native and selected-wasm `--deny-warn` checks |
+| Verification | 2,339 tests on native; 582 test files; native and selected-wasm `--deny-warn` checks |
 | Protocol surface | HTTP/1.0, 1.1, 2 (h2c and ALPN), 3 over QUIC, WebSocket (`permessage-deflate`), SSE |
 | Data and services | SQLite, PostgreSQL (extended protocol, SCRAM, TLS), MySQL/MariaDB, Redis, cache, migrations, S3-compatible storage |
 | Production tooling | Graceful shutdown, timeouts, body/header caps, structured logs, Prometheus/OTLP metrics and traces, TestKit |

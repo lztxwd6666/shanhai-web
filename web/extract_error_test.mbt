@@ -120,3 +120,76 @@ async test "typed Json extractor shares the 2 MiB decoder limit" {
   let res = svc.call_or_error(req)
   assert_eq(res.inner().status().code, 413)
 }
+
+///|
+/// The extractor status-code matrix is checked at the service boundary:
+/// media-type errors are 415, malformed bodies 400, and multipart budget
+/// overflows 413. Content-Type is checked before the body is decoded.
+async test "form and multipart extractor status matrix" {
+  let headers_with = fn(content_type : String?) {
+    let headers = @http.Headers::new()
+    if content_type is Some(value) {
+      headers.add("Content-Type", value)
+    }
+    headers
+  }
+  let make = fn(content_type : String?, body : Bytes) -> Request {
+    Request::new(
+      @http.Request::new(
+        verb=Post,
+        target="/submit",
+        version=Http11,
+        headers=headers_with(content_type),
+        body~,
+      ),
+      [],
+    )
+  }
+  let form_service = Service::new("form", req => {
+    ignore(req.form())
+    Response::text("ok")
+  })
+  let multipart_service = Service::new("multipart", req => {
+    ignore(
+      req.multipart(
+        limits=@http.MultipartLimits::new(
+          parts=1,
+          part_bytes=4,
+          total_bytes=128L,
+        ),
+      ),
+    )
+    Response::text("ok")
+  })
+  let cases : Array[(Service, String?, Bytes, Int32)] = [
+    (form_service, Some("application/x-www-form-urlencoded"), b"a=1", 200),
+    (form_service, None, b"a=1", 415),
+    (form_service, Some("text/plain"), b"%zz", 415),
+    (
+      form_service,
+      Some("application/x-www-form-urlencoded; charset=utf-8"),
+      b"%zz",
+      400,
+    ),
+    (form_service, Some("application/x-www-form-urlencoded"), b"\xff", 400),
+    (multipart_service, None, b"body", 415),
+    (multipart_service, Some("text/plain"), b"body", 415),
+    (multipart_service, Some("multipart/form-data"), b"body", 400),
+    (
+      multipart_service,
+      Some("multipart/form-data; boundary=xyz"),
+      b"--xyz\r\nContent-Disposition: form-data; name=\"f\"\r\n\r\nvalue\r\n--xyz--\r\n",
+      413,
+    ),
+    (
+      multipart_service,
+      Some("multipart/form-data; boundary=xyz"),
+      b"--xyz\r\nContent-Disposition: form-data; name=\"f\"\r\n\r\nx\r\n--xyz--\r\n",
+      200,
+    ),
+  ]
+  for index, (service, content_type, body, expected) in cases {
+    let res = service.call_or_error(make(content_type, body))
+    assert_eq(res.inner().status().code, expected, msg="case \{index}")
+  }
+}
