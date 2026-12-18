@@ -5,6 +5,13 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — TLS provider verification matrix and stricter fixtures
+
+`scripts/load/tls_verified_loopback.py` now generates CA/server/client
+fixtures with explicit keyUsage for strict OpenSSL builds, and a
+`tls-provider-matrix` CI job runs the full TLS 1.2/1.3, mTLS, HTTP/2,
+and restart-certificate loopback verification on Ubuntu 22.04 and 24.04.
+
 ### Fixed — typed JSON extractor shares the 2 MiB decoder limit
 
 `@web.extract` for `@web.Json[T]` now delegates to `Request::json()`, so

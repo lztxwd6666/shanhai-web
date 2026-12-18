@@ -48,6 +48,7 @@ def make_fixtures(work: Path) -> None:
             work, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
             "-subj", f"/CN=Shanhai local {root} fixture CA",
             "-addext", "basicConstraints=critical,CA:TRUE",
+            "-addext", "keyUsage=critical,keyCertSign,cRLSign",
             "-keyout", f"{root}.key", "-out", f"{root}.pem",
         )
     issue_server_certificate(work)
@@ -62,6 +63,7 @@ def issue_server_certificate(work: Path) -> None:
     )
     (work / "server.ext").write_text(
         "basicConstraints=critical,CA:FALSE\n"
+        "keyUsage=critical,digitalSignature,keyEncipherment\n"
         "extendedKeyUsage=serverAuth\nsubjectAltName=DNS:fixture.test\n"
     )
     openssl(
@@ -73,7 +75,9 @@ def issue_server_certificate(work: Path) -> None:
 
 def make_client_fixtures(work: Path) -> None:
     (work / "client.ext").write_text(
-        "basicConstraints=critical,CA:FALSE\nextendedKeyUsage=clientAuth\n"
+        "basicConstraints=critical,CA:FALSE\n"
+        "keyUsage=critical,digitalSignature\n"
+        "extendedKeyUsage=clientAuth\n"
     )
     for name, issuer in [("member", "other"), ("nonmember", "trusted")]:
         subprocess.run(

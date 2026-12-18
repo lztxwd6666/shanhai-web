@@ -162,8 +162,11 @@ version compatibility from the library filename.
 With `--mtls --full-h2`, the same curl build used a fixture client certificate
 and verified the server CA and DNS name, receiving an exact HTTP/2 200
 response on the mutual-TLS listener. This covers one provider with one
-positive mTLS HTTP/2 exchange, not a supported version range. The adapter
-remains experimental.
+positive mTLS HTTP/2 exchange, not a supported version range. The
+`tls-provider-matrix` CI job runs the full loopback verification (`--full-h2
+--mtls --tls12 --restart-cert`) on Ubuntu 22.04 and 24.04 runners, giving
+per-run provider observations rather than a blanket version guarantee. The
+adapter remains experimental.
 
 The manual `server/tls_client_interop/memory_bio_smoke.py --shanhai` fixture
 also verified the opt-in Shanhai HTTPS HTTP/2 GET and bounded POST against Node on Linux.
