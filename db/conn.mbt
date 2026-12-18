@@ -20,11 +20,30 @@ pub fn Conn::open(
   path~ : String,
   busy_ms~ : Int32 = 5000,
 ) -> Conn raise DbError {
+  open_conn(path, busy_ms, 0)
+}
+
+///|
+/// Open an existing main SQLite database read-only, with no creation or
+/// write-mode initialization. This does not sandbox arbitrary SQL.
+pub fn Conn::open_read_only(
+  path~ : String,
+  busy_ms~ : Int32 = 5000,
+) -> Conn raise DbError {
+  open_conn(path, busy_ms, 1)
+}
+
+///|
+fn open_conn(
+  path : String,
+  busy_ms : Int32,
+  read_only : Int32,
+) -> Conn raise DbError {
   if !available() {
     raise DbError::Unavailable
   }
   let bytes = @utf8.encode(path)
-  let handle = sh_db_open(bytes, 0, bytes.length(), busy_ms)
+  let handle = sh_db_open_mode(bytes, 0, bytes.length(), busy_ms, read_only)
   if handle == 0L {
     raise DbError::Open(last_error())
   }
@@ -202,12 +221,13 @@ fn rollback(conn : Conn) -> Unit {
 
 ///|
 #borrow(path)
-extern "C" fn sh_db_open(
+extern "C" fn sh_db_open_mode(
   path : Bytes,
   offset : Int32,
   len : Int32,
   busy_ms : Int32,
-) -> Int64 = "sh_db_open"
+  read_only : Int32,
+) -> Int64 = "sh_db_open_mode"
 
 ///|
 extern "C" fn sh_db_autocommit(conn : Int64) -> Int32 = "sh_db_autocommit"

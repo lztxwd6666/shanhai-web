@@ -1,0 +1,9 @@
+supported_targets = "-all+native"
+
+import {
+  "shanhai/shanhai/db",
+}
+
+import {
+  "moonbitlang/core/env",
+} for "test"

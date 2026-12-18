@@ -553,3 +553,20 @@ row decoder when you explicitly reuse a prepared statement.
   sit well under 80% (`db/postgres` 41.4, `db/mysql` 16.5, `server/tls` 33.3,
   `quic` 8.4), which a flat 80% gate does not permit. `moon check --deny-warn`
   is a merge gate.
+
+### Generate a typed model from SQLite
+
+For a native SQLite 3.37+ STRICT table, `@sqlite_codegen.render_table_source`
+can derive a MoonBit record, decoder and typed table factory from the
+catalog. `moon run examples/sqlite_model/generate --target native` prints
+the model and `moon test examples/sqlite_model --target native` exercises
+the generated factory against an in-memory table. See
+[SQLite codegen](../db/sqlite_codegen/README.mbt.md) for supported types,
+key and schema constraints. No files or database objects are changed by
+the generator, and this does not inspect PostgreSQL or MySQL.
+The file-backed check, `python3 examples/sqlite_model/verify.py`, creates
+its own database and checks that fresh source generation leaves the file
+unchanged before an independent readback of the MoonBit write. For
+existing files the example uses `@db.Conn::open_read_only`; it does not
+create a missing database or set write-mode pragmas. SQLite WAL sidecar
+requirements still apply when opening a WAL database.

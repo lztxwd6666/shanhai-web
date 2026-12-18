@@ -25,6 +25,7 @@ typedef struct sqlite3_stmt sqlite3_stmt;
 #define SQLITE_ROW 100
 #define SQLITE_DONE 101
 
+#define SQLITE_OPEN_READONLY 0x00000001
 #define SQLITE_OPEN_READWRITE 0x00000002
 #define SQLITE_OPEN_CREATE 0x00000004
 
@@ -159,7 +160,7 @@ static int copy_range(char *dst, size_t cap, uint8_t *src, int32_t off, int32_t 
 
 /* ---- Connection ---------------------------------------------------------- */
 
-int64_t sh_db_open(uint8_t *path, int32_t off, int32_t len, int32_t busy_ms) {
+int64_t sh_db_open_mode(uint8_t *path, int32_t off, int32_t len, int32_t busy_ms, int32_t read_only) {
   if (sh_db_load() != 0) return 0;
   char buf[4096];
   if (!copy_range(buf, sizeof(buf), path, off, len)) {
@@ -167,7 +168,8 @@ int64_t sh_db_open(uint8_t *path, int32_t off, int32_t len, int32_t busy_ms) {
     return 0;
   }
   sqlite3 *db = 0;
-  int rc = p_open_v2(buf, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, 0);
+  int flags = read_only ? SQLITE_OPEN_READONLY : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
+  int rc = p_open_v2(buf, &db, flags, 0);
   if (rc != SQLITE_OK) {
     if (db) { set_error(p_errmsg(db)); p_close(db); }
     else set_error("sqlite3_open_v2 failed");
@@ -175,6 +177,7 @@ int64_t sh_db_open(uint8_t *path, int32_t off, int32_t len, int32_t busy_ms) {
   }
   if (busy_ms > 0) p_busy_timeout(db, busy_ms);
   if (p_extended_result_codes) p_extended_result_codes(db, 1);
+  if (read_only) return (int64_t)(intptr_t)db;
   /* Foreign keys are off by default in SQLite; a schema that declares them
      must be enforced, or an orphan row is silently accepted. */
   p_exec(db, "PRAGMA foreign_keys=ON", 0, 0, 0);
@@ -185,6 +188,10 @@ int64_t sh_db_open(uint8_t *path, int32_t off, int32_t len, int32_t busy_ms) {
   p_exec(db, "PRAGMA journal_mode=WAL", 0, 0, 0);
   p_exec(db, "PRAGMA synchronous=NORMAL", 0, 0, 0);
   return (int64_t)(intptr_t)db;
+}
+
+int64_t sh_db_open(uint8_t *path, int32_t off, int32_t len, int32_t busy_ms) {
+  return sh_db_open_mode(path, off, len, busy_ms, 0);
 }
 
 void sh_db_close(int64_t db) {
