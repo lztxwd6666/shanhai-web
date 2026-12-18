@@ -224,6 +224,13 @@ pub fn Response::redirect(location : String) -> Response {
 }
 
 ///|
+/// `303 See Other` with a `Location`. After a successful form POST, this
+/// points the client to a result page it can retrieve without resubmitting.
+pub fn Response::see_other(location : String) -> Response {
+  Response::wrap(@http.Response::builder(303).with_header("Location", location))
+}
+
+///|
 /// `301 Moved Permanently` with a `Location`.
 pub fn Response::permanent_redirect(location : String) -> Response {
   Response::wrap(@http.Response::builder(301).with_header("Location", location))

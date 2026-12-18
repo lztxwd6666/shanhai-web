@@ -32,3 +32,19 @@ async test "204 and redirect helpers" {
   let permanent = Response::permanent_redirect("/p")
   assert_eq(permanent.inner().status().code, 301)
 }
+
+///|
+test "see other gives a POST response one retrieval location" {
+  let location = "/receipts/7?view=compact&lang=zh"
+  let wire = @web.Response::see_other(location).inner()
+  let buffer = @buffer.Buffer()
+  wire.write_head(buffer, @http.Http11, @http.Post)
+  let bytes = buffer.to_bytes()
+  assert_true(@utf8.decode(bytes).has_prefix("HTTP/1.1 303 See Other\r\n"))
+  guard @http.parse_response_head(bytes) is Complete(head, consumed) else {
+    fail("incomplete response head")
+  }
+  assert_eq(consumed, bytes.length())
+  assert_eq(head.headers.get_all("Location"), [location])
+  assert_eq(wire.wire_body(@http.Post), b"")
+}
