@@ -222,3 +222,24 @@ moon run server/sse_interop --target native --frozen
 
 These checks cover a fixed valid example, not a fuzz campaign, broad protocol
 conformance, a coverage percentage, or a speed claim.
+
+## Multipart valid-stream partitions
+
+An in-process TestKit POST route calls the public streaming multipart extractor
+with a fixed 193-byte upload at all 194 two-piece splits. It verifies the
+order and exact data of a UTF-8 form field and a text file, including the
+filename, media type and trailing CRLF. Python's standard-library MIME
+parser independently checks those same bytes and expected parts as a whole.
+The native fixture starts a separate IPv4 loopback listener. Python sends
+that same body in one ordinary fixed-length HTTP/1.1 POST and checks the exact
+success response. The native route checks both parts before accepting. Only
+the in-process test varies partitions; the live request makes no claim about
+transport read boundaries. These are evidence for one valid fixture, not
+general multipart conformance, fuzz coverage or throughput.
+
+```sh
+python3 -B scripts/check_multipart_fixture.py
+moon run server/multipart_interop --target native --frozen --deny-warn
+moon test --package shanhai/shanhai/testkit --file multipart_partitions_test.mbt --target native --frozen --deny-warn -j 1
+moon test --package shanhai/shanhai/testkit --file multipart_partitions_test.mbt --target wasm --frozen --deny-warn -j 1
+```

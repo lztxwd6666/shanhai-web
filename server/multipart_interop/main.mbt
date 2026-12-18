@@ -1,0 +1,39 @@
+///|
+async fn main {
+  let app = @web.App::new().try_post(
+    "/upload",
+    req => {
+      let parts = req.multipart_stream()
+      assert_eq(parts.length(), 2)
+      assert_eq(parts[0].name, "title")
+      assert_eq(parts[0].filename, None)
+      assert_eq(parts[0].data, @utf8.encode("café"))
+      assert_eq(parts[1].name, "file")
+      assert_eq(parts[1].filename, Some("notes.txt"))
+      assert_eq(parts[1].content_type, Some("text/plain"))
+      assert_eq(parts[1].data, b"maps\r\n")
+      @web.Response::text("accepted")
+    },
+    streaming=true,
+    body_limit=256L,
+  )
+  let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  defer listener.close()
+  let address = listener.local_addr().to_string()
+  @async.with_timeout(6000, () => {
+    @async.with_task_group(group => {
+      group.spawn_bg(
+        () => @server.serve_forever(app, listener, @server.Config::new()),
+        no_wait=true,
+      )
+      let result = @process.run(
+        "python3",
+        [
+          "-I", "-B", "scripts/check_multipart_fixture.py", "--loopback", address,
+        ],
+        cancel_handler=@process.hard_cancel(),
+      )
+      assert_eq(result.exit_code, 0)
+    })
+  })
+}
