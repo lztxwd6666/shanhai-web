@@ -15,7 +15,7 @@ async fn main {
   let removable_items = Set(["oak"])
   let app = @web.App::new()
     .try_post("/catalog", req => catalog_write(req, contract, 201))
-    .try_get("/catalog/{item}", req => {
+    .try_get("/catal%6Fg/{item}", req => {
       let query : Json = match req.query().get(locale.name) {
         Some(value) => { "locale": value }
         None => {}
@@ -50,7 +50,7 @@ async fn main {
     .name_route("create", @http.Post, "/catalog")
     .name_route("headItem", @http.Head, "/catalog/{item}")
     .name_route("deleteItem", @http.Delete, "/catalog/{item}")
-    .name_route("lookup", @http.Get, "/catalog/{item}")
+    .name_route("lookup", @http.Get, "/catal%6Fg/{item}")
     .name_route("update", @http.Patch, "/catalog/{item}")
   let args = @env.args()
   if args.length() == 2 && args[1] == "serve" {
@@ -116,16 +116,32 @@ async fn main {
 }
 
 ///|
-fn require_named_operations(app : @web.App, document : Json) -> Unit {
+fn require_named_operations(app : @web.App, document : Json) -> Unit raise {
   guard document is @json.Object(envelope) &&
     envelope.get("paths") is Some(@json.Object(paths)) else {
     abort("live OpenAPI document has no Paths object")
   }
-  let expected = app
-    .named_routes()
-    .map(fn(entry) { (entry.0, entry.1.verb.to_lower()) })
-  let actual : Array[(String, String)] = []
-  for _, item in paths {
+  let expected : Array[(String, String, String)] = []
+  for entry in app.named_routes() {
+    let (name, route) = entry
+    let canonical = StringBuilder()
+    for segment in @router.Pattern::compile(route.pattern).segments() {
+      canonical.write_char('/')
+      match segment {
+        @router.Segment::Static(literal) => canonical.write_string(literal)
+        @router.Segment::Dynamic(capture) => {
+          canonical.write_char('{')
+          canonical.write_string(capture)
+          canonical.write_char('}')
+        }
+        @router.Segment::CatchAll(_) =>
+          abort("live OpenAPI fixture does not document catch-alls")
+      }
+    }
+    expected.push((name, route.verb.to_lower(), canonical.to_string()))
+  }
+  let actual : Array[(String, String, String)] = []
+  for path, item in paths {
     guard item is @json.Object(operations) else {
       abort("live OpenAPI Path Item is not an object")
     }
@@ -134,13 +150,13 @@ fn require_named_operations(app : @web.App, document : Json) -> Unit {
         fields.get("operationId") is Some(@json.String(name)) else {
         abort("live OpenAPI operation has no operationId")
       }
-      actual.push((name, verb))
+      actual.push((name, verb, path))
     }
   }
   actual.sort_by((left, right) => left.0.lexical_compare(right.0))
   guard actual == expected else {
     abort(
-      "live OpenAPI operation IDs and methods do not match named App routes",
+      "live OpenAPI operation IDs, methods, and paths do not match named App routes",
     )
   }
 }

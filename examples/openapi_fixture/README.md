@@ -150,9 +150,11 @@ python3 -B examples/openapi_fixture/live/check.py \
   /path/to/openapi-3.0-schema.json
 ```
 
-Before emitting a document, this fixture compares its operation IDs and
-methods against the App's named route inventory. It checks only named routes
-and does not compare path keys or infer handler contracts.
+Before emitting a document, this fixture checks operation IDs, methods and
+canonical path keys against the App's named route inventory. The lookup is
+registered as `/catal%6Fg/{item}`; the document and live client both use
+`/catalog/{item}`. This checks named routes only and does not infer handler
+contracts.
 
 The script validates the emitted document, starts its own IPv4 loopback
 listener, and checks POST/GET/PATCH statuses and JSON payloads with Python's
