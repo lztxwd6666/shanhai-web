@@ -5,6 +5,13 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — one-shot native SSE client
+
+`Client::consume_sse_once` delivers SSE events from a trusted, direct plain
+HTTP/1.1 chunked response before the peer finishes. It closes on stop and
+returns cursor updates only after complete framing. It does not reconnect,
+follow redirects, or use a proxy or HTTPS.
+
 ### Added — TLS provider verification matrix and stricter fixtures
 
 `scripts/load/tls_verified_loopback.py` now generates CA/server/client

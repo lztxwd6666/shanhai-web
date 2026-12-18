@@ -1,0 +1,156 @@
+///|
+/// Consume one direct, chunked HTTP/1.1 event stream. Deliver events as bytes
+/// arrive; return an ID update only after complete HTTP body framing. The
+/// byte budget or a callback returning false can end the call without a
+/// cursor. Leave room in the budget to observe EOF. The Client deadline
+/// includes the callback. The connection always closes and is never pooled.
+/// HTTPS, configured proxies, redirects, cookies, and reconnects are not
+/// supported. Use only a trusted plain HTTP endpoint.
+pub async fn Client::consume_sse_once(
+  self : Client,
+  url : String,
+  max_bytes~ : Int32,
+  last_event_id? : String,
+  on_event~ : async (@sse.ReceivedEvent) -> Bool,
+) -> (@sse.ClientEventEnd, String?) raise ClientError {
+  guard self.connect_proxy is None && self.forward_proxy is None else {
+    raise Io("SSE does not support a configured proxy")
+  }
+  guard self.timeout_ms > 0 && max_bytes > 0 && self.max_body_bytes > 0L else {
+    raise Io("invalid SSE exchange limits")
+  }
+  let endpoint = sse_endpoint(url)
+  let request = sse_request(endpoint, last_event_id)
+  @async.with_timeout(
+    self.timeout_ms,
+    async fn() {
+      let channel = dial_sse(endpoint, self.timeout_ms)
+      defer channel.close()
+      channel.write_all(request)
+      let read = async fn(limit) { channel.read_some(max_len=limit) }
+      let rest = sse_response_prefix(read)
+      let pull = ForwardChunkPull::new(
+        read,
+        rest,
+        self.max_body_bytes.min(2147483647L).to_int(),
+      )
+      @sse.consume_client_events_with_cursor(
+        read=async fn(limit) { pull.next(limit).map(view => view.to_owned()) },
+        on_event~,
+        max_bytes~,
+      )
+    },
+    error=ClientError::Timeout,
+  ) catch {
+    ClientError::_ as err => raise err
+    HttpForwardExchangeError::Decode(Delivery(BodyLimitExceeded(limit~, ..))) =>
+      raise BodyTooLarge(limit)
+    _ => raise Io("SSE exchange failed")
+  }
+}
+
+///|
+fn sse_endpoint(raw : String) -> Url raise ClientError {
+  guard raw.find("://") is Some(sep) && raw.find("#") is None else {
+    raise BadUrl("expected a plain SSE URL without a fragment")
+  }
+  let rest = raw[sep + 3:]
+  let end = rest
+    .find("/")
+    .unwrap_or(rest.length())
+    .min(rest.find("?").unwrap_or(rest.length()))
+  guard @http.normalize_host(rest[:end]) is Some(_) else {
+    raise BadUrl("invalid SSE authority")
+  }
+  plain_forward_url(raw, "expected a valid plain HTTP SSE URL")
+}
+
+///|
+fn sse_request(endpoint : Url, cursor : String?) -> Bytes raise ClientError {
+  let target = if endpoint.query.is_empty() {
+    endpoint.path
+  } else {
+    endpoint.path + "?" + endpoint.query
+  }
+  for unit in target.code_units() {
+    guard unit >= 0x21 && unit <= 0x7E else {
+      raise BadUrl("SSE target must use visible ASCII")
+    }
+  }
+  let headers = @http.Headers::new()
+  headers.add("Host", endpoint.authority)
+  headers.add("Accept", "text/event-stream")
+  headers.add("Accept-Encoding", "identity")
+  headers.add("Connection", "close")
+  if cursor is Some(value) && !value.is_empty() {
+    guard @http.valid_field_value(value) else { raise Io("invalid SSE cursor") }
+    headers.add("Last-Event-ID", value)
+  }
+  let head = @buffer.Buffer()
+  @http.encode_request_head(head, @http.Get, target, @http.Http11, headers)
+  head.to_bytes()
+}
+
+///|
+async fn dial_sse(
+  endpoint : Url,
+  timeout_ms : Int32,
+) -> &@server.Transport raise ClientError {
+  let tcp = try {
+    if endpoint.host.has_prefix("[") {
+      @server.TcpTransport::connect_numeric(
+        endpoint.authority,
+        timeout_ms~,
+        default_port=80,
+      )
+    } else {
+      @server.TcpTransport::connect_host(
+        endpoint.host,
+        port=endpoint.port.to_uint16(),
+        timeout_ms~,
+      )
+    }
+  } catch {
+    @server.TcpConnectError::Timeout => raise Timeout
+    _ => raise Connect("cannot connect to SSE endpoint")
+  }
+  tcp
+}
+
+///|
+async fn sse_response_prefix(read : async (Int32) -> Bytes?) -> BytesView {
+  let mut pending = b""[:]
+  let mut interim = 0U
+  for ;; {
+    let (head, rest) = receive_forward_head(read, pending)
+    if head.status >= 100 && head.status < 200 && head.status != 101 {
+      guard interim < default_forward_informational_heads else {
+        raise ClientError::Io("too many SSE informational responses")
+      }
+      interim += 1U
+      pending = rest
+      continue
+    }
+    guard head.status == 200 && head.version is @http.Http11 else {
+      raise ClientError::Io("expected HTTP/1.1 200 for SSE")
+    }
+    guard head.headers.get_all("content-type") is [media] else {
+      raise ClientError::Io("expected one SSE Content-Type")
+    }
+    let essence = media[:media.find(";").unwrap_or(media.length())].trim()
+    guard @util.eq_ignore_case(essence, "text/event-stream") else {
+      raise ClientError::Io("expected text/event-stream")
+    }
+    guard head.headers.get_all("content-encoding") is [] ||
+      (
+        head.headers.get_all("content-encoding") is [coding] &&
+        @util.eq_ignore_case(coding.trim(), "identity")
+      ) else {
+      raise ClientError::Io("unsupported SSE content encoding")
+    }
+    guard @http.framing_of(head.headers, is_request=false) is @http.Chunked else {
+      raise ClientError::Io("expected chunked SSE framing")
+    }
+    return rest
+  }
+}

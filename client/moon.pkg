@@ -11,6 +11,7 @@ import {
   "moonbitlang/core/async/tls",
   "shanhai/shanhai/http",
   "shanhai/shanhai/http2",
+  "shanhai/shanhai/sse",
   "shanhai/shanhai/util",
   "shanhai/shanhai/server",
   "shanhai/shanhai/server/tls" @provider,

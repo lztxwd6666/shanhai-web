@@ -33,6 +33,11 @@ Use `Event::new(data=...)` for plain text or JSON you've already serialized.
 - `retry` is emitted only for a non-negative value. The spec accepts ASCII
   digits only, so a negative `retry` is omitted rather than clamped.
 
+For a native client that owns the connection, see
+[`Client::consume_sse_once`](../client/README.mbt.md#consume-one-sse-response).
+It supports one trusted plain HTTP/1.1 chunked response; reconnection is
+still the caller's decision.
+
 ## Serving and resuming events
 
 `response` returns a streaming `@web.Response` with the headers from

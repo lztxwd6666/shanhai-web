@@ -1,0 +1,10 @@
+supported_targets = "-all+native"
+
+pkgtype(kind: "executable")
+
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "shanhai/shanhai/client",
+  "shanhai/shanhai/sse",
+}

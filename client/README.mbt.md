@@ -45,6 +45,26 @@ A response over `max_body_bytes` raises `ClientError::BodyTooLarge`; a request
 that exceeds the deadline raises `ClientError::Timeout`. Both are final — neither
 is retried.
 
+## Consume one SSE response
+
+`Client::consume_sse_once` sends an unpooled GET directly to a trusted
+`http://` endpoint. It consumes a chunked HTTP/1.1 200 response with
+`Content-Type: text/event-stream` and no non-identity content coding. The
+callback receives events without waiting for the server to finish. Returning
+`false` stops delivery and closes the connection.
+
+`max_bytes` is the decoded SSE byte budget; the Client's `max_body_bytes` also
+caps the cumulative declared chunk sizes. The deadline covers the exchange
+and the callback. A cursor update is returned only after reading the complete
+chunked body. `Some("")` clears the previous ID; `None` means no update. A
+callback stop or exhausted budget returns no cursor, even if the final chunk
+would have been next. Pass a nonempty `last_event_id` to send it on a later
+explicit call.
+
+HTTPS and configured proxies are rejected. There is no fallback, redirect,
+cookie handling, retry, automatic reconnect, or connection reuse. See the
+[runnable loopback example](../examples/sse_client/README.md).
+
 ## TLS
 
 `https` peers are verified against the system root by default. Two explicit
