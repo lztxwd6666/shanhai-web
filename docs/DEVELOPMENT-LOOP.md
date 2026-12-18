@@ -293,6 +293,10 @@ To verify freshness across a local migration rehearsal, run
 SQLite schema, applies one reviewed migration to a separate file, and checks
 that the old model differs and the regenerated model matches.
 
+Run `python3 examples/sqlite_model/verify_snapshot_refusal.py` to verify that
+`generate --check` and `migrate --review-copy` reject a closed WAL database
+even when its SQLite sidecars are absent, without changing any input.
+
 ## Preview pending SQLite migrations
 
 From a trusted checkout, supply a quiescent rollback-journal database copy
