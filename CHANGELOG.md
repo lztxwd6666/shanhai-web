@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Improved — documented database provider versions and CI pin
+
+The `db` CI job now pins Ubuntu 24.04 (system SQLite 3.45.x), and
+`COMPATIBILITY.md` records the verified SQLite behavior and provisioned
+PostgreSQL 16 / MariaDB 10.11 services.
+
 ### Improved — refreshed end-to-end throughput and idle-memory measurements
 
 `docs/PERFORMANCE.md` now records the 2026-12-18 WSL2 runs of the release

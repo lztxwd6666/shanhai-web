@@ -90,6 +90,21 @@ moon test testkit/query_fixture_test.mbt --target wasm --frozen --deny-warn
 This checks query handling through the app. It does not test network I/O
 or establish that a full service can be deployed on Wasm.
 
+## Database providers
+
+The native database tests use the system SQLite shared library, PostgreSQL 16,
+and MariaDB 10.11 in CI. The `db` job is pinned to Ubuntu 24.04 (system SQLite
+3.45.x); local verification on Linux x86-64 recorded SQLite 3.45.3. Version-
+dependent SQLite features follow [DATABASE.md](DATABASE.md): `RETURNING`
+requires 3.35+, and SQLite code generation requires STRICT tables (3.37+).
+Scalar aggregate HAVING queries with `Question` placeholders are rejected with
+`DbError::Invalid` before any SQLite call because SQLite requires GROUP BY;
+`Dollar` (PostgreSQL) style keeps that syntax.
+
+The `db` CI job provisions `postgres:16` for PostgreSQL and `mariadb:10.11`
+for MySQL/MariaDB live tests. Local runs need the same services configured
+through `SHANHAI_PG_*` and `SHANHAI_MYSQL_*` to match CI evidence.
+
 ## Native TLS and QUIC providers
 
 Install the shared libraries in the **runtime** image, not only in the build

@@ -588,8 +588,10 @@ row decoder when you explicitly reuse a prepared statement.
 - SQLite: `RETURNING` needs 3.35 or newer (2021). `libsqlite3` is loaded at
   run time, so an older host fails when the statement runs, not at build
   time. The tests read `sqlite_version()` and skip with a printed reason.
-- The database CI job provisions PostgreSQL and MariaDB. Other branch workflows
-  and local runs need their own configured test services for equivalent evidence.
+- The database CI job pins Ubuntu 24.04 (system SQLite 3.45.x), provisions
+  PostgreSQL 16 and MariaDB 10.11, and runs the SQLite, PostgreSQL, and
+  MariaDB driver packages. Other branch workflows and local runs need their
+  own configured test services for equivalent evidence.
 - Coverage is a regression gate, not a flat 80%: CI fails when a package drops
   more than 0.5 pp below `scripts/ci/coverage-baseline.txt`. Several packages
   sit well under 80% (`db/postgres` 41.4, `db/mysql` 16.5, `server/tls` 33.3,
