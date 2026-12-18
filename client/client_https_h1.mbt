@@ -126,3 +126,39 @@ async test "adopted HTTP1 reads chunked and close-delimited responses and retain
     assert_eq(persistent, reusable)
   }
 }
+
+///|
+async test "adopted HTTP1 posts a form and reads a completed creation receipt" {
+  let headers = @http.Headers::new()
+  let form = b"title=Atlas"
+  headers.add("Host", "catalog.example")
+  headers.add("Content-Type", "application/x-www-form-urlencoded")
+  headers.add("Content-Length", form.length().to_string())
+  let writes = []
+  let mut reads = 0
+  let (response, persistent) = https_client_h1_exchange(
+    @http.Post,
+    Url::parse("https://catalog.example/books"),
+    headers,
+    bytes => writes.push(bytes),
+    limit => {
+      reads += 1
+      guard reads == 1 else { fail("read past the creation receipt") }
+      let wire = b"HTTP/1.1 201 Created\r\nLocation: /books/42\r\nContent-Length: 7\r\nConnection: close\r\n\r\ncreated"
+      assert_true(wire.length() <= limit)
+      Some(wire)
+    },
+    7,
+    body=form,
+  )
+  assert_eq(writes, [
+    b"POST /books HTTP/1.1\r\nHost: catalog.example\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 11\r\n\r\n",
+    form,
+  ])
+  assert_eq(reads, 1)
+  assert_eq(response.head.status, 201)
+  assert_eq(response.head.headers.get("Location"), Some("/books/42"))
+  assert_eq(response.body, b"created")
+  assert_eq(response.unread, b"")
+  assert_false(persistent)
+}
