@@ -201,3 +201,30 @@ test "fuzz: URI decoders and query parsing are total" {
     }
   }
 }
+
+///|
+/// Multipart boundary and body parsing must be total over arbitrary bytes
+/// even with hostile headers, body sizes and limits.
+test "fuzz: multipart parsing and boundary extraction are total" {
+  let rng = FuzzRng::new(0x2468)
+  let headers : Array[Bytes] = [
+    b"multipart/form-data; boundary=abc", b"multipart/form-data; boundary=\"b\"",
+    b"text/plain", b"multipart/form-data",
+  ]
+  let body_seed = b"--abc\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\nvalue\r\n--abc--\r\n"
+  let limits = MultipartLimits::new(parts=4, part_bytes=64, total_bytes=256L)
+  for _ in 0..<1500 {
+    let content_type = @utf8.decode_lossy(
+      headers[(rng.next() & 0x7FFF) % headers.length()],
+    )
+    ignore(boundary_of(content_type))
+    let body = if (rng.next() & 1) == 0 {
+      random_bytes(rng, 128)
+    } else {
+      mutate(rng, body_seed)
+    }
+    ignore(parse(body[:], content_type, limits~)) catch {
+      _ => ()
+    }
+  }
+}
