@@ -78,12 +78,29 @@ pub(all) struct NamedRouteInfo {
 /// Inspect a name binding without matching a request or running the handler.
 /// An unknown name returns None. Patterns retain their registration syntax.
 pub fn App::named_route(self : App, name : String) -> NamedRouteInfo? {
-  self.named_routes
-  .get(name)
-  .map(fn(binding) {
-    let (verb, pattern) = binding
-    { verb: verb.text(), pattern: pattern.source(), }
-  })
+  self.named_routes.get(name).map(named_route_info)
+}
+
+///|
+/// Snapshot the application's name bindings in lexicographic name order.
+/// Aliases appear separately and unnamed routes are omitted. Each entry
+/// keeps the full pattern as registered. This does not resolve a request,
+/// run guards, or invoke handlers.
+pub fn App::named_routes(self : App) -> Array[(String, NamedRouteInfo)] {
+  let entries : Array[(String, NamedRouteInfo)] = []
+  for name, binding in self.named_routes {
+    entries.push((name, named_route_info(binding)))
+  }
+  entries.sort_by((left, right) => left.0.lexical_compare(right.0))
+  entries
+}
+
+///|
+fn named_route_info(
+  binding : (@http.Method, @router.Pattern),
+) -> NamedRouteInfo {
+  let (verb, pattern) = binding
+  { verb: verb.text(), pattern: pattern.source(), }
 }
 
 ///|

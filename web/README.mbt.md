@@ -319,6 +319,11 @@ test "name a route without leaving its group" {
 }
 ```
 
+For a startup manifest, `app.named_routes()` returns a fresh array of
+`(name, NamedRouteInfo)` pairs in lexicographic order by name. It keeps aliases
+and the full pattern as registered, omits unnamed routes, and runs no guards
+or handlers. It doesn't select which names to publish in OpenAPI.
+
 `app.url_for` formats the named route's pattern. It does not reserve the
 generated path for that route or run its guards. For example, if a catalog
 has both `/books/{slug}` and `/books/latest`, the value `latest` produces

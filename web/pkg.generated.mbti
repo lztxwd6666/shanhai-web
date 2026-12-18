@@ -98,6 +98,7 @@ pub fn App::lookup(Self, Request) -> Resolved
 pub fn App::name_route(Self, String, @http.Method, String) -> Self raise NamedRouteError
 pub fn App::name_route_with_tail(Self, String, @http.Method, String) -> Self raise NamedRouteError
 pub fn App::named_route(Self, String) -> NamedRouteInfo?
+pub fn App::named_routes(Self) -> Array[(String, NamedRouteInfo)]
 pub fn App::new() -> Self
 pub fn App::patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn App::post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
