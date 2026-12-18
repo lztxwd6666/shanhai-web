@@ -12,6 +12,10 @@ async fn main {
     { name: "item", kind: String, required: true, },
     locale,
   ])
+  let validation_error_contract = @validation.JsonObjectContract::new([
+    { name: "schema_version", kind: Number, required: true, },
+    { name: "errors", kind: Array, required: true, },
+  ])
   let removable_items = Set(["oak"])
   let app = @web.App::new()
     .try_post("/catalog", req => catalog_write(req, contract, 201))
@@ -102,7 +106,7 @@ async fn main {
         },
       ],
       response_contracts=Map([
-        ("create", Map([(201, contract)])),
+        ("create", Map([(201, contract), (422, validation_error_contract)])),
         ("lookup", Map([(200, lookup_contract)])),
         ("update", Map([(200, contract)])),
       ]),

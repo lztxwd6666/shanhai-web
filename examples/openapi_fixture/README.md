@@ -156,6 +156,11 @@ registered as `/catal%6Fg/{item}`; the document and live client both use
 `/catalog/{item}`. This checks named routes only and does not infer handler
 contracts.
 
+The live POST also checks a 422 response for JSON missing its required title.
+Its schema declares a numeric version and an errors array. The verifier checks
+the actual version and violation separately; the schema does not constrain
+individual array items.
+
 The script validates the emitted document, starts its own IPv4 loopback
 listener, and checks POST/GET/PATCH statuses and JSON payloads with Python's
 independent HTTP client. It validates those live response bodies against explicit per-status JSON

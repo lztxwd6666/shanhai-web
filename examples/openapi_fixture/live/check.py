@@ -69,6 +69,25 @@ def check(binary, schema_path):
                 Draft4Validator(response_schema).validate(actual_body)
             finally:
                 conn.close()
+        rejected_schema = document["paths"]["/catalog"]["post"]["responses"]["422"][
+            "content"
+        ]["application/json"]["schema"]
+        assert set(rejected_schema["required"]) == {"schema_version", "errors"}
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("POST", "/catalog", body="{}", headers={"Content-Type": "application/json"})
+            reply = conn.getresponse()
+            assert reply.status == 422
+            assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
+            rejected = json.loads(reply.read())
+            Draft4Validator(rejected_schema).validate(rejected)
+            assert rejected["schema_version"] == 1
+            assert len(rejected["errors"]) == 1
+            violation = rejected["errors"][0]
+            assert (violation["path"], violation["code"]) == ("/title", "missing"), violation
+        finally:
+            conn.close()
+
         head = document["paths"]["/catalog/{item}"]["head"]
         assert head["operationId"] == "headItem"
         assert head["responses"] == {"202": {"description": "Lookup queued"}}
@@ -104,7 +123,7 @@ def check(binary, schema_path):
             assert reply.status == 404 and reply.read() == b"Item not found"
         finally:
             conn.close()
-        print("OpenAPI structure and live POST 201, GET 200, HEAD 202, PATCH 200, DELETE 204 then 404 passed")
+        print("OpenAPI structure and live POST 201/422, GET 200, HEAD 202, PATCH 200, DELETE 204 then 404 passed")
     finally:
         process.terminate()
         try:
