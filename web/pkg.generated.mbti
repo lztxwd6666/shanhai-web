@@ -324,6 +324,7 @@ pub fn RouteGroup::delete(Self, String, async (Request) -> Response, guards? : A
 pub fn RouteGroup::done(Self) -> App
 pub fn RouteGroup::get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn RouteGroup::group(Self, String, layers? : Array[Layer], guards? : Array[&Guard]) -> Self
+pub fn RouteGroup::name_route(Self, String, @http.Method, String) -> Self raise NamedRouteError
 pub fn RouteGroup::patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn RouteGroup::post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
 pub fn RouteGroup::put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise

@@ -117,6 +117,20 @@ pub fn RouteGroup::route_pattern(self : RouteGroup, pattern : String) -> String 
 }
 
 ///|
+/// Bind an application-wide name to a registered method and group-relative
+/// pattern. Returns a new group for further registrations; the same errors as
+/// App::name_route apply, using the full joined pattern.
+pub fn RouteGroup::name_route(
+  self : RouteGroup,
+  name : String,
+  verb : @http.Method,
+  pattern : String,
+) -> RouteGroup raise NamedRouteError {
+  let app = self.app.name_route(name, verb, self.route_pattern(pattern))
+  { ..self, app, }
+}
+
+///|
 /// Register a route in this group.
 pub fn RouteGroup::route(
   self : RouteGroup,

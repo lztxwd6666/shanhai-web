@@ -296,6 +296,29 @@ offers before you register the route.
 
 ## Named reverse paths and route priority
 
+Within a group, call `group.name_route(name, method, pattern)` after registering
+the route, using its group-relative pattern. The returned group keeps the same
+prefix, layers, and guards, so you can continue registering routes. Names are
+unique across the application, including other groups. To name a catch-all, use
+`App::name_route_with_tail` with the full pattern after `done()`.
+
+```mbt check
+///|
+test "name a route without leaving its group" {
+  let app = @web.App::new()
+    .group("/teams/{team}")
+    .group("/reports")
+    .try_get("/latest", _ => @web.Response::text("latest"))
+    .name_route("latest-report", @http.Get, "/latest")
+    .try_get("/archive", _ => @web.Response::text("archive"))
+    .done()
+  assert_eq(
+    app.url_for("latest-report", params=Map([("team", "design")])),
+    "/teams/design/reports/latest",
+  )
+}
+```
+
 `app.url_for` formats the named route's pattern. It does not reserve the
 generated path for that route or run its guards. For example, if a catalog
 has both `/books/{slug}` and `/books/latest`, the value `latest` produces
