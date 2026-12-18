@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 
 
@@ -21,13 +22,28 @@ def main():
         copy = Path(temp) / "source"
         shutil.copytree(root, copy, ignore=shutil.ignore_patterns(".git", "_build", "_target"))
         env = dict(os.environ, SHANHAI_SQLITE_MODEL_FIXTURE=str(path))
-        generated = subprocess.check_output(
-            ["moon", "run", "examples/sqlite_model/generate", "--target", "native", "--frozen", "--deny-warn"],
-            cwd=copy, env=env,
+        command = [
+            sys.executable, "-B", "scripts/shanhai.py", "generate", "--sqlite", str(path),
+            "--table", "notes", "--name", "Note",
+        ]
+        output = copy / "examples/sqlite_model/note.mbt"
+        previous_source = output.read_bytes()
+        refused = subprocess.run(
+            [*command, "--output", str(output)], cwd=copy, env=env,
+            capture_output=True, timeout=5,
         )
-        if path.read_bytes() != original:
-            raise RuntimeError("generation changed the SQLite fixture")
-        (copy / "examples/sqlite_model/note.mbt").write_bytes(generated)
+        if refused.returncode != 1 or refused.stdout or b"refusing to overwrite" not in refused.stderr:
+            raise RuntimeError("generation did not refuse the existing source file")
+        if output.read_bytes() != previous_source:
+            raise RuntimeError("generation changed the existing source file")
+        generated = subprocess.check_output(command, cwd=copy, env=env, timeout=50)
+        if not generated.startswith(b"pub(all) struct Note {\n"):
+            raise RuntimeError("preview did not emit the requested MoonBit record")
+        if path.read_bytes() != original or any(
+            Path(str(path) + ending).exists() for ending in ("-wal", "-shm", "-journal")
+        ):
+            raise RuntimeError("generation changed the SQLite fixture or added a sidecar")
+        output.write_bytes(generated)
         subprocess.run(
             ["moon", "test", "examples/sqlite_model/note_test.mbt", "--target",
              "native", "--frozen", "--deny-warn", "-F", "*external disposable fixture*"],
@@ -38,7 +54,7 @@ def main():
         conn.close()
         if rows != [(1, "from python", None), (2, "from moonbit", b"\x00\xff")]:
             raise RuntimeError(f"unexpected persisted rows: {rows!r}")
-        print("SQLite file unchanged by generation; fresh model and independent readback passed")
+        print("CLI preview and overwrite refusal passed; SQLite unchanged before typed compile/write and independent readback")
 
 
 if __name__ == "__main__":

@@ -186,6 +186,32 @@ module and version as JSON. This is the same metadata the Tasks generator uses
 for its framework dependency. It reads the checkout's `moon.mod`, not the
 installed toolchain, Git history, or the published registry.
 
+## Generate a model from a local SQLite snapshot
+
+Supply the local database file, a supported `STRICT` table in `main`, and an
+explicit MoonBit type name. The default prints source so you can review it:
+
+```sh
+python3 scripts/shanhai.py generate --sqlite ./notes-copy.sqlite3 --table notes --name Note
+```
+
+To save the same output, add `--output ./note.mbt`. The destination must be
+new; the command publishes the complete source without replacing any file.
+The generated program uses the `shanhai/shanhai/db` package as `@db`.
+
+Use a quiescent, trusted rollback-journal SQLite file (3.37+), or a consistent
+copy prepared separately. The command copies at most 64 MiB to a private
+temporary directory, rejects WAL headers and journal sidecars, and opens only
+the private copy with SQLite in read-only mode. Change checks during the copy
+are not a synchronization guarantee. Do not point it at a busy application
+or production database. Moon builds the fixed native generator in temporary
+storage with `--frozen`; the command does not run migrations or start services.
+
+See the [supported table shapes](../db/sqlite_codegen/README.mbt.md). Run
+`python3 examples/sqlite_model/verify.py` to create a disposable fixture,
+verify the source database stays unchanged during CLI generation, compile the
+fresh output, and check a typed write with independent SQLite readback.
+
 ## Compare several explicit modules
 
 For an app and a sibling checkout, save one baseline per module with `inputs`.

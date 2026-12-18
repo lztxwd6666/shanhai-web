@@ -9,6 +9,7 @@ sys.dont_write_bytecode = True
 
 import check_tasks
 import dev_inputs
+import generate
 import new
 import workspace_plan
 
@@ -31,6 +32,13 @@ def main() -> int:
     )
     new.add_arguments(starter)
     starter.set_defaults(handler=new.report, command_parser=starter)
+
+    generation = commands.add_parser(
+        "generate", help="preview a typed model for a local SQLite table",
+        description=generate.__doc__,
+    )
+    generate.add_arguments(generation)
+    generation.set_defaults(handler=generate.report, command_parser=generation)
 
     inputs = commands.add_parser(
         "inputs", help="inspect module inputs or plan a rebuild", description=dev_inputs.__doc__,

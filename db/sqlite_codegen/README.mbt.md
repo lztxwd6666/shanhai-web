@@ -25,8 +25,11 @@ moon run examples/sqlite_model/generate --target native
 moon test examples/sqlite_model --target native
 ```
 
+The [unified CLI](../../docs/DEVELOPMENT-LOOP.md#generate-a-model-from-a-local-sqlite-snapshot)
+previews or exports a model from a stable local rollback-journal snapshot.
 Run `python3 examples/sqlite_model/verify.py` for the file-backed example:
-Python creates a disposable database, the generator opens it through
-`Conn::open_read_only`, and the harness verifies unchanged database bytes
-before compiling the freshly emitted source and writing through its typed
-table. The default generator command still uses an in-memory fixture.
+Python creates a disposable database, invokes the CLI, and verifies the
+original bytes and absence of sidecars before compiling the freshly emitted
+source and writing through its typed table. The CLI opens a private copy
+through `Conn::open_read_only`. The direct example with no arguments still
+uses its in-memory fixture by default.

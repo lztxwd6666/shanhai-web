@@ -5,6 +5,13 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Generate a SQLite model from the unified CLI
+
+`shanhai.py generate` previews a typed model for one `STRICT` table copied
+from an explicit stable local SQLite snapshot. Use `--output` to save a new
+source file. Generation does not open the original database with SQLite,
+run migrations, or overwrite an existing path.
+
 ### Verified — TLS certificate replacement after restart
 
 An independent HTTPS client verifies and compares the configured certificates
