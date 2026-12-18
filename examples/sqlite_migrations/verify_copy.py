@@ -119,6 +119,10 @@ def main():
         apply(source, plan, output, approved, expected_status=1, diagnostic=b"refusing to overwrite")
         assert_unchanged(output, output_bytes)
 
+        verify_second_copy(root, output, plan, approved)
+        assert_unchanged(output, output_bytes)
+        assert_unchanged(source, original)
+
         # A later failure must not publish the partially changed working copy.
         fail_out = root / "unpublished.sqlite3"
         failure = plan + (
@@ -131,7 +135,37 @@ def main():
         assert_unchanged(source, original)
         if list(root.glob(".shanhai-migration-*")):
             raise RuntimeError("copy-only work left staging files")
-        print("SQLite migration apply-copy: explicit review, drift and overwrite refused, output checked")
+        print("SQLite migration apply-copy: explicit review, drift and overwrite refused, two copies checked")
+
+
+def verify_second_copy(root, source, first_plan, first_digest):
+    destination = root / "second reviewed result.sqlite3"
+    update = b"UPDATE notes SET body = 'copied again' WHERE id = 1;\n"
+    plan = first_plan + (
+        "--step", "8", "Update body", write_sql(root, "second.sql", update),
+    )
+    reviewed = review(source, plan, destination)
+    expected_step = [{"version": "8", "name": "Update body"}]
+    if reviewed["pending"] != expected_step or destination.exists():
+        raise RuntimeError("second review did not identify exactly its new step")
+    apply(source, plan, destination, first_digest, expected_status=1,
+          diagnostic=b"review no longer matches")
+    if destination.exists():
+        raise RuntimeError("the first digest authorized a second copy")
+    applied = apply(source, plan, destination, reviewed["review_sha256"])
+    if applied["applied"] != expected_step or migrate(destination, plan)["pending"]:
+        raise RuntimeError("second apply did not complete the reviewed plan")
+    with closing(sqlite3.connect(destination.as_uri() + "?mode=ro", uri=True)) as db:
+        rows = db.execute("SELECT id, body FROM notes").fetchall()
+        ledger = db.execute(
+            "SELECT version, checksum FROM schema_migrations ORDER BY version"
+        ).fetchall()
+    expected_ledger = [
+        (version, hashlib.sha256(sql).hexdigest())
+        for version, sql in ((2, FIRST), (5, NEXT), (8, update))
+    ]
+    if rows != [(1, "copied again")] or ledger != expected_ledger:
+        raise RuntimeError("independent readback did not match the second reviewed copy")
 
 
 def applied_rows(output, migration):
