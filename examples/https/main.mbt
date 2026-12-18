@@ -88,6 +88,12 @@ async fn main {
       }
     None => ()
   }
+  if @env.get_env_var("SHANHAI_TLS_REPORT_PROVIDER") is Some("1") {
+    match @tls.library_version() {
+      Some(release) => eprintln("Shanhai TLS adapter loaded: \{release}")
+      None => eprintln("Shanhai TLS adapter release is unavailable")
+    }
+  }
   @server.run_tls_with_context(app, ctx, config~) catch {
     @server.StartError(m) => eprintln("server error: \{m}")
     err => eprintln("server error: \{err.to_string()}")

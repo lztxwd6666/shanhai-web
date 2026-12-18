@@ -4,6 +4,7 @@
 From the repository root:
     moon build --target native examples/https
     python3 -B scripts/load/tls_verified_loopback.py
+    python3 -B scripts/load/tls_verified_loopback.py --provider-only
     python3 -B scripts/load/tls_verified_loopback.py --full-h2
     python3 -B scripts/load/tls_verified_loopback.py --mtls
     python3 -B scripts/load/tls_verified_loopback.py --mtls --full-h2
@@ -29,6 +30,7 @@ import hashlib
 import os
 from pathlib import Path
 import platform
+import select
 import socket
 import ssl
 import subprocess
@@ -105,15 +107,39 @@ def loopback_port() -> int:
         return reserving.getsockname()[1]
 
 
+def read_adapter_release(stderr) -> str:
+    marker = b"Shanhai TLS adapter loaded: "
+    deadline = time.monotonic() + 2
+    pending = b""
+    remaining = 4096
+    while remaining:
+        wait = max(0, deadline - time.monotonic())
+        if not select.select([stderr], [], [], wait)[0]:
+            break
+        data = os.read(stderr.fileno(), remaining)
+        if not data:
+            break
+        remaining -= len(data)
+        lines = (pending + data).split(b"\n")
+        pending = lines.pop()
+        for line in lines:
+            if line.startswith(marker) and len(line) > len(marker):
+                return line[len(marker):].decode("utf-8", errors="strict")
+    raise AssertionError("listener did not report its loaded TLS adapter release")
+
+
 def verify(
     binary: Path, work: Path, *, full_h2: bool, mtls: bool = False,
     tls12: bool = False, port: int | None = None, reuse_h2: bool = False,
+    provider_only: bool = False,
 ) -> bytes | None:
     if port is None:
         port = loopback_port()
 
     env = {k: v for k, v in os.environ.items() if not k.startswith("SHANHAI_")}
     env.update(SHANHAI_HOST="127.0.0.1", SHANHAI_PORT=str(port))
+    if provider_only:
+        env["SHANHAI_TLS_REPORT_PROVIDER"] = "1"
     if mtls:
         env["SHANHAI_MTLS_CA"] = str(work / "other.pem")
     with subprocess.Popen(
@@ -155,7 +181,9 @@ def verify(
             loaded = ctypes.CDLL(paths.pop()).OpenSSL_version
             loaded.argtypes = [ctypes.c_int]
             loaded.restype = ctypes.c_char_p
-            print("mapped server OpenSSL:", loaded(0).decode())
+            release = loaded(0).decode()
+            print("mapped server OpenSSL:", release)
+            return release
 
         def get_http1(client=None, received=None, version=None):
             with tls("trusted.pem", client=client, version=version) as conn:
@@ -218,6 +246,19 @@ def verify(
                 get_http2(client, tls_version=version)
 
         try:
+            if provider_only:
+                for pin, expected in ((ssl.TLSVersion.TLSv1_2, "TLSv1.2"),
+                                      (ssl.TLSVersion.TLSv1_3, "TLSv1.3")):
+                    protocol, response = get_http1(version=pin)
+                    head, sep, body = response.partition(b"\r\n\r\n")
+                    assert protocol == expected, protocol
+                    assert head.splitlines()[0].startswith(b"HTTP/1.1 200 "), head
+                    assert sep and body == b"hello over TLS", body
+                    print(f"verified {expected} HTTP/1.1 200, expected body, clean TLS close")
+                release = read_adapter_release(server.stderr)
+                assert release == report_mapped_provider(), release
+                print("running Shanhai TLS adapter:", release)
+                return None
             if mtls:
                 protocol, response = get_http1("member")
                 assert response.startswith(b"HTTP/1.1 200") and b"hello over TLS" in response
@@ -321,7 +362,11 @@ def main() -> None:
     parser.add_argument("--tls12", action="store_true", help="verify TLS 1.2 HTTP/1.1; with --full-h2 also pin TLS 1.2 and 1.3 for HTTP/2")
     parser.add_argument("--reuse-h2", action="store_true",
                         help="require connection reuse across two mTLS HTTP/2 routes")
+    parser.add_argument("--provider-only", action="store_true",
+                        help="cross-check the running adapter release and pin two ordinary HTTPS GETs")
     args = parser.parse_args()
+    if args.provider_only and (args.full_h2 or args.mtls or args.restart_cert or args.tls12 or args.reuse_h2):
+        parser.error("--provider-only is a standalone HTTPS provider check")
     if args.reuse_h2 and not (args.mtls and args.full_h2):
         parser.error("--reuse-h2 requires --mtls and --full-h2")
     binary = args.binary.resolve(strict=True)
@@ -333,6 +378,9 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="shanhai-tls-verified-") as directory:
         work = Path(directory)
         make_fixtures(work)
+        if args.provider_only:
+            verify(binary, work, full_h2=False, provider_only=True)
+            return
         restart_port = loopback_port() if args.restart_cert else None
         first_peer = verify(
             binary, work, full_h2=args.full_h2 and not args.tls12, port=restart_port

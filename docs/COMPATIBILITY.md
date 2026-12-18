@@ -134,6 +134,14 @@ closure. A separate verified connection negotiated `h2` and received server
 SETTINGS. Reproduce with `moon build --target native examples/https` followed
 by `python3 -B scripts/load/tls_verified_loopback.py` on an isolated machine.
 
+The standalone `--provider-only` check reads the running example's opt-in
+startup diagnostic from `@tls.library_version()` and cross-checks it against
+the Linux process's mapped libssl. On this runtime both reported OpenSSL
+3.5.10, independently of the Python peer's library string. Two ordinary
+HTTPS GETs pinned separately to TLS 1.2 and TLS 1.3 returned HTTP/1.1 200,
+the exact body, and a clean TLS close. This measures one runtime, not a
+minimum version or a supported provider range.
+
 Run the same script with `--full-h2` to reproduce an independent HTTP/2
 exchange. Verified curl 8.14.1 with nghttp2 1.64.0 decoded a full HTTP/2 200
 and the expected body on the same OpenSSL 3.5.10 runtime.

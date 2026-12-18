@@ -29,3 +29,10 @@ Run `python3 -B scripts/load/tls_verified_loopback.py --tls12 --full-h2`
 to verify HTTP/2 with TLS 1.2 and TLS 1.3 separately. Curl pins each exchange
 to the selected TLS version and checks the fixture CA, DNS name, exact
 HTTP/2 version, status, and body without accepting fallback.
+
+Run `python3 -B scripts/load/tls_verified_loopback.py --provider-only` to
+observe the OpenSSL release reported by this serving process. The fixture
+cross-checks the mapped Linux library and verifies a normal HTTPS GET and
+clean close separately under TLS 1.2 and TLS 1.3. For the example's startup
+diagnostic alone, set `SHANHAI_TLS_REPORT_PROVIDER=1`. It reports the loaded
+release, not the negotiated TLS version or a supported range.
