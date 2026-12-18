@@ -5,6 +5,14 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — HS256 JWT bearer middleware
+
+`middleware.jwt_hs256` verifies HS256 tokens with constant-time signature
+checks, validates exp/nbf/iat/issuer/audience and the subject claim with
+optional positive leeway, rejects non-HS256 algorithms and crit headers,
+and writes the subject into request extensions. Missing or invalid tokens
+return 401 with a Bearer challenge.
+
 ### Added — Redis fixed-window rate limiter middleware
 
 `middleware.redis_rate_limit` and `redis_rate_limit_identity` enforce a

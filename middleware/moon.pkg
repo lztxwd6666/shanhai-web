@@ -20,6 +20,7 @@ import {
   "shanhai/shanhai/util",
   "shanhai/shanhai/cache",
   "shanhai/shanhai/redis",
+  "moonbitlang/core/json",
 }
 
 import {

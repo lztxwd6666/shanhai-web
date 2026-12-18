@@ -33,6 +33,16 @@ For a complete [private report example](../docs/AUTHENTICATION.md), combine an
 application-owned bearer verifier, a route-group role policy, and escaped
 HTML that isn't cached. Its in-process tests distinguish 401, 403, and 503.
 
+`jwt_hs256(secret~, issuer?, audience?, leeway_s~, now~, key~, claim~)`
+verifies HS256 tokens minted elsewhere: only `alg="HS256"` is accepted and
+`crit` headers are rejected; `exp`, `nbf`, `iat`, issuer, audience (string or
+array), and the subject claim are checked, with optional positive leeway. A
+valid subject is stored in `key` extensions under `claim` (default `sub`);
+missing or invalid tokens get 401 with a Bearer challenge. Configuration with
+an empty secret/key/claim/configured issuer or audience, or negative leeway,
+returns `None`. Other algorithms, JWKS/RS256, and OIDC discovery are not
+implemented.
+
 ## Sessions
 
 Two backends share one contract: a handler reads the payload from

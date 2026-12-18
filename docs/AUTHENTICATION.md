@@ -84,6 +84,17 @@ explicit `Unavailable` outcome when the policy cannot decide. The verifier
 and policy own credential and role semantics respectively. Unrelated routes,
 including `/health` above, are outside the protected group.
 
+## Stateless HS256 bearer tokens
+
+For tokens minted by another service with a shared secret, `jwt_hs256` checks
+the HS256 signature and then `exp`, `nbf`, `iat`, issuer, audience, and the
+subject claim before writing the subject into the identity extension. Only
+`alg="HS256"` is accepted, `crit` headers are rejected, and leeway is opt-in
+and nonnegative. Missing or invalid credentials return `401` with a Bearer
+challenge; configuration validation rejects empty secret/key/claim or
+configured issuer/audience. JWKS/RS256 and OIDC discovery remain outside this
+helper; application-owned verifiers such as `bearer_async` cover them.
+
 ## Require more than one policy
 
 If report access requires both a membership check and an asynchronous

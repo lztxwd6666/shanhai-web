@@ -37,6 +37,8 @@ pub fn csrf(config? : CsrfConfig) -> @web.Layer
 
 pub fn identity(@web.Request, key? : String) -> String?
 
+pub fn jwt_hs256(secret~ : String, issuer? : String, audience? : String, leeway_s? : Int64, now? : () -> Int64, key? : String, claim? : String) -> @web.Layer?
+
 pub fn logger(config? : LoggerConfig) -> @web.Layer
 
 pub fn logger_with_emit(LoggerConfig, (String) -> Unit) -> @web.Layer
