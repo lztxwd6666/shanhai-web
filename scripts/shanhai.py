@@ -36,7 +36,7 @@ def main() -> int:
     starter.set_defaults(handler=new.report, command_parser=starter)
 
     generation = commands.add_parser(
-        "generate", help="preview a typed model for a local SQLite table",
+        "generate", help="preview or check a typed model for a local SQLite table",
         description=generate.__doc__,
     )
     generate.add_arguments(generation)

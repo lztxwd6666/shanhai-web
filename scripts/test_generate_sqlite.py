@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 import io
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -89,6 +90,86 @@ class GenerateSqliteTests(unittest.TestCase):
             result = generate.report(parser, parser.parse_args([*arguments, "--output", str(output)]))
             self.assertEqual(result, 0)
         self.assertEqual(output.read_bytes(), b"source\n")
+
+    def check_args(self, parser, path):
+        generate.add_arguments(parser)
+        return parser.parse_args([
+            "--sqlite", str(self.database), "--table", "notes", "--name", "Note",
+            "--check", str(path),
+        ])
+
+    def test_check_compares_exact_bytes_without_publication(self):
+        existing = self.root / "generated notes.mbt"
+        source = b"some generated source\n"
+        existing.write_bytes(source)
+        parser = argparse.ArgumentParser()
+        args = self.check_args(parser, existing)
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with (
+            patch.object(generate, "render_sqlite", return_value=source),
+            patch.object(generate, "COPY_CHUNK", 4),
+            contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr),
+        ):
+            self.assertEqual(generate.report(parser, args), 0)
+            self.assertEqual(stderr.getvalue(), "")
+            changed = source.replace(b"some", b"same")
+            existing.write_bytes(changed)
+            with self.assertRaises(SystemExit) as drift:
+                generate.report(parser, args)
+        self.assertEqual(drift.exception.code, 3)
+        self.assertIn("model differs", stderr.getvalue())
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertEqual(existing.read_bytes(), changed)
+
+    def test_invalid_check_paths_do_not_run_the_generator(self):
+        regular = self.root / "existing.mbt"
+        regular.write_bytes(b"source")
+        symlink = self.root / "linked.mbt"
+        symlink.symlink_to(regular)
+        alias = self.root / "same-database.mbt"
+        os.link(self.database, alias)
+        with patch.object(generate, "render_sqlite") as render:
+            for path in (self.root, self.root / "missing.mbt", symlink,
+                         self.database, alias, Path(f"{self.database}-wal")):
+                parser = argparse.ArgumentParser()
+                args = self.check_args(parser, path)
+                with self.subTest(path=path), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as rejected:
+                        generate.report(parser, args)
+                    self.assertEqual(rejected.exception.code, 1)
+            render.assert_not_called()
+        self.assertTrue(symlink.is_symlink())
+        self.assertEqual(regular.read_bytes(), b"source")
+
+    def test_replaced_check_file_reports_error_not_match_or_drift(self):
+        existing = self.root / "existing.mbt"
+        existing.write_bytes(b"model")
+        substitute = self.root / "replacement"
+        substitute.write_bytes(b"model")
+        parser = argparse.ArgumentParser()
+        args = self.check_args(parser, existing)
+
+        def ordinary_editor_save(*_):
+            substitute.replace(existing)
+            return b"model"
+
+        stderr = io.StringIO()
+        with patch.object(generate, "render_sqlite", side_effect=ordinary_editor_save):
+            with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as failed:
+                generate.report(parser, args)
+        self.assertEqual(failed.exception.code, 1)
+        self.assertIn("model file changed", stderr.getvalue())
+        self.assertEqual(existing.read_bytes(), b"model")
+
+    def test_check_and_output_cannot_be_combined(self):
+        parser = argparse.ArgumentParser()
+        generate.add_arguments(parser)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as invalid:
+            parser.parse_args([
+                "--sqlite", str(self.database), "--table", "notes", "--name", "Note",
+                "--check", "old.mbt", "--output", "new.mbt",
+            ])
+        self.assertEqual(invalid.exception.code, 2)
 
     def test_output_cannot_create_a_sidecar_for_the_source_database(self):
         parser = argparse.ArgumentParser()

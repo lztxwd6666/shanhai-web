@@ -1,19 +1,21 @@
-"""Preview MoonBit source for one table in an explicit local SQLite snapshot."""
+"""Preview, export, or check a typed model for an explicit local SQLite snapshot."""
 import argparse
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from typing import BinaryIO
 
 from new import ROOT
-from sqlite_snapshot import SnapshotError, copy_snapshot, sidecar_paths
+from sqlite_snapshot import COPY_CHUNK, SnapshotError, copy_snapshot, open_regular, sidecar_paths, stamp
 
 GENERATOR = "examples/sqlite_model/generate"
+MODEL_DIFFERS = 3
 
 
 class GenerateError(ValueError):
-    """The requested table model cannot be generated or published."""
+    """The requested table model cannot be generated, compared, or published."""
 
 
 def local_path(path: Path) -> Path:
@@ -37,6 +39,37 @@ def render_sqlite(snapshot: Path, table: str, name: str, target: Path) -> bytes:
     return result.stdout
 
 
+def model_source(database: Path, table: str, name: str) -> bytes:
+    with tempfile.TemporaryDirectory(prefix="shanhai-generate-") as temporary:
+        snapshot = Path(temporary) / "schema.sqlite3"
+        copy_snapshot(database, snapshot)
+        return render_sqlite(snapshot, table, name, Path(temporary) / "target")
+
+
+def same_bytes(current: BinaryIO, current_size: int, generated: bytes) -> bool:
+    if current_size != len(generated):
+        return False
+    for start in range(0, len(generated), COPY_CHUNK):
+        chunk = generated[start:start + COPY_CHUNK]
+        if current.read(len(chunk)) != chunk:
+            return False
+    return True
+
+
+def check_model(database: Path, path: Path, table: str, name: str) -> bool:
+    if path == database or path in sidecar_paths(database):
+        raise GenerateError("check requires a model file, not the SQLite snapshot or its sidecar")
+    with open_regular(path) as (current, before):
+        if os.path.samestat(before, database.lstat()):
+            raise GenerateError("check requires a model file, not another name for the SQLite snapshot")
+        generated = model_source(database, table, name)
+        matches = same_bytes(current, before.st_size, generated)
+        after = os.fstat(current.fileno())
+        if stamp(before) != stamp(after) or stamp(before) != stamp(path.lstat()):
+            raise GenerateError("model file changed during the freshness check; try again")
+    return matches
+
+
 def publish(output: Path, source: bytes) -> None:
     """Install a complete source file with an exclusive link in the destination directory."""
     with tempfile.NamedTemporaryFile(prefix=".shanhai-generate-", dir=output.parent) as staged:
@@ -52,22 +85,26 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--sqlite", required=True, type=Path, help="existing local SQLite snapshot")
     parser.add_argument("--table", required=True, help="one STRICT table in the main schema")
     parser.add_argument("--name", required=True, help="MoonBit row type name, e.g. Note")
-    parser.add_argument("--output", type=Path, metavar="FILE", help="write a new file instead of stdout")
+    destination = parser.add_mutually_exclusive_group()
+    destination.add_argument("--output", type=Path, metavar="FILE", help="write a new file instead of stdout")
+    destination.add_argument("--check", type=Path, metavar="FILE", help="compare an existing model without writing")
 
 
 def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     try:
         database = local_path(args.sqlite)
+        if args.check is not None:
+            existing = local_path(args.check)
+            if not check_model(database, existing, args.table, args.name):
+                parser.exit(MODEL_DIFFERS, f"generate: model differs from the current SQLite source: {existing}\n")
+            return 0
         output = None if args.output is None else local_path(args.output)
         if output is not None:
             if output.exists() or output.is_symlink():
                 raise GenerateError(f"refusing to overwrite {output}")
             if output in sidecar_paths(database):
                 raise GenerateError("output cannot be a SQLite sidecar path")
-        with tempfile.TemporaryDirectory(prefix="shanhai-generate-") as temporary:
-            snapshot = Path(temporary) / "schema.sqlite3"
-            copy_snapshot(database, snapshot)
-            source = render_sqlite(snapshot, args.table, args.name, Path(temporary) / "target")
+        source = model_source(database, args.table, args.name)
         if output is None:
             sys.stdout.buffer.write(source)
         else:

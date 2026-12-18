@@ -46,6 +46,7 @@ class ShanhaiCliTests(unittest.TestCase):
         self.assertEqual(generate.returncode, 0, generate.stderr)
         self.assertIn("--sqlite", generate.stdout)
         self.assertIn("--output", generate.stdout)
+        self.assertIn("--check", generate.stdout)
         migration = self.front("migrate", "--help")
         self.assertEqual(migration.returncode, 0, migration.stderr)
         self.assertIn("--step VERSION NAME SQL_FILE", migration.stdout)

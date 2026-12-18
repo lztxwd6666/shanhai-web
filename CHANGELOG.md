@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Check generated SQLite model freshness
+
+`shanhai.py generate --check FILE` compares an existing model with freshly
+generated source without changing either input. It exits 3 on a byte
+difference, including one found after a reviewed copy-only schema migration.
+
 ### Added — Workspace change exit status
 
 `shanhai.py workspace-plan --exit-code-on-change` exits 3 when any listed

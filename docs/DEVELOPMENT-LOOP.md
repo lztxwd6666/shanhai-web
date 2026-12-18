@@ -247,6 +247,20 @@ To save the same output, add `--output ./note.mbt`. The destination must be
 new; the command publishes the complete source without replacing any file.
 The generated program uses the `shanhai/shanhai/db` package as `@db`.
 
+Check an existing generated file instead of printing or exporting a model:
+
+```sh
+python3 scripts/shanhai.py generate --sqlite ./notes-copy.sqlite3 --table notes --name Note --check ./note.mbt
+```
+
+`--check` exits `0` silently for an exact match, `3` for a difference, `1`
+when it cannot finish the check, and `2` for incorrect arguments. It checks
+only the named existing regular file; it does not follow a final symlink,
+create a model, or modify either input. It cannot be used with `--output`.
+The comparison includes line endings and whitespace, not just equivalent
+MoonBit or SQLite schemas. If it reports a difference, inspect the default
+preview or export to a new file before replacing your checked-in source.
+
 Use a quiescent, trusted rollback-journal SQLite file (3.37+), or a consistent
 copy prepared separately. The command copies at most 64 MiB to a private
 temporary directory, rejects WAL headers and journal sidecars, and opens only
@@ -259,6 +273,11 @@ See the [supported table shapes](../db/sqlite_codegen/README.mbt.md). Run
 `python3 examples/sqlite_model/verify.py` to create a disposable fixture,
 verify the source database stays unchanged during CLI generation, compile the
 fresh output, and check a typed write with independent SQLite readback.
+
+To verify freshness across a local migration rehearsal, run
+`python3 examples/sqlite_model/verify_freshness.py`. It creates a disposable
+SQLite schema, applies one reviewed migration to a separate file, and checks
+that the old model differs and the regenerated model matches.
 
 ## Preview pending SQLite migrations
 
