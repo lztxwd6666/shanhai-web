@@ -107,7 +107,7 @@ unlisted workspace members, and it never runs tests.
 
 ## Check a generated Tasks workspace
 
-Before building a project made with `scripts/new.py`, check its entry package
+Before building a generated Tasks project, check its entry package
 and workspace link from the Shanhai checkout:
 
 ```sh
@@ -159,24 +159,27 @@ sources are not tracked by that plan, so unchanged inputs don't imply a test
 can be skipped. The preview does not run Moon. Only run the listed commands
 yourself in a project you trust; `--frozen` is not a sandbox.
 
-## One entry point for read-only checks
+## One entry point for generation and checks
 
-From the framework checkout, `python3 scripts/shanhai.py --help` lists the
-read-only commands. The following subcommands accept the options and return
-the JSON and status of their standalone counterparts:
-
-| Subcommand | Standalone command |
-|---|---|
-| `inputs` | `scripts/dev_inputs.py` |
-| `tasks-check` | `scripts/check_tasks.py` |
+From the framework checkout, create a new sibling Tasks backend:
 
 ```sh
-python3 scripts/shanhai.py inputs ../my-service --plan-against "$SNAPSHOT"
-python3 scripts/shanhai.py tasks-check ../my-service
+python3 scripts/shanhai.py new ../my-service
+python3 scripts/shanhai.py tasks-check ../my-service --dependency-plan
 ```
 
-This front end is read-only. It does not generate files, run builds, or start
-services. The separate starter generator remains `scripts/new.py`.
+`new` uses the same generator as `python3 scripts/new.py ../my-service`.
+It writes only the new project, refuses to overwrite existing paths, and prints
+the next commands; it does not execute Moon or start the service.
+
+On Linux, run `sh scripts/load/tasks_cli_new_smoke.sh .` from this checkout
+to reproduce generation, verify overwrite refusal, and build and run the
+generated starter against a temporary SQLite file. An independent HTTP
+client checks one `GET /readyz` on the owned IPv4 loopback listener. The
+fixture does not read or print the generated token or test graceful shutdown.
+
+The existing `inputs`, `tasks-check`, `workspace-plan` and `version` commands
+remain read-only. Run `python3 scripts/shanhai.py --help` to list all commands.
 
 Use `python3 scripts/shanhai.py version` to print the local checkout's declared
 module and version as JSON. This is the same metadata the Tasks generator uses

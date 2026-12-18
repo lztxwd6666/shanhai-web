@@ -144,6 +144,11 @@ configuration-only invocation without a network or writable state mount.
 with the linked checkout. It reports local version drift separately from a
 missing or ambiguous Shanhai import and does not resolve or change dependencies.
 
+### Added — Tasks scaffolding from the unified development CLI
+
+Use `scripts/shanhai.py new DESTINATION` to create the existing Tasks starter.
+The standalone generator remains supported; neither command starts the app.
+
 ### Added — Read-only development command front end
 
 `scripts/shanhai.py` exposes the existing `inputs` and `tasks-check` commands

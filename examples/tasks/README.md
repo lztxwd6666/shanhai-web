@@ -16,7 +16,7 @@ TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native
 From the **framework checkout**, create that project first:
 
 ```sh
-python3 scripts/new.py ../my-api
+python3 scripts/shanhai.py new ../my-api
 cd ../my-api
 ```
 

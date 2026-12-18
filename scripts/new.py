@@ -105,10 +105,11 @@ def prepare_starter(stage: Path, target: Path, version: str) -> None:
         token.write(secrets.token_hex(32) + "\n")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("destination", type=Path, help="new directory, e.g. ../my-api")
-    args = parser.parse_args()
+
+
+def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     target = args.destination.parent.resolve() / args.destination.name
     if not re.fullmatch(r"[a-z][a-z0-9_-]*", target.name):
         parser.error("use a lowercase project name, e.g. my-api")
@@ -153,7 +154,14 @@ def main():
     run = 'TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native'
     print(run + " -- --check-config")
     print(run)
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_arguments(parser)
+    return report(parser, parser.parse_args())
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

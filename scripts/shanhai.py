@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only local Shanhai development commands."""
+"""Local Shanhai project generation and read-only development checks."""
 import argparse
 import json
 import sys
@@ -25,6 +25,12 @@ def report_version(parser: argparse.ArgumentParser, _args: argparse.Namespace) -
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
+
+    starter = commands.add_parser(
+        "new", help="create a Tasks backend in a new directory", description=new.__doc__,
+    )
+    new.add_arguments(starter)
+    starter.set_defaults(handler=new.report, command_parser=starter)
 
     inputs = commands.add_parser(
         "inputs", help="inspect module inputs or plan a rebuild", description=dev_inputs.__doc__,

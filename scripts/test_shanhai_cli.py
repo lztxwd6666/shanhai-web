@@ -1,7 +1,9 @@
-"""Offline tests for the read-only Shanhai command front-end."""
+"""Offline tests for the Shanhai command front-end."""
 import json
 import os
+import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -17,27 +19,72 @@ class ShanhaiCliTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.parent = Path(directory.name)
 
-    def tool(self, name, *args):
+    def tool(self, name, *args, env=None):
         return subprocess.run(
             [sys.executable, "-B", str(SCRIPTS / name), *args],
             capture_output=True,
             text=True,
             timeout=5,
+            env=env,
         )
 
     def front(self, *args):
         return self.tool("shanhai.py", *args)
 
-    def test_help_lists_only_the_read_only_commands_and_their_options(self):
+    def test_help_lists_project_generation_and_check_options(self):
         top = self.front("--help")
         self.assertEqual(top.returncode, 0, top.stderr)
-        self.assertIn("{inputs,tasks-check,workspace-plan,version}", top.stdout)
+        self.assertIn("{new,inputs,tasks-check,workspace-plan,version}", top.stdout)
+        starter = self.front("new", "--help")
+        self.assertEqual(starter.returncode, 0, starter.stderr)
+        self.assertIn("destination", starter.stdout)
+        self.assertEqual(list(self.parent.iterdir()), [])
         inputs = self.front("inputs", "--help")
         self.assertEqual(inputs.returncode, 0, inputs.stderr)
         self.assertIn("--exit-code-on-change", inputs.stdout)
         tasks = self.front("tasks-check", "--help")
         self.assertEqual(tasks.returncode, 0, tasks.stderr)
         self.assertIn("--plan-against", tasks.stdout)
+
+    def test_new_creates_a_checkable_tasks_project_without_moon(self):
+        projects = self.parent / "projects with spaces"
+        projects.mkdir()
+        app = projects / "my-api"
+        direct = self.parent / "legacy" / app.name
+        direct.parent.mkdir()
+        no_moon = {**os.environ, "PATH": str(self.parent / "no-executables")}
+
+        generated = self.tool("shanhai.py", "new", app, env=no_moon)
+        self.assertEqual(generated.returncode, 0, generated.stderr)
+        self.assertEqual(generated.stdout.splitlines()[0], f"cd {shlex.quote(str(app))}")
+        self.assertEqual([p.name for p in projects.iterdir()], [app.name])
+        legacy = self.tool("new.py", direct, env=no_moon)
+        self.assertEqual(legacy.returncode, 0, legacy.stderr)
+        shared = [
+            "moon.mod", "moon.work", "README.md", ".gitignore", ".moonignore",
+            ".dockerignore", "cmd/main/moon.pkg", "cmd/main/main.mbt",
+            "cmd/main/routes.mbt", "cmd/main/store.mbt", "cmd/main/tasks_wbtest.mbt",
+        ]
+        for name in shared:
+            self.assertEqual((app / name).read_bytes(), (direct / name).read_bytes(), name)
+        token = (app / ".local-token").stat()
+        self.assertEqual((stat.S_IMODE(token.st_mode), token.st_size), (0o600, 65))
+        report = self.tool(
+            "shanhai.py", "tasks-check", app, "--dependency-plan", env=no_moon,
+        )
+        self.assertEqual(report.returncode, 0, report.stderr)
+        checked = json.loads(report.stdout)
+        self.assertTrue(checked["workspace_matches_checkout"])
+        self.assertTrue(checked["dependency_plan"]["versions_match"])
+        self.assertFalse((app / "_build").exists())
+
+        sentinel = app / "keep.txt"
+        sentinel.write_text("keep me\n", encoding="utf-8")
+        duplicate = self.front("new", app)
+        self.assertEqual(duplicate.returncode, 2)
+        self.assertEqual(duplicate.stdout, "")
+        self.assertIn("refusing to overwrite", duplicate.stderr)
+        self.assertEqual(sentinel.read_text(encoding="utf-8"), "keep me\n")
 
     def test_inputs_preserves_standalone_output_and_exit_status(self):
         app = self.parent / "service with spaces"
@@ -148,7 +195,7 @@ class ShanhaiCliTests(unittest.TestCase):
                 shutil.copyfile(script, shadow / name)
         target = self.parent / "not-created"
         result = subprocess.run(
-            [sys.executable, str(shadow / "shanhai.py"), "new", target],
+            [sys.executable, str(shadow / "shanhai.py"), "not-a-command", target],
             capture_output=True,
             text=True,
             timeout=5,

@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/shanhai-tasks-config.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 
-python3 scripts/new.py "$tmp/app" > "$tmp/scaffold.log"
+python3 scripts/shanhai.py new "$tmp/app" > "$tmp/scaffold.log"
 grep -Fq -- "-- --check-config" "$tmp/scaffold.log"
 fixture_token=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 # Even a regression that tries to serve cannot open this database or bind.
