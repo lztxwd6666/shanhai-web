@@ -5,6 +5,14 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Improved — refreshed end-to-end throughput and idle-memory measurements
+
+`docs/PERFORMANCE.md` now records the 2026-12-18 WSL2 runs of the release
+hello example: 4,614/10,402/9,718 requests across concurrency 1/8/64 with
+0.137–0.200 ms server CPU per request, and 25.6–25.9 KiB per idle keep-alive
+connection from 100 to 1,000 connections. These remain single-host
+measurements, not capacity guarantees.
+
 ### Improved — absolute coverage gate covers sixteen packages
 
 The instrumented-point 80% floor now also covers `db`, `db/schema_codegen`,

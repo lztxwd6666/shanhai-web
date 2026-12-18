@@ -116,31 +116,35 @@ With the loopback fixture and cookie case it covered 1141 of 1554 points.
 This local measurement does not replace the hosted coverage job, whose
 instrumented test step does not run this fixture.
 
-## Historical end-to-end throughput
+## End-to-end throughput
 
 ```sh
-moon build examples/hello --target native --release --target-dir _build/bench_hello
+moon build examples/hello --target native --release --frozen --deny-warn
 python3 scripts/load/bench_e2e.py \
-  --binary _build/bench_hello/native/release/build/examples/hello/hello.exe \
+  --binary _build/native/release/build/examples/hello/hello.exe \
   --duration 3
 ```
 
-hello world (`GET /`, keep-alive, one process):
+Measured 2026-12-18 on Linux 6.18.58.1-microsoft-standard-WSL2 x86-64
+(12 logical CPUs), using the repository toolchain and CPython 3.12. The
+hello example serves `GET /` with keep-alive on one process:
 
-| Concurrency | requests/sec | p50 | p99 | server CPU ms/req |
-|---|---|---|---|---|
-| 1 | 494 | 1.3 ms | 9.6 ms | 0.192 |
-| 8 | 1,961 | 2.4 ms | 22.1 ms | 0.130 |
-| 64 | 2,200 | 21.4 ms | 113.2 ms | 0.129 |
+| Concurrency | requests | requests/sec | p50 | p99 | server CPU ms/req |
+|---|---:|---:|---:|---:|---:|
+| 1 | 4614 | 1,538 | 0.522 ms | 2.159 ms | 0.141 |
+| 8 | 10402 | 3,464 | 1.913 ms | 8.172 ms | 0.137 |
+| 64 | 9718 | 3,207 | 17.110 ms | 59.160 ms | 0.200 |
 
 **Read these numbers carefully.** The client is a closed-loop Python process
-sharing the machine with the server, and the server is one single-threaded
+sharing the machine with the server, and the server runs one single-threaded
 task. `server CPU ms/req` is measured from `/proc/<pid>/stat` and is the
-honest capacity signal: at 0.129 ms of CPU per request a core could serve
-roughly 7,700 req/s. The request rate above is therefore bounded by the
-Python client, not by Shanhai. For real capacity numbers, drive the server
-with `wrk`, `h2load`, or several client processes on separate machines, and
-run several server processes behind `SO_REUSEPORT` (`Config::reuse_port`).
+honest capacity signal: at roughly 0.14 ms of CPU per request a core could
+serve about 7,000 requests per second. The request rate above is bounded by
+the Python client, not by Shanhai. For real capacity numbers, drive the
+server with `wrk`, `h2load`, or several client processes on separate machines,
+and run several server processes behind `SO_REUSEPORT` (`Config::reuse_port`).
+This is a single local measurement, not a capacity guarantee or regression
+threshold.
 
 ## Memory per idle connection
 
@@ -150,19 +154,21 @@ python3 scripts/load/mem_idle.py \
   --counts 0,100,1000
 ```
 
+Measured 2026-12-18 in the same environment as the throughput table above.
+
 | Connections | RSS | bytes/connection |
 |---|---|---|
-| 0 (baseline) | 2.6 MiB | — |
-| 100 keep-alive | 5.1 MiB | 25.7 KiB |
-| 1000 keep-alive | 27.9 MiB | 26.0 KiB |
-| 1000 silent (no request yet) | 6.1 MiB | 3.6 KiB |
+| 0 (baseline) | 2,708 KiB | — |
+| 100 keep-alive | 5,208 KiB | 25,600 |
+| 1000 keep-alive | 28,036 KiB | 25,936 |
+| 1000 silent (no request yet) | 7,928 KiB | 5,345 |
 
 A connection that has completed a request and is waiting for the next one
 costs about 26 KiB: the 16 KiB `Connection` read buffer plus per-connection
 runtime state. This is linear and stable from 100 to 1000 connections, so
-`max_connections = 1024` bounds memory at roughly 27 MiB of connection state.
-A socket that has not sent a byte costs 3.6 KiB, because the sniffer holds
-only the preface buffer until the protocol is known.
+`max_connections = 1024` bounds memory at roughly 28 MiB of connection state.
+A socket that has not sent a byte costs about 5.3 KiB, because the sniffer
+holds only the preface buffer until the protocol is known.
 
 ## Budgets
 
