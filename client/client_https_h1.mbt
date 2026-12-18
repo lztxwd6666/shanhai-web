@@ -1,5 +1,5 @@
 ///|
-/// One bodyless HTTP/1 request on an already negotiated byte stream.
+/// One buffered HTTP/1 request on an already negotiated byte stream.
 /// The caller owns the TLS connection and deadline. Persistent response
 /// framing is necessary, but not sufficient, to return it to an idle pool.
 async fn https_client_h1_exchange(
@@ -9,6 +9,7 @@ async fn https_client_h1_exchange(
   write : async (Bytes) -> Unit,
   read : async (Int32) -> Bytes?,
   max_body_bytes : Int32,
+  body~ : Bytes = b"",
 ) -> (HttpForwardExchangeResult, Bool) {
   let request = @buffer.Buffer()
   let target = if url.query.is_empty() {
@@ -18,6 +19,9 @@ async fn https_client_h1_exchange(
   }
   @http.encode_request_head(request, verb, target, @http.Http11, headers)
   write(request.to_bytes())
+  if !body.is_empty() {
+    write(body)
+  }
   let response = receive_forward_response(
     if verb is @http.Head {
       Head

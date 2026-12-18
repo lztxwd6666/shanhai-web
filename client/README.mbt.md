@@ -273,10 +273,14 @@ retry the POST, dial, or negotiate TLS.
 ### Default HTTPS protocol selection
 
 `Client::send` can negotiate HTTP/2 or HTTP/1.1 for native direct, bodyless
-GET and HEAD to a DNS hostname with verified TLS and supported limits. These
+GET and HEAD, and nonempty buffered POST to a DNS hostname with verified TLS
+and supported limits. POST requires one valid Content-Type and at most
+32 KiB; the same bytes are written with Content-Length on HTTP/1.1. HTTP/2
+requires the entire upload to fit the initial stream credit before it
+sends a request head. These
 requests may have one bounded Accept header; the Client still supplies
 Accept-Encoding and applicable cookie-jar entries. Other custom request
-headers, body-bearing requests, other methods, plain HTTP, non-DNS origins,
+headers, unsupported body shapes, other methods, plain HTTP, non-DNS origins,
 unsupported provider/options, and requests with an existing legacy H1 idle
 connection use the existing HTTP/1.1 path.
 
@@ -288,7 +292,8 @@ negotiated TLS compression and disables TLS renegotiation on that connection
 before writing any HTTP/2 data. Default
 connections use the legacy client's address selection; explicit one-shot
 HTTPS/2 still tries only its first resolved address. The Client does
-not switch protocols after attempting an application write. Negotiated
+not switch protocols after attempting an application write and never retries
+a POST transport failure. Negotiated
 persistent HTTP/1.1 sockets may be pooled, keyed by origin and TLS trust.
 Negotiated HTTP/2 requests use fresh connections for buffered responses;
 there is no HTTP/2 multiplexing, connection pooling, or streaming.

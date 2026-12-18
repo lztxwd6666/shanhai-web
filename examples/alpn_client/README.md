@@ -1,4 +1,4 @@
-# HTTPS GET with the default Client
+# HTTPS GET and POST with the default Client
 
 This program calls `Client::send`, not an HTTP/2 opt-in. Use a TLS endpoint you
 control and pass a CA PEM when its certificate uses your local test root.
@@ -26,3 +26,13 @@ Two additional ordinary interoperability modes are available:
 uses a TLS 1.2 HTTP/1.1 peer on the second address of dual-stack localhost;
 `--shanhai --alpn http/1.1 --raw-eof` checks a close-delimited HTTP/1.1
 response on a peer that closes TCP without TLS close_notify.
+
+
+For a JSON POST to an endpoint you control, append `post` after the CA path.
+The example sends `{"book":7}` with Content-Type and Accept. The owned test
+suite verifies the exact payload and a 201 on both protocols:
+
+```sh
+python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --alpn http/1.1 --post --default-client --accept
+python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --origin --post --default-client --accept
+```

@@ -286,6 +286,35 @@ async test "verified TLS dispatch reports the protocol on its owned handle" {
     assert_eq(client.pool_size(), 0)
     return
   }
+  if expected == "http/1.1" &&
+    @env.get_env_var("SHANHAI_H2_TLS_PROOF_POST") is Some("1") {
+    let client = Client::new().tls_root(ca).timeout_ms(3000)
+    defer client.close()
+    let request = Request::new(
+        verb="POST",
+        url="https://localhost:" + port + "/catalog",
+      )
+      .header("Content-Type", "application/json")
+      .header("Accept", "application/json, text/plain;q=0.5")
+    let request = { ..request, body: b"{\"book\":7}", }
+    if @env.get_env_var("SHANHAI_TLS_CLOSE_POST") is Some("1") {
+      let failed = try {
+        ignore(client.send(request))
+        false
+      } catch {
+        ClientError::Io(_) => true
+        _ => false
+      }
+      assert_true(failed)
+      assert_eq(client.pool_size(), 0)
+      return
+    }
+    let response = client.send(request)
+    assert_eq(response.status, 201)
+    assert_eq(response.body, b"saved")
+    assert_eq(client.pool_size(), 1)
+    return
+  }
   if expected != "h2" {
     let client = Client::new().tls_root(ca).timeout_ms(3000)
     defer client.close()

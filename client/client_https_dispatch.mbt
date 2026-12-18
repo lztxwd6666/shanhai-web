@@ -26,8 +26,7 @@ fn Client::negotiated_eligible(
     self.idle.get(origin_of(url)).unwrap_or([]).length() > 0 ||
     !url.path.has_prefix("/") ||
     !(url.path + url.query).iter().all(c => c >= '!' && c <= '~') ||
-    (request.verb != "GET" && request.verb != "HEAD") ||
-    !request.body.is_empty() ||
+    (request.verb == "POST" && request.body.is_empty()) ||
     !url.host
     .iter()
     .all(c => {
@@ -40,12 +39,8 @@ fn Client::negotiated_eligible(
     !url.host.iter().any(c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
     return false
   }
-  request.headers.is_empty() ||
-  (
-    request.headers is [(name, value)] &&
-    @util.eq_ignore_case(name, "accept") &&
-    https2_valid_accept(value)
-  )
+  let shape = Ok(https2_request_shape(request)) catch { _ => Err(()) }
+  shape is Ok(_)
 }
 
 ///|
@@ -60,8 +55,7 @@ async fn Client::send_negotiated(
     _ => ""
   }
   let key = (origin_of(url), ca)
-  let verb = if request.verb == "HEAD" { @http.Head } else { @http.Get }
-  let (_, _, accept) = https2_request_shape(request)
+  let (verb, upload, accept) = https2_request_shape(request)
   let cookie = self.cookie_header(url.host, url.scheme)
   let mut owned : HttpsClientLease? = None
   let mut used_idle = false
@@ -107,6 +101,10 @@ async fn Client::send_negotiated(
           if accept is Some(value) {
             headers.add("Accept", value)
           }
+          if upload is Some((body, content_type)) {
+            headers.add("Content-Type", content_type)
+            headers.add("Content-Length", body.length().to_string())
+          }
           let (result, reusable) = https_client_h1_exchange(
             verb,
             url,
@@ -114,6 +112,7 @@ async fn Client::send_negotiated(
             bytes => lease.write(bytes, attempted_write~),
             limit => lease.read(limit),
             self.max_body_bytes.to_int(),
+            body=request.body,
           ) catch {
             HttpForwardExchangeError::Decode(
               Delivery(BodyLimitExceeded(limit~, ..)),
@@ -160,6 +159,7 @@ async fn Client::send_negotiated(
             verified_https=true,
             accept~,
             replenish_response_credit=true,
+            upload~,
             identity_encoding=true,
             stored_cookie?=cookie,
             decoded_limit_hit=over_limit,
@@ -190,7 +190,9 @@ async fn Client::send_negotiated(
     },
     error=ClientError::Timeout,
   ) catch {
-    ClientError::Io(_) if used_idle && !attempted_write.val => {
+    ClientError::Io(_) if used_idle &&
+      !attempted_write.val &&
+      verb != @http.Post => {
       if owned is Some(lease) {
         lease.close()
       }
@@ -230,4 +232,18 @@ test "IP origins and explicit unverified trust keep the legacy Client path" {
   assert_false(
     client.tls_no_verify().negotiated_eligible(req, Url::parse(req.url)),
   )
+}
+
+///|
+test "default POST candidate keeps existing bounded request shape" {
+  let client = Client::new()
+  let url = Url::parse("https://catalog.example/books")
+  let request = Request::new(verb="POST", url="https://catalog.example/books").header(
+    "Content-Type", "application/json",
+  )
+  assert_false(client.negotiated_eligible(request, url))
+  let oversized = { ..request, body: Bytes::make(32769, b'x'), }
+  assert_false(client.negotiated_eligible(oversized, url))
+  let duplicate = request.header("content-type", "text/plain").body(b"{}")
+  assert_false(client.negotiated_eligible(duplicate, url))
 }

@@ -37,6 +37,36 @@ server.once("secureConnection", socket => {
     return;
   }
   if (protocol === "http/1.1" || protocol === "none") {
+    if (process.argv[8] === "default-client" && process.argv[4] === "default-post") {
+      let received = Buffer.alloc(0);
+      socket.on("data", data => {
+        received = Buffer.concat([received, data]);
+        const split = received.indexOf("\\r\\n\\r\\n");
+        if (split < 0 || received.length - split - 4 < 10) return;
+        const lines = received.subarray(0, split).toString("ascii").split("\\r\\n");
+        const assert = require("node:assert/strict");
+        assert.equal(lines.shift(), "POST /catalog HTTP/1.1");
+        const fields = Object.fromEntries(lines.map(line => {
+          const colon = line.indexOf(":");
+          return [line.slice(0, colon).toLowerCase(), line.slice(colon + 1).trim()];
+        }));
+        assert.equal(fields.host, "localhost:" + server.address().port);
+        assert.equal(fields["content-type"], "application/json");
+        assert.equal(fields["content-length"], "10");
+        assert.equal(fields.accept, "application/json, text/plain;q=0.5");
+        assert.equal(fields["transfer-encoding"], undefined);
+        assert.equal(received.subarray(split + 4).toString("ascii"), '{"book":7}');
+        if (process.argv[13] === "close-post") {
+          socket.end();
+        } else socket.write("HTTP/1.1 201 Created\\r\\nContent-Length: 5\\r\\n\\r\\nsaved");
+        socket.once("close", () => {
+          console.log("verified-peer-flight " + protocol + " localhost");
+          server.close();
+        });
+      });
+      return;
+    }
+
     let request = "";
     let count = 0;
     socket.on("data", data => {
@@ -293,7 +323,10 @@ def main():
     parser.add_argument("--alternate-loopback", action="store_true",
                         help="bind the second address from dual-stack localhost resolution")
     parser.add_argument("--raw-eof", action="store_true", help="close an HTTP/1 body by TCP EOF")
+    parser.add_argument("--close-post", action="store_true", help="close after receiving a complete POST")
     args = parser.parse_args()
+    if args.close_post and not (args.default_client and args.post and args.alpn == "http/1.1"):
+        parser.error("--close-post requires the default HTTP/1.1 POST fixture")
     if args.raw_eof and args.alpn != "http/1.1":
         parser.error("--raw-eof requires the HTTP/1.1 fixture")
     if args.alternate_loopback and args.alpn not in ("http/1.1", "none"):
@@ -304,8 +337,9 @@ def main():
         parser.error("--delay requires --alpn http/1.1")
     if args.common_name and not args.alpn:
         parser.error("--common-name requires an ALPN fixture")
-    if args.default_client and not (args.shanhai and args.origin and args.redirect):
-        parser.error("--default-client requires --shanhai --origin --redirect")
+    if args.default_client and not (args.shanhai and ((args.origin and (args.redirect or args.post))
+                                                      or (args.post and args.alpn == "http/1.1"))):
+        parser.error("--default-client requires a Shanhai origin redirect/POST or HTTP/1.1 POST")
     if args.alpn and not args.shanhai:
         parser.error("--alpn requires --shanhai")
     if args.large_post and not args.post:
@@ -376,6 +410,7 @@ def main():
                 "node", "-e", NODE_H2_PEER if args.shanhai and not args.alpn else NODE_PEER,
                 str(key), str(cert),
                 (args.alpn or "h2") if args.alpn or not args.shanhai else mode,
+                "default-post" if args.default_client and args.post and args.alpn else
                 "origin" if args.origin else "proxy" if args.proxy else "direct",
                 listen_on,
                 "accept" if args.accept else "no-accept",
@@ -385,6 +420,7 @@ def main():
                 "delay" if args.delay else "immediate",
                 "tls12" if args.tls12 else "tls13",
                 "raw-eof" if args.raw_eof else "normal-close",
+                "close-post" if args.close_post else "respond",
             ],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         ) as process:
@@ -413,6 +449,7 @@ def main():
                         env["SHANHAI_H2_TLS_PROOF_ALPN"] = args.alpn
                         env["SHANHAI_TLS_CN_ONLY"] = str(int(args.common_name))
                         env["SHANHAI_TLS_DELAY"] = str(int(args.delay))
+                        env["SHANHAI_TLS_CLOSE_POST"] = str(int(args.close_post))
                         env["SHANHAI_TLS_RAW_EOF"] = str(int(args.raw_eof))
                         env.pop("SHANHAI_H2_TLS_PROOF_PORT")
                         env["SHANHAI_TLS_ALPN_PORT"] = str(port)
