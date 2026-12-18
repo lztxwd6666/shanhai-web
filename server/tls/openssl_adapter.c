@@ -28,6 +28,8 @@ typedef struct bio_st BIO;
 typedef struct bio_method_st BIO_METHOD;
 typedef struct x509_st X509;
 typedef struct x509_store_st X509_STORE;
+typedef struct ssl_cipher_st SSL_CIPHER;
+typedef struct comp_method_st COMP_METHOD;
 
 #define SSL_FILETYPE_PEM 1
 #define SSL_CTRL_PENDING 10
@@ -527,10 +529,28 @@ int64_t shanhai_tls_conn_new(int64_t ctx) {
 
 /* Private bridge for the verified HTTP/2 client path. Resolve client-only
  * symbols here so missing client support never changes server availability. */
-int64_t shanhai_tls_verified_h2_new(
-  uint8_t *host, int32_t host_len, uint8_t *ca, int32_t ca_len
-) {
+/* Probe only local runtime capabilities, before any socket is opened. */
+int shanhai_tls_verified_client_available(int32_t custom_root, int32_t dual_alpn) {
   if (shanhai_tls_load() != SH_OK) return 0;
+  if ((!dual_alpn && !p_SSL_CTX_ctrl) || !p_SSL_CTX_set_verify || !p_SSL_get0_alpn_selected ||
+      !dlsym(libssl, "TLS_client_method") || !dlsym(libssl, "SSL_set_connect_state") ||
+      !dlsym(libssl, "SSL_set1_host") || !dlsym(libssl, "SSL_ctrl") ||
+      !dlsym(libssl, "SSL_set_alpn_protos") || !dlsym(libssl, "SSL_get_verify_result"))
+    return 0;
+  if (custom_root ? !p_SSL_CTX_load_verify_locations :
+      !dlsym(libssl, "SSL_CTX_set_default_verify_paths")) return 0;
+  if (!dual_alpn) return dlsym(libssl, "SSL_set_hostflags") != 0;
+  return p_SSL_get_peer_certificate && p_X509_free &&
+      dlsym(libssl, "X509_check_host") && dlsym(libssl, "SSL_version") &&
+      dlsym(libssl, "SSL_get_current_cipher") && dlsym(libssl, "SSL_CIPHER_get_name") &&
+      dlsym(libssl, "SSL_get_current_compression") && dlsym(libssl, "SSL_set_options");
+}
+
+int64_t shanhai_tls_verified_client_new(
+  uint8_t *host, int32_t host_len, uint8_t *ca, int32_t ca_len,
+  int32_t allow_h1
+) {
+  if (!shanhai_tls_verified_client_available(ca_len > 0, allow_h1)) return 0;
   const SSL_METHOD *(*client_method)(void) = dlsym(libssl, "TLS_client_method");
   int (*default_roots)(SSL_CTX *) = dlsym(libssl, "SSL_CTX_set_default_verify_paths");
   void (*connect_state)(SSL *) = dlsym(libssl, "SSL_set_connect_state");
@@ -539,7 +559,7 @@ int64_t shanhai_tls_verified_h2_new(
   long (*ssl_ctrl)(SSL *, int, long, void *) = dlsym(libssl, "SSL_ctrl");
   int (*set_alpn)(SSL *, const unsigned char *, unsigned int) =
     dlsym(libssl, "SSL_set_alpn_protos");
-  if (!client_method || !connect_state || !set_host || !host_flags ||
+  if (!client_method || !connect_state || !set_host || (!allow_h1 && !host_flags) ||
       !ssl_ctrl || !set_alpn || !p_SSL_CTX_set_verify ||
       !p_SSL_get0_alpn_selected || !dlsym(libssl, "SSL_get_verify_result"))
     return 0;
@@ -552,7 +572,9 @@ int64_t shanhai_tls_verified_h2_new(
   SSL_CTX *ctx = p_SSL_CTX_new(client_method());
   if (!ctx) return 0;
   SSL *ssl = 0;
-  if (apply_policy(ctx) != SH_OK) goto done;
+  /* Use the stock client context defaults on a dual offer. Apply the
+   * explicit H2 policy only to the existing H2-only entry. */
+  if (!allow_h1 && apply_policy(ctx) != SH_OK) goto done;
   p_SSL_CTX_set_verify(ctx, 1, 0); /* SSL_VERIFY_PEER; default verifier. */
   if (ca_len) {
     if (!p_SSL_CTX_load_verify_locations ||
@@ -560,11 +582,13 @@ int64_t shanhai_tls_verified_h2_new(
   } else if (!default_roots || default_roots(ctx) != 1) goto done;
   ssl = new_bio_connection(ctx);
   if (ssl) {
-    static const unsigned char h2[] = {2, 'h', '2'};
-    host_flags(ssl, 0x20); /* X509_CHECK_FLAG_NEVER_CHECK_SUBJECT */
+    static const unsigned char protocols[] = {
+      2, 'h', '2', 8, 'h', 't', 't', 'p', '/', '1', '.', '1'
+    };
+    if (!allow_h1) host_flags(ssl, 0x20); /* X509_CHECK_FLAG_NEVER_CHECK_SUBJECT */
     if (set_host(ssl, hostname) != 1 ||
         ssl_ctrl(ssl, 55, TLSEXT_NAMETYPE_host_name, hostname) != 1 ||
-        set_alpn(ssl, h2, sizeof(h2)) != 0) {
+        set_alpn(ssl, protocols, allow_h1 ? sizeof(protocols) : 3) != 0) {
       p_SSL_free(ssl);
       ssl = 0;
     } else {
@@ -576,14 +600,70 @@ done:
   return (int64_t)(intptr_t)ssl;
 }
 
-int shanhai_tls_verified_h2_ready(int64_t handle) {
+/* The dual offer keeps ordinary HTTP/1 TLS defaults. An H2 selection
+ * must meet the stricter protocol policy before any application write. */
+static int verified_client_h2_suite(const SSL *ssl) {
+  int (*version)(const SSL *) = dlsym(libssl, "SSL_version");
+  const SSL_CIPHER *(*current_cipher)(const SSL *) = dlsym(libssl, "SSL_get_current_cipher");
+  const char *(*cipher_name)(const SSL_CIPHER *) = dlsym(libssl, "SSL_CIPHER_get_name");
+  if (!version || !current_cipher || !cipher_name) return 0;
+  int negotiated = version(ssl);
+  const SSL_CIPHER *cipher = current_cipher(ssl);
+  if (!cipher || negotiated < TLS1_2_VERSION) return 0;
+  const char *name = cipher_name(cipher);
+  if (!name) return 0;
+  if (negotiated == 0x0304)
+    return strcmp(name, "TLS_AES_128_GCM_SHA256") == 0 ||
+        strcmp(name, "TLS_AES_256_GCM_SHA384") == 0 ||
+        strcmp(name, "TLS_CHACHA20_POLY1305_SHA256") == 0;
+  if (negotiated != TLS1_2_VERSION) return 0;
+  return strcmp(name, "ECDHE-RSA-AES128-GCM-SHA256") == 0 ||
+      strcmp(name, "ECDHE-RSA-AES256-GCM-SHA384") == 0 ||
+      strcmp(name, "ECDHE-RSA-CHACHA20-POLY1305") == 0 ||
+      strcmp(name, "ECDHE-ECDSA-AES128-GCM-SHA256") == 0 ||
+      strcmp(name, "ECDHE-ECDSA-AES256-GCM-SHA384") == 0 ||
+      strcmp(name, "ECDHE-ECDSA-CHACHA20-POLY1305") == 0;
+}
+
+/* The stock dual-offer context is left untouched for HTTP/1.1. On H2,
+ * compression must not have been negotiated, and future TLS renegotiation
+ * must be disabled on this exact SSL object before handing it to HTTP. */
+static int verified_client_h2_options(SSL *ssl) {
+  const COMP_METHOD *(*compression)(const SSL *) =
+    dlsym(libssl, "SSL_get_current_compression");
+  unsigned long (*set_options)(SSL *, unsigned long) =
+    dlsym(libssl, "SSL_set_options");
+  if (!compression || !set_options || compression(ssl) != NULL) return 0;
+  const unsigned long required = SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_COMPRESSION;
+  return (set_options(ssl, required) & required) == required;
+}
+
+int shanhai_tls_verified_client_protocol(
+  int64_t handle, uint8_t *host, int32_t host_len, int32_t dual_alpn
+) {
   SSL *ssl = (SSL *)(intptr_t)handle;
   long (*verify_result)(const SSL *) = dlsym(libssl, "SSL_get_verify_result");
   if (!ssl || !verify_result || verify_result(ssl) != 0) return 0;
   const unsigned char *selected = 0;
   unsigned int n = 0;
   p_SSL_get0_alpn_selected(ssl, &selected, &n);
-  return n == 2 && selected && memcmp(selected, "h2", 2) == 0;
+  if (n == 2 && selected && memcmp(selected, "h2", 2) == 0) {
+    if (!dual_alpn) return 2; /* The explicit handshake policy is unchanged. */
+    if (!verified_client_h2_suite(ssl) || !verified_client_h2_options(ssl)) return 0;
+    /* The dual handshake preserves legacy hostname checks for HTTP/1.1.
+     * HTTP/2 also requires the existing SAN-only policy before dispatch. */
+    int (*check_host)(X509 *, const char *, size_t, unsigned int, char **) =
+      dlsym(libssl, "X509_check_host");
+    if (!check_host || !p_SSL_get_peer_certificate || !p_X509_free || host_len <= 0)
+      return 0;
+    X509 *cert = p_SSL_get_peer_certificate(ssl);
+    if (!cert) return 0;
+    int san_ok = check_host(cert, (const char *)host, (size_t)host_len, 0x20, 0);
+    p_X509_free(cert);
+    return san_ok == 1 ? 2 : 0;
+  }
+  if (n == 0 || (n == 8 && selected && memcmp(selected, "http/1.1", 8) == 0)) return 1;
+  return 0;
 }
 
 void shanhai_tls_conn_free(int64_t ssl) {

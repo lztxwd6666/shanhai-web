@@ -1,0 +1,28 @@
+# HTTPS GET with the default Client
+
+This program calls `Client::send`, not an HTTP/2 opt-in. Use a TLS endpoint you
+control and pass a CA PEM when its certificate uses your local test root.
+
+```sh
+moon run examples/alpn_client --target native -- https://localhost:8443/catalog ./root.pem
+```
+
+To reproduce with independent disposable loopback peers and ephemeral certs,
+run the commands below from the repository root:
+
+```sh
+python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --alpn http/1.1
+python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --origin --asset credit
+python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --origin --redirect head --default-client --accept
+```
+
+The HTTP/1.1 fixture checks two requests on one verified TLS session. The
+HTTP/2 fixtures check the full 2,200,000-byte body and the default HEAD-to-GET
+rewrite after 303, including a same-origin response cookie. This is a
+buffered client, not an HTTP/2 connection-pooling or streaming example.
+
+Two additional ordinary interoperability modes are available:
+`--shanhai --alpn http/1.1 --tls12 --alternate-loopback --common-name`
+uses a TLS 1.2 HTTP/1.1 peer on the second address of dual-stack localhost;
+`--shanhai --alpn http/1.1 --raw-eof` checks a close-delimited HTTP/1.1
+response on a peer that closes TCP without TLS close_notify.

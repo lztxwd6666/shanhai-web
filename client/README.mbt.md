@@ -87,7 +87,7 @@ is not sent in the next request.
 
 ## Deliberately not here
 
-- **HTTP/2 on `Client::send`.** The default transport remains HTTP/1.1.
+- **Implicit cleartext HTTP/2.** Cleartext requests through the default Client stay HTTP/1.1.
   The opt-in `http2_get_once` and `http2_head_once` use a fresh, caller-owned
   cleartext prior-knowledge stream. HEAD preserves representation length
   metadata without reading a body. `http2_get_once_with_credit` opts into
@@ -270,6 +270,31 @@ initial stream window and is sent in at most one DATA frame. The detailed result
 keeps response trailers separate. It does not stream uploads, follow redirects,
 retry the POST, dial, or negotiate TLS.
 
+### Default HTTPS protocol selection
+
+`Client::send` can negotiate HTTP/2 or HTTP/1.1 for native direct, bodyless
+GET and HEAD to a DNS hostname with verified TLS and supported limits. These
+requests may have one bounded Accept header; the Client still supplies
+Accept-Encoding and applicable cookie-jar entries. Other custom request
+headers, body-bearing requests, other methods, plain HTTP, non-DNS origins,
+unsupported provider/options, and requests with an existing legacy H1 idle
+connection use the existing HTTP/1.1 path.
+
+The selected verified TLS connection carries the request. HTTP/1.1 keeps
+OpenSSL's system TLS defaults and existing hostname compatibility. The
+HTTP/2 selection requires TLS 1.2 or 1.3 with an approved AEAD suite and a
+matching certificate subjectAltName before sending a request. It also rejects
+negotiated TLS compression and disables TLS renegotiation on that connection
+before writing any HTTP/2 data. Default
+connections use the legacy client's address selection; explicit one-shot
+HTTPS/2 still tries only its first resolved address. The Client does
+not switch protocols after attempting an application write. Negotiated
+persistent HTTP/1.1 sockets may be pooled, keyed by origin and TLS trust.
+Negotiated HTTP/2 requests use fresh connections for buffered responses;
+there is no HTTP/2 multiplexing, connection pooling, or streaming.
+Redirects still use the default Client's method and credential rules.
+See the [runnable example](../examples/alpn_client/README.md).
+
 ### Opt-in verified HTTPS HTTP/2 GET, HEAD and POST
 
 Use `Client::send_https2(request)` for a direct request to an HTTPS URL.
@@ -291,7 +316,7 @@ verifies that hostname, uses configured trusted roots and requires `h2` ALPN.
 The per-attempt timeout and response limit apply, up to 1 MiB.
 No unverified trust, cookie jar, redirect following, pooling, retry, or
 HTTP/1.1 fallback. Response headers remain available in `Response`.
-`Client::send` remains HTTP/1.1. Reproduce the Node loopback check with
+These opt-ins still require `h2`. Reproduce the Node loopback check with
 `python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai`. Add
 `--origin` for a direct GET to a resolved localhost URL on the fixture port.
 Add `--accept` to verify a standard Accept field.

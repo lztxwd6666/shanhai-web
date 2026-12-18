@@ -161,6 +161,7 @@ pub struct TcpTransport {
   tcp : @socket.Tcp
   mut pending : Bytes
 }
+pub async fn TcpTransport::connect_host(StringView, port~ : UInt16, timeout_ms~ : Int32) -> Self raise TcpConnectError
 pub async fn TcpTransport::connect_host_once(StringView, port~ : UInt16, timeout_ms~ : Int32) -> Self raise TcpConnectError
 pub async fn TcpTransport::connect_numeric(StringView, timeout_ms~ : Int32, default_port? : UInt16) -> Self raise TcpConnectError
 pub fn TcpTransport::new(@socket.Tcp) -> Self

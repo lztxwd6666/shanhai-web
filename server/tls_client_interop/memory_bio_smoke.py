@@ -16,21 +16,67 @@ import time
 NODE_PEER = """
 const tls = require("node:tls");
 const fs = require("node:fs");
+const protocol = process.argv[3];
 const server = tls.createServer({
   key: fs.readFileSync(process.argv[1]),
   cert: fs.readFileSync(process.argv[2]),
-  minVersion: "TLSv1.3",
-  ALPNProtocols: ["h2"],
+  minVersion: process.argv[11] === "tls12" ? "TLSv1.2" : "TLSv1.3",
+  maxVersion: process.argv[11] === "tls12" ? "TLSv1.2" : "TLSv1.3",
+  ALPNProtocols: protocol === "none" ? [] : [protocol],
 });
 server.once("secureConnection", socket => {
-  if (socket.alpnProtocol !== "h2" || socket.servername !== "localhost") {
+  if (socket.alpnProtocol !== (protocol === "none" ? false : protocol) || socket.servername !== "localhost") {
     throw new Error("unexpected ALPN or SNI");
   }
-  console.log("verified-peer-flight h2 localhost");
+  if (protocol === "h2" && process.argv[9] === "cn-only") {
+    socket.on("data", () => { throw new Error("unexpected application data"); });
+    socket.once("close", () => {
+      console.log("verified-peer-flight h2 localhost");
+      server.close();
+    });
+    return;
+  }
+  if (protocol === "http/1.1" || protocol === "none") {
+    let request = "";
+    let count = 0;
+    socket.on("data", data => {
+      request += data.toString("ascii");
+      if (!request.endsWith("\\r\\n\\r\\n")) return;
+      const cookie = count === 1 ? "Cookie: theme=light\\r\\n" : "";
+      if (request !== "GET /catalog HTTP/1.1\\r\\nHost: localhost:" + server.address().port + "\\r\\nAccept-Encoding: identity\\r\\n" + cookie + "\\r\\n") {
+        throw new Error("unexpected adopted request");
+      }
+      if (process.argv[12] === "raw-eof") {
+        socket.write("HTTP/1.1 200 OK\\r\\nConnection: close\\r\\n\\r\\nbooks", () => socket.destroy());
+        socket.once("close", () => {
+          console.log("verified-peer-flight " + protocol + " localhost");
+          server.close();
+        });
+        return;
+      }
+      if (process.argv[10] === "delay") {
+        const timer = setTimeout(() => socket.write("HTTP/1.1 200 OK\\r\\nContent-Length: 5\\r\\n\\r\\nbooks"), 2000);
+        socket.once("close", () => {
+          clearTimeout(timer);
+          console.log("verified-peer-flight " + protocol + " localhost");
+          server.close();
+        });
+        return;
+      }
+      socket.write("HTTP/1.1 200 OK\\r\\nTransfer-Encoding: chunked\\r\\n" + (count === 0 ? "Set-Cookie: theme=light\\r\\n" : "") + "\\r\\n5\\r\\nbooks\\r\\n0\\r\\n\\r\\n");
+      request = "";
+      if (++count === 2) {
+        console.log("verified-peer-flight " + protocol + " localhost");
+        socket.once("close", () => server.close());
+      }
+    });
+    return;
+  }
+  console.log("verified-peer-flight " + protocol + " localhost");
   socket.end();
   server.close();
 });
-server.listen(0, "127.0.0.1", () => console.log(server.address().port));
+server.listen(0, process.argv[5], () => console.log(server.address().port));
 """
 
 
@@ -41,13 +87,15 @@ const fs = require("node:fs");
 const server = h2.createSecureServer({
   key: fs.readFileSync(process.argv[1]),
   cert: fs.readFileSync(process.argv[2]),
-  minVersion: "TLSv1.3",
+  minVersion: process.argv[11] === "tls12" ? "TLSv1.2" : "TLSv1.3",
+  maxVersion: process.argv[11] === "tls12" ? "TLSv1.2" : "TLSv1.3",
   allowHTTP1: false,
 });
 const mode = process.argv[3];
 const redirect = mode.startsWith("redirect-");
 const resolveOrigin = process.argv[4] === "origin";
 const expectedExchanges = redirect ? 2 : 1;
+const defaultClient = process.argv[8] === "default-client";
 let exchanges = 0;
 let closedSessions = 0;
 let firstSession;
@@ -58,8 +106,9 @@ server.on("stream", (stream, fields) => {
   else assert.notEqual(firstSession, stream.session);
   assert.equal(stream.session.socket.alpnProtocol, "h2");
   assert.equal(stream.session.socket.servername, "localhost");
-  const asset = mode === "asset-exact" || mode === "asset-one-short";
-  const method = asset ? "GET" : mode.replace(/^redirect-/, "").toUpperCase();
+  const asset = mode.startsWith("asset-");
+  const method = asset || (defaultClient && redirect && exchange === 2 && mode === "redirect-head")
+    ? "GET" : mode.replace(/^redirect-/, "").toUpperCase();
   const head = method === "HEAD";
   const post = method === "POST";
   assert.equal(fields[":method"], method);
@@ -73,6 +122,7 @@ server.on("stream", (stream, fields) => {
     ? (exchange === 1 ? "/library/old" : "/catalog?sort=title")
     : (asset ? "/assets/catalog.txt" : "/catalog");
   assert.equal(fields[":path"], expectedPath);
+  if (defaultClient && redirect && exchange === 2) assert.equal(fields.cookie, "theme=light");
   let responseSubmitted = false;
   stream.session.once("close", () => {
     assert.ok(responseSubmitted, "client closed before the fixture submitted a response");
@@ -103,12 +153,13 @@ server.on("stream", (stream, fields) => {
         ":status": head ? 303 : 308,
         "location": "../catalog?sort=title",
         "content-length": "0",
+        ...(defaultClient ? {"set-cookie": "theme=light; Secure"} : {}),
       }, {endStream: true});
       responseSubmitted = true;
       return;
     }
     if (asset) {
-      const body = Buffer.alloc(70_000, "x");
+      const body = Buffer.alloc(mode === "asset-credit" ? 2_200_000 : 70_000, "x");
       body.write("catalog:");
       body.write("end\\n", body.length - 4);
       stream.respond({":status": 200, "content-length": String(body.length)});
@@ -223,7 +274,7 @@ def main():
                         help="verify a relative same-origin redirect")
     method.add_argument("--head", action="store_true",
                         help="verify a bodyless HEAD with a representation length")
-    method.add_argument("--asset", choices=("exact", "one-short"),
+    method.add_argument("--asset", choices=("exact", "one-short", "credit", "default-short"),
                         help="verify a 70,000-byte GET against its response cap")
     method.add_argument("--post", action="store_true",
                         help="verify one bounded JSON POST through the public Client")
@@ -231,7 +282,32 @@ def main():
                         help="verify CONNECT via an independent fixed loopback proxy")
     parser.add_argument("--accept", action="store_true", help="verify an Accept field")
     parser.add_argument("--large-post", action="store_true", help="send a two-frame upload")
+    parser.add_argument("--alpn", choices=("h2", "http/1.1", "none"),
+                        help="exercise the private verified TLS dispatch handshake")
+    parser.add_argument("--default-client", action="store_true",
+                        help="exercise Client.send with the resolved redirect fixture")
+    parser.add_argument("--common-name", action="store_true",
+                        help="verify legacy HTTP/1 hostname compatibility with a CN-only leaf")
+    parser.add_argument("--delay", action="store_true", help="delay an ordinary HTTP/1 response")
+    parser.add_argument("--tls12", action="store_true", help="use an ordinary TLS 1.2-only peer")
+    parser.add_argument("--alternate-loopback", action="store_true",
+                        help="bind the second address from dual-stack localhost resolution")
+    parser.add_argument("--raw-eof", action="store_true", help="close an HTTP/1 body by TCP EOF")
     args = parser.parse_args()
+    if args.raw_eof and args.alpn != "http/1.1":
+        parser.error("--raw-eof requires the HTTP/1.1 fixture")
+    if args.alternate_loopback and args.alpn not in ("http/1.1", "none"):
+        parser.error("--alternate-loopback requires an HTTP/1 fixture")
+    if args.tls12 and not args.shanhai:
+        parser.error("--tls12 requires --shanhai")
+    if args.delay and args.alpn != "http/1.1":
+        parser.error("--delay requires --alpn http/1.1")
+    if args.common_name and not args.alpn:
+        parser.error("--common-name requires an ALPN fixture")
+    if args.default_client and not (args.shanhai and args.origin and args.redirect):
+        parser.error("--default-client requires --shanhai --origin --redirect")
+    if args.alpn and not args.shanhai:
+        parser.error("--alpn requires --shanhai")
     if args.large_post and not args.post:
         parser.error("--large-post requires --post")
     if args.accept and not args.shanhai:
@@ -240,7 +316,7 @@ def main():
         parser.error("--proxy requires --shanhai")
     if any((args.post, args.head, args.asset, args.redirect, args.origin)) and not args.shanhai:
         parser.error("--head, --post, --asset, --redirect, and --origin require --shanhai")
-    if args.origin and (args.head or args.asset):
+    if args.origin and (args.head or (args.asset and args.asset not in ("credit", "default-short"))):
         parser.error("--origin supports GET, POST or a redirect fixture")
     if args.origin and args.proxy:
         parser.error("--origin is direct and cannot use --proxy")
@@ -258,7 +334,7 @@ def main():
             "basicConstraints=critical,CA:FALSE\n"
             "keyUsage=critical,digitalSignature,keyEncipherment\n"
             "extendedKeyUsage=serverAuth\n"
-            "subjectAltName=DNS:localhost\n",
+            + ("" if args.common_name else "subjectAltName=DNS:localhost\n"),
             encoding="ascii",
         )
         commands = [
@@ -288,18 +364,27 @@ def main():
                 "head" if args.head else "post" if args.post else "get")
         # Bind the one OS-selected localhost address, never a wildcard.
         listen_on = "127.0.0.1"
-        if args.origin:
-            listen_on = socket.getaddrinfo("localhost", 0, type=socket.SOCK_STREAM)[0][4][0]
+        if args.origin or args.alpn in ("http/1.1", "none") or args.common_name:
+            loopbacks = list(dict.fromkeys(entry[4][0] for entry in
+                                          socket.getaddrinfo("localhost", 0, type=socket.SOCK_STREAM)))
+            if args.alternate_loopback:
+                assert set(loopbacks) == {"127.0.0.1", "::1"}, loopbacks
+            listen_on = loopbacks[1 if args.alternate_loopback else 0]
             assert listen_on in ("127.0.0.1", "::1"), listen_on
         with subprocess.Popen(
             [
-                "node", "-e", NODE_H2_PEER if args.shanhai else NODE_PEER,
+                "node", "-e", NODE_H2_PEER if args.shanhai and not args.alpn else NODE_PEER,
                 str(key), str(cert),
-                mode,
+                (args.alpn or "h2") if args.alpn or not args.shanhai else mode,
                 "origin" if args.origin else "proxy" if args.proxy else "direct",
                 listen_on,
                 "accept" if args.accept else "no-accept",
                 "large" if args.large_post else "small",
+                "default-client" if args.default_client else "opt-in",
+                "cn-only" if args.common_name else "san",
+                "delay" if args.delay else "immediate",
+                "tls12" if args.tls12 else "tls13",
+                "raw-eof" if args.raw_eof else "normal-close",
             ],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         ) as process:
@@ -316,9 +401,21 @@ def main():
                            "SHANHAI_H2_TLS_PROOF_ACCEPT": str(int(args.accept)),
                            "SHANHAI_H2_TLS_PROOF_ORIGIN": str(int(args.origin)),
                            "SHANHAI_H2_TLS_PROOF_HEAD": str(int(args.head or args.redirect == "head")),
+                           "SHANHAI_H2_TLS_PROOF_DEFAULT": str(int(args.default_client)),
                            "SHANHAI_H2_TLS_PROOF_REDIRECT": str(int(bool(args.redirect))),
                            "SHANHAI_H2_TLS_PROOF_PROXY": str(int(args.proxy)),
                            "SHANHAI_H2_TLS_PROOF_ASSET": args.asset or ""}
+                    if args.asset in ("credit", "default-short"):
+                        env["SHANHAI_H2_CREDIT_SHORT"] = str(int(args.asset == "default-short"))
+                        env["SHANHAI_H2_CREDIT_PORT"] = str(port)
+                        env.pop("SHANHAI_H2_TLS_PROOF_PORT")
+                    if args.alpn:
+                        env["SHANHAI_H2_TLS_PROOF_ALPN"] = args.alpn
+                        env["SHANHAI_TLS_CN_ONLY"] = str(int(args.common_name))
+                        env["SHANHAI_TLS_DELAY"] = str(int(args.delay))
+                        env["SHANHAI_TLS_RAW_EOF"] = str(int(args.raw_eof))
+                        env.pop("SHANHAI_H2_TLS_PROOF_PORT")
+                        env["SHANHAI_TLS_ALPN_PORT"] = str(port)
                     if args.default_roots:
                         empty_cas = Path(directory, "empty-cas")
                         empty_cas.mkdir()
@@ -335,13 +432,16 @@ def main():
                     final_bytes = verify_handshake(port, root)
                 output, errors = process.communicate(timeout=3)
                 assert process.returncode == 0, errors
-                expected = ("shanhai h2 peer submitted a response and observed close" if args.shanhai
-                            else "verified-peer-flight h2 localhost")
+                expected = ("shanhai h2 peer submitted a response and observed close" if args.shanhai and not args.alpn
+                            else f"verified-peer-flight {args.alpn or 'h2'} localhost")
                 assert output.strip() == expected
             finally:
                 if process.poll() is None:
                     process.kill()
                     process.communicate(timeout=3)
+    if args.alpn:
+        print(f"Verified TLS ALPN selection: {args.alpn}.")
+        return
     if args.shanhai:
         result = ("response-cap rejection" if args.asset == "one-short"
                   else "response")

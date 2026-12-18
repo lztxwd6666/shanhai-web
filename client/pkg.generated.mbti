@@ -101,6 +101,7 @@ pub struct Client {
   timeout_ms : Int32
   max_body_bytes : Int64
   tls_trust : @tls.TrustedRoot
+  // private fields
 }
 pub fn Client::close(Self) -> Unit
 pub fn Client::max_body_bytes(Self, Int64) -> Self

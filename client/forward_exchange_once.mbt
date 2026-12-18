@@ -135,6 +135,7 @@ async fn receive_forward_response(
   max_informational_heads : UInt32,
   allow_eof_body : Bool,
   allow_chunked_body : Bool,
+  preserve_chunk_headers~ : Bool = false,
 ) -> HttpForwardExchangeResult raise HttpForwardExchangeError {
   let mut pending = b""[:]
   let mut informational = 0U
@@ -152,8 +153,10 @@ async fn receive_forward_response(
         let (body, unread) = receive_forward_chunked_body(
           read, rest, max_body_bytes,
         )
-        ignore(head.headers.remove("transfer-encoding"))
-        ignore(head.headers.remove("trailer"))
+        if !preserve_chunk_headers {
+          ignore(head.headers.remove("transfer-encoding"))
+          ignore(head.headers.remove("trailer"))
+        }
         return { head, body, unread, }
       }
       HttpForwardResponseError::UnsupportedFraming(@http.CloseDelimited) as err => {

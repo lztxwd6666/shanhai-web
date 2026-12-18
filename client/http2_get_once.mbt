@@ -228,10 +228,14 @@ async fn[T] http2_read_once(
   upload~ : (Bytes, String)? = None,
   accept~ : String? = None,
   verified_https~ : Bool = false,
+  replenish_response_credit~ : Bool = false,
+  identity_encoding~ : Bool = false,
+  stored_cookie? : String,
+  decoded_limit_hit? : Ref[Bool],
   decode~ : (Array[@http2.Frame], @http.Method, Int32) -> T raise @http2.Http2Error,
 ) -> T raise Http2GetOnceError {
   guard max_body_bytes >= 0 &&
-    max_body_bytes <= receive_window &&
+    (replenish_response_credit || max_body_bytes <= receive_window) &&
     timeout_ms > 0 else {
     raise InvalidOptions
   }
@@ -266,6 +270,12 @@ async fn[T] http2_read_once(
   }
   if accept is Some(value) {
     extra_fields.push(("accept", value))
+  }
+  if identity_encoding {
+    extra_fields.push(("accept-encoding", "identity"))
+  }
+  if stored_cookie is Some(value) {
+    extra_fields.push(("cookie", value))
   }
   for field in extra_fields {
     fields.push(field)
@@ -335,6 +345,8 @@ async fn[T] http2_read_once(
         peer,
         max_body_bytes,
         receive_window,
+        replenish_response_credit,
+        decoded_limit_hit,
         if verb is Post {
           Some(body.length())
         } else {
@@ -411,6 +423,8 @@ async fn read_h2_once_response_frames(
   initial_peer : @http2.ClientPeerSettings,
   max_body_bytes : Int32,
   receive_window : Int32,
+  replenish_response_credit : Bool,
+  decoded_limit_hit : Ref[Bool]?,
   uploaded_bytes : Int32?,
 ) -> Array[@http2.Frame] {
   let frames = []
@@ -424,7 +438,12 @@ async fn read_h2_once_response_frames(
   let mut saw_ack = false
   let mut flow_bytes = 0
   let mut body_bytes = 0
-  for _ in 0..<127 {
+  let frame_budget = if replenish_response_credit {
+    h2_buffered_frame_budget(max_body_bytes)
+  } else {
+    127
+  }
+  for _ in 0..<frame_budget {
     let frame = read_h2_once_frame(read)
     let header = frame.header
     let end = (header.flags & @http2.flag_end_stream()) != 0
@@ -445,12 +464,26 @@ async fn read_h2_once_response_frames(
         let data = @http2.decode_client_response_data(frame) catch {
           err => raise Http2GetOnceError::Frame(err)
         }
-        flow_bytes += data.flow_control_bytes
-        body_bytes += data.body.length()
-        guard flow_bytes <= receive_window && body_bytes <= max_body_bytes else {
+        if data.body.length() > max_body_bytes - body_bytes {
+          if decoded_limit_hit is Some(hit) {
+            hit.val = true
+          }
           raise Http2GetOnceError::BudgetExceeded
         }
+        guard data.flow_control_bytes <= receive_window - flow_bytes else {
+          raise Http2GetOnceError::BudgetExceeded
+        }
+        flow_bytes += data.flow_control_bytes
+        body_bytes += data.body.length()
         frames.push(frame)
+        if replenish_response_credit &&
+          !end &&
+          body_bytes < max_body_bytes &&
+          flow_bytes >= receive_window / 2 {
+          write(@http2.window_update_frame(0, flow_bytes))
+          write(@http2.window_update_frame(1, flow_bytes))
+          flow_bytes = 0
+        }
         end
       }
       Settings if !pending_head && header.stream_id == 0 => {
@@ -554,4 +587,11 @@ fn h2_once_start(receive_window : Int32) -> Bytes {
   ])
   @http2.encode_frame(out, Settings, 0, 0, settings)
   out.to_bytes()
+}
+
+///|
+/// Budget ordinary fragmented replies without leaving peer control or
+/// empty DATA frames unbounded. Separate from decoded content accounting.
+fn h2_buffered_frame_budget(max_body_bytes : Int32) -> Int32 {
+  127 + max_body_bytes / 1024
 }

@@ -14,10 +14,12 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
   let head = @env.get_env_var("SHANHAI_H2_TLS_PROOF_HEAD") is Some("1")
   let redirect = @env.get_env_var("SHANHAI_H2_TLS_PROOF_REDIRECT") is Some("1")
   let asset = @env.get_env_var("SHANHAI_H2_TLS_PROOF_ASSET").unwrap_or("")
+  let default_client = @env.get_env_var("SHANHAI_H2_TLS_PROOF_DEFAULT")
+    is Some("1")
   let cap = match asset {
     "exact" => 70_000L
     "one-short" => 69_999L
-    _ => if head { 0L } else { 5L }
+    _ => if head && !default_client { 0L } else { 5L }
   }
   assert_false(post && head)
   let client = Client::new().timeout_ms(4000).max_body_bytes(cap)
@@ -88,7 +90,11 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
     return
   }
   let peer = "127.0.0.1:\{port}"
-  let result = if resolve_origin && redirect {
+  let default_client = @env.get_env_var("SHANHAI_H2_TLS_PROOF_DEFAULT")
+    is Some("1")
+  let result = if default_client {
+    trusted.send(request)
+  } else if resolve_origin && redirect {
     trusted.send_https2_follow_same_origin(request, max_hops=1)
   } else if resolve_origin {
     trusted.send_https2(request)
@@ -110,7 +116,7 @@ async test "Client opt-in verified HTTPS HTTP/2 interoperates with Node" {
     assert_eq(result.url, "https://localhost/catalog?sort=title")
   }
   assert_eq(result.status, if post { 201 } else { 200 })
-  if head {
+  if head && !(default_client && redirect) {
     assert_eq(result.header("content-length"), Some("42"))
     assert_eq(result.body, b"")
   } else if asset == "exact" {
@@ -225,4 +231,141 @@ test "HTTPS HTTP/2 POST allows Accept alongside Content-Type in either order" {
     let result = Ok(https2_request_shape(candidate)) catch { _ => Err(()) }
     assert_true(result is Err(_))
   }
+}
+
+///|
+async test "verified TLS dispatch reports the protocol on its owned handle" {
+  guard @env.get_env_var("SHANHAI_TLS_ALPN_PORT") is Some(port) &&
+    @env.get_env_var("SHANHAI_H2_TLS_PROOF_CA") is Some(ca) &&
+    @env.get_env_var("SHANHAI_H2_TLS_PROOF_ALPN") is Some(expected) else {
+    return
+  }
+  if expected == "h2" && @env.get_env_var("SHANHAI_TLS_CN_ONLY") is Some("1") {
+    let client = Client::new().tls_root(ca).timeout_ms(3000)
+    defer client.close()
+    let rejected = try {
+      ignore(
+        client.send(
+          Request::new(verb="GET", url="https://localhost:" + port + "/catalog"),
+        ),
+      )
+      false
+    } catch {
+      ClientError::Connect(_) => true
+      _ => false
+    }
+    assert_true(rejected)
+    assert_eq(client.pool_size(), 0)
+    return
+  }
+  if @env.get_env_var("SHANHAI_TLS_DELAY") is Some("1") {
+    let client = Client::new().tls_root(ca).timeout_ms(700)
+    defer client.close()
+    let timed_out = try {
+      ignore(
+        client.send(
+          Request::new(verb="GET", url="https://localhost:" + port + "/catalog"),
+        ),
+      )
+      false
+    } catch {
+      ClientError::Timeout => true
+      _ => false
+    }
+    assert_true(timed_out)
+    assert_eq(client.pool_size(), 0)
+    return
+  }
+  if @env.get_env_var("SHANHAI_TLS_RAW_EOF") is Some("1") {
+    let client = Client::new().tls_root(ca).timeout_ms(3000)
+    defer client.close()
+    let response = client.send(
+      Request::new(verb="GET", url="https://localhost:" + port + "/catalog"),
+    )
+    assert_eq(response.body, b"books")
+    assert_eq(client.pool_size(), 0)
+    return
+  }
+  if expected != "h2" {
+    let client = Client::new().tls_root(ca).timeout_ms(3000)
+    defer client.close()
+    for _ in 0..<2 {
+      let response = client.send(
+        Request::new(verb="GET", url="https://localhost:" + port + "/catalog"),
+      )
+      assert_eq(response.body, b"books")
+      assert_eq(client.pool_size(), 1)
+    }
+    assert_eq(client.cookie_header("localhost", "https"), Some("theme=light"))
+    return
+  }
+  @async.with_timeout(3000, () => {
+    let tcp = @server.TcpTransport::connect_numeric(
+      "127.0.0.1:" + port,
+      timeout_ms=1000,
+    )
+    let lease = HttpsClientLease::open(tcp, "localhost", ca)
+    defer lease.close()
+    assert_eq(lease.protocol is H2, expected == "h2")
+    if expected != "h2" {
+      let headers = @http.Headers::new()
+      headers.add("Host", "localhost")
+      for _ in 0..<2 {
+        let (response, reusable) = https_client_h1_exchange(
+          @http.Get,
+          Url::parse("https://localhost/catalog"),
+          headers,
+          bytes => lease.write(bytes),
+          limit => lease.read(limit),
+          5,
+        )
+        assert_eq(response.body, b"books")
+        assert_eq(response.head.headers.get("set-cookie"), Some("theme=light"))
+        assert_true(reusable)
+      }
+    }
+  })
+}
+
+///|
+async test "verified HTTPS2 buffered receive renews credit beyond the original window" {
+  guard @env.get_env_var("SHANHAI_H2_CREDIT_PORT") is Some(port) &&
+    @env.get_env_var("SHANHAI_H2_TLS_PROOF_CA") is Some(ca) else {
+    return
+  }
+  let short = @env.get_env_var("SHANHAI_H2_CREDIT_SHORT") is Some("1")
+  let size = if short { 69999 } else { 2200000 }
+  let client = Client::new()
+    .tls_root(ca)
+    .timeout_ms(4000)
+    .max_body_bytes(size.to_int64())
+  defer client.close()
+  if short {
+    let rejected = try {
+      ignore(
+        client.send(
+          Request::new(
+            verb="GET",
+            url="https://localhost:" + port + "/assets/catalog.txt",
+          ),
+        ),
+      )
+      false
+    } catch {
+      ClientError::BodyTooLarge(69999L) => true
+      _ => false
+    }
+    assert_true(rejected)
+    return
+  }
+  let response = client.send(
+    Request::new(
+      verb="GET",
+      url="https://localhost:" + port + "/assets/catalog.txt",
+    ),
+  )
+  assert_eq(response.status, 200)
+  assert_true(
+    response.body == b"catalog:" + Bytes::make(size - 12, b'x') + b"end\n",
+  )
 }

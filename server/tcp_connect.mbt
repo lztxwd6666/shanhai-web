@@ -62,6 +62,21 @@ pub async fn TcpTransport::connect_host_once(
 }
 
 ///|
+/// Connect using the standard HTTP client's hostname/address selection.
+/// Only TCP candidates are tried; TLS and application exchanges are owned by
+/// the caller and are never retried here. The positive deadline bounds DNS
+/// and all attempts together.
+pub async fn TcpTransport::connect_host(
+  host : StringView,
+  port~ : UInt16,
+  timeout_ms~ : Int32,
+) -> TcpTransport raise TcpConnectError {
+  guard timeout_ms > 0 else { raise InvalidTimeout(timeout_ms) }
+  guard !host.is_empty() && port != 0 else { raise BadEndpoint }
+  connect_tcp_once(timeout_ms, () => @socket.Tcp::connect_to_host(host, port~))
+}
+
+///|
 async fn connect_tcp_once(
   timeout_ms : Int32,
   open : async () -> @socket.Tcp,

@@ -11,12 +11,13 @@
 ///    number of times, with the method rewritten per RFC 9110 §15.4.
 /// 3. **Cookies.** `Set-Cookie` values are stored per host and sent back.
 ///
-/// The normal send path negotiates HTTP/1.1 and has no proxy support.
+/// The normal send path is direct; eligible HTTPS reads negotiate HTTP/2 or HTTP/1.1.
 /// A stale-connection retry happens only for idempotent methods.
 /// The verified HTTPS HTTP/2 methods are separate opt-ins.
 pub struct Client {
   /// Idle connections keyed by origin.
   idle : Map[String, Array[@net.ClientConnection]]
+  priv negotiated_idle : Map[(String, String), Array[HttpsClientLease]]
   /// The most idle connections kept per origin.
   max_idle_per_host : Int32
   /// Cookies keyed by host name.
@@ -40,6 +41,7 @@ pub struct Client {
 pub fn Client::new() -> Client {
   {
     idle: Map([]),
+    negotiated_idle: Map([]),
     max_idle_per_host: 4,
     cookies: Map([]),
     secure_cookies: Map([]),
@@ -384,6 +386,9 @@ async fn Client::send_once(
   url : Url,
   full_url : String,
 ) -> Response raise ClientError {
+  if self.negotiated_eligible(request, url) {
+    return self.send_negotiated(request, url)
+  }
   let origin = origin_of(url)
   let path = if url.query.length() > 0 {
     url.path + "?" + url.query
@@ -606,7 +611,9 @@ fn Client::return_connection(
     next.push(c)
   }
   next.push(conn)
-  while next.length() > self.max_idle_per_host {
+  let negotiated_count = self.idle_count_for_origin(origin) - list.length()
+  while !next.is_empty() &&
+        next.length() + negotiated_count > self.max_idle_per_host {
     let oldest = next[0]
     let rest = []
     for i in 1..<next.length() {
@@ -629,6 +636,9 @@ pub fn Client::pool_size(self : Client) -> Int32 {
       None => ()
     }
   }
+  for _, list in self.negotiated_idle {
+    total += list.length()
+  }
   total
 }
 
@@ -648,6 +658,12 @@ pub fn Client::close(self : Client) -> Unit {
   // Option variants retain this map. Clear it in place so none of them can
   // borrow the connections just closed above.
   self.idle.clear()
+  for _, list in self.negotiated_idle {
+    for lease in list {
+      lease.close()
+    }
+  }
+  self.negotiated_idle.clear()
 }
 
 ///|
