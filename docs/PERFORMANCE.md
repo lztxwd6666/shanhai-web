@@ -70,6 +70,35 @@ This is a single paced HTTP/1.1 smoke measurement, not a throughput ceiling,
 a regression threshold, or evidence for TLS, HTTP/2, HTTP/3, or production
 capacity. The sample below is a separate historical benchmark.
 
+## Paced HTTPS loopback latency
+
+Run from the checkout root. The HTTPS mode of the same helper verifies the
+repository's localhost fixture certificate and dials only numeric IPv4 loopback.
+
+```sh
+moon build examples/https --target native --release --frozen --deny-warn -j 1
+python3 -B scripts/load/hello_latency_smoke.py \
+  _build/native/release/build/examples/https/https.exe --https
+```
+
+Five warm-up requests and 35 timed requests (40 total) use one verified and
+reused HTTPS connection, with at least 50 ms between starts. Each response
+must be persistent HTTP/1.1 200 with the exact `hello over TLS` body. Timing
+runs through the full response body, excluding TLS setup in the warm-up.
+P99 uses nearest rank and is the maximum at this sample size.
+
+| Source | Negotiated protocol | Timed responses | P50 | P99 / max |
+|---|---|---:|---:|---:|
+| `6523e76` plus probe change, 2026-12-18 UTC | HTTP/1.1 ALPN, TLS 1.3, TLS_AES_256_GCM_SHA384 | 35/35 | 0.619 ms | 2.593 ms |
+
+Linux 6.18.64 x86-64 managed VM, virtual AMD EPYC 9V74; Moon 0.1.20261207,
+moonc 1.0.0-rc2, CPython 3.12.16 linked to OpenSSL 3.5.10. A separate startup
+of the same release executable mapped the system `libssl.so.3` at the same
+path as the OpenSSL 3.5.10 CLI. CPU quota was not recorded. This is a single
+paced observation, not a throughput, handshake-latency or capacity claim.
+The plaintext row above came from a different run with a different handler,
+body and sample count; do not subtract these numbers to estimate TLS overhead.
+
 ## Historical end-to-end throughput
 
 ```sh
