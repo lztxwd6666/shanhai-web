@@ -1,5 +1,5 @@
 ///|
-async test "held sequential verified HTTP2 uses same session for ordinary GET HEAD" {
+async test "held sequential verified HTTP2 uses same session for two large GETs and HEAD" {
   guard @env.get_env_var("SHANHAI_H2_REUSE_URL") is Some(url) &&
     @env.get_env_var("SHANHAI_H2_REUSE_OTHER_URL") is Some(other_url) &&
     @env.get_env_var("SHANHAI_H2_REUSE_CA") is Some(ca) else {
@@ -33,6 +33,11 @@ async test "held sequential verified HTTP2 uses same session for ordinary GET HE
   assert_eq(first.status, 200)
   assert_eq(first.body, Bytes::make(2200000, b'x'))
   assert_eq(first.header("x-catalog-edition"), Some("nightly"))
+  assert_eq(client.pool_size(), 1)
+  let second_body = client.send(Request::new(verb="GET", url=url + "/large"))
+  assert_eq(second_body.status, 200)
+  assert_eq(second_body.body, Bytes::make(2200000, b'x'))
+  assert_eq(second_body.header("x-catalog-edition"), Some("nightly"))
   assert_eq(client.pool_size(), 1)
   let second = client.send(Request::new(verb="HEAD", url=url + "/large"))
   assert_eq(second.status, 200)

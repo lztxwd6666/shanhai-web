@@ -57,11 +57,12 @@ def main():
         return
     expected = [
         ("origin", 1, 1, "/large", "GET"),
-        ("origin", 1, 3, "/large", "HEAD"),
+        ("origin", 1, 3, "/large", "GET"),
+        ("origin", 1, 5, "/large", "HEAD"),
         ("origin", 2, 1, "/large", "HEAD"),
         ("other", 1, 1, "/large", "HEAD"),
         ("other", 2, 1, "/large", "HEAD"),
-        ("origin", 1, 5, "/drain", "HEAD"),
+        ("origin", 1, 7, "/drain", "HEAD"),
         ("origin", 3, 1, "/large", "HEAD"),
         ("origin", 3, 3, "/wait", "GET"),
         ("origin", 4, 1, "/idle", "HEAD"),
@@ -72,7 +73,7 @@ def main():
     ]
     assert [(x["label"], x["session"], x["stream"], x["path"], x["verb"])
             for x in actual] == expected, actual
-    print("verified: streams 1/3, custom-root isolation, GOAWAY, idle closure, cancellation, clone close and cookie isolation")
+    print("verified: 2 large GETs then HEAD on streams 1/3/5, custom-root isolation, GOAWAY, idle closure, cancellation, clone close and cookie isolation")
 
 
 if __name__ == "__main__":
