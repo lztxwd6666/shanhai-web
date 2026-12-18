@@ -232,6 +232,7 @@ async fn[T] http2_read_once(
   identity_encoding~ : Bool = false,
   stored_cookie? : String,
   decoded_limit_hit? : Ref[Bool],
+  session? : H2Sequential,
   decode~ : (Array[@http2.Frame], @http.Method, Int32) -> T raise @http2.Http2Error,
 ) -> T raise Http2GetOnceError {
   guard max_body_bytes >= 0 &&
@@ -293,8 +294,12 @@ async fn[T] http2_read_once(
     headers=@http.Headers::from_array(extra_fields),
     body~,
   )
+  let stream_id = match session {
+    Some(owner) => owner.next_stream
+    None => 1
+  }
   let request = @http2.encode_client_request_head(
-    1,
+    stream_id,
     req,
     scheme~,
     authority=origin.authority,
@@ -304,47 +309,29 @@ async fn[T] http2_read_once(
   @async.with_timeout(
     timeout_ms,
     async fn() {
-      write(h2_once_start(receive_window))
-      let hello = read_h2_once_frame(read)
-      let peer = apply_h2_once_settings(@http2.ClientPeerSettings::new(), hello)
-      guard !(peer.max_concurrent_streams is Some(0U)) else {
-        raise UnsupportedPeer
+      let previous = session.bind(owner => owner.connection)
+      let connection = match previous {
+        Some(connection) => {
+          validate_h2_once_peer(connection.peer, head_size, body.length())
+          connection
+        }
+        None =>
+          begin_h2_once_connection(
+            read,
+            write,
+            receive_window,
+            head_size,
+            body.length(),
+          )
       }
-      if peer.max_header_list_size is Some(cap) &&
-        head_size.reinterpret_as_uint() > cap {
-        raise UnsupportedPeer
-      }
-      // Public callers cap uploads at 16 or 32 KiB, below the initial
-      // connection window. The entire body must fit the peer's stream window.
-      guard body.length() <= peer.initial_window_size else {
-        raise UnsupportedPeer
-      }
-      write(@http2.settings_ack_frame())
-      if receive_window > h2_once_default_window {
-        write(
-          @http2.window_update_frame(0, receive_window - h2_once_default_window),
-        )
-      }
-      write(request)
-      let mut offset = 0
-      while offset < body.length() {
-        let end = offset +
-          (body.length() - offset).min(@http2.default_max_frame_size)
-        write(
-          @http2.encode_data(
-            1,
-            body[offset:end],
-            end_stream=end == body.length(),
-          ),
-        )
-        offset = end
-      }
+      write_h2_once_request(write, stream_id~, request, body)
       let frames = read_h2_once_response_frames(
         read,
         write,
-        peer,
+        connection,
+        stream_id~,
+        sequential=session is Some(_),
         max_body_bytes,
-        receive_window,
         replenish_response_credit,
         decoded_limit_hit,
         if verb is Post {
@@ -353,14 +340,178 @@ async fn[T] http2_read_once(
           None
         },
       )
-      decode(frames, verb, max_body_bytes) catch {
+      let result = decode(frames, verb, max_body_bytes) catch {
         err => raise Protocol(err)
       }
+      if session is Some(owner) {
+        if connection.received_data > 0 && !connection.draining {
+          write(@http2.window_update_frame(0, connection.received_data))
+          connection.received_data = 0
+        }
+        owner.connection = Some(connection)
+        owner.next_stream = if stream_id < 2147483647 {
+          stream_id + 2
+        } else {
+          0
+        }
+      }
+      result
     },
     error=Http2GetOnceError::Timeout,
   ) catch {
     Http2GetOnceError::_ as error => raise error
     _ => raise IoFailed
+  }
+}
+
+///|
+// Connection-level SETTINGS and receive credit belong to the wire owner,
+// not the active stream. The one-shot owner still discards them on return.
+priv struct H2OnceConnection {
+  mut peer : @http2.ClientPeerSettings
+  mut saw_ack : Bool
+  receive_window : Int32
+  mut received_data : Int32
+  mut send_credit : Int64
+  mut draining : Bool
+}
+
+///|
+async fn begin_h2_once_connection(
+  read : async (Int32) -> Bytes?,
+  write : async (Bytes) -> Unit,
+  receive_window : Int32,
+  head_size : Int32,
+  body_size : Int32,
+) -> H2OnceConnection {
+  write(h2_once_start(receive_window))
+  let hello = read_h2_once_frame(read)
+  let peer = apply_h2_once_settings(@http2.ClientPeerSettings::new(), hello)
+  validate_h2_once_peer(peer, head_size, body_size)
+  write(@http2.settings_ack_frame())
+  if receive_window > h2_once_default_window {
+    write(
+      @http2.window_update_frame(0, receive_window - h2_once_default_window),
+    )
+  }
+  {
+    peer,
+    saw_ack: false,
+    receive_window,
+    received_data: 0,
+    send_credit: (h2_once_default_window - body_size).to_int64(),
+    draining: false,
+  }
+}
+
+///|
+fn validate_h2_once_peer(
+  peer : @http2.ClientPeerSettings,
+  head_size : Int32,
+  body_size : Int32,
+) -> Unit raise Http2GetOnceError {
+  guard !(peer.max_concurrent_streams is Some(0U)) else {
+    raise Http2GetOnceError::UnsupportedPeer
+  }
+  if peer.max_header_list_size is Some(cap) &&
+    head_size.reinterpret_as_uint() > cap {
+    raise Http2GetOnceError::UnsupportedPeer
+  }
+  // Public callers cap uploads below the initial connection window.
+  guard body_size <= peer.initial_window_size else {
+    raise Http2GetOnceError::UnsupportedPeer
+  }
+}
+
+///|
+priv struct H2Sequential {
+  decoder : @http2.Decoder
+  mut connection : H2OnceConnection?
+  mut next_stream : Int32
+}
+
+///|
+fn H2Sequential::new() -> H2Sequential {
+  { decoder: @http2.Decoder::new(), connection: None, next_stream: 1, }
+}
+
+///|
+fn H2Sequential::can_reuse(self : H2Sequential) -> Bool {
+  self.next_stream > 0 && self.connection is Some(state) && !state.draining
+}
+
+///|
+async fn H2Sequential::probe(
+  self : H2Sequential,
+  lease : HttpsClientLease,
+) -> Bool {
+  guard self.connection is Some(connection) && self.can_reuse() else {
+    return false
+  }
+  let token = b"shanhai!"
+  let frame = @buffer.Buffer()
+  @http2.encode_frame(frame, Ping, 0, 0, token[:])
+  lease.write(frame.to_bytes())
+  for _ in 0..<16 {
+    let frame = read_h2_once_frame(limit => lease.read(limit))
+    let id = frame.header.stream_id
+    if frame.header.kind is WindowUpdate &&
+      (id == 0 || (id > 0 && id % 2 == 1 && id < self.next_stream)) {
+      let increment = h2_window_increment(frame)
+      if id == 0 {
+        connection.add_send_credit(increment)
+      }
+      continue
+    }
+    guard id == 0 else { return false }
+    match frame.header.kind {
+      Ping if frame.payload.length() == 8 =>
+        if (frame.header.flags & @http2.flag_ack()) != 0 {
+          return frame.payload == token &&
+            !(connection.peer.max_concurrent_streams is Some(0U))
+        } else {
+          lease.write(@http2.ping_ack_frame(frame.payload))
+        }
+      Settings =>
+        if (frame.header.flags & @http2.flag_ack()) != 0 {
+          guard !connection.saw_ack && frame.payload.is_empty() else {
+            return false
+          }
+          connection.saw_ack = true
+        } else {
+          connection.peer = apply_h2_once_settings(connection.peer, frame)
+          lease.write(@http2.settings_ack_frame())
+        }
+      Goaway => {
+        connection.draining = true
+        return false
+      }
+      _ => return false
+    }
+  }
+  false
+}
+
+///|
+async fn write_h2_once_request(
+  write : async (Bytes) -> Unit,
+  stream_id~ : Int32,
+  request : Bytes,
+  body : Bytes,
+) -> Unit {
+  write(request)
+  let mut offset = 0
+  while offset < body.length() {
+    let end = offset +
+      (body.length() - offset).min(@http2.default_max_frame_size)
+    write(
+      @http2.encode_data(
+        stream_id,
+        body[offset:end],
+        end_stream=end == body.length(),
+      ),
+    )
+    offset = end
   }
 }
 
@@ -420,9 +571,10 @@ async fn read_h2_once_frame(read : async (Int32) -> Bytes?) -> @http2.Frame {
 async fn read_h2_once_response_frames(
   read : async (Int32) -> Bytes?,
   write : async (Bytes) -> Unit,
-  initial_peer : @http2.ClientPeerSettings,
+  connection : H2OnceConnection,
+  stream_id~ : Int32,
+  sequential~ : Bool,
   max_body_bytes : Int32,
-  receive_window : Int32,
   replenish_response_credit : Bool,
   decoded_limit_hit : Ref[Bool]?,
   uploaded_bytes : Int32?,
@@ -431,12 +583,9 @@ async fn read_h2_once_response_frames(
   let mut pending_head = false
   let mut head_ends_stream = false
   let sent = uploaded_bytes.unwrap_or(0).to_int64()
-  let mut connection_send_credit = h2_once_default_window.to_int64() - sent
-  let mut stream_send_credit = initial_peer.initial_window_size.to_int64() -
+  let mut stream_send_credit = connection.peer.initial_window_size.to_int64() -
     sent
-  let mut peer = initial_peer
-  let mut saw_ack = false
-  let mut flow_bytes = 0
+  let mut stream_received_data = 0
   let mut body_bytes = 0
   let frame_budget = if replenish_response_credit {
     h2_buffered_frame_budget(max_body_bytes)
@@ -449,18 +598,18 @@ async fn read_h2_once_response_frames(
     let end = (header.flags & @http2.flag_end_stream()) != 0
     let complete_head = (header.flags & @http2.flag_end_headers()) != 0
     let done = match header.kind {
-      Continuation if pending_head && header.stream_id == 1 => {
+      Continuation if pending_head && header.stream_id == stream_id => {
         pending_head = !complete_head
         frames.push(frame)
         complete_head && head_ends_stream
       }
-      Headers if !pending_head && header.stream_id == 1 => {
+      Headers if !pending_head && header.stream_id == stream_id => {
         pending_head = !complete_head
         head_ends_stream = end
         frames.push(frame)
         complete_head && end
       }
-      Data if !pending_head && header.stream_id == 1 => {
+      Data if !pending_head && header.stream_id == stream_id => {
         let data = @http2.decode_client_response_data(frame) catch {
           err => raise Http2GetOnceError::Frame(err)
         }
@@ -470,33 +619,38 @@ async fn read_h2_once_response_frames(
           }
           raise Http2GetOnceError::BudgetExceeded
         }
-        guard data.flow_control_bytes <= receive_window - flow_bytes else {
+        guard data.flow_control_bytes <=
+          connection.receive_window - stream_received_data &&
+          data.flow_control_bytes <=
+          connection.receive_window - connection.received_data else {
           raise Http2GetOnceError::BudgetExceeded
         }
-        flow_bytes += data.flow_control_bytes
+        stream_received_data += data.flow_control_bytes
+        connection.received_data += data.flow_control_bytes
         body_bytes += data.body.length()
         frames.push(frame)
         if replenish_response_credit &&
           !end &&
           body_bytes < max_body_bytes &&
-          flow_bytes >= receive_window / 2 {
-          write(@http2.window_update_frame(0, flow_bytes))
-          write(@http2.window_update_frame(1, flow_bytes))
-          flow_bytes = 0
+          stream_received_data >= connection.receive_window / 2 {
+          write(@http2.window_update_frame(0, connection.received_data))
+          write(@http2.window_update_frame(stream_id, stream_received_data))
+          connection.received_data = 0
+          stream_received_data = 0
         }
         end
       }
       Settings if !pending_head && header.stream_id == 0 => {
         if (header.flags & @http2.flag_ack()) != 0 {
-          guard !saw_ack && frame.payload.is_empty() else {
+          guard !connection.saw_ack && frame.payload.is_empty() else {
             raise Http2GetOnceError::UnsupportedPeer
           }
-          saw_ack = true
+          connection.saw_ack = true
         } else {
-          let previous_window = peer.initial_window_size
-          peer = apply_h2_once_settings(peer, frame)
+          let previous_window = connection.peer.initial_window_size
+          connection.peer = apply_h2_once_settings(connection.peer, frame)
           if uploaded_bytes is Some(_) {
-            stream_send_credit += peer.initial_window_size.to_int64() -
+            stream_send_credit += connection.peer.initial_window_size.to_int64() -
               previous_window.to_int64()
             guard stream_send_credit <= 2147483647L else {
               raise Http2GetOnceError::Protocol(
@@ -521,28 +675,32 @@ async fn read_h2_once_response_frames(
         false
       }
       WindowUpdate if !pending_head &&
-        uploaded_bytes is Some(_) &&
-        (header.stream_id == 0 || header.stream_id == 1) => {
-        let increment = @http2.decode_u32(frame.payload[:]) catch {
-          err => raise Http2GetOnceError::Frame(err)
-        }
-        guard increment > 0 else { raise Http2GetOnceError::UnsupportedPeer }
-        if header.stream_id == 0 {
-          connection_send_credit += increment.to_int64()
-          guard connection_send_credit <= 2147483647L else {
-            raise Http2GetOnceError::Protocol(
-              @http2.Http2Error::Connection(
-                @http2.error_flow_control(),
-                "POST send connection window overflow",
-              ),
+        (
+          (
+            uploaded_bytes is Some(_) &&
+            (header.stream_id == 0 || header.stream_id == stream_id)
+          ) ||
+          (
+            sequential &&
+            (
+              header.stream_id == 0 ||
+              (
+                header.stream_id > 0 &&
+                header.stream_id % 2 == 1 &&
+                header.stream_id <= stream_id
+              )
             )
-          }
-        } else {
+          )
+        ) => {
+        let increment = h2_window_increment(frame)
+        if header.stream_id == 0 {
+          connection.add_send_credit(increment)
+        } else if header.stream_id == stream_id {
           stream_send_credit += increment.to_int64()
           guard stream_send_credit <= 2147483647L else {
             raise Http2GetOnceError::Protocol(
               @http2.Http2Error::Stream(
-                1,
+                stream_id,
                 @http2.error_flow_control(),
                 "POST send stream window overflow",
               ),
@@ -553,11 +711,12 @@ async fn read_h2_once_response_frames(
         false
       }
       Goaway if !pending_head && header.stream_id == 0 => {
+        connection.draining = true
         let shutdown = @http2.decode_goaway(frame.payload[:]) catch {
           err => raise Http2GetOnceError::Frame(err)
         }
         guard shutdown.error_code == @http2.error_no_error() &&
-          shutdown.last_stream_id >= 1 else {
+          shutdown.last_stream_id >= stream_id else {
           raise Http2GetOnceError::PeerGoaway(
             last_stream_id=shutdown.last_stream_id,
             error_code=shutdown.error_code,
@@ -572,6 +731,32 @@ async fn read_h2_once_response_frames(
     }
   }
   raise Http2GetOnceError::BudgetExceeded
+}
+
+///|
+fn h2_window_increment(frame : @http2.Frame) -> Int32 raise Http2GetOnceError {
+  let raw = @http2.decode_u32(frame.payload[:]) catch {
+    err => raise Http2GetOnceError::Frame(err)
+  }
+  let increment = raw & 2147483647
+  guard increment > 0 else { raise Http2GetOnceError::UnsupportedPeer }
+  increment
+}
+
+///|
+fn H2OnceConnection::add_send_credit(
+  self : H2OnceConnection,
+  increment : Int32,
+) -> Unit raise Http2GetOnceError {
+  self.send_credit += increment.to_int64()
+  guard self.send_credit <= 2147483647L else {
+    raise Http2GetOnceError::Protocol(
+      @http2.Http2Error::Connection(
+        @http2.error_flow_control(),
+        "send connection window overflow",
+      ),
+    )
+  }
 }
 
 ///|

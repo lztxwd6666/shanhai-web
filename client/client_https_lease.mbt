@@ -7,6 +7,8 @@ priv struct HttpsClientLease {
   read_wire : async (Int32) -> Bytes?
   protocol : VerifiedClientProtocol
   mut closed : Bool
+  mut h2_session : H2Sequential?
+  opened_at : Int64
 }
 
 ///|
@@ -41,7 +43,15 @@ async fn HttpsClientLease::open(
     allow_h1=true,
   )
   handed_off = true
-  { raw, handle, read_wire, protocol, closed: false, }
+  {
+    raw,
+    handle,
+    read_wire,
+    protocol,
+    closed: false,
+    h2_session: None,
+    opened_at: @async.now(),
+  }
 }
 
 ///|

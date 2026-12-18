@@ -19,7 +19,16 @@ python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --origin --re
 The HTTP/1.1 fixture checks two requests on one verified TLS session. The
 HTTP/2 fixtures check the full 2,200,000-byte body and the default HEAD-to-GET
 rewrite after 303, including a same-origin response cookie. This is a
-buffered client, not an HTTP/2 connection-pooling or streaming example.
+buffered client, not a multiplexing or streaming example. The custom CA
+examples above intentionally use fresh HTTP/2 connections. To check
+same-session GET and HEAD with isolated default system roots on loopback:
+
+```sh
+python3 -B client/interop/h2_sequential_smoke.py
+```
+
+This verifies client streams 1 and 3 on one TLS session, then verifies
+fresh connections for custom trust and a shorter configured deadline.
 
 Two additional ordinary interoperability modes are available:
 `--shanhai --alpn http/1.1 --tls12 --alternate-loopback --common-name`

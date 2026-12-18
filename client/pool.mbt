@@ -20,6 +20,9 @@ pub struct Client {
   idle : Map[String, Array[@net.ClientConnection]]
   priv connect_proxy : HttpForwardProxy?
   priv forward_proxy : HttpForwardProxy?
+  priv h2_trust : Ref[Bool]
+  priv h2_epoch : Ref[Ref[Bool]]
+  priv h2_idle : Map[String, (Ref[Bool], Int64, HttpsClientLease)]
   priv negotiated_idle : Map[(String, String), Array[HttpsClientLease]]
   /// The most idle connections kept per origin.
   max_idle_per_host : Int32
@@ -46,6 +49,9 @@ pub fn Client::new() -> Client {
     idle: Map([]),
     connect_proxy: None,
     forward_proxy: None,
+    h2_trust: Ref(false),
+    h2_epoch: Ref(Ref(false)),
+    h2_idle: Map([]),
     negotiated_idle: Map([]),
     max_idle_per_host: 4,
     cookies: Map([]),
@@ -100,14 +106,14 @@ pub fn Client::max_body_bytes(self : Client, n : Int64) -> Client {
 /// cannot detect an interception. Use it only for a pinned test endpoint, and
 /// prefer `Client::tls_root` with a private root whenever one exists.
 pub fn Client::tls_no_verify(self : Client) -> Client {
-  { ..self, tls_trust: @tls.NoVerification, }
+  { ..self, tls_trust: @tls.NoVerification, h2_trust: Ref(false), }
 }
 
 ///|
 /// Trust only the certificates in `pem_file` as the root, for an `https` peer
 /// whose certificate is issued by a private or self-signed authority.
 pub fn Client::tls_root(self : Client, pem_file : String) -> Client {
-  { ..self, tls_trust: @tls.CustomPemFile(pem_file), }
+  { ..self, tls_trust: @tls.CustomPemFile(pem_file), h2_trust: Ref(false), }
 }
 
 ///|
@@ -674,7 +680,7 @@ fn Client::return_connection(
 /// The number of idle connections held across all origins. Used by tests and a
 /// health endpoint; a caller never needs it in a request path.
 pub fn Client::pool_size(self : Client) -> Int32 {
-  let mut total = 0
+  let mut total = self.h2_idle.length()
   for origin in self.idle.keys() {
     match self.idle.get(origin) {
       Some(list) => total = total + list.length()
@@ -689,6 +695,7 @@ pub fn Client::pool_size(self : Client) -> Int32 {
 
 ///|
 /// Close every idle connection, including those shared with option variants.
+/// A request already using a connection may still complete.
 /// Call at shutdown.
 pub fn Client::close(self : Client) -> Unit {
   for origin in self.idle.keys() {
@@ -709,6 +716,11 @@ pub fn Client::close(self : Client) -> Unit {
     }
   }
   self.negotiated_idle.clear()
+  self.h2_epoch.val = Ref(false)
+  for _, (_, _, lease) in self.h2_idle {
+    lease.close()
+  }
+  self.h2_idle.clear()
 }
 
 ///|

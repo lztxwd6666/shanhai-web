@@ -295,8 +295,21 @@ HTTPS/2 still tries only its first resolved address. The Client does
 not switch protocols after attempting an application write and never retries
 a POST transport failure. Negotiated
 persistent HTTP/1.1 sockets may be pooled, keyed by origin and TLS trust.
-Negotiated HTTP/2 requests use fresh connections for buffered responses;
-there is no HTTP/2 multiplexing, connection pooling, or streaming.
+Eligible direct, buffered HTTPS HTTP/2 GET/HEAD using system trust and a
+configured deadline of at least 3000 ms can reuse an exact-origin lease,
+one active request per lease. Requests with jar cookies and responses that
+set cookies are not pooled. Custom roots, shorter deadlines, POST, CONNECT,
+and explicit one-shot APIs remain fresh on HTTP/2. There is no multiplexing
+or streaming.
+
+The idle HTTP/2 pool holds at most 16 leases across origins and at most one
+per origin, within the existing per-origin limit. It checks 30 seconds since
+last return and two minutes since TLS establishment when borrowing or
+returning a lease. Expiration is lazy, with no autonomous timer; these are
+reuse limits, not certificate trust expiration. Close and replace the
+Client when system trust changes. An idle probe has a bounded share of the
+existing attempt deadline; a failed probe discards the old lease before
+application bytes, never replaying a request already attempted on HTTP/2.
 Redirects still use the default Client's method and credential rules.
 See the [runnable example](../examples/alpn_client/README.md).
 

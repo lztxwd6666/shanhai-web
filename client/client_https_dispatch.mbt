@@ -60,6 +60,15 @@ async fn Client::send_negotiated(
   let key = (origin_of(url), ca)
   let (verb, upload, accept) = https2_request_shape(request)
   let cookie = self.cookie_header(url.host, url.scheme)
+  // A custom root file can change independently of
+  // the Client options, so do not cache such a verified HTTP/2 lease.
+  let h2_eligible = self.timeout_ms >= 3000 &&
+    self.tls_trust is @tls.SystemRoot &&
+    self.connect_proxy is None &&
+    self.max_idle_per_host > 0 &&
+    (verb is @http.Get || verb is @http.Head) &&
+    cookie is None
+  let epoch = self.h2_epoch.val
   let mut owned : HttpsClientLease? = None
   let mut used_idle = false
   let attempted_write = Ref(false)
@@ -67,12 +76,39 @@ async fn Client::send_negotiated(
   let response = @async.with_timeout(
     self.timeout_ms,
     async fn() {
-      let cached = if allow_idle && self.connect_proxy is None {
-        self.negotiated_idle.get(key).bind(list => list.pop())
-      } else {
-        None
+      let mut cached = None
+      if allow_idle &&
+        h2_eligible &&
+        self.h2_idle.get(key.0) is Some((trust, since, lease)) &&
+        physical_equal(trust, self.h2_trust) {
+        self.h2_idle.remove(key.0)
+        owned = Some(lease)
+        let ready = if h2_idle_fresh(since, lease.opened_at, @async.now()) {
+          @async.with_timeout((self.timeout_ms / 4).max(1).min(250), () => {
+            match lease.h2_session {
+              Some(session) => session.probe(lease)
+              None => false
+            }
+          }) catch {
+            _ => false
+          }
+        } else {
+          false
+        }
+        if @async.is_being_cancelled() {
+          @async.pause()
+        }
+        if ready {
+          cached = Some(lease)
+        } else {
+          lease.close()
+          owned = None
+        }
       }
-      used_idle = cached is Some(_)
+      if cached is None && allow_idle && self.connect_proxy is None {
+        cached = self.negotiated_idle.get(key).bind(list => list.pop())
+        used_idle = cached is Some(_)
+      }
       let lease = match cached {
         Some(lease) => lease
         None => {
@@ -160,6 +196,22 @@ async fn Client::send_negotiated(
           }
         }
         H2 => {
+          let session = if h2_eligible {
+            if lease.h2_session is None {
+              lease.h2_session = Some(H2Sequential::new())
+            }
+            lease.h2_session
+          } else {
+            None
+          }
+          let stream_id = match session {
+            Some(owner) => owner.next_stream
+            None => 1
+          }
+          let decoder = match session {
+            Some(owner) => owner.decoder
+            None => @http2.Decoder::new()
+          }
           let over_limit = Ref(false)
           let result = http2_read_once(
             verb,
@@ -180,10 +232,11 @@ async fn Client::send_negotiated(
             identity_encoding=true,
             stored_cookie?=cookie,
             decoded_limit_hit=over_limit,
+            session?,
             decode=(frames, verb, cap) => {
-              @http2.Decoder::new().decode_client_buffered_response_with_trailers(
+              decoder.decode_client_buffered_response_with_trailers(
                 frames,
-                stream_id=1,
+                stream_id~,
                 verb~,
                 max_frames=h2_buffered_frame_budget(cap),
                 max_body_bytes=cap,
@@ -196,6 +249,27 @@ async fn Client::send_negotiated(
             _ => raise ClientError::Io("HTTPS HTTP/2 exchange failed")
           }
           let response = result.response
+          if @async.is_being_cancelled() {
+            @async.pause()
+          }
+          let now = @async.now()
+          if session is Some(_) {
+            self.prune_h2_idle(now)
+          }
+          if session is Some(owner) &&
+            h2_idle_fresh(now, lease.opened_at, now) &&
+            owner.can_reuse() &&
+            physical_equal(epoch, self.h2_epoch.val) &&
+            !response.head.fields.any(f => {
+              @util.eq_ignore_case(f.name, "set-cookie")
+            }) &&
+            self.cookie_header(url.host, url.scheme) is None &&
+            self.h2_idle.length() < h2_idle_limit &&
+            self.h2_idle.get(key.0) is None &&
+            self.idle_count_for_origin(key.0) < self.max_idle_per_host {
+            self.h2_idle[key.0] = (self.h2_trust, now, lease)
+            owned = None
+          }
           {
             status: response.head.status,
             headers: response.head.fields.map(f => (f.name, f.value)),
@@ -229,7 +303,8 @@ async fn Client::send_negotiated(
 
 ///|
 fn Client::idle_count_for_origin(self : Client, origin : String) -> Int32 {
-  let mut count = self.idle.get(origin).unwrap_or([]).length()
+  let mut count = self.idle.get(origin).unwrap_or([]).length() +
+    (if self.h2_idle.get(origin) is Some(_) { 1 } else { 0 })
   for key, leases in self.negotiated_idle {
     if key.0 == origin {
       count += leases.length()
@@ -288,4 +363,39 @@ async test "configured CONNECT fails unsupported requests instead of going direc
       ),
     )
   }
+}
+
+///|
+let h2_idle_limit : Int32 = 16
+
+///|
+fn Client::prune_h2_idle(self : Client, now : Int64) -> Unit {
+  let expired = []
+  for origin, (_, since, lease) in self.h2_idle {
+    if !h2_idle_fresh(since, lease.opened_at, now) {
+      expired.push(origin)
+      lease.close()
+    }
+  }
+  for origin in expired {
+    self.h2_idle.remove(origin)
+  }
+}
+
+///|
+fn h2_idle_fresh(since : Int64, opened : Int64, now : Int64) -> Bool {
+  // A clock rollback discards the lease instead of extending its lifetime.
+  opened >= 0L &&
+  since >= opened &&
+  now >= since &&
+  now - since < 30_000L &&
+  now - opened < 120_000L
+}
+
+///|
+test "held idle H2 reuse age is bounded and clock rollback expires it" {
+  assert_true(h2_idle_fresh(10L, 0L, 30_009L))
+  assert_false(h2_idle_fresh(10L, 0L, 30_010L))
+  assert_false(h2_idle_fresh(10L, 0L, 9L))
+  assert_false(h2_idle_fresh(119_999L, 0L, 120_000L))
 }
