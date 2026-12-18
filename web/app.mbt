@@ -759,6 +759,7 @@ fn captures_are_valid(route : Route, params : Array[(String, String)]) -> Bool {
       @router.Segment::Static(_) => continue
       @router.Segment::CatchAll(_) => true
       @router.Segment::Dynamic(_) => false
+      @router.Segment::Constrained(_, _) => false
     }
     if captured >= params.length() {
       return false

@@ -43,6 +43,21 @@ pub fn legacy_match_path(
         params.push((name, decoded))
         path_index = path_index + 1
       }
+      @router.Constrained(name, constraint) => {
+        let actual = match parts.get(path_index) {
+          Some(v) => v
+          None => return None
+        }
+        if actual.length() == 0 || !constraint.matches(actual) {
+          return None
+        }
+        let decoded = match decode(actual.to_owned()) {
+          Some(v) => v
+          None => return None
+        }
+        params.push((name, decoded))
+        path_index = path_index + 1
+      }
       @router.CatchAll(name) => {
         let mut remainder = ""
         for i in path_index..<parts.length() {

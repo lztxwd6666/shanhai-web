@@ -85,6 +85,30 @@ fn named_dynamic_parameters(
         }
         parameters.push(parameter)
       }
+      @router.Segment::Constrained(capture, constraint) => {
+        guard !used.contains(capture) else { raise DuplicateCapture(capture) }
+        guard declared.contains(capture) else {
+          raise MissingParameter(capture)
+        }
+        used.insert(capture)
+        path.write_char('{')
+        path.write_string(capture)
+        path.write_char('}')
+        let pattern = match constraint {
+          @router.Constraint::Digits => "^[0-9]+$"
+          @router.Constraint::Word => "^[A-Za-z0-9_]+$"
+        }
+        let parameter : @json.Json = {
+          "name": @json.Json::string(capture),
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": @json.Json::string("string"),
+            "pattern": @json.Json::string(pattern),
+          },
+        }
+        parameters.push(parameter)
+      }
       @router.Segment::CatchAll(_) =>
         raise NamedPathsError::UnsupportedPattern(binding.pattern)
     }

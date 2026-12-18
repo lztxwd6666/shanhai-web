@@ -25,6 +25,14 @@ fn rcw_covers(outer : String, inner : String) -> Bool raise {
 }
 
 ///|
+fn rcw_constraint_sample(constraint : @router.Constraint) -> String {
+  match constraint {
+    @router.Constraint::Digits => "1"
+    @router.Constraint::Word => "x"
+  }
+}
+
+///|
 /// Concrete paths matched by `segments`.
 ///
 /// A catch-all gets two samples: a remainder with a segment and an empty
@@ -45,6 +53,16 @@ fn rcw_samples(segments : Array[@router.Segment]) -> Array[String] {
           )
         @router.Segment::Dynamic(_) =>
           next.push(if partial.length() == 0 { "x" } else { partial + "/x" })
+        @router.Segment::Constrained(_, constraint) => {
+          let sample = rcw_constraint_sample(constraint)
+          next.push(
+            if partial.length() == 0 {
+              sample
+            } else {
+              partial + "/" + sample
+            },
+          )
+        }
         @router.Segment::CatchAll(_) => {
           next.push(if partial.length() == 0 { "x" } else { partial + "/x" })
           next.push(if partial.length() == 0 { "" } else { partial + "/" })
@@ -69,6 +87,31 @@ test "segment_covers follows the conservative kind table" {
     (@router.Segment::Static(""), @router.Segment::Dynamic("x"), false),
     (@router.Segment::Dynamic("x"), @router.Segment::Static("a"), false),
     (@router.Segment::Dynamic("x"), @router.Segment::Dynamic("y"), true),
+    (
+      @router.Segment::Dynamic("x"),
+      @router.Segment::Constrained("y", Digits),
+      true,
+    ),
+    (
+      @router.Segment::Constrained("x", Digits),
+      @router.Segment::Dynamic("y"),
+      false,
+    ),
+    (
+      @router.Segment::Constrained("x", Digits),
+      @router.Segment::Constrained("y", Digits),
+      true,
+    ),
+    (
+      @router.Segment::Constrained("x", Digits),
+      @router.Segment::Constrained("y", Word),
+      false,
+    ),
+    (
+      @router.Segment::Static("1"),
+      @router.Segment::Constrained("x", Digits),
+      false,
+    ),
   ]
   let mut index = 0
   for case in cases {
@@ -94,6 +137,10 @@ test "segments_cover follows the conservative shape rules" {
     ("/a/{x}", "/a/{y}", true),
     ("/a/{x}", "/a/b", false),
     ("/a/b", "/a/{x}", false),
+    ("/a/{x}", "/a/{y:\\d+}", true),
+    ("/a/{x:\\d+}", "/a/{y}", false),
+    ("/a/{x:\\d+}", "/a/{y:\\d+}", true),
+    ("/a/{x:\\d+}", "/a/{y:\\w+}", false),
     ("/a/{x}/b", "/a/{y}/b", true),
     ("/a/{x}/b", "/a/{y}/c", false),
     ("/a/{x}/{y}", "/a/{u}/{v}", true),

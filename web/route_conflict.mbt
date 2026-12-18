@@ -22,6 +22,11 @@ fn segment_covers(outer : @router.Segment, inner : @router.Segment) -> Bool {
   match (outer, inner) {
     (@router.Segment::Static(a), @router.Segment::Static(b)) => a == b
     (@router.Segment::Dynamic(_), @router.Segment::Dynamic(_)) => true
+    (@router.Segment::Dynamic(_), @router.Segment::Constrained(_, _)) => true
+    (
+      @router.Segment::Constrained(_, restriction),
+      @router.Segment::Constrained(_, other),
+    ) => restriction == other
     _ => false
   }
 }

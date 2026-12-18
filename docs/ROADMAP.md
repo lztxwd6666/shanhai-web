@@ -18,7 +18,7 @@ that teams can audit and reproduce.
 | Signal | Current state |
 |---|---|
 | Codebase | 66 packages, ~53k non-test MoonBit lines, 1,329 `pub` symbols |
-| Verification | 2,334 tests on native; 582 test files; native and selected-wasm `--deny-warn` checks |
+| Verification | 2,337 tests on native; 582 test files; native and selected-wasm `--deny-warn` checks |
 | Protocol surface | HTTP/1.0, 1.1, 2 (h2c and ALPN), 3 over QUIC, WebSocket (`permessage-deflate`), SSE |
 | Data and services | SQLite, PostgreSQL (extended protocol, SCRAM, TLS), MySQL/MariaDB, Redis, cache, migrations, S3-compatible storage |
 | Production tooling | Graceful shutdown, timeouts, body/header caps, structured logs, Prometheus/OTLP metrics and traces, TestKit |
@@ -310,7 +310,7 @@ evidence reproducible.
 | Now | 9b Data-layer completion | In progress — SQLite/PostgreSQL share typed table declarations; MySQL preserves raw result bytes on its existing text protocol, not server-bound parameters or binary results. PG has opt-in SCRAM-PLUS and explicit prepared caching. A [MySQL HTTP transaction example](../examples/mysql_transaction/README.md) verifies commit and rollback with independent SQL readback. MySQL typed CRUD and a unified abstraction remain open |
 | Now | 9c TLS and provider stability | In progress — native OpenSSL 3.5.10 lifecycle and pinned TLS 1.2/1.3 HTTP/2 observations, including positive mutual-TLS exchanges, are recorded in [Compatibility](COMPATIBILITY.md#verified-native-tls-loopback-observation). An independent curl fixture also verifies two HTTP/2 routes on one authenticated connection (sequential, not multiplexed). A verified range, broader lifecycle checks and removal of experimental status remain open |
 | Now | 9d OpenAPI document generation | In progress — selected named GET/HEAD/POST/PUT/PATCH and bodyless DELETE routes aggregate by registered canonical path and method, with required string captures from the App. Request contracts, response descriptions, opt-in JSON object response contracts, and string GET query parameters remain explicit. The [catalog fixture](../examples/openapi_fixture/README.md) includes an independent OpenAPI 3.0 structural check and live loopback POST/GET/HEAD/PATCH/DELETE verification of statuses and response contracts (HEAD is explicit and description-only). The fixture compares documented operation IDs and methods with its named App inventory. This does not establish full OpenAPI conformance or infer handler metadata. |
-| Now | 9e Routing residuals | In progress — Segment-list catch-all reversal and opt-in exact-host selection for plaintext HTTP/1.x and prior-knowledge HTTP/2 ship. The caller-configured TLS listener selects by HTTP/1 Host or HTTP/2 authority; [commit `76464f5`](https://github.com/lztxwd6666/shanhai-web/commit/76464f58bb10ef73c967cde830a13a81f6cd1a67) records independent curl checks. The HTTPS example also verifies a full mTLS HTTP/2 response and replacement of the certificate after rebinding the same listener address; live certificate reload remains open; see [TLS evidence](COMPATIBILITY.md#verified-native-tls-loopback-observation). Structural constraints, HTTP/3 listener routing and wildcard hosts remain open |
+| Now | 9e Routing residuals | In progress — Segment-list catch-all reversal and opt-in exact-host selection for plaintext HTTP/1.x and prior-knowledge HTTP/2 ship. The caller-configured TLS listener selects by HTTP/1 Host or HTTP/2 authority; [commit `76464f5`](https://github.com/lztxwd6666/shanhai-web/commit/76464f58bb10ef73c967cde830a13a81f6cd1a67) records independent curl checks. The HTTPS example also verifies a full mTLS HTTP/2 response and replacement of the certificate after rebinding the same listener address; live certificate reload remains open; see [TLS evidence](COMPATIBILITY.md#verified-native-tls-loopback-observation). Decimal-digit (`{id:\d+}`) and ASCII-word (`{name:\w+}`) segment constraints ship as closed, linear-time classes; arbitrary regex constraints, HTTP/3 listener routing and wildcard hosts remain open |
 | Next (3–6 months) | 9f Schema codegen, migrations, transactions | Partial — native SQLite STRICT schema-to-type generation with CLI preview/export and an exact model freshness check verified across a reviewed copy-only migration; read-only forward migration preview from explicit stable local snapshots, with closed WAL snapshots rejected without writes. The generated SQLite model fixture verifies typed commit, rollback, and nullable defaults with independent file readback. Reviewed copy-only SQLite apply is available for rehearsals; in-place CLI apply, executable down migrations, backend parity, and request-scoped transaction work continue |
 | Next | 9g Built-in rate limiting and auth breadth | Partial — in-process token-bucket and a Redis fixed-window shared limiter (`redis_rate_limit`, `redis_rate_limit_identity` with explicit fail-open/fail-closed) ship; Basic/async Bearer, HS256 JWT claims verification (`jwt_hs256`), any-role authorization, and policy composition ship. JWKS/RS256/OIDC verification and broader RBAC examples remain open |
 | Next | 9h Template engine decision | Open — decide whether to add a template language (conditionals, loops, inheritance, partials) or keep programmatic templates and document the boundary |
@@ -336,10 +336,11 @@ Each item is done only when its exit criteria, tests, documentation, and
 
 These are real gaps, recorded so they are not mistaken for missing intent.
 
-- **Registration-time parameter constraints.** A pattern still cannot declare
-  a constraint such as `{id:\d+}`. For inbound matching,
-  `DecimalParamGuard("id")` checks ASCII digits on a captured segment as a
-  route guard; it does not parse a number or constrain reverse paths.
+- **Custom registration-time parameter constraints.** Patterns accept the
+  closed ASCII classes `{id:\d+}` (digits) and `{name:\w+}` (letters, digits,
+  underscore), checked without backtracking; arbitrary regexes and length
+  ranges are not accepted. `DecimalParamGuard("id")` remains available as an
+  explicit route guard.
 - **HTTP/3 and wildcard host routing.** `HostGuard` filters routes within an
   app. `HostRouter` selects independent apps by exact host with a default app
   on opt-in plaintext and TLS HTTP/1.x and HTTP/2 paths. TLS certificate/SNI

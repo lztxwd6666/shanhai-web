@@ -1,4 +1,38 @@
 ///|
+/// A closed constraint for a captured path segment. Constraints match the
+/// canonical segment without decoding percent escapes, and only ASCII classes
+/// are offered, so percent-encoded bytes never satisfy them.
+#derive(Eq, Debug)
+pub(all) enum Constraint {
+  /// One or more ASCII decimal digits: pattern syntax `{name:\d+}`.
+  Digits
+  /// One or more ASCII letters, digits, or underscores: `{name:\w+}`.
+  Word
+}
+
+///|
+/// Whether `segment` satisfies this constraint. An empty segment never does.
+pub fn Constraint::matches(self : Constraint, segment : StringView) -> Bool {
+  if segment.is_empty() {
+    return false
+  }
+  for ch in segment {
+    let ok = match self {
+      Digits => ch >= '0' && ch <= '9'
+      Word =>
+        (ch >= 'a' && ch <= 'z') ||
+        (ch >= 'A' && ch <= 'Z') ||
+        (ch >= '0' && ch <= '9') ||
+        ch == '_'
+    }
+    if !ok {
+      return false
+    }
+  }
+  true
+}
+
+///|
 /// One parsed path segment of a route pattern.
 #derive(Eq, Debug)
 pub(all) enum Segment {
@@ -6,6 +40,9 @@ pub(all) enum Segment {
   Static(String)
   /// A `{name}` segment that captures one path segment.
   Dynamic(String)
+  /// A `{name:\d+}` or `{name:\w+}` segment that captures a constrained
+  /// single segment.
+  Constrained(String, Constraint)
   /// A `{name:*}` segment that captures the remainder of the path.
   CatchAll(String)
 }
@@ -54,6 +91,8 @@ pub suberror PatternError {
 /// Pattern syntax:
 /// - `/users` matches only `/users`;
 /// - `/users/{id}` captures one non-empty segment;
+/// - `/users/{id:\\d+}` captures one segment of ASCII digits and
+///   `/users/{name:\\w+}` captures ASCII letters, digits, or underscores;
 /// - `/users/{id}/profile` matches three segments;
 /// - `/files/{path:*}` captures everything after `/files/`;
 /// - a trailing slash is significant (`/users/` differs from `/users`).
@@ -96,10 +135,29 @@ pub fn Pattern::compile(source : String) -> Pattern raise PatternError {
         }
         segments.push(Segment::CatchAll(name.to_owned()))
       } else {
-        if !valid_name(inner) {
-          raise BadParameter(part.to_owned())
+        match inner.find(":") {
+          Some(colon) => {
+            let name = inner[:colon]
+            let spec = inner[colon + 1:]
+            if !valid_name(name) {
+              raise BadParameter(part.to_owned())
+            }
+            let constraint = if spec == "\\d+" {
+              Constraint::Digits
+            } else if spec == "\\w+" {
+              Constraint::Word
+            } else {
+              raise BadParameter(part.to_owned())
+            }
+            segments.push(Segment::Constrained(name.to_owned(), constraint))
+          }
+          None => {
+            if !valid_name(inner) {
+              raise BadParameter(part.to_owned())
+            }
+            segments.push(Segment::Dynamic(inner.to_owned()))
+          }
         }
-        segments.push(Segment::Dynamic(inner.to_owned()))
       }
     } else {
       if part.contains("{") || part.contains("}") {
@@ -417,6 +475,13 @@ pub fn Pattern::matches(self : Pattern, path : StringView) -> Bool {
         }
         start = end + 1
       }
+      Constrained(_, constraint) => {
+        let end = segment_end(path, start)
+        if end == start || !constraint.matches(path[start:end]) {
+          return false
+        }
+        start = end + 1
+      }
     }
   }
   true
@@ -450,6 +515,7 @@ pub fn Pattern::match_path(
         continue
       }
       Dynamic(name) => (name, segment_end(path, start))
+      Constrained(name, _) => (name, segment_end(path, start))
       CatchAll(name) => (name, path.length())
     }
     match decode(path[start:end].to_owned()) {
@@ -563,4 +629,41 @@ test "precomputed static prefix and dynamic flag" {
   let q = Pattern::compile("/a/b") catch { _ => fail("compile") }
   assert_eq(q.static_prefix_len(), 2)
   assert_false(q.is_dynamic())
+}
+
+///|
+test "constrained dynamic segments match only their ASCII classes" {
+  let p = Pattern::compile("/users/{id:\\d+}/tag/{name:\\w+}") catch {
+    _ => fail("compile")
+  }
+  assert_eq(
+    p.match_path("/users/42/tag/a_1"),
+    Some([("id", "42"), ("name", "a_1")]),
+  )
+  assert_eq(p.match_path("/users/4x/tag/a"), None)
+  assert_eq(p.match_path("/users/42/tag/a-b"), None)
+  assert_eq(p.match_path("/users//tag/a"), None)
+  assert_eq(p.segments(), [
+    Static("users"),
+    Constrained("id", Digits),
+    Static("tag"),
+    Constrained("name", Word),
+  ])
+  assert_true(p.is_dynamic())
+  assert_eq(p.static_prefix_len(), 1)
+  assert_true(p.matches("/users/7/tag/x"))
+  assert_false(p.matches("/users/7/tag/-"))
+  for
+    bad in [
+      "/a/{x:}", "/a/{x:[0-9]+}", "/a/{x:\\d++}", "/a/{:\\d+}", "/a/{x:\\d+:*}",
+      "",
+    ] {
+    let rejected = try {
+      ignore(Pattern::compile(bad))
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(rejected, msg=bad)
+  }
 }

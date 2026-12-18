@@ -134,6 +134,11 @@ fn require_named_operations(app : @web.App, document : Json) -> Unit raise {
           canonical.write_string(capture)
           canonical.write_char('}')
         }
+        @router.Segment::Constrained(capture, _) => {
+          canonical.write_char('{')
+          canonical.write_string(capture)
+          canonical.write_char('}')
+        }
         @router.Segment::CatchAll(_) =>
           abort("live OpenAPI fixture does not document catch-alls")
       }

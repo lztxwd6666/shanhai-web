@@ -82,6 +82,8 @@ pub fn named_contract_routes_document(
         for segment in pattern.segments() {
           if segment is @router.Segment::Dynamic(capture) {
             fields.push({ name: capture, kind: String, required: true, })
+          } else if segment is @router.Segment::Constrained(capture, _) {
+            fields.push({ name: capture, kind: String, required: true, })
           }
         }
         let (path, parameters) = named_dynamic_parameters(

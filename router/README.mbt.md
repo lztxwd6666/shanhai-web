@@ -18,7 +18,14 @@ match p.match_path("/users/42/posts/a/b") {
 | `/users` | `/users` only | — |
 | `/users/` | `/users/` only (trailing slash is significant) | — |
 | `/users/{id}` | `/users/<one segment>` | `id` |
+| `/users/{id:\\d+}` | one non-empty segment of ASCII digits | `id` |
+| `/users/{name:\\w+}` | one non-empty segment of ASCII letters, digits, or `_` | `name` |
 | `/files/{path:*}` | `/files/` and everything under it | `path` |
+
+Constraints are the two closed ASCII classes `\\d+` and `\\w+`; they match the
+canonical segment without decoding percent escapes, so arbitrary regexes and
+other specs are rejected at compile time. A constrained capture ranks and
+captures like an ordinary dynamic segment.
 
 Pass a canonical path to `matches` or `match_path`. Use `matches` for a
 boolean check without collecting parameters. The optional `decode~` callback

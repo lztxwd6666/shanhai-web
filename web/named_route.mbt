@@ -148,16 +148,10 @@ fn App::url_for_impl(
     out.write_byte(b'/')
     match segment {
       @router.Segment::Static(text) => out.write_string_utf8(text)
-      @router.Segment::Dynamic(parameter) => {
-        guard params.get(parameter) is Some(value) else {
-          raise NamedRouteError::MissingParameter(parameter)
-        }
-        guard valid_url_segment(value) else {
-          raise NamedRouteError::InvalidParameter(parameter)
-        }
-        used.insert(parameter)
-        out.write_string_utf8(@percent.encode(value))
-      }
+      @router.Segment::Dynamic(parameter) =>
+        append_named_parameter(out, params, used, parameter, None)
+      @router.Segment::Constrained(parameter, constraint) =>
+        append_named_parameter(out, params, used, parameter, Some(constraint))
       @router.Segment::CatchAll(parameter) => {
         guard tail is Some(values) else {
           raise NamedRouteError::UnsupportedCatchAll(name)
@@ -184,6 +178,28 @@ fn App::url_for_impl(
     Canonical(path) => path
     Malformed => raise NamedRouteError::InvalidPath(name)
   }
+}
+
+///|
+fn append_named_parameter(
+  out : @buffer.Buffer,
+  params : Map[String, String],
+  used : Set[String],
+  parameter : String,
+  constraint : @router.Constraint?,
+) -> Unit raise NamedRouteError {
+  guard params.get(parameter) is Some(value) else {
+    raise NamedRouteError::MissingParameter(parameter)
+  }
+  let conforms = match constraint {
+    Some(constraint) => constraint.matches(value)
+    None => true
+  }
+  guard valid_url_segment(value) && conforms else {
+    raise NamedRouteError::InvalidParameter(parameter)
+  }
+  used.insert(parameter)
+  out.write_string_utf8(@percent.encode(value))
 }
 
 ///|

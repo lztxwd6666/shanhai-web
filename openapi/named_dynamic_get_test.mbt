@@ -81,3 +81,25 @@ test "named dynamic GET requires exactly the declared required string captures" 
   }
   assert_eq(err, Some("edition"))
 }
+
+///|
+test "named dynamic GET exports constrained capture patterns" {
+  let app = @web.App::new()
+    .try_get("/items/{id:\\d+}", _ => @web.Response::text("not inferred"))
+    .name_route("readItem", @http.Get, "/items/{id:\\d+}")
+  let fields : Array[@validation.JsonField] = [
+    { name: "id", kind: String, required: true, },
+  ]
+  let document = @openapi.named_dynamic_get_paths(app, "readItem", fields[:], [
+    { status: 200, description: "Item", },
+  ])
+  guard document is @json.Object(paths) &&
+    paths.get("/items/{id}") is Some(@json.Object(item)) &&
+    item.get("get") is Some(@json.Object(operation)) &&
+    operation.get("parameters") is Some(@json.Array(parameters)) &&
+    parameters is [@json.Object(parameter)] &&
+    parameter.get("schema") is Some(@json.Object(schema)) else {
+    abort("missing constrained path parameter")
+  }
+  assert_eq(schema.get("pattern"), Some(@json.Json::string("^[0-9]+$")))
+}

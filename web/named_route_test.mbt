@@ -99,3 +99,41 @@ test "root paths reverse while catch-all naming is explicitly deferred" {
   }
   assert_true(deferred)
 }
+
+///|
+async test "named reverse routing checks constrained captures" {
+  let app = App::new()
+    .try_get("/notes/{id:\\d+}", req => Response::text(req.param("id").unwrap()))
+    .name_route("note", @http.Get, "/notes/{id:\\d+}")
+  assert_eq(app.url_for("note", params=Map([("id", "42")])), "/notes/42")
+  let invalid = try {
+    ignore(app.url_for("note", params=Map([("id", "4x")])))
+    false
+  } catch {
+    NamedRouteError::InvalidParameter("id") => true
+    err => raise err
+  }
+  assert_true(invalid)
+  let req = Request::new(
+    @http.Request::new(
+      verb=@http.Get,
+      target="/notes/42",
+      version=@http.Http11,
+      headers=@http.Headers::new(),
+      body=b"",
+    ),
+    [],
+  )
+  assert_eq(app.handle(req).inner().status().code, 200)
+  let miss = Request::new(
+    @http.Request::new(
+      verb=@http.Get,
+      target="/notes/4x",
+      version=@http.Http11,
+      headers=@http.Headers::new(),
+      body=b"",
+    ),
+    [],
+  )
+  assert_eq(app.handle(miss).inner().status().code, 404)
+}

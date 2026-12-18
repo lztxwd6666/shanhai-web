@@ -5,6 +5,14 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — constrained path segments in route patterns
+
+Route patterns accept `{id:\d+}` (ASCII digits) and `{name:\w+}` (ASCII
+letters, digits, underscore) as closed, linear-time constraints. They
+match the canonical segment, reject unknown specs at compile time,
+validate reverse routing values, participate in conflict coverage, and
+export a JSON Schema `pattern` for named dynamic OpenAPI GET paths.
+
 ### Added — HS256 JWT bearer middleware
 
 `middleware.jwt_hs256` verifies HS256 tokens with constant-time signature
