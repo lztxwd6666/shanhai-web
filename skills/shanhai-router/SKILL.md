@@ -13,6 +13,8 @@ description: Shanhai route pattern syntax, matching precedence, and route-table 
 | `/users` | `/users` | — |
 | `/users/` | `/users/` only | — |
 | `/users/{id}` | one non-empty path segment | `id` |
+| `/users/{id:\\d+}` | one non-empty ASCII digit segment | `id` |
+| `/users/{name:\\w+}` | ASCII letters, digits, or `_` | `name` |
 | `/files/{path:*}` | everything after `/files/`, including `/files/` | `path` |
 
 - A `{name}` segment matches exactly one non-empty segment; it never crosses a `/`.

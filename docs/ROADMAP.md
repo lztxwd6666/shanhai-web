@@ -339,6 +339,11 @@ Each item is done only when its exit criteria, tests, documentation, and
   additional protocol engines; Shanhai ships an origin HTTP/1.1 and opt-in
   HTTP/2 client slice and server support through HTTP/3. Revisit only with a
   concrete demand and an independent interoperability plan.
+- **Built-in enterprise admin suites, multi-tenant control planes, and
+  SQL Server/Oracle drivers.** Applications compose authentication, policy,
+  and host selection; a generic admin/tenant framework is a separate product.
+  Drivers beyond SQLite, PostgreSQL, and MySQL/MariaDB are evaluated only on
+  concrete demand with live protocol/version evidence.
 
 ## Known gaps and deferred items
 
