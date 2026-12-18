@@ -12,6 +12,7 @@ async fn main {
     { name: "item", kind: String, required: true, },
     locale,
   ])
+  let removable_items = Set(["oak"])
   let app = @web.App::new()
     .try_post("/catalog", req => catalog_write(req, contract, 201))
     .try_get("/catalog/{item}", req => {
@@ -36,9 +37,19 @@ async fn main {
     .try_route(@http.Head, "/catalog/{item}", _ => {
       @web.Response::text("queued").status(202)
     })
+    .try_delete("/catalog/{item}", req => {
+      let item = req.param("item").unwrap_or("")
+      if removable_items.contains(item) {
+        removable_items.remove(item)
+        @web.Response::no_content()
+      } else {
+        @web.Response::text("Item not found").status(404)
+      }
+    })
     .try_patch("/catalog/{item}", req => catalog_write(req, contract, 200))
     .name_route("create", @http.Post, "/catalog")
     .name_route("headItem", @http.Head, "/catalog/{item}")
+    .name_route("deleteItem", @http.Delete, "/catalog/{item}")
     .name_route("lookup", @http.Get, "/catalog/{item}")
     .name_route("update", @http.Patch, "/catalog/{item}")
   let args = @env.args()
@@ -75,6 +86,14 @@ async fn main {
           name: "headItem",
           body: None,
           responses: [{ status: 202, description: "Lookup queued", }],
+        },
+        {
+          name: "deleteItem",
+          body: None,
+          responses: [
+            { status: 204, description: "Item deleted", },
+            { status: 404, description: "Item not found", },
+          ],
         },
         {
           name: "update",

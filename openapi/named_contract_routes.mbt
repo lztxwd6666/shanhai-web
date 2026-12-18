@@ -15,7 +15,7 @@ pub suberror NamedRouteContractError {
 }
 
 ///|
-/// Aggregate caller-selected named GET, HEAD, POST, PUT and PATCH routes into a
+/// Aggregate caller-selected named GET, HEAD, POST, PUT, PATCH and bodyless DELETE routes into a
 /// document. Methods, canonical paths and string path captures come from App
 /// bindings. Body contracts and responses remain explicit. Other methods and
 /// catch-all routes are rejected. Optional response contracts add JSON
@@ -54,7 +54,7 @@ pub fn named_contract_routes_document(
         raise NamedPathsError::UnsupportedPattern(binding.pattern)
       }
       let operation = match verb {
-        "GET" | "HEAD" => {
+        "GET" | "HEAD" | "DELETE" => {
           if verb == "HEAD" &&
             response_contracts.get(name) is Some(contracts) &&
             !contracts.is_empty() {

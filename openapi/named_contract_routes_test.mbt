@@ -2,10 +2,12 @@
 test "contract route aggregation rejects unsupported methods and missing body metadata" {
   let app = @web.App::new()
     .try_post("/catalog/{item}", _ => @web.Response::text("item"))
-    .try_delete("/catalog/{item}", _ => @web.Response::text("removed"))
+    .try_route(@http.Options, "/catalog/{item}", _ => {
+      @web.Response::no_content()
+    })
     .name_route("create", @http.Post, "/catalog/{item}")
-    .name_route("remove", @http.Delete, "/catalog/{item}")
-  for (name, expected) in [("create", "missing body"), ("remove", "DELETE")] {
+    .name_route("options", @http.Options, "/catalog/{item}")
+  for (name, expected) in [("create", "missing body"), ("options", "OPTIONS")] {
     let result = try
       @openapi.named_contract_routes_document(
         app,
@@ -172,4 +174,55 @@ test "explicit HEAD documents descriptions and refuses response body contracts" 
     _ => None
   }
   assert_eq(rejected, Some("HEAD"))
+}
+
+///|
+test "named DELETE is documented without a request body and rejects one" {
+  let app = @web.App::new()
+    .try_delete("/catalog/{item}", _ => @web.Response::no_content())
+    .name_route("deleteItem", @http.Delete, "/catalog/{item}")
+  let response : Array[@openapi.ResponseDescription] = [
+    { status: 204, description: "Item deleted", },
+  ]
+  let document = @openapi.named_contract_routes_document(
+    app,
+    [{ name: "deleteItem", body: None, responses: response, }],
+    title="Catalog",
+    version="1",
+  )
+  assert_eq(
+    @validation.json_at(
+      ["paths", "/catalog/{item}", "delete", "responses", "204", "description"],
+      document,
+    ),
+    Some("Item deleted"),
+  )
+  assert_eq(
+    @validation.json_at(
+      ["paths", "/catalog/{item}", "delete", "requestBody"],
+      document,
+    ),
+    None,
+  )
+  let contract = @validation.JsonObjectContract::new([])
+  let rejected = try
+    @openapi.named_contract_routes_document(
+      app,
+      [
+        {
+          name: "deleteItem",
+          body: Some((contract, true)),
+          responses: response,
+        },
+      ],
+      title="Catalog",
+      version="1",
+    )
+  catch {
+    @openapi.NamedRouteContractError::UnexpectedBody(name) => Some(name)
+    error => raise error
+  } noraise {
+    _ => None
+  }
+  assert_eq(rejected, Some("deleteItem"))
 }

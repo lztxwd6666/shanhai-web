@@ -84,7 +84,27 @@ def check(binary, schema_path):
         assert separator and not body
         assert head_bytes.split(b"\r\n", 1)[0].split()[1] == b"202"
         assert b"\r\ncontent-length: 6" in head_bytes.lower()
-        print("OpenAPI structure and live POST 201, GET 200, HEAD 202, PATCH 200 passed")
+        delete = document["paths"]["/catalog/{item}"]["delete"]
+        assert "requestBody" not in delete
+        assert delete["responses"] == {
+            "204": {"description": "Item deleted"},
+            "404": {"description": "Item not found"},
+        }
+        with socket.create_connection(("127.0.0.1", port), timeout=2) as conn:
+            conn.sendall(b"DELETE /catalog/oak HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            with conn.makefile("rb") as reply:
+                wire = reply.read(4096)
+        head_bytes, separator, body = wire.partition(b"\r\n\r\n")
+        assert separator and not body
+        assert head_bytes.split(b"\r\n", 1)[0].split()[1] == b"204"
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("DELETE", "/catalog/oak")
+            reply = conn.getresponse()
+            assert reply.status == 404 and reply.read() == b"Item not found"
+        finally:
+            conn.close()
+        print("OpenAPI structure and live POST 201, GET 200, HEAD 202, PATCH 200, DELETE 204 then 404 passed")
     finally:
         process.terminate()
         try:
