@@ -184,8 +184,12 @@ source-based `order_by` is unchanged.
 
 For an explicitly ordered source column, call
 `order_by_nulls("shipped_at", Asc, nulls_first=false)` to sort NULLs
-last. This requires SQLite 3.30+ or PostgreSQL. It is not a MySQL sort
-syntax, and ordinary `order_by` retains each engine's default.
+last. To order by a projected label instead, use
+`order_by_output_nulls("Gross", Desc, nulls_first=false)`: groups with no
+amount sort after groups with totals. Combine it with `order_by_output`
+for tie-breakers, not with source-based sorts. Explicit NULL placement
+requires SQLite 3.30+ or PostgreSQL; it is not MySQL syntax. Sort keys
+without an explicit placement keep each engine's default.
 
 **Grouped aggregates.** `Select::group_by` takes nonempty keys and named
 aggregates (`CountAll`, `Count`, `Sum`, `Avg`, `Min`, `Max`). Project only

@@ -8,7 +8,26 @@ pub fn Select::order_by_output(
   label : String,
   direction : Direction,
 ) -> Select {
-  { ..self, output_order: append(self.output_order, (label, direction)), }
+  { ..self, output_order: append(self.output_order, (label, direction, None)), }
+}
+
+///|
+/// Sort an exact output label or projected grouping key with explicit NULL
+/// placement (SQLite 3.30+ and PostgreSQL). May mix with order_by_output.
+/// Each sort keeps its own NULL placement; counts validate but omit ordering.
+pub fn Select::order_by_output_nulls(
+  self : Select,
+  label : String,
+  direction : Direction,
+  nulls_first~ : Bool,
+) -> Select {
+  {
+    ..self,
+    output_order: append(
+      self.output_order,
+      (label, direction, Some(nulls_first)),
+    ),
+  }
 }
 
 ///|
@@ -20,7 +39,7 @@ priv enum OutputSortKey {
 ///|
 fn Select::resolve_output_order(
   self : Select,
-) -> Array[(OutputSortKey, Direction)] raise DbError {
+) -> Array[(OutputSortKey, Direction, Bool?)] raise DbError {
   guard !self.output_order.is_empty() else { return [] }
   guard self.order.is_empty() else {
     raise DbError::Invalid("cannot mix order_by and order_by_output")
@@ -46,11 +65,11 @@ fn Select::resolve_output_order(
       raise DbError::Invalid("order_by_output requires columns_as or group_by")
   }
   let order = []
-  for (label, direction) in self.output_order {
+  for (label, direction, nulls_first) in self.output_order {
     guard labels.get(label) is Some(key) else {
       raise DbError::Invalid("unknown output label: " + label)
     }
-    order.push((key, direction))
+    order.push((key, direction, nulls_first))
   }
   order
 }
@@ -59,10 +78,10 @@ fn Select::resolve_output_order(
 /// Only projection-derived positions and aliases reach this point.
 fn Render::render_output_order(
   self : Render,
-  order : Array[(OutputSortKey, Direction)],
+  order : Array[(OutputSortKey, Direction, Bool?)],
 ) -> Unit {
   self.write(" ORDER BY ")
-  for i, (key, direction) in order {
+  for i, (key, direction, nulls_first) in order {
     if i > 0 {
       self.write(", ")
     }
@@ -71,6 +90,9 @@ fn Render::render_output_order(
       Position(n) => self.write(n.to_string())
     }
     self.order_direction(direction)
+    if nulls_first is Some(first) {
+      self.order_nulls(first)
+    }
   }
 }
 
@@ -80,4 +102,9 @@ fn Render::order_direction(self : Render, direction : Direction) -> Unit {
     Asc => self.write(" ASC")
     Desc => self.write(" DESC")
   }
+}
+
+///|
+fn Render::order_nulls(self : Render, first : Bool) -> Unit {
+  self.write(if first { " NULLS FIRST" } else { " NULLS LAST" })
 }

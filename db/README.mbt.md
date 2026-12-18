@@ -268,9 +268,12 @@ for `Row::get`. Dollar rendering limits them to 63 bytes. Call `columns`
 to restore the ordinary projection. `group_by` does not support
 `columns_as`. To sort by these exact output names, use
 `order_by_output("boss_id", Asc)`. Repeated output sorts run in call order
-and support DISTINCT and pagination. Don't mix `order_by_output` with
-`order_by` on one query. Counts validate the output order but omit
-sorting and pagination. Source-based ordering is unchanged.
+and support DISTINCT and pagination. To keep unmatched rows at the end
+regardless of the engine's default, use
+`order_by_output_nulls("boss_id", Asc, nulls_first=false)` (SQLite 3.30+
+and PostgreSQL). It takes the same exact labels, including grouped results,
+and can be combined with ordinary output sorts. Don't mix output sorts with
+source sorts. Counts validate the output order but omit sorting and pagination.
 
 A filter on the joined table goes in WHERE, so it can remove unmatched rows.
 `to_count_sql` counts joined rows, not unique members; select just

@@ -444,6 +444,8 @@ types after the underlying query has drained its results.
 
 `Select::order_by_nulls` puts NULL values first or last on SQLite 3.30+
 and PostgreSQL without changing existing default ordering.
+`Select::order_by_output_nulls` does the same for a projected label,
+including a nullable aggregate, without changing its name or the count query.
 
 ### Added — source aliases in SELECT queries
 

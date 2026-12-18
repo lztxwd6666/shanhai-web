@@ -206,7 +206,7 @@ pub struct Select {
   columns : Array[String]
   conditions : Array[Condition]
   order : Array[(String, Direction)]
-  priv output_order : Array[(String, Direction)]
+  priv output_order : Array[(String, Direction, Bool?)]
   priv null_order : Array[(Int32, Bool)]
   limit_n : Int32?
   offset_n : Int32?
@@ -433,7 +433,7 @@ fn Select::render_rows(self : Select, r : Render) -> Unit raise DbError {
 fn Select::render_order(
   self : Select,
   r : Render,
-  output_order : Array[(OutputSortKey, Direction)],
+  output_order : Array[(OutputSortKey, Direction, Bool?)],
 ) -> Unit raise DbError {
   if !output_order.is_empty() {
     r.render_output_order(output_order)
@@ -462,7 +462,7 @@ fn Select::render_order(
     if null_index < self.null_order.length() &&
       self.null_order[null_index].0 == i {
       let (_, first) = self.null_order[null_index]
-      r.write(if first { " NULLS FIRST" } else { " NULLS LAST" })
+      r.order_nulls(first)
       null_index = null_index + 1
     }
   }
