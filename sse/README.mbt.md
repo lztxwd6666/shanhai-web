@@ -156,9 +156,12 @@ moon run server/sse_interop --target native --frozen --deny-warn
 
 It needs Python 3.9 or newer. The example starts its own IPv4 loopback
 listener and uses Python's HTTP client to check headers, chunked framing,
-and the exact event bodies across two connections. The second request
-supplies the first event's ID as `Last-Event-ID`. This checks the example's
-explicit checkpoint handling, not automatic reconnection or durable replay.
+and the exact event bodies across three connections. Separately, Shanhai's
+buffered HTTP client reads a finite first batch and obtains its checkpoint
+from `consume_client_events_with_cursor` at EOF. It passes that checkpoint as
+`Last-Event-ID` on a second request and verifies only the remaining event
+arrives. This is explicit finite-response resume, not a live-streaming
+client, automatic reconnection or durable replay.
 
 ## Decode incoming events
 

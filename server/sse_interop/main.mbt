@@ -6,13 +6,14 @@ fn with_events(app : @web.App) -> @web.App {
       Some("2") => 2
       _ => 0
     }
+    let end = if req.query_string() == Some("batch=first") { 1 } else { 2 }
     @sse.response(
       async fn(stream) {
         let events = [
           @sse.Event::new(data="café\ntea", id="1", kind="update"),
           @sse.Event::new(data="maps", id="2"),
         ]
-        for i in first..<events.length() {
+        for i in first..<end {
           if stream.try_send(events[i]) is @sse.Disconnected {
             return
           }
@@ -57,6 +58,57 @@ let verifier : String =
   #|print("verified SSE delivery with two body read sizes and resume over three HTTP/1.1 connections")
 
 ///|
+async fn verify_buffered_resume(address : String) -> Unit {
+  let client = @client.Client::new().max_body_bytes(127).timeout_ms(2000)
+  defer client.close()
+  let url = "http://\{address}/events"
+  let first = client.send(
+    @client.Request::new(verb="GET", url=url + "?batch=first"),
+  )
+  let (initial, checkpoint) = read_batch(first)
+  assert_eq(initial, [("update", "café\ntea", "1")])
+  guard checkpoint is Some("1" as id) else {
+    fail("first batch has no checkpoint")
+  }
+  let resumed = client.send(
+    @client.Request::new(verb="GET", url~).header("Last-Event-ID", id),
+  )
+  let (suffix, cursor) = read_batch(resumed)
+  assert_eq(suffix, [("message", "maps", "2")])
+  assert_eq(cursor, Some("2"))
+  println("verified buffered SSE resume from an observed EOF cursor")
+}
+
+///|
+async fn read_batch(
+  response : @client.Response,
+) -> (Array[(String, String, String)], String?) {
+  assert_eq(response.status, 200)
+  assert_eq(response.header("Content-Type"), Some("text/event-stream"))
+  let events = []
+  let mut offset = 0
+  let (end, cursor) = @sse.consume_client_events_with_cursor(
+    max_bytes=128,
+    read=fn(limit) {
+      if offset == response.body.length() {
+        return None
+      }
+      let remaining = response.body.length() - offset
+      let stop = offset + (if limit < remaining { limit } else { remaining })
+      let chunk = response.body[offset:stop].to_owned()
+      offset = stop
+      Some(chunk)
+    },
+    on_event=fn(event) {
+      events.push((event.kind, event.data, event.id))
+      true
+    },
+  )
+  assert_true(end is EndOfInput)
+  (events, cursor)
+}
+
+///|
 async fn main {
   let app = with_events(@web.App::new())
   let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
@@ -68,13 +120,13 @@ async fn main {
         () => @server.serve_forever(app, listener, @server.Config::new()),
         no_wait=true,
       )
-      ignore(
-        @process.run(
-          "python3",
-          ["-I", "-B", "-c", verifier, address],
-          cancel_handler=@process.hard_cancel(),
-        ),
+      verify_buffered_resume(address)
+      let status = @process.run(
+        "python3",
+        ["-I", "-B", "-c", verifier, address],
+        cancel_handler=@process.hard_cancel(),
       )
+      assert_eq(status.exit_code, 0)
     })
   })
 }
