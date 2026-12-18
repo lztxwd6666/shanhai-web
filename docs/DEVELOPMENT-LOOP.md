@@ -41,8 +41,11 @@ SNAPSHOT=$(mktemp)
 python3 scripts/dev_inputs.py ../my-service > "$SNAPSHOT"
 # Edit the application before planning.
 python3 scripts/dev_inputs.py ../my-service --plan-against "$SNAPSHOT"
-rm -- "$SNAPSHOT"
 ```
+
+Keep this build-only snapshot for the shell and Tasks examples below. Run
+those examples in the same shell, or set `SNAPSHOT` to the same file again
+in a new shell.
 
 The result is JSON with a `rebuild` boolean and sorted `added`, `changed`, and
 `removed` paths. A successful comparison exits zero regardless of whether
@@ -66,7 +69,8 @@ With `--plan-against`, opt in to `--exit-code-on-change` for a distinct status:
 | `2` | The command-line arguments were invalid. |
 
 The tool still prints the same JSON on `0` or `3`. Without the new option,
-both successful comparisons still exit `0`.
+both successful comparisons still exit `0`. Use the saved `SNAPSHOT` from
+the previous section:
 
 ```sh
 status=0
@@ -117,11 +121,14 @@ python3 scripts/check_tasks.py ../my-service
 For a generated two-member `moon.work`, this checks that the second member
 still names this checkout. If the app moved, the error shows the expected
 relative member. It reports the number of tracked inputs and can include the
-existing rebuild plan:
+existing rebuild plan using the same build-only snapshot:
 
 ```sh
 python3 scripts/check_tasks.py ../my-service --plan-against "$SNAPSHOT"
 ```
+
+After your last comparison, run `rm -- "$SNAPSHOT"` to remove the temporary
+file, even if you do not use the Tasks check.
 
 The check is read-only. It does not run Moon, read the development token,
 open SQLite, or follow paths named in `moon.work`. This is specific to the
