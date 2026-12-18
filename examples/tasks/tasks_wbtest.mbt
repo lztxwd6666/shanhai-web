@@ -63,7 +63,9 @@ async test "create a task and retrieve it after running migrations again" {
     body=b"{\"title\":\"ship\",\"done\":false}",
   ).send(app)
   assert_eq(created.status(), 201)
-  assert_eq(created.header("location"), Some("/api/tasks/1"))
+  assert_eq(created.header_values("Location"), ["/api/tasks/1"])
+  assert_eq(created.header_values("Content-Type"), ["application/json"])
+  assert_eq(created.body(), b"{\"id\":\"1\",\"title\":\"ship\",\"done\":false}")
   let restarted = routes(conn, "unit-test")
   let found = request(@http.Get, "/api/tasks/1").send(restarted)
   assert_eq(found.status(), 200)

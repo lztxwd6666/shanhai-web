@@ -21,6 +21,8 @@ async test "201 with Location" {
   let res = Response::created("/users/7")
   assert_eq(res.inner().status().code, 201)
   assert_eq(res.inner().headers().get("location"), Some("/users/7"))
+  assert_eq(res.inner().headers().get("Content-Type"), None)
+  assert_eq(res.inner().body().bytes_of(), b"")
 }
 
 ///|
@@ -47,4 +49,14 @@ test "see other gives a POST response one retrieval location" {
   assert_eq(consumed, bytes.length())
   assert_eq(head.headers.get_all("Location"), [location])
   assert_eq(wire.wire_body(@http.Post), b"")
+}
+
+///|
+test "created JSON includes its payload and one location" {
+  let location = "/users/7?view=summary"
+  let response = @web.Response::created_json({ "id": "7" }, location~).inner()
+  assert_eq(response.status().code, 201)
+  assert_eq(response.headers().get_all("Location"), [location])
+  assert_eq(response.headers().get_all("Content-Type"), ["application/json"])
+  assert_eq(response.body().bytes_of(), b"{\"id\":\"7\"}")
 }

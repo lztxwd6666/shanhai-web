@@ -273,6 +273,7 @@ pub fn Response::bytes(Bytes) -> Self
 pub fn Response::content_length(Self) -> Int64?
 pub fn Response::cookies(Self) -> Array[String]
 pub fn Response::created(String) -> Self
+pub fn[T : @json.ToJson] Response::created_json(T, location~ : String) -> Self
 pub fn Response::from_error(HttpError) -> Self
 pub fn Response::header(Self, String, String) -> Self
 pub fn Response::html(StringView) -> Self

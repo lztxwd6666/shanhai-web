@@ -110,9 +110,7 @@ fn routes(conn : @db.Conn, token : String) -> @web.App raise {
       }
       let id = tasks.insert(conn, input.columns()).to_string()
       let created : Task = { id, title: input.title, done: input.done, }
-      @web.Response::json(created)
-      .status(201)
-      .header("Location", "/api/tasks/" + id)
+      @web.Response::created_json(created, location="/api/tasks/" + id)
     },
     body_limit=4096L,
   )

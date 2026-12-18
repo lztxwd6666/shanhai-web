@@ -212,6 +212,16 @@ pub fn Response::created(location : String) -> Response {
 }
 
 ///|
+/// `201 Created` with a JSON representation and its `Location`.
+/// Use `Response::created` when the response should have no body.
+pub fn[T : @json.ToJson] Response::created_json(
+  value : T,
+  location~ : String,
+) -> Response {
+  Response::json(value).status(201).header("Location", location)
+}
+
+///|
 /// `204 No Content`. A successful response that has nothing to say.
 pub fn Response::no_content() -> Response {
   Response::wrap(@http.Response::builder(204))
