@@ -1,11 +1,13 @@
 """Offline checks for the bounded, generated Tasks development inputs."""
 
+import argparse
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import dev
 import new
@@ -69,6 +71,21 @@ class DevInputTests(unittest.TestCase):
         self.assertNotEqual(dev.watched(self.project), initial)
         with self.assertRaisesRegex(dev.DevError, "input changed during capture"):
             dev.stage_sources(self.project, self.root / "stage", initial)
+
+    def test_dot_uses_the_current_generated_project(self):
+        previous = Path.cwd()
+        try:
+            os.chdir(self.project)
+            parser = argparse.ArgumentParser()
+            args = argparse.Namespace(project=Path("."), port=8081)
+            with patch.object(dev, "check_port") as port, patch.object(dev, "Foreground") as runner:
+                self.assertEqual(dev.report(parser, args), 0)
+            port.assert_called_once_with(8081)
+            self.assertEqual(runner.call_args.args[0], self.project)
+            runner.return_value.run.assert_called_once_with()
+            runner.return_value.close.assert_called_once_with()
+        finally:
+            os.chdir(previous)
 
     def test_invalid_port_and_user_commands_are_refused_before_launch(self):
         tool = Path(__file__).with_name("shanhai.py")

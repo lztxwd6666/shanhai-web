@@ -27,7 +27,8 @@ unchanged.
 
 The Tasks generator prints a copyable `dev` command with quoted absolute
 paths, and its API example distinguishes the development token from the
-manual-run token.
+manual-run token. From a generated project root, use `dev . --port PORT` to
+select the current project.
 
 
 ### Added — Foreground Tasks development loop

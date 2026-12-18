@@ -174,7 +174,9 @@ class Foreground:
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("project", type=Path, help="trusted Tasks project created by shanhai.py new")
+    parser.add_argument(
+        "project", type=Path, help="trusted generated Tasks project (use . from its root)",
+    )
     parser.add_argument("--port", type=int, required=True, help="explicit IPv4 loopback port (1024–65535)")
 
 
@@ -185,7 +187,7 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
     original = {signum: signal.signal(signum, control.signal) for signum in signals}
     try:
-        project = args.project
+        project = Path.cwd() if args.project == Path(".") else args.project
         if project.is_symlink() or not re.fullmatch(r"[a-z][a-z0-9_-]*", project.name):
             raise DevError("choose an ordinary generated Tasks project directory")
         project = project.parent.resolve(strict=True) / project.name
