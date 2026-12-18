@@ -1,7 +1,19 @@
 # package min_percent min_points (MoonBit instrumented coverage points)
-# Full local native report for instrumented source matching 76464f58.
+# Full local native report for instrumented source on 2026-12-18.
 # If intentional refactors remove points, review and adjust the affected floor.
+db 80 1774
+db/schema_codegen 80 90
+db/sqlite_codegen 80 39
 http 80 1593
+i18n 80 250
+middleware 80 791
+observe 80 679
+openapi 80 413
+resource 80 139
 router 80 208
+sse 80 215
+template 80 284
+testkit 80 119
+util 80 565
 validation 80 283
 web 80 1386

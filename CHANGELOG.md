@@ -5,6 +5,13 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Improved — absolute coverage gate covers sixteen packages
+
+The instrumented-point 80% floor now also covers `db`, `db/schema_codegen`,
+`db/sqlite_codegen`, `i18n`, `middleware`, `observe`, `openapi`, `resource`,
+`sse`, `template`, `testkit`, and `util`, in addition to `http`, `router`,
+`validation`, and `web`. Each floor records its instrumented point count.
+
 ### Fixed — scalar aggregate HAVING uses PostgreSQL style only
 
 `Select::aggregate` and table-wide `count_distinct` reports keep HAVING

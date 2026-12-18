@@ -9,6 +9,20 @@ from pathlib import Path
 
 
 class CoverageAbsoluteTest(unittest.TestCase):
+    @staticmethod
+    def policy_rows(policy_text: str, covered: set[str]) -> str:
+        """Fill every policy package not already covered by the test rows."""
+        rows = []
+        for line in policy_text.splitlines():
+            row = line.strip()
+            if not row or row.startswith("#"):
+                continue
+            package, _, min_points = row.split()
+            if package in covered:
+                continue
+            rows.append(f"{package}/source.mbt: {min_points}/{min_points}\n")
+        return "".join(rows)
+
     def run_gate(self, http="http/source.mbt: 1275/1593\n", *, policy=None, total=None):
         setup = Path(__file__).resolve().parent
         with tempfile.TemporaryDirectory() as directory:
@@ -16,14 +30,16 @@ class CoverageAbsoluteTest(unittest.TestCase):
             gate = root / "coverage_absolute.py"
             gate.write_text((setup / gate.name).read_text())
             floors = root / "coverage-absolute.txt"
-            floors.write_text(
-                (setup / floors.name).read_text() if policy is None else policy
-            )
+            policy_text = (setup / floors.name).read_text() if policy is None else policy
+            floors.write_text(policy_text)
             report = root / "coverage.txt"
-            rows = (
+            base_rows = (
                 http + "router/a.mbt: 166/207\nrouter/b.mbt: 1/1\n"
                 "validation/rules.mbt: 227/283\nweb/app.mbt: 1112/1390\n"
                 "another/unused.mbt: 0/1\n"
+            )
+            rows = base_rows + self.policy_rows(
+                policy_text, {"http", "router", "validation", "web"}
             )
             if total is None:
                 pairs = re.findall(r": (\d+)/(\d+)\n", rows)
