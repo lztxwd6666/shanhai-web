@@ -1,19 +1,20 @@
 # vhost
 
 One loopback TLS listener demonstrates two separate things: SNI selects a
-certificate for each name at handshake time, and a route group with a
-`HostGuard` controls which HTTP host can reach `/alt/`.
+certificate for each name at handshake time, and the HTTP hostname determines
+how requests are routed.
 
 ## Run
 
-From the repository root, enable the two-certificate mode:
+From the repository root, enable two certificates and use a single application:
 
 ```bash
 VHOST_MODE=context moon run examples/vhost --target native
 ```
 
-Without `VHOST_MODE=context` the example uses one certificate, so it does not
-demonstrate SNI certificate selection.
+In `context` mode both HTTP hosts use the same app. A route group with a
+`HostGuard` controls which host can reach `/alt/`. The default mode (unset or
+`default`) uses one certificate. See below for separate host applications.
 
 ## Verify
 
@@ -47,6 +48,28 @@ curl -sS -o /dev/null -w '%{http_code}\n' --noproxy localhost \
   --resolve localhost:8443:127.0.0.1 https://localhost:8443/alt/
 ```
 
+## Verify separate applications
+
+Stop the previous process before reusing its port, then run from the repository
+root:
+
+```bash
+VHOST_MODE=host-router moon run examples/vhost --target native
+```
+
+SNI still selects the certificates. After TLS, `HostRouter` selects the
+application by HTTP hostname before looking up the path. The `localhost`
+request above still prints `host=localhost` from the default app. On
+`alt.localhost`, ask the independent app for `/` instead of `/alt/`:
+
+```bash
+curl -fsS --noproxy alt.localhost \
+  --cacert server/tls/test_fixtures/alt_cert.pem \
+  --resolve alt.localhost:8443:127.0.0.1 https://alt.localhost:8443/
+```
+
+This prints `host-router=alt.localhost`.
+
 These certificates are shared test fixtures for the local demonstration
 only. Use your own certificates and a trusted chain when deploying.
 
@@ -54,9 +77,9 @@ only. Use your own certificates and a trusted chain when deploying.
 
 | Variable | Meaning |
 |---|---|
-| `VHOST_MODE` | `context` selects certificates by name (SNI); `default` or unset uses one certificate |
+| `VHOST_MODE` | `context`: two certificates and one app. `host-router`: two certificates and separate apps. `default` or unset: one certificate |
 | `VHOST_PORT` | bind port (default `8443`; use the same port in the curl commands) |
 | `VHOST_HOST` | bind address (default `127.0.0.1`) |
 | `VHOST_CERT` / `VHOST_KEY` | the default certificate and key |
-| `VHOST_ALT_CERT` / `VHOST_ALT_KEY` | the second certificate and key, used in `context` mode |
+| `VHOST_ALT_CERT` / `VHOST_ALT_KEY` | the second certificate and key, used in `context` and `host-router` modes |
 | `VHOST_ALT_HOST` | the name of the second host (default `alt.localhost`) |

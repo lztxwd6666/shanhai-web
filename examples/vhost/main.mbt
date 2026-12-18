@@ -1,13 +1,13 @@
 ///|
 /// A TLS server that serves two names on one port.
 ///
-/// The default certificate answers every name. `alt.localhost` gets a
-/// certificate of its own through the TLS server-name extension (SNI), and a
-/// route group behind a `HostGuard` answers only the requests that name it.
+/// The `context` and `host-router` modes give `alt.localhost` its own SNI
+/// certificate. `context` uses one app and a `HostGuard` for `/alt/`;
+/// `host-router` uses a separate app for the alternate host.
 ///
 /// | Variable | Meaning |
 /// |---|---|
-/// | `VHOST_MODE` | `context` (the SNI table) or `default` (one certificate) |
+/// | `VHOST_MODE` | `context` (shared app), `host-router` (separate apps), or `default` (one certificate) |
 /// | `VHOST_PORT` | bind port |
 /// | `VHOST_HOST` | bind address |
 /// | `VHOST_CERT` / `VHOST_KEY` | the default certificate |
