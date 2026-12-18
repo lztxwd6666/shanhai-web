@@ -97,6 +97,16 @@ def main():
             raise RuntimeError("stale input produced an output")
         source.write_bytes(original)
 
+        # The destination can become unsuitable even with a current review.
+        sidecar = output.with_name(output.name + "-wal")
+        marker = b"existing destination companion"
+        sidecar.write_bytes(marker)
+        apply(source, plan, output, approved, expected_status=1, diagnostic=b"without sidecars")
+        if output.exists() or sidecar.read_bytes() != marker:
+            raise RuntimeError("apply changed a destination with an existing sidecar")
+        assert_unchanged(source, original)
+        sidecar.unlink()
+
         report = apply(source, plan, output, approved)
         if report["applied"] != [{"version": "5", "name": "Add note body"}]:
             raise RuntimeError(f"unexpected applied steps: {report!r}")
