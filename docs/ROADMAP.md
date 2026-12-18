@@ -313,12 +313,12 @@ evidence reproducible.
 | Now | 9e Routing residuals | In progress — Segment-list catch-all reversal and opt-in exact-host selection for plaintext HTTP/1.x and prior-knowledge HTTP/2 ship. The caller-configured TLS listener selects by HTTP/1 Host or HTTP/2 authority; [commit `76464f5`](https://github.com/lztxwd6666/shanhai-web/commit/76464f58bb10ef73c967cde830a13a81f6cd1a67) records independent curl checks. The HTTPS example also verifies a full mTLS HTTP/2 response and replacement of the certificate after rebinding the same listener address; live certificate reload remains open; see [TLS evidence](COMPATIBILITY.md#verified-native-tls-loopback-observation). Decimal-digit (`{id:\d+}`) and ASCII-word (`{name:\w+}`) segment constraints ship as closed, linear-time classes; arbitrary regex constraints, HTTP/3 listener routing and wildcard hosts remain open |
 | Next (3–6 months) | 9f Schema codegen, migrations, transactions | Partial — native SQLite STRICT schema-to-type generation with CLI preview/export and an exact model freshness check verified across a reviewed copy-only migration; read-only forward migration preview from explicit stable local snapshots, with closed WAL snapshots rejected without writes. The generated SQLite model fixture verifies typed commit, rollback, and nullable defaults with independent file readback. Reviewed copy-only SQLite apply is available for rehearsals; in-place CLI apply, executable down migrations, backend parity, and request-scoped transaction work continue |
 | Next | 9g Built-in rate limiting and auth breadth | Partial — in-process token-bucket and a Redis fixed-window shared limiter (`redis_rate_limit`, `redis_rate_limit_identity` with explicit fail-open/fail-closed) ship; Basic/async Bearer, HS256 JWT claims verification (`jwt_hs256`), any-role authorization, and policy composition ship. JWKS/RS256/OIDC verification and broader RBAC examples remain open |
-| Next | 9h Template engine decision | Open — decide whether to add a template language (conditionals, loops, inheritance, partials) or keep programmatic templates and document the boundary |
+| Next | 9h Template engine decision | Decided for 1.x — templates remain programmatic (`Template`/`TemplateLayout` with context-aware escaping and slots); no runtime template language, conditionals/loops, or hot reload in the core. A separate interpreter is out of scope unless proposed independently |
 | Next | WebSocket client session | Partial — caller-owned opening and frame primitives plus a [fixed loopback Ping/Pong and normal Close](../examples/ws_client_probe/README.md) verified against an independent peer; reusable session, TLS client integration and reconnect remain open |
 | Next | 9i CLI and development loop | In progress — unified `new` scaffolds Tasks, prints a copyable foreground command, and has native build and loopback examples, including launch from another directory with spaces in the paths; `generate` previews, exports, or checks a typed SQLite STRICT model against an explicit local snapshot; `tasks-check` and workspace input plans remain read-only. `migrate` reports pending SQLite steps read-only, from explicitly listed SQL files and a stable local snapshot. `--review-copy` and digest-gated `--apply-copy` support SQLite rehearsal into a new file. Foreground `dev` rebuilds and restarts a generated Tasks starter on IPv4 loopback and keeps the last good worker on compile failure. In-place apply and a general or zero-downtime dev runner remain open |
 | Later (6–12 months) | 9j Performance and reliability evidence | In progress — [paced HTTP/1.1 loopback latency](PERFORMANCE.md#paced-http11-loopback-latency) and [paced HTTPS latency](PERFORMANCE.md#paced-https-loopback-latency) have separate bounded reproductions; the separate 80% absolute instrumented-point gate covers 16 key packages (HTTP, router, validation, web, db and its codegen packages, i18n, middleware, observe, openapi, resource, SSE, template, TestKit, and util) and reuses the native CI run; [positive SSE chunk-boundary evidence](PERFORMANCE.md#sse-valid-stream-chunk-boundaries) covers a fixed decoder fixture and independent HTTP/1.1 loopback reads; the [finite SSE resume example](../sse/README.mbt.md#verify-resume-over-http11) also checks an EOF cursor across two buffered Shanhai client requests; [multipart partition evidence](PERFORMANCE.md#multipart-valid-stream-partitions) covers one fixed upload in-process and an independent HTTP/1.1 loopback POST; deterministic parser fuzz tests now cover HTTP/1 framing/cookies/URI/multipart, HTTP/2 framing/HPACK, WebSocket frames, the SSE decoder, and S3 XML key parsing; [local HTTP/2 client loopback coverage](PERFORMANCE.md#http2-client-loopback-coverage) runs separately from the hosted job; broader performance evidence, fuzz targets for remaining parsers (such as OpenAPI schemas), and coverage for other packages remain open |
-| Later | 9k Distribution and ecosystem | Open — release cadence and adoption path within the standing decision not to publish mooncakes; starter kits and integration guides |
-| Later | 9l Platform expansion decision | Open — Linux is supported today; revisit macOS/Windows only with a concrete loader and CI matrix |
+| Later | 9k Distribution and ecosystem | In progress — release cadence, SemVer checklist, and source-tag distribution under the no-mooncakes decision are documented in [RELEASING.md](RELEASING.md); starter kits and integration guides continue |
+| Later | 9l Platform expansion decision | Decided for 1.x — Linux x86-64 native service deployment is supported; aarch64, macOS, and Windows native support are not CI-verified and are not promised. Revisit only with a loader/CI matrix proposal; selected Wasm libraries remain supported |
 
 Each item is done only when its exit criteria, tests, documentation, and
 `CHANGELOG.md` entry land together under the quality gates below.
@@ -331,6 +331,14 @@ Each item is done only when its exit criteria, tests, documentation, and
   adapters instead.
 - **Actor integration.** The actor model adds no value here; MoonBit's async
   model already covers the concurrency needs.
+- **Built-in background job queues and worker schedulers.** Jobs are a
+  separate process concern; applications can use the existing SQL, Redis,
+  and cache packages or an external queue. The HTTP server's graceful drain
+  applies to in-flight requests, not durable job leases.
+- **Built-in gRPC, WebTransport, and HTTP/3 client stacks.** These require
+  additional protocol engines; Shanhai ships an origin HTTP/1.1 and opt-in
+  HTTP/2 client slice and server support through HTTP/3. Revisit only with a
+  concrete demand and an independent interoperability plan.
 
 ## Known gaps and deferred items
 
@@ -346,8 +354,10 @@ These are real gaps, recorded so they are not mistaken for missing intent.
   on opt-in plaintext and TLS HTTP/1.x and HTTP/2 paths. TLS certificate/SNI
   selection stays on the caller's TLS context; it is not app selection.
   HTTP/3 and wildcard host selection are not provided.
-- **Full template language.** The shipped template package is programmatic and
-  escape-safe; a parsing template language is a separate decision (Phase 9h).
+- **Template language.** Decided out of scope for 1.x: templates are
+  programmatic and escape-safe (`Template`, `TemplateLayout`, named slots).
+  Conditionals, loops, inheritance syntax, and hot reload would require a
+  separate interpreter project.
 - **Native platforms other than Linux.** macOS and Windows native builds are
   unsupported per [COMPATIBILITY.md](COMPATIBILITY.md#platform-support).
 
