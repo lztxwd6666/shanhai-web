@@ -80,6 +80,28 @@ test "inspect the declared settings of ordinary registered routes" {
 }
 ```
 
+## Response media types
+
+`Response::text`, `Response::html`, and `Response::json` set Content-Type to
+`text/plain; charset=utf-8`, `text/html; charset=utf-8`, and `application/json`,
+respectively. `Response::bytes` keeps the supplied bytes and does not set a
+Content-Type. Set it explicitly when returning a generated UTF-8 CSV report:
+
+```mbt check
+///|
+test "a CSV response explicitly labels its already encoded bytes" {
+  let csv = b"book,quantity\r\nAtlas,2\r\n"
+  let base = @web.Response::bytes(csv)
+  let response = base.header("Content-Type", "text/csv; charset=utf-8")
+  assert_eq(base.inner().headers().get("Content-Type"), None)
+  assert_eq(response.inner().status().code, 200)
+  assert_eq(response.inner().headers().get_all("Content-Type"), [
+    "text/csv; charset=utf-8",
+  ])
+  assert_eq(response.inner().body().bytes_of(), csv)
+}
+```
+
 ## Response length
 
 `response.content_length()` reports the byte length of a buffered body or
