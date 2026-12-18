@@ -94,3 +94,8 @@ control frames; keep any unconsumed bytes for the next read.
 A single opening read can contain a complete frame and the start of the next
 one. Remove only the bytes counted as consumed. If the remaining bytes decode
 to `None`, append the next caller-owned chunk before decoding again.
+
+The [native loopback probe](../examples/ws_client_probe/README.md) demonstrates
+caller-owned TCP with one verified opening, a matching Ping/Pong, and a
+normal Close against an independent peer. It does not provide a general client
+session API.

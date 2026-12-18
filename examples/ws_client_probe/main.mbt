@@ -1,0 +1,71 @@
+///|
+async fn receive_control(
+  conn : @socket.Tcp,
+  initial : Bytes,
+  opcode : @ws.Opcode,
+  expected : Bytes,
+) -> Bytes {
+  let pending = @buffer.Buffer()
+  pending.write_bytesview(initial[:])
+  for ;; {
+    let bytes = pending.to_bytes()
+    match @ws.decode(bytes[:], is_client=false) {
+      @ws.Decoded::Frame(frame, used) => {
+        assert_true(frame.opcode == opcode)
+        assert_eq(frame.payload, expected)
+        return bytes[used:].to_owned()
+      }
+      @ws.Decoded::NeedMore => {
+        assert_true(bytes.length() < 127)
+        let piece = conn.read_exactly(1)
+        pending.write_bytesview(piece[:])
+      }
+    }
+  }
+}
+
+///|
+async fn send_control(
+  conn : @socket.Tcp,
+  opcode : @ws.Opcode,
+  payload : Bytes,
+) -> Unit {
+  guard @util.crypto_random(4) is Some(mask) else { fail("no mask entropy") }
+  let frame = @ws.encode(
+    { fin: true, rsv1: false, rsv2: false, rsv3: false, opcode, payload, },
+    mask~,
+  )
+  conn.write(frame[:])
+}
+
+///|
+async fn main {
+  let args = @env.args()
+  guard args.length() == 2 &&
+    @string.parse_int(args[1]) is port &&
+    port > 0 &&
+    port <= 65535 else {
+    fail("expected one loopback port")
+  }
+  let authority = "127.0.0.1:\{port}"
+  @async.with_timeout(4000, async fn() {
+    let conn = @socket.Tcp::connect(@socket.Addr::parse(authority))
+    defer conn.close()
+    let opening = @ws.exchange_client_opening(
+      authority~,
+      target="/",
+      write=async fn(bytes) { conn.write(bytes[:]) },
+      read=async fn(limit) {
+        assert_true(limit > 0)
+        let bytes = conn.read_exactly(1)
+        Some(bytes)
+      },
+      timeout_ms=2000,
+    )
+    send_control(conn, @ws.Ping, b"catalog")
+    let unread = receive_control(conn, opening.unread, @ws.Pong, b"catalog")
+    send_control(conn, @ws.Close, b"\x03\xe8")
+    let rest = receive_control(conn, unread, @ws.Close, b"\x03\xe8")
+    assert_true(rest.is_empty())
+  })
+}
