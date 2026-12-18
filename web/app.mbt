@@ -532,12 +532,13 @@ pub fn App::resolve(self : App, req : Request, verb : @http.Method) -> Resolved 
 /// a route's guards — the old `resolve(Head)` then `resolve(Get)` did all three
 /// on a miss.
 ///
-/// Precedence across the list: static patterns first, then dynamic routes by
-/// longest static prefix. A static route for a lower-preference verb therefore
-/// beats a dynamic route for a higher-preference one, which keeps
-/// `GET /users/me` over `HEAD /users/{id}`. A static route registered for both
-/// verbs is answered by the first verb in `verbs`, so an explicit HEAD handler
-/// still wins over the GET fallback.
+/// Try static routes before dynamic routes, using `verbs` order within
+/// each phase. Within a method's dynamic routes, the longest leading static
+/// prefix wins, with registration order breaking ties.
+///
+/// A matching static GET route can therefore answer HEAD ahead of a dynamic
+/// HEAD route. If only dynamic routes match, an explicit HEAD route comes
+/// first even when a GET route has a longer static prefix.
 ///
 /// A path that matches one or more routes but none for an acceptable method
 /// yields 405 with an `Allow` header.

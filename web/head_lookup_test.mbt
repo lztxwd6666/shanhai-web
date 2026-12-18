@@ -100,3 +100,42 @@ async test "an explicit HEAD route still wins" {
   let res = r4_request(app, @http.Method::Head, "/x")
   assert_eq(res.inner().headers().get("x-from"), Some("head"))
 }
+
+///|
+async test "HEAD uses method preference within dynamic catalog routes" {
+  let app = App::new()
+    .try_get("/catalog/books/{slug}", _ => {
+      Response::new(200).header("X-Catalog-Variant", "book")
+    })
+    .try_get("/catalog/books/latest", _ => {
+      Response::new(200).header("X-Catalog-Variant", "latest")
+    })
+    .try_route(@http.Head, "/catalog/{section}/{slug}", _ => {
+      Response::new(200).header("X-Catalog-Variant", "summary")
+    })
+  app.check()
+  for
+    (verb, path, expected) in [
+      (@http.Head, "/catalog/books/harbor", "summary"),
+      (@http.Get, "/catalog/books/harbor", "book"),
+      (@http.Head, "/catalog/books/latest", "latest"),
+    ] {
+    let response = r4_request(app, verb, path).inner()
+    assert_eq(response.status().code, 200)
+    assert_eq(response.headers().get("X-Catalog-Variant"), Some(expected))
+  }
+  let request = Request::new(
+    @http.Request::new(
+      verb=@http.Head,
+      target="/catalog/books/harbor",
+      version=@http.Http11,
+      headers=@http.Headers::new(),
+      body=b"",
+    ),
+    [],
+  )
+  let get_first = app.resolve_verbs(request, [@http.Get, @http.Head])
+  let response = app.handle_resolved(request, get_first).inner()
+  assert_eq(response.status().code, 200)
+  assert_eq(response.headers().get("X-Catalog-Variant"), Some("book"))
+}
