@@ -79,6 +79,13 @@ dependency is the MoonBit standard library (`moonbitlang/core`).
   a gate that is permanently red gets ignored. Raise a package's baseline
   when you raise its coverage:
   `python3 scripts/ci/coverage_gate.py <report> --write-baseline`.
+- **Also enforced for `http`, `router`, `validation`, and `web`:** at
+  least 80% of MoonBit's instrumented coverage points and the per-package
+  minimum point totals in `scripts/ci/coverage-absolute.txt`. This gate
+  reads the complete native report from the same instrumentation. Missing
+  or reduced instrumentation fails rather than counting as a pass. A
+  deliberate reduction in points requires a reviewed change to that
+  package's denominator floor, not an automatic baseline refresh.
 - Wire-format tests are byte-exact: assert on the serialized request/response,
   not only on the parsed struct.
 - Fuzz-ish tests (random chunking, truncated input, duplicate headers) are

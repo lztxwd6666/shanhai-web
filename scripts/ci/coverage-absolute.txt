@@ -1,0 +1,7 @@
+# package min_percent min_points (MoonBit instrumented coverage points)
+# Full local native report for instrumented source matching 76464f58.
+# If intentional refactors remove points, review and adjust the affected floor.
+http 80 1593
+router 80 208
+validation 80 283
+web 80 1386

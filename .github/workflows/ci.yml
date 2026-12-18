@@ -455,6 +455,8 @@ jobs:
       - run: moon coverage clean
       - run: moon test --target native --enable-coverage
       - name: Coverage report
+        id: coverage_report
+        shell: bash
         run: |
           moon coverage analyze -- -f summary | tee coverage.txt
       - name: Coverage regression gate
@@ -465,6 +467,14 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts/ci -p coverage_gate_test.py
           python3 scripts/ci/coverage_gate.py coverage.txt
+      - name: Absolute key-package coverage gate
+        # Reuse the native instrumentation even if the regression gate failed.
+        if: ${{ !cancelled() && steps.coverage_report.outcome == 'success' }}
+        shell: bash
+        run: |
+          python3 -m unittest discover -s scripts/ci -p coverage_absolute_test.py
+          moon coverage report -f full_summary > coverage-full.txt
+          python3 scripts/ci/coverage_absolute.py coverage-full.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -472,6 +482,7 @@ jobs:
           path: |
             *.coverage
             coverage.txt
+            coverage-full.txt
 
   # Optional, non-blocking: link the hand-written C adapter (SQLite via dlopen)
   # into a small driver built with AddressSanitizer and run it. A memory error
