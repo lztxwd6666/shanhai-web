@@ -25,6 +25,23 @@ fn with_events(app : @web.App) -> @web.App {
 }
 
 ///|
+fn with_finite_timeline(app : @web.App) -> @web.App {
+  app
+  .try_get("/timeline", _ => {
+    @sse.response(
+      async fn(stream) {
+        if stream.try_send(@sse.Event::new(data="ready")) is @sse.Disconnected {
+          return
+        }
+        ignore(stream.try_send(@sse.Event::ping(comment="complete")))
+      },
+      heartbeat_interval_ms=0,
+    )
+  })
+  .try_get("/ready", _ => @web.Response::text("ready"))
+}
+
+///|
 let verifier : String =
   #|import http.client
   #|import sys
@@ -56,6 +73,23 @@ let verifier : String =
   #|suffix = read_events({"Last-Event-ID": checkpoint})
   #|assert suffix == b"id: 2\ndata: maps\n\n", suffix
   #|print("verified SSE delivery with two body read sizes and resume over three HTTP/1.1 connections")
+  #|
+  #|conn = http.client.HTTPConnection(sys.argv[1], timeout=2)
+  #|try:
+  #|    conn.request("GET", "/timeline")
+  #|    stream = conn.getresponse()
+  #|    sock = conn.sock
+  #|    assert sock is not None
+  #|    assert (stream.status, stream.chunked) == (200, True)
+  #|    assert stream.read(64) == b"data: ready\n\n: complete\n\n"
+  #|    assert stream.isclosed()
+  #|    conn.request("GET", "/ready")
+  #|    assert conn.sock is sock, "client silently opened a different connection"
+  #|    ready = conn.getresponse()
+  #|    assert (ready.status, ready.read(16)) == (200, b"ready")
+  #|finally:
+  #|    conn.close()
+  #|print("verified finite SSE completion and a second request on the same HTTP/1.1 connection")
 
 ///|
 async fn verify_buffered_resume(address : String) -> Unit {
@@ -110,7 +144,7 @@ async fn read_batch(
 
 ///|
 async fn main {
-  let app = with_events(@web.App::new())
+  let app = with_finite_timeline(with_events(@web.App::new()))
   let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
   defer listener.close()
   let address = listener.local_addr().to_string()
