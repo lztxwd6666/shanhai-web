@@ -124,3 +124,52 @@ test "aggregated GET query fields preserve the generated path parameter" {
     Some(expected),
   )
 }
+
+///|
+test "explicit HEAD documents descriptions and refuses response body contracts" {
+  let app = @web.App::new()
+    .try_route(@http.Head, "/catalog/{item}", _ => {
+      @web.Response::text("queued").status(202)
+    })
+    .name_route("headItem", @http.Head, "/catalog/{item}")
+  let declarations : Array[@openapi.NamedRouteContract] = [
+    {
+      name: "headItem",
+      body: None,
+      responses: [{ status: 202, description: "Queued", }],
+    },
+  ]
+  let document = @openapi.named_contract_routes_document(
+    app,
+    declarations[:],
+    title="Catalog",
+    version="1",
+  )
+  assert_eq(
+    @validation.json_at(
+      ["paths", "/catalog/{item}", "head", "responses", "202", "description"],
+      document,
+    ),
+    Some("Queued"),
+  )
+  assert_eq(
+    @validation.json_at(["paths", "/catalog/{item}", "get"], document),
+    None,
+  )
+  let contract = @validation.JsonObjectContract::new([])
+  let rejected = try
+    @openapi.named_contract_routes_document(
+      app,
+      declarations[:],
+      response_contracts=Map([("headItem", Map([(202, contract)]))]),
+      title="Catalog",
+      version="1",
+    )
+  catch {
+    @openapi.NamedPathsError::UnsupportedMethod(verb) => Some(verb)
+    error => raise error
+  } noraise {
+    _ => None
+  }
+  assert_eq(rejected, Some("HEAD"))
+}

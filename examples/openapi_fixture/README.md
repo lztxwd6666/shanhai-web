@@ -129,8 +129,8 @@ moon run examples/openapi_fixture --target native --frozen --deny-warn -- aggreg
   cmp examples/openapi_fixture/catalog-aggregated-openapi.json -
 ```
 
-Use this mode for selected GET, POST, PUT and PATCH operations with no
-extra OpenAPI metadata. GET cannot declare a body; a write operation must
+Use this mode for selected GET, HEAD, POST, PUT and PATCH operations with no
+extra OpenAPI metadata. GET and HEAD cannot declare a body; a write operation must
 supply a contract and body-presence flag. Unsupported methods and catch-all
 routes are rejected. Unselected routes are not included. The builder does
 not inspect handlers, infer parameter types from request decoding, or infer
@@ -160,3 +160,8 @@ the check and does not use a remote server.
 The live GET uses `/catalog/oak?locale=en`. Its shared `locale` descriptor
 checks the decoded value and documents a required string query parameter
 alongside the generated required `item` path parameter.
+
+The live fixture also explicitly registers and selects HEAD for the item
+template. The verifier checks its distinct 202 status, representation
+length, and empty body. HEAD has response descriptions only; a GET fallback
+does not generate an OpenAPI HEAD operation.

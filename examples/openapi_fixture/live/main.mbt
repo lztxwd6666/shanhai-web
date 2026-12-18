@@ -33,8 +33,12 @@ async fn main {
         @web.Response::json(@validation.errors_to_json(issues)).status(422)
       }
     })
+    .try_route(@http.Head, "/catalog/{item}", _ => {
+      @web.Response::text("queued").status(202)
+    })
     .try_patch("/catalog/{item}", req => catalog_write(req, contract, 200))
     .name_route("create", @http.Post, "/catalog")
+    .name_route("headItem", @http.Head, "/catalog/{item}")
     .name_route("lookup", @http.Get, "/catalog/{item}")
     .name_route("update", @http.Patch, "/catalog/{item}")
   let args = @env.args()
@@ -66,6 +70,11 @@ async fn main {
             { status: 200, description: "Lookup", },
             { status: 422, description: "Validation failed", },
           ],
+        },
+        {
+          name: "headItem",
+          body: None,
+          responses: [{ status: 202, description: "Lookup queued", }],
         },
         {
           name: "update",

@@ -69,7 +69,22 @@ def check(binary, schema_path):
                 Draft4Validator(response_schema).validate(actual_body)
             finally:
                 conn.close()
-        print("OpenAPI structure and response contracts for live POST 201, GET 200, PATCH 200 passed")
+        head = document["paths"]["/catalog/{item}"]["head"]
+        assert head["operationId"] == "headItem"
+        assert head["responses"] == {"202": {"description": "Lookup queued"}}
+        assert head["parameters"] == [
+            {"name": "item", "in": "path", "required": True, "schema": {"type": "string"}},
+        ]
+        # HTTPConnection.read() suppresses HEAD payloads, so check wire bytes.
+        with socket.create_connection(("127.0.0.1", port), timeout=2) as conn:
+            conn.sendall(b"HEAD /catalog/oak HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            with conn.makefile("rb") as response:
+                wire = response.read(4096)
+        head_bytes, separator, body = wire.partition(b"\r\n\r\n")
+        assert separator and not body
+        assert head_bytes.split(b"\r\n", 1)[0].split()[1] == b"202"
+        assert b"\r\ncontent-length: 6" in head_bytes.lower()
+        print("OpenAPI structure and live POST 201, GET 200, HEAD 202, PATCH 200 passed")
     finally:
         process.terminate()
         try:
