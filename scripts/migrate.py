@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -101,16 +102,52 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     copy_mode.add_argument(
         "--apply-copy", type=Path, metavar="NEW_FILE", help="apply trusted SQL to a reviewed new disposable copy",
     )
+    parser.add_argument(
+        "--reverse-rename", nargs=4, metavar=("VERSION", "TABLE", "FROM", "TO"),
+        help="rehearse one column rename on a new copy, reversing the latest verified step",
+    )
     parser.add_argument("--approve-review", metavar="SHA256", help="required checksum from --review-copy")
 
 
 def verify_flags(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.reverse_rename is not None and args.review_copy is None and args.apply_copy is None:
+        parser.error("--reverse-rename requires --review-copy or --apply-copy")
     digest = args.approve_review
     if args.apply_copy is None:
         if digest is not None:
             parser.error("--approve-review requires --apply-copy")
     elif digest is None or len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest):
         parser.error("--apply-copy requires --approve-review with a lowercase SHA-256 digest")
+
+
+def read_reversal(values: list[str]) -> dict[str, str]:
+    version, table, source, target = values
+    step_version(version)
+    if any(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", name) is None
+           for name in (table, source, target)):
+        raise PreviewError("rename requires simple ASCII table and column names")
+    if source.lower() == target.lower():
+        raise PreviewError("rename source and destination must be distinct")
+    return {
+        "version": version, "table": table, "from": source, "to": target,
+        "statement": f'ALTER TABLE main."{table}" RENAME COLUMN "{source}" TO "{target}"',
+    }
+
+
+def reversal_report(
+    args: argparse.Namespace, root: Path, source: Path, destination: Path,
+    snapshot: Path, original: tuple[int, ...], digest: str, reversal: dict[str, str],
+) -> dict:
+    (root / "reversal.json").write_text(json.dumps(reversal), encoding="utf-8")
+    apply = args.apply_copy is not None
+    if apply and digest != args.approve_review:
+        raise migration_copy.CopyError("rename review no longer matches; run --review-copy again")
+    operation = "reverse-working-copy" if apply else "review-working-rename"
+    result = migration_copy.run_working_copy(root, operation, "reversed" if apply else "reversal")
+    migration_copy.check_source(source, original)
+    if apply:
+        migration_copy.publish_copy(snapshot, source, destination)
+    return {**result, "source": str(source), "destination": str(destination), "review_sha256": digest}
 
 
 def copy_report(
@@ -123,8 +160,11 @@ def copy_report(
     migration_copy.check_destination(source, destination)
     original = stamp(source.lstat())
     copy_snapshot(source, snapshot)
-    digest = migration_copy.review_digest(source, destination, snapshot, steps)
-    if args.apply_copy is None:
+    reversal = read_reversal(args.reverse_rename) if args.reverse_rename is not None else None
+    digest = migration_copy.review_digest(source, destination, snapshot, steps, reversal)
+    if reversal is not None:
+        result = reversal_report(args, root, source, destination, snapshot, original, digest, reversal)
+    elif args.apply_copy is None:
         report_bytes = native_preview(snapshot, plan, root / "target")
         result = migration_copy.decode_report(report_bytes, "pending")
         migration_copy.check_source(source, original)

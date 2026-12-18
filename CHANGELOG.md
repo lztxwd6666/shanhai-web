@@ -5,6 +5,13 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — SQLite reverse-rename rehearsal on a new copy
+
+The migration CLI can rehearse one caller-declared column rename and
+remove the latest verified migration from a new SQLite copy's ledger.
+Review and approval bind the rename and destination. The source stays
+untouched, and arbitrary down SQL and in-place rollback remain unsupported.
+
 ### Added — one-shot native SSE client
 
 `Client::consume_sse_once` delivers SSE events from a trusted, direct plain

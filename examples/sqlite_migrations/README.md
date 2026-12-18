@@ -33,3 +33,33 @@ produces no file. The original SQLite fixture remains byte-identical.
 
 The helper receives only disposable paths in this test. It runs trusted SQL
 and is not a SQL sandbox or a production migration workflow.
+
+## Rehearse reversing a column rename on a new copy
+
+A reviewed copy can rehearse one caller-declared column rename and remove the
+latest verified migration from the copy's ledger. Use the complete forward
+plan, including the original SQL files. The CLI does **not** execute those
+files during a rename rehearsal, infer their inverse, or accept arbitrary
+down SQL. It only runs the displayed, structured rename.
+
+```sh
+python3 scripts/shanhai.py migrate --sqlite ./forward.sqlite3 \
+  --step 2 First ./first.sql --step 5 Rename ./rename.sql \
+  --reverse-rename 5 notes title label --review-copy ./rehearsal.sqlite3
+
+python3 scripts/shanhai.py migrate --sqlite ./forward.sqlite3 \
+  --step 2 First ./first.sql --step 5 Rename ./rename.sql \
+  --reverse-rename 5 notes title label --apply-copy ./rehearsal.sqlite3 \
+  --approve-review REVIEW_SHA256
+```
+
+Use simple ASCII identifiers and an ordinary column in an ordinary main-schema
+table. The destination column must not exist; the migration ledger must have
+no triggers or incoming foreign keys. The approved checksum binds the snapshot,
+forward plan, destination, selected version, and exact rename. The source
+stays untouched. Use a trusted, quiescent snapshot and a destination directory
+you control. The result makes the removed migration pending again and is
+for rehearsal only, not production rollback or in-place migration.
+
+Run `python3 -B examples/sqlite_migrations/verify_rename.py` to exercise the CLI
+and verify the schema, data, and complete retained ledger independently.

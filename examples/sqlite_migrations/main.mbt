@@ -106,6 +106,8 @@ async fn main {
     let report = match @env.args() {
       [_, snapshot, plan] => preview(snapshot, plan)
       [_, "apply-working-copy"] => apply_working_copy()
+      [_, "review-working-rename"] => rehearse_rename(false)
+      [_, "reverse-working-copy"] => rehearse_rename(true)
       _ => raise Failure("use scripts/shanhai.py migrate --help")
     }
     println(report.stringify())

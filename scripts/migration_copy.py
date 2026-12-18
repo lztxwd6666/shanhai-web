@@ -35,6 +35,7 @@ def check_destination(source: Path, destination: Path) -> None:
 
 def review_digest(
     source: Path, destination: Path, snapshot: Path, steps: list[dict[str, str]],
+    reversal: dict[str, str] | None = None,
 ) -> str:
     snapshot_hash = hashlib.sha256()
     with snapshot.open("rb") as captured:
@@ -47,6 +48,9 @@ def review_digest(
         "snapshot_sha256": snapshot_hash.hexdigest(),
         "steps": sorted(steps, key=lambda step: int(step["version"])),
     }
+    if reversal is not None:
+        binding["contract"] = "shanhai.sqlite-rename-rehearsal.v1"
+        binding["reversal"] = reversal
     encoded = json.dumps(binding, sort_keys=True, separators=(",", ":")).encode("ascii")
     return hashlib.sha256(encoded).hexdigest()
 
@@ -95,7 +99,7 @@ def decode_report(report: bytes, steps_field: str) -> dict:
     return outcome
 
 
-def apply_working_copy(root: Path) -> dict:
+def run_working_copy(root: Path, operation: str, result_field: str) -> dict:
     target = root / "target"
     built = run_native(
         ["moon", "build", PACKAGE, "--target", "native", "--frozen", "--deny-warn",
@@ -103,9 +107,13 @@ def apply_working_copy(root: Path) -> dict:
         ROOT, 45, "SQLite migration build",
     )
     report = run_native(
-        [str(executable(built, target)), "apply-working-copy"], root, 30, "SQLite migration copy",
+        [str(executable(built, target)), operation], root, 30, "SQLite migration copy",
     )
-    return decode_report(report, "applied")
+    return decode_report(report, result_field)
+
+
+def apply_working_copy(root: Path) -> dict:
+    return run_working_copy(root, "apply-working-copy", "applied")
 
 
 def publish_copy(snapshot: Path, source: Path, destination: Path) -> None:
