@@ -44,8 +44,10 @@ pub fn Select::group_by(
 
 ///|
 /// Project named aggregates over all matching rows, without GROUP BY.
-/// An empty input still returns one row before HAVING and pagination:
-/// COUNT is zero, and SUM, AVG, MIN and MAX return NULL.
+/// An empty input still returns one row before pagination: COUNT is zero,
+/// and SUM, AVG, MIN and MAX return NULL. HAVING on a scalar aggregate
+/// is only valid with Dollar placeholder style (PostgreSQL); Question
+/// style requires `group_by` because SQLite rejects HAVING without it.
 pub fn Select::aggregate(
   self : Select,
   aggregates : Array[(String, Aggregate)],

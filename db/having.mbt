@@ -19,6 +19,8 @@ priv enum HavingTest {
 ///|
 /// Filter grouped results by the exact name of a projected aggregate.
 /// Multiple comparisons combine with AND; WHERE values are bound first.
+/// Scalar aggregate queries require Dollar (PostgreSQL) placeholder style;
+/// Question style requires `group_by` because SQLite rejects HAVING without it.
 pub fn Select::having(
   self : Select,
   label : String,
@@ -94,8 +96,10 @@ fn Select::render_having(self : Select, r : Render) -> Unit raise DbError {
   if self.having_terms.is_empty() {
     return
   }
-  guard self.grouping is Some(group) else {
-    raise DbError::Invalid("HAVING requires group_by")
+  guard self.grouping is Some(group) && (!group.scalar || r.style is Dollar) else {
+    raise DbError::Invalid(
+      "HAVING on a scalar aggregate requires Dollar style; Question style requires group_by",
+    )
   }
   let declared = Map([])
   for (label, aggregate) in group.aggregates {

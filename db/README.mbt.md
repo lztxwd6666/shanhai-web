@@ -346,16 +346,20 @@ let total = Select::new("sales")
 ```
 
 The projection contains only the named aggregates. Empty input returns one
-row: COUNT is zero and SUM, AVG, MIN and MAX are NULL. HAVING can exclude
-the row. `to_count_sql` counts the resulting unpaged report (zero or one),
-not the matching source records. Do not mix `aggregate` with ordinary
-projection or DISTINCT.
+row: COUNT is zero and SUM, AVG, MIN and MAX are NULL. HAVING on a scalar
+aggregate report is only accepted with `Dollar` (PostgreSQL) placeholder
+style; `Question` style requires an explicit `group_by`, because SQLite
+rejects HAVING without GROUP BY, and rejects `having`, `having_null`, and
+`having_not_null` with `DbError::Invalid`. `to_count_sql` counts the
+resulting unpaged report (zero or one), not the matching source records.
+Do not mix `aggregate` with ordinary projection or DISTINCT.
 
 Add `count_distinct("customer", label="buyers")` to a grouped or
 table-wide report to count unique non-NULL customers alongside other
 measures. Called on a plain select, it starts a table-wide report.
-Use its label with `having` or `order_by_output` like any other named
-aggregate. This is a per-column count; `Select::distinct` still
+On a grouped report, use its label with `having` or `order_by_output` like
+any other named aggregate. A table-wide report has no `group_by`, so
+HAVING is accepted there only with `Dollar` placeholder style. This is a per-column count; `Select::distinct` still
 deduplicates complete projected rows.
 
 ### Grouped filters

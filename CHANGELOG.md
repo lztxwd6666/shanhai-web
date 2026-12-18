@@ -5,6 +5,14 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — scalar aggregate HAVING uses PostgreSQL style only
+
+`Select::aggregate` and table-wide `count_distinct` reports keep HAVING
+for `Dollar` (PostgreSQL) placeholder style. `Question` style rejects
+`having`, `having_null`, and `having_not_null` with `DbError::Invalid`
+unless the query has an explicit `group_by`, because SQLite rejects HAVING
+without GROUP BY.
+
 ### Added — Check aggregate results for NULL
 
 `Select::having_null` and `having_not_null` filter named aggregate results

@@ -223,6 +223,11 @@ Use `having_null("gross")` to look for groups whose sum is NULL or
 `having_not_null("gross")` to keep known totals, including zero. These
 checks add no placeholder. Both the page and the total keep the same
 groups; `where_null` instead filters the input rows before aggregation.
+HAVING on a scalar `aggregate` or table-wide `count_distinct` report is
+accepted only with `Dollar` (PostgreSQL) placeholder style. With `Question`
+style it requires an explicit `group_by`; otherwise `having`,
+`having_null`, and `having_not_null` raise `DbError::Invalid`, because
+SQLite does not accept HAVING without GROUP BY.
 
 **The typed tables guard their writes.** `Table` and `PgTable` only accept
 assignments whose spelling exactly matches a name declared in `columns` at

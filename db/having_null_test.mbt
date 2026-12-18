@@ -86,27 +86,50 @@ test "HAVING NULL checks do not consume placeholders or change count criteria" {
 }
 
 ///|
-test "SQLite HAVING can keep or omit the scalar NULL produced by no input rows" {
-  let conn = Conn::memory()
-  defer conn.close()
-  conn.exec("CREATE TABLE sales (project INT, amount INT)")
-  conn.exec("INSERT INTO sales VALUES (7,8)")
+test "scalar aggregate HAVING requires Dollar style and renders PG SQL" {
   let aggregate = Select::new("sales")
     .where_eq("project", Integer(9L))
     .aggregate([("Gross", Sum("amount"))])
-  let missing = aggregate.having_null("Gross")
-  let present = aggregate.having_not_null("Gross")
-  let rows = sqlite_join_rows(conn, missing.to_sql())
-  assert_eq(rows.map(row => row.get("Gross")), [Some(Null)])
-  assert_eq(sqlite_join_rows(conn, present.to_sql()).length(), 0)
+  for
+    query in [
+      aggregate.having_null("Gross"),
+      aggregate.having_not_null("Gross"),
+      aggregate.having("Gross", Equal, Integer(1L)),
+    ] {
+    for count in [true, false] {
+      let rejected = try {
+        ignore(
+          if count {
+            query.to_count_sql(style=Question)
+          } else {
+            query.to_sql(style=Question)
+          },
+        )
+        false
+      } catch {
+        DbError::Invalid(_) => true
+        e => raise e
+      }
+      assert_true(rejected)
+    }
+  }
+  let missing = aggregate.having_null("Gross").to_sql(style=Dollar)
   assert_eq(
-    row_int(sqlite_join_rows(conn, missing.to_count_sql())[0], "n"),
-    Some(1L),
+    missing.text,
+    "SELECT SUM(amount) AS Gross FROM sales WHERE project = $1 HAVING SUM(amount) IS NULL",
   )
+  assert_eq(missing.params, [Integer(9L)])
+  let present = aggregate.having_not_null("Gross").to_sql(style=Dollar)
   assert_eq(
-    row_int(sqlite_join_rows(conn, present.to_count_sql())[0], "n"),
-    Some(0L),
+    present.text,
+    "SELECT SUM(amount) AS Gross FROM sales WHERE project = $1 HAVING SUM(amount) IS NOT NULL",
   )
+  let count = aggregate.having_null("Gross").to_count_sql(style=Dollar)
+  assert_eq(
+    count.text,
+    "SELECT COUNT(*) AS n FROM (SELECT SUM(amount) AS Gross FROM sales WHERE project = $1 HAVING SUM(amount) IS NULL) AS grouped_rows",
+  )
+  assert_eq(count.params, [Integer(9L)])
 }
 
 ///|
