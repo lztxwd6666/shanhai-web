@@ -9,6 +9,7 @@ From the repository root:
     python3 -B scripts/load/tls_verified_loopback.py --mtls --full-h2
     python3 -B scripts/load/tls_verified_loopback.py --restart-cert
     python3 -B scripts/load/tls_verified_loopback.py --tls12
+    python3 -B scripts/load/tls_verified_loopback.py --tls12 --full-h2
 
 Requires Python 3, the installed openssl executable (for ephemeral fixtures),
 and Linux procfs for the server's mapped-library diagnostic. Exercises one
@@ -159,7 +160,7 @@ def verify(
                     response.extend(chunk)
                 return conn.version(), bytes(response)
 
-        def get_http2(client=None):
+        def get_http2(client=None, tls_version=None):
             output = work / "h2-response.txt"
             empty_ca_dir = work / "empty-cas"
             empty_ca_dir.mkdir(exist_ok=True)
@@ -170,6 +171,9 @@ def verify(
                 "--cert", str(work / f"{client}.pem"),
                 "--key", str(work / f"{client}.key"),
             ]
+            pins = [] if tls_version is None else [
+                f"--tlsv{tls_version}", "--tls-max", tls_version,
+            ]
             exchange = subprocess.run(
                 [
                     "curl", "--disable", "--noproxy", "*", "--silent",
@@ -177,6 +181,7 @@ def verify(
                     "--cacert", str(work / "trusted.pem"),
                     "--capath", str(empty_ca_dir),
                     *credential,
+                    *pins,
                     "--resolve", f"fixture.test:{port}:127.0.0.1",
                     "--output", str(output),
                     "--write-out", "%{http_version} %{http_code}",
@@ -187,6 +192,8 @@ def verify(
             assert exchange.stdout == "2 200", exchange.stdout
             assert output.read_bytes() == b"hello over TLS"
             mode = "mTLS h2" if client is not None else "full h2"
+            if tls_version is not None:
+                mode += f" with TLS {tls_version} pinned"
             print(f"verified {mode} response: HTTP/2 200, expected body ({curl_version})")
 
         try:
@@ -220,6 +227,9 @@ def verify(
                 assert head.splitlines()[0].startswith(b"HTTP/1.1 200 "), head
                 assert sep and body == b"hello over TLS", body
                 print("verified TLS 1.2 HTTP/1.1 200, expected body, clean TLS close")
+                if full_h2:
+                    for version in ("1.2", "1.3"):
+                        get_http2(tls_version=version)
                 report_mapped_provider()
                 return None
             for ca, host, code in [
@@ -285,7 +295,7 @@ def main() -> None:
     )
     parser.add_argument("--mtls", action="store_true", help="also check client certificate requirements")
     parser.add_argument("--restart-cert", action="store_true", help="verify a replacement leaf after restarting on the same owned loopback address")
-    parser.add_argument("--tls12", action="store_true", help="also check a verified TLS 1.2 HTTP/1.1 response")
+    parser.add_argument("--tls12", action="store_true", help="verify TLS 1.2 HTTP/1.1; with --full-h2 also pin TLS 1.2 and 1.3 for HTTP/2")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     if platform.system() != "Linux":
@@ -297,7 +307,9 @@ def main() -> None:
         work = Path(directory)
         make_fixtures(work)
         restart_port = loopback_port() if args.restart_cert else None
-        first_peer = verify(binary, work, full_h2=args.full_h2, port=restart_port)
+        first_peer = verify(
+            binary, work, full_h2=args.full_h2 and not args.tls12, port=restart_port
+        )
         if args.restart_cert:
             first = check_served_certificate(work, first_peer)
             issue_server_certificate(work)
@@ -306,7 +318,7 @@ def main() -> None:
             assert first != second, "replacement leaf did not change"
             print(f"verified different configured leaf after rebind on 127.0.0.1:{restart_port}: {first} -> {second}")
         if args.tls12:
-            verify(binary, work, full_h2=False, tls12=True)
+            verify(binary, work, full_h2=args.full_h2, tls12=True)
         if args.mtls:
             make_client_fixtures(work)
             verify(binary, work, full_h2=args.full_h2, mtls=True)

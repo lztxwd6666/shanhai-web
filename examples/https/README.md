@@ -24,3 +24,8 @@ disable verification, accept HTTP/1.1 fallback, or establish a provider range.
 To verify certificate replacement after a process restart, rerun the fixture
 with `--restart-cert`. It checks the new leaf on the same loopback address
 and port after the old listener has stopped. This is not a hot-reload test.
+
+Run `python3 -B scripts/load/tls_verified_loopback.py --tls12 --full-h2`
+to verify HTTP/2 with TLS 1.2 and TLS 1.3 separately. Curl pins each exchange
+to the selected TLS version and checks the fixture CA, DNS name, exact
+HTTP/2 version, status, and body without accepting fallback.
