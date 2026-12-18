@@ -38,6 +38,7 @@ Before opening a listener, a deployment can check the selected library and
 record its release in the same process (let the error abort startup):
 
 ```moonbit nocheck
+///|
 fn check_tls_runtime() -> Unit raise @tls.TlsError {
   @tls.check_provider_policy()
   println(@tls.library_version().unwrap_or("OpenSSL release unavailable"))
