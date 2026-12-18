@@ -4,7 +4,14 @@ import json
 import re
 from pathlib import Path
 
-from dev_inputs import ScanError, add_test_profile_argument, load_baseline, rebuild_plan, snapshot
+from dev_inputs import (
+    REBUILD_NEEDED,
+    ScanError,
+    add_test_profile_argument,
+    load_baseline,
+    rebuild_plan,
+    snapshot,
+)
 
 MAX_MODULES = 4
 LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,31}")
@@ -12,6 +19,10 @@ LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,31}")
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     add_test_profile_argument(parser)
+    parser.add_argument(
+        "--exit-code-on-change", action="store_true",
+        help="exit 3 when any listed module has tracked changes",
+    )
     parser.add_argument(
         "--module", action="append", nargs=3, required=True,
         metavar=("LABEL", "PROJECT", "SNAPSHOT"),
@@ -46,4 +57,6 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         "modules": modules,
     }
     print(json.dumps(result, indent=2))
+    if args.exit_code_on_change and result["rebuild"]:
+        return REBUILD_NEEDED
     return 0

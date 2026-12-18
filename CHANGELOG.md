@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Workspace change exit status
+
+`shanhai.py workspace-plan --exit-code-on-change` exits 3 when any listed
+module has tracked changes. The JSON report and default exit status are
+unchanged.
+
 ### Improved — Start Tasks development from any directory
 
 The Tasks generator prints a copyable `dev` command with quoted absolute

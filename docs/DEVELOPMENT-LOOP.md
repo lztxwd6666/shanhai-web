@@ -366,7 +366,13 @@ The top-level `rebuild` is true if any listed module has tracked changes.
 `modules` contains each original input plan, keyed by label in sorted order.
 Pass up to four modules with distinct labels. Each uses the original scanner
 and snapshot limits; an invalid comparison produces an error instead of a
-partial report. A valid comparison exits zero whether or not anything changed.
+partial report.
+
+By default a valid comparison exits zero whether or not any module changed.
+For a shell check, add `--exit-code-on-change`. It exits 3 when at least one
+listed module has tracked changes and 0 when none do, with the same JSON in
+either case. A scan or baseline failure still exits 1 without a plan, and
+invalid command-line arguments still exit 2.
 
 To include tests in a workspace comparison, capture each module baseline with
 `inputs --include-tests` and add `--include-tests` to `workspace-plan`. All the

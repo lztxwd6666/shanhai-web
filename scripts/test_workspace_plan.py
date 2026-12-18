@@ -60,6 +60,21 @@ class WorkspacePlanTests(unittest.TestCase):
         )
         self.assertEqual(self.framework[1].read_bytes(), baseline)
 
+    def test_change_exit_status_is_opt_in_and_preserves_json(self):
+        for expected in (0, 3):
+            with self.subTest(expected=expected):
+                if expected == 3:
+                    (self.framework[0] / "utilities.mbt").touch()
+                default = self.tool("workspace-plan", *self.modules())
+                self.assertEqual(default.returncode, 0, default.stderr)
+                self.assertEqual(json.loads(default.stdout)["rebuild"], expected == 3)
+                opted_in = self.tool(
+                    "workspace-plan", "--exit-code-on-change", *self.modules(),
+                )
+                self.assertEqual(opted_in.returncode, expected, opted_in.stderr)
+                self.assertEqual(opted_in.stdout, default.stdout)
+                self.assertEqual(opted_in.stderr, "")
+
     def test_workspace_test_profile_tracks_sibling_tests_without_mixing_baselines(self):
         app, framework = self.app[0], self.framework[0]
         for project in (app, framework):
@@ -82,6 +97,11 @@ class WorkspacePlanTests(unittest.TestCase):
         self.assertTrue(plan["rebuild"])
         self.assertFalse(plan["modules"]["app"]["rebuild"])
         self.assertEqual(plan["modules"]["framework"]["changed"], ["example_test.mbt"])
+        opted_in = self.tool(
+            "workspace-plan", "--include-tests", "--exit-code-on-change", *saved,
+        )
+        self.assertEqual(opted_in.returncode, 3, opted_in.stderr)
+        self.assertEqual(opted_in.stdout, changed.stdout)
 
         mixed = self.tool(
             "workspace-plan", "--include-tests", *saved[:4], "--module", "framework", *self.framework,
@@ -92,12 +112,15 @@ class WorkspacePlanTests(unittest.TestCase):
         self.assertIn("capture a baseline with --include-tests", mixed.stderr)
 
     def test_invalid_second_comparison_never_prints_a_partial_plan(self):
+        (self.app[0] / "main.mbt").touch()
         self.framework[1].write_text("not a snapshot", encoding="utf-8")
-        failed = self.tool("workspace-plan", *self.modules())
-        self.assertEqual(failed.returncode, 1)
-        self.assertEqual(failed.stdout, "")
-        self.assertIn("framework", failed.stderr)
-        self.assertIn("valid JSON", failed.stderr)
+        for flags in ((), ("--exit-code-on-change",)):
+            with self.subTest(flags=flags):
+                failed = self.tool("workspace-plan", *flags, *self.modules())
+                self.assertEqual(failed.returncode, 1)
+                self.assertEqual(failed.stdout, "")
+                self.assertIn("framework", failed.stderr)
+                self.assertIn("valid JSON", failed.stderr)
 
     def test_member_labels_and_pair_count_are_validated_before_reading(self):
         duplicate = self.tool(
@@ -120,6 +143,12 @@ class WorkspacePlanTests(unittest.TestCase):
         self.assertEqual(too_many.returncode, 2)
         self.assertEqual(too_many.stdout, "")
         self.assertIn("at most 4 modules", too_many.stderr)
+
+        missing = self.tool("workspace-plan", "--exit-code-on-change")
+        self.assertEqual(missing.returncode, 2)
+        self.assertEqual(missing.stdout, "")
+        self.assertIn("required: --module", missing.stderr)
+        self.assertNotIn("unrecognized arguments", missing.stderr)
 
 
 if __name__ == "__main__":
