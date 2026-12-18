@@ -55,7 +55,7 @@ pub fn Client::new() -> Client {
 }
 
 ///|
-/// Configure unauthenticated HTTP CONNECT for eligible verified HTTPS reads.
+/// Configure unauthenticated HTTP CONNECT for eligible verified HTTPS requests.
 /// Unsupported requests and cross-origin redirects fail without going direct.
 /// A tunnel is owned by one exchange and is not pooled.
 pub fn Client::https_connect_proxy(

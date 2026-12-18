@@ -47,6 +47,16 @@ python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --proxy --def
 python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --alpn http/1.1 --proxy --default-client
 ```
 
-The configured proxy supports eligible HTTPS GET and HEAD only. It does not
+The configured proxy supports eligible HTTPS GET, HEAD, and bounded buffered POST. It does not
 make direct requests, pool tunnels, forward credentials to the proxy, or
 follow redirects to another origin.
+
+To send the example JSON through the proxy, put `post` before `proxy=`.
+The retained loopback fixture also verifies an exact 20 KiB upload on both
+protocols and a closed HTTP/1.1 response that does not trigger a POST retry:
+
+```sh
+python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --proxy --post --default-client --large-post --accept
+python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --alpn http/1.1 --proxy --post --default-client --large-post --accept
+python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --alpn http/1.1 --proxy --post --default-client --large-post --accept --close-post
+```

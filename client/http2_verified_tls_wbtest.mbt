@@ -296,14 +296,37 @@ async test "verified TLS dispatch reports the protocol on its owned handle" {
   if expected == "http/1.1" &&
     @env.get_env_var("SHANHAI_H2_TLS_PROOF_POST") is Some("1") {
     let client = Client::new().tls_root(ca).timeout_ms(3000)
-    defer client.close()
-    let request = Request::new(
-        verb="POST",
-        url="https://localhost:" + port + "/catalog",
+    let proxied = @env.get_env_var("SHANHAI_H2_TLS_PROOF_PROXY") is Some("1")
+    let client = if proxied {
+      client.https_connect_proxy(
+        HttpForwardProxy::parse("http://127.0.0.1:" + port),
       )
-      .header("Content-Type", "application/json")
+    } else {
+      client
+    }
+    defer client.close()
+    let origin = if proxied {
+      "https://localhost"
+    } else {
+      "https://localhost:" + port
+    }
+    let large = @env.get_env_var("SHANHAI_H2_TLS_PROOF_LARGE_POST") is Some("1")
+    let body = if large {
+      b"catalog:" + Bytes::make(20468, b'x') + b"done"
+    } else {
+      b"{\"book\":7}"
+    }
+    let request = Request::new(verb="POST", url=origin + "/catalog")
+      .header(
+        "Content-Type",
+        if large {
+          "application/octet-stream"
+        } else {
+          "application/json"
+        },
+      )
       .header("Accept", "application/json, text/plain;q=0.5")
-    let request = { ..request, body: b"{\"book\":7}", }
+      .body(body)
     if @env.get_env_var("SHANHAI_TLS_CLOSE_POST") is Some("1") {
       let failed = try {
         ignore(client.send(request))
@@ -319,7 +342,7 @@ async test "verified TLS dispatch reports the protocol on its owned handle" {
     let response = client.send(request)
     assert_eq(response.status, 201)
     assert_eq(response.body, b"saved")
-    assert_eq(client.pool_size(), 1)
+    assert_eq(client.pool_size(), if proxied { 0 } else { 1 })
     return
   }
   if expected == "http/1.1" &&

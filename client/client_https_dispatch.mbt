@@ -29,10 +29,7 @@ fn Client::negotiated_eligible(
     ) ||
     !url.path.has_prefix("/") ||
     !(url.path + url.query).iter().all(c => c >= '!' && c <= '~') ||
-    (
-      request.verb == "POST" &&
-      (request.body.is_empty() || self.connect_proxy is Some(_))
-    ) ||
+    (request.verb == "POST" && request.body.is_empty()) ||
     !url.host
     .iter()
     .all(c => {
@@ -276,7 +273,7 @@ async test "configured CONNECT fails unsupported requests instead of going direc
   for
     request in [
       Request::new(verb="GET", url="http://localhost/catalog"),
-      Request::new(verb="POST", url="https://localhost/catalog")
+      Request::new(verb="PUT", url="https://localhost/catalog")
       .header("Content-Type", "text/plain")
       .body(b"catalog"),
       Request::new(verb="GET", url="https://localhost/catalog").header(

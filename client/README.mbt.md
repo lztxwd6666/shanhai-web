@@ -303,17 +303,20 @@ See the [runnable example](../examples/alpn_client/README.md).
 ### Configure HTTP CONNECT on the default Client
 
 Call `client.https_connect_proxy(HttpForwardProxy::parse(...))`, then use
-`Client::send`. This configuration is only for eligible verified HTTPS GET
-and HEAD, with the same optional Accept field as direct negotiation. Plain
-HTTP, POST, non-DNS destinations, unverified trust, and unsupported request
+`Client::send`. This configuration supports eligible verified HTTPS GET, HEAD, and nonempty
+buffered POST (up to 32 KiB with Content-Type), with the same optional Accept
+field as direct negotiation. Plain HTTP, non-DNS destinations, unverified
+trust, and unsupported request
 shapes fail rather than connecting directly. Cross-origin redirects fail;
 same-origin redirects open a new tunnel, preserving the normal redirect
 method rules.
 
 Only the origin authority is sent in the CONNECT request. TLS verification,
 SNI, request headers, and applicable jar cookies still belong to the origin.
-There is no proxy authentication, automatic discovery, reuse of tunnels, or
-fallback after a tunnel, TLS, or request failure. To send direct again, use
+There is no proxy authentication, automatic discovery, tunnel pooling,
+upload streaming, or fallback after a tunnel, TLS, or request failure. A
+POST transport failure is never retried. Explicit same-origin redirects
+still follow the normal Client method rules. To send direct again, use
 the client without this configuration.
 
 ### Opt-in verified HTTPS HTTP/2 GET, HEAD and POST

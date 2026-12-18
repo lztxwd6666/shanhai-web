@@ -69,12 +69,18 @@ server.once("secureConnection", socket => {
     return;
   }
   if (protocol === "http/1.1" || protocol === "none") {
-    if (process.argv[8] === "default-client" && process.argv[4] === "default-post") {
+    if (process.argv[8] === "default-client" && process.argv[14] === "post") {
+      const large = process.argv[7] === "large";
+      const expected = large ? Buffer.alloc(20480, "x") : Buffer.from('{"book":7}');
+      if (large) {
+        expected.write("catalog:");
+        expected.write("done", 20476);
+      }
       let received = Buffer.alloc(0);
       socket.on("data", data => {
         received = Buffer.concat([received, data]);
         const split = received.indexOf("\\r\\n\\r\\n");
-        if (split < 0 || received.length - split - 4 < 10) return;
+        if (split < 0 || received.length - split - 4 < expected.length) return;
         const lines = received.subarray(0, split).toString("ascii").split("\\r\\n");
         const assert = require("node:assert/strict");
         assert.equal(lines.shift(), "POST /catalog HTTP/1.1");
@@ -82,12 +88,12 @@ server.once("secureConnection", socket => {
           const colon = line.indexOf(":");
           return [line.slice(0, colon).toLowerCase(), line.slice(colon + 1).trim()];
         }));
-        assert.equal(fields.host, "localhost:" + server.address().port);
-        assert.equal(fields["content-type"], "application/json");
-        assert.equal(fields["content-length"], "10");
+        assert.equal(fields.host, process.argv[4] === "proxy" ? "localhost" : "localhost:" + server.address().port);
+        assert.equal(fields["content-type"], large ? "application/octet-stream" : "application/json");
+        assert.equal(fields["content-length"], String(expected.length));
         assert.equal(fields.accept, "application/json, text/plain;q=0.5");
         assert.equal(fields["transfer-encoding"], undefined);
-        assert.equal(received.subarray(split + 4).toString("ascii"), '{"book":7}');
+        assert.deepEqual(received.subarray(split + 4), expected);
         if (process.argv[13] === "close-post") {
           socket.end();
         } else socket.write("HTTP/1.1 201 Created\\r\\nContent-Length: 5\\r\\n\\r\\nsaved");
@@ -346,9 +352,9 @@ def main():
         parser.error("--delay requires --alpn http/1.1")
     if args.common_name and not args.alpn:
         parser.error("--common-name requires an ALPN fixture")
-    if args.default_client and not (args.shanhai and ((args.proxy and not args.post) or (args.origin and (args.redirect or args.post))
+    if args.default_client and not (args.shanhai and (args.proxy or (args.origin and (args.redirect or args.post))
                                                       or (args.post and args.alpn == "http/1.1"))):
-        parser.error("--default-client requires a Shanhai origin redirect/POST, HTTP/1.1 POST, or proxy GET/HEAD")
+        parser.error("--default-client requires a Shanhai origin redirect/POST, HTTP/1.1 POST, or configured HTTPS proxy")
     if args.alpn and not args.shanhai:
         parser.error("--alpn requires --shanhai")
     if args.large_post and not args.post:
@@ -419,7 +425,6 @@ def main():
                 "node", "-e", NODE_LISTEN + (NODE_H2_PEER if args.shanhai and not args.alpn else NODE_PEER),
                 str(key), str(cert),
                 (args.alpn or "h2") if args.alpn or not args.shanhai else mode,
-                "default-post" if args.default_client and args.post and args.alpn else
                 "origin" if args.origin else "proxy" if args.proxy else "direct",
                 listen_on,
                 "accept" if args.accept else "no-accept",
@@ -430,6 +435,7 @@ def main():
                 "tls12" if args.tls12 else "tls13",
                 "raw-eof" if args.raw_eof else "normal-close",
                 "close-post" if args.close_post else "respond",
+                "post" if args.post else "read",
             ],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         ) as process:
