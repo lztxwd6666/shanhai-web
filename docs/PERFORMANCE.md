@@ -99,6 +99,23 @@ paced observation, not a throughput, handshake-latency or capacity claim.
 The plaintext row above came from a different run with a different handler,
 body and sample count; do not subtract these numbers to estimate TLS overhead.
 
+## HTTP/2 client loopback coverage
+
+Run the retained verified TLS fixture from the checkout root with Node,
+Python, and the native Moon toolchain available:
+
+```sh
+python3 -B client/interop/h2_sequential_smoke.py --coverage
+```
+
+The fixture checks sequential reuse for eligible requests and that a Secure
+cookie is sent on a fresh HTTP/2 session which is not added to the idle pool.
+On native client-only coverage at `11611fee` plus this fixture change, the
+ordinary suite without the loopback environment covered 917 of 1554 points.
+With the loopback fixture and cookie case it covered 1141 of 1554 points.
+This local measurement does not replace the hosted coverage job, whose
+instrumented test step does not run this fixture.
+
 ## Historical end-to-end throughput
 
 ```sh

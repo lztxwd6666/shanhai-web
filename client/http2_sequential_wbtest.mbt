@@ -91,4 +91,18 @@ async test "held sequential verified HTTP2 uses same session for ordinary GET HE
     assert_eq(completed.status, 200)
   })
   assert_eq(client.pool_size(), 0)
+  let assigned = client.send(
+    Request::new(verb="HEAD", url=url + "/assign-cookie"),
+  )
+  assert_eq(assigned.status, 200)
+  assert_eq(
+    assigned.header("set-cookie"),
+    Some("catalog=summer; Secure; Path=/"),
+  )
+  assert_eq(client.pool_size(), 0)
+  let assigned_again = client.send(
+    Request::new(verb="HEAD", url=url + "/with-cookie"),
+  )
+  assert_eq(assigned_again.status, 200)
+  assert_eq(client.pool_size(), 0)
 }

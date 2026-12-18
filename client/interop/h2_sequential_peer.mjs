@@ -14,8 +14,19 @@ const make = label => {
   server.on('stream', (s, h) => {
     assert.ok(['GET','HEAD'].includes(h[':method']));
     const path = h[':path'];
-    assert.ok(['/large', '/drain', '/wait', '/idle', '/complete'].includes(path));
+    assert.ok(['/large', '/drain', '/wait', '/idle', '/complete', '/assign-cookie', '/with-cookie'].includes(path));
     console.log(JSON.stringify({label, session: ids.get(s.session), stream: s.id, path, verb: h[':method']}));
+    if (path === '/assign-cookie') {
+      assert.equal(h.cookie, undefined);
+      s.respond({':status': 200, 'content-length': '0',
+        'set-cookie': 'catalog=summer; Secure; Path=/'}, {endStream: true});
+      return;
+    }
+    if (path === '/with-cookie') {
+      assert.equal(h.cookie, 'catalog=summer');
+      s.respond({':status': 200, 'content-length': '0'}, {endStream: true});
+      return;
+    }
     if (path === '/complete') {
       setTimeout(() => {
         s.respond({':status': 200, 'content-length': '0'}, {endStream: true});

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Verify private sequential HTTP/2 prototype against owned Node loopback."""
+"""Verify sequential HTTP/2 Client exchanges against owned Node loopback."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,9 @@ import tempfile
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--coverage", action="store_true", help="instrument the native Client fixture")
+    args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory() as scratch:
         ports = Path(scratch)
@@ -31,6 +35,7 @@ def main():
                 subprocess.run(
                     ["moon", "test", "client/http2_sequential_wbtest.mbt",
                      "--target", "native", "--deny-warn", "-j", "2",
+                     *(["--enable-coverage"] if args.coverage else []),
                      *(["--verbose"] if os.getenv("SHANHAI_H2_SHORT") == "1" else [])],
                     cwd=root, check=True, timeout=120,
                     env={**os.environ, "SHANHAI_H2_REUSE_URL": f"https://localhost:{first}",
@@ -62,10 +67,12 @@ def main():
         ("origin", 4, 1, "/idle", "HEAD"),
         ("origin", 5, 1, "/large", "HEAD"),
         ("origin", 5, 3, "/complete", "HEAD"),
+        ("origin", 6, 1, "/assign-cookie", "HEAD"),
+        ("origin", 7, 1, "/with-cookie", "HEAD"),
     ]
     assert [(x["label"], x["session"], x["stream"], x["path"], x["verb"])
             for x in actual] == expected, actual
-    print("verified: streams 1/3, custom-root isolation, GOAWAY, idle closure, cancellation and clone close")
+    print("verified: streams 1/3, custom-root isolation, GOAWAY, idle closure, cancellation, clone close and cookie isolation")
 
 
 if __name__ == "__main__":
