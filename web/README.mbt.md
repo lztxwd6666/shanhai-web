@@ -116,6 +116,9 @@ UTF-8, malformed JSON, or a value that does not fit the requested type becomes
 `Request::form()` and `Request::multipart()` check their respective media
 types and return `415` when the header is missing or the type is wrong.
 
+`@web.extract` for `@web.Json[T]` shares the same UTF-8, JSON, shape, and
+2 MiB decoder rules as `Request::json()`; it does not add a separate limit.
+
 For forwarding or application-specific decimal decoding,
 `Request::json_value_with_number_repr()` returns an untyped JSON value and
 retains each number's original spelling in `Json::Number`'s `repr` field.

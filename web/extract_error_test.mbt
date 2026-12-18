@@ -96,3 +96,27 @@ async test "typed text and JSON distinguish streamed from invalid buffered input
   let guidance = "route streams its body; use body_stream() instead of body()"
   assert_eq(messages, [guidance, guidance])
 }
+
+///|
+/// Typed JSON extraction through `@web.extract` must share the same 2 MiB
+/// decoder limit as `Request::json`, not buffer an unbounded body.
+async test "typed Json extractor shares the 2 MiB decoder limit" {
+  let limit = 2 * 1024 * 1024
+  let body = Bytes::from_array(FixedArray::make(limit + 1, b' '))
+  let req = Request::new(
+    @http.Request::new(
+      verb=Post,
+      target="/json",
+      version=Http11,
+      headers=@http.Headers::new(),
+      body~,
+    ),
+    [],
+  )
+  let svc = Service::new("json", r => {
+    let value : Json[Int32] = extract(r)
+    Response::json(value.value())
+  })
+  let res = svc.call_or_error(req)
+  assert_eq(res.inner().status().code, 413)
+}

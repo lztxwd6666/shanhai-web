@@ -5,6 +5,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — typed JSON extractor shares the 2 MiB decoder limit
+
+`@web.extract` for `@web.Json[T]` now delegates to `Request::json()`, so
+oversized JSON bodies return 413 consistently and decoding follows the
+same UTF-8, JSON, and shape error mapping.
+
 ### Added — constrained path segments in route patterns
 
 Route patterns accept `{id:\d+}` (ASCII digits) and `{name:\w+}` (ASCII
