@@ -213,7 +213,11 @@ let bytes = req.body()                          // Bytes
 let auth = req.require_header("Authorization")  // 欠落なら 400 を送出
 ```
 
-ボディデコーダは内容を仮定せずコンテンツタイプを検証します。
+`req.json()` は JSON をデコードしますが、`Content-Type` は検証しません。
+`application/json` を必須とする場合は、デコードする前にハンドラで確認してください。
+例は [web パッケージのドキュメント](web/README.mbt.md#body-decoding-and-content-type)を参照してください。
+
+`req.form()` と `req.multipart()` は、それぞれのコンテンツタイプを検証します。
 
 ```moonbit
 let form = req.form()        // application/x-www-form-urlencoded

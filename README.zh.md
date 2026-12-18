@@ -237,7 +237,10 @@ let bytes = req.body()                          // Bytes
 let auth = req.require_header("Authorization")  // 缺失时抛出 400
 ```
 
-请求体解码器会校验内容类型，而不是想当然：
+`req.json()` 解析 JSON，但不校验 `Content-Type`。如果接口要求 `application/json`，
+请在解析前由处理器校验。示例见 [web 包文档](web/README.mbt.md#body-decoding-and-content-type)。
+
+`req.form()` 和 `req.multipart()` 会校验各自的内容类型：
 
 ```moonbit
 let form = req.form()        // application/x-www-form-urlencoded
