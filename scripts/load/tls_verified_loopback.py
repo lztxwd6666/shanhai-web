@@ -7,6 +7,7 @@ From the repository root:
     python3 -B scripts/load/tls_verified_loopback.py --full-h2
     python3 -B scripts/load/tls_verified_loopback.py --mtls
     python3 -B scripts/load/tls_verified_loopback.py --mtls --full-h2
+    python3 -B scripts/load/tls_verified_loopback.py --mtls --full-h2 --reuse-h2
     python3 -B scripts/load/tls_verified_loopback.py --restart-cert
     python3 -B scripts/load/tls_verified_loopback.py --tls12
     python3 -B scripts/load/tls_verified_loopback.py --tls12 --full-h2
@@ -102,7 +103,7 @@ def loopback_port() -> int:
 
 def verify(
     binary: Path, work: Path, *, full_h2: bool, mtls: bool = False,
-    tls12: bool = False, port: int | None = None,
+    tls12: bool = False, port: int | None = None, reuse_h2: bool = False,
 ) -> bytes | None:
     if port is None:
         port = loopback_port()
@@ -175,6 +176,13 @@ def verify(
             pins = [] if tls_version is None else [
                 f"--tlsv{tls_version}", "--tls-max", tls_version,
             ]
+            reuse = client is not None and reuse_h2
+            base_url = f"https://fixture.test:{port}"
+            health = work / "h2-health.txt"
+            transfers = ["--output", str(output), f"{base_url}/"]
+            if reuse:
+                transfers += ["--output", str(health), f"{base_url}/health"]
+            write_out = "%{http_version} %{http_code} %{num_connects}\n" if reuse else "%{http_version} %{http_code}"
             exchange = subprocess.run(
                 [
                     "curl", "--disable", "--noproxy", "*", "--silent",
@@ -184,13 +192,17 @@ def verify(
                     *credential,
                     *pins,
                     "--resolve", f"fixture.test:{port}:127.0.0.1",
-                    "--output", str(output),
-                    "--write-out", "%{http_version} %{http_code}",
-                    f"https://fixture.test:{port}/",
+                    "--write-out", write_out,
+                    *transfers,
                 ],
                 check=True, capture_output=True, text=True,
             )
-            assert exchange.stdout == "2 200", exchange.stdout
+            if reuse:
+                assert exchange.stdout.splitlines() == ["2 200 1", "2 200 0"], exchange.stdout
+                assert health.read_bytes() == b'{"ok":true}'
+                print("verified mTLS h2 reuse: two distinct responses, one connection")
+            else:
+                assert exchange.stdout == "2 200", exchange.stdout
             assert output.read_bytes() == b"hello over TLS"
             mode = "mTLS h2" if client is not None else "full h2"
             if tls_version is not None:
@@ -303,7 +315,11 @@ def main() -> None:
     parser.add_argument("--mtls", action="store_true", help="also check client certificate requirements")
     parser.add_argument("--restart-cert", action="store_true", help="verify a replacement leaf after restarting on the same owned loopback address")
     parser.add_argument("--tls12", action="store_true", help="verify TLS 1.2 HTTP/1.1; with --full-h2 also pin TLS 1.2 and 1.3 for HTTP/2")
+    parser.add_argument("--reuse-h2", action="store_true",
+                        help="require connection reuse across two mTLS HTTP/2 routes")
     args = parser.parse_args()
+    if args.reuse_h2 and not (args.mtls and args.full_h2):
+        parser.error("--reuse-h2 requires --mtls and --full-h2")
     binary = args.binary.resolve(strict=True)
     if platform.system() != "Linux":
         parser.error("the mapped-library check requires Linux procfs")
@@ -328,7 +344,7 @@ def main() -> None:
             verify(binary, work, full_h2=args.full_h2, tls12=True)
         if args.mtls:
             make_client_fixtures(work)
-            verify(binary, work, full_h2=args.full_h2, mtls=True, tls12=args.tls12)
+            verify(binary, work, full_h2=args.full_h2, mtls=True, tls12=args.tls12, reuse_h2=args.reuse_h2)
 
 
 if __name__ == "__main__":
