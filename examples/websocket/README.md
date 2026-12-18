@@ -28,6 +28,18 @@ asyncio.run(main())
 PY
 ```
 
-`scripts/load/ws_smoke.py` runs the full check, with and without the
-compression extension. Any WebSocket client works: a browser, `websocat`, or
-`wscat`.
+Any WebSocket client works: a browser, `websocat`, or `wscat`.
+
+### Full interoperability check
+
+From the repository root, with `websockets` installed, build the release
+binary that the smoke script expects:
+
+```sh
+moon build examples/websocket --target native --release --frozen --target-dir _build/ws_example
+python3 -B scripts/load/ws_smoke.py
+```
+
+The script starts its own loopback server on an ephemeral port, so the server
+from `moon run` isn't needed. It checks echoing both with and without
+`permessage-deflate`.
