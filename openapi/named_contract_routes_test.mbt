@@ -29,3 +29,55 @@ test "contract route aggregation rejects unsupported methods and missing body me
     assert_eq(result, expected)
   }
 }
+
+///|
+test "aggregated response contracts preserve explicit descriptions and refuse undeclared statuses" {
+  let app = @web.App::new()
+    .try_get("/catalog/{item}", _ => @web.Response::json({ "title": "Oak" }))
+    .name_route("read", @http.Get, "/catalog/{item}")
+  let declarations : Array[@openapi.NamedRouteContract] = [
+    {
+      name: "read",
+      body: None,
+      responses: [{ status: 200, description: "Item", }],
+    },
+  ]
+  let contract = @validation.JsonObjectContract::new(
+    [{ name: "title", kind: String, required: true, }],
+    lengths=Map([("title", @validation.JsonStringLength::new(min=2))]),
+  )
+  let document = @openapi.named_contract_routes_document(
+    app,
+    declarations[:],
+    response_contracts=Map([("read", Map([(200, contract)]))]),
+    title="Catalog",
+    version="1",
+  )
+  let response : Json = {
+    "description": "Item",
+    "content": { "application/json": { "schema": contract.schema() } },
+  }
+  assert_eq(
+    @validation.json_at(
+      ["paths", "/catalog/{item}", "get", "responses", "200"],
+      document,
+    ),
+    Some(response),
+  )
+  let rejected = try
+    @openapi.named_contract_routes_document(
+      app,
+      declarations[:],
+      response_contracts=Map([("read", Map([(201, contract)]))]),
+      title="Catalog",
+      version="1",
+    )
+  catch {
+    @openapi.NamedMixedResponseError::UnknownResponseStatus(operation~, status~) =>
+      Some((operation, status))
+    error => raise error
+  } noraise {
+    _ => None
+  }
+  assert_eq(rejected, Some(("read", 201)))
+}

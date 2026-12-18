@@ -40,7 +40,9 @@ def check(binary, schema_path):
             ("PATCH", "/catalog/oak", "/catalog/{item}", {"title": "Ash"}, 200, {"title": "Ash"}),
         ]:
             operation = document["paths"][template][verb.lower()]
-            assert str(expected_status) in operation["responses"], operation
+            response_schema = operation["responses"][str(expected_status)]["content"][
+                "application/json"
+            ]["schema"]
             if payload is not None:
                 request_schema = operation["requestBody"]["content"]["application/json"]["schema"]
                 Draft4Validator(request_schema).validate(payload)
@@ -58,10 +60,12 @@ def check(binary, schema_path):
                 reply = conn.getresponse()
                 assert reply.status == expected_status, (verb, reply.status)
                 assert reply.getheader("Content-Type").split(";", 1)[0] == "application/json"
-                assert json.loads(reply.read()) == expected_body, verb
+                actual_body = json.loads(reply.read())
+                assert actual_body == expected_body, verb
+                Draft4Validator(response_schema).validate(actual_body)
             finally:
                 conn.close()
-        print("OpenAPI structure and live catalog POST 201, GET 200, PATCH 200 passed")
+        print("OpenAPI structure and response contracts for live POST 201, GET 200, PATCH 200 passed")
     finally:
         process.terminate()
         try:

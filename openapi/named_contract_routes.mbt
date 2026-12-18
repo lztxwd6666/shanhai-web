@@ -18,10 +18,14 @@ pub suberror NamedRouteContractError {
 /// Aggregate caller-selected named GET, POST, PUT and PATCH routes into a
 /// document. Methods, canonical paths and string path captures come from App
 /// bindings. Body contracts and responses remain explicit. Other methods and
-/// catch-all routes are rejected. No handler reflection or validation occurs.
+/// catch-all routes are rejected. Optional response contracts add JSON
+/// object schemas to explicit operation IDs and declared response statuses.
+/// No handler reflection or runtime validation occurs here.
 pub fn named_contract_routes_document(
   app : @web.App,
   declarations : ArrayView[NamedRouteContract],
+  response_contracts~ : Map[String, Map[Int32, @validation.JsonObjectContract]] = Map([],
+  ),
   title~ : String,
   version~ : String,
 ) -> @json.Json raise {
@@ -90,6 +94,9 @@ pub fn named_contract_routes_document(
       )
       names.insert(name)
     }
+    attach_mixed_response_content(paths, response_contracts, body => {
+      body.schema()
+    })
     @json.Json::object(paths)
   })
 }

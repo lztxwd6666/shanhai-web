@@ -3,10 +3,17 @@ async fn main {
   let contract = @validation.JsonObjectContract::new([
     { name: "title", kind: String, required: true, },
   ])
+  let lookup_contract = @validation.JsonObjectContract::new([
+    { name: "item", kind: String, required: true, },
+  ])
   let app = @web.App::new()
     .try_post("/catalog", req => catalog_write(req, contract, 201))
     .try_get("/catalog/{item}", req => {
-      @web.Response::json({ "item": req.param("item").unwrap_or("") })
+      catalog_reply(
+        { "item": req.param("item").unwrap_or("") },
+        lookup_contract,
+        200,
+      )
     })
     .try_patch("/catalog/{item}", req => catalog_write(req, contract, 200))
     .name_route("create", @http.Post, "/catalog")
@@ -45,6 +52,11 @@ async fn main {
           responses: write_statuses(200, "Updated"),
         },
       ],
+      response_contracts=Map([
+        ("create", Map([(201, contract)])),
+        ("lookup", Map([(200, lookup_contract)])),
+        ("update", Map([(200, contract)])),
+      ]),
       title="Live catalog",
       version="1",
     )
@@ -64,5 +76,21 @@ fn catalog_write(
     @web.Response::json(body).status(status)
   } else {
     @web.Response::json(@validation.errors_to_json(issues)).status(422)
+  }
+}
+
+///|
+fn catalog_reply(
+  body : Json,
+  contract : @validation.JsonObjectContract,
+  status : Int32,
+) -> @web.Response {
+  // An unexpected output is a service-side issue, not a request violation.
+  if contract.validate(body).is_empty() {
+    @web.Response::json(body).status(status)
+  } else {
+    @web.Response::text("Catalog response did not match its contract").status(
+      500,
+    )
   }
 }

@@ -152,6 +152,7 @@ python3 -B examples/openapi_fixture/live/check.py \
 
 The script validates the emitted document, starts its own IPv4 loopback
 listener, and checks POST/GET/PATCH statuses and JSON payloads with Python's
-independent HTTP client. The expected response bodies are test expectations,
-not response schemas inferred from the handlers. It stops the fixture after
+independent HTTP client. It validates those live response bodies against explicit per-status JSON
+object schemas emitted from the same contracts used by the example. No
+handler response schema is inferred. It stops the fixture after
 the check and does not use a remote server.

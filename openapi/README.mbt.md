@@ -1,0 +1,14 @@
+# OpenAPI for named App routes
+
+`named_contract_routes_document` selects named App routes and assembles
+canonical paths and methods into an OpenAPI 3.0.3 document. GET, POST, PUT and
+PATCH are supported with static and single-segment captures. Capture schemas
+are required strings; catch-alls and other methods are not supported.
+
+Supply response descriptions explicitly, and a `JsonObjectContract` and
+body-presence flag for each POST, PUT or PATCH. Optionally pass
+`response_contracts` keyed by operation ID and an explicitly declared status
+to describe an `application/json` object response. The same contract can
+validate JSON in application code; emitting a document does not install
+validation or infer response metadata. See the
+[live catalog example](../examples/openapi_fixture/README.md).
