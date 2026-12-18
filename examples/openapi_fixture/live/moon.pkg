@@ -4,6 +4,7 @@ pkgtype(kind: "executable")
 
 import {
   "moonbitlang/core/env",
+  "moonbitlang/core/json",
   "shanhai/shanhai/http",
   "shanhai/shanhai/openapi",
   "shanhai/shanhai/server",

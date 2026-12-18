@@ -110,7 +110,38 @@ async fn main {
       title="Live catalog",
       version="1",
     )
+    require_named_operations(app, document)
     println(document.stringify())
+  }
+}
+
+///|
+fn require_named_operations(app : @web.App, document : Json) -> Unit {
+  guard document is @json.Object(envelope) &&
+    envelope.get("paths") is Some(@json.Object(paths)) else {
+    abort("live OpenAPI document has no Paths object")
+  }
+  let expected = app
+    .named_routes()
+    .map(fn(entry) { (entry.0, entry.1.verb.to_lower()) })
+  let actual : Array[(String, String)] = []
+  for _, item in paths {
+    guard item is @json.Object(operations) else {
+      abort("live OpenAPI Path Item is not an object")
+    }
+    for verb, operation in operations {
+      guard operation is @json.Object(fields) &&
+        fields.get("operationId") is Some(@json.String(name)) else {
+        abort("live OpenAPI operation has no operationId")
+      }
+      actual.push((name, verb))
+    }
+  }
+  actual.sort_by((left, right) => left.0.lexical_compare(right.0))
+  guard actual == expected else {
+    abort(
+      "live OpenAPI operation IDs and methods do not match named App routes",
+    )
   }
 }
 
