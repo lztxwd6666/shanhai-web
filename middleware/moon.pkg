@@ -19,4 +19,14 @@ import {
   "shanhai/shanhai/web",
   "shanhai/shanhai/util",
   "shanhai/shanhai/cache",
+  "shanhai/shanhai/redis",
 }
+
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+} for "test"
+
+import {
+  "moonbitlang/core/async/socket",
+} for "wbtest"

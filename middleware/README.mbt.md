@@ -168,3 +168,15 @@ rejects the second, on a separate TCP connection, with 429 and
 `Retry-After: 10`. The fixture uses a fixed tick for repeatability. It checks
 the shared quota and response headers, not refill timing, multi-instance
 coordination, or an IP-based quota.
+
+For a shared limiter across processes, `redis_rate_limit(pool~, limit~,
+window_ms~, key~, ...)` and `redis_rate_limit_identity(...)` use a fixed
+window stored in Redis. The EVAL script atomically increments the key, sets
+the expiry on first admission, and returns the remaining PTTL on denial; the
+layer replies 429 with a whole-second `Retry-After` rounded up. A missing
+identity returns 403 without contacting Redis. The default backend failure
+mode rejects with 503; pass `failure=Allow` to fail open. Give each distinct
+limit its own `prefix`, since keys are prefixed verbatim. Configuration with a
+nonpositive limit/window or an empty prefix returns `None`. Live verification
+runs when `SHANHAI_REDIS_PORT` points at a disposable Redis server, or at
+127.0.0.1:6379 when reachable; an explicitly configured port must connect.

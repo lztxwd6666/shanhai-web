@@ -5,6 +5,14 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Redis fixed-window rate limiter middleware
+
+`middleware.redis_rate_limit` and `redis_rate_limit_identity` enforce a
+shared fixed window with an atomic Lua script, return 429 with a
+rounded-up whole-second `Retry-After`, and choose fail-closed (503) or
+fail-open behavior explicitly. Invalid configuration returns None; the
+live test skips when no Redis is configured.
+
 ### Improved — documented database provider versions and CI pin
 
 The `db` CI job now pins Ubuntu 24.04 (system SQLite 3.45.x), and

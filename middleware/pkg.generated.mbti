@@ -4,6 +4,7 @@ package "shanhai/shanhai/middleware"
 import {
   "moonbitlang/core/debug",
   "shanhai/shanhai/cache",
+  "shanhai/shanhai/redis",
   "shanhai/shanhai/web",
 }
 
@@ -51,6 +52,10 @@ pub fn rate_limit(decide~ : (@web.Request) -> RateLimitDecision) -> @web.Layer
 pub fn rate_limit_identity(store~ : TokenBucketStore, now~ : () -> UInt64, key? : String) -> @web.Layer
 
 pub fn rate_limit_store(store~ : TokenBucketStore, key~ : (@web.Request) -> String, now~ : () -> UInt64) -> @web.Layer
+
+pub fn redis_rate_limit(pool~ : @redis.Pool, limit~ : Int64, window_ms~ : Int64, key~ : (@web.Request) -> String, prefix? : String, failure? : RateLimitBackendFailure) -> @web.Layer?
+
+pub fn redis_rate_limit_identity(pool~ : @redis.Pool, limit~ : Int64, window_ms~ : Int64, key? : String, prefix? : String, failure? : RateLimitBackendFailure) -> @web.Layer?
 
 pub fn request_id(trust_incoming? : Bool) -> @web.Layer
 
@@ -141,6 +146,11 @@ pub fn LoggerConfig::disabled() -> Self
 pub fn LoggerConfig::json(Self) -> Self
 pub fn LoggerConfig::with_error_details(Self) -> Self
 pub fn LoggerConfig::without_response_size(Self) -> Self
+
+pub(all) enum RateLimitBackendFailure {
+  Reject
+  Allow
+}
 
 pub(all) enum RateLimitDecision {
   Allow
