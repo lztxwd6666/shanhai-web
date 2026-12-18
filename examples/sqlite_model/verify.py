@@ -15,7 +15,7 @@ def main():
         path = Path(temp) / "notes.sqlite3"
         with sqlite3.connect(path) as conn:
             conn.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, "
-                         "body TEXT NOT NULL DEFAULT 'draft', payload BLOB) STRICT")
+                         "body TEXT NOT NULL DEFAULT 'draft', payload BLOB DEFAULT X'') STRICT")
             conn.execute("INSERT INTO notes(body) VALUES (?)", ("from python",))
         conn.close()
         original = path.read_bytes()
@@ -52,7 +52,13 @@ def main():
         with sqlite3.connect(path) as conn:
             rows = conn.execute("SELECT id, body, payload FROM notes ORDER BY id").fetchall()
         conn.close()
-        if rows != [(1, "from python", None), (2, "from moonbit", b"\x00\xff")]:
+        if rows != [
+            (1, "from python", b""),
+            (2, "from moonbit", b"\x00\xff"),
+            (3, "draft", b""),
+            (4, "explicit null", None),
+            (5, "explicit empty", b""),
+        ]:
             raise RuntimeError(f"unexpected persisted rows: {rows!r}")
         print("CLI preview and overwrite refusal passed; SQLite unchanged before typed compile/write and independent readback")
 

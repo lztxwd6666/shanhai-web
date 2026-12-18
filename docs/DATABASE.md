@@ -70,7 +70,10 @@ For a typed business outcome on SQLite, return `@db.Commit(Ok(value))`
 or `@db.Rollback(Err(reason))` from `@db.Pool::transaction_decide`. The
 decision is acknowledged before the value returns. The generated SQLite
 model fixture tests a committed insert and a declined update plus insert
-against an independent SQLite reader. PostgreSQL and MySQL also expose
+against an independent SQLite reader. It also confirms that omitting a nullable
+BLOB with an empty default differs from explicitly binding NULL: the default
+and a bound empty BLOB decode as empty bytes, while NULL decodes as None.
+PostgreSQL and MySQL also expose
 `Pool::transaction_result` for business decisions, but choose their own
 error and connection handling; the SQLite fixture does not verify those
 drivers or MySQL parameter binding.

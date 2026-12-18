@@ -42,7 +42,7 @@ test "generated model reads and writes the external disposable fixture" {
   let saved : Result[Int64, String] = pool.transaction_decide(conn => {
     let before = table.find(conn, @db.Integer(1L)).unwrap()
     assert_eq(before.field_body, "from python")
-    assert_eq(before.field_payload, None)
+    assert_eq(before.field_payload, Some(b""))
     let id = table.insert(conn, [
       ("body", @db.Text("from moonbit")),
       ("payload", @db.Blob(b"\x00\xff")),
@@ -64,5 +64,30 @@ test "generated model reads and writes the external disposable fixture" {
   pool.run(conn => {
     let found = table.find(conn, @db.Integer(2L)).unwrap()
     assert_eq(found.field_payload, Some(b"\x00\xff"))
+    check_nullable_payloads(conn, table)
   })
+}
+
+///|
+fn check_nullable_payloads(
+  conn : @db.Conn,
+  table : @db.Table[@sqlite_model.Note],
+) -> Unit raise {
+  let default_id = table.insert(conn, [])
+  let default_row = table.find(conn, @db.Integer(default_id)).unwrap()
+  assert_eq(default_row.field_body, "draft")
+  assert_eq(default_row.field_payload, Some(b""))
+  let null_id = table.insert(conn, [
+    ("body", @db.Text("explicit null")),
+    ("payload", @db.Null),
+  ])
+  let empty_id = table.insert(conn, [
+    ("body", @db.Text("explicit empty")),
+    ("payload", @db.Blob(b"")),
+  ])
+  assert_eq(table.find(conn, @db.Integer(null_id)).unwrap().field_payload, None)
+  assert_eq(
+    table.find(conn, @db.Integer(empty_id)).unwrap().field_payload,
+    Some(b""),
+  )
 }
