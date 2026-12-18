@@ -34,8 +34,8 @@ class CoverageAbsoluteTest(unittest.TestCase):
             floors.write_text(policy_text)
             report = root / "coverage.txt"
             base_rows = (
-                http + "router/a.mbt: 166/207\nrouter/b.mbt: 1/1\n"
-                "validation/rules.mbt: 227/283\nweb/app.mbt: 1112/1390\n"
+                http + "router/a.mbt: 188/235\nrouter/b.mbt: 1/1\n"
+                "validation/rules.mbt: 227/283\nweb/app.mbt: 1124/1405\n"
                 "another/unused.mbt: 0/1\n"
             )
             rows = base_rows + self.policy_rows(
@@ -52,8 +52,8 @@ class CoverageAbsoluteTest(unittest.TestCase):
     def test_at_threshold_passes_and_reports_counts(self):
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("PASS web: 1112/1390 instrumented points (80.00%; floor 80%)", result.stdout)
-        self.assertIn("PASS router: 167/208 instrumented points", result.stdout)
+        self.assertIn("PASS web: 1124/1405 instrumented points (80.00%; floor 80%)", result.stdout)
+        self.assertIn("PASS router: 189/236 instrumented points", result.stdout)
 
     def test_below_threshold_fails_even_when_display_rounds_up(self):
         result = self.run_gate("http/source.mbt: 80000/100001\n")
