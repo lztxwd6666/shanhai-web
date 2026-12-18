@@ -80,21 +80,28 @@ def tasks_workspace_members(project: Path) -> list[str]:
     return [".", os.path.relpath(ROOT, project)]
 
 
+def tasks_workspace_manifest(project: Path) -> str:
+    members = json.dumps(tasks_workspace_members(project), ensure_ascii=False)
+    return f"members = {members}\n"
+
+
+def tasks_manifest(name: str, version: str) -> str:
+    return (
+        f'name = "local/{name}"\n\nversion = "0.1.0"\n\n'
+        f'import {{\n  "{SHANHAI_MODULE}@{version}",\n}}\n\n'
+        'preferred_target = "native"\n\nsupported_targets = "-all+native"\n'
+    )
+
+
 def prepare_starter(stage: Path, target: Path, version: str) -> None:
     """Populate a private staging directory using the destination's layout."""
-    members = json.dumps(tasks_workspace_members(target), ensure_ascii=False)
     app = stage / "cmd" / "main"
     app.mkdir(parents=True)
     for name in APP_FILES:
         shutil.copyfile(EXAMPLE / name, app / name)
     shutil.copyfile(EXAMPLE / "README.md", stage / "README.md")
-    (stage / "moon.work").write_text(f"members = {members}\n", encoding="utf-8")
-    (stage / "moon.mod").write_text(
-        f'name = "local/{target.name}"\n\nversion = "0.1.0"\n\n'
-        f'import {{\n  "{SHANHAI_MODULE}@{version}",\n}}\n\n'
-        'preferred_target = "native"\n\nsupported_targets = "-all+native"\n',
-        encoding="utf-8",
-    )
+    (stage / "moon.work").write_text(tasks_workspace_manifest(target), encoding="utf-8")
+    (stage / "moon.mod").write_text(tasks_manifest(target.name, version), encoding="utf-8")
     for ignore in (".gitignore", ".moonignore", ".dockerignore"):
         (stage / ignore).write_text(
             "_build/\n.mooncakes/\n.local-token\n*.sqlite3\n*.sqlite3-*\n",

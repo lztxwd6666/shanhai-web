@@ -5,6 +5,15 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Foreground Tasks development loop
+
+`shanhai.py dev PROJECT --port PORT` builds a trusted generated Tasks starter
+in private storage and watches its application sources. Failed builds leave
+the last good IPv4 loopback process running. A successful rebuild restarts
+that process and can briefly interrupt requests. State and the development
+token are disposable for the duration of the command.
+
+
 ### Added — Apply reviewed SQLite migrations to a new disposable copy
 
 `shanhai.py migrate --review-copy` binds a migration plan and snapshot to one

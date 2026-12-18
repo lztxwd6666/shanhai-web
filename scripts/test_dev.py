@@ -1,0 +1,86 @@
+"""Offline checks for the bounded, generated Tasks development inputs."""
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import dev
+import new
+
+
+class DevInputTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.project = self.root / "my-api"
+        self.version = new.checkout_metadata(new.ROOT)["version"]
+        new.prepare_starter(self.project, self.project, self.version)
+        self.package = self.project / "cmd/main"
+
+    def test_tracks_direct_sources_but_not_tests_or_unrelated_files(self):
+        initial = dev.watched(self.project)
+        (self.package / "tasks_wbtest.mbt").write_text("// tests only\n", encoding="utf-8")
+        (self.project / "another.mbt").write_text("// outside the entry package\n", encoding="utf-8")
+        (self.project / "notes.txt").write_text("ordinary notes\n", encoding="utf-8")
+        self.assertEqual(dev.watched(self.project), initial)
+        (self.package / "extra.mbt").write_text("// ordinary source\n", encoding="utf-8")
+        updated = dev.watched(self.project)
+        self.assertNotEqual(updated, initial)
+        self.assertIn("cmd/main/extra.mbt", {entry.path for entry in updated})
+        stage = self.root / "staged"
+        dev.stage_sources(self.project, stage, updated)
+        self.assertEqual((stage / "moon.work").read_text(), new.tasks_workspace_manifest(stage))
+        self.assertEqual((stage / "cmd/main/extra.mbt").read_text(), "// ordinary source\n")
+        self.assertFalse((stage / "cmd/main/tasks_wbtest.mbt").exists())
+        self.assertFalse((stage / ".local-token").exists())
+        self.assertFalse((stage / "another.mbt").exists())
+
+    def test_generated_entry_point_and_manifests_must_be_unchanged(self):
+        for index, name in enumerate(("moon.mod", "moon.work", "cmd/main/moon.pkg", "cmd/main/main.mbt")):
+            path = self.project / name
+            original = path.read_bytes()
+            with self.subTest(name=name):
+                path.write_bytes(original + b"\n")
+                with self.assertRaisesRegex(dev.DevError, "unchanged generated Tasks input"):
+                    dev.stage_sources(self.project, self.root / f"invalid-{index}", dev.watched(self.project))
+            path.write_bytes(original)
+
+    def test_captured_source_does_not_follow_a_replacement_symlink(self):
+        initial = dev.watched(self.project)
+        routes = self.package / "routes.mbt"
+        other = self.root / "ordinary-source.mbt"
+        routes.rename(other)
+        routes.symlink_to(other)
+        with self.assertRaises(OSError):
+            dev.stage_sources(self.project, self.root / "stage", initial)
+        with self.assertRaisesRegex(dev.DevError, "missing generated Tasks inputs"):
+            dev.watched(self.project)
+
+    def test_same_bytes_with_new_inode_are_still_a_new_input(self):
+        initial = dev.watched(self.project)
+        routes = self.package / "routes.mbt"
+        replacement = self.package / "replacement"
+        replacement.write_bytes(routes.read_bytes())
+        os.replace(replacement, routes)
+        self.assertNotEqual(dev.watched(self.project), initial)
+        with self.assertRaisesRegex(dev.DevError, "input changed during capture"):
+            dev.stage_sources(self.project, self.root / "stage", initial)
+
+    def test_invalid_port_and_user_commands_are_refused_before_launch(self):
+        tool = Path(__file__).with_name("shanhai.py")
+        for flags in ([], ["--port", "0"], ["--port", "8081", "--command", "other-program"]):
+            completed = subprocess.run(
+                [sys.executable, "-B", tool, "dev", self.project, *flags],
+                capture_output=True, timeout=5,
+            )
+            self.assertEqual(completed.returncode, 2, completed.stderr)
+            self.assertEqual(completed.stdout, b"")
+        self.assertFalse((self.project / "_build").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,208 @@
+"""Build and restart one trusted generated Tasks service in the Linux foreground."""
+
+import argparse
+from contextlib import ExitStack
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+from dev_inputs import DIRECTORY_FLAGS, InputStamp, ScanError, snapshot
+from dev_process import (
+    Control, DevError, StopRequested, await_listener, build, check_port, stop_child,
+)
+from new import (
+    ROOT, EXAMPLE, CheckoutMetadataError, checkout_metadata, tasks_manifest, tasks_workspace_manifest,
+)
+
+PACKAGE = "cmd/main"
+WATCH_INTERVAL = 0.25
+SOURCE_LIMIT = 2 * 1024 * 1024
+REQUIRED = {
+    "moon.mod", "moon.work", f"{PACKAGE}/moon.pkg", f"{PACKAGE}/main.mbt",
+    f"{PACKAGE}/routes.mbt", f"{PACKAGE}/store.mbt",
+}
+
+
+def watched(project: Path) -> tuple[InputStamp, ...]:
+    current = snapshot(project, entry_limit=512, depth_limit=8)
+    picked = tuple(item for item in current if item.path in REQUIRED or (
+        Path(item.path).parent.as_posix() == PACKAGE and item.path.endswith(".mbt")
+    ))
+    missing = REQUIRED - {item.path for item in picked}
+    if missing:
+        raise DevError("missing generated Tasks inputs: " + ", ".join(sorted(missing)))
+    if len(picked) > 64 or sum(item.size for item in picked) > SOURCE_LIMIT:
+        raise DevError("Tasks development input limit is 64 files and 2 MiB")
+    return picked
+
+
+def same_stamp(before: InputStamp, info: os.stat_result) -> bool:
+    return stat.S_ISREG(info.st_mode) and (
+        before.size, before.mtime_ns, before.ctime_ns, before.device, before.inode,
+    ) == (
+        info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_dev, info.st_ino,
+    )
+
+
+def captured(directory: int, name: str, expected: InputStamp) -> bytes:
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    fd = os.open(name, flags, dir_fd=directory)
+    try:
+        if not same_stamp(expected, os.fstat(fd)):
+            raise DevError(f"input changed during capture: {expected.path}")
+        with os.fdopen(fd, "rb", closefd=False) as source:
+            data = source.read(expected.size + 1)
+        if len(data) != expected.size or not same_stamp(expected, os.fstat(fd)):
+            raise DevError(f"input changed during capture: {expected.path}")
+        return data
+    finally:
+        os.close(fd)
+
+
+def stage_sources(project: Path, destination: Path, inputs: tuple[InputStamp, ...]) -> None:
+    version = checkout_metadata(ROOT)["version"]
+    strict = {
+        "moon.mod": tasks_manifest(project.name, version).encode("utf-8"),
+        "moon.work": tasks_workspace_manifest(project).encode("utf-8"),
+        f"{PACKAGE}/main.mbt": (EXAMPLE / "main.mbt").read_bytes(),
+        f"{PACKAGE}/moon.pkg": (EXAMPLE / "moon.pkg").read_bytes(),
+    }
+    (destination / PACKAGE).mkdir(parents=True)
+    with ExitStack() as stack:
+        root = os.open(project, DIRECTORY_FLAGS)
+        stack.callback(os.close, root)
+        cmd = os.open("cmd", DIRECTORY_FLAGS, dir_fd=root)
+        stack.callback(os.close, cmd)
+        package = os.open("main", DIRECTORY_FLAGS, dir_fd=cmd)
+        stack.callback(os.close, package)
+        for entry in inputs:
+            name = Path(entry.path).name
+            fd = root if "/" not in entry.path else package
+            data = captured(fd, name, entry)
+            if entry.path in strict and data != strict[entry.path]:
+                raise DevError(f"dev requires unchanged generated Tasks input: {entry.path}")
+            if entry.path == "moon.work":
+                data = tasks_workspace_manifest(destination).encode("utf-8")
+            (destination / entry.path).write_bytes(data)
+
+
+def log(message: str) -> None:
+    print(f"dev: {message}", file=sys.stderr, flush=True)
+
+
+class Foreground:
+    def __init__(self, project: Path, scratch: Path, port: int, control: Control):
+        self.project = project
+        self.scratch = scratch
+        self.port = port
+        self.control = control
+        self.child = None
+        secret = secrets.token_hex(32)
+        token = scratch / "token"
+        fd = os.open(token, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="ascii") as file:
+            file.write(secret + "\n")
+        self.settings = {
+            "SHANHAI_HOST": "127.0.0.1",
+            "SHANHAI_PORT": str(port),
+            "SHANHAI_SHUTDOWN_TIMEOUT_MS": "1500",
+            "TASKS_DB": str(scratch / "tasks.sqlite3"),
+            "TASKS_TOKEN": secret,
+        }
+        log(f"disposable development token file: {token}")
+
+    def close(self) -> None:
+        if self.child is not None:
+            stop_child(self.child)
+            self.child = None
+
+    def rebuild(self, inputs: tuple[InputStamp, ...]) -> None:
+        with tempfile.TemporaryDirectory(prefix="build-", dir=self.scratch) as private:
+            area = Path(private)
+            staged = area / "project"
+            try:
+                stage_sources(self.project, staged, inputs)
+                executable = build(staged, area / "target", "local/" + self.project.name, self.control)
+                if watched(self.project) != inputs:
+                    raise DevError("inputs changed during build; waiting for the next saved version")
+            except (CheckoutMetadataError, DevError, OSError, ScanError) as error:
+                if self.child is None:
+                    raise
+                log(f"build failed; keeping last good server: {error}")
+                return
+            self.control.check()
+            self.close()
+            self.control.check()
+            self.child = subprocess.Popen(
+                [str(executable)], cwd=self.scratch, env=self.settings, stdin=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            await_listener(self.child, self.port, self.control)
+            log(f"listening on http://127.0.0.1:{self.port} (pid {self.child.pid})")
+
+    def run(self) -> None:
+        attempted = steady = watched(self.project)
+        self.rebuild(attempted)
+        scan_failure = None
+        while True:
+            self.control.check()
+            assert self.child is not None
+            if self.child.poll() is not None:
+                raise DevError(f"Tasks process exited (status {self.child.returncode})")
+            time.sleep(WATCH_INTERVAL)
+            self.control.check()
+            try:
+                observed = watched(self.project)
+            except (ScanError, DevError) as error:
+                if str(error) != scan_failure:
+                    scan_failure = str(error)
+                    log(f"input scan failed; keeping last good server: {error}")
+                steady = None
+                continue
+            scan_failure = None
+            if observed == steady and observed != attempted:
+                attempted = observed
+                self.rebuild(observed)
+            steady = observed
+
+
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("project", type=Path, help="trusted Tasks project created by shanhai.py new")
+    parser.add_argument("--port", type=int, required=True, help="explicit IPv4 loopback port (1024–65535)")
+
+
+def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if not 1024 <= args.port <= 65535:
+        parser.error("--port must be in 1024..65535")
+    control = Control()
+    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    original = {signum: signal.signal(signum, control.signal) for signum in signals}
+    try:
+        project = args.project
+        if project.is_symlink() or not re.fullmatch(r"[a-z][a-z0-9_-]*", project.name):
+            raise DevError("choose an ordinary generated Tasks project directory")
+        project = project.parent.resolve(strict=True) / project.name
+        if project == ROOT or ROOT in project.parents:
+            raise DevError("choose a generated Tasks project outside the checkout")
+        check_port(args.port)
+        with tempfile.TemporaryDirectory(prefix="shanhai-dev-") as private:
+            worker = Foreground(project, Path(private), args.port, control)
+            try:
+                worker.run()
+            finally:
+                worker.close()
+    except StopRequested:
+        return 0
+    except (CheckoutMetadataError, OSError, ScanError, DevError, subprocess.TimeoutExpired) as error:
+        parser.exit(1, f"dev: {error}\n")
+    finally:
+        for signum, handler in original.items():
+            signal.signal(signum, handler)
+    return 0

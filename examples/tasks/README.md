@@ -4,6 +4,15 @@ A small native MoonBit backend using only public Shanhai packages and the
 system SQLite library. You need the stable MoonBit toolchain, a C compiler
 and `libsqlite3`. No database server or Mooncakes download is required.
 
+## Foreground edit and rebuild
+
+For a project scaffolded with `shanhai.py new`, use
+`python3 scripts/shanhai.py dev PROJECT --port PORT`
+from the Shanhai checkout. It runs on IPv4 loopback with disposable private
+SQLite state. Bad builds keep the previous worker serving; successful builds
+restart it. Run `python3 examples/tasks/verify_dev.py` from the checkout to
+reproduce both paths with an independent HTTP client.
+
 ## Start
 
 From a **generated project**, run:

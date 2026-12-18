@@ -12,7 +12,7 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
 HANDLERS = (
-    "shanhai.py", "check_tasks.py", "dev_inputs.py", "generate.py",
+    "shanhai.py", "check_tasks.py", "dev.py", "dev_inputs.py", "dev_process.py", "generate.py",
     "migrate.py", "migration_copy.py", "new.py", "sqlite_snapshot.py", "workspace_plan.py",
 )
 
@@ -38,7 +38,7 @@ class ShanhaiCliTests(unittest.TestCase):
     def test_help_lists_project_generation_and_check_options(self):
         top = self.front("--help")
         self.assertEqual(top.returncode, 0, top.stderr)
-        self.assertIn("{new,generate,migrate,inputs,tasks-check,workspace-plan,version}", top.stdout)
+        self.assertIn("{new,generate,migrate,dev,inputs,tasks-check,workspace-plan,version}", top.stdout)
         starter = self.front("new", "--help")
         self.assertEqual(starter.returncode, 0, starter.stderr)
         self.assertIn("destination", starter.stdout)
@@ -52,6 +52,10 @@ class ShanhaiCliTests(unittest.TestCase):
         self.assertIn("--review-copy NEW_FILE", migration.stdout)
         self.assertIn("--apply-copy NEW_FILE", migration.stdout)
         self.assertIn("--approve-review SHA256", migration.stdout)
+        development = self.front("dev", "--help")
+        self.assertEqual(development.returncode, 0, development.stderr)
+        self.assertIn("--port", development.stdout)
+        self.assertIn("foreground", development.stdout)
         self.assertEqual(list(self.parent.iterdir()), [])
         inputs = self.front("inputs", "--help")
         self.assertEqual(inputs.returncode, 0, inputs.stderr)
