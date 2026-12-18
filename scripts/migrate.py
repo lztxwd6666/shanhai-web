@@ -1,4 +1,4 @@
-"""Preview pending migrations on an explicit local SQLite snapshot; never apply."""
+"""Preview pending SQLite migrations, or explicitly apply to a new copy."""
 
 import argparse
 import json
@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 
+import migration_copy
 from new import ROOT
 from sqlite_snapshot import SnapshotError, copy_snapshot, open_regular, stamp
 
@@ -93,18 +94,66 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         metavar=("VERSION", "NAME", "SQL_FILE"), help="explicit migration step; repeat for the full plan",
     )
 
+    copy_mode = parser.add_mutually_exclusive_group()
+    copy_mode.add_argument(
+        "--review-copy", type=Path, metavar="NEW_FILE", help="review an explicit new disposable destination",
+    )
+    copy_mode.add_argument(
+        "--apply-copy", type=Path, metavar="NEW_FILE", help="apply trusted SQL to a reviewed new disposable copy",
+    )
+    parser.add_argument("--approve-review", metavar="SHA256", help="required checksum from --review-copy")
+
+
+def verify_flags(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    digest = args.approve_review
+    if args.apply_copy is None:
+        if digest is not None:
+            parser.error("--approve-review requires --apply-copy")
+    elif digest is None or len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest):
+        parser.error("--apply-copy requires --approve-review with a lowercase SHA-256 digest")
+
+
+def copy_report(
+    args: argparse.Namespace, steps: list[dict[str, str]], root: Path,
+    snapshot: Path, plan: Path,
+) -> bytes:
+    source = migration_copy.named_path(args.sqlite)
+    chosen = args.apply_copy if args.apply_copy is not None else args.review_copy
+    destination = migration_copy.named_path(chosen)
+    migration_copy.check_destination(source, destination)
+    original = stamp(source.lstat())
+    copy_snapshot(source, snapshot)
+    digest = migration_copy.review_digest(source, destination, snapshot, steps)
+    if args.apply_copy is None:
+        report_bytes = native_preview(snapshot, plan, root / "target")
+        result = migration_copy.decode_report(report_bytes, "pending")
+        migration_copy.check_source(source, original)
+        result.update(source=str(source), destination=str(destination), review_sha256=digest)
+    else:
+        if digest != args.approve_review:
+            raise migration_copy.CopyError("review no longer matches; run --review-copy again")
+        result = migration_copy.apply_working_copy(root)
+        migration_copy.check_source(source, original)
+        migration_copy.publish_copy(snapshot, source, destination)
+        result.update(destination=str(destination), review_sha256=digest)
+    return (json.dumps(result, ensure_ascii=True, separators=(",", ":")) + "\n").encode("ascii")
+
 
 def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    verify_flags(parser, args)
     try:
         steps = read_plan(args.step)
         with tempfile.TemporaryDirectory(prefix="shanhai-migrate-") as temporary:
             root = Path(temporary)
             snapshot = root / "database.sqlite3"
-            copy_snapshot(args.sqlite, snapshot)
             plan = root / "plan.json"
             plan.write_text(json.dumps(steps, ensure_ascii=False), encoding="utf-8")
-            report_bytes = native_preview(snapshot, plan, root / "target")
+            if args.review_copy is None and args.apply_copy is None:
+                copy_snapshot(args.sqlite, snapshot)
+                report_bytes = native_preview(snapshot, plan, root / "target")
+            else:
+                report_bytes = copy_report(args, steps, root, snapshot, plan)
         sys.stdout.buffer.write(report_bytes)
-    except (OSError, PreviewError, SnapshotError) as error:
+    except (OSError, PreviewError, SnapshotError, migration_copy.CopyError) as error:
         parser.exit(1, f"migrate: {error}\n")
     return 0

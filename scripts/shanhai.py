@@ -42,8 +42,8 @@ def main() -> int:
     generation.set_defaults(handler=generate.report, command_parser=generation)
 
     migration = commands.add_parser(
-        "migrate", help="preview pending migrations on a local SQLite snapshot",
-        description=migrate.__doc__,
+        "migrate", help="preview SQLite migrations or apply to a reviewed new copy",
+        description=migrate.__doc__, allow_abbrev=False,
     )
     migrate.add_arguments(migration)
     migration.set_defaults(handler=migrate.report, command_parser=migration)

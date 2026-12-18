@@ -26,11 +26,11 @@ fn state_label(state : @db.MigrationState) -> String {
 }
 
 ///|
-fn forward_preview(
+fn checked_pending(
   conn : @db.Conn,
   steps : Array[@db.Migration],
-) -> @json.Json raise {
-  let pending = conn.migration_forward_preview(steps) catch {
+) -> Array[@db.MigrationStatus] raise {
+  conn.migration_forward_preview(steps) catch {
     @db.MigrationForwardPreviewError::UntrustedLedgerVersion(version~, state~) =>
       raise Failure("ledger migration \{version} is \{state_label(state)}")
     @db.MigrationForwardPreviewError::AppliedAfterPending(
@@ -42,12 +42,23 @@ fn forward_preview(
       )
     error => raise error
   }
-  let entries = pending.map(entry => {
-    let fields : @json.Json = {
-      "version": @json.Json::string(entry.version.to_string()),
-      "name": @json.Json::string(entry.name),
-    }
-    fields
+}
+
+///|
+fn step_json(version : Int64, name : String) -> @json.Json {
+  {
+    "version": @json.Json::string(version.to_string()),
+    "name": @json.Json::string(name),
+  }
+}
+
+///|
+async fn preview(path : String, plan : String) -> @json.Json {
+  let steps = decode_steps(@fs.read_text(plan))
+  let conn = @db.Conn::open_read_only(path~)
+  defer conn.close()
+  let entries = checked_pending(conn, steps).map(entry => {
+    step_json(entry.version, entry.name)
   })
   {
     "schema_version": @json.Json::number(1.0),
@@ -56,15 +67,48 @@ fn forward_preview(
 }
 
 ///|
+fn rollback_journal(conn : @db.Conn) -> Unit raise {
+  let query = conn.prepare("PRAGMA journal_mode=DELETE")
+  defer query.finalize()
+  guard query.all([]) is [row] && row.at(0) is Some(@db.Value::Text("delete")) else {
+    raise Failure(
+      "could not restore rollback-journal mode on the migration copy",
+    )
+  }
+}
+
+///|
+async fn apply_working_copy() -> @json.Json {
+  let steps = decode_steps(@fs.read_text("plan.json"))
+  // Fixed internal paths: the unified CLI starts this mode in private scratch
+  // after copying the reviewed input. This is not an arbitrary-SQL sandbox.
+  let conn = @db.Conn::open(path="database.sqlite3")
+  defer conn.close()
+  let applied = conn.transaction(conn => {
+    let expected = checked_pending(conn, steps).map(entry => entry.version)
+    let applied = @db.run(conn, steps).filter(entry => entry.applied)
+    guard applied.map(entry => entry.version) == expected &&
+      checked_pending(conn, steps).is_empty() else {
+      raise Failure("migration copy did not reach its reviewed ledger")
+    }
+    applied.map(entry => step_json(entry.version, entry.name))
+  })
+  rollback_journal(conn)
+  {
+    "schema_version": @json.Json::number(1.0),
+    "applied": @json.Json::array(applied),
+  }
+}
+
+///|
 async fn main {
   try {
-    guard @env.args() is [_, snapshot, plan] else {
-      raise Failure("use scripts/shanhai.py migrate --help")
+    let report = match @env.args() {
+      [_, snapshot, plan] => preview(snapshot, plan)
+      [_, "apply-working-copy"] => apply_working_copy()
+      _ => raise Failure("use scripts/shanhai.py migrate --help")
     }
-    let steps = decode_steps(@fs.read_text(plan))
-    let conn = @db.Conn::open_read_only(path=snapshot)
-    defer conn.close()
-    println(forward_preview(conn, steps).stringify())
+    println(report.stringify())
   } catch {
     @db.MigrationError::_ as error => {
       eprintln(error.to_string())

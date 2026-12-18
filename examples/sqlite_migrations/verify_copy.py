@@ -1,0 +1,138 @@
+"""Drive copy-only migration application using only disposable SQLite fixtures."""
+
+from contextlib import closing
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
+import stat
+import subprocess
+import sys
+import tempfile
+
+from verify import FIRST, ROOT, seed
+
+NEXT = b"""ALTER TABLE notes ADD COLUMN body TEXT NOT NULL DEFAULT 'reviewed';
+UPDATE notes SET body = 'copied' WHERE id = 1;
+"""
+CONFLICT = b"CREATE TABLE notes(id INTEGER PRIMARY KEY);\n"
+
+
+def migrate(source, steps, *flags, expected_status=0, diagnostic=None):
+    result = subprocess.run(
+        [sys.executable, "-B", "scripts/shanhai.py", "migrate", "--sqlite", str(source),
+         *steps, *flags], cwd=ROOT, timeout=85, capture_output=True,
+    )
+    if result.returncode != expected_status:
+        raise RuntimeError(f"unexpected migration status: {result.returncode}: {result.stderr!r}")
+    if expected_status:
+        if result.stdout or (diagnostic and diagnostic not in result.stderr):
+            raise RuntimeError(f"unexpected refusal: {result.stderr!r}")
+        return None
+    return json.loads(result.stdout)
+
+
+def review(source, steps, target):
+    return migrate(source, steps, "--review-copy", str(target))
+
+
+def apply(source, steps, target, approval, **expect):
+    return migrate(source, steps, "--apply-copy", str(target), "--approve-review", approval, **expect)
+
+
+def assert_unchanged(path, before):
+    if path.read_bytes() != before:
+        raise RuntimeError(f"input changed: {path.name}")
+    for ending in ("-journal", "-wal", "-shm"):
+        if path.with_name(path.name + ending).exists():
+            raise RuntimeError(f"unexpected SQLite sidecar for {path.name}")
+
+
+def write_sql(directory, name, script):
+    path = directory / name
+    path.write_bytes(script)
+    return str(path)
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="shanhai-copy-check-") as directory:
+        root = Path(directory)
+        source = root / "original.sqlite3"
+        output = root / "reviewed result.sqlite3"
+        alternate = root / "other.sqlite3"
+        seed(source)
+        original = source.read_bytes()
+        existing = ("--step", "2", "First", write_sql(root, "first.sql", FIRST))
+        file = write_sql(root, "next.sql", NEXT)
+        pending = ("--step", "5", "Add note body", file)
+        plan = existing + pending
+        preview = review(source, plan, output)
+        approved = preview["review_sha256"]
+        if preview["pending"] != [{"version": "5", "name": "Add note body"}] or output.exists():
+            raise RuntimeError("review did not report exactly one pending step without an output")
+        if preview["source"] != str(source.resolve()) or preview["destination"] != str(output.resolve()):
+            raise RuntimeError("review did not show the selected source and destination")
+        if review(source, pending + existing, output) != preview:
+            raise RuntimeError("review depends on CLI step order")
+
+        expect_stale = {"expected_status": 1, "diagnostic": b"review no longer matches"}
+        apply(source, plan, alternate, approved, **expect_stale)
+        if alternate.exists():
+            raise RuntimeError("a review was accepted for a different destination")
+        alternate.write_bytes(original)
+        apply(alternate, plan, output, approved, **expect_stale)
+        assert_unchanged(alternate, original)
+        changed_sql = Path(file)
+        changed_sql.write_bytes(NEXT + b"-- Edited after review\n")
+        apply(source, plan, output, approved, **expect_stale)
+        changed_sql.write_bytes(NEXT)
+
+        # Same ledger and pathname, but the inspected schema has changed.
+        with closing(sqlite3.connect(source)) as connection, connection:
+            connection.execute("CREATE TABLE extra(id INTEGER)")
+        changed_source = source.read_bytes()
+        apply(source, plan, output, approved, **expect_stale)
+        assert_unchanged(source, changed_source)
+        if output.exists():
+            raise RuntimeError("stale input produced an output")
+        source.write_bytes(original)
+
+        report = apply(source, plan, output, approved)
+        if report["applied"] != [{"version": "5", "name": "Add note body"}]:
+            raise RuntimeError(f"unexpected applied steps: {report!r}")
+        output_bytes = output.read_bytes()
+        if stat.S_IMODE(output.stat().st_mode) != 0o600:
+            raise RuntimeError("the new disposable copy was not private")
+        applied_rows(output, NEXT)
+        if migrate(output, plan)["pending"]:
+            raise RuntimeError("applied copy still has pending steps")
+        apply(source, plan, output, approved, expected_status=1, diagnostic=b"refusing to overwrite")
+        assert_unchanged(output, output_bytes)
+
+        # A later failure must not publish the partially changed working copy.
+        fail_out = root / "unpublished.sqlite3"
+        failure = plan + (
+            "--step", "8", "Conflicting table", write_sql(root, "conflict.sql", CONFLICT),
+        )
+        failure_review = review(source, failure, fail_out)["review_sha256"]
+        apply(source, failure, fail_out, failure_review, expected_status=1, diagnostic=b"migration 8 failed")
+        if fail_out.exists():
+            raise RuntimeError("a failed migration published an output")
+        assert_unchanged(source, original)
+        if list(root.glob(".shanhai-migration-*")):
+            raise RuntimeError("copy-only work left staging files")
+        print("SQLite migration apply-copy: explicit review, drift and overwrite refused, output checked")
+
+
+def applied_rows(output, migration):
+    with closing(sqlite3.connect(output.as_uri() + "?mode=ro", uri=True)) as result:
+        journal = result.execute("PRAGMA journal_mode").fetchone()
+        rows = result.execute("SELECT id, body FROM notes").fetchall()
+        ledger = result.execute("SELECT version, checksum FROM schema_migrations ORDER BY version").fetchall()
+    expected = [(2, hashlib.sha256(FIRST).hexdigest()), (5, hashlib.sha256(migration).hexdigest())]
+    if journal != ("delete",) or rows != [(1, "copied")] or ledger != expected:
+        raise RuntimeError(f"unexpected migrated copy: {journal!r}, {rows!r}, {ledger!r}")
+
+
+if __name__ == "__main__":
+    main()

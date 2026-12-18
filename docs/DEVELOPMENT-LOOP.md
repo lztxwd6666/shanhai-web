@@ -240,18 +240,67 @@ versions, or a gap in the applied prefix causes a nonzero exit and no report.
 Numeric version gaps are allowed. Labels may change without changing SQL
 identity.
 
-The command reads only the listed regular UTF-8 SQL files (no final symlinks).
+The preview reads only the listed regular UTF-8 SQL files (no final symlinks).
 The limit is 64 steps, 128 UTF-8 bytes per name, 256 KiB of SQL per step, and
 1 MiB of SQL total. SQL is passed as text for checksums, not run or syntax
 checked; even changing line endings changes SQL identity. Like `generate`,
 the command rejects WAL and SQLite journal sidecars and opens only a private
 copy (up to 64 MiB) read-only. File-change checks are not a concurrency
 guarantee. Do not target a busy or production database. The fixed native
-preview builds in temporary storage with `--frozen`; it never writes a ledger,
-applies SQL, or rolls back. This is not schema validation or deploy approval.
+preview builds in temporary storage with `--frozen`; default preview never
+writes a ledger, applies SQL, or rolls back. It is not schema validation.
 
 Run [the disposable SQLite fixture](../examples/sqlite_migrations/README.md)
 to verify the CLI against an independently seeded ledger.
+
+### Apply to a new disposable copy after review
+
+Use the same trusted snapshot and full migration plan as for preview. Review
+an explicit **new file** destination and inspect the pending steps and the SQL
+files before proceeding:
+
+```sh
+python3 scripts/shanhai.py migrate --sqlite ./release-copy.sqlite3 \
+  --step 2 "Create notes" ./migrations/002-notes.sql \
+  --step 5 "Create work log" ./migrations/005-work-log.sql \
+  --review-copy ./rehearsal.sqlite3
+```
+
+The review adds resolved `source` and `destination` paths and a `review_sha256`
+to the preview JSON. If those match what you intend, put the reviewed digest
+in `REVIEW_SHA256` and repeat the command with:
+
+```sh
+python3 scripts/shanhai.py migrate --sqlite ./release-copy.sqlite3 \
+  --step 2 "Create notes" ./migrations/002-notes.sql \
+  --step 5 "Create work log" ./migrations/005-work-log.sql \
+  --apply-copy ./rehearsal.sqlite3 --approve-review "$REVIEW_SHA256"
+```
+
+Changing the captured database bytes, any migration version/name/SQL, or
+either resolved path invalidates the review. A digest is a consistency check,
+not a signature or lock on the source. Use a stable, non-production snapshot
+and trusted directories throughout. The new destination must not already
+exist or be a SQLite sidecar. This CLI does not open the original with SQLite
+or offer in-place apply. Do not point it at a running service's database.
+
+The tool rechecks the existing ledger and runs `@db.run` inside one outer
+writer transaction on the private working copy. On success it checks the final
+ledger, restores rollback-journal mode, publishes the separate file with mode
+0600 without replacing anything, and reports the applied versions. A migration
+failure does not publish a partially migrated copy. The finished copy must
+also fit the 64 MiB snapshot limit. Moon's frozen build is limited to 45
+seconds and the native apply command to 30 seconds.
+
+Use only **trusted developer SQL**, with ordinary DDL and DML for this
+database. Do not put transaction control, statements requiring execution
+outside a transaction, ledger modifications, or SQL that accesses other files
+or databases in migration files. The native runner is not a sandbox and does
+not enforce that boundary for arbitrary SQL; those effects are not made safe
+by staging a copy. This is a local rehearsal, not a production migration,
+backup, schema-equivalence check, or rollback procedure.
+
+Verify the workflow with `python3 examples/sqlite_migrations/verify_copy.py`.
 
 ## Compare several explicit modules
 

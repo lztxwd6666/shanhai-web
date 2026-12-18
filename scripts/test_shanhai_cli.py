@@ -13,7 +13,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent
 HANDLERS = (
     "shanhai.py", "check_tasks.py", "dev_inputs.py", "generate.py",
-    "migrate.py", "new.py", "sqlite_snapshot.py", "workspace_plan.py",
+    "migrate.py", "migration_copy.py", "new.py", "sqlite_snapshot.py", "workspace_plan.py",
 )
 
 
@@ -49,7 +49,9 @@ class ShanhaiCliTests(unittest.TestCase):
         migration = self.front("migrate", "--help")
         self.assertEqual(migration.returncode, 0, migration.stderr)
         self.assertIn("--step VERSION NAME SQL_FILE", migration.stdout)
-        self.assertNotIn("--apply", migration.stdout)
+        self.assertIn("--review-copy NEW_FILE", migration.stdout)
+        self.assertIn("--apply-copy NEW_FILE", migration.stdout)
+        self.assertIn("--approve-review SHA256", migration.stdout)
         self.assertEqual(list(self.parent.iterdir()), [])
         inputs = self.front("inputs", "--help")
         self.assertEqual(inputs.returncode, 0, inputs.stderr)

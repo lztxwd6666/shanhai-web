@@ -5,12 +5,19 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — Apply reviewed SQLite migrations to a new disposable copy
+
+`shanhai.py migrate --review-copy` binds a migration plan and snapshot to one
+new destination. `--apply-copy` requires that review's digest, runs trusted SQL
+on a private working copy, and publishes a new file without overwriting.
+Default preview is unchanged; there is no in-place apply or rollback.
+
 ### Added — Read-only SQLite migration preview from the unified CLI
 
 `shanhai.py migrate` compares explicitly listed SQL files with the existing
 ledger of a quiescent local SQLite snapshot. It prints the verified pending
-suffix as JSON, and refuses drift or missing ledger metadata. There is no
-apply or rollback mode.
+suffix as JSON, and refuses drift or missing ledger metadata. Default preview
+does not apply or roll back migrations.
 
 ### Added — Generate a SQLite model from the unified CLI
 

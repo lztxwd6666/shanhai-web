@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 import migrate
+import migration_copy
 from sqlite_snapshot import SnapshotError
 
 
@@ -91,11 +92,31 @@ class MigrationPreviewTests(unittest.TestCase):
         self.assertEqual(database.read_bytes(), original)
         self.assertEqual(sorted(self.root.iterdir()), sorted([self.sql, database]))
 
-    def test_no_apply_mode_or_default_database(self):
+    def test_copy_output_rejects_source_sidecars_and_existing_aliases(self):
+        source = self.root / "database.sqlite3"
+        source.write_bytes(b"existing source")
+        alias = self.root / "link.sqlite3"
+        alias.symlink_to(source)
+        for path, diagnostic in (
+            (source, "alias the source"),
+            (source.with_name(source.name + "-journal"), "alias the source"),
+            (self.root / "copy.sqlite3-WAL", "sidecar suffix"),
+            (alias, "refusing to overwrite"),
+        ):
+            with self.subTest(path=path), self.assertRaisesRegex(migration_copy.CopyError, diagnostic):
+                migration_copy.check_destination(source, path)
+        self.assertEqual(source.read_bytes(), b"existing source")
+
+    def test_no_in_place_apply_or_default_database(self):
         runner = Path(__file__).with_name("shanhai.py")
         for options in (
             ("--step", *self.step),
-            ("--sqlite", str(self.root / "not-opened.sqlite3"), "--step", *self.step, "--apply"),
+            ("--sqlite", str(self.root / "not-opened.sqlite3"), "--step", *self.step,
+             "--apply", str(self.root / "no-output.sqlite3"), "--approve-review", "f" * 64),
+            ("--sqlite", str(self.root / "not-opened.sqlite3"), "--step", *self.step,
+             "--apply-copy", str(self.root / "no-output.sqlite3")),
+            ("--sqlite", str(self.root / "not-opened.sqlite3"), "--step", *self.step,
+             "--approve-review", "f" * 64),
         ):
             result = subprocess.run(
                 [sys.executable, "-B", runner, "migrate", *options], timeout=5, capture_output=True,

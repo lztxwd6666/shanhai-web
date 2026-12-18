@@ -467,8 +467,10 @@ runner may commit after the read.
 For a standalone SQLite check from a trusted checkout, use
 [`shanhai.py migrate`](DEVELOPMENT-LOOP.md#preview-pending-sqlite-migrations)
 against an explicit rollback-journal snapshot and the full list of SQL files.
-The CLI opens only a private copy read-only, prints the verified pending
-suffix as JSON, and has no apply or rollback mode.
+Default preview opens only a private copy read-only and prints the verified
+pending suffix as JSON. The separate [copy rehearsal](DEVELOPMENT-LOOP.md#apply-to-a-new-disposable-copy-after-review)
+requires an explicit reviewed digest to run trusted SQL on a working copy and
+publish a new file. It does not offer in-place apply or rollback.
 
 **Concurrency:** on an idle SQLite connection the runner acquires the
 writer lock for ledger setup and again for each step. It rereads the version

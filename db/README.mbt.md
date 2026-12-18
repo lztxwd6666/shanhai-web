@@ -659,4 +659,6 @@ version, name and checksum in that order.
 verified applied prefix. From a checkout,
 [`shanhai.py migrate`](../docs/DEVELOPMENT-LOOP.md#preview-pending-sqlite-migrations)
 uses that check on an explicit local SQLite snapshot and migration SQL files
-without applying or rolling back migrations.
+without applying or rolling back by default. Its opt-in copy rehearsal
+uses a distinct, new destination and an explicit review digest; it is not an
+in-place apply or rollback command.
