@@ -1,8 +1,12 @@
 ///|
 async fn main {
-  let contract = @validation.JsonObjectContract::new([
-    { name: "title", kind: String, required: true, },
-  ])
+  let contract = @validation.JsonObjectContract::new(
+    [
+      { name: "title", kind: String, required: true, },
+      { name: "note", kind: String, required: false, },
+    ],
+    lengths=Map([("note", @validation.JsonStringLength::new(min=2, max=3))]),
+  )
   let locale : @validation.JsonField = {
     name: "locale",
     kind: String,

@@ -161,6 +161,11 @@ Its schema declares a numeric version and an errors array. The verifier checks
 the actual version and violation separately; the schema does not constrain
 individual array items.
 
+The successful POST omits the optional catalog note, while PATCH sends
+`🌿ok`, a note of three Unicode scalar values. Both write operations share a
+contract that limits a supplied note to two or three scalar values. The
+verifier checks that the request and success response schemas retain that limit.
+
 The script validates the emitted document, starts its own IPv4 loopback
 listener, and checks POST/GET/PATCH statuses and JSON payloads with Python's
 independent HTTP client. It validates those live response bodies against explicit per-status JSON

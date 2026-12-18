@@ -37,7 +37,10 @@ def check(binary, schema_path):
         for verb, path, template, payload, expected_status, expected_body in [
             ("POST", "/catalog", "/catalog", {"title": "Oak"}, 201, {"title": "Oak"}),
             ("GET", "/catalog/oak?locale=en", "/catalog/{item}", None, 200, {"item": "oak", "locale": "en"}),
-            ("PATCH", "/catalog/oak", "/catalog/{item}", {"title": "Ash"}, 200, {"title": "Ash"}),
+            (
+                "PATCH", "/catalog/oak", "/catalog/{item}",
+                {"title": "Ash", "note": "🌿ok"}, 200, {"title": "Ash", "note": "🌿ok"},
+            ),
         ]:
             operation = document["paths"][template][verb.lower()]
             response_schema = operation["responses"][str(expected_status)]["content"][
@@ -46,6 +49,11 @@ def check(binary, schema_path):
             if payload is not None:
                 request_schema = operation["requestBody"]["content"]["application/json"]["schema"]
                 Draft4Validator(request_schema).validate(payload)
+                for contract_schema in (request_schema, response_schema):
+                    assert contract_schema["required"] == ["title"]
+                    assert contract_schema["properties"]["note"] == {
+                        "type": "string", "minLength": 2, "maxLength": 3,
+                    }
             if "{item}" in template:
                 assert [p for p in operation["parameters"] if p["in"] == "path"] == [
                     {"name": "item", "in": "path", "required": True, "schema": {"type": "string"}},
