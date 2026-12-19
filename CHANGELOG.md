@@ -5,6 +5,22 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — release dry-run, roadmap snapshot checks, and 1.x scope decisions
+
+`scripts/ci/release_check.py` runs a local, non-publishing release dry-run
+(version agreement, required files and RELEASING sections, non-empty changelog
+section, source manifest forbidden-artifact scan, and a source-archive build in
+a cleaned temporary directory). `scripts/ci/roadmap_snapshot.py` deterministically
+checks or refreshes the `docs/ROADMAP.md` status snapshot (packages, non-test
+lines, test files, `pub` symbols; the native test count is supplied from a
+measured `moon test --target native` run). Both have unit tests and run in the
+CI `check` job. Documentation now records the unified three-backend request
+transaction handler behavior matrix with test links, the 1.x decision that
+JWKS/RS256/OIDC/OAuth2 remain outside built-in core authentication (HS256-only
+`jwt_hs256` plus verifier callbacks/gateways), and the explicit MySQL/CLI
+supported-and-unsupported boundaries; the pending-task list is replaced by
+`PENDING-ITERATION-TASKS-2026-12-19.md`.
+
 ### Added — performance regression gate and parser robustness coverage
 
 CI `benchmark (release)` now runs `scripts/ci/perf_gate.py` and its unit tests:

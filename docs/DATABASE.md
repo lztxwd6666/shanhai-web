@@ -118,7 +118,10 @@ and a bound empty BLOB decode as empty bytes, while NULL decodes as None.
 PostgreSQL and MySQL also expose
 `Pool::transaction_result` for business decisions, but choose their own
 error and connection handling; the SQLite fixture does not verify those
-drivers or MySQL parameter binding.
+drivers or MySQL parameter binding. The unified three-backend request handler
+behavior matrix, including deferred-response rejection, callback errors, loan
+return, and cleanup-failure tests, lives in
+[integrations/README.mbt.md](../integrations/README.mbt.md#request-transaction-handler-behavior-matrix).
 
 ## MySQL transaction callbacks
 

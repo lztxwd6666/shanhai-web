@@ -33,9 +33,34 @@ build on.
 | `ws` | medium | Server framing/handshake/compression are settled; client helpers are lower-level complete-frame/opening primitives, not a session API. |
 | `db` | medium | SQLite (`dlopen`), PostgreSQL (wire protocol v3), and MySQL/MariaDB (`dlopen`'d `libmariadb`); the `Value` model is stable. |
 | `client` | medium | Default Client uses pooled HTTP/1.1 and multiplexed verified HTTPS/2 for eligible requests, with streaming HTTP/2 upload and Basic proxy auth; explicit one-shot entry points remain documented boundaries. |
-| `db/postgres`, `db/mysql`, `redis`, `cache`, `storage`, `template`, `quic`, `http2` | medium | Shipped and tested; extension points and protocol edge cases will add API. |
+| `db/postgres`, `db/mysql`, `redis`, `cache`, `storage`, `template`, `quic`, `http2` | medium | Shipped and tested; extension points and protocol edge cases will add API. `db/mysql` typed tables include the shared `@db.Filter` helpers; `update_get`/`delete_get`/`insert_get_atomic` and the migration execution runner are explicitly unsupported in 1.x (see [DATABASE.md](DATABASE.md#typed-table-capability-matrix)). |
 | `i18n`, `resource` | medium | Shipped and tested; extension points will add API. |
 | `openapi` | medium | Explicit named-operation documents and fragments; no automatic route or handler inference. |
+
+## Scope decisions for 1.x
+
+- **Authentication:** built-in verifiers are Basic, Bearer/async Bearer
+  callbacks, and `jwt_hs256` (HS256 only; non-HS256 `alg` is rejected and
+  locked by a regression test). JWKS/RS256, OIDC discovery, and OAuth2 flows
+  are not built-in 1.x features; use the application-owned verifier or
+  authenticator callback boundary, or an external identity gateway.
+- **MySQL data layer:** the shared `@db.Filter` helpers ship, but
+  `update_get`, `delete_get`, `insert_get_atomic`, and the migration execution
+  runner are explicitly unsupported in 1.x (MariaDB 10.11 lacks
+  `UPDATE ... RETURNING`, Oracle MySQL 8 lacks `RETURNING`, and MySQL DDL
+  implicitly commits). `scripts/shanhai.py generate` and `migrate` accept
+  explicit local SQLite snapshots only and have no PostgreSQL/MySQL backend
+  flags.
+- **Request transactions:** `sqlite_transaction_handler`,
+  `postgres_transaction_handler`, and `mysql_transaction_handler` expose
+  explicit Commit/Rollback decisions with buffered responses; their
+  per-backend cleanup differences are fixed in the
+  [behavior matrix](../integrations/README.mbt.md#request-transaction-handler-behavior-matrix).
+- **OpenAPI:** explicit named-route metadata only; handler reflection and
+  automatic inference are out of scope.
+- **Distribution:** source checkout/tag only; the module is not published to
+  mooncakes. Release dry-run and roadmap snapshot checks are local/CI scripts
+  and never create tags, push, or publish.
 
 ## Behavior changes in 1.x
 

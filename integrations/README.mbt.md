@@ -76,6 +76,19 @@ does not decide the outcome, and only a buffered response can be returned.
 The callback holds one pool loan; do not retain it or issue SQL that ends
 the transaction. Use transactional tables. Connector calls still block.
 
+### Request transaction handler behavior matrix
+
+All three handlers take an explicit `Commit(response)` or `Rollback(response)`
+decision independent of HTTP status, return only a fully buffered response,
+and keep the connection loan inside the callback. Their pool primitives and
+cleanup failure modes differ and are fixed by the linked tests:
+
+| Backend / handler | Pool primitive | Commit / business rollback | Deferred stream or upgrade | Callback error | Loan return and cleanup failure | Tests |
+|---|---|---|---|---|---|---|
+| SQLite `sqlite_transaction_handler(pool, callback)` (sync) | `Pool::transaction_decide` (`BEGIN IMMEDIATE` top-level) | `Commit` / `Rollback` return the value only after SQLite accepts the statement | Rejected for both decisions with `SqliteTransactionHandlerError::DeferredResponse`; the transaction rolls back | Propagated unchanged; rows roll back; the pool keeps the loan idle | Successful commit/rollback/deferred rejection returns one idle loan (`pool.idle_count() == 1`); a connection with unfinished work is cleaned up or retired by the pool | [handler test](sqlite_transaction_handler_test.mbt), [pool decisions](../db/transaction_decision_test.mbt) |
+| PostgreSQL `postgres_transaction_handler(pool, callback)` (async) | `Pool::transaction_result` | `Ok` commits; business `Err` rolls back and is returned only after rollback confirms an idle session | Rejected for both decisions with `PostgresTransactionHandlerError::DeferredResponse` before a decision returns | Propagated unchanged; rollback cleanup failure raises `PgError::Io("transaction_rollback_unconfirmed")` and the response is not returned | Confirmed rollback returns the loan to the pool; an unconfirmed rollback retires the closed session (`pool.live_count() == 0`) and raises explicitly | [handler unit tests](postgres_transaction_handler_wbtest.mbt), [live pool cleanup](../db/postgres/pool_transaction_result_live_test.mbt) |
+| MySQL `mysql_transaction_handler(pool, callback)` (sync) | `Pool::transaction_result` | `Ok` commits; business `Err` rolls back and is returned after connector acknowledgement | Rejected for both decisions with `MysqlTransactionHandlerError::DeferredResponse`; the transaction rolls back | Propagated unchanged; rollback failure closes the connection and raises | Confirmed transaction returns the loan; an unconfirmed rollback replaces the loan and raises `MysqlError::Query("transaction_rollback_unconfirmed")`, with the next query on a fresh loan succeeding | [live handler test](mysql_transaction_handler_live_test.mbt), [live pool cleanup](../db/mysql/transaction_result_live_test.mbt) |
+
 The MariaDB integration fixture runs only when
 `SHANHAI_MYSQL_HANDLER_TEST_DATABASE` names a dedicated disposable database
 on loopback (the CI coverage job creates a separate one from the `db/mysql`

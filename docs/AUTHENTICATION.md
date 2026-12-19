@@ -92,8 +92,10 @@ subject claim before writing the subject into the identity extension. Only
 `alg="HS256"` is accepted, `crit` headers are rejected, and leeway is opt-in
 and nonnegative. Missing or invalid credentials return `401` with a Bearer
 challenge; configuration validation rejects empty secret/key/claim or
-configured issuer/audience. JWKS/RS256 and OIDC discovery remain outside this
-helper; application-owned verifiers such as `bearer_async` cover them.
+configured issuer/audience. JWKS/RS256, OIDC discovery, and OAuth2 flows are
+out of scope for 1.x built-ins and remain outside this helper; use an
+application-owned verifier such as `bearer_async` or an external identity
+gateway instead.
 
 ## Require more than one policy
 

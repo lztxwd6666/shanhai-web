@@ -40,8 +40,10 @@ array), and the subject claim are checked, with optional positive leeway. A
 valid subject is stored in `key` extensions under `claim` (default `sub`);
 missing or invalid tokens get 401 with a Bearer challenge. Configuration with
 an empty secret/key/claim/configured issuer or audience, or negative leeway,
-returns `None`. Other algorithms, JWKS/RS256, and OIDC discovery are not
-implemented.
+returns `None`. Other algorithms, JWKS/RS256, OIDC discovery, and OAuth2
+flows are out of scope for 1.x built-ins: keep HS256 verification here, or
+supply an application-owned verifier callback/authenticator or an external
+identity gateway. Non-HS256 `alg` values are rejected by a regression test.
 
 ## Sessions
 
