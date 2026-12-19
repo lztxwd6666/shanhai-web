@@ -700,8 +700,9 @@ renders the source through `examples/db_codegen_probe`, verifies
 `moon fmt` result, then removes the tables and temporary package. The
 `database drivers (live)` CI job runs it.
 The file-backed check, `python3 examples/sqlite_model/verify.py`, creates
-its own database and checks that fresh source generation leaves the file
-unchanged before an independent readback of the MoonBit write. For
+its own database, verifies the CLI export matches preview bytes without
+changing the database, and compiles that file unchanged before independently
+reading back the typed MoonBit writes. For
 existing files the example uses `@db.Conn::open_read_only`; it does not
 create a missing database or set write-mode pragmas. SQLite WAL sidecar
 requirements still apply when opening a WAL database.

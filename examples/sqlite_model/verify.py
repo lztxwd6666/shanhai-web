@@ -1,4 +1,4 @@
-"""Run against a disposable source copy and a Python-created SQLite file."""
+"""Compile the CLI-exported model against a Python-created disposable SQLite file."""
 
 import os
 from pathlib import Path
@@ -39,11 +39,18 @@ def main():
         generated = subprocess.check_output(command, cwd=copy, env=env, timeout=50)
         if not generated.startswith(b"pub(all) struct Note {\n"):
             raise RuntimeError("preview did not emit the requested MoonBit record")
+        # Replace only the bundled fixture in the disposable source checkout.
+        output.unlink()
+        exported = subprocess.run(
+            [*command, "--output", str(output)], cwd=copy, env=env,
+            capture_output=True, check=True, timeout=50,
+        )
+        if exported.stdout or output.read_bytes() != generated:
+            raise RuntimeError("file export must be silent and match preview bytes")
         if path.read_bytes() != original or any(
             Path(str(path) + ending).exists() for ending in ("-wal", "-shm", "-journal")
         ):
             raise RuntimeError("generation changed the SQLite fixture or added a sidecar")
-        output.write_bytes(generated)
         subprocess.run(
             ["moon", "test", "examples/sqlite_model/note_test.mbt", "--target",
              "native", "--frozen", "--deny-warn", "-F", "*external disposable fixture*"],
@@ -60,7 +67,7 @@ def main():
             (5, "explicit empty", b""),
         ]:
             raise RuntimeError(f"unexpected persisted rows: {rows!r}")
-        print("CLI preview and overwrite refusal passed; SQLite unchanged before typed compile/write and independent readback")
+        print("CLI export matched preview and compiled unchanged; independent SQLite readback passed")
 
 
 if __name__ == "__main__":

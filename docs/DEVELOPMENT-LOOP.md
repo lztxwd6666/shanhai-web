@@ -291,8 +291,9 @@ storage with `--frozen`; the command does not run migrations or start services.
 
 See the [supported table shapes](../db/sqlite_codegen/README.mbt.md). Run
 `python3 examples/sqlite_model/verify.py` to create a disposable fixture,
-verify the source database stays unchanged during CLI generation, compile the
-fresh output, and check a typed write with independent SQLite readback.
+verify that `--output` writes the exact preview bytes without changing the
+database, compile the exported file as-is, and verify the typed writes with
+independent SQLite readback.
 
 To verify freshness across a local migration rehearsal, run
 `python3 examples/sqlite_model/verify_freshness.py`. It creates a disposable
