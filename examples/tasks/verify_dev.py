@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import signal
 import socket
 import stat
@@ -143,6 +144,21 @@ def temporary_token(log, temporary):
     raise RuntimeError("dev did not report its temporary token file")
 
 
+def relative_moon(cwd, environment):
+    moon = shutil.which("moon")
+    if moon is None:
+        raise RuntimeError("the local fixture requires moon on PATH")
+    (cwd / "toolchain bin").symlink_to(Path(moon).absolute().parent, target_is_directory=True)
+    path = os.environ.get("PATH", os.defpath).split(os.pathsep)
+    remaining = [entry for entry in path if not shutil.which("moon", path=entry or ".")]
+    environment["PATH"] = os.pathsep.join(["./toolchain bin", *remaining])
+    if home := os.environ.get("MOON_HOME"):
+        (cwd / "toolchain home").symlink_to(Path(home).absolute(), target_is_directory=True)
+        environment["MOON_HOME"] = "./toolchain home"
+    subprocess.run(["moon", "--version"], cwd=cwd, env=environment, check=True,
+                   capture_output=True, timeout=5)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="shanhai-dev-fixture-") as directory:
         root = Path(directory)
@@ -159,6 +175,7 @@ def main():
             os.environ, TMPDIR=str(temporary), TASKS_DB=str(ignored_database),
             TASKS_TOKEN="unused-fixture", SHANHAI_PORT="0",
         )
+        relative_moon(cwd, environment)
         command = development_command(project, cwd)
         helper = source_helper(project)
         docs = project / "docs"

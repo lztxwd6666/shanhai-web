@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import dev
+import dev_process
 import new
 
 
@@ -95,6 +96,13 @@ class DevInputTests(unittest.TestCase):
             runner.return_value.close.assert_called_once_with()
         finally:
             os.chdir(previous)
+
+    def test_dev_reports_missing_moon_before_launch(self):
+        missing = str(self.root / "no-toolchain")
+        with patch.dict(os.environ, {"PATH": missing}), patch.object(dev_process.subprocess, "Popen") as launch:
+            with self.assertRaisesRegex(dev.DevError, "Moon CLI not found on PATH"):
+                dev_process.build(self.project, self.root / "target", "local/my-api", dev.Control())
+        launch.assert_not_called()
 
     def test_invalid_port_and_user_commands_are_refused_before_launch(self):
         tool = Path(__file__).with_name("shanhai.py")

@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import socket
 import subprocess
@@ -90,13 +91,29 @@ def compiler_error(report: bytes, project: Path) -> str | None:
     return None
 
 
+def build_environment() -> dict[str, str]:
+    allowed = ("PATH", "MOON_HOME", "HOME", "LANG", "LC_ALL")
+    environment = {name: os.environ[name] for name in allowed if name in os.environ}
+    # Popen uses a private staging directory, but toolchain paths are supplied
+    # relative to the developer's invoking directory.
+    path = environment.get("PATH", os.defpath)
+    environment["PATH"] = os.pathsep.join(
+        os.path.abspath(entry or ".") for entry in path.split(os.pathsep)
+    )
+    if environment.get("MOON_HOME"):
+        environment["MOON_HOME"] = os.path.abspath(environment["MOON_HOME"])
+    return environment
+
+
 def build(project: Path, target: Path, module: str, control: Control) -> Path:
+    environment = build_environment()
+    moon = shutil.which("moon", path=environment["PATH"])
+    if moon is None:
+        raise DevError("Moon CLI not found on PATH; check moon --version")
     command = [
-        "moon", "build", "cmd/main", "--target", "native", "--frozen", "--deny-warn",
+        moon, "build", "cmd/main", "--target", "native", "--frozen", "--deny-warn",
         "--output-json", "--diagnostic-limit", "12", "--target-dir", str(target),
     ]
-    allowed_env = ("PATH", "MOON_HOME", "HOME", "LANG", "LC_ALL")
-    environment = {name: os.environ[name] for name in allowed_env if name in os.environ}
     temporary = target.parent / "temp"
     temporary.mkdir()
     environment["TMPDIR"] = str(temporary)

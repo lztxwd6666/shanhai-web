@@ -226,7 +226,10 @@ Symlinks are not staged.
 The generated `moon.mod`, `moon.work`, `cmd/main/moon.pkg` and
 `cmd/main/main.mbt` must be unchanged. The command stages the selected
 source privately and builds only `cmd/main` with fixed Moon arguments and
-`--frozen`. It does not run arbitrary configured commands. This is not a
+`--frozen`. Relative `PATH` entries and a relative `MOON_HOME` use the directory
+from which you launch the command, not the staging directory. If Moon cannot
+be found, check `moon --version` from that directory. It does not run arbitrary
+configured commands. This is not a
 sandbox: only build and run code from projects and checkouts you trust.
 
 A failed rebuild or invalid input retains the old live service. Its compiler
