@@ -164,14 +164,14 @@ registered as `/catal%6Fg/{item}`; the document and live client both use
 `/catalog/{item}`. This checks named routes only and does not infer handler
 contracts.
 
-The fixture's POST and PATCH handlers explicitly require the
+The fixture's POST, PATCH, and PUT handlers explicitly require the
 `application/json` media type. The verifier sends JSON with
 `Application/JSON; charset=utf-8` and checks that the same valid payload
 labeled `text/plain` gets a documented 415. These 415 entries describe the
 status only. The policy belongs to the handlers; emitting a JSON
 `requestBody` does not enforce it at runtime.
 
-Both JSON write routes document and exercise 400 for an empty body sent as
+All three JSON write routes document and exercise 400 for an empty body sent as
 `application/json`. This is a JSON decoding error, distinct from 422 for
 a well-formed object that violates the contract.
 
@@ -221,8 +221,13 @@ does not generate an OpenAPI HEAD operation.
 The same seeded in-memory item is used for lookup, PATCH and deletion. The
 verifier gets and patches it (both 200), deletes it (204), then retries both
 requests (documented 404). PATCH checks that the item exists before validating
-the body. POST and PATCH illustrate body contracts; they do not persist changes
-to this fixture's item set.
+the body. PATCH illustrates the body contract without persisting changes.
+POST instead creates a new record in memory and returns a relative
+`Location` generated from the named lookup route. The verifier uses that
+path with the lookup's required `locale` query parameter and checks the
+created title against the GET response schema. The generated 201 response
+description mentions the header; it does not declare a structured header schema.
+Created items are lost when the fixture stops.
 
 A separately named PUT replaces the seeded item's in-memory record using the
 same JSON body contract. GET observes the new title and note, then observes

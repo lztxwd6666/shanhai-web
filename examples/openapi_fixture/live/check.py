@@ -34,9 +34,10 @@ def check(binary, schema_path):
                 time.sleep(0.05)
         else:
             raise RuntimeError("fixture did not accept connections")
+        created_location = None
         patch_body = {"title": "Ash", "note": "🌿ok"}
         for verb, path, template, payload, expected_status, expected_body in [
-            ("POST", "/catalog", "/catalog", {"title": "Oak"}, 201, {"title": "Oak"}),
+            ("POST", "/catalog", "/catalog", {"title": "Cedar"}, 201, {"title": "Cedar"}),
             ("GET", "/catalog/oak?locale=e%6E", "/catalog/{item}", None, 200, {"item": "oak", "locale": "en", "title": "Oak"}),
             (
                 "PATCH", "/catalog/oak", "/catalog/{item}",
@@ -76,9 +77,26 @@ def check(binary, schema_path):
                 actual_body = json.loads(reply.read())
                 assert actual_body == expected_body, verb
                 Draft4Validator(response_schema).validate(actual_body)
+                if verb == "POST":
+                    created_location = reply.getheader("Location")
             finally:
                 conn.close()
         lookup = document["paths"]["/catalog/{item}"]["get"]
+        post_201 = document["paths"]["/catalog"]["post"]["responses"]["201"]
+        assert "Location" in post_201["description"]
+        assert created_location == "/catalog/item-1", created_location
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("GET", created_location + "?locale=en")
+            with conn.getresponse() as reply:
+                assert reply.status == 200
+                assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
+                created = json.loads(reply.read())
+            created_schema = lookup["responses"]["200"]["content"]["application/json"]["schema"]
+            Draft4Validator(created_schema).validate(created)
+            assert created == {"item": "item-1", "locale": "en", "title": "Cedar"}, created
+        finally:
+            conn.close()
         assert [p for p in lookup["parameters"] if p["in"] == "header"] == [
             {"name": "X-Catalog-Actor", "in": "header", "required": False,
              "schema": {"type": "string"}},
@@ -183,6 +201,7 @@ def check(binary, schema_path):
             reply = conn.getresponse()
             assert reply.status == 422
             assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
+            assert reply.getheader("Location") is None
             rejected = json.loads(reply.read())
             Draft4Validator(rejected_schema).validate(rejected)
             assert rejected["schema_version"] == 1
@@ -305,7 +324,7 @@ def check(binary, schema_path):
             assert put["responses"]["404"] == {"description": "Item not found"}
         finally:
             conn.close()
-        print("OpenAPI and live POST, GET, HEAD, PATCH, PUT replacement/readback, and DELETE passed")
+        print("OpenAPI and live POST creation/readback, GET, HEAD, PATCH, PUT replacement/readback, and DELETE passed")
     finally:
         process.terminate()
         try:

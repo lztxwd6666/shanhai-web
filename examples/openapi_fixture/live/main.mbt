@@ -29,8 +29,8 @@ async fn main {
     { name: "errors", kind: Array, required: true, },
   ])
   let catalog_items : Map[String, Json] = Map([("oak", { "title": "Oak" })])
-  let app = @web.App::new()
-    .try_post("/catalog", req => catalog_write(req, contract, 201))
+  let next_item = Ref(1)
+  let lookup_app = @web.App::new()
     .try_get("/catal%6Fg/{item}", req => {
       let query : Json = match req.query().get(locale.name) {
         Some(value) if !value.is_empty() => { "locale": value }
@@ -59,6 +59,16 @@ async fn main {
       } else {
         @web.Response::json(@validation.errors_to_json(issues)).status(422)
       }
+    })
+    .name_route("lookup", @http.Get, "/catal%6Fg/{item}")
+  let app = lookup_app
+    .try_post("/catalog", req => {
+      let item = "item-" + next_item.val.to_string()
+      let location = lookup_app.url_for("lookup", params=Map([("item", item)]))
+      catalog_write(req, contract, 201, location~, record=body => {
+        catalog_items.set(item, body)
+        next_item.val += 1
+      })
     })
     .try_route(@http.Head, "/catalog/{item}", _ => {
       @web.Response::text("queued").status(202)
@@ -92,7 +102,6 @@ async fn main {
     .name_route("create", @http.Post, "/catalog")
     .name_route("headItem", @http.Head, "/catalog/{item}")
     .name_route("deleteItem", @http.Delete, "/catalog/{item}")
-    .name_route("lookup", @http.Get, "/catal%6Fg/{item}")
     .name_route("update", @http.Patch, "/catalog/{item}")
   let args = @env.args()
   if args.length() == 2 && args[1] == "serve" {
@@ -120,7 +129,9 @@ async fn main {
         {
           name: "create",
           body: Some((contract, true)),
-          responses: write_statuses(201, "Created"),
+          responses: write_statuses(
+            201, "Created; Location identifies the new item path",
+          ),
         },
         {
           name: "lookup",
@@ -234,6 +245,7 @@ fn catalog_write(
   contract : @validation.JsonObjectContract,
   status : Int32,
   record? : (Json) -> Unit,
+  location? : String,
 ) -> @web.Response raise {
   let content_type = req.header("Content-Type").unwrap_or("")
   let media = content_type.split(";").next().unwrap_or("").trim()
@@ -246,7 +258,11 @@ fn catalog_write(
     if record is Some(write) {
       write(body)
     }
-    @web.Response::json(body).status(status)
+    let response = @web.Response::json(body).status(status)
+    match location {
+      Some(path) => response.header("Location", path)
+      None => response
+    }
   } else {
     @web.Response::json(@validation.errors_to_json(issues)).status(422)
   }
