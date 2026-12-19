@@ -62,7 +62,13 @@ async fn main {
         @web.Response::text("Item not found").status(404)
       }
     })
-    .try_patch("/catalog/{item}", req => catalog_write(req, contract, 200))
+    .try_patch("/catalog/{item}", req => {
+      let item = req.param("item").unwrap_or("")
+      guard catalog_items.contains(item) else {
+        return @web.Response::text("Item not found").status(404)
+      }
+      catalog_write(req, contract, 200)
+    })
     .name_route("create", @http.Post, "/catalog")
     .name_route("headItem", @http.Head, "/catalog/{item}")
     .name_route("deleteItem", @http.Delete, "/catalog/{item}")
@@ -84,6 +90,8 @@ async fn main {
         { status: 422, description: "Validation failed", },
       ]
     }
+    let update_statuses = write_statuses(200, "Updated")
+    update_statuses.push({ status: 404, description: "Item not found", })
     let document = @openapi.named_contract_routes_document(
       app,
       [
@@ -117,7 +125,7 @@ async fn main {
         {
           name: "update",
           body: Some((contract, true)),
-          responses: write_statuses(200, "Updated"),
+          responses: update_statuses,
         },
       ],
       response_contracts=Map([

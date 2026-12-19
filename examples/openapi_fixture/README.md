@@ -218,10 +218,11 @@ template. The verifier checks its distinct 202 status, representation
 length, and empty body. HEAD has response descriptions only; a GET fallback
 does not generate an OpenAPI HEAD operation.
 
-The same seeded in-memory item is used for lookup and deletion. The
-verifier first looks up the item (200), deletes it (204), then looks it up
-again (documented 404). POST and PATCH illustrate body contracts; they do
-not populate this fixture's item set.
+The same seeded in-memory item is used for lookup, PATCH and deletion. The
+verifier gets and patches it (both 200), deletes it (204), then retries both
+requests (documented 404). PATCH checks that the item exists before validating
+the body. POST and PATCH illustrate body contracts; they do not persist changes
+to this fixture's item set.
 
 The fixture also documents a bodyless DELETE for a seeded in-memory item.
 An independent request observes 204 with no response bytes; repeating the

@@ -34,12 +34,13 @@ def check(binary, schema_path):
                 time.sleep(0.05)
         else:
             raise RuntimeError("fixture did not accept connections")
+        patch_body = {"title": "Ash", "note": "🌿ok"}
         for verb, path, template, payload, expected_status, expected_body in [
             ("POST", "/catalog", "/catalog", {"title": "Oak"}, 201, {"title": "Oak"}),
             ("GET", "/catalog/oak?locale=e%6E", "/catalog/{item}", None, 200, {"item": "oak", "locale": "en"}),
             (
                 "PATCH", "/catalog/oak", "/catalog/{item}",
-                {"title": "Ash", "note": "🌿ok"}, 200, {"title": "Ash", "note": "🌿ok"},
+                patch_body, 200, patch_body,
             ),
         ]:
             operation = document["paths"][template][verb.lower()]
@@ -242,7 +243,20 @@ def check(binary, schema_path):
             assert lookup["responses"]["404"] == {"description": "Item not found"}
         finally:
             conn.close()
-        print("OpenAPI structure and live POST 201/400/415/422, GET 200/404/422, HEAD 202, PATCH 200/400/415/422, DELETE 204 then 404 passed")
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request(
+                "PATCH", "/catalog/oak", body=json.dumps(patch_body),
+                headers={"Content-Type": "application/json"},
+            )
+            reply = conn.getresponse()
+            assert reply.status == 404, reply.status
+            assert reply.getheader("Content-Type", "").split(";", 1)[0] == "text/plain"
+            assert reply.read() == b"Item not found"
+            assert patch["responses"]["404"] == {"description": "Item not found"}
+        finally:
+            conn.close()
+        print("OpenAPI structure and live POST 201/400/415/422, GET 200/404/422, HEAD 202, PATCH 200/400/404/415/422, DELETE 204 then 404 passed")
     finally:
         process.terminate()
         try:
