@@ -88,13 +88,16 @@ def main() -> int:
         "--coverage", action="store_true",
         help="run instrumented tests and write coverage.txt/coverage-full.txt",
     )
-    parser.add_argument(
+    selected = parser.add_mutually_exclusive_group()
+    selected.add_argument("--filter", help="run only matching native client tests")
+    selected.add_argument(
         "--early-upload-only", action="store_true",
         help="run only the two live early HTTP/2 upload response tests",
     )
     args = parser.parse_args()
-    if args.early_upload_only and args.coverage:
-        parser.error("--early-upload-only and --coverage are mutually exclusive")
+    test_filter = "early upload:*" if args.early_upload_only else args.filter
+    if test_filter is not None and args.coverage:
+        parser.error("filtered fixture runs cannot generate a complete coverage report")
     if shutil.which("node") is None:
         print("client_default_loopback: node is required", file=sys.stderr)
         return 2
@@ -161,8 +164,8 @@ def main() -> int:
             )
             if not args.coverage:
                 command = ["moon", "test", "--target", "native", "-p", "client"]
-                if args.early_upload_only:
-                    command += ["--frozen", "--deny-warn", "--filter", "early upload:*"]
+                if test_filter is not None:
+                    command += ["--frozen", "--deny-warn", "--filter", test_filter]
                 result = subprocess.run(command, cwd=ROOT, env=env, check=False)
                 return result.returncode
             def run_coverage(args: list[str], *, capture: bool = False):

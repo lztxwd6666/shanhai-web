@@ -95,6 +95,14 @@ To verify early rejection separately, run
 The fixture checks the exact 413 response and a later GET on the same
 connection, both with and without a concurrent request on that connection.
 
+A focused HEAD/GET check keeps the five-byte representation length on HEAD
+without reading a body, then reads that representation on the next stream
+of the same verified HTTP/2 connection:
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default client HEAD*'
+```
+
 The explicit one-shot HTTPS/2 and forward-proxy entry points
 (`send_https2`, `send_https2_once`, `send_https2_follow_same_origin`,
 `http2_get_once*`, `HttpForwardProxy::exchange_once*`, and

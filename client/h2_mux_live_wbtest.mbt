@@ -260,6 +260,31 @@ async test "default client multiplexes verified HTTP/2 streams" {
 }
 
 ///|
+async test "default client HEAD preserves representation length on verified HTTP/2" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  let address = url + "/head-catalog"
+  let head = client.send(Request::new(verb="HEAD", url=address))
+  assert_eq(head.status, 200)
+  assert_eq(head.header("content-length"), Some("5"))
+  assert_eq(head.body, b"")
+  let get = mux_get(client, address)
+  assert_eq(get.status, 200)
+  assert_eq(get.header("content-length"), Some("5"))
+  assert_eq(get.body, b"books")
+  guard head.header("x-fixture-session") is Some(session) else {
+    fail("HEAD did not reach the HTTP/2 fixture")
+  }
+  assert_eq(get.header("x-fixture-session"), Some(session))
+  assert_eq(head.header("x-fixture-stream"), Some("1"))
+  assert_eq(get.header("x-fixture-stream"), Some("3"))
+}
+
+///|
 async test "early upload: final 413 wakes a parked producer without closing its sibling" {
   guard @env.get_env_var("SHANHAI_H2_MUX_EARLY_URL") is Some(url) &&
     @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {

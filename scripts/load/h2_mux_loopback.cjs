@@ -182,6 +182,17 @@ server.on('stream', (stream, headers) => {
     text(stream, 'ok');
     return;
   }
+  if (path === '/head-catalog') {
+    const head = method === 'HEAD';
+    finish();
+    stream.respond({
+      ':status': 200, 'content-type': 'text/plain', 'content-length': '5',
+      'x-fixture-session': String(stream.session.__id),
+      'x-fixture-stream': String(stream.id),
+    }, { endStream: head });
+    if (!head) stream.end('books');
+    return;
+  }
   if (path === '/head-ok') {
     finish();
     if (method === 'HEAD') {
