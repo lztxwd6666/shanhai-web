@@ -52,7 +52,10 @@ async fn Client::send_negotiated(
   request : Request,
   url : Url,
   allow_idle~ : Bool = true,
+  initial_lease? : HttpsClientLease,
 ) -> Response raise ClientError {
+  let mut owned = initial_lease
+  defer (if owned is Some(lease) { lease.close() })
   let ca = match self.tls_trust {
     CustomPemFile(path) => path
     _ => ""
@@ -69,15 +72,14 @@ async fn Client::send_negotiated(
     (verb is @http.Get || verb is @http.Head) &&
     cookie is None
   let epoch = self.h2_epoch.val
-  let mut owned : HttpsClientLease? = None
   let mut used_idle = false
   let attempted_write = Ref(false)
-  defer (if owned is Some(lease) { lease.close() })
   let response = @async.with_timeout(
     self.timeout_ms,
     async fn() {
-      let mut cached = None
-      if allow_idle &&
+      let mut cached = initial_lease
+      if cached is None &&
+        allow_idle &&
         h2_eligible &&
         self.h2_idle.get(key.0) is Some((trust, since, lease)) &&
         physical_equal(trust, self.h2_trust) {

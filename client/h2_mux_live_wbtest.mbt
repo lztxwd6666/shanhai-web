@@ -261,7 +261,7 @@ async test "default client multiplexes verified HTTP/2 streams" {
 
 ///|
 async test "default client HEAD preserves representation length on verified HTTP/2" {
-  guard @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(url) &&
+  guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(url) &&
     @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
     return
   }
@@ -393,4 +393,22 @@ async test "known empty upload ends at zero HTTP/2 stream credit" {
   assert_eq(response.status, 201)
   assert_eq(response.body, b"received empty upload")
   assert_eq(calls.val, 1)
+}
+
+///|
+async test "HTTPS HTTP/1.1 fallback retains the negotiated connection" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(10000)
+  defer client.close()
+  for count in 1..<=2 {
+    let response = mux_get(client, url + "/books")
+    assert_eq(response.status, 200)
+    assert_eq(response.body, b"books")
+    assert_eq(response.header("x-loopback-alpn"), Some("http/1.1"))
+    assert_eq(response.header("x-loopback-requests"), Some(count.to_string()))
+    assert_eq(response.header("x-loopback-handshakes"), Some("1"))
+  }
 }

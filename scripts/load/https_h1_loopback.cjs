@@ -1,0 +1,24 @@
+const fs = require('node:fs');
+const https = require('node:https');
+
+const [keyPath, certPath, configPath] = process.argv.slice(2);
+let handshakes = 0;
+let requests = 0;
+const server = https.createServer({
+  key: fs.readFileSync(keyPath),
+  cert: fs.readFileSync(certPath),
+  ALPNProtocols: ['http/1.1'],
+}, (req, res) => {
+  requests++;
+  res.writeHead(200, {
+    'Content-Length': 5,
+    'X-Loopback-Handshakes': String(handshakes),
+    'X-Loopback-Requests': String(requests),
+    'X-Loopback-ALPN': req.socket.alpnProtocol,
+  });
+  res.end('books');
+});
+server.on('secureConnection', () => handshakes++);
+server.listen(0, '127.0.0.1', () => {
+  fs.writeFileSync(configPath, JSON.stringify({origin: `https://localhost:${server.address().port}`}));
+});

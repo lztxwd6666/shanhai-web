@@ -3,6 +3,14 @@
 All notable changes to Shanhai are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow SemVer.
 
+## Unreleased
+
+### Fixed
+
+- Default HTTPS requests use the already negotiated HTTP/1.1 connection
+  when the origin selects it during HTTP/2 negotiation. Persistent responses
+  let later requests reuse the connection without another handshake.
+
 ## 1.2.0 — 2026-12-19
 
 ### Changed — client coverage raised to 81.5% and added to the absolute gate

@@ -64,11 +64,17 @@ fn h2_mux_fresh(opened : Int64, now : Int64) -> Bool {
 }
 
 ///|
+priv enum MuxNegotiation {
+  ReadyH2(H2MuxSession)
+  FallbackH1(HttpsClientLease)
+}
+
+///|
 async fn Client::mux_session_for(
   self : Client,
   url : Url,
   key : String,
-) -> H2MuxSession? raise ClientError {
+) -> MuxNegotiation raise ClientError {
   let ca = match self.tls_trust {
     @tls.CustomPemFile(path) => path
     _ => ""
@@ -80,7 +86,7 @@ async fn Client::mux_session_for(
     Some(entry) =>
       if entry.session.usable() && h2_mux_fresh(entry.opened_at, now) {
         if entry.session.active_streams > 0 {
-          return Some(entry.session)
+          return ReadyH2(entry.session)
         }
         let live = @async.with_timeout(
           (self.timeout_ms / 4).max(1).min(250),
@@ -90,7 +96,7 @@ async fn Client::mux_session_for(
           _ => false
         }
         if live && entry.session.usable() {
-          return Some(entry.session)
+          return ReadyH2(entry.session)
         }
         entry.session.abort_session(MuxClosed)
         self.h2_mux.remove(key)
@@ -112,17 +118,15 @@ async fn Client::mux_session_for(
     ClientError::_ as error => raise error
     _ => raise ClientError::Connect("HTTPS TLS negotiation failed")
   }
-  let maybe_session = H2MuxSession::open(lease) catch {
+  if lease.protocol is H1 {
+    return FallbackH1(lease)
+  }
+  let session = H2MuxSession::open(lease) catch {
     MuxIssue(issue) => raise issue.client_error()
     MuxFrame(_) => raise ClientError::Io("HTTPS HTTP/2 startup failed")
   }
-  match maybe_session {
-    None => None
-    Some(session) => {
-      self.h2_mux[key] = { opened_at: now, session, }
-      Some(session)
-    }
-  }
+  self.h2_mux[key] = { opened_at: now, session, }
+  ReadyH2(session)
 }
 
 ///|
@@ -165,11 +169,18 @@ async fn Client::send_h2_mux(
     let outcome = @async.with_timeout(
       self.timeout_ms,
       () => {
-        let session = self.mux_session_for(url, key)
-        match session {
-          None => Ok(None)
-          Some(session) =>
-            Ok(Some(session.exchange(url, verb, upload, accept, max_body)))
+        match self.mux_session_for(url, key) {
+          FallbackH1(lease) =>
+            Ok(self.send_negotiated(request, url, initial_lease=lease))
+          ReadyH2(session) => {
+            let response = session.exchange(url, verb, upload, accept, max_body)
+            for (name, value) in response.headers {
+              if @util.eq_ignore_case(name, "set-cookie") {
+                self.store_cookie(url.host, value)
+              }
+            }
+            Ok(response)
+          }
         }
       },
       error=ClientError::Timeout,
@@ -178,17 +189,7 @@ async fn Client::send_h2_mux(
       _ => Err(ClientError::Io("HTTPS HTTP/2 multiplex exchange failed"))
     }
     match outcome {
-      Ok(None) =>
-        // The peer negotiated HTTP/1.1; use the existing persistent path.
-        return self.send_negotiated(request, url)
-      Ok(Some(response)) => {
-        for (name, value) in response.headers {
-          if @util.eq_ignore_case(name, "set-cookie") {
-            self.store_cookie(url.host, value)
-          }
-        }
-        return response
-      }
+      Ok(response) => return response
       Err(error) => {
         if idempotent && attempt == 1 && mux_retryable_error(error) {
           self.remove_mux_session(key)
@@ -251,10 +252,12 @@ pub async fn Client::send_h2_upload(
   let response = @async.with_timeout(
     self.timeout_ms,
     () => {
-      let session = self.mux_session_for(url, key)
-      match session {
-        None => raise ClientError::Io("streaming upload requires HTTP/2 ALPN")
-        Some(session) =>
+      match self.mux_session_for(url, key) {
+        FallbackH1(lease) => {
+          lease.close()
+          raise ClientError::Io("streaming upload requires HTTP/2 ALPN")
+        }
+        ReadyH2(session) =>
           session.exchange_upload(
             url, content_type, content_length, next_chunk, accept, max_body,
           )

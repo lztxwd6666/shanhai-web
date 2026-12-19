@@ -135,9 +135,18 @@ def main() -> int:
                 raise SystemExit(f"{name} fixture did not publish its port")
 
             mux_port = start_mux("mux")
+            head_port = start_mux("mux-head")
             early_port = start_mux("mux-early")
             solo_port = start_mux("mux-early-solo")
             zero_port = start_mux("mux-zero-window", 0)
+            h1_config = work / "https-h1.json"
+            h1 = subprocess.Popen(
+                ["node", str(ROOT / "scripts/load/https_h1_loopback.cjs"),
+                 str(work / "server.key"), str(work / "server.pem"), str(h1_config)],
+                cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            )
+            processes.append(h1)
+            h1_cfg = wait_for_json(h1_config, h1, "HTTPS HTTP/1.1 fixture")
             proxy_config = work / "proxy.json"
             proxy = subprocess.Popen(
                 [
@@ -154,7 +163,9 @@ def main() -> int:
                 if not k.startswith(("SHANHAI_H2_MUX_", "SHANHAI_PROXY_AUTH_"))
             }
             env.update(
+                SHANHAI_HTTPS_H1_URL=h1_cfg["origin"],
                 SHANHAI_H2_MUX_URL=f"https://localhost:{mux_port}",
+                SHANHAI_H2_MUX_HEAD_URL=f"https://localhost:{head_port}",
                 SHANHAI_H2_MUX_EARLY_URL=f"https://localhost:{early_port}",
                 SHANHAI_H2_MUX_SOLO_URL=f"https://localhost:{solo_port}",
                 SHANHAI_H2_MUX_CA=str(work / "ca.pem"),

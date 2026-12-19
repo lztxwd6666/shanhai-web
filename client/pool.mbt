@@ -466,6 +466,13 @@ async fn Client::send_once(
     return self.send_http_via_proxy(request, proxy~)
   }
   if self.mux_eligible(request, url) {
+    let ca = match self.tls_trust {
+      CustomPemFile(path) => path
+      _ => ""
+    }
+    if self.negotiated_idle.get((origin_of(url), ca)).unwrap_or([]).length() > 0 {
+      return self.send_negotiated(request, url)
+    }
     return self.send_h2_mux(request, url)
   }
   if self.negotiated_eligible(request, url) {

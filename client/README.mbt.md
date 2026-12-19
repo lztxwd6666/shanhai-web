@@ -60,7 +60,13 @@ RST_STREAM and does not leak its slot), and idle reuse with a bounded PING
 probe so a delayed GOAWAY or server close replaces the pooled session. A
 non-idempotent POST is never retried after it is sent; an idempotent GET/HEAD
 may retry once on a fresh connection after a closed/goaway transport failure.
-Peers negotiating HTTP/1.1 continue through the legacy persistent Client path.
+When the peer negotiates HTTP/1.1, the default client sends on that same
+verified connection and reuses it when the response permits. The focused
+loopback example verifies two GETs over exactly one TLS handshake:
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'HTTPS HTTP/1.1 fallback retains*'
+```
 
 `Client::send_h2_upload` streams a POST body with backpressure: the caller's
 `next_chunk` callback is invoked when connection and stream credit permit more

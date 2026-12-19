@@ -156,11 +156,7 @@ fn H2MuxSession::max_concurrent(self : H2MuxSession) -> Int32 {
 ///|
 async fn H2MuxSession::open(
   lease : HttpsClientLease,
-) -> H2MuxSession? raise H2MuxError {
-  guard lease.protocol is H2 else {
-    lease.close()
-    return None
-  }
+) -> H2MuxSession raise H2MuxError {
   let session = H2MuxSession::new(lease)
   try {
     session.write_bytes(@http2.client_start_bytes())
@@ -174,7 +170,7 @@ async fn H2MuxSession::open(
         raise H2MuxError::MuxIssue(session.close_issue())
       }
     }
-    Some(session)
+    session
   } catch {
     MuxIssue(issue) => {
       session.abort_session(issue)
