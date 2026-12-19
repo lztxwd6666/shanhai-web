@@ -288,8 +288,8 @@ their negotiated state; retired contexts stay alive until `Context::close()`.
 `python3 -B scripts/load/tls_verified_loopback.py --live-reload` verifies
 successful replacement, rejected invalid input with old-leaf continuity,
 an established keep-alive connection retaining its old state, concurrent
-connections across a replacement, and SNI host certificate replay/recovery
-within one listener process on a loopback port.
+connections across a replacement, and SNI-only rotation without changing
+the default leaf, all within one listener process on a loopback port.
 
 ## OpenAPI scope
 

@@ -40,13 +40,14 @@ release, not the negotiated TLS version or a supported range.
 
 For live certificate replacement without restarting the listener, set
 `SHANHAI_TLS_RELOAD_MS` to a positive polling interval in milliseconds. The
-example watches `server/tls/test_fixtures/cert.pem` and `key.pem`; when either
-changes it calls `@tls.Context::reload`, which also re-reads and validates every
-SNI host file configured with `SHANHAI_SNI_*`, and logs success or keeps the
+example watches the default certificate and key and the optional SNI
+certificate and key configured with `SHANHAI_SNI_*`. Updating either pair
+triggers `@tls.Context::reload`, which validates the full configuration and keeps the
 previous certificates when validation fails. Only new connections observe the
 replacement; established connections keep their negotiated state, and old
 contexts are retained until `ctx.close()`.
 
 Run `python3 -B scripts/load/tls_verified_loopback.py --live-reload` to verify
-successful replacement, rejection of an invalid file while the old leaf keeps
+SNI-only rotation without changing the default leaf, successful default
+replacement, rejection of an invalid file while the old leaf keeps
 serving, and recovery on a later valid file within one listener process.

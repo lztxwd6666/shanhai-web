@@ -460,13 +460,20 @@ def verify_live_reload(binary: Path, work: Path) -> None:
                 if leaf == expected and (previous is None or leaf != previous):
                     return leaf
                 time.sleep(0.05)
-            raise AssertionError(f"listener did not serve expected leaf; last={last!r}")
+            fingerprint = hashlib.sha256(last).hexdigest() if last else "none"
+            raise AssertionError(f"{name} did not serve expected leaf; last SHA-256={fingerprint}")
 
         try:
             first = current_leaf()
-            alt_first = current_leaf(alt_cert_file)
+            alt_initial = current_leaf(alt_cert_file)
             wait_for_leaf(first)
-            wait_for_leaf(alt_first, name="alt.fixture.test")
+            wait_for_leaf(alt_initial, name="alt.fixture.test")
+            issue_alt_certificate(work)
+            alt_first = current_leaf(alt_cert_file)
+            assert alt_first != alt_initial, "SNI-only replacement leaf did not change"
+            wait_for_leaf(alt_first, name="alt.fixture.test", previous=alt_initial)
+            assert peer_der() == first, "SNI-only replacement changed the default leaf"
+            print("verified live SNI-only rotation without touching the default certificate")
             # Keep one established connection across the reload: it retains
             # the old session/certificate while new connections see the new leaf.
             persistent = wrap_conn("fixture.test")

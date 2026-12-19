@@ -1,49 +1,39 @@
 ///|
-async fn read_reload_file(path : String) -> Bytes? {
-  let bytes = @fs.read_binary(path) catch { _ => return None }
-  Some(bytes)
+async fn read_reload_files(paths : Array[String]) -> Array[Bytes]? {
+  let snapshot = []
+  for path in paths {
+    let bytes = @fs.read_binary(path) catch { _ => return None }
+    snapshot.push(bytes)
+  }
+  Some(snapshot)
 }
 
 ///|
-/// Poll the configured certificate and key files and call the context's atomic
-/// reload when their contents change. A failed read or reload is reported and
-/// the previous certificate remains active; the loop keeps polling.
+/// Watch the registered certificate pairs, including the optional SNI host.
+/// A failed reload leaves the currently serving context intact.
 async fn watch_reload_files(
   ctx : @tls.Context,
   cert_path : String,
   key_path : String,
+  paths : Array[String],
   interval_ms : Int32,
 ) -> Unit {
-  let mut last_cert = read_reload_file(cert_path)
-  let mut last_key = read_reload_file(key_path)
+  let mut last = read_reload_files(paths)
   for ;; {
     @async.sleep(interval_ms)
-    let cert = read_reload_file(cert_path)
-    let key = read_reload_file(key_path)
-    match (cert, key) {
-      (Some(cert_bytes), Some(key_bytes)) => {
-        let changed = match (last_cert, last_key) {
-          (Some(prev_cert), Some(prev_key)) =>
-            prev_cert != cert_bytes || prev_key != key_bytes
-          _ => true
-        }
-        if changed {
-          last_cert = Some(cert_bytes)
-          last_key = Some(key_bytes)
-          let outcome = try {
-            ctx.reload(cert_path, key_path)
-            Ok(())
-          } catch {
-            err => Err(err)
-          }
-          match outcome {
-            Ok(_) => eprintln("TLS certificate reloaded")
-            Err(_) =>
-              eprintln("TLS certificate reload failed; keeping previous")
-          }
-        }
+    guard read_reload_files(paths) is Some(snapshot) else { continue }
+    if last != Some(snapshot) {
+      last = Some(snapshot)
+      let outcome = try {
+        ctx.reload(cert_path, key_path)
+        Ok(())
+      } catch {
+        err => Err(err)
       }
-      _ => ()
+      match outcome {
+        Ok(_) => eprintln("TLS certificate reloaded")
+        Err(_) => eprintln("TLS certificate reload failed; keeping previous")
+      }
     }
   }
 }
@@ -118,13 +108,12 @@ async fn main {
       _ => ()
     }
   }
+  let watched_paths = [cert_path, key_path]
   match @env.get_env_var("SHANHAI_SNI_NAME") {
-    Some(name) =>
-      ctx.add_host(
-        name,
-        @env.get_env_var("SHANHAI_SNI_CERT").unwrap_or(""),
-        @env.get_env_var("SHANHAI_SNI_KEY").unwrap_or(""),
-      ) catch {
+    Some(name) => {
+      let alt_cert = @env.get_env_var("SHANHAI_SNI_CERT").unwrap_or("")
+      let alt_key = @env.get_env_var("SHANHAI_SNI_KEY").unwrap_or("")
+      ctx.add_host(name, alt_cert, alt_key) catch {
         @tls.TlsError::BadHost(m) => {
           eprintln("bad SNI host: \{m}")
           return
@@ -134,6 +123,9 @@ async fn main {
           return
         }
       }
+      watched_paths.push(alt_cert)
+      watched_paths.push(alt_key)
+    }
     None => ()
   }
   match @env.get_env_var("SHANHAI_MTLS_CA") {
@@ -171,7 +163,9 @@ async fn main {
     Some(interval_ms) =>
       @async.with_task_group(group => {
         group.spawn_bg(no_wait=true, allow_failure=true, () => {
-          watch_reload_files(ctx, cert_path, key_path, interval_ms)
+          watch_reload_files(
+            ctx, cert_path, key_path, watched_paths, interval_ms,
+          )
         })
         serve_https(app, ctx, config)
       })
