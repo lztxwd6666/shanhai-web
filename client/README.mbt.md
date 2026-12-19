@@ -127,8 +127,9 @@ callback stop or exhausted budget returns no cursor, even if the final chunk
 would have been next. Pass a nonempty `last_event_id` to send it on a later
 explicit call. A supplied ID beginning or ending with a space or tab is
 rejected before connection: HTTP recipients strip that whitespace, so the
-original ID would not reach the server intact. The SSE decoder still
-returns IDs exactly as received.
+original ID would not reach the server intact. The independent HTTP/1.1
+fixture checks exact UTF-8 header bytes and that a cleared ID omits the
+next header. The SSE decoder still returns IDs exactly as received.
 
 This is a permanent 1.x one-shot, caller-owned boundary: HTTPS and configured
 proxies are rejected with explicit errors, there is no fallback, redirect,

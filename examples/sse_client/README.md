@@ -11,8 +11,10 @@ example prints `done` and `cursor: next` after the complete response. The check
 also verifies that a callback can stop an open stream before the server sends
 the final HTTP chunk. It passes an observed cursor into a second finite
 request and confirms that an ID ending with a space is returned intact but
-rejected for HTTP resume before dialing. Neither program contacts an
-external service.
+rejected for HTTP resume before dialing. A separate three-request case
+replays an exact UTF-8 ID split across chunks, then shows that an empty
+ID clears it and the next request omits the header. Neither program
+contacts an external service.
 
 To use the example with a compatible local server listening on port 8080 and
 serving `/finite`, run `moon run examples/sse_client --target native -- 8080`.

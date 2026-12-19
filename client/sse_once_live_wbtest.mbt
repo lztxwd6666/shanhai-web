@@ -57,3 +57,40 @@ async test "live SSE delivers before EOF, then reports a finite cursor" {
   }
   assert_true(refused)
 }
+
+///|
+async test "live SSE round-trips a UTF-8 cursor then clears it" {
+  guard @env.get_env_var("SHANHAI_SSE_TEST_ORIGIN") is Some(origin) else {
+    return
+  }
+  let client = Client::new().timeout_ms(2000)
+  let seen : Array[String] = []
+  let on_event : async (@sse.ReceivedEvent) -> Bool = fn(event) {
+    seen.push(event.data)
+    true
+  }
+  let (ended, first) = client.consume_sse_once(
+    origin + "/unicode",
+    max_bytes=8192,
+    on_event~,
+  )
+  assert_true(ended is @sse.EndOfInput)
+  assert_eq(first, Some("書架-é"))
+  let (ended, reset) = client.consume_sse_once(
+    origin + "/reset",
+    max_bytes=8192,
+    last_event_id?=first,
+    on_event~,
+  )
+  assert_true(ended is @sse.EndOfInput)
+  assert_eq(reset, Some(""))
+  let (ended, unchanged) = client.consume_sse_once(
+    origin + "/no-cursor",
+    max_bytes=8192,
+    last_event_id?=reset,
+    on_event~,
+  )
+  assert_true(ended is @sse.EndOfInput)
+  assert_eq(unchanged, None)
+  assert_eq(seen, ["first batch", "after resume", "after reset"])
+}

@@ -43,6 +43,26 @@ class Peer(BaseHTTPRequestHandler):
             self.send_chunk(b"id: shelf \ndata: resumed\n\n")
             self.wfile.write(b"0\r\n\r\n")
             self.server.seen.append("resumed from observed cursor")
+        elif self.path == "/unicode":
+            assert "Last-Event-ID" not in self.headers
+            cursor = "書架-é".encode("utf-8")
+            self.send_chunk(b"id: " + cursor[:2])
+            self.send_chunk(cursor[2:] + b"\ndata: first batch\n\n")
+            self.wfile.write(b"0\r\n\r\n")
+            self.server.seen.append("unicode cursor emitted")
+        elif self.path == "/reset":
+            # Python's HTTP parser exposes header octets as ISO-8859-1 text.
+            wire = self.headers["Last-Event-ID"].encode("latin-1")
+            assert wire == "書架-é".encode("utf-8"), wire
+            self.send_chunk(b"data: after resume\n\n")
+            self.send_chunk(b"id:\n\n")
+            self.wfile.write(b"0\r\n\r\n")
+            self.server.seen.append("unicode cursor echoed, then reset")
+        elif self.path == "/no-cursor":
+            assert "Last-Event-ID" not in self.headers
+            self.send_chunk(b"data: after reset\n\n")
+            self.wfile.write(b"0\r\n\r\n")
+            self.server.seen.append("reset omits header")
         else:
             raise AssertionError(self.path)
 
@@ -57,7 +77,7 @@ def main():
         peer.timeout = 10
 
         def serve():
-            for _ in range(4):
+            for _ in range(7):
                 peer.handle_request()
 
         future = workers.submit(serve)
@@ -81,8 +101,16 @@ def main():
         )
         assert example.stdout == "done\ncursor: next\n", example.stdout
         future.result(timeout=25)
-        assert peer.seen == ["stopped before EOF", "finite", "resumed from observed cursor", "finite"], peer.seen
-    print("SSE one-shot: early delivery, finite resume, and refusal of a lossy cursor verified")
+        # Moon can interleave the two tests; each uses distinct resume routes.
+        unicode_sequence = [
+            "unicode cursor emitted", "unicode cursor echoed, then reset",
+            "reset omits header",
+        ]
+        assert [step for step in peer.seen if step in unicode_sequence] == unicode_sequence, peer.seen
+        assert [step for step in peer.seen if step not in unicode_sequence] == [
+            "stopped before EOF", "finite", "resumed from observed cursor", "finite",
+        ], peer.seen
+    print("SSE one-shot: early delivery, UTF-8 resume, reset, and refusal of a lossy cursor verified")
 
 
 if __name__ == "__main__":
