@@ -26,7 +26,7 @@ async fn main {
     { name: "schema_version", kind: Number, required: true, },
     { name: "errors", kind: Array, required: true, },
   ])
-  let removable_items = Set(["oak"])
+  let catalog_items = Set(["oak"])
   let app = @web.App::new()
     .try_post("/catalog", req => catalog_write(req, contract, 201))
     .try_get("/catal%6Fg/{item}", req => {
@@ -37,6 +37,9 @@ async fn main {
       let issues = @validation.validate_json_object(query, [locale])
       if issues.is_empty() {
         let item = req.param("item").unwrap_or("")
+        if !catalog_items.contains(item) {
+          return @web.Response::text("Item not found").status(404)
+        }
         let value = req.query().get(locale.name).unwrap_or("")
         let body : Json = match req.header(actor_header.name) {
           Some(actor) => { "item": item, "locale": value, "actor": actor }
@@ -52,8 +55,8 @@ async fn main {
     })
     .try_delete("/catalog/{item}", req => {
       let item = req.param("item").unwrap_or("")
-      if removable_items.contains(item) {
-        removable_items.remove(item)
+      if catalog_items.contains(item) {
+        catalog_items.remove(item)
         @web.Response::no_content()
       } else {
         @web.Response::text("Item not found").status(404)
@@ -94,6 +97,7 @@ async fn main {
           body: None,
           responses: [
             { status: 200, description: "Lookup", },
+            { status: 404, description: "Item not found", },
             { status: 422, description: "Validation failed", },
           ],
         },

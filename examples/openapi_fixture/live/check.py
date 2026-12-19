@@ -233,7 +233,16 @@ def check(binary, schema_path):
             assert reply.status == 404 and reply.read() == b"Item not found"
         finally:
             conn.close()
-        print("OpenAPI structure and live POST 201/400/415/422, GET 200/422, HEAD 202, PATCH 200/400/415/422, DELETE 204 then 404 passed")
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("GET", "/catalog/oak?locale=en")
+            reply = conn.getresponse()
+            assert reply.status == 404, reply.status
+            assert reply.read() == b"Item not found"
+            assert lookup["responses"]["404"] == {"description": "Item not found"}
+        finally:
+            conn.close()
+        print("OpenAPI structure and live POST 201/400/415/422, GET 200/404/422, HEAD 202, PATCH 200/400/415/422, DELETE 204 then 404 passed")
     finally:
         process.terminate()
         try:
