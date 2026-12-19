@@ -17,11 +17,12 @@ async fn HttpsClientLease::open(
   hostname : String,
   ca_file : String,
   tunnel? : Url,
+  proxy_authorization? : String,
 ) -> HttpsClientLease {
   let mut handed_off = false
   defer (if !handed_off { raw.close() })
   let mut pending = if tunnel is Some(origin) {
-    establish_https2_tunnel(origin, raw)
+    establish_https2_tunnel(origin, raw, proxy_authorization?)
   } else {
     b""[:]
   }

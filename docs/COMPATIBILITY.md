@@ -28,9 +28,12 @@ build on.
 | `web` | **medium** | The framework layer is where the API will still move. |
 | `server` | medium | The driver works; timeouts and graceful drain are settled, but the API may still move. |
 | `server/tls` | medium | Hand-rolled OpenSSL binding; Linux OpenSSL 3.x is verified, supports TLS 1.2/1.3, ALPN, mTLS, SNI, and live `Context::reload`; the `Conn` API may still evolve within 1.x. |
-| `files`, `ws`, `sse`, `middleware`, `observe` | medium | Feature-complete for Phase 1; extension points will be added. |
+| `files`, `middleware`, `observe` | medium | Feature-complete for Phase 1; extension points will be added. |
+| `sse` | medium | Server event framing/streaming is settled; `Client::consume_sse_once` is a direct plain HTTP/1.1 one-shot boundary. |
+| `ws` | medium | Server framing/handshake/compression are settled; client helpers are lower-level complete-frame/opening primitives, not a session API. |
 | `db` | medium | SQLite (`dlopen`), PostgreSQL (wire protocol v3), and MySQL/MariaDB (`dlopen`'d `libmariadb`); the `Value` model is stable. |
-| `db/postgres`, `db/mysql`, `redis`, `cache`, `storage`, `template`, `client`, `quic`, `http2` | medium | Shipped and tested; extension points and protocol edge cases will add API. |
+| `client` | medium | Default Client uses pooled HTTP/1.1 and multiplexed verified HTTPS/2 for eligible requests, with streaming HTTP/2 upload and Basic proxy auth; explicit one-shot entry points remain documented boundaries. |
+| `db/postgres`, `db/mysql`, `redis`, `cache`, `storage`, `template`, `quic`, `http2` | medium | Shipped and tested; extension points and protocol edge cases will add API. |
 | `i18n`, `resource` | medium | Shipped and tested; extension points will add API. |
 | `openapi` | medium | Explicit named-operation documents and fragments; no automatic route or handler inference. |
 
@@ -185,9 +188,48 @@ It uses an explicit fixture CA and requires the DNS SAN and exact `h2` ALPN.
 With `--default-roots`, the same fixture checks OpenSSL's default loader
 using an isolated test bundle, not the distribution's installed trust store.
 `Client::send_https2_once` is a native, directly addressed, verified GET or bounded POST.
-The default Client::send still uses HTTP/1.1. An explicit HTTP/1 CONNECT proxy is
-also covered by an independent loopback test. This does not provide proxy
-authentication, streaming upload, or HTTP/2 pooling.
+The default `Client::send` now uses multiplexed verified HTTPS/2 for eligible
+direct requests while retaining HTTP/1.1 for legacy/fallback shapes. See
+[Client transport boundaries](#client-transport-boundaries) for the verified
+multiplexing, streaming upload, proxy authentication, and one-shot API scope.
+
+### Client transport boundaries
+
+- **Default multiplexed HTTPS/2.** Eligible direct verified requests share one
+  HTTP/2 session per origin and trust key. Concurrent streams honor peer
+  `SETTINGS_MAX_CONCURRENT_STREAMS`, `SETTINGS_INITIAL_WINDOW_SIZE`,
+  `WINDOW_UPDATE`/flow credit, and `SETTINGS_MAX_FRAME_SIZE`; PING is answered,
+  GOAWAY drains and is replaced on reuse (idle reuse probes before dispatch),
+  RST_STREAM fails only its stream, response trailers are accepted, timeouts or
+  cancellation send RST_STREAM through protected cleanup, and server disconnect
+  removes the pool entry. Idempotent GET/HEAD may retry once after a closed or
+  GOAWAY transport failure; non-idempotent POST is never retried after a send
+  attempt. `scripts/load/client_default_loopback.py` runs these scenarios plus
+  flow-controlled large responses and uploads against an independent Node.js
+  HTTP/2 server.
+- **Streaming upload.** `Client::send_h2_upload` pulls chunks only when flow
+  control permits, holding at most one caller chunk; optional `content_length`
+  is verified at end; timeout/cancellation resets the stream. Direct verified
+  HTTPS/2 only; no proxy, redirect, or retry.
+- **Proxy authentication.** `Client::proxy_auth(username, password)` adds HTTP
+  Basic `Proxy-Authorization` only to CONNECT or forward-proxy requests, never
+  origin requests; invalid input is rejected, 407 yields a diagnostic
+  `ClientError::Connect`, and there is no direct fallback or credential
+  logging. Forward plain HTTP and CONNECT tunnels are both verified against an
+  independent Node.js proxy fixture with wrong and correct credentials.
+- **One-shot HTTPS/2, forward proxy, and SSE APIs.** `send_https2`,
+  `send_https2_once`, `send_https2_follow_same_origin`, `http2_get_once*`,
+  `HttpForwardProxy::exchange_once*`, and `Client::consume_sse_once` are explicit
+  caller-owned boundaries with fixed limits, not silently upgraded default
+  paths. `consume_sse_once` is permanently one direct trusted plain HTTP/1.1
+  chunked response: HTTPS, configured proxies, redirects, cookies, automatic
+  reconnect/backoff, and connection reuse are rejected or undocumented and
+  locked by `client/sse_once_wbtest.mbt`.
+- **WebSocket client.** `ws` client opening/frame/text/control helpers are
+  lower-level primitives, not a high-level session API; TLS integration,
+  reusable session/reconnect/cancellation, fragmentation assembly, and
+  permessage-deflate negotiation remain outside the package promise
+  (`ws/client_boundary_test.mbt` locks the complete-frame limits).
 
 ### Live certificate reload
 

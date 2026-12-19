@@ -17,6 +17,17 @@ pub fn HttpForwardProxy::write_head(
   read_verb : HttpForwardReadMethod,
   destination : StringView,
 ) -> HttpForwardRoute raise ClientError {
+  self.write_head_with_auth(buf, read_verb, destination, None)
+}
+
+///|
+fn HttpForwardProxy::write_head_with_auth(
+  self : HttpForwardProxy,
+  buf : @buffer.Buffer,
+  read_verb : HttpForwardReadMethod,
+  destination : StringView,
+  proxy_authorization : String?,
+) -> HttpForwardRoute raise ClientError {
   let limits = @http.default_limits
   // Bound the input before constructing the normalized target.
   guard destination.length() <= limits.head else {
@@ -34,8 +45,24 @@ pub fn HttpForwardProxy::write_head(
     route.target.length() +
     version.text().length() +
     2
+  let auth_line = match proxy_authorization {
+    Some(value) => {
+      guard !value.is_empty() &&
+        @http.valid_field_value(value) &&
+        value.length() <= 1024 else {
+        raise ClientError::BadUrl("invalid proxy authorization value")
+      }
+      let line = "Proxy-Authorization: ".length() + value.length()
+      guard line <= limits.line else {
+        raise ClientError::BadUrl("proxy authorization exceeds a wire limit")
+      }
+      line + 2
+    }
+    None => 0
+  }
   // Two line endings and the final empty line.
-  guard host_line <= limits.line && request_line + host_line + 6 <= limits.head else {
+  guard host_line <= limits.line &&
+    request_line + host_line + auth_line + 6 <= limits.head else {
     raise ClientError::BadUrl("HTTP forward request head exceeds a wire limit")
   }
   guard @http.valid_field_value(route.host) else {
@@ -43,6 +70,9 @@ pub fn HttpForwardProxy::write_head(
   }
   let headers = @http.Headers::new()
   headers.add("Host", route.host)
+  if proxy_authorization is Some(value) {
+    headers.add("Proxy-Authorization", value)
+  }
   @http.encode_request_head(buf, verb, route.target, version, headers)
   route
 }

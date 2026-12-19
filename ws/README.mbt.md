@@ -99,3 +99,18 @@ The [native loopback probe](../examples/ws_client_probe/README.md) demonstrates
 caller-owned TCP with one verified opening, a matching Ping/Pong, and a
 normal Close against an independent peer. It does not provide a general client
 session API.
+
+
+## Client boundary in 1.x
+
+The `ws` client surface is intentionally a set of lower-level, caller-owned
+primitives: `generate_client_key`, `build_client_opening`,
+`validate_client_handshake`, `exchange_client_opening`, `decode_client_text`,
+and `encode_client_text`. They perform no dialing, TLS integration, reusable
+session management, reconnection/cancellation loops, message fragmentation
+assembly, or permessage-deflate negotiation. Server-side `Conn`/`accept`
+provide the full frame and compression surface; a high-level client session is
+not promised by this package in 1.x. The
+[loopback probe](../examples/ws_client_probe/README.md) demonstrates one
+verified opening, Ping/Pong and normal Close built from these primitives.
+`ws/client_boundary_test.mbt` locks the complete-frame, extension-free limits.

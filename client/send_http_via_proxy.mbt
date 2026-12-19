@@ -5,8 +5,9 @@
 /// resolution, connect, write and read; the response cap also applies.
 /// Bodyless, fixed-length, and plain chunked responses are supported. The
 /// decoded body omits trailers and consumed chunk framing. The connection is
-/// closed after either outcome. No redirect, cookies, authentication, pooling
-/// or fallback to the direct Client::send transport is attempted.
+/// closed after either outcome. When configured, Client::proxy_auth adds
+/// Proxy-Authorization only to the proxy request; a 407 is reported as a
+/// Connect error. No redirect, cookies, pooling or direct fallback is attempted.
 pub async fn Client::send_http_via_proxy(
   self : Client,
   request : Request,
@@ -64,6 +65,7 @@ pub async fn Client::send_http_via_proxy(
     max_informational_heads=default_forward_informational_heads,
     allow_eof_body=false,
     allow_chunked_body=true,
+    proxy_authorization?=self.proxy_auth,
   ) catch {
     HttpForwardExchangeError::Request(err) => raise err
     HttpForwardExchangeError::Timeout => raise Timeout
@@ -72,6 +74,9 @@ pub async fn Client::send_http_via_proxy(
     HttpForwardExchangeError::Decode(Delivery(BodyLimitExceeded(limit~, ..))) =>
       raise BodyTooLarge(limit)
     _ => raise Io("HTTP proxy exchange failed")
+  }
+  if result.head.status == 407 {
+    raise Connect("HTTP proxy requires authentication (407)")
   }
   let headers = []
   result.head.headers.each((name, value) => headers.push((name, value)))

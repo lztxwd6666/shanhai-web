@@ -22,7 +22,8 @@ pub async fn Client::send_https2(
 /// Honors this Client's TLS roots, deadline and response cap (at most 1 MiB).
 /// A nonempty cookie jar is rejected. There is no redirect, cookie processing,
 /// pooling, fallback or retry. When http_connect=true, peer is an explicit
-/// HTTP/1 proxy endpoint with a required port; proxy authentication is not used.
+/// HTTP/1 proxy endpoint with a required port; Client::proxy_auth supplies
+/// optional Proxy-Authorization only for the CONNECT request.
 /// The connection is always closed. The normal Client::send is unchanged.
 pub async fn Client::send_https2_once(
   self : Client,
@@ -89,6 +90,7 @@ async fn Client::send_https2_selected(
         ca_file,
         self.timeout_ms,
         self.max_body_bytes,
+        proxy_authorization?=self.proxy_auth,
       )
     },
     error=ClientError::Timeout,
@@ -118,6 +120,7 @@ async fn https2_send_to_peer(
   ca_file : String,
   timeout_ms : Int32,
   max_body_bytes : Int64,
+  proxy_authorization? : String,
 ) -> (@http2.ClientBufferedResponse, String) raise ClientError {
   let tcp = try {
     match peer {
@@ -141,7 +144,7 @@ async fn https2_send_to_peer(
   let channel : &@server.Transport = tcp
   defer channel.close()
   let mut prefix = if http_connect {
-    establish_https2_tunnel(origin, channel)
+    establish_https2_tunnel(origin, channel, proxy_authorization?)
   } else {
     b""[:]
   }

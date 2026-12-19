@@ -131,7 +131,13 @@ async fn Client::send_negotiated(
           } else {
             None
           }
-          HttpsClientLease::open(raw, url.host, ca, tunnel?) catch {
+          HttpsClientLease::open(
+            raw,
+            url.host,
+            ca,
+            tunnel?,
+            proxy_authorization?=self.proxy_auth,
+          ) catch {
             ClientError::_ as err => raise err
             _ => raise ClientError::Connect("HTTPS TLS negotiation failed")
           }

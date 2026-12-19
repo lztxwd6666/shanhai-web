@@ -1,0 +1,148 @@
+const http2 = require('http2');
+const fs = require('fs');
+const { NGHTTP2_CANCEL } = http2.constants;
+const [keyPath, certPath, portPath] = process.argv.slice(2);
+const server = http2.createSecureServer({
+  key: fs.readFileSync(keyPath),
+  cert: fs.readFileSync(certPath),
+  settings: { maxConcurrentStreams: 2, initialWindowSize: 4096 },
+});
+let nextSession = 1;
+let sessions = 0;
+let active = 0;
+let maxActive = 0;
+let dropOnce = 0;
+let dropPost = 0;
+let pingAcks = 0;
+let goawayOnce = 0;
+server.on('session', (session) => {
+  session.__id = nextSession++;
+  sessions++;
+  session.on('close', () => {});
+  session.on('error', () => {});
+});
+function text(stream, body) {
+  if (stream.destroyed || stream.closed) return;
+  try {
+    stream.respond({ ':status': 200, 'content-type': 'text/plain' });
+    stream.end(body);
+  } catch (_) {}
+}
+server.on('stream', (stream, headers) => {
+  const method = headers[':method'];
+  const path = headers[':path'] || '/';
+  active++;
+  if (active > maxActive) maxActive = active;
+  let done = false;
+  const finish = () => { if (!done) { done = true; active--; } };
+  stream.on('close', finish);
+  stream.on('error', finish);
+  if (path === '/reset') {
+    stream.close(NGHTTP2_CANCEL);
+    return;
+  }
+  if (path === '/wait') {
+    return;
+  }
+  if (path === '/stats') {
+    finish();
+    text(stream, `sessions=${sessions} max_active=${maxActive} active=${active} drop_once=${dropOnce} drop_post=${dropPost} ping_acks=${pingAcks}`);
+    return;
+  }
+  if (path === '/drop-post') {
+    dropPost++;
+    stream.session.destroy();
+    return;
+  }
+  if (path === '/drop-once') {
+    dropOnce++;
+    if (dropOnce === 1) {
+      stream.session.destroy();
+      return;
+    }
+    finish();
+    text(stream, 'recovered');
+    return;
+  }
+  if (path === '/goaway') {
+    const sess = stream.session;
+    const lastId = stream.id;
+    finish();
+    text(stream, 'bye');
+    setTimeout(() => {
+      try { sess.goaway(0, lastId); } catch (_) {}
+    }, 20);
+    return;
+  }
+  if (path === '/ping') {
+    stream.session.ping((err) => {
+      if (err) { stream.close(NGHTTP2_CANCEL); return; }
+      pingAcks++;
+      finish();
+      text(stream, 'pong');
+    });
+    return;
+  }
+  if (path.startsWith('/slow')) {
+    const url = new URL(path, 'https://x');
+    const id = url.searchParams.get('id') || 'x';
+    const ms = Number(url.searchParams.get('ms') || '100');
+    let body = '';
+    stream.on('data', (c) => { if (body.length < 4096) body += c.toString(); });
+    stream.on('end', () => {
+      setTimeout(() => {
+        finish();
+        text(stream, `${id}|${stream.session.__id}|${stream.id}`);
+      }, ms);
+    });
+    stream.resume();
+    return;
+  }
+  if (path === '/echo-size') {
+    let len = 0; let first = -1; let last = -1;
+    stream.on('data', (c) => {
+      if (first < 0 && c.length) first = c[0];
+      if (c.length) last = c[c.length - 1];
+      len += c.length;
+    });
+    stream.on('end', () => {
+      finish();
+      text(stream, `${len}|${first}|${last}`);
+    });
+    return;
+  }
+  if (path.startsWith('/large')) {
+    const url = new URL(path, 'https://x');
+    const size = Number(url.searchParams.get('size') || '100000');
+    if (stream.destroyed || stream.closed) return;
+    stream.respond({ ':status': 200, 'content-type': 'application/octet-stream' });
+    let sent = 0;
+    const pump = () => {
+      while (sent < size) {
+        const n = Math.min(16384, size - sent);
+        const buf = Buffer.alloc(n);
+        for (let j = 0; j < n; j++) buf[j] = (sent + j) % 251;
+        sent += n;
+        if (!stream.write(buf)) {
+          stream.once('drain', pump);
+          return;
+        }
+      }
+      finish();
+      stream.end();
+    };
+    pump();
+    return;
+  }
+  if (path === '/ok') {
+    finish();
+    text(stream, 'ok');
+    return;
+  }
+  stream.on('data', () => {});
+  stream.on('end', () => { finish(); text(stream, 'hello'); });
+});
+server.listen(0, '127.0.0.1', () => {
+  fs.writeFileSync(portPath, String(server.address().port), 'utf8');
+});
+process.on('SIGTERM', () => server.close(() => process.exit(0)));

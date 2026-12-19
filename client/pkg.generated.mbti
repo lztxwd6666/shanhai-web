@@ -111,7 +111,9 @@ pub fn Client::https_connect_proxy(Self, HttpForwardProxy) -> Self
 pub fn Client::max_body_bytes(Self, Int64) -> Self
 pub fn Client::new() -> Self
 pub fn Client::pool_size(Self) -> Int32
+pub fn Client::proxy_auth(Self, String, String) -> Self raise ClientError
 pub async fn Client::send(Self, Request) -> Response raise ClientError
+pub async fn Client::send_h2_upload(Self, Request, content_type~ : String, content_length? : Int64, next_chunk~ : async () -> Bytes?) -> Response raise ClientError
 pub async fn Client::send_http_via_proxy(Self, Request, proxy~ : HttpForwardProxy) -> Response raise ClientError
 pub async fn Client::send_https2(Self, Request) -> Response raise ClientError
 pub async fn Client::send_https2_follow_same_origin(Self, Request, peer? : String, max_hops~ : Int32, http_connect? : Bool) -> Response raise ClientError

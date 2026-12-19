@@ -20,10 +20,13 @@ pub struct Client {
   idle : Map[String, Array[@net.ClientConnection]]
   priv connect_proxy : HttpForwardProxy?
   priv forward_proxy : HttpForwardProxy?
+  priv proxy_auth : String?
   priv h2_trust : Ref[Bool]
   priv h2_epoch : Ref[Ref[Bool]]
   priv h2_idle : Map[String, (Ref[Bool], Int64, HttpsClientLease)]
   priv negotiated_idle : Map[(String, String), Array[HttpsClientLease]]
+  priv h2_mux : Map[String, H2MuxPoolEntry]
+  priv h2_mux_lock : @async.Mutex
   /// The most idle connections kept per origin.
   max_idle_per_host : Int32
   /// Cookies keyed by host name.
@@ -49,10 +52,13 @@ pub fn Client::new() -> Client {
     idle: Map([]),
     connect_proxy: None,
     forward_proxy: None,
+    proxy_auth: None,
     h2_trust: Ref(false),
     h2_epoch: Ref(Ref(false)),
     h2_idle: Map([]),
     negotiated_idle: Map([]),
+    h2_mux: Map([]),
+    h2_mux_lock: @async.Mutex::Mutex(),
     max_idle_per_host: 4,
     cookies: Map([]),
     secure_cookies: Map([]),
@@ -73,6 +79,31 @@ pub fn Client::https_connect_proxy(
   proxy : HttpForwardProxy,
 ) -> Client {
   { ..self, connect_proxy: Some(proxy), forward_proxy: None, }
+}
+
+///|
+/// Configure HTTP Basic credentials for the selected CONNECT or plain HTTP
+/// forwarding proxy. The encoded Authorization value is sent only to that
+/// proxy (never to the origin and never logged), and a proxy 407 is reported
+/// as a diagnostic Connect error rather than a silent direct fallback.
+pub fn Client::proxy_auth(
+  self : Client,
+  username : String,
+  password : String,
+) -> Client raise ClientError {
+  let valid_text = fn(text : String) -> Bool {
+    text.iter().all(c => c.to_int() >= 0x20 && c.to_int() != 0x7f)
+  }
+  guard valid_text(username) && valid_text(password) && !username.contains(":") else {
+    raise ClientError::BadUrl(
+      "proxy credentials must not contain control characters or a colon in the username",
+    )
+  }
+  let encoded = @base64.encode(
+    @utf8.encode(username + ":" + password),
+    padding=true,
+  )
+  { ..self, proxy_auth: Some("Basic " + encoded), }
 }
 
 ///|
@@ -434,6 +465,9 @@ async fn Client::send_once(
   if self.forward_proxy is Some(proxy) {
     return self.send_http_via_proxy(request, proxy~)
   }
+  if self.mux_eligible(request, url) {
+    return self.send_h2_mux(request, url)
+  }
   if self.negotiated_eligible(request, url) {
     return self.send_negotiated(request, url)
   }
@@ -680,7 +714,7 @@ fn Client::return_connection(
 /// The number of idle connections held across all origins. Used by tests and a
 /// health endpoint; a caller never needs it in a request path.
 pub fn Client::pool_size(self : Client) -> Int32 {
-  let mut total = self.h2_idle.length()
+  let mut total = self.h2_idle.length() + self.h2_mux.length()
   for origin in self.idle.keys() {
     match self.idle.get(origin) {
       Some(list) => total = total + list.length()
@@ -721,6 +755,10 @@ pub fn Client::close(self : Client) -> Unit {
     lease.close()
   }
   self.h2_idle.clear()
+  for _, entry in self.h2_mux {
+    entry.session.abort_session(MuxClosed)
+  }
+  self.h2_mux.clear()
 }
 
 ///|

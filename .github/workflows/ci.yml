@@ -264,6 +264,14 @@ jobs:
       # curl --http2, so a protocol regression surfaces against a real client.
       - name: HTTP/1.1 and HTTP/2 smoke
         run: sh scripts/load/http2.sh
+      - name: Default Client HTTP/2 multiplexing, upload, and proxy auth interop
+        run: |
+          command -v node >/dev/null || {
+            sudo apt-get update
+            sudo apt-get install -y nodejs
+          }
+          node --version
+          python3 -B scripts/load/client_default_loopback.py
 
   tls-sni:
     name: TLS server-name certificates

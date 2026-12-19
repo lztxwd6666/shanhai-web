@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Run default Client HTTP/2 multiplexing, streaming-upload, and proxy-auth
+interop tests against independent Node.js HTTP/2 and proxy fixtures.
+
+The script generates a temporary CA/server certificate, starts the two Node
+fixtures on owned loopback ports, and runs the client package test suite with
+the fixture environment variables set. It never contacts an external network
+or leaves processes behind.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def run_checked(args: list[str], *, cwd: Path, capture: bool = True) -> bytes:
+    result = subprocess.run(args, cwd=cwd, capture_output=capture, check=False)
+    if result.returncode:
+        if capture:
+            sys.stderr.write(result.stderr.decode("utf-8", errors="replace"))
+        raise SystemExit(f"command failed ({result.returncode}): {' '.join(args)}")
+    return result.stdout if capture else b""
+
+
+def make_fixtures(work: Path) -> None:
+    run_checked(
+        [
+            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+            "-keyout", "ca.key", "-out", "ca.pem", "-days", "2",
+            "-subj", "/CN=Shanhai client loopback CA",
+            "-addext", "basicConstraints=critical,CA:TRUE",
+            "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+        ],
+        cwd=work,
+    )
+    run_checked(
+        [
+            "openssl", "req", "-newkey", "rsa:2048", "-nodes",
+            "-keyout", "server.key", "-out", "server.csr",
+            "-subj", "/CN=localhost",
+        ],
+        cwd=work,
+    )
+    (work / "server.ext").write_text(
+        "subjectAltName=DNS:localhost\n"
+        "basicConstraints=critical,CA:FALSE\n"
+        "keyUsage=critical,digitalSignature,keyEncipherment\n"
+        "extendedKeyUsage=serverAuth\n",
+        encoding="utf-8",
+    )
+    run_checked(
+        [
+            "openssl", "x509", "-req", "-in", "server.csr",
+            "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
+            "-days", "2", "-extfile", "server.ext", "-out", "server.pem",
+        ],
+        cwd=work,
+    )
+
+
+def wait_for_json(path: Path, process: subprocess.Popen[bytes], label: str) -> dict:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise SystemExit(f"{label} exited before writing {path.name}")
+        if path.exists() and path.stat().st_size > 0:
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                pass
+        time.sleep(0.05)
+    raise SystemExit(f"{label} did not write {path.name} within 10 seconds")
+
+
+def main() -> int:
+    if shutil.which("node") is None:
+        print("client_default_loopback: node is required", file=sys.stderr)
+        return 2
+    if shutil.which("moon") is None:
+        print("client_default_loopback: moon is required", file=sys.stderr)
+        return 2
+    node_version = subprocess.check_output(["node", "--version"], text=True).strip()
+    print(f"fixture runtime: Node.js {node_version}")
+    with tempfile.TemporaryDirectory(prefix="shanhai-client-loopback-") as directory:
+        work = Path(directory)
+        make_fixtures(work)
+        processes: list[subprocess.Popen[bytes]] = []
+        try:
+            mux_port_file = work / "mux.port"
+            mux = subprocess.Popen(
+                [
+                    "node", str(ROOT / "scripts/load/h2_mux_loopback.cjs"),
+                    str(work / "server.key"), str(work / "server.pem"),
+                    str(mux_port_file),
+                ],
+                cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            )
+            processes.append(mux)
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                if mux.poll() is not None:
+                    raise SystemExit(
+                        "h2 mux fixture exited: "
+                        + mux.stderr.read().decode(errors="replace")
+                    )
+                if mux_port_file.exists() and mux_port_file.stat().st_size > 0:
+                    break
+                time.sleep(0.05)
+            mux_port = int(mux_port_file.read_text(encoding="utf-8").strip())
+            proxy_config = work / "proxy.json"
+            proxy = subprocess.Popen(
+                [
+                    "node", str(ROOT / "scripts/load/proxy_auth_loopback.cjs"),
+                    str(work / "server.key"), str(work / "server.pem"),
+                    str(proxy_config), "ada", "s3:cret",
+                ],
+                cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            )
+            processes.append(proxy)
+            proxy_cfg = wait_for_json(proxy_config, proxy, "proxy auth fixture")
+            env = {k: v for k, v in os.environ.items() if not k.startswith("SHANHAI_")}
+            env.update(
+                SHANHAI_H2_MUX_URL=f"https://localhost:{mux_port}",
+                SHANHAI_H2_MUX_CA=str(work / "ca.pem"),
+                SHANHAI_PROXY_AUTH_HTTP=proxy_cfg["httpOrigin"],
+                SHANHAI_PROXY_AUTH_HTTPS=proxy_cfg["httpsOrigin"],
+                SHANHAI_PROXY_AUTH_PROXY=proxy_cfg["proxy"],
+                SHANHAI_PROXY_AUTH_CA=str(work / "ca.pem"),
+            )
+            result = subprocess.run(
+                ["moon", "test", "--target", "native", "-p", "client"],
+                cwd=ROOT, env=env, check=False,
+            )
+            return result.returncode
+        finally:
+            for process in reversed(processes):
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

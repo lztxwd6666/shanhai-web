@@ -45,6 +45,56 @@ A response over `max_body_bytes` raises `ClientError::BodyTooLarge`; a request
 that exceeds the deadline raises `ClientError::Timeout`. Both are final — neither
 is retried.
 
+## Default HTTP/2 multiplexing, streaming upload, and proxy auth
+
+For eligible direct `https` requests (verified system or custom PEM trust, no
+stored cookie, no configured proxy, and the bounded GET/HEAD/POST request shape
+accepted by `https2_request_shape`), `Client::send` shares one verified HTTP/2
+connection per origin and trust key. Concurrent calls multiplex streams on that
+connection; the peer's `SETTINGS_MAX_CONCURRENT_STREAMS` bounds active streams,
+`SETTINGS_INITIAL_WINDOW_SIZE` and `WINDOW_UPDATE` credit both upload and
+response flow, and `SETTINGS_MAX_FRAME_SIZE` bounds DATA frames. The driver
+handles PING/ACK, GOAWAY draining (new requests use a fresh connection),
+RST_STREAM, response trailers, timeouts/cancellation (a cancelled stream sends
+RST_STREAM and does not leak its slot), and idle reuse with a bounded PING
+probe so a delayed GOAWAY or server close replaces the pooled session. A
+non-idempotent POST is never retried after it is sent; an idempotent GET/HEAD
+may retry once on a fresh connection after a closed/goaway transport failure.
+Peers negotiating HTTP/1.1 continue through the legacy persistent Client path.
+
+`Client::send_h2_upload` streams a POST body with backpressure: the caller's
+`next_chunk` callback is invoked only when connection and stream credit permit
+more DATA, so only one caller chunk is held in memory. `content_length`, when
+supplied, must match the bytes produced; cancellation/timeout resets the stream.
+It requires direct verified HTTPS HTTP/2 and performs no proxy, redirect, or
+retry.
+
+`Client::proxy_auth(username, password)` configures HTTP Basic credentials for
+the selected CONNECT or plain HTTP forwarding proxy. The encoded
+`Proxy-Authorization` value is added only to the proxy-facing request (CONNECT
+or absolute-form forward request), never to an origin request, never logged,
+and rejected on CR/LF/NUL/colon-in-username input. Proxy 407 responses raise a
+diagnostic `ClientError::Connect` mentioning 407; wrong credentials never fall
+back to direct access. `send_http_via_proxy` on a configured Client uses the
+same credentials.
+
+The independent Node.js loopback fixture verifies multiplexed concurrency and
+limits, PING, large/flow-controlled responses, buffered and streaming uploads,
+RST, GOAWAY, cancellation, disconnect recovery, non-idempotent no-retry, and
+both proxy authentication modes:
+
+```sh
+python3 -B scripts/load/client_default_loopback.py
+```
+
+The explicit one-shot HTTPS/2 and forward-proxy entry points
+(`send_https2`, `send_https2_once`, `send_https2_follow_same_origin`,
+`http2_get_once*`, `HttpForwardProxy::exchange_once*`, and
+`Client::send_http_via_proxy`) remain opt-in lower-level boundaries with their
+documented ownership limits; they are not deprecated and are not used by
+`Client::send` when the default path applies. See
+[Compatibility](../docs/COMPATIBILITY.md#client-transport-boundaries).
+
 ## Consume one SSE response
 
 `Client::consume_sse_once` sends an unpooled GET directly to a trusted
@@ -61,9 +111,12 @@ callback stop or exhausted budget returns no cursor, even if the final chunk
 would have been next. Pass a nonempty `last_event_id` to send it on a later
 explicit call.
 
-HTTPS and configured proxies are rejected. There is no fallback, redirect,
-cookie handling, retry, automatic reconnect, or connection reuse. See the
-[runnable loopback example](../examples/sse_client/README.md).
+This is a permanent 1.x one-shot, caller-owned boundary: HTTPS and configured
+proxies are rejected with explicit errors, there is no fallback, redirect,
+cookie handling, retry, automatic reconnect, or connection reuse, and the
+caller owns the resume cursor and any reconnect policy. See the
+[runnable loopback example](../examples/sse_client/README.md) and
+[Compatibility](../docs/COMPATIBILITY.md#client-transport-boundaries).
 
 ## TLS
 
@@ -157,8 +210,10 @@ body. Input and head sizes are bounded; a rejected request does not modify
 the buffer.
 
 These planning helpers only prepare data and bytes. The plain HTTP path does
-not discover a proxy from the environment, use proxy credentials, or change
-`Client::send`. HTTPS destinations are not supported by this path.
+not discover a proxy from the environment or change `Client::send`; configured
+`Client::http_forward_proxy` plus `Client::proxy_auth` adds proxy
+authentication on the default path. HTTPS destinations are not supported by
+this plain-forward path.
 
 ### Response delivery planning
 

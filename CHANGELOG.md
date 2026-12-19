@@ -5,6 +5,19 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — default Client HTTP/2 multiplexing, streaming upload, and proxy auth
+
+Eligible direct verified requests on default `Client::send` now share one
+concurrent HTTP/2 connection per origin/trust with peer concurrency/window/frame
+limits, flow-control credit, PING, GOAWAY drain, RST_STREAM, trailers,
+cancellation reset, idle probing, and pool cleanup. Adds bounded-memory
+`Client::send_h2_upload` streaming with flow-control backpressure and optional
+verified content length, plus `Client::proxy_auth` Basic credentials for
+CONNECT and plain HTTP forwarding with 407 diagnostics and no origin/log
+leakage. Formalizes SSE `consume_sse_once` as a direct plain HTTP/1.1 one-shot
+boundary and WebSocket client helpers as lower-level primitives, with locked
+regression tests and an independent Node.js HTTP/2/proxy CI driver.
+
 ### Added — MySQL typed tables, typed bindings, binary decoding, and codegen parity
 
 `db/mysql` now provides synchronous `Table[T]` CRUD (`find`/`list`/`list_where`/
