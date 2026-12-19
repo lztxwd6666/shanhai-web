@@ -1,0 +1,11 @@
+supported_targets = "-all+native"
+
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "shanhai/shanhai/db/mysql",
+  "shanhai/shanhai/db/postgres",
+  "shanhai/shanhai/db/schema_codegen" @codegen,
+}
+
+pkgtype(kind: "executable")

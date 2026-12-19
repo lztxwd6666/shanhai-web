@@ -181,6 +181,17 @@ jobs:
     name: database drivers (live)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      SHANHAI_PG_HOST: 127.0.0.1
+      SHANHAI_PG_PORT: "5432"
+      SHANHAI_PG_USER: vben
+      SHANHAI_PG_PASSWORD: vben-local-dev-only
+      SHANHAI_PG_DATABASE: vben_backend
+      SHANHAI_MYSQL_HOST: 127.0.0.1
+      SHANHAI_MYSQL_PORT: "3306"
+      SHANHAI_MYSQL_USER: root
+      SHANHAI_MYSQL_PASSWORD: ""
+      SHANHAI_MYSQL_DATABASE: shanhai_test
     services:
       postgres:
         image: postgres:16
@@ -219,17 +230,11 @@ jobs:
           sudo apt-get install -y libmariadb3
       - name: SQLite, PostgreSQL, and MariaDB tests
         run: moon test --package shanhai/shanhai/db --package shanhai/shanhai/db/postgres --package shanhai/shanhai/db/mysql
-        env:
-          SHANHAI_PG_HOST: 127.0.0.1
-          SHANHAI_PG_PORT: "5432"
-          SHANHAI_PG_USER: vben
-          SHANHAI_PG_PASSWORD: vben-local-dev-only
-          SHANHAI_PG_DATABASE: vben_backend
-          SHANHAI_MYSQL_HOST: 127.0.0.1
-          SHANHAI_MYSQL_PORT: "3306"
-          SHANHAI_MYSQL_USER: root
-          SHANHAI_MYSQL_PASSWORD: ""
-          SHANHAI_MYSQL_DATABASE: shanhai_test
+      - name: Generated source compile and format loop
+        # Renders live PostgreSQL/MySQL codegen output into a temporary
+        # package, checks it with moon check --target native --deny-warn, and
+        # verifies a byte-stable moon fmt result; tables and files are removed.
+        run: python3 -B scripts/load/db_codegen_loopback.py
 
   benchmark:
     name: benchmark (release)
