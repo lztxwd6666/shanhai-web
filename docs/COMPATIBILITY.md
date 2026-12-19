@@ -58,6 +58,23 @@ build on.
   [behavior matrix](../integrations/README.mbt.md#request-transaction-handler-behavior-matrix).
 - **OpenAPI:** explicit named-route metadata only; handler reflection and
   automatic inference are out of scope.
+- **WebSocket client:** the `ws` client surface is frozen for 1.x as
+  caller-owned, lower-level primitives (opening request/response validation,
+  one-shot opening exchange, complete uncompressed text frame decode, masked
+  text encode, and control frames). A reusable client session, TLS client
+  integration, reconnection/cancellation, fragmentation assembly, and
+  permessage-deflate negotiation are not promised in 1.x; use the primitives
+  directly or an external WebSocket client library.
+- **Routing:** arbitrary regex path constraints, HTTP/3 listener routing, and
+  wildcard host selection are 1.x non-goals. The closed linear-time classes
+  `{id:\d+}`/`{name:\w+}` and exact-host selection are the shipped surface.
+- **TLS providers:** verified scope is frozen to Linux OpenSSL 3.x on the
+  Ubuntu 22.04/24.04 runners; other distributions and releases are best-effort
+  until a concrete compatibility report exists.
+- **Migrations and development loop:** in-place CLI migration apply, general
+  down migrations, and a zero-downtime dev runner are 1.x non-goals. SQLite
+  copy rehearsal keeps explicit review and approval, and `dev` stays a
+  foreground rebuild/restart loop.
 - **Distribution:** source checkout/tag only; the module is not published to
   mooncakes. Release dry-run and roadmap snapshot checks are local/CI scripts
   and never create tags, push, or publish.
@@ -250,11 +267,15 @@ multiplexing, streaming upload, proxy authentication, and one-shot API scope.
   chunked response: HTTPS, configured proxies, redirects, cookies, automatic
   reconnect/backoff, and connection reuse are rejected or undocumented and
   locked by `client/sse_once_wbtest.mbt`.
-- **WebSocket client.** `ws` client opening/frame/text/control helpers are
-  lower-level primitives, not a high-level session API; TLS integration,
-  reusable session/reconnect/cancellation, fragmentation assembly, and
-  permessage-deflate negotiation remain outside the package promise
-  (`ws/client_boundary_test.mbt` locks the complete-frame limits).
+- **WebSocket client.** The 1.x boundary for `ws` client helpers is frozen:
+  `generate_client_key`, `build_client_opening`, `validate_client_handshake`,
+  `exchange_client_opening`, `decode_client_text`, and `encode_client_text`
+  are lower-level, caller-owned primitives, not a high-level session API; TLS
+  integration, reusable sessions, reconnection/cancellation, fragmentation
+  assembly, and permessage-deflate negotiation are outside the 1.x promise
+  (`ws/client_boundary_test.mbt` locks the complete-frame, extension-free
+  limits, and the [loopback probe](../examples/ws_client_probe/README.md)
+  covers one verified control exchange).
 
 ### Live certificate reload
 

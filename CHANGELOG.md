@@ -5,13 +5,30 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Changed — 1.x scope boundaries closed for the WebSocket client, routing, TLS providers, and migrations
+
+The `ws` client surface is frozen for 1.x as caller-owned lower-level
+primitives (`generate_client_key`, `build_client_opening`,
+`validate_client_handshake`, `exchange_client_opening`, `decode_client_text`,
+`encode_client_text`); a reusable session, TLS client integration,
+reconnection/cancellation, fragmentation assembly, and permessage-deflate
+negotiation are not promised in 1.x. `ws/client_boundary_test.mbt` now locks
+explicit rejection of server-negotiated extensions, malformed upgrade fields,
+bad authorities/targets, invalid UTF-8, masked server frames, oversized
+payloads, one-shot opening exchange failures (invalid deadline, EOF, empty
+reads, invalid build input), and no-retry behavior. `docs/ROADMAP.md` and
+`docs/COMPATIBILITY.md` also record arbitrary regex path constraints, HTTP/3
+listener routing, wildcard hosts, open-ended TLS provider certification
+beyond the verified Ubuntu 22.04/24.04 Linux OpenSSL 3.x runners, in-place CLI
+migration apply, general down migrations, and zero-downtime dev runners as
+explicit 1.x non-goals instead of open items.
+
 ### Fixed — early HTTP/2 upload responses
 
 A verified HTTP/2 upload now returns the complete early final response
 without waiting for a suspended cooperative producer. After reading it, the
 client closes the unfinished upload stream without closing the connection.
 Independent Node.js tests cover both a standalone upload and a concurrent GET.
-
 
 ### Added — release dry-run, roadmap snapshot checks, and 1.x scope decisions
 
