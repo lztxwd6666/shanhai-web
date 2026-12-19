@@ -4,7 +4,7 @@
 
 **Build HTTP services in [MoonBit](https://www.moonbitlang.com/) with explicit routing, composable middleware, and a protocol-complete, dependency-free core.**
 
-[![Module version](https://img.shields.io/badge/version-1.1.0-blue)](CHANGELOG.md)
+[![Module version](https://img.shields.io/badge/version-1.2.0-blue)](CHANGELOG.md)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![Target compatibility](https://img.shields.io/badge/native%20%7C%20selected%20wasm-packages-lightgrey)](docs/COMPATIBILITY.md)
 

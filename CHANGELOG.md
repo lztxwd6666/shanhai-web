@@ -3,7 +3,7 @@
 All notable changes to Shanhai are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow SemVer.
 
-## Unreleased
+## 1.2.0 — 2026-12-19
 
 ### Changed — client coverage raised to 81.9% and added to the absolute gate
 

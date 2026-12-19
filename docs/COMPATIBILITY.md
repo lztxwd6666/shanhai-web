@@ -1,6 +1,6 @@
 # Compatibility and versioning
 
-Shanhai is at 1.1. This file says what that promise covers, so users can decide
+Shanhai is at 1.2. This file says what that promise covers, so users can decide
 whether to depend on it and what a release costs them.
 
 ## Version policy
