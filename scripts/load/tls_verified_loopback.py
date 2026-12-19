@@ -7,6 +7,7 @@ From the repository root:
     python3 -B scripts/load/tls_verified_loopback.py --provider-only
     python3 -B scripts/load/tls_verified_loopback.py --full-h2
     python3 -B scripts/load/tls_verified_loopback.py --mtls
+    python3 -B scripts/load/tls_verified_loopback.py --mtls --live-reload
     python3 -B scripts/load/tls_verified_loopback.py --mtls --full-h2
     python3 -B scripts/load/tls_verified_loopback.py --mtls --full-h2 --reuse-h2
     python3 -B scripts/load/tls_verified_loopback.py --restart-cert
@@ -19,7 +20,8 @@ and Linux procfs for the server's mapped-library diagnostic. Exercises one
 server/runtime combination, not a release range. --full-h2 uses installed
 curl to verify a full response; --mtls checks client authentication on a
 separate HTTPS example listener. Combine the flags to verify a positive
-HTTP/2 response on that mTLS listener. --restart-cert verifies certificate
+HTTP/2 response on that mTLS listener. With --live-reload, every replacement
+probe uses the trusted client certificate. --restart-cert verifies certificate
 replacement across two sequential listener processes. --tls12 pins one
 verified HTTP/1.1 exchange to TLS 1.2.
 """
@@ -361,7 +363,7 @@ def verify(
                 server.wait(timeout=5)
 
 
-def verify_live_reload(binary: Path, work: Path) -> None:
+def verify_live_reload(binary: Path, work: Path, *, mtls: bool = False) -> None:
     """Replace certificates in place while one listener process keeps serving."""
     port = loopback_port()
     certdir = work / "server/tls/test_fixtures"
@@ -379,6 +381,8 @@ def verify_live_reload(binary: Path, work: Path) -> None:
         SHANHAI_SNI_CERT=str(alt_cert_file),
         SHANHAI_SNI_KEY=str(alt_key_file),
     )
+    if mtls:
+        env["SHANHAI_MTLS_CA"] = str(work / "other.pem")
 
     def current_leaf(path: Path = cert_file) -> bytes:
         return ssl.PEM_cert_to_DER_cert(path.read_text())
@@ -401,6 +405,8 @@ def verify_live_reload(binary: Path, work: Path) -> None:
             ctx = ssl.create_default_context(cafile=str(work / "trusted.pem"))
             ctx.hostname_checks_common_name = False
             ctx.set_alpn_protocols(["http/1.1"])
+            if mtls:
+                ctx.load_cert_chain(str(work / "member.pem"), str(work / "member.key"))
             raw = connect_raw()
             try:
                 conn = ctx.wrap_socket(
@@ -439,7 +445,7 @@ def verify_live_reload(binary: Path, work: Path) -> None:
                 der = conn.getpeercert(binary_form=True)
                 assert der
                 conn.sendall(
-                    b"GET / HTTP/1.1\r\nHost: fixture.test\r\nConnection: close\r\n\r\n"
+                    f"GET / HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n".encode("ascii")
                 )
                 read_response(conn)
                 return der
@@ -538,6 +544,8 @@ def verify_live_reload(binary: Path, work: Path) -> None:
             wait_for_leaf(alt_second, name="alt.fixture.test", previous=alt_first)
             assert server.poll() is None, "listener exited after live reload recovery"
             print("verified concurrent connections and SNI recovery across live reload")
+            if mtls:
+                print("verified trusted mTLS client across default and SNI live rotation")
         finally:
             server.terminate()
             try:
@@ -606,7 +614,7 @@ def main() -> None:
             make_client_fixtures(work)
             verify(binary, work, full_h2=args.full_h2, mtls=True, tls12=args.tls12, reuse_h2=args.reuse_h2)
         if args.live_reload:
-            verify_live_reload(binary, work)
+            verify_live_reload(binary, work, mtls=args.mtls)
 
 
 if __name__ == "__main__":

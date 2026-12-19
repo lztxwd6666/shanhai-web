@@ -50,4 +50,6 @@ contexts are retained until `ctx.close()`.
 Run `python3 -B scripts/load/tls_verified_loopback.py --live-reload` to verify
 SNI-only rotation without changing the default leaf, successful default
 replacement, rejection of an invalid file while the old leaf keeps
-serving, and recovery on a later valid file within one listener process.
+serving, and recovery on a later valid file within one listener process. Add
+`--mtls` to repeat the rotation with a listener requiring a client certificate
+and a trusted client making the HTTP/1.1 requests.

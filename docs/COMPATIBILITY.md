@@ -289,7 +289,10 @@ their negotiated state; retired contexts stay alive until `Context::close()`.
 successful replacement, rejected invalid input with old-leaf continuity,
 an established keep-alive connection retaining its old state, concurrent
 connections across a replacement, and SNI-only rotation without changing
-the default leaf, all within one listener process on a loopback port.
+the default leaf, all within one listener process on a loopback port. Add
+`--mtls` to verify the same HTTP/1.1 rotation with a trusted client certificate
+against a listener configured to require it. This is separate from mTLS over
+HTTP/2 and does not expand the verified provider range.
 
 ## OpenAPI scope
 
