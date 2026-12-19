@@ -180,9 +180,14 @@ object schemas emitted from the same contracts used by the example. No
 handler response schema is inferred. It stops the fixture after
 the check and does not use a remote server.
 
-The live GET uses `/catalog/oak?locale=en`. Its shared `locale` descriptor
-checks the decoded value and documents a required string query parameter
-alongside the generated required `item` path parameter.
+The live GET uses `/catalog/oak?locale=e%6E` to check that the response
+contains the decoded value `en`. Its shared `locale` descriptor documents a
+required string query parameter alongside the generated `item` path
+parameter. The handler treats missing and empty `locale` alike, consistent
+with [OpenAPI 3.0.3's default query parameter policy](https://spec.openapis.org/oas/v3.0.3.html#parameter-object)
+of not accepting an empty value. Both return a documented JSON 422, with
+version 1 and a `/locale` violation checked by the live client. The response
+schema constrains its envelope, not individual violations.
 
 The live fixture also explicitly registers and selects HEAD for the item
 template. The verifier checks its distinct 202 status, representation

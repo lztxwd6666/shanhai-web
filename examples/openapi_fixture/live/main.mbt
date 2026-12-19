@@ -25,8 +25,8 @@ async fn main {
     .try_post("/catalog", req => catalog_write(req, contract, 201))
     .try_get("/catal%6Fg/{item}", req => {
       let query : Json = match req.query().get(locale.name) {
-        Some(value) => { "locale": value }
-        None => {}
+        Some(value) if !value.is_empty() => { "locale": value }
+        _ => {}
       }
       let issues = @validation.validate_json_object(query, [locale])
       if issues.is_empty() {
@@ -112,7 +112,10 @@ async fn main {
       ],
       response_contracts=Map([
         ("create", Map([(201, contract), (422, validation_error_contract)])),
-        ("lookup", Map([(200, lookup_contract)])),
+        (
+          "lookup",
+          Map([(200, lookup_contract), (422, validation_error_contract)]),
+        ),
         ("update", Map([(200, contract)])),
       ]),
       query_fields=Map([("lookup", [locale])]),

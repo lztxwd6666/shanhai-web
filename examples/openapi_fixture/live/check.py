@@ -36,7 +36,7 @@ def check(binary, schema_path):
             raise RuntimeError("fixture did not accept connections")
         for verb, path, template, payload, expected_status, expected_body in [
             ("POST", "/catalog", "/catalog", {"title": "Oak"}, 201, {"title": "Oak"}),
-            ("GET", "/catalog/oak?locale=en", "/catalog/{item}", None, 200, {"item": "oak", "locale": "en"}),
+            ("GET", "/catalog/oak?locale=e%6E", "/catalog/{item}", None, 200, {"item": "oak", "locale": "en"}),
             (
                 "PATCH", "/catalog/oak", "/catalog/{item}",
                 {"title": "Ash", "note": "🌿ok"}, 200, {"title": "Ash", "note": "🌿ok"},
@@ -116,6 +116,24 @@ def check(binary, schema_path):
         finally:
             conn.close()
 
+        lookup = document["paths"]["/catalog/{item}"]["get"]
+        for target in ("/catalog/oak?locale=", "/catalog/oak"):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            try:
+                conn.request("GET", target)
+                reply = conn.getresponse()
+                assert reply.status == 422, (target, reply.status)
+                assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
+                outcome = json.loads(reply.read())
+                schema = lookup["responses"]["422"]["content"]["application/json"]["schema"]
+                Draft4Validator(schema).validate(outcome)
+                assert set(schema["required"]) == {"schema_version", "errors"}
+                assert outcome["schema_version"] == 1 and len(outcome["errors"]) == 1
+                violation = outcome["errors"][0]
+                assert (violation["path"], violation["code"]) == ("/locale", "missing"), violation
+            finally:
+                conn.close()
+
         head = document["paths"]["/catalog/{item}"]["head"]
         assert head["operationId"] == "headItem"
         assert head["responses"] == {"202": {"description": "Lookup queued"}}
@@ -151,7 +169,7 @@ def check(binary, schema_path):
             assert reply.status == 404 and reply.read() == b"Item not found"
         finally:
             conn.close()
-        print("OpenAPI structure and live POST 201/415/422, GET 200, HEAD 202, PATCH 200/415, DELETE 204 then 404 passed")
+        print("OpenAPI structure and live POST 201/415/422, GET 200/422, HEAD 202, PATCH 200/415, DELETE 204 then 404 passed")
     finally:
         process.terminate()
         try:
