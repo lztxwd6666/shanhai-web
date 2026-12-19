@@ -13,8 +13,9 @@ are supported; ANY, generated/hidden columns and composite keys are not.
 Names follow the lowercase ASCII identifier restrictions of
 `@schema_codegen.render_table_model_source`.
 
-Generate against a stable schema and use the output only with that same,
-unshadowed schema. The generated factory uses an unqualified table name.
+Generate against a stable schema. The generated factory uses the inspected
+`main.<table>` name when it runs. Files generated before this change used
+an unqualified name; regenerate them to get the explicit main-schema binding.
 Native SQLite only; the declaration-only schema generator remains
 available on Wasm. No PostgreSQL or MySQL introspection is implied.
 

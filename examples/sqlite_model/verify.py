@@ -39,6 +39,8 @@ def main():
         generated = subprocess.check_output(command, cwd=copy, env=env, timeout=50)
         if not generated.startswith(b"pub(all) struct Note {\n"):
             raise RuntimeError("preview did not emit the requested MoonBit record")
+        if b'name="main.notes"' not in generated:
+            raise RuntimeError("generated model did not retain the inspected main schema")
         # Replace only the bundled fixture in the disposable source checkout.
         output.unlink()
         exported = subprocess.run(

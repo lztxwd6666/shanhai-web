@@ -8,8 +8,9 @@ pub suberror TableModelError {
 
 ///|
 /// Preview a row model and a table_schema factory sharing its columns and
-/// decoder. Table and column names must be bare lowercase ASCII identifiers;
-/// the key must be a declared nonnullable column. No database is inspected
+/// decoder. Each name segment must be a lowercase ASCII identifier. A table
+/// may include one schema qualifier; column names must be bare.
+/// The key must be a declared nonnullable column. No database is inspected
 /// and no uniqueness or schema constraints are inferred.
 pub fn render_table_model_source(
   name : RowTypeName,
@@ -18,7 +19,11 @@ pub fn render_table_model_source(
   columns : ArrayView[ColumnSpec],
 ) -> String raise {
   let model = render_row_model_source(name, columns)
-  guard is_bare_lower_name(table) else { raise InvalidTable(table) }
+  let segments = table.split(".").collect()
+  guard segments.length() <= 2 &&
+    segments.all(segment => is_bare_lower_name(segment.to_owned())) else {
+    raise InvalidTable(table)
+  }
   let mut key_found = false
   let labels = StringBuilder()
   for i, column in columns {

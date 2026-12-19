@@ -21,7 +21,7 @@ fn catalog(
 /// Generate MoonBit source from one ordinary STRICT main-schema table.
 /// Reject same-name tables visible in other schemas, generated columns,
 /// unsupported scalar declarations, and non-single-column keys. Call on a
-/// stable schema; use the generated factory with the same unshadowed schema.
+/// stable schema; the generated factory targets the inspected main table.
 pub fn render_table_source(
   conn : @db.Conn,
   name : @codegen.RowTypeName,
@@ -50,7 +50,12 @@ pub fn render_table_source(
       table,
     ).is_empty()
   let columns = rows.map(row => column_spec(row, key, key_is_alias))
-  @codegen.render_table_model_source(name, table~, key~, columns[:])
+  @codegen.render_table_model_source(
+    name,
+    table="main." + table,
+    key~,
+    columns[:],
+  )
 }
 
 ///|

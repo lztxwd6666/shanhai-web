@@ -20,7 +20,7 @@ pub impl @db.RowDecoder for Note with fn decode(row) {
 ///|
 pub fn Note::table_schema() -> @db.TableSchema[Note] raise @db.DbError {
   @db.TableSchema::new(
-    name="notes",
+    name="main.notes",
     id_column="id",
     columns=["id", "body", "payload"],
     decode=row => @db.RowDecoder::decode(row),

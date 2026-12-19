@@ -26,7 +26,7 @@ test "STRICT model key nullability follows rowid aliases and indexed primary key
     let source = @sqlite_codegen.render_table_source(conn, name, table~)
     let expected = @codegen.render_table_model_source(
       name,
-      table~,
+      table="main." + table,
       key="id",
       columns[:],
     )

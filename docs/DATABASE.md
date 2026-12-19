@@ -682,7 +682,8 @@ row decoder when you explicitly reuse a prepared statement.
 
 For a native SQLite 3.37+ STRICT table, `@sqlite_codegen.render_table_source`
 can derive a MoonBit record, decoder and typed table factory from the
-catalog. `moon run examples/sqlite_model/generate --target native` prints
+catalog. The SQLite factory names the inspected table as `main.<table>`.
+`moon run examples/sqlite_model/generate --target native` prints
 the model and `moon test examples/sqlite_model --target native` exercises
 the generated factory against an in-memory table. PostgreSQL and MySQL expose
 matching live-connection introspection through
