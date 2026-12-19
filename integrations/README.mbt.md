@@ -77,7 +77,9 @@ The callback holds one pool loan; do not retain it or issue SQL that ends
 the transaction. Use transactional tables. Connector calls still block.
 
 The MariaDB integration fixture runs only when
-`SHANHAI_MYSQL_HANDLER_TEST_DATABASE` names a fresh disposable database on
-loopback. It creates one table and leaves it for fixture inspection; do not
+`SHANHAI_MYSQL_HANDLER_TEST_DATABASE` names a dedicated disposable database
+on loopback (the CI coverage job creates a separate one from the `db/mysql`
+test database). It drops and recreates its table at the start of a run, so
+repeated runs are safe, then leaves the table for fixture inspection; do not
 point it at an application database. Connection settings use
 `SHANHAI_MYSQL_USER`, `SHANHAI_MYSQL_PASSWORD`, and `SHANHAI_MYSQL_PORT`.

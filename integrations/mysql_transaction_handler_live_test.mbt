@@ -25,6 +25,7 @@ async test "MySQL handler uses explicit buffered decisions on one owned request 
   guard mysql_handler_fixture() is Some(pool) else { return }
   defer pool.close()
   pool.run(conn => {
+    ignore(conn.execute("DROP TABLE IF EXISTS shanhai_handler_demo", []))
     ignore(
       conn.execute(
         "CREATE TABLE shanhai_handler_demo (id INT PRIMARY KEY) ENGINE=InnoDB",
@@ -66,5 +67,8 @@ async test "MySQL handler uses explicit buffered decisions on one owned request 
       conn.query("SELECT id FROM shanhai_handler_demo ORDER BY id", [])
     }),
     [[Some("1")]],
+  )
+  println(
+    "integrations live: mysql transaction handler commit/rollback/deferred verified",
   )
 }
