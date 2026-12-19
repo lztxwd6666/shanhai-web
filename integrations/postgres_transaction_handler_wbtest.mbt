@@ -73,3 +73,25 @@ async test "PostgreSQL handler rejects deferred response before transaction deci
   }
   assert_true(rejected)
 }
+
+///|
+async test "PostgreSQL handler rejects a deferred rollback response before cleanup returns" {
+  let handler = postgres_transaction_handler_with(
+    callback => {
+      ignore(callback(()))
+      fail("no decision should be returned")
+    },
+    (_, _) => {
+      @db.TransactionDecision::Rollback(
+        @web.Response::stream(_ => fail("not invoked")),
+      )
+    },
+  )
+  let rejected = try handler(pg_transaction_fixture()) catch {
+    PostgresTransactionHandlerError::DeferredResponse => true
+    error => raise error
+  } noraise {
+    _ => false
+  }
+  assert_true(rejected)
+}

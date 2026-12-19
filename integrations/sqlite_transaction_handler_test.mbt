@@ -50,18 +50,24 @@ async test "SQLite request callback refuses deferred responses without committin
     @web.Response::stream(_ => fail("producer must not run")),
     @web.Response::new(200).upgrade((_, _) => fail("upgrade must not run")),
   ]
-  for response in deferred {
-    let handler = @integrations.sqlite_transaction_handler(pool, (_, conn) => {
-      conn.exec("INSERT INTO catalog VALUES (1)")
-      @db.TransactionDecision::Commit(response)
-    })
-    let rejected = try handler(catalog_transaction_request()) catch {
-      @integrations.SqliteTransactionHandlerError::DeferredResponse => true
-      error => raise error
-    } noraise {
-      _ => false
+  for commit in [true, false] {
+    for response in deferred {
+      let handler = @integrations.sqlite_transaction_handler(pool, (_, conn) => {
+        conn.exec("INSERT INTO catalog VALUES (1)")
+        if commit {
+          @db.TransactionDecision::Commit(response)
+        } else {
+          @db.TransactionDecision::Rollback(response)
+        }
+      })
+      let rejected = try handler(catalog_transaction_request()) catch {
+        @integrations.SqliteTransactionHandlerError::DeferredResponse => true
+        error => raise error
+      } noraise {
+        _ => false
+      }
+      assert_true(rejected)
     }
-    assert_true(rejected)
   }
   assert_eq(catalog_editions(pool), [])
   assert_eq(pool.idle_count(), 1)

@@ -62,6 +62,20 @@ async test "MySQL handler uses explicit buffered decisions on one owned request 
     e => raise e
   }
   assert_true(blocked)
+  let rollback_stream = @integrations.mysql_transaction_handler(pool, (_, conn) => {
+    ignore(conn.execute("INSERT INTO shanhai_handler_demo VALUES (?)", ["4"]))
+    @db.TransactionDecision::Rollback(
+      @web.Response::stream(_ => fail("producer must not run")),
+    )
+  })
+  let blocked_rollback = try {
+    ignore(rollback_stream(catalog_transaction_request()))
+    false
+  } catch {
+    @integrations.MysqlTransactionHandlerError::DeferredResponse => true
+    e => raise e
+  }
+  assert_true(blocked_rollback)
   assert_eq(
     pool.run(conn => {
       conn.query("SELECT id FROM shanhai_handler_demo ORDER BY id", [])
