@@ -2,23 +2,58 @@
 
 ![Shanhai: web framework for MoonBit](docs/assets/readme-hero.svg)
 
-**Build HTTP services in [MoonBit](https://www.moonbitlang.com/) with explicit routing, composable middleware, and a protocol-complete, dependency-free core.**
+**A web framework for [MoonBit](https://www.moonbitlang.com/) — HTTP/1.0 through HTTP/3, WebSocket, SSE, TLS, SQL, Redis, S3-compatible storage, and an HTTP client, in one repository and built only on `moonbitlang/core`.**
 
 [![Module version](https://img.shields.io/badge/version-1.2.0-blue)](CHANGELOG.md)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![Target compatibility](https://img.shields.io/badge/native%20%7C%20selected%20wasm-packages-lightgrey)](docs/COMPATIBILITY.md)
+[![CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml/badge.svg)](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)
 
 **English** · [简体中文](README.zh.md) · [日本語](README.ja.md)
 
-Shanhai brings the server, router, request and response types, and application
-middleware together in `shanhai/shanhai`. Start with a small JSON API, add
-streaming or data access when you need it, and test routes in-process before
-starting a server. Shanhai packages use no third-party MoonBit packages; some
-native features require system libraries.
+Shanhai (山海, "mountain and sea") is a native-first web framework written in MoonBit. The router, middleware, TLS, protocol drivers, SQL and Redis clients, object storage, observability and the HTTP client live in `shanhai/shanhai`; nothing beyond `moonbitlang/core` is imported from outside the repository.
 
-[Quick start](#quick-start) · [Build a service](#build-a-service) ·
-[Explore examples](#examples) · [Run and deploy](#run-and-deploy) ·
-[Contribute](#contribute)
+Two conventions run through the code. Wire formats are plain functions over bytes, so the same parser serves TCP, TLS, in-process tests and scripted transports. And the documented surface is meant to be checkable: codec tests assert bytes, protocol behavior is compared against independent clients, and coverage, performance and release checks run in CI.
+
+## At a glance
+
+| | |
+|---|---|
+| Language | MoonBit (stable toolchain) |
+| MoonBit dependencies | `moonbitlang/core` only |
+| Protocols | HTTP/1.0, HTTP/1.1, HTTP/2 (ALPN and h2c), HTTP/3 over QUIC, WebSocket, SSE |
+| Data and storage | SQLite, PostgreSQL, MySQL/MariaDB, Redis, LRU/Redis cache, local and S3-compatible object storage |
+| Native target | Linux; system libraries are loaded with `dlopen` (OpenSSL, SQLite, `libmariadb`, `libquiche`, zlib) |
+| Wasm packages | `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, `resource`, `openapi` |
+| Size (1.2.0) | 69 packages · ~57k non-test MoonBit lines · 1,615 `pub` symbols |
+| Tests | 2,416 native · 990 wasm · 604 test files · 17 packages under the 80% absolute coverage gate |
+| Distribution | Source tag / checkout · Apache-2.0 · not published to mooncakes |
+
+## Core traits
+
+### The protocol stack lives in the repository
+
+HTTP/1.0, HTTP/1.1, HTTP/2 with HPACK, framing and flow control (over ALPN or prior-knowledge h2c), HTTP/3 over QUIC, WebSocket with `permessage-deflate`, and SSE. Below the HTTP layer: chunked coding, HTTP-date parsing, cookies, multipart, URI handling, routing, JSON, and TLS over OpenSSL memory BIOs. The only MoonBit dependency is the standard library.
+
+### Codecs stay separate from I/O
+
+`http`, `router`, `http2`, `ws` and `sse` never open a socket. Drivers feed them bytes; tests feed them byte arrays, including inputs cut at every boundary, where a parser must report "incomplete" rather than a wrong value. `server.ScriptedTransport` runs the real HTTP/1.1 connection loop over an in-memory queue, and TestKit exercises an app without binding a port.
+
+### Protocol behavior is tested against independent peers
+
+HTTP/2 runs against curl/nghttp2 and hyper-h2; WebSocket against Python `websockets`; HTTP/3 against `aioquic` with `libquiche`; TLS against curl, Node.js and OpenSSL; the default client against a Node.js HTTP/2 server and proxy fixture. The DoS smoke test opens slow request heads, stalled bodies and idle connections against a live server, then checks that normal requests still return 200, half-requests get 408, and idle connections are closed silently.
+
+### One typed data layer, with explicit limits
+
+SQLite, PostgreSQL and MySQL/MariaDB share typed table declarations, CRUD semantics, transaction handlers and schema codegen. The shared `@db.Filter` builder composes SELECT/UPDATE/DELETE predicates, and all three typed table layers expose `list_filter`/`count_filter`/`update_filter`/`delete_filter`. MySQL adds typed bindings, binary column decoding and live codegen through the shared renderer. PostgreSQL speaks wire protocol v3 with SCRAM-SHA-256, extended queries and TLS. Where a backend cannot do something in 1.x — MySQL `update_get`/`delete_get`/`insert_get_atomic`, or a migration execution runner — the boundary is documented and the API is not provided, rather than emulated. Redis, an LRU/Redis cache and local/S3-compatible storage (SigV4, multipart uploads, presigned URLs) sit alongside the SQL drivers.
+
+### Operations and security are built in
+
+The server carries head, body and idle deadlines, caps on body size and header count/bytes, and graceful drain for HTTP/1.x, HTTP/2 `GOAWAY` and WebSocket close 1001; HTTP/3 releases its UDP socket on shutdown. Observability includes JSON access logs, Prometheus metrics, latency histograms, W3C `traceparent` spans, and OTLP/HTTP export for metrics and traces. Middleware ships for security headers (opt-in `security_headers()`), CORS, gzip, signed and server-side sessions, CSRF, Bearer and HS256 JWT auth, token-bucket and Redis fixed-window rate limits, and i18n.
+
+### The default client multiplexes HTTP/2, while one-shot APIs stay explicit
+
+Eligible verified HTTPS requests on `Client::send` share one HTTP/2 connection per origin and trust: stream and window limits, flow-control credit, PING, GOAWAY drain, RST_STREAM, trailers, cancellation reset, idle probing and pool cleanup. `send_h2_upload` streams request bodies with flow-control backpressure and returns an early final response without waiting for a suspended producer; `proxy_auth` sends Basic credentials only to proxy requests. `consume_sse_once`, `send_https2_once`, `http2_get_once*` and forward-proxy `exchange_once*` remain explicit caller-owned boundaries.
 
 ## Quick start
 
@@ -116,39 +151,91 @@ async fn main {
 
 Route registration and middleware wrapping return an app. Chain the calls or
 keep the returned value. A handler receives a request and may raise an error.
-Use extractors to read path, query, or body data. If a handler raises an
-`HttpError`, `Service::call_or_error` converts it to an HTTP response.
+Extractors read path, query, or body data. If a handler raises an `HttpError`,
+`Service::call_or_error` converts it to an HTTP response.
+
+Middleware is a list of layers; the first `wrap` is outermost:
+
+```moonbit
+app
+.wrap(@mw.security_headers())
+.wrap(@mw.logger())
+.wrap(@mw.cors(config=@mw.CorsConfig::permissive()))
+.wrap(@mw.compress())
+.wrap(@observe.metrics(registry))
+```
+
+Here `@mw` is `shanhai/shanhai/middleware` and `registry` is an
+`@observe.Registry`. The middleware list, extractors, and error mapping are
+described in [web/README.mbt.md](web/README.mbt.md),
+[docs/EXTRACTORS.md](docs/EXTRACTORS.md), and
+[docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ![Request flow: protocol driver, route matching, middleware and handler, response](docs/assets/readme-request-flow.svg)
 
-The diagram shows an ordinary matched request. Protocol handling lives in the
-[server](server/README.mbt.md); application dispatch lives in
-[`web`](web/README.mbt.md). See the [architecture guide](docs/ARCHITECTURE.md)
-for the layer boundaries and request lifecycle.
+Protocol handling lives in the [server](server/README.mbt.md); application
+dispatch lives in [`web`](web/README.mbt.md). The
+[architecture guide](docs/ARCHITECTURE.md) describes the layer boundaries and
+request lifecycle.
 
-| I want to… | Start here |
-|---|---|
-| Register routes, group them, or understand precedence | [Web API](web/README.mbt.md) · [Router](router/README.mbt.md) · [Canonical paths](docs/ROUTING-CANONICALIZATION.md) |
-| Parse a request or validate a payload | [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) |
-| Return JSON, errors, or streamed responses | [Web API](web/README.mbt.md) · [HTTP types](http/README.mbt.md) |
-| Add logging, CORS, compression, or sessions | [Middleware](middleware/README.mbt.md) |
-| Serve files, embed assets, or render templates | [Files](files/README.mbt.md) · [Resources](resource/README.mbt.md) · [Templates](template/README.mbt.md) |
-| Localize responses | [Internationalization](i18n/README.mbt.md) |
-| Send events or use a bidirectional connection | [SSE](sse/README.mbt.md) · [WebSocket](ws/README.mbt.md) |
-| Query SQL, run migrations, or use Redis | [Database guide](docs/DATABASE.md) · [SQLite](db/README.mbt.md) · [PostgreSQL](db/postgres/README.mbt.md) · [MySQL/MariaDB](db/mysql/README.mbt.md) · [Redis](redis/README.mbt.md) · [Database-to-HTTP integration](integrations/README.mbt.md) |
-| Add a cache or store objects | [Cache](cache/README.mbt.md) · [Local and S3-compatible storage](storage/README.mbt.md) |
-| Expose metrics, trace requests, or make outbound calls | [Observability](observe/README.mbt.md) · [HTTP client](client/README.mbt.md) |
-| Test a route without a listening socket | [TestKit guide](docs/TESTING.md) |
+## Capabilities
 
-Routes are registered explicitly rather than through attributes, values are
-extracted from the request, and middleware runs in registration order: the
-first `wrap` is outermost. The [extractor guide](docs/EXTRACTORS.md) explains
-the handler design.
+| Area | What ships | Start here |
+|---|---|---|
+| Routing | Static, `{param}`, `{path:*}`, and closed `{id:\d+}` / `{name:\w+}` segments; static-first precedence; 405 with `Allow`; automatic OPTIONS; named routes and reverse URLs; opt-in trailing-slash redirects; exact-host virtual hosts | [Router](router/README.mbt.md) · [Web API](web/README.mbt.md) · [Canonical paths](docs/ROUTING-CANONICALIZATION.md) |
+| Requests and validation | Handler `async (Request) -> Response` (may raise); typed path/query/form/multipart/JSON extractors; shared JSON validation contracts with a versioned 422 envelope; explicit OpenAPI 3.0.3 named-route metadata | [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
+| Middleware | Security headers, access logs (text/JSON), CORS, gzip, signed and server-side sessions, CSRF, Bearer and HS256 JWT auth, policy composition, token-bucket and Redis fixed-window rate limits, i18n, request IDs, metrics, tracing | [Middleware](middleware/README.mbt.md) · [Authentication](docs/AUTHENTICATION.md) |
+| Files, templates, i18n | Static files with ETag, conditional and range requests, streaming above 1 MiB, traversal guard; compiled resource packs; escape-safe programmatic templates; BCP 47 negotiation | [Files](files/README.mbt.md) · [Resources](resource/README.mbt.md) · [Templates](template/README.mbt.md) · [i18n](i18n/README.mbt.md) |
+| Data and storage | SQLite, PostgreSQL, MySQL/MariaDB with typed tables, shared filters, transactions, schema codegen and migration tools (SQLite and PostgreSQL runners; read-only preview on all three); Redis RESP; LRU/Redis cache; local and S3-compatible storage | [Database guide](docs/DATABASE.md) · [Storage](storage/README.mbt.md) |
+| Observability | Prometheus text exposition, latency histograms, structured logs, W3C traceparent spans, OTLP/HTTP metrics and traces | [Observability](observe/README.mbt.md) · [Performance](docs/PERFORMANCE.md) |
+| Client | Pooled HTTP/1.1; multiplexed verified HTTPS/2; streaming upload; Basic proxy auth; one-shot SSE and HTTP/2 APIs; WebSocket client primitives | [HTTP client](client/README.mbt.md) · [Client boundaries](docs/COMPATIBILITY.md#client-transport-boundaries) |
+| Operations | Timeouts, per-route body caps, header and message limits, graceful shutdown, `SO_REUSEPORT` workers, environment configuration, TLS live reload | [Server](server/README.mbt.md) · [Production checklist](docs/PRODUCTION-READINESS.md) |
+
+## Testing
+
+Routes, middleware and responses can be tested in-process with
+[TestKit](docs/TESTING.md):
+
+```moonbit
+async test "a new widget returns JSON" {
+  let app = @web.App::new().post("/widgets", req => {
+    let count : Int32 = req.json()
+    @web.Response::json(count + 1).status(201)
+  })
+  let response = @testkit.TestRequest::new(@http.Post, "/widgets")
+    .with_json(@json.parse("4"))
+    .send(app)
+  assert_eq(response.status(), 201)
+  assert_eq(response.header("content-type"), Some("application/json"))
+  assert_eq(response.json(), @json.parse("5"))
+}
+```
+
+Create a test package as shown in [docs/TESTING.md](docs/TESTING.md), then run
+`moon test widget_tests --target native --deny-warn`. For the wire layer,
+`server.ScriptedTransport` drives a real connection loop from scripted bytes,
+while protocol and provider checks run against real peers.
+
+The repository gates:
+
+```sh
+moon fmt --check
+moon check --target native --deny-warn
+moon check --target wasm --deny-warn
+moon test --target native
+moon test --target native --release
+moon test --target wasm
+python3 scripts/load/tasks_smoke.py
+```
+
+Beyond unit tests, CI runs independent-client interop (curl, hyper-h2, Python
+`websockets`, aioquic, Node HTTP/2 and proxy fixtures), byte-level codec and
+truncation tests, deterministic parser fuzz tests, the DoS smoke test, an 80%
+absolute coverage gate over 17 packages with per-package regression baselines,
+the ratio-based performance gate, release dry-run, and roadmap snapshot checks.
+At 1.2.0 the suite has 2,416 native tests and 990 wasm tests.
 
 ## Examples
-
-The hello example is the shortest path to a running service. For the others,
-start with the linked source or README for setup and prerequisites.
 
 | Example | What it shows |
 |---|---|
@@ -157,10 +244,13 @@ start with the linked source or README for setup and prerequisites.
 | [Demo notes](examples/demo-notes/README.md) | Session login, HTML list, JSON detail, and a route group |
 | [Middleware](examples/middleware) | Logging, CORS, compression, sessions, and metrics |
 | [WebSocket](examples/websocket) | Echo server with `permessage-deflate` |
+| [SSE client](examples/sse_client) | One-shot SSE consumption over plain HTTP/1.1 |
 | [HTTPS](examples/https) · [Virtual hosts](examples/vhost) | TLS with PEM files; per-host certificates and route groups |
 | [HTTP/2](examples/h2) · [HTTP/3](examples/h3) | Cleartext HTTP/2 and HTTP/3 over QUIC, respectively |
+| [MySQL table](examples/mysql_table) | Typed CRUD and transactions against MySQL/MariaDB |
 | [Storage](examples/storage) | Object storage behind the `Storage` trait |
 | [Resource demo](examples/resource_demo) | Assets embedded in the binary |
+| [OpenAPI fixture](examples/openapi_fixture) | Named-route OpenAPI document and live validation checks |
 
 ## Run and deploy
 
@@ -187,30 +277,47 @@ SHANHAI_HOST=127.0.0.1 SHANHAI_PORT=8080 \
   ./_build/native/release/build/my/service/service.exe
 ```
 
-Review [timeouts and graceful shutdown](server/README.mbt.md), [wire behavior and
-limits](docs/PROTOCOL.md), and the [production readiness
-checklist](docs/PRODUCTION-READINESS.md) before deployment. Set connection caps, timeouts, and the shutdown deadline
-for your workload. The default HTTP/1.x request body cap is 2 MiB; route
-registration can override it. Shanhai does not install security headers
-automatically; configure middleware for your application.
-[Performance measurements](docs/PERFORMANCE.md) describe their workload and
-environment, not a deployment capacity guarantee.
+Native libraries for TLS, SQLite, MariaDB, QUIC and zlib are loaded at runtime
+with `dlopen` rather than linked at build time. Linux OpenSSL 3.x is the
+supported TLS provider, verified on Ubuntu 22.04 and 24.04.
 
-## Contribute
+Before deploying, review [timeouts and graceful shutdown](server/README.mbt.md),
+[wire behavior and limits](docs/PROTOCOL.md), and the
+[production readiness checklist](docs/PRODUCTION-READINESS.md). The default
+HTTP/1.x request body cap is 2 MiB and can be overridden per route. Security
+headers are not installed automatically; wrap `security_headers()` or write
+your own policy. [Performance measurements](docs/PERFORMANCE.md) describe
+their workload and environment, not a deployment capacity guarantee.
 
-Read the [contributing guide](CONTRIBUTING.md) and
-[engineering conventions](CONVENTIONS.md). The repo keeps the MoonBit dependency
-surface to the standard library. Use [TestKit](docs/TESTING.md) for application
-tests and separate integration tests for wire protocols or backing services.
+## 1.x scope
+
+The boundaries are deliberate and documented in
+[COMPATIBILITY.md](docs/COMPATIBILITY.md):
+
+- Distribution is by source tag or checkout; the module is not published to mooncakes.
+- Linux is the only supported native OS. Selected Wasm library packages compile and run under Wasm; the socket server does not.
+- Routes are registered explicitly. MoonBit has no user-defined attribute macros, and OpenAPI documents come from explicit named-route metadata rather than handler reflection.
+- Built-in auth stops at Basic, Bearer and HS256 `jwt_hs256`. JWKS/RS256, OIDC discovery and OAuth2 flows belong to an application verifier or an external gateway.
+- MySQL `update_get`, `delete_get`, `insert_get_atomic` and the migration execution runner are unsupported in 1.x. In-place CLI migration apply, general down migrations and a zero-downtime dev runner are 1.x non-goals; SQLite supports preview, freshness checks and reviewed new-copy rehearsal.
+- The WebSocket client is a set of caller-owned primitives, not a reusable session; the SSE client is a one-shot plain HTTP/1.1 boundary. There is no actor system, background job queue, gRPC/WebTransport, HTTP/3 client, or SQL Server/Oracle driver.
+
+## Documentation and contributing
+
+Other entry points:
+
+- [Architecture](docs/ARCHITECTURE.md) · [Protocol details](docs/PROTOCOL.md) · [Compatibility](docs/COMPATIBILITY.md) · [Production readiness](docs/PRODUCTION-READINESS.md) · [Performance](docs/PERFORMANCE.md)
+- [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Editor and agent skills](skills)
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CONVENTIONS.md](CONVENTIONS.md) before
+sending a change. The MoonBit dependency surface stays at the standard library.
+Use [TestKit](docs/TESTING.md) for application tests and separate integration
+tests for wire protocols or backing services.
 
 ```sh
 moon fmt --check
 moon check --target native --deny-warn
 moon test --target native
 ```
-
-Other entry points: [Roadmap](docs/ROADMAP.md), [changelog](CHANGELOG.md),
-[editor and agent skills](skills), and [security policy](SECURITY.md).
 
 ## License
 
