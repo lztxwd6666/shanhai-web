@@ -163,8 +163,12 @@ def main() -> int:
                 "moon", "test", "--target", "native", "--enable-coverage",
             ]).returncode:
                 return 1
+            # `moon coverage analyze` runs the whole test suite again. Reading
+            # the report from the trace the single `--enable-coverage` run
+            # produced avoids executing stateful loopback fixtures twice and
+            # silently discarding a failure in the second pass.
             summary = run_coverage(
-                ["moon", "coverage", "analyze", "--", "-f", "summary"],
+                ["moon", "coverage", "report", "-f", "summary"],
                 capture=True,
             )
             if summary.returncode:

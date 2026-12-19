@@ -476,12 +476,13 @@ jobs:
 
   coverage:
     name: coverage
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
-      # The same PostgreSQL the `db` job uses. Without it the live paths
-      # skip, and `db/postgres` coverage measures the protocol encoders
-      # instead of the typed table.
+      # The same PostgreSQL, MariaDB, and Redis the live jobs use. Without
+      # them live paths skip and the measured coverage is lower than a real
+      # run: `db/postgres` and `db/mysql` typed tables, the MySQL transaction
+      # handler, and the shared Redis rate limiter would all count uncovered.
       postgres:
         image: postgres:16
         env:
@@ -495,29 +496,63 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-    # Job level, not step level: `moon coverage analyze` runs the instrumented
-    # tests itself, so the report step needs the server too. With the
-    # variables on the test step only, every live PostgreSQL test skipped
-    # while the report was produced and the new typed-table code counted as
-    # uncovered.
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
+          MARIADB_DATABASE: shanhai_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mariadb-admin ping -uroot"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    # Job level: the instrumented tests run inside the report step, and the
+    # regression gate needs the same variables to know a live service was
+    # provisioned instead of skipping `db/postgres` or `db/mysql`.
     env:
       SHANHAI_PG_HOST: 127.0.0.1
       SHANHAI_PG_PORT: "5432"
       SHANHAI_PG_USER: vben
       SHANHAI_PG_PASSWORD: vben-local-dev-only
       SHANHAI_PG_DATABASE: vben_backend
+      SHANHAI_REDIS_PORT: "6379"
+      SHANHAI_MYSQL_HOST: 127.0.0.1
+      SHANHAI_MYSQL_PORT: "3306"
+      SHANHAI_MYSQL_USER: root
+      SHANHAI_MYSQL_PASSWORD: ""
+      SHANHAI_MYSQL_DATABASE: shanhai_test
+      # Dedicated disposable database for the MySQL transaction-handler live
+      # test, separate from the `db/mysql` test database.
+      SHANHAI_MYSQL_HANDLER_TEST_DATABASE: shanhai_handler_test
     steps:
       - uses: actions/checkout@v4
       - uses: moonbit-community/setup-moonbit@main
       - run: moon update
+      - name: Install MariaDB Connector/C and prepare handler database
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmariadb3 mariadb-client
+          mariadb --host=127.0.0.1 --port=3306 --user=root \
+            --execute="CREATE DATABASE shanhai_handler_test"
       - name: Instrumented tests and coverage reports
         id: coverage_report
         run: python3 -B scripts/load/client_default_loopback.py --coverage
       - name: Coverage regression gate
         # Fails when a package drops more than 0.5 pp below
         # scripts/ci/coverage-baseline.txt. A flat 80% is not enforceable for
-        # the binding packages (quic, db/mysql, server/tls), which need a
-        # library or a live server that CI does not provision.
+        # the binding packages (quic, server/tls), which need a library that
+        # CI does not provision.
         run: |
           python3 -m unittest discover -s scripts/ci -p coverage_gate_test.py
           python3 scripts/ci/coverage_gate.py coverage.txt

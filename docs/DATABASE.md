@@ -660,10 +660,12 @@ row decoder when you explicitly reuse a prepared statement.
   MariaDB driver packages. Other branch workflows and local runs need their
   own configured test services for equivalent evidence.
 - Coverage is a regression gate, not a flat 80%: CI fails when a package drops
-  more than 0.5 pp below `scripts/ci/coverage-baseline.txt`. Several packages
-  sit well under 80% (`db/postgres` 41.4, `db/mysql` 16.5, `server/tls` 33.3,
-  `quic` 8.4), which a flat 80% gate does not permit. `moon check --deny-warn`
-  is a merge gate.
+  more than 0.5 pp below `scripts/ci/coverage-baseline.txt`. The coverage job
+  provisions PostgreSQL 16, Redis 7, and MariaDB 10.11 plus a dedicated MySQL
+  handler database, and measures from one instrumented test pass. Several
+  packages still sit under 80% (`db/postgres` 41.4, `server/tls` 33.3, `quic`
+  8.4), which a flat 80% gate does not permit. `moon check --deny-warn` is a
+  merge gate.
 
 ### Generate a typed model from SQLite
 

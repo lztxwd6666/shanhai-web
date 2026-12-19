@@ -5,6 +5,22 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Changed — coverage job runs live Redis/MariaDB and single-pass reports
+
+The CI coverage job now provisions disposable Redis 7 and MariaDB 10.11
+services alongside PostgreSQL 16, installs MariaDB Connector/C, creates a
+dedicated `SHANHAI_MYSQL_HANDLER_TEST_DATABASE`, and exports the MySQL and
+Redis variables so live fixed-window rate-limiter, MySQL transaction-handler,
+and typed-table tests run in the measured pass. `client_default_loopback.py
+--coverage` now builds its summary and full report from the single `moon test
+--enable-coverage` trace instead of re-running the suite through `moon coverage
+analyze`, which had silently executed stateful loopback fixtures twice. Live
+Redis tests cover TTL, key/identity isolation, and real error replies under
+both failure policies; the MySQL handler fixture recreates its table for
+repeatable runs; and new deterministic client loopback tests cover SSE,
+forward-proxy, mux, and redirect guard branches. Measured baselines rise to
+`client` 75.2, `integrations` 83.8, and `db/mysql` 80.8.
+
 ### Added — default Client HTTP/2 multiplexing, streaming upload, and proxy auth
 
 Eligible direct verified requests on default `Client::send` now share one
