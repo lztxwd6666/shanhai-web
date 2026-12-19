@@ -100,7 +100,9 @@ async test "default client multiplexes verified HTTP/2 streams" {
   assert_eq(@utf8.decode_lossy(posted.body), "32768|0|137")
   let calls : Array[Int32] = []
   let streamed = client.send_h2_upload(
-    Request::new(verb="POST", url=url + "/echo-size"),
+    Request::new(verb="POST", url=url + "/echo-size").header(
+      "Accept", "text/plain",
+    ),
     content_type="application/octet-stream",
     content_length=81920L,
     next_chunk=async fn() {
@@ -216,6 +218,31 @@ async test "default client multiplexes verified HTTP/2 streams" {
     _ => fail("goaway stats")
   }
   assert_true(parse_part(goaway_stats, "sessions") > before_goaway)
+  let cookie_body = mux_text(client, url + "/set-cookie") catch {
+    _ => fail("set-cookie")
+  }
+  assert_eq(cookie_body, "cookie")
+  assert_eq(client.cookie_header("localhost", "https"), Some("a=b"))
   client.close()
   assert_eq(client.pool_size(), 0)
+  let upload_client = Client::new().tls_root(ca).timeout_ms(10000)
+  defer upload_client.close()
+  let chunks = Ref(0)
+  let uploaded = upload_client.send_h2_upload(
+    Request::new(verb="POST", url=url + "/cookie-upload"),
+    content_type="text/plain",
+    next_chunk=async fn() {
+      @async.pause()
+      if chunks.val == 0 {
+        chunks.val = 1
+        Some(b"hi")
+      } else {
+        None
+      }
+    },
+  ) catch {
+    _ => fail("cookie upload")
+  }
+  assert_eq(@utf8.decode_lossy(uploaded.body), "2")
+  assert_eq(upload_client.cookie_header("localhost", "https"), Some("up=1"))
 }

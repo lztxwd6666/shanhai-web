@@ -28,6 +28,7 @@ import {
 
 import {
   "moonbitlang/core/async",
+  "moonbitlang/core/async/socket",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
 } for "wbtest"

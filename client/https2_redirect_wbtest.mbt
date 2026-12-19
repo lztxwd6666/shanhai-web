@@ -166,3 +166,57 @@ async test "HTTPS2 redirect CONNECT requires an explicit proxy peer" {
   }
   assert_true(rejected)
 }
+
+///|
+async test "HTTPS2 redirect wrapper guards invalid origins, hop budgets, and deadlines" {
+  let get = Request::new(verb="GET", url="https://catalog.example/books")
+  let plain = try {
+    ignore(
+      Client::new().send_https2_follow_same_origin(
+        Request::new(verb="GET", url="http://catalog.example/books"),
+        max_hops=1,
+      ),
+    )
+    false
+  } catch {
+    ClientError::BadUrl("HTTPS HTTP/2 redirects require an HTTPS origin") =>
+      true
+    _ => false
+  }
+  assert_true(plain)
+  for hops in [-1, 17] {
+    let stopped = try {
+      ignore(Client::new().send_https2_follow_same_origin(get, max_hops=hops))
+      false
+    } catch {
+      ClientError::BadRedirect(message) =>
+        message == "HTTPS HTTP/2 max_hops must be between 0 and 16"
+      _ => false
+    }
+    assert_true(stopped)
+  }
+  let expired = try {
+    ignore(
+      Client::new()
+      .timeout_ms(0)
+      .send_https2_follow_same_origin(get, max_hops=1),
+    )
+    false
+  } catch {
+    ClientError::Io(message) =>
+      message == "unsupported HTTPS HTTP/2 redirect deadline"
+    _ => false
+  }
+  assert_true(expired)
+  let cookied = Client::new()
+  cookied.store_cookie("catalog.example", "a=b")
+  let exchange_rejected = try {
+    ignore(cookied.send_https2_follow_same_origin(get, max_hops=1))
+    false
+  } catch {
+    ClientError::Io(message) =>
+      message == "one-shot HTTPS HTTP/2 does not send stored cookies"
+    _ => false
+  }
+  assert_true(exchange_rejected)
+}

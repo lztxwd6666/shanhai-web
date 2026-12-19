@@ -139,6 +139,48 @@ server.on('stream', (stream, headers) => {
     text(stream, 'ok');
     return;
   }
+  if (path === '/head-ok') {
+    finish();
+    if (method === 'HEAD') {
+      try {
+        stream.respond({ ':status': 200 });
+        stream.end();
+      } catch (_) {}
+      return;
+    }
+    text(stream, 'head only');
+    return;
+  }
+  if (path === '/set-cookie') {
+    finish();
+    if (stream.destroyed || stream.closed) return;
+    try {
+      stream.respond({
+        ':status': 200,
+        'content-type': 'text/plain',
+        'set-cookie': 'a=b; Path=/',
+      });
+      stream.end('cookie');
+    } catch (_) {}
+    return;
+  }
+  if (path === '/cookie-upload') {
+    let len = 0;
+    stream.on('data', (c) => { len += c.length; });
+    stream.on('end', () => {
+      finish();
+      if (stream.destroyed || stream.closed) return;
+      try {
+        stream.respond({
+          ':status': 200,
+          'content-type': 'text/plain',
+          'set-cookie': 'up=1; Path=/',
+        });
+        stream.end(String(len));
+      } catch (_) {}
+    });
+    return;
+  }
   stream.on('data', () => {});
   stream.on('end', () => { finish(); text(stream, 'hello'); });
 });

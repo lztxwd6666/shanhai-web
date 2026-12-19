@@ -79,3 +79,24 @@ async test "chunk pull yields bounded pieces and exact suffix after trailers" {
   assert_true(pull.next(3) is None)
   assert_eq(pull.pending.to_owned(), b"next")
 }
+
+///|
+async test "chunk pull rejects invalid prefixes, bad terminators, and excess metadata" {
+  for
+    (pending, budget) in [
+      (b"zz\r\n", 5),
+      (b"5\r\nhelloXX", 5),
+      (@utf8.encode("1;" + "a".repeat(70000) + "\r\nx\r\n0\r\n\r\n"), 0),
+    ] {
+    let rejected = try {
+      ignore(receive_forward_chunked_body(_ => None, pending[:], budget))
+      false
+    } catch {
+      HttpForwardExchangeError::Decode(
+        HttpForwardResponseDecodeError::Delivery(InvalidFraming),
+      ) => true
+      _ => false
+    }
+    assert_true(rejected)
+  }
+}
