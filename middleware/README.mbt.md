@@ -190,3 +190,6 @@ limit its own `prefix`, since keys are prefixed verbatim. Configuration with a
 nonpositive limit/window or an empty prefix returns `None`. Live verification
 runs when `SHANHAI_REDIS_PORT` points at a disposable Redis server, or at
 127.0.0.1:6379 when reachable; an explicitly configured port must connect.
+Those live tests cover allow then reject in one fixed window, the per-key TTL
+and reset after expiry, distinct key and identity counters, and a real Redis
+error reply (a wrong-type key) under both `Reject` and `Allow`.
