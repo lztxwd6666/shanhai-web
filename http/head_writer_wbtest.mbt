@@ -9,9 +9,12 @@
 
 ///|
 test "the encode helper and the writer produce the same head" {
+  // Pin Date so the two independent head writes cannot straddle a second
+  // boundary and fill in different clock values on a slow runner (e.g. wasm).
   let res = Response::builder(200)
     .with_text("hi")
     .with_header("Content-Type", "text/plain")
+    .with_header("Date", "Sun, 06 Nov 1994 08:49:37 GMT")
   let via_writer = @buffer.Buffer()
   res.write_head(via_writer, Http11, Get)
   let via_encoder = @buffer.Buffer()
