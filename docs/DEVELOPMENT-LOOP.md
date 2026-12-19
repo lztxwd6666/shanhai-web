@@ -232,6 +232,11 @@ be found, check `moon --version` from that directory. It does not run arbitrary
 configured commands. This is not a
 sandbox: only build and run code from projects and checkouts you trust.
 
+If a save supersedes the first successful build before a worker starts,
+`dev` discards it and rebuilds once from a stable revision. An initial
+compilation failure still exits. Run `python3 examples/tasks/verify_dev.py
+--save-during-startup` to reproduce an edit during the initial build.
+
 A failed rebuild or invalid input retains the old live service. Its compiler
 error is displayed without retrying that same saved revision. After a
 successful build, the old worker stops and the new one must own the chosen

@@ -133,9 +133,9 @@ def source_helper(project):
     return helper
 
 
-def run_edits(process, log, helper, port, temporary):
+def run_edits(process, log, helper, port, temporary, first_body):
     old = wait_log(process, log, started, 55)
-    owned_get(process, old, port, b"ok")
+    owned_get(process, old, port, first_body)
     token = temporary_token(log, temporary)
     location, created = create_task(process, old, port, token)
     helper.write_text("fn live_text() -> String { 42 }\n", encoding="utf-8")
@@ -145,7 +145,7 @@ def run_edits(process, log, helper, port, temporary):
                               and "Expr Type Mismatch" in text) else None,
         50,
     )
-    owned_get(process, old, port, b"ok")
+    owned_get(process, old, port, first_body)
     check_task(process, old, port, token, location, created)
 
     helper.write_text('fn live_text() -> String { "reloaded" }\n', encoding="utf-8")
@@ -200,10 +200,45 @@ def relative_moon(cwd, environment):
                    capture_output=True, timeout=5)
 
 
+def gate_first_build(cwd, environment):
+    """Signal when staging is done and wait until the fixture saves a new revision."""
+    gate = cwd / "build gate"
+    gate.mkdir()
+    marker = gate / "entered"
+    release = gate / "release"
+    real = cwd / "toolchain bin" / "moon"
+    wrapper = gate / "moon"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        f'if [ "$1" = build ] && [ ! -e {shlex.quote(str(marker))} ]; then\n'
+        f"  touch {shlex.quote(str(marker))}\n"
+        "  i=0\n"
+        f"  until [ -f {shlex.quote(str(release))} ]; do\n"
+        '    [ "$i" -lt 100 ] || exit 1\n'
+        "    i=$((i + 1)); sleep 0.05\n"
+        "  done\n"
+        "fi\n"
+        f'exec {shlex.quote(str(real))} "$@"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o700)
+    environment["PATH"] = "./build gate" + os.pathsep + environment["PATH"]
+    return marker, release
+
+
+def save_while_building(process, log, helper, marker, release):
+    wait_log(process, log, lambda _: True if marker.exists() else None, 5)
+    helper.write_text('fn live_text() -> String { "first edit" }\n', encoding="utf-8")
+    release.touch()
+    return b"first edit"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rename-project", action="store_true",
                         help="also verify a generated directory renamed within its parent")
+    parser.add_argument("--save-during-startup", action="store_true",
+                        help="save a new revision after the initial build has captured its sources")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="shanhai-dev-fixture-") as directory:
         root = Path(directory)
@@ -221,6 +256,7 @@ def main():
             TASKS_TOKEN="unused-fixture", SHANHAI_PORT="0",
         )
         relative_moon(cwd, environment)
+        gate = gate_first_build(cwd, environment) if options.save_during_startup else None
         command = development_command(project, cwd)
         if options.rename_project:
             project = project.rename(projects / "renamed-tasks")
@@ -241,7 +277,10 @@ def main():
                 env=environment, stdout=output, stderr=output,
             )
             try:
-                token = run_edits(process, log, helper, port, temporary)
+                first_body = b"ok"
+                if gate is not None:
+                    first_body = save_while_building(process, log, helper, *gate)
+                token = run_edits(process, log, helper, port, temporary, first_body)
             finally:
                 if process.poll() is None:
                     process.send_signal(signal.SIGTERM)
@@ -256,7 +295,8 @@ def main():
         if token.encode("ascii") in log.read_bytes():
             raise RuntimeError("the disposable development token was logged")
         layout = "Renamed project" if options.rename_project else "Copyable dev command"
-        print(f"{layout}, reload, retained task and token, and teardown verified")
+        startup = ", save during initial build" if gate is not None else ""
+        print(f"{layout}{startup}, reload, retained task and token, and teardown verified")
 
 
 if __name__ == "__main__":

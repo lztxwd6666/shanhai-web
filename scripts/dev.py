@@ -113,6 +113,10 @@ def log(message: str) -> None:
     print(f"dev: {message}", file=sys.stderr, flush=True)
 
 
+class BuildSuperseded(DevError):
+    """A successful initial build no longer matches the source on disk."""
+
+
 class Foreground:
     def __init__(self, project: Path, scratch: Path, port: int, control: Control):
         self.project = project
@@ -146,12 +150,17 @@ class Foreground:
             try:
                 module = stage_sources(self.project, staged, inputs)
                 executable = build(staged, area / "target", module, self.control)
-                if watched(self.project) != inputs:
-                    raise DevError("inputs changed during build; waiting for the next saved version")
+                current = watched(self.project)
             except (CheckoutMetadataError, DevError, OSError, ScanError) as error:
                 if self.child is None:
                     raise
                 log(f"build failed; keeping last good server: {error}")
+                return
+            if current != inputs:
+                message = "inputs changed during build; waiting for the next saved version"
+                if self.child is None:
+                    raise BuildSuperseded(message)
+                log(f"build discarded; keeping last good server: {message}")
                 return
             self.control.check()
             self.close()
@@ -163,9 +172,23 @@ class Foreground:
             await_listener(self.child, self.port, self.control)
             log(f"listening on http://127.0.0.1:{self.port} (pid {self.child.pid})")
 
+    def start(self) -> tuple[InputStamp, ...]:
+        inputs = watched(self.project)
+        try:
+            self.rebuild(inputs)
+        except BuildSuperseded:
+            self.control.check()
+            log("initial build superseded by an edit; checking for a stable revision")
+            inputs = watched(self.project)
+            time.sleep(WATCH_INTERVAL)
+            self.control.check()
+            if watched(self.project) != inputs:
+                raise DevError("inputs still changing during startup; try again after saving")
+            self.rebuild(inputs)
+        return inputs
+
     def run(self) -> None:
-        attempted = steady = watched(self.project)
-        self.rebuild(attempted)
+        attempted = steady = self.start()
         scan_failure = None
         while True:
             self.control.check()

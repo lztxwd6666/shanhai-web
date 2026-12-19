@@ -105,6 +105,33 @@ class DevInputTests(unittest.TestCase):
         finally:
             os.chdir(previous)
 
+    def test_start_retries_one_superseded_build_but_not_compile_failure(self):
+        initial = dev.watched(self.project)
+        (self.package / "extra.mbt").write_text("// new edit\n", encoding="utf-8")
+        latest = dev.watched(self.project)
+        scratch = self.root / "test-scratch"
+        scratch.mkdir()
+        runner = dev.Foreground(self.project, scratch, 8081, dev.Control())
+        stale = dev.BuildSuperseded("superseded")
+        cases = (
+            ([stale, None], [initial, latest, latest], latest, 2),
+            ([stale, stale], [initial, latest, latest], dev.BuildSuperseded, 2),
+            ([stale], [initial, latest, initial], dev.DevError, 1),
+            ([dev.DevError("compile failed")], [initial], dev.DevError, 1),
+        )
+        for outcomes, snapshots, expected, count in cases:
+            with self.subTest(outcomes=outcomes):
+                with (patch.object(dev, "watched", side_effect=snapshots),
+                      patch.object(runner, "rebuild", side_effect=outcomes) as rebuild,
+                      patch.object(dev.time, "sleep"), patch.object(dev, "log")):
+                    if isinstance(expected, type):
+                        with self.assertRaises(expected):
+                            runner.start()
+                    else:
+                        self.assertEqual(runner.start(), expected)
+                self.assertEqual([call.args[0] for call in rebuild.call_args_list],
+                                 [initial, latest][:count])
+
     def test_dev_reports_missing_moon_before_launch(self):
         missing = str(self.root / "no-toolchain")
         with patch.dict(os.environ, {"PATH": missing}), patch.object(dev_process.subprocess, "Popen") as launch:

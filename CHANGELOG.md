@@ -17,6 +17,9 @@ All notable changes to Shanhai are recorded here. The format follows
 - SQLite model generation outputs Moon-formatted source so a normal
   `moon fmt` does not make `generate --check` report false drift.
 
+- `shanhai.py dev` retries once from a stable save if the first successful build
+  was already outdated before startup, rather than exiting immediately.
+
 ## 1.2.0 — 2026-12-19
 
 ### Changed — client coverage raised to 81.5% and added to the absolute gate
