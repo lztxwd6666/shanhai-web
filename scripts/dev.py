@@ -31,7 +31,9 @@ REQUIRED = {
 
 
 def watched(project: Path) -> tuple[InputStamp, ...]:
-    current = snapshot(project, entry_limit=512, depth_limit=8)
+    current = snapshot(
+        project, entry_limit=512, depth_limit=2, descend_into=frozenset({"cmd", PACKAGE}),
+    )
     picked = tuple(item for item in current if item.path in REQUIRED or (
         Path(item.path).parent.as_posix() == PACKAGE and item.path.endswith(".mbt")
     ))

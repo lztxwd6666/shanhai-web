@@ -41,6 +41,15 @@ class DevInputTests(unittest.TestCase):
         self.assertFalse((stage / ".local-token").exists())
         self.assertFalse((stage / "another.mbt").exists())
 
+    def test_input_limit_still_applies_to_selected_source_files(self):
+        initial_count = len(dev.watched(self.project))
+        for index in range(64 - initial_count):
+            (self.package / f"extra_{index}.mbt").write_text("// source\n", encoding="utf-8")
+        self.assertEqual(len(dev.watched(self.project)), 64)
+        (self.package / "one_too_many.mbt").write_text("// source\n", encoding="utf-8")
+        with self.assertRaisesRegex(dev.DevError, "64 files"):
+            dev.watched(self.project)
+
     def test_generated_entry_point_and_manifests_must_be_unchanged(self):
         for index, name in enumerate(("moon.mod", "moon.work", "cmd/main/moon.pkg", "cmd/main/main.mbt")):
             path = self.project / name

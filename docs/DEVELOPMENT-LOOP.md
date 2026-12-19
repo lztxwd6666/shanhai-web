@@ -218,8 +218,10 @@ in `cmd/main`. The watcher reuses the build-only input scanner, compares
 two stable observations of a changed snapshot, and builds each observed
 revision once. It does not track tests, other packages, or changes in the
 linked framework; restart the command after changing the framework checkout.
-The scan is bounded to 512 entries and eight levels; selected inputs are
-bounded to 64 files and 2 MiB. Symlinks are not staged.
+The watcher lists only the project root, `cmd`, and `cmd/main`. The 512-entry
+scan budget applies to those directory listings, not to files inside unrelated
+trees such as `docs/`. Selected inputs are bounded to 64 files and 2 MiB.
+Symlinks are not staged.
 
 The generated `moon.mod`, `moon.work`, `cmd/main/moon.pkg` and
 `cmd/main/main.mbt` must be unchanged. The command stages the selected
@@ -244,9 +246,9 @@ child and removes the temporary state. This is for local development,
 not a daemon, production supervisor, or persistent database.
 
 To reproduce the live loop, run `python3 examples/tasks/verify_dev.py`. It
-uses the command printed by `new` from another working directory, edits a
-helper in the same package and verifies an authenticated request using only
-the disposable dev token.
+uses the command printed by `new` from another working directory, starts
+with 513 ignored documentation files, reloads an edited helper, and checks
+an authenticated request using only the disposable dev token.
 
 ## Generate a model from a local SQLite snapshot
 

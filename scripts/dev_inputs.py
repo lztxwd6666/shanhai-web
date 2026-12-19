@@ -54,8 +54,9 @@ def snapshot(
     include_tests: bool = False,
     entry_limit: int = ENTRY_LIMIT,
     depth_limit: int = DEPTH_LIMIT,
+    descend_into: frozenset[str] | None = None,
 ) -> tuple[InputStamp, ...]:
-    """Take one bounded, metadata-only snapshot of the named module tree."""
+    """Take a bounded snapshot, optionally descending only into named relative directories."""
     if entry_limit < 1 or depth_limit < 0:
         raise ValueError("entry limit must be positive and depth limit nonnegative")
     remaining = entry_limit
@@ -73,6 +74,8 @@ def snapshot(
                     continue
                 path = prefix + name
                 if entry.is_dir(follow_symlinks=False):
+                    if descend_into is not None and path not in descend_into:
+                        continue
                     # Open relative to the parent descriptor: a directory
                     # swapped for a symlink is never followed.
                     child = os.open(name, DIRECTORY_FLAGS, dir_fd=directory)

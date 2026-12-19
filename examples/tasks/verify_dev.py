@@ -161,6 +161,10 @@ def main():
         )
         command = development_command(project, cwd)
         helper = source_helper(project)
+        docs = project / "docs"
+        docs.mkdir()
+        for index in range(513):
+            (docs / f"chapter-{index:03}.txt").write_text("draft\n", encoding="utf-8")
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reserve:
             reserve.bind(("127.0.0.1", 0))
             port = reserve.getsockname()[1]
