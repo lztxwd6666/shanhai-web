@@ -44,6 +44,36 @@ request does not scan the table.
 The parse cost of a 234-byte head is ~6.5 µs, so parsing is not the bottleneck
 for any realistic service; JSON decoding and database round-trips dominate.
 
+### Regression gate (`scripts/ci/perf_gate.py`)
+
+```sh
+python3 -m unittest discover -s scripts/ci -p perf_gate_test.py
+python3 -B scripts/ci/perf_gate.py
+```
+
+The CI `benchmark (release)` job runs both. `perf_gate.py` invokes the release
+harness three times (keeping the minimum ns/op per case across samples),
+requires every case and route-scaling row to be present and resolved, and
+checks structural ratios rather than one absolute latency: header lookup, small
+chunked decode, and date formatting stay below request-head parse; static
+routing stays below dynamic; the 24-route resolver stays within 25x one dynamic
+match; `App::resolve` stays within a 5x plateau from 10 to 2,000 routes; and
+the legacy linear scan grows within 300x across the same range. A failed ratio,
+missing case, unresolved timing, or malformed report exits nonzero. The report
+prints the command, MoonBit version, platform and CPU count, Python version,
+per-case minima, measured-vs-threshold rows, and a PASS/FAIL conclusion. No
+absolute latency budget is enforced because shared CI runners vary by host;
+these ratios catch algorithmic or allocation regressions while scaling with the
+machine.
+
+Reference run (2026-12-19, Linux 6.18 x86_64, 12 logical CPUs, moon
+0.1.20261126, minimum of three samples): `parse_head` 5,934; `header_lookup`
+1,593; `chunked_decode` 364; `match_dynamic` 160; `match_static` 24;
+`format_date` 329; `resolve_dynamic_24_routes` 607 ns/op; `App::resolve`
+473/521/463/480 ns at 10/100/500/2000 routes; legacy scan
+191/654/2,761/12,145 ns. These are single-machine observations, not capacity
+guarantees.
+
 ## Paced HTTP/1.1 loopback latency
 
 ```sh
