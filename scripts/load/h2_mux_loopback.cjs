@@ -15,6 +15,15 @@ let dropOnce = 0;
 let dropPost = 0;
 let pingAcks = 0;
 let goawayOnce = 0;
+let earlyUpload;
+let earlySibling;
+function finishEarly() {
+  if (!earlyUpload || !earlySibling || earlyUpload.bytes !== 1024 || earlyUpload.sent) return;
+  earlyUpload.sent = true;
+  earlyUpload.stream.respond({ ':status': 413, 'content-type': 'text/plain' });
+  earlyUpload.stream.end('upload too large');
+  text(earlySibling, String(earlySibling.session.__id));
+}
 server.on('session', (session) => {
   session.__id = nextSession++;
   sessions++;
@@ -96,6 +105,40 @@ server.on('stream', (stream, headers) => {
       }, ms);
     });
     stream.resume();
+    return;
+  }
+  if (path === '/early-upload') {
+    if (method !== 'POST' || earlyUpload) {
+      stream.respond({ ':status': 409 });
+      stream.end();
+      return;
+    }
+    earlyUpload = { stream, sessionId: stream.session.__id, streamId: stream.id,
+      bytes: 0, sent: false, code: null, closed: [] };
+    stream.once('close', () => {
+      earlyUpload.code = stream.rstCode;
+      for (const callback of earlyUpload.closed) callback();
+      earlyUpload.closed = [];
+    });
+    stream.on('data', chunk => {
+      earlyUpload.bytes += chunk.length;
+      finishEarly();
+    });
+    return;
+  }
+  if (path === '/early-sibling') {
+    earlySibling = stream;
+    finishEarly();
+    return;
+  }
+  if (path === '/early-closed' && earlyUpload) {
+    const report = () => text(stream, `${earlyUpload.sessionId}|${earlyUpload.bytes}|${earlyUpload.code}|${stream.session.__id}|${Number(stream.id > earlyUpload.streamId)}`);
+    if (earlyUpload.code === null) earlyUpload.closed.push(report);
+    else report();
+    return;
+  }
+  if (path === '/early-stats') {
+    text(stream, `${earlyUpload?.sessionId}|${earlyUpload?.bytes}|${stream.session.__id}`);
     return;
   }
   if (path === '/echo-size') {

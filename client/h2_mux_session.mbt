@@ -5,7 +5,9 @@ priv struct H2MuxSession {
   read_lock : @async.Mutex
   decoder : @http2.Decoder
   mut plain : @buffer.Buffer
+  mut pending_wire : Bytes?
   streams : Map[Int32, H2MuxStream]
+  upload_pulls : Map[Int32, () -> Unit]
   mut next_stream : Int32
   mut active_streams : Int32
   mut peer : @http2.ClientPeerSettings
@@ -28,7 +30,9 @@ fn H2MuxSession::new(lease : HttpsClientLease) -> H2MuxSession {
     read_lock: @async.Mutex::Mutex(),
     decoder: @http2.Decoder::new(),
     plain: @buffer.Buffer(),
+    pending_wire: None,
     streams: Map([]),
+    upload_pulls: Map([]),
     next_stream: 1,
     active_streams: 0,
     peer: @http2.ClientPeerSettings::new(),
@@ -187,12 +191,16 @@ async fn H2MuxSession::open(
 ///|
 async fn H2MuxSession::pump_one_frame(
   self : H2MuxSession,
+  still_needed~ : () -> Bool = () => true,
 ) -> Unit raise H2MuxError {
   self.read_lock.acquire()
   defer self.read_lock.release()
+  guard still_needed() else { return }
   guard !self.closed else { raise H2MuxError::MuxIssue(self.close_issue()) }
   let frame = self.read_frame()
-  self.handle_frame(frame)
+  // Once extracted from the shared buffer, this frame belongs to the
+  // pump until dispatch (including any control response) has finished.
+  protect_mux_frame(() => self.handle_frame(frame))
   @async.pause()
 }
 
@@ -352,13 +360,17 @@ async fn H2MuxSession::drive_stream(
   self : H2MuxSession,
   origin : Url,
   stream : H2MuxStream,
+  group? : @async.TaskGroup,
 ) -> Response raise H2MuxError {
   let id = stream.id
   let stream = stream
   defer {
     if self.streams.get(id) is Some(current) &&
-      !current.complete &&
-      current.failure is None {
+      current.failure is None &&
+      (
+        !current.complete ||
+        (current.upload_stream is Some(_) && !current.upload_done)
+      ) {
       @async.protect_from_cancel(async fn() { self.send_rst_quiet(id) }) catch {
         _ => ()
       }
@@ -379,7 +391,7 @@ async fn H2MuxSession::drive_stream(
       break
     }
     if current.upload_stream is Some(producer) {
-      if !current.upload_done {
+      if !current.upload_done && current.head is None {
         if current.pending_offset < current.pending_chunk.length() {
           let credit = self.send_credit(current)
           if credit > 0 {
@@ -408,18 +420,20 @@ async fn H2MuxSession::drive_stream(
         } else {
           let credit = self.send_credit(current)
           if credit > 0 {
-            let next = producer() catch {
-              _ =>
-                raise H2MuxError::MuxIssue(
-                  MuxProtocol("streaming upload producer failed"),
-                )
+            guard group is Some(group) else {
+              raise H2MuxError::MuxIssue(
+                MuxProtocol("missing upload task group"),
+              )
             }
+            let next = self.pull_mux_upload(group, current, producer)
             let latest = match self.streams.get(id) {
               Some(latest) => latest
               None =>
                 raise H2MuxError::MuxIssue(MuxProtocol("stream disappeared"))
             }
-            if latest.complete || latest.failure is Some(_) {
+            if latest.head is Some(_) ||
+              latest.complete ||
+              latest.failure is Some(_) {
               continue
             }
             match next {
@@ -478,7 +492,9 @@ async fn H2MuxSession::drive_stream(
         continue
       }
     }
-    self.pump_one_frame()
+    self.pump_one_frame(still_needed=() => {
+      !current.complete && current.failure is None
+    })
   }
   let finished = match self.streams.get(id) {
     Some(finished) => finished
@@ -496,6 +512,52 @@ async fn H2MuxSession::drive_stream(
         body: finished.body.to_bytes(),
         url: origin.to_string(),
       }
+    }
+  }
+}
+
+///|
+// Frame dispatch may run in a sibling request. Its final-head callback
+// cancels the pull, not the request task or the shared frame reader.
+async fn H2MuxSession::pull_mux_upload(
+  self : H2MuxSession,
+  group : @async.TaskGroup,
+  stream : H2MuxStream,
+  producer : async () -> Bytes?,
+) -> Bytes? raise H2MuxError {
+  let pull = group.spawn(no_wait=true, allow_failure=true, producer)
+  self.upload_pulls.set(stream.id, () => pull.cancel())
+  let read = group.spawn(no_wait=true, allow_failure=true, () => {
+    while stream.head is None && stream.failure is None {
+      self.pump_one_frame() catch {
+        MuxIssue(issue) => {
+          stream.failure = Some(issue)
+          pull.cancel()
+        }
+        MuxFrame(_) => {
+          stream.failure = Some(
+            MuxProtocol("HTTP/2 frame error while uploading"),
+          )
+          pull.cancel()
+        }
+      }
+    }
+  })
+  defer {
+    self.upload_pulls.remove(stream.id)
+    read.cancel()
+    pull.cancel()
+  }
+  pull.wait() catch {
+    @async.WaitedTaskAlreadyCancelled if stream.head is Some(_) ||
+      stream.failure is Some(_) => None
+    _ => {
+      if @async.is_being_cancelled() {
+        @async.pause()
+      }
+      raise H2MuxError::MuxIssue(
+        MuxProtocol("streaming upload producer failed"),
+      )
     }
   }
 }
@@ -532,10 +594,23 @@ async fn H2MuxSession::exchange_upload(
     let stream = self.start_upload_stream(
       origin, content_type, content_length, next_chunk, accept, max_body_bytes,
     )
-    self.drive_stream(origin, stream)
+    let result = Ref(None)
+    @async.with_task_group(group => {
+      result.val = Some(self.drive_stream(origin, stream, group~))
+    })
+    guard result.val is Some(response) else {
+      raise H2MuxError::MuxIssue(MuxProtocol("upload did not complete"))
+    }
+    response
   } catch {
     MuxIssue(issue) => raise issue.client_error()
     MuxFrame(_) => raise ClientError::Io("HTTP/2 frame error")
+    _ => {
+      if @async.is_being_cancelled() {
+        @async.pause()
+      }
+      raise ClientError::Io("HTTP/2 upload task failed")
+    }
   }
 }
 
@@ -741,6 +816,9 @@ fn H2MuxSession::apply_response_fields(
               }
             } else {
               stream.head = Some(head)
+              if self.upload_pulls.get(stream_id) is Some(cancel) {
+                cancel()
+              }
               if end_stream {
                 stream.complete = true
                 if response_length_error(stream, head) {

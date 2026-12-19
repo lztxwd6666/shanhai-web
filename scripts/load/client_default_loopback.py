@@ -2,7 +2,7 @@
 """Run default Client HTTP/2 multiplexing, streaming-upload, and proxy-auth
 interop tests against independent Node.js HTTP/2 and proxy fixtures.
 
-The script generates a temporary CA/server certificate, starts the two Node
+The script generates a temporary CA/server certificate, starts the Node
 fixtures on owned loopback ports, and runs the client package test suite with
 the fixture environment variables set. It never contacts an external network
 or leaves processes behind.
@@ -88,7 +88,13 @@ def main() -> int:
         "--coverage", action="store_true",
         help="run instrumented tests and write coverage.txt/coverage-full.txt",
     )
+    parser.add_argument(
+        "--early-upload-only", action="store_true",
+        help="run only the two live early HTTP/2 upload response tests",
+    )
     args = parser.parse_args()
+    if args.early_upload_only and args.coverage:
+        parser.error("--early-upload-only and --coverage are mutually exclusive")
     if shutil.which("node") is None:
         print("client_default_loopback: node is required", file=sys.stderr)
         return 2
@@ -102,27 +108,32 @@ def main() -> int:
         make_fixtures(work)
         processes: list[subprocess.Popen[bytes]] = []
         try:
-            mux_port_file = work / "mux.port"
-            mux = subprocess.Popen(
-                [
-                    "node", str(ROOT / "scripts/load/h2_mux_loopback.cjs"),
-                    str(work / "server.key"), str(work / "server.pem"),
-                    str(mux_port_file),
-                ],
-                cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-            )
-            processes.append(mux)
-            deadline = time.monotonic() + 10
-            while time.monotonic() < deadline:
-                if mux.poll() is not None:
-                    raise SystemExit(
-                        "h2 mux fixture exited: "
-                        + mux.stderr.read().decode(errors="replace")
-                    )
-                if mux_port_file.exists() and mux_port_file.stat().st_size > 0:
-                    break
-                time.sleep(0.05)
-            mux_port = int(mux_port_file.read_text(encoding="utf-8").strip())
+            def start_mux(name: str) -> int:
+                port_file = work / f"{name}.port"
+                process = subprocess.Popen(
+                    [
+                        "node", str(ROOT / "scripts/load/h2_mux_loopback.cjs"),
+                        str(work / "server.key"), str(work / "server.pem"),
+                        str(port_file),
+                    ],
+                    cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                )
+                processes.append(process)
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    if process.poll() is not None:
+                        raise SystemExit(
+                            f"{name} fixture exited: "
+                            + process.stderr.read().decode(errors="replace")
+                        )
+                    if port_file.exists() and port_file.stat().st_size > 0:
+                        return int(port_file.read_text(encoding="utf-8").strip())
+                    time.sleep(0.05)
+                raise SystemExit(f"{name} fixture did not publish its port")
+
+            mux_port = start_mux("mux")
+            early_port = start_mux("mux-early")
+            solo_port = start_mux("mux-early-solo")
             proxy_config = work / "proxy.json"
             proxy = subprocess.Popen(
                 [
@@ -140,6 +151,8 @@ def main() -> int:
             }
             env.update(
                 SHANHAI_H2_MUX_URL=f"https://localhost:{mux_port}",
+                SHANHAI_H2_MUX_EARLY_URL=f"https://localhost:{early_port}",
+                SHANHAI_H2_MUX_SOLO_URL=f"https://localhost:{solo_port}",
                 SHANHAI_H2_MUX_CA=str(work / "ca.pem"),
                 SHANHAI_PROXY_AUTH_HTTP=proxy_cfg["httpOrigin"],
                 SHANHAI_PROXY_AUTH_HTTPS=proxy_cfg["httpsOrigin"],
@@ -147,10 +160,10 @@ def main() -> int:
                 SHANHAI_PROXY_AUTH_CA=str(work / "ca.pem"),
             )
             if not args.coverage:
-                result = subprocess.run(
-                    ["moon", "test", "--target", "native", "-p", "client"],
-                    cwd=ROOT, env=env, check=False,
-                )
+                command = ["moon", "test", "--target", "native", "-p", "client"]
+                if args.early_upload_only:
+                    command += ["--frozen", "--deny-warn", "--filter", "early upload:*"]
+                result = subprocess.run(command, cwd=ROOT, env=env, check=False)
                 return result.returncode
             def run_coverage(args: list[str], *, capture: bool = False):
                 return subprocess.run(

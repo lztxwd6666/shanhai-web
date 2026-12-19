@@ -5,6 +5,14 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed — early HTTP/2 upload responses
+
+A verified HTTP/2 upload now returns the complete early final response
+without waiting for a suspended cooperative producer. After reading it, the
+client closes the unfinished upload stream without closing the connection.
+Independent Node.js tests cover both a standalone upload and a concurrent GET.
+
+
 ### Added — release dry-run, roadmap snapshot checks, and 1.x scope decisions
 
 `scripts/ci/release_check.py` runs a local, non-publishing release dry-run

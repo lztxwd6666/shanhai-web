@@ -246,3 +246,90 @@ async test "default client multiplexes verified HTTP/2 streams" {
   assert_eq(@utf8.decode_lossy(uploaded.body), "2")
   assert_eq(upload_client.cookie_header("localhost", "https"), Some("up=1"))
 }
+
+///|
+async test "early upload: final 413 wakes a parked producer without closing its sibling" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_EARLY_URL") is Some(url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  check_early_upload(url, ca, sibling=true)
+}
+
+///|
+async test "early upload: final 413 arrives without a sibling reader" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_SOLO_URL") is Some(url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  check_early_upload(url, ca, sibling=false)
+}
+
+///|
+async fn check_early_upload(url : String, ca : String, sibling~ : Bool) -> Unit {
+  let client = Client::new().tls_root(ca).timeout_ms(2500)
+  defer client.close()
+  let release_client = if sibling {
+    client
+  } else {
+    Client::new().tls_root(ca).timeout_ms(2500)
+  }
+  defer (if !sibling { release_client.close() })
+  let started : @async.Queue[Unit] = @async.Queue(kind=Blocking(1))
+  let park : @async.Queue[Bytes?] = @async.Queue(kind=Blocking(1))
+  let mut pulls = 0
+  let mut cleaned = 0
+  let mut session = ""
+  @async.with_task_group(group => {
+    let upload = group.spawn(no_wait=true, () => {
+      Ok(
+        client.send_h2_upload(
+          Request::new(verb="POST", url=url + "/early-upload"),
+          content_type="application/octet-stream",
+          content_length=2048L,
+          next_chunk=() => {
+            pulls += 1
+            if pulls == 1 {
+              Some(Bytes::make(1024, b'u'))
+            } else {
+              defer {
+                cleaned += 1
+              }
+              started.put(())
+              park.get()
+            }
+          },
+        ),
+      ) catch {
+        err => Err(err)
+      }
+    })
+    defer upload.cancel()
+    started.get()
+    let release = mux_get(release_client, url + "/early-sibling") catch {
+      _ => fail("sibling GET did not complete")
+    }
+    assert_eq(release.status, 200)
+    session = @utf8.decode_lossy(release.body)
+    let before = mux_text(release_client, url + "/early-stats")
+    let parts = before.split("|").collect()
+    assert_eq(parts.length(), 3)
+    assert_eq(parts[1], "1024")
+    assert_eq(parts[2], session)
+    assert_eq(parts[0] == session, sibling)
+    // For the non-sibling case, no task reads on the upload connection
+    // before the upload call returns.
+    session = parts[0].to_owned()
+    guard upload.wait() is Ok(rejected) else {
+      fail("release request returned 200 but upload did not return 413")
+    }
+    assert_eq(rejected.status, 413)
+    assert_eq(rejected.body, b"upload too large")
+  })
+  assert_eq(pulls, 2)
+  assert_eq(cleaned, 1)
+  assert_eq(
+    mux_text(client, url + "/early-closed"),
+    session + "|1024|8|" + session + "|1",
+  )
+}

@@ -64,8 +64,11 @@ Peers negotiating HTTP/1.1 continue through the legacy persistent Client path.
 
 `Client::send_h2_upload` streams a POST body with backpressure: the caller's
 `next_chunk` callback is invoked only when connection and stream credit permit
-more DATA, so only one caller chunk is held in memory. `content_length`, when
-supplied, must match the bytes produced; cancellation/timeout resets the stream.
+more DATA, so only one caller chunk is held in memory. A final response received
+before the upload finishes cancels a suspended, cancellation-cooperative
+callback, returns the complete response, and resets only that request stream.
+For uploads that finish normally, `content_length`, when supplied, must match
+the bytes produced. Cancellation or timeout resets the stream.
 It requires direct verified HTTPS HTTP/2 and performs no proxy, redirect, or
 retry.
 
@@ -86,6 +89,11 @@ both proxy authentication modes:
 ```sh
 python3 -B scripts/load/client_default_loopback.py
 ```
+
+To verify early rejection separately, run
+`python3 -B scripts/load/client_default_loopback.py --early-upload-only`.
+The fixture checks the exact 413 response and a later GET on the same
+connection, both with and without a concurrent request on that connection.
 
 The explicit one-shot HTTPS/2 and forward-proxy entry points
 (`send_https2`, `send_https2_once`, `send_https2_follow_same_origin`,

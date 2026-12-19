@@ -80,7 +80,7 @@ async fn H2MuxSession::decrypt_step(
       }
       -1 => return false
       -2 => {
-        self.flush_wbio_locked()
+        protect_mux_frame(() => self.flush_wbio_locked())
         @async.pause()
       }
       -3 => raise H2MuxError::MuxIssue(MuxClosed)
@@ -90,46 +90,64 @@ async fn H2MuxSession::decrypt_step(
 }
 
 ///|
+// Called by the frame reader. Store consumed wire bytes before waiting for
+// the TLS lock, so a later reader can feed bytes this task already received.
 async fn H2MuxSession::fill_plain(self : H2MuxSession) -> Unit raise H2MuxError {
   for ;; {
     if self.closed {
       raise H2MuxError::MuxIssue(self.close_issue())
     }
-    if self.decrypt_step() {
+    if self.pending_wire is Some(data) {
+      self.feed_pending_wire(data)
+    } else if self.decrypt_step() {
       return
-    }
-    @async.pause()
-    let chunk = self.lease.raw.read_some(max_len=16384) catch {
-      _ => {
-        let issue = self.close_issue()
-        self.abort_session(issue)
-        raise H2MuxError::MuxIssue(issue)
-      }
-    }
-    match chunk {
-      None => {
-        let issue = self.close_issue()
-        self.abort_session(issue)
-        raise H2MuxError::MuxIssue(issue)
-      }
-      Some(data) => {
-        if data.length() == 0 {
-          continue
-        }
-        guard data.length() <= 16384 else {
-          let issue = MuxProtocol("wire chunk exceeds TLS record bound")
+    } else {
+      @async.pause()
+      match self.read_wire_chunk() {
+        None => {
+          let issue = self.close_issue()
           self.abort_session(issue)
           raise H2MuxError::MuxIssue(issue)
         }
-        self.io_lock.acquire()
-        defer self.io_lock.release()
-        let fed = verified_h2_feed(self.lease.handle, data, 0, data.length())
-        guard fed == data.length() else {
-          raise H2MuxError::MuxIssue(MuxProtocol("TLS feed failed"))
-        }
+        Some(data) if !data.is_empty() => self.pending_wire = Some(data)
+        Some(_) => ()
       }
     }
   }
+}
+
+///|
+async fn H2MuxSession::read_wire_chunk(
+  self : H2MuxSession,
+) -> Bytes? raise H2MuxError {
+  self.lease.raw.read_some(max_len=16384) catch {
+    _ => {
+      if @async.is_being_cancelled() {
+        @async.pause()
+      }
+      let issue = self.close_issue()
+      self.abort_session(issue)
+      raise H2MuxError::MuxIssue(issue)
+    }
+  }
+}
+
+///|
+async fn H2MuxSession::feed_pending_wire(
+  self : H2MuxSession,
+  data : Bytes,
+) -> Unit raise H2MuxError {
+  guard data.length() <= 16384 else {
+    raise self.protocol_fail("wire chunk exceeds TLS record bound")
+  }
+  self.io_lock.acquire()
+  defer self.io_lock.release()
+  guard !self.closed else { raise H2MuxError::MuxIssue(self.close_issue()) }
+  let fed = verified_h2_feed(self.lease.handle, data, 0, data.length())
+  guard fed == data.length() else {
+    raise self.protocol_fail("TLS feed failed")
+  }
+  self.pending_wire = None
 }
 
 ///|
@@ -317,4 +335,14 @@ fn encode_mux_upload_head(
     None => ()
   }
   encode_client_head_frames(stream_id, fields, end_stream=false)
+}
+
+///|
+async fn protect_mux_frame(
+  operation : async () -> Unit,
+) -> Unit raise H2MuxError {
+  @async.protect_from_cancel(operation) catch {
+    H2MuxError::_ as err => raise err
+    _ => raise H2MuxError::MuxIssue(MuxProtocol("HTTP/2 frame dispatch failed"))
+  }
 }
