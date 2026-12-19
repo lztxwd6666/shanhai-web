@@ -90,3 +90,43 @@ test "header parameter declarations reject ambiguous or reserved names" {
     assert_true(rejected, msg=kind)
   }
 }
+
+///|
+test "mixed document builder attaches headers and never invokes handlers" {
+  let calls : Array[String] = []
+  let app = @web.App::new()
+    .try_get("/catalog", _ => {
+      calls.push("handler")
+      abort("OpenAPI generation must not invoke handlers")
+    })
+    .name_route("readCatalog", @http.Get, "/catalog")
+  let document = @openapi.named_mixed_operation_document(
+    app,
+    [
+      Static(
+        Get(name="readCatalog", responses=[
+          { status: 200, description: "Catalog", },
+        ]),
+      ),
+    ],
+    [],
+    [],
+    header_fields=Map([
+      ("readCatalog", [{ name: "X-Trace", kind: String, required: true, }]),
+    ]),
+    title="Mixed header fixture",
+    version="1",
+  )
+  assert_true(calls.is_empty())
+  guard document is @json.Object(envelope) &&
+    envelope.get("paths") is Some(@json.Object(paths)) &&
+    paths.get("/catalog") is Some(@json.Object(item)) &&
+    item.get("get") is Some(@json.Object(operation)) &&
+    operation.get("parameters") is Some(@json.Array(parameters)) &&
+    parameters is [@json.Object(header)] &&
+    header.get("name") is Some(@json.String("X-Trace")) &&
+    header.get("in") is Some(@json.String("header")) else {
+    abort("missing mixed header parameter")
+  }
+  assert_true(calls.is_empty())
+}
