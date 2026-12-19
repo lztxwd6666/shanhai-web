@@ -149,8 +149,8 @@ instrumented test step does not run this fixture.
 The default Client coverage is measured by the hosted coverage job through
 `scripts/load/client_default_loopback.py --coverage` (Node multiplexing,
 upload, and proxy fixtures plus deterministic unit and loopback tests). As of
-2026-12-19 it measures `client` at 81.4% in `coverage-baseline.txt` (81.85% in
-the full summary, 2047/2501 points), and `client` is included in the 80%
+2026-12-19 it measures `client` at 81.0% in `coverage-baseline.txt` (81.48% in
+the full summary, 2081/2554 points), and `client` is included in the 80%
 absolute gate (`scripts/ci/coverage-absolute.txt`).
 
 Note (2026-12-19): the manual `h2_sequential_smoke.py` fixture above predates

@@ -1,9 +1,9 @@
 # package min_percent min_points (MoonBit instrumented coverage points)
 # Full local native report for instrumented source on 2026-12-19
-# (`client_default_loopback.py --coverage`: client 2047/2501 = 81.85%);
+# (`client_default_loopback.py --coverage`: client 2081/2554 = 81.48%);
 # earlier rows are from the 2026-12-18 report. If intentional refactors
 # remove points, review and adjust the affected floor.
-client 80 2501
+client 80 2554
 db 80 1774
 db/schema_codegen 80 90
 db/sqlite_codegen 80 39
