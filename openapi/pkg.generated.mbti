@@ -9,7 +9,9 @@ import {
 }
 
 // Values
-pub fn named_contract_routes_document(@web.App, ArrayView[NamedRouteContract], response_contracts? : Map[String, Map[Int32, @validation.JsonObjectContract]], query_fields? : Map[String, Array[@validation.JsonField]], title~ : String, version~ : String) -> @json.Json raise
+pub fn attach_header_parameters(Map[String, @json.Json], ArrayView[@validation.JsonField]) -> Unit raise NamedHeaderError
+
+pub fn named_contract_routes_document(@web.App, ArrayView[NamedRouteContract], response_contracts? : Map[String, Map[Int32, @validation.JsonObjectContract]], query_fields? : Map[String, Array[@validation.JsonField]], header_fields? : Map[String, Array[@validation.JsonField]], title~ : String, version~ : String) -> @json.Json raise
 
 pub fn named_dynamic_get_paths(@web.App, String, ArrayView[@validation.JsonField], ArrayView[ResponseDescription]) -> @json.Json raise
 
@@ -27,7 +29,7 @@ pub fn named_json_operation_document(@web.App, ArrayView[NamedJsonOperation], ti
 
 pub fn named_json_operation_paths(@web.App, ArrayView[NamedJsonOperation]) -> @json.Json raise
 
-pub fn named_mixed_operation_document(@web.App, ArrayView[NamedDocumentEntry], ArrayView[NamedContractOperation], ArrayView[NamedDynamicGet], dynamic_patches? : ArrayView[NamedDynamicPatch], response_fields? : Map[String, Map[Int32, Array[@validation.JsonField]]], response_array_items? : Map[String, Map[Int32, @validation.JsonObjectContract]], title~ : String, version~ : String) -> @json.Json raise
+pub fn named_mixed_operation_document(@web.App, ArrayView[NamedDocumentEntry], ArrayView[NamedContractOperation], ArrayView[NamedDynamicGet], dynamic_patches? : ArrayView[NamedDynamicPatch], response_fields? : Map[String, Map[Int32, Array[@validation.JsonField]]], response_array_items? : Map[String, Map[Int32, @validation.JsonObjectContract]], header_fields? : Map[String, Array[@validation.JsonField]], title~ : String, version~ : String) -> @json.Json raise
 
 pub fn named_operation_document(@web.App, ArrayView[NamedDocumentEntry], title~ : String, version~ : String) -> @json.Json raise
 
@@ -51,6 +53,14 @@ pub suberror NamedDynamicGetError {
   MissingParameter(String)
   UnexpectedParameter(String)
   InvalidParameter(String)
+}
+
+pub suberror NamedHeaderError {
+  BlankParameterName
+  DuplicateParameter(String)
+  UnsupportedKind(String)
+  InvalidName(String)
+  ReservedName(String)
 }
 
 pub suberror NamedJsonResponseError {

@@ -331,6 +331,29 @@ jobs:
           fi
           exit "$code"
 
+  openapi:
+    name: OpenAPI validator contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moonbit-community/setup-moonbit@main
+      - run: moon update
+      - name: Install pinned OpenAPI validator
+        run: python3 -m pip install --user openapi-spec-validator==0.7.1
+      - name: Check generated documents and validate with standard tooling
+        shell: bash
+        run: |
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          moon run examples/openapi_fixture --target native --frozen --deny-warn > "$tmp/catalog-openapi.json"
+          cmp "$tmp/catalog-openapi.json" examples/openapi_fixture/catalog-openapi.json
+          moon run examples/openapi_fixture --target native --frozen --deny-warn -- aggregate > "$tmp/catalog-aggregated-openapi.json"
+          cmp "$tmp/catalog-aggregated-openapi.json" examples/openapi_fixture/catalog-aggregated-openapi.json
+          python3 -B scripts/ci/openapi_validate.py examples/openapi_fixture/catalog-openapi.json examples/openapi_fixture/catalog-aggregated-openapi.json
+
   tls-provider-matrix:
     name: TLS provider verification (${{ matrix.os }})
     strategy:

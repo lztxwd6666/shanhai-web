@@ -207,6 +207,11 @@ recovery within one listener process on a loopback port.
 GET and JSON POST, PUT, and PATCH operations. Supply the metadata you want
 documented. GET supports declared string query parameters and JSON object
 response shapes; JSON request bodies can reuse validation object contracts.
+Explicit string header parameters are supported on selected operations through
+`header_fields` (RFC token names; reserved Accept/Content-Type/Authorization
+names and non-string/duplicate declarations are rejected). Checked-in fixture
+documents are validated in CI by the pinned standard
+`openapi-spec-validator==0.7.1` tool.
 Standalone body fragments do not check the route method. Use a body fragment
 for POST, PUT, or PATCH and a response-only declaration for GET.
 A named dynamic GET with explicit required string path parameters can emit

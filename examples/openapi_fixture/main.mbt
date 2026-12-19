@@ -185,6 +185,12 @@ fn aggregate_fixture() -> Json raise {
         ],
       },
     ],
+    header_fields=Map([
+      (
+        "readItem",
+        [{ name: "X-Catalog-Actor", kind: String, required: false, }],
+      ),
+    ]),
     title="Aggregated catalog",
     version="1",
   )

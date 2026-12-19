@@ -19,3 +19,24 @@ string query parameters, including on templated paths. Path captures and
 query parameters coexist. The caller still decodes the query and chooses
 how repeated values are handled. The live catalog demonstrates the same
 required `locale` descriptor in its generated document and handler.
+
+
+## Header parameters and validation
+
+`named_contract_routes_document` and `named_mixed_operation_document` accept
+optional `header_fields~ : Map[String, Array[@validation.JsonField]]` keyed by
+selected operation ID. Only explicit string header fields are accepted; names
+must be RFC tokens, duplicates are checked case-insensitively, and the
+OpenAPI-reserved names `Accept`, `Content-Type`, and `Authorization` are
+rejected rather than silently ignored. Header parameters coexist with path
+captures and query parameters on the same operation. Unsupported or unknown
+operation metadata raises an explicit error; no handler is called or
+introspected.
+
+The generator and fixtures use the same explicit metadata source as
+`validation` (`JsonField`/`JsonObjectContract`), including the versioned
+`{schema_version, errors}` error envelope for validation responses. The
+checked-in documents under `examples/openapi_fixture/` are validated by the
+pinned standard validator job (`scripts/ci/openapi_validate.py` with
+`openapi-spec-validator==0.7.1`) in CI, in addition to the independent
+structural check and live loopback fixture.

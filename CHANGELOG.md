@@ -5,6 +5,14 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — explicit OpenAPI header parameters and standard validator gate
+
+Named-route and mixed OpenAPI document builders accept optional string
+header parameters per operation (`header_fields`), rejecting reserved,
+duplicate, invalid, and non-string declarations. CI now validates the
+checked-in OpenAPI fixtures with pinned `openapi-spec-validator==0.7.1`
+and byte-compares regenerated documents.
+
 ### Added — live TLS certificate reload and supported Linux TLS status
 
 `server/tls.Context::reload` validates a replacement certificate/key pair,

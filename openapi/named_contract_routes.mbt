@@ -23,14 +23,16 @@ pub suberror NamedRouteContractError {
 /// HEAD accepts descriptions only and is emitted only when explicitly named
 /// and selected, never from GET fallback.
 /// Optional query fields declare string parameters on selected GET routes;
-/// they coexist with path captures. No handler reflection or runtime
-/// validation occurs here.
+/// optional header fields declare string header parameters on any selected
+/// operation. Both coexist with path captures. No handler reflection or
+/// runtime validation occurs here.
 pub fn named_contract_routes_document(
   app : @web.App,
   declarations : ArrayView[NamedRouteContract],
   response_contracts~ : Map[String, Map[Int32, @validation.JsonObjectContract]] = Map([],
   ),
   query_fields~ : Map[String, Array[@validation.JsonField]] = Map([]),
+  header_fields~ : Map[String, Array[@validation.JsonField]] = Map([]),
   title~ : String,
   version~ : String,
 ) -> @json.Json raise {
@@ -103,6 +105,9 @@ pub fn named_contract_routes_document(
         }
         attach_query_parameters(operation, fields[:])
       }
+      if header_fields.get(name) is Some(fields) {
+        attach_header_parameters(operation, fields[:])
+      }
       insert_dynamic_operation(
         paths,
         shapes,
@@ -113,6 +118,11 @@ pub fn named_contract_routes_document(
       names.insert(name)
     }
     for name, _ in query_fields {
+      guard names.contains(name) else {
+        raise NamedOperationError::UnknownRouteName(name)
+      }
+    }
+    for name, _ in header_fields {
       guard names.contains(name) else {
         raise NamedOperationError::UnknownRouteName(name)
       }

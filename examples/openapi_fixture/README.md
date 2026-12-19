@@ -137,6 +137,14 @@ not inspect handlers, infer parameter types from request decoding, or infer
 response schemas. To independently check the generated OpenAPI structure,
 use the schema recipe above with `catalog-aggregated-openapi.json`.
 
+The aggregate fixture also declares one explicit header parameter for
+`readItem` (`X-Catalog-Actor`, optional string); the live fixture uses the same
+explicit metadata model. CI runs the pinned standard validator
+(`scripts/ci/openapi_validate.py`, `openapi-spec-validator==0.7.1`) over both
+checked-in documents and verifies that regenerating them matches byte for byte.
+Header parameters with reserved names, duplicates, non-token names, or
+non-string kinds are rejected with explicit errors instead of being omitted.
+
 ### Verify against a live loopback service
 
 The native-only [live fixture](live/main.mbt) builds one app for both document

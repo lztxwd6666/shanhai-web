@@ -119,6 +119,12 @@ async fn main {
         ("update", Map([(200, contract), (422, validation_error_contract)])),
       ]),
       query_fields=Map([("lookup", [locale])]),
+      header_fields=Map([
+        (
+          "lookup",
+          [{ name: "X-Catalog-Actor", kind: String, required: false, }],
+        ),
+      ]),
       title="Live catalog",
       version="1",
     )

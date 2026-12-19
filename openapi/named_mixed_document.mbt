@@ -30,7 +30,8 @@ pub suberror NamedMixedDocumentError {
 /// by selected operation ID and already-declared status. They cannot replace
 /// content declared by detailed static GET metadata. Array responses use a
 /// supplied object contract for each item and share the same status and
-/// collision checks. No metadata is inferred.
+/// collision checks. Optional header fields add string header parameters by
+/// selected operation ID. No metadata is inferred.
 pub fn named_mixed_operation_document(
   app : @web.App,
   declarations : ArrayView[NamedDocumentEntry],
@@ -43,6 +44,7 @@ pub fn named_mixed_operation_document(
     String,
     Map[Int32, @validation.JsonObjectContract],
   ] = Map([]),
+  header_fields~ : Map[String, Array[@validation.JsonField]] = Map([]),
   title~ : String,
   version~ : String,
 ) -> @json.Json raise {
@@ -122,6 +124,7 @@ pub fn named_mixed_operation_document(
     "type": "array",
     "items": contract.schema(),
   })
+  attach_header_fields_to_paths(paths, header_fields)
   document
 }
 
