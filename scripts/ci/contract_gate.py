@@ -116,6 +116,37 @@ def check_transport_has_peer_addr() -> list[str]:
     return problems
 
 
+def check_mysql_scope_contract() -> list[str]:
+    """MySQL 1.x boundaries must stay explicit where parity is advertised."""
+    problems = []
+    for rel in ("docs/DATABASE.md", "db/mysql/README.mbt.md", "docs/ROADMAP.md"):
+        text = read(rel)
+        if ("update_get" not in text or "delete_get" not in text or
+                "insert_get_atomic" not in text or "unsupported in 1.x" not in text):
+            problems.append(
+                f"{rel}: must state MySQL update_get/delete_get/insert_get_atomic are unsupported in 1.x"
+            )
+    database = read("docs/DATABASE.md")
+    if "execution runner unsupported in 1.x" not in database or "implicitly commits" not in database:
+        problems.append(
+            "docs/DATABASE.md: must document the read-only MySQL migration preview and unsupported execution runner"
+        )
+    if "execution runner is unsupported in 1.x" not in read("db/mysql/README.mbt.md"):
+        problems.append(
+            "db/mysql/README.mbt.md: must document that the migration execution runner is unsupported in 1.x"
+        )
+    for rel, phrase in (
+        ("scripts/shanhai.py", "SQLite snapshots"),
+        ("scripts/generate.py", "Only SQLite snapshots"),
+        ("scripts/migrate.py", "Only explicit SQLite snapshots"),
+    ):
+        if phrase not in read(rel):
+            problems.append(f"{rel}: help must scope generate/migrate to SQLite snapshots")
+    return problems
+
+
+def main() -> int:
+    problems: list[str] = []
 def main() -> int:
     problems: list[str] = []
     problems += check_quick_start()
@@ -123,6 +154,7 @@ def main() -> int:
     problems += check_handler_contract()
     problems += check_peer_header_paths()
     problems += check_transport_has_peer_addr()
+    problems += check_mysql_scope_contract()
     if problems:
         print("contract gate: FAILED", file=sys.stderr)
         for p in problems:

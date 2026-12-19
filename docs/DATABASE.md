@@ -31,13 +31,15 @@ decoding.
 
 ### Typed table capability matrix
 
-The common CRUD surface is `find`, `list`, `list_where`, `count`,
-`count_where`, `insert`, `insert_get`, `insert_validated`, `insert_many`,
-`insert_many_strict`, `update`, `update_where`, `update_many`,
-`upsert`, `delete`, `delete_where`, and `exists_where`, with `NULL` vs empty
-values, raw bytes, Unicode, declared write-column checks, empty-predicate
-guards on updates/deletes, and nonunique `find` rejection tested across the
-three backends. Backend-specific differences are explicit:
+The common CRUD surface is `find`, `list`, `list_where`, `list_filter`,
+`count`, `count_where`, `count_filter`, `insert`, `insert_get`,
+`insert_validated`, `insert_many`, `insert_many_strict`, `update`,
+`update_where`, `update_filter`, `update_many`, `upsert`, `delete`,
+`delete_where`, `delete_filter`, and `exists_where`, with grouped
+`@db.Filter` expressions, `NULL` vs empty values, raw bytes, Unicode, declared
+write-column checks, empty-predicate/empty-group guards on updates/deletes,
+and nonunique `find` rejection tested across the three backends.
+Backend-specific differences are explicit:
 
 | Surface | SQLite `@db.Table` | PostgreSQL `PgTable` | MySQL `Table` |
 |---|---|---|---|
@@ -50,11 +52,11 @@ three backends. Backend-specific differences are explicit:
 | `update` / `update_where` count | changed-row count | matched/returned count rules | MySQL changed rows (identical value reports 0) |
 | `update_many` | keyed batch, savepoint-safe | keyed batch | rejects zero-change rows; opens its own transaction (cannot nest) |
 | `upsert` | `ON CONFLICT` | `ON CONFLICT` | `ON DUPLICATE KEY UPDATE`; affected count follows MySQL semantics |
-| `update_get` / `delete_get` / `insert_get_atomic` | yes | yes | not implemented (explicitly listed gap) |
-| `list_filter` / `count_filter` / `update_filter` / `delete_filter` | yes | yes | not implemented; use predicate methods |
+| `update_get` / `delete_get` / `insert_get_atomic` | yes | yes | unsupported in 1.x (MariaDB 10.11 has no `UPDATE ... RETURNING`, Oracle MySQL 8 has no `RETURNING`; `insert_get` commits before client decoding, so it is not a rollback-on-decode primitive) |
+| `list_filter` / `count_filter` / `update_filter` / `delete_filter` | yes | yes | yes — shared `@db.Filter` builder; `update_filter` returns MySQL changed-row count; empty groups rejected |
 | Nested transaction callbacks | savepoints | savepoints | rejected with `nested_transaction` |
 | Schema codegen | `sqlite_codegen.render_table_source` | `postgres.render_table_source` | `mysql.render_table_source` |
-| Migration preview | SQLite snapshot CLI + `migration_forward_preview` | `migrate` + `migration_status` / `migration_forward_preview` | read-only `migration_status` / `migration_forward_preview`; no execution runner yet |
+| Migration preview | SQLite snapshot CLI + `migration_forward_preview` | `migrate` + `migration_status` / `migration_forward_preview` | read-only `migration_status` / `migration_forward_preview`; execution runner unsupported in 1.x (MySQL DDL implicitly commits) |
 
 Generated source for all three backends comes from the same
 `@db/schema_codegen` renderer; unsupported types, generated columns,
@@ -534,8 +536,9 @@ PostgreSQL and MySQL applications can use
 `@mysql.migration_forward_preview(conn, steps, table=...)` (with matching
 `migration_status`) to read the existing ledger once and apply the same
 policy without creating the ledger, taking a lock, or executing SQL. MySQL has
-no migration execution runner yet; the SQLite snapshot CLI copy/rehearsal
-remains SQLite-only, and general down/in-place apply is not promised.
+the execution runner is unsupported in 1.x (MySQL DDL implicitly commits); the
+SQLite snapshot CLI copy/rehearsal remains SQLite-only, and general
+down/in-place apply is not promised.
 
 - `Pending`: supplied only.
 - `Unknown`: recorded only, even if the stored checksum is empty.
@@ -628,17 +631,19 @@ row decoder when you explicitly reuse a prepared statement.
 - `Conn::query_map` applies a caller decoder to positional text rows after
   draining later results; `execute_with_insert_id` returns affected count and
   optional connector ID together (`(0L, None)` for a row set).
-- `@mysql.Table[T]` provides typed CRUD, batch, upsert, and existence checks
-  over shared `TableSchema`/`ColumnType` declarations; see
+- `@mysql.Table[T]` provides typed CRUD, batch, upsert, existence checks, and
+  shared `@db.Filter` helpers (`list_filter`/`count_filter`/`update_filter`/
+  `delete_filter`) over shared `TableSchema`/`ColumnType` declarations; see
   [the capability matrix](#typed-table-capability-matrix) for differences
-  (changed-row update counts, MariaDB `RETURNING` requirement, no
-  `update_get`/`delete_get`/filter helpers).
+  (changed-row update counts, MariaDB `RETURNING` requirement, and
+  `update_get`/`delete_get`/`insert_get_atomic` unsupported in 1.x).
 - `Conn::transaction`, `transaction_result`, and bounded `Pool` provide
   synchronous transactions and loans; nested helper calls are rejected.
 - `render_table_source` reads `information_schema` for base tables; unsupported
   types/generated/composite shapes raise `IntrospectionError`.
-  `migration_status`/`migration_forward_preview` are read-only; no execution
-  runner.
+  `migration_status`/`migration_forward_preview` are read-only; the MySQL
+  migration execution runner is unsupported in 1.x (MySQL DDL implicitly
+  commits).
 - A routine's first result determines the return value. Later results are
   consumed; their errors are reported. Connect/read/write timeouts are
   connector-level. `NO_BACKSLASH_ESCAPES` is unsupported.
@@ -681,6 +686,13 @@ matching live-connection introspection through
 for unsupported types, generated columns, composite keys, or non-base tables.
 See [SQLite codegen](../db/sqlite_codegen/README.mbt.md) and the capability
 matrix above. The generator itself writes no files or database objects.
+`python3 -B scripts/load/db_codegen_loopback.py` closes the live
+PostgreSQL/MySQL loop against disposable servers (configured by
+`SHANHAI_PG_*` / `SHANHAI_MYSQL_*`): it creates a supported table per backend,
+renders the source through `examples/db_codegen_probe`, verifies
+`moon check --target native --deny-warn` accepts it and a byte-stable
+`moon fmt` result, then removes the tables and temporary package. The
+`database drivers (live)` CI job runs it.
 The file-backed check, `python3 examples/sqlite_model/verify.py`, creates
 its own database and checks that fresh source generation leaves the file
 unchanged before an independent readback of the MoonBit write. For

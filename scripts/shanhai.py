@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Local Shanhai project generation and read-only development checks."""
+"""Local Shanhai project generation and read-only development checks.
+
+`generate` and `migrate` accept only explicit local SQLite snapshots; they
+have no PostgreSQL or MySQL backend flags. Those backends are available
+through the library introspection and migration-preview APIs.
+"""
 import argparse
 import json
 import sys

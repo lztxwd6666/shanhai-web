@@ -1,4 +1,8 @@
-"""Preview pending SQLite migrations, or explicitly apply to a new copy."""
+"""Preview pending SQLite migrations, or explicitly apply to a new copy.
+
+Only explicit SQLite snapshots are accepted; PostgreSQL and MySQL are not CLI
+backends, and MySQL has no migration execution runner in 1.x.
+"""
 
 import argparse
 import json

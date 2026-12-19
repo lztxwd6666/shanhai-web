@@ -65,6 +65,30 @@ class ShanhaiCliTests(unittest.TestCase):
         self.assertEqual(tasks.returncode, 0, tasks.stderr)
         self.assertIn("--plan-against", tasks.stdout)
 
+    def test_generate_and_migrate_reject_non_sqlite_backends_without_side_effects(self):
+        cases = (
+            ("generate", "--postgres", "--sqlite", "snap.sqlite3", "--table", "notes", "--name", "Note"),
+            ("generate", "--mysql", "--sqlite", "snap.sqlite3", "--table", "notes", "--name", "Note"),
+            ("migrate", "--postgres", "--sqlite", "snap.sqlite3", "--step", "1", "init", "init.sql"),
+            ("migrate", "--mysql", "--sqlite", "snap.sqlite3", "--step", "1", "init", "init.sql"),
+            ("generate", "--sqlite", "snap.sqlite3", "--table", "notes", "--name", "Note",
+             "--output", "new.mbt", "--check", "old.mbt"),
+            ("migrate", "--sqlite", "snap.sqlite3", "--step", "1", "init", "init.sql",
+             "--review-copy", "a.sqlite3", "--apply-copy", "b.sqlite3"),
+        )
+        for command, *options in cases:
+            with self.subTest(command=command, option=options[0]):
+                result = self.front(command, *options)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+                self.assertTrue(result.stderr, result.stderr)
+        self.assertEqual(list(self.parent.iterdir()), [])
+        for command in ("generate", "migrate"):
+            help_text = self.front(command, "--help").stdout
+            self.assertIn("SQLite snapshots", help_text)
+            self.assertNotIn("--postgres", help_text)
+            self.assertNotIn("--mysql", help_text)
+
     def test_new_creates_a_checkable_tasks_project_without_moon(self):
         projects = self.parent / "projects with spaces"
         projects.mkdir()

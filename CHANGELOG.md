@@ -5,6 +5,24 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — MySQL filter helpers, codegen compile loop, and CLI scope
+
+`@mysql.Table[T]` now provides `list_filter`, `count_filter`, `update_filter`,
+and `delete_filter` over the shared `@db.Filter` grouped expressions, with live
+MariaDB tests for nested AND/OR/NOT, `NULL`/`IN`, paging, changed-row update
+counts, and empty/invalid/over-complex group guards that leave the connection
+usable. `scripts/load/db_codegen_loopback.py` (with
+`examples/db_codegen_probe`) renders live PostgreSQL/MySQL schema codegen
+output, verifies `moon check --target native --deny-warn` and a byte-stable
+`moon fmt` result, and cleans up disposable tables; the live codegen tests now
+also reject generated columns and views. MySQL `update_get`, `delete_get`,
+`insert_get_atomic`, and the migration execution runner are explicitly
+documented as unsupported in 1.x rather than implicit gaps. `shanhai.py
+generate`/`migrate` are explicitly SQLite-snapshot-only CLIs; unsupported
+`--postgres`/`--mysql` backend flags and invalid option combinations are
+rejected by argparse before any file is opened, with tests and a docs contract
+gate locking the boundary.
+
 ### Changed — coverage job runs live Redis/MariaDB and single-pass reports
 
 The CI coverage job now provisions disposable Redis 7 and MariaDB 10.11

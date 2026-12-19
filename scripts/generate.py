@@ -1,4 +1,8 @@
-"""Preview, export, or check a typed model for an explicit local SQLite snapshot."""
+"""Preview, export, or check a typed model for an explicit local SQLite snapshot.
+
+Only SQLite snapshots are accepted here; PostgreSQL and MySQL codegen is
+available through live library introspection, not as a CLI backend option.
+"""
 import argparse
 import os
 from pathlib import Path

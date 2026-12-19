@@ -250,6 +250,12 @@ the disposable dev token.
 
 ## Generate a model from a local SQLite snapshot
 
+**Scope:** `generate` and `migrate` accept only explicit local SQLite snapshot
+files. There are no `--postgres` or `--mysql` backend flags; unknown flags are
+rejected by argparse before any file is opened. PostgreSQL and MySQL live
+introspection is available through `@postgres.render_table_source` and
+`@mysql.render_table_source`.
+
 Supply the local database file, a supported `STRICT` table in `main`, and an
 explicit MoonBit type name. The default prints source so you can review it:
 
@@ -298,6 +304,11 @@ Run `python3 examples/sqlite_model/verify_snapshot_refusal.py` to verify that
 even when its SQLite sidecars are absent, without changing any input.
 
 ## Preview pending SQLite migrations
+
+**Scope:** this command accepts only explicit SQLite snapshots; it has no
+PostgreSQL or MySQL backend flags. The MySQL migration execution runner is
+unsupported in 1.x (MySQL DDL implicitly commits); only read-only
+`migration_status` / `migration_forward_preview` exist for MySQL.
 
 From a trusted checkout, supply a quiescent rollback-journal database copy
 with an existing `schema_migrations` ledger and one `--step VERSION NAME

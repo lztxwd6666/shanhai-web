@@ -39,10 +39,10 @@ sends a guessed bind layout. There are two parameter paths:
 `types~ : Map[String, ColumnType]`) or share a declaration with
 `@db.TableSchema::new` and `Table::from_schema`. Supported operations:
 
-`find`, `list`, `list_where`, `count`, `count_where`, `insert`, `insert_get`,
-`insert_validated`, `insert_many`, `insert_many_strict`, `update`,
-`update_where`, `update_many`, `upsert`, `delete`, `delete_where`, and
-`exists_where`. Identifiers are validated before SQL is built; undeclared
+`find`, `list`, `list_where`, `list_filter`, `count`, `count_where`,
+`count_filter`, `insert`, `insert_get`, `insert_validated`, `insert_many`,
+`insert_many_strict`, `update`, `update_where`, `update_filter`, `update_many`,
+`upsert`, `delete`, `delete_where`, `delete_filter`, and `exists_where`. Identifiers are validated before SQL is built; undeclared
 write columns, empty update/delete predicates, unmatched cursor bounds and
 duplicate keyed batches fail explicitly. `insert_get` uses `RETURNING`
 (MariaDB 10.5+; Oracle MySQL 8 rejects the syntax). `insert` returns the
@@ -56,10 +56,15 @@ per-statement `OR ABORT` modifier, so atomicity relies on the transaction and
 the server's strict SQL mode. Batch helpers open their own transaction and
 therefore cannot be called inside an existing `Conn::transaction` callback.
 
-Differences from the other typed tables are listed in the
-[database capability matrix](../../docs/DATABASE.md#typed-table-capability-matrix):
-`update_get`, `delete_get`, `insert_get_atomic`, and the filter helper methods
-are not implemented here; use predicates and the methods above.
+`list_filter`, `count_filter`, `update_filter`, and `delete_filter` accept
+the shared `@db.Filter` grouped expression (`all`/`any`/`negate` over
+predicates, including `IsNull`, `IsNotNull`, and `In`). Empty or over-complex
+groups and unvalidated identifiers fail before SQL; `update_filter` returns
+MySQL's changed-row count. Differences from the other typed tables are listed
+in the [database capability matrix](../../docs/DATABASE.md#typed-table-capability-matrix):
+`update_get`, `delete_get`, and `insert_get_atomic` are unsupported in 1.x
+(MariaDB 10.11 has no `UPDATE ... RETURNING`, Oracle MySQL 8 has no
+`RETURNING`, and `insert_get` commits before client decoding).
 
 ## Results and binary decoding
 
@@ -113,9 +118,9 @@ indexes are not inferred.
 `migration_forward_preview(conn, steps, table~)` perform one ordered read of an
 existing ledger without creating or modifying it, using the shared ordering,
 checksum and verified-prefix rules from `@db`. The table name must be a plain
-identifier. MySQL has no migration execution runner yet; the shared preview is
-read-only and rollback/in-place apply boundaries match the
-[database guide](../../docs/DATABASE.md#migrations).
+identifier. MySQL has no migration execution runner (unsupported in 1.x; MySQL DDL
+implicitly commits); the shared preview is read-only and rollback/in-place
+apply boundaries match the [database guide](../../docs/DATABASE.md#migrations).
 
 ## Timeouts
 
@@ -142,11 +147,13 @@ database where the account can create tables and temporary tables.
 - Client-side typed encoding is not server-side prepared binding; kept values
   never become SQL syntax but templates remain trusted application SQL.
 - `insert_get` requires MariaDB `RETURNING`; Oracle MySQL 8 is not supported for
-  that method. `update_get`, `delete_get`, `insert_get_atomic` and filter helper
-  methods are not implemented.
+  that method. `update_get`, `delete_get`, and `insert_get_atomic` are
+  unsupported in 1.x; use explicit transactions with select/update or
+  `insert_get` when the shapes fit.
 - MySQL `update`/`update_where`/`update_many` count changed rows; identical
   assignments report zero.
 - `NO_BACKSLASH_ESCAPES` is unsupported. Depending on the client library,
   `mysql_real_escape_string` may reject the operation in this mode.
-- `migration_status`/`migration_forward_preview` are read-only; there is no
-  MySQL migration execution runner in this package.
+- `migration_status`/`migration_forward_preview` are read-only; the MySQL
+  migration execution runner is unsupported in 1.x (MySQL DDL implicitly
+  commits).

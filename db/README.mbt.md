@@ -646,8 +646,8 @@ name can still appear in a filter or identify the table itself (`main.users`).
 protocol with a synchronous `Conn`, bounded `Pool`, transactions, typed
 parameters (`interpolate_values`, `execute_values`, `query_bytes_values`),
 binary-aware result decoding (`query_rows_typed`/`ColumnType`), typed
-`Table[T]` CRUD, schema codegen introspection, and read-only migration status
-and pending-prefix preview. Differences from SQLite/PostgreSQL are recorded in
+`Table[T]` CRUD with shared `@db.Filter` helpers, schema codegen
+introspection, and read-only migration status and pending-prefix preview. Differences from SQLite/PostgreSQL are recorded in
 the [database capability matrix](../docs/DATABASE.md#typed-table-capability-matrix)
 and [MySQL README](mysql/README.mbt.md).
 
@@ -682,7 +682,8 @@ version, name and checksum in that order.
 verified applied prefix. PostgreSQL and MySQL expose the same read-only status
 and pending-prefix checks through `@postgres.migration_status` /
 `@postgres.migration_forward_preview` and `@mysql.migration_status` /
-`@mysql.migration_forward_preview`; MySQL has no execution runner yet. From a checkout,
+`@mysql.migration_forward_preview`; the MySQL execution runner is unsupported in 1.x
+(MySQL DDL implicitly commits). From a checkout,
 [`shanhai.py migrate`](../docs/DEVELOPMENT-LOOP.md#preview-pending-sqlite-migrations)
 uses that check on an explicit local SQLite snapshot and migration SQL files
 without applying or rolling back by default. Its opt-in copy rehearsal
