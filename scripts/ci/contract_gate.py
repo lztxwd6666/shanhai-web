@@ -147,8 +147,6 @@ def check_mysql_scope_contract() -> list[str]:
 
 def main() -> int:
     problems: list[str] = []
-def main() -> int:
-    problems: list[str] = []
     problems += check_quick_start()
     problems += check_testkit_example()
     problems += check_handler_contract()
