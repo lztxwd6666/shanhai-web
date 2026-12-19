@@ -52,4 +52,6 @@ SNI-only rotation without changing the default leaf, successful default
 replacement, rejection of an invalid file while the old leaf keeps
 serving, and recovery on a later valid file within one listener process. Add
 `--mtls` to repeat the rotation with a listener requiring a client certificate
-and a trusted client making the HTTP/1.1 requests.
+and a trusted client making the HTTP/1.1 requests. Also add `--reload-h2` to
+verify fresh mTLS HTTP/2 requests to both names before and after rotation,
+with curl pinning the configured key on each connection.

@@ -8,6 +8,7 @@ From the repository root:
     python3 -B scripts/load/tls_verified_loopback.py --full-h2
     python3 -B scripts/load/tls_verified_loopback.py --mtls
     python3 -B scripts/load/tls_verified_loopback.py --mtls --live-reload
+    python3 -B scripts/load/tls_verified_loopback.py --mtls --live-reload --reload-h2
     python3 -B scripts/load/tls_verified_loopback.py --mtls --full-h2
     python3 -B scripts/load/tls_verified_loopback.py --mtls --full-h2 --reuse-h2
     python3 -B scripts/load/tls_verified_loopback.py --restart-cert
@@ -21,7 +22,8 @@ server/runtime combination, not a release range. --full-h2 uses installed
 curl to verify a full response; --mtls checks client authentication on a
 separate HTTPS example listener. Combine the flags to verify a positive
 HTTP/2 response on that mTLS listener. With --live-reload, every replacement
-probe uses the trusted client certificate. --restart-cert verifies certificate
+probe uses the trusted client certificate; --reload-h2 also checks pinned HTTP/2
+responses before and after rotation. --restart-cert verifies certificate
 replacement across two sequential listener processes. --tls12 pins one
 verified HTTP/1.1 exchange to TLS 1.2.
 """
@@ -363,7 +365,33 @@ def verify(
                 server.wait(timeout=5)
 
 
-def verify_live_reload(binary: Path, work: Path, *, mtls: bool = False) -> None:
+def verify_reload_http2(work: Path, port: int, name: str, cert_file: Path) -> None:
+    """Verify the leaf's key and HTTP/2 response on one fresh curl connection."""
+    key = work / "reload-peer.pub"
+    key.write_bytes(subprocess.check_output(
+        ["openssl", "x509", "-in", str(cert_file), "-pubkey", "-noout"]
+    ))
+    empty_ca_dir = work / "empty-cas"
+    empty_ca_dir.mkdir(exist_ok=True)
+    response = work / "reload-h2-response.txt"
+    exchange = subprocess.run(
+        [
+            "curl", "--disable", "--noproxy", "*", "--silent", "--show-error",
+            "--http2", "--max-time", "5", "--cacert", str(work / "trusted.pem"),
+            "--capath", str(empty_ca_dir), "--pinnedpubkey", str(key),
+            "--cert", str(work / "member.pem"), "--key", str(work / "member.key"),
+            "--resolve", f"{name}:{port}:127.0.0.1", "--write-out", "%{http_version} %{http_code}",
+            "--output", str(response), f"https://{name}:{port}/",
+        ],
+        check=True, capture_output=True, text=True,
+    )
+    assert exchange.stdout == "2 200", (name, exchange.stdout)
+    assert response.read_bytes() == b"hello over TLS", name
+
+
+def verify_live_reload(
+    binary: Path, work: Path, *, mtls: bool = False, reload_h2: bool = False,
+) -> None:
     """Replace certificates in place while one listener process keeps serving."""
     port = loopback_port()
     certdir = work / "server/tls/test_fixtures"
@@ -474,6 +502,9 @@ def verify_live_reload(binary: Path, work: Path, *, mtls: bool = False) -> None:
             alt_initial = current_leaf(alt_cert_file)
             wait_for_leaf(first)
             wait_for_leaf(alt_initial, name="alt.fixture.test")
+            if reload_h2:
+                verify_reload_http2(work, port, "fixture.test", cert_file)
+                verify_reload_http2(work, port, "alt.fixture.test", alt_cert_file)
             issue_alt_certificate(work)
             alt_first = current_leaf(alt_cert_file)
             assert alt_first != alt_initial, "SNI-only replacement leaf did not change"
@@ -546,6 +577,11 @@ def verify_live_reload(binary: Path, work: Path, *, mtls: bool = False) -> None:
             print("verified concurrent connections and SNI recovery across live reload")
             if mtls:
                 print("verified trusted mTLS client across default and SNI live rotation")
+            if reload_h2:
+                verify_reload_http2(work, port, "fixture.test", cert_file)
+                verify_reload_http2(work, port, "alt.fixture.test", alt_cert_file)
+                assert server.poll() is None, "listener exited after the HTTP/2 checks"
+                print("verified mTLS HTTP/2 200 with pinned default and SNI keys before and after reload")
         finally:
             server.terminate()
             try:
@@ -580,7 +616,11 @@ def main() -> None:
                         help="cross-check the running adapter release and pin two ordinary HTTPS GETs")
     parser.add_argument("--live-reload", action="store_true",
                         help="replace certificates without restarting the listening process")
+    parser.add_argument("--reload-h2", action="store_true",
+                        help="verify HTTP/2 with the initial and replacement keys on the mTLS reload listener")
     args = parser.parse_args()
+    if args.reload_h2 and not (args.mtls and args.live_reload):
+        parser.error("--reload-h2 requires --mtls and --live-reload")
     if args.provider_only and (args.full_h2 or args.mtls or args.restart_cert or args.tls12 or args.reuse_h2 or args.live_reload):
         parser.error("--provider-only is a standalone HTTPS provider check")
     if args.reuse_h2 and not (args.mtls and args.full_h2):
@@ -614,7 +654,7 @@ def main() -> None:
             make_client_fixtures(work)
             verify(binary, work, full_h2=args.full_h2, mtls=True, tls12=args.tls12, reuse_h2=args.reuse_h2)
         if args.live_reload:
-            verify_live_reload(binary, work, mtls=args.mtls)
+            verify_live_reload(binary, work, mtls=args.mtls, reload_h2=args.reload_h2)
 
 
 if __name__ == "__main__":

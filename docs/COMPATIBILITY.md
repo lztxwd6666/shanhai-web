@@ -291,8 +291,10 @@ an established keep-alive connection retaining its old state, concurrent
 connections across a replacement, and SNI-only rotation without changing
 the default leaf, all within one listener process on a loopback port. Add
 `--mtls` to verify the same HTTP/1.1 rotation with a trusted client certificate
-against a listener configured to require it. This is separate from mTLS over
-HTTP/2 and does not expand the verified provider range.
+against a listener configured to require it. With `--reload-h2` added, curl
+verifies fresh mTLS HTTP/2 200 responses for both DNS names before and after
+rotation, with CA and hostname validation plus a pin for each configured key.
+This local check does not expand the verified provider range.
 
 ## OpenAPI scope
 
