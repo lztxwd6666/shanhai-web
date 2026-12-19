@@ -38,7 +38,7 @@ def command(tool, database, *options, status=0):
 def export(database, path):
     command("generate", database, "--table", "notes", "--name", "Note", "--output", str(path))
     model = path.read_bytes()
-    if not model.startswith(b"pub(all) struct Note {\n"):
+    if b"pub(all) struct Note {\n" not in model:
         raise RuntimeError("expected the generated Note model")
     return model
 
@@ -56,6 +56,16 @@ def check(database, path, status):
             raise RuntimeError(f"freshness check modified {file.name}")
     if any(Path(str(database) + suffix).exists() for suffix in ("-journal", "-wal", "-shm")):
         raise RuntimeError("freshness check created a SQLite sidecar")
+
+
+def format_project(source):
+    """Format the generated package just as a developer would."""
+    project = source.parent
+    (project / "moon.mod").write_text(
+        'name = "local/model-fixture"\n\nversion = "0.1.0"\n', encoding="utf-8",
+    )
+    (project / "moon.pkg").touch()
+    subprocess.run(["moon", "fmt", str(source)], cwd=project, check=True, timeout=25)
 
 
 def rehearse(original, migrated, first, next_step):
@@ -90,14 +100,19 @@ def main():
         migrated = root / "reviewed newer schema.sqlite3"
         first = root / "01 notes.sql"
         next_step = root / "05 priority.sql"
-        old_model = root / "original model.mbt"
+        model_package = root / "formatted package"
+        model_package.mkdir()
+        old_model = model_package / "note.mbt"
         new_model = root / "regenerated model.mbt"
         first.write_bytes(INITIAL)
         next_step.write_bytes(ADD_PRIORITY)
         seed(original)
         original_database = original.read_bytes()
         original_model = export(original, old_model)
+        format_project(old_model)
         check(original, old_model, 0)
+        if old_model.read_bytes() != original_model:
+            raise RuntimeError("moon fmt reformatted a freshly exported model")
 
         rehearse(original, migrated, first, next_step)
         check(migrated, old_model, 3)

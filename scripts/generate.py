@@ -40,6 +40,24 @@ def render_sqlite(snapshot: Path, table: str, name: str, target: Path) -> bytes:
         raise GenerateError(diagnostic or f"native generator exited {result.returncode}")
     if not result.stdout:
         raise GenerateError("native generator emitted no source")
+    return format_source(result.stdout)
+
+
+def format_source(source: bytes) -> bytes:
+    """Use the installed MoonBit formatter without touching any model file."""
+    try:
+        result = subprocess.run(
+            ["moonfmt", "-"], input=source, capture_output=True, timeout=10,
+        )
+    except FileNotFoundError as error:
+        raise GenerateError("moonfmt not found on PATH; use the MoonBit toolchain bin directory") from error
+    except subprocess.TimeoutExpired as error:
+        raise GenerateError("MoonBit formatting did not finish within 10 seconds") from error
+    if result.returncode:
+        diagnostic = result.stderr.decode("utf-8", errors="replace").strip()
+        raise GenerateError(diagnostic or f"moonfmt exited {result.returncode}")
+    if not result.stdout:
+        raise GenerateError("moonfmt emitted no source")
     return result.stdout
 
 

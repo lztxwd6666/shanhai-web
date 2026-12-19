@@ -14,6 +14,9 @@ All notable changes to Shanhai are recorded here. The format follows
 - `shanhai.py dev` uses the generated module name from `moon.mod`, so
   renaming the project directory within the same parent no longer breaks startup.
 
+- SQLite model generation outputs Moon-formatted source so a normal
+  `moon fmt` does not make `generate --check` report false drift.
+
 ## 1.2.0 — 2026-12-19
 
 ### Changed — client coverage raised to 81.5% and added to the absolute gate

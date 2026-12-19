@@ -278,7 +278,11 @@ Check an existing generated file instead of printing or exporting a model:
 python3 scripts/shanhai.py generate --sqlite ./notes-copy.sqlite3 --table notes --name Note --check ./note.mbt
 ```
 
-`--check` exits `0` silently for an exact match, `3` for a difference, `1`
+The CLI pipes generated source through `moonfmt` from the MoonBit toolchain
+on `PATH`. Preview, export, and check use the same formatted bytes: running
+`moon fmt` with the same toolchain does not make a fresh model stale. If you
+generated a file before formatting was added, format it or regenerate it once
+before checking. `--check` exits `0` silently for an exact match, `3` for a difference, `1`
 when it cannot finish the check, and `2` for incorrect arguments. It checks
 only the named existing regular file; it does not follow a final symlink,
 create a model, or modify either input. It cannot be used with `--output`.

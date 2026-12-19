@@ -191,13 +191,22 @@ class GenerateSqliteTests(unittest.TestCase):
     def test_renderer_passes_database_table_and_row_as_distinct_arguments(self):
         result = subprocess.CompletedProcess([], 0, b"rendered source\n", b"")
         target = self.root / "separate build"
-        with patch.object(generate.subprocess, "run", return_value=result) as invoked:
+        formatted = subprocess.CompletedProcess([], 0, b"formatted source\n", b"")
+        with patch.object(generate.subprocess, "run", side_effect=[result, formatted]) as invoked:
             actual = generate.render_sqlite(self.snapshot, "archive_notes", "ArchiveNote", target)
-        self.assertEqual(actual, result.stdout)
-        argv = invoked.call_args.args[0]
+        self.assertEqual(actual, formatted.stdout)
+        build_call, format_call = invoked.call_args_list
+        argv = build_call.args[0]
         self.assertEqual(argv[-4:], ["--", str(self.snapshot), "archive_notes", "ArchiveNote"])
         self.assertIn("--frozen", argv)
-        self.assertNotIn("shell", invoked.call_args.kwargs)
+        self.assertNotIn("shell", build_call.kwargs)
+        self.assertEqual(format_call.args[0], ["moonfmt", "-"])
+        self.assertEqual(format_call.kwargs["input"], result.stdout)
+
+    def test_missing_formatter_has_an_actionable_diagnostic(self):
+        with patch.object(generate.subprocess, "run", side_effect=FileNotFoundError):
+            with self.assertRaisesRegex(generate.GenerateError, "moonfmt not found on PATH"):
+                generate.format_source(b"rendered source\n")
 
 
 if __name__ == "__main__":

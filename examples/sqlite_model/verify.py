@@ -37,7 +37,7 @@ def main():
         if output.read_bytes() != previous_source:
             raise RuntimeError("generation changed the existing source file")
         generated = subprocess.check_output(command, cwd=copy, env=env, timeout=50)
-        if not generated.startswith(b"pub(all) struct Note {\n"):
+        if not generated.startswith(b"///|\npub(all) struct Note {\n"):
             raise RuntimeError("preview did not emit the requested MoonBit record")
         if b'name="main.notes"' not in generated:
             raise RuntimeError("generated model did not retain the inspected main schema")
