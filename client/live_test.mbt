@@ -79,6 +79,21 @@ fn app_for(port : Int32) -> @web.App {
   let app = app.get("/nested/up", _ => @web.Response::redirect("../hello")) catch {
     _ => app
   }
+  let app = app.post("/redirect-post", _ => @web.Response::redirect("/hello")) catch {
+    _ => app
+  }
+  let app = app.get("/redirect-mailto", _ => {
+    @web.Response::wrap(
+      @http.Response::builder(302).with_header("Location", "mailto:x"),
+    )
+  }) catch {
+    _ => app
+  }
+  let app = app.get("/redirect-loop", _ => {
+    @web.Response::redirect("/redirect-loop")
+  }) catch {
+    _ => app
+  }
   app
   .try_get("/schedule", req => {
     let time = req.query_or("at", "")

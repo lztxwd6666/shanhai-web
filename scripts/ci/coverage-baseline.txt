@@ -10,14 +10,17 @@
 # does not re-run tests while reporting).
 # `client` includes the Node multiplexing/upload/proxy fixtures plus the
 # deterministic loopback tests for SSE, forward-proxy, mux, and redirect
-# guards. `integrations` includes the live MySQL transaction-handler test.
+# guards, and the in-memory one-shot HTTP/2 error/flow-control and redirect
+# boundary tests (measured 2026-12-19: 81.42% summary, 81.85% full summary;
+# `client` also joins the 80% absolute gate). `integrations` includes the
+# live MySQL transaction-handler test.
 # `db/mysql` runs against the MariaDB service, so coverage_gate.py no longer
 # skips it. `redis`, `cache`, `storage`, and `quic` remain skipped because
 # their ENV_REQUIRED variables (SHANHAI_TEST_REDIS, SHANHAI_S3_ENDPOINT,
 # SHANHAI_QUICHE_LIB) are unset; on a host with those services the gate
 # reports more, which is harmless because it only punishes drops.
 cache 81.8
-client 75.2
+client 81.4
 db 84.1
 db/mysql 80.8
 db/postgres 41.4

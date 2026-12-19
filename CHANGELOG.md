@@ -5,6 +5,22 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Changed — client coverage raised to 81.9% and added to the absolute gate
+
+Deterministic tests now cover the one-shot HTTP/2 driver's error and
+flow-control branches (invalid options and targets, EOF/read-size failures,
+malformed and oversized frames, peer SETTINGS validation, mid-stream SETTINGS
+and PING handling, GOAWAY decode errors, WINDOW_UPDATE validation and window
+overflow, padded-DATA receive-window bounds, credit replenishment, optional
+request fields, sequential stream reuse, and decoded body limits) and the
+default client's redirect and verb boundaries (302 POST-to-GET rewrite,
+non-http redirect rejection, redirect hop cap, dot-segment collapse, and
+ordinary/extension verbs). Local instrumented coverage reports `client`
+2047/2501 points of the full summary (81.85%; 81.42% in the regression
+summary), up from 78.45%. `client` is added to
+`scripts/ci/coverage-absolute.txt` with an 80% floor and 2501-point
+denominator, and `scripts/ci/coverage-baseline.txt` records 81.4.
+
 ### Changed — test time-dependency audit and deterministic synchronization
 
 `docs/TESTING.md` now records the rules for time and scheduling in tests and

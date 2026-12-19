@@ -146,6 +146,19 @@ With the loopback fixture and cookie case it covered 1141 of 1554 points.
 This local measurement does not replace the hosted coverage job, whose
 instrumented test step does not run this fixture.
 
+The default Client coverage is measured by the hosted coverage job through
+`scripts/load/client_default_loopback.py --coverage` (Node multiplexing,
+upload, and proxy fixtures plus deterministic unit and loopback tests). As of
+2026-12-19 it measures `client` at 81.4% in `coverage-baseline.txt` (81.85% in
+the full summary, 2047/2501 points), and `client` is included in the 80%
+absolute gate (`scripts/ci/coverage-absolute.txt`).
+
+Note (2026-12-19): the manual `h2_sequential_smoke.py` fixture above predates
+default HTTP/2 multiplexing. Its session and pool expectations currently fail
+on baseline `81c1c4b`, and it is not part of the CI gates; treat the
+`client_default_loopback.py --coverage` measurement as the active client
+coverage evidence.
+
 ### Isolated HTTPS HTTP/1.1 and CONNECT cases
 
 In a scratch checkout, clear coverage counters before each case so they do not
