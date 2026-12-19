@@ -5,6 +5,20 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — performance regression gate and parser robustness coverage
+
+CI `benchmark (release)` now runs `scripts/ci/perf_gate.py` and its unit tests:
+the gate repeats `scripts/bench_harness` three times, takes per-case minima,
+and enforces structural ratio bounds (codec/router relationships, O(1)
+`App::resolve` plateau, linear legacy scan growth) instead of a single absolute
+latency, failing nonzero on malformed, unresolved, missing, or regressed
+samples. Deterministic OpenAPI metadata/schema fuzz tests cover header/query
+parameter names, response descriptions, document titles/versions, and JSON
+object schema rendering on native and wasm; client multiplex
+malformed-frame/state-machine tests cover bad SETTINGS/PING/WINDOW_UPDATE,
+GOAWAY/RST_STREAM boundaries, CONTINUATION and header-block limits, response
+fields/trailers, DATA ordering, and pool removal.
+
 ### Added — MySQL filter helpers, codegen compile loop, and CLI scope
 
 `@mysql.Table[T]` now provides `list_filter`, `count_filter`, `update_filter`,
