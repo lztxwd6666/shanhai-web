@@ -11,7 +11,10 @@ a proven INTEGER rowid alias or a key explicitly reported as NOT NULL.
 Column order follows the catalog. INT/INTEGER, REAL, TEXT and BLOB
 are supported; ANY, generated/hidden columns and composite keys are not.
 Names follow the lowercase ASCII identifier restrictions of
-`@schema_codegen.render_table_model_source`.
+`@schema_codegen.render_table_model_source`. The SQLite generator prepares
+a read projection without executing it. It refuses tables whose generated
+projection will not prepare, including names that require SQL quotes such
+as a column named `select`.
 
 Generate against a stable schema. The generated factory uses the inspected
 `main.<table>` name when it runs. Files generated before this change used

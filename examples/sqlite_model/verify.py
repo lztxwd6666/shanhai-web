@@ -17,6 +17,8 @@ def main():
             conn.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, "
                          "body TEXT NOT NULL DEFAULT 'draft', payload BLOB DEFAULT X'') STRICT")
             conn.execute("INSERT INTO notes(body) VALUES (?)", ("from python",))
+            conn.execute('CREATE TABLE quoted_notes (id INTEGER PRIMARY KEY, "select" TEXT) STRICT')
+            conn.execute('INSERT INTO quoted_notes("select") VALUES (?)', ("valid SQLite",))
         conn.close()
         original = path.read_bytes()
         copy = Path(temp) / "source"
@@ -26,6 +28,16 @@ def main():
             sys.executable, "-B", "scripts/shanhai.py", "generate", "--sqlite", str(path),
             "--table", "notes", "--name", "Note",
         ]
+        unsupported = copy / "examples/sqlite_model/quoted_note.mbt"
+        quoted = subprocess.run(
+            [*command[:-4], "--table", "quoted_notes", "--name", "QuotedNote",
+             "--output", str(unsupported)], cwd=copy, env=env, capture_output=True, timeout=50,
+        )
+        if (quoted.returncode != 1 or quoted.stdout or unsupported.exists()
+                or b"UnsupportedTable" not in quoted.stderr):
+            raise RuntimeError(f"generation did not refuse the unsupported quoted column: {quoted.stderr!r}")
+        if path.read_bytes() != original:
+            raise RuntimeError("refusing an unsupported projection changed the SQLite fixture")
         output = copy / "examples/sqlite_model/note.mbt"
         previous_source = output.read_bytes()
         refused = subprocess.run(
@@ -60,6 +72,7 @@ def main():
         )
         with sqlite3.connect(path) as conn:
             rows = conn.execute("SELECT id, body, payload FROM notes ORDER BY id").fetchall()
+            quoted_rows = conn.execute('SELECT "select" FROM quoted_notes').fetchall()
         conn.close()
         if rows != [
             (1, "from python", b""),
@@ -69,7 +82,9 @@ def main():
             (5, "explicit empty", b""),
         ]:
             raise RuntimeError(f"unexpected persisted rows: {rows!r}")
-        print("CLI export matched preview and compiled unchanged; independent SQLite readback passed")
+        if quoted_rows != [("valid SQLite",)]:
+            raise RuntimeError("unsupported projection altered valid SQLite data")
+        print("CLI export compiled unchanged; unsupported projection refused; independent SQLite readback passed")
 
 
 if __name__ == "__main__":

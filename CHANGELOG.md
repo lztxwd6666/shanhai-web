@@ -20,6 +20,9 @@ All notable changes to Shanhai are recorded here. The format follows
 - `shanhai.py dev` retries once from a stable save if the first successful build
   was already outdated before startup, rather than exiting immediately.
 
+- SQLite model generation refuses schemas whose generated read projection
+  cannot prepare, rather than exporting a model that fails when first read.
+
 ## 1.2.0 — 2026-12-19
 
 ### Changed — client coverage raised to 81.5% and added to the absolute gate

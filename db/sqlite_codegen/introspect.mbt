@@ -20,8 +20,9 @@ fn catalog(
 ///|
 /// Generate MoonBit source from one ordinary STRICT main-schema table.
 /// Reject same-name tables visible in other schemas, generated columns,
-/// unsupported scalar declarations, and non-single-column keys. Call on a
-/// stable schema; the generated factory targets the inspected main table.
+/// unsupported scalar declarations, non-single-column keys, and projections
+/// that require quoted names. Call on a stable schema; the generated factory
+/// targets the inspected main table.
 pub fn render_table_source(
   conn : @db.Conn,
   name : @codegen.RowTypeName,
@@ -50,12 +51,25 @@ pub fn render_table_source(
       table,
     ).is_empty()
   let columns = rows.map(row => column_spec(row, key, key_is_alias))
-  @codegen.render_table_model_source(
+  let qualified = "main." + table
+  let source = @codegen.render_table_model_source(
     name,
-    table="main." + table,
+    table=qualified,
     key~,
     columns[:],
   )
+  let sql = @db.Select::new(qualified)
+    .columns(columns.map(column => column.name))
+    .where_eq(key, @db.Integer(0L))
+    .limit(1)
+    .to_sql()
+  // Use the same read shape as the generated table; prepare without stepping.
+  let statement = conn.prepare(sql.text) catch {
+    @db.DbError::Prepare(_) => raise UnsupportedTable(table)
+    @db.DbError::_ as error => raise error
+  }
+  statement.finalize()
+  source
 }
 
 ///|
