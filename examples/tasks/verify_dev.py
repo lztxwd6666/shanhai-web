@@ -2,6 +2,7 @@
 
 import argparse
 import http.client
+import json
 import os
 from pathlib import Path
 import re
@@ -56,12 +57,14 @@ def started(text, previous=None):
     return None
 
 
-def owned_get(process, child, port, expected, *, path="/livez", token=None):
+def owned_request(process, child, port, method, path, *, token=None, payload=None):
     headers = {"Connection": "close"}
-    content_type = "text/plain; charset=utf-8"
+    body = None
     if token is not None:
         headers["Authorization"] = "Bearer " + token
-        content_type = "application/json"
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(payload).encode("utf-8")
     if not is_child(process, child) or not owns_socket(child, port, "0A"):
         raise RuntimeError("refusing to connect without verified child listener ownership")
     client = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
@@ -75,13 +78,46 @@ def owned_get(process, child, port, expected, *, path="/livez", token=None):
             time.sleep(0.025)
         else:
             raise RuntimeError("refusing to send a request to an unverified accepted socket")
-        client.request("GET", path, headers=headers)
+        client.request(method, path, body=body, headers=headers)
         with client.getresponse() as response:
-            got = (response.version, response.status, response.getheader("Content-Type"), response.read(20))
-        if got != (11, 200, content_type, expected):
-            raise RuntimeError(f"unexpected owned Tasks response: {got!r}")
+            if response.version != 11:
+                raise RuntimeError("expected owned HTTP/1.1 Tasks response")
+            data = response.read(1025)
+            if len(data) > 1024:
+                raise RuntimeError("owned Tasks response exceeded fixture limit")
+            return response.status, response.getheader("Content-Type"), response.getheader("Location"), data
     finally:
         client.close()
+
+
+def owned_get(process, child, port, expected):
+    status, media, _, data = owned_request(process, child, port, "GET", "/livez")
+    if (status, media, data) != (200, "text/plain; charset=utf-8", expected):
+        raise RuntimeError("unexpected owned liveness response")
+
+
+def create_task(process, child, port, token):
+    fields = {"title": "keep across reload", "done": False}
+    status, media, location, data = owned_request(
+        process, child, port, "POST", "/api/tasks", token=token, payload=fields,
+    )
+    if status != 201 or media != "application/json":
+        raise RuntimeError(f"owned worker did not create the task: {status}")
+    created = json.loads(data)
+    task_id = created.get("id")
+    if not isinstance(task_id, str) or not re.fullmatch(r"[1-9][0-9]*", task_id):
+        raise RuntimeError("owned worker returned an unexpected task ID")
+    if location != "/api/tasks/" + task_id or created != {**fields, "id": task_id}:
+        raise RuntimeError("owned worker returned a different created task")
+    return location, created
+
+
+def check_task(process, child, port, token, location, created):
+    status, media, _, data = owned_request(
+        process, child, port, "GET", location, token=token,
+    )
+    if status != 200 or media != "application/json" or json.loads(data) != created:
+        raise RuntimeError(f"owned worker did not return the original task: {status}")
 
 
 def source_helper(project):
@@ -97,9 +133,11 @@ def source_helper(project):
     return helper
 
 
-def run_edits(process, log, helper, port):
+def run_edits(process, log, helper, port, temporary):
     old = wait_log(process, log, started, 55)
     owned_get(process, old, port, b"ok")
+    token = temporary_token(log, temporary)
+    location, created = create_task(process, old, port, token)
     helper.write_text("fn live_text() -> String { 42 }\n", encoding="utf-8")
     wait_log(
         process, log,
@@ -108,13 +146,15 @@ def run_edits(process, log, helper, port):
         50,
     )
     owned_get(process, old, port, b"ok")
+    check_task(process, old, port, token, location, created)
 
     helper.write_text('fn live_text() -> String { "reloaded" }\n', encoding="utf-8")
     new = wait_log(process, log, lambda text: started(text, old), 55)
     owned_get(process, new, port, b"reloaded")
     if is_child(process, old):
         raise RuntimeError("old server remained a child after replacement")
-    return new
+    check_task(process, new, port, token, location, created)
+    return token
 
 
 def development_command(project, cwd):
@@ -201,9 +241,7 @@ def main():
                 env=environment, stdout=output, stderr=output,
             )
             try:
-                worker = run_edits(process, log, helper, port)
-                token = temporary_token(log, temporary)
-                owned_get(process, worker, port, b"[]", path="/api/tasks", token=token)
+                token = run_edits(process, log, helper, port, temporary)
             finally:
                 if process.poll() is None:
                     process.send_signal(signal.SIGTERM)
@@ -218,7 +256,7 @@ def main():
         if token.encode("ascii") in log.read_bytes():
             raise RuntimeError("the disposable development token was logged")
         layout = "Renamed project" if options.rename_project else "Copyable dev command"
-        print(f"{layout}, same-package reload, authenticated HTTP/1.1 and teardown verified")
+        print(f"{layout}, reload, retained task and token, and teardown verified")
 
 
 if __name__ == "__main__":

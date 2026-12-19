@@ -250,8 +250,9 @@ not a daemon, production supervisor, or persistent database.
 
 To reproduce the live loop, run `python3 examples/tasks/verify_dev.py`. It
 uses the command printed by `new` from another working directory, starts
-with 513 ignored documentation files, reloads an edited helper, and checks
-an authenticated request using only the disposable dev token.
+with 513 ignored documentation files, and creates a task using the disposable
+token. It reads the same task after both a failed build and a successful
+worker restart, using the original token.
 
 ## Generate a model from a local SQLite snapshot
 
