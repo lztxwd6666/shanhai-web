@@ -180,9 +180,9 @@ Its schema declares a numeric version and an errors array. The verifier checks
 the actual version and violation separately; the schema does not constrain
 individual array items.
 
-The successful POST omits the optional catalog note, while PATCH sends
-`🌿ok`, a note of three Unicode scalar values. Both write operations share a
-contract that limits a supplied note to two or three scalar values. The
+The successful POST omits the optional catalog note, while note-only PATCH sends
+`🌿ok`, three Unicode scalar values. Both write contracts limit a supplied
+note to two or three scalar values. The
 verifier checks that the request and success response schemas retain that limit.
 
 The script validates the emitted document, starts its own IPv4 loopback
@@ -221,7 +221,13 @@ does not generate an OpenAPI HEAD operation.
 The same seeded in-memory item is used for lookup, PATCH and deletion. The
 verifier gets and patches it (both 200), deletes it (204), then retries both
 requests (documented 404). PATCH checks that the item exists before validating
-the body. PATCH illustrates the body contract without persisting changes.
+the body. PATCH updates only the supplied title or note in memory and returns the
+full record. A note-only update keeps the title, and a title-only update
+keeps the note. The request schema makes both fields optional; the successful
+response still requires a title. An empty object is a no-op, unrelated keys
+are ignored, and explicit null is not a deletion. The verifier checks that
+a rejected note leaves the record unchanged. This is a fixture-specific
+partial update, not JSON Merge Patch.
 POST instead creates a new record in memory and returns a relative
 `Location` generated from the named lookup route. The verifier uses that
 path with the lookup's required `locale` query parameter and checks the

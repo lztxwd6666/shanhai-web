@@ -41,7 +41,11 @@ def check(binary, schema_path):
             ("GET", "/catalog/oak?locale=e%6E", "/catalog/{item}", None, 200, {"item": "oak", "locale": "en", "title": "Oak"}),
             (
                 "PATCH", "/catalog/oak", "/catalog/{item}",
-                patch_body, 200, patch_body,
+                {"note": "🌿ok"}, 200, {"title": "Oak", "note": "🌿ok"},
+            ),
+            (
+                "PATCH", "/catalog/oak", "/catalog/{item}",
+                {"title": "Ash"}, 200, patch_body,
             ),
         ]:
             operation = document["paths"][template][verb.lower()]
@@ -51,8 +55,11 @@ def check(binary, schema_path):
             if payload is not None:
                 request_schema = operation["requestBody"]["content"]["application/json"]["schema"]
                 Draft4Validator(request_schema).validate(payload)
+                assert request_schema.get("required", []) == (
+                    [] if verb == "PATCH" else ["title"]
+                )
+                assert response_schema["required"] == ["title"]
                 for contract_schema in (request_schema, response_schema):
-                    assert contract_schema["required"] == ["title"]
                     assert contract_schema["properties"]["note"] == {
                         "type": "string", "minLength": 2, "maxLength": 3,
                     }
@@ -107,7 +114,7 @@ def check(binary, schema_path):
             reply = conn.getresponse()
             assert reply.status == 200
             actual = json.loads(reply.read())
-            assert actual == {"item": "oak", "locale": "en", "title": "Oak", "actor": "catalog-demo"}, actual
+            assert actual == {"item": "oak", "locale": "en", "title": "Ash", "note": "🌿ok", "actor": "catalog-demo"}, actual
             schema = lookup["responses"]["200"]["content"]["application/json"]["schema"]
             assert schema["properties"]["actor"] == {"type": "string"}
             assert "actor" not in schema["required"]
@@ -213,7 +220,7 @@ def check(binary, schema_path):
 
         patch = document["paths"]["/catalog/{item}"]["patch"]
         request_schema = patch["requestBody"]["content"]["application/json"]["schema"]
-        too_long = {"title": "Ash", "note": "🌿oak"}
+        too_long = {"note": "🌿oak"}
         errors = list(Draft4Validator(request_schema).iter_errors(too_long))
         assert [(list(error.path), error.validator) for error in errors] == [
             (["note"], "maxLength"),
@@ -239,6 +246,16 @@ def check(binary, schema_path):
             conn.close()
 
         lookup = document["paths"]["/catalog/{item}"]["get"]
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("GET", "/catalog/oak?locale=en")
+            with conn.getresponse() as reply:
+                assert reply.status == 200
+                preserved = json.loads(reply.read())
+            Draft4Validator(get_schema).validate(preserved)
+            assert preserved == {"item": "oak", "locale": "en", "title": "Birch"}, preserved
+        finally:
+            conn.close()
         for target in ("/catalog/oak?locale=", "/catalog/oak"):
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
             try:
@@ -324,7 +341,7 @@ def check(binary, schema_path):
             assert put["responses"]["404"] == {"description": "Item not found"}
         finally:
             conn.close()
-        print("OpenAPI and live POST creation/readback, GET, HEAD, PATCH, PUT replacement/readback, and DELETE passed")
+        print("OpenAPI and live POST creation/readback, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
     finally:
         process.terminate()
         try:

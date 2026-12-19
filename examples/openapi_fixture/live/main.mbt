@@ -1,11 +1,21 @@
 ///|
 async fn main {
+  let note_lengths = Map([
+    ("note", @validation.JsonStringLength::new(min=2, max=3)),
+  ])
   let contract = @validation.JsonObjectContract::new(
     [
       { name: "title", kind: String, required: true, },
       { name: "note", kind: String, required: false, },
     ],
-    lengths=Map([("note", @validation.JsonStringLength::new(min=2, max=3))]),
+    lengths=note_lengths,
+  )
+  let patch_contract = @validation.JsonObjectContract::new(
+    [
+      { name: "title", kind: String, required: false, },
+      { name: "note", kind: String, required: false, },
+    ],
+    lengths=note_lengths,
   )
   let locale : @validation.JsonField = {
     name: "locale",
@@ -68,6 +78,7 @@ async fn main {
       catalog_write(req, contract, 201, location~, record=body => {
         catalog_items.set(item, body)
         next_item.val += 1
+        body
       })
     })
     .try_route(@http.Head, "/catalog/{item}", _ => {
@@ -84,10 +95,14 @@ async fn main {
     })
     .try_patch("/catalog/{item}", req => {
       let item = req.param("item").unwrap_or("")
-      guard catalog_items.contains(item) else {
+      guard catalog_items.get(item) is Some(@json.Object(stored)) else {
         return @web.Response::text("Item not found").status(404)
       }
-      catalog_write(req, contract, 200)
+      catalog_write(req, patch_contract, 200, record=body => {
+        let updated = apply_catalog_patch(stored, body)
+        catalog_items.set(item, updated)
+        updated
+      })
     })
     .try_put("/catalog/{item}", req => {
       let item = req.param("item").unwrap_or("")
@@ -96,6 +111,7 @@ async fn main {
       }
       catalog_write(req, contract, 200, record=body => {
         catalog_items.set(item, body)
+        body
       })
     })
     .name_route("replaceItem", @http.Put, "/catalog/{item}")
@@ -157,7 +173,7 @@ async fn main {
         },
         {
           name: "update",
-          body: Some((contract, true)),
+          body: Some((patch_contract, true)),
           responses: update_statuses,
         },
         {
@@ -244,7 +260,7 @@ fn catalog_write(
   req : @web.Request,
   contract : @validation.JsonObjectContract,
   status : Int32,
-  record? : (Json) -> Unit,
+  record? : (Json) -> Json,
   location? : String,
 ) -> @web.Response raise {
   let content_type = req.header("Content-Type").unwrap_or("")
@@ -255,10 +271,11 @@ fn catalog_write(
   let body : Json = req.json()
   let issues = contract.validate(body)
   if issues.is_empty() {
-    if record is Some(write) {
-      write(body)
+    let output = match record {
+      Some(write) => write(body)
+      None => body
     }
-    let response = @web.Response::json(body).status(status)
+    let response = @web.Response::json(output).status(status)
     match location {
       Some(path) => response.header("Location", path)
       None => response
@@ -266,6 +283,19 @@ fn catalog_write(
   } else {
     @web.Response::json(@validation.errors_to_json(issues)).status(422)
   }
+}
+
+///|
+fn apply_catalog_patch(stored : Map[String, Json], patch : Json) -> Json {
+  let updated = stored.copy()
+  if patch is @json.Object(fields) {
+    for name in ["title", "note"] {
+      if fields.get(name) is Some(value) {
+        updated.set(name, value)
+      }
+    }
+  }
+  @json.Json::object(updated)
 }
 
 ///|
