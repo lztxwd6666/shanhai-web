@@ -3,7 +3,10 @@ warnings = "-test_unqualified_package"
 supported_targets = "-all+native"
 
 import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
   "moonbitlang/core/env",
+  "moonbitlang/core/string",
   "shanhai/shanhai/server",
   "shanhai/shanhai/server/tls",
   "shanhai/shanhai/web",

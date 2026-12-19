@@ -18,7 +18,7 @@ match tls.handshake() {
 }
 ```
 
-The binding is verified end to end against `curl` over TLS 1.3.
+The binding is verified end to end against `curl`, independent Python TLS clients, and the Ubuntu 22.04/24.04 CI provider matrix (TLS 1.2/1.3, ALPN h2, mTLS, SNI, lifecycle).
 
 ## Check the OpenSSL library in the runtime image
 
@@ -75,6 +75,23 @@ This is not a supported release range, an endorsement of either deployment,
 a provenance check, or proof that TLS, ALPN, or mutual TLS can complete on
 the wire. Run the focused tests in the deployment image and separately
 verify the actual protocols and policies you enable.
+
+## Live certificate reload
+
+`Context::reload(cert_path, key_path)` builds a fresh server context and
+validates its certificate/key pair, policy, ALPN and client-certificate
+settings, and every registered SNI host certificate before atomically swapping
+the active handle. A validation failure leaves the previous context serving
+unchanged and raises `BadCredentials`/`Protocol` without disturbing the
+listener. New connections use the replacement; established connections keep
+their negotiated state. Old contexts are retained until `Context::close()`, so
+in-flight handshakes and connections are not invalidated.
+
+Callers own the files: use atomic replacement (`rename`) and restrict write
+access to the certificate directory. `Context::reload` reads the same paths
+passed to `Context::new`/`Context::add_host`; SNI children are rebuilt from
+the host tuples saved by `add_host`. The HTTPS example exposes this through
+`SHANHAI_TLS_RELOAD_MS`; see its README and `scripts/load/tls_verified_loopback.py --live-reload`.
 
 ## One certificate per name
 

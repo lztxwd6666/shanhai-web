@@ -1,4 +1,66 @@
 ///|
+async fn read_reload_file(path : String) -> Bytes? {
+  let bytes = @fs.read_binary(path) catch { _ => return None }
+  Some(bytes)
+}
+
+///|
+/// Poll the configured certificate and key files and call the context's atomic
+/// reload when their contents change. A failed read or reload is reported and
+/// the previous certificate remains active; the loop keeps polling.
+async fn watch_reload_files(
+  ctx : @tls.Context,
+  cert_path : String,
+  key_path : String,
+  interval_ms : Int32,
+) -> Unit {
+  let mut last_cert = read_reload_file(cert_path)
+  let mut last_key = read_reload_file(key_path)
+  for ;; {
+    @async.sleep(interval_ms)
+    let cert = read_reload_file(cert_path)
+    let key = read_reload_file(key_path)
+    match (cert, key) {
+      (Some(cert_bytes), Some(key_bytes)) => {
+        let changed = match (last_cert, last_key) {
+          (Some(prev_cert), Some(prev_key)) =>
+            prev_cert != cert_bytes || prev_key != key_bytes
+          _ => true
+        }
+        if changed {
+          last_cert = Some(cert_bytes)
+          last_key = Some(key_bytes)
+          let outcome = try {
+            ctx.reload(cert_path, key_path)
+            Ok(())
+          } catch {
+            err => Err(err)
+          }
+          match outcome {
+            Ok(_) => eprintln("TLS certificate reloaded")
+            Err(_) =>
+              eprintln("TLS certificate reload failed; keeping previous")
+          }
+        }
+      }
+      _ => ()
+    }
+  }
+}
+
+///|
+async fn serve_https(
+  app : @web.App,
+  ctx : @tls.Context,
+  config : @server.Config,
+) -> Unit {
+  @server.run_tls_with_context(app, ctx, config~) catch {
+    @server.StartError(m) => eprintln("server error: \{m}")
+    err => eprintln("server error: \{err.to_string()}")
+  }
+}
+
+///|
 /// HTTPS in the smallest form Shanhai supports: one route, a PEM certificate,
 /// and a PEM key.
 ///
@@ -31,9 +93,9 @@ async fn main {
       return
     }
   }
-  let ctx = @tls.Context::new(
-    "server/tls/test_fixtures/cert.pem", "server/tls/test_fixtures/key.pem",
-  ) catch {
+  let cert_path = "server/tls/test_fixtures/cert.pem"
+  let key_path = "server/tls/test_fixtures/key.pem"
+  let ctx = @tls.Context::new(cert_path, key_path) catch {
     @tls.TlsError::BadCredentials(m) => {
       eprintln("bad TLS credentials: \{m}")
       return
@@ -94,8 +156,25 @@ async fn main {
       None => eprintln("Shanhai TLS adapter release is unavailable")
     }
   }
-  @server.run_tls_with_context(app, ctx, config~) catch {
-    @server.StartError(m) => eprintln("server error: \{m}")
-    err => eprintln("server error: \{err.to_string()}")
+  let reload_ms = match @env.get_env_var("SHANHAI_TLS_RELOAD_MS") {
+    Some(value) => {
+      let interval = @string.parse_int(value) catch { _ => 0 }
+      if interval > 0 {
+        Some(interval)
+      } else {
+        None
+      }
+    }
+    None => None
+  }
+  match reload_ms {
+    Some(interval_ms) =>
+      @async.with_task_group(group => {
+        group.spawn_bg(no_wait=true, allow_failure=true, () => {
+          watch_reload_files(ctx, cert_path, key_path, interval_ms)
+        })
+        serve_https(app, ctx, config)
+      })
+    None => serve_https(app, ctx, config)
   }
 }

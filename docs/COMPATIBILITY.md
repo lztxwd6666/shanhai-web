@@ -27,7 +27,7 @@ build on.
 | `util` | medium | Small helpers; SHA-1/HMAC are protocol-driven and stable. |
 | `web` | **medium** | The framework layer is where the API will still move. |
 | `server` | medium | The driver works; timeouts and graceful drain are settled, but the API may still move. |
-| `server/tls` | **experimental** | A hand-rolled OpenSSL binding; expect the `Conn` API to change. |
+| `server/tls` | medium | Hand-rolled OpenSSL binding; Linux OpenSSL 3.x is verified, supports TLS 1.2/1.3, ALPN, mTLS, SNI, and live `Context::reload`; the `Conn` API may still evolve within 1.x. |
 | `files`, `ws`, `sse`, `middleware`, `observe` | medium | Feature-complete for Phase 1; extension points will be added. |
 | `db` | medium | SQLite (`dlopen`), PostgreSQL (wire protocol v3), and MySQL/MariaDB (`dlopen`'d `libmariadb`); the `Value` model is stable. |
 | `db/postgres`, `db/mysql`, `redis`, `cache`, `storage`, `template`, `client`, `quic`, `http2` | medium | Shipped and tested; extension points and protocol edge cases will add API. |
@@ -113,7 +113,7 @@ evidence that the running process can load the intended library.
 
 | Feature | Runtime requirement | Verification scope |
 |---|---|---|
-| HTTPS over TCP | System OpenSSL shared libraries; the TLS adapter loads libssl dynamically. | Experimental. The HTTP/3 run below does not verify any OpenSSL release or establish a minimum supported version. Validate the selected OpenSSL provider in the deployment image. |
+| HTTPS over TCP | System OpenSSL shared libraries; the TLS adapter loads libssl dynamically. | Supported on Linux with OpenSSL 3.x. Verified by the Ubuntu 22.04/24.04 `tls-provider-matrix` CI jobs and local OpenSSL 3.0.18/3.5.10 observations: TLS 1.2/1.3, ALPN h2, mTLS, SNI chains, restart replacement, and live `Context::reload`. Validate the selected OpenSSL provider in the deployment image; OpenSSL 1.1 is not a support claim (context-only harness observation). |
 | HTTP/3 over QUIC | A loadable libquiche shared library. Set `SHANHAI_QUICHE_LIB` to the intended absolute library path. | [GitHub-hosted Ubuntu 24.04 x86-64 verification](https://github.com/lztxwd6666/shanhai-web/actions/runs/49939162098/job/153922363671): libquiche 0.30.1 built from Cloudflare commit `7ccccc7b7f4bd4ec6bc70219fdbe491024f5cb0b`; aioquic 1.9.3 decoded real localhost HTTP/3 responses. |
 
 This records one verified combination, not a version range, distribution
@@ -172,9 +172,12 @@ and verified the server CA and DNS name, receiving an exact HTTP/2 200
 response on the mutual-TLS listener. This covers one provider with one
 positive mTLS HTTP/2 exchange, not a supported version range. The
 `tls-provider-matrix` CI job runs the full loopback verification (`--full-h2
---mtls --tls12 --restart-cert`) on Ubuntu 22.04 and 24.04 runners, giving
-per-run provider observations rather than a blanket version guarantee. The
-adapter remains experimental.
+--mtls --tls12 --restart-cert --live-reload`) on Ubuntu 22.04 and 24.04
+runners; both provider jobs passed for commit `71bc4d0` in
+[run 50265127493](https://github.com/lztxwd6666/shanhai-web/actions/runs/50265127493)
+(jobs `155033160926` and `155033160810`). The Linux OpenSSL 3.x adapter is
+supported with the behaviors above; per-run observations are not a blanket
+claim about every OpenSSL release.
 
 The manual `server/tls_client_interop/memory_bio_smoke.py --shanhai` fixture
 also verified the opt-in Shanhai HTTPS HTTP/2 GET and bounded POST against Node on Linux.
@@ -185,6 +188,18 @@ using an isolated test bundle, not the distribution's installed trust store.
 The default Client::send still uses HTTP/1.1. An explicit HTTP/1 CONNECT proxy is
 also covered by an independent loopback test. This does not provide proxy
 authentication, streaming upload, or HTTP/2 pooling.
+
+### Live certificate reload
+
+`Context::reload(cert_path, key_path)` builds and fully validates a replacement
+context (policy, ALPN h2, client-certificate policy, and all registered SNI
+host certificates) before swapping the handle. A missing/mismatched/invalid
+pair raises an error and leaves the listener serving with the previous leaf.
+New connections use the replacement while established connections retain
+their negotiated state; retired contexts stay alive until `Context::close()`.
+`python3 -B scripts/load/tls_verified_loopback.py --live-reload` verifies
+successful replacement, rejected invalid input with old-leaf continuity, and
+recovery within one listener process on a loopback port.
 
 ## OpenAPI scope
 

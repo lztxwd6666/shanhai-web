@@ -36,3 +36,16 @@ cross-checks the mapped Linux library and verifies a normal HTTPS GET and
 clean close separately under TLS 1.2 and TLS 1.3. For the example's startup
 diagnostic alone, set `SHANHAI_TLS_REPORT_PROVIDER=1`. It reports the loaded
 release, not the negotiated TLS version or a supported range.
+
+
+For live certificate replacement without restarting the listener, set
+`SHANHAI_TLS_RELOAD_MS` to a positive polling interval in milliseconds. The
+example re-reads `server/tls/test_fixtures/cert.pem` and `key.pem` (and the
+configured SNI files whenever they change), calls `@tls.Context::reload`, and
+logs success or keeps the previous certificate when validation fails. Only
+new connections observe the replacement; established connections keep their
+negotiated state, and old contexts are retained until `ctx.close()`.
+
+Run `python3 -B scripts/load/tls_verified_loopback.py --live-reload` to verify
+successful replacement, rejection of an invalid file while the old leaf keeps
+serving, and recovery on a later valid file within one listener process.

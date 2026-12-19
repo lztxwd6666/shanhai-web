@@ -352,7 +352,7 @@ jobs:
       - name: Build HTTPS example
         run: moon build examples/https --target native --frozen --deny-warn
       - name: Verify TLS lifecycle over loopback
-        run: python3 -B scripts/load/tls_verified_loopback.py --full-h2 --mtls --tls12 --restart-cert
+        run: python3 -B scripts/load/tls_verified_loopback.py --full-h2 --mtls --tls12 --restart-cert --live-reload
 
   websocket:
     name: WebSocket interop

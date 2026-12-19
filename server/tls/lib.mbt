@@ -91,6 +91,10 @@ pub(all) suberror TlsError {
 /// A TLS server context: certificate chain plus private key.
 pub struct Context {
   mut handle : Int64
+  priv mut alpn_h2 : Bool
+  priv mut client_ca : String?
+  priv hosts : Array[(String, String, String)]
+  priv retired : Array[Int64]
 }
 
 ///|
@@ -116,7 +120,7 @@ pub fn Context::new(
   if ctx == 0L {
     raise TlsError::BadCredentials(last_error())
   }
-  { handle: ctx, }
+  { handle: ctx, alpn_h2: false, client_ca: None, hosts: [], retired: [], }
 }
 
 ///|
@@ -136,6 +140,48 @@ pub fn Context::close(self : Context) -> Unit {
     shanhai_tls_ctx_free(self.handle)
     self.handle = 0L
   }
+  for old in self.retired {
+    shanhai_tls_ctx_free(old)
+  }
+  self.retired.clear()
+}
+
+///|
+/// Atomically replace the server certificate and key while the listener keeps
+/// running. A new context is built and fully validated (policy, ALPN, client
+/// certificate policy, and every registered SNI host) before the current
+/// handle is swapped; any failure leaves the old context serving unchanged.
+/// Old contexts are retained until `close`, so established connections and
+/// in-flight handshakes are not disturbed. Existing connections keep their
+/// negotiated state; new connections use the replacement.
+pub fn Context::reload(
+  self : Context,
+  cert_path : String,
+  key_path : String,
+) -> Unit raise TlsError {
+  if self.handle == 0L {
+    raise TlsError::Protocol("context is closed")
+  }
+  let fresh = Context::new(cert_path, key_path)
+  let mut transferred = false
+  defer (if !transferred { fresh.close() })
+  if self.alpn_h2 {
+    fresh.enable_h2()
+  }
+  match self.client_ca {
+    Some(ca) => fresh.require_client_cert(ca_file=ca)
+    None => ()
+  }
+  for item in self.hosts.copy() {
+    let (host, cert, key) = item
+    fresh.add_host(host, cert, key)
+  }
+  let old = self.handle
+  let replacement = fresh.handle
+  fresh.handle = 0L
+  self.retired.push(old)
+  self.handle = replacement
+  transferred = true
 }
 
 ///|
@@ -184,7 +230,7 @@ pub fn Context::add_host(
     key.length(),
   )
   match rc {
-    0 => ()
+    0 => self.hosts.push((name, cert_path, key_path))
     // The loaded OpenSSL has no server-name support.
     2 => raise TlsError::OpenSslUnavailable
     // The name is not a host, or it is already registered.
@@ -210,6 +256,7 @@ pub fn Context::enable_h2(self : Context) -> Unit raise TlsError {
   if shanhai_tls_ctx_set_alpn_h2(self.handle) != 0 {
     raise TlsError::Protocol("ALPN is unavailable: " + last_error())
   }
+  self.alpn_h2 = true
 }
 
 ///|
@@ -259,6 +306,7 @@ pub fn Context::require_client_cert(
   if rc != 0 {
     raise TlsError::Protocol("client verification unavailable: " + last_error())
   }
+  self.client_ca = Some(ca_file)
 }
 
 ///|
