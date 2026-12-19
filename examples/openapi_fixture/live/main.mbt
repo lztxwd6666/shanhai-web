@@ -71,6 +71,7 @@ async fn main {
     ) => {
       [
         { status: code, description, },
+        { status: 400, description: "Invalid JSON body", },
         { status: 415, description: "Unsupported media type", },
         { status: 422, description: "Validation failed", },
       ]

@@ -97,6 +97,25 @@ def check(binary, schema_path):
             finally:
                 conn.close()
 
+        # The body is required. An empty submission fails JSON decoding
+        # before the distinct 422 validation of a well-formed JSON object.
+        for verb, path, template in (
+            ("POST", "/catalog", "/catalog"),
+            ("PATCH", "/catalog/oak", "/catalog/{item}"),
+        ):
+            operation = document["paths"][template][verb.lower()]
+            assert operation["requestBody"]["required"] is True
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            try:
+                conn.request(verb, path, body=b"", headers={"Content-Type": "application/json"})
+                reply = conn.getresponse()
+                assert reply.status == 400, (verb, reply.status)
+                assert reply.getheader("Content-Type", "").split(";", 1)[0] == "text/plain"
+                assert reply.read() == b"body is not valid JSON"
+                assert operation["responses"]["400"] == {"description": "Invalid JSON body"}
+            finally:
+                conn.close()
+
         rejected_schema = document["paths"]["/catalog"]["post"]["responses"]["422"][
             "content"
         ]["application/json"]["schema"]
@@ -196,7 +215,7 @@ def check(binary, schema_path):
             assert reply.status == 404 and reply.read() == b"Item not found"
         finally:
             conn.close()
-        print("OpenAPI structure and live POST 201/415/422, GET 200/422, HEAD 202, PATCH 200/415/422, DELETE 204 then 404 passed")
+        print("OpenAPI structure and live POST 201/400/415/422, GET 200/422, HEAD 202, PATCH 200/400/415/422, DELETE 204 then 404 passed")
     finally:
         process.terminate()
         try:

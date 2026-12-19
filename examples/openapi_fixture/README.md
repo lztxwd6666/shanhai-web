@@ -171,6 +171,10 @@ labeled `text/plain` gets a documented 415. These 415 entries describe the
 status only. The policy belongs to the handlers; emitting a JSON
 `requestBody` does not enforce it at runtime.
 
+Both JSON write routes document and exercise 400 for an empty body sent as
+`application/json`. This is a JSON decoding error, distinct from 422 for
+a well-formed object that violates the contract.
+
 The live POST also checks a 422 response for JSON missing its required title.
 Its schema declares a numeric version and an errors array. The verifier checks
 the actual version and violation separately; the schema does not constrain
