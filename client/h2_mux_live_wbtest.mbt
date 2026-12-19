@@ -370,3 +370,27 @@ async fn check_early_upload(url : String, ca : String, sibling~ : Bool) -> Unit 
     session + "|1024|8|" + session + "|1",
   )
 }
+
+///|
+async test "known empty upload ends at zero HTTP/2 stream credit" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_ZERO_URL") is Some(url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(3000)
+  defer client.close()
+  let calls = Ref(0)
+  let response = client.send_h2_upload(
+    Request::new(verb="POST", url=url + "/empty-upload"),
+    content_type="text/plain",
+    content_length=0L,
+    next_chunk=async fn() {
+      @async.pause()
+      calls.val += 1
+      None
+    },
+  )
+  assert_eq(response.status, 201)
+  assert_eq(response.body, b"received empty upload")
+  assert_eq(calls.val, 1)
+}

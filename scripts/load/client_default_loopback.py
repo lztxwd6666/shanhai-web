@@ -111,13 +111,13 @@ def main() -> int:
         make_fixtures(work)
         processes: list[subprocess.Popen[bytes]] = []
         try:
-            def start_mux(name: str) -> int:
+            def start_mux(name: str, window: int = 4096) -> int:
                 port_file = work / f"{name}.port"
                 process = subprocess.Popen(
                     [
                         "node", str(ROOT / "scripts/load/h2_mux_loopback.cjs"),
                         str(work / "server.key"), str(work / "server.pem"),
-                        str(port_file),
+                        str(port_file), str(window),
                     ],
                     cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 )
@@ -137,6 +137,7 @@ def main() -> int:
             mux_port = start_mux("mux")
             early_port = start_mux("mux-early")
             solo_port = start_mux("mux-early-solo")
+            zero_port = start_mux("mux-zero-window", 0)
             proxy_config = work / "proxy.json"
             proxy = subprocess.Popen(
                 [
@@ -157,6 +158,7 @@ def main() -> int:
                 SHANHAI_H2_MUX_EARLY_URL=f"https://localhost:{early_port}",
                 SHANHAI_H2_MUX_SOLO_URL=f"https://localhost:{solo_port}",
                 SHANHAI_H2_MUX_CA=str(work / "ca.pem"),
+                SHANHAI_H2_MUX_ZERO_URL=f"https://localhost:{zero_port}",
                 SHANHAI_PROXY_AUTH_HTTP=proxy_cfg["httpOrigin"],
                 SHANHAI_PROXY_AUTH_HTTPS=proxy_cfg["httpsOrigin"],
                 SHANHAI_PROXY_AUTH_PROXY=proxy_cfg["proxy"],

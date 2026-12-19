@@ -202,9 +202,9 @@ async fn Client::send_h2_mux(
 
 ///|
 /// Stream a POST request body into one multiplexed verified HTTPS/2 stream.
-/// `next_chunk` is called only when the peer's connection and stream windows
-/// permit more DATA, giving bounded memory and flow-control backpressure; a
-/// `None` result ends the upload and validates optional `content_length`.
+/// `next_chunk` is called when flow credit allows sending more DATA, or to
+/// confirm EOF once the declared `content_length` has been sent.
+/// A `None` result ends the upload; any supplied length must match.
 /// The request has an empty buffered body and may carry only one optional
 /// Accept header. Requires direct verified HTTPS HTTP/2; no proxy, fallback,
 /// redirect, or retry is attempted.

@@ -1,11 +1,11 @@
 const http2 = require('http2');
 const fs = require('fs');
 const { NGHTTP2_CANCEL } = http2.constants;
-const [keyPath, certPath, portPath] = process.argv.slice(2);
+const [keyPath, certPath, portPath, initialWindow = '4096'] = process.argv.slice(2);
 const server = http2.createSecureServer({
   key: fs.readFileSync(keyPath),
   cert: fs.readFileSync(certPath),
-  settings: { maxConcurrentStreams: 2, initialWindowSize: 4096 },
+  settings: { maxConcurrentStreams: 2, initialWindowSize: Number(initialWindow) },
 });
 let nextSession = 1;
 let sessions = 0;
@@ -139,6 +139,21 @@ server.on('stream', (stream, headers) => {
   }
   if (path === '/early-stats') {
     text(stream, `${earlyUpload?.sessionId}|${earlyUpload?.bytes}|${stream.session.__id}`);
+    return;
+  }
+  if (path === '/empty-upload') {
+    let size = 0;
+    stream.on('data', chunk => { size += chunk.length; });
+    stream.on('end', () => {
+      finish();
+      if (method !== 'POST' || headers['content-length'] !== '0' || size !== 0) {
+        stream.respond({ ':status': 400 });
+        stream.end();
+        return;
+      }
+      stream.respond({ ':status': 201, 'content-type': 'text/plain' });
+      stream.end('received empty upload');
+    });
     return;
   }
   if (path === '/echo-size') {

@@ -63,8 +63,11 @@ may retry once on a fresh connection after a closed/goaway transport failure.
 Peers negotiating HTTP/1.1 continue through the legacy persistent Client path.
 
 `Client::send_h2_upload` streams a POST body with backpressure: the caller's
-`next_chunk` callback is invoked only when connection and stream credit permit
-more DATA, so only one caller chunk is held in memory. A final response received
+`next_chunk` callback is invoked when connection and stream credit permit more
+DATA, or to confirm EOF after the declared length has been sent. The final
+empty DATA frame uses no flow credit, so a known-empty request can finish
+even when the peer advertises a zero initial stream window. Only one caller
+chunk is held in memory. A final response received
 before the upload finishes cancels a suspended, cancellation-cooperative
 callback, returns the complete response, and resets only that request stream.
 For uploads that finish normally, `content_length`, when supplied, must match
@@ -102,6 +105,9 @@ of the same verified HTTP/2 connection:
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default client HEAD*'
 ```
+
+To verify the known-empty upload with a peer that advertises zero credit, run
+`python3 -B scripts/load/client_default_loopback.py --filter 'known empty upload*'`.
 
 The explicit one-shot HTTPS/2 and forward-proxy entry points
 (`send_https2`, `send_https2_once`, `send_https2_follow_same_origin`,

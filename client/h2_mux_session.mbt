@@ -419,7 +419,8 @@ async fn H2MuxSession::drive_stream(
           }
         } else {
           let credit = self.send_credit(current)
-          if credit > 0 {
+          // At the declared length we only need EOF; empty END_STREAM uses no credit.
+          if credit > 0 || current.content_length == Some(current.upload_total) {
             guard group is Some(group) else {
               raise H2MuxError::MuxIssue(
                 MuxProtocol("missing upload task group"),
@@ -440,6 +441,17 @@ async fn H2MuxSession::drive_stream(
               Some(chunk) => {
                 if chunk.is_empty() {
                   @async.pause()
+                  continue
+                }
+                if latest.content_length is Some(expected) &&
+                  chunk.length().to_int64() > expected - latest.upload_total {
+                  latest.failure = Some(
+                    MuxProtocol("streaming upload length mismatch"),
+                  )
+                  self.streams[id] = latest
+                  self.send_rst_quiet(id) catch {
+                    _ => ()
+                  }
                   continue
                 }
                 latest.pending_chunk = chunk
