@@ -24,6 +24,8 @@ class Peer(BaseHTTPRequestHandler):
         self.send_response_only(200)
         self.send_header("Content-Type", "Text/Event-Stream; charset=utf-8")
         self.send_header("Transfer-Encoding", "chunked")
+        if self.path == "/finite":
+            self.send_header("Trailer", "X-Batch")
         self.end_headers()
         if self.path == "/stop?topic=books":
             assert self.headers["Last-Event-ID"] == "saved"
@@ -36,8 +38,12 @@ class Peer(BaseHTTPRequestHandler):
             assert "Last-Event-ID" not in self.headers
             self.send_chunk(b"data: done\n\n")
             self.send_chunk(b"id: next\n\n")
-            self.wfile.write(b"0\r\n\r\n")
-            self.server.seen.append("finite")
+            self.wfile.write(b"0\r\nX-Batch: books\r\n\r\n")
+            # The completed chunk framing, not socket EOF, must end the call.
+            # Keep our side open and check that the client sends FIN first.
+            self.connection.settimeout(4)
+            assert self.connection.recv(1) == b""
+            self.server.seen.append("finite with trailers, client closed first")
         elif self.path == "/resume":
             assert self.headers["Last-Event-ID"] == "next"
             self.send_chunk(b"id: shelf \ndata: resumed\n\n")
@@ -108,9 +114,10 @@ def main():
         ]
         assert [step for step in peer.seen if step in unicode_sequence] == unicode_sequence, peer.seen
         assert [step for step in peer.seen if step not in unicode_sequence] == [
-            "stopped before EOF", "finite", "resumed from observed cursor", "finite",
+            "stopped before EOF", "finite with trailers, client closed first",
+            "resumed from observed cursor", "finite with trailers, client closed first",
         ], peer.seen
-    print("SSE one-shot: early delivery, UTF-8 resume, reset, and refusal of a lossy cursor verified")
+    print("SSE one-shot: early delivery, trailer completion before peer EOF, UTF-8 resume, reset, and lossy cursor refusal verified")
 
 
 if __name__ == "__main__":

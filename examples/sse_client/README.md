@@ -7,7 +7,9 @@ python3 -B client/interop/sse_once_smoke.py
 ```
 
 The fixture serves a chunked HTTP/1.1 stream on a temporary loopback port. The
-example prints `done` and `cursor: next` after the complete response. The check
+example prints `done` and `cursor: next` after the complete response.
+The peer sends a declared `X-Batch` HTTP trailer and waits for the client
+to close first, verifying completion without waiting for peer socket EOF. The check
 also verifies that a callback can stop an open stream before the server sends
 the final HTTP chunk. It passes an observed cursor into a second finite
 request and confirms that an ID ending with a space is returned intact but
