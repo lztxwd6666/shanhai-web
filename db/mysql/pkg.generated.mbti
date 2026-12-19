@@ -103,8 +103,10 @@ pub struct Table[T] {
   // private fields
 }
 pub fn[T] Table::count(Self[T], Conn) -> Int64 raise MysqlError
+pub fn[T] Table::count_filter(Self[T], Conn, @db.Filter) -> Int64 raise MysqlError
 pub fn[T] Table::count_where(Self[T], Conn, Array[@db.Predicate]) -> Int64 raise MysqlError
 pub fn[T] Table::delete(Self[T], Conn, @db.Value) -> Int64 raise MysqlError
+pub fn[T] Table::delete_filter(Self[T], Conn, @db.Filter) -> Int64 raise MysqlError
 pub fn[T] Table::delete_where(Self[T], Conn, Array[@db.Predicate]) -> Int64 raise MysqlError
 pub fn[T] Table::exists_where(Self[T], Conn, Array[@db.Predicate]) -> Bool raise MysqlError
 pub fn[T] Table::find(Self[T], Conn, @db.Value) -> T? raise MysqlError
@@ -115,9 +117,11 @@ pub fn[T] Table::insert_many(Self[T], Conn, Array[Array[(String, @db.Value)]]) -
 pub fn[T] Table::insert_many_strict(Self[T], Conn, Array[Array[(String, @db.Value)]]) -> Int64 raise MysqlError
 pub fn[T] Table::insert_validated(Self[T], Conn, Array[(String, @db.Value)], validate~ : (@db.Row) -> Array[@validation.Violation]) -> Result[T, Array[@validation.Violation]] raise MysqlError
 pub fn[T] Table::list(Self[T], Conn, limit? : Int32, offset? : Int32) -> Array[T] raise MysqlError
+pub fn[T] Table::list_filter(Self[T], Conn, @db.Filter, limit? : Int32, offset? : Int32) -> Array[T] raise MysqlError
 pub fn[T] Table::list_where(Self[T], Conn, Array[@db.Predicate], limit? : Int32, offset? : Int32) -> Array[T] raise MysqlError
 pub fn[T] Table::new(name~ : String, id_column~ : String, columns~ : Array[String], decode~ : (@db.Row) -> T?, types? : Map[String, ColumnType]) -> Self[T] raise MysqlError
 pub fn[T] Table::update(Self[T], Conn, @db.Value, Array[(String, @db.Value)]) -> Int64 raise MysqlError
+pub fn[T] Table::update_filter(Self[T], Conn, Array[(String, @db.Value)], @db.Filter) -> Int64 raise MysqlError
 pub fn[T] Table::update_many(Self[T], Conn, Array[(Int64, Array[(String, @db.Value)])]) -> Int64 raise MysqlError
 pub fn[T] Table::update_where(Self[T], Conn, Array[(String, @db.Value)], Array[@db.Predicate]) -> Int64 raise MysqlError
 pub fn[T] Table::upsert(Self[T], Conn, Array[(String, @db.Value)], action~ : @db.OnConflict) -> Int64 raise MysqlError

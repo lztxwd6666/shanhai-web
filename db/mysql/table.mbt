@@ -323,8 +323,9 @@ fn[T] Table::update_where_sql(
   self : Table[T],
   values : Array[(String, @db.Value)],
   predicates : Array[@db.Predicate],
+  filter? : @db.Filter,
 ) -> @db.Sql raise MysqlError {
-  guard !predicates.is_empty() else {
+  if predicates.is_empty() && filter is None {
     raise mysql_invalid("update_where requires at least one predicate")
   }
   self.check_assignments(values)
@@ -334,6 +335,9 @@ fn[T] Table::update_where_sql(
   }
   for predicate in predicates {
     update = update.where_pred(predicate)
+  }
+  if filter is Some(group) {
+    update = update.where_filter(group)
   }
   update.to_sql() catch {
     error => raise mysql_builder_error(error)
