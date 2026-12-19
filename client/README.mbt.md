@@ -112,6 +112,14 @@ of the same verified HTTP/2 connection:
 python3 -B scripts/load/client_default_loopback.py --filter 'default client HEAD*'
 ```
 
+A separate GET has the peer send 103 Early Hints, then the final response and
+trailers. The buffered `Response` exposes only the final response headers.
+A follow-up GET verifies the same connection remains usable after the trailers:
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default client keeps HTTP/2 response sections*'
+```
+
 To verify the known-empty upload with a peer that advertises zero credit, run
 `python3 -B scripts/load/client_default_loopback.py --filter 'known empty upload*'`.
 

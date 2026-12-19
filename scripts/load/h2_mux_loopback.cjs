@@ -197,6 +197,30 @@ server.on('stream', (stream, headers) => {
     text(stream, 'ok');
     return;
   }
+  if (path === '/sections') {
+    const session = stream.session;
+    stream.additionalHeaders({ ':status': 103, link: '</catalog.css>; rel=preload' });
+    stream.respond({
+      ':status': 200, 'content-type': 'text/plain', 'content-length': '5',
+      'x-edition': 'published', 'x-fixture-session': String(session.__id),
+      'x-fixture-stream': String(stream.id),
+    }, { waitForTrailers: true });
+    stream.once('wantTrailers', () => {
+      stream.sendTrailers({ 'x-edition': 'completed' });
+      session.__catalogTrailersSent = true;
+    });
+    stream.end('books');
+    return;
+  }
+  if (path === '/sections-completed') {
+    const session = stream.session;
+    stream.respond({
+      ':status': 200, 'content-type': 'text/plain',
+      'x-fixture-session': String(session.__id), 'x-fixture-stream': String(stream.id),
+    });
+    stream.end(session.__catalogTrailersSent ? 'trailers sent' : 'no trailers');
+    return;
+  }
   if (path === '/head-catalog') {
     const head = method === 'HEAD';
     finish();

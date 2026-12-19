@@ -412,3 +412,31 @@ async test "HTTPS HTTP/1.1 fallback retains the negotiated connection" {
     assert_eq(response.header("x-loopback-handshakes"), Some("1"))
   }
 }
+
+///|
+async test "default client keeps HTTP/2 response sections separate" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  let response = mux_get(client, url + "/sections")
+  assert_eq(response.status, 200)
+  assert_eq(response.body, b"books")
+  assert_eq(response.header("content-length"), Some("5"))
+  assert_eq(response.header("link"), None)
+  assert_eq(response.header("x-edition"), Some("published"))
+  assert_eq(response.headers.filter(field => field.0 == "x-edition"), [
+    ("x-edition", "published"),
+  ])
+  guard response.header("x-fixture-session") is Some(session) else {
+    fail("GET did not reach the HTTP/2 fixture")
+  }
+  let next = mux_get(client, url + "/sections-completed")
+  assert_eq(next.status, 200)
+  assert_eq(next.body, b"trailers sent")
+  assert_eq(next.header("x-fixture-session"), Some(session))
+  assert_eq(response.header("x-fixture-stream"), Some("1"))
+  assert_eq(next.header("x-fixture-stream"), Some("3"))
+}
