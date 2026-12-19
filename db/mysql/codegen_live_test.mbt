@@ -19,6 +19,16 @@ test "mysql codegen renders the shared model and rejects unsupported shapes" {
         _ => 0L
       },
     )
+    ignore(
+      conn.execute("DROP TABLE IF EXISTS shanhai_codegen_generated", []) catch {
+        _ => 0L
+      },
+    )
+    ignore(
+      conn.execute("DROP VIEW IF EXISTS shanhai_codegen_view", []) catch {
+        _ => 0L
+      },
+    )
   }
   ignore(conn.execute("DROP TABLE IF EXISTS shanhai_codegen_probe", []))
   ignore(
@@ -69,6 +79,31 @@ test "mysql codegen renders the shared model and rejects unsupported shapes" {
     _ => false
   }
   assert_true(composite)
+  ignore(
+    conn.execute(
+      "CREATE TABLE shanhai_codegen_generated (id INT PRIMARY KEY, base_value INT, doubled INT GENERATED ALWAYS AS (base_value * 2) STORED) ENGINE=InnoDB",
+      [],
+    ),
+  )
+  let generated = try {
+    ignore(render_table_source(conn, name, table="shanhai_codegen_generated"))
+    false
+  } catch {
+    IntrospectionError::UnsupportedColumn(column) => column == "doubled"
+    _ => false
+  }
+  assert_true(generated)
+  ignore(conn.execute("DROP VIEW IF EXISTS shanhai_codegen_view", []))
+  ignore(conn.execute("CREATE VIEW shanhai_codegen_view AS SELECT 1 AS id", []))
+  let view = try {
+    ignore(render_table_source(conn, name, table="shanhai_codegen_view"))
+    false
+  } catch {
+    IntrospectionError::UnsupportedTable(table) =>
+      table == "shanhai_codegen_view"
+    _ => false
+  }
+  assert_true(view)
   let missing = try {
     ignore(render_table_source(conn, name, table="shanhai_codegen_absent"))
     false
