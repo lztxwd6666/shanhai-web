@@ -1,9 +1,11 @@
 # Database layer
 
-Status: **SQLite and PostgreSQL are first-class; MySQL/MariaDB is supported
-through its text protocol.** The design goal is production correctness —
-parameterized SQL, bounded pools, explicit transactions, and errors that say
-what happened — not a query DSL.
+Status: **SQLite, PostgreSQL, and MySQL/MariaDB have typed table CRUD, bounded
+pools, explicit transactions, and shared schema declarations.** MySQL uses
+client-side typed parameter encoding and result decoding over its text
+protocol; SQLite and PostgreSQL use native prepared/extended protocols. The
+design goal is production correctness — parameterized SQL, bounded pools,
+explicit transactions, and errors that say what happened — not a query DSL.
 
 ## Packages
 
@@ -13,14 +15,52 @@ what happened — not a query DSL.
 | `db/postgres` | PostgreSQL protocol v3 in MoonBit | asynchronous |
 | `db/mysql` | MySQL text protocol via `dlopen`'d `libmariadb` | synchronous |
 | `db` (migrations: `migrate.mbt`, `@db.run`/`@db.Migration`) | versioned SQL steps over `db.Conn` | synchronous |
+| `db/postgres` (migrations) | `@postgres.migrate`, status, and pending-prefix preview | asynchronous |
+| `db/mysql` (migration preview) | read-only status and pending-prefix preview over `@mysql.Conn` | synchronous |
 
 ## Share a typed table declaration
 
 Declare the name, key, projected columns, and row decoder once with
-`@db.TableSchema::new`. Pass it to `@db.Table::from_schema` for SQLite or
-`@postgres.PgTable::from_schema` for PostgreSQL. Each handle owns its own
-projection and keeps its driver's write rules. This shares the declaration,
-not connections, transactions, or SQL dialects. MySQL does not implement it.
+`@db.TableSchema::new`. Pass it to `@db.Table::from_schema` for SQLite,
+`@postgres.PgTable::from_schema` for PostgreSQL, or `@mysql.Table::from_schema`
+for MySQL. Each handle owns its own projection and keeps its driver's write
+rules. This shares the declaration, not connections, transactions, or SQL
+dialects. MySQL can also declare optional per-column `ColumnType`s with
+`@mysql.Table::new(types~=...)` for exact `Text`/`Int`/`Real`/`Bytes` result
+decoding.
+
+### Typed table capability matrix
+
+The common CRUD surface is `find`, `list`, `list_where`, `count`,
+`count_where`, `insert`, `insert_get`, `insert_validated`, `insert_many`,
+`insert_many_strict`, `update`, `update_where`, `update_many`,
+`upsert`, `delete`, `delete_where`, and `exists_where`, with `NULL` vs empty
+values, raw bytes, Unicode, declared write-column checks, empty-predicate
+guards on updates/deletes, and nonunique `find` rejection tested across the
+three backends. Backend-specific differences are explicit:
+
+| Surface | SQLite `@db.Table` | PostgreSQL `PgTable` | MySQL `Table` |
+|---|---|---|---|
+| Runtime / error | sync, `DbError` | async, `PgError` | sync, `MysqlError` |
+| Parameter binding | SQLite prepared bind | extended protocol `$n` | typed client encoding (`interpolate_values`: escaped text, decimal numbers, `X'hex'` blobs, `NULL`) |
+| Binary/result decoding | native prepared `Value` tags | text by default; opt-in `query_rows_binary` | `query_rows_typed` with explicit `ColumnType`: strict UTF-8 `Text`, decimal `Int`/`Real`, raw `Bytes`/`Blob`; `query_bytes_values` preserves NULL vs `b""` vs arbitrary bytes |
+| `insert` return | rowid / integer key | returned integer key | connector insert ID (0 when none) |
+| `insert_get` | `RETURNING` (SQLite 3.35+) | `RETURNING` | `RETURNING` requires MariaDB 10.5+; Oracle MySQL 8 rejects it |
+| `insert_many` / strict | batch + `OR ABORT` strict | atomic batch | one transaction + exact affected count; both strict/alias rely on strict mode and rollback (no `OR ABORT`) |
+| `update` / `update_where` count | changed-row count | matched/returned count rules | MySQL changed rows (identical value reports 0) |
+| `update_many` | keyed batch, savepoint-safe | keyed batch | rejects zero-change rows; opens its own transaction (cannot nest) |
+| `upsert` | `ON CONFLICT` | `ON CONFLICT` | `ON DUPLICATE KEY UPDATE`; affected count follows MySQL semantics |
+| `update_get` / `delete_get` / `insert_get_atomic` | yes | yes | not implemented (explicitly listed gap) |
+| `list_filter` / `count_filter` / `update_filter` / `delete_filter` | yes | yes | not implemented; use predicate methods |
+| Nested transaction callbacks | savepoints | savepoints | rejected with `nested_transaction` |
+| Schema codegen | `sqlite_codegen.render_table_source` | `postgres.render_table_source` | `mysql.render_table_source` |
+| Migration preview | SQLite snapshot CLI + `migration_forward_preview` | `migrate` + `migration_status` / `migration_forward_preview` | read-only `migration_status` / `migration_forward_preview`; no execution runner yet |
+
+Generated source for all three backends comes from the same
+`@db/schema_codegen` renderer; unsupported types, generated columns,
+composite keys, and non-base tables raise explicit errors rather than being
+approximated. The SQLite file-backed generator remains the only CLI snapshot
+generator; PostgreSQL/MySQL introspection runs against a live connection.
 
 ## PostgreSQL SCRAM channel binding
 
@@ -96,10 +136,13 @@ independent SQL query checks that only the committed row persists.
 
 **Keep values separate from statement structure.** SQLite binds values into
 prepared statements; PostgreSQL uses the extended query protocol
-(`Parse`/`Bind`/`Execute`/`Sync`). MySQL/MariaDB accepts value arguments but
-escapes and substitutes those values client-side for its legacy text protocol;
-this is not server-side parameter binding. The query builders put placeholders
-in value positions. The only caller text they put into SQL is an identifier,
+(`Parse`/`Bind`/`Execute`/`Sync`). MySQL/MariaDB keeps its legacy text
+protocol: raw string helpers quote values client-side, while typed helpers
+(`interpolate_values`, `execute_values`, `query_bytes_values`) encode
+`@db.Value` explicitly (escaped text, decimals, finite reals, `X'hex'` blobs,
+`NULL`). This is a parameter-safe typed binding path, not server-side prepared
+binding; templates remain trusted application SQL. The query builders put
+placeholders in value positions. The only caller text they put into SQL is an identifier,
 validated as
 `[A-Za-z_][A-Za-z0-9_]*` per segment. Table names and read references may
 be qualified. INSERT and UPDATE targets must be bare and distinct, ignoring
@@ -116,8 +159,9 @@ first statement only; use `exec` for scripts.
 `Select::where_all` accept the same `Predicate` vocabulary as write builders.
 When a builder captures an `In` predicate, it copies the values. Reusing
 the array for a later query does not change a previously built statement.
-SQLite and PostgreSQL typed tables expose `list_where`, `count_where` and
-`exists_where`. Use `count_where` for a total. For a yes/no answer use
+SQLite, PostgreSQL, and MySQL typed tables expose `list_where`,
+`count_where`, and `exists_where`; `Table::from_schema` shares the declaration
+across all three. Use `count_where` for a total. For a yes/no answer use
 `exists_where`, which binds the same predicates and asks for at most one
 constant result (`SELECT 1 ... LIMIT 1`) without ordering or decoding.
 An empty predicate list tests whether the table is nonempty. Separate read
@@ -372,8 +416,9 @@ the absence of a RETURNING row, not the absence of trigger effects.
 
 **One portable value model.** `db.Value` is `Null`, `Integer(Int64)`,
 `Real(Double)`, `Text`, or `Blob`. SQLite and PostgreSQL map their common types
-onto it; MySQL returns text and leaves the final conversion to the typed
-accessors. `as_int` refuses non-integral, NaN, infinite, and out-of-range reals
+onto it; MySQL `query_rows_typed` maps explicit `ColumnType`s (`Text`, `Int`,
+`Real`, `Bytes`) onto it, while untyped table columns use generic UTF-8/Blob
+decoding. `as_int` refuses non-integral, NaN, infinite, and out-of-range reals
 instead of truncating.
 
 **Rows keep their columns.** `db.Row` is ordered and duplicate-safe: `get`
@@ -423,7 +468,7 @@ sets connector-level connect, read and write timeouts.
 | `Integer` | INTEGER | int2/int4/int8, bool as 0/1 | parsed from text |
 | `Real` | REAL | float4/float8 | parsed from text |
 | `Text` | TEXT | text/varchar/char, numeric/timestamp/uuid/json exact text | text |
-| `Blob` | BLOB | bytea hex or escape output | text (limitation) |
+| `Blob` | BLOB | bytea hex or escape output | raw bytes with declared `Bytes`; `X'hex'` binds; `query_bytes`/`query_bytes_values` preserve NULL vs empty vs arbitrary bytes |
 
 ## Transactions
 
@@ -440,8 +485,13 @@ sets connector-level connect, read and write timeouts.
   If rollback cleanup does not finish, only that connection is closed
   and the original error is preserved. A disconnected outer transaction
   cannot continue, and the connection is not reused.
-- MySQL: no helper in this package; issue `START TRANSACTION`/`COMMIT`/
-  `ROLLBACK` explicitly.
+- MySQL: `Conn::transaction` is synchronous and commits on return or rolls
+  back when the callback raises, preserving the error; nested helper calls are
+  rejected (`nested_transaction`), manual transaction control and
+  implicit-commit SQL are outside its contract, and a failed rollback closes
+  the connection. `Pool::transaction` borrows one connection. MySQL reports
+  changed rows for updates (identical values return 0). Typed table batch
+  helpers open their own transaction and cannot nest.
 
 ## Migrations
 
@@ -478,10 +528,14 @@ an unapplied lower migration followed by an applied higher one, as well as
 changed, unverified or unknown applied history. Version numbers need not be
 consecutive. Supply an ascending snapshot of version, name and checksum;
 this check takes no lock, runs no SQL and does not change runner behavior.
-SQLite applications can use `conn.migration_forward_preview(steps)` and
-PostgreSQL applications can use `@postgres.migration_forward_preview(conn,
-steps, table=...)` to read the existing ledger and apply the same policy
-with one ordered SELECT, without creating the ledger or taking a migration lock.
+SQLite applications can use `conn.migration_forward_preview(steps)`;
+PostgreSQL and MySQL applications can use
+`@postgres.migration_forward_preview(conn, steps, table=...)` and
+`@mysql.migration_forward_preview(conn, steps, table=...)` (with matching
+`migration_status`) to read the existing ledger once and apply the same
+policy without creating the ledger, taking a lock, or executing SQL. MySQL has
+no migration execution runner yet; the SQLite snapshot CLI copy/rehearsal
+remains SQLite-only, and general down/in-place apply is not promised.
 
 - `Pending`: supplied only.
 - `Unknown`: recorded only, even if the stored checksum is empty.
@@ -561,20 +615,33 @@ row decoder when you explicitly reuse a prepared statement.
   SQL, read the marker count, and close the statement. It does not execute SQL
   or bind values; normal query and execute calls still use the text protocol.
 - NULL is distinguished from the empty string.
-- `Conn::query_map` applies a caller-supplied decoder to the first result's
-  positional text rows, in order, after all results are consumed. The
-  decoder sees `None` for SQL NULL and its own errors propagate unchanged.
-  The adapter still does not expose named columns or a typed table layer.
-- `Conn::execute_with_insert_id` returns the first affected-row count and
-  the optional connector ID from the same execution. Zero means no ID;
-  a row set returns neither a count nor an ID (`(0L, None)`).
-- A routine's first result determines the return value. Later results
-  are consumed to keep the connection usable; their errors are reported.
-- Connect/read/write timeouts are set at connect.
-- The adapter decodes result bytes as UTF-8 or raises `MysqlError::Decode`.
-  `NO_BACKSLASH_ESCAPES` is unsupported.
-- No pool or transaction helper; prefer PostgreSQL for new networked
-  deployments.
+- `Conn::interpolate_values`/`execute_values`/`execute_values_with_insert_id`/
+  `query_bytes_values` bind `@db.Value` safely (decimals, finite reals, escaped
+  text, `X'hex'` blobs, `NULL`) on the text protocol; string helpers remain
+  escaped quoted interpolation. Templates are trusted SQL with `?` and cannot
+  parse literal `?` inside strings/comments.
+- `Conn::query_bytes` and `query_bytes_values` return owned raw bytes:
+  SQL `NULL` is `None`, empty bytes `Some(b"")`, arbitrary bytes preserved.
+  `query_rows_typed` applies explicit `ColumnType` decoding (`Text` strict
+  UTF-8, `Int`/`Real` decimal parsing, `Bytes` as `Blob`); `decode_cell`
+  reports malformed values as `Decode(column~)`.
+- `Conn::query_map` applies a caller decoder to positional text rows after
+  draining later results; `execute_with_insert_id` returns affected count and
+  optional connector ID together (`(0L, None)` for a row set).
+- `@mysql.Table[T]` provides typed CRUD, batch, upsert, and existence checks
+  over shared `TableSchema`/`ColumnType` declarations; see
+  [the capability matrix](#typed-table-capability-matrix) for differences
+  (changed-row update counts, MariaDB `RETURNING` requirement, no
+  `update_get`/`delete_get`/filter helpers).
+- `Conn::transaction`, `transaction_result`, and bounded `Pool` provide
+  synchronous transactions and loans; nested helper calls are rejected.
+- `render_table_source` reads `information_schema` for base tables; unsupported
+  types/generated/composite shapes raise `IntrospectionError`.
+  `migration_status`/`migration_forward_preview` are read-only; no execution
+  runner.
+- A routine's first result determines the return value. Later results are
+  consumed; their errors are reported. Connect/read/write timeouts are
+  connector-level. `NO_BACKSLASH_ESCAPES` is unsupported.
 
 ## Testing
 
@@ -604,10 +671,14 @@ For a native SQLite 3.37+ STRICT table, `@sqlite_codegen.render_table_source`
 can derive a MoonBit record, decoder and typed table factory from the
 catalog. `moon run examples/sqlite_model/generate --target native` prints
 the model and `moon test examples/sqlite_model --target native` exercises
-the generated factory against an in-memory table. See
-[SQLite codegen](../db/sqlite_codegen/README.mbt.md) for supported types,
-key and schema constraints. No files or database objects are changed by
-the generator, and this does not inspect PostgreSQL or MySQL.
+the generated factory against an in-memory table. PostgreSQL and MySQL expose
+matching live-connection introspection through
+`@postgres.render_table_source(conn, name, table~)` and
+`@mysql.render_table_source(conn, name, table~)`; both use the shared
+`@db/schema_codegen` renderer and raise `IntrospectionError`/row-source errors
+for unsupported types, generated columns, composite keys, or non-base tables.
+See [SQLite codegen](../db/sqlite_codegen/README.mbt.md) and the capability
+matrix above. The generator itself writes no files or database objects.
 The file-backed check, `python3 examples/sqlite_model/verify.py`, creates
 its own database and checks that fresh source generation leaves the file
 unchanged before an independent readback of the MoonBit write. For

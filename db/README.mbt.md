@@ -1,8 +1,10 @@
 # shanhai/db
 
 A SQL data-access layer that speaks each database's own wire protocol or C
-ABI, with no third-party MoonBit dependency. SQLite and PostgreSQL are
-first-class; MySQL/MariaDB is supported through its text protocol.
+ABI, with no third-party MoonBit dependency. SQLite, PostgreSQL, and
+MySQL/MariaDB all provide synchronous or asynchronous `Table[T]` typed CRUD
+over the shared `TableSchema` declaration; MySQL uses client-side typed value
+encoding over its text protocol.
 
 > **Runtime model.** This package and `db/mysql` are **synchronous**: a call
 > blocks the calling thread, and the SQLite busy timeout defaults to 5 s.
@@ -641,8 +643,13 @@ name can still appear in a filter or identify the table itself (`main.users`).
 ## MySQL / MariaDB
 
 `db/mysql` loads a compatible client library at run time and speaks the text
-protocol. It
-has its own `Conn`; see its README.
+protocol with a synchronous `Conn`, bounded `Pool`, transactions, typed
+parameters (`interpolate_values`, `execute_values`, `query_bytes_values`),
+binary-aware result decoding (`query_rows_typed`/`ColumnType`), typed
+`Table[T]` CRUD, schema codegen introspection, and read-only migration status
+and pending-prefix preview. Differences from SQLite/PostgreSQL are recorded in
+the [database capability matrix](../docs/DATABASE.md#typed-table-capability-matrix)
+and [MySQL README](mysql/README.mbt.md).
 
 ## Migrations
 
@@ -672,7 +679,10 @@ given `order(steps)` and ledger rows ordered by version, each containing
 version, name and checksum in that order.
 
 `Conn::migration_forward_preview(steps)` only reports pending steps after a
-verified applied prefix. From a checkout,
+verified applied prefix. PostgreSQL and MySQL expose the same read-only status
+and pending-prefix checks through `@postgres.migration_status` /
+`@postgres.migration_forward_preview` and `@mysql.migration_status` /
+`@mysql.migration_forward_preview`; MySQL has no execution runner yet. From a checkout,
 [`shanhai.py migrate`](../docs/DEVELOPMENT-LOOP.md#preview-pending-sqlite-migrations)
 uses that check on an explicit local SQLite snapshot and migration SQL files
 without applying or rolling back by default. Its opt-in copy rehearsal

@@ -361,6 +361,22 @@ for both opt-ins.
 - `LISTEN`/`NOTIFY`, `COPY`, and streaming replication.
 - Automatic per-pool prepared statement caching.
 
+## Schema codegen and migration preview
+
+`render_table_source(conn, name, table~)` introspects one ordinary base table
+in the current schema and returns the shared `@db/schema_codegen` model,
+decoder and typed table factory. Supported types: `integer`/`bigint`/`smallint`
+-> `Int64`, `real`/`double precision` -> `Double`, `text`/`char`/`varchar` ->
+`String`, `bytea` -> `Bytes`. Composite keys, generated columns, non-base
+tables, and unsupported types (for example `numeric`, `boolean`, `uuid`, or
+temporal types) raise `IntrospectionError` explicitly.
+
+Read-only ledger inspection is available through
+`@postgres.migration_status(conn, steps, table~)` and
+`@postgres.migration_forward_preview(conn, steps, table~)`; both perform one
+ordered SELECT with the shared checksum/prefix rules and never create a ledger
+or take a migration lock. `@postgres.migrate` remains the execution runner.
+
 ## Verified
 
 Without configuration the local server at `127.0.0.1:5432` is optional.

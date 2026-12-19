@@ -169,7 +169,15 @@ fn[T] Conn::query_cells(
   params : Array[String],
   convert : (Int32, BytesView) -> T raise MysqlError,
 ) -> Array[Array[T?]] raise MysqlError {
-  let text = self.interpolate(sql, params)
+  self.query_cells_text(self.interpolate(sql, params), convert)
+}
+
+///|
+fn[T] Conn::query_cells_text(
+  self : Conn,
+  text : String,
+  convert : (Int32, BytesView) -> T raise MysqlError,
+) -> Array[Array[T?]] raise MysqlError {
   let bytes = @utf8.encode(text)
   let insert_id = @ref.Ref(0L)
   let result = sh_mysql_query(self.handle, bytes, 0, bytes.length(), insert_id)
@@ -256,7 +264,14 @@ pub fn Conn::execute_with_insert_id(
   sql : String,
   params : Array[String],
 ) -> (Int64, UInt64?) raise MysqlError {
-  let text = self.interpolate(sql, params)
+  self.execute_text_with_insert_id(self.interpolate(sql, params))
+}
+
+///|
+fn Conn::execute_text_with_insert_id(
+  self : Conn,
+  text : String,
+) -> (Int64, UInt64?) raise MysqlError {
   let bytes = @utf8.encode(text)
   let insert_id = @ref.Ref(0L)
   let result = sh_mysql_query(self.handle, bytes, 0, bytes.length(), insert_id)

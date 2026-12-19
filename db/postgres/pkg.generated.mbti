@@ -7,6 +7,7 @@ import {
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
   "shanhai/shanhai/db",
+  "shanhai/shanhai/db/schema_codegen",
   "shanhai/shanhai/validation",
 }
 
@@ -55,6 +56,8 @@ pub fn parse_scram_server_first(String) -> ScramServerFirst raise PgError
 
 pub fn ready_status(BytesView) -> Byte
 
+pub async fn render_table_source(Conn, @schema_codegen.RowTypeName, table~ : String) -> String
+
 pub fn scram_client_final(String, ScramFirst, ScramServerFirst) -> ScramFinish
 
 pub fn scram_client_first(String, String) -> ScramFirst
@@ -62,6 +65,12 @@ pub fn scram_client_first(String, String) -> ScramFirst
 pub fn split_statements(String) -> Array[String]
 
 // Errors
+pub suberror IntrospectionError {
+  UnsupportedTable(String)
+  UnsupportedColumn(String)
+  UnsupportedKey(String)
+}
+
 #derive(@debug.Debug)
 pub(all) suberror PgError {
   Io(String)

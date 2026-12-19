@@ -5,6 +5,21 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added — MySQL typed tables, typed bindings, binary decoding, and codegen parity
+
+`db/mysql` now provides synchronous `Table[T]` CRUD (`find`/`list`/`list_where`/
+`count`/`count_where`/`insert`/`insert_get`/`insert_validated`/`insert_many`/
+`insert_many_strict`/`update`/`update_where`/`update_many`/`upsert`/`delete`/
+`delete_where`/`exists_where`), shared `TableSchema` construction, typed value
+binding (`interpolate_values`, `execute_values`, `query_bytes_values`), and
+explicit binary result decoding (`ColumnType`, `decode_cell`, `query_rows_typed`).
+Adds live-connection schema codegen (`render_table_source`) using the shared
+`schema_codegen` renderer plus read-only `migration_status` and
+`migration_forward_preview` for MySQL; PostgreSQL exposure is documented and
+tested alongside the existing migration preview. Includes the runnable
+`examples/mysql_table` typed CRUD/transaction example and the cross-backend
+capability matrix in `docs/DATABASE.md`.
+
 ### Added — explicit OpenAPI header parameters and standard validator gate
 
 Named-route and mixed OpenAPI document builders accept optional string

@@ -3,18 +3,35 @@ package "shanhai/shanhai/db/mysql"
 
 import {
   "moonbitlang/core/debug",
+  "shanhai/shanhai/db",
+  "shanhai/shanhai/db/schema_codegen",
+  "shanhai/shanhai/validation",
 }
 
 // Values
 pub fn available() -> Bool
 
+pub fn decode_cell(Bytes?, ColumnType?, column? : Int32) -> @db.Value raise MysqlError
+
 pub fn last_error() -> String
 
 pub fn load_status() -> Int32
 
+pub fn migration_forward_preview(Conn, Array[@db.Migration], table? : String) -> Array[@db.MigrationStatus] raise
+
+pub fn migration_status(Conn, Array[@db.Migration], table? : String) -> Array[@db.MigrationStatus] raise
+
 pub fn provider_info() -> ProviderInfo?
 
+pub fn render_table_source(Conn, @schema_codegen.RowTypeName, table~ : String) -> String raise
+
 // Errors
+pub suberror IntrospectionError {
+  UnsupportedTable(String)
+  UnsupportedColumn(String)
+  UnsupportedKey(String)
+}
+
 #derive(@debug.Debug)
 pub(all) suberror MysqlError {
   Unavailable
@@ -32,6 +49,13 @@ pub(all) suberror PoolError {
 }
 
 // Types and methods
+pub(all) enum ColumnType {
+  Text
+  Int
+  Real
+  Bytes
+}
+
 pub struct Conn {
   mut handle : Int64
   mut closed : Bool
@@ -39,13 +63,18 @@ pub struct Conn {
 }
 pub fn Conn::close(Self) -> Unit
 pub fn Conn::execute(Self, String, Array[String]) -> Int64 raise MysqlError
+pub fn Conn::execute_values(Self, String, Array[@db.Value]) -> Int64 raise MysqlError
+pub fn Conn::execute_values_with_insert_id(Self, String, Array[@db.Value]) -> (Int64, UInt64?) raise MysqlError
 pub fn Conn::execute_with_insert_id(Self, String, Array[String]) -> (Int64, UInt64?) raise MysqlError
 pub fn Conn::interpolate(Self, StringView, Array[String]) -> String raise MysqlError
+pub fn Conn::interpolate_values(Self, StringView, Array[@db.Value]) -> String raise MysqlError
 pub fn Conn::open(host? : String, port? : Int32, user~ : String, password~ : String, database~ : String, connect_timeout_ms? : Int32, read_timeout_ms? : Int32, write_timeout_ms? : Int32) -> Self raise MysqlError
 pub fn Conn::prepare_parameter_count(Self, String) -> Int32 raise MysqlError
 pub fn Conn::query(Self, String, Array[String]) -> Array[Array[String?]] raise MysqlError
 pub fn Conn::query_bytes(Self, String, Array[String]) -> Array[Array[Bytes?]] raise MysqlError
+pub fn Conn::query_bytes_values(Self, String, Array[@db.Value]) -> Array[Array[Bytes?]] raise MysqlError
 pub fn[T] Conn::query_map(Self, String, Array[String], decode~ : (Array[String?]) -> T raise) -> Array[T] raise
+pub fn Conn::query_rows_typed(Self, String, Array[@db.Value], Array[String], Array[ColumnType]) -> Array[@db.Row] raise MysqlError
 pub fn Conn::quote(Self, StringView) -> String raise MysqlError
 pub fn[T] Conn::transaction(Self, (Self) -> T raise) -> T raise
 pub fn[T, E] Conn::transaction_result(Self, (Self) -> Result[T, E] raise) -> Result[T, E] raise
@@ -65,6 +94,33 @@ pub struct ProviderInfo {
   library : String
   release : String
 }
+
+pub struct Table[T] {
+  name : String
+  id_column : String
+  columns : Array[String]
+  decode : (@db.Row) -> T?
+  // private fields
+}
+pub fn[T] Table::count(Self[T], Conn) -> Int64 raise MysqlError
+pub fn[T] Table::count_where(Self[T], Conn, Array[@db.Predicate]) -> Int64 raise MysqlError
+pub fn[T] Table::delete(Self[T], Conn, @db.Value) -> Int64 raise MysqlError
+pub fn[T] Table::delete_where(Self[T], Conn, Array[@db.Predicate]) -> Int64 raise MysqlError
+pub fn[T] Table::exists_where(Self[T], Conn, Array[@db.Predicate]) -> Bool raise MysqlError
+pub fn[T] Table::find(Self[T], Conn, @db.Value) -> T? raise MysqlError
+pub fn[T] Table::from_schema(@db.TableSchema[T]) -> Self[T]
+pub fn[T] Table::insert(Self[T], Conn, Array[(String, @db.Value)]) -> Int64 raise MysqlError
+pub fn[T] Table::insert_get(Self[T], Conn, Array[(String, @db.Value)]) -> T raise MysqlError
+pub fn[T] Table::insert_many(Self[T], Conn, Array[Array[(String, @db.Value)]]) -> Int64 raise MysqlError
+pub fn[T] Table::insert_many_strict(Self[T], Conn, Array[Array[(String, @db.Value)]]) -> Int64 raise MysqlError
+pub fn[T] Table::insert_validated(Self[T], Conn, Array[(String, @db.Value)], validate~ : (@db.Row) -> Array[@validation.Violation]) -> Result[T, Array[@validation.Violation]] raise MysqlError
+pub fn[T] Table::list(Self[T], Conn, limit? : Int32, offset? : Int32) -> Array[T] raise MysqlError
+pub fn[T] Table::list_where(Self[T], Conn, Array[@db.Predicate], limit? : Int32, offset? : Int32) -> Array[T] raise MysqlError
+pub fn[T] Table::new(name~ : String, id_column~ : String, columns~ : Array[String], decode~ : (@db.Row) -> T?, types? : Map[String, ColumnType]) -> Self[T] raise MysqlError
+pub fn[T] Table::update(Self[T], Conn, @db.Value, Array[(String, @db.Value)]) -> Int64 raise MysqlError
+pub fn[T] Table::update_many(Self[T], Conn, Array[(Int64, Array[(String, @db.Value)])]) -> Int64 raise MysqlError
+pub fn[T] Table::update_where(Self[T], Conn, Array[(String, @db.Value)], Array[@db.Predicate]) -> Int64 raise MysqlError
+pub fn[T] Table::upsert(Self[T], Conn, Array[(String, @db.Value)], action~ : @db.OnConflict) -> Int64 raise MysqlError
 
 // Type aliases
 
