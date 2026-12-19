@@ -77,6 +77,24 @@ def check(binary, schema_path):
                 Draft4Validator(response_schema).validate(actual_body)
             finally:
                 conn.close()
+        lookup = document["paths"]["/catalog/{item}"]["get"]
+        assert [p for p in lookup["parameters"] if p["in"] == "header"] == [
+            {"name": "X-Catalog-Actor", "in": "header", "required": False,
+             "schema": {"type": "string"}},
+        ]
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("GET", "/catalog/oak?locale=en", headers={"x-catalog-actor": "catalog-demo"})
+            reply = conn.getresponse()
+            assert reply.status == 200
+            actual = json.loads(reply.read())
+            assert actual == {"item": "oak", "locale": "en", "actor": "catalog-demo"}, actual
+            schema = lookup["responses"]["200"]["content"]["application/json"]["schema"]
+            assert schema["properties"]["actor"] == {"type": "string"}
+            assert "actor" not in schema["required"]
+            Draft4Validator(schema).validate(actual)
+        finally:
+            conn.close()
         for verb, route, path in [
             ("POST", "/catalog", "/catalog"),
             ("PATCH", "/catalog/{item}", "/catalog/oak"),

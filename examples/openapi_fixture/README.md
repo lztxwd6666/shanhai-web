@@ -198,6 +198,12 @@ the first with 200 and returns the documented JSON 422 for the second, with
 a `/note` length violation and the declared bounds. The response schema
 describes the envelope, not the individual error fields.
 
+On the live lookup, `X-Catalog-Actor` is optional. When supplied it appears
+as the optional `actor` string in the 200 JSON response; when omitted the
+response has no `actor` field. The verifier sends a lower-case header name to
+exercise case-insensitive lookup. This is caller-supplied display data, not an
+authenticated identity.
+
 The live GET uses `/catalog/oak?locale=e%6E` to check that the response
 contains the decoded value `en`. Its shared `locale` descriptor documents a
 required string query parameter alongside the generated `item` path

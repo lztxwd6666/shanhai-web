@@ -12,9 +12,15 @@ async fn main {
     kind: String,
     required: true,
   }
+  let actor_header : @validation.JsonField = {
+    name: "X-Catalog-Actor",
+    kind: String,
+    required: false,
+  }
   let lookup_contract = @validation.JsonObjectContract::new([
     { name: "item", kind: String, required: true, },
     locale,
+    { name: "actor", kind: String, required: false, },
   ])
   let validation_error_contract = @validation.JsonObjectContract::new([
     { name: "schema_version", kind: Number, required: true, },
@@ -30,14 +36,13 @@ async fn main {
       }
       let issues = @validation.validate_json_object(query, [locale])
       if issues.is_empty() {
-        catalog_reply(
-          {
-            "item": req.param("item").unwrap_or(""),
-            "locale": req.query().get(locale.name).unwrap_or(""),
-          },
-          lookup_contract,
-          200,
-        )
+        let item = req.param("item").unwrap_or("")
+        let value = req.query().get(locale.name).unwrap_or("")
+        let body : Json = match req.header(actor_header.name) {
+          Some(actor) => { "item": item, "locale": value, "actor": actor }
+          None => { "item": item, "locale": value }
+        }
+        catalog_reply(body, lookup_contract, 200)
       } else {
         @web.Response::json(@validation.errors_to_json(issues)).status(422)
       }
@@ -120,12 +125,7 @@ async fn main {
         ("update", Map([(200, contract), (422, validation_error_contract)])),
       ]),
       query_fields=Map([("lookup", [locale])]),
-      header_fields=Map([
-        (
-          "lookup",
-          [{ name: "X-Catalog-Actor", kind: String, required: false, }],
-        ),
-      ]),
+      header_fields=Map([("lookup", [actor_header])]),
       title="Live catalog",
       version="1",
     )
