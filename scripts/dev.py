@@ -68,15 +68,24 @@ def captured(directory: int, name: str, expected: InputStamp) -> bytes:
         os.close(fd)
 
 
-def stage_sources(project: Path, destination: Path, inputs: tuple[InputStamp, ...]) -> None:
+def generated_module(data: bytes, version: str) -> str:
+    declaration = re.match(rb'name = "local/([a-z][a-z0-9_-]*)"\n', data)
+    if declaration is not None:
+        name = declaration[1].decode("ascii")
+        if data == tasks_manifest(name, version).encode("utf-8"):
+            return "local/" + name
+    raise DevError("dev requires unchanged generated Tasks input: moon.mod")
+
+
+def stage_sources(project: Path, destination: Path, inputs: tuple[InputStamp, ...]) -> str:
     version = checkout_metadata(ROOT)["version"]
     strict = {
-        "moon.mod": tasks_manifest(project.name, version).encode("utf-8"),
         "moon.work": tasks_workspace_manifest(project).encode("utf-8"),
         f"{PACKAGE}/main.mbt": (EXAMPLE / "main.mbt").read_bytes(),
         f"{PACKAGE}/moon.pkg": (EXAMPLE / "moon.pkg").read_bytes(),
     }
     (destination / PACKAGE).mkdir(parents=True)
+    module = None
     with ExitStack() as stack:
         root = os.open(project, DIRECTORY_FLAGS)
         stack.callback(os.close, root)
@@ -88,11 +97,16 @@ def stage_sources(project: Path, destination: Path, inputs: tuple[InputStamp, ..
             name = Path(entry.path).name
             fd = root if "/" not in entry.path else package
             data = captured(fd, name, entry)
+            if entry.path == "moon.mod":
+                module = generated_module(data, version)
             if entry.path in strict and data != strict[entry.path]:
                 raise DevError(f"dev requires unchanged generated Tasks input: {entry.path}")
             if entry.path == "moon.work":
                 data = tasks_workspace_manifest(destination).encode("utf-8")
             (destination / entry.path).write_bytes(data)
+    if module is None:
+        raise DevError("missing generated Tasks inputs: moon.mod")
+    return module
 
 
 def log(message: str) -> None:
@@ -130,8 +144,8 @@ class Foreground:
             area = Path(private)
             staged = area / "project"
             try:
-                stage_sources(self.project, staged, inputs)
-                executable = build(staged, area / "target", "local/" + self.project.name, self.control)
+                module = stage_sources(self.project, staged, inputs)
+                executable = build(staged, area / "target", module, self.control)
                 if watched(self.project) != inputs:
                     raise DevError("inputs changed during build; waiting for the next saved version")
             except (CheckoutMetadataError, DevError, OSError, ScanError) as error:

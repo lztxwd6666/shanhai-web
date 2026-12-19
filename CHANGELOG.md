@@ -11,6 +11,9 @@ All notable changes to Shanhai are recorded here. The format follows
   when the origin selects it during HTTP/2 negotiation. Persistent responses
   let later requests reuse the connection without another handshake.
 
+- `shanhai.py dev` uses the generated module name from `moon.mod`, so
+  renaming the project directory within the same parent no longer breaks startup.
+
 ## 1.2.0 — 2026-12-19
 
 ### Changed — client coverage raised to 81.5% and added to the absolute gate

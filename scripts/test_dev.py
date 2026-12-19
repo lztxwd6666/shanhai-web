@@ -42,6 +42,14 @@ class DevInputTests(unittest.TestCase):
         self.assertFalse((stage / ".local-token").exists())
         self.assertFalse((stage / "another.mbt").exists())
 
+    def test_staging_keeps_declared_module_after_same_parent_rename(self):
+        project = self.project.rename(self.root / "new-folder")
+        stage = self.root / "staged"
+        module = dev.stage_sources(project, stage, dev.watched(project))
+        self.assertEqual(module, "local/my-api")
+        self.assertEqual((stage / "moon.mod").read_bytes(), (project / "moon.mod").read_bytes())
+        self.assertEqual((stage / "moon.work").read_text(), new.tasks_workspace_manifest(stage))
+
     def test_input_limit_still_applies_to_selected_source_files(self):
         initial_count = len(dev.watched(self.project))
         for index in range(64 - initial_count):

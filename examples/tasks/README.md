@@ -12,6 +12,10 @@ it from any directory. Change the suggested port if needed. It runs on IPv4
 loopback with disposable private SQLite state. Bad builds keep the previous
 worker serving; successful builds restart it. Run `python3 examples/tasks/verify_dev.py`
 from the checkout to reproduce both paths with an independent HTTP client.
+If you rename the generated directory within its existing parent, pass the
+new directory path to `dev` and leave the module name in `moon.mod` intact.
+Use `python3 examples/tasks/verify_dev.py --rename-project` to verify that
+layout, including reload and cleanup.
 
 ## Start
 

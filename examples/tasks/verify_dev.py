@@ -1,5 +1,6 @@
 """Run the generated dev command and verify its owned IPv4 Tasks service."""
 
+import argparse
 import http.client
 import os
 from pathlib import Path
@@ -160,6 +161,10 @@ def relative_moon(cwd, environment):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rename-project", action="store_true",
+                        help="also verify a generated directory renamed within its parent")
+    options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="shanhai-dev-fixture-") as directory:
         root = Path(directory)
         temporary = root / "temporary with spaces"
@@ -177,6 +182,11 @@ def main():
         )
         relative_moon(cwd, environment)
         command = development_command(project, cwd)
+        if options.rename_project:
+            project = project.rename(projects / "renamed-tasks")
+            subprocess.run([*CLI, "tasks-check", str(project)], cwd=cwd, check=True,
+                           capture_output=True, timeout=5)
+            command[3] = str(project)
         helper = source_helper(project)
         docs = project / "docs"
         docs.mkdir()
@@ -207,7 +217,8 @@ def main():
             raise RuntimeError("foreground dev did not isolate its database")
         if token.encode("ascii") in log.read_bytes():
             raise RuntimeError("the disposable development token was logged")
-        print("Copyable dev command, same-package reload, authenticated HTTP/1.1 and teardown verified")
+        layout = "Renamed project" if options.rename_project else "Copyable dev command"
+        print(f"{layout}, same-package reload, authenticated HTTP/1.1 and teardown verified")
 
 
 if __name__ == "__main__":
