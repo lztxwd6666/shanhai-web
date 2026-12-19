@@ -89,6 +89,15 @@ jobs:
         # would kill the process). A unit test cannot see either.
         run: python3 scripts/ci/contract_gate.py
 
+      - name: Roadmap snapshot and release dry-run checks
+        # File-derived snapshot fields fail on drift; release_check builds a
+        # source archive only in a private temporary directory and never tags,
+        # pushes, or publishes.
+        run: |
+          python3 -m unittest discover -s scripts/ci -p roadmap_snapshot_test.py
+          python3 -m unittest discover -s scripts/ci -p release_check_test.py
+          python3 scripts/ci/roadmap_snapshot.py --check
+          python3 scripts/ci/release_check.py
       - name: Header validation probe
         # `Headers::add` aborts on a field that cannot go on the wire, which a
         # MoonBit test cannot observe (an abort is a process exit). Without

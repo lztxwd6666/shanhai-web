@@ -40,6 +40,34 @@ the README.
    [PRODUCTION-READINESS.md](PRODUCTION-READINESS.md). State that the release
    is source-checkout based, since mooncakes is not used.
 
+## Local dry-run checks
+
+Run these before cutting a release; none creates a tag, pushes, or publishes:
+
+```sh
+python3 -m unittest discover -s scripts/ci -p release_check_test.py
+python3 -B scripts/ci/release_check.py
+python3 -m unittest discover -s scripts/ci -p roadmap_snapshot_test.py
+python3 -B scripts/ci/roadmap_snapshot.py --check
+```
+
+`release_check.py` verifies that `moon.mod` and `scripts/shanhai.py version`
+agree, the required files and `docs/RELEASING.md` sections exist,
+`CHANGELOG.md` has a non-empty `Unreleased` or current-version section, the
+source manifest has no sensitive or temporary artifacts (synthetic
+`server/tls/test_fixtures/` certificates are the only allowed `.pem`/`.key`
+location), and a source archive can be built in a private temporary directory
+that is removed before exit. The CI `check` job runs both test suites and both
+checks.
+
+The roadmap status snapshot's file-derived fields (packages, non-test lines,
+test files, `pub` symbols) are checked deterministically by
+`roadmap_snapshot.py --check`. Its native test count comes from the measured
+`moon test --target native` output maintained by this checklist and CI; refresh
+all snapshot fields with `python3 -B scripts/ci/roadmap_snapshot.py --write
+--test-count <measured>`, or check a measured count with `--check --test-count
+<measured>`.
+
 ## Distribution under the no-mooncakes decision
 
 - Publish the signed Git tag and source archive as the release artifact; users
