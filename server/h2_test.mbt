@@ -148,6 +148,10 @@ fn data_body_of(frames : Bytes) -> String {
 
 ///|
 /// Run the driver long enough for one response, then cancel it.
+///
+/// The scripted transport answers in memory (`read_some` then blocks), so the
+/// 200 ms settle window is a wide margin over one in-memory response; the
+/// caller's bytes are bounded by the frame lists built beside each test.
 async fn drive_h2(app : @web.App, script : H2Script) -> Bytes {
   let transport : &Transport = script
   @async.with_task_group(group => {

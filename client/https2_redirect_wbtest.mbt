@@ -102,11 +102,14 @@ async test "HTTPS2 redirect deadline does not restart on the second exchange" {
     ignore(
       follow_https2_chain(
         Url::parse("https://catalog.example/library"),
-        timeout_ms=300,
+        // Total budget 600 ms; the first exchange takes ~360 ms, leaving
+        // ~240 ms for a second 420 ms exchange (>=180 ms on every side of the
+        // deadline, so a slow runner does not decide the outcome).
+        timeout_ms=600,
         max_hops=1,
         exchange=url => {
           calls += 1
-          @async.sleep(180)
+          @async.sleep(if url.path == "/library" { 360 } else { 420 })
           if url.path == "/library" {
             https2_redirect_fixture(url, 308, headers=[("location", "/books")])
           } else {

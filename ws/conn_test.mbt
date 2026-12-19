@@ -281,6 +281,8 @@ async test "keepalive closes a silent peer" {
   )
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => conn.keepalive(interval_ms=20))
+    // Timer deadlines fire in order: the 20 ms ticks run repeatedly before
+    // the 200 ms wait expires.
     @async.sleep(200)
     group.return_immediately()
   })

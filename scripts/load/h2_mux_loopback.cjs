@@ -77,10 +77,10 @@ server.on('stream', (stream, headers) => {
     const sess = stream.session;
     const lastId = stream.id;
     finish();
+    // Send GOAWAY before the response bytes: the client has processed the
+    // drain signal by the time its request completes, with no timer race.
+    try { sess.goaway(0, lastId); } catch (_) {}
     text(stream, 'bye');
-    setTimeout(() => {
-      try { sess.goaway(0, lastId); } catch (_) {}
-    }, 20);
     return;
   }
   if (path === '/ping') {

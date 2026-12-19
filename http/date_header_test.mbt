@@ -34,6 +34,9 @@ test "1xx does not take Date on the normal head path" {
 
 ///|
 test "the Date value is the current clock" {
+  // Integer-second floors are monotonic, so a boundary crossing between the
+  // readings still brackets the formatted value; no fixed-second pin is
+  // needed here.
   let before = @util.now_millis() / 1000L
   let value = match date_header(200) {
     Some(v) => v

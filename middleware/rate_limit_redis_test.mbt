@@ -104,7 +104,7 @@ async test "redis fixed window shares limits across pools and resets" {
   let layer_a_opt = redis_rate_limit(
     pool=pool_a,
     limit=2L,
-    window_ms=300L,
+    window_ms=1_000L,
     key~,
     prefix="test:",
   )
@@ -116,7 +116,7 @@ async test "redis fixed window shares limits across pools and resets" {
   let layer_b_opt = redis_rate_limit(
     pool=pool_b,
     limit=2L,
-    window_ms=300L,
+    window_ms=1_000L,
     key~,
     prefix="test:",
   )
@@ -149,7 +149,9 @@ async test "redis fixed window shares limits across pools and resets" {
   assert_eq(limited.status().code, 429)
   let retry = limited.headers().get("Retry-After")
   assert_true(retry is Some(_))
-  @async.sleep(350)
+  // Redis owns the fixed window clock; wait past the whole 1 s window with a
+  // 100 ms margin instead of racing a near-boundary reset.
+  @async.sleep(1_100)
   assert_eq(app_b.handle(request()).inner().status().code, 200)
   println("redis rate limit live: fixed-window allow/reject/reset verified")
 }

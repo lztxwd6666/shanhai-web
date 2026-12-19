@@ -8,11 +8,12 @@
 ///|
 struct NeverEndingWriteTransport {
   output : @buffer.Buffer
+  mut entered : Bool
 }
 
 ///|
 fn NeverEndingWriteTransport::new() -> NeverEndingWriteTransport {
-  { output: @buffer.Buffer(), }
+  { output: @buffer.Buffer(), entered: false, }
 }
 
 ///|
@@ -30,8 +31,10 @@ pub impl Transport for NeverEndingWriteTransport with fn read_some(
 }
 
 ///|
-pub impl Transport for NeverEndingWriteTransport with fn write_all(_self, _data) {
+pub impl Transport for NeverEndingWriteTransport with fn write_all(self, _data) {
   // A write that never completes: the peer is gone or the socket is blocked.
+  // Signal entry so the test never guesses when the writer holds the lock.
+  self.entered = true
   @async.sleep(60_000)
 }
 
@@ -51,8 +54,11 @@ async test "a cancelled lock_write releases the mutex" {
         _ => ()
       }
     })
-    // Let the writer acquire the lock and block in the transport write.
-    @async.sleep(20)
+    // Yield until the writer has acquired the lock and entered the transport
+    // write, instead of guessing its state with a fixed sleep.
+    while !transport.entered {
+      @async.pause()
+    }
     assert_false(lock.try_acquire(), msg="writer never took the lock")
     task.cancel()
     task.wait() catch {

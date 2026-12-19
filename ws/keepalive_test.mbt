@@ -103,6 +103,8 @@ async test "only a matching pong keeps the connection alive" {
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => ignore(conn.recv()) catch { _ => () })
     group.spawn_bg(no_wait=true, () => conn.keepalive(interval_ms=20))
+    // Timer deadlines fire in order: several 20 ms cycles run before the
+    // 200 ms wait expires.
     @async.sleep(200)
     group.return_immediately()
   })
@@ -158,11 +160,12 @@ async test "keepalive exits once the handshake starts" {
   let conn = ka_conn(q)
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => conn.keepalive(interval_ms=20))
+    // Let the first 20 ms ping tick fire before closing.
     @async.sleep(30)
     conn.close()
     @async.sleep(100)
     // If the loop ignored the state it would keep pinging; after close it must
-    // stop writing entirely.
+    // stop writing entirely (100 ms covers five 20 ms ticks).
     let before = q.sent.to_bytes().length()
     @async.sleep(100)
     assert_eq(q.sent.to_bytes().length(), before)

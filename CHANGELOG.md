@@ -5,6 +5,20 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Changed — test time-dependency audit and deterministic synchronization
+
+`docs/TESTING.md` now records the rules for time and scheduling in tests and
+inventories the 2026-12-19 audit of every `*_test.mbt`/`*_wbtest.mbt`
+`Date`/`now`/`now_millis`/`@async.sleep` use. Fixed-sleep ordering guesses were
+replaced with deterministic synchronization: the lock-write cancellation test
+waits for the writer to enter the transport, the accept/shutdown tests gate
+the draining handler on a semaphore and poll for listener closure, the HTTP/2
+multiplex loopback peer sends GOAWAY before the response bytes, and cancelled
+upload cleanup polls peer statistics instead of sleeping. The Redis fixed
+window, HTTPS/2 redirect deadline, drain watchdog, and handshake-failure
+tests use documented margins or immediate failure paths; the TLS handshake
+failure test no longer spends five seconds waiting out its own deadline.
+
 ### Changed — 1.x scope boundaries closed for the WebSocket client, routing, TLS providers, and migrations
 
 The `ws` client surface is frozen for 1.x as caller-owned lower-level

@@ -133,6 +133,88 @@ uploads. For HTTP/1.x driver behavior without opening a port, use
 `server.ScriptedTransport`, as in the
 [checked upload example](../examples/doc_snippets/streamed_upload_test.mbt).
 
+## Time and scheduling in tests
+
+Tests must not depend on real-clock second boundaries, fixed `sleep` guesses
+for task ordering, or a retry loop whose wall-clock budget is close to the
+behavior under test. The rules:
+
+- **Pin or inject the clock when the API accepts it.** Pass a fixed `now` to
+  `sign_cookie_at` / `verify_cookie_at`, an explicit `now_unix_nano` to OTLP
+  encoders, an injected clock to rate-limit policies, and an explicit `Date`
+  header when comparing two independent head writes
+  (`http/head_writer_wbtest.mbt`, `http/stream_head_test.mbt`,
+  `server/h3_wbtest.mbt`).
+- **Wait on a state, not on elapsed time.** Coordinate tasks with a
+  `@async.Semaphore` gate, a signal flag plus a `@async.pause()` loop, or a
+  bounded polling helper with an explicit deadline (`accept_wait_until`,
+  `wait_until_true`, `ws_wait_until`, `wait_for`, and peer `/stats` polling).
+  `@async.sleep` must not be used to "give" another task time to reach a state.
+- **Timeout tests use a wide margin.** A sleeping or blocked stand-in must
+  outlive the tested deadline by a large factor (for example a 10 s stalling
+  read against a 100 ms deadline) and a deadline test's own safety timer must
+  sit well above the deadline. Tests must not assert that an in-flight task
+  has not finished after a sleep close to its own duration; gate the task
+  instead.
+- **Cross-process timers or external clocks need documented margins.** When a
+  peer or a Redis server owns the timer, the wait must leave a generous
+  margin on every side of the boundary and carry a comment explaining it.
+- **Timer-deadline ordering is the only accepted `sleep` rationale.** A test
+  that relies on a 20 ms tick firing before a 200 ms wait may do so because
+  deadlines fire in order; state that in a comment (see
+  `ws/keepalive_test.mbt`, `ws/conn_test.mbt`).
+- **Repeated runs are part of the contract.** Time-sensitive tests must pass
+  consecutive `moon test --target native`, `--release`, and `--target wasm`
+  runs; a recomputed `Date` or a sleep-based ordering race is a defect in the
+  test, not a flake to retry.
+
+Audit of `*_test.mbt` / `*_wbtest.mbt` (2026-12-19):
+
+- **Fixed clock or explicit time value:** `middleware/session_expiry_test.mbt`,
+  `middleware/rate_limit_store_test.mbt`,
+  `middleware/rate_limit_composition_test.mbt`,
+  `middleware/rate_limit_identity_test.mbt`,
+  `middleware/token_bucket_tick_test.mbt`, `server/drain_wbtest.mbt` (injected
+  elapsed/delay), `observe/otlp_families_test.mbt`,
+  `observe/otlp_labels_test.mbt`, `observe/otlp_limit_wbtest.mbt`,
+  `http/head_writer_wbtest.mbt`, `http/stream_head_test.mbt`,
+  `server/h3_wbtest.mbt`, `http/gap_test.mbt`, `server/gap_test.mbt`.
+- **Stalled work behind an explicit shorter deadline:** `testkit/deadline_test.mbt`,
+  `testkit/testkit_wbtest.mbt`, `client/http2_get_once_test.mbt`,
+  `client/send_http_via_proxy_loopback_wbtest.mbt`, `client/live_test.mbt`,
+  `client/h2_mux_live_wbtest.mbt`, `ws/client_opening_exchange_test.mbt`,
+  `ws/serve_test.mbt`, `ws/e2e_tests/ws_shutdown_test.mbt`,
+  `ws/keepalive_test.mbt`, `ws/conn_test.mbt`, `sse/run_test.mbt`,
+  `sse/finish_error_test.mbt`, `server/accept_wbtest.mbt`,
+  `server/tls_policy_test.mbt`, `server/h2_idle_test.mbt`, `server/h2_test.mbt`,
+  `server/h2_slowwrite_wbtest.mbt`, `server/h2_shutdown_test.mbt`,
+  `server/h2_shutdown2_test.mbt`, `server/h2_shutdown3_test.mbt`,
+  `server/h2_shutdown4_test.mbt`, `server/h2_stream_shutdown_wbtest.mbt`,
+  `server/h2_lock_wbtest.mbt`, `server/lockwrite_wbtest.mbt`,
+  `server/takeover_test.mbt`, `server/lifecycle_test.mbt`,
+  `server/request_boundary_test.mbt`, `server/h3_shutdown_test.mbt`,
+  `server/tls_tests/tls_shutdown_test.mbt`,
+  `db/postgres/transaction_cleanup_wbtest.mbt`, `server/h2_credit_wbtest.mbt`.
+- **Converted from fixed sleeps to deterministic sync:** `server/lockwrite_wbtest.mbt`
+  (writer signals lock entry, test yields with `@async.pause()`),
+  `server/accept_wbtest.mbt` (handler gate plus listener-close polling),
+  `client/h2_mux_live_wbtest.mbt` (peer statistics polling; the loopback peer
+  sends GOAWAY before the response bytes),
+  `client/https2_redirect_wbtest.mbt` and `middleware/rate_limit_redis_test.mbt`
+  (widened deadline/window margins with comments),
+  `server/tls_policy_test.mbt` (malformed first record now tests the
+  handshake failure path immediately instead of waiting out the deadline).
+- **Real-time margins with a documented reason:** `server/drain_wbtest.mbt`,
+  `server/h2_idle_test.mbt`, `server/h2_credit_wbtest.mbt`,
+  `server/h2_test.mbt` (`drive_h2` settle window),
+  `middleware/rate_limit_redis_test.mbt`, `client/https2_redirect_wbtest.mbt`,
+  `http/date_header_test.mbt` (monotonic floor bracket).
+- **Known pre-existing drift (not a CI gate):** `client/http2_sequential_wbtest.mbt`
+  skips unless the manual `client/interop/h2_sequential_smoke.py` sets its
+  environment. Its session/pool expectations predate HTTP/2 multiplexing and
+  fail at baseline `81c1c4b`; the script is not run by CI and needs a separate
+  re-baseline.
+
 See the [release gates](PRODUCTION-READINESS.md) for live protocol and provider
 checks. Neither application tests nor protocol interoperability checks alone
 establish production capacity or recovery behavior.

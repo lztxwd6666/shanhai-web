@@ -51,6 +51,9 @@ async test "control: run_forever keeps the listener bound during the drain" {
   let addr = server.local_addr()
   let accepted = @ref.Ref(false)
   let finished = @ref.Ref(false)
+  // The handler waits on a gate the test releases after probing the listener:
+  // the drain stays in flight without a real-time sleep.
+  let gate = @async.Semaphore::Semaphore(1, initial_value=0)
   @async.with_timeout(10_000, async fn() {
     @async.with_task_group(group => {
       let task = group.spawn(no_wait=true, () => {
@@ -58,7 +61,7 @@ async test "control: run_forever keeps the listener bound during the drain" {
           accepted.val = true
           // A shield stands in for the old whole-connection protection: the
           // handler is what keeps the drain alive under cancellation.
-          @async.protect_from_cancel(async fn() { @async.sleep(400) })
+          @async.protect_from_cancel(async fn() { gate.acquire() })
           finished.val = true
           ignore(tcp)
         }) catch {
@@ -73,15 +76,19 @@ async test "control: run_forever keeps the listener bound during the drain" {
         msg="first connection was not accepted",
       )
       task.cancel()
-      @async.sleep(80)
+      for _ in 0..<4 {
+        @async.pause()
+      }
       assert_false(finished.val, msg="handler drained before the probe")
       let second = @socket.Tcp::connect(addr) catch {
         _ => fail("control: the old implementation must keep the port bound")
       }
       second.close()
+      gate.release()
       task.wait() catch {
         _ => ()
       }
+      assert_true(finished.val, msg="the accepted handler must finish")
       first.close()
     })
   }) catch {
@@ -97,12 +104,13 @@ async test "cancellation closes the listener while a request drains" {
   let addr = server.local_addr()
   let accepted = @ref.Ref(false)
   let finished = @ref.Ref(false)
+  let gate = @async.Semaphore::Semaphore(1, initial_value=0)
   @async.with_timeout(10_000, async fn() {
     @async.with_task_group(group => {
       let task = group.spawn(no_wait=true, () => {
         serve_connections(server, Config::new(), tcp => {
           accepted.val = true
-          @async.protect_from_cancel(async fn() { @async.sleep(400) })
+          @async.protect_from_cancel(async fn() { gate.acquire() })
           finished.val = true
           tcp.close()
         })
@@ -115,12 +123,22 @@ async test "cancellation closes the listener while a request drains" {
         msg="first connection was not accepted",
       )
       task.cancel()
-      @async.sleep(80)
-      assert_false(finished.val, msg="connection drained before the probe")
+      // Yield until the cancelled accept loop closes its listener. The
+      // handler cannot finish until the test releases the gate.
+      let mut refused = false
+      for _ in 0..<1_000 {
+        if connect_refused(addr) {
+          refused = true
+          break
+        }
+        @async.pause()
+      }
       assert_true(
-        connect_refused(addr),
+        refused,
         msg="the listener stayed bound while a request drained",
       )
+      assert_false(finished.val, msg="connection drained before the probe")
+      gate.release()
       task.wait() catch {
         _ => ()
       }
@@ -141,10 +159,11 @@ async test "serve_forever releases the public listener mid-drain" {
   let addr = server.local_addr()
   let entered = @ref.Ref(false)
   let finished = @ref.Ref(false)
+  let gate = @async.Semaphore::Semaphore(1, initial_value=0)
   let app = @web.App::new()
   let app = app.get("/", _ => {
     entered.val = true
-    @async.protect_from_cancel(async fn() { @async.sleep(400) })
+    @async.protect_from_cancel(async fn() { gate.acquire() })
     finished.val = true
     @web.Response::text("done")
   }) catch {
@@ -168,11 +187,20 @@ async test "serve_forever releases the public listener mid-drain" {
         msg="handler never ran",
       )
       task.cancel()
-      @async.sleep(80)
+      let mut refused = false
+      for _ in 0..<1_000 {
+        if connect_refused(addr) {
+          refused = true
+          break
+        }
+        @async.pause()
+      }
       assert_true(
-        connect_refused(addr),
+        refused,
         msg="the public listener stayed bound during the drain",
       )
+      assert_false(finished.val, msg="handler finished before the probe")
+      gate.release()
       task.wait() catch {
         _ => ()
       }

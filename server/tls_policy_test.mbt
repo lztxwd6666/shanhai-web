@@ -21,11 +21,17 @@
 /// silent, the exact slowloris shape the handshake deadline exists for.
 struct SilentTransport {
   written : @buffer.Buffer
+  mut prefix : Bytes?
 }
 
 ///|
 fn SilentTransport::new() -> SilentTransport {
-  { written: @buffer.Buffer(), }
+  { written: @buffer.Buffer(), prefix: None, }
+}
+
+///|
+fn SilentTransport::new_with(prefix : Bytes) -> SilentTransport {
+  { written: @buffer.Buffer(), prefix: Some(prefix), }
 }
 
 ///|
@@ -34,8 +40,12 @@ pub impl Transport for SilentTransport with fn peer_addr(_self) {
 }
 
 ///|
-pub impl Transport for SilentTransport with fn read_some(_self, max_len~) {
+pub impl Transport for SilentTransport with fn read_some(self, max_len~) {
   ignore(max_len)
+  if self.prefix is Some(bytes) {
+    self.prefix = None
+    return Some(bytes)
+  }
   // No data, no EOF: the deadline must fire.
   @async.sleep(10_000)
   None
@@ -80,10 +90,11 @@ async test "the handshake deadline stops a silent peer" {
 }
 
 ///|
-async test "the handshake deadline outlasts the peer when it does not fire" {
-  // A handshake that needs only initial bytes and then fails must surface as a
-  // handshake failure, not as a timeout: the deadline is a bound, not a delay.
-  let t = SilentTransport::new()
+async test "a malformed first record fails before the handshake deadline" {
+  // Bytes that are not a TLS record fail the handshake immediately; the
+  // generous 5 s deadline must not be what ends the attempt (and the test
+  // does not spend 5 s waiting for it).
+  let t = SilentTransport::new_with(b"not a tls record\r\n")
   let transport : &Transport = t
   let outcome = try {
     ignore(
@@ -95,9 +106,7 @@ async test "the handshake deadline outlasts the peer when it does not fire" {
     TlsTransportError::HandshakeFailed(_) => "failed"
     _ => "other"
   }
-  // With 5 s and no input the timeout still wins, but only after the bound; the
-  // assertion that matters is that the timeout is the reported reason.
-  assert_eq(outcome, "timeout", msg=outcome)
+  assert_eq(outcome, "failed", msg=outcome)
 }
 
 ///|

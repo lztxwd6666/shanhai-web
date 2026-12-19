@@ -63,10 +63,12 @@ test "attribute is copy on write" {
 
 ///|
 test "finish clamps a backward clock" {
+  // An hour in the future survives a slow runner's clock step between the two
+  // readings, so finish() must clamp to the start timestamp.
   let now = now_unix_nano()
   let base : Span = {
     ..literal_span(),
-    start_unix_nano: now + 1000000000L,
+    start_unix_nano: now + 3_600_000_000_000L,
     end_unix_nano: 0L,
   }
   let finished = base.finish()

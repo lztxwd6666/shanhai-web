@@ -155,6 +155,8 @@ async test "default client multiplexes verified HTTP/2 streams" {
         Request::new(verb="POST", url=url + "/echo-size"),
         content_type="text/plain",
         next_chunk=async fn() {
+          // A stalled chunk producer: the 500 ms pause outlives the 150 ms
+          // client deadline with a wide margin.
           @async.sleep(500)
           Some(b"late")
         },
@@ -166,11 +168,20 @@ async test "default client multiplexes verified HTTP/2 streams" {
     _ => false
   }
   assert_true(upload_timeout)
-  @async.sleep(30)
-  let after_cancel = mux_text(client, url + "/stats") catch {
-    _ => fail("after cancel stats")
+  // Poll the peer's stats until the cancelled upload stops counting as active
+  // instead of guessing how long cleanup takes with a fixed sleep.
+  let mut active = -1
+  for _ in 0..<100 {
+    let stats = mux_text(client, url + "/stats") catch {
+      _ => fail("after cancel stats")
+    }
+    active = parse_part(stats, "active")
+    if active == 0 {
+      break
+    }
+    @async.sleep(10)
   }
-  assert_eq(parse_part(after_cancel, "active"), 0)
+  assert_eq(active, 0)
   let after_timeout = mux_get(client, url + "/ok") catch {
     _ => fail("after timeout")
   }
@@ -209,7 +220,8 @@ async test "default client multiplexes verified HTTP/2 streams" {
   let before_goaway = parse_part(final_stats, "sessions")
   let bye = mux_get(client, url + "/goaway") catch { _ => fail("goaway") }
   assert_eq(bye.body, b"bye")
-  @async.sleep(60)
+  // The peer sent GOAWAY before the response bytes, so the next request
+  // deterministically opens a fresh connection.
   let after_goaway = mux_get(client, url + "/ok") catch {
     _ => fail("after goaway")
   }

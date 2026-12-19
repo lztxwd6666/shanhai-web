@@ -33,7 +33,9 @@ async test "the watchdog does not fire when the drain completes" {
   let done = @ref.Ref(false)
   @async.with_task_group(group => {
     let task = group.spawn(no_wait=true, () => {
-      watch_drain(500, done, drain_fired_recorder(fired))
+      // A generous deadline keeps a stalled timer from firing before the test
+      // sets `done`; the poll exits as soon as `done` is set.
+      watch_drain(5_000, done, drain_fired_recorder(fired))
     })
     @async.sleep(10)
     task.cancel()
