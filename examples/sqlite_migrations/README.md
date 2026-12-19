@@ -62,4 +62,8 @@ you control. The result makes the removed migration pending again and is
 for rehearsal only, not production rollback or in-place migration.
 
 Run `python3 -B examples/sqlite_migrations/verify_rename.py` to exercise the CLI
-and verify the schema, data, and complete retained ledger independently.
+and verify the schema, data, and retained ledger with Python SQLite. The
+fixture then reviews a forward plan ending at the reversed version and
+reapplies it to a fourth file. It checks that the original rename
+checksum is restored, the later migration remains pending, and none of
+the input snapshots change.

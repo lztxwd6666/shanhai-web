@@ -564,7 +564,10 @@ against an explicit rollback-journal snapshot and the full list of SQL files.
 Default preview opens only a private copy read-only and prints the verified
 pending suffix as JSON. The separate [copy rehearsal](DEVELOPMENT-LOOP.md#apply-to-a-new-disposable-copy-after-review)
 requires an explicit reviewed digest to run trusted SQL on a working copy and
-publish a new file. It does not offer in-place apply or rollback.
+publish a new file. It does not offer in-place apply or rollback. The
+[rename rehearsal example](../examples/sqlite_migrations/README.md#rehearse-reversing-a-column-rename-on-a-new-copy)
+also verifies that a reversed version can be reviewed and reapplied on
+another copy without consuming a later pending step.
 
 **Concurrency:** on an idle SQLite connection the runner acquires the
 writer lock for ledger setup and again for each step. It rereads the version

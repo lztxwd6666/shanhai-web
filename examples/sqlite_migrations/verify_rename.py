@@ -1,4 +1,4 @@
-"""Verify a reviewed reverse rename on an exclusive third SQLite copy."""
+"""Verify a reviewed reverse rename and forward replay on disposable SQLite copies."""
 
 from contextlib import closing
 import hashlib
@@ -37,6 +37,24 @@ def seed(source):
     return row
 
 
+def reapply_rename(source, output, prefix, full_plan, first_ledger):
+    rename = {"version": "5", "name": "Rename label"}
+    reviewed = review(source, prefix, output)
+    assert reviewed["pending"] == [rename] and not output.exists()
+    assert reviewed["source"] == str(source) and reviewed["destination"] == str(output)
+    report = apply(source, prefix, output, reviewed["review_sha256"])
+    assert report["applied"] == [rename]
+    assert stat.S_IMODE(output.stat().st_mode) == 0o600
+    before_readback = output.read_bytes()
+    ledger = readback(output, "title")
+    assert len(ledger) == len(first_ledger) == 2
+    assert ledger[0] == first_ledger[0]
+    assert ledger[1][:3] == first_ledger[1][:3]
+    assert migrate(output, prefix)["pending"] == []
+    assert migrate(output, full_plan)["pending"] == [{"version": "8", "name": "Later"}]
+    assert_unchanged(output, before_readback)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="shanhai-rename-rehearsal-") as temp:
         root = Path(temp)
@@ -49,7 +67,8 @@ def main():
             "--step", "2", "First", write_sql(root, "first.sql", FIRST),
             "--step", "5", "Rename label", write_sql(root, "rename.sql", RENAME),
         )
-        forward_digest = review(source, plan, forward)["review_sha256"]
+        prefix = plan
+        forward_digest = review(source, prefix, forward)["review_sha256"]
         assert apply(source, plan, forward, forward_digest)["applied"] == [
             {"version": "5", "name": "Rename label"},
         ]
@@ -92,6 +111,7 @@ def main():
             {"version": "5", "name": "Rename label"},
             {"version": "8", "name": "Later"},
         ]
+        reapply_rename(reversed_copy, root / "reapplied.sqlite3", prefix, plan, forward_ledger)
         referenced = root / "referenced.sqlite3"
         referenced.write_bytes(forward_bytes)
         with closing(sqlite3.connect(referenced)) as db, db:
@@ -111,7 +131,7 @@ def main():
         assert_unchanged(source, original_bytes)
         assert_unchanged(forward, forward_bytes)
         assert_unchanged(reversed_copy, reversed_bytes)
-        print("SQLite rename rehearsal: schema, rows, retained ledger and pending plan verified")
+        print("SQLite rename rehearsal: reversed and reapplied on fresh copies; unrelated step still pending")
 
 
 if __name__ == "__main__":
