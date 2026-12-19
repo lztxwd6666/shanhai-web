@@ -81,8 +81,13 @@ async fn main {
         body
       })
     })
-    .try_route(@http.Head, "/catalog/{item}", _ => {
-      @web.Response::text("queued").status(202)
+    .try_route(@http.Head, "/catalog/{item}", req => {
+      let item = req.param("item").unwrap_or("")
+      if catalog_items.contains(item) {
+        @web.Response::text("queued").status(202)
+      } else {
+        @web.Response::text("Item not found").status(404)
+      }
     })
     .try_delete("/catalog/{item}", req => {
       let item = req.param("item").unwrap_or("")
@@ -161,7 +166,10 @@ async fn main {
         {
           name: "headItem",
           body: None,
-          responses: [{ status: 202, description: "Lookup queued", }],
+          responses: [
+            { status: 202, description: "Lookup queued", },
+            { status: 404, description: "Item not found", },
+          ],
         },
         {
           name: "deleteItem",

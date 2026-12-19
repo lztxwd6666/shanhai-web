@@ -11,6 +11,18 @@ import time
 from jsonschema import Draft4Validator
 
 
+def check_head(port, status, length):
+    # HTTPConnection.read() suppresses HEAD payloads, so check wire bytes.
+    with socket.create_connection(("127.0.0.1", port), timeout=2) as conn:
+        conn.sendall(b"HEAD /catalog/oak HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        with conn.makefile("rb") as response:
+            wire = response.read(4096)
+    header, separator, body = wire.partition(b"\r\n\r\n")
+    assert separator and not body, wire
+    assert int(header.split(b"\r\n", 1)[0].split()[1]) == status, wire
+    assert f"content-length: {length}".encode() in header.lower().split(b"\r\n"), wire
+
+
 def check(binary, schema_path):
     binary = str(Path(binary).resolve())
     document = json.loads(subprocess.check_output([binary], timeout=5))
@@ -275,19 +287,10 @@ def check(binary, schema_path):
 
         head = document["paths"]["/catalog/{item}"]["head"]
         assert head["operationId"] == "headItem"
-        assert head["responses"] == {"202": {"description": "Lookup queued"}}
         assert head["parameters"] == [
             {"name": "item", "in": "path", "required": True, "schema": {"type": "string"}},
         ]
-        # HTTPConnection.read() suppresses HEAD payloads, so check wire bytes.
-        with socket.create_connection(("127.0.0.1", port), timeout=2) as conn:
-            conn.sendall(b"HEAD /catalog/oak HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
-            with conn.makefile("rb") as response:
-                wire = response.read(4096)
-        head_bytes, separator, body = wire.partition(b"\r\n\r\n")
-        assert separator and not body
-        assert head_bytes.split(b"\r\n", 1)[0].split()[1] == b"202"
-        assert b"\r\ncontent-length: 6" in head_bytes.lower()
+        check_head(port, 202, 6)
         delete = document["paths"]["/catalog/{item}"]["delete"]
         assert "requestBody" not in delete
         assert delete["responses"] == {
@@ -301,6 +304,11 @@ def check(binary, schema_path):
         head_bytes, separator, body = wire.partition(b"\r\n\r\n")
         assert separator and not body
         assert head_bytes.split(b"\r\n", 1)[0].split()[1] == b"204"
+        check_head(port, 404, len(b"Item not found"))
+        assert head["responses"] == {
+            "202": {"description": "Lookup queued"},
+            "404": {"description": "Item not found"},
+        }
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
         try:
             conn.request("DELETE", "/catalog/oak")

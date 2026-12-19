@@ -214,9 +214,10 @@ version 1 and a `/locale` violation checked by the live client. The response
 schema constrains its envelope, not individual violations.
 
 The live fixture also explicitly registers and selects HEAD for the item
-template. The verifier checks its distinct 202 status, representation
-length, and empty body. HEAD has response descriptions only; a GET fallback
-does not generate an OpenAPI HEAD operation.
+template. An existing item returns the explicit route's 202 and a deleted item
+returns 404. The verifier checks the representation length and absence of
+body bytes on the wire for both. HEAD has response descriptions only; a GET
+fallback does not generate an OpenAPI HEAD operation.
 
 The same seeded in-memory item is used for lookup, PATCH and deletion. The
 verifier gets and patches it (both 200), deletes it (204), then retries both
