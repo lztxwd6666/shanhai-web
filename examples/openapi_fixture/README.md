@@ -180,6 +180,12 @@ object schemas emitted from the same contracts used by the example. No
 handler response schema is inferred. It stops the fixture after
 the check and does not use a remote server.
 
+For PATCH, the independent schema validator accepts a three-scalar optional
+note (`🌿ok`) and rejects a four-scalar note (`🌿oak`). The live handler accepts
+the first with 200 and returns the documented JSON 422 for the second, with
+a `/note` length violation and the declared bounds. The response schema
+describes the envelope, not the individual error fields.
+
 The live GET uses `/catalog/oak?locale=e%6E` to check that the response
 contains the decoded value `en`. Its shared `locale` descriptor documents a
 required string query parameter alongside the generated `item` path

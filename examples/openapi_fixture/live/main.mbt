@@ -116,7 +116,7 @@ async fn main {
           "lookup",
           Map([(200, lookup_contract), (422, validation_error_contract)]),
         ),
-        ("update", Map([(200, contract)])),
+        ("update", Map([(200, contract), (422, validation_error_contract)])),
       ]),
       query_fields=Map([("lookup", [locale])]),
       title="Live catalog",

@@ -116,6 +116,33 @@ def check(binary, schema_path):
         finally:
             conn.close()
 
+        patch = document["paths"]["/catalog/{item}"]["patch"]
+        request_schema = patch["requestBody"]["content"]["application/json"]["schema"]
+        too_long = {"title": "Ash", "note": "🌿oak"}
+        errors = list(Draft4Validator(request_schema).iter_errors(too_long))
+        assert [(list(error.path), error.validator) for error in errors] == [
+            (["note"], "maxLength"),
+        ]
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request(
+                "PATCH", "/catalog/oak", body=json.dumps(too_long),
+                headers={"Content-Type": "application/json"},
+            )
+            reply = conn.getresponse()
+            assert reply.status == 422
+            assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
+            outcome = json.loads(reply.read())
+            assert outcome["schema_version"] == 1 and len(outcome["errors"]) == 1
+            violation = outcome["errors"][0]
+            assert (violation["path"], violation["code"], violation["args"]) == (
+                "/note", "length", {"min": 2, "max": 3},
+            ), violation
+            response_schema = patch["responses"]["422"]["content"]["application/json"]["schema"]
+            Draft4Validator(response_schema).validate(outcome)
+        finally:
+            conn.close()
+
         lookup = document["paths"]["/catalog/{item}"]["get"]
         for target in ("/catalog/oak?locale=", "/catalog/oak"):
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
@@ -169,7 +196,7 @@ def check(binary, schema_path):
             assert reply.status == 404 and reply.read() == b"Item not found"
         finally:
             conn.close()
-        print("OpenAPI structure and live POST 201/415/422, GET 200/422, HEAD 202, PATCH 200/415, DELETE 204 then 404 passed")
+        print("OpenAPI structure and live POST 201/415/422, GET 200/422, HEAD 202, PATCH 200/415/422, DELETE 204 then 404 passed")
     finally:
         process.terminate()
         try:
