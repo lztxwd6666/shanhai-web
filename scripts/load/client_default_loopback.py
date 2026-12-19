@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import argparse
 from pathlib import Path
 import shutil
 import subprocess
@@ -82,6 +83,12 @@ def wait_for_json(path: Path, process: subprocess.Popen[bytes], label: str) -> d
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--coverage", action="store_true",
+        help="run instrumented tests and write coverage.txt/coverage-full.txt",
+    )
+    args = parser.parse_args()
     if shutil.which("node") is None:
         print("client_default_loopback: node is required", file=sys.stderr)
         return 2
@@ -127,7 +134,10 @@ def main() -> int:
             )
             processes.append(proxy)
             proxy_cfg = wait_for_json(proxy_config, proxy, "proxy auth fixture")
-            env = {k: v for k, v in os.environ.items() if not k.startswith("SHANHAI_")}
+            env = {
+                k: v for k, v in os.environ.items()
+                if not k.startswith(("SHANHAI_H2_MUX_", "SHANHAI_PROXY_AUTH_"))
+            }
             env.update(
                 SHANHAI_H2_MUX_URL=f"https://localhost:{mux_port}",
                 SHANHAI_H2_MUX_CA=str(work / "ca.pem"),
@@ -136,11 +146,43 @@ def main() -> int:
                 SHANHAI_PROXY_AUTH_PROXY=proxy_cfg["proxy"],
                 SHANHAI_PROXY_AUTH_CA=str(work / "ca.pem"),
             )
-            result = subprocess.run(
-                ["moon", "test", "--target", "native", "-p", "client"],
-                cwd=ROOT, env=env, check=False,
+            if not args.coverage:
+                result = subprocess.run(
+                    ["moon", "test", "--target", "native", "-p", "client"],
+                    cwd=ROOT, env=env, check=False,
+                )
+                return result.returncode
+            def run_coverage(args: list[str], *, capture: bool = False):
+                return subprocess.run(
+                    args, cwd=ROOT, env=env, check=False,
+                    capture_output=capture, text=capture,
+                )
+            if run_coverage(["moon", "coverage", "clean"]).returncode:
+                return 1
+            if run_coverage([
+                "moon", "test", "--target", "native", "--enable-coverage",
+            ]).returncode:
+                return 1
+            summary = run_coverage(
+                ["moon", "coverage", "analyze", "--", "-f", "summary"],
+                capture=True,
             )
-            return result.returncode
+            if summary.returncode:
+                sys.stderr.write(summary.stderr)
+                return summary.returncode
+            (ROOT / "coverage.txt").write_text(summary.stdout, encoding="utf-8")
+            full = run_coverage(
+                ["moon", "coverage", "report", "-f", "full_summary"],
+                capture=True,
+            )
+            if full.returncode:
+                sys.stderr.write(full.stderr)
+                return full.returncode
+            (ROOT / "coverage-full.txt").write_text(full.stdout, encoding="utf-8")
+            for line in summary.stdout.splitlines():
+                if line.startswith("client "):
+                    print("coverage:", line)
+            return 0
         finally:
             for process in reversed(processes):
                 process.terminate()

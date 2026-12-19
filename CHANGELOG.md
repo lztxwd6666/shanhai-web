@@ -48,8 +48,9 @@ ALPN, mTLS policy, and SNI hosts in a fresh context before atomically
 swapping the active handle; failures keep the old certificate serving and
 old contexts stay alive until `close`. The HTTPS example supports
 `SHANHAI_TLS_RELOAD_MS`, `tls_verified_loopback.py --live-reload` verifies
-replacement/failure/recovery without restart, and the TLS provider CI
-matrix runs on Ubuntu 22.04 and 24.04. Linux OpenSSL 3.x TLS is promoted
+replacement/failure/recovery without restart, including an established keep-alive
+connection, concurrent handshakes, and SNI host certificate replay; the TLS
+provider CI matrix runs on Ubuntu 22.04 and 24.04. Linux OpenSSL 3.x TLS is promoted
 from experimental to medium.
 
 ### Added — SQLite reverse-rename rehearsal on a new copy

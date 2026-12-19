@@ -35,6 +35,7 @@ import socket
 import ssl
 import subprocess
 import tempfile
+import threading
 import time
 
 
@@ -72,6 +73,25 @@ def issue_server_certificate(work: Path) -> None:
         work, "x509", "-req", "-in", "server.csr", "-CA", "trusted.pem",
         "-CAkey", "trusted.key", "-CAcreateserial", "-days", "2",
         "-extfile", "server.ext", "-out", str(certdir / "cert.pem"),
+    )
+
+
+def issue_alt_certificate(work: Path) -> None:
+    certdir = work / "server/tls/test_fixtures"
+    openssl(
+        work, "req", "-new", "-newkey", "rsa:2048", "-nodes",
+        "-subj", "/CN=alt.fixture.test", "-keyout", str(certdir / "alt_key.pem"),
+        "-out", "alt.csr",
+    )
+    (work / "alt.ext").write_text(
+        "basicConstraints=critical,CA:FALSE\n"
+        "keyUsage=critical,digitalSignature,keyEncipherment\n"
+        "extendedKeyUsage=serverAuth\nsubjectAltName=DNS:alt.fixture.test\n"
+    )
+    openssl(
+        work, "x509", "-req", "-in", "alt.csr", "-CA", "trusted.pem",
+        "-CAkey", "trusted.key", "-days", "2",
+        "-extfile", "alt.ext", "-out", str(certdir / "alt_cert.pem"),
     )
 
 
@@ -344,67 +364,95 @@ def verify(
 def verify_live_reload(binary: Path, work: Path) -> None:
     """Replace certificates in place while one listener process keeps serving."""
     port = loopback_port()
+    certdir = work / "server/tls/test_fixtures"
+    cert_file = certdir / "cert.pem"
+    key_file = certdir / "key.pem"
+    alt_cert_file = certdir / "alt_cert.pem"
+    alt_key_file = certdir / "alt_key.pem"
+    issue_alt_certificate(work)
     env = {k: v for k, v in os.environ.items() if not k.startswith("SHANHAI_")}
     env.update(
         SHANHAI_HOST="127.0.0.1",
         SHANHAI_PORT=str(port),
         SHANHAI_TLS_RELOAD_MS="100",
+        SHANHAI_SNI_NAME="alt.fixture.test",
+        SHANHAI_SNI_CERT=str(alt_cert_file),
+        SHANHAI_SNI_KEY=str(alt_key_file),
     )
-    cert_file = work / "server/tls/test_fixtures/cert.pem"
-    key_file = work / "server/tls/test_fixtures/key.pem"
 
-    def current_leaf() -> bytes:
-        return ssl.PEM_cert_to_DER_cert(cert_file.read_text())
+    def current_leaf(path: Path = cert_file) -> bytes:
+        return ssl.PEM_cert_to_DER_cert(path.read_text())
 
     with subprocess.Popen(
         [str(binary)], env=env, cwd=work, stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     ) as server:
-        def peer_der() -> bytes:
-            ctx = ssl.create_default_context(cafile=str(work / "trusted.pem"))
-            ctx.hostname_checks_common_name = False
-            ctx.set_alpn_protocols(["http/1.1"])
-            raw = None
+        def connect_raw():
             for _ in range(100):
                 if server.poll() is not None:
                     raise RuntimeError("listener exited during live reload")
                 try:
-                    raw = socket.create_connection(("127.0.0.1", port), timeout=2)
-                    break
+                    return socket.create_connection(("127.0.0.1", port), timeout=2)
                 except ConnectionRefusedError:
                     time.sleep(0.02)
-            if raw is None:
-                raise AssertionError("listener did not become ready")
+            raise AssertionError("listener did not become ready")
+
+        def wrap_conn(name: str):
+            ctx = ssl.create_default_context(cafile=str(work / "trusted.pem"))
+            ctx.hostname_checks_common_name = False
+            ctx.set_alpn_protocols(["http/1.1"])
+            raw = connect_raw()
             try:
-                with ctx.wrap_socket(
-                    raw, server_hostname="fixture.test",
-                    suppress_ragged_eofs=False,
-                ) as conn:
-                    assert conn.selected_alpn_protocol() == "http/1.1"
-                    der = conn.getpeercert(binary_form=True)
-                    assert der
-                    conn.sendall(
-                        b"GET / HTTP/1.1\r\nHost: fixture.test\r\nConnection: close\r\n\r\n"
-                    )
-                    data = bytearray()
-                    while chunk := conn.recv(4096):
-                        data.extend(chunk)
-                    assert data.startswith(b"HTTP/1.1 200")
-                    assert b"hello over TLS" in data
-                    return der
+                conn = ctx.wrap_socket(
+                    raw, server_hostname=name, suppress_ragged_eofs=False
+                )
+                assert conn.selected_alpn_protocol() == "http/1.1"
+                return conn
             except BaseException:
                 raw.close()
                 raise
 
+        def read_response(conn) -> bytes:
+            data = bytearray()
+            while b"\r\n\r\n" not in data:
+                chunk = conn.recv(4096)
+                assert chunk, "connection closed before a complete response head"
+                data.extend(chunk)
+            head, _, rest = data.partition(b"\r\n\r\n")
+            lines = head.split(b"\r\n")
+            assert lines[0].startswith(b"HTTP/1.1 200 "), lines[0]
+            length = None
+            for line in lines[1:]:
+                if line.lower().startswith(b"content-length:"):
+                    length = int(line.split(b":", 1)[1].strip())
+            assert length is not None, "response has no Content-Length"
+            body = bytearray(rest)
+            while len(body) < length:
+                chunk = conn.recv(4096)
+                assert chunk, "connection closed before a complete response body"
+                body.extend(chunk)
+            assert b"hello over TLS" in body[:length]
+            return bytes(body[:length])
+
+        def peer_der(name: str = "fixture.test") -> bytes:
+            with wrap_conn(name) as conn:
+                der = conn.getpeercert(binary_form=True)
+                assert der
+                conn.sendall(
+                    b"GET / HTTP/1.1\r\nHost: fixture.test\r\nConnection: close\r\n\r\n"
+                )
+                read_response(conn)
+                return der
+
         def wait_for_leaf(
-            expected: bytes, *, previous: bytes | None = None,
+            expected: bytes, *, name: str = "fixture.test", previous: bytes | None = None,
         ) -> bytes:
             deadline = time.monotonic() + 8
             last = None
             while time.monotonic() < deadline:
                 assert server.poll() is None, "listener exited during live reload"
                 try:
-                    leaf = peer_der()
+                    leaf = peer_der(name)
                 except (OSError, ssl.SSLError):
                     time.sleep(0.05)
                     continue
@@ -416,25 +464,73 @@ def verify_live_reload(binary: Path, work: Path) -> None:
 
         try:
             first = current_leaf()
+            alt_first = current_leaf(alt_cert_file)
             wait_for_leaf(first)
+            wait_for_leaf(alt_first, name="alt.fixture.test")
+            # Keep one established connection across the reload: it retains
+            # the old session/certificate while new connections see the new leaf.
+            persistent = wrap_conn("fixture.test")
+            persistent.settimeout(5)
+            persistent_leaf = persistent.getpeercert(binary_form=True)
+            assert persistent_leaf == first
+            persistent.sendall(
+                b"GET / HTTP/1.1\r\nHost: fixture.test\r\nConnection: keep-alive\r\n\r\n"
+            )
+            read_response(persistent)
             issue_server_certificate(work)
             second = current_leaf()
             assert second != first, "replacement leaf did not change"
             wait_for_leaf(second, previous=first)
+            wait_for_leaf(alt_first, name="alt.fixture.test")
+            persistent.sendall(
+                b"GET / HTTP/1.1\r\nHost: fixture.test\r\nConnection: close\r\n\r\n"
+            )
+            read_response(persistent)
+            assert persistent.getpeercert(binary_form=True) == first
+            persistent.close()
             print("verified live certificate reload without restarting the listener")
+            print("verified established connection retained old state and SNI leaf")
             saved_cert = cert_file.read_bytes()
             cert_file.write_bytes(b"not a certificate\n")
             time.sleep(0.6)
             assert server.poll() is None, "listener exited on invalid certificate"
             assert peer_der() == second, "invalid replacement displaced the serving leaf"
+            assert peer_der("alt.fixture.test") == alt_first, "SNI leaf changed on failed reload"
             print("verified failed live reload keeps the previous certificate")
             cert_file.write_bytes(saved_cert)
+            # Concurrent connections during a replacement must all succeed and
+            # see only the old or new valid leaf, never a failed handshake.
+            observed = set()
+            errors = []
+            lock = threading.Lock()
+
+            def probe_loop():
+                for _ in range(6):
+                    try:
+                        leaf = peer_der()
+                        with lock:
+                            observed.add(leaf)
+                    except BaseException as exc:  # noqa: BLE001
+                        with lock:
+                            errors.append(exc)
+
+            issue_alt_certificate(work)
+            alt_second = current_leaf(alt_cert_file)
+            assert alt_second != alt_first, "SNI replacement leaf did not change"
+            threads = [threading.Thread(target=probe_loop) for _ in range(4)]
+            for thread in threads:
+                thread.start()
             issue_server_certificate(work)
             third = current_leaf()
             assert third != second, "recovery leaf did not change"
+            for thread in threads:
+                thread.join()
+            assert not errors, errors
+            assert observed <= {second, third}, observed
             wait_for_leaf(third, previous=second)
+            wait_for_leaf(alt_second, name="alt.fixture.test", previous=alt_first)
             assert server.poll() is None, "listener exited after live reload recovery"
-            print("verified live certificate reload recovers after a rejected file")
+            print("verified concurrent connections and SNI recovery across live reload")
         finally:
             server.terminate()
             try:

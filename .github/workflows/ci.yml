@@ -213,6 +213,10 @@ jobs:
       - run: moon update
       # The live tests skip when a server is absent, so this job exists to make
       # the real protocol paths run on every push rather than silently skip.
+      - name: Install MariaDB Connector/C for the live driver tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmariadb3
       - name: SQLite, PostgreSQL, and MariaDB tests
         run: moon test --package shanhai/shanhai/db --package shanhai/shanhai/db/postgres --package shanhai/shanhai/db/mysql
         env:
@@ -506,13 +510,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: moonbit-community/setup-moonbit@main
       - run: moon update
-      - run: moon coverage clean
-      - run: moon test --target native --enable-coverage
-      - name: Coverage report
+      - name: Instrumented tests and coverage reports
         id: coverage_report
-        shell: bash
-        run: |
-          moon coverage analyze -- -f summary | tee coverage.txt
+        run: python3 -B scripts/load/client_default_loopback.py --coverage
       - name: Coverage regression gate
         # Fails when a package drops more than 0.5 pp below
         # scripts/ci/coverage-baseline.txt. A flat 80% is not enforceable for
@@ -522,12 +522,11 @@ jobs:
           python3 -m unittest discover -s scripts/ci -p coverage_gate_test.py
           python3 scripts/ci/coverage_gate.py coverage.txt
       - name: Absolute key-package coverage gate
-        # Reuse the native instrumentation even if the regression gate failed.
+        # Reuse the generated reports even if the regression gate failed.
         if: ${{ !cancelled() && steps.coverage_report.outcome == 'success' }}
         shell: bash
         run: |
           python3 -m unittest discover -s scripts/ci -p coverage_absolute_test.py
-          moon coverage report -f full_summary > coverage-full.txt
           python3 scripts/ci/coverage_absolute.py coverage-full.txt
       - uses: actions/upload-artifact@v4
         if: always()

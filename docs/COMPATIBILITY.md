@@ -240,8 +240,10 @@ pair raises an error and leaves the listener serving with the previous leaf.
 New connections use the replacement while established connections retain
 their negotiated state; retired contexts stay alive until `Context::close()`.
 `python3 -B scripts/load/tls_verified_loopback.py --live-reload` verifies
-successful replacement, rejected invalid input with old-leaf continuity, and
-recovery within one listener process on a loopback port.
+successful replacement, rejected invalid input with old-leaf continuity,
+an established keep-alive connection retaining its old state, concurrent
+connections across a replacement, and SNI host certificate replay/recovery
+within one listener process on a loopback port.
 
 ## OpenAPI scope
 
