@@ -2,7 +2,9 @@
 /// Consume one direct, chunked HTTP/1.1 event stream. Deliver events as bytes
 /// arrive; return an ID update only after complete HTTP body framing. The
 /// byte budget or a callback returning false can end the call without a
-/// cursor. Leave room in the budget to observe EOF. The Client deadline
+/// cursor. A supplied cursor with edge SP or HTAB cannot round-trip through
+/// HTTP and is rejected before connecting. Leave room in the budget to
+/// observe EOF. The Client deadline
 /// includes the callback. The connection always closes and is never pooled.
 /// HTTPS, configured proxies, redirects, cookies, and reconnects are not
 /// supported. Use only a trusted plain HTTP endpoint.
@@ -84,6 +86,13 @@ fn sse_request(endpoint : Url, cursor : String?) -> Bytes raise ClientError {
   headers.add("Connection", "close")
   if cursor is Some(value) && !value.is_empty() {
     guard @http.valid_field_value(value) else { raise Io("invalid SSE cursor") }
+    // HTTP removes SP and HTAB at field edges; preserve opaque cursor identity.
+    guard !value.has_prefix(" ") &&
+      !value.has_prefix("\t") &&
+      !value.has_suffix(" ") &&
+      !value.has_suffix("\t") else {
+      raise Io("SSE cursor has leading or trailing HTTP whitespace")
+    }
     headers.add("Last-Event-ID", value)
   }
   let head = @buffer.Buffer()

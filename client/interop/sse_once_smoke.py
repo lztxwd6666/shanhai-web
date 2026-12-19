@@ -38,6 +38,11 @@ class Peer(BaseHTTPRequestHandler):
             self.send_chunk(b"id: next\n\n")
             self.wfile.write(b"0\r\n\r\n")
             self.server.seen.append("finite")
+        elif self.path == "/resume":
+            assert self.headers["Last-Event-ID"] == "next"
+            self.send_chunk(b"id: shelf \ndata: resumed\n\n")
+            self.wfile.write(b"0\r\n\r\n")
+            self.server.seen.append("resumed from observed cursor")
         else:
             raise AssertionError(self.path)
 
@@ -52,7 +57,7 @@ def main():
         peer.timeout = 10
 
         def serve():
-            for _ in range(3):
+            for _ in range(4):
                 peer.handle_request()
 
         future = workers.submit(serve)
@@ -76,8 +81,8 @@ def main():
         )
         assert example.stdout == "done\ncursor: next\n", example.stdout
         future.result(timeout=25)
-        assert peer.seen == ["stopped before EOF", "finite", "finite"], peer.seen
-    print("SSE one-shot: early delivery, close, finite cursor verified")
+        assert peer.seen == ["stopped before EOF", "finite", "resumed from observed cursor", "finite"], peer.seen
+    print("SSE one-shot: early delivery, finite resume, and refusal of a lossy cursor verified")
 
 
 if __name__ == "__main__":
