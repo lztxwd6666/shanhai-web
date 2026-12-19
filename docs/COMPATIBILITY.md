@@ -294,7 +294,11 @@ the default leaf, all within one listener process on a loopback port. Add
 against a listener configured to require it. With `--reload-h2` added, curl
 verifies fresh mTLS HTTP/2 200 responses for both DNS names before and after
 rotation, with CA and hostname validation plus a pin for each configured key.
-This local check does not expand the verified provider range.
+The separate `python3 -B scripts/load/tls_reload_h2_session.py` check uses
+Node to verify two GETs on one mTLS HTTP/2 session spanning successful
+default certificate rotation. That connection retains the original leaf;
+a fresh CA- and hostname-verified session presents the new leaf and serves
+a GET. These local checks do not expand the verified provider range.
 
 ## OpenAPI scope
 

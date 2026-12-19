@@ -55,3 +55,10 @@ serving, and recovery on a later valid file within one listener process. Add
 and a trusted client making the HTTP/1.1 requests. Also add `--reload-h2` to
 verify fresh mTLS HTTP/2 requests to both names before and after rotation,
 with curl pinning the configured key on each connection.
+
+For an established mTLS HTTP/2 session, run
+`python3 -B scripts/load/tls_reload_h2_session.py` from the checkout after
+building the example. The independent Node client sends one GET before
+rotation and one after it on the same verified TLS socket. That session
+retains the original certificate; a fresh verified session serves the
+replacement. This checks the default certificate on owned loopback only.
