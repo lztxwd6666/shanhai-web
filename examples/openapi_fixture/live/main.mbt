@@ -21,12 +21,14 @@ async fn main {
     { name: "item", kind: String, required: true, },
     locale,
     { name: "actor", kind: String, required: false, },
+    { name: "title", kind: String, required: true, },
+    { name: "note", kind: String, required: false, },
   ])
   let validation_error_contract = @validation.JsonObjectContract::new([
     { name: "schema_version", kind: Number, required: true, },
     { name: "errors", kind: Array, required: true, },
   ])
-  let catalog_items = Set(["oak"])
+  let catalog_items : Map[String, Json] = Map([("oak", { "title": "Oak" })])
   let app = @web.App::new()
     .try_post("/catalog", req => catalog_write(req, contract, 201))
     .try_get("/catal%6Fg/{item}", req => {
@@ -37,15 +39,23 @@ async fn main {
       let issues = @validation.validate_json_object(query, [locale])
       if issues.is_empty() {
         let item = req.param("item").unwrap_or("")
-        if !catalog_items.contains(item) {
+        guard catalog_items.get(item) is Some(@json.Object(entry)) else {
           return @web.Response::text("Item not found").status(404)
         }
         let value = req.query().get(locale.name).unwrap_or("")
-        let body : Json = match req.header(actor_header.name) {
-          Some(actor) => { "item": item, "locale": value, "actor": actor }
-          None => { "item": item, "locale": value }
+        let body = Map([
+          ("item", @json.Json::string(item)),
+          ("locale", @json.Json::string(value)),
+        ])
+        for field in ["title", "note"] {
+          if entry.get(field) is Some(stored) {
+            body.set(field, stored)
+          }
         }
-        catalog_reply(body, lookup_contract, 200)
+        if req.header(actor_header.name) is Some(actor) {
+          body.set("actor", @json.Json::string(actor))
+        }
+        catalog_reply(@json.Json::object(body), lookup_contract, 200)
       } else {
         @web.Response::json(@validation.errors_to_json(issues)).status(422)
       }
@@ -69,6 +79,16 @@ async fn main {
       }
       catalog_write(req, contract, 200)
     })
+    .try_put("/catalog/{item}", req => {
+      let item = req.param("item").unwrap_or("")
+      guard catalog_items.contains(item) else {
+        return @web.Response::text("Item not found").status(404)
+      }
+      catalog_write(req, contract, 200, record=body => {
+        catalog_items.set(item, body)
+      })
+    })
+    .name_route("replaceItem", @http.Put, "/catalog/{item}")
     .name_route("create", @http.Post, "/catalog")
     .name_route("headItem", @http.Head, "/catalog/{item}")
     .name_route("deleteItem", @http.Delete, "/catalog/{item}")
@@ -92,6 +112,8 @@ async fn main {
     }
     let update_statuses = write_statuses(200, "Updated")
     update_statuses.push({ status: 404, description: "Item not found", })
+    let replace_statuses = write_statuses(200, "Replaced")
+    replace_statuses.push({ status: 404, description: "Item not found", })
     let document = @openapi.named_contract_routes_document(
       app,
       [
@@ -127,6 +149,11 @@ async fn main {
           body: Some((contract, true)),
           responses: update_statuses,
         },
+        {
+          name: "replaceItem",
+          body: Some((contract, true)),
+          responses: replace_statuses,
+        },
       ],
       response_contracts=Map([
         ("create", Map([(201, contract), (422, validation_error_contract)])),
@@ -135,6 +162,10 @@ async fn main {
           Map([(200, lookup_contract), (422, validation_error_contract)]),
         ),
         ("update", Map([(200, contract), (422, validation_error_contract)])),
+        (
+          "replaceItem",
+          Map([(200, contract), (422, validation_error_contract)]),
+        ),
       ]),
       query_fields=Map([("lookup", [locale])]),
       header_fields=Map([("lookup", [actor_header])]),
@@ -202,6 +233,7 @@ fn catalog_write(
   req : @web.Request,
   contract : @validation.JsonObjectContract,
   status : Int32,
+  record? : (Json) -> Unit,
 ) -> @web.Response raise {
   let content_type = req.header("Content-Type").unwrap_or("")
   let media = content_type.split(";").next().unwrap_or("").trim()
@@ -211,6 +243,9 @@ fn catalog_write(
   let body : Json = req.json()
   let issues = contract.validate(body)
   if issues.is_empty() {
+    if record is Some(write) {
+      write(body)
+    }
     @web.Response::json(body).status(status)
   } else {
     @web.Response::json(@validation.errors_to_json(issues)).status(422)

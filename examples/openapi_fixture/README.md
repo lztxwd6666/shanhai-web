@@ -224,6 +224,11 @@ requests (documented 404). PATCH checks that the item exists before validating
 the body. POST and PATCH illustrate body contracts; they do not persist changes
 to this fixture's item set.
 
+A separately named PUT replaces the seeded item's in-memory record using the
+same JSON body contract. GET observes the new title and note, then observes
+the note's removal when a second replacement omits it. PUT does not recreate
+a deleted item and does not persist data across process restarts.
+
 The fixture also documents a bodyless DELETE for a seeded in-memory item.
 An independent request observes 204 with no response bytes; repeating the
 normal deletion observes the declared 404 once the item is gone.

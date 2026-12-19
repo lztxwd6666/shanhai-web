@@ -37,7 +37,7 @@ def check(binary, schema_path):
         patch_body = {"title": "Ash", "note": "🌿ok"}
         for verb, path, template, payload, expected_status, expected_body in [
             ("POST", "/catalog", "/catalog", {"title": "Oak"}, 201, {"title": "Oak"}),
-            ("GET", "/catalog/oak?locale=e%6E", "/catalog/{item}", None, 200, {"item": "oak", "locale": "en"}),
+            ("GET", "/catalog/oak?locale=e%6E", "/catalog/{item}", None, 200, {"item": "oak", "locale": "en", "title": "Oak"}),
             (
                 "PATCH", "/catalog/oak", "/catalog/{item}",
                 patch_body, 200, patch_body,
@@ -89,16 +89,53 @@ def check(binary, schema_path):
             reply = conn.getresponse()
             assert reply.status == 200
             actual = json.loads(reply.read())
-            assert actual == {"item": "oak", "locale": "en", "actor": "catalog-demo"}, actual
+            assert actual == {"item": "oak", "locale": "en", "title": "Oak", "actor": "catalog-demo"}, actual
             schema = lookup["responses"]["200"]["content"]["application/json"]["schema"]
             assert schema["properties"]["actor"] == {"type": "string"}
             assert "actor" not in schema["required"]
             Draft4Validator(schema).validate(actual)
         finally:
             conn.close()
+        put = document["paths"]["/catalog/{item}"]["put"]
+        assert put["operationId"] == "replaceItem"
+        assert put["parameters"] == [
+            {"name": "item", "in": "path", "required": True, "schema": {"type": "string"}},
+        ]
+        assert put["requestBody"]["required"] is True
+        request_schema = put["requestBody"]["content"]["application/json"]["schema"]
+        put_schema = put["responses"]["200"]["content"]["application/json"]["schema"]
+        get_schema = lookup["responses"]["200"]["content"]["application/json"]["schema"]
+        for replacement in ({"title": "Maple", "note": "new"}, {"title": "Birch"}):
+            Draft4Validator(request_schema).validate(replacement)
+            assert request_schema["properties"]["note"] == {
+                "type": "string", "minLength": 2, "maxLength": 3,
+            }
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            try:
+                conn.request("PUT", "/catalog/oak", body=json.dumps(replacement),
+                             headers={"Content-Type": "application/json"})
+                with conn.getresponse() as reply:
+                    assert reply.status == 200
+                    assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
+                    written = json.loads(reply.read())
+                Draft4Validator(put_schema).validate(written)
+                assert written == replacement
+            finally:
+                conn.close()
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            try:
+                conn.request("GET", "/catalog/oak?locale=en")
+                with conn.getresponse() as reply:
+                    assert reply.status == 200
+                    actual = json.loads(reply.read())
+                Draft4Validator(get_schema).validate(actual)
+                assert actual == {"item": "oak", "locale": "en", **replacement}, actual
+            finally:
+                conn.close()
         for verb, route, path in [
             ("POST", "/catalog", "/catalog"),
             ("PATCH", "/catalog/{item}", "/catalog/oak"),
+            ("PUT", "/catalog/{item}", "/catalog/oak"),
         ]:
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
             try:
@@ -121,6 +158,7 @@ def check(binary, schema_path):
         for verb, path, template in (
             ("POST", "/catalog", "/catalog"),
             ("PATCH", "/catalog/oak", "/catalog/{item}"),
+            ("PUT", "/catalog/oak", "/catalog/{item}"),
         ):
             operation = document["paths"][template][verb.lower()]
             assert operation["requestBody"]["required"] is True
@@ -256,7 +294,18 @@ def check(binary, schema_path):
             assert patch["responses"]["404"] == {"description": "Item not found"}
         finally:
             conn.close()
-        print("OpenAPI structure and live POST 201/400/415/422, GET 200/404/422, HEAD 202, PATCH 200/400/404/415/422, DELETE 204 then 404 passed")
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request(
+                "PUT", "/catalog/oak", body=json.dumps({"title": "Missing"}),
+                headers={"Content-Type": "application/json"},
+            )
+            reply = conn.getresponse()
+            assert reply.status == 404 and reply.read() == b"Item not found"
+            assert put["responses"]["404"] == {"description": "Item not found"}
+        finally:
+            conn.close()
+        print("OpenAPI and live POST, GET, HEAD, PATCH, PUT replacement/readback, and DELETE passed")
     finally:
         process.terminate()
         try:
