@@ -63,6 +63,18 @@ fn main_schema_is_empty(conn : @db.Conn) -> Bool raise {
 }
 
 ///|
+fn pending_for_forward_copy(
+  conn : @db.Conn,
+  steps : Array[@db.Migration],
+) -> Array[@db.MigrationStatus] raise {
+  if main_schema_is_empty(conn) {
+    @db.migration_forward_preview(steps, [])
+  } else {
+    checked_pending(conn, steps)
+  }
+}
+
+///|
 async fn preview(
   path : String,
   plan : String,
@@ -71,8 +83,8 @@ async fn preview(
   let steps = decode_steps(@fs.read_text(plan))
   let conn = @db.Conn::open_read_only(path~)
   defer conn.close()
-  let pending = if allow_empty_schema && main_schema_is_empty(conn) {
-    @db.migration_forward_preview(steps, [])
+  let pending = if allow_empty_schema {
+    pending_for_forward_copy(conn, steps)
   } else {
     checked_pending(conn, steps)
   }
@@ -116,7 +128,9 @@ async fn apply_working_copy() -> @json.Json {
   let conn = @db.Conn::open(path="database.sqlite3")
   defer conn.close()
   let applied = conn.transaction(conn => {
-    let expected = checked_pending(conn, steps).map(entry => entry.version)
+    let expected = pending_for_forward_copy(conn, steps).map(entry => {
+      entry.version
+    })
     let applied = @db.run(conn, steps).filter(entry => entry.applied)
     guard applied.map(entry => entry.version) == expected &&
       checked_pending(conn, steps).is_empty() else {

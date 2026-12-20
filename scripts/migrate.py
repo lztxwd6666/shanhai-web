@@ -175,7 +175,7 @@ def copy_report(
     if reversal is not None:
         result = reversal_report(args, root, source, destination, snapshot, original, digest, reversal)
     elif args.apply_copy is None:
-        report_bytes = native_preview(snapshot, plan, root / "target")
+        report_bytes = native_preview(snapshot, plan, root / "target", allow_empty_schema=True)
         result = migration_copy.decode_report(report_bytes, "pending")
         migration_copy.check_source(source, original)
         result.update(source=str(source), destination=str(destination), review_sha256=digest)

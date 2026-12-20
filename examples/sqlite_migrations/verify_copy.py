@@ -54,6 +54,61 @@ def write_sql(directory, name, script):
     return str(path)
 
 
+def verify_initial_copy(root):
+    source = root / "initial.sqlite3"
+    target = root / "first reviewed copy.sqlite3"
+    with closing(sqlite3.connect(source)) as db:
+        db.execute("VACUUM")
+    original = source.read_bytes()
+    insert = b"INSERT INTO notes VALUES (7);\n"
+    first = ("--step", "2", "Create notes", write_sql(root, "create-notes.sql", FIRST))
+    second = ("--step", "5", "Seed notes", write_sql(root, "seed-notes.sql", insert))
+    plan = second + first
+    expected = [{"version": "2", "name": "Create notes"}, {"version": "5", "name": "Seed notes"}]
+    reviewed = review(source, plan, target)
+    approval = reviewed["review_sha256"]
+    assert reviewed["pending"] == expected and not target.exists()
+    assert reviewed == review(source, first + second, target)
+    apply(source, plan, target, "a" * 64, expected_status=1,
+          diagnostic=b"review no longer matches")
+    assert not target.exists()
+    assert apply(source, plan, target, approval)["applied"] == expected
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert migrate(target, plan)["pending"] == []
+    with closing(sqlite3.connect(target.as_uri() + "?mode=ro", uri=True)) as db:
+        assert db.execute("SELECT id FROM notes").fetchall() == [(7,)]
+        assert db.execute("PRAGMA main.foreign_key_check").fetchall() == []
+        assert db.execute("PRAGMA journal_mode").fetchone() == ("delete",)
+        assert db.execute(
+            "SELECT version, name, checksum FROM schema_migrations ORDER BY version"
+        ).fetchall() == [(2, "Create notes", hashlib.sha256(FIRST).hexdigest()),
+                         (5, "Seed notes", hashlib.sha256(insert).hexdigest())]
+    copied = target.read_bytes()
+    apply(source, plan, target, approval, expected_status=1, diagnostic=b"refusing to overwrite")
+    assert_unchanged(target, copied)
+
+    conflict = ("--step", "5", "Duplicate table",
+                write_sql(root, "initial-conflict.sql", CONFLICT))
+    failed_plan = first + conflict
+    unpublished = root / "initial-unpublished.sqlite3"
+    failed_review = review(source, failed_plan, unpublished)
+    apply(source, failed_plan, unpublished, failed_review["review_sha256"],
+          expected_status=1, diagnostic=b"migration 5 failed")
+    assert not unpublished.exists()
+    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db:
+        assert db.execute("SELECT name FROM main.sqlite_schema").fetchall() == []
+    assert_unchanged(source, original)
+
+    legacy = root / "initial-legacy.sqlite3"
+    with closing(sqlite3.connect(legacy)) as db:
+        db.execute("CREATE TABLE legacy(id INTEGER)")
+    before_legacy = legacy.read_bytes()
+    migrate(legacy, plan, "--review-copy", str(unpublished), expected_status=1,
+            diagnostic=b"schema_migrations")
+    assert not unpublished.exists()
+    assert_unchanged(legacy, before_legacy)
+
+
 def verify_foreign_keys(root):
     sql = b"CREATE TABLE work_log(id INTEGER PRIMARY KEY);\n"
     plan = (
@@ -98,6 +153,7 @@ def verify_foreign_keys(root):
 def main():
     with tempfile.TemporaryDirectory(prefix="shanhai-copy-check-") as directory:
         root = Path(directory)
+        verify_initial_copy(root)
         source = root / "original.sqlite3"
         output = root / "reviewed result.sqlite3"
         alternate = root / "other.sqlite3"
@@ -177,7 +233,7 @@ def main():
         verify_foreign_keys(root)
         if list(root.glob(".shanhai-migration-*")):
             raise RuntimeError("copy-only work left staging files")
-        print("SQLite migration apply-copy: explicit review, drift and overwrite refused, foreign-key result checked")
+        print("SQLite migration apply-copy: initial and existing ledger, drift and overwrite refused, foreign-key result checked")
 
 
 def verify_second_copy(root, source, first_plan, first_digest):

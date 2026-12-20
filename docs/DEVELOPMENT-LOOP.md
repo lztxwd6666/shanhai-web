@@ -374,8 +374,8 @@ To preview a first migration, supply an existing, closed SQLite file with a
 valid database header and no objects in its main schema. For example, run
 `VACUUM` on a new disposable database and close it. The default preview lists
 every supplied step as pending without creating a ledger. A nonexistent or
-zero-byte file does not qualify. This does not enable `--review-copy` or
-`--apply-copy` without an existing ledger.
+zero-byte file does not qualify. To apply a first plan, use the explicit
+review and digest-gated disposable copy workflow below.
 
 Before printing the report, preview checks that the named database still
 matches the captured file and has no SQLite journal sidecars. If the named
@@ -428,8 +428,12 @@ exist or be a SQLite sidecar. This CLI does not open the original with SQLite
 or offer in-place apply. Do not point it at a running service's database.
 
 The tool rechecks the existing ledger and runs `@db.run` inside one outer
-writer transaction on the private working copy. Before publishing, it checks
-the final ledger and runs SQLite's [foreign-key check](https://sqlite.org/pragma.html#pragma_foreign_key_check)
+writer transaction on the private working copy. For a valid database with
+no main-schema objects, forward review lists all steps as pending and apply
+creates the first ledger only on the new copy. A populated schema without a
+ledger still refuses review. This does not relax the ledger requirements for
+reverse rename. Before publishing, the tool checks the final ledger and
+runs SQLite's [foreign-key check](https://sqlite.org/pragma.html#pragma_foreign_key_check)
 on the main database. Any remaining violation, including one inherited
 from the source snapshot, prevents publication. This is not a general database
 integrity check. On success it restores rollback-journal mode, publishes the

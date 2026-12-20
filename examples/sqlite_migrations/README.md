@@ -13,7 +13,7 @@ to preview one pending version from explicit SQL files. It checks that output
 is deterministic, changing already-applied SQL is refused, and a populated
 schema still requires a ledger. On a valid SQLite file with no main schema
 objects, standalone preview reports every step pending without creating a
-ledger or enabling copy review. The original SQLite files and migration inputs
+ledger. The original SQLite files and migration inputs
 remain unchanged; Python independently checks the seeded data and ledger.
 A separate disposable fixture replaces the named database after capture and
 checks that the CLI fails without printing the old pending list. A fresh
@@ -29,7 +29,12 @@ migration with Shanhai.
 python3 examples/sqlite_migrations/verify_copy.py
 ```
 
-This fixture creates a SQLite database and migration ledger with Python, runs
+The first scenario starts with an independently initialized empty SQLite file.
+It reviews and applies the first two steps to a new file, verifies rows and
+ledger checksums, and leaves the original unchanged. A failing second step
+does not publish a copy, and a wrong digest is refused.
+
+Another scenario creates a database and migration ledger with Python, runs
 the unified CLI's explicit [copy rehearsal](../../docs/DEVELOPMENT-LOOP.md#apply-to-a-new-disposable-copy-after-review),
 and independently reads the new file's data, journal mode, and migration
 checksums. A review for a different destination, a changed SQL file or source

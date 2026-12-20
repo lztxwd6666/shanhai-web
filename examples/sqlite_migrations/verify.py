@@ -102,9 +102,6 @@ def check_bootstrap(root, initial_step, pending_step):
             {"version": LATER_VERSION, "name": "Work log"},
         ],
     }
-    # The standalone preview does not authorize a copy review or apply.
-    refused = preview(empty_db, *initial_step, "--review-copy", str(root / "copy.sqlite3"))
-    assert refused.returncode == 1 and not refused.stdout and b"schema_migrations" in refused.stderr
     conn = sqlite3.connect(empty_db.as_uri() + "?mode=ro", uri=True)
     try:
         assert conn.execute("SELECT name FROM main.sqlite_schema").fetchall() == []
