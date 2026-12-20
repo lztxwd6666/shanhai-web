@@ -16,7 +16,9 @@ request and confirms that an ID ending with a space is returned intact but
 rejected for HTTP resume before dialing. A separate three-request case
 replays an exact UTF-8 ID split across chunks, then shows that an empty
 ID clears it and the next request omits the header. Neither program
-contacts an external service.
+contacts an external service. A distinct fixture sends one 103 Early Hints
+head followed by the final stream in the same write; the client delivers
+exactly the final event and its cursor and closes after the terminal chunk.
 
 To use the example with a compatible local server listening on port 8080 and
 serving `/finite`, run `moon run examples/sse_client --target native -- 8080`.

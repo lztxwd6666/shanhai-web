@@ -94,3 +94,23 @@ async test "live SSE round-trips a UTF-8 cursor then clears it" {
   assert_eq(unchanged, None)
   assert_eq(seen, ["first batch", "after resume", "after reset"])
 }
+
+///|
+async test "live SSE delivers the final event after Early Hints" {
+  guard @env.get_env_var("SHANHAI_SSE_TEST_ORIGIN") is Some(origin) else {
+    return
+  }
+  let client = Client::new().timeout_ms(2000)
+  let seen : Array[(String, String, String)] = []
+  let (ended, cursor) = client.consume_sse_once(
+    origin + "/hinted",
+    max_bytes=8192,
+    on_event=fn(event) {
+      seen.push((event.kind, event.id, event.data))
+      true
+    },
+  )
+  assert_true(ended is @sse.EndOfInput)
+  assert_eq(cursor, Some("hint-next"))
+  assert_eq(seen, [("update", "hint-next", "ready after hints")])
+}

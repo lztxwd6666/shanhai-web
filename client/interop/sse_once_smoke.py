@@ -21,6 +21,19 @@ class Peer(BaseHTTPRequestHandler):
         assert self.headers["Accept-Encoding"] == "identity"
         assert self.headers["Connection"] == "close"
         assert "Cookie" not in self.headers
+        if self.path == "/hinted":
+            assert "Last-Event-ID" not in self.headers
+            event = b"event: update\nid: hint-next\ndata: ready after hints\n\n"
+            self.wfile.write(
+                b"HTTP/1.1 103 Early Hints\r\nLink: </catalog.css>; rel=preload\r\n\r\n"
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                b"Transfer-Encoding: chunked\r\n\r\n"
+                + f"{len(event):x}\r\n".encode("ascii") + event + b"\r\n0\r\n\r\n"
+            )
+            self.connection.settimeout(4)
+            assert self.connection.recv(1) == b""
+            self.server.seen.append("early hints followed by one finite event")
+            return
         self.send_response_only(200)
         self.send_header("Content-Type", "Text/Event-Stream; charset=utf-8")
         self.send_header("Transfer-Encoding", "chunked")
@@ -83,7 +96,7 @@ def main():
         peer.timeout = 10
 
         def serve():
-            for _ in range(7):
+            for _ in range(8):
                 peer.handle_request()
 
         future = workers.submit(serve)
@@ -107,17 +120,19 @@ def main():
         )
         assert example.stdout == "done\ncursor: next\n", example.stdout
         future.result(timeout=25)
-        # Moon can interleave the two tests; each uses distinct resume routes.
+        # Tests can interleave; each uses distinct loopback routes.
         unicode_sequence = [
             "unicode cursor emitted", "unicode cursor echoed, then reset",
             "reset omits header",
         ]
         assert [step for step in peer.seen if step in unicode_sequence] == unicode_sequence, peer.seen
-        assert [step for step in peer.seen if step not in unicode_sequence] == [
+        hinted = "early hints followed by one finite event"
+        assert peer.seen.count(hinted) == 1, peer.seen
+        assert [step for step in peer.seen if step not in unicode_sequence and step != hinted] == [
             "stopped before EOF", "finite with trailers, client closed first",
             "resumed from observed cursor", "finite with trailers, client closed first",
         ], peer.seen
-    print("SSE one-shot: early delivery, trailer completion before peer EOF, UTF-8 resume, reset, and lossy cursor refusal verified")
+    print("SSE one-shot: early delivery, 103 then final event, trailer completion before peer EOF, UTF-8 resume, reset, and lossy cursor refusal verified")
 
 
 if __name__ == "__main__":
