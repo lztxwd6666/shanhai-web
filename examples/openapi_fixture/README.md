@@ -228,8 +228,9 @@ body bytes on the wire for both. HEAD has response descriptions only; a GET
 fallback does not generate an OpenAPI HEAD operation.
 
 The same seeded in-memory item is used for lookup, PATCH and deletion. The
-verifier gets and patches it (both 200), deletes it (204), then retries both
-requests (documented 404). PATCH checks that the item exists before validating
+verifier gets and patches it (both 200), deletes it (204), then retries lookup, PATCH, PUT and DELETE. Their 404 responses declare a
+`text/plain` string; the verifier checks the live media type and body against
+each operation's emitted schema. The HEAD 404 still declares no content. PATCH checks that the item exists before validating
 the body. PATCH updates only the supplied title or note in memory and returns the
 full record. A note-only update keeps the title, and a title-only update
 keeps the note. The request schema makes both fields optional; the successful

@@ -361,11 +361,15 @@ def check(binary, schema_path, *, standard=False):
             {"name": "item", "in": "path", "required": True, "schema": {"type": "string"}},
         ]
         check_head(port, 202, 6)
+        item_not_found = {
+            "description": "Item not found",
+            "content": {"text/plain": {"schema": {"type": "string"}}},
+        }
         delete = document["paths"]["/catalog/{item}"]["delete"]
         assert "requestBody" not in delete
         assert delete["responses"] == {
             "204": {"description": "Item deleted"},
-            "404": {"description": "Item not found"},
+            "404": item_not_found,
         }
         with socket.create_connection(("127.0.0.1", port), timeout=2) as conn:
             conn.sendall(b"DELETE /catalog/oak HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
@@ -380,46 +384,31 @@ def check(binary, schema_path, *, standard=False):
             "202": {"description": "Lookup queued"},
             "404": {"description": "Item not found"},
         }
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
-        try:
-            conn.request("DELETE", "/catalog/oak")
-            reply = conn.getresponse()
-            assert reply.status == 404 and reply.read() == b"Item not found"
-        finally:
-            conn.close()
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
-        try:
-            conn.request("GET", "/catalog/oak?locale=en")
-            reply = conn.getresponse()
-            assert reply.status == 404, reply.status
-            assert reply.read() == b"Item not found"
-            assert lookup["responses"]["404"] == {"description": "Item not found"}
-        finally:
-            conn.close()
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
-        try:
-            conn.request(
-                "PATCH", "/catalog/oak", body=json.dumps(patch_body),
-                headers={"Content-Type": "application/json"},
-            )
-            reply = conn.getresponse()
-            assert reply.status == 404, reply.status
-            assert reply.getheader("Content-Type", "").split(";", 1)[0] == "text/plain"
-            assert reply.read() == b"Item not found"
-            assert patch["responses"]["404"] == {"description": "Item not found"}
-        finally:
-            conn.close()
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
-        try:
-            conn.request(
-                "PUT", "/catalog/oak", body=json.dumps({"title": "Missing"}),
-                headers={"Content-Type": "application/json"},
-            )
-            reply = conn.getresponse()
-            assert reply.status == 404 and reply.read() == b"Item not found"
-            assert put["responses"]["404"] == {"description": "Item not found"}
-        finally:
-            conn.close()
+        for verb, target, payload in (
+            ("DELETE", "/catalog/oak", None),
+            ("GET", "/catalog/oak?locale=en", None),
+            ("PATCH", "/catalog/oak", patch_body),
+            ("PUT", "/catalog/oak", {"title": "Missing"}),
+        ):
+            operation = document["paths"]["/catalog/{item}"][verb.lower()]
+            contract = operation["responses"]["404"]
+            assert contract == item_not_found, (verb, contract)
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            try:
+                kwargs = {} if payload is None else {
+                    "body": json.dumps(payload),
+                    "headers": {"Content-Type": "application/json"},
+                }
+                conn.request(verb, target, **kwargs)
+                with conn.getresponse() as reply:
+                    assert reply.status == 404, (verb, reply.status)
+                    media_type = reply.getheader("Content-Type", "").split(";", 1)[0]
+                    body = reply.read().decode("utf-8", errors="strict")
+                assert media_type == "text/plain", (verb, media_type)
+                Draft4Validator(contract["content"][media_type]["schema"]).validate(body)
+                assert body == "Item not found", (verb, body)
+            finally:
+                conn.close()
         print("OpenAPI and live collection GET, POST creation/readback, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
     finally:
         process.terminate()

@@ -220,6 +220,7 @@ async fn main {
     declare_creation_location(document)
     declare_collection_items(document, collection_item_contract)
     declare_validation_errors(document)
+    declare_not_found_content(document)
     require_named_operations(app, document)
     println(document.stringify())
   }
@@ -275,6 +276,26 @@ fn declare_collection_items(
       "schema": { "type": "array", "items": item_contract.schema() },
     },
   })
+}
+
+///|
+/// The explicit HEAD route uses the same status but never sends a body.
+fn declare_not_found_content(document : Json) -> Unit {
+  guard document is @json.Object(envelope) &&
+    envelope.get("paths") is Some(@json.Object(paths)) &&
+    paths.get("/catalog/{item}") is Some(@json.Object(item)) else {
+    abort("expected catalog item path")
+  }
+  let content : Json = { "text/plain": { "schema": { "type": "string" } } }
+  for verb in ["get", "patch", "put", "delete"] {
+    guard item.get(verb) is Some(@json.Object(operation)) &&
+      operation.get("responses") is Some(@json.Object(responses)) &&
+      responses.get("404") is Some(@json.Object(missing)) &&
+      !missing.contains("content") else {
+      abort("expected declared 404 without content: " + verb)
+    }
+    missing.set("content", content)
+  }
 }
 
 ///|
