@@ -61,9 +61,24 @@ def check_source(source: Path, original: tuple[int, ...]) -> None:
     require_no_sidecars(source)
 
 
-def run_native(argv: list[str], cwd: Path, timeout: int, operation: str) -> bytes:
+def moon_environment() -> dict[str, str]:
+    """Keep relative toolchain paths anchored at the caller, not the build cwd."""
+    env = os.environ.copy()
+    if "PATH" in env:
+        env["PATH"] = os.pathsep.join(
+            os.path.abspath(entry or ".") for entry in env["PATH"].split(os.pathsep)
+        )
+    if env.get("MOON_HOME"):
+        env["MOON_HOME"] = os.path.abspath(env["MOON_HOME"])
+    return env
+
+
+def run_native(
+    argv: list[str], cwd: Path, timeout: int, operation: str, *,
+    env: dict[str, str] | None = None,
+) -> bytes:
     try:
-        result = subprocess.run(argv, cwd=cwd, capture_output=True, timeout=timeout)
+        result = subprocess.run(argv, cwd=cwd, capture_output=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired as error:
         raise CopyError(f"{operation} did not finish within {timeout} seconds") from error
     if result.returncode:
@@ -104,7 +119,7 @@ def run_working_copy(root: Path, operation: str, result_field: str) -> dict:
     built = run_native(
         ["moon", "build", PACKAGE, "--target", "native", "--frozen", "--deny-warn",
          "--output-json", "--target-dir", str(target)],
-        ROOT, 45, "SQLite migration build",
+        ROOT, 45, "SQLite migration build", env=moon_environment(),
     )
     report = run_native(
         [str(executable(built, target)), operation], root, 30, "SQLite migration copy",

@@ -20,8 +20,8 @@ CONFLICT = b"CREATE TABLE notes(id INTEGER PRIMARY KEY);\n"
 
 def migrate(source, steps, *flags, expected_status=0, diagnostic=None):
     result = subprocess.run(
-        [sys.executable, "-B", "scripts/shanhai.py", "migrate", "--sqlite", str(source),
-         *steps, *flags], cwd=ROOT, timeout=85, capture_output=True,
+        [sys.executable, "-B", str(ROOT / "scripts/shanhai.py"), "migrate", "--sqlite", str(source),
+         *steps, *flags], timeout=85, capture_output=True,
     )
     if result.returncode != expected_status:
         raise RuntimeError(f"unexpected migration status: {result.returncode}: {result.stderr!r}")

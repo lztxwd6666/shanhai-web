@@ -80,7 +80,7 @@ def native_preview(snapshot: Path, plan: Path, target: Path) -> bytes:
         result = subprocess.run(
             ["moon", "run", PREVIEW, "--target", "native", "--frozen", "--deny-warn",
              "--target-dir", str(target), "--", str(snapshot), str(plan)],
-            cwd=ROOT, capture_output=True, timeout=45,
+            cwd=ROOT, capture_output=True, timeout=45, env=migration_copy.moon_environment(),
         )
     except subprocess.TimeoutExpired as error:
         raise PreviewError("SQLite migration preview did not finish within 45 seconds") from error

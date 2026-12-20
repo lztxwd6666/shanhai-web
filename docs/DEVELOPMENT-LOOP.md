@@ -406,7 +406,9 @@ ledger, restores rollback-journal mode, publishes the separate file with mode
 0600 without replacing anything, and reports the applied versions. A migration
 failure does not publish a partially migrated copy. The finished copy must
 also fit the 64 MiB snapshot limit. Moon's frozen build is limited to 45
-seconds and the native apply command to 30 seconds.
+seconds and the native apply command to 30 seconds. Migration preview and
+copy rehearsal resolve relative `PATH` entries and `MOON_HOME` from the
+directory where you invoke the CLI, even though Moon builds in the checkout.
 
 Use only **trusted developer SQL**, with ordinary DDL and DML for this
 database. Do not put transaction control, statements requiring execution
