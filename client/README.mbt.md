@@ -68,6 +68,15 @@ loopback example verifies two GETs over exactly one TLS handshake:
 python3 -B scripts/load/client_default_loopback.py --filter 'HTTPS HTTP/1.1 fallback retains*'
 ```
 
+The same default path also reads a chunked HTTP/1.1 response before returning
+the negotiated TLS connection to the pool. An independent peer sends
+two chunks without a Content-Length; the client receives only the decoded
+body and reuses the connection for a fixed-length follow-up:
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'HTTPS HTTP/1.1 fallback decodes a chunked body*'
+```
+
 If a redirect rewrites a request to a bodyless GET, the default client drops
 headers that described the old body, such as `Content-Type`. The loopback
 fixture verifies one buffered POST followed by a bodyless HTTP/2 GET after a

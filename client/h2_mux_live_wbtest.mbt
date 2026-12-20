@@ -641,3 +641,29 @@ async test "default range GET retains the negotiated HTTP/1.1 lease" {
     partial.header("x-loopback-connection"),
   )
 }
+
+///|
+async test "HTTPS HTTP/1.1 fallback decodes a chunked body before reuse" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_CHUNKED_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  let chunked = mux_get(client, origin + "/chunked-catalog")
+  assert_eq(chunked.status, 200)
+  assert_eq(chunked.body, b"books")
+  assert_eq(chunked.header("transfer-encoding"), Some("chunked"))
+  assert_eq(chunked.header("content-length"), None)
+  assert_eq(chunked.header("x-loopback-alpn"), Some("http/1.1"))
+  guard chunked.header("x-loopback-connection") is Some(connection) &&
+    !connection.is_empty() else {
+    fail("missing connection marker from the HTTPS peer")
+  }
+  let next = mux_get(client, origin + "/books")
+  assert_eq(next.status, 200)
+  assert_eq(next.body, b"books")
+  assert_eq(next.header("content-length"), Some("5"))
+  assert_eq(next.header("x-loopback-handshakes"), Some("1"))
+  assert_eq(next.header("x-loopback-connection"), Some(connection))
+}

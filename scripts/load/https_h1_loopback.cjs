@@ -10,6 +10,17 @@ const server = https.createServer({
   ALPNProtocols: ['http/1.1'],
 }, (req, res) => {
   requests++;
+  if (req.url === '/chunked-catalog') {
+    res.writeHead(200, {
+      'Content-Type': 'text/plain',
+      'Transfer-Encoding': 'chunked',
+      'X-Loopback-Connection': String(req.socket.remotePort),
+      'X-Loopback-ALPN': req.socket.alpnProtocol,
+    });
+    res.write('bo');
+    res.end('oks');
+    return;
+  }
   if (req.url === '/range-catalog') {
     const partial = req.headers.range === 'bytes=2-4';
     const body = partial ? '234' : '0123456789';
@@ -27,6 +38,7 @@ const server = https.createServer({
   res.writeHead(matched ? 304 : 200, {
     'Content-Length': 5,
     ETag: tag,
+    'X-Loopback-Connection': String(req.socket.remotePort),
     'X-Loopback-Handshakes': String(handshakes),
     'X-Loopback-Requests': String(requests),
     'X-Loopback-ALPN': req.socket.alpnProtocol,
