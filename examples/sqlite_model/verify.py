@@ -23,6 +23,23 @@ def export_keyed_model(command, copy, env):
     shutil.copyfile(package / "keyed_note_test.mbt.in", package / "keyed_note_test.mbt")
 
 
+def check_schema_refusals(command, copy, env):
+    output = copy / "examples/sqlite_model/rejected_model.mbt"
+    cases = (
+        ("quoted_notes", "UnsupportedTable", "quoted identifiers"),
+        ("flexible_notes", "UnsupportedColumn", '"payload" must be a visible, non-generated'),
+        ("keyless_notes", "UnsupportedKey", "exactly one supported non-null primary-key column"),
+    )
+    for table, category, hint in cases:
+        result = subprocess.run(
+            [*command[:-4], "--table", table, "--name", "RejectedNote", "--output", str(output)],
+            cwd=copy, env=env, capture_output=True, text=True, timeout=50,
+        )
+        if (result.returncode != 1 or result.stdout or output.exists()
+                or category not in result.stderr or hint not in result.stderr):
+            raise RuntimeError(f"expected actionable {category} guidance for {table}: {result.stderr!r}")
+
+
 def main():
     root = Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory(prefix="shanhai-sqlite-model-") as temp:
@@ -35,6 +52,8 @@ def main():
                          "body TEXT NOT NULL, payload BLOB) STRICT, WITHOUT ROWID")
             conn.execute('CREATE TABLE quoted_notes (id INTEGER PRIMARY KEY, "select" TEXT) STRICT')
             conn.execute('INSERT INTO quoted_notes("select") VALUES (?)', ("valid SQLite",))
+            conn.execute("CREATE TABLE flexible_notes (id INTEGER PRIMARY KEY, payload ANY) STRICT")
+            conn.execute("CREATE TABLE keyless_notes (body TEXT NOT NULL) STRICT")
         conn.close()
         original = path.read_bytes()
         copy = Path(temp) / "source"
@@ -44,16 +63,11 @@ def main():
             sys.executable, "-B", "scripts/shanhai.py", "generate", "--sqlite", str(path),
             "--table", "notes", "--name", "Note",
         ]
-        unsupported = copy / "examples/sqlite_model/quoted_note.mbt"
-        quoted = subprocess.run(
-            [*command[:-4], "--table", "quoted_notes", "--name", "QuotedNote",
-             "--output", str(unsupported)], cwd=copy, env=env, capture_output=True, timeout=50,
-        )
-        if (quoted.returncode != 1 or quoted.stdout or unsupported.exists()
-                or b"UnsupportedTable" not in quoted.stderr):
-            raise RuntimeError(f"generation did not refuse the unsupported quoted column: {quoted.stderr!r}")
-        if path.read_bytes() != original:
-            raise RuntimeError("refusing an unsupported projection changed the SQLite fixture")
+        check_schema_refusals(command, copy, env)
+        if path.read_bytes() != original or any(
+            Path(str(path) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")
+        ):
+            raise RuntimeError("refusing an unsupported schema mutated the SQLite fixture")
         output = copy / "examples/sqlite_model/note.mbt"
         previous_source = output.read_bytes()
         refused = subprocess.run(
@@ -77,6 +91,10 @@ def main():
         )
         if exported.stdout or output.read_bytes() != generated:
             raise RuntimeError("file export must be silent and match preview bytes")
+        subprocess.run(
+            [*command, "--check", str(output)], cwd=copy, env=env,
+            capture_output=True, check=True, timeout=50,
+        )
         export_keyed_model(command, copy, env)
         if path.read_bytes() != original or any(
             Path(str(path) + ending).exists() for ending in ("-wal", "-shm", "-journal")
@@ -113,7 +131,7 @@ def main():
             raise RuntimeError("unsupported projection altered valid SQLite data")
         if keyed_shape != [(1, 1)] or keyed_rows != [(71, "explicit key", b"\x00\xff")]:
             raise RuntimeError(f"unexpected STRICT WITHOUT ROWID result: {keyed_shape!r}, {keyed_rows!r}")
-        print("CLI exports compiled; rowid and WITHOUT ROWID typed readback passed; unsupported projection refused")
+        print("CLI exports compiled; rowid and WITHOUT ROWID typed readback passed; schema refusals diagnosed")
 
 
 if __name__ == "__main__":

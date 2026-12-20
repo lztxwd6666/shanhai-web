@@ -2,6 +2,7 @@ supported_targets = "-all+native"
 
 import {
   "moonbitlang/core/env",
+  "moonbitlang/core/json",
   "shanhai/shanhai/db",
   "shanhai/shanhai/db/schema_codegen" @codegen,
   "shanhai/shanhai/db/sqlite_codegen",

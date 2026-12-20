@@ -39,6 +39,8 @@ itself is unchanged.
 without updating it; exit status 3 means the files differ. If the source
 changes during rendering or still has a journal sidecar at the end, the CLI
 reports an input error instead of checking, printing or exporting stale output.
+For unsupported table, column, or key shapes, the CLI names the relevant
+schema item and suggests the supported shape; it does not emit a model.
 Run `python3 examples/sqlite_model/verify.py` for the file-backed example:
 Python creates a disposable database, invokes the CLI, and verifies the
 original bytes and absence of sidecars before compiling the freshly emitted

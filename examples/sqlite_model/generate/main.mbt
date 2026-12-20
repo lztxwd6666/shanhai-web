@@ -30,6 +30,19 @@ fn example_model() -> String raise {
 }
 
 ///|
+fn model_diagnostic(error : Error) -> String {
+  match error {
+    @sqlite_codegen.IntrospectionError::UnsupportedTable(name) =>
+      "UnsupportedTable: \{@json.Json::string(name).stringify()}; choose an ordinary STRICT table in main without a same-name table in another schema or names that require quoted identifiers"
+    @sqlite_codegen.IntrospectionError::UnsupportedColumn(name) =>
+      "UnsupportedColumn: \{@json.Json::string(name).stringify()} must be a visible, non-generated column declared INT, INTEGER, REAL, TEXT, or BLOB"
+    @sqlite_codegen.IntrospectionError::UnsupportedKey(context) =>
+      "UnsupportedKey: \{@json.Json::string(context).stringify()}; declare exactly one supported non-null primary-key column"
+    _ => error.to_string()
+  }
+}
+
+///|
 fn main {
   try {
     let source = match @env.args() {
@@ -40,7 +53,7 @@ fn main {
     println(source)
   } catch {
     error => {
-      eprintln("SQLite model: " + error.to_string())
+      eprintln("SQLite model: " + model_diagnostic(error))
       @env.exit(1)
     }
   }
