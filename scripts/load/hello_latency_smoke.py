@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure paced, fixed-size HTTP/1.1 or HTTPS exchanges on owned loopback."""
+"""Measure paced, fixed-size HTTP exchanges on owned loopback."""
 import http.client
 import json
 import math
@@ -119,9 +119,9 @@ def measure_fresh_https(port: int) -> dict:
 
 def main() -> None:
     if len(sys.argv) != 2 and not (
-        len(sys.argv) == 3 and sys.argv[2] in ("--https", "--https-fresh")
+        len(sys.argv) == 3 and sys.argv[2] in ("--https", "--https-fresh", "--https-h2")
     ):
-        raise SystemExit("usage: hello_latency_smoke.py <built executable> [--https | --https-fresh]")
+        raise SystemExit("usage: hello_latency_smoke.py <built executable> [--https | --https-fresh | --https-h2]")
     mode = sys.argv[2] if len(sys.argv) == 3 else ""
     binary = Path(sys.argv[1]).resolve(strict=True)
     with socket.socket() as reservation:
@@ -142,6 +142,13 @@ def main() -> None:
                     time.sleep(0.025)
             if mode == "--https-fresh":
                 report = measure_fresh_https(port)
+            elif mode == "--https-h2":
+                helper = Path(__file__).with_name("hello_h2_latency.cjs").resolve()
+                exchange = subprocess.run(
+                    ["node", str(helper), str(port)], check=True, timeout=10,
+                    stdout=subprocess.PIPE, text=True,
+                )
+                report = json.loads(exchange.stdout)
             else:
                 report = measure(port, mode == "--https")
             print(json.dumps(report))

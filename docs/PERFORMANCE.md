@@ -157,6 +157,32 @@ TLS 1.3 with TLS_AES_256_GCM_SHA384. CPU quota was not recorded. This is a
 single normal-request observation, not a p99, capacity, or throughput
 estimate. Do not subtract it from the historical samples above.
 
+## Paced verified HTTP/2 loopback latency
+
+```sh
+moon build examples/https --target native --release --frozen --deny-warn -j 1
+python3 -B scripts/load/hello_latency_smoke.py \
+  _build/native/release/build/examples/https/https.exe --https-h2
+```
+
+A separate Node client verifies the localhost fixture certificate over IPv4
+loopback and requires h2 ALPN. After one successful warm-up GET, it sends
+15 serial GETs at least 50 ms apart, with one outstanding request at a time.
+Each stream must return 200 and the exact `hello over TLS` body on the same
+session. Timings start at request submission and end at receipt of response
+headers or completion of the body; startup, warm-up and TLS setup are excluded.
+
+| Phase | Samples | Median | Maximum |
+|---|---:|---:|---:|
+| GET to response headers | 15 | 0.862 ms | 1.196 ms |
+| GET to complete body | 15 | 1.012 ms | 1.574 ms |
+
+Reference: `46ac4d5` plus this probe change, 2026-12-20 UTC; Linux 6.18.64
+x86-64, Moon 0.1.20261207 release build, Node v24.24.0 linked to OpenSSL
+3.5.10. The session negotiated TLS 1.3 and TLS_AES_256_GCM_SHA384. This is
+one paced observation, not a p99, throughput, multiplexing, or capacity
+measurement. Do not use it to compare HTTP versions against the other runs.
+
 ## HTTP/2 client loopback coverage
 
 Run the retained verified TLS fixture from the checkout root with Node,
