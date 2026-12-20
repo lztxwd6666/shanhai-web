@@ -298,7 +298,11 @@ The separate `python3 -B scripts/load/tls_reload_h2_session.py` check uses
 Node to verify two GETs on one mTLS HTTP/2 session spanning successful
 default certificate rotation. That connection retains the original leaf;
 a fresh CA- and hostname-verified session presents the new leaf and serves
-a GET. These local checks do not expand the verified provider range.
+a GET. Run the same check with `--sni-only` to rotate the alternate leaf
+while its established session keeps the old leaf. A fresh alternate session
+serves a GET with the new leaf, while a fresh default session serves a GET
+with the unchanged default leaf. These local checks do not expand the
+verified provider range.
 
 ## OpenAPI scope
 
