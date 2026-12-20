@@ -194,8 +194,11 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             plan = root / "plan.json"
             plan.write_text(json.dumps(steps, ensure_ascii=False), encoding="utf-8")
             if args.review_copy is None and args.apply_copy is None:
-                copy_snapshot(args.sqlite, snapshot)
+                source = migration_copy.named_path(args.sqlite)
+                original = stamp(source.lstat())
+                copy_snapshot(source, snapshot)
                 report_bytes = native_preview(snapshot, plan, root / "target")
+                migration_copy.check_source(source, original)
             else:
                 report_bytes = copy_report(args, steps, root, snapshot, plan)
         sys.stdout.buffer.write(report_bytes)

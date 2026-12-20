@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -28,11 +30,56 @@ def seed(path):
         conn.close()
 
 
-def preview(path, *steps):
+def preview(path, *steps, env=None):
     return subprocess.run(
         [sys.executable, "-B", "scripts/shanhai.py", "migrate", "--sqlite", str(path), *steps],
-        cwd=ROOT, capture_output=True, timeout=50,
+        cwd=ROOT, capture_output=True, timeout=50, env=env,
     )
+
+
+def check_replaced_input(root, *steps):
+    original = root / "named-preview.sqlite3"
+    replacement = root / "restored-preview.sqlite3"
+    seed(original)
+    seed(replacement)
+    conn = sqlite3.connect(replacement)
+    try:
+        with conn:
+            conn.execute(LATER.decode())
+            conn.execute("INSERT INTO schema_migrations VALUES (?, ?, ?, ?)", (
+                int(LATER_VERSION), "Work log", hashlib.sha256(LATER).hexdigest(), 0,
+            ))
+    finally:
+        conn.close()
+    restored_bytes = replacement.read_bytes()
+    tools = root / "fixture-tools"
+    tools.mkdir()
+    shim = tools / "moon"
+    shim.write_text(
+        "#!/usr/bin/env python3\n"
+        "import os, sys\n"
+        "if sys.argv[1:3] == ['run', 'examples/sqlite_migrations']:\n"
+        "    os.replace(os.environ['FIXTURE_RESTORED_DB'], os.environ['FIXTURE_NAMED_DB'])\n"
+        "os.execv(os.environ['FIXTURE_REAL_MOON'], [os.environ['FIXTURE_REAL_MOON'], *sys.argv[1:]])\n",
+        encoding="utf-8",
+    )
+    shim.chmod(0o700)
+    moon = shutil.which("moon")
+    if moon is None:
+        raise RuntimeError("Moon is required for the migration preview fixture")
+    env = dict(
+        os.environ, FIXTURE_RESTORED_DB=str(replacement), FIXTURE_NAMED_DB=str(original),
+        FIXTURE_REAL_MOON=str(Path(moon).resolve()), PATH=str(tools) + os.pathsep + os.environ["PATH"],
+    )
+    # Moon is started only after the CLI captures its private copy.
+    result = preview(original, *steps, env=env)
+    assert not replacement.exists() and original.read_bytes() == restored_bytes
+    if result.returncode != 1 or result.stdout or b"source database changed" not in result.stderr:
+        raise RuntimeError(f"preview did not report the stale snapshot: {result!r}")
+    clean = preview(original, *steps)
+    assert clean.returncode == 0 and json.loads(clean.stdout) == {"schema_version": 1, "pending": []}
+    assert original.read_bytes() == restored_bytes
+    assert sorted(root.iterdir()) == sorted([original, tools])
 
 
 def main():
@@ -91,8 +138,11 @@ def main():
             [snapshot, first, later, edited, no_ledger]
         ):
             raise RuntimeError("preview changed the original SQLite file or created a sidecar")
+        restored = root / "restore"
+        restored.mkdir()
+        check_replaced_input(restored, *initial_step, *pending_step)
         print("SQLite migration preview: deterministic pending version; "
-              "drift and missing ledger refused; originals unchanged")
+              "changed SQL, missing ledger, and replaced input refused; other inputs unchanged")
 
 
 if __name__ == "__main__":

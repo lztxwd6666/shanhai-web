@@ -13,6 +13,9 @@ to preview one pending version from explicit SQL files. It checks that output
 is deterministic, changing already-applied SQL is refused, and a missing ledger
 does not become an empty one. The original SQLite files and migration inputs
 remain unchanged; Python independently checks the seeded data and ledger.
+A separate disposable fixture replaces the named database after capture and
+checks that the CLI fails without printing the old pending list. A fresh
+preview of the replacement reports no pending versions.
 
 The native package here is the CLI's helper, not a standalone application
 migration runner. This first fixture only previews; it does not apply any

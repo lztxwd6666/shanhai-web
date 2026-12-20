@@ -369,6 +369,12 @@ versions, or a gap in the applied prefix causes a nonzero exit and no report.
 Numeric version gaps are allowed. Labels may change without changing SQL
 identity.
 
+Before printing the report, preview checks that the named database still
+matches the captured file and has no SQLite journal sidecars. If the named
+file was replaced during preview, the command fails without printing stale
+JSON; rerun against the intended stable snapshot. This check does not lock
+the source or make it safe to read a busy database.
+
 The preview reads only the listed regular UTF-8 SQL files (no final symlinks).
 The limit is 64 steps, 128 UTF-8 bytes per name, 256 KiB of SQL per step, and
 1 MiB of SQL total. SQL is passed as text for checksums, not run or syntax
