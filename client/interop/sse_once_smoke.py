@@ -54,6 +54,16 @@ class Peer(BaseHTTPRequestHandler):
             self.connection.settimeout(4)
             assert self.connection.recv(1) == b""
             self.server.seen.append("deadline closed the open stream")
+        elif self.path == "/heartbeat":
+            assert "Last-Event-ID" not in self.headers
+            self.send_chunk(b": connected\n\n")
+            self.send_chunk(b"id: shelf-7\ndata: green\n")
+            self.send_chunk(b": heartbeat\n")
+            self.send_chunk(b"data: tea\n\n")
+            self.wfile.write(b"0\r\n\r\n")
+            self.connection.settimeout(4)
+            assert self.connection.recv(1) == b""
+            self.server.seen.append("multiline event with comments, client closed")
         elif self.path == "/finite":
             assert "Last-Event-ID" not in self.headers
             self.send_chunk(b"data: done\n\n")
@@ -103,7 +113,7 @@ def main():
         peer.timeout = 10
 
         def serve():
-            for _ in range(9):
+            for _ in range(10):
                 peer.handle_request()
 
         future = workers.submit(serve)
@@ -137,11 +147,13 @@ def main():
         assert peer.seen.count(hinted) == 1, peer.seen
         idle = "deadline closed the open stream"
         assert peer.seen.count(idle) == 1, peer.seen
-        assert [step for step in peer.seen if step not in (*unicode_sequence, hinted, idle)] == [
+        heartbeat = "multiline event with comments, client closed"
+        assert peer.seen.count(heartbeat) == 1, peer.seen
+        assert [step for step in peer.seen if step not in (*unicode_sequence, hinted, idle, heartbeat)] == [
             "stopped before EOF", "finite with trailers, client closed first",
             "resumed from observed cursor", "finite with trailers, client closed first",
         ], peer.seen
-    print("SSE one-shot: early delivery, deadline after delivery, 103 then final event, trailer completion before peer EOF, UTF-8 resume, reset, and lossy cursor refusal verified")
+    print("SSE one-shot: early delivery, deadline after delivery, 103 then final event, multiline event with comments, trailer completion before peer EOF, UTF-8 resume, reset, and lossy cursor refusal verified")
 
 
 if __name__ == "__main__":

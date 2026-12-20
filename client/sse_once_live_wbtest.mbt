@@ -139,3 +139,23 @@ async test "live SSE deadline closes an open subscription after delivery" {
   assert_true(timed_out)
   assert_eq(seen, [("idle-next", "subscription ready")])
 }
+
+///|
+async test "live SSE ignores heartbeat comments inside a multiline event" {
+  guard @env.get_env_var("SHANHAI_SSE_TEST_ORIGIN") is Some(origin) else {
+    return
+  }
+  let client = Client::new().timeout_ms(2000)
+  let seen : Array[(String, String, String)] = []
+  let (ended, cursor) = client.consume_sse_once(
+    origin + "/heartbeat",
+    max_bytes=8192,
+    on_event=fn(event) {
+      seen.push((event.kind, event.id, event.data))
+      true
+    },
+  )
+  assert_true(ended is @sse.EndOfInput)
+  assert_eq(cursor, Some("shelf-7"))
+  assert_eq(seen, [("message", "shelf-7", "green\ntea")])
+}
