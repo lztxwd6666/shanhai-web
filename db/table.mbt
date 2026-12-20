@@ -292,11 +292,12 @@ pub fn[T] Table::insert_validated(
 }
 
 ///|
-/// Update the rows matching every predicate and return how many changed.
+/// Update the rows matching every predicate and return SQLite's change count.
 ///
-/// The affected-row count is the answer an optimistic lock asks: zero means
-/// another writer got there first. An empty predicate list is refused, since
-/// an unguarded update rewrites the whole table.
+/// An ordinary matching UPDATE can count a row even if the assigned values
+/// are identical. Treat zero as an unmatched guard only when the schema
+/// cannot suppress the write (for example, via a trigger). An empty
+/// predicate list is refused since it would target the entire table.
 pub fn[T] Table::update_where(
   self : Table[T],
   conn : Conn,
@@ -360,9 +361,9 @@ fn execute_change(conn : Conn, sql : Sql) -> Int64 raise DbError {
 }
 
 ///|
-/// Update one row by primary key and return the number of changed rows.
+/// Update one row by primary key and return SQLite's change count.
 ///
-/// A shorthand for `update_where` with a single primary-key predicate.
+/// Shorthand for `update_where`; the count does not compare the old and new values.
 pub fn[T] Table::update(
   self : Table[T],
   conn : Conn,

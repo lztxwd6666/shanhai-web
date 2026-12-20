@@ -65,3 +65,30 @@ test "compiled model counts and lists one SQLite read snapshot" {
   let fresh = table.list_where(reader, group, limit=2)
   assert_eq(fresh.map(row => row.field_body), ["first row", "second row"])
 }
+
+///|
+test "compiled model counts matched SQLite updates with identical values" {
+  let path = @env.get_env_var("SHANHAI_SQLITE_MODEL_FIXTURE").unwrap()
+  let conn = @db.Conn::open(path~)
+  defer conn.close()
+  let table = @db.Table::from_schema(@sqlite_model.RevisionNote::table_schema())
+  let existing = @db.Integer(10L)
+  let values = [("body", @db.Text("first row"))]
+  let before = table.find(conn, existing).unwrap()
+  assert_eq(before.field_body, "first row")
+  assert_eq(
+    table.update_where(conn, values, [@db.Predicate::Eq("id", existing)]),
+    1L,
+  )
+  assert_eq(table.update(conn, existing, values), 1L)
+  let missing = @db.Integer(99L)
+  assert_eq(
+    table.update_where(conn, values, [@db.Predicate::Eq("id", missing)]),
+    0L,
+  )
+  assert_eq(table.update(conn, missing, values), 0L)
+  let after = table.find(conn, existing).unwrap()
+  assert_eq(after.field_body, before.field_body)
+  assert_eq(after.field_version, before.field_version)
+  assert_true(table.find(conn, missing) is None)
+}

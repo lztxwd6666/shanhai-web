@@ -540,8 +540,9 @@ in `columns`; `id_column` alone only enables key-based operations. With
 `insert_get` has nothing to return. Predicates may still filter on columns
 outside the projection.
 
-`update_where` and `delete_where` write through a predicate and report how
-many rows changed:
+`update_where` and `delete_where` write through a predicate and return
+SQLite's change count. An ordinary matching UPDATE still counts when the
+assignment leaves every value identical:
 
 ```moonbit nocheck
 ///|
@@ -553,8 +554,9 @@ let changed = users.update_where(
 // 1 on the first write, 0 once someone else has moved the version on
 ```
 
-The affected-row count is what an optimistic lock asks. Both methods refuse an
-empty predicate list, because an unguarded write rewrites the whole table.
+A version predicate can distinguish an accepted write from a stale version
+in a table that does not suppress writes. Neither method accepts an empty
+predicate list, because an unguarded write would target the entire table.
 `update` and `delete` remain as shorthands for a single primary-key
 predicate.
 

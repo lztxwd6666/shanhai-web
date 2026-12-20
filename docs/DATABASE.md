@@ -49,7 +49,7 @@ Backend-specific differences are explicit:
 | `insert` return | rowid / integer key | returned integer key | connector insert ID (0 when none) |
 | `insert_get` | `RETURNING` (SQLite 3.35+) | `RETURNING` | `RETURNING` requires MariaDB 10.5+; Oracle MySQL 8 rejects it |
 | `insert_many` / strict | batch + `OR ABORT` strict | atomic batch | one transaction + exact affected count; both strict/alias rely on strict mode and rollback (no `OR ABORT`) |
-| `update` / `update_where` count | changed-row count | matched/returned count rules | MySQL changed rows (identical value reports 0) |
+| `update` / `update_where` count | SQLite change count (ordinary identical assignment on matching row also counts) | matched/returned count rules | MySQL changed rows (identical value reports 0) |
 | `update_many` | keyed batch, savepoint-safe | keyed batch | rejects zero-change rows; opens its own transaction (cannot nest) |
 | `upsert` | `ON CONFLICT` | `ON CONFLICT` | `ON DUPLICATE KEY UPDATE`; affected count follows MySQL semantics |
 | `update_get` / `delete_get` / `insert_get_atomic` | yes | yes | unsupported in 1.x (MariaDB 10.11 has no `UPDATE ... RETURNING`, Oracle MySQL 8 has no `RETURNING`; `insert_get` commits before client decoding, so it is not a rollback-on-decode primitive) |
