@@ -114,3 +114,28 @@ async test "live SSE delivers the final event after Early Hints" {
   assert_eq(cursor, Some("hint-next"))
   assert_eq(seen, [("update", "hint-next", "ready after hints")])
 }
+
+///|
+async test "live SSE deadline closes an open subscription after delivery" {
+  guard @env.get_env_var("SHANHAI_SSE_TEST_ORIGIN") is Some(origin) else {
+    return
+  }
+  let client = Client::new().timeout_ms(1000)
+  let seen : Array[(String, String)] = []
+  let timed_out = try {
+    ignore(
+      client.consume_sse_once(origin + "/idle", max_bytes=8192, on_event=fn(
+        event,
+      ) {
+        seen.push((event.id, event.data))
+        true
+      }),
+    )
+    false
+  } catch {
+    ClientError::Timeout => true
+    _ => false
+  }
+  assert_true(timed_out)
+  assert_eq(seen, [("idle-next", "subscription ready")])
+}

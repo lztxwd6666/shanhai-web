@@ -19,6 +19,9 @@ ID clears it and the next request omits the header. Neither program
 contacts an external service. A distinct fixture sends one 103 Early Hints
 head followed by the final stream in the same write; the client delivers
 exactly the final event and its cursor and closes after the terminal chunk.
+An open subscription delivers its first event, then returns
+`ClientError::Timeout` when the configured deadline expires; the peer
+observes the client close without reconnecting.
 
 To use the example with a compatible local server listening on port 8080 and
 serving `/finite`, run `moon run examples/sse_client --target native -- 8080`.

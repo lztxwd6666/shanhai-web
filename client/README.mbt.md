@@ -161,9 +161,12 @@ explicit call. A supplied ID beginning or ending with a space or tab is
 rejected before connection: HTTP recipients strip that whitespace, so the
 original ID would not reach the server intact. The independent HTTP/1.1
 fixture checks that one 103 Early Hints response can precede the final
-stream without losing its event or cursor. It checks exact UTF-8 header
-bytes and that a cleared ID omits the next header. It also keeps the server socket open after sending a declared
-HTTP trailer to verify that terminal chunk framing completes the finite read. The SSE decoder still returns IDs exactly as received.
+stream without losing its event or cursor. A quiet open subscription
+delivers its first event, then ends with `ClientError::Timeout` and closes
+without reconnecting. The fixture checks exact UTF-8 header bytes and that a
+cleared ID omits the next header. It also keeps the server socket open after
+a declared HTTP trailer to verify that terminal chunk framing completes the
+finite read. The SSE decoder still returns IDs exactly as received.
 
 This is a permanent 1.x one-shot, caller-owned boundary: HTTPS and configured
 proxies are rejected with explicit errors, there is no fallback, redirect,

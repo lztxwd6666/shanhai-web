@@ -47,6 +47,13 @@ class Peer(BaseHTTPRequestHandler):
             self.connection.settimeout(4)
             assert self.connection.recv(1) == b""
             self.server.seen.append("stopped before EOF")
+        elif self.path == "/idle":
+            assert "Last-Event-ID" not in self.headers
+            self.send_chunk(b"id: idle-next\ndata: subscription ready\n\n")
+            # A normal quiet subscription stays open after its initial event.
+            self.connection.settimeout(4)
+            assert self.connection.recv(1) == b""
+            self.server.seen.append("deadline closed the open stream")
         elif self.path == "/finite":
             assert "Last-Event-ID" not in self.headers
             self.send_chunk(b"data: done\n\n")
@@ -96,7 +103,7 @@ def main():
         peer.timeout = 10
 
         def serve():
-            for _ in range(8):
+            for _ in range(9):
                 peer.handle_request()
 
         future = workers.submit(serve)
@@ -128,11 +135,13 @@ def main():
         assert [step for step in peer.seen if step in unicode_sequence] == unicode_sequence, peer.seen
         hinted = "early hints followed by one finite event"
         assert peer.seen.count(hinted) == 1, peer.seen
-        assert [step for step in peer.seen if step not in unicode_sequence and step != hinted] == [
+        idle = "deadline closed the open stream"
+        assert peer.seen.count(idle) == 1, peer.seen
+        assert [step for step in peer.seen if step not in (*unicode_sequence, hinted, idle)] == [
             "stopped before EOF", "finite with trailers, client closed first",
             "resumed from observed cursor", "finite with trailers, client closed first",
         ], peer.seen
-    print("SSE one-shot: early delivery, 103 then final event, trailer completion before peer EOF, UTF-8 resume, reset, and lossy cursor refusal verified")
+    print("SSE one-shot: early delivery, deadline after delivery, 103 then final event, trailer completion before peer EOF, UTF-8 resume, reset, and lossy cursor refusal verified")
 
 
 if __name__ == "__main__":
