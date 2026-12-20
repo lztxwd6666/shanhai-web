@@ -12,7 +12,9 @@ import tempfile
 from typing import BinaryIO
 
 from new import ROOT
-from sqlite_snapshot import COPY_CHUNK, SnapshotError, copy_snapshot, open_regular, sidecar_paths, stamp
+from sqlite_snapshot import (
+    COPY_CHUNK, SnapshotError, copy_snapshot, open_regular, require_no_sidecars, sidecar_paths, stamp,
+)
 
 GENERATOR = "examples/sqlite_model/generate"
 MODEL_DIFFERS = 3
@@ -64,8 +66,13 @@ def format_source(source: bytes) -> bytes:
 def model_source(database: Path, table: str, name: str) -> bytes:
     with tempfile.TemporaryDirectory(prefix="shanhai-generate-") as temporary:
         snapshot = Path(temporary) / "schema.sqlite3"
+        before = stamp(database.lstat())
         copy_snapshot(database, snapshot)
-        return render_sqlite(snapshot, table, name, Path(temporary) / "target")
+        rendered = render_sqlite(snapshot, table, name, Path(temporary) / "target")
+        if stamp(database.lstat()) != before:
+            raise SnapshotError("SQLite input changed while rendering; use a stable snapshot")
+        require_no_sidecars(database)
+        return rendered
 
 
 def same_bytes(current: BinaryIO, current_size: int, generated: bytes) -> bool:

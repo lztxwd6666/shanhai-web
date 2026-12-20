@@ -63,6 +63,21 @@ class GenerateSqliteTests(unittest.TestCase):
                 generate.copy_snapshot(self.database, self.snapshot)
         self.assertFalse(self.snapshot.exists())
 
+    def test_journal_created_while_rendering_invalidates_the_snapshot(self):
+        connection = sqlite3.connect(self.database)
+        self.addCleanup(connection.close)
+        self.addCleanup(connection.rollback)
+
+        def start_ordinary_write(*_):
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("INSERT INTO notes DEFAULT VALUES")
+            self.assertTrue(Path(f"{self.database}-journal").is_file())
+            return b"source from the old copy"
+
+        with patch.object(generate, "render_sqlite", side_effect=start_ordinary_write):
+            with self.assertRaisesRegex(sqlite_snapshot.SnapshotError, "without sidecars"):
+                generate.model_source(self.database, "notes", "Note")
+
     def test_publication_is_complete_and_never_replaces_a_file(self):
         output = self.root / "model.mbt"
         generate.publish(output, b"first source\n")

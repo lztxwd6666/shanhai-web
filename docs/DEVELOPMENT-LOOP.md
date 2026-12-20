@@ -310,6 +310,10 @@ verify that `--output` writes the exact preview bytes without changing the
 database, compile the exported file as-is, and verify the typed writes with
 independent SQLite readback.
 
+If the named database changes while generating or a SQLite sidecar appears and
+remains, the CLI rejects the captured result as an input error, not model
+drift. Close writers and run the command again on a stable snapshot.
+
 To verify freshness across a local migration rehearsal, run
 `python3 examples/sqlite_model/verify_freshness.py`. It creates a disposable
 SQLite schema, applies one reviewed migration to a separate file, and checks

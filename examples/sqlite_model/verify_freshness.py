@@ -3,7 +3,9 @@
 from contextlib import closing
 import hashlib
 import json
+import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -25,10 +27,10 @@ def seed(path):
             conn.execute("INSERT INTO notes(id, body) VALUES (?, ?)", (1, "from python"))
 
 
-def command(tool, database, *options, status=0):
+def command(tool, database, *options, status=0, env=None):
     result = subprocess.run(
         [sys.executable, "-B", "scripts/shanhai.py", tool, "--sqlite", str(database), *options],
-        cwd=ROOT, capture_output=True, timeout=85,
+        cwd=ROOT, capture_output=True, timeout=85, env=env,
     )
     if result.returncode != status:
         raise RuntimeError(f"{tool} exited {result.returncode}, expected {status}: {result.stderr!r}")
@@ -93,6 +95,42 @@ def inspect(path, columns, versions):
         raise RuntimeError("independent SQLite ledger did not match")
 
 
+def verify_changed_input(root, old_model):
+    database = root / "edited during rendering.sqlite3"
+    seed(database)
+    before_model = old_model.read_bytes()
+    tools = root / "fixture-tools"
+    tools.mkdir()
+    moon = tools / "moon"
+    moon.write_text(
+        "#!/usr/bin/env python3\n"
+        "import os, sqlite3, sys\n"
+        "from contextlib import closing\n"
+        "with closing(sqlite3.connect(os.environ['FIXTURE_DATABASE'])) as conn, conn:\n"
+        "    conn.execute('ALTER TABLE notes ADD COLUMN priority INTEGER NOT NULL DEFAULT 0')\n"
+        "os.execv(os.environ['FIXTURE_REAL_MOON'], [os.environ['FIXTURE_REAL_MOON'], *sys.argv[1:]])\n",
+        encoding="utf-8",
+    )
+    moon.chmod(0o700)
+    # The CLI invokes Moon only after it has copied the old snapshot.
+    real_moon = shutil.which("moon")
+    if real_moon is None:
+        raise RuntimeError("Moon must be installed for the live freshness check")
+    env = dict(os.environ, FIXTURE_REAL_MOON=str(Path(real_moon).resolve()),
+               FIXTURE_DATABASE=str(database), PATH=str(tools) + os.pathsep + os.environ["PATH"])
+    result = command("generate", database, "--table", "notes", "--name", "Note",
+                     "--check", str(old_model), env=env, status=1)
+    if result.stdout or b"SQLite input changed while rendering" not in result.stderr:
+        raise RuntimeError(f"expected the input-change diagnostic: {result.stderr!r}")
+    if old_model.read_bytes() != before_model:
+        raise RuntimeError("the interrupted check modified the old model")
+    inspect(database, ["id", "body", "priority"], [(1, INITIAL)])
+    check(database, old_model, 3)
+    current = root / "model after edit.mbt"
+    export(database, current)
+    check(database, current, 0)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="shanhai-model-freshness-") as temporary:
         root = Path(temporary)
@@ -125,7 +163,8 @@ def main():
         if b"field_priority : Int64" not in updated or updated == original_model:
             raise RuntimeError("the fresh model did not reflect the migrated schema")
         check(migrated, new_model, 0)
-        print("SQLite model freshness: match, stale after reviewed copy migration, regenerated match")
+        verify_changed_input(root, old_model)
+        print("SQLite model freshness: match, stale after reviewed copy migration, regenerated match; source edit refused")
 
 
 if __name__ == "__main__":
