@@ -529,3 +529,25 @@ async test "default HTTPS 303 turns one buffered POST into a bodyless HTTP/2 GET
   assert_eq(response.url, url + "/receipts/7")
   assert_eq(response.body, b"receipt 7: one POST, one GET")
 }
+
+///|
+async test "default HTTP/2 GET follows a query-only 302 on the same session" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(4000)
+  defer client.close()
+  let calendar = url + "/redirect-calendar"
+  let response = client.send(
+    Request::new(verb="GET", url=calendar + "?edition=old").header(
+      "Accept", "text/plain",
+    ),
+  )
+  assert_eq(response.status, 200)
+  assert_eq(response.url, calendar + "?edition=new&time=09:30&label=oak%20desk")
+  assert_eq(
+    response.body,
+    b"updated calendar: verified query on the same session",
+  )
+}

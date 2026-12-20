@@ -78,6 +78,14 @@ the POST body:
 python3 -B scripts/load/client_default_loopback.py --filter 'default HTTPS 303*'
 ```
 
+A query-only 302 replaces the old query without changing the path. A
+focused HTTP/2-only peer verifies the exact new request target, including its
+literal colon and percent-encoded space, on the existing verified session.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default HTTP/2 GET follows*'
+```
+
 For a bodyless GET, set `Request::header("If-None-Match", tag)` to revalidate a
 representation. Default negotiated HTTPS accepts one ASCII quoted entity-tag
 (up to 256 characters, including an optional `W/` prefix) alongside the optional

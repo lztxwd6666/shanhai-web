@@ -1,6 +1,6 @@
 const http2 = require('http2');
 const fs = require('fs');
-const { NGHTTP2_CANCEL } = http2.constants;
+const { NGHTTP2_CANCEL, NGHTTP2_FLAG_END_STREAM } = http2.constants;
 const [keyPath, certPath, portPath, initialWindow = '4096'] = process.argv.slice(2);
 const server = http2.createSecureServer({
   key: fs.readFileSync(keyPath),
@@ -15,6 +15,7 @@ let dropOnce = 0;
 let dropPost = 0;
 let pingAcks = 0;
 let goawayOnce = 0;
+let calendarSession;
 let receiptPosts = 0;
 let receiptGets = 0;
 let earlyUpload;
@@ -39,7 +40,7 @@ function text(stream, body) {
     stream.end(body);
   } catch (_) {}
 }
-server.on('stream', (stream, headers) => {
+server.on('stream', (stream, headers, flags) => {
   const method = headers[':method'];
   const path = headers[':path'] || '/';
   active++;
@@ -141,6 +142,26 @@ server.on('stream', (stream, headers) => {
   }
   if (path === '/early-stats') {
     text(stream, `${earlyUpload?.sessionId}|${earlyUpload?.bytes}|${stream.session.__id}`);
+    return;
+  }
+  if (path.startsWith('/redirect-calendar?')) {
+    finish();
+    if (method === 'GET' && (flags & NGHTTP2_FLAG_END_STREAM) &&
+        headers.accept === 'text/plain') {
+      if (path === '/redirect-calendar?edition=old' && calendarSession === undefined) {
+        calendarSession = stream.session.__id;
+        stream.respond({ ':status': 302, location: '?edition=new&time=09:30&label=oak%20desk' });
+        stream.end();
+        return;
+      }
+      if (path === '/redirect-calendar?edition=new&time=09:30&label=oak%20desk' &&
+          stream.session.__id === calendarSession) {
+        text(stream, 'updated calendar: verified query on the same session');
+        return;
+      }
+    }
+    stream.respond({ ':status': 400 });
+    stream.end();
     return;
   }
   if (path === '/create-receipt' || path === '/receipts/7') {
