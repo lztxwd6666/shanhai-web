@@ -319,6 +319,10 @@ If the named database changes while generating or a SQLite sidecar appears and
 remains, the CLI rejects the captured result as an input error, not model
 drift. Close writers and run the command again on a stable snapshot.
 
+The file-backed model checker also shows how to re-read a trigger-derived
+value on the borrowed connection before deciding to commit. Its independent
+SQLite reader verifies that the rejected insert left no row behind.
+
 Like migration preview, generate resolves relative MoonBit toolchain paths
 from your invocation directory, for both Moon and `moonfmt`.
 

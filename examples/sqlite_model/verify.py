@@ -58,6 +58,11 @@ def main():
                          "body TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0) STRICT")
             conn.execute("INSERT INTO revision_notes(id, body) VALUES (?, ?)", (1, "initial"))
             conn.execute("INSERT INTO revision_notes VALUES (?, ?, ?)", (10, "first row", 4))
+            conn.execute("CREATE TABLE scored_notes (id INTEGER PRIMARY KEY, "
+                         "body TEXT NOT NULL, score INTEGER NOT NULL DEFAULT 0) STRICT")
+            conn.execute("CREATE TRIGGER derive_note_score AFTER INSERT ON scored_notes "
+                         "BEGIN UPDATE scored_notes SET score=length(NEW.body) "
+                         "WHERE id=NEW.id; END")
         conn.close()
         original = path.read_bytes()
         copy = Path(temp) / "source"
@@ -101,6 +106,7 @@ def main():
         )
         export_model(command, copy, env, "keyed_notes", "KeyedNote", "keyed_note")
         export_model(command, copy, env, "revision_notes", "RevisionNote", "revision_note")
+        export_model(command, copy, env, "scored_notes", "ScoredNote", "scored_note")
         if path.read_bytes() != original or any(
             Path(str(path) + ending).exists() for ending in ("-wal", "-shm", "-journal")
         ):
@@ -110,7 +116,7 @@ def main():
              "native", "--frozen", "--deny-warn", "-F", "*external disposable fixture*"],
             cwd=copy, env=env, check=True,
         )
-        for test in ("keyed_note_test.mbt", "revision_note_test.mbt"):
+        for test in ("keyed_note_test.mbt", "revision_note_test.mbt", "scored_note_test.mbt"):
             subprocess.run(
                 ["moon", "test", f"examples/sqlite_model/{test}", "--target",
                  "native", "--frozen", "--deny-warn"],
@@ -124,6 +130,7 @@ def main():
             ).fetchall()
             rows = conn.execute("SELECT id, body, payload FROM notes ORDER BY id").fetchall()
             revision_rows = conn.execute("SELECT id, body, version FROM revision_notes ORDER BY id").fetchall()
+            scored_rows = conn.execute("SELECT body, score FROM scored_notes ORDER BY id").fetchall()
             revision_journal = conn.execute("PRAGMA main.journal_mode").fetchone()
             quoted_rows = conn.execute('SELECT "select" FROM quoted_notes').fetchall()
         conn.close()
@@ -141,9 +148,11 @@ def main():
             raise RuntimeError(f"unexpected STRICT WITHOUT ROWID result: {keyed_shape!r}, {keyed_rows!r}")
         if revision_rows != [(1, "winning write", 1), (10, "first row", 4), (11, "second row", 4)]:
             raise RuntimeError(f"unexpected revision or snapshot result: {revision_rows!r}")
+        if scored_rows != [("ready", 5)]:
+            raise RuntimeError(f"unexpected post-trigger transaction result: {scored_rows!r}")
         if revision_journal != ("wal",):
             raise RuntimeError(f"expected WAL for the interleaved reader and writer: {revision_journal!r}")
-        print("CLI exports compiled; rowid, WITHOUT ROWID, guarded revision and read snapshot passed; schema refusals diagnosed")
+        print("CLI exports compiled; rowid, WITHOUT ROWID, guarded revision, read snapshot, and post-trigger transaction passed; schema refusals diagnosed")
 
 
 if __name__ == "__main__":

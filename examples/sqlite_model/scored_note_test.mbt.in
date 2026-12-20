@@ -1,0 +1,36 @@
+///|
+#derive(Eq, Debug)
+enum ScoreDecision {
+  Saved(Int64)
+  TooShort(Int64)
+}
+
+///|
+fn save_scored_note(
+  pool : @db.Pool,
+  table : @db.Table[@sqlite_model.ScoredNote],
+  body : String,
+) -> ScoreDecision raise {
+  pool.transaction_decide(conn => {
+    let created = table.insert_get(conn, [("body", @db.Text(body))])
+    // RETURNING gives the insert's value, before this fixture's AFTER trigger.
+    assert_eq(created.field_score, 0L)
+    let stored = table.find(conn, @db.Integer(created.field_id)).unwrap()
+    assert_eq(stored.field_body, body)
+    if stored.field_score >= 3L {
+      @db.Commit(Saved(stored.field_score))
+    } else {
+      @db.Rollback(TooShort(stored.field_score))
+    }
+  })
+}
+
+///|
+test "generated model checks the trigger-derived score before commit" {
+  let path = @env.get_env_var("SHANHAI_SQLITE_MODEL_FIXTURE").unwrap()
+  let pool = @db.Pool::new(path~, max_size=1)
+  defer pool.close()
+  let table = @db.Table::from_schema(@sqlite_model.ScoredNote::table_schema())
+  assert_eq(save_scored_note(pool, table, "ready"), Saved(5L))
+  assert_eq(save_scored_note(pool, table, "x"), TooShort(1L))
+}
