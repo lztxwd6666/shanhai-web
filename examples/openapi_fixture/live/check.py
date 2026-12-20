@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from jsonschema import Draft4Validator
+from jsonschema import Draft4Validator, Draft7Validator
 
 
 def check_head(port, status, length):
@@ -102,7 +102,15 @@ def check(binary, schema_path):
                 conn.close()
         lookup = document["paths"]["/catalog/{item}"]["get"]
         post_201 = document["paths"]["/catalog"]["post"]["responses"]["201"]
-        assert "Location" in post_201["description"]
+        location = post_201["headers"]["Location"]
+        assert location == {
+            "description": "Relative path of the created catalog item",
+            "schema": {"type": "string", "format": "uri-reference"},
+        }
+        # Draft 4 does not define uri-reference. The exact relative path
+        # assertion below applies even without the optional format backend.
+        formats = Draft7Validator.FORMAT_CHECKER
+        Draft4Validator(location["schema"], format_checker=formats).validate(created_location)
         assert created_location == "/catalog/item-1", created_location
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
         try:
@@ -217,9 +225,9 @@ def check(binary, schema_path):
             finally:
                 conn.close()
 
-        rejected_schema = document["paths"]["/catalog"]["post"]["responses"]["422"][
-            "content"
-        ]["application/json"]["schema"]
+        rejected_response = document["paths"]["/catalog"]["post"]["responses"]["422"]
+        assert "Location" not in rejected_response.get("headers", {})
+        rejected_schema = rejected_response["content"]["application/json"]["schema"]
         assert set(rejected_schema["required"]) == {"schema_version", "errors"}
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
         try:

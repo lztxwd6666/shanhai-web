@@ -210,9 +210,30 @@ async fn main {
       title="Live catalog",
       version="1",
     )
+    declare_creation_location(document)
     require_named_operations(app, document)
     println(document.stringify())
   }
+}
+
+///|
+/// Add this application's response header without changing generated body schemas.
+fn declare_creation_location(document : Json) -> Unit {
+  guard document is @json.Object(envelope) &&
+    envelope.get("paths") is Some(@json.Object(paths)) &&
+    paths.get("/catalog") is Some(@json.Object(catalog)) &&
+    catalog.get("post") is Some(@json.Object(create)) &&
+    create.get("responses") is Some(@json.Object(responses)) &&
+    responses.get("201") is Some(@json.Object(created)) &&
+    !created.contains("headers") else {
+    abort("expected POST /catalog 201 response without declared headers")
+  }
+  created.set("headers", {
+    "Location": {
+      "description": "Relative path of the created catalog item",
+      "schema": { "type": "string", "format": "uri-reference" },
+    },
+  })
 }
 
 ///|

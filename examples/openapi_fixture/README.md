@@ -232,8 +232,10 @@ partial update, not JSON Merge Patch.
 POST instead creates a new record in memory and returns a relative
 `Location` generated from the named lookup route. The verifier uses that
 path with the lookup's required `locale` query parameter and checks the
-created title against the GET response schema. The generated 201 response
-description mentions the header; it does not declare a structured header schema.
+created title against the GET response schema. The fixture adds a structured `Location` response header schema to the
+generated 201 response (`string`, `uri-reference`) and checks the live
+header against that declaration. It does not add the header to error
+responses or infer it from the handler.
 Created items are lost when the fixture stops.
 
 A separately named PUT replaces the seeded item's in-memory record using the
