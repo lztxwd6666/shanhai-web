@@ -221,6 +221,18 @@ server.on('stream', (stream, headers) => {
     stream.end(session.__catalogTrailersSent ? 'trailers sent' : 'no trailers');
     return;
   }
+  if (path === '/conditional-catalog') {
+    const tag = '"books-v1"';
+    const matched = headers['if-none-match'] === tag;
+    finish();
+    stream.respond({
+      ':status': matched ? 304 : 200, 'content-length': '5', etag: tag,
+      'x-fixture-session': String(stream.session.__id),
+      'x-fixture-stream': String(stream.id),
+    }, { endStream: matched });
+    if (!matched) stream.end('books');
+    return;
+  }
   if (path === '/head-catalog') {
     const head = method === 'HEAD';
     finish();

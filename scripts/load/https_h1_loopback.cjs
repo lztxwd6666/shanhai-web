@@ -10,13 +10,16 @@ const server = https.createServer({
   ALPNProtocols: ['http/1.1'],
 }, (req, res) => {
   requests++;
-  res.writeHead(200, {
+  const tag = '"books-v1"';
+  const matched = req.headers['if-none-match'] === tag;
+  res.writeHead(matched ? 304 : 200, {
     'Content-Length': 5,
+    ETag: tag,
     'X-Loopback-Handshakes': String(handshakes),
     'X-Loopback-Requests': String(requests),
     'X-Loopback-ALPN': req.socket.alpnProtocol,
   });
-  res.end('books');
+  res.end(matched ? undefined : 'books');
 });
 server.on('secureConnection', () => handshakes++);
 server.listen(0, '127.0.0.1', () => {

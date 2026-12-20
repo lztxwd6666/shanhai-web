@@ -48,8 +48,8 @@ is retried.
 ## Default HTTP/2 multiplexing, streaming upload, and proxy auth
 
 For eligible direct `https` requests (verified system or custom PEM trust, no
-stored cookie, no configured proxy, and the bounded GET/HEAD/POST request shape
-accepted by `https2_request_shape`), `Client::send` shares one verified HTTP/2
+stored cookie, no configured proxy, and a supported bounded GET/HEAD/POST
+request shape), `Client::send` shares one verified HTTP/2
 connection per origin and trust key. Concurrent calls multiplex streams on that
 connection; the peer's `SETTINGS_MAX_CONCURRENT_STREAMS` bounds active streams,
 `SETTINGS_INITIAL_WINDOW_SIZE` and `WINDOW_UPDATE` credit both upload and
@@ -66,6 +66,18 @@ loopback example verifies two GETs over exactly one TLS handshake:
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'HTTPS HTTP/1.1 fallback retains*'
+```
+
+For a bodyless GET, set `Request::header("If-None-Match", tag)` to revalidate a
+representation. Default negotiated HTTPS accepts one ASCII quoted entity-tag
+(up to 256 characters, including an optional `W/` prefix) alongside the optional
+`Accept` header. It forwards that tag over HTTP/2 or the negotiated HTTP/1.1
+fallback. Tag lists, wildcards and other extra headers remain outside the
+negotiated shape; the explicit HTTP/2 APIs are unchanged. A 304 carries no body
+even when its Content-Length describes the selected representation.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default conditional GET*'
 ```
 
 `Client::send_h2_upload` streams a POST body with backpressure: the caller's

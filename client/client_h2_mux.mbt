@@ -51,7 +51,7 @@ fn Client::mux_eligible(self : Client, request : Request, url : Url) -> Bool {
     return false
   }
   try {
-    ignore(https2_request_shape(request))
+    ignore(default_https_request_shape(request))
     true
   } catch {
     _ => false
@@ -154,7 +154,9 @@ async fn Client::send_h2_mux(
   request : Request,
   url : Url,
 ) -> Response raise ClientError {
-  let (verb, upload, accept) = https2_request_shape(request)
+  let (verb, upload, accept, if_none_match) = default_https_request_shape(
+    request,
+  )
   let trust = self.mux_trust_key().unwrap_or("system")
   let key = origin_of(url) + "|" + trust
   let max_body = if verb is @http.Head {
@@ -173,7 +175,14 @@ async fn Client::send_h2_mux(
           FallbackH1(lease) =>
             Ok(self.send_negotiated(request, url, initial_lease=lease))
           ReadyH2(session) => {
-            let response = session.exchange(url, verb, upload, accept, max_body)
+            let response = session.exchange(
+              url,
+              verb,
+              upload,
+              accept,
+              max_body,
+              if_none_match?,
+            )
             for (name, value) in response.headers {
               if @util.eq_ignore_case(name, "set-cookie") {
                 self.store_cookie(url.host, value)

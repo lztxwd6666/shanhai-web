@@ -227,10 +227,18 @@ async fn H2MuxSession::start_stream(
   upload : (Bytes, String)?,
   accept : String?,
   max_body_bytes : Int32,
+  if_none_match? : String,
 ) -> H2MuxStream raise H2MuxError {
   self.wait_slot()
   let id = self.allocate_stream_id()
-  let head_bytes = encode_mux_request_head(origin, id, verb, upload, accept)
+  let head_bytes = encode_mux_request_head(
+    origin,
+    id,
+    verb,
+    upload,
+    accept,
+    if_none_match?,
+  )
   let upload_bytes = match upload {
     Some((body, _)) => body
     None => b""
@@ -578,9 +586,17 @@ async fn H2MuxSession::exchange(
   upload : (Bytes, String)?,
   accept : String?,
   max_body_bytes : Int32,
+  if_none_match? : String,
 ) -> Response raise ClientError {
   try {
-    let stream = self.start_stream(origin, verb, upload, accept, max_body_bytes)
+    let stream = self.start_stream(
+      origin,
+      verb,
+      upload,
+      accept,
+      max_body_bytes,
+      if_none_match?,
+    )
     self.drive_stream(origin, stream)
   } catch {
     MuxIssue(issue) => raise issue.client_error()

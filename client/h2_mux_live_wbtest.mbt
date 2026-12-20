@@ -411,6 +411,18 @@ async test "HTTPS HTTP/1.1 fallback retains the negotiated connection" {
     assert_eq(response.header("x-loopback-requests"), Some(count.to_string()))
     assert_eq(response.header("x-loopback-handshakes"), Some("1"))
   }
+  let checked = client.send(
+    Request::new(verb="GET", url=url + "/books").header(
+      "If-None-Match", "\"books-v1\"",
+    ),
+  )
+  assert_eq(checked.status, 304)
+  assert_eq(checked.header("etag"), Some("\"books-v1\""))
+  assert_eq(checked.header("content-length"), Some("5"))
+  assert_eq(checked.body, b"")
+  assert_eq(checked.header("x-loopback-alpn"), Some("http/1.1"))
+  assert_eq(checked.header("x-loopback-requests"), Some("3"))
+  assert_eq(checked.header("x-loopback-handshakes"), Some("1"))
 }
 
 ///|
@@ -439,4 +451,62 @@ async test "default client keeps HTTP/2 response sections separate" {
   assert_eq(next.header("x-fixture-session"), Some(session))
   assert_eq(response.header("x-fixture-stream"), Some("1"))
   assert_eq(next.header("x-fixture-stream"), Some("3"))
+}
+
+///|
+async test "default conditional GET reuses verified HTTP/2 after a bodyless 304" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  let url = url + "/conditional-catalog"
+  let first = mux_get(client, url)
+  assert_eq(first.status, 200)
+  assert_eq(first.body, b"books")
+  guard first.header("etag") is Some(tag) &&
+    first.header("x-fixture-session") is Some(session) else {
+    fail("expected a versioned representation from the HTTP/2 peer")
+  }
+  let checked = client.send(
+    Request::new(verb="GET", url~)
+    .header("If-None-Match", tag)
+    .header("Accept", "text/plain"),
+  )
+  assert_eq(checked.status, 304)
+  assert_eq(checked.header("etag"), Some(tag))
+  assert_eq(checked.header("content-length"), Some("5"))
+  assert_eq(checked.body, b"")
+  let next = mux_get(client, url)
+  assert_eq(next.status, 200)
+  assert_eq(next.body, b"books")
+  assert_eq(checked.header("x-fixture-session"), Some(session))
+  assert_eq(next.header("x-fixture-session"), Some(session))
+  assert_eq(first.header("x-fixture-stream"), Some("1"))
+  assert_eq(checked.header("x-fixture-stream"), Some("3"))
+  assert_eq(next.header("x-fixture-stream"), Some("5"))
+}
+
+///|
+async test "default conditional GET reaches sequential verified HTTP/2" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = {
+    ..Client::new().tls_root(ca).timeout_ms(5000),
+    max_idle_per_host: 0,
+  }
+  defer client.close()
+  let checked = client.send(
+    Request::new(verb="GET", url=url + "/conditional-catalog").header(
+      "If-None-Match", "\"books-v1\"",
+    ),
+  )
+  assert_eq(checked.status, 304)
+  assert_eq(checked.header("etag"), Some("\"books-v1\""))
+  assert_eq(checked.header("content-length"), Some("5"))
+  assert_eq(checked.body, b"")
+  assert_eq(checked.header("x-fixture-stream"), Some("1"))
 }

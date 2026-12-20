@@ -42,7 +42,7 @@ fn Client::negotiated_eligible(
     !url.host.iter().any(c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
     return false
   }
-  let shape = Ok(https2_request_shape(request)) catch { _ => Err(()) }
+  let shape = Ok(default_https_request_shape(request)) catch { _ => Err(()) }
   shape is Ok(_)
 }
 
@@ -61,7 +61,9 @@ async fn Client::send_negotiated(
     _ => ""
   }
   let key = (origin_of(url), ca)
-  let (verb, upload, accept) = https2_request_shape(request)
+  let (verb, upload, accept, if_none_match) = default_https_request_shape(
+    request,
+  )
   let cookie = self.cookie_header(url.host, url.scheme)
   // A custom root file can change independently of
   // the Client options, so do not cache such a verified HTTP/2 lease.
@@ -160,6 +162,9 @@ async fn Client::send_negotiated(
           if accept is Some(value) {
             headers.add("Accept", value)
           }
+          if if_none_match is Some(value) {
+            headers.add("If-None-Match", value)
+          }
           if upload is Some((body, content_type)) {
             headers.add("Content-Type", content_type)
             headers.add("Content-Length", body.length().to_string())
@@ -239,6 +244,7 @@ async fn Client::send_negotiated(
             upload~,
             identity_encoding=true,
             stored_cookie?=cookie,
+            if_none_match?,
             decoded_limit_hit=over_limit,
             session?,
             decode=(frames, verb, cap) => {
@@ -406,4 +412,69 @@ test "held idle H2 reuse age is bounded and clock rollback expires it" {
   assert_false(h2_idle_fresh(10L, 0L, 30_010L))
   assert_false(h2_idle_fresh(10L, 0L, 9L))
   assert_false(h2_idle_fresh(119_999L, 0L, 120_000L))
+}
+
+///|
+/// Admit a bounded conditional GET only in the default negotiated client.
+fn default_https_request_shape(
+  request : Request,
+) -> (@http.Method, (Bytes, String)?, String?, String?) raise ClientError {
+  if !request.headers.any(field => {
+      @util.eq_ignore_case(field.0, "if-none-match")
+    }) {
+    let (verb, upload, accept) = https2_request_shape(request)
+    return (verb, upload, accept, None)
+  }
+  let mut validator = None
+  let remaining = []
+  for (name, value) in request.headers {
+    if @util.eq_ignore_case(name, "if-none-match") {
+      guard validator is None &&
+        request.verb == "GET" &&
+        request.body.is_empty() &&
+        default_http_entity_tag(value) else {
+        raise Io("default negotiated HTTPS supports one bounded GET entity tag")
+      }
+      validator = Some(value)
+    } else {
+      remaining.push((name, value))
+    }
+  }
+  let (verb, upload, accept) = https2_request_shape({
+    ..request,
+    headers: remaining,
+  })
+  (verb, upload, accept, validator)
+}
+
+///|
+/// One ASCII entity tag (possibly weak), not a tag list or wildcard.
+fn default_http_entity_tag(value : String) -> Bool {
+  let start = if value.has_prefix("W/") { 2 } else { 0 }
+  let end = value.length() - 1
+  value.length() <= 256 &&
+  end > start &&
+  value[start] == '"' &&
+  value[end] == '"' &&
+  value[start + 1:end].iter().all(c => c == '!' || (c >= '#' && c <= '~'))
+}
+
+///|
+test "default conditional shape keeps explicit HTTPS/2 request limits" {
+  let plain = Request::new(verb="GET", url="https://catalog.example/books")
+  let weak = plain.header("iF-nOnE-mAtCh", "W/\"books-v1\"")
+  assert_true(default_https_request_shape(weak) is (Get, None, None, Some(_)))
+  let explicit = Ok(https2_request_shape(weak)) catch { _ => Err(()) }
+  assert_true(explicit is Err(_))
+  for
+    rejected in [
+      plain.header("If-None-Match", "*"),
+      plain.header("If-None-Match", "\"books-v1\", \"books-v2\""),
+      weak.header("If-None-Match", "\"books-v2\""),
+    ] {
+    let result = Ok(default_https_request_shape(rejected)) catch {
+      _ => Err(())
+    }
+    assert_true(result is Err(_))
+  }
 }
