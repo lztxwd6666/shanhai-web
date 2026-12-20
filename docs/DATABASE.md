@@ -705,7 +705,12 @@ renders the source through `examples/db_codegen_probe`, verifies
 The file-backed check, `python3 examples/sqlite_model/verify.py`, creates
 its own database, verifies the CLI export matches preview bytes without
 changing the database, and compiles that file unchanged before independently
-reading back the typed MoonBit writes. For
+reading back the typed MoonBit writes. Run
+`python3 -B examples/sqlite_model/verify_freshness.py` to rehearse a migration
+on a reviewed copy, detect the stale model, and compile the regenerated export.
+That model reads the added column's default and updates it through
+`Table::update_get`; Python independently verifies the persisted value and
+migration ledger. The original snapshot and model stay unchanged. For
 existing files the example uses `@db.Conn::open_read_only`; it does not
 create a missing database or set write-mode pragmas. SQLite WAL sidecar
 requirements still apply when opening a WAL database.

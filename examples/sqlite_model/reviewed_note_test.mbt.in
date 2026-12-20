@@ -1,0 +1,14 @@
+///|
+test "regenerated Note reads and updates a migrated priority" {
+  let path = @env.get_env_var("SHANHAI_SQLITE_MODEL_FIXTURE").unwrap()
+  let conn = @db.Conn::open(path~)
+  defer conn.close()
+  let table = @db.Table::from_schema(@sqlite_model.Note::table_schema())
+  let key = @db.Integer(1L)
+  let before = table.find(conn, key).unwrap()
+  assert_eq(before.field_priority, 0L)
+  let updated = table.update_get(conn, key, [("priority", @db.Integer(7L))]).unwrap()
+  assert_eq(updated.field_id, 1L)
+  assert_eq(updated.field_body, "from python")
+  assert_eq(updated.field_priority, 7L)
+}
