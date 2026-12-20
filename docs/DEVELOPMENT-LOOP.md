@@ -327,7 +327,14 @@ that the old model differs and the regenerated model matches.
 
 Run `python3 examples/sqlite_model/verify_snapshot_refusal.py` to verify that
 `generate --check` and `migrate --review-copy` reject a closed WAL database
-even when its SQLite sidecars are absent, without changing any input.
+even when its SQLite sidecars are absent. The same runnable example checkpoints
+and closes a disposable WAL database, uses SQLite's backup API to create a
+separate file, and switches only the copy to DELETE journal mode. It checks that
+`generate --output` and `generate --check` accept the copy and that the source
+bytes and data stay unchanged. Use this example only for a fully checkpointed,
+closed fixture with no sidecars or other writers. Its immutable source connection
+does not detect concurrent changes; do not apply it to an active database or
+simply copy a database file while WAL is in use.
 
 ## Preview pending SQLite migrations
 

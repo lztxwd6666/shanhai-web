@@ -1,4 +1,6 @@
-"""Check that the SQLite CLI refuses an owned WAL snapshot without writes."""
+"""Rehearse an explicit rollback-journal copy of a closed local WAL fixture."""
+
+from contextlib import closing
 
 import hashlib
 from pathlib import Path
@@ -8,6 +10,33 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def verify_rollback_copy(source, target, output):
+    # Only for this closed, checkpointed fixture with no sidecars. Immutable
+    # opens never lock the source or look for changes by concurrent writers.
+    uri = source.as_uri() + "?mode=ro&immutable=1"
+    target.touch(exist_ok=False)
+    with closing(sqlite3.connect(uri, uri=True)) as original:
+        with closing(sqlite3.connect(target)) as copy:
+            original.backup(copy)
+            assert copy.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
+            rows = original.execute("SELECT id FROM notes").fetchall()
+            assert rows == copy.execute("SELECT id FROM notes").fetchall() == [(1,)]
+    assert target.read_bytes()[18:20] == b"\x01\x01"
+    command = [
+        sys.executable, "-B", "scripts/shanhai.py", "generate",
+        "--sqlite", str(target), "--table", "notes", "--name", "Note",
+    ]
+    before = target.read_bytes()
+    for flag in ("--output", "--check"):
+        result = subprocess.run(
+            [*command, flag, str(output)], cwd=ROOT,
+            timeout=60, capture_output=True, check=True,
+        )
+        assert not result.stdout and not result.stderr
+    assert b'pub(all) struct Note' in output.read_bytes()
+    assert target.read_bytes() == before
 
 
 def main():
@@ -21,6 +50,8 @@ def main():
             with connection:
                 connection.execute("CREATE TABLE notes(id INTEGER PRIMARY KEY) STRICT")
                 connection.execute("INSERT INTO notes VALUES (1)")
+            checkpoint = connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            assert checkpoint == (0, 0, 0)
         finally:
             connection.close()
         if database.read_bytes()[18:20] != b"\x02\x02":
@@ -51,7 +82,13 @@ def main():
                 raise RuntimeError(f"{command[0]} did not refuse the WAL snapshot: {result.stderr!r}")
             if fingerprint() != before:
                 raise RuntimeError(f"{command[0]} changed the fixture or created an output or sidecar")
-        print("Closed WAL snapshot refused by generate --check and migrate --review-copy; inputs unchanged")
+        rollback = root / "rollback.sqlite3"
+        generated = root / "generated_note.mbt"
+        verify_rollback_copy(database, rollback, generated)
+        after = fingerprint()
+        assert set(after) == {*before, rollback.name, generated.name}
+        assert {name: after[name] for name in before} == before
+        print("Closed WAL refused in place; SQLite backup copy exported and checked without altering inputs")
 
 
 if __name__ == "__main__":
