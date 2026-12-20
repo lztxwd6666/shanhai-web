@@ -124,6 +124,7 @@ class Foreground:
         self.port = port
         self.control = control
         self.child = None
+        self.started_once = False
         secret = secrets.token_hex(32)
         token = scratch / "token"
         fd = os.open(token, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -143,6 +144,11 @@ class Foreground:
             stop_child(self.child)
             self.child = None
 
+    def waiting_state(self) -> str:
+        if self.child is not None:
+            return "keeping last good server"
+        return "waiting for the next saved revision"
+
     def rebuild(self, inputs: tuple[InputStamp, ...]) -> None:
         with tempfile.TemporaryDirectory(prefix="build-", dir=self.scratch) as private:
             area = Path(private)
@@ -152,24 +158,33 @@ class Foreground:
                 executable = build(staged, area / "target", module, self.control)
                 current = watched(self.project)
             except (CheckoutMetadataError, DevError, OSError, ScanError) as error:
-                if self.child is None:
+                if not self.started_once:
                     raise
-                log(f"build failed; keeping last good server: {error}")
+                log(f"build failed; {self.waiting_state()}: {error}")
                 return
             if current != inputs:
-                message = "inputs changed during build; waiting for the next saved version"
-                if self.child is None:
+                message = "inputs changed during build"
+                if not self.started_once:
                     raise BuildSuperseded(message)
-                log(f"build discarded; keeping last good server: {message}")
+                log(f"build discarded; {self.waiting_state()}: {message}")
                 return
             self.control.check()
             self.close()
             self.control.check()
-            self.child = subprocess.Popen(
-                [str(executable)], cwd=self.scratch, env=self.settings, stdin=subprocess.DEVNULL,
-                start_new_session=True,
-            )
-            await_listener(self.child, self.port, self.control)
+            try:
+                self.child = subprocess.Popen(
+                    [str(executable)], cwd=self.scratch, env=self.settings,
+                    stdin=subprocess.DEVNULL, start_new_session=True,
+                )
+                await_listener(self.child, self.port, self.control)
+            except (DevError, OSError) as error:
+                candidate = f"pid {self.child.pid}: " if self.child is not None else ""
+                self.close()
+                if not self.started_once:
+                    raise
+                log(f"replacement startup failed; {self.waiting_state()}: {candidate}{error}")
+                return
+            self.started_once = True
             log(f"listening on http://127.0.0.1:{self.port} (pid {self.child.pid})")
 
     def start(self) -> tuple[InputStamp, ...]:
@@ -192,8 +207,7 @@ class Foreground:
         scan_failure = None
         while True:
             self.control.check()
-            assert self.child is not None
-            if self.child.poll() is not None:
+            if self.child is not None and self.child.poll() is not None:
                 raise DevError(f"Tasks process exited (status {self.child.returncode})")
             time.sleep(WATCH_INTERVAL)
             self.control.check()
@@ -202,7 +216,7 @@ class Foreground:
             except (ScanError, DevError) as error:
                 if str(error) != scan_failure:
                     scan_failure = str(error)
-                    log(f"input scan failed; keeping last good server: {error}")
+                    log(f"input scan failed; {self.waiting_state()}: {error}")
                 steady = None
                 continue
             scan_failure = None

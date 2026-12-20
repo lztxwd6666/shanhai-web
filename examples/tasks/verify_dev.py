@@ -133,6 +133,35 @@ def source_helper(project):
     return helper
 
 
+def recover_startup(process, log, helper, port, temporary, previous, token, location, created):
+    routes = helper.with_name("routes.mbt")
+    original = routes.read_text(encoding="utf-8")
+    signature = "fn routes(conn : @db.Conn, token : String) -> @web.App raise {"
+    if original.count(signature) != 1:
+        raise RuntimeError("expected the generated Tasks route factory")
+    offset = len(log.read_text(encoding="utf-8"))
+    routes.write_text(original.replace(signature, signature + (
+        '\n  if token.length() > 0 { raise Failure("fixture startup refusal") }'
+    )), encoding="utf-8")
+    failure = wait_log(
+        process, log,
+        lambda text: re.search(
+            r"dev: replacement startup failed; waiting for the next saved revision: "
+            r"pid (\d+): Tasks process exited before listening \(status 1\)", text[offset:],
+        ),
+        55,
+    )
+    if (process.poll() is not None or is_child(process, int(failure[1]))
+            or is_child(process, previous)):
+        raise RuntimeError("startup failure did not leave an idle supervisor")
+    assert temporary_token(log, temporary) == token
+    routes.write_text(original, encoding="utf-8")
+    helper.write_text('fn live_text() -> String { "recovered" }\n', encoding="utf-8")
+    current = wait_log(process, log, lambda text: started(text[offset:], previous), 55)
+    owned_get(process, current, port, b"recovered")
+    check_task(process, current, port, token, location, created)
+
+
 def run_edits(process, log, helper, port, temporary, first_body):
     old = wait_log(process, log, started, 55)
     owned_get(process, old, port, first_body)
@@ -154,6 +183,7 @@ def run_edits(process, log, helper, port, temporary, first_body):
     if is_child(process, old):
         raise RuntimeError("old server remained a child after replacement")
     check_task(process, new, port, token, location, created)
+    recover_startup(process, log, helper, port, temporary, new, token, location, created)
     return token
 
 
@@ -296,7 +326,7 @@ def main():
             raise RuntimeError("the disposable development token was logged")
         layout = "Renamed project" if options.rename_project else "Copyable dev command"
         startup = ", save during initial build" if gate is not None else ""
-        print(f"{layout}{startup}, reload, retained task and token, and teardown verified")
+        print(f"{layout}{startup}, reload, recovery after replacement startup failure, retained task and token, and teardown verified")
 
 
 if __name__ == "__main__":

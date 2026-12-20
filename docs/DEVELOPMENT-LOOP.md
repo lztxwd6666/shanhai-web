@@ -237,13 +237,15 @@ If a save supersedes the first successful build before a worker starts,
 compilation failure still exits. Run `python3 examples/tasks/verify_dev.py
 --save-during-startup` to reproduce an edit during the initial build.
 
-A failed rebuild or invalid input retains the old live service. Its compiler
-error is displayed without retrying that same saved revision. After a
-successful build, the old worker stops and the new one must own the chosen
-loopback listener within five seconds. This restart can briefly interrupt
-requests. A runtime startup failure ends the command; automatic runtime
-rollback and zero-downtime reload are not supported. The build timeout is
-45 seconds; stopping a worker allows three seconds before a forced stop.
+A failed rebuild or invalid input leaves a running worker in place. The
+command reports the error without retrying that same saved revision. After
+a successful build, the old worker stops and the new one must own the chosen
+loopback listener within five seconds. If a replacement fails to start,
+`dev` reaps it, keeps this session's SQLite file and token, and waits
+without a listener until another stable save. Failure to start the first
+worker still exits. There is no automatic restart of the old binary,
+database rollback, or zero-downtime reload. The build timeout is 45 seconds;
+stopping a worker allows three seconds before a forced stop.
 
 The service gets a new private SQLite file and a temporary development token
 for this run, reused across successful restarts. It ignores existing
@@ -256,8 +258,9 @@ not a daemon, production supervisor, or persistent database.
 To reproduce the live loop, run `python3 examples/tasks/verify_dev.py`. It
 uses the command printed by `new` from another working directory, starts
 with 513 ignored documentation files, and creates a task using the disposable
-token. It reads the same task after both a failed build and a successful
-worker restart, using the original token.
+token. It reads the same task after a failed build, a successful worker
+restart, and recovery from a replacement that exits before listening, using
+the original token throughout.
 
 ## Generate a model from a local SQLite snapshot
 
