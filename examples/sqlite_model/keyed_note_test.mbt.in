@@ -1,0 +1,18 @@
+///|
+test "compiled model inserts a STRICT WITHOUT ROWID record by its explicit key" {
+  let path = @env.get_env_var("SHANHAI_SQLITE_MODEL_FIXTURE").unwrap()
+  let conn = @db.Conn::open(path~)
+  defer conn.close()
+  let table = @db.Table::from_schema(@sqlite_model.KeyedNote::table_schema())
+  let inserted = table.insert_get_atomic(conn, [
+    ("id", @db.Integer(71L)),
+    ("body", @db.Text("explicit key")),
+    ("payload", @db.Blob(b"\x00\xff")),
+  ])
+  let found = table.find(conn, @db.Integer(71L)).unwrap()
+  for note in [inserted, found] {
+    assert_eq(note.field_id, 71L)
+    assert_eq(note.field_body, "explicit key")
+    assert_eq(note.field_payload, Some(b"\x00\xff"))
+  }
+}

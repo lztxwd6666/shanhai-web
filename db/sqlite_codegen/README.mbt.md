@@ -38,8 +38,11 @@ without updating it; exit status 3 means the files differ.
 Run `python3 examples/sqlite_model/verify.py` for the file-backed example:
 Python creates a disposable database, invokes the CLI, and verifies the
 original bytes and absence of sidecars before compiling the freshly emitted
-source and writing through its typed table. The CLI opens a private copy
-through `Conn::open_read_only`. The direct example with no arguments still
+source and writing through its typed table. It also generates a separate model
+for a STRICT `WITHOUT ROWID` table, binds its explicit primary key and blob
+through `insert_get_atomic`, and checks `find` and persisted bytes. Use
+`insert_get` or `insert_get_atomic` for such tables, not rowid-returning
+`insert`. The CLI opens a private copy through `Conn::open_read_only`. The direct example with no arguments still
 uses its in-memory fixture by default.
 
 Run `python3 examples/sqlite_model/verify_freshness.py` for an independent
