@@ -227,7 +227,7 @@ async fn H2MuxSession::start_stream(
   upload : (Bytes, String)?,
   accept : String?,
   max_body_bytes : Int32,
-  if_none_match? : String,
+  get_field? : (String, String),
 ) -> H2MuxStream raise H2MuxError {
   self.wait_slot()
   let id = self.allocate_stream_id()
@@ -237,7 +237,7 @@ async fn H2MuxSession::start_stream(
     verb,
     upload,
     accept,
-    if_none_match?,
+    get_field?,
   )
   let upload_bytes = match upload {
     Some((body, _)) => body
@@ -586,7 +586,7 @@ async fn H2MuxSession::exchange(
   upload : (Bytes, String)?,
   accept : String?,
   max_body_bytes : Int32,
-  if_none_match? : String,
+  get_field? : (String, String),
 ) -> Response raise ClientError {
   try {
     let stream = self.start_stream(
@@ -595,7 +595,7 @@ async fn H2MuxSession::exchange(
       upload,
       accept,
       max_body_bytes,
-      if_none_match?,
+      get_field?,
     )
     self.drive_stream(origin, stream)
   } catch {

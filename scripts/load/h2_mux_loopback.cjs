@@ -309,6 +309,18 @@ server.on('stream', (stream, headers, flags) => {
     stream.end(session.__catalogTrailersSent ? 'trailers sent' : 'no trailers');
     return;
   }
+  if (path === '/range-catalog' || path === '/range-catalog-full') {
+    finish();
+    const partial = path === '/range-catalog' && headers.range === 'bytes=2-4';
+    stream.respond({
+      ':status': partial ? 206 : 200,
+      ...(partial ? { 'content-range': 'bytes 2-4/10' } : {}),
+      'x-fixture-session': String(stream.session.__id),
+      'x-fixture-stream': String(stream.id),
+    });
+    stream.end(partial ? '234' : '0123456789');
+    return;
+  }
   if (path === '/conditional-catalog') {
     const tag = '"books-v1"';
     const matched = headers['if-none-match'] === tag;

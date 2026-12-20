@@ -61,9 +61,7 @@ async fn Client::send_negotiated(
     _ => ""
   }
   let key = (origin_of(url), ca)
-  let (verb, upload, accept, if_none_match) = default_https_request_shape(
-    request,
-  )
+  let (verb, upload, accept, get_field) = default_https_request_shape(request)
   let cookie = self.cookie_header(url.host, url.scheme)
   // A custom root file can change independently of
   // the Client options, so do not cache such a verified HTTP/2 lease.
@@ -162,8 +160,8 @@ async fn Client::send_negotiated(
           if accept is Some(value) {
             headers.add("Accept", value)
           }
-          if if_none_match is Some(value) {
-            headers.add("If-None-Match", value)
+          if get_field is Some((name, value)) {
+            headers.add(name, value)
           }
           if upload is Some((body, content_type)) {
             headers.add("Content-Type", content_type)
@@ -244,7 +242,7 @@ async fn Client::send_negotiated(
             upload~,
             identity_encoding=true,
             stored_cookie?=cookie,
-            if_none_match?,
+            get_field?,
             decoded_limit_hit=over_limit,
             session?,
             decode=(frames, verb, cap) => {
@@ -415,27 +413,30 @@ test "held idle H2 reuse age is bounded and clock rollback expires it" {
 }
 
 ///|
-/// Admit a bounded conditional GET only in the default negotiated client.
+/// Admit one optional bounded GET field in the default negotiated client.
 fn default_https_request_shape(
   request : Request,
-) -> (@http.Method, (Bytes, String)?, String?, String?) raise ClientError {
-  if !request.headers.any(field => {
-      @util.eq_ignore_case(field.0, "if-none-match")
-    }) {
-    let (verb, upload, accept) = https2_request_shape(request)
-    return (verb, upload, accept, None)
-  }
-  let mut validator = None
+) -> (@http.Method, (Bytes, String)?, String?, (String, String)?) raise ClientError {
+  let mut get_field = None
   let remaining = []
   for (name, value) in request.headers {
-    if @util.eq_ignore_case(name, "if-none-match") {
-      guard validator is None &&
+    let supported = if @util.eq_ignore_case(name, "if-none-match") {
+      Some(("if-none-match", default_http_entity_tag(value)))
+    } else if @util.eq_ignore_case(name, "range") {
+      Some(("range", default_http_byte_range(value)))
+    } else {
+      None
+    }
+    if supported is Some((field, valid)) {
+      guard get_field is None &&
         request.verb == "GET" &&
         request.body.is_empty() &&
-        default_http_entity_tag(value) else {
-        raise Io("default negotiated HTTPS supports one bounded GET entity tag")
+        valid else {
+        raise Io(
+          "default negotiated HTTPS supports one bounded GET entity tag or byte range",
+        )
       }
-      validator = Some(value)
+      get_field = Some((field, value))
     } else {
       remaining.push((name, value))
     }
@@ -444,7 +445,33 @@ fn default_https_request_shape(
     ..request,
     headers: remaining,
   })
-  (verb, upload, accept, validator)
+  (verb, upload, accept, get_field)
+}
+
+///|
+/// Accept one closed, ordered byte range; each endpoint fits 18 digits.
+fn default_http_byte_range(value : String) -> Bool {
+  guard value.has_prefix("bytes=") && value.length() <= 43 else { return false }
+  let mut left = 0L
+  let mut right = 0L
+  let mut digits = 0
+  let mut after_dash = false
+  for c in value[6:].iter() {
+    if c == '-' && !after_dash && digits > 0 {
+      after_dash = true
+      digits = 0
+    } else {
+      guard c >= '0' && c <= '9' && digits < 18 else { return false }
+      let next = (c.to_int() - '0'.to_int()).to_int64()
+      digits += 1
+      if after_dash {
+        right = right * 10L + next
+      } else {
+        left = left * 10L + next
+      }
+    }
+  }
+  after_dash && digits > 0 && left <= right
 }
 
 ///|

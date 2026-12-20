@@ -572,3 +572,72 @@ async test "default HTTP/2 GET follows a query-only 302 on the same session" {
     b"updated calendar: verified query on the same session",
   )
 }
+
+///|
+async test "default range GET reaches both verified HTTP/2 paths" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let url = origin + "/range-catalog"
+  for idle in [2, 0] {
+    let client = {
+      ..Client::new().tls_root(ca).timeout_ms(5000),
+      max_idle_per_host: idle,
+    }
+    defer client.close()
+    let full = mux_get(client, url)
+    assert_eq(full.status, 200)
+    assert_eq(full.body, b"0123456789")
+    let partial = client.send(
+      Request::new(verb="GET", url~)
+      .header("Range", "bytes=2-4")
+      .header("Accept", "application/octet-stream"),
+    )
+    assert_eq(partial.status, 206)
+    assert_eq(partial.header("content-range"), Some("bytes 2-4/10"))
+    assert_eq(partial.body, b"234")
+    if idle > 0 {
+      assert_true(full.header("x-fixture-session") is Some(_))
+      assert_eq(
+        partial.header("x-fixture-session"),
+        full.header("x-fixture-session"),
+      )
+      assert_eq(partial.header("x-fixture-stream"), Some("3"))
+    } else {
+      assert_eq(partial.header("x-fixture-stream"), Some("1"))
+    }
+    let whole = client.send(
+      Request::new(verb="GET", url=url + "-full").header("Range", "bytes=2-4"),
+    )
+    assert_eq(whole.status, 200)
+    assert_eq(whole.body, b"0123456789")
+    assert_eq(whole.header("content-range"), None)
+  }
+}
+
+///|
+async test "default range GET retains the negotiated HTTP/1.1 lease" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  let url = origin + "/range-catalog"
+  let partial = client.send(
+    Request::new(verb="GET", url~).header("Range", "bytes=2-4"),
+  )
+  assert_eq(partial.status, 206)
+  assert_eq(partial.header("content-range"), Some("bytes 2-4/10"))
+  assert_eq(partial.body, b"234")
+  assert_eq(partial.header("x-loopback-alpn"), Some("http/1.1"))
+  let full = mux_get(client, url)
+  assert_eq(full.status, 200)
+  assert_eq(full.body, b"0123456789")
+  assert_true(partial.header("x-loopback-connection") is Some(_))
+  assert_eq(
+    full.header("x-loopback-connection"),
+    partial.header("x-loopback-connection"),
+  )
+}

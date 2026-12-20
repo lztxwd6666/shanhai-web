@@ -231,7 +231,7 @@ async fn[T] http2_read_once(
   replenish_response_credit~ : Bool = false,
   identity_encoding~ : Bool = false,
   stored_cookie? : String,
-  if_none_match? : String,
+  get_field? : (String, String),
   decoded_limit_hit? : Ref[Bool],
   session? : H2Sequential,
   decode~ : (Array[@http2.Frame], @http.Method, Int32) -> T raise @http2.Http2Error,
@@ -279,8 +279,8 @@ async fn[T] http2_read_once(
   if stored_cookie is Some(value) {
     extra_fields.push(("cookie", value))
   }
-  if if_none_match is Some(value) {
-    extra_fields.push(("if-none-match", value))
+  if get_field is Some(field) {
+    extra_fields.push(field)
   }
   for field in extra_fields {
     fields.push(field)

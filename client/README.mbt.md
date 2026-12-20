@@ -93,6 +93,20 @@ literal colon and percent-encoded space, on the existing verified session.
 python3 -B scripts/load/client_default_loopback.py --filter 'default HTTP/2 GET follows*'
 ```
 
+For a single byte-range download, use
+`Request::header("Range", "bytes=2-4")` on a bodyless GET. The default
+negotiated HTTPS path forwards one closed range with ordered decimal
+endpoints of up to 18 digits each, plus optional `Accept`. It forwards the
+server's 206 and `Content-Range` unchanged; a server can also return the
+whole representation with 200. Always check the status and range before
+appending to an existing file. Combining Range with conditional headers,
+open-ended/suffix ranges, and multiple ranges are outside this negotiated
+request shape; explicit one-shot APIs are unchanged.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default range GET*'
+```
+
 For a bodyless GET, set `Request::header("If-None-Match", tag)` to revalidate a
 representation. Default negotiated HTTPS accepts one ASCII quoted entity-tag
 (up to 256 characters, including an optional `W/` prefix) alongside the optional

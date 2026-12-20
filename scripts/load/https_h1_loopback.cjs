@@ -10,6 +10,18 @@ const server = https.createServer({
   ALPNProtocols: ['http/1.1'],
 }, (req, res) => {
   requests++;
+  if (req.url === '/range-catalog') {
+    const partial = req.headers.range === 'bytes=2-4';
+    const body = partial ? '234' : '0123456789';
+    res.writeHead(partial ? 206 : 200, {
+      'Content-Length': body.length,
+      ...(partial ? { 'Content-Range': 'bytes 2-4/10' } : {}),
+      'X-Loopback-Connection': String(req.socket.remotePort),
+      'X-Loopback-ALPN': req.socket.alpnProtocol,
+    });
+    res.end(body);
+    return;
+  }
   const tag = '"books-v1"';
   const matched = req.headers['if-none-match'] === tag;
   res.writeHead(matched ? 304 : 200, {
