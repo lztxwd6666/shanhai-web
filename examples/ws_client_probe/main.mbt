@@ -25,6 +25,26 @@ async fn receive_control(
 }
 
 ///|
+async fn exchange_text(conn : @socket.Tcp, initial : Bytes) -> Bytes {
+  guard @util.crypto_random(4) is Some(mask) else { fail("no mask entropy") }
+  let frame = @ws.encode_client_text("書架 café", mask~)
+  conn.write(frame[:])
+  let pending = @buffer.Buffer()
+  pending.write_bytesview(initial[:])
+  for ;; {
+    let bytes = pending.to_bytes()
+    if @ws.decode_client_text(bytes[:]) is Some((text, used)) {
+      assert_eq(text, "saved: 書架 café")
+      return bytes[used:].to_owned()
+    }
+    // The fixture sends one short complete text frame before any controls.
+    assert_true(bytes.length() < 127)
+    let piece = conn.read_exactly(1)
+    pending.write_bytesview(piece[:])
+  }
+}
+
+///|
 async fn send_control(
   conn : @socket.Tcp,
   opcode : @ws.Opcode,
@@ -62,8 +82,9 @@ async fn main {
       },
       timeout_ms=2000,
     )
+    let unread = exchange_text(conn, opening.unread)
     send_control(conn, @ws.Ping, b"catalog")
-    let unread = receive_control(conn, opening.unread, @ws.Pong, b"catalog")
+    let unread = receive_control(conn, unread, @ws.Pong, b"catalog")
     send_control(conn, @ws.Close, b"\x03\xe8")
     let rest = receive_control(conn, unread, @ws.Close, b"\x03\xe8")
     assert_true(rest.is_empty())
