@@ -82,6 +82,37 @@ def check_replaced_input(root, *steps):
     assert sorted(root.iterdir()) == sorted([original, tools])
 
 
+def check_bootstrap(root, initial_step, pending_step):
+    empty_db = root / "empty.sqlite3"
+    conn = sqlite3.connect(empty_db)
+    try:
+        conn.execute("VACUUM")
+    finally:
+        conn.close()
+    original = empty_db.read_bytes()
+    assert original.startswith(b"SQLite format 3\0")
+    before = sorted(root.iterdir())
+    result = preview(empty_db, *pending_step, *initial_step)
+    if result.returncode:
+        raise RuntimeError(f"empty schema did not preview: {result.stderr!r}")
+    assert json.loads(result.stdout) == {
+        "schema_version": 1,
+        "pending": [
+            {"version": "2", "name": "Renamed initial migration"},
+            {"version": LATER_VERSION, "name": "Work log"},
+        ],
+    }
+    # The standalone preview does not authorize a copy review or apply.
+    refused = preview(empty_db, *initial_step, "--review-copy", str(root / "copy.sqlite3"))
+    assert refused.returncode == 1 and not refused.stdout and b"schema_migrations" in refused.stderr
+    conn = sqlite3.connect(empty_db.as_uri() + "?mode=ro", uri=True)
+    try:
+        assert conn.execute("SELECT name FROM main.sqlite_schema").fetchall() == []
+    finally:
+        conn.close()
+    assert empty_db.read_bytes() == original and sorted(root.iterdir()) == before
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="shanhai-migrate-check-") as directory:
         root = Path(directory)
@@ -138,11 +169,12 @@ def main():
             [snapshot, first, later, edited, no_ledger]
         ):
             raise RuntimeError("preview changed the original SQLite file or created a sidecar")
+        check_bootstrap(root, initial_step, pending_step)
         restored = root / "restore"
         restored.mkdir()
         check_replaced_input(restored, *initial_step, *pending_step)
         print("SQLite migration preview: deterministic pending version; "
-              "changed SQL, missing ledger, and replaced input refused; other inputs unchanged")
+              "empty schema bootstrap; changed SQL, legacy missing ledger, and replaced input refused; inputs unchanged")
 
 
 if __name__ == "__main__":

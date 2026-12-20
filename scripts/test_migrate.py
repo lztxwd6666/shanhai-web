@@ -76,7 +76,8 @@ class MigrationPreviewTests(unittest.TestCase):
         output = io.BytesIO()
         stdout = io.TextIOWrapper(output, encoding="utf-8")
 
-        def verify_private(snapshot, plan, target):
+        def verify_private(snapshot, plan, target, *, allow_empty_schema):
+            self.assertTrue(allow_empty_schema)
             self.assertNotEqual(snapshot, database)
             self.assertEqual(snapshot.read_bytes(), original)
             self.assertEqual(target.parent, snapshot.parent)

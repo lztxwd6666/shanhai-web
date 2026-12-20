@@ -53,13 +53,30 @@ fn step_json(version : Int64, name : String) -> @json.Json {
 }
 
 ///|
-async fn preview(path : String, plan : String) -> @json.Json {
+fn main_schema_is_empty(conn : @db.Conn) -> Bool raise {
+  let query = conn.prepare("SELECT 1 FROM main.sqlite_schema LIMIT 1")
+  defer query.finalize()
+  match query.step() {
+    Done => true
+    Row(_) => false
+  }
+}
+
+///|
+async fn preview(
+  path : String,
+  plan : String,
+  allow_empty_schema~ : Bool = false,
+) -> @json.Json {
   let steps = decode_steps(@fs.read_text(plan))
   let conn = @db.Conn::open_read_only(path~)
   defer conn.close()
-  let entries = checked_pending(conn, steps).map(entry => {
-    step_json(entry.version, entry.name)
-  })
+  let pending = if allow_empty_schema && main_schema_is_empty(conn) {
+    @db.migration_forward_preview(steps, [])
+  } else {
+    checked_pending(conn, steps)
+  }
+  let entries = pending.map(entry => step_json(entry.version, entry.name))
   {
     "schema_version": @json.Json::number(1.0),
     "pending": @json.Json::array(entries),
@@ -119,6 +136,8 @@ async fn apply_working_copy() -> @json.Json {
 async fn main {
   try {
     let report = match @env.args() {
+      [_, snapshot, plan, "allow-empty-schema"] =>
+        preview(snapshot, plan, allow_empty_schema=true)
       [_, snapshot, plan] => preview(snapshot, plan)
       [_, "apply-working-copy"] => apply_working_copy()
       [_, "review-working-rename"] => rehearse_rename(false)

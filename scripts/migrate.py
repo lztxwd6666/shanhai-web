@@ -76,11 +76,16 @@ def read_plan(arguments: list[list[str]]) -> list[dict[str, str]]:
     return steps
 
 
-def native_preview(snapshot: Path, plan: Path, target: Path) -> bytes:
+def native_preview(
+    snapshot: Path, plan: Path, target: Path, *, allow_empty_schema: bool = False,
+) -> bytes:
+    inputs = [str(snapshot), str(plan)]
+    if allow_empty_schema:
+        inputs.append("allow-empty-schema")
     try:
         result = subprocess.run(
             ["moon", "run", PREVIEW, "--target", "native", "--frozen", "--deny-warn",
-             "--target-dir", str(target), "--", str(snapshot), str(plan)],
+             "--target-dir", str(target), "--", *inputs],
             cwd=ROOT, capture_output=True, timeout=45, env=moon_environment(),
         )
     except subprocess.TimeoutExpired as error:
@@ -197,7 +202,9 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
                 source = migration_copy.named_path(args.sqlite)
                 original = stamp(source.lstat())
                 copy_snapshot(source, snapshot)
-                report_bytes = native_preview(snapshot, plan, root / "target")
+                report_bytes = native_preview(
+                    snapshot, plan, root / "target", allow_empty_schema=True,
+                )
                 migration_copy.check_source(source, original)
             else:
                 report_bytes = copy_report(args, steps, root, snapshot, plan)

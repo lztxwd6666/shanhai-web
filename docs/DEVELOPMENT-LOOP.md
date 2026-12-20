@@ -344,9 +344,9 @@ unsupported in 1.x (MySQL DDL implicitly commits); only read-only
 `migration_status` / `migration_forward_preview` exist for MySQL.
 
 From a trusted checkout, supply a quiescent rollback-journal database copy
-with an existing `schema_migrations` ledger and one `--step VERSION NAME
-SQL_FILE` per migration in the complete candidate plan, including the applied
-prefix:
+and one `--step VERSION NAME SQL_FILE` per migration in the complete candidate
+plan, including the applied prefix when the database already has a
+`schema_migrations` ledger:
 
 ```sh
 python3 scripts/shanhai.py migrate --sqlite ./release-copy.sqlite3 \
@@ -364,10 +364,18 @@ result is:
 Entries are in ascending version order. Versions are canonical signed 64-bit
 decimal strings; the JSON keeps them as strings to preserve precision. A
 successful comparison with nothing pending returns `"pending":[]`. A missing
-ledger or checksum column, changed or unverified checksums, unknown ledger
-versions, or a gap in the applied prefix causes a nonzero exit and no report.
+ledger on a database with schema objects, a missing checksum column, changed or
+unverified checksums, unknown ledger versions, or a gap in the applied prefix
+causes a nonzero exit and no report.
 Numeric version gaps are allowed. Labels may change without changing SQL
 identity.
+
+To preview a first migration, supply an existing, closed SQLite file with a
+valid database header and no objects in its main schema. For example, run
+`VACUUM` on a new disposable database and close it. The default preview lists
+every supplied step as pending without creating a ledger. A nonexistent or
+zero-byte file does not qualify. This does not enable `--review-copy` or
+`--apply-copy` without an existing ledger.
 
 Before printing the report, preview checks that the named database still
 matches the captured file and has no SQLite journal sidecars. If the named

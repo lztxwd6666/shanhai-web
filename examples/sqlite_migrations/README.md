@@ -10,8 +10,10 @@ Python creates disposable rollback-journal databases and seeds a migration
 ledger independently of Shanhai. The fixture calls
 [`shanhai.py migrate`](../../docs/DEVELOPMENT-LOOP.md#preview-pending-sqlite-migrations)
 to preview one pending version from explicit SQL files. It checks that output
-is deterministic, changing already-applied SQL is refused, and a missing ledger
-does not become an empty one. The original SQLite files and migration inputs
+is deterministic, changing already-applied SQL is refused, and a populated
+schema still requires a ledger. On a valid SQLite file with no main schema
+objects, standalone preview reports every step pending without creating a
+ledger or enabling copy review. The original SQLite files and migration inputs
 remain unchanged; Python independently checks the seeded data and ledger.
 A separate disposable fixture replaces the named database after capture and
 checks that the CLI fails without printing the old pending list. A fresh
