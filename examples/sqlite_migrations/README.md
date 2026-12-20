@@ -29,7 +29,9 @@ the unified CLI's explicit [copy rehearsal](../../docs/DEVELOPMENT-LOOP.md#apply
 and independently reads the new file's data, journal mode, and migration
 checksums. A review for a different destination, a changed SQL file or source
 schema, and repeat publication are rejected. A failing later migration
-produces no file. The original SQLite fixture remains byte-identical. To verify
+produces no file. The fixture also verifies that forward apply refuses a copy
+with a pre-existing orphan and publishes the matching valid control. The
+original SQLite fixtures remain byte-identical. To verify
 a project-local Moon installation, run the fixture by absolute path from that
 project with its relative `PATH` and `MOON_HOME` settings. The subprocess
 inherits that working directory for both review and apply.

@@ -78,6 +78,20 @@ fn rollback_journal(conn : @db.Conn) -> Unit raise {
 }
 
 ///|
+fn check_copy_foreign_keys(conn : @db.Conn) -> Unit raise {
+  let result = try {
+    let query = conn.prepare("PRAGMA main.foreign_key_check")
+    defer query.finalize()
+    query.step()
+  } catch {
+    _ => raise Failure("migration copy foreign-key check could not finish")
+  }
+  guard result is @db.StepResult::Done else {
+    raise Failure("migration copy has foreign-key violations")
+  }
+}
+
+///|
 async fn apply_working_copy() -> @json.Json {
   let steps = decode_steps(@fs.read_text("plan.json"))
   // Fixed internal paths: the unified CLI starts this mode in private scratch
@@ -91,6 +105,7 @@ async fn apply_working_copy() -> @json.Json {
       checked_pending(conn, steps).is_empty() else {
       raise Failure("migration copy did not reach its reviewed ledger")
     }
+    check_copy_foreign_keys(conn)
     applied.map(entry => step_json(entry.version, entry.name))
   })
   rollback_journal(conn)

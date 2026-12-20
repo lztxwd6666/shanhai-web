@@ -54,6 +54,47 @@ def write_sql(directory, name, script):
     return str(path)
 
 
+def verify_foreign_keys(root):
+    sql = b"CREATE TABLE work_log(id INTEGER PRIMARY KEY);\n"
+    plan = (
+        "--step", "2", "First", write_sql(root, "fk-first.sql", FIRST),
+        "--step", "5", "Create log", write_sql(root, "create-log.sql", sql),
+    )
+    for name, parent_exists in (("orphan", False), ("valid-parent", True)):
+        source = root / f"{name}.sqlite3"
+        destination = root / f"{name}-copy.sqlite3"
+        seed(source)
+        with closing(sqlite3.connect(source)) as db, db:
+            # Simulate an ordinary legacy snapshot written without enforcement.
+            db.execute("PRAGMA foreign_keys = OFF")
+            db.execute("CREATE TABLE parent(id INTEGER PRIMARY KEY)")
+            db.execute("CREATE TABLE child(id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent(id))")
+            if parent_exists:
+                db.execute("INSERT INTO parent VALUES (?)", (1,))
+            db.execute("INSERT INTO child VALUES (?, ?)", (7, 1))
+            assert bool(db.execute("PRAGMA main.foreign_key_check").fetchall()) != parent_exists
+        original = source.read_bytes()
+        approved = review(source, plan, destination)["review_sha256"]
+        if not parent_exists:
+            apply(source, plan, destination, approved, expected_status=1,
+                  diagnostic=b"migration copy has foreign-key violations")
+            if destination.exists():
+                raise RuntimeError("an orphaned migration copy was published")
+        else:
+            report = apply(source, plan, destination, approved)
+            if report["applied"] != [{"version": "5", "name": "Create log"}]:
+                raise RuntimeError(f"unexpected valid-copy report: {report!r}")
+            with closing(sqlite3.connect(destination.as_uri() + "?mode=ro", uri=True)) as db:
+                assert db.execute("PRAGMA main.foreign_key_check").fetchall() == []
+                assert db.execute("SELECT id, parent_id FROM child").fetchall() == [(7, 1)]
+                assert db.execute("SELECT version, checksum FROM schema_migrations ORDER BY version").fetchall() == [
+                    (2, hashlib.sha256(FIRST).hexdigest()),
+                    (5, hashlib.sha256(sql).hexdigest()),
+                ]
+                assert db.execute("SELECT id FROM work_log").fetchall() == []
+        assert_unchanged(source, original)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="shanhai-copy-check-") as directory:
         root = Path(directory)
@@ -133,9 +174,10 @@ def main():
         if fail_out.exists():
             raise RuntimeError("a failed migration published an output")
         assert_unchanged(source, original)
+        verify_foreign_keys(root)
         if list(root.glob(".shanhai-migration-*")):
             raise RuntimeError("copy-only work left staging files")
-        print("SQLite migration apply-copy: explicit review, drift and overwrite refused, two copies checked")
+        print("SQLite migration apply-copy: explicit review, drift and overwrite refused, foreign-key result checked")
 
 
 def verify_second_copy(root, source, first_plan, first_digest):
