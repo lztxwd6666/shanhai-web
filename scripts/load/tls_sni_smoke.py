@@ -229,7 +229,14 @@ def check_chain_protocols(port, work, *, host_router=False):
     empty_cas = work / "empty-cas"
     empty_cas.mkdir()
     output = work / "curl-response"
-    for host in ("localhost", "alt.localhost"):
+    cases = [
+        ("localhost", "/", 200, chain_response("localhost", host_router)),
+        ("alt.localhost", "/", 200, chain_response("alt.localhost", host_router)),
+        ("localhost", "/alt/", 404, None),
+        ("alt.localhost", "/alt/", 404 if host_router else 200,
+         None if host_router else b"alt host"),
+    ]
+    for host, path, status, body in cases:
         for flag, version in (("--http1.1", "1.1"), ("--http2", "2")):
             result = subprocess.run(
                 [
@@ -237,16 +244,19 @@ def check_chain_protocols(port, work, *, host_router=False):
                     "--show-error", "--proto", "=https", "--max-time", "5", flag,
                     "--cacert", str(work / "root.pem"), "--capath", str(empty_cas),
                     "--resolve", f"{host}:{port}:127.0.0.1", "--output", str(output),
-                    "--write-out", "%{http_version} %{http_code}", f"https://{host}:{port}/",
+                    "--write-out", "%{http_version} %{http_code}", f"https://{host}:{port}{path}",
                 ],
                 capture_output=True, text=True, timeout=7,
             )
+            label = f"{host}{path} HTTP/{version}"
             if result.returncode != 0:
-                failures.append(f"{host} HTTP/{version}: {result.stderr.strip()}")
-            elif result.stdout != f"{version} 200" or output.read_bytes() != chain_response(host, host_router):
-                failures.append(f"{host}: expected HTTP/{version} 200 and matching host body")
+                failures.append(f"{label}: {result.stderr.strip()}")
+            elif result.stdout != f"{version} {status}":
+                failures.append(f"{label}: expected {status}, got {result.stdout}")
+            elif body is not None and output.read_bytes() != body:
+                failures.append(f"{label}: unexpected response body")
             else:
-                print(f"{host}: verified HTTP/{version} 200")
+                print(f"{label}: verified {status}")
     return failures
 
 

@@ -68,7 +68,17 @@ curl -fsS --noproxy alt.localhost \
   --resolve alt.localhost:8443:127.0.0.1 https://alt.localhost:8443/
 ```
 
-This prints `host-router=alt.localhost`.
+This prints `host-router=alt.localhost`. Requesting `/alt/` returns 404
+in this mode: the independent app does not inherit routes from the default app.
+
+To verify both modes with curl over HTTP/1.1 and HTTP/2, including that route
+boundary, run the isolated local checks with an HTTP/2-enabled curl:
+
+```bash
+moon build examples/vhost --target native --release --target-dir _build/vhost_example
+python3 -B scripts/load/tls_sni_smoke.py --chains-with-h2
+python3 -B scripts/load/tls_sni_smoke.py --host-router-matrix
+```
 
 These certificates are shared test fixtures for the local demonstration
 only. Use your own certificates and a trusted chain when deploying.

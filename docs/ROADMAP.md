@@ -357,7 +357,9 @@ These are real gaps, recorded so they are not mistaken for missing intent.
 - **HTTP/3 and wildcard host routing.** `HostGuard` filters routes within an
   app. `HostRouter` selects independent apps by exact host with a default app
   on opt-in plaintext and TLS HTTP/1.x and HTTP/2 paths. TLS certificate/SNI
-  selection stays on the caller's TLS context; it is not app selection.
+  selection stays on the caller's TLS context; it is not app selection. The
+  [vhost example](../examples/vhost/README.md#verify-separate-applications)
+  checks with curl that a separate app does not inherit shared-app routes.
   HTTP/3 listener routing and wildcard host selection are 1.x non-goals.
 - **WebSocket client session.** The 1.x client surface is the caller-owned
   primitive set documented in the [ws README](../ws/README.mbt.md#client-boundary-in-1x);
