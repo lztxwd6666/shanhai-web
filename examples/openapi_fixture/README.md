@@ -229,6 +229,12 @@ response still requires a title. An empty object is a no-op, unrelated keys
 are ignored, and explicit null is not a deletion. The verifier checks that
 a rejected note leaves the record unchanged. This is a fixture-specific
 partial update, not JSON Merge Patch.
+The collection GET and POST share the `/catalog` Path Item. GET lists the
+current in-memory records in item-ID order. The fixture attaches a JSON
+array response explicitly, using the same item contract it checks while
+serving the list. The independent verifier checks the list before and after
+creation, after PATCH changes an item, and after deletion.
+
 POST instead creates a new record in memory and returns a relative
 `Location` generated from the named lookup route. The verifier uses that
 path with the lookup's required `locale` query parameter and checks the

@@ -23,6 +23,20 @@ def check_head(port, status, length):
     assert f"content-length: {length}".encode() in header.lower().split(b"\r\n"), wire
 
 
+def check_collection(port, schema, expected):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        conn.request("GET", "/catalog")
+        with conn.getresponse() as reply:
+            assert reply.status == 200
+            assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
+            body = json.loads(reply.read())
+        Draft4Validator(schema).validate(body)
+        assert body == expected, body
+    finally:
+        conn.close()
+
+
 def check(binary, schema_path):
     binary = str(Path(binary).resolve())
     document = json.loads(subprocess.check_output([binary], timeout=5))
@@ -46,6 +60,19 @@ def check(binary, schema_path):
                 time.sleep(0.05)
         else:
             raise RuntimeError("fixture did not accept connections")
+        operations = document["paths"]["/catalog"]
+        assert set(operations) == {"get", "post"}
+        collection = operations["get"]
+        assert collection["operationId"] == "listItems" and "requestBody" not in collection
+        list_schema = collection["responses"]["200"]["content"]["application/json"]["schema"]
+        assert list_schema["type"] == "array"
+        assert set(list_schema["items"]["required"]) == {"item", "title"}
+        assert list_schema["items"]["properties"]["note"] == {
+            "type": "string", "minLength": 2, "maxLength": 3,
+        }
+        oak = {"item": "oak", "title": "Oak"}
+        cedar = {"item": "item-1", "title": "Cedar"}
+        check_collection(port, list_schema, [oak])
         created_location = None
         patch_body = {"title": "Ash", "note": "🌿ok"}
         for verb, path, template, payload, expected_status, expected_body in [
@@ -100,6 +127,9 @@ def check(binary, schema_path):
                     created_location = reply.getheader("Location")
             finally:
                 conn.close()
+            if verb == "POST":
+                check_collection(port, list_schema, [cedar, oak])
+        check_collection(port, list_schema, [cedar, {"item": "oak", **patch_body}])
         lookup = document["paths"]["/catalog/{item}"]["get"]
         post_201 = document["paths"]["/catalog"]["post"]["responses"]["201"]
         location = post_201["headers"]["Location"]
@@ -320,6 +350,7 @@ def check(binary, schema_path):
         assert separator and not body
         assert head_bytes.split(b"\r\n", 1)[0].split()[1] == b"204"
         check_head(port, 404, len(b"Item not found"))
+        check_collection(port, list_schema, [cedar])
         assert head["responses"] == {
             "202": {"description": "Lookup queued"},
             "404": {"description": "Item not found"},
@@ -364,7 +395,7 @@ def check(binary, schema_path):
             assert put["responses"]["404"] == {"description": "Item not found"}
         finally:
             conn.close()
-        print("OpenAPI and live POST creation/readback, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
+        print("OpenAPI and live collection GET, POST creation/readback, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
     finally:
         process.terminate()
         try:

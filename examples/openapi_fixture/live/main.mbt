@@ -37,6 +37,14 @@ async fn main {
     ],
     lengths=note_lengths,
   )
+  let collection_item_contract = @validation.JsonObjectContract::new(
+    [
+      { name: "item", kind: String, required: true, },
+      { name: "title", kind: String, required: true, },
+      { name: "note", kind: String, required: false, },
+    ],
+    lengths=note_lengths,
+  )
   let validation_error_contract = @validation.JsonObjectContract::new([
     { name: "schema_version", kind: Number, required: true, },
     { name: "errors", kind: Array, required: true, },
@@ -75,6 +83,10 @@ async fn main {
     })
     .name_route("lookup", @http.Get, "/catal%6Fg/{item}")
   let app = lookup_app
+    .try_get("/catalog", _ => {
+      catalog_list(catalog_items, collection_item_contract)
+    })
+    .name_route("listItems", @http.Get, "/catalog")
     .try_post("/catalog", req => {
       let item = "item-" + next_item.val.to_string()
       let location = lookup_app.url_for("lookup", params=Map([("item", item)]))
@@ -151,6 +163,11 @@ async fn main {
       app,
       [
         {
+          name: "listItems",
+          body: None,
+          responses: [{ status: 200, description: "Items ordered by item ID", }],
+        },
+        {
           name: "create",
           body: Some((contract, true)),
           responses: write_statuses(
@@ -211,9 +228,62 @@ async fn main {
       version="1",
     )
     declare_creation_location(document)
+    declare_collection_items(document, collection_item_contract)
     require_named_operations(app, document)
     println(document.stringify())
   }
+}
+
+///|
+fn catalog_list(
+  state : Map[String, Json],
+  contract : @validation.JsonObjectContract,
+) -> @web.Response {
+  let keys = state.keys().collect()
+  keys.sort_by((left, right) => left.lexical_compare(right))
+  let items : Array[Json] = []
+  for key in keys {
+    guard state.get(key) is Some(@json.Object(entry)) else {
+      return @web.Response::text("Catalog response did not match its contract").status(
+        500,
+      )
+    }
+    let fields = Map([("item", @json.Json::string(key))])
+    for name in ["title", "note"] {
+      if entry.get(name) is Some(value) {
+        fields.set(name, value)
+      }
+    }
+    let item = @json.Json::object(fields)
+    guard contract.validate(item).is_empty() else {
+      return @web.Response::text("Catalog response did not match its contract").status(
+        500,
+      )
+    }
+    items.push(item)
+  }
+  @web.Response::json(@json.Json::array(items))
+}
+
+///|
+fn declare_collection_items(
+  document : Json,
+  item_contract : @validation.JsonObjectContract,
+) -> Unit raise {
+  guard document is @json.Object(envelope) &&
+    envelope.get("paths") is Some(@json.Object(paths)) &&
+    paths.get("/catalog") is Some(@json.Object(catalog)) &&
+    catalog.get("get") is Some(@json.Object(list)) &&
+    list.get("responses") is Some(@json.Object(responses)) &&
+    responses.get("200") is Some(@json.Object(ok)) &&
+    !ok.contains("content") else {
+    abort("expected GET /catalog 200 without declared content")
+  }
+  ok.set("content", {
+    "application/json": {
+      "schema": { "type": "array", "items": item_contract.schema() },
+    },
+  })
 }
 
 ///|
