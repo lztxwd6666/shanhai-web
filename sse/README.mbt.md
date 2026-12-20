@@ -172,7 +172,9 @@ buffered HTTP client reads a finite first batch and obtains its checkpoint
 from `consume_client_events_with_cursor` at EOF. It passes that checkpoint as
 `Last-Event-ID` on a second request and verifies only the remaining event
 arrives. This is explicit finite-response resume, not a live-streaming
-client, automatic reconnection or durable replay.
+client, automatic reconnection or durable replay. For a separate paced check
+of the first event and finite body completion, see
+[the loopback timing recipe](../docs/PERFORMANCE.md#paced-finite-sse-loopback-latency).
 
 ## Decode incoming events
 

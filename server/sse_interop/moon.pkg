@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/process",
   "moonbitlang/core/async/socket",
+  "moonbitlang/core/env",
   "shanhai/shanhai/client",
   "shanhai/shanhai/server",
   "shanhai/shanhai/sse",

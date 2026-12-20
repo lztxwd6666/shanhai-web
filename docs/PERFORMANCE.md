@@ -183,6 +183,32 @@ x86-64, Moon 0.1.20261207 release build, Node v24.24.0 linked to OpenSSL
 one paced observation, not a p99, throughput, multiplexing, or capacity
 measurement. Do not use it to compare HTTP versions against the other runs.
 
+## Paced finite SSE loopback latency
+
+```sh
+moon build server/sse_interop --target native --release --frozen --deny-warn -j 1
+_build/native/release/build/server/sse_interop/sse_interop.exe --paced-timeline
+```
+
+A separate Python stdlib HTTP client uses one established IPv4 loopback
+connection for one warm-up and 12 timed HTTP/1.1 GETs, starting at least
+50 ms apart. It requires 200, chunked framing, the SSE media type, and the
+same socket throughout. The first milestone is the complete
+`data: ready` event including its blank-line delimiter. The second is the
+matching final comment and decoded HTTP body completion, not socket EOF.
+Both intervals start just before the request; neither includes TCP setup.
+
+| Phase | Samples | Median | Maximum |
+|---|---:|---:|---:|
+| First complete SSE event | 12 | 0.465 ms | 0.851 ms |
+| Complete HTTP body | 12 | 0.480 ms | 0.875 ms |
+
+Reference: `5f8caa8` plus this probe, 2026-12-20 UTC; Linux 6.18.64
+x86-64, Moon 0.1.20261207 release build, CPython 3.12.16. The fixture
+immediately emits both pieces; buffering can make the two readings nearly
+coincide. This does not measure packet arrival, long-lived subscriptions,
+throughput, or production capacity, and sets no pass/fail latency threshold.
+
 ## HTTP/2 client loopback coverage
 
 Run the retained verified TLS fixture from the checkout root with Node,

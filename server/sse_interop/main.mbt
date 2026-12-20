@@ -92,6 +92,50 @@ let verifier : String =
   #|print("verified finite SSE completion and a second request on the same HTTP/1.1 connection")
 
 ///|
+let paced_timeline : String =
+  #|import http.client
+  #|import statistics
+  #|import sys
+  #|import time
+  #|
+  #|first_event = b"data: ready\n\n"
+  #|
+  #|def sample(conn, expected_socket):
+  #|    start = time.perf_counter_ns()
+  #|    conn.request("GET", "/timeline", headers={"Accept": "text/event-stream"})
+  #|    with conn.getresponse() as response:
+  #|        assert conn.sock is expected_socket
+  #|        assert (response.version, response.status, response.chunked) == (11, 200, True)
+  #|        assert response.getheader("Content-Type") == "text/event-stream"
+  #|        assert response.getheader("Cache-Control") == "no-cache"
+  #|        assert response.read(len(first_event)) == first_event
+  #|        first = time.perf_counter_ns()
+  #|        assert response.read(64) == b": complete\n\n"
+  #|        end = time.perf_counter_ns()
+  #|        assert response.isclosed() and conn.sock is expected_socket
+  #|    return start, (first - start) / 1e6, (end - start) / 1e6
+  #|
+  #|conn = http.client.HTTPConnection(sys.argv[1], timeout=2)
+  #|try:
+  #|    conn.connect()
+  #|    sock = conn.sock
+  #|    assert sock is not None
+  #|    start, _, _ = sample(conn, sock)
+  #|    observations = []
+  #|    for _ in range(12):
+  #|        previous = start
+  #|        remaining = (previous + 50_000_000 - time.perf_counter_ns()) / 1e9
+  #|        if remaining > 0:
+  #|            time.sleep(remaining)
+  #|        start, first_ms, end_ms = sample(conn, sock)
+  #|        assert start - previous >= 50_000_000
+  #|        observations.append((first_ms, end_ms))
+  #|    for label, values in zip(("first complete event", "complete HTTP body"), zip(*observations)):
+  #|        print(f"{label}: n={len(values)}, median={statistics.median(values):.3f} ms, max={max(values):.3f} ms")
+  #|finally:
+  #|    conn.close()
+
+///|
 async fn verify_buffered_resume(address : String) -> Unit {
   let client = @client.Client::new().max_body_bytes(127).timeout_ms(2000)
   defer client.close()
@@ -144,6 +188,11 @@ async fn read_batch(
 
 ///|
 async fn main {
+  let paced = match @env.args() {
+    [_] => false
+    [_, "--paced-timeline"] => true
+    _ => fail("expected no arguments or --paced-timeline")
+  }
   let app = with_finite_timeline(with_events(@web.App::new()))
   let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
   defer listener.close()
@@ -154,10 +203,13 @@ async fn main {
         () => @server.serve_forever(app, listener, @server.Config::new()),
         no_wait=true,
       )
-      verify_buffered_resume(address)
+      if !paced {
+        verify_buffered_resume(address)
+      }
+      let script = if paced { paced_timeline } else { verifier }
       let status = @process.run(
         "python3",
-        ["-I", "-B", "-c", verifier, address],
+        ["-I", "-B", "-c", script, address],
         cancel_handler=@process.hard_cancel(),
       )
       assert_eq(status.exit_code, 0)
