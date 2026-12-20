@@ -9,18 +9,18 @@ import sys
 import tempfile
 
 
-def export_keyed_model(command, copy, env):
+def export_model(command, copy, env, table, model, source):
     package = copy / "examples/sqlite_model"
-    output = package / "keyed_note.mbt"
+    output = package / f"{source}.mbt"
     result = subprocess.run(
-        [*command[:-4], "--table", "keyed_notes", "--name", "KeyedNote",
+        [*command[:-4], "--table", table, "--name", model,
          "--output", str(output)],
         cwd=copy, env=env, capture_output=True, check=True, timeout=50,
     )
-    if result.stdout or b'name="main.keyed_notes"' not in output.read_bytes():
-        raise RuntimeError("keyed model must export silently with its inspected main schema")
+    if result.stdout or f'name="main.{table}"'.encode() not in output.read_bytes():
+        raise RuntimeError(f"{model} must export silently with its inspected main schema")
     # This test names the freshly exported type, so enable it only in the copy.
-    shutil.copyfile(package / "keyed_note_test.mbt.in", package / "keyed_note_test.mbt")
+    shutil.copyfile(package / f"{source}_test.mbt.in", package / f"{source}_test.mbt")
 
 
 def check_schema_refusals(command, copy, env):
@@ -54,6 +54,9 @@ def main():
             conn.execute('INSERT INTO quoted_notes("select") VALUES (?)', ("valid SQLite",))
             conn.execute("CREATE TABLE flexible_notes (id INTEGER PRIMARY KEY, payload ANY) STRICT")
             conn.execute("CREATE TABLE keyless_notes (body TEXT NOT NULL) STRICT")
+            conn.execute("CREATE TABLE revision_notes (id INTEGER PRIMARY KEY, "
+                         "body TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0) STRICT")
+            conn.execute("INSERT INTO revision_notes(id, body) VALUES (?, ?)", (1, "initial"))
         conn.close()
         original = path.read_bytes()
         copy = Path(temp) / "source"
@@ -95,7 +98,8 @@ def main():
             [*command, "--check", str(output)], cwd=copy, env=env,
             capture_output=True, check=True, timeout=50,
         )
-        export_keyed_model(command, copy, env)
+        export_model(command, copy, env, "keyed_notes", "KeyedNote", "keyed_note")
+        export_model(command, copy, env, "revision_notes", "RevisionNote", "revision_note")
         if path.read_bytes() != original or any(
             Path(str(path) + ending).exists() for ending in ("-wal", "-shm", "-journal")
         ):
@@ -105,11 +109,12 @@ def main():
              "native", "--frozen", "--deny-warn", "-F", "*external disposable fixture*"],
             cwd=copy, env=env, check=True,
         )
-        subprocess.run(
-            ["moon", "test", "examples/sqlite_model/keyed_note_test.mbt", "--target",
-             "native", "--frozen", "--deny-warn"],
-            cwd=copy, env=env, check=True,
-        )
+        for test in ("keyed_note_test.mbt", "revision_note_test.mbt"):
+            subprocess.run(
+                ["moon", "test", f"examples/sqlite_model/{test}", "--target",
+                 "native", "--frozen", "--deny-warn"],
+                cwd=copy, env=env, check=True, timeout=50,
+            )
         with sqlite3.connect(path) as conn:
             keyed_rows = conn.execute("SELECT id, body, payload FROM keyed_notes").fetchall()
             keyed_shape = conn.execute(
@@ -117,6 +122,7 @@ def main():
                 ("keyed_notes",),
             ).fetchall()
             rows = conn.execute("SELECT id, body, payload FROM notes ORDER BY id").fetchall()
+            revision_rows = conn.execute("SELECT id, body, version FROM revision_notes").fetchall()
             quoted_rows = conn.execute('SELECT "select" FROM quoted_notes').fetchall()
         conn.close()
         if rows != [
@@ -131,7 +137,9 @@ def main():
             raise RuntimeError("unsupported projection altered valid SQLite data")
         if keyed_shape != [(1, 1)] or keyed_rows != [(71, "explicit key", b"\x00\xff")]:
             raise RuntimeError(f"unexpected STRICT WITHOUT ROWID result: {keyed_shape!r}, {keyed_rows!r}")
-        print("CLI exports compiled; rowid and WITHOUT ROWID typed readback passed; schema refusals diagnosed")
+        if revision_rows != [(1, "winning write", 1)]:
+            raise RuntimeError(f"the stale write changed persisted state: {revision_rows!r}")
+        print("CLI exports compiled; rowid, WITHOUT ROWID and guarded revision readback passed; schema refusals diagnosed")
 
 
 if __name__ == "__main__":

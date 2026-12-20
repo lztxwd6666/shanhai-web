@@ -311,6 +311,11 @@ for an existing row. SQLite reports its native change count. For optimistic
 locking on an ordinary versioned table, include the expected version in the
 predicate and advance the version in the same UPDATE. An idempotent assignment
 alone cannot distinguish a stale version from an unchanged row across drivers.
+The SQLite [file-backed example](../examples/sqlite_model/verify.py) compiles
+a generated versioned model and opens two connections to the same database.
+Both read the same version before either writes. The first guarded update
+changes one row; the second, using its stale read, changes none. An
+independent SQLite reader confirms only the first update persisted.
 
 **Batch inserts.** `Table::insert_many` and `PgTable::insert_many` bind one
 multi-row INSERT inside a transaction or savepoint and require every row

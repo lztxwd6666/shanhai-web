@@ -1,0 +1,29 @@
+///|
+test "compiled model rejects a stale version on a second SQLite connection" {
+  let path = @env.get_env_var("SHANHAI_SQLITE_MODEL_FIXTURE").unwrap()
+  let winner = @db.Conn::open(path~)
+  defer winner.close()
+  let stale = @db.Conn::open(path~)
+  defer stale.close()
+  let table = @db.Table::from_schema(@sqlite_model.RevisionNote::table_schema())
+  let key = @db.Integer(1L)
+  let initial = table.find(winner, key).unwrap()
+  let earlier = table.find(stale, key).unwrap()
+  assert_eq(initial.field_version, 0L)
+  assert_eq(earlier.field_version, 0L)
+  let update = fn(conn : @db.Conn, version : Int64, body : String) raise {
+    table.update_where(
+      conn,
+      [("body", @db.Text(body)), ("version", @db.Integer(version + 1L))],
+      [
+        @db.Predicate::Eq("id", key),
+        @db.Predicate::Eq("version", @db.Integer(version)),
+      ],
+    )
+  }
+  assert_eq(update(winner, initial.field_version, "winning write"), 1L)
+  assert_eq(update(stale, earlier.field_version, "stale write"), 0L)
+  let current = table.find(stale, key).unwrap()
+  assert_eq(current.field_body, "winning write")
+  assert_eq(current.field_version, 1L)
+}

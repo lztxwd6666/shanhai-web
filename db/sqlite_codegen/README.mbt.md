@@ -48,7 +48,11 @@ source and writing through its typed table. It also generates a separate model
 for a STRICT `WITHOUT ROWID` table, binds its explicit primary key and blob
 through `insert_get_atomic`, and checks `find` and persisted bytes. Use
 `insert_get` or `insert_get_atomic` for such tables, not rowid-returning
-`insert`. The CLI opens a private copy through `Conn::open_read_only`. The direct example with no arguments still
+`insert`. The verification also compiles a versioned model, reads it through
+two SQLite connections, and shows that an ID-and-version guarded
+`update_where` leaves the first writer's result intact when the second
+uses a stale version. The CLI opens a private copy through
+`Conn::open_read_only`. The direct example with no arguments still
 uses its in-memory fixture by default.
 
 Run `python3 examples/sqlite_model/verify_freshness.py` for an independent
