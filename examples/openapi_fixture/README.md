@@ -182,9 +182,11 @@ All three JSON write routes document and exercise 400 for an empty body sent as
 a well-formed object that violates the contract.
 
 The live POST also checks a 422 response for JSON missing its required title.
-Its schema declares a numeric version and an errors array. The verifier checks
-the actual version and violation separately; the schema does not constrain
-individual array items.
+The same explicit 422 JSON schema documents the POST, GET, PATCH and PUT
+validation responses: `schema_version` is integer 1, and each error requires
+a JSON Pointer `path`, a string `code`, and an `args` object whose keys vary
+by error. `message` is an optional string for translated diagnostics. The
+verifier checks real POST, GET and PATCH errors against that document.
 
 The successful POST omits the optional catalog note, while note-only PATCH sends
 `🌿ok`, three Unicode scalar values. Both write contracts limit a supplied

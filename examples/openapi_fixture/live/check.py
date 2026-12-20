@@ -267,6 +267,23 @@ def check(binary, schema_path, *, standard=False):
         assert "Location" not in rejected_response.get("headers", {})
         rejected_schema = rejected_response["content"]["application/json"]["schema"]
         assert set(rejected_schema["required"]) == {"schema_version", "errors"}
+        validator = Draft4Validator(rejected_schema)
+        assert rejected_schema["properties"]["schema_version"] == {"type": "integer", "enum": [1]}
+        violation_shape = rejected_schema["properties"]["errors"]["items"]
+        assert set(violation_shape["required"]) == {"path", "code", "args"}
+        assert violation_shape["properties"]["message"] == {"type": "string"}
+        neutral = {"path": "/title", "code": "missing", "args": {}}
+        assert validator.is_valid({"schema_version": 1, "errors": [neutral]})
+        assert validator.is_valid({
+            "schema_version": 1, "errors": [{**neutral, "message": "Title is required"}],
+        })
+        assert not validator.is_valid({"schema_version": 2, "errors": [neutral]})
+        assert not validator.is_valid({
+            "schema_version": 1, "errors": [{"code": "missing", "args": {}}],
+        })
+        single = document["paths"]["/catalog/{item}"]
+        for method in ("get", "patch", "put"):
+            assert single[method]["responses"]["422"]["content"]["application/json"]["schema"] == rejected_schema
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
         try:
             conn.request("POST", "/catalog", body="{}", headers={"Content-Type": "application/json"})

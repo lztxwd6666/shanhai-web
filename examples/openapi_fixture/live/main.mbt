@@ -45,10 +45,6 @@ async fn main {
     ],
     lengths=note_lengths,
   )
-  let validation_error_contract = @validation.JsonObjectContract::new([
-    { name: "schema_version", kind: Number, required: true, },
-    { name: "errors", kind: Array, required: true, },
-  ])
   let catalog_items : Map[String, Json] = Map([("oak", { "title": "Oak" })])
   let next_item = Ref(1)
   let lookup_app = @web.App::new()
@@ -211,16 +207,10 @@ async fn main {
         },
       ],
       response_contracts=Map([
-        ("create", Map([(201, contract), (422, validation_error_contract)])),
-        (
-          "lookup",
-          Map([(200, lookup_contract), (422, validation_error_contract)]),
-        ),
-        ("update", Map([(200, contract), (422, validation_error_contract)])),
-        (
-          "replaceItem",
-          Map([(200, contract), (422, validation_error_contract)]),
-        ),
+        ("create", Map([(201, contract)])),
+        ("lookup", Map([(200, lookup_contract)])),
+        ("update", Map([(200, contract)])),
+        ("replaceItem", Map([(200, contract)])),
       ]),
       query_fields=Map([("lookup", [locale])]),
       header_fields=Map([("lookup", [actor_header])]),
@@ -229,6 +219,7 @@ async fn main {
     )
     declare_creation_location(document)
     declare_collection_items(document, collection_item_contract)
+    declare_validation_errors(document)
     require_named_operations(app, document)
     println(document.stringify())
   }
@@ -284,6 +275,54 @@ fn declare_collection_items(
       "schema": { "type": "array", "items": item_contract.schema() },
     },
   })
+}
+
+///|
+/// Attach the versioned validation envelope to the explicitly declared 422s.
+fn declare_validation_errors(document : Json) -> Unit raise {
+  guard document is @json.Object(envelope) &&
+    envelope.get("paths") is Some(@json.Object(paths)) else {
+    abort("live OpenAPI document has no Paths object")
+  }
+  let items = @validation.json_object_array_schema([
+    { name: "path", kind: String, required: true, },
+    { name: "code", kind: String, required: true, },
+    { name: "args", kind: Object, required: true, },
+    { name: "message", kind: String, required: false, },
+  ])
+  let content : Json = {
+    "application/json": {
+      "schema": {
+        "type": "object",
+        "required": ["schema_version", "errors"],
+        "properties": {
+          "schema_version": { "type": "integer", "enum": [1] },
+          "errors": items,
+        },
+      },
+    },
+  }
+  for
+    (path, verb) in [
+      ("/catalog", "post"),
+      ("/catalog/{item}", "get"),
+      ("/catalog/{item}", "patch"),
+      ("/catalog/{item}", "put"),
+    ] {
+    guard paths.get(path) is Some(@json.Object(item)) &&
+      item.get(verb) is Some(@json.Object(operation)) &&
+      operation.get("responses") is Some(@json.Object(responses)) &&
+      responses.get("422") is Some(@json.Object(rejected)) &&
+      !rejected.contains("content") else {
+      abort(
+        "expected declared validation response without content: " +
+        verb +
+        " " +
+        path,
+      )
+    }
+    rejected.set("content", content)
+  }
 }
 
 ///|
