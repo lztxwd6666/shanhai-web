@@ -1,4 +1,5 @@
 """Check generated schema and live catalog over owned IPv4 loopback."""
+import argparse
 import http.client
 import json
 import os
@@ -37,11 +38,18 @@ def check_collection(port, schema, expected):
         conn.close()
 
 
-def check(binary, schema_path):
+def check(binary, schema_path, *, standard=False):
     binary = str(Path(binary).resolve())
-    document = json.loads(subprocess.check_output([binary], timeout=5))
+    emitted = subprocess.check_output([binary], timeout=5)
+    document = json.loads(emitted)
     schema = json.loads(Path(schema_path).read_text(encoding="utf-8"))
     Draft4Validator(schema).validate(document)
+    if standard:
+        validator = Path(__file__).resolve().parents[3] / "scripts/ci/openapi_validate.py"
+        subprocess.run(
+            [sys.executable, "-B", str(validator), "-"],
+            input=emitted, check=True, timeout=15,
+        )
 
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
@@ -406,4 +414,12 @@ def check(binary, schema_path):
 
 
 if __name__ == "__main__":
-    check(*sys.argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary")
+    parser.add_argument("schema_path")
+    parser.add_argument(
+        "--standard", action="store_true",
+        help="also validate the emitted document with openapi-spec-validator==0.7.1",
+    )
+    args = parser.parse_args()
+    check(args.binary, args.schema_path, standard=args.standard)

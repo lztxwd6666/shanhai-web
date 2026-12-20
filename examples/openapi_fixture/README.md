@@ -149,14 +149,20 @@ non-string kinds are rejected with explicit errors instead of being omitted.
 
 The native-only [live fixture](live/main.mbt) builds one app for both document
 emission and listening. With the dated OpenAPI schema saved locally and
-`jsonschema` already installed, run:
+`jsonschema` and `openapi-spec-validator==0.7.1` already installed, run:
 
 ```sh
 moon build examples/openapi_fixture/live --target native --frozen --deny-warn
-python3 -B examples/openapi_fixture/live/check.py \
+python3 -B examples/openapi_fixture/live/check.py --standard \
   _build/native/debug/build/examples/openapi_fixture/live/live.exe \
   /path/to/openapi-3.0-schema.json
 ```
+
+The verifier checks the fixture's emitted bytes against the dated structural
+schema and, with `--standard`, the same pinned validator used for the checked-in
+documents. It then starts the loopback service and checks actual HTTP results
+against that same emitted document. Omit `--standard` to run the structural and
+live checks without the pinned validator.
 
 Before emitting a document, this fixture checks operation IDs, methods and
 canonical path keys against the App's named route inventory. The lookup is
