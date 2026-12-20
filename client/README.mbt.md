@@ -78,6 +78,13 @@ the POST body:
 python3 -B scripts/load/client_default_loopback.py --filter 'default HTTPS 303*'
 ```
 
+Without a redirect, a buffered POST can succeed with an empty 204. The
+same client can then fetch the receipt on its existing HTTP/2 session.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default HTTP/2 POST receives*'
+```
+
 A query-only 302 replaces the old query without changing the path. A
 focused HTTP/2-only peer verifies the exact new request target, including its
 literal colon and percent-encoded space, on the existing verified session.

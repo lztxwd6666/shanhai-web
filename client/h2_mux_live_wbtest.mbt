@@ -531,6 +531,27 @@ async test "default HTTPS 303 turns one buffered POST into a bodyless HTTP/2 GET
 }
 
 ///|
+async test "default HTTP/2 POST receives bodyless 204 and reuses the session" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(4000)
+  defer client.close()
+  let saved = client.send(
+    Request::new(verb="POST", url=url + "/save-oak")
+    .header("Content-Type", "application/json")
+    .body(b"{\"title\":\"Oak\"}"),
+  )
+  assert_eq(saved.status, 204)
+  assert_eq(saved.header("content-length"), None)
+  assert_eq(saved.body, b"")
+  let receipt = client.send(Request::new(verb="GET", url=url + "/saved-oak"))
+  assert_eq(receipt.status, 200)
+  assert_eq(receipt.body, b"Oak saved once on this HTTP/2 session")
+}
+
+///|
 async test "default HTTP/2 GET follows a query-only 302 on the same session" {
   guard @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(url) &&
     @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {

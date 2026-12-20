@@ -18,6 +18,8 @@ let goawayOnce = 0;
 let calendarSession;
 let receiptPosts = 0;
 let receiptGets = 0;
+let savedSession;
+let savePosts = 0;
 let earlyUpload;
 let earlySibling;
 function finishEarly() {
@@ -162,6 +164,36 @@ server.on('stream', (stream, headers, flags) => {
     }
     stream.respond({ ':status': 400 });
     stream.end();
+    return;
+  }
+  if (path === '/saved-oak') {
+    finish();
+    if (method === 'GET' && (flags & NGHTTP2_FLAG_END_STREAM) &&
+        savePosts === 1 && savedSession === stream.session.__id) {
+      text(stream, 'Oak saved once on this HTTP/2 session');
+    } else {
+      stream.respond({ ':status': 404 }, { endStream: true });
+    }
+    return;
+  }
+  if (path === '/save-oak') {
+    let received = '';
+    let size = 0;
+    stream.on('data', (chunk) => {
+      size += chunk.length;
+      if (size <= 64) received += chunk.toString();
+    });
+    stream.on('end', () => {
+      finish();
+      savePosts++;
+      if (method === 'POST' && savePosts === 1 && size === 15 &&
+          received === '{"title":"Oak"}' && headers['content-type'] === 'application/json') {
+        savedSession = stream.session.__id;
+        stream.respond({ ':status': 204 }, { endStream: true });
+        return;
+      }
+      stream.respond({ ':status': 400 }, { endStream: true });
+    });
     return;
   }
   if (path === '/create-receipt' || path === '/receipts/7') {
