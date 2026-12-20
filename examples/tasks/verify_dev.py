@@ -263,6 +263,37 @@ def save_while_building(process, log, helper, marker, release):
     return b"first edit"
 
 
+def check_stopped(process, temporary, port):
+    if process.returncode != 0 or list(temporary.iterdir()):
+        raise RuntimeError("foreground dev did not cleanly tear down owned resources")
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as released:
+        released.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        released.bind(("127.0.0.1", port))
+
+
+def check_fresh_session(command, cwd, environment, log, temporary, port, previous_token):
+    with log.open("wb") as output:
+        process = subprocess.Popen(command, cwd=cwd, env=environment, stdout=output, stderr=output)
+        try:
+            child = wait_log(process, log, started, 55)
+            owned_get(process, child, port, b"recovered")
+            token = temporary_token(log, temporary)
+            if token == previous_token:
+                raise RuntimeError("a fresh dev session reused the previous token")
+            status, media, _, data = owned_request(
+                process, child, port, "GET", "/api/tasks", token=token,
+            )
+            if status != 200 or media != "application/json" or json.loads(data) != []:
+                raise RuntimeError("a fresh dev session did not start with an empty Tasks database")
+        finally:
+            if process.poll() is None:
+                process.send_signal(signal.SIGTERM)
+                process.wait(timeout=8)
+    check_stopped(process, temporary, port)
+    if token.encode("ascii") in log.read_bytes():
+        raise RuntimeError("the fresh disposable development token was logged")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rename-project", action="store_true",
@@ -301,9 +332,10 @@ def main():
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reserve:
             reserve.bind(("127.0.0.1", 0))
             port = reserve.getsockname()[1]
+        command[-1] = str(port)
         with log.open("wb") as output:
             process = subprocess.Popen(
-                [*command[:-1], str(port)], cwd=cwd,
+                command, cwd=cwd,
                 env=environment, stdout=output, stderr=output,
             )
             try:
@@ -311,22 +343,24 @@ def main():
                 if gate is not None:
                     first_body = save_while_building(process, log, helper, *gate)
                 token = run_edits(process, log, helper, port, temporary, first_body)
+                if process.poll() is not None:
+                    raise RuntimeError("dev exited before the expected interrupt")
+                process.send_signal(signal.SIGINT)
+                process.wait(timeout=8)
             finally:
                 if process.poll() is None:
                     process.send_signal(signal.SIGTERM)
                     process.wait(timeout=8)
-        if process.returncode or list(temporary.iterdir()):
-            raise RuntimeError("foreground dev did not cleanly tear down owned resources")
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as released:
-            released.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            released.bind(("127.0.0.1", port))
+        check_stopped(process, temporary, port)
+        check_fresh_session(command, cwd, environment, root / "fresh-foreground.log",
+                            temporary, port, token)
         if list(project.glob("*.sqlite3*")) or ignored_database.read_bytes() != b"must not be opened or written":
             raise RuntimeError("foreground dev did not isolate its database")
         if token.encode("ascii") in log.read_bytes():
             raise RuntimeError("the disposable development token was logged")
         layout = "Renamed project" if options.rename_project else "Copyable dev command"
         startup = ", save during initial build" if gate is not None else ""
-        print(f"{layout}{startup}, reload, recovery after replacement startup failure, retained task and token, and teardown verified")
+        print(f"{layout}{startup}, reload, recovery after replacement startup failure, in-session task/token retention, and same-port fresh session verified")
 
 
 if __name__ == "__main__":

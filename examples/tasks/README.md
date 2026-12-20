@@ -13,7 +13,9 @@ loopback with disposable private SQLite state. Bad builds keep the previous
 worker serving; successful builds restart it. Run `python3 examples/tasks/verify_dev.py`
 from the checkout to reproduce both paths with an independent HTTP client.
 The check reads the same SQLite task using the original disposable token
-after a failed rebuild and after a successful worker restart.
+after a failed rebuild and after a successful worker restart. Stopping
+`dev` ends that session. The check also starts a fresh one on the same port
+and verifies that it uses a new disposable token and an empty task list.
 If you rename the generated directory within its existing parent, pass the
 new directory path to `dev` and leave the module name in `moon.mod` intact.
 Use `python3 examples/tasks/verify_dev.py --rename-project` to verify that

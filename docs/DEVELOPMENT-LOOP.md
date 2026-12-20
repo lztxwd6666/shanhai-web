@@ -260,7 +260,9 @@ uses the command printed by `new` from another working directory, starts
 with 513 ignored documentation files, and creates a task using the disposable
 token. It reads the same task after a failed build, a successful worker
 restart, and recovery from a replacement that exits before listening, using
-the original token throughout.
+the original token throughout that foreground session. It then interrupts
+the CLI and verifies clean exit, removal of temporary state, and reuse of the
+same port by a new session with a fresh token and an empty task list.
 
 ## Generate a model from a local SQLite snapshot
 
