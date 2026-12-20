@@ -22,11 +22,12 @@ const server = https.createServer({
     return;
   }
   if (req.url === '/range-catalog') {
-    const partial = req.headers.range === 'bytes=2-4';
-    const body = partial ? '234' : '0123456789';
-    res.writeHead(partial ? 206 : 200, {
+    const range = req.headers.range;
+    const span = range === 'bytes=2-4' ? '2-4' : range === 'bytes=4-' ? '4-9' : null;
+    const body = span === '2-4' ? '234' : span === '4-9' ? '456789' : '0123456789';
+    res.writeHead(span ? 206 : 200, {
       'Content-Length': body.length,
-      ...(partial ? { 'Content-Range': 'bytes 2-4/10' } : {}),
+      ...(span ? { 'Content-Range': `bytes ${span}/10` } : {}),
       'X-Loopback-Connection': String(req.socket.remotePort),
       'X-Loopback-ALPN': req.socket.alpnProtocol,
     });

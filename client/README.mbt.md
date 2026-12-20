@@ -105,12 +105,14 @@ python3 -B scripts/load/client_default_loopback.py --filter 'default HTTP/2 GET 
 For a single byte-range download, use
 `Request::header("Range", "bytes=2-4")` on a bodyless GET. The default
 negotiated HTTPS path forwards one closed range with ordered decimal
-endpoints of up to 18 digits each, plus optional `Accept`. It forwards the
-server's 206 and `Content-Range` unchanged; a server can also return the
-whole representation with 200. Always check the status and range before
-appending to an existing file. Combining Range with conditional headers,
-open-ended/suffix ranges, and multiple ranges are outside this negotiated
-request shape; explicit one-shot APIs are unchanged.
+bounds, or one open-ended range such as `bytes=4-`. Each supplied bound
+has at most 18 digits; `Accept` is optional. The server's 206 and
+`Content-Range` are forwarded unchanged, and a server can instead return the
+whole representation with 200. A range alone does not prove the resource
+is unchanged. Check its identity, the status, and the range before appending
+to an existing file. `If-Range`, combining Range with conditional headers,
+suffix ranges, and multiple ranges are outside this negotiated request
+shape; explicit one-shot APIs are unchanged.
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default range GET*'

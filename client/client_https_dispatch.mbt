@@ -449,7 +449,7 @@ fn default_https_request_shape(
 }
 
 ///|
-/// Accept one closed, ordered byte range; each endpoint fits 18 digits.
+/// Accept one closed or open-ended byte range with at most 18 digits per bound.
 fn default_http_byte_range(value : String) -> Bool {
   guard value.has_prefix("bytes=") && value.length() <= 43 else { return false }
   let mut left = 0L
@@ -471,7 +471,21 @@ fn default_http_byte_range(value : String) -> Bool {
       }
     }
   }
-  after_dash && digits > 0 && left <= right
+  after_dash && (digits == 0 || left <= right)
+}
+
+///|
+test "default negotiated range allows a bounded open end but not a suffix" {
+  for
+    valid in ["bytes=0-", "bytes=4-", "bytes=999999999999999999-", "bytes=2-4"] {
+    assert_true(default_http_byte_range(valid))
+  }
+  for
+    unsupported in [
+      "bytes=-4", "bytes=4", "bytes=4-2", "bytes=0-1,4-", "bytes=1000000000000000000-",
+    ] {
+    assert_false(default_http_byte_range(unsupported))
+  }
 }
 
 ///|

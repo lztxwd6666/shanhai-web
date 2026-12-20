@@ -311,14 +311,15 @@ server.on('stream', (stream, headers, flags) => {
   }
   if (path === '/range-catalog' || path === '/range-catalog-full') {
     finish();
-    const partial = path === '/range-catalog' && headers.range === 'bytes=2-4';
+    const range = path === '/range-catalog' ? headers.range : undefined;
+    const span = range === 'bytes=2-4' ? '2-4' : range === 'bytes=4-' ? '4-9' : null;
     stream.respond({
-      ':status': partial ? 206 : 200,
-      ...(partial ? { 'content-range': 'bytes 2-4/10' } : {}),
+      ':status': span ? 206 : 200,
+      ...(span ? { 'content-range': `bytes ${span}/10` } : {}),
       'x-fixture-session': String(stream.session.__id),
       'x-fixture-stream': String(stream.id),
     });
-    stream.end(partial ? '234' : '0123456789');
+    stream.end(span === '2-4' ? '234' : span === '4-9' ? '456789' : '0123456789');
     return;
   }
   if (path === '/conditional-catalog') {

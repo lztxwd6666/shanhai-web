@@ -607,6 +607,21 @@ async test "default range GET reaches both verified HTTP/2 paths" {
     } else {
       assert_eq(partial.header("x-fixture-stream"), Some("1"))
     }
+    let open_ended = client.send(
+      Request::new(verb="GET", url~).header("Range", "bytes=4-"),
+    )
+    assert_eq(open_ended.status, 206)
+    assert_eq(open_ended.header("content-range"), Some("bytes 4-9/10"))
+    assert_eq(open_ended.body, b"456789")
+    if idle > 0 {
+      assert_eq(
+        open_ended.header("x-fixture-session"),
+        full.header("x-fixture-session"),
+      )
+      assert_eq(open_ended.header("x-fixture-stream"), Some("5"))
+    } else {
+      assert_eq(open_ended.header("x-fixture-stream"), Some("1"))
+    }
     let whole = client.send(
       Request::new(verb="GET", url=url + "-full").header("Range", "bytes=2-4"),
     )
@@ -632,6 +647,17 @@ async test "default range GET retains the negotiated HTTP/1.1 lease" {
   assert_eq(partial.header("content-range"), Some("bytes 2-4/10"))
   assert_eq(partial.body, b"234")
   assert_eq(partial.header("x-loopback-alpn"), Some("http/1.1"))
+  let open_ended = client.send(
+    Request::new(verb="GET", url~).header("Range", "bytes=4-"),
+  )
+  assert_eq(open_ended.status, 206)
+  assert_eq(open_ended.header("content-range"), Some("bytes 4-9/10"))
+  assert_eq(open_ended.body, b"456789")
+  assert_eq(open_ended.header("x-loopback-alpn"), Some("http/1.1"))
+  assert_eq(
+    open_ended.header("x-loopback-connection"),
+    partial.header("x-loopback-connection"),
+  )
   let full = mux_get(client, url)
   assert_eq(full.status, 200)
   assert_eq(full.body, b"0123456789")

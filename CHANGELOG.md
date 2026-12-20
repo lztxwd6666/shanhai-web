@@ -9,6 +9,8 @@ All notable changes to Shanhai are recorded here. The format follows
 
 - Default negotiated HTTPS accepts one bounded `If-None-Match` entity tag
   on a bodyless GET, over HTTP/2 or the negotiated HTTP/1.1 fallback.
+- Default negotiated HTTPS forwards a single bounded closed or open-ended
+  byte range on a bodyless GET, without adding conditional resume support.
 
 ### Fixed
 
