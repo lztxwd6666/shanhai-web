@@ -272,6 +272,12 @@ pub async fn Client::send(
     } else {
       without_credentials(current.headers)
     }
+    let headers = if verb != current.verb ||
+      (!current.body.is_empty() && body.is_empty()) {
+      without_redirect_body_headers(headers)
+    } else {
+      headers
+    }
     current = { verb, url: next_url, headers, body, }
     url = next
   }
@@ -398,6 +404,37 @@ test "a relative redirect resolves against the current directory" {
   assert_eq(resolve_redirect(base, "?q=1"), "http://h/a/b/c?q=1")
   assert_eq(resolve_redirect(base, "//other/p"), "http://other/p")
   assert_eq(resolve_redirect(base, "https://o/p"), "https://o/p")
+}
+
+///|
+/// Remove request-content metadata when a redirect discards the old body
+/// or rewrites the method to GET (RFC 9110 §15.4).
+fn without_redirect_body_headers(
+  headers : Array[(String, String)],
+) -> Array[(String, String)] {
+  let content = [
+    "content-encoding", "content-language", "content-location", "content-type", "content-length",
+    "digest", "last-modified",
+  ]
+  headers.filter(pair => {
+    !content.any(name => @util.eq_ignore_case(pair.0, name))
+  })
+}
+
+///|
+test "redirect body header cleanup preserves response preferences" {
+  let kept = without_redirect_body_headers([
+    ("Content-ENCODING", "gzip"),
+    ("Content-Language", "en"),
+    ("Content-Location", "/old"),
+    ("cOnTeNt-TyPe", "application/json"),
+    ("Content-Length", "15"),
+    ("Digest", "old digest"),
+    ("Last-Modified", "old time"),
+    ("Accept", "text/plain"),
+    ("Accept-Language", "en"),
+  ])
+  assert_eq(kept, [("Accept", "text/plain"), ("Accept-Language", "en")])
 }
 
 ///|

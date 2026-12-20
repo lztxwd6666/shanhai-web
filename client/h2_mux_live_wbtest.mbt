@@ -510,3 +510,22 @@ async test "default conditional GET reaches sequential verified HTTP/2" {
   assert_eq(checked.body, b"")
   assert_eq(checked.header("x-fixture-stream"), Some("1"))
 }
+
+///|
+async test "default HTTPS 303 turns one buffered POST into a bodyless HTTP/2 GET" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(4000)
+  defer client.close()
+  let response = client.send(
+    Request::new(verb="POST", url=url + "/create-receipt")
+    .header("Content-Type", "application/json")
+    .header("Accept", "text/plain")
+    .body(b"{\"title\":\"Oak\"}"),
+  )
+  assert_eq(response.status, 200)
+  assert_eq(response.url, url + "/receipts/7")
+  assert_eq(response.body, b"receipt 7: one POST, one GET")
+}

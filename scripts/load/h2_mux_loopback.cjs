@@ -15,6 +15,8 @@ let dropOnce = 0;
 let dropPost = 0;
 let pingAcks = 0;
 let goawayOnce = 0;
+let receiptPosts = 0;
+let receiptGets = 0;
 let earlyUpload;
 let earlySibling;
 function finishEarly() {
@@ -139,6 +141,39 @@ server.on('stream', (stream, headers) => {
   }
   if (path === '/early-stats') {
     text(stream, `${earlyUpload?.sessionId}|${earlyUpload?.bytes}|${stream.session.__id}`);
+    return;
+  }
+  if (path === '/create-receipt' || path === '/receipts/7') {
+    let size = 0;
+    let sample = '';
+    stream.on('data', (chunk) => {
+      size += chunk.length;
+      if (size <= 64) sample += chunk.toString();
+    });
+    stream.on('end', () => {
+      finish();
+      if (path === '/create-receipt') {
+        receiptPosts++;
+        if (method === 'POST' && sample === '{"title":"Oak"}' &&
+            size === 15 && headers['content-length'] === '15' &&
+            headers['content-type'] === 'application/json' &&
+            headers.accept === 'text/plain' && receiptPosts === 1) {
+          stream.respond({ ':status': 303, location: '/receipts/7' });
+          stream.end();
+          return;
+        }
+      } else {
+        receiptGets++;
+        if (method === 'GET' && size === 0 && headers['content-type'] === undefined &&
+            headers['content-length'] === undefined && headers.accept === 'text/plain' &&
+            receiptPosts === 1 && receiptGets === 1) {
+          text(stream, 'receipt 7: one POST, one GET');
+          return;
+        }
+      }
+      stream.respond({ ':status': 400 });
+      stream.end();
+    });
     return;
   }
   if (path === '/empty-upload') {
