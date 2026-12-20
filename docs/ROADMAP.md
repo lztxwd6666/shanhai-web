@@ -384,7 +384,9 @@ These are real gaps, recorded so they are not mistaken for missing intent.
 query-preserving 308 for GET/HEAD misses when the one-slash alternative has an
 eligible unguarded static route. It does not retry a guard rejection or
 redirect to a guarded or dynamic target. Without the opt-in, the two spellings
-remain distinct.
+remain distinct. The [catalog example](../examples/catalog_view/README.md)
+checks GET and bodyless HEAD redirects over HTTP/1.1, including exact query
+preservation and a successful follow-up GET.
 
 Catch-all reversal also ships through `App::name_route_with_tail` and
 `App::url_for_with_tail`, which take a list of decoded segments. The older

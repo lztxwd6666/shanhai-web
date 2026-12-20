@@ -12,6 +12,12 @@ All three preview responses set `Vary: Accept`. The offers select handlers;
 each handler supplies its actual `Content-Type`. This example does not
 negotiate media parameters.
 
+The sample also opts into `App::with_trailing_slash_redirect()`. For example,
+`GET /catalog/summary/?edition=summer%20guide` returns 308 with the relative
+`Location: /catalog/summary?edition=summer%20guide`. Following it returns
+`Catalog edition: summer guide`. The same redirect to a HEAD request sends
+no response body. The option only redirects eligible static route misses.
+
 From the checkout root, build and verify against an independent Python
 HTTP client. The verifier starts the example on IPv4 loopback and stops it
 after the requests.

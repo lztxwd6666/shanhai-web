@@ -46,9 +46,14 @@ fn catalog_app() -> @web.App raise {
     ),
   ])
   @web.App::new()
+  .with_trailing_slash_redirect()
   .try_get("/catalog", _ => @web.Response::html(index.render()))
   .try_get("/catalog/specials", _ => @web.Response::html(specials.render()))
   .try_get("/catalog/preview", preview)
+  .try_get("/catalog/summary", req => {
+    let edition = req.query().get("edition").unwrap_or("current")
+    @web.Response::text("Catalog edition: " + edition)
+  })
 }
 
 ///|

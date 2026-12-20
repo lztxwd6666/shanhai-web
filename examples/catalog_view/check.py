@@ -1,4 +1,4 @@
-"""Verify content negotiation against the native example on owned loopback."""
+"""Verify negotiated responses and a route redirect on owned loopback."""
 import http.client
 import os
 from pathlib import Path
@@ -33,6 +33,41 @@ def check(port, accept, status, media_type, expected):
         conn.close()
 
 
+def check_redirect(port):
+    slash_target = "/catalog/summary/?edition=summer%20guide"
+    target = "/catalog/summary?edition=summer%20guide"
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        conn.request("GET", slash_target)
+        with conn.getresponse() as reply:
+            assert reply.status == 308
+            location = reply.getheader("Location")
+            assert location == target
+            reply.read(1024)
+        conn.request("GET", location)
+        with conn.getresponse() as reply:
+            assert reply.status == 200
+            assert reply.read(1024) == b"Catalog edition: summer guide"
+    finally:
+        conn.close()
+
+    # HTTPConnection suppresses HEAD bodies; inspect the actual wire instead.
+    with socket.create_connection(("127.0.0.1", port), timeout=2) as client:
+        client.sendall(
+            f"HEAD {slash_target} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".encode("ascii")
+        )
+        with client.makefile("rb") as response:
+            wire = response.read(2048)
+    head, boundary, body = wire.partition(b"\r\n\r\n")
+    lines = head.split(b"\r\n")
+    assert boundary and not body and lines[0].split()[1] == b"308", wire
+    locations = [
+        line.split(b":", 1)[1].strip()
+        for line in lines[1:] if line.lower().startswith(b"location:")
+    ]
+    assert locations == [target.encode("ascii")], wire
+
+
 def main(binary):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
@@ -50,7 +85,8 @@ def main(binary):
             check(port, "text/html;q=0.2, text/plain;q=0.9", 200, "text/plain",
                   "Catalog: Café & Tea, Field Notes".encode())
             check(port, "image/png", 406, "text/plain", b"not acceptable")
-            print("Catalog preview: verified HTML default, weighted text and 406 with Vary: Accept")
+            check_redirect(port)
+            print("Catalog preview: verified HTML default, weighted text and 406 with Vary: Accept; GET/HEAD redirect preserves query")
         finally:
             server.terminate()
             try:
