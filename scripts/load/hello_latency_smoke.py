@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure a paced, fixed-size HTTP/1.1 loopback exchange with examples/hello."""
+"""Measure paced, fixed-size HTTP/1.1 or HTTPS exchanges on owned loopback."""
 import http.client
 import json
 import math
@@ -15,22 +15,31 @@ LOOPBACK = "127.0.0.1"
 BODY = "hello, 山海".encode()
 WARMUP = 5
 SAMPLES = 40
+FRESH_SAMPLES = 15
 SPACING = 0.05
+
+
+def verified_context() -> ssl.SSLContext:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_verify_locations(cafile="server/tls/test_fixtures/cert.pem")
+    context.set_alpn_protocols(["http/1.1"])
+    return context
+
+
+def verified_connection(port: int, context: ssl.SSLContext) -> http.client.HTTPSConnection:
+    # Verify the localhost name while dialing only numeric IPv4 loopback.
+    connection = http.client.HTTPSConnection("localhost", port, timeout=2, context=context)
+    connection._create_connection = lambda _, timeout, source_address: socket.create_connection(
+        (LOOPBACK, port), timeout, source_address
+    )
+    return connection
 
 
 def measure(port: int, https: bool = False) -> dict:
     times = []
     warmup, samples, body_expected = WARMUP, SAMPLES, BODY
     if https:
-        # The fixture certificate names localhost; the socket still dials
-        # only numeric IPv4 loopback without DNS resolution.
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        context.load_verify_locations(cafile="server/tls/test_fixtures/cert.pem")
-        context.set_alpn_protocols(["http/1.1"])
-        connection = http.client.HTTPSConnection("localhost", port, timeout=2, context=context)
-        connection._create_connection = lambda _, timeout, source_address: socket.create_connection(
-            (LOOPBACK, port), timeout, source_address
-        )
+        connection = verified_connection(port, verified_context())
         samples, body_expected = 35, b"hello over TLS"
     else:
         connection = http.client.HTTPConnection(LOOPBACK, port, timeout=2)
@@ -65,10 +74,55 @@ def measure(port: int, https: bool = False) -> dict:
     }
 
 
+def measure_fresh_https(port: int) -> dict:
+    context = verified_context()
+    timings = {"tcp_verified_tls": [], "http_response": []}
+    tls_info = {}
+    for _ in range(FRESH_SAMPLES):
+        connection = verified_connection(port, context)
+        start = time.monotonic_ns()
+        try:
+            connection.connect()
+            handshaken = time.monotonic_ns()
+            tls = connection.sock
+            if tls.session_reused or tls.selected_alpn_protocol() != "http/1.1":
+                raise RuntimeError("expected fresh, non-resumed TLS with HTTP/1.1 ALPN")
+            info = {"alpn": tls.selected_alpn_protocol(), "tls": tls.version(),
+                    "cipher": tls.cipher()[0]}
+            if tls_info and info != tls_info:
+                raise RuntimeError("negotiated TLS parameters changed between samples")
+            tls_info = info
+            request_start = time.monotonic_ns()
+            connection.request("GET", "/")
+            response = connection.getresponse()
+            expected = b"hello over TLS"
+            body = response.read(len(expected) + 1)
+            finished = time.monotonic_ns()
+            if (response.status != 200 or response.version != 11 or response.will_close
+                    or body != expected or connection.sock is not tls):
+                raise RuntimeError("unexpected response or replacement TLS connection")
+            timings["tcp_verified_tls"].append(handshaken - start)
+            timings["http_response"].append(finished - request_start)
+        finally:
+            connection.close()
+        time.sleep(max(0, SPACING - (time.monotonic_ns() - start) / 1_000_000_000))
+
+    def summary(samples):
+        ordered = sorted(samples)
+        return {"median_ms": round(ordered[len(ordered) // 2] / 1_000_000, 3),
+                "max_ms": round(ordered[-1] / 1_000_000, 3)}
+
+    return {**tls_info, "session_reused": False, "samples": FRESH_SAMPLES,
+            "start_spacing_ms": SPACING * 1000,
+            **{phase: summary(samples) for phase, samples in timings.items()}}
+
+
 def main() -> None:
-    if len(sys.argv) != 2 and not (len(sys.argv) == 3 and sys.argv[2] == "--https"):
-        raise SystemExit("usage: hello_latency_smoke.py <built executable> [--https]")
-    https = len(sys.argv) == 3
+    if len(sys.argv) != 2 and not (
+        len(sys.argv) == 3 and sys.argv[2] in ("--https", "--https-fresh")
+    ):
+        raise SystemExit("usage: hello_latency_smoke.py <built executable> [--https | --https-fresh]")
+    mode = sys.argv[2] if len(sys.argv) == 3 else ""
     binary = Path(sys.argv[1]).resolve(strict=True)
     with socket.socket() as reservation:
         reservation.bind((LOOPBACK, 0))
@@ -86,7 +140,11 @@ def main() -> None:
                         break
                 except ConnectionRefusedError:
                     time.sleep(0.025)
-            print(json.dumps(measure(port, https)))
+            if mode == "--https-fresh":
+                report = measure_fresh_https(port)
+            else:
+                report = measure(port, mode == "--https")
+            print(json.dumps(report))
         finally:
             if server.poll() is None:
                 server.terminate()

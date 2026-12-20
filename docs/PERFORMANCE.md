@@ -129,6 +129,34 @@ paced observation, not a throughput, handshake-latency or capacity claim.
 The plaintext row above came from a different run with a different handler,
 body and sample count; do not subtract these numbers to estimate TLS overhead.
 
+## Fresh verified HTTPS connection phases
+
+```sh
+moon build examples/https --target native --release --frozen --deny-warn -j 1
+python3 -B scripts/load/hello_latency_smoke.py \
+  _build/native/release/build/examples/https/https.exe --https-fresh
+```
+
+The same HTTPS example accepts 15 serial requests on fresh, non-resumed
+connections, paced at least 50 ms apart. The client verifies the fixture
+certificate for `localhost` while dialing numeric IPv4 loopback. It requires
+HTTP/1.1 ALPN, HTTP 200 and the exact response body on the same verified socket.
+One SSL context is reused; context creation, process startup and the readiness
+connection are not measured. The first timer covers TCP and verified TLS
+together; the second covers the GET through completion of its body.
+
+| Phase | Samples | Median | Maximum |
+|---|---:|---:|---:|
+| TCP connect + verified TLS handshake | 15 | 1.497 ms | 2.326 ms |
+| GET through complete body on that socket | 15 | 0.296 ms | 0.392 ms |
+
+Reference: `170712e` plus this probe change, 2026-12-20 UTC; Linux 6.18.64
+x86-64 managed VM, virtual AMD EPYC 9V74, Moon 0.1.20261207 release build,
+CPython 3.12.16 linked to OpenSSL 3.5.10. All 15 connections negotiated
+TLS 1.3 with TLS_AES_256_GCM_SHA384. CPU quota was not recorded. This is a
+single normal-request observation, not a p99, capacity, or throughput
+estimate. Do not subtract it from the historical samples above.
+
 ## HTTP/2 client loopback coverage
 
 Run the retained verified TLS fixture from the checkout root with Node,
