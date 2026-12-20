@@ -13,7 +13,7 @@ fn card(label : String) -> @template.Template {
 }
 
 ///|
-fn catalog_app() -> @web.App raise @template.LayoutError {
+fn catalog_app() -> @web.App raise {
   let layout = @template.TemplateLayout::new([
     @template.LayoutPart::Fragment(literal("<main><h1>")),
     @template.LayoutPart::Slot("title", literal("Catalog")),
@@ -38,9 +38,17 @@ fn catalog_app() -> @web.App raise @template.LayoutError {
   let specials = layout.compose(
     slots=Map([("title", literal("Specials")), ("body", featured)]),
   )
+  let preview = @web.representations([
+    ("text/html", _ => @web.Response::html(index.render())),
+    (
+      "text/plain",
+      _ => @web.Response::text("Catalog: Café & Tea, Field Notes"),
+    ),
+  ])
   @web.App::new()
   .try_get("/catalog", _ => @web.Response::html(index.render()))
   .try_get("/catalog/specials", _ => @web.Response::html(specials.render()))
+  .try_get("/catalog/preview", preview)
 }
 
 ///|

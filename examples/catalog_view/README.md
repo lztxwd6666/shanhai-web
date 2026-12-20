@@ -1,0 +1,22 @@
+# Catalog view
+
+The native catalog sample renders a template layout with a shared escaped
+product card. `/catalog` and `/catalog/specials` always return HTML.
+`GET /catalog/preview` demonstrates two representations on one route:
+
+- No `Accept` header: rendered HTML, the first offer.
+- `Accept: text/html;q=0.2, text/plain;q=0.9`: the plain-text summary.
+- `Accept: image/png`: 406 with a short plain-text diagnostic.
+
+All three preview responses set `Vary: Accept`. The offers select handlers;
+each handler supplies its actual `Content-Type`. This example does not
+negotiate media parameters.
+
+From the checkout root, build and verify against an independent Python
+HTTP client. The verifier starts the example on IPv4 loopback and stops it
+after the requests.
+
+```sh
+moon build examples/catalog_view --target native --frozen --deny-warn
+python3 -B examples/catalog_view/check.py _build/native/debug/build/examples/catalog_view/catalog_view.exe
+```

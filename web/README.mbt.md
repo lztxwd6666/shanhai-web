@@ -295,7 +295,9 @@ response merges `Accept` into its existing `Vary` without replacing `Vary: *`.
 Each handler remains responsible for its response status, body and
 `Content-Type`, including any parameters. The offer keys do not negotiate
 media parameters. Configuration errors report empty, invalid, or duplicate
-offers before you register the route.
+offers before you register the route. The runnable
+[catalog preview](../examples/catalog_view/README.md) verifies default HTML,
+weighted plain text, and 406 with `Vary: Accept` on real HTTP responses.
 
 ## Named reverse paths and route priority
 

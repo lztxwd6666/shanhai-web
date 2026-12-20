@@ -1,0 +1,66 @@
+"""Verify content negotiation against the native example on owned loopback."""
+import http.client
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+
+
+def ready(server, port):
+    deadline = time.monotonic() + 3
+    while server.poll() is None and time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                return
+        except ConnectionRefusedError:
+            time.sleep(0.025)
+    raise RuntimeError("catalog example did not start")
+
+
+def check(port, accept, status, media_type, expected):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        headers = {} if accept is None else {"Accept": accept}
+        conn.request("GET", "/catalog/preview", headers=headers)
+        with conn.getresponse() as reply:
+            assert reply.status == status, (accept, reply.status)
+            assert reply.getheader("Content-Type") == f"{media_type}; charset=utf-8"
+            assert reply.getheader("Vary").lower() == "accept"
+            assert reply.read(len(expected) + 1) == expected
+    finally:
+        conn.close()
+
+
+def main(binary):
+    with socket.socket() as reserve:
+        reserve.bind(("127.0.0.1", 0))
+        port = reserve.getsockname()[1]
+    env = {key: value for key, value in os.environ.items() if not key.startswith("SHANHAI_")}
+    env.update(SHANHAI_HOST="127.0.0.1", SHANHAI_PORT=str(port))
+    with subprocess.Popen([str(Path(binary).resolve(strict=True))], env=env) as server:
+        try:
+            ready(server, port)
+            html = (
+                "<main><h1>Catalog</h1><article>Café &amp; Tea</article><hr>"
+                "<article>Field Notes</article><footer>Catalog demo</footer></main>"
+            ).encode()
+            check(port, None, 200, "text/html", html)
+            check(port, "text/html;q=0.2, text/plain;q=0.9", 200, "text/plain",
+                  "Catalog: Café & Tea, Field Notes".encode())
+            check(port, "image/png", 406, "text/plain", b"not acceptable")
+            print("Catalog preview: verified HTML default, weighted text and 406 with Vary: Accept")
+        finally:
+            server.terminate()
+            try:
+                server.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait()
+
+
+if __name__ == "__main__":
+    if not __debug__ or len(sys.argv) != 2:
+        raise SystemExit("usage: python3 check.py <built catalog_view executable> (no -O)")
+    main(sys.argv[1])
