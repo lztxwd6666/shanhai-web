@@ -181,12 +181,15 @@ All three JSON write routes document and exercise 400 for an empty body sent as
 `application/json`. This is a JSON decoding error, distinct from 422 for
 a well-formed object that violates the contract.
 
-The live POST also checks a 422 response for JSON missing its required title.
+The live POST and PUT both return 422 when well-formed JSON omits the
+required title. A note-only request is valid for partial PATCH, but not for
+full PUT replacement. After rejecting the PUT, a collection read confirms
+that the existing title and absent note are unchanged.
 The same explicit 422 JSON schema documents the POST, GET, PATCH and PUT
 validation responses: `schema_version` is integer 1, and each error requires
 a JSON Pointer `path`, a string `code`, and an `args` object whose keys vary
 by error. `message` is an optional string for translated diagnostics. The
-verifier checks real POST, GET and PATCH errors against that document.
+verifier checks real POST, GET, PATCH and PUT errors against that document.
 
 The successful POST omits the optional catalog note, while note-only PATCH sends
 `🌿ok`, three Unicode scalar values. Both write contracts limit a supplied

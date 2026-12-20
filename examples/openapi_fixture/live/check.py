@@ -284,24 +284,43 @@ def check(binary, schema_path, *, standard=False):
         single = document["paths"]["/catalog/{item}"]
         for method in ("get", "patch", "put"):
             assert single[method]["responses"]["422"]["content"]["application/json"]["schema"] == rejected_schema
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
-        try:
-            conn.request("POST", "/catalog", body="{}", headers={"Content-Type": "application/json"})
-            reply = conn.getresponse()
-            assert reply.status == 422
-            assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
-            assert reply.getheader("Location") is None
-            rejected = json.loads(reply.read())
-            Draft4Validator(rejected_schema).validate(rejected)
-            assert rejected["schema_version"] == 1
-            assert len(rejected["errors"]) == 1
-            violation = rejected["errors"][0]
-            assert (violation["path"], violation["code"]) == ("/title", "missing"), violation
-        finally:
-            conn.close()
-
-        patch = document["paths"]["/catalog/{item}"]["patch"]
+        patch = single["patch"]
         request_schema = patch["requestBody"]["content"]["application/json"]["schema"]
+        put_request_schema = put["requestBody"]["content"]["application/json"]["schema"]
+        note_only = {"note": "new"}
+        Draft4Validator(request_schema).validate(note_only)
+        put_errors = list(Draft4Validator(put_request_schema).iter_errors(note_only))
+        assert [(list(error.path), error.validator) for error in put_errors] == [
+            ([], "required"),
+        ]
+        assert put_request_schema["required"] == ["title"]
+
+        for verb, path, operation, payload in (
+            ("POST", "/catalog", operations["post"], {}),
+            ("PUT", "/catalog/oak", put, note_only),
+        ):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            try:
+                conn.request(verb, path, body=json.dumps(payload),
+                             headers={"Content-Type": "application/json"})
+                with conn.getresponse() as reply:
+                    assert reply.status == 422, (verb, reply.status)
+                    assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
+                    assert reply.getheader("Location") is None
+                    rejected = json.loads(reply.read())
+                specific = operation["responses"]["422"]["content"]["application/json"]["schema"]
+                Draft4Validator(specific).validate(rejected)
+                assert rejected["schema_version"] == 1 and len(rejected["errors"]) == 1
+                violation = rejected["errors"][0]
+                assert (violation["path"], violation["code"], violation["args"]) == (
+                    "/title", "missing", {},
+                ), (verb, violation)
+            finally:
+                conn.close()
+        # The rejected full replacement cannot change the existing item or add
+        # its note. The earlier rejected POST cannot add a collection member.
+        check_collection(port, list_schema, [cedar, {"item": "oak", "title": "Birch"}])
+
         too_long = {"note": "🌿oak"}
         errors = list(Draft4Validator(request_schema).iter_errors(too_long))
         assert [(list(error.path), error.validator) for error in errors] == [
