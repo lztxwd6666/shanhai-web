@@ -130,7 +130,14 @@ def check(binary, schema_path):
             schema = lookup["responses"]["200"]["content"]["application/json"]["schema"]
             assert schema["properties"]["actor"] == {"type": "string"}
             assert "actor" not in schema["required"]
-            Draft4Validator(schema).validate(actual)
+            assert "note" not in schema["required"]
+            validator = Draft4Validator(schema)
+            validator.validate(actual)
+            assert not validator.is_valid({**actual, "note": "🌿oak"})
+            assert not validator.is_valid({**actual, "note": "🌿"})
+            assert schema["properties"]["note"] == {
+                "type": "string", "minLength": 2, "maxLength": 3,
+            }
         finally:
             conn.close()
         put = document["paths"]["/catalog/{item}"]["put"]

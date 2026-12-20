@@ -27,13 +27,16 @@ async fn main {
     kind: String,
     required: false,
   }
-  let lookup_contract = @validation.JsonObjectContract::new([
-    { name: "item", kind: String, required: true, },
-    locale,
-    { name: "actor", kind: String, required: false, },
-    { name: "title", kind: String, required: true, },
-    { name: "note", kind: String, required: false, },
-  ])
+  let lookup_contract = @validation.JsonObjectContract::new(
+    [
+      { name: "item", kind: String, required: true, },
+      locale,
+      { name: "actor", kind: String, required: false, },
+      { name: "title", kind: String, required: true, },
+      { name: "note", kind: String, required: false, },
+    ],
+    lengths=note_lengths,
+  )
   let validation_error_contract = @validation.JsonObjectContract::new([
     { name: "schema_version", kind: Number, required: true, },
     { name: "errors", kind: Array, required: true, },

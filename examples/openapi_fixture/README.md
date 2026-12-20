@@ -238,7 +238,9 @@ Created items are lost when the fixture stops.
 
 A separately named PUT replaces the seeded item's in-memory record using the
 same JSON body contract. GET observes the new title and note, then observes
-the note's removal when a second replacement omits it. PUT does not recreate
+the note's removal when a second replacement omits it. The GET response schema
+keeps the same two-to-three Unicode scalar bound as the write contracts,
+while allowing the note to be absent. PUT does not recreate
 a deleted item and does not persist data across process restarts.
 
 The fixture also documents a bodyless DELETE for a seeded in-memory item.
