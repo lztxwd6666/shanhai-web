@@ -57,6 +57,7 @@ def main():
             conn.execute("CREATE TABLE revision_notes (id INTEGER PRIMARY KEY, "
                          "body TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0) STRICT")
             conn.execute("INSERT INTO revision_notes(id, body) VALUES (?, ?)", (1, "initial"))
+            conn.execute("INSERT INTO revision_notes VALUES (?, ?, ?)", (10, "first row", 4))
         conn.close()
         original = path.read_bytes()
         copy = Path(temp) / "source"
@@ -122,7 +123,8 @@ def main():
                 ("keyed_notes",),
             ).fetchall()
             rows = conn.execute("SELECT id, body, payload FROM notes ORDER BY id").fetchall()
-            revision_rows = conn.execute("SELECT id, body, version FROM revision_notes").fetchall()
+            revision_rows = conn.execute("SELECT id, body, version FROM revision_notes ORDER BY id").fetchall()
+            revision_journal = conn.execute("PRAGMA main.journal_mode").fetchone()
             quoted_rows = conn.execute('SELECT "select" FROM quoted_notes').fetchall()
         conn.close()
         if rows != [
@@ -137,9 +139,11 @@ def main():
             raise RuntimeError("unsupported projection altered valid SQLite data")
         if keyed_shape != [(1, 1)] or keyed_rows != [(71, "explicit key", b"\x00\xff")]:
             raise RuntimeError(f"unexpected STRICT WITHOUT ROWID result: {keyed_shape!r}, {keyed_rows!r}")
-        if revision_rows != [(1, "winning write", 1)]:
-            raise RuntimeError(f"the stale write changed persisted state: {revision_rows!r}")
-        print("CLI exports compiled; rowid, WITHOUT ROWID and guarded revision readback passed; schema refusals diagnosed")
+        if revision_rows != [(1, "winning write", 1), (10, "first row", 4), (11, "second row", 4)]:
+            raise RuntimeError(f"unexpected revision or snapshot result: {revision_rows!r}")
+        if revision_journal != ("wal",):
+            raise RuntimeError(f"expected WAL for the interleaved reader and writer: {revision_journal!r}")
+        print("CLI exports compiled; rowid, WITHOUT ROWID, guarded revision and read snapshot passed; schema refusals diagnosed")
 
 
 if __name__ == "__main__":

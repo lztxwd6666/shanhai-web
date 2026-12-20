@@ -27,3 +27,41 @@ test "compiled model rejects a stale version on a second SQLite connection" {
   assert_eq(current.field_body, "winning write")
   assert_eq(current.field_version, 1L)
 }
+
+///|
+fn abandon_read_snapshot(reader : @db.Conn) -> Unit {
+  reader.exec("ROLLBACK") catch {
+    _ => ()
+  }
+}
+
+///|
+test "compiled model counts and lists one SQLite read snapshot" {
+  let path = @env.get_env_var("SHANHAI_SQLITE_MODEL_FIXTURE").unwrap()
+  let writer = @db.Conn::open(path~, busy_ms=1000)
+  defer writer.close()
+  let reader = @db.Conn::open_read_only(path~, busy_ms=1000)
+  defer reader.close()
+  let table = @db.Table::from_schema(@sqlite_model.RevisionNote::table_schema())
+  let group = [@db.Predicate::Eq("version", @db.Integer(4L))]
+  {
+    reader.exec("BEGIN DEFERRED")
+    errdefer abandon_read_snapshot(reader)
+    assert_eq(table.count_where(reader, group), 1L)
+    // Separate connection, normal autocommit, between the count and page.
+    assert_eq(
+      table.insert(writer, [
+        ("id", @db.Integer(11L)),
+        ("body", @db.Text("second row")),
+        ("version", @db.Integer(4L)),
+      ]),
+      11L,
+    )
+    let page = table.list_where(reader, group, limit=2)
+    assert_eq(page.map(row => row.field_body), ["first row"])
+    reader.exec("COMMIT")
+  }
+  assert_eq(table.count_where(reader, group), 2L)
+  let fresh = table.list_where(reader, group, limit=2)
+  assert_eq(fresh.map(row => row.field_body), ["first row", "second row"])
+}

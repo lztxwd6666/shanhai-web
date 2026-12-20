@@ -719,3 +719,14 @@ migration ledger. The original snapshot and model stay unchanged. For
 existing files the example uses `@db.Conn::open_read_only`; it does not
 create a missing database or set write-mode pragmas. SQLite WAL sidecar
 requirements still apply when opening a WAL database.
+
+
+For a report that needs a matching count and page, run `Table::count_where`
+and `Table::list_where` on the same read-only connection in one short SQLite
+read transaction. Execute `BEGIN DEFERRED` before the count, reuse the same
+predicates, and `COMMIT` after reading the page; on error roll back and
+close the reader. Do not mix this manual transaction with transaction callback
+control. With a WAL database, the count establishes a snapshot that the page
+can still read after another connection commits. The file-backed verifier
+demonstrates this interleave and confirms that the next read sees the new
+row. Separate requests do not automatically share a snapshot.
