@@ -11,6 +11,7 @@ import sys
 import tempfile
 from typing import BinaryIO
 
+from moon_env import moon_environment
 from new import ROOT
 from sqlite_snapshot import (
     COPY_CHUNK, SnapshotError, copy_snapshot, open_regular, require_no_sidecars, sidecar_paths, stamp,
@@ -29,11 +30,12 @@ def local_path(path: Path) -> Path:
 
 
 def render_sqlite(snapshot: Path, table: str, name: str, target: Path) -> bytes:
+    environment = moon_environment()
     try:
         result = subprocess.run(
             ["moon", "run", GENERATOR, "--target", "native", "--frozen", "--deny-warn",
              "--target-dir", str(target), "--", str(snapshot), table, name],
-            cwd=ROOT, capture_output=True, timeout=45,
+            cwd=ROOT, capture_output=True, timeout=45, env=environment,
         )
     except subprocess.TimeoutExpired as error:
         raise GenerateError("SQLite generator did not finish within 45 seconds") from error
@@ -42,14 +44,14 @@ def render_sqlite(snapshot: Path, table: str, name: str, target: Path) -> bytes:
         raise GenerateError(diagnostic or f"native generator exited {result.returncode}")
     if not result.stdout:
         raise GenerateError("native generator emitted no source")
-    return format_source(result.stdout)
+    return format_source(result.stdout, env=environment)
 
 
-def format_source(source: bytes) -> bytes:
+def format_source(source: bytes, *, env: dict[str, str] | None = None) -> bytes:
     """Use the installed MoonBit formatter without touching any model file."""
     try:
         result = subprocess.run(
-            ["moonfmt", "-"], input=source, capture_output=True, timeout=10,
+            ["moonfmt", "-"], input=source, capture_output=True, timeout=10, env=env,
         )
     except FileNotFoundError as error:
         raise GenerateError("moonfmt not found on PATH; use the MoonBit toolchain bin directory") from error

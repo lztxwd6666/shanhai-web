@@ -216,6 +216,7 @@ class GenerateSqliteTests(unittest.TestCase):
         self.assertIn("--frozen", argv)
         self.assertNotIn("shell", build_call.kwargs)
         self.assertEqual(format_call.args[0], ["moonfmt", "-"])
+        self.assertEqual(format_call.kwargs["env"], build_call.kwargs["env"])
         self.assertEqual(format_call.kwargs["input"], result.stdout)
 
     def test_missing_formatter_has_an_actionable_diagnostic(self):

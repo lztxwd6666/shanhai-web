@@ -29,8 +29,9 @@ def seed(path):
 
 def command(tool, database, *options, status=0, env=None):
     result = subprocess.run(
-        [sys.executable, "-B", "scripts/shanhai.py", tool, "--sqlite", str(database), *options],
-        cwd=ROOT, capture_output=True, timeout=85, env=env,
+        [sys.executable, "-B", str(ROOT / "scripts/shanhai.py"), tool,
+         "--sqlite", str(database), *options],
+        capture_output=True, timeout=85, env=env,
     )
     if result.returncode != status:
         raise RuntimeError(f"{tool} exited {result.returncode}, expected {status}: {result.stderr!r}")
@@ -67,7 +68,14 @@ def format_project(source):
         'name = "local/model-fixture"\n\nversion = "0.1.0"\n', encoding="utf-8",
     )
     (project / "moon.pkg").touch()
-    subprocess.run(["moon", "fmt", str(source)], cwd=project, check=True, timeout=25)
+    # Only this independent formatter changes cwd; the actual CLI calls
+    # inherit the original settings unmodified.
+    env = os.environ.copy()
+    env["PATH"] = os.pathsep.join(str(Path(part or ".").absolute())
+                                 for part in os.get_exec_path())
+    if env.get("MOON_HOME"):
+        env["MOON_HOME"] = str(Path(env["MOON_HOME"]).absolute())
+    subprocess.run(["moon", "fmt", str(source)], cwd=project, env=env, check=True, timeout=25)
 
 
 def rehearse(original, migrated, first, next_step):

@@ -32,7 +32,9 @@ moon test examples/sqlite_model --target native
 The [unified CLI](../../docs/DEVELOPMENT-LOOP.md#generate-a-model-from-a-local-sqlite-snapshot)
 previews or exports a model from a stable local rollback-journal snapshot.
 The CLI formats output with the installed `moonfmt` before previewing,
-exporting, or checking it. The library renderer itself is unchanged.
+exporting, or checking it. The CLI resolves relative `PATH` and `MOON_HOME` entries from the directory
+where you invoke it, before building in the checkout. The library renderer
+itself is unchanged.
 `--check FILE` compares the exact formatted bytes with an existing model
 without updating it; exit status 3 means the files differ. If the source
 changes during rendering or still has a journal sidecar at the end, the CLI

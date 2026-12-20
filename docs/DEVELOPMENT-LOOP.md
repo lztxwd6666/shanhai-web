@@ -314,6 +314,9 @@ If the named database changes while generating or a SQLite sidecar appears and
 remains, the CLI rejects the captured result as an input error, not model
 drift. Close writers and run the command again on a stable snapshot.
 
+Like migration preview, generate resolves relative MoonBit toolchain paths
+from your invocation directory, for both Moon and `moonfmt`.
+
 To verify freshness across a local migration rehearsal, run
 `python3 examples/sqlite_model/verify_freshness.py`. It creates a disposable
 SQLite schema, applies one reviewed migration to a separate file, and checks

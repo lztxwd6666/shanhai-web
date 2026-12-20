@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from moon_env import moon_environment
 from new import ROOT
 from sqlite_snapshot import SIDECARS, copy_snapshot, require_no_sidecars, sidecar_paths, stamp
 
@@ -59,18 +60,6 @@ def check_source(source: Path, original: tuple[int, ...]) -> None:
     if original != stamp(source.lstat()):
         raise CopyError("source database changed while preparing the migration copy")
     require_no_sidecars(source)
-
-
-def moon_environment() -> dict[str, str]:
-    """Keep relative toolchain paths anchored at the caller, not the build cwd."""
-    env = os.environ.copy()
-    if "PATH" in env:
-        env["PATH"] = os.pathsep.join(
-            os.path.abspath(entry or ".") for entry in env["PATH"].split(os.pathsep)
-        )
-    if env.get("MOON_HOME"):
-        env["MOON_HOME"] = os.path.abspath(env["MOON_HOME"])
-    return env
 
 
 def run_native(
