@@ -391,6 +391,9 @@ preservation and a successful follow-up GET.
 Catch-all reversal also ships through `App::name_route_with_tail` and
 `App::url_for_with_tail`, which take a list of decoded segments. The older
 naming and reversal APIs keep their existing catch-all rejection behavior.
+The [catalog browse example](../examples/catalog_view/README.md) emits a named
+catch-all link; a separate HTTP client follows it and checks the decoded
+space-containing and Unicode segments.
 
 ## Quality gates per phase
 

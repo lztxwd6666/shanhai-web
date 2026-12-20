@@ -4,6 +4,7 @@ supported_targets = "-all+native"
 
 import {
   "moonbitlang/core/env",
+  "shanhai/shanhai/http",
   "shanhai/shanhai/server",
   "shanhai/shanhai/template",
   "shanhai/shanhai/web",
@@ -13,6 +14,5 @@ pkgtype(kind: "executable")
 
 import {
   "moonbitlang/core/async",
-  "shanhai/shanhai/http",
   "shanhai/shanhai/testkit",
 } for "wbtest"

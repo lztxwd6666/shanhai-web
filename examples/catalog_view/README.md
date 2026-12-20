@@ -18,6 +18,11 @@ The sample also opts into `App::with_trailing_slash_redirect()`. For example,
 `Catalog edition: summer guide`. The same redirect to a HEAD request sends
 no response body. The option only redirects eligible static route misses.
 
+The link on `/catalog/browse` uses the named catch-all route for shelf items.
+Pass decoded path segments to `url_for_with_tail`, not an already-escaped
+path. The independent client follows the HTML link and checks the decoded
+section `new books` and item tail `été/Volume 1` at the destination.
+
 From the checkout root, build and verify against an independent Python
 HTTP client. The verifier starts the example on IPv4 loopback and stops it
 after the requests.

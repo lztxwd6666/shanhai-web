@@ -13,6 +13,29 @@ fn card(label : String) -> @template.Template {
 }
 
 ///|
+fn with_browse(app : @web.App) -> @web.App raise {
+  let path = "/catalog/shelves/{section}/{item:*}"
+  let app = app
+    .try_get(path, req => {
+      let section = req.param("section").unwrap_or("")
+      let item = req.param("item").unwrap_or("")
+      @web.Response::text("Shelf: " + section + "; Item: " + item)
+    })
+    .name_route_with_tail("shelf", @http.Get, path)
+  let href = app.url_for_with_tail(
+    "shelf",
+    params=Map([("section", "new books")]),
+    tail=["été", "Volume 1"],
+  )
+  let page = @template.Template::new([
+    @template.Piece::Text("<main><a href=\""),
+    @template.Piece::Value(href),
+    @template.Piece::Text("\">Browse featured volume</a></main>"),
+  ])
+  app.try_get("/catalog/browse", _ => @web.Response::html(page.render()))
+}
+
+///|
 fn catalog_app() -> @web.App raise {
   let layout = @template.TemplateLayout::new([
     @template.LayoutPart::Fragment(literal("<main><h1>")),
@@ -45,15 +68,16 @@ fn catalog_app() -> @web.App raise {
       _ => @web.Response::text("Catalog: Café & Tea, Field Notes"),
     ),
   ])
-  @web.App::new()
-  .with_trailing_slash_redirect()
-  .try_get("/catalog", _ => @web.Response::html(index.render()))
-  .try_get("/catalog/specials", _ => @web.Response::html(specials.render()))
-  .try_get("/catalog/preview", preview)
-  .try_get("/catalog/summary", req => {
-    let edition = req.query().get("edition").unwrap_or("current")
-    @web.Response::text("Catalog edition: " + edition)
-  })
+  let app = @web.App::new()
+    .with_trailing_slash_redirect()
+    .try_get("/catalog", _ => @web.Response::html(index.render()))
+    .try_get("/catalog/specials", _ => @web.Response::html(specials.render()))
+    .try_get("/catalog/preview", preview)
+    .try_get("/catalog/summary", req => {
+      let edition = req.query().get("edition").unwrap_or("current")
+      @web.Response::text("Catalog edition: " + edition)
+    })
+  with_browse(app)
 }
 
 ///|

@@ -1,4 +1,5 @@
-"""Verify negotiated responses and a route redirect on owned loopback."""
+"""Verify catalog negotiation, redirects, and named links on owned loopback."""
+from html.parser import HTMLParser
 import http.client
 import os
 from pathlib import Path
@@ -68,6 +69,35 @@ def check_redirect(port):
     assert locations == [target.encode("ascii")], wire
 
 
+def check_browse_link(port):
+    class Links(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.hrefs = []
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "a":
+                self.hrefs.extend(value for name, value in attrs if name == "href")
+
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        conn.request("GET", "/catalog/browse")
+        with conn.getresponse() as reply:
+            assert reply.status == 200, reply.status
+            assert reply.getheader("Content-Type") == "text/html; charset=utf-8"
+            parser = Links()
+            parser.feed(reply.read(4096).decode())
+            parser.close()
+        assert parser.hrefs == ["/catalog/shelves/new%20books/%C3%A9t%C3%A9/Volume%201"]
+        conn.request("GET", parser.hrefs[0])
+        with conn.getresponse() as reply:
+            assert reply.status == 200, reply.status
+            assert reply.getheader("Content-Type") == "text/plain; charset=utf-8"
+            assert reply.read(1024).decode() == "Shelf: new books; Item: été/Volume 1"
+    finally:
+        conn.close()
+
+
 def main(binary):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
@@ -86,7 +116,8 @@ def main(binary):
                   "Catalog: Café & Tea, Field Notes".encode())
             check(port, "image/png", 406, "text/plain", b"not acceptable")
             check_redirect(port)
-            print("Catalog preview: verified HTML default, weighted text and 406 with Vary: Accept; GET/HEAD redirect preserves query")
+            check_browse_link(port)
+            print("Catalog preview: verified HTML default, weighted text and 406 with Vary: Accept; GET/HEAD redirect preserves query; generated catch-all link followed")
         finally:
             server.terminate()
             try:
