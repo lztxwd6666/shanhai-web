@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WebSocket interop: echo with and without permessage-deflate.
+"""WebSocket interop: echo and Ping/Pong with and without permessage-deflate.
 
 Uses the `websockets` library, an independent implementation that enables
 permessage-deflate by default. A pass proves the handshake, the frame codec, and
@@ -36,10 +36,25 @@ def negotiated(ws):
     return headers.get("Sec-WebSocket-Extensions", "")
 
 
+async def ping_between_fragments(ws):
+    async def fragments():
+        yield "山"
+        # websockets writes the first nonfinal fragment before requesting
+        # the next item. Hold the continuation until the matching Pong.
+        pong = await ws.ping(b"mid-message")
+        await asyncio.wait_for(pong, timeout=2)
+        yield "海 websocket"
+
+    await ws.send(fragments())
+    return await asyncio.wait_for(ws.recv(), timeout=2)
+
+
 async def run(port):
     failures = []
     # Compression on (the library's default): exercises permessage-deflate.
-    async with websockets.connect(f"ws://127.0.0.1:{port}/ws") as ws:
+    async with websockets.connect(
+        f"ws://127.0.0.1:{port}/ws", ping_interval=None
+    ) as ws:
         extension = negotiated(ws)
         print(f"deflate on: {extension!r}")
         if {part.strip() for part in extension.split(";")} != {
@@ -60,9 +75,11 @@ async def run(port):
             expected = message if isinstance(message, str) else "".join(message)
             if await ws.recv() != expected:
                 failures.append("repeated or fragmented echo mismatch (deflate)")
+        if await ping_between_fragments(ws) != "山海 websocket":
+            failures.append("fragmented echo after Pong mismatch (deflate)")
     # Compression off: the client omits the extension.
     async with websockets.connect(
-        f"ws://127.0.0.1:{port}/ws", compression=None
+        f"ws://127.0.0.1:{port}/ws", compression=None, ping_interval=None
     ) as ws:
         if negotiated(ws):
             failures.append("compression negotiated despite compression=None")
@@ -71,6 +88,8 @@ async def run(port):
         print(f"deflate off: {reply!r}")
         if reply != "plain hello":
             failures.append(f"echo mismatch (plain): {reply!r}")
+        if await ping_between_fragments(ws) != "山海 websocket":
+            failures.append("fragmented echo after Pong mismatch (plain)")
     return failures
 
 
@@ -88,7 +107,7 @@ def main():
         for f in failures:
             print(f"FAIL: {f}", file=sys.stderr)
         return 1
-    print("websocket smoke: ok")
+    print("websocket smoke: echo and mid-message Pong passed with and without deflate")
     return 0
 
 
