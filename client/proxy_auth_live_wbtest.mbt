@@ -104,3 +104,34 @@ async test "proxy authentication sends credentials only to the proxy and reports
   assert_eq(secure_response.status, 200)
   assert_eq(secure_response.body, b"secure-ok|seen=no")
 }
+
+///|
+async test "authenticated CONNECT carries default conditional GET over verified HTTP/2" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_H2") is Some(origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy_url) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new()
+    .tls_root(ca)
+    .https_connect_proxy(HttpForwardProxy::parse(proxy_url))
+    .timeout_ms(5000)
+    .proxy_auth("ada", "s3:cret")
+  defer client.close()
+  let url = origin + "/books"
+  let ordinary = client.send(Request::new(verb="GET", url~))
+  assert_eq(ordinary.status, 200)
+  assert_eq(ordinary.body, b"h2 secure")
+  guard ordinary.header("etag") is Some(tag) else { fail("missing entity tag") }
+  let revalidated = client.send(
+    Request::new(verb="GET", url~).header("If-None-Match", tag),
+  )
+  assert_eq(revalidated.status, 304)
+  assert_eq(revalidated.header("content-length"), Some("9"))
+  assert_eq(revalidated.body, b"")
+  for response in [ordinary, revalidated] {
+    assert_eq(response.header("x-origin-alpn"), Some("h2"))
+    assert_eq(response.header("x-origin-proxy-auth"), Some("absent"))
+    assert_eq(response.header("x-fixture-tunnel"), Some("yes"))
+  }
+}

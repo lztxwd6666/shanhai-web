@@ -1,5 +1,6 @@
 const http = require('http');
 const https = require('https');
+const http2 = require('http2');
 const net = require('net');
 const fs = require('fs');
 const [keyPath, certPath, configPath, user, pass] = process.argv.slice(2);
@@ -16,6 +17,26 @@ const httpsServer = https.createServer({
   res.writeHead(200, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(body) });
   res.end(body);
 });
+const tunnelPorts = new Set();
+const h2Server = http2.createSecureServer({
+  key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath),
+  allowHTTP1: false,
+});
+h2Server.on('stream', (stream, headers) => {
+  const tag = '"tunnel-v1"';
+  const matched = headers['if-none-match'] === tag;
+  const body = 'h2 secure';
+  stream.respond({
+    ':status': matched ? 304 : 200,
+    'content-length': String(Buffer.byteLength(body)),
+    'x-origin-alpn': stream.session.alpnProtocol,
+    'x-origin-proxy-auth': headers['proxy-authorization'] ? 'seen' : 'absent',
+    'x-fixture-tunnel': tunnelPorts.has(stream.session.socket.remotePort) ? 'yes' : 'no',
+    etag: tag,
+  }, { endStream: matched });
+  if (!matched) stream.end(body);
+});
+
 function parseHead(buf) {
   const idx = buf.indexOf('\r\n\r\n');
   if (idx < 0) return null;
@@ -43,7 +64,17 @@ const proxy = net.createServer((client) => {
       const idx = req.target.lastIndexOf(':');
       const host = req.target.slice(0, idx);
       const port = Number(req.target.slice(idx + 1));
-      const upstream = net.connect(port, host === 'localhost' ? '127.0.0.1' : host, () => {
+      const h2 = port === h2Server.address().port;
+      if (host !== 'localhost' || (!h2 && port !== httpsServer.address().port)) {
+        client.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        return;
+      }
+      const upstream = net.connect(port, '127.0.0.1', () => {
+        if (h2) {
+          const upstreamPort = upstream.localPort;
+          tunnelPorts.add(upstreamPort);
+          upstream.once('close', () => tunnelPorts.delete(upstreamPort));
+        }
         client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (req.rest.length) upstream.write(req.rest);
         upstream.pipe(client);
@@ -56,6 +87,10 @@ const proxy = net.createServer((client) => {
     if (req.method === 'GET' || req.method === 'HEAD') {
       let u;
       try { u = new URL(req.target); } catch (_) { client.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); return; }
+      if (u.origin !== `http://127.0.0.1:${httpServer.address().port}`) {
+        client.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        return;
+      }
       const outHeaders = {};
       for (const [k, v] of Object.entries(req.headers)) {
         if (k === 'proxy-authorization' || k === 'proxy-connection') continue;
@@ -88,14 +123,17 @@ const proxy = net.createServer((client) => {
 });
 httpServer.listen(0, '127.0.0.1', () => {
   httpsServer.listen(0, '127.0.0.1', () => {
-    proxy.listen(0, '127.0.0.1', () => {
-      fs.writeFileSync(configPath, JSON.stringify({
-        httpOrigin: `http://127.0.0.1:${httpServer.address().port}`,
-        httpsOrigin: `https://localhost:${httpsServer.address().port}`,
-        proxy: `http://127.0.0.1:${proxy.address().port}`,
-      }), 'utf8');
+    h2Server.listen(0, '127.0.0.1', () => {
+      proxy.listen(0, '127.0.0.1', () => {
+        fs.writeFileSync(configPath, JSON.stringify({
+          httpOrigin: `http://127.0.0.1:${httpServer.address().port}`,
+          httpsOrigin: `https://localhost:${httpsServer.address().port}`,
+          h2Origin: `https://localhost:${h2Server.address().port}`,
+          proxy: `http://127.0.0.1:${proxy.address().port}`,
+        }), 'utf8');
+      });
     });
   });
 });
 
-process.on('SIGTERM', () => { httpServer.close(); httpsServer.close(); proxy.close(); process.exit(0); });
+process.on('SIGTERM', () => { httpServer.close(); httpsServer.close(); h2Server.close(); proxy.close(); process.exit(0); });

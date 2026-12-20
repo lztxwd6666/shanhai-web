@@ -172,6 +172,7 @@ def main() -> int:
                 SHANHAI_H2_MUX_ZERO_URL=f"https://localhost:{zero_port}",
                 SHANHAI_PROXY_AUTH_HTTP=proxy_cfg["httpOrigin"],
                 SHANHAI_PROXY_AUTH_HTTPS=proxy_cfg["httpsOrigin"],
+                SHANHAI_PROXY_AUTH_H2=proxy_cfg["h2Origin"],
                 SHANHAI_PROXY_AUTH_PROXY=proxy_cfg["proxy"],
                 SHANHAI_PROXY_AUTH_CA=str(work / "ca.pem"),
             )

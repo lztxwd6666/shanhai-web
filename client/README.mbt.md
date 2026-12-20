@@ -452,13 +452,21 @@ shapes fail rather than connecting directly. Cross-origin redirects fail;
 same-origin redirects open a new tunnel, preserving the normal redirect
 method rules.
 
-Only the origin authority is sent in the CONNECT request. TLS verification,
-SNI, request headers, and applicable jar cookies still belong to the origin.
-There is no proxy authentication, automatic discovery, tunnel pooling,
-upload streaming, or fallback after a tunnel, TLS, or request failure. A
-POST transport failure is never retried. Explicit same-origin redirects
-still follow the normal Client method rules. To send direct again, use
-the client without this configuration.
+The CONNECT request targets the origin authority. With
+`Client::proxy_auth(user, password)`, Basic credentials are sent only to the
+proxy. TLS verification, SNI, application headers and applicable jar cookies
+belong to the origin inside the tunnel. There is no automatic discovery,
+tunnel pooling, upload streaming, or direct fallback after a tunnel, TLS or
+request failure. A POST transport failure is never retried. To send directly
+again, use the client without this configuration.
+
+The independent HTTP/2-only fixture verifies a bounded `If-None-Match` GET
+through an authenticated CONNECT tunnel: the origin observes h2 and no proxy
+credentials, and the final 304 has no body. Reproduce it locally:
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'authenticated CONNECT carries*'
+```
 
 ### Configure plain HTTP forwarding on the default Client
 
