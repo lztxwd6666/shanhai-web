@@ -96,8 +96,8 @@ one. Remove only the bytes counted as consumed. If the remaining bytes decode
 to `None`, append the next caller-owned chunk before decoding again.
 
 The [native loopback probe](../examples/ws_client_probe/README.md) demonstrates
-caller-owned TCP with one verified opening, a matching Ping/Pong, and a
-normal Close against an independent peer. It does not provide a general client
+caller-owned TCP with a verified opening, matching Ping/Pong, and normal
+Close initiated by either side against an independent peer. It does not provide a general client
 session API.
 
 
@@ -111,6 +111,6 @@ session management, reconnection/cancellation loops, message fragmentation
 assembly, or permessage-deflate negotiation. Server-side `Conn`/`accept`
 provide the full frame and compression surface; a high-level client session is
 not promised by this package in 1.x. The
-[loopback probe](../examples/ws_client_probe/README.md) demonstrates one
-verified opening, Ping/Pong and normal Close built from these primitives.
+[loopback probe](../examples/ws_client_probe/README.md) demonstrates verified opening,
+Ping/Pong, and normal Close in both directions using these primitives.
 `ws/client_boundary_test.mbt` locks the complete-frame, extension-free limits.

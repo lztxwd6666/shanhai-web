@@ -61,11 +61,12 @@ async fn send_control(
 ///|
 async fn main {
   let args = @env.args()
-  guard args.length() == 2 &&
+  let peer_closes = args.length() == 3 && args[2] == "peer-close"
+  guard (args.length() == 2 || peer_closes) &&
     @string.parse_int(args[1]) is port &&
     port > 0 &&
     port <= 65535 else {
-    fail("expected one loopback port")
+    fail("expected a loopback port and optional peer-close mode")
   }
   let authority = "127.0.0.1:\{port}"
   @async.with_timeout(4000, async fn() {
@@ -83,6 +84,13 @@ async fn main {
       timeout_ms=2000,
     )
     let unread = exchange_text(conn, opening.unread)
+    if peer_closes {
+      let close = b"\x03\xe8catalog complete"
+      let rest = receive_control(conn, unread, @ws.Close, close)
+      assert_true(rest.is_empty())
+      send_control(conn, @ws.Close, close)
+      return
+    }
     send_control(conn, @ws.Ping, b"catalog")
     let unread = receive_control(conn, unread, @ws.Pong, b"catalog")
     send_control(conn, @ws.Close, b"\x03\xe8")

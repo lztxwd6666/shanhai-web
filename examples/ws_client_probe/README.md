@@ -3,10 +3,11 @@
 This native loopback example owns one TCP connection. It verifies the opening
 with `exchange_client_opening`, sends one masked UTF-8 text frame using
 `encode_client_text`, and checks the exact reply with `decode_client_text`.
-It then verifies a Ping/Pong and exchanges a normal Close (1000) before
-releasing TCP. It uses fresh system randomness for every outgoing mask. The
-independent Python peer checks the exact received text and close code. Both
-programs have short deadlines.
+The checker runs two exchanges: a Ping/Pong followed by a client-initiated
+Close (1000), and a server-initiated Close (1000) with reason `catalog complete`.
+In the second exchange the client checks the exact Close payload, echoes it
+with a fresh mask, and releases TCP. The independent Python peer verifies the
+received text, close code, and reason. Both programs have short deadlines.
 
 Reproduce with MoonBit and an already-installed Python 3.11+ and
 `websockets` (verified with 16.0). The Python library is only the independent
@@ -18,6 +19,6 @@ python3 examples/ws_client_probe/check.py _build/native/debug/build/examples/ws_
 ```
 
 The checker binds to an ephemeral 127.0.0.1 port and passes that port to the
-example. This is one fixed exchange, not a reusable client session or a
+example. These are fixed exchanges, not a reusable client session or a
 general-purpose frame reader. It does not demonstrate TLS, fragmentation,
 extensions, keepalive, or reconnects.
