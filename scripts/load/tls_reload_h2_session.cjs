@@ -1,4 +1,4 @@
-// Independent Node client for a positive, owned loopback mTLS reload check.
+// Independent Node client for a positive, owned loopback mTLS lifecycle check.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http2 = require('node:http2');
@@ -7,7 +7,7 @@ const { createInterface } = require('node:readline');
 const { X509Certificate } = require('node:crypto');
 
 const [port, mode = 'default'] = process.argv.slice(2);
-assert.ok(mode === 'default' || mode === 'sni');
+assert.ok(['default', 'sni', 'shutdown'].includes(mode));
 const name = mode === 'sni' ? 'alt.fixture.test' : 'fixture.test';
 const authority = `https://127.0.0.1:${port}`;
 const defaultPath = 'server/tls/test_fixtures/cert.pem';
@@ -17,6 +17,10 @@ const options = {
   cert: fs.readFileSync('member.pem'), key: fs.readFileSync('member.key'),
   rejectUnauthorized: true,
 };
+if (mode === 'shutdown') {
+  options.minVersion = 'TLSv1.3';
+  options.maxVersion = 'TLSv1.3';
+}
 const configured = path => new X509Certificate(fs.readFileSync(path)).raw;
 
 async function open(host = name) {
@@ -43,7 +47,30 @@ async function check(session, expectedStream, host = name) {
   assert.equal(Buffer.concat(chunks).toString('utf8'), 'hello over TLS');
 }
 
+async function checkShutdown() {
+  const session = await open();
+  try {
+    assert.equal(session.socket.getProtocol(), 'TLSv1.3');
+    assert.deepEqual(session.socket.getPeerCertificate().raw, configured(certPath));
+    await check(session, 1);
+    const closed = once(session, 'close');
+    const goaway = once(session, 'goaway');
+    fs.writeFileSync('first-h2-ready', 'ready\n');
+    const result = await Promise.race([goaway, closed.then(() => null)]);
+    assert.ok(result, 'HTTP/2 session closed without GOAWAY');
+    const [code, lastStream] = result;
+    assert.equal(code, http2.constants.NGHTTP2_NO_ERROR);
+    assert.equal(lastStream, 1);
+    await closed;
+    fs.writeFileSync('h2-goaway-verified', 'verified\n');
+    console.log('mTLS HTTP/2: idle TLS 1.3 session received GOAWAY(NO_ERROR) covering stream 1');
+  } finally {
+    session.destroy();
+  }
+}
+
 async function main() {
+  if (mode === 'shutdown') return checkShutdown();
   const originalDefault = configured(defaultPath);
   const old = await open();
   try {

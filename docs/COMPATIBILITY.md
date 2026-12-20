@@ -301,8 +301,11 @@ a fresh CA- and hostname-verified session presents the new leaf and serves
 a GET. Run the same check with `--sni-only` to rotate the alternate leaf
 while its established session keeps the old leaf. A fresh alternate session
 serves a GET with the new leaf, while a fresh default session serves a GET
-with the unchanged default leaf. These local checks do not expand the
-verified provider range.
+with the unchanged default leaf. Run it with `--shutdown` to verify that a
+Node client on an idle, verified TLS 1.3 mTLS HTTP/2 session receives
+`GOAWAY(NO_ERROR)` covering its completed GET when the listener receives
+SIGTERM. This check does not cover active-stream draining or TLS
+`close_notify`. These local checks do not expand the verified provider range.
 
 ## OpenAPI scope
 
