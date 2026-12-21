@@ -5,11 +5,14 @@ import hashlib
 from pathlib import Path
 import sqlite3
 import stat
+import subprocess
+import sys
 import tempfile
 
+from verify import ROOT
 from verify_copy import apply, assert_unchanged, migrate, review, write_sql
 
-FIRST = b"CREATE TABLE notes(id INTEGER PRIMARY KEY, label TEXT NOT NULL);\n"
+FIRST = b"CREATE TABLE notes(id INTEGER PRIMARY KEY, label TEXT NOT NULL) STRICT;\n"
 RENAME = b"ALTER TABLE notes RENAME COLUMN label TO title;\n"
 LATER = b"CREATE TABLE later(id INTEGER PRIMARY KEY);\n"
 
@@ -35,6 +38,32 @@ def seed(source):
         )
         db.execute("INSERT INTO schema_migrations VALUES (?, ?, ?, ?)", row)
     return row
+
+
+def generate(database, flag, model, status=0):
+    before = database.read_bytes()
+    result = subprocess.run(
+        [sys.executable, "-B", str(ROOT / "scripts/shanhai.py"), "generate",
+         "--sqlite", str(database), "--table", "notes", "--name", "Note", flag, str(model)],
+        capture_output=True, timeout=85,
+    )
+    assert result.returncode == status and not result.stderr, (
+        database.name, result.returncode, result.stderr,
+    )
+    assert_unchanged(database, before)
+    return result.stdout
+
+
+def verify_model_cycle(source, forward, reversed_copy, reapplied, model):
+    generate(source, "--output", model)
+    original = model.read_bytes()
+    assert b"  field_label : String\n" in original
+    assert generate(source, "--diff", model) == b""
+    forward_diff = generate(forward, "--diff", model, status=3)
+    assert b"\n-  field_label : String\n+  field_title : String\n" in forward_diff, forward_diff
+    assert generate(reversed_copy, "--diff", model) == b""
+    assert generate(reapplied, "--diff", model, status=3) == forward_diff
+    assert model.read_bytes() == original
 
 
 def reapply_rename(source, output, prefix, full_plan, first_ledger):
@@ -111,7 +140,9 @@ def main():
             {"version": "5", "name": "Rename label"},
             {"version": "8", "name": "Later"},
         ]
-        reapply_rename(reversed_copy, root / "reapplied.sqlite3", prefix, plan, forward_ledger)
+        reapplied = root / "reapplied.sqlite3"
+        reapply_rename(reversed_copy, reapplied, prefix, plan, forward_ledger)
+        verify_model_cycle(source, forward, reversed_copy, reapplied, root / "note.mbt")
         referenced = root / "referenced.sqlite3"
         referenced.write_bytes(forward_bytes)
         with closing(sqlite3.connect(referenced)) as db, db:
@@ -131,7 +162,7 @@ def main():
         assert_unchanged(source, original_bytes)
         assert_unchanged(forward, forward_bytes)
         assert_unchanged(reversed_copy, reversed_bytes)
-        print("SQLite rename rehearsal: reversed and reapplied on fresh copies; unrelated step still pending")
+        print("SQLite rename rehearsal: reversed and reapplied; model diff follows schema; unrelated step still pending")
 
 
 if __name__ == "__main__":

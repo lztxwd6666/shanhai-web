@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The SQLite rename rehearsal verifies that typed model drift disappears on
+  reversal and returns byte-for-byte on forward replay.
+
 - The OpenAPI catalog fixture checks both emitted Path Items against live
   HTTP OPTIONS Allow headers, including the router's automatic methods.
 

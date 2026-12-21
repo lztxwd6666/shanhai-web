@@ -584,7 +584,8 @@ requires an explicit reviewed digest to run trusted SQL on a working copy and
 publish a new file. It does not offer in-place apply or rollback. The
 [rename rehearsal example](../examples/sqlite_migrations/README.md#rehearse-reversing-a-column-rename-on-a-new-copy)
 also verifies that a reversed version can be reviewed and reapplied on
-another copy without consuming a later pending step.
+another copy without consuming a later pending step, and that a generated
+model's read-only diff disappears on reversal and returns on replay.
 
 **Concurrency:** on an idle SQLite connection the runner acquires the
 writer lock for ledger setup and again for each step. It rereads the version

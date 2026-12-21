@@ -81,4 +81,8 @@ and verify the schema, data, and retained ledger with Python SQLite. The
 fixture then reviews a forward plan ending at the reversed version and
 reapplies it to a fourth file. It checks that the original rename
 checksum is restored, the later migration remains pending, and none of
-the input snapshots change.
+the input snapshots change. The rehearsal generates a model from the original
+STRICT table and checks `generate --diff` across all copies: the rename changes
+`field_label` to `field_title`, the reversal clears the diff, and forward
+replay reproduces the same diff bytes. The comparisons leave the model and
+database files unchanged.
