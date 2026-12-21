@@ -22,6 +22,11 @@ The link on `/catalog/browse` uses the named catch-all route for shelf items.
 Pass decoded path segments to `url_for_with_tail`, not an already-escaped
 path. The independent client follows the HTML link and checks the decoded
 section `new books` and item tail `été/Volume 1` at the destination.
+The same page links to `/catalog/items/42` through the named
+`/catalog/items/{id:\\d+}` route (MoonBit string spelling). The detail view
+renders the captured ID. The literal sibling `/catalog/items/new` serves its
+own page, not a detail view. The verifier follows the generated numeric link
+and independently checks the literal page.
 
 From the checkout root, build and verify against an independent Python
 HTTP client. The verifier starts the example on IPv4 loopback and stops it

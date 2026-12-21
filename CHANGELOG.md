@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The catalog demo links to a named numeric detail route and verifies that
+  its literal new-item page remains distinct.
+
 - The default negotiated HTTPS client accepts one quoted entity tag on a
   conditional HEAD over HTTP/2 or HTTP/1.1.
 
