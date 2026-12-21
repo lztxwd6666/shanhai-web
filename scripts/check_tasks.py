@@ -46,6 +46,11 @@ def read_members(project: Path) -> list[str]:
             os.close(directory)
     except OSError as error:
         raise ScanError(f"could not read moon.work: {error}") from error
+    return parse_members(data)
+
+
+def parse_members(data: bytes) -> list[str]:
+    """Parse only the bounded two-member starter manifest."""
     if len(data) > WORKSPACE_LIMIT:
         raise ScanError("moon.work exceeds the 16 KiB starter workspace limit")
     try:

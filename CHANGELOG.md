@@ -7,6 +7,8 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Tasks `dev` accepts workspace formatting with both generated members intact.
+
 - The coverage regression gate now evaluates the full coverage report
   (`coverage-full.txt`), so a file reaching complete coverage is no longer
   omitted from its package roll-up and cannot artificially lower the package

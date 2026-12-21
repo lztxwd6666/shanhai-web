@@ -300,6 +300,8 @@ def main():
                         help="also verify a generated directory renamed within its parent")
     parser.add_argument("--save-during-startup", action="store_true",
                         help="save a new revision after the initial build has captured its sources")
+    parser.add_argument("--reformat-workspace", action="store_true",
+                        help="verify harmless moon.work formatting changes before starting dev")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="shanhai-dev-fixture-") as directory:
         root = Path(directory)
@@ -321,9 +323,17 @@ def main():
         command = development_command(project, cwd)
         if options.rename_project:
             project = project.rename(projects / "renamed-tasks")
+            command[3] = str(project)
+        if options.reformat_workspace:
+            workspace = project / "moon.work"
+            original = workspace.read_text(encoding="utf-8")
+            formatted = original.replace("members = [", "members  =  [\n  ").replace("]", "\n]")
+            if formatted == original:
+                raise RuntimeError("fixture did not reformat moon.work")
+            workspace.write_text(formatted, encoding="utf-8")
+        if options.rename_project or options.reformat_workspace:
             subprocess.run([*CLI, "tasks-check", str(project)], cwd=cwd, check=True,
                            capture_output=True, timeout=5)
-            command[3] = str(project)
         helper = source_helper(project)
         docs = project / "docs"
         docs.mkdir()
@@ -359,6 +369,10 @@ def main():
         if token.encode("ascii") in log.read_bytes():
             raise RuntimeError("the disposable development token was logged")
         layout = "Renamed project" if options.rename_project else "Copyable dev command"
+        if options.reformat_workspace:
+            if workspace.read_text(encoding="utf-8") != formatted:
+                raise RuntimeError("dev rewrote the original moon.work")
+            layout += ", reformatted workspace"
         startup = ", save during initial build" if gate is not None else ""
         print(f"{layout}{startup}, reload, recovery after replacement startup failure, in-session task/token retention, and same-port fresh session verified")
 

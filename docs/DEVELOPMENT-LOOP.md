@@ -223,9 +223,11 @@ scan budget applies to those directory listings, not to files inside unrelated
 trees such as `docs/`. Selected inputs are bounded to 64 files and 2 MiB.
 Symlinks are not staged.
 
-The generated `moon.mod`, `moon.work`, `cmd/main/moon.pkg` and
-`cmd/main/main.mbt` must be unchanged. The command stages the selected
-source privately and builds only `cmd/main` with fixed Moon arguments and
+The generated `moon.mod`, `cmd/main/moon.pkg`, and `cmd/main/main.mbt` must
+be unchanged. As in `tasks-check`, whitespace changes in `moon.work` are
+accepted as long as both generated workspace members are unchanged. The
+command never follows paths from that manifest; it writes a fresh workspace
+in the private staging directory. It stages the selected source privately and builds only `cmd/main` with fixed Moon arguments and
 `--frozen`. Relative `PATH` entries and a relative `MOON_HOME` use the directory
 from which you launch the command, not the staging directory. If Moon cannot
 be found, check `moon --version` from that directory. It does not run arbitrary

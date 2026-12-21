@@ -13,12 +13,14 @@ import sys
 import tempfile
 import time
 
+from check_tasks import parse_members
 from dev_inputs import DIRECTORY_FLAGS, InputStamp, ScanError, snapshot
 from dev_process import (
     Control, DevError, StopRequested, await_listener, build, check_port, stop_child,
 )
 from new import (
-    ROOT, EXAMPLE, CheckoutMetadataError, checkout_metadata, tasks_manifest, tasks_workspace_manifest,
+    ROOT, EXAMPLE, CheckoutMetadataError, checkout_metadata, tasks_manifest,
+    tasks_workspace_manifest, tasks_workspace_members,
 )
 
 PACKAGE = "cmd/main"
@@ -80,7 +82,6 @@ def generated_module(data: bytes, version: str) -> str:
 def stage_sources(project: Path, destination: Path, inputs: tuple[InputStamp, ...]) -> str:
     version = checkout_metadata(ROOT)["version"]
     strict = {
-        "moon.work": tasks_workspace_manifest(project).encode("utf-8"),
         f"{PACKAGE}/main.mbt": (EXAMPLE / "main.mbt").read_bytes(),
         f"{PACKAGE}/moon.pkg": (EXAMPLE / "moon.pkg").read_bytes(),
     }
@@ -102,6 +103,12 @@ def stage_sources(project: Path, destination: Path, inputs: tuple[InputStamp, ..
             if entry.path in strict and data != strict[entry.path]:
                 raise DevError(f"dev requires unchanged generated Tasks input: {entry.path}")
             if entry.path == "moon.work":
+                try:
+                    members = parse_members(data)
+                except ScanError as error:
+                    raise DevError(f"dev requires generated moon.work members: {error}") from error
+                if members != tasks_workspace_members(project):
+                    raise DevError("dev requires unchanged generated Tasks input: moon.work members")
                 data = tasks_workspace_manifest(destination).encode("utf-8")
             (destination / entry.path).write_bytes(data)
     if module is None:

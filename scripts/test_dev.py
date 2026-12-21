@@ -60,7 +60,7 @@ class DevInputTests(unittest.TestCase):
             dev.watched(self.project)
 
     def test_generated_entry_point_and_manifests_must_be_unchanged(self):
-        for index, name in enumerate(("moon.mod", "moon.work", "cmd/main/moon.pkg", "cmd/main/main.mbt")):
+        for index, name in enumerate(("moon.mod", "cmd/main/moon.pkg", "cmd/main/main.mbt")):
             path = self.project / name
             original = path.read_bytes()
             with self.subTest(name=name):
@@ -68,6 +68,20 @@ class DevInputTests(unittest.TestCase):
                 with self.assertRaisesRegex(dev.DevError, "unchanged generated Tasks input"):
                     dev.stage_sources(self.project, self.root / f"invalid-{index}", dev.watched(self.project))
             path.write_bytes(original)
+
+    def test_workspace_format_can_change_but_members_stay_pinned(self):
+        work = self.project / "moon.work"
+        original = work.read_text(encoding="utf-8")
+        formatted = original.replace("members = [", "members  =  [\n  ").replace("]", "\n]")
+        work.write_text(formatted, encoding="utf-8")
+        stage = self.root / "staged-workspace"
+        dev.stage_sources(self.project, stage, dev.watched(self.project))
+        self.assertEqual(work.read_text(encoding="utf-8"), formatted)
+        self.assertEqual((stage / "moon.work").read_text(), new.tasks_workspace_manifest(stage))
+
+        work.write_text('members = [".", "../other-checkout"]\n', encoding="utf-8")
+        with self.assertRaisesRegex(dev.DevError, "unchanged generated Tasks input: moon.work"):
+            dev.stage_sources(self.project, self.root / "invalid-workspace", dev.watched(self.project))
 
     def test_captured_source_does_not_follow_a_replacement_symlink(self):
         initial = dev.watched(self.project)
