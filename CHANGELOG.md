@@ -15,6 +15,12 @@ All notable changes to Shanhai are recorded here. The format follows
 - Default negotiated HTTPS forwards a single bounded closed or open-ended
   byte range on a bodyless GET, without adding conditional resume support.
 
+### Removed
+
+- The CI roadmap snapshot gate and `scripts/ci/roadmap_snapshot.py` were
+  removed; `docs/ROADMAP.md` no longer tracks codebase line, symbol, or test
+  counts. `scripts/ci/release_check.py` remains in CI.
+
 ### Fixed
 
 - Default HTTPS requests use the already negotiated HTTP/1.1 connection
