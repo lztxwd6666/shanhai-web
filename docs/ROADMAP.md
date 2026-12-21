@@ -55,7 +55,7 @@ remains a library target where a package declares it. See the
 | SSE | event framing and streaming writer | done |
 | Sessions | signed cookies, constant-time verification | done |
 | CORS | preflight, origin policy, credentials | done |
-| Compression | gzip negotiation with q-values | done |
+| Compression | gzip negotiation with q-values, with [independent identity/gzip wire checks](../examples/middleware/README.md#repeatable-wire-check) | done |
 | Observability | metrics registry + Prometheus text, access log | done |
 | TLS | own OpenSSL binding via memory BIOs, HTTPS e2e verified; Linux OpenSSL 3.x supported with live reload per [COMPATIBILITY.md](COMPATIBILITY.md) | done |
 | Tests | 1,985 tests on a clean native run (1,160 at the 1.1 snapshot, 787 at the original 1.0 snapshot), scripted-transport driver tests | done |

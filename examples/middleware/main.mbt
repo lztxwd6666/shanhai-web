@@ -9,6 +9,16 @@ async fn main {
       return
     }
   }
+  let app = app.get("/catalog", _req => {
+    @web.Response::text("Shanhai catalog: 山海 books\n".repeat(32)).header(
+      "ETag", "\"catalog-v1\"",
+    )
+  }) catch {
+    _err => {
+      eprintln("route registration failed")
+      return
+    }
+  }
   let registry = @observe.Registry::new()
   let app = app.get("/metrics", _req => {
     @web.Response::bytes(@utf8.encode(registry.render_prometheus())).header(
@@ -30,7 +40,14 @@ async fn main {
     .wrap(@mw.compress())
     .wrap(@mw.session(config=session))
     .wrap(@observe.metrics(registry))
-  let config = @server.Config::new(host="127.0.0.1", port=8081)
+  let config = @server.Config::from_env(
+    base=@server.Config::new(host="127.0.0.1", port=8081),
+  ) catch {
+    err => {
+      eprintln("bad configuration: \{err.to_string()}")
+      return
+    }
+  }
   @server.run(app, config~) catch {
     err => eprintln("server error: \{err}")
   }

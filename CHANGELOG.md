@@ -3,6 +3,13 @@
 All notable changes to Shanhai are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow SemVer.
 
+## Unreleased
+
+### Added
+
+- The middleware example verifies identity and gzip framing and validators
+  against an independent HTTP/1.1 client.
+
 ## 1.3.0 — 2026-12-21
 
 ### Added
