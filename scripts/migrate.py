@@ -5,6 +5,7 @@ backends, and MySQL has no migration execution runner in 1.x.
 """
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -183,6 +184,23 @@ def reversal_report(
     return {**result, "source": str(source), "destination": str(destination), "review_sha256": digest}
 
 
+def pending_checksums(
+    pending: list[dict[str, str]], steps: list[dict[str, str]],
+) -> list[dict[str, str]]:
+    captured = {step["version"]: step for step in steps}
+    checksums = []
+    for item in pending:
+        version = item.get("version") if isinstance(item, dict) else None
+        step = captured.get(version) if isinstance(version, str) else None
+        if step is None or item.get("name") != step["name"]:
+            raise migration_copy.CopyError("pending migration did not match the captured plan")
+        checksums.append({
+            "version": step["version"],
+            "sha256": hashlib.sha256(step["sql"].encode("utf-8")).hexdigest(),
+        })
+    return checksums
+
+
 def copy_report(
     args: argparse.Namespace, steps: list[dict[str, str]], root: Path,
     snapshot: Path, plan: Path,
@@ -202,6 +220,7 @@ def copy_report(
     elif args.apply_copy is None:
         report_bytes = native_preview(snapshot, plan, root / "target", allow_empty_schema=True)
         result = migration_copy.decode_report(report_bytes, "pending")
+        result["pending_checksums"] = pending_checksums(result["pending"], steps)
         migration_copy.check_source(source, original)
         result.update(source=str(source), destination=str(destination), review_sha256=digest)
     else:

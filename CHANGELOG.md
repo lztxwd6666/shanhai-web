@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Forward SQLite migration copy reviews list the checksum of each pending
+  SQL file without changing the overall approval digest.
+
 - The middleware demo exposes completed-response wire metrics separately
   from dispatch metrics and verifies both with an independent scrape.
 

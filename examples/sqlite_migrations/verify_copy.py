@@ -69,10 +69,26 @@ def verify_initial_copy(root):
     approval = reviewed["review_sha256"]
     assert reviewed["pending"] == expected and not target.exists()
     assert reviewed == review(source, first + second, target)
-    apply(source, plan, target, "a" * 64, expected_status=1,
+    checksums = [
+        {"version": step["version"], "sha256": hashlib.sha256(sql).hexdigest()}
+        for step, sql in zip(expected, (FIRST, insert))
+    ]
+    assert reviewed["pending_checksums"] == checksums
+    assert "pending_checksums" not in migrate(source, plan)
+    edited = insert + "-- Review only: café\n".encode("utf-8")
+    Path(second[-1]).write_bytes(edited)
+    revised = review(source, plan, target)
+    assert revised["pending"] == expected
+    assert revised["pending_checksums"] == [
+        checksums[0], {"version": "5", "sha256": hashlib.sha256(edited).hexdigest()},
+    ]
+    assert revised["review_sha256"] != approval
+    apply(source, plan, target, approval, expected_status=1,
           diagnostic=b"review no longer matches")
     assert not target.exists()
-    assert apply(source, plan, target, approval)["applied"] == expected
+    approval = revised["review_sha256"]
+    result = apply(source, plan, target, approval)
+    assert result["applied"] == expected and "pending_checksums" not in result
     assert stat.S_IMODE(target.stat().st_mode) == 0o600
     assert migrate(target, plan)["pending"] == []
     with closing(sqlite3.connect(target.as_uri() + "?mode=ro", uri=True)) as db:
@@ -82,7 +98,7 @@ def verify_initial_copy(root):
         assert db.execute(
             "SELECT version, name, checksum FROM schema_migrations ORDER BY version"
         ).fetchall() == [(2, "Create notes", hashlib.sha256(FIRST).hexdigest()),
-                         (5, "Seed notes", hashlib.sha256(insert).hexdigest())]
+                         (5, "Seed notes", hashlib.sha256(edited).hexdigest())]
     copied = target.read_bytes()
     apply(source, plan, target, approval, expected_status=1, diagnostic=b"refusing to overwrite")
     assert_unchanged(target, copied)
@@ -167,6 +183,9 @@ def main():
         approved = preview["review_sha256"]
         if preview["pending"] != [{"version": "5", "name": "Add note body"}] or output.exists():
             raise RuntimeError("review did not report exactly one pending step without an output")
+        assert preview["pending_checksums"] == [
+            {"version": "5", "sha256": hashlib.sha256(NEXT).hexdigest()},
+        ]
         if preview["source"] != str(source.resolve()) or preview["destination"] != str(output.resolve()):
             raise RuntimeError("review did not show the selected source and destination")
         if review(source, pending + existing, output) != preview:

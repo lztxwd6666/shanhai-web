@@ -31,8 +31,10 @@ python3 examples/sqlite_migrations/verify_copy.py
 
 The first scenario starts with an independently initialized empty SQLite file.
 It reviews and applies the first two steps to a new file, verifies rows and
-ledger checksums, and leaves the original unchanged. A failing second step
-does not publish a copy, and a wrong digest is refused.
+ledger checksums, and leaves the original unchanged. A comment-only edit
+changes that pending SQL checksum, not its version or name. The stale review
+is refused, and the updated review produces the expected rows. A failing
+second step does not publish a copy.
 
 Another scenario creates a database and migration ledger with Python, runs
 the unified CLI's explicit [copy rehearsal](../../docs/DEVELOPMENT-LOOP.md#apply-to-a-new-disposable-copy-after-review),

@@ -431,9 +431,13 @@ python3 scripts/shanhai.py migrate --sqlite ./release-copy.sqlite3 \
   --review-copy ./rehearsal.sqlite3
 ```
 
-The review adds resolved `source` and `destination` paths and a `review_sha256`
-to the preview JSON. If those match what you intend, put the reviewed digest
-in `REVIEW_SHA256` and repeat the command with:
+The forward review adds resolved `source` and `destination` paths, a
+`review_sha256`, and `pending_checksums` to the preview JSON. Each checksum
+entry pairs a pending `version` with the `sha256` of its captured SQL bytes,
+in pending order; compare entries to see which file changed, even when its
+version and name stayed the same. The SQL itself is not printed. Only the
+overall `review_sha256` is accepted for approval. If the review matches what
+you intend, put that digest in `REVIEW_SHA256` and repeat the command with:
 
 ```sh
 python3 scripts/shanhai.py migrate --sqlite ./release-copy.sqlite3 \
