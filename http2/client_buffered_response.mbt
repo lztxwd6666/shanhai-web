@@ -7,7 +7,7 @@ pub struct ClientBufferedResponse {
 }
 
 ///|
-/// Decode a prefix containing one complete, non-interleaved GET, HEAD or POST response.
+/// Decode a prefix containing one complete, non-interleaved GET, HEAD, OPTIONS or POST response.
 /// Frames must already be parsed and contain only this stream until its end;
 /// the caller handles connection control and flow credit. For responses that
 /// can carry content, any Content-Length must match the decoded body.

@@ -1,5 +1,5 @@
 ///|
-/// Encode a bodyless GET or HEAD, or a buffered POST request head.
+/// Encode a bodyless GET, HEAD, or OPTIONS, or a buffered POST request head.
 /// POST requires one Content-Length exactly matching its buffered body.
 /// A nonempty POST body must be sent separately in DATA frames.
 /// Supply the parsed origin scheme and authority explicitly. Request targets
@@ -22,8 +22,8 @@ pub fn encode_client_request_head(
       raise Malformed("POST requires matching Content-Length")
     }
   } else {
-    guard verb is (@http.Get | @http.Head) && body_length == 0 else {
-      raise Malformed("expected GET, HEAD or buffered POST")
+    guard verb is (@http.Get | @http.Head | @http.Options) && body_length == 0 else {
+      raise Malformed("expected GET, HEAD, OPTIONS or buffered POST")
     }
   }
   let target = request.target()

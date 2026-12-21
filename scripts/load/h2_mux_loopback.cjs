@@ -309,6 +309,17 @@ server.on('stream', (stream, headers, flags) => {
     stream.end(session.__catalogTrailersSent ? 'trailers sent' : 'no trailers');
     return;
   }
+  if (path === '/capabilities') {
+    finish();
+    const valid = method === 'OPTIONS' && (flags & NGHTTP2_FLAG_END_STREAM);
+    stream.respond({
+      ':status': valid ? 204 : 400,
+      allow: 'GET, HEAD, OPTIONS',
+      'x-fixture-session': String(stream.session.__id),
+      'x-fixture-stream': String(stream.id),
+    }, { endStream: true });
+    return;
+  }
   if (path === '/localized-catalog') {
     finish();
     const localized = headers['accept-language'] === 'fr-CA';

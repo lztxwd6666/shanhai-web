@@ -574,6 +574,65 @@ async test "default HTTP/2 GET follows a query-only 302 on the same session" {
 }
 
 ///|
+async fn discover_catalog(client : Client, origin : String) -> Response {
+  let result = client.send(
+    Request::new(verb="OPTIONS", url=origin + "/capabilities"),
+  )
+  assert_eq(result.status, 204)
+  assert_eq(result.body, b"")
+  assert_eq(result.header("allow"), Some("GET, HEAD, OPTIONS"))
+  result
+}
+
+///|
+async test "default OPTIONS discovery reaches both verified HTTP/2 paths" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  for idle in [2, 0] {
+    let client = {
+      ..Client::new().tls_root(ca).timeout_ms(5000),
+      max_idle_per_host: idle,
+    }
+    defer client.close()
+    let options = discover_catalog(client, origin)
+    assert_eq(options.header("x-fixture-stream"), Some("1"))
+    let next = mux_get(client, origin + "/range-catalog")
+    assert_eq(next.body, b"0123456789")
+    if idle > 0 {
+      assert_true(options.header("x-fixture-session") is Some(_))
+      assert_eq(
+        next.header("x-fixture-session"),
+        options.header("x-fixture-session"),
+      )
+      assert_eq(next.header("x-fixture-stream"), Some("3"))
+    } else {
+      assert_eq(next.header("x-fixture-stream"), Some("1"))
+    }
+  }
+}
+
+///|
+async test "default OPTIONS discovery retains negotiated HTTP/1.1" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  let options = discover_catalog(client, origin)
+  assert_eq(options.header("x-loopback-alpn"), Some("http/1.1"))
+  assert_true(options.header("x-loopback-connection") is Some(_))
+  let next = mux_get(client, origin + "/books")
+  assert_eq(next.body, b"books")
+  assert_eq(
+    next.header("x-loopback-connection"),
+    options.header("x-loopback-connection"),
+  )
+}
+
+///|
 async fn localized_catalog(client : Client, origin : String) -> Response {
   let response = client.send(
     Request::new(verb="GET", url=origin + "/localized-catalog")

@@ -48,7 +48,7 @@ is retried.
 ## Default HTTP/2 multiplexing, streaming upload, and proxy auth
 
 For eligible direct `https` requests (verified system or custom PEM trust, no
-stored cookie, no configured proxy, and a supported bounded GET/HEAD/POST
+stored cookie, no configured proxy, and a supported bounded GET/HEAD/POST/OPTIONS
 request shape), `Client::send` shares one verified HTTP/2
 connection per origin and trust key. Concurrent calls multiplex streams on that
 connection; the peer's `SETTINGS_MAX_CONCURRENT_STREAMS` bounds active streams,
@@ -100,6 +100,17 @@ literal colon and percent-encoded space, on the existing verified session.
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default HTTP/2 GET follows*'
+```
+
+To discover a resource's allowed methods, pass a bodyless, headerless
+`Request::new(verb="OPTIONS", url="https://catalog.example/books")` to
+`Client::send`. Direct verified HTTPS can negotiate HTTP/2 or HTTP/1.1 for
+this request. Read the server's `Allow` header from the response. This scope
+does not include `OPTIONS *`, CORS preflight headers, proxy OPTIONS, or the
+explicit one-shot helpers.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default OPTIONS discovery*'
 ```
 
 For a single byte-range download, use

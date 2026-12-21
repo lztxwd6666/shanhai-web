@@ -1,6 +1,6 @@
 ///|
-test "client request head encodes ordinary GET and HEAD with no body" {
-  for verb in [@http.Get, @http.Head] {
+test "client request head encodes ordinary GET, HEAD, and OPTIONS with no body" {
+  for verb in [@http.Get, @http.Head, @http.Options] {
     let req = @http.Request::new(
       verb~,
       target="/catalog?sort=title",

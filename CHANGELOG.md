@@ -18,6 +18,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Default negotiated HTTPS supports bodyless, headerless OPTIONS for a
+  direct resource request over HTTP/2 or HTTP/1.1.
+
 - The generated SQLite WITHOUT ROWID example verifies a returning delete
   and independently confirms that decoder rejection leaves the row intact.
 

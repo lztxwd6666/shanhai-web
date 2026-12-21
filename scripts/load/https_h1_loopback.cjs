@@ -21,6 +21,17 @@ const server = https.createServer({
     res.end('oks');
     return;
   }
+  if (req.url === '/capabilities') {
+    const valid = req.method === 'OPTIONS' && !req.headers['content-length'] &&
+      !req.headers['transfer-encoding'];
+    res.writeHead(valid ? 204 : 400, {
+      Allow: 'GET, HEAD, OPTIONS',
+      'X-Loopback-Connection': String(req.socket.remotePort),
+      'X-Loopback-ALPN': req.socket.alpnProtocol,
+    });
+    res.end();
+    return;
+  }
   if (req.url === '/localized-catalog') {
     const localized = req.headers['accept-language'] === 'fr-CA';
     const body = localized ? 'Livres' : 'unexpected language';

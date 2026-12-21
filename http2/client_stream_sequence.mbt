@@ -1,5 +1,5 @@
 ///|
-/// Receive-side sequence for one GET, HEAD, or POST response without trailers.
+/// Receive-side sequence for one GET, HEAD, OPTIONS, or POST response without trailers.
 /// This state retains neither frame payloads nor response fields.
 pub struct ClientResponseSequence {
   priv stream_id : Int32
@@ -22,10 +22,10 @@ pub fn ClientResponseSequence::new(
 ) -> ClientResponseSequence raise Http2Error {
   guard stream_id > 0 &&
     (stream_id & 1) == 1 &&
-    verb is (@http.Get | @http.Head | @http.Post) else {
+    verb is (@http.Get | @http.Head | @http.Options | @http.Post) else {
     raise Connection(
       error_protocol(),
-      "expected GET, HEAD or POST on a client stream",
+      "expected GET, HEAD, OPTIONS or POST on a client stream",
     )
   }
   { stream_id, head_request: verb is @http.Head, phase: AwaitingFinalHead, }

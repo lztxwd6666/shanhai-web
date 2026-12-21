@@ -30,6 +30,7 @@ fn Client::negotiated_eligible(
     !url.path.has_prefix("/") ||
     !(url.path + url.query).iter().all(c => c >= '!' && c <= '~') ||
     (request.verb == "POST" && request.body.is_empty()) ||
+    (request.verb == "OPTIONS" && self.connect_proxy is Some(_)) ||
     !url.host
     .iter()
     .all(c => {
@@ -417,6 +418,12 @@ test "held idle H2 reuse age is bounded and clock rollback expires it" {
 fn default_https_request_shape(
   request : Request,
 ) -> (@http.Method, (Bytes, String)?, String?, (String, String)?) raise ClientError {
+  if request.verb == "OPTIONS" {
+    guard request.body.is_empty() && request.headers.is_empty() else {
+      raise Io("default negotiated OPTIONS requires no body or caller headers")
+    }
+    return (@http.Options, None, None, None)
+  }
   let mut get_field = None
   let remaining = []
   for (name, value) in request.headers {
