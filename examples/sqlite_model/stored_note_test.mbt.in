@@ -1,0 +1,25 @@
+///|
+test "generated SQLite STORED column is projected but not writable" {
+  let path = @env.get_env_var("SHANHAI_SQLITE_MODEL_FIXTURE").unwrap()
+  let conn = @db.Conn::open(path~)
+  defer conn.close()
+  let schema = @sqlite_model.StoredNote::table_schema()
+  let table = @db.Table::from_schema(schema)
+  assert_eq(schema.columns(), ["id", "body", "size"])
+  assert_eq(schema.writable_columns(), ["id", "body"])
+  let written = table.insert_get(conn, [("body", @db.Text("first"))])
+  assert_eq(written.field_size, 5L)
+  let id = @db.Integer(written.field_id)
+  assert_eq(table.update(conn, id, [("body", @db.Text("updated"))]), 1L)
+  let stored = table.find(conn, id).unwrap()
+  assert_eq(stored.field_body, "updated")
+  assert_eq(stored.field_size, 7L)
+  let rejected = try {
+    ignore(table.update(conn, id, [("size", @db.Integer(99L))]))
+    false
+  } catch {
+    @db.DbError::Invalid("undeclared write column: size") => true
+    _ => false
+  }
+  assert_true(rejected)
+}

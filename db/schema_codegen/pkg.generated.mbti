@@ -10,6 +10,8 @@ pub fn render_row_source(ArrayView[ColumnSpec]) -> String raise RowSourceError
 
 pub fn render_table_model_source(RowTypeName, table~ : String, key~ : String, ArrayView[ColumnSpec]) -> String raise
 
+pub fn render_table_model_source_with_writable_columns(RowTypeName, table~ : String, key~ : String, ArrayView[ColumnSpec], writable~ : ArrayView[String]) -> String raise
+
 // Errors
 pub suberror RowSourceError {
   EmptyColumns

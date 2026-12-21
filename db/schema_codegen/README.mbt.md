@@ -22,3 +22,7 @@ factory for SQLite or PostgreSQL typed tables. It uses the same declaration
 order and exact row decoder. A table column must start with a letter or
 underscore, and the selected key must be a declared nonnullable field. This
 does not verify uniqueness or create any database objects.
+
+Use `render_table_model_source_with_writable_columns` when a declaration has
+read-only fields. The factory retains the full projection and applies a
+validated writable subset; the generator still does not inspect a database.

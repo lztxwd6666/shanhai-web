@@ -328,7 +328,9 @@ verify that `--output` writes the exact preview bytes without changing the
 database, compile the exported file as-is, and verify the typed writes with
 independent SQLite readback. The generated `WITHOUT ROWID` fixture also
 checks that `Table::delete_get` returns the exact removed record and that a
-decoder-rejected deletion preserves the other row and its blob.
+decoder-rejected deletion preserves the other row and its blob. The
+STORED-column fixture verifies recomputation after a typed update, direct
+assignment refusal, and independent SQLite readback.
 
 If the named database changes while generating or a SQLite sidecar appears and
 remains, the CLI rejects the captured result as an input error, not model

@@ -9,7 +9,9 @@ Use one ordinary STRICT table in `main`, with no same-name table in
 another schema. The table needs one nonnullable primary-key column:
 a proven INTEGER rowid alias or a key explicitly reported as NOT NULL.
 Column order follows the catalog. INT/INTEGER, REAL, TEXT and BLOB
-are supported; ANY, generated/hidden columns and composite keys are not.
+are supported, including STORED generated non-key columns as read-only
+projections, based on [SQLite's column metadata](https://sqlite.org/pragma.html#pragma_table_xinfo).
+ANY, VIRTUAL generated or hidden columns, and composite keys are not supported.
 Names follow the lowercase ASCII identifier restrictions of
 `@schema_codegen.render_table_model_source`. The SQLite generator prepares
 a read projection without executing it. It refuses tables whose generated
@@ -32,10 +34,9 @@ moon test examples/sqlite_model --target native
 The [unified CLI](../../docs/DEVELOPMENT-LOOP.md#generate-a-model-from-a-local-sqlite-snapshot)
 previews or exports a model from a stable local rollback-journal snapshot.
 The CLI formats output with the installed `moonfmt` before previewing,
-exporting, or checking it. The CLI resolves relative `PATH` and `MOON_HOME` entries from the directory
-where you invoke it, before building in the checkout. The library renderer
-itself is unchanged.
-`--check FILE` compares the exact formatted bytes with an existing model
+exporting, or checking it. The CLI resolves relative `PATH` and `MOON_HOME`
+entries from the directory where you invoke it, before building in the
+checkout. `--check FILE` compares the exact formatted bytes with an existing model
 without updating it; exit status 3 means the files differ. If the source
 changes during rendering or still has a journal sidecar at the end, the CLI
 reports an input error instead of checking, printing or exporting stale output.
@@ -44,8 +45,9 @@ schema item and suggests the supported shape; it does not emit a model.
 Run `python3 examples/sqlite_model/verify.py` for the file-backed example:
 Python creates a disposable database, invokes the CLI, and verifies the
 original bytes and absence of sidecars before compiling the freshly emitted
-source and writing through its typed table. It also generates a separate model
-for a STRICT `WITHOUT ROWID` table, binds its explicit primary key and blob
+source and writing through its typed table. A generated STORED column is
+read after its source column changes and cannot be assigned directly. The
+fixture also generates a separate model for a STRICT `WITHOUT ROWID` table, binds its explicit primary key and blob
 through `insert_get_atomic`, and checks `find` and persisted bytes. Use
 `insert_get` or `insert_get_atomic` for such tables, not rowid-returning
 `insert`. The verification also compiles a versioned model, reads it through

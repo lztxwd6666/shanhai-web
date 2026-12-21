@@ -712,7 +712,9 @@ row decoder when you explicitly reuse a prepared statement.
 
 For a native SQLite 3.37+ STRICT table, `@sqlite_codegen.render_table_source`
 can derive a MoonBit record, decoder and typed table factory from the
-catalog. The SQLite factory names the inspected table as `main.<table>`.
+catalog. Supported STORED generated non-key columns remain in the read
+projection and are excluded from typed assignments. VIRTUAL columns remain
+unsupported. The SQLite factory names the inspected table as `main.<table>`.
 Native generation prepares the projected read without executing it and
 refuses tables requiring quoted SQL names before exporting source.
 `moon run examples/sqlite_model/generate --target native` prints

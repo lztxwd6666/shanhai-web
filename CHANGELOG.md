@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- SQLite model generation includes supported STORED generated columns as
+  typed read-only fields.
+
 - Shared typed table schemas can declare a writable subset without dropping
   read-only columns from the result projection.
 

@@ -19,8 +19,8 @@ fn catalog(
 
 ///|
 /// Generate MoonBit source from one ordinary STRICT main-schema table.
-/// Reject same-name tables visible in other schemas, generated columns,
-/// unsupported scalar declarations, non-single-column keys, and projections
+/// STORED generated columns are read-only projections. Reject virtual or
+/// hidden columns, same-name tables in other schemas, unsupported scalar declarations, non-single-column keys, and projections
 /// that require quoted names. Call on a stable schema; the generated factory
 /// targets the inspected main table.
 pub fn render_table_source(
@@ -52,12 +52,7 @@ pub fn render_table_source(
     ).is_empty()
   let columns = rows.map(row => column_spec(row, key, key_is_alias))
   let qualified = "main." + table
-  let source = @codegen.render_table_model_source(
-    name,
-    table=qualified,
-    key~,
-    columns[:],
-  )
+  let source = render_model(name, qualified, key, columns, rows)
   let sql = @db.Select::new(qualified)
     .columns(columns.map(column => column.name))
     .where_eq(key, @db.Integer(0L))
@@ -73,13 +68,41 @@ pub fn render_table_source(
 }
 
 ///|
+fn render_model(
+  name : @codegen.RowTypeName,
+  table : String,
+  key : String,
+  columns : Array[@codegen.ColumnSpec],
+  rows : Array[@db.Row],
+) -> String raise {
+  let writable = []
+  for i, row in rows {
+    if @db.row_int(row, "hidden") == Some(0L) {
+      writable.push(columns[i].name)
+    }
+  }
+  if writable.length() == columns.length() {
+    @codegen.render_table_model_source(name, table~, key~, columns[:])
+  } else {
+    @codegen.render_table_model_source_with_writable_columns(
+      name,
+      table~,
+      key~,
+      columns[:],
+      writable=writable[:],
+    )
+  }
+}
+
+///|
 fn column_spec(
   row : @db.Row,
   key : String,
   key_is_alias : Bool,
 ) -> @codegen.ColumnSpec raise IntrospectionError {
   let name = @db.row_text(row, "name").unwrap_or("")
-  guard @db.row_int(row, "hidden") == Some(0L) else {
+  let hidden = @db.row_int(row, "hidden")
+  guard hidden == Some(0L) || (hidden == Some(3L) && name != key) else {
     raise UnsupportedColumn(name)
   }
   let kind : @codegen.ColumnKind = match @db.row_text(row, "type") {

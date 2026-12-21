@@ -18,6 +18,46 @@ pub fn render_table_model_source(
   key~ : String,
   columns : ArrayView[ColumnSpec],
 ) -> String raise {
+  render_table_model(name, table, key, columns, "")
+}
+
+///|
+/// Like `render_table_model_source`, with an explicit writable subset.
+/// The decoder still sees the full projection; the generated table factory
+/// rejects writes to columns outside the subset.
+pub fn render_table_model_source_with_writable_columns(
+  name : RowTypeName,
+  table~ : String,
+  key~ : String,
+  columns : ArrayView[ColumnSpec],
+  writable~ : ArrayView[String],
+) -> String raise {
+  let labels = StringBuilder()
+  let seen = Map([])
+  for i, label in writable {
+    guard is_bare_lower_name(label) &&
+      columns.iter().any(column => column.name == label) &&
+      !seen.contains(label) else {
+      raise InvalidTableColumn(label)
+    }
+    seen.set(label, ())
+    if i != 0 {
+      labels.write_string(", ")
+    }
+    labels.write_string("\"\{label}\"")
+  }
+  let suffix = ".with_writable_columns([\{labels.to_string()}])"
+  render_table_model(name, table, key, columns, suffix)
+}
+
+///|
+fn render_table_model(
+  name : RowTypeName,
+  table : String,
+  key : String,
+  columns : ArrayView[ColumnSpec],
+  writable_suffix : String,
+) -> String raise {
   let model = render_row_model_source(name, columns)
   let segments = table.split(".").collect()
   guard segments.length() <= 2 &&
@@ -41,7 +81,7 @@ pub fn render_table_model_source(
   model +
   "\npub fn \{name.text}::table_schema() -> @db.TableSchema[\{name.text}] raise @db.DbError {\n" +
   "  @db.TableSchema::new(name=\"\{table}\", id_column=\"\{key}\", columns=[\{labels.to_string()}],\n" +
-  "    decode=row => @db.RowDecoder::decode(row))\n}\n"
+  "    decode=row => @db.RowDecoder::decode(row))\{writable_suffix}\n}\n"
 }
 
 ///|
