@@ -40,6 +40,19 @@ independently), a single matching Content-Length, and Vary in both cases.
 The example's strong ETag is retained for identity and weakened for the gzip
 representation. No compression ratio or capacity is measured.
 
+## Verify the CORS exchange
+
+```sh
+python3 -B examples/middleware/check_compression.py --cors \
+  _build/native/debug/build/examples/middleware/middleware.exe
+```
+
+The loopback check sends an ordinary preflight for a catalog GET with a custom
+header, then sends that GET. It checks the demo's permissive response headers,
+no credential grant, and the exact catalog text. A GET without Origin still
+returns `Vary: Origin` but does not grant cross-origin access. The test Origin
+is only a request header; all exchanges go to the local demo.
+
 ## Inspect other responses
 
 The example's terminal shows access logs. You can also inspect the CORS headers

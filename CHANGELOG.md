@@ -18,6 +18,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The middleware demo checks an ordinary CORS preflight and catalog GET,
+  plus the Origin-free response, with an independent HTTP client.
+
 - The HTTP/3 smoke requires server certificate and localhost name verification
   against its own temporary certificate authority.
 
