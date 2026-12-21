@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 """Verify decoded HTTP/3 responses, streaming and flow control using aioquic.
 
-Requires pip install aioquic and SHANHAI_QUICHE_LIB pointing to libquiche.
+Requires aioquic, the openssl command, and SHANHAI_QUICHE_LIB pointing to libquiche.
 Run from the repository root after building the release example.
 """
+import argparse
 import asyncio
 import json
 import os
+from pathlib import Path
 import socket
 import ssl
 import subprocess
 import sys
+import tempfile
+
+from client_default_loopback import make_fixtures
 
 HOST = "127.0.0.1"
+SERVER_NAME = "localhost"
 TIMEOUT = 10
 
 
@@ -39,7 +45,7 @@ def verify(path, headers, body):
     print(f"h3 GET {path} -> 200 {body!r}")
 
 
-async def check_http3(port):
+async def check_http3(port, ca_file, *, get_only=False):
     # Keep the explicit skip path usable even without the optional client.
     from aioquic.asyncio import connect
     from aioquic.asyncio.protocol import QuicConnectionProtocol
@@ -75,7 +81,7 @@ async def check_http3(port):
             headers = [
                 (b":method", method),
                 (b":scheme", b"https"),
-                (b":authority", f"{HOST}:{port}".encode()),
+                (b":authority", f"{SERVER_NAME}:{port}".encode()),
                 (b":path", path.encode()),
                 *fields,
             ]
@@ -114,12 +120,17 @@ async def check_http3(port):
     cfg = QuicConfiguration(
         is_client=True,
         alpn_protocols=["h3"],
-        verify_mode=ssl.CERT_NONE,  # Loopback fixture uses a self-signed cert.
+        verify_mode=ssl.CERT_REQUIRED,
+        cafile=str(ca_file),
+        server_name=SERVER_NAME,
         max_stream_data=8192,  # A normal binary echo needs multiple flow-control updates.
         idle_timeout=5,
     )
     async with connect(HOST, port, configuration=cfg, create_protocol=Client) as client:
         verify("/", *await client.read(client.request("/")))
+        if get_only:
+            verify("/users/7", *await client.read(client.request("/users/7")))
+            return
         # The SSE producer pauses between events. A second stream must be able
         # to finish on this connection before the final event arrives.
         sid = client.request("/events")
@@ -168,6 +179,10 @@ async def check_http3(port):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verified-get-only", action="store_true",
+                        help="verify authenticated ordinary GETs and their server outcomes only")
+    args = parser.parse_args()
     if not os.environ.get("SHANHAI_QUICHE_LIB"):
         if os.environ.get("SHANHAI_H3_ALLOW_SKIP") == "1":
             print("SKIP: SHANHAI_QUICHE_LIB not set", file=sys.stderr)
@@ -178,18 +193,34 @@ def main():
             file=sys.stderr,
         )
         return 1
-    binary = "_build/h3_example/native/release/build/examples/h3/h3.exe"
+    binary = Path("_build/h3_example/native/release/build/examples/h3/h3.exe").resolve()
+    with tempfile.TemporaryDirectory(prefix="shanhai-h3-ca-") as directory:
+        work = Path(directory)
+        make_fixtures(work)
+        certdir = work / "server/tls/test_fixtures"
+        certdir.mkdir(parents=True)
+        (work / "server.pem").replace(certdir / "cert.pem")
+        (work / "server.key").replace(certdir / "key.pem")
+        return run_smoke(binary, work, get_only=args.verified_get_only)
+
+
+def run_smoke(binary, work, *, get_only):
     port = free_udp_port()
     env = dict(os.environ, SHANHAI_HOST=HOST, SHANHAI_PORT=str(port), SHANHAI_MAX_CONNECTIONS="1")
+    library = Path(env["SHANHAI_QUICHE_LIB"])
+    if library.is_file() or "/" in env["SHANHAI_QUICHE_LIB"]:
+        env["SHANHAI_QUICHE_LIB"] = str(library.resolve())
     server = subprocess.Popen(
-        [binary], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
+        [binary], cwd=work, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
     )
     code = 0
     stderr = ""
     try:
         # Include the QUIC handshake, all requests and connection teardown
         # in one deadline. A separate UDP readiness probe can itself hang.
-        asyncio.run(asyncio.wait_for(check_http3(port), timeout=TIMEOUT))
+        asyncio.run(asyncio.wait_for(
+            check_http3(port, work / "ca.pem", get_only=get_only), timeout=TIMEOUT,
+        ))
     except asyncio.TimeoutError:
         print(f"FAIL: HTTP/3 did not finish within {TIMEOUT}s", file=sys.stderr)
         code = 1
@@ -210,16 +241,20 @@ def main():
     required = (
         "h3 outcome completed GET / 200",
         "h3 outcome completed GET /users/7 200",
-        "h3 outcome completed GET /events 200",
-        "h3 outcome completed POST /echo 200",
-        "h3 outcome body_too_large POST /echo 413",
     )
+    if not get_only:
+        required += (
+            "h3 outcome completed GET /events 200",
+            "h3 outcome completed POST /echo 200",
+            "h3 outcome body_too_large POST /echo 413",
+        )
     missing = [line for line in required if line not in stderr]
     if missing:
         print(f"FAIL: missing HTTP/3 observer outcomes: {missing!r}", file=sys.stderr)
         if stderr:
             print(stderr, file=sys.stderr, end="")
         return 1
+    print("h3 server certificate and localhost name verified")
     print("h3 observer outcomes: ok")
     print("http3 smoke: ok")
     return 0

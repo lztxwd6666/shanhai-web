@@ -30,8 +30,9 @@ moon run examples/h3 --target native
 ```
 
 The default port is **8085 UDP** (`SHANHAI_PORT` overrides it). The certificate
-is `server/tls/test_fixtures/cert.pem`, which is self-signed: clients must skip
-verification for this loopback fixture only. Use a trusted chain in production.
+is the checked-in self-signed fixture. For authenticated local verification,
+use the smoke test below; it substitutes an isolated CA and SAN-bearing leaf.
+Use a trusted chain in production.
 
 The example serves plain text at `/`, JSON at `/users/{id}`, a buffered binary
 `POST /echo` (up to 256 KiB), and a two-event `GET /events` SSE response.
@@ -44,7 +45,7 @@ to stop reconnecting. This is specific to the demo's fixed two-event history.
 
 `curl` needs an HTTP/3-enabled build (`curl --version` lists `HTTP3` under
 Features); most distro builds do not have it. The portable check uses
-**aioquic**, the independent Python QUIC stack:
+**aioquic**, the independent Python QUIC stack, and the `openssl` command:
 
 ```bash
 python3 -m pip install aioquic
@@ -52,18 +53,14 @@ moon build examples/h3 --target native --release --target-dir _build/h3_example
 python3 scripts/load/h3_smoke.py
 ```
 
-The smoke test launches that binary on an ephemeral loopback UDP port and
-checks decoded headers, exact response bodies, concurrent progress of SSE
+The smoke test launches that binary on an ephemeral loopback UDP port. It
+requires certificate verification with its temporary CA and a `localhost`
+DNS SAN while dialing only `127.0.0.1`. It checks decoded headers, exact response bodies, concurrent progress of SSE
 and JSON streams, a 128 KiB echo through an 8 KiB initial stream window
 (with and without request trailers), the upload limit, and reconnection.
 Missing `SHANHAI_QUICHE_LIB` fails by default. Only
 `SHANHAI_H3_ALLOW_SKIP=1` opts into an explicit skip (exit 77).
 
-With a curl that has HTTP/3:
-
-```console
-$ curl --http3-only -k https://127.0.0.1:8085/
-hello over h3
-$ curl --http3-only -k https://127.0.0.1:8085/users/7
-{"id":"7","greeting":"welcome over QUIC"}
-```
+For a focused authenticated check of the text and JSON GET routes and their
+observer outcomes, run `python3 -B scripts/load/h3_smoke.py --verified-get-only`.
+The temporary CA and private keys are removed when the smoke exits.

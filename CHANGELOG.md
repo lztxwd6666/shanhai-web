@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The HTTP/3 smoke requires server certificate and localhost name verification
+  against its own temporary certificate authority.
+
 - The live OpenAPI catalog keeps state, priority, and tags in item and
   collection reads and checks all three against the shared write rules.
 
