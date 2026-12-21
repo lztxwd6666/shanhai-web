@@ -113,11 +113,17 @@ curl -i -X DELETE -H "$auth" "$task"
   204, missing tasks return 404. IDs are decimal strings. Lists are ordered
   by ID with a default limit of 20, maximum 100 and nonnegative offset.
   Use a single `done=true` or `done=false` to filter; omit it to list both.
+  The offset starts within the filtered list. For example,
+  `done=false&limit=1&offset=1` returns the second pending task by ID.
 - POST and PUT take at most 4 KiB of JSON (413 on overflow). Wrong media
   type is 415; malformed JSON, missing fields or incorrect types are 400.
   Leading and trailing Unicode whitespace is trimmed. A title outside
   1–200 Unicode scalar values after trimming returns 422 with
   `errors[0].path` set to `/title`. Framework errors can be plain text.
+
+From the framework checkout, run `python3 -B scripts/load/tasks_smoke.py`
+to build a fresh downstream starter and verify filtering before pagination
+over HTTP against its disposable SQLite database.
 
 ## Change and deploy
 

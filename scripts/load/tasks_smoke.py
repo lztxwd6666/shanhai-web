@@ -56,6 +56,26 @@ def running(project, binary, env):
     assert any(json.loads(line)["status"] == 200 for line in logs.splitlines())
 
 
+def check_filtered_pages(request, tasks):
+    first, completed, last = [
+        {"title": title, "done": done}
+        for title, done in (("Draft the plan", False), ("Review the API", True), ("Ship the release", False))
+    ]
+    saved = []
+    for payload in (first, completed, last):
+        task = request("POST", tasks, 201, payload)
+        assert task == {"id": task["id"], **payload}, task
+        saved.append(task)
+    first, completed, last = saved
+    assert int(first["id"]) < int(completed["id"]) < int(last["id"]), saved
+    assert request("GET", tasks, 200) == saved
+    assert request("GET", tasks + "?limit=1&offset=1", 200) == [completed]
+    assert request("GET", tasks + "?done=false&limit=1&offset=0", 200) == [first]
+    assert request("GET", tasks + "?done=false&limit=1&offset=1", 200) == [last]
+    assert request("GET", tasks + "?done=false&limit=1&offset=2", 200) == []
+    assert request("GET", tasks + "?done=true&limit=1&offset=0", 200) == [completed]
+
+
 def smoke(project):
     binary, token = build(project)
     port = free_port(HOST)
@@ -89,12 +109,11 @@ def smoke(project):
                 assert len(request_ids) == 1 and request_ids[0], (method, path)
             if expected == 401:
                 assert res.getheader("WWW-Authenticate") == "Bearer"
+            payload = json.loads(data) if res.getheader("Content-Type") == "application/json" else data
             if expected == 201:
-                assert res.getheader("Location") == "/api/tasks/1"
+                assert res.getheader("Location") == f"/api/tasks/{payload['id']}"
                 assert res.getheader("X-Content-Type-Options") == "nosniff"
-            if res.getheader("Content-Type") == "application/json":
-                return json.loads(data)
-            return data
+            return payload
         finally:
             conn.close()
 
@@ -136,7 +155,8 @@ def smoke(project):
         request("DELETE", first, 204)
         request("GET", first, 404)
         assert request("GET", tasks, 200) == []
-    print("Tasks starter: downstream build, HTTP CRUD and restart passed")
+        check_filtered_pages(request, tasks)
+    print("Tasks starter: downstream build, HTTP CRUD, restart and filtered pagination passed")
 
 
 if __name__ == "__main__":

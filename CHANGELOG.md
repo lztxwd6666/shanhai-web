@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The generated Tasks live smoke verifies that filtering precedes pagination
+  across pending and completed tasks in a disposable SQLite database.
+
 - SQLite model generation names unsupported table or column identifiers in
   the CLI diagnostic without rewriting names or emitting partial source.
 
