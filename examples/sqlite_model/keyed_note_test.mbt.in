@@ -42,4 +42,26 @@ test "compiled model round trips and deletes a STRICT WITHOUT ROWID record by it
   let retained = table.find(conn, @db.Integer(72L)).unwrap()
   assert_eq(retained.field_body, "retain")
   assert_eq(retained.field_payload, Some(b"\x10\x80"))
+  check_upsert(conn, table)
+}
+
+///|
+fn check_upsert(
+  conn : @db.Conn,
+  table : @db.Table[@sqlite_model.KeyedNote],
+) -> Unit raise {
+  let values = [
+    ("id", @db.Integer(72L)),
+    ("body", @db.Text("updated")),
+    ("payload", @db.Blob(b"\xa5\x01")),
+  ]
+  assert_eq(table.upsert(conn, values, action=@db.DoNothing), 0L)
+  let ignored = table.find(conn, @db.Integer(72L)).unwrap()
+  assert_eq(ignored.field_body, "retain")
+  assert_eq(ignored.field_payload, Some(b"\x10\x80"))
+  assert_eq(table.upsert(conn, values, action=@db.UpdateColumns(["body"])), 1L)
+  let updated = table.find(conn, @db.Integer(72L)).unwrap()
+  assert_eq(updated.field_id, 72L)
+  assert_eq(updated.field_body, "updated")
+  assert_eq(updated.field_payload, Some(b"\x10\x80"))
 }

@@ -145,7 +145,7 @@ def main():
             raise RuntimeError(f"unexpected persisted rows: {rows!r}")
         if quoted_rows != [("valid SQLite",)]:
             raise RuntimeError("unsupported projection altered valid SQLite data")
-        if keyed_shape != [(1, 1)] or keyed_rows != [(72, "retain", b"\x10\x80")]:
+        if keyed_shape != [(1, 1)] or keyed_rows != [(72, "updated", b"\x10\x80")]:
             raise RuntimeError(f"unexpected STRICT WITHOUT ROWID result: {keyed_shape!r}, {keyed_rows!r}")
         if revision_rows != [(1, "winning write", 1), (10, "first row", 4), (11, "second row", 4)]:
             raise RuntimeError(f"unexpected revision or snapshot result: {revision_rows!r}")

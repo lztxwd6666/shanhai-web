@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The generated SQLite WITHOUT ROWID example verifies no-op and selective
+  upserts, with independent readback of the unchanged blob.
+
 - The live OpenAPI catalog verifies that two successful POSTs return distinct
   locations and that each location reads back its own record.
 

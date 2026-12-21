@@ -732,8 +732,9 @@ its own database, verifies the CLI export matches preview bytes without
 changing the database, and compiles that file unchanged before independently
 reading back the typed MoonBit writes. Its generated `STRICT WITHOUT ROWID`
 model returns the deleted record for an explicit primary key. If a decoder
-rejects another deletion, Python confirms that row and its blob remain on
-disk. Run
+rejects another deletion, the model confirms the record was retained, then
+uses upsert to show that a no-op preserves it and a selective update changes
+only its body. Python confirms the final body and untouched blob on disk. Run
 `python3 -B examples/sqlite_model/verify_freshness.py` to rehearse a migration
 on a reviewed copy, inspect the stale model's read-only `--diff`, and compile
 the regenerated export.
