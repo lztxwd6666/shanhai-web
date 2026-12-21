@@ -218,7 +218,7 @@ fn encode_mux_request_head(
   verb : @http.Method,
   upload : (Bytes, String)?,
   accept : String?,
-  get_field? : (String, String),
+  get_fields~ : Array[(String, String)] = [],
 ) -> Bytes raise H2MuxError {
   let target = if origin.query.is_empty() {
     origin.path
@@ -241,7 +241,7 @@ fn encode_mux_request_head(
   if accept is Some(value) {
     fields.push(@http2.Field::{ name: "accept", value, })
   }
-  if get_field is Some((name, value)) {
+  for (name, value) in get_fields {
     fields.push(@http2.Field::{ name, value, })
   }
   let has_body = match upload {

@@ -948,6 +948,69 @@ async test "default localized GET retains the negotiated HTTP/1.1 lease" {
 }
 
 ///|
+async fn revalidate_localized_catalog(
+  client : Client,
+  origin : String,
+) -> (Response, Response) {
+  let first = localized_catalog(client, origin)
+  let tag = first.header("etag").unwrap()
+  let next = client.send(
+    Request::new(verb="GET", url=origin + "/localized-catalog")
+    .header("If-None-Match", tag)
+    .header("Accept-Language", "fr-CA")
+    .header("Accept", "text/plain"),
+  )
+  assert_eq(next.status, 304)
+  assert_eq(next.body, b"")
+  assert_eq(next.header("etag"), Some(tag))
+  assert_eq(next.header("vary"), Some("Accept-Language"))
+  (first, next)
+}
+
+///|
+async test "default localized revalidation reaches both verified HTTP/2 paths" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  for idle in [2, 0] {
+    let client = {
+      ..Client::new().tls_root(ca).timeout_ms(5000),
+      max_idle_per_host: idle,
+    }
+    defer client.close()
+    let (first, next) = revalidate_localized_catalog(client, origin)
+    assert_true(next.header("x-fixture-session") is Some(_))
+    if idle > 0 {
+      assert_eq(
+        next.header("x-fixture-session"),
+        first.header("x-fixture-session"),
+      )
+      assert_eq(next.header("x-fixture-stream"), Some("3"))
+    } else {
+      assert_eq(next.header("x-fixture-stream"), Some("1"))
+    }
+  }
+}
+
+///|
+async test "default localized revalidation retains the negotiated HTTP/1.1 lease" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  let (first, next) = revalidate_localized_catalog(client, origin)
+  assert_eq(next.header("x-loopback-alpn"), Some("http/1.1"))
+  assert_true(next.header("x-loopback-connection") is Some(_))
+  assert_eq(
+    next.header("x-loopback-connection"),
+    first.header("x-loopback-connection"),
+  )
+}
+
+///|
 async test "default range GET reaches both verified HTTP/2 paths" {
   guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(origin) &&
     @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {

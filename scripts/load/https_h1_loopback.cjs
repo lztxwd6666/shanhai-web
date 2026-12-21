@@ -50,15 +50,17 @@ const server = https.createServer({
   }
   if (req.url === '/localized-catalog') {
     const localized = req.headers['accept-language'] === 'fr-CA';
+    const unchanged = localized && req.headers['if-none-match'] === '"fr-1"';
     const body = localized ? 'Livres' : 'unexpected language';
-    res.writeHead(localized ? 200 : 400, {
-      'Content-Length': body.length,
+    res.writeHead(unchanged ? 304 : localized ? 200 : 400, {
+      ...(unchanged ? {} : { 'Content-Length': body.length }),
+      ETag: '"fr-1"',
       'Content-Language': 'fr-CA',
       Vary: 'Accept-Language',
       'X-Loopback-Connection': String(req.socket.remotePort),
       'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
     });
-    res.end(body);
+    res.end(unchanged ? undefined : body);
     return;
   }
   if (req.url === '/range-catalog') {

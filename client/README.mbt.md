@@ -141,7 +141,8 @@ For a bodyless GET or HEAD, set `Request::header("If-None-Match", tag)` to reval
 representation. Default negotiated HTTPS accepts one ASCII quoted entity-tag
 (up to 256 characters, including an optional `W/` prefix) alongside the optional
 `Accept` header. It forwards that tag over HTTP/2 or the negotiated HTTP/1.1
-fallback. Tag lists, wildcards and other extra headers remain outside the
+fallback. On GET, this tag can accompany the language preference described
+below. Tag lists, wildcards, and other combinations remain outside the
 negotiated shape; the explicit HTTP/2 APIs are unchanged. A 304 carries no body
 even when its Content-Length describes the selected representation. Byte
 ranges and language preferences in this bounded request shape still require GET.
@@ -158,7 +159,7 @@ and HTTP/1.1. Use HEAD to check for a newer representation without downloading
 it: a matching date produces an empty 304, and an older date can produce 200
 with the representation's Content-Length but no body. Only the 29-character
 IMF-fixdate form is admitted to this path. Do not combine it with an ETag, byte
-range or language preference; the single extra-header limit still applies.
+range or language preference; the date must be the sole extra GET field.
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default date revalidation*'
@@ -171,12 +172,15 @@ default negotiated HTTPS path forwards one ASCII tag of up to 35 characters
 over HTTP/2 or negotiated HTTP/1.1. Each hyphen-separated part contains one
 to eight letters or digits, with letters only in the first part. The origin
 decides which language to serve; inspect `Content-Language` on the response.
-This preference can accompany `Accept`, but not another optional GET field
-such as Range. Weighted lists, wildcards, and explicit one-shot APIs are
-unchanged.
+This preference can accompany `Accept` and one bounded `If-None-Match` tag.
+To revalidate the selected representation, send the same language preference
+and its ETag together. A matching origin can return an empty 304 without
+sending the representation again. Other combinations such as Range with a
+language tag are not newly supported. Weighted lists, wildcards, and explicit
+one-shot APIs are unchanged.
 
 ```sh
-python3 -B scripts/load/client_default_loopback.py --filter 'default localized GET*'
+python3 -B scripts/load/client_default_loopback.py --filter 'default localized*'
 ```
 
 `Client::send_h2_upload` streams a POST body with backpressure: the caller's

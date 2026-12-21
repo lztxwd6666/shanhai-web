@@ -62,7 +62,7 @@ async fn Client::send_negotiated(
     _ => ""
   }
   let key = (origin_of(url), ca)
-  let (verb, upload, accept, get_field) = default_https_request_shape(request)
+  let (verb, upload, accept, get_fields) = default_https_request_shape(request)
   let cookie = self.cookie_header(url.host, url.scheme)
   // A custom root file can change independently of
   // the Client options, so do not cache such a verified HTTP/2 lease.
@@ -161,7 +161,7 @@ async fn Client::send_negotiated(
           if accept is Some(value) {
             headers.add("Accept", value)
           }
-          if get_field is Some((name, value)) {
+          for (name, value) in get_fields {
             headers.add(name, value)
           }
           if upload is Some((body, content_type)) {
@@ -243,7 +243,7 @@ async fn Client::send_negotiated(
             upload~,
             identity_encoding=true,
             stored_cookie?=cookie,
-            get_field?,
+            get_fields~,
             decoded_limit_hit=over_limit,
             session?,
             decode=(frames, verb, cap) => {
@@ -414,17 +414,18 @@ test "held idle H2 reuse age is bounded and clock rollback expires it" {
 }
 
 ///|
-/// Admit one bounded GET preference or a single validator for HEAD.
+/// Admit one bounded GET preference, or language plus entity tag for GET.
+/// HEAD still admits only a single validator.
 fn default_https_request_shape(
   request : Request,
-) -> (@http.Method, (Bytes, String)?, String?, (String, String)?) raise ClientError {
+) -> (@http.Method, (Bytes, String)?, String?, Array[(String, String)]) raise ClientError {
   if request.verb == "OPTIONS" {
     guard request.body.is_empty() && request.headers.is_empty() else {
       raise Io("default negotiated OPTIONS requires no body or caller headers")
     }
-    return (@http.Options, None, None, None)
+    return (@http.Options, None, None, [])
   }
-  let mut get_field = None
+  let get_fields = []
   let remaining = []
   for (name, value) in request.headers {
     let supported = if @util.eq_ignore_case(name, "if-none-match") {
@@ -442,15 +443,18 @@ fn default_https_request_shape(
       let validator = field == "if-none-match" || field == "if-modified-since"
       let supports_verb = request.verb == "GET" ||
         (request.verb == "HEAD" && validator)
-      guard get_field is None &&
-        supports_verb &&
-        request.body.is_empty() &&
-        valid else {
+      let compatible = match get_fields {
+        [] => true
+        [("accept-language", _)] => field == "if-none-match"
+        [("if-none-match", _)] => field == "accept-language"
+        _ => false
+      }
+      guard compatible && supports_verb && request.body.is_empty() && valid else {
         raise Io(
-          "default negotiated HTTPS requires one bounded entity tag or date for HEAD, or one bounded entity tag, date, byte range, or language tag for GET",
+          "default negotiated HTTPS requires one bounded entity tag or date for HEAD, or one bounded field or language with an entity tag for GET",
         )
       }
-      get_field = Some((field, value))
+      get_fields.push((field, value))
     } else {
       remaining.push((name, value))
     }
@@ -459,7 +463,7 @@ fn default_https_request_shape(
     ..request,
     headers: remaining,
   })
-  (verb, upload, accept, get_field)
+  (verb, upload, accept, get_fields)
 }
 
 ///|
@@ -479,14 +483,14 @@ test "default date revalidation stays within one validator" {
   let dated = get.header("iF-mOdIfIeD-sInCe", date)
   assert_true(
     default_https_request_shape(dated)
-    is (Get, None, None, Some(("if-modified-since", _))),
+    is (Get, None, None, [("if-modified-since", _)]),
   )
   let head = Request::new(verb="HEAD", url=get.url).header(
     "If-Modified-Since", date,
   )
   assert_true(
     default_https_request_shape(head)
-    is (Head, None, None, Some(("if-modified-since", _))),
+    is (Head, None, None, [("if-modified-since", _)]),
   )
   for request in [dated, head] {
     let explicit = Ok(https2_request_shape(request)) catch { _ => Err(()) }
@@ -539,6 +543,33 @@ test "default negotiated GET accepts a bounded single language preference" {
       "*", "fr, en", "fr;q=0.8", "fr-", "-fr", "fr--CA", "français", "123", "en-abcdefghi",
     ] {
     assert_false(default_http_language_tag(value))
+  }
+}
+
+///|
+test "default GET combines only language and an entity tag" {
+  let get = Request::new(verb="GET", url="https://catalog.example/books")
+  let french = get.header("Accept-Language", "fr-CA")
+  let tagged = get.header("If-None-Match", "\"fr-1\"")
+  assert_true(
+    default_https_request_shape(french.header("If-None-Match", "\"fr-1\""))
+    is (Get, None, None, [("accept-language", _), ("if-none-match", _)]),
+  )
+  let pair = tagged.header("Accept-Language", "fr-CA")
+  assert_true(
+    default_https_request_shape(pair)
+    is (Get, None, None, [("if-none-match", _), ("accept-language", _)]),
+  )
+  for
+    rejected in [
+      pair.header("Accept-Language", "en"),
+      pair.header("Range", "bytes=0-1"),
+      french.header("If-Modified-Since", "Tue, 15 Dec 2026 10:00:00 GMT"),
+    ] {
+    let result = Ok(default_https_request_shape(rejected)) catch {
+      _ => Err(())
+    }
+    assert_true(result is Err(_))
   }
 }
 
@@ -598,13 +629,17 @@ fn default_http_entity_tag(value : String) -> Bool {
 test "default conditional shape keeps explicit HTTPS/2 request limits" {
   let plain = Request::new(verb="GET", url="https://catalog.example/books")
   let weak = plain.header("iF-nOnE-mAtCh", "W/\"books-v1\"")
-  assert_true(default_https_request_shape(weak) is (Get, None, None, Some(_)))
+  assert_true(
+    default_https_request_shape(weak)
+    is (Get, None, None, [("if-none-match", _)]),
+  )
   let explicit = Ok(https2_request_shape(weak)) catch { _ => Err(()) }
   assert_true(explicit is Err(_))
   let head = Request::new(verb="HEAD", url="https://catalog.example/books")
   let conditional_head = head.header("If-None-Match", "\"books-v1\"")
   assert_true(
-    default_https_request_shape(conditional_head) is (Head, None, None, Some(_)),
+    default_https_request_shape(conditional_head)
+    is (Head, None, None, [("if-none-match", _)]),
   )
   let explicit_head = Ok(https2_request_shape(conditional_head)) catch {
     _ => Err(())

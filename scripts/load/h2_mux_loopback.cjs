@@ -323,13 +323,15 @@ server.on('stream', (stream, headers, flags) => {
   if (path === '/localized-catalog') {
     finish();
     const localized = headers['accept-language'] === 'fr-CA';
+    const unchanged = localized && headers['if-none-match'] === '"fr-1"';
     stream.respond({
-      ':status': localized ? 200 : 400,
+      ':status': unchanged ? 304 : localized ? 200 : 400,
+      etag: '"fr-1"',
       'content-language': 'fr-CA', vary: 'Accept-Language',
       'x-fixture-session': String(stream.session.__id),
       'x-fixture-stream': String(stream.id),
     });
-    stream.end(localized ? 'Livres' : 'unexpected language');
+    stream.end(unchanged ? undefined : localized ? 'Livres' : 'unexpected language');
     return;
   }
   if (path === '/range-catalog' || path === '/range-catalog-full') {

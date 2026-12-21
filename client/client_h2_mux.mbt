@@ -154,7 +154,7 @@ async fn Client::send_h2_mux(
   request : Request,
   url : Url,
 ) -> Response raise ClientError {
-  let (verb, upload, accept, get_field) = default_https_request_shape(request)
+  let (verb, upload, accept, get_fields) = default_https_request_shape(request)
   let trust = self.mux_trust_key().unwrap_or("system")
   let key = origin_of(url) + "|" + trust
   let max_body = if verb is @http.Head {
@@ -179,7 +179,7 @@ async fn Client::send_h2_mux(
               upload,
               accept,
               max_body,
-              get_field?,
+              get_fields~,
             )
             for (name, value) in response.headers {
               if @util.eq_ignore_case(name, "set-cookie") {
