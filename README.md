@@ -25,8 +25,8 @@ Two conventions run through the code. Wire formats are plain functions over byte
 | Data and storage | SQLite, PostgreSQL, MySQL/MariaDB, Redis, LRU/Redis cache, local and S3-compatible object storage |
 | Native target | Linux; system libraries are loaded with `dlopen` (OpenSSL, SQLite, `libmariadb`, `libquiche`, zlib) |
 | Wasm packages | `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, `resource`, `openapi` |
-| Size (1.3.0) | 69 packages · ~60k non-test MoonBit lines · 1,663 `pub` symbols |
-| Tests | 2,498 native · 1,021 wasm · 618 test files · 17 packages under the 80% absolute coverage gate |
+| Size (1.3.0) | 69 packages · ~60k non-test MoonBit lines · 1,666 `pub` symbols |
+| Tests | 2,504 native · 1,024 wasm · 620 test files · 17 packages under the 80% absolute coverage gate |
 | Distribution | Source tag / checkout · Apache-2.0 · not published to mooncakes |
 
 ## Core traits
@@ -233,7 +233,7 @@ Beyond unit tests, CI runs independent-client interop (curl, hyper-h2, Python
 truncation tests, deterministic parser fuzz tests, the DoS smoke test, an 80%
 absolute coverage gate over 17 packages with per-package regression baselines,
 the ratio-based performance gate, release dry-run, and contract gates.
-At 1.3.0 the suite has 2,498 native tests and 1,021 wasm tests.
+At 1.3.0 the suite has 2,504 native tests and 1,024 wasm tests.
 
 ## Examples
 

@@ -25,8 +25,8 @@ Shanhai（山海）は MoonBit で書かれた native 優先の Web フレーム
 | データとストレージ | SQLite、PostgreSQL、MySQL/MariaDB、Redis、LRU/Redis キャッシュ、ローカルおよび S3 互換オブジェクトストレージ |
 | Native ターゲット | Linux。システムライブラリは `dlopen` で読み込み（OpenSSL、SQLite、`libmariadb`、`libquiche`、zlib） |
 | Wasm パッケージ | `http`、`http2`、`router`、`util`、`files`、`sse`、`template`、`validation`、`web`、`testkit`、`i18n`、`resource`、`openapi` |
-| 規模（1.3.0） | 69 パッケージ · 非テスト MoonBit コード約 6 万行 · 1,663 個の `pub` シンボル |
-| テスト | native 2,498 · wasm 1,021 · テストファイル 618 · 17 パッケージが 80% 絶対カバレッジゲート対象 |
+| 規模（1.3.0） | 69 パッケージ · 非テスト MoonBit コード約 6 万行 · 1,666 個の `pub` シンボル |
+| テスト | native 2,504 · wasm 1,024 · テストファイル 620 · 17 パッケージが 80% 絶対カバレッジゲート対象 |
 | 配布 | ソース tag / checkout · Apache-2.0 · mooncakes には公開しない |
 
 ## コア特性
@@ -207,7 +207,7 @@ moon test --target wasm
 python3 scripts/load/tasks_smoke.py
 ```
 
-単体テストのほかに、CI は独立実装との相互運用（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 とプロキシ fixture）、バイト単位のコーデックと切り詰めテスト、決定的なパーサー fuzz テスト、DoS スモークテスト、17 パッケージを対象にした 80% 絶対カバレッジゲートとパッケージ別回帰ベースライン、比率ベースの性能ゲート、リリース dry-run、契約ゲートを実行します。1.3.0 時点のテスト数は native 2,498、wasm 1,021 です。
+単体テストのほかに、CI は独立実装との相互運用（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 とプロキシ fixture）、バイト単位のコーデックと切り詰めテスト、決定的なパーサー fuzz テスト、DoS スモークテスト、17 パッケージを対象にした 80% 絶対カバレッジゲートとパッケージ別回帰ベースライン、比率ベースの性能ゲート、リリース dry-run、契約ゲートを実行します。1.3.0 時点のテスト数は native 2,504、wasm 1,024 です。
 
 ## サンプル
 
