@@ -14,8 +14,8 @@ from tls_verified_loopback import (
 )
 
 
-def wait_until(probe, *processes):
-    deadline = time.monotonic() + 8
+def wait_until(probe, *processes, timeout=8):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         for process in processes:
             if process.poll() is not None:
@@ -59,9 +59,13 @@ def verify(binary, work, *, mode="default"):
                    SHANHAI_SNI_CERT=str(certdir / "alt_cert.pem"),
                    SHANHAI_SNI_KEY=str(certdir / "alt_key.pem"))
         rotate = issue_alt_certificate
-    if mode == "shutdown":
+    active = mode == "shutdown-active"
+    shutdown = mode in ("shutdown", "shutdown-active")
+    if shutdown:
         env.pop("SHANHAI_TLS_RELOAD_MS")
-        env["SHANHAI_SHUTDOWN_TIMEOUT_MS"] = "1500"
+        env["SHANHAI_SHUTDOWN_TIMEOUT_MS"] = "3000" if active else "1500"
+    if active:
+        env["SHANHAI_HTTPS_TEST_DRAIN_RELEASE"] = str(work / "h2-release")
     log = work / "listener.log"
     client_script = Path(__file__).with_suffix(".cjs").resolve()
     with log.open("wb") as diagnostics:
@@ -72,13 +76,21 @@ def verify(binary, work, *, mode="default"):
             client = subprocess.Popen(["node", client_script, str(port), mode], cwd=work,
                                       stdin=subprocess.PIPE)
             try:
-                wait_until(lambda: (work / "first-h2-ready").exists(), server, client)
-                if mode == "shutdown":
+                if active:
+                    wait_until(lambda: b"HTTPS example drain handler dispatched\n" in log.read_bytes(),
+                               server, client)
+                else:
+                    wait_until(lambda: (work / "first-h2-ready").exists(), server, client)
+                if shutdown:
                     server.terminate()
+                    if active:
+                        wait_until(lambda: (work / "h2-goaway-observed").exists(),
+                                   server, client, timeout=2)
+                        (work / "h2-release").touch()
                     client_status = client.wait(timeout=8)
                     server_status = server.wait(timeout=5)
                     # Peer-observed GOAWAY, not the process status alone, proves
-                    # the server drained the idle session before terminating.
+                    # the peer saw a graceful HTTP/2 shutdown.
                     if client_status or server_status not in (0, -signal.SIGTERM):
                         raise RuntimeError(
                             f"HTTPS/2 shutdown status: client {client_status}, server {server_status}\n"
@@ -111,6 +123,9 @@ def main():
                        help="verify alternate SNI leaf rotation on TLS 1.2 sessions")
     modes.add_argument("--shutdown", dest="mode", action="store_const", const="shutdown",
                        help="observe graceful GOAWAY on an idle verified TLS 1.3 session")
+    modes.add_argument("--shutdown-active", dest="mode", action="store_const",
+                       const="shutdown-active",
+                       help="verify one dispatched GET completes after graceful GOAWAY")
     parser.set_defaults(mode="default")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)

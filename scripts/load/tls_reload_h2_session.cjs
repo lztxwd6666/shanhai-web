@@ -7,7 +7,7 @@ const { createInterface } = require('node:readline');
 const { X509Certificate } = require('node:crypto');
 
 const [port, mode = 'default'] = process.argv.slice(2);
-assert.ok(['default', 'sni', 'sni-tls12', 'shutdown'].includes(mode));
+assert.ok(['default', 'sni', 'sni-tls12', 'shutdown', 'shutdown-active'].includes(mode));
 const rotateSni = mode === 'sni' || mode === 'sni-tls12';
 const name = rotateSni ? 'alt.fixture.test' : 'fixture.test';
 const authority = `https://127.0.0.1:${port}`;
@@ -18,7 +18,9 @@ const options = {
   cert: fs.readFileSync('member.pem'), key: fs.readFileSync('member.key'),
   rejectUnauthorized: true,
 };
-const version = mode === 'shutdown' ? 'TLSv1.3' : mode === 'sni-tls12' ? 'TLSv1.2' : null;
+const active = mode === 'shutdown-active';
+const shutdown = active || mode === 'shutdown';
+const version = shutdown ? 'TLSv1.3' : mode === 'sni-tls12' ? 'TLSv1.2' : null;
 if (version) {
   options.minVersion = version;
   options.maxVersion = version;
@@ -39,8 +41,8 @@ async function open(host = name) {
   }
 }
 
-async function check(session, expectedStream, host = name) {
-  const stream = session.request({ ':authority': host, ':path': '/' });
+async function check(session, expectedStream, host = name, path = '/') {
+  const stream = session.request({ ':authority': host, ':path': path });
   let status;
   stream.once('response', headers => { status = headers[':status']; });
   const chunks = [];
@@ -54,25 +56,35 @@ async function checkShutdown() {
   const session = await open();
   try {
     assert.deepEqual(session.socket.getPeerCertificate().raw, configured(certPath));
-    await check(session, 1);
+    if (!active) await check(session, 1);
     const closed = once(session, 'close');
     const goaway = once(session, 'goaway');
-    fs.writeFileSync('first-h2-ready', 'ready\n');
+    const response = active
+      ? check(session, 1, name, '/_fixture/drain').then(() => null, error => error)
+      : null;
+    if (!active) fs.writeFileSync('first-h2-ready', 'ready\n');
     const result = await Promise.race([goaway, closed.then(() => null)]);
     assert.ok(result, 'HTTP/2 session closed without GOAWAY');
     const [code, lastStream] = result;
     assert.equal(code, http2.constants.NGHTTP2_NO_ERROR);
     assert.equal(lastStream, 1);
+    if (active) {
+      fs.writeFileSync('h2-goaway-observed', 'verified\n');
+      const error = await response;
+      if (error) throw error;
+    }
     await closed;
     fs.writeFileSync('h2-goaway-verified', 'verified\n');
-    console.log('mTLS HTTP/2: idle TLS 1.3 session received GOAWAY(NO_ERROR) covering stream 1');
+    console.log(active
+      ? 'mTLS HTTP/2: active stream 1 completed with the exact response after GOAWAY(NO_ERROR)'
+      : 'mTLS HTTP/2: idle TLS 1.3 session received GOAWAY(NO_ERROR) covering stream 1');
   } finally {
     session.destroy();
   }
 }
 
 async function main() {
-  if (mode === 'shutdown') return checkShutdown();
+  if (shutdown) return checkShutdown();
   const originalDefault = configured(defaultPath);
   const old = await open();
   try {

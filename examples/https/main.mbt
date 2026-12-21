@@ -51,6 +51,24 @@ async fn serve_https(
 }
 
 ///|
+// Only enabled by the isolated, authenticated shutdown example verifier.
+fn with_drain_fixture(app : @web.App) -> @web.App raise {
+  guard @env.get_env_var("SHANHAI_HTTPS_TEST_DRAIN_RELEASE") is Some(path) else {
+    return app
+  }
+  app.get("/_fixture/drain", async fn(_req) {
+    eprintln("HTTPS example drain handler dispatched")
+    for _ in 0..<120 {
+      if @fs.exists(path) {
+        return @web.Response::text("hello over TLS")
+      }
+      @async.sleep(25)
+    }
+    @web.Response::text("fixture release timed out").status(503)
+  })
+}
+
+///|
 /// HTTPS in the smallest form Shanhai supports: one route, a PEM certificate,
 /// and a PEM key.
 ///
@@ -72,6 +90,12 @@ async fn main {
   let app = app.get("/health", _req => @web.Response::json({ "ok": true })) catch {
     err => {
       eprintln("route registration failed: \{err}")
+      return
+    }
+  }
+  let app = with_drain_fixture(app) catch {
+    err => {
+      eprintln("fixture route registration failed: \{err}")
       return
     }
   }

@@ -65,3 +65,11 @@ replacement. Use `--sni-tls12` to rotate only the alternate certificate on
 owned loopback: the old authenticated HTTP/2 session keeps its leaf, a new
 alternate session receives the replacement, and a new default session keeps
 the unchanged default leaf. The verifier confirms TLS 1.2 on all three.
+
+For graceful shutdown while a request is in flight, run
+`python3 -B scripts/load/tls_reload_h2_session.py --shutdown-active`.
+The fixture waits for the server to dispatch one GET, sends SIGTERM, and
+releases the handler only after Node observes GOAWAY(NO_ERROR) covering that
+stream. The original authenticated HTTP/2 session must deliver the exact
+200 response and end the stream. The barrier route is enabled only for this
+fixture; it is not part of the example's default routes.
