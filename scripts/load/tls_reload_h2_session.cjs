@@ -7,19 +7,21 @@ const { createInterface } = require('node:readline');
 const { X509Certificate } = require('node:crypto');
 
 const [port, mode = 'default'] = process.argv.slice(2);
-assert.ok(['default', 'sni', 'shutdown'].includes(mode));
-const name = mode === 'sni' ? 'alt.fixture.test' : 'fixture.test';
+assert.ok(['default', 'sni', 'sni-tls12', 'shutdown'].includes(mode));
+const rotateSni = mode === 'sni' || mode === 'sni-tls12';
+const name = rotateSni ? 'alt.fixture.test' : 'fixture.test';
 const authority = `https://127.0.0.1:${port}`;
 const defaultPath = 'server/tls/test_fixtures/cert.pem';
-const certPath = mode === 'sni' ? 'server/tls/test_fixtures/alt_cert.pem' : defaultPath;
+const certPath = rotateSni ? 'server/tls/test_fixtures/alt_cert.pem' : defaultPath;
 const options = {
   ca: fs.readFileSync('trusted.pem'),
   cert: fs.readFileSync('member.pem'), key: fs.readFileSync('member.key'),
   rejectUnauthorized: true,
 };
-if (mode === 'shutdown') {
-  options.minVersion = 'TLSv1.3';
-  options.maxVersion = 'TLSv1.3';
+const version = mode === 'shutdown' ? 'TLSv1.3' : mode === 'sni-tls12' ? 'TLSv1.2' : null;
+if (version) {
+  options.minVersion = version;
+  options.maxVersion = version;
 }
 const configured = path => new X509Certificate(fs.readFileSync(path)).raw;
 
@@ -29,6 +31,7 @@ async function open(host = name) {
     await once(session, 'connect');
     assert.equal(session.alpnProtocol, 'h2');
     assert.equal(session.socket.authorized, true);
+    if (version) assert.equal(session.socket.getProtocol(), version);
     return session;
   } catch (error) {
     session.destroy();
@@ -50,7 +53,6 @@ async function check(session, expectedStream, host = name) {
 async function checkShutdown() {
   const session = await open();
   try {
-    assert.equal(session.socket.getProtocol(), 'TLSv1.3');
     assert.deepEqual(session.socket.getPeerCertificate().raw, configured(certPath));
     await check(session, 1);
     const closed = once(session, 'close');
@@ -90,6 +92,7 @@ async function main() {
     assert.notDeepEqual(next, leaf);
     await check(old, 3);
     assert.equal(old.socket, socket);
+    if (version) assert.equal(socket.getProtocol(), version);
     assert.deepEqual(socket.getPeerCertificate().raw, leaf);
     const fresh = await open();
     try {
@@ -101,7 +104,7 @@ async function main() {
   } finally {
     old.destroy();
   }
-  if (mode === 'sni') {
+  if (rotateSni) {
     assert.deepEqual(configured(defaultPath), originalDefault);
     const defaultSession = await open('fixture.test');
     try {
@@ -111,7 +114,9 @@ async function main() {
       defaultSession.destroy();
     }
   }
-  console.log(`mTLS HTTP/2: retained and fresh sessions verified ${mode} rotation`);
+  const label = rotateSni ? "SNI-only" : "default";
+  const selected = version ? ` over ${version}` : "";
+  console.log(`mTLS HTTP/2: retained and fresh sessions verified ${label} rotation${selected}`);
 }
 
 main().catch(error => {

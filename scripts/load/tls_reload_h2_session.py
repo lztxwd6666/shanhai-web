@@ -52,7 +52,7 @@ def verify(binary, work, *, mode="default"):
     env.update(SHANHAI_HOST="127.0.0.1", SHANHAI_PORT=str(port),
                SHANHAI_TLS_RELOAD_MS="100", SHANHAI_MTLS_CA=str(work / "other.pem"))
     rotate = issue_server_certificate
-    if mode == "sni":
+    if mode in ("sni", "sni-tls12"):
         certdir = work / "server/tls/test_fixtures"
         issue_alt_certificate(work)
         env.update(SHANHAI_SNI_NAME="alt.fixture.test",
@@ -107,6 +107,8 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--sni-only", dest="mode", action="store_const", const="sni",
                        help="rotate only the alternate SNI leaf")
+    modes.add_argument("--sni-tls12", dest="mode", action="store_const", const="sni-tls12",
+                       help="verify alternate SNI leaf rotation on TLS 1.2 sessions")
     modes.add_argument("--shutdown", dest="mode", action="store_const", const="shutdown",
                        help="observe graceful GOAWAY on an idle verified TLS 1.3 session")
     parser.set_defaults(mode="default")

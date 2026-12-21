@@ -301,7 +301,9 @@ a fresh CA- and hostname-verified session presents the new leaf and serves
 a GET. Run the same check with `--sni-only` to rotate the alternate leaf
 while its established session keeps the old leaf. A fresh alternate session
 serves a GET with the new leaf, while a fresh default session serves a GET
-with the unchanged default leaf. Run it with `--shutdown` to verify that a
+with the unchanged default leaf. Use `--sni-tls12` to repeat that alternate
+rotation with TLS 1.2 pinned by Node and verified on the retained alternate
+and both fresh sessions. Run it with `--shutdown` to verify that a
 Node client on an idle, verified TLS 1.3 mTLS HTTP/2 session receives
 `GOAWAY(NO_ERROR)` covering its completed GET when the listener receives
 SIGTERM. This check does not cover active-stream draining or TLS

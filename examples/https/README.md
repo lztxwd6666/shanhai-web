@@ -61,4 +61,7 @@ For an established mTLS HTTP/2 session, run
 building the example. The independent Node client sends one GET before
 rotation and one after it on the same verified TLS socket. That session
 retains the original certificate; a fresh verified session serves the
-replacement. This checks the default certificate on owned loopback only.
+replacement. Use `--sni-tls12` to rotate only the alternate certificate on
+owned loopback: the old authenticated HTTP/2 session keeps its leaf, a new
+alternate session receives the replacement, and a new default session keeps
+the unchanged default leaf. The verifier confirms TLS 1.2 on all three.
