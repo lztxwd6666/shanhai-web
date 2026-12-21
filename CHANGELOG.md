@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The live OpenAPI catalog verifies that two successful POSTs return distinct
+  locations and that each location reads back its own record.
+
 - A Node.js loopback check verifies that the default HTTPS client reuses an
   authenticated HTTP/1.1 connection when the peer selects no ALPN.
 

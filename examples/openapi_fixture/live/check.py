@@ -57,6 +57,20 @@ def check_collection(port, schema, expected):
         conn.close()
 
 
+def check_created_item(port, location, schema, expected):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        conn.request("GET", location + "?locale=en")
+        with conn.getresponse() as reply:
+            assert reply.status == 200, (location, reply.status)
+            assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
+            actual = json.loads(reply.read())
+        Draft4Validator(schema).validate(actual)
+        assert actual == {**expected, "locale": "en"}, (location, actual)
+    finally:
+        conn.close()
+
+
 def check(binary, schema_path, *, standard=False):
     binary = str(Path(binary).resolve())
     emitted = subprocess.check_output([binary], timeout=5)
@@ -198,18 +212,7 @@ def check(binary, schema_path, *, standard=False):
         formats = Draft7Validator.FORMAT_CHECKER
         Draft4Validator(location["schema"], format_checker=formats).validate(created_location)
         assert created_location == "/catalog/item-1", created_location
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
-        try:
-            conn.request("GET", created_location + "?locale=en")
-            with conn.getresponse() as reply:
-                assert reply.status == 200
-                assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
-                created = json.loads(reply.read())
-            created_schema = lookup["responses"]["200"]["content"]["application/json"]["schema"]
-            Draft4Validator(created_schema).validate(created)
-            assert created == {**cedar, "locale": "en"}, created
-        finally:
-            conn.close()
+        check_created_item(port, created_location, lookup_schema, cedar)
         assert [p for p in lookup["parameters"] if p["in"] == "header"] == [
             {"name": "X-Catalog-Actor", "in": "header", "required": False,
              "schema": {"type": "string"}},
@@ -500,7 +503,31 @@ def check(binary, schema_path, *, standard=False):
                 assert body == "Item not found", (verb, body)
             finally:
                 conn.close()
-        print("OpenAPI and live OPTIONS/Allow, collection GET, POST creation/readback, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
+        # Failed writes and deletion of another item must neither consume a
+        # fixture ID nor make a later successful create alias an earlier item.
+        second_payload = {"title": "Elm", "state": "draft", "priority": 1, "tags": ["wood"]}
+        Draft4Validator(create_request_schema).validate(second_payload)
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("POST", "/catalog", body=json.dumps(second_payload),
+                         headers={"Content-Type": "application/json"})
+            with conn.getresponse() as reply:
+                assert reply.status == 201, reply.status
+                assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
+                new_location = reply.getheader("Location")
+                result = json.loads(reply.read())
+        finally:
+            conn.close()
+        Draft4Validator(creation_schema).validate(result)
+        assert result == second_payload, result
+        Draft4Validator(location["schema"], format_checker=formats).validate(new_location)
+        assert new_location != created_location, (new_location, created_location)
+        assert new_location == "/catalog/item-2", new_location
+        elm = {"item": "item-2", **second_payload}
+        check_created_item(port, created_location, lookup_schema, cedar)
+        check_created_item(port, new_location, lookup_schema, elm)
+        check_collection(port, list_schema, [cedar, elm])
+        print("OpenAPI and live OPTIONS/Allow, collection GET, distinct POST creation/readback, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
     finally:
         process.terminate()
         try:

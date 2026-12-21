@@ -266,7 +266,9 @@ response schemas keep those same rules from the request contract.
 The fixture adds a structured `Location` response header schema to the
 generated 201 response (`string`, `uri-reference`) and checks the live
 header against that declaration. It does not add the header to error
-responses or infer it from the handler.
+responses or infer it from the handler. A second successful POST must return
+a distinct location; the verifier follows both URLs and checks both records
+against the item and collection contracts.
 Created items are lost when the fixture stops.
 
 A separately named PUT replaces the seeded item's in-memory record using the
