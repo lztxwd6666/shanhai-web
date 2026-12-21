@@ -30,6 +30,11 @@ fn example_model() -> String raise {
 }
 
 ///|
+fn column_name_diagnostic(name : String) -> String {
+  "InvalidColumn: \{@json.Json::string(name).stringify()}; use a bare lowercase ASCII column name beginning with a letter or underscore"
+}
+
+///|
 fn model_diagnostic(error : Error) -> String {
   match error {
     @sqlite_codegen.IntrospectionError::UnsupportedTable(name) =>
@@ -38,6 +43,11 @@ fn model_diagnostic(error : Error) -> String {
       "UnsupportedColumn: \{@json.Json::string(name).stringify()} must be an ordinary or VIRTUAL/STORED generated column declared INT, INTEGER, REAL, TEXT, or BLOB"
     @sqlite_codegen.IntrospectionError::UnsupportedKey(context) =>
       "UnsupportedKey: \{@json.Json::string(context).stringify()}; declare exactly one supported non-null primary-key column"
+    @codegen.RowSourceError::InvalidColumn(name) => column_name_diagnostic(name)
+    @codegen.TableModelError::InvalidTableColumn(name) =>
+      column_name_diagnostic(name)
+    @codegen.TableModelError::InvalidTable(name) =>
+      "InvalidTable: \{@json.Json::string(name).stringify()}; use a bare lowercase ASCII table name beginning with a letter or underscore"
     _ => error.to_string()
   }
 }

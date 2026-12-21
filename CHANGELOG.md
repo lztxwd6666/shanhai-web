@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- SQLite model generation names unsupported table or column identifiers in
+  the CLI diagnostic without rewriting names or emitting partial source.
+
 - Default negotiated HTTPS HEAD accepts a single canonical If-Modified-Since
   date, so callers can check for a changed representation without fetching its
   body over verified HTTP/2 or negotiated HTTP/1.1.

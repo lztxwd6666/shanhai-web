@@ -29,6 +29,9 @@ def check_schema_refusals(command, copy, env):
         ("quoted_notes", "UnsupportedTable", "quoted identifiers"),
         ("flexible_notes", "UnsupportedColumn", '"payload" must be an ordinary or VIRTUAL/STORED generated'),
         ("keyless_notes", "UnsupportedKey", "exactly one supported non-null primary-key column"),
+        ("mixed_notes", "InvalidColumn", '"displayName"; use a bare lowercase ASCII column name'),
+        ("numeric_notes", "InvalidColumn", '"123note"; use a bare lowercase ASCII column name'),
+        ("MixedNotes", "InvalidTable", '"main.MixedNotes"; use a bare lowercase ASCII table name'),
     )
     for table, category, hint in cases:
         result = subprocess.run(
@@ -55,6 +58,10 @@ def main():
             conn.execute('INSERT INTO quoted_notes("select") VALUES (?)', ("valid SQLite",))
             conn.execute("CREATE TABLE flexible_notes (id INTEGER PRIMARY KEY, payload ANY) STRICT")
             conn.execute("CREATE TABLE keyless_notes (body TEXT NOT NULL) STRICT")
+            conn.execute("CREATE TABLE mixed_notes (id INTEGER PRIMARY KEY, displayName TEXT NOT NULL) STRICT")
+            conn.execute("INSERT INTO mixed_notes VALUES (?, ?)", (1, "Existing name"))
+            conn.execute("CREATE TABLE MixedNotes (id INTEGER PRIMARY KEY) STRICT")
+            conn.execute('CREATE TABLE numeric_notes (id INTEGER PRIMARY KEY, "123note" TEXT) STRICT')
             conn.execute("CREATE TABLE revision_notes (id INTEGER PRIMARY KEY, "
                          "body TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0) STRICT")
             conn.execute("INSERT INTO revision_notes(id, body) VALUES (?, ?)", (1, "initial"))
