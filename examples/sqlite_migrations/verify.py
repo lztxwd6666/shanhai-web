@@ -132,7 +132,14 @@ def main():
             raise RuntimeError(f"preview failed: {out.stderr!r} {again.stderr!r}")
         if json.loads(out.stdout) != expected or out.stdout != again.stdout:
             raise RuntimeError(f"unexpected or nondeterministic migration review: {out.stdout!r}")
-        refused = preview(snapshot, "--step", "2", "Edited", str(edited), *pending_step)
+        pending = preview(snapshot, *initial_step, *pending_step, "--exit-code-on-pending")
+        if pending.returncode != 3 or pending.stdout != out.stdout or pending.stderr:
+            raise RuntimeError(f"expected status 3 and unchanged pending JSON: {pending!r}")
+        clean = preview(snapshot, *initial_step, "--exit-code-on-pending")
+        if clean.returncode or json.loads(clean.stdout) != {"schema_version": 1, "pending": []}:
+            raise RuntimeError(f"expected status 0 and empty pending report: {clean!r}")
+        refused = preview(snapshot, "--step", "2", "Edited", str(edited), *pending_step,
+                          "--exit-code-on-pending")
         if refused.returncode != 1 or refused.stdout or b"changed" not in refused.stderr:
             raise RuntimeError(f"modified applied SQL did not refuse preview: {refused!r}")
 

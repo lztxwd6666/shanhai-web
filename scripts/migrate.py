@@ -113,6 +113,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     copy_mode.add_argument(
         "--apply-copy", type=Path, metavar="NEW_FILE", help="apply trusted SQL to a reviewed new disposable copy",
     )
+    copy_mode.add_argument(
+        "--exit-code-on-pending", action="store_true",
+        help="return 3 when read-only preview reports pending steps",
+    )
     parser.add_argument(
         "--reverse-rename", nargs=4, metavar=("VERSION", "TABLE", "FROM", "TO"),
         help="rehearse one column rename on a new copy, reversing the latest verified step",
@@ -235,6 +239,7 @@ def copy_report(
 
 def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     verify_flags(parser, args)
+    status = 0
     try:
         steps = read_plan(args.step)
         with tempfile.TemporaryDirectory(prefix="shanhai-migrate-") as temporary:
@@ -250,9 +255,12 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
                     snapshot, plan, root / "target", allow_empty_schema=True,
                 )
                 migration_copy.check_source(source, original)
+                if args.exit_code_on_pending:
+                    pending = migration_copy.decode_report(report_bytes, "pending")["pending"]
+                    status = 3 if pending else 0
             else:
                 report_bytes = copy_report(args, steps, root, snapshot, plan)
         sys.stdout.buffer.write(report_bytes)
     except (OSError, PreviewError, SnapshotError, migration_copy.CopyError) as error:
         parser.exit(1, f"migrate: {error}\n")
-    return 0
+    return status

@@ -270,7 +270,7 @@ def main():
         if stat.S_IMODE(output.stat().st_mode) != 0o600:
             raise RuntimeError("the new disposable copy was not private")
         applied_rows(output, NEXT)
-        if migrate(output, plan)["pending"]:
+        if migrate(output, plan, "--exit-code-on-pending")["pending"]:
             raise RuntimeError("applied copy still has pending steps")
         apply(source, plan, output, approved, expected_status=1, diagnostic=b"refusing to overwrite")
         assert_unchanged(output, output_bytes)

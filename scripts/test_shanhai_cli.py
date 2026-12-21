@@ -53,6 +53,7 @@ class ShanhaiCliTests(unittest.TestCase):
         self.assertIn("--review-copy NEW_FILE", migration.stdout)
         self.assertIn("--apply-copy NEW_FILE", migration.stdout)
         self.assertIn("--approve-review SHA256", migration.stdout)
+        self.assertIn("--exit-code-on-pending", migration.stdout)
         development = self.front("dev", "--help")
         self.assertEqual(development.returncode, 0, development.stderr)
         self.assertIn("--port", development.stdout)
@@ -75,6 +76,11 @@ class ShanhaiCliTests(unittest.TestCase):
              "--output", "new.mbt", "--check", "old.mbt"),
             ("migrate", "--sqlite", "snap.sqlite3", "--step", "1", "init", "init.sql",
              "--review-copy", "a.sqlite3", "--apply-copy", "b.sqlite3"),
+            *[
+                ("migrate", "--sqlite", "snap.sqlite3", "--step", "1", "init", "init.sql",
+                 "--exit-code-on-pending", mode, "a.sqlite3")
+                for mode in ("--review-copy", "--apply-copy")
+            ],
         )
         for command, *options in cases:
             with self.subTest(command=command, option=options[0]):

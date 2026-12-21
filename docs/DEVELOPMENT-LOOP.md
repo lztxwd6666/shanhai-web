@@ -390,7 +390,10 @@ result is:
 
 Entries are in ascending version order. Versions are canonical signed 64-bit
 decimal strings; the JSON keeps them as strings to preserve precision. A
-successful comparison with nothing pending returns `"pending":[]`. A missing
+successful comparison with nothing pending returns `"pending":[]`. For shell
+checks, add `--exit-code-on-pending` to the read-only preview command. The
+JSON stays unchanged: exit `3` means pending migrations, `0` means none.
+Without the flag either successful report exits `0`. A missing
 ledger on a database with schema objects, a missing checksum column, changed or
 unverified checksums, unknown ledger versions, or a gap in the applied prefix
 causes a nonzero exit and no report.
