@@ -73,12 +73,15 @@ class Peer(BaseHTTPRequestHandler):
             assert "Last-Event-ID" not in self.headers
             self.send_chunk(b"data: done\n\n")
             self.send_chunk(b"id: next\n\n")
+            # HTTP ends cleanly, but the next SSE block never gets its blank line.
+            self.send_chunk(b"id: future\n")
+            self.send_chunk(b"data: queued\n")
             self.wfile.write(b"0\r\nX-Batch: books\r\n\r\n")
             # The completed chunk framing, not socket EOF, must end the call.
             # Keep our side open and check that the client sends FIN first.
             self.connection.settimeout(4)
             assert self.connection.recv(1) == b""
-            self.server.seen.append("finite with trailers, client closed first")
+            self.server.seen.append("unfinished event at terminal trailers, client closed first")
         elif self.path == "/resume":
             assert self.headers["Last-Event-ID"] == "next"
             self.send_chunk(b"id: shelf \ndata: resumed\n\n")
@@ -159,11 +162,11 @@ def main():
         heartbeat = "multiline event with comments, client closed"
         assert peer.seen.count(heartbeat) == 1, peer.seen
         assert [step for step in peer.seen if step not in (*unicode_sequence, hinted, idle, heartbeat)] == [
-            "stopped before EOF", "finite with trailers, client closed first",
-            "resumed from observed cursor", "finite with trailers, client closed first",
+            "stopped before EOF", "unfinished event at terminal trailers, client closed first",
+            "resumed from observed cursor", "unfinished event at terminal trailers, client closed first",
             "example resumed on the same URL",
         ], peer.seen
-    print("SSE one-shot: early delivery, deadline after delivery, 103 then final event, multiline event with comments, trailer completion before peer EOF, split BOM/CRLF with UTF-8 resume, reset, lossy cursor refusal, and same-URL CLI resume verified")
+    print("SSE one-shot: early delivery, deadline after delivery, 103 then final event, multiline event with comments, trailer completion before peer EOF without advancing an unfinished cursor, split BOM/CRLF with UTF-8 resume, reset, lossy cursor refusal, and same-URL CLI resume verified")
 
 
 if __name__ == "__main__":

@@ -8,7 +8,9 @@ python3 -B client/interop/sse_once_smoke.py
 
 The fixture serves a chunked HTTP/1.1 stream on a temporary loopback port. The
 example prints `done` and `cursor: next` after the complete response. The
-check passes that printed ID to a second invocation, verifies exactly
+peer begins a second event with ID `future` but ends the HTTP body before
+the event's blank line. The example neither prints that event nor advances
+the cursor to its ID. The check passes that printed ID to a second invocation, verifies exactly
 `Last-Event-ID: next` on the same URL, and observes the resumed event and
 new cursor.
 The peer sends a declared `X-Batch` HTTP trailer and waits for the client
