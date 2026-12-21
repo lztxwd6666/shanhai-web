@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The OpenAPI catalog fixture checks both emitted Path Items against live
+  HTTP OPTIONS Allow headers, including the router's automatic methods.
+
 - The embedded resource demo includes an independent HTTP/1.1 check for
   matching and nonmatching strong `If-Range` validators.
 

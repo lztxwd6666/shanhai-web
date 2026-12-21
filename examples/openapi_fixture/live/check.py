@@ -24,6 +24,25 @@ def check_head(port, status, length):
     assert f"content-length: {length}".encode() in header.lower().split(b"\r\n"), wire
 
 
+def check_allowed_methods(port, path, path_item):
+    operation_keys = {"get", "head", "post", "put", "patch", "delete", "options", "trace"}
+    expected = {key.upper() for key in path_item if key in operation_keys}
+    expected.add("OPTIONS")
+    if "GET" in expected:
+        expected.add("HEAD")
+
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        conn.request("OPTIONS", path)
+        with conn.getresponse() as reply:
+            tokens = reply.getheader("Allow", "").split(",")
+            actual = [token.strip() for token in tokens]
+            assert reply.status == 204, (path, reply.status)
+            assert sorted(actual) == sorted(expected), (path, actual, sorted(expected))
+    finally:
+        conn.close()
+
+
 def check_collection(port, schema, expected):
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
     try:
@@ -68,7 +87,10 @@ def check(binary, schema_path, *, standard=False):
                 time.sleep(0.05)
         else:
             raise RuntimeError("fixture did not accept connections")
-        operations = document["paths"]["/catalog"]
+        paths = document["paths"]
+        check_allowed_methods(port, "/catalog", paths["/catalog"])
+        check_allowed_methods(port, "/catalog/oak", paths["/catalog/{item}"])
+        operations = paths["/catalog"]
         assert set(operations) == {"get", "post"}
         collection = operations["get"]
         assert collection["operationId"] == "listItems" and "requestBody" not in collection
@@ -428,7 +450,7 @@ def check(binary, schema_path, *, standard=False):
                 assert body == "Item not found", (verb, body)
             finally:
                 conn.close()
-        print("OpenAPI and live collection GET, POST creation/readback, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
+        print("OpenAPI and live OPTIONS/Allow, collection GET, POST creation/readback, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
     finally:
         process.terminate()
         try:

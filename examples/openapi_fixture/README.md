@@ -162,7 +162,12 @@ The verifier checks the fixture's emitted bytes against the dated structural
 schema and, with `--standard`, the same pinned validator used for the checked-in
 documents. It then starts the loopback service and checks actual HTTP results
 against that same emitted document. Omit `--standard` to run the structural and
-live checks without the pinned validator.
+live checks without the pinned validator. Before any mutations, the verifier
+sends `OPTIONS` to the collection and seeded item, requires `204`, and compares
+each `Allow` header with the emitted Path Item's methods plus the router's
+automatic `OPTIONS` and implicit `HEAD` for GET. This parity applies to the
+catalog fixture, where the selected operations deliberately cover both paths;
+other documents can select only a subset of an App's operations.
 
 Before emitting a document, this fixture checks operation IDs, methods and
 canonical path keys against the App's named route inventory. The lookup is
