@@ -144,11 +144,20 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
         head, body = await client.read(partial, status=b"206")
         if body != b"Shanhai" or dict(head).get(b"content-range") != b"bytes 0-6/" + length:
             raise ValueError("asset range did not return the requested bytes")
+        old_tag = b'"older-guide"'
+        if old_tag == tag:
+            raise ValueError("stale If-Range test requires a different ETag")
+        stale = client.request(path, fields=[(b"range", b"bytes=0-6"), (b"if-range", old_tag)])
+        head, body = await client.read(stale)
+        fields = dict(head)
+        if (body != expected or fields.get(b"etag") != tag or
+                fields.get(b"content-length") != length or b"content-range" in fields):
+            raise ValueError("stale If-Range did not return the full current representation")
         unchanged = client.request(path, fields=[(b"if-none-match", tag)])
         head, body = await client.read(unchanged, status=b"304")
         if body or dict(head).get(b"etag") != tag:
             raise ValueError("asset 304 did not retain the ETag or was not empty")
-        print("h3 static asset GET, If-Range and 304: ok")
+        print("h3 asset GET, matching and stale If-Range, and 304: ok")
 
     cfg = QuicConfiguration(
         is_client=True,
@@ -321,9 +330,11 @@ def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only):
         required = ["h3 outcome completed HEAD /assets/guide.txt 200"]
     else:
         required = []
-    if not curl_head_only and not get_only and not sse_only:
+    check_assets = not curl_head_only and not get_only and not sse_only
+    full_asset = "h3 outcome completed GET /assets/guide.txt 200"
+    if check_assets:
         required.extend((
-            "h3 outcome completed GET /assets/guide.txt 200",
+            full_asset,
             "h3 outcome completed GET /assets/guide.txt 206",
             "h3 outcome completed GET /assets/guide.txt 304",
         ))
@@ -341,7 +352,11 @@ def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only):
                 "h3 outcome completed POST /echo 200",
                 "h3 outcome body_too_large POST /echo 413",
             ))
-    missing = [line for line in required if line not in stderr.splitlines()]
+    observed = stderr.splitlines()
+    missing = [line for line in required if line not in observed]
+    if check_assets and observed.count(full_asset) != 2:
+        print("FAIL: expected two completed full asset GETs", file=sys.stderr)
+        return 1
     if missing:
         print(f"FAIL: missing HTTP/3 observer outcomes: {missing!r}", file=sys.stderr)
         if stderr:

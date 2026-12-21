@@ -138,6 +138,9 @@ using libquiche 0.30.1 and aioquic 1.9.3. The [workflow](../.github/workflows/ci
 builds and checks that library, checks the client version, and runs the smoke
 with `SHANHAI_H3_ALLOW_SKIP=0`. Missing prerequisites do not pass as a skip.
 This run verifies that combination, not other versions or platforms.
+The local [HTTP/3 example smoke](../examples/h3/README.md) also checks
+that a stale If-Range returns the full current embedded asset over
+the same authenticated connection that served a matching 206.
 
 What the transport owns:
 

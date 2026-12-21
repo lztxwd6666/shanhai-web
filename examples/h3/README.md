@@ -70,8 +70,9 @@ terminated, empty 204 after cursor 2, and then verifies that a regular GET
 still succeeds. It also requires the corresponding server outcomes.
 The demo also serves an embedded `/assets/guide.txt` through the framework's
 resource handler. The default smoke checks the exact GET bytes, a single byte
-range with a matching If-Range, and an empty 304 with the same ETag. All three
-requests use one authenticated connection and require matching server outcomes.
+range with a matching If-Range, a full 200 with no Content-Range when If-Range
+is stale, and an empty 304 with the same ETag. All four requests use one
+authenticated connection and require matching server outcomes.
 To run only these asset checks, add `--verified-assets-only`.
 For HEAD interoperability, run
 `python3 -B scripts/load/h3_smoke.py --verified-curl-head-only` with a curl
