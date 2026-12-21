@@ -82,8 +82,13 @@ class Peer(BaseHTTPRequestHandler):
         elif self.path == "/unicode":
             assert "Last-Event-ID" not in self.headers
             cursor = "書架-é".encode("utf-8")
-            self.send_chunk(b"id: " + cursor[:2])
-            self.send_chunk(cursor[2:] + b"\ndata: first batch\n\n")
+            # Split the BOM, a UTF-8 code point, and the blank CRLF line
+            # across transfer chunks, not just across socket writes.
+            self.send_chunk(b"\xef")
+            self.send_chunk(b"\xbb\xbfid: " + cursor[:2])
+            self.send_chunk(cursor[2:] + b"\r")
+            self.send_chunk(b"\ndata: first batch\r\n\r")
+            self.send_chunk(b"\n")
             self.wfile.write(b"0\r\n\r\n")
             self.server.seen.append("unicode cursor emitted")
         elif self.path == "/reset":
@@ -153,7 +158,7 @@ def main():
             "stopped before EOF", "finite with trailers, client closed first",
             "resumed from observed cursor", "finite with trailers, client closed first",
         ], peer.seen
-    print("SSE one-shot: early delivery, deadline after delivery, 103 then final event, multiline event with comments, trailer completion before peer EOF, UTF-8 resume, reset, and lossy cursor refusal verified")
+    print("SSE one-shot: early delivery, deadline after delivery, 103 then final event, multiline event with comments, trailer completion before peer EOF, split BOM/CRLF with UTF-8 resume, reset, and lossy cursor refusal verified")
 
 
 if __name__ == "__main__":

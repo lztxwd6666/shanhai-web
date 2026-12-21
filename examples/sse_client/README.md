@@ -14,8 +14,9 @@ also verifies that a callback can stop an open stream before the server sends
 the final HTTP chunk. It passes an observed cursor into a second finite
 request and confirms that an ID ending with a space is returned intact but
 rejected for HTTP resume before dialing. A separate three-request case
-replays an exact UTF-8 ID split across chunks, then shows that an empty
-ID clears it and the next request omits the header. Neither program
+replays the exact UTF-8 ID after the leading BOM, a multibyte ID character,
+and the event-ending CRLF cross HTTP chunk boundaries. An empty ID then
+clears the cursor, and the next request omits the header. Neither program
 contacts an external service. A distinct fixture sends one 103 Early Hints
 head followed by the final stream in the same write; the client delivers
 exactly the final event and its cursor and closes after the terminal chunk.

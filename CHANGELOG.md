@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The one-shot SSE example verifies exact UTF-8 cursor resume when the
+  leading BOM, an ID character and CRLF span HTTP chunks.
+
 - The generated SQLite WITHOUT ROWID example verifies no-op and selective
   upserts, with independent readback of the unchanged blob.
 
