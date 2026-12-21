@@ -45,7 +45,7 @@ def verify(path, headers, body):
     print(f"h3 GET {path} -> 200 {body!r}")
 
 
-async def check_http3(port, ca_file, *, get_only=False, sse_only=False):
+async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_only=False):
     # Keep the explicit skip path usable even without the optional client.
     from aioquic.asyncio import connect
     from aioquic.asyncio.protocol import QuicConnectionProtocol
@@ -131,6 +131,25 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False):
         verify("/", *await client.read(client.request("/")))
         print("h3 SSE replay, caught-up 204 and subsequent GET: ok")
 
+    async def check_asset(client):
+        path = "/assets/guide.txt"
+        expected = b"Shanhai HTTP/3 asset\n"
+        headers, body = await client.read(client.request(path))
+        fields = dict(headers)
+        tag = fields.get(b"etag", b"")
+        if body != expected or not tag.startswith(b'"') or not tag.endswith(b'"'):
+            raise ValueError("asset GET did not return the exact bytes and a strong ETag")
+        length = str(len(expected)).encode()
+        partial = client.request(path, fields=[(b"range", b"bytes=0-6"), (b"if-range", tag)])
+        head, body = await client.read(partial, status=b"206")
+        if body != b"Shanhai" or dict(head).get(b"content-range") != b"bytes 0-6/" + length:
+            raise ValueError("asset range did not return the requested bytes")
+        unchanged = client.request(path, fields=[(b"if-none-match", tag)])
+        head, body = await client.read(unchanged, status=b"304")
+        if body or dict(head).get(b"etag") != tag:
+            raise ValueError("asset 304 did not retain the ETag or was not empty")
+        print("h3 static asset GET, If-Range and 304: ok")
+
     cfg = QuicConfiguration(
         is_client=True,
         alpn_protocols=["h3"],
@@ -141,6 +160,9 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False):
         idle_timeout=5,
     )
     async with connect(HOST, port, configuration=cfg, create_protocol=Client) as client:
+        if assets_only:
+            await check_asset(client)
+            return
         if sse_only:
             await check_sse_replay(client)
             return
@@ -198,6 +220,8 @@ def main():
                         help="verify authenticated ordinary GETs and their server outcomes only")
     focus.add_argument("--verified-sse-only", action="store_true",
                        help="verify authenticated SSE replay and caught-up termination only")
+    focus.add_argument("--verified-assets-only", action="store_true",
+                       help="verify an authenticated embedded asset, its range and cache validator")
     args = parser.parse_args()
     if not os.environ.get("SHANHAI_QUICHE_LIB"):
         if os.environ.get("SHANHAI_H3_ALLOW_SKIP") == "1":
@@ -218,10 +242,10 @@ def main():
         (work / "server.pem").replace(certdir / "cert.pem")
         (work / "server.key").replace(certdir / "key.pem")
         return run_smoke(binary, work, get_only=args.verified_get_only,
-                         sse_only=args.verified_sse_only)
+                         sse_only=args.verified_sse_only, assets_only=args.verified_assets_only)
 
 
-def run_smoke(binary, work, *, get_only, sse_only):
+def run_smoke(binary, work, *, get_only, sse_only, assets_only):
     port = free_udp_port()
     env = dict(os.environ, SHANHAI_HOST=HOST, SHANHAI_PORT=str(port), SHANHAI_MAX_CONNECTIONS="1")
     library = Path(env["SHANHAI_QUICHE_LIB"])
@@ -236,7 +260,8 @@ def run_smoke(binary, work, *, get_only, sse_only):
         # Include the QUIC handshake, all requests and connection teardown
         # in one deadline. A separate UDP readiness probe can itself hang.
         asyncio.run(asyncio.wait_for(
-            check_http3(port, work / "ca.pem", get_only=get_only, sse_only=sse_only),
+            check_http3(port, work / "ca.pem", get_only=get_only, sse_only=sse_only,
+                        assets_only=assets_only),
             timeout=TIMEOUT,
         ))
     except asyncio.TimeoutError:
@@ -256,19 +281,26 @@ def run_smoke(binary, work, *, get_only, sse_only):
         if stderr:
             print(stderr, file=sys.stderr, end="")
         return code
-    required = ["h3 outcome completed GET / 200"]
-    if not sse_only:
-        required.append("h3 outcome completed GET /users/7 200")
-    if not get_only:
-        required.extend((
-            "h3 outcome completed GET /events 200",
-            "h3 outcome completed GET /events 204",
-        ))
-    if not get_only and not sse_only:
-        required.extend((
-            "h3 outcome completed POST /echo 200",
-            "h3 outcome body_too_large POST /echo 413",
-        ))
+    if assets_only:
+        required = [
+            "h3 outcome completed GET /assets/guide.txt 200",
+            "h3 outcome completed GET /assets/guide.txt 206",
+            "h3 outcome completed GET /assets/guide.txt 304",
+        ]
+    else:
+        required = ["h3 outcome completed GET / 200"]
+        if not sse_only:
+            required.append("h3 outcome completed GET /users/7 200")
+        if not get_only:
+            required.extend((
+                "h3 outcome completed GET /events 200",
+                "h3 outcome completed GET /events 204",
+            ))
+        if not get_only and not sse_only:
+            required.extend((
+                "h3 outcome completed POST /echo 200",
+                "h3 outcome body_too_large POST /echo 413",
+            ))
     missing = [line for line in required if line not in stderr.splitlines()]
     if missing:
         print(f"FAIL: missing HTTP/3 observer outcomes: {missing!r}", file=sys.stderr)

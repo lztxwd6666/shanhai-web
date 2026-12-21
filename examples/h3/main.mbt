@@ -36,7 +36,13 @@ async fn main {
     },
     body_limit=256L * 1024L,
   )
-  let app = with_demo_events(app)
+  let assets = @resource.Pack::new([
+    @resource.Entry::new("guide.txt", "text/plain", b"Shanhai HTTP/3 asset\n"),
+  ])
+  let app = with_demo_events(app).try_get(
+    "/assets/{path:*}",
+    @resource.pack_handler(assets, prefix="/assets"),
+  )
   let config = @server.Config::from_env(
     base=@server.Config::new(host="127.0.0.1", port=8085),
   ) catch {

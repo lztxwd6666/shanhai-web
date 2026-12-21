@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The HTTP/3 demo serves an embedded static asset and verifies range
+  responses, and ETag revalidation with an authenticated client.
+
 - SQLite model generation includes supported STORED generated columns as
   typed read-only fields.
 
