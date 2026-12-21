@@ -1,4 +1,4 @@
-"""Verify compression or CORS on an owned middleware demo listener."""
+"""Verify compression, CORS, or wire metrics on an owned middleware demo listener."""
 
 import argparse
 import gzip
@@ -84,6 +84,42 @@ def check_cors(port, *, preflight):
             conn.close()
 
 
+def check_wire_metrics(server, port):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        wait_for_first_request(server, conn.connect)
+        conn.request("GET", "/")
+        with conn.getresponse() as reply:
+            assert reply.status == 200 and reply.version == 11
+            assert reply.read(128) == "山海 middleware demo".encode()
+        original = conn.sock
+        assert original is not None, "expected a keep-alive connection"
+        conn.request("GET", "/not-a-route")
+        with conn.getresponse() as reply:
+            assert reply.status == 404 and reply.version == 11
+            assert len(reply.read(4097)) <= 4096
+        assert conn.sock is original
+        conn.request("GET", "/metrics")
+        with conn.getresponse() as reply:
+            assert reply.status == 200 and reply.version == 11
+            assert reply.getheader("Content-Type") == "text/plain; version=0.0.4; charset=utf-8"
+            body = reply.read(16385)
+        assert conn.sock is original and len(body) <= 16384
+        lines = body.decode("utf-8").splitlines()
+        for family, suffix in (
+            ("shanhai_wire_requests_total", ',outcome="completed"'),
+            ("shanhai_requests_total", ""),
+        ):
+            observed = sorted(line for line in lines if line.startswith(family + "{"))
+            expected = [
+                f'{family}{{method="GET",status="{status}"{suffix}}} 1'
+                for status in ("2xx", "4xx")
+            ]
+            assert observed == expected, (family, observed)
+    finally:
+        conn.close()
+
+
 def wait_for_first_request(server, first):
     deadline = time.monotonic() + 5
     while server.poll() is None:
@@ -100,8 +136,11 @@ def wait_for_first_request(server, first):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("demo", type=Path, help="built middleware example native binary")
-    parser.add_argument("--cors", action="store_true",
+    focus = parser.add_mutually_exclusive_group()
+    focus.add_argument("--cors", action="store_true",
                         help="verify ordinary preflight and cross-origin catalog GETs")
+    focus.add_argument("--wire-metrics", action="store_true",
+                       help="verify separate dispatch and wire counters on loopback")
     args = parser.parse_args()
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reservation:
         reservation.bind(("127.0.0.1", 0))
@@ -112,7 +151,9 @@ def main():
         [str(args.demo.resolve(strict=True))], env=env, stdout=subprocess.DEVNULL,
     )
     try:
-        if args.cors:
+        if args.wire_metrics:
+            check_wire_metrics(server, port)
+        elif args.cors:
             wait_for_first_request(server, lambda: check_cors(port, preflight=True))
             check_cors(port, preflight=False)
         else:
@@ -125,7 +166,9 @@ def main():
         except subprocess.TimeoutExpired:
             server.kill()
             server.wait(timeout=2)
-    if args.cors:
+    if args.wire_metrics:
+        print("middleware demo: verified dispatch and wire counters for completed 200 and 404")
+    elif args.cors:
         print("middleware demo: verified CORS preflight and both catalog GETs")
     else:
         print("middleware demo: verified identity and gzip bodies, framing, Vary, and ETag")

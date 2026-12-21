@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The middleware demo exposes completed-response wire metrics separately
+  from dispatch metrics and verifies both with an independent scrape.
+
 - The one-shot SSE example verifies exact UTF-8 cursor resume when the
   leading BOM, an ID character and CRLF span HTTP chunks.
 

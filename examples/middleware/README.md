@@ -53,6 +53,19 @@ no credential grant, and the exact catalog text. A GET without Origin still
 returns `Vary: Origin` but does not grant cross-origin access. The test Origin
 is only a request header; all exchanges go to the local demo.
 
+## Verify completed-response metrics
+
+```sh
+python3 -B examples/middleware/check_compression.py --wire-metrics \
+  _build/native/debug/build/examples/middleware/middleware.exe
+```
+
+On one local connection, the check sends a greeting GET (200), an unmatched
+GET (404), then scrapes `/metrics`. The scrape shows one completed response
+in each status class under `shanhai_wire_requests_total`, alongside the
+separate dispatch counters in `shanhai_requests_total`. It does not yet count
+the scrape itself. Do not add the two families: an ordinary GET appears in both.
+
 ## Inspect other responses
 
 The example's terminal shows access logs. You can also inspect the CORS headers

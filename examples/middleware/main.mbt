@@ -48,6 +48,7 @@ async fn main {
       return
     }
   }
+  let config = config.request_observer(@observe.request_metrics(registry))
   @server.run(app, config~) catch {
     err => eprintln("server error: \{err}")
   }
