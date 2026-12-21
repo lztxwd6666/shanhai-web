@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- An HTTP/3-only curl check verifies static asset HEAD metadata over
+  authenticated QUIC independently of the aioquic smoke.
+
 - The HTTP/3 demo serves an embedded static asset and verifies range
   responses, and ETag revalidation with an authenticated client.
 

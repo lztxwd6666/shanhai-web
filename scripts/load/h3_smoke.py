@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify decoded HTTP/3 responses, streaming and flow control using aioquic.
+"""Verify decoded HTTP/3 responses, streaming and flow control using aioquic or curl.
 
 Requires aioquic, the openssl command, and SHANHAI_QUICHE_LIB pointing to libquiche.
 Run from the repository root after building the release example.
@@ -213,6 +213,35 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
         await check_sse_replay(client)
 
 
+def check_asset_head_curl(port, ca_file):
+    # -q disables user config; no proxies or HTTP/2 fallback on this loopback.
+    result = subprocess.run(
+        ["curl", "-q", "--silent", "--show-error", "--http3-only",
+         "--noproxy", "*", "--resolve", f"{SERVER_NAME}:{port}:{HOST}",
+         "--cacert", str(ca_file), "--max-time", str(TIMEOUT),
+         "--head", "--dump-header", "-", "--output", os.devnull,
+         "--write-out", "\n%{http_version} %{response_code} %{size_download}\n",
+         f"https://{SERVER_NAME}:{port}/assets/guide.txt"],
+        capture_output=True, timeout=TIMEOUT + 1, check=False,
+    )
+    if result.returncode:
+        raise ValueError(f"curl HEAD failed: {result.stderr.decode(errors='replace').strip()}")
+    lines = result.stdout.splitlines()
+    if not lines or lines[0].split()[:2] != [b"HTTP/3", b"200"] or lines[-1] != b"3 200 0":
+        raise ValueError(f"curl did not report a bodyless HTTP/3 HEAD: {lines!r}")
+
+    def values(name):
+        return [line.split(b":", 1)[1].strip() for line in lines
+                if line.lower().startswith(name + b":")]
+
+    length = str(len(b"Shanhai HTTP/3 asset\n")).encode()
+    etag = values(b"etag")
+    if (values(b"content-length") != [length] or values(b"content-type") != [b"text/plain"]
+            or len(etag) != 1 or not etag[0].startswith(b'"') or not etag[0].endswith(b'"')):
+        raise ValueError(f"curl HEAD did not describe the asset representation: {lines!r}")
+    print("h3 curl asset HEAD: verified a 200 with representation metadata and no body")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     focus = parser.add_mutually_exclusive_group()
@@ -222,6 +251,8 @@ def main():
                        help="verify authenticated SSE replay and caught-up termination only")
     focus.add_argument("--verified-assets-only", action="store_true",
                        help="verify an authenticated embedded asset, its range and cache validator")
+    focus.add_argument("--verified-curl-head-only", action="store_true",
+                       help="verify authenticated asset HEAD using HTTP/3-enabled curl")
     args = parser.parse_args()
     if not os.environ.get("SHANHAI_QUICHE_LIB"):
         if os.environ.get("SHANHAI_H3_ALLOW_SKIP") == "1":
@@ -242,10 +273,11 @@ def main():
         (work / "server.pem").replace(certdir / "cert.pem")
         (work / "server.key").replace(certdir / "key.pem")
         return run_smoke(binary, work, get_only=args.verified_get_only,
-                         sse_only=args.verified_sse_only, assets_only=args.verified_assets_only)
+                         sse_only=args.verified_sse_only, assets_only=args.verified_assets_only,
+                         curl_head_only=args.verified_curl_head_only)
 
 
-def run_smoke(binary, work, *, get_only, sse_only, assets_only):
+def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only):
     port = free_udp_port()
     env = dict(os.environ, SHANHAI_HOST=HOST, SHANHAI_PORT=str(port), SHANHAI_MAX_CONNECTIONS="1")
     library = Path(env["SHANHAI_QUICHE_LIB"])
@@ -259,15 +291,18 @@ def run_smoke(binary, work, *, get_only, sse_only, assets_only):
     try:
         # Include the QUIC handshake, all requests and connection teardown
         # in one deadline. A separate UDP readiness probe can itself hang.
-        asyncio.run(asyncio.wait_for(
-            check_http3(port, work / "ca.pem", get_only=get_only, sse_only=sse_only,
-                        assets_only=assets_only),
-            timeout=TIMEOUT,
-        ))
-    except asyncio.TimeoutError:
+        if curl_head_only:
+            check_asset_head_curl(port, work / "ca.pem")
+        else:
+            asyncio.run(asyncio.wait_for(
+                check_http3(port, work / "ca.pem", get_only=get_only, sse_only=sse_only,
+                            assets_only=assets_only),
+                timeout=TIMEOUT,
+            ))
+    except (asyncio.TimeoutError, subprocess.TimeoutExpired):
         print(f"FAIL: HTTP/3 did not finish within {TIMEOUT}s", file=sys.stderr)
         code = 1
-    except (ConnectionError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         print(f"FAIL: HTTP/3: {exc}", file=sys.stderr)
         code = 1
     finally:
@@ -281,7 +316,9 @@ def run_smoke(binary, work, *, get_only, sse_only, assets_only):
         if stderr:
             print(stderr, file=sys.stderr, end="")
         return code
-    if assets_only:
+    if curl_head_only:
+        required = ["h3 outcome completed HEAD /assets/guide.txt 200"]
+    elif assets_only:
         required = [
             "h3 outcome completed GET /assets/guide.txt 200",
             "h3 outcome completed GET /assets/guide.txt 206",

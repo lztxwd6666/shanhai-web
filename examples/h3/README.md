@@ -73,4 +73,9 @@ resource handler. Run `python3 -B scripts/load/h3_smoke.py --verified-assets-onl
 to check the exact GET bytes, a single byte range with a matching If-Range, and an
 empty 304 with the same ETag. All three requests use the same authenticated
 connection and require server outcomes.
+For HEAD interoperability, run
+`python3 -B scripts/load/h3_smoke.py --verified-curl-head-only` with a curl
+build that lists `HTTP3`. It requires HTTP/3 with no TCP fallback, verifies
+the temporary CA and localhost name, and checks the representation length
+and ETag on the bodyless response. This mode does not require aioquic.
 The temporary CA and private keys are removed when the smoke exits.
