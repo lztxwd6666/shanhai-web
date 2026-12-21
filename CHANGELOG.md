@@ -3,7 +3,7 @@
 All notable changes to Shanhai are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow SemVer.
 
-## Unreleased
+## 1.3.0 — 2026-12-21
 
 ### Added
 
@@ -15,10 +15,6 @@ All notable changes to Shanhai are recorded here. The format follows
 
 - The middleware example verifies identity and gzip framing and validators
   against an independent HTTP/1.1 client.
-
-## 1.3.0 — 2026-12-21
-
-### Added
 
 - Default negotiated HTTPS carries one bounded `Accept-Language` preference
   on a bodyless GET over HTTP/2 or negotiated HTTP/1.1.
