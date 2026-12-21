@@ -12,14 +12,18 @@ const server = https.createServer({
   requests++;
   if (req.url === '/dated-catalog') {
     const modified = 'Tue, 15 Dec 2026 10:00:00 GMT';
-    const matched = req.method === 'GET' && req.headers['if-modified-since'] === modified;
+    const older = 'Mon, 14 Dec 2026 10:00:00 GMT';
+    const requested = req.headers['if-modified-since'];
+    const matched = requested === modified;
     res.writeHead(matched ? 304 : 200, {
       'Last-Modified': modified,
       'Content-Length': 5,
+      'X-Date-Case': matched ? 'current' : requested === older ? 'older' : 'other',
+      'X-Loopback-Method': req.method,
       'X-Loopback-Connection': String(req.socket.remotePort),
       'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
     });
-    res.end(matched ? undefined : 'books');
+    res.end(matched || req.method === 'HEAD' ? undefined : 'books');
     return;
   }
   if (req.url === '/chunked-catalog') {

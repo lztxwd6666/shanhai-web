@@ -414,7 +414,7 @@ test "held idle H2 reuse age is bounded and clock rollback expires it" {
 }
 
 ///|
-/// Admit one bounded GET preference or a conditional HEAD entity tag.
+/// Admit one bounded GET preference or a single validator for HEAD.
 fn default_https_request_shape(
   request : Request,
 ) -> (@http.Method, (Bytes, String)?, String?, (String, String)?) raise ClientError {
@@ -439,14 +439,15 @@ fn default_https_request_shape(
       None
     }
     if supported is Some((field, valid)) {
+      let validator = field == "if-none-match" || field == "if-modified-since"
       let supports_verb = request.verb == "GET" ||
-        (request.verb == "HEAD" && field == "if-none-match")
+        (request.verb == "HEAD" && validator)
       guard get_field is None &&
         supports_verb &&
         request.body.is_empty() &&
         valid else {
         raise Io(
-          "default negotiated HTTPS requires one bounded entity tag for HEAD or a bounded entity tag, date, byte range, or language tag for GET",
+          "default negotiated HTTPS requires one bounded entity tag or date for HEAD, or one bounded entity tag, date, byte range, or language tag for GET",
         )
       }
       get_field = Some((field, value))
@@ -472,7 +473,7 @@ fn default_http_date(value : String) -> Bool {
 }
 
 ///|
-test "default date revalidation stays within one GET preference" {
+test "default date revalidation stays within one validator" {
   let date = "Tue, 15 Dec 2026 10:00:00 GMT"
   let get = Request::new(verb="GET", url="https://catalog.example/books")
   let dated = get.header("iF-mOdIfIeD-sInCe", date)
@@ -480,14 +481,23 @@ test "default date revalidation stays within one GET preference" {
     default_https_request_shape(dated)
     is (Get, None, None, Some(("if-modified-since", _))),
   )
-  let explicit = Ok(https2_request_shape(dated)) catch { _ => Err(()) }
-  assert_true(explicit is Err(_))
+  let head = Request::new(verb="HEAD", url=get.url).header(
+    "If-Modified-Since", date,
+  )
+  assert_true(
+    default_https_request_shape(head)
+    is (Head, None, None, Some(("if-modified-since", _))),
+  )
+  for request in [dated, head] {
+    let explicit = Ok(https2_request_shape(request)) catch { _ => Err(()) }
+    assert_true(explicit is Err(_))
+  }
   for
     rejected in [
       get.header("If-Modified-Since", "Mon, 15 Dec 2026 10:00:00 GMT"),
       get.header("If-Modified-Since", "Tue Dec 15 10:00:00 2026"),
       dated.header("If-None-Match", "\"edition\""),
-      Request::new(verb="HEAD", url=get.url).header("If-Modified-Since", date),
+      head.header("If-None-Match", "\"edition\""),
     ] {
     let result = Ok(default_https_request_shape(rejected)) catch {
       _ => Err(())

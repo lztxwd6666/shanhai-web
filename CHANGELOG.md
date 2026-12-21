@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Default negotiated HTTPS HEAD accepts a single canonical If-Modified-Since
+  date, so callers can check for a changed representation without fetching its
+  body over verified HTTP/2 or negotiated HTTP/1.1.
+
 - The default authenticated HTTP/3 smoke checks embedded asset downloads,
   byte ranges and 304 revalidation, with matching server outcomes.
 

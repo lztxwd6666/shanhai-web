@@ -347,15 +347,20 @@ server.on('stream', (stream, headers, flags) => {
   }
   if (path === '/dated-catalog') {
     const modified = 'Tue, 15 Dec 2026 10:00:00 GMT';
-    const matched = method === 'GET' && headers['if-modified-since'] === modified;
+    const older = 'Mon, 14 Dec 2026 10:00:00 GMT';
+    const requested = headers['if-modified-since'];
+    const matched = requested === modified;
+    const noBody = matched || method === 'HEAD';
     finish();
     stream.respond({
       ':status': matched ? 304 : 200,
       'last-modified': modified, 'content-length': '5',
+      'x-date-case': matched ? 'current' : requested === older ? 'older' : 'other',
+      'x-fixture-method': method,
       'x-fixture-session': String(stream.session.__id),
       'x-fixture-stream': String(stream.id),
-    }, { endStream: matched });
-    if (!matched) stream.end('books');
+    }, { endStream: noBody });
+    if (!noBody) stream.end('books');
     return;
   }
   if (path === '/conditional-catalog') {
