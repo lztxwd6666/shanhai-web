@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The default authenticated HTTP/3 smoke checks embedded asset downloads,
+  byte ranges and 304 revalidation, with matching server outcomes.
+
 - The live OpenAPI example returns a content ETag and supports conditional
   retrieval of its generated document without resending unchanged bytes.
 

@@ -170,6 +170,7 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
         if get_only:
             verify("/users/7", *await client.read(client.request("/users/7")))
             return
+        await check_asset(client)
         # The SSE producer pauses between events. A second stream must be able
         # to finish on this connection before the final event arrives.
         sid = client.request("/events")
@@ -318,14 +319,16 @@ def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only):
         return code
     if curl_head_only:
         required = ["h3 outcome completed HEAD /assets/guide.txt 200"]
-    elif assets_only:
-        required = [
+    else:
+        required = []
+    if not curl_head_only and not get_only and not sse_only:
+        required.extend((
             "h3 outcome completed GET /assets/guide.txt 200",
             "h3 outcome completed GET /assets/guide.txt 206",
             "h3 outcome completed GET /assets/guide.txt 304",
-        ]
-    else:
-        required = ["h3 outcome completed GET / 200"]
+        ))
+    if not curl_head_only and not assets_only:
+        required.append("h3 outcome completed GET / 200")
         if not sse_only:
             required.append("h3 outcome completed GET /users/7 200")
         if not get_only:
