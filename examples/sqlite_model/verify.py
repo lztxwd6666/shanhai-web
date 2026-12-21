@@ -27,7 +27,7 @@ def check_schema_refusals(command, copy, env):
     output = copy / "examples/sqlite_model/rejected_model.mbt"
     cases = (
         ("quoted_notes", "UnsupportedTable", "quoted identifiers"),
-        ("flexible_notes", "UnsupportedColumn", '"payload" must be an ordinary or STORED generated'),
+        ("flexible_notes", "UnsupportedColumn", '"payload" must be an ordinary or VIRTUAL/STORED generated'),
         ("keyless_notes", "UnsupportedKey", "exactly one supported non-null primary-key column"),
     )
     for table, category, hint in cases:

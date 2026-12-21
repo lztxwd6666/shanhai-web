@@ -4,7 +4,7 @@ test "reject unsupported schemas before source generation" {
   defer conn.close()
   conn.exec("CREATE TABLE legacy (id TEXT PRIMARY KEY)")
   conn.exec(
-    "CREATE TABLE computed (id INTEGER PRIMARY KEY, size INT AS (1)) STRICT",
+    "CREATE TABLE computed (id INTEGER PRIMARY KEY, size ANY AS (1)) STRICT",
   )
   conn.exec(
     "CREATE TABLE compound (id INT, item INT, PRIMARY KEY(id, item)) STRICT",

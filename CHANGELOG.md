@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- SQLite model generation projects supported VIRTUAL generated columns as
+  read-only fields, including after a reviewed copy-only schema migration.
+
 - The live OpenAPI catalog serves its generated document at `/openapi.json`;
   the loopback verifier checks byte parity with command output and can validate
   the HTTP response with the pinned OpenAPI validator.

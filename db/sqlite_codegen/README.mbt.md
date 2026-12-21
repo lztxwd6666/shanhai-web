@@ -9,9 +9,9 @@ Use one ordinary STRICT table in `main`, with no same-name table in
 another schema. The table needs one nonnullable primary-key column:
 a proven INTEGER rowid alias or a key explicitly reported as NOT NULL.
 Column order follows the catalog. INT/INTEGER, REAL, TEXT and BLOB
-are supported, including STORED generated non-key columns as read-only
+are supported, including VIRTUAL and STORED generated non-key columns as read-only
 projections, based on [SQLite's column metadata](https://sqlite.org/pragma.html#pragma_table_xinfo).
-ANY, VIRTUAL generated or hidden columns, and composite keys are not supported.
+ANY, other hidden columns, and composite keys are not supported.
 Names follow the lowercase ASCII identifier restrictions of
 `@schema_codegen.render_table_model_source`. The SQLite generator prepares
 a read projection without executing it. It refuses tables whose generated
@@ -59,4 +59,5 @@ uses its in-memory fixture by default.
 
 Run `python3 examples/sqlite_model/verify_freshness.py` for an independent
 SQLite fixture that checks the model before and after a reviewed copy-only
-migration, then compares the regenerated file.
+migration. It compares the regenerated file and verifies that a newly added
+VIRTUAL column is read-only and recomputes after a typed update.

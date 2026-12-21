@@ -330,7 +330,10 @@ independent SQLite readback. The generated `WITHOUT ROWID` fixture also
 checks that `Table::delete_get` returns the exact removed record and that a
 decoder-rejected deletion preserves the other row and its blob. The
 STORED-column fixture verifies recomputation after a typed update, direct
-assignment refusal, and independent SQLite readback.
+assignment refusal, and independent SQLite readback. The [reviewed-copy
+fixture](../examples/sqlite_model/verify_freshness.py) adds a VIRTUAL column,
+checks that the regenerated model exposes it without permitting direct writes,
+and verifies recalculation on the migrated copy without modifying the source.
 
 If the named database changes while generating or a SQLite sidecar appears and
 remains, the CLI rejects the captured result as an input error, not model

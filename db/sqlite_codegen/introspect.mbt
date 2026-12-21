@@ -19,9 +19,9 @@ fn catalog(
 
 ///|
 /// Generate MoonBit source from one ordinary STRICT main-schema table.
-/// STORED generated columns are read-only projections. Reject virtual or
-/// hidden columns, same-name tables in other schemas, unsupported scalar declarations, non-single-column keys, and projections
-/// that require quoted names. Call on a stable schema; the generated factory
+/// STORED and VIRTUAL generated columns are read-only projections. Reject
+/// other hidden columns, same-name tables in other schemas, unsupported scalar
+/// declarations, non-single-column keys, and projections that require quoted names. Call on a stable schema; the generated factory
 /// targets the inspected main table.
 pub fn render_table_source(
   conn : @db.Conn,
@@ -102,7 +102,9 @@ fn column_spec(
 ) -> @codegen.ColumnSpec raise IntrospectionError {
   let name = @db.row_text(row, "name").unwrap_or("")
   let hidden = @db.row_int(row, "hidden")
-  guard hidden == Some(0L) || (hidden == Some(3L) && name != key) else {
+  // SQLite table_xinfo marks VIRTUAL and STORED generated columns 2 and 3.
+  let generated = hidden == Some(2L) || hidden == Some(3L)
+  guard hidden == Some(0L) || (generated && name != key) else {
     raise UnsupportedColumn(name)
   }
   let kind : @codegen.ColumnKind = match @db.row_text(row, "type") {

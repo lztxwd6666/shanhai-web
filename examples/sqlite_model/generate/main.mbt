@@ -35,7 +35,7 @@ fn model_diagnostic(error : Error) -> String {
     @sqlite_codegen.IntrospectionError::UnsupportedTable(name) =>
       "UnsupportedTable: \{@json.Json::string(name).stringify()}; choose an ordinary STRICT table in main without a same-name table in another schema or names that require quoted identifiers"
     @sqlite_codegen.IntrospectionError::UnsupportedColumn(name) =>
-      "UnsupportedColumn: \{@json.Json::string(name).stringify()} must be an ordinary or STORED generated column declared INT, INTEGER, REAL, TEXT, or BLOB"
+      "UnsupportedColumn: \{@json.Json::string(name).stringify()} must be an ordinary or VIRTUAL/STORED generated column declared INT, INTEGER, REAL, TEXT, or BLOB"
     @sqlite_codegen.IntrospectionError::UnsupportedKey(context) =>
       "UnsupportedKey: \{@json.Json::string(context).stringify()}; declare exactly one supported non-null primary-key column"
     _ => error.to_string()

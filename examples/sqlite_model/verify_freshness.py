@@ -13,7 +13,10 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 INITIAL = b"CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL) STRICT;\n"
-ADD_PRIORITY = b"ALTER TABLE notes ADD COLUMN priority INTEGER NOT NULL DEFAULT 0;\n"
+ADD_PRIORITY = (
+    b"ALTER TABLE notes ADD COLUMN priority INTEGER NOT NULL DEFAULT 0;\n"
+    b"ALTER TABLE notes ADD COLUMN weight INT AS (priority * 2) VIRTUAL NOT NULL;\n"
+)
 
 
 def seed(path):
@@ -110,8 +113,8 @@ def verify_migrated_model(root, database, model):
         cwd=copy, env=env, check=True, timeout=85,
     )
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as conn:
-        rows = conn.execute("SELECT id, body, priority FROM notes").fetchall()
-    if rows != [(1, "from python", 7)]:
+        rows = conn.execute("SELECT id, body, priority, weight FROM notes").fetchall()
+    if rows != [(1, "from python", 7, 14)]:
         raise RuntimeError(f"independent SQLite read did not see the typed update: {rows!r}")
 
 
@@ -131,7 +134,7 @@ def rehearse(original, migrated, first, next_step):
 
 def inspect(path, columns, versions):
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as conn:
-        found_columns = conn.execute("PRAGMA table_info(notes)").fetchall()
+        found_columns = conn.execute("PRAGMA table_xinfo(notes)").fetchall()
         ledger = conn.execute("SELECT version, checksum FROM schema_migrations ORDER BY version").fetchall()
         rows = conn.execute("SELECT id, body FROM notes").fetchall()
     if [column[1] for column in found_columns] != columns or rows != [(1, "from python")]:
@@ -203,19 +206,21 @@ def main():
         delta = model_diff(migrated, old_model, 3)
         if (not delta.startswith(b"--- existing model\n+++ generated model\n@@ ")
                 or b"+  field_priority : Int64\n" not in delta
+                or b"+  field_weight : Int64\n" not in delta
                 or delta != model_diff(migrated, old_model, 3)):
             raise RuntimeError(f"expected a deterministic priority model diff: {delta!r}")
         if original.read_bytes() != original_database or old_model.read_bytes() != original_model:
             raise RuntimeError("the original snapshot or model changed")
         inspect(original, ["id", "body"], [(1, INITIAL)])
-        inspect(migrated, ["id", "body", "priority"], [(1, INITIAL), (5, ADD_PRIORITY)])
+        inspect(migrated, ["id", "body", "priority", "weight"], [(1, INITIAL), (5, ADD_PRIORITY)])
 
         updated = export(migrated, new_model)
-        if b"field_priority : Int64" not in updated or updated == original_model:
+        if (b"field_priority : Int64" not in updated or b"field_weight : Int64" not in updated
+                or updated == original_model):
             raise RuntimeError("the fresh model did not reflect the migrated schema")
         check(migrated, new_model, 0)
         verify_migrated_model(root, migrated, new_model)
-        inspect(migrated, ["id", "body", "priority"], [(1, INITIAL), (5, ADD_PRIORITY)])
+        inspect(migrated, ["id", "body", "priority", "weight"], [(1, INITIAL), (5, ADD_PRIORITY)])
         # A writable MoonBit connection switches the reviewed copy to WAL.
         # Freshness was checked above, while it was a rollback-journal snapshot.
         verify_changed_input(root, old_model)
