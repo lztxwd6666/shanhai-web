@@ -49,7 +49,11 @@ Run the fixture test to send in-process requests: an accepted title
 returns 201, and a title shorter than the schema allows returns 422 with
 a `length` violation. The live fixture additionally checks the new enum,
 integer range, and array bounds against both the emitted OpenAPI schema and
-real HTTP 422 responses. The generator itself only emits the document;
+real HTTP 422 responses. A live PUT replaces an item with an enum value,
+an integer at its upper bound, and an array at its maximum size. Both item
+and collection GETs must return those fields. A second PUT omits them, and
+both reads must confirm the fields were cleared.
+The generator itself only emits the document;
 neither path opens a listener.
 
 ```sh

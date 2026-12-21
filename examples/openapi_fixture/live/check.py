@@ -278,7 +278,11 @@ def check(binary, schema_path, *, standard=False):
         request_schema = put["requestBody"]["content"]["application/json"]["schema"]
         put_schema = put["responses"]["200"]["content"]["application/json"]["schema"]
         get_schema = lookup["responses"]["200"]["content"]["application/json"]["schema"]
-        for replacement in ({"title": "Maple", "note": "new"}, {"title": "Birch"}):
+        full_replacement = {
+            "title": "Maple", "note": "new", "state": "published",
+            "priority": 5, "tags": ["wood", "spring"],
+        }
+        for replacement in (full_replacement, {"title": "Birch"}):
             Draft4Validator(request_schema).validate(replacement)
             assert request_schema["properties"]["note"] == {
                 "type": "string", "minLength": 2, "maxLength": 3,
@@ -305,6 +309,7 @@ def check(binary, schema_path, *, standard=False):
                 assert actual == {"item": "oak", "locale": "en", **replacement}, actual
             finally:
                 conn.close()
+            check_collection(port, list_schema, [cedar, {"item": "oak", **replacement}])
         for verb, route, path in [
             ("POST", "/catalog", "/catalog"),
             ("PATCH", "/catalog/{item}", "/catalog/oak"),
