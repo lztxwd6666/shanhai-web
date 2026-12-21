@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The embedded resource demo includes an independent HTTP/1.1 check for
+  matching and nonmatching strong `If-Range` validators.
+
 - `shanhai.py generate --diff FILE` shows a read-only unified diff for a
   changed SQLite model and uses the same drift exit code as `--check`.
 

@@ -88,6 +88,21 @@ The server prints the pack digest at startup. Use `SHANHAI_PORT` to change
 the default port and update the curl URL to match. A path not present in the
 compiled pack returns `404`.
 
+## Verify conditional ranges over HTTP/1.1
+
+```sh
+moon build examples/resource_demo --target native --frozen --deny-warn
+python3 -B examples/resource_demo/check_if_range.py \
+  _build/native/debug/build/examples/resource_demo/resource_demo.exe
+```
+
+The Python standard-library client starts and stops the native demo on its
+own IPv4 loopback port. It reads the full CSS asset and its strong ETag, then
+checks that a matching `If-Range` returns exactly bytes 0–3 as `206`, while a
+valid nonmatching tag returns the full asset as `200` without
+`Content-Range`. This verifies the embedded pack, not disk-backed serving
+or the Shanhai HTTP client.
+
 Run the verification regression tests with:
 
 ```sh
