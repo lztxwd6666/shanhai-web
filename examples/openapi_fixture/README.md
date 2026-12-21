@@ -287,5 +287,8 @@ while allowing the note to be absent. PUT does not recreate
 a deleted item and does not persist data across process restarts.
 
 The fixture also documents a bodyless DELETE for a seeded in-memory item.
-An independent request observes 204 with no response bytes; repeating the
-normal deletion observes the declared 404 once the item is gone.
+Its OpenAPI 204 response declares a [Link Object](https://spec.openapis.org/oas/v3.0.3#link-object)
+named `listRemainingItems` pointing to `listItems`. The loopback checker resolves
+it to the documented GET and uses that operation's response schema to verify the
+remaining collection. The link is documentation: the DELETE still returns
+204 without a body or redirect, and repeating it returns the declared 404.

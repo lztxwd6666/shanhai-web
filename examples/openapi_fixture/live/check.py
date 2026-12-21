@@ -62,10 +62,10 @@ def check_allowed_methods(port, path, path_item):
         conn.close()
 
 
-def check_collection(port, schema, expected):
+def check_collection(port, schema, expected, *, target="/catalog"):
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
     try:
-        conn.request("GET", "/catalog")
+        conn.request("GET", target)
         with conn.getresponse() as reply:
             assert reply.status == 200
             assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
@@ -493,10 +493,23 @@ def check(binary, schema_path, *, standard=False):
         }
         delete = document["paths"]["/catalog/{item}"]["delete"]
         assert "requestBody" not in delete
-        assert delete["responses"] == {
-            "204": {"description": "Item deleted"},
-            "404": item_not_found,
-        }
+        assert delete["responses"]["404"] == item_not_found
+        removed = delete["responses"]["204"]
+        assert removed["description"] == "Item deleted" and "content" not in removed
+        link = removed.get("links", {}).get("listRemainingItems")
+        assert link == {
+            "operationId": "listItems",
+            "description": "Read the catalog after deletion",
+        }, link
+        matches = [
+            (target, verb, operation)
+            for target, operations in paths.items()
+            for verb, operation in operations.items()
+            if isinstance(operation, dict) and operation.get("operationId") == link["operationId"]
+        ]
+        assert [(target, verb) for target, verb, _ in matches] == [("/catalog", "get")], matches
+        (refresh_path, _, refresh), = matches
+        refresh_schema = refresh["responses"]["200"]["content"]["application/json"]["schema"]
         with socket.create_connection(("127.0.0.1", port), timeout=2) as conn:
             conn.sendall(b"DELETE /catalog/oak HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
             with conn.makefile("rb") as reply:
@@ -505,7 +518,7 @@ def check(binary, schema_path, *, standard=False):
         assert separator and not body
         assert head_bytes.split(b"\r\n", 1)[0].split()[1] == b"204"
         check_head(port, 404, len(b"Item not found"))
-        check_collection(port, list_schema, [cedar])
+        check_collection(port, refresh_schema, [cedar], target=refresh_path)
         assert head["responses"] == {
             "202": {"description": "Lookup queued"},
             "404": {"description": "Item not found"},

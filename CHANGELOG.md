@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The live OpenAPI catalog documents the collection refresh after DELETE
+  with a standard response link and verifies the linked GET over HTTP.
+
 - The generated Tasks live smoke verifies that filtering precedes pagination
   across pending and completed tasks in a disposable SQLite database.
 
