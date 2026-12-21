@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 
-def export_model(command, copy, env, table, model, source):
+def export_model(command, copy, env, table, model, source, *, with_test=True):
     package = copy / "examples/sqlite_model"
     output = package / f"{source}.mbt"
     result = subprocess.run(
@@ -20,7 +20,8 @@ def export_model(command, copy, env, table, model, source):
     if result.stdout or f'name="main.{table}"'.encode() not in output.read_bytes():
         raise RuntimeError(f"{model} must export silently with its inspected main schema")
     # This test names the freshly exported type, so enable it only in the copy.
-    shutil.copyfile(package / f"{source}_test.mbt.in", package / f"{source}_test.mbt")
+    if with_test:
+        shutil.copyfile(package / f"{source}_test.mbt.in", package / f"{source}_test.mbt")
 
 
 def check_schema_refusals(command, copy, env):
@@ -68,6 +69,9 @@ def main():
             conn.execute("INSERT INTO revision_notes VALUES (?, ?, ?)", (10, "first row", 4))
             conn.execute("CREATE TABLE stored_notes (id INTEGER PRIMARY KEY, "
                          "body TEXT NOT NULL, size INT AS (length(body)) STORED NOT NULL) STRICT")
+            conn.execute("CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL) STRICT")
+            conn.execute("CREATE TABLE project_notes (id INTEGER PRIMARY KEY, "
+                         "project_id INTEGER NOT NULL REFERENCES projects(id), body TEXT NOT NULL) STRICT")
             conn.execute("CREATE TABLE scored_notes (id INTEGER PRIMARY KEY, "
                          "body TEXT NOT NULL, score INTEGER NOT NULL DEFAULT 0) STRICT")
             conn.execute("CREATE TRIGGER derive_note_score AFTER INSERT ON scored_notes "
@@ -118,6 +122,8 @@ def main():
         export_model(command, copy, env, "revision_notes", "RevisionNote", "revision_note")
         export_model(command, copy, env, "scored_notes", "ScoredNote", "scored_note")
         export_model(command, copy, env, "stored_notes", "StoredNote", "stored_note")
+        export_model(command, copy, env, "projects", "Project", "project", with_test=False)
+        export_model(command, copy, env, "project_notes", "ProjectNote", "project_note")
         if path.read_bytes() != original or any(
             Path(str(path) + ending).exists() for ending in ("-wal", "-shm", "-journal")
         ):
@@ -129,7 +135,7 @@ def main():
         )
         for test in (
             "keyed_note_test.mbt", "revision_note_test.mbt", "scored_note_test.mbt",
-            "stored_note_test.mbt",
+            "stored_note_test.mbt", "project_note_test.mbt",
         ):
             subprocess.run(
                 ["moon", "test", f"examples/sqlite_model/{test}", "--target",
@@ -147,6 +153,12 @@ def main():
             stored_rows = conn.execute("SELECT id, body, size FROM stored_notes").fetchall()
             scored_rows = conn.execute("SELECT body, score FROM scored_notes ORDER BY id").fetchall()
             revision_journal = conn.execute("PRAGMA main.journal_mode").fetchone()
+            projects = conn.execute("SELECT name FROM projects ORDER BY id").fetchall()
+            project_notes = conn.execute(
+                "SELECT projects.name, project_notes.body FROM project_notes "
+                "JOIN projects ON projects.id = project_notes.project_id ORDER BY project_notes.id"
+            ).fetchall()
+            project_fk_errors = conn.execute("PRAGMA foreign_key_check(project_notes)").fetchall()
             quoted_rows = conn.execute('SELECT "select" FROM quoted_notes').fetchall()
         conn.close()
         if rows != [
@@ -167,9 +179,12 @@ def main():
             raise RuntimeError(f"unexpected persisted STORED column: {stored_rows!r}")
         if scored_rows != [("ready", 5)]:
             raise RuntimeError(f"unexpected post-trigger transaction result: {scored_rows!r}")
+        if (projects != [("Orchard",)] or project_notes != [("Orchard", "Water on Monday")]
+                or project_fk_errors):
+            raise RuntimeError(f"unexpected two-model transaction: {projects!r}, {project_notes!r}, {project_fk_errors!r}")
         if revision_journal != ("wal",):
             raise RuntimeError(f"expected WAL for the interleaved reader and writer: {revision_journal!r}")
-        print("CLI exports compiled; rowid, WITHOUT ROWID, guarded revision, read snapshot, STORED readback and post-trigger transaction passed; schema refusals diagnosed")
+        print("CLI exports compiled; rowid, WITHOUT ROWID, guarded revision, read snapshot, STORED readback, post-trigger and two-model transactions passed; schema refusals diagnosed")
 
 
 if __name__ == "__main__":

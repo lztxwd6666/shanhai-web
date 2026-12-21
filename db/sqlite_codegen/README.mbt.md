@@ -58,7 +58,9 @@ through `insert_get_atomic`, and checks `find` and persisted bytes. Use
 `insert`. The verification also compiles a versioned model, reads it through
 two SQLite connections, and shows that an ID-and-version guarded
 `update_where` leaves the first writer's result intact when the second
-uses a stale version. The CLI opens a private copy through
+uses a stale version. A second example composes two generated tables in one
+`Pool::transaction` and verifies that a foreign-key constraint failure
+rolls back the whole write. The CLI opens a private copy through
 `Conn::open_read_only`. The direct example with no arguments still
 uses its in-memory fixture by default.
 

@@ -740,7 +740,12 @@ reading back the typed MoonBit writes. Its generated `STRICT WITHOUT ROWID`
 model returns the deleted record for an explicit primary key. If a decoder
 rejects another deletion, the model confirms the record was retained, then
 uses upsert to show that a no-op preserves it and a selective update changes
-only its body. Python confirms the final body and untouched blob on disk. Run
+only its body. Python confirms the final body and untouched blob on disk.
+Two generated models also share a single pooled transaction: the example
+passes a new project's key to its note insert. In a separate transaction,
+a note with no matching project triggers SQLite's foreign-key check and
+rolls back the project insert as well. Enable `PRAGMA foreign_keys = ON`
+on each connection before beginning the transaction. Run
 `python3 -B examples/sqlite_model/verify_freshness.py` to rehearse a migration
 on a reviewed copy, inspect the stale model's read-only `--diff`, and compile
 the regenerated export.
