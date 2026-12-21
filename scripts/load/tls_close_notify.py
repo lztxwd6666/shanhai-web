@@ -1,95 +1,74 @@
 #!/usr/bin/env python3
-"""Read the raw TLS records the server sends when it closes.
+"""Require orderly TLS EOF after an authenticated HTTP/1.1 response on loopback."""
 
-`openssl s_client -msg` only decodes records it can attribute to a direction,
-and a TLS 1.3 close_notify arrives as an encrypted application-data record, so
-it can look like nothing was sent. This reads the socket at the byte level and
-reports what the server actually wrote after the response, then decrypts the
-final record with the negotiated keys.
-"""
+import argparse
+from http.client import HTTPResponse
 import os
+from pathlib import Path
 import socket
 import ssl
 import subprocess
-import sys
-import time
+import tempfile
 
-ALERT = 21
-
-
-def free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
+from tls_reload_h2_session import accepts_loopback, stop, wait_until
+from tls_verified_loopback import loopback_port, make_client_fixtures, make_fixtures
 
 
-def main() -> int:
-    binary = os.environ.get(
-        "SHANHAI_HTTPS_BIN",
-        "_build/https_example/native/release/build/examples/https/https.exe",
-    )
-    if not os.path.exists(binary):
-        print(f"SKIP: {binary} not built", file=sys.stderr)
-        return 77
+def verify_client(work, port, version):
+    context = ssl.create_default_context(cafile=str(work / "trusted.pem"))
+    context.load_cert_chain(work / "member.pem", work / "member.key")
+    context.minimum_version = context.maximum_version = version
+    context.set_alpn_protocols(["http/1.1"])
+    with socket.create_connection(("127.0.0.1", port), timeout=3) as raw:
+        with context.wrap_socket(
+            raw, server_hostname="fixture.test", suppress_ragged_eofs=False,
+        ) as peer:
+            assert peer.version() == version.name.replace("TLSv1_", "TLSv1."), peer.version()
+            assert peer.selected_alpn_protocol() == "http/1.1"
+            peer.sendall(b"GET / HTTP/1.1\r\nHost: fixture.test\r\nConnection: close\r\n\r\n")
+            with HTTPResponse(peer) as response:
+                response.begin()
+                assert response.version == 11 and response.status == 200, response.status
+                assert response.getheader("Content-Length") == "14"
+                assert response.read(14) == b"hello over TLS"
+                # With ragged EOF suppression off, a bare transport EOF raises
+                # instead of returning the empty TLS read we require here.
+                assert peer.recv(1) == b"", "unexpected data after the response"
+            print(f"{peer.version()} mTLS HTTP/1.1: complete response and orderly TLS EOF")
 
-    port = free_port()
-    env = dict(os.environ, SHANHAI_PORT=str(port), SHANHAI_HOST="127.0.0.1")
-    server = subprocess.Popen(
-        [binary], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
-    )
-    try:
-        deadline = time.time() + 10
-        while time.time() < deadline:
-            try:
-                raw = socket.create_connection(("127.0.0.1", port), timeout=1)
-                break
-            except OSError:
-                time.sleep(0.1)
-        else:
-            print("FAIL: server did not accept", file=sys.stderr)
-            return 1
 
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-        tls = ctx.wrap_socket(raw, server_hostname="localhost")
-        tls.sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
-
-        # Read everything until EOF. `unwrap()` raises SSLEOFError when the peer
-        # closed the TCP stream without a close_notify, and returns the socket
-        # when it did receive one; that distinction is exactly the T3 contract.
-        body = b""
-        while True:
-            try:
-                chunk = tls.recv(4096)
-            except ssl.SSLError as exc:
-                print(f"FAIL: TLS error while reading: {exc}", file=sys.stderr)
-                return 1
-            if not chunk:
-                break
-            body += chunk
-        if b"hello over TLS" not in body:
-            print(f"FAIL: missing body: {body[:64]!r}", file=sys.stderr)
-            return 1
-
-        # A clean close: a further recv must fail with a zero-length read that
-        # Python reports as an orderly EOF only when close_notify was seen.
+def verify(binary, work):
+    make_fixtures(work)
+    make_client_fixtures(work)
+    port = loopback_port()
+    env = {key: value for key, value in os.environ.items() if not key.startswith("SHANHAI_")}
+    env.update(SHANHAI_HOST="127.0.0.1", SHANHAI_PORT=str(port),
+               SHANHAI_MTLS_CA=str(work / "other.pem"), SHANHAI_TLS_REPORT_PROVIDER="1")
+    log = work / "listener.log"
+    with log.open("wb") as diagnostics:
+        server = subprocess.Popen([binary], cwd=work, env=env,
+                                  stdout=subprocess.DEVNULL, stderr=diagnostics)
         try:
-            tls.unwrap()
-        except (ssl.SSLError, OSError) as exc:
-            print(f"FAIL: close was not orderly: {exc}", file=sys.stderr)
-            return 1
-        print("tls close_notify: ok")
-        return 0
-    finally:
-        server.kill()
-        try:
-            server.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
+            wait_until(lambda: accepts_loopback(port), server)
+            for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
+                verify_client(work, port, version)
+            provider = next(line for line in log.read_text().splitlines()
+                            if line.startswith("Shanhai TLS adapter loaded: "))
+            print(provider)
+        finally:
+            stop(server)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, default=Path(os.environ.get(
+        "SHANHAI_HTTPS_BIN", "_build/https_example/native/release/build/examples/https/https.exe"
+    )))
+    args = parser.parse_args()
+    binary = args.binary.resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix="shanhai-tls-close-") as folder:
+        verify(binary, Path(folder))
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

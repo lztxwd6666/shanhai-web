@@ -308,8 +308,13 @@ rotation with TLS 1.2 pinned by Node and verified on the retained alternate
 and both fresh sessions. Run it with `--shutdown` to verify that a
 Node client on an idle, verified TLS 1.3 mTLS HTTP/2 session receives
 `GOAWAY(NO_ERROR)` covering its completed GET when the listener receives
-SIGTERM. This check does not cover active-stream draining or TLS
-`close_notify`. These local checks do not expand the verified provider range.
+SIGTERM. That HTTP/2 check does not cover active-stream draining or TLS
+`close_notify`. Separately, `python3 -B scripts/load/tls_close_notify.py`
+verifies the exact HTTP/1.1 response and orderly TLS EOF on each of two
+independent loopback mTLS connections, pinned to TLS 1.2 and TLS 1.3. The
+Python peer validates the local CA and hostname, supplies the trusted client
+certificate, checks ALPN, and treats a TCP EOF without `close_notify` as a
+failure. These local checks do not expand the verified provider range.
 
 ## OpenAPI scope
 
