@@ -171,95 +171,113 @@ async fn main {
     .name_route("headItem", @http.Head, "/catalog/{item}")
     .name_route("deleteItem", @http.Delete, "/catalog/{item}")
     .name_route("update", @http.Patch, "/catalog/{item}")
+  let document = catalog_document(
+    app, contract, patch_contract, lookup_contract, collection_item_contract, locale,
+    actor_header,
+  )
   let args = @env.args()
   if args.length() == 2 && args[1] == "serve" {
+    let app = app.try_get("/openapi.json", _ => @web.Response::json(document))
     let config = @server.Config::from_env(base=@server.Config::new())
     @server.run_with(app, config=@server.Config::new(port=config.port))
   } else {
-    let write_statuses : (Int32, String) -> Array[@openapi.ResponseDescription] = (
-      code : Int32,
-      description : String,
-    ) => {
-      [
-        { status: code, description, },
-        { status: 400, description: "Invalid JSON body", },
-        { status: 415, description: "Unsupported media type", },
-        { status: 422, description: "Validation failed", },
-      ]
-    }
-    let update_statuses = write_statuses(200, "Updated")
-    update_statuses.push({ status: 404, description: "Item not found", })
-    let replace_statuses = write_statuses(200, "Replaced")
-    replace_statuses.push({ status: 404, description: "Item not found", })
-    let document = @openapi.named_contract_routes_document(
-      app,
-      [
-        {
-          name: "listItems",
-          body: None,
-          responses: [{ status: 200, description: "Items ordered by item ID", }],
-        },
-        {
-          name: "create",
-          body: Some((contract, true)),
-          responses: write_statuses(
-            201, "Created; Location identifies the new item path",
-          ),
-        },
-        {
-          name: "lookup",
-          body: None,
-          responses: [
-            { status: 200, description: "Lookup", },
-            { status: 404, description: "Item not found", },
-            { status: 422, description: "Validation failed", },
-          ],
-        },
-        {
-          name: "headItem",
-          body: None,
-          responses: [
-            { status: 202, description: "Lookup queued", },
-            { status: 404, description: "Item not found", },
-          ],
-        },
-        {
-          name: "deleteItem",
-          body: None,
-          responses: [
-            { status: 204, description: "Item deleted", },
-            { status: 404, description: "Item not found", },
-          ],
-        },
-        {
-          name: "update",
-          body: Some((patch_contract, true)),
-          responses: update_statuses,
-        },
-        {
-          name: "replaceItem",
-          body: Some((contract, true)),
-          responses: replace_statuses,
-        },
-      ],
-      response_contracts=Map([
-        ("create", Map([(201, contract)])),
-        ("lookup", Map([(200, lookup_contract)])),
-        ("update", Map([(200, contract)])),
-        ("replaceItem", Map([(200, contract)])),
-      ]),
-      query_fields=Map([("lookup", [locale])]),
-      header_fields=Map([("lookup", [actor_header])]),
-      title="Live catalog",
-      version="1",
-    )
-    declare_creation_location(document)
-    declare_collection_items(document, collection_item_contract)
-    declare_validation_errors(document)
-    declare_not_found_content(document)
-    require_named_operations(app, document)
     println(document.stringify())
   }
+}
+
+///|
+fn catalog_document(
+  app : @web.App,
+  contract : @validation.JsonObjectContract,
+  patch_contract : @validation.JsonObjectContract,
+  lookup_contract : @validation.JsonObjectContract,
+  collection_item_contract : @validation.JsonObjectContract,
+  locale : @validation.JsonField,
+  actor_header : @validation.JsonField,
+) -> Json raise {
+  let write_statuses : (Int32, String) -> Array[@openapi.ResponseDescription] = (
+    code : Int32,
+    description : String,
+  ) => {
+    [
+      { status: code, description, },
+      { status: 400, description: "Invalid JSON body", },
+      { status: 415, description: "Unsupported media type", },
+      { status: 422, description: "Validation failed", },
+    ]
+  }
+  let update_statuses = write_statuses(200, "Updated")
+  update_statuses.push({ status: 404, description: "Item not found", })
+  let replace_statuses = write_statuses(200, "Replaced")
+  replace_statuses.push({ status: 404, description: "Item not found", })
+  let document = @openapi.named_contract_routes_document(
+    app,
+    [
+      {
+        name: "listItems",
+        body: None,
+        responses: [{ status: 200, description: "Items ordered by item ID", }],
+      },
+      {
+        name: "create",
+        body: Some((contract, true)),
+        responses: write_statuses(
+          201, "Created; Location identifies the new item path",
+        ),
+      },
+      {
+        name: "lookup",
+        body: None,
+        responses: [
+          { status: 200, description: "Lookup", },
+          { status: 404, description: "Item not found", },
+          { status: 422, description: "Validation failed", },
+        ],
+      },
+      {
+        name: "headItem",
+        body: None,
+        responses: [
+          { status: 202, description: "Lookup queued", },
+          { status: 404, description: "Item not found", },
+        ],
+      },
+      {
+        name: "deleteItem",
+        body: None,
+        responses: [
+          { status: 204, description: "Item deleted", },
+          { status: 404, description: "Item not found", },
+        ],
+      },
+      {
+        name: "update",
+        body: Some((patch_contract, true)),
+        responses: update_statuses,
+      },
+      {
+        name: "replaceItem",
+        body: Some((contract, true)),
+        responses: replace_statuses,
+      },
+    ],
+    response_contracts=Map([
+      ("create", Map([(201, contract)])),
+      ("lookup", Map([(200, lookup_contract)])),
+      ("update", Map([(200, contract)])),
+      ("replaceItem", Map([(200, contract)])),
+    ]),
+    query_fields=Map([("lookup", [locale])]),
+    header_fields=Map([("lookup", [actor_header])]),
+    title="Live catalog",
+    version="1",
+  )
+  declare_creation_location(document)
+  declare_collection_items(document, collection_item_contract)
+  declare_validation_errors(document)
+  declare_not_found_content(document)
+  require_named_operations(app, document)
+  document
 }
 
 ///|

@@ -77,13 +77,6 @@ def check(binary, schema_path, *, standard=False):
     document = json.loads(emitted)
     schema = json.loads(Path(schema_path).read_text(encoding="utf-8"))
     Draft4Validator(schema).validate(document)
-    if standard:
-        validator = Path(__file__).resolve().parents[3] / "scripts/ci/openapi_validate.py"
-        subprocess.run(
-            [sys.executable, "-B", str(validator), "-"],
-            input=emitted, check=True, timeout=15,
-        )
-
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -101,6 +94,23 @@ def check(binary, schema_path, *, standard=False):
                 time.sleep(0.05)
         else:
             raise RuntimeError("fixture did not accept connections")
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        try:
+            conn.request("GET", "/openapi.json")
+            response = conn.getresponse()
+            assert response.status == 200, response.status
+            assert response.getheader("Content-Type").split(";")[0] == "application/json"
+            served = response.read()
+            assert served == emitted.removesuffix(b"\n"), "served document differs from stdout"
+        finally:
+            conn.close()
+        assert "/openapi.json" not in document["paths"]
+        if standard:
+            validator = Path(__file__).resolve().parents[3] / "scripts/ci/openapi_validate.py"
+            subprocess.run(
+                [sys.executable, "-B", str(validator), "-"],
+                input=served, check=True, timeout=15,
+            )
         paths = document["paths"]
         check_allowed_methods(port, "/catalog", paths["/catalog"])
         check_allowed_methods(port, "/catalog/oak", paths["/catalog/{item}"])
@@ -543,7 +553,7 @@ if __name__ == "__main__":
     parser.add_argument("schema_path")
     parser.add_argument(
         "--standard", action="store_true",
-        help="also validate the emitted document with openapi-spec-validator==0.7.1",
+        help="also validate the live HTTP document with openapi-spec-validator==0.7.1",
     )
     args = parser.parse_args()
     check(args.binary, args.schema_path, standard=args.standard)

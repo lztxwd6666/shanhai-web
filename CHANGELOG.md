@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The live OpenAPI catalog serves its generated document at `/openapi.json`;
+  the loopback verifier checks byte parity with command output and can validate
+  the HTTP response with the pinned OpenAPI validator.
+
 - An HTTP/3-only curl check verifies static asset HEAD metadata over
   authenticated QUIC independently of the aioquic smoke.
 
