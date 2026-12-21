@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The WebSocket example interop check now verifies exact text and binary
+  echoes on the same connection, with and without negotiated compression.
+
 - The vhost TLS smoke now has a Node interop mode that verifies HTTP/2
   selection even when a trusted client offers HTTP/1.1 first.
 

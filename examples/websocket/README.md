@@ -44,4 +44,6 @@ The script starts its own loopback server on an ephemeral port, so the server
 from `moon run` isn't needed. It checks echoing both with and without
 `permessage-deflate`. In both modes, the independent client requires a Pong
 before it sends the rest of a fragmented UTF-8 message, then checks that the
-server echoes the whole message.
+server echoes the whole message. It also sends text, binary, and text again
+on one connection in each mode, requiring exact payload bytes and the
+correct text or binary message type for every echo.

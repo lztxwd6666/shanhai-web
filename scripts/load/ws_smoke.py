@@ -49,6 +49,18 @@ async def ping_between_fragments(ws):
     return await asyncio.wait_for(ws.recv(), timeout=2)
 
 
+async def check_mixed_echo(ws, mode):
+    # Non-UTF-8 bytes must remain binary, and the next text stays text.
+    messages = ("catalog", bytes([0, 1, 127, 128, 255]), "done")
+    for message in messages:
+        await ws.send(message)
+        reply = await asyncio.wait_for(ws.recv(), timeout=2)
+        if type(reply) is not type(message) or reply != message:
+            return f"mixed echo mismatch ({mode}): expected {message!r}, got {reply!r}"
+    print(f"{mode}: exact text, binary, and text echoes")
+    return None
+
+
 async def run(port):
     failures = []
     # Compression on (the library's default): exercises permessage-deflate.
@@ -61,6 +73,8 @@ async def run(port):
             "permessage-deflate", "server_no_context_takeover", "client_no_context_takeover"
         }:
             failures.append(f"unexpected negotiated compression: {extension!r}")
+        if failure := await check_mixed_echo(ws, "deflate on"):
+            failures.append(failure)
         await ws.send("hello websocket")
         reply = await ws.recv()
         print(f"deflate on: {reply!r}")
@@ -83,6 +97,8 @@ async def run(port):
     ) as ws:
         if negotiated(ws):
             failures.append("compression negotiated despite compression=None")
+        if failure := await check_mixed_echo(ws, "deflate off"):
+            failures.append(failure)
         await ws.send("plain hello")
         reply = await ws.recv()
         print(f"deflate off: {reply!r}")
@@ -107,7 +123,7 @@ def main():
         for f in failures:
             print(f"FAIL: {f}", file=sys.stderr)
         return 1
-    print("websocket smoke: echo and mid-message Pong passed with and without deflate")
+    print("websocket smoke: mixed echo and mid-message Pong passed with and without deflate")
     return 0
 
 
