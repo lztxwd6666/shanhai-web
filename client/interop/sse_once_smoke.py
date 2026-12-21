@@ -37,7 +37,7 @@ class Peer(BaseHTTPRequestHandler):
         self.send_response_only(200)
         self.send_header("Content-Type", "Text/Event-Stream; charset=utf-8")
         self.send_header("Transfer-Encoding", "chunked")
-        if self.path == "/finite":
+        if self.path == "/finite" and "Last-Event-ID" not in self.headers:
             self.send_header("Trailer", "X-Batch")
         self.end_headers()
         if self.path == "/stop?topic=books":
@@ -64,6 +64,11 @@ class Peer(BaseHTTPRequestHandler):
             self.connection.settimeout(4)
             assert self.connection.recv(1) == b""
             self.server.seen.append("multiline event with comments, client closed")
+        elif self.path == "/finite" and "Last-Event-ID" in self.headers:
+            assert self.headers.get_all("Last-Event-ID") == ["next"]
+            self.send_chunk(b"id: after-next\ndata: resumed example\n\n")
+            self.wfile.write(b"0\r\n\r\n")
+            self.server.seen.append("example resumed on the same URL")
         elif self.path == "/finite":
             assert "Last-Event-ID" not in self.headers
             self.send_chunk(b"data: done\n\n")
@@ -118,7 +123,7 @@ def main():
         peer.timeout = 10
 
         def serve():
-            for _ in range(10):
+            for _ in range(11):
                 peer.handle_request()
 
         future = workers.submit(serve)
@@ -131,16 +136,15 @@ def main():
             check=True,
             timeout=20,
         )
-        example = subprocess.run(
-            ["moon", "run", "examples/sse_client", "--target", "native", "--frozen",
-             "--", str(peer.server_port)],
-            cwd=root,
-            check=True,
-            text=True,
-            capture_output=True,
-            timeout=20,
-        )
-        assert example.stdout == "done\ncursor: next\n", example.stdout
+        example = [
+            "moon", "run", "examples/sse_client", "--target", "native", "--frozen",
+            "--", str(peer.server_port),
+        ]
+        first = subprocess.check_output(example, cwd=root, text=True, timeout=20)
+        assert first == "done\ncursor: next\n", first
+        cursor = first.splitlines()[-1].removeprefix("cursor: ")
+        resumed = subprocess.check_output([*example, cursor], cwd=root, text=True, timeout=20)
+        assert resumed == "resumed example\ncursor: after-next\n", resumed
         future.result(timeout=25)
         # Tests can interleave; each uses distinct loopback routes.
         unicode_sequence = [
@@ -157,8 +161,9 @@ def main():
         assert [step for step in peer.seen if step not in (*unicode_sequence, hinted, idle, heartbeat)] == [
             "stopped before EOF", "finite with trailers, client closed first",
             "resumed from observed cursor", "finite with trailers, client closed first",
+            "example resumed on the same URL",
         ], peer.seen
-    print("SSE one-shot: early delivery, deadline after delivery, 103 then final event, multiline event with comments, trailer completion before peer EOF, split BOM/CRLF with UTF-8 resume, reset, and lossy cursor refusal verified")
+    print("SSE one-shot: early delivery, deadline after delivery, 103 then final event, multiline event with comments, trailer completion before peer EOF, split BOM/CRLF with UTF-8 resume, reset, lossy cursor refusal, and same-URL CLI resume verified")
 
 
 if __name__ == "__main__":

@@ -269,7 +269,8 @@ This is a permanent 1.x one-shot, caller-owned boundary: HTTPS and configured
 proxies are rejected with explicit errors, there is no fallback, redirect,
 cookie handling, retry, automatic reconnect, or connection reuse, and the
 caller owns the resume cursor and any reconnect policy. See the
-[runnable loopback example](../examples/sse_client/README.md) and
+[runnable loopback example](../examples/sse_client/README.md) for passing a
+printed cursor to a second invocation on the same URL, and
 [Compatibility](../docs/COMPATIBILITY.md#client-transport-boundaries).
 
 ## TLS

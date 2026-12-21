@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The one-shot SSE client example accepts a cursor for a second invocation
+  against the same URL; independent loopback verification checks the exact
+  Last-Event-ID header and the resumed event.
+
 - Default negotiated HTTPS GET accepts a single canonical If-Modified-Since
   date for origins that use Last-Modified rather than ETags; independently
   verified over HTTP/2 and negotiated HTTP/1.1.

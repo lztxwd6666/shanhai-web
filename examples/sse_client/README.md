@@ -7,7 +7,10 @@ python3 -B client/interop/sse_once_smoke.py
 ```
 
 The fixture serves a chunked HTTP/1.1 stream on a temporary loopback port. The
-example prints `done` and `cursor: next` after the complete response.
+example prints `done` and `cursor: next` after the complete response. The
+check passes that printed ID to a second invocation, verifies exactly
+`Last-Event-ID: next` on the same URL, and observes the resumed event and
+new cursor.
 The peer sends a declared `X-Batch` HTTP trailer and waits for the client
 to close first, verifying completion without waiting for peer socket EOF. The check
 also verifies that a callback can stop an open stream before the server sends
@@ -24,6 +27,14 @@ An open subscription delivers its first event, then returns
 `ClientError::Timeout` when the configured deadline expires; the peer
 observes the client close without reconnecting.
 
-To use the example with a compatible local server listening on port 8080 and
-serving `/finite`, run `moon run examples/sse_client --target native -- 8080`.
-This example does not reconnect or persist the cursor.
+With a compatible local server listening on port 8080 and serving `/finite`,
+make the first call without a cursor. To resume, pass the ID printed after
+`cursor:` as a single argument, without the label:
+
+```sh
+moon run examples/sse_client --target native -- 8080
+moon run examples/sse_client --target native -- 8080 'next'
+```
+
+Each call consumes one response. The example does not reconnect or persist
+the cursor, and the server must support `Last-Event-ID` on the same URL.
