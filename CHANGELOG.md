@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Shared typed table schemas can declare a writable subset without dropping
+  read-only columns from the result projection.
+
 - The catalog demo links to a named numeric detail route and verifies that
   its literal new-item page remains distinct.
 

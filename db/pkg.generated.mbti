@@ -418,6 +418,8 @@ pub struct TableSchema[T] {
 }
 pub fn[T] TableSchema::columns(Self[T]) -> Array[String]
 pub fn[T] TableSchema::new(name~ : String, id_column~ : String, columns~ : Array[String], decode~ : (Row) -> T?) -> Self[T] raise DbError
+pub fn[T] TableSchema::with_writable_columns(Self[T], Array[String]) -> Self[T] raise DbError
+pub fn[T] TableSchema::writable_columns(Self[T]) -> Array[String]
 
 pub(all) enum TransactionDecision[T] {
   Commit(T)

@@ -24,8 +24,13 @@ Declare the name, key, projected columns, and row decoder once with
 `@db.TableSchema::new`. Pass it to `@db.Table::from_schema` for SQLite,
 `@postgres.PgTable::from_schema` for PostgreSQL, or `@mysql.Table::from_schema`
 for MySQL. Each handle owns its own projection and keeps its driver's write
-rules. This shares the declaration, not connections, transactions, or SQL
-dialects. MySQL can also declare optional per-column `ColumnType`s with
+rules. All projected columns are writable by default. Use
+`schema.with_writable_columns(["body"])` to read additional columns such as a
+trigger-maintained score while rejecting explicit typed writes to them.
+The list must be a unique subset of the projection, and may be empty.
+This is a declaration, not database introspection; it does not modify raw
+builders. The disposable SQLite model verifies rejection and typed readback.
+This shares the declaration, not connections, transactions, or SQL dialects. MySQL can also declare optional per-column `ColumnType`s with
 `@mysql.Table::new(types~=...)` for exact `Text`/`Int`/`Real`/`Bytes` result
 decoding.
 

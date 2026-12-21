@@ -4,7 +4,9 @@ A SQL data-access layer that speaks each database's own wire protocol or C
 ABI, with no third-party MoonBit dependency. SQLite, PostgreSQL, and
 MySQL/MariaDB all provide synchronous or asynchronous `Table[T]` typed CRUD
 over the shared `TableSchema` declaration; MySQL uses client-side typed value
-encoding over its text protocol.
+encoding over its text protocol. A declaration can call
+`with_writable_columns` to retain read-only columns in its projection;
+all three `from_schema` adapters honor that explicit subset.
 
 > **Runtime model.** This package and `db/mysql` are **synchronous**: a call
 > blocks the calling thread, and the SQLite busy timeout defaults to 5 s.

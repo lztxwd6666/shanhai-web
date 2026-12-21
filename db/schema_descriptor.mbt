@@ -5,6 +5,7 @@ pub struct TableSchema[T] {
   name : String
   id_column : String
   priv projection : Array[String]
+  priv writes : Array[String]
   decode : (Row) -> T?
 }
 
@@ -22,7 +23,13 @@ pub fn[T] TableSchema::new(
   for column in columns {
     check_column_name(column)
   }
-  { name, id_column, projection: columns.copy(), decode, }
+  {
+    name,
+    id_column,
+    projection: columns.copy(),
+    writes: columns.copy(),
+    decode,
+  }
 }
 
 ///|
@@ -32,11 +39,39 @@ pub fn[T] TableSchema::columns(self : TableSchema[T]) -> Array[String] {
 }
 
 ///|
+/// Return a declaration with a different writable subset of its projection.
+/// Every name must be declared exactly once in the subset; an empty list
+/// permits no explicit assignments. Reads still project every column.
+pub fn[T] TableSchema::with_writable_columns(
+  self : TableSchema[T],
+  columns : Array[String],
+) -> TableSchema[T] raise DbError {
+  let seen = Map([])
+  for column in columns {
+    guard self.projection.contains(column) else {
+      raise DbError::Invalid("undeclared write column: " + column)
+    }
+    guard !seen.contains(column) else {
+      raise DbError::Invalid("duplicate write column: " + column)
+    }
+    seen.set(column, ())
+  }
+  { ..self, writes: columns.copy(), }
+}
+
+///|
+/// Return an independent copy of the writable subset. By default it contains
+/// every projected column, matching a declaration made with `new`.
+pub fn[T] TableSchema::writable_columns(self : TableSchema[T]) -> Array[String] {
+  self.writes.copy()
+}
+
+///|
 /// Construct a SQLite typed table from an existing declaration.
 pub fn[T] Table::from_schema(schema : TableSchema[T]) -> Table[T] {
   let columns = schema.columns()
   let writable = Map([])
-  for column in columns {
+  for column in schema.writes {
     writable.set(column, ())
   }
   {

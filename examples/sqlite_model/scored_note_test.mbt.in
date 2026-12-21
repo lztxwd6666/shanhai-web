@@ -30,7 +30,25 @@ test "generated model checks the trigger-derived score before commit" {
   let path = @env.get_env_var("SHANHAI_SQLITE_MODEL_FIXTURE").unwrap()
   let pool = @db.Pool::new(path~, max_size=1)
   defer pool.close()
-  let table = @db.Table::from_schema(@sqlite_model.ScoredNote::table_schema())
+  let schema = @sqlite_model.ScoredNote::table_schema()
+    .with_writable_columns(["body"])
+  let table = @db.Table::from_schema(schema)
+  assert_eq(schema.columns(), ["id", "body", "score"])
+  assert_eq(schema.writable_columns(), ["body"])
+  let rejected = pool.transaction_decide(conn => {
+    let refused = try {
+      ignore(table.insert_get(conn, [
+        ("body", @db.Text("imported")),
+        ("score", @db.Integer(9L)),
+      ]))
+      false
+    } catch {
+      @db.DbError::Invalid("undeclared write column: score") => true
+      _ => false
+    }
+    @db.Commit(refused)
+  })
+  assert_true(rejected)
   assert_eq(save_scored_note(pool, table, "ready"), Saved(5L))
   assert_eq(save_scored_note(pool, table, "x"), TooShort(1L))
 }
