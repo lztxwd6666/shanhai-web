@@ -84,6 +84,29 @@ def reapply_rename(source, output, prefix, full_plan, first_ledger):
     assert_unchanged(output, before_readback)
 
 
+def refuse_multistatement_rename(root, source, initial):
+    forward = root / "compound.sqlite3"
+    output = root / "compound-reversed.sqlite3"
+    sql = RENAME + b"CREATE INDEX notes_title_idx ON notes(title);\n"
+    plan = initial + ("--step", "6", "Rename and index", write_sql(root, "compound.sql", sql))
+    reviewed = review(source, plan, forward)
+    assert apply(source, plan, forward, reviewed["review_sha256"])["applied"] == [
+        {"version": "6", "name": "Rename and index"},
+    ]
+    before = forward.read_bytes()
+    assert readback(forward, "title")[-1][:3] == (
+        6, "Rename and index", hashlib.sha256(sql).hexdigest(),
+    )
+    with closing(sqlite3.connect(forward.as_uri() + "?mode=ro", uri=True)) as db:
+        assert db.execute("PRAGMA index_info(notes_title_idx)").fetchall() == [(0, 1, "title")]
+    migrate(
+        forward, plan, "--review-copy", str(output), "--reverse-rename", "6", "notes", "title", "label",
+        expected_status=1, diagnostic=b"single matching forward ALTER TABLE",
+    )
+    assert not output.exists()
+    assert_unchanged(forward, before)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="shanhai-rename-rehearsal-") as temp:
         root = Path(temp)
@@ -143,6 +166,7 @@ def main():
         reapplied = root / "reapplied.sqlite3"
         reapply_rename(reversed_copy, reapplied, prefix, plan, forward_ledger)
         verify_model_cycle(source, forward, reversed_copy, reapplied, root / "note.mbt")
+        refuse_multistatement_rename(root, reversed_copy, prefix[:4])
         referenced = root / "referenced.sqlite3"
         referenced.write_bytes(forward_bytes)
         with closing(sqlite3.connect(referenced)) as db, db:

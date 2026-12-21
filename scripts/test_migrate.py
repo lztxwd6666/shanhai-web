@@ -29,6 +29,39 @@ class MigrationPreviewTests(unittest.TestCase):
         self.parser = argparse.ArgumentParser()
         migrate.add_arguments(self.parser)
 
+    def test_reverse_rename_requires_one_exact_inverse_statement(self):
+        reversal = migrate.read_reversal(["5", "notes", "title", "label"])
+        for sql in (
+            'ALTER TABLE notes RENAME COLUMN label TO title;\n',
+            ' alter table "main" . "Notes" rename column "Label" to "Title" ',
+        ):
+            migrate.check_forward_rename([{"version": "5", "sql": sql}], reversal)
+        for sql in (
+            'ALTER TABLE notes RENAME COLUMN title TO label;',
+            'ALTER TABLE stage.notes RENAME COLUMN label TO title;',
+            'ALTER TABLE notes RENAME COLUMN label TO headline;',
+            'ALTER TABLE notes RENAME COLUMN label TO title; CREATE INDEX title_idx ON notes(title);',
+            '-- migration\nALTER TABLE notes RENAME COLUMN label TO title;',
+        ):
+            with self.subTest(sql=sql), self.assertRaisesRegex(migrate.PreviewError, "single matching"):
+                migrate.check_forward_rename([{"version": "5", "sql": sql}], reversal)
+
+    def test_compound_reverse_apply_does_not_run_native_write(self):
+        reversal = migrate.read_reversal(["5", "notes", "title", "label"])
+        steps = [{"version": "5", "sql": (
+            "ALTER TABLE notes RENAME COLUMN label TO title; "
+            "CREATE INDEX title_idx ON notes(title);"
+        )}]
+        digest = "a" * 64  # Unit stub only; no real approval or database.
+        args = argparse.Namespace(apply_copy=self.root / "new", approve_review=digest)
+        with patch.object(migration_copy, "run_working_copy") as native:
+            with self.assertRaisesRegex(migrate.PreviewError, "single matching"):
+                migrate.reversal_report(
+                    args, self.root, self.sql, args.apply_copy, self.sql,
+                    (), digest, reversal, steps,
+                )
+            native.assert_not_called()
+
     def test_retains_the_exact_sql_bytes_and_accepts_large_versions(self):
         version = "9223372036854775807"
         steps = migrate.read_plan([[version, "Initial", str(self.sql)]])

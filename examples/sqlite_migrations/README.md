@@ -55,7 +55,12 @@ A reviewed copy can rehearse one caller-declared column rename and remove the
 latest verified migration from the copy's ledger. Use the complete forward
 plan, including the original SQL files. The CLI does **not** execute those
 files during a rename rehearsal, infer their inverse, or accept arbitrary
-down SQL. It only runs the displayed, structured rename.
+down SQL. It only runs the displayed, structured rename. The latest forward
+file must contain only the matching `ALTER TABLE ... RENAME COLUMN ... TO ...`
+in the opposite direction, optionally qualified with `main`. Simple names
+may be bare or double-quoted. Whitespace and one terminal semicolon are
+accepted, but comments and additional statements are not. This prevents
+making a compound step pending after undoing only part of it.
 
 ```sh
 python3 scripts/shanhai.py migrate --sqlite ./forward.sqlite3 \

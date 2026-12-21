@@ -144,16 +144,39 @@ def read_reversal(values: list[str]) -> dict[str, str]:
     }
 
 
+def check_forward_rename(steps: list[dict[str, str]], reversal: dict[str, str]) -> None:
+    """Require the named forward file to contain precisely the inverse operation."""
+    def identifier(name: str) -> str:
+        token = re.escape(name)
+        return rf'(?:{token}|"{token}")'
+
+    table = identifier(reversal["table"])
+    old, new = identifier(reversal["to"]), identifier(reversal["from"])
+    main = identifier("main")
+    statement = (
+        rf"\s*ALTER\s+TABLE\s+(?:{main}\s*\.\s*)?{table}"
+        rf"\s+RENAME\s+COLUMN\s+{old}\s+TO\s+{new}\s*;?\s*"
+    )
+    sql = next((step["sql"] for step in steps if step["version"] == reversal["version"]), "")
+    if re.fullmatch(statement, sql, flags=re.ASCII | re.IGNORECASE) is None:
+        raise PreviewError("rename reversal requires a single matching forward ALTER TABLE statement")
+
+
 def reversal_report(
     args: argparse.Namespace, root: Path, source: Path, destination: Path,
     snapshot: Path, original: tuple[int, ...], digest: str, reversal: dict[str, str],
+    steps: list[dict[str, str]],
 ) -> dict:
     (root / "reversal.json").write_text(json.dumps(reversal), encoding="utf-8")
     apply = args.apply_copy is not None
     if apply and digest != args.approve_review:
         raise migration_copy.CopyError("rename review no longer matches; run --review-copy again")
+    if apply:
+        check_forward_rename(steps, reversal)
     operation = "reverse-working-copy" if apply else "review-working-rename"
     result = migration_copy.run_working_copy(root, operation, "reversed" if apply else "reversal")
+    if not apply:
+        check_forward_rename(steps, reversal)
     migration_copy.check_source(source, original)
     if apply:
         migration_copy.publish_copy(snapshot, source, destination)
@@ -173,7 +196,9 @@ def copy_report(
     reversal = read_reversal(args.reverse_rename) if args.reverse_rename is not None else None
     digest = migration_copy.review_digest(source, destination, snapshot, steps, reversal)
     if reversal is not None:
-        result = reversal_report(args, root, source, destination, snapshot, original, digest, reversal)
+        result = reversal_report(
+            args, root, source, destination, snapshot, original, digest, reversal, steps,
+        )
     elif args.apply_copy is None:
         report_bytes = native_preview(snapshot, plan, root / "target", allow_empty_schema=True)
         result = migration_copy.decode_report(report_bytes, "pending")

@@ -68,6 +68,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- SQLite copy-only rename rehearsal refuses forward files that contain
+  anything other than the matching single column rename.
+
 - Default HTTPS requests use the already negotiated HTTP/1.1 connection
   when the origin selects it during HTTP/2 negotiation. Persistent responses
   let later requests reuse the connection without another handshake.
