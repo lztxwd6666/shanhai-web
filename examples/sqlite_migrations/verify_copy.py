@@ -166,6 +166,46 @@ def verify_foreign_keys(root):
         assert_unchanged(source, original)
 
 
+def verify_quick_check(root):
+    sql = b"ALTER TABLE notes ADD COLUMN stage TEXT NOT NULL DEFAULT 'reviewed';\n"
+    plan = (
+        "--step", "2", "First", write_sql(root, "check-first.sql", FIRST),
+        "--step", "5", "Add stage", write_sql(root, "add-stage.sql", sql),
+    )
+    for stored_quantity in (1, -1):
+        source = root / f"inventory-{stored_quantity}.sqlite3"
+        target = root / f"inventory-{stored_quantity}-copy.sqlite3"
+        seed(source)
+        with closing(sqlite3.connect(source)) as db, db:
+            db.execute("CREATE TABLE inventory(quantity INTEGER NOT NULL CHECK(quantity >= 0))")
+            # An ordinary legacy import may contain out-of-domain data.
+            db.execute("PRAGMA ignore_check_constraints = ON")
+            db.execute("INSERT INTO inventory VALUES (?)", (stored_quantity,))
+            db.execute("PRAGMA ignore_check_constraints = OFF")
+        original = source.read_bytes()
+        # Match the scratch runner's writable connection: a read-only SQLite
+        # handle can omit CHECK evaluation even when it reports "ok".
+        with closing(sqlite3.connect(source.as_uri() + "?mode=rw", uri=True)) as db:
+            checked = db.execute("PRAGMA main.quick_check(1)").fetchall()
+            assert (checked == [("ok",)]) == (stored_quantity == 1), checked
+            assert db.execute("PRAGMA main.foreign_key_check").fetchall() == []
+        approved = review(source, plan, target)["review_sha256"]
+        if stored_quantity < 0:
+            apply(source, plan, target, approved, expected_status=1,
+                  diagnostic=b"migration copy did not pass SQLite quick_check")
+            assert not target.exists()
+        else:
+            assert apply(source, plan, target, approved)["applied"] == [{"version": "5", "name": "Add stage"}]
+            with closing(sqlite3.connect(target.as_uri() + "?mode=ro", uri=True)) as db:
+                assert db.execute("PRAGMA main.quick_check(1)").fetchall() == [("ok",)]
+                assert db.execute("SELECT quantity FROM inventory").fetchall() == [(1,)]
+                assert db.execute("SELECT version, checksum FROM schema_migrations ORDER BY version").fetchall() == [
+                    (2, hashlib.sha256(FIRST).hexdigest()),
+                    (5, hashlib.sha256(sql).hexdigest()),
+                ]
+        assert_unchanged(source, original)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="shanhai-copy-check-") as directory:
         root = Path(directory)
@@ -250,9 +290,10 @@ def main():
             raise RuntimeError("a failed migration published an output")
         assert_unchanged(source, original)
         verify_foreign_keys(root)
+        verify_quick_check(root)
         if list(root.glob(".shanhai-migration-*")):
             raise RuntimeError("copy-only work left staging files")
-        print("SQLite migration apply-copy: initial and existing ledger, drift and overwrite refused, foreign-key result checked")
+        print("SQLite migration apply-copy: initial and existing ledger, drift and overwrite refused, foreign-key and quick_check results checked")
 
 
 def verify_second_copy(root, source, first_plan, first_digest):

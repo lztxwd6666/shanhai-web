@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Forward SQLite migration copies must pass SQLite quick_check before
+  publication, in addition to the existing foreign-key and ledger checks.
+
 - The one-shot SSE client example accepts a cursor for a second invocation
   against the same URL; independent loopback verification checks the exact
   Last-Event-ID header and the resumed event.

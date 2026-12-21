@@ -466,8 +466,12 @@ ledger still refuses review. This does not relax the ledger requirements for
 reverse rename. Before publishing, the tool checks the final ledger and
 runs SQLite's [foreign-key check](https://sqlite.org/pragma.html#pragma_foreign_key_check)
 on the main database. Any remaining violation, including one inherited
-from the source snapshot, prevents publication. This is not a general database
-integrity check. On success it restores rollback-journal mode, publishes the
+from the source snapshot, prevents publication. Forward apply also requires
+one `ok` row from SQLite's [`quick_check(1)`](https://sqlite.org/pragma.html#pragma_quick_check)
+on the writable scratch copy with CHECK evaluation enabled. It catches issues
+such as an inherited CHECK violation, but does not verify UNIQUE constraints
+or compare index entries with table contents. It is not a full integrity check.
+On success the tool restores rollback-journal mode, publishes the
 separate file with mode 0600 without replacing anything, and reports the
 applied versions. A migration failure does not publish a partially migrated copy. The finished copy must
 also fit the 64 MiB snapshot limit. Moon's frozen build is limited to 45

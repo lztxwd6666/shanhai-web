@@ -121,6 +121,21 @@ fn check_copy_foreign_keys(conn : @db.Conn) -> Unit raise {
 }
 
 ///|
+fn check_copy_integrity(conn : @db.Conn) -> Unit raise {
+  let result = try {
+    conn.exec("PRAGMA ignore_check_constraints=OFF")
+    let query = conn.prepare("PRAGMA main.quick_check(1)")
+    defer query.finalize()
+    query.all([])
+  } catch {
+    _ => raise Failure("migration copy SQLite quick_check could not finish")
+  }
+  guard result is [row] && row.at(0) is Some(@db.Value::Text("ok")) else {
+    raise Failure("migration copy did not pass SQLite quick_check")
+  }
+}
+
+///|
 async fn apply_working_copy() -> @json.Json {
   let steps = decode_steps(@fs.read_text("plan.json"))
   // Fixed internal paths: the unified CLI starts this mode in private scratch
@@ -137,6 +152,7 @@ async fn apply_working_copy() -> @json.Json {
       raise Failure("migration copy did not reach its reviewed ledger")
     }
     check_copy_foreign_keys(conn)
+    check_copy_integrity(conn)
     applied.map(entry => step_json(entry.version, entry.name))
   })
   rollback_journal(conn)
