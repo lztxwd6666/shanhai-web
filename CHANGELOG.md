@@ -3,6 +3,15 @@
 All notable changes to Shanhai are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow SemVer.
 
+## Unreleased
+
+### Fixed
+
+- The coverage regression gate now evaluates the full coverage report
+  (`coverage-full.txt`), so a file reaching complete coverage is no longer
+  omitted from its package roll-up and cannot artificially lower the package
+  percentage.
+
 ## 1.3.0 — 2026-12-21
 
 ### Added

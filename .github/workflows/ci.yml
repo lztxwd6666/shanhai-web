@@ -564,12 +564,13 @@ jobs:
         run: python3 -B scripts/load/client_default_loopback.py --coverage
       - name: Coverage regression gate
         # Fails when a package drops more than 0.5 pp below
-        # scripts/ci/coverage-baseline.txt. A flat 80% is not enforceable for
-        # the binding packages (quic, server/tls), which need a library that
-        # CI does not provision.
+        # scripts/ci/coverage-baseline.txt using the full report so files that
+        # become completely covered stay in their package's denominator. A flat
+        # 80% is not enforceable for the binding packages (quic, server/tls),
+        # which need a library that CI does not provision.
         run: |
           python3 -m unittest discover -s scripts/ci -p coverage_gate_test.py
-          python3 scripts/ci/coverage_gate.py coverage.txt
+          python3 scripts/ci/coverage_gate.py coverage-full.txt
       - name: Absolute key-package coverage gate
         # Reuse the generated reports even if the regression gate failed.
         if: ${{ !cancelled() && steps.coverage_report.outcome == 'success' }}

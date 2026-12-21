@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Fail when package coverage drops below its recorded baseline.
 
-`moon coverage analyze -- -f summary` reports files with uncovered instrumented
-points as `<path>: hit/total`. Fully covered files are omitted; an absent
-package is not evaluated. The baseline uses that same report format.
-This script rolls up the reported files per package, compares each against
-`coverage-baseline.txt`, and exits nonzero on a regression.
+`moon coverage report -f full_summary` reports every instrumented file as
+`<path>: hit/total`. The plain `summary` format omits fully covered files: a
+file that reaches 100% would disappear from its package roll-up and can
+artificially lower the package percentage when a previously partial file is
+fully covered. Feed this script the full report instead. An absent package is
+not evaluated. The baseline uses the same report format. This script rolls up
+the files per package, compares each against `coverage-baseline.txt`, and
+exits nonzero on a regression.
 
 Why a regression gate and not a flat 80%: several packages are mostly bindings
 to a library or a server that CI does not provision (`quic` is `dlopen`'d
@@ -17,11 +20,11 @@ change that adds untested code.
 
 Usage:
     moon test --target native --enable-coverage
-    moon coverage analyze -- -f summary > coverage.txt
-    python3 scripts/ci/coverage_gate.py coverage.txt
+    moon coverage report -f full_summary > coverage-full.txt
+    python3 scripts/ci/coverage_gate.py coverage-full.txt
 
     # refresh the baseline after an intentional coverage increase
-    python3 scripts/ci/coverage_gate.py coverage.txt --write-baseline
+    python3 scripts/ci/coverage_gate.py coverage-full.txt --write-baseline
 """
 
 from __future__ import annotations
