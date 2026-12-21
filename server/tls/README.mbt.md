@@ -153,6 +153,12 @@ listener. The opt-in mode verifies the fixture CA and DNS names and does not
 count HTTP/1.1 fallback as HTTP/2. This checks TLS/SNI and the example, not
 HostRouter behavior or a supported OpenSSL release range.
 
+With Node.js installed, run `python3 scripts/load/tls_sni_smoke.py --h2-preference`
+to verify server preference independently of client order. For both the
+default and alternate SNI names, Node verifies the temporary CA and DNS name,
+offers `http/1.1` before `h2`, and requires negotiated `h2` and the exact HTTP/2
+200 body. This is a local interop check, not a provider certification.
+
 For per-request HTTPS host routing, pass a `@web.HostRouter` to
 `@server.run_host_tls_with_context`. It validates registered apps before
 binding, then selects the app from HTTP/1 Host or HTTP/2 authority. SNI and

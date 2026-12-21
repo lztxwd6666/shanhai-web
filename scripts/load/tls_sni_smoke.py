@@ -260,7 +260,17 @@ def check_chain_protocols(port, work, *, host_router=False):
     return failures
 
 
-def check_chains(*, with_h2=False, host_router=False):
+def check_h2_preference(port, work):
+    peer = Path(__file__).with_name("tls_h2_preference.mjs")
+    for host in ("localhost", "alt.localhost"):
+        subprocess.run(
+            ["node", str(peer), str(port), host, str(work / "root.pem"),
+             chain_response(host, False).decode("ascii")],
+            check=True, timeout=7,
+        )
+
+
+def check_chains(*, with_h2=False, host_router=False, prefer_h2=False):
     failures = []
     with tempfile.TemporaryDirectory(prefix="shanhai-sni-") as folder:
         work = Path(folder)
@@ -299,6 +309,8 @@ def check_chains(*, with_h2=False, host_router=False):
                             print(f"{host}: distinct intermediate verified over {tls.version()}")
                     except ssl.SSLCertVerificationError as exc:
                         failures.append(f"{host}: {exc.verify_message}")
+            if prefer_h2:
+                check_h2_preference(port, work)
             if with_h2:
                 failures += check_chain_protocols(port, work, host_router=host_router)
         finally:
@@ -348,9 +360,15 @@ def main():
         "--host-router-matrix", action="store_true",
         help="verify the public host-routing TLS entry point over HTTP/1.1 and HTTP/2",
     )
+    modes.add_argument(
+        "--h2-preference", action="store_true",
+        help="verify both SNI chains and h2 selection with a Node HTTP/1.1-first offer",
+    )
     args = parser.parse_args()
+    default = not any((args.chains_only, args.chains_with_h2, args.host_router_matrix,
+                       args.h2_preference))
     failures = []
-    if not (args.chains_only or args.chains_with_h2 or args.host_router_matrix):
+    if default:
         port = free_port()
         server = start(port, "context")
         try:
@@ -362,8 +380,9 @@ def main():
     failures += check_chains(
         with_h2=args.chains_with_h2 or args.host_router_matrix,
         host_router=args.host_router_matrix,
+        prefer_h2=args.h2_preference,
     )
-    if not (args.chains_only or args.chains_with_h2 or args.host_router_matrix):
+    if default:
         failures += check_shutdown()
     if failures:
         for failure in failures:

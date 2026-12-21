@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The vhost TLS smoke now has a Node interop mode that verifies HTTP/2
+  selection even when a trusted client offers HTTP/1.1 first.
+
 - The SQLite rename rehearsal verifies that typed model drift disappears on
   reversal and returns byte-for-byte on forward replay.
 
