@@ -186,6 +186,49 @@ class GenerateSqliteTests(unittest.TestCase):
             ])
         self.assertEqual(invalid.exception.code, 2)
 
+    def test_unified_diff_keeps_crlf_and_marks_missing_final_newline(self):
+        self.assertEqual(generate.unified_model_diff(b"model\n", b"model\n"), b"")
+        self.assertEqual(generate.unified_model_diff(b"model\r\n", b"model\n"),
+                         b"--- existing model\n+++ generated model\n@@ -1 +1 @@\n-model\r\n+model\n")
+        self.assertEqual(generate.unified_model_diff(b"old", b"new"),
+                         b"--- existing model\n+++ generated model\n@@ -1 +1 @@\n"
+                         b"-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n")
+
+    def test_unified_diff_refuses_sources_over_either_limit(self):
+        lines = b"line\n" * (generate.DIFF_MAX_LINES + 1)
+        large = b"x" * (generate.DIFF_MAX_BYTES + 1)
+        for old, new in ((lines, b"x"), (b"x", lines), (large, b"x"), (b"x", large)):
+            with self.subTest(old_length=len(old), new_length=len(new)):
+                with self.assertRaisesRegex(generate.GenerateError, "up to 256 KiB and 1024 lines"):
+                    generate.unified_model_diff(old, new)
+
+    def test_diff_detects_a_model_or_database_edit_after_comparison(self):
+        model = self.root / "existing.mbt"
+        model.write_bytes(b"initial\n")
+        for changed in (model, self.database):
+            with self.subTest(changed=changed), patch.object(generate, "model_source", return_value=b"new\n"):
+                original = changed.read_bytes()
+
+                def edit(*_):
+                    changed.write_bytes(original + b"changed\n")
+                    return b"do not emit\n"
+
+                try:
+                    with patch.object(generate, "unified_model_diff", side_effect=edit):
+                        with self.assertRaisesRegex(ValueError, "changed during comparison"):
+                            generate.diff_model(self.database, model, "notes", "Note")
+                finally:
+                    changed.write_bytes(original)
+
+    def test_diff_cannot_be_combined_with_other_model_destinations(self):
+        parser = argparse.ArgumentParser()
+        generate.add_arguments(parser)
+        for option in ("--output", "--check"):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as invalid:
+                parser.parse_args(["--sqlite", str(self.database), "--table", "notes", "--name", "Note",
+                                   "--diff", "old.mbt", option, "other.mbt"])
+            self.assertEqual(invalid.exception.code, 2)
+
     def test_output_cannot_create_a_sidecar_for_the_source_database(self):
         parser = argparse.ArgumentParser()
         generate.add_arguments(parser)

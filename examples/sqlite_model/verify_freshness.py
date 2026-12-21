@@ -61,6 +61,19 @@ def check(database, path, status):
         raise RuntimeError("freshness check created a SQLite sidecar")
 
 
+def model_diff(database, path, status):
+    original = {file: file.read_bytes() for file in (database, path)}
+    result = command("generate", database, "--table", "notes", "--name", "Note",
+                     "--diff", str(path), status=status)
+    if result.stderr or (status == 0 and result.stdout):
+        raise RuntimeError("successful comparison should not emit diagnostics or an empty diff")
+    if any(file.read_bytes() != before for file, before in original.items()):
+        raise RuntimeError("model diff modified an input")
+    if any(Path(str(database) + suffix).exists() for suffix in ("-journal", "-wal", "-shm")):
+        raise RuntimeError("model diff created a SQLite sidecar")
+    return result.stdout
+
+
 def format_project(source):
     """Format the generated package just as a developer would."""
     project = source.parent
@@ -181,11 +194,17 @@ def main():
         original_model = export(original, old_model)
         format_project(old_model)
         check(original, old_model, 0)
+        model_diff(original, old_model, 0)
         if old_model.read_bytes() != original_model:
             raise RuntimeError("moon fmt reformatted a freshly exported model")
 
         rehearse(original, migrated, first, next_step)
         check(migrated, old_model, 3)
+        delta = model_diff(migrated, old_model, 3)
+        if (not delta.startswith(b"--- existing model\n+++ generated model\n@@ ")
+                or b"+  field_priority : Int64\n" not in delta
+                or delta != model_diff(migrated, old_model, 3)):
+            raise RuntimeError(f"expected a deterministic priority model diff: {delta!r}")
         if original.read_bytes() != original_database or old_model.read_bytes() != original_model:
             raise RuntimeError("the original snapshot or model changed")
         inspect(original, ["id", "body"], [(1, INITIAL)])
@@ -202,7 +221,7 @@ def main():
         verify_changed_input(root, old_model)
         if original.read_bytes() != original_database or old_model.read_bytes() != original_model:
             raise RuntimeError("the original snapshot or model changed")
-        print("SQLite model freshness: reviewed copy migrated, regenerated model compiled and persisted an update; source edit refused")
+        print("SQLite model freshness: reviewed copy diffed, regenerated model compiled and persisted an update; source edit refused")
 
 
 if __name__ == "__main__":

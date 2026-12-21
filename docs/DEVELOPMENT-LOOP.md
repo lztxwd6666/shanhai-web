@@ -298,8 +298,19 @@ when it cannot finish the check, and `2` for incorrect arguments. It checks
 only the named existing regular file; it does not follow a final symlink,
 create a model, or modify either input. It cannot be used with `--output`.
 The comparison includes line endings and whitespace, not just equivalent
-MoonBit or SQLite schemas. If it reports a difference, inspect the default
-preview or export to a new file before replacing your checked-in source.
+MoonBit or SQLite schemas. To see what changed without exporting another
+file, use a read-only unified diff:
+
+```sh
+python3 scripts/shanhai.py generate --sqlite ./notes-copy.sqlite3 --table notes --name Note --diff ./note.mbt
+```
+
+`--diff` is silent and exits `0` on an exact match. On drift it prints a
+unified diff to stdout and exits `3`. It does not write either input, or
+combine with `--check` or `--output`. Both inputs must be UTF-8 source of at
+most 256 KiB and 1,024 lines each. Use `--check` for larger files when you
+only need a freshness result. A changed input or unsupported comparison
+exits `1` without printing a partial diff.
 
 Use a quiescent, trusted rollback-journal SQLite file (3.37+), or a consistent
 copy prepared separately. The command copies at most 64 MiB to a private
@@ -329,7 +340,8 @@ from your invocation directory, for both Moon and `moonfmt`.
 To verify freshness across a local migration rehearsal, run
 `python3 examples/sqlite_model/verify_freshness.py`. It creates a disposable
 SQLite schema, applies one reviewed migration to a separate file, and checks
-that the old model differs and the regenerated model matches.
+that the old model differs, shows the added field in a unified diff, and
+checks that the regenerated model matches.
 
 Run `python3 examples/sqlite_model/verify_snapshot_refusal.py` to verify that
 `generate --check` and `migrate --review-copy` reject a closed WAL database

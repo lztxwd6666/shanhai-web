@@ -4,6 +4,8 @@ Only SQLite snapshots are accepted here; PostgreSQL and MySQL codegen is
 available through live library introspection, not as a CLI backend option.
 """
 import argparse
+from contextlib import contextmanager
+import difflib
 import os
 from pathlib import Path
 import subprocess
@@ -19,6 +21,8 @@ from sqlite_snapshot import (
 
 GENERATOR = "examples/sqlite_model/generate"
 MODEL_DIFFERS = 3
+DIFF_MAX_BYTES = 256 * 1024
+DIFF_MAX_LINES = 1024
 
 
 class GenerateError(ValueError):
@@ -87,18 +91,63 @@ def same_bytes(current: BinaryIO, current_size: int, generated: bytes) -> bool:
     return True
 
 
-def check_model(database: Path, path: Path, table: str, name: str) -> bool:
+@contextmanager
+def comparable_model(database: Path, path: Path):
     if path == database or path in sidecar_paths(database):
-        raise GenerateError("check requires a model file, not the SQLite snapshot or its sidecar")
+        raise GenerateError("comparison requires a model file, not the SQLite snapshot or its sidecar")
     with open_regular(path) as (current, before):
         if os.path.samestat(before, database.lstat()):
-            raise GenerateError("check requires a model file, not another name for the SQLite snapshot")
-        generated = model_source(database, table, name)
-        matches = same_bytes(current, before.st_size, generated)
+            raise GenerateError("comparison requires a model file, not another name for the SQLite snapshot")
+        yield current, before
         after = os.fstat(current.fileno())
         if stamp(before) != stamp(after) or stamp(before) != stamp(path.lstat()):
-            raise GenerateError("model file changed during the freshness check; try again")
-    return matches
+            raise GenerateError("model file changed during comparison; try again")
+
+
+def check_model(database: Path, path: Path, table: str, name: str) -> bool:
+    with comparable_model(database, path) as (current, before):
+        generated = model_source(database, table, name)
+        return same_bytes(current, before.st_size, generated)
+
+
+def diff_lines(source: bytes) -> list[bytes]:
+    tail = bool(source) and not source.endswith(b"\n")
+    if len(source) > DIFF_MAX_BYTES or source.count(b"\n") + tail > DIFF_MAX_LINES:
+        raise GenerateError("--diff requires models up to 256 KiB and 1024 lines each; use --check")
+    try:
+        source.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise GenerateError("--diff requires UTF-8 model source; use --check for byte comparison") from error
+    if any(byte < 32 and byte not in (9, 10, 13) or byte == 127 for byte in source):
+        raise GenerateError("--diff requires text without control characters other than tab and line breaks")
+    parts = source.split(b"\n")
+    lines = [part + b"\n" for part in parts[:-1]]
+    if tail:
+        lines.append(parts[-1])
+    return lines
+
+
+def unified_model_diff(existing: bytes, generated: bytes) -> bytes:
+    old, new = diff_lines(existing), diff_lines(generated)
+    records = difflib.diff_bytes(
+        difflib.unified_diff, old, new, fromfile=b"existing model", tofile=b"generated model",
+    )
+    return b"".join(line if line.endswith(b"\n") else line + b"\n\\ No newline at end of file\n"
+                    for line in records)
+
+
+def diff_model(database: Path, path: Path, table: str, name: str) -> bytes:
+    before_source = stamp(database.lstat())
+    with comparable_model(database, path) as (current, before):
+        if before.st_size > DIFF_MAX_BYTES:
+            raise GenerateError("--diff requires models up to 256 KiB and 1024 lines each; use --check")
+        existing = current.read(DIFF_MAX_BYTES + 1)
+        generated = model_source(database, table, name)
+        difference = unified_model_diff(existing, generated)
+        if stamp(database.lstat()) != before_source:
+            raise SnapshotError("SQLite input changed during comparison; use a stable snapshot")
+        require_no_sidecars(database)
+    return difference
 
 
 def publish(output: Path, source: bytes) -> None:
@@ -119,11 +168,18 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     destination = parser.add_mutually_exclusive_group()
     destination.add_argument("--output", type=Path, metavar="FILE", help="write a new file instead of stdout")
     destination.add_argument("--check", type=Path, metavar="FILE", help="compare an existing model without writing")
+    destination.add_argument("--diff", type=Path, metavar="FILE", help="show a bounded unified diff without writing")
 
 
 def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     try:
         database = local_path(args.sqlite)
+        if args.diff is not None:
+            difference = diff_model(database, local_path(args.diff), args.table, args.name)
+            if difference:
+                sys.stdout.buffer.write(difference)
+                return MODEL_DIFFERS
+            return 0
         if args.check is not None:
             existing = local_path(args.check)
             if not check_model(database, existing, args.table, args.name):

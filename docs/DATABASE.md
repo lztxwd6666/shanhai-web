@@ -719,7 +719,8 @@ its own database, verifies the CLI export matches preview bytes without
 changing the database, and compiles that file unchanged before independently
 reading back the typed MoonBit writes. Run
 `python3 -B examples/sqlite_model/verify_freshness.py` to rehearse a migration
-on a reviewed copy, detect the stale model, and compile the regenerated export.
+on a reviewed copy, inspect the stale model's read-only `--diff`, and compile
+the regenerated export.
 That model reads the added column's default and updates it through
 `Table::update_get`; Python independently verifies the persisted value and
 migration ledger. The original snapshot and model stay unchanged. For
