@@ -163,12 +163,15 @@ python3 -B examples/openapi_fixture/live/check.py --standard \
 ```
 
 In serve mode, `GET /openapi.json` returns the same catalog document as
-the no-argument command, without the command's trailing newline. The docs
-endpoint itself is intentionally not part of the catalog specification.
+the no-argument command, without the command's trailing newline. It uses a
+single-entry [resource pack](../../resource/README.mbt.md), which supplies a
+strong ETag for the exact bytes. Save the ETag and send it as `If-None-Match`
+to revalidate without downloading the unchanged document. The docs endpoint
+itself is intentionally not part of the catalog specification.
 
 The verifier checks the emitted document against the dated structural schema,
-then fetches the live endpoint over loopback and checks its media type and exact
-bytes. With `--standard` it passes the HTTP response to the same pinned
+then fetches the live endpoint over loopback and checks its media type, exact
+bytes, and an empty 304 with the same ETag on a second request. With `--standard` it passes the HTTP response to the same pinned
 validator used for the checked-in documents. It also tests the catalog's HTTP
 responses against that document. Omit `--standard` to run the structural and
 live checks without the pinned validator. Before any mutations, the verifier

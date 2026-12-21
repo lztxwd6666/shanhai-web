@@ -3,10 +3,12 @@ supported_targets = "-all+native"
 pkgtype(kind: "executable")
 
 import {
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "shanhai/shanhai/http",
   "shanhai/shanhai/openapi",
+  "shanhai/shanhai/resource",
   "shanhai/shanhai/router",
   "shanhai/shanhai/server",
   "shanhai/shanhai/validation",

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The live OpenAPI example returns a content ETag and supports conditional
+  retrieval of its generated document without resending unchanged bytes.
+
 - The HTTPS close-notify check now verifies the response and orderly TLS EOF
   with hostname-verified mutual TLS over HTTP/1.1 on TLS 1.2 and TLS 1.3.
 

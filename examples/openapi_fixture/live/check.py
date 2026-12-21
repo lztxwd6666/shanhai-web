@@ -1,5 +1,6 @@
 """Check generated schema and live catalog over owned IPv4 loopback."""
 import argparse
+import hashlib
 import http.client
 import json
 import os
@@ -10,6 +11,24 @@ import sys
 import time
 
 from jsonschema import Draft4Validator, Draft7Validator
+
+
+def check_document_not_modified(port, tag):
+    # Read the wire to detect a 304 payload that HTTPResponse would hide.
+    with socket.create_connection(("127.0.0.1", port), timeout=3) as conn:
+        conn.sendall(
+            b"GET /openapi.json HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
+            + b"If-None-Match: " + tag.encode("ascii") + b"\r\n\r\n"
+        )
+        with conn.makefile("rb") as response:
+            wire = response.read(4096)
+    header, separator, body = wire.partition(b"\r\n\r\n")
+    assert separator and not body, wire
+    status, *fields = header.split(b"\r\n")
+    assert status.split()[1] == b"304", wire
+    tags = [field.partition(b":")[2].strip() for field in fields
+            if field.lower().startswith(b"etag:")]
+    assert tags == [tag.encode("ascii")], wire
 
 
 def check_head(port, status, length):
@@ -101,9 +120,12 @@ def check(binary, schema_path, *, standard=False):
             assert response.status == 200, response.status
             assert response.getheader("Content-Type").split(";")[0] == "application/json"
             served = response.read()
+            tag = response.getheader("ETag")
+            assert tag == '"' + hashlib.sha256(served).hexdigest() + '"', tag
             assert served == emitted.removesuffix(b"\n"), "served document differs from stdout"
         finally:
             conn.close()
+        check_document_not_modified(port, tag)
         assert "/openapi.json" not in document["paths"]
         if standard:
             validator = Path(__file__).resolve().parents[3] / "scripts/ci/openapi_validate.py"

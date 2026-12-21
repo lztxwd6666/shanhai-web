@@ -177,7 +177,14 @@ async fn main {
   )
   let args = @env.args()
   if args.length() == 2 && args[1] == "serve" {
-    let app = app.try_get("/openapi.json", _ => @web.Response::json(document))
+    let pack = @resource.Pack::new([
+      @resource.Entry::new(
+        "openapi.json",
+        "application/json",
+        @utf8.encode(document.stringify()),
+      ),
+    ])
+    let app = app.try_get("/openapi.json", @resource.pack_handler(pack))
     let config = @server.Config::from_env(base=@server.Config::new())
     @server.run_with(app, config=@server.Config::new(port=config.port))
   } else {
