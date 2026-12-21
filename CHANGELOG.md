@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Added
+
+- The authenticated HTTP/3 smoke verifies SSE replay and the empty 204 for
+  an up-to-date cursor, then checks that the same connection still serves GETs.
+
 ### Fixed
 
 - Tasks `dev` accepts workspace formatting with both generated members intact.

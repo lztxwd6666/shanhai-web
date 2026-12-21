@@ -45,7 +45,7 @@ def verify(path, headers, body):
     print(f"h3 GET {path} -> 200 {body!r}")
 
 
-async def check_http3(port, ca_file, *, get_only=False):
+async def check_http3(port, ca_file, *, get_only=False, sse_only=False):
     # Keep the explicit skip path usable even without the optional client.
     from aioquic.asyncio import connect
     from aioquic.asyncio.protocol import QuicConnectionProtocol
@@ -117,6 +117,20 @@ async def check_http3(port, ca_file, *, get_only=False):
                         raise ValueError(f"stream {sid}: missing Date")
                     return headers, bytes(body)
 
+    async def check_sse_replay(client):
+        sid = client.request("/events", fields=[(b"last-event-id", b"1")])
+        headers, body = await client.read(sid)
+        if dict(headers).get(b"content-type") != b"text/event-stream" or body != (
+            b"id: 2\ndata: done\n\n"
+        ):
+            raise ValueError("SSE replay did not resume after event 1")
+        sid = client.request("/events", fields=[(b"last-event-id", b"2")])
+        _, body = await client.read(sid, status=b"204")
+        if body:
+            raise ValueError("caught-up SSE response was not empty")
+        verify("/", *await client.read(client.request("/")))
+        print("h3 SSE replay, caught-up 204 and subsequent GET: ok")
+
     cfg = QuicConfiguration(
         is_client=True,
         alpn_protocols=["h3"],
@@ -127,6 +141,9 @@ async def check_http3(port, ca_file, *, get_only=False):
         idle_timeout=5,
     )
     async with connect(HOST, port, configuration=cfg, create_protocol=Client) as client:
+        if sse_only:
+            await check_sse_replay(client)
+            return
         verify("/", *await client.read(client.request("/")))
         if get_only:
             verify("/users/7", *await client.read(client.request("/users/7")))
@@ -171,17 +188,16 @@ async def check_http3(port, ca_file, *, get_only=False):
     # A new QUIC connection must still fit with max_connections=1 once the
     # prior one has drained. Last-Event-ID selects the remaining event.
     async with connect(HOST, port, configuration=cfg, create_protocol=Client) as client:
-        sid = client.request("/events", fields=[(b"last-event-id", b"1")])
-        _, body = await client.read(sid)
-        if body != b"id: 2\ndata: done\n\n":
-            raise ValueError("SSE replay did not resume after event 1")
-        print("h3 SSE reconnect: ok")
+        await check_sse_replay(client)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verified-get-only", action="store_true",
+    focus = parser.add_mutually_exclusive_group()
+    focus.add_argument("--verified-get-only", action="store_true",
                         help="verify authenticated ordinary GETs and their server outcomes only")
+    focus.add_argument("--verified-sse-only", action="store_true",
+                       help="verify authenticated SSE replay and caught-up termination only")
     args = parser.parse_args()
     if not os.environ.get("SHANHAI_QUICHE_LIB"):
         if os.environ.get("SHANHAI_H3_ALLOW_SKIP") == "1":
@@ -201,10 +217,11 @@ def main():
         certdir.mkdir(parents=True)
         (work / "server.pem").replace(certdir / "cert.pem")
         (work / "server.key").replace(certdir / "key.pem")
-        return run_smoke(binary, work, get_only=args.verified_get_only)
+        return run_smoke(binary, work, get_only=args.verified_get_only,
+                         sse_only=args.verified_sse_only)
 
 
-def run_smoke(binary, work, *, get_only):
+def run_smoke(binary, work, *, get_only, sse_only):
     port = free_udp_port()
     env = dict(os.environ, SHANHAI_HOST=HOST, SHANHAI_PORT=str(port), SHANHAI_MAX_CONNECTIONS="1")
     library = Path(env["SHANHAI_QUICHE_LIB"])
@@ -219,7 +236,8 @@ def run_smoke(binary, work, *, get_only):
         # Include the QUIC handshake, all requests and connection teardown
         # in one deadline. A separate UDP readiness probe can itself hang.
         asyncio.run(asyncio.wait_for(
-            check_http3(port, work / "ca.pem", get_only=get_only), timeout=TIMEOUT,
+            check_http3(port, work / "ca.pem", get_only=get_only, sse_only=sse_only),
+            timeout=TIMEOUT,
         ))
     except asyncio.TimeoutError:
         print(f"FAIL: HTTP/3 did not finish within {TIMEOUT}s", file=sys.stderr)
@@ -238,17 +256,20 @@ def run_smoke(binary, work, *, get_only):
         if stderr:
             print(stderr, file=sys.stderr, end="")
         return code
-    required = (
-        "h3 outcome completed GET / 200",
-        "h3 outcome completed GET /users/7 200",
-    )
+    required = ["h3 outcome completed GET / 200"]
+    if not sse_only:
+        required.append("h3 outcome completed GET /users/7 200")
     if not get_only:
-        required += (
+        required.extend((
             "h3 outcome completed GET /events 200",
+            "h3 outcome completed GET /events 204",
+        ))
+    if not get_only and not sse_only:
+        required.extend((
             "h3 outcome completed POST /echo 200",
             "h3 outcome body_too_large POST /echo 413",
-        )
-    missing = [line for line in required if line not in stderr]
+        ))
+    missing = [line for line in required if line not in stderr.splitlines()]
     if missing:
         print(f"FAIL: missing HTTP/3 observer outcomes: {missing!r}", file=sys.stderr)
         if stderr:

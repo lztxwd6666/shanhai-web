@@ -63,4 +63,9 @@ Missing `SHANHAI_QUICHE_LIB` fails by default. Only
 
 For a focused authenticated check of the text and JSON GET routes and their
 observer outcomes, run `python3 -B scripts/load/h3_smoke.py --verified-get-only`.
+For a focused SSE check, run
+`python3 -B scripts/load/h3_smoke.py --verified-sse-only`. On one authenticated
+connection, it replays exactly event 2 after cursor 1, requires a normally
+terminated, empty 204 after cursor 2, and then verifies that a regular GET
+still succeeds. It also requires the corresponding server outcomes.
 The temporary CA and private keys are removed when the smoke exits.
