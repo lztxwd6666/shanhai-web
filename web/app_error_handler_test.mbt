@@ -214,3 +214,22 @@ async test "a raising formatter falls back to a safe 500 and keeps both details"
   assert_true(detail.contains("original secret"), msg=detail)
   assert_true(detail.contains("formatter boom"), msg=detail)
 }
+
+///|
+async test "App formatter covers route-layer raises" {
+  let route_layer = Layer::new("route-boom", (_req, _next) => {
+    raise HttpError::Forbidden("from route layer")
+  })
+  let app = App::new()
+    .on_error((_req, err) => {
+      match err {
+        HttpError::Forbidden(_) =>
+          Some(Response::text("route formatted").status(403))
+        _ => None
+      }
+    })
+    .try_get("/route", _ => Response::text("ok"), layers=[route_layer])
+  let response = app.handle(app_error_request(None, "/route"))
+  assert_eq(response.inner().status().code, 403)
+  assert_eq(app_error_body(response), "route formatted")
+}

@@ -66,14 +66,16 @@ pub fn authorize_identity(
 /// The bearer-token middleware.
 pub fn bearer(config~ : BearerConfig) -> @web.Layer {
   @web.Layer::new("bearer", (req, next) => {
-    let header = match req.header("authorization") {
-      Some(v) => v
-      None =>
+    let values = req.inner().headers().get_all("authorization")
+    let header = match values {
+      [] =>
         if config.required {
           return bearer_challenge()
         } else {
           return next.call_or_error(req)
         }
+      [value] => value
+      _ => return bearer_challenge()
     }
     guard bearer_credential(header) is Some(token) else {
       return bearer_challenge()

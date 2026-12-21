@@ -55,6 +55,25 @@ overlong headers are ignored. `forwarded_proto(true)` / `forwarded_host(true)`
 are explicit opt-ins for `Request::client_proto()` / `Request::client_host()`;
 `host` is normalized by `@http.normalize_host`.
 
+Pair it with a limiter that keys on the resolved address; wrap the proxy layer
+first so it runs before the limiter:
+
+```moonbit nocheck
+///|
+let app = app
+  .wrap(trusted_proxy(config=TrustedProxyConfig::new(proxies=["10.0.0.0/8"])))
+  .wrap(
+    rate_limit_store(
+      store~,
+      key=req => req.client_addr().unwrap_or("unknown"),
+      now~,
+    ),
+  )
+```
+
+Without a matching trusted peer, `client_addr()` returns the socket
+`peer_addr()` and caller-supplied forwarding headers cannot affect the key.
+
 ## Authentication and authorization
 
 For a complete [private report example](../docs/AUTHENTICATION.md), combine an

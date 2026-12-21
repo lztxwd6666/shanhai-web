@@ -3,19 +3,51 @@ async fn main {
   let note_lengths = Map([
     ("note", @validation.JsonStringLength::new(min=2, max=3)),
   ])
+  let catalog_rules = Map([
+    (
+      "state",
+      @validation.JsonFieldRule::String(
+        @validation.JsonStringRule::new(one_of=["draft", "published"]),
+      ),
+    ),
+    (
+      "priority",
+      @validation.JsonFieldRule::Integer(
+        @validation.JsonNumberRule::new(min=1.0, max=5.0, integer=true),
+      ),
+    ),
+    (
+      "tags",
+      @validation.JsonFieldRule::Array(
+        @validation.JsonArrayRule::new(
+          min=1,
+          max=2,
+          items=@validation.JsonFieldRule::Kind(String),
+        ),
+      ),
+    ),
+  ])
   let contract = @validation.JsonObjectContract::new(
     [
       { name: "title", kind: String, required: true, },
       { name: "note", kind: String, required: false, },
+      { name: "state", kind: String, required: false, },
+      { name: "priority", kind: Number, required: false, },
+      { name: "tags", kind: Array, required: false, },
     ],
     lengths=note_lengths,
+    rules=catalog_rules,
   )
   let patch_contract = @validation.JsonObjectContract::new(
     [
       { name: "title", kind: String, required: false, },
       { name: "note", kind: String, required: false, },
+      { name: "state", kind: String, required: false, },
+      { name: "priority", kind: Number, required: false, },
+      { name: "tags", kind: Array, required: false, },
     ],
     lengths=note_lengths,
+    rules=catalog_rules,
   )
   let locale : @validation.JsonField = {
     name: "locale",

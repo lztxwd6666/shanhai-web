@@ -492,6 +492,12 @@ Exact decimal, date/time, boolean, and JSON types are **proposal only** in
 [PRECISE-TYPES-DESIGN.md](PRECISE-TYPES-DESIGN.md). No `@db.Value` variant is
 added and existing `Text` decoding is unchanged.
 
+Composite primary keys and PostgreSQL COPY/large-result streaming are also
+design-only in 1.3.0; see
+[COMPOSITE-KEYS-DESIGN.md](COMPOSITE-KEYS-DESIGN.md) and
+[POSTGRES-STREAMING-DESIGN.md](POSTGRES-STREAMING-DESIGN.md). Existing
+single-key typed tables and one-shot query results are unchanged.
+
 ## Transactions
 
 - SQLite: `Conn::transaction` runs `BEGIN IMMEDIATE` at the outer level. In

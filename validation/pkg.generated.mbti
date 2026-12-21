@@ -46,8 +46,27 @@ pub fn validate_json_object_array_property(@json.Json, JsonObjectArrayProperty) 
 pub fn validate_json_object_property(@json.Json, JsonObjectProperty) -> Array[Violation]
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub suberror JsonArrayRuleError {
+  NegativeBound(Int32)
+  InvertedBounds(min~ : Int32, max~ : Int32)
+  UnsupportedNullItem
+}
+
+pub suberror JsonNumberRuleError {
+  NonFiniteBound(String)
+  InvertedBounds(min~ : Double, max~ : Double)
+}
+
 pub suberror JsonObjectContractError {
   NotStringProperty(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror JsonObjectRuleError {
+  UnknownProperty(String)
+  KindMismatch(name~ : String, expected~ : String)
+  DuplicateConstraint(String)
 }
 
 #derive(Eq, @debug.Debug)
@@ -61,13 +80,38 @@ pub suberror JsonStringLengthError {
   InvertedBounds(min~ : Int32, max~ : Int32)
 }
 
+#derive(Eq, @debug.Debug)
+pub suberror JsonStringRuleError {
+  NegativeBound(Int32)
+  InvertedBounds(min~ : Int32, max~ : Int32)
+  EmptyEnum
+}
+
 // Types and methods
+pub(all) struct JsonArrayRule {
+  // private fields
+}
+pub fn JsonArrayRule::new(min? : Int32, max? : Int32, items? : JsonFieldRule) -> Self raise JsonArrayRuleError
+pub fn JsonArrayRule::schema(Self) -> @json.Json raise JsonObjectSchemaError
+pub fn JsonArrayRule::validate(Self, Array[String], @json.Json) -> Array[Violation]
+
 #derive(Eq, @debug.Debug)
 pub(all) struct JsonField {
   name : String
   kind : JsonKind
   required : Bool
 }
+
+pub(all) enum JsonFieldRule {
+  String(JsonStringRule)
+  Integer(JsonNumberRule)
+  Number(JsonNumberRule)
+  Array(JsonArrayRule)
+  Object(JsonObjectContract)
+  Kind(JsonKind)
+}
+pub fn JsonFieldRule::schema(Self) -> @json.Json raise JsonObjectSchemaError
+pub fn JsonFieldRule::validate(Self, Array[String], @json.Json) -> Array[Violation]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum JsonKind {
@@ -79,6 +123,13 @@ pub(all) enum JsonKind {
   Object
 }
 
+pub(all) struct JsonNumberRule {
+  // private fields
+}
+pub fn JsonNumberRule::new(min? : Double, max? : Double, integer? : Bool) -> Self raise JsonNumberRuleError
+pub fn JsonNumberRule::schema(Self) -> @json.Json
+pub fn JsonNumberRule::validate(Self, Array[String], @json.Json) -> Array[Violation]
+
 pub(all) struct JsonObjectArrayProperty {
   name : String
   required : Bool
@@ -88,7 +139,7 @@ pub(all) struct JsonObjectArrayProperty {
 pub struct JsonObjectContract {
   // private fields
 }
-pub fn JsonObjectContract::new(ArrayView[JsonField], lengths? : Map[String, JsonStringLength]) -> Self raise
+pub fn JsonObjectContract::new(ArrayView[JsonField], lengths? : Map[String, JsonStringLength], rules? : Map[String, JsonFieldRule]) -> Self raise
 pub fn JsonObjectContract::schema(Self) -> @json.Json raise JsonObjectSchemaError
 pub fn JsonObjectContract::validate(Self, @json.Json) -> Array[Violation]
 
@@ -104,6 +155,13 @@ pub struct JsonStringLength {
 pub fn JsonStringLength::new(min? : Int32, max? : Int32) -> Self raise JsonStringLengthError
 pub fn JsonStringLength::schema(Self) -> @json.Json
 pub fn JsonStringLength::validate(Self, Array[String], @json.Json) -> Violation?
+
+pub(all) struct JsonStringRule {
+  // private fields
+}
+pub fn JsonStringRule::new(min? : Int32, max? : Int32, one_of? : Array[String]) -> Self raise JsonStringRuleError
+pub fn JsonStringRule::schema(Self) -> @json.Json
+pub fn JsonStringRule::validate(Self, Array[String], @json.Json) -> Array[Violation]
 
 #derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct Violation {

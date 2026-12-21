@@ -83,9 +83,30 @@ async fn H3Connection::write_chunk(
 /// explicitly ended its sink. Failed producers reset just this stream.
 
 ///|
-/// Report one completed HTTP/3 response to the configured observer.
-fn H3Connection::record_h3_outcome(
-  self : H3Connection,
+/// The outcome metadata an HTTP/3 request contributes when its response is
+/// completed: verb, path, matched route pattern, and outcome classification.
+fn PendingRequest::outcome_meta(
+  self : PendingRequest,
+) -> (String, String, String?, @web.RequestOutcomeKind) {
+  let (verb, path, route_pattern) = match self.route {
+    Some((request, matched)) =>
+      (request.verb().text(), request.path(), matched.route_pattern())
+    None => (self.method_text, self.path_text, None)
+  }
+  let kind : @web.RequestOutcomeKind = if self.route is None {
+    ParseError
+  } else if self.overflow {
+    BodyTooLarge
+  } else {
+    Completed
+  }
+  (verb, path, route_pattern, kind)
+}
+
+///|
+/// Report one completed HTTP/3 response to an observer, if configured.
+fn record_h3_completion(
+  observer : @web.RequestObserver?,
   started : Int64,
   verb : String,
   path : String,
@@ -93,7 +114,7 @@ fn H3Connection::record_h3_outcome(
   kind : @web.RequestOutcomeKind,
   route_pattern : String?,
 ) -> Unit {
-  match self.observer {
+  match observer {
     Some(observer) =>
       call_request_observer(
         observer,
@@ -118,18 +139,7 @@ async fn write_h3_response(
   stream_id : Int64,
   pending : PendingRequest,
 ) -> Unit {
-  let (outcome_verb, outcome_path, route_pattern) = match pending.route {
-    Some((request, matched)) =>
-      (request.verb().text(), request.path(), matched.route_pattern())
-    None => (pending.method_text, pending.path_text, None)
-  }
-  let outcome_kind : @web.RequestOutcomeKind = if pending.route is None {
-    ParseError
-  } else if pending.overflow {
-    BodyTooLarge
-  } else {
-    Completed
-  }
+  let (outcome_verb, outcome_path, route_pattern, outcome_kind) = pending.outcome_meta()
   let (verb, response) = pending.dispatch(app)
   let status = response.inner().status().code
   let (headers, _) = h3_response_head(response)
@@ -145,7 +155,8 @@ async fn write_h3_response(
   }
   state.flush()
   if !has_body {
-    state.record_h3_outcome(
+    record_h3_completion(
+      state.observer,
       pending.started,
       outcome_verb,
       outcome_path,
@@ -177,7 +188,8 @@ async fn write_h3_response(
     state.progress.wait()
   }
   state.flush()
-  state.record_h3_outcome(
+  record_h3_completion(
+    state.observer,
     pending.started,
     outcome_verb,
     outcome_path,

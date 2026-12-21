@@ -34,8 +34,12 @@ operation metadata raises an explicit error; no handler is called or
 introspected.
 
 The generator and fixtures use the same explicit metadata source as
-`validation` (`JsonField`/`JsonObjectContract`), including the versioned
-`{schema_version, errors}` error envelope for validation responses. The
+`validation` (`JsonField`/`JsonObjectContract`/`JsonFieldRule`), including
+string `enum`/length, numeric `minimum`/`maximum`, array
+`minItems`/`maxItems`/`items`, nested object/array constraints, and the
+versioned `{schema_version, errors}` error envelope for validation responses.
+`Request::validate_json(contract, require_content_type~=false)` is the opt-in
+runtime entry that maps violations to that envelope. The
 checked-in documents under `examples/openapi_fixture/` are validated by the
 pinned standard validator job (`scripts/ci/openapi_validate.py` with
 `openapi-spec-validator==0.7.1`) in CI, in addition to the independent

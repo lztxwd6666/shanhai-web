@@ -18,8 +18,8 @@ pub fn bearer_async(
   key~ : String = "identity",
 ) -> @web.Layer {
   @web.Layer::new("bearer_async", (req, next) => {
-    guard req.header("authorization") is Some(header) &&
-      bearer_credential(header) is Some(token) else {
+    let values = req.inner().headers().get_all("authorization")
+    guard values is [header] && bearer_credential(header) is Some(token) else {
       return bearer_challenge()
     }
     match verify(token) {

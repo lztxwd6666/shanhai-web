@@ -3,7 +3,7 @@
 All notable changes to Shanhai are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow SemVer.
 
-## Unreleased
+## 1.3.0 — 2026-12-21
 
 ### Added
 
@@ -55,6 +55,27 @@ All notable changes to Shanhai are recorded here. The format follows
 - Design note [docs/PRECISE-TYPES-DESIGN.md](docs/PRECISE-TYPES-DESIGN.md)
   records the compatibility decision for exact Decimal/date-time/bool/JSON
   types; implementation is deferred.
+- Shared `JsonFieldRule` validation constraints (string enum/length, integer
+  and number minimum/maximum, array `minItems`/`maxItems`/item rules, nested
+  object/array contracts) drive both `JsonObjectContract` validation and
+  OpenAPI JSON Schema; `Request::validate_json(contract,
+  require_content_type~=false)` maps contract failures to the versioned `422`
+  envelope while `400`/`413`/`415` remain distinct. The OpenAPI fixture
+  exercises enum, integer range, and array constraints against the pinned
+  validator and live loopback checks.
+- Design notes [docs/COMPOSITE-KEYS-DESIGN.md](docs/COMPOSITE-KEYS-DESIGN.md)
+  and [docs/POSTGRES-STREAMING-DESIGN.md](docs/POSTGRES-STREAMING-DESIGN.md)
+  record the compatibility decisions and acceptance bars for composite primary
+  keys and PostgreSQL COPY/large-result streaming; implementation is deferred.
+- Security defaults and negative-regression matrix
+  [docs/SECURITY-MATRIX.md](docs/SECURITY-MATRIX.md) records shipped defaults,
+  test locations, and residual operational boundaries.
+
+### Security
+
+- `bearer`, `bearer_async`, and `jwt_hs256` now require exactly one
+  `Authorization` header and reject duplicate singleton headers, matching
+  `basic_auth`; the hardened paths have negative regression tests.
 
 ### Removed
 

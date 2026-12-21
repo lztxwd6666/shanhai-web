@@ -100,6 +100,19 @@ def check(binary, schema_path, *, standard=False):
         assert list_schema["items"]["properties"]["note"] == {
             "type": "string", "minLength": 2, "maxLength": 3,
         }
+        create_request_schema = document["paths"]["/catalog"]["post"]["requestBody"][
+            "content"
+        ]["application/json"]["schema"]
+        assert create_request_schema["properties"]["state"] == {
+            "type": "string", "enum": ["draft", "published"],
+        }
+        assert create_request_schema["properties"]["priority"] == {
+            "type": "integer", "minimum": 1, "maximum": 5,
+        }
+        assert create_request_schema["properties"]["tags"] == {
+            "type": "array", "minItems": 1, "maxItems": 2,
+            "items": {"type": "string"},
+        }
         oak = {"item": "oak", "title": "Oak"}
         cedar = {"item": "item-1", "title": "Cedar"}
         check_collection(port, list_schema, [oak])
@@ -343,6 +356,30 @@ def check(binary, schema_path, *, standard=False):
         # its note. The earlier rejected POST cannot add a collection member.
         check_collection(port, list_schema, [cedar, {"item": "oak", "title": "Birch"}])
 
+        for payload, path_parts, validator_name, path in (
+            ({"title": "Cedar", "state": "invalid"}, ["state"], "enum", "/state"),
+            ({"title": "Cedar", "priority": 2.5}, ["priority"], "type", "/priority"),
+            ({"title": "Cedar", "tags": []}, ["tags"], "minItems", "/tags"),
+            ({"title": "Cedar", "tags": ["a", 2]}, ["tags", 1], "type", "/tags/1"),
+        ):
+            errors = list(Draft4Validator(create_request_schema).iter_errors(payload))
+            assert [
+                (list(error.absolute_path), error.validator) for error in errors
+            ] == [(path_parts, validator_name)], (payload, errors)
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            try:
+                conn.request(
+                    "POST", "/catalog", body=json.dumps(payload),
+                    headers={"Content-Type": "application/json"},
+                )
+                reply = conn.getresponse()
+                assert reply.status == 422, (payload, reply.status)
+                outcome = json.loads(reply.read())
+                assert outcome["schema_version"] == 1
+                assert outcome["errors"], outcome
+                assert outcome["errors"][0]["path"] == path, (payload, outcome)
+            finally:
+                conn.close()
         too_long = {"note": "🌿oak"}
         errors = list(Draft4Validator(request_schema).iter_errors(too_long))
         assert [(list(error.path), error.validator) for error in errors] == [

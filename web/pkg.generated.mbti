@@ -8,6 +8,7 @@ import {
   "shanhai/shanhai/http",
   "shanhai/shanhai/router",
   "shanhai/shanhai/util",
+  "shanhai/shanhai/validation",
 }
 
 // Values
@@ -58,6 +59,11 @@ pub(all) suberror HttpError {
   MethodNotAllowed(String)
   PayloadTooLarge(limit~ : Int64, got~ : Int64)
   Internal(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror JsonValidationError {
+  Failed(Array[@validation.Violation])
 }
 
 #derive(@debug.Debug)
@@ -262,6 +268,7 @@ pub fn Request::query_int(Self, StringView) -> Int64?
 pub fn Request::query_or(Self, StringView, String) -> String
 pub fn Request::query_string(Self) -> String?
 pub fn Request::require_header(Self, StringView) -> String raise
+pub fn Request::validate_json(Self, @validation.JsonObjectContract, require_content_type? : Bool) -> @json.Json raise
 pub fn Request::verb(Self) -> @http.Method
 pub fn Request::version(Self) -> @http.Version
 pub fn Request::with_body(Self, Bytes) -> Self

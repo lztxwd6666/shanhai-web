@@ -12,7 +12,9 @@ explicit lists for static GET metadata, POST body contracts, dynamic GET
 metadata, and dynamic PATCH contracts. It emits one OpenAPI 3.0.3 document for the selected paths:
 
 - `GET /catalog` declares a query parameter and JSON response shape.
-- `POST /catalog` shares its bounded JSON object contract with the handler.
+- `POST /catalog` shares its bounded JSON object contract with the handler,
+  including optional `state` enum (`draft`/`published`), integer `priority`
+  range (1–5), and `tags` array bounds/string item rule from `JsonFieldRule`.
 - `GET /catalog/{item}` declares its required string capture and a response
   description. It does not infer the response body from the handler.
 - `PATCH /catalog/{item}` shares that Path Item with GET and explicitly
@@ -43,9 +45,11 @@ JSON, but the response shape is not inferred or declared.
 
 Only the listed operations are emitted. The builder does not infer
 other metadata, merge component schemas, or support catch-all parameters.
-Run the fixture test to send two in-process requests: an accepted title
+Run the fixture test to send in-process requests: an accepted title
 returns 201, and a title shorter than the schema allows returns 422 with
-a `length` violation. The generator itself only emits the document;
+a `length` violation. The live fixture additionally checks the new enum,
+integer range, and array bounds against both the emitted OpenAPI schema and
+real HTTP 422 responses. The generator itself only emits the document;
 neither path opens a listener.
 
 ```sh

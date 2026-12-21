@@ -1,8 +1,9 @@
 ///|
-/// A flat JSON object declaration with optional length rules on string fields.
+/// A flat JSON object declaration with optional field constraints.
 pub struct JsonObjectContract {
   priv fields : Array[JsonField]
   priv lengths : Map[String, JsonStringLength]
+  priv rules : Map[String, JsonFieldRule]
 }
 
 ///|
@@ -12,12 +13,36 @@ pub suberror JsonObjectContractError {
 }
 
 ///|
-/// Snapshot the fields and optional length assignments. Duplicate or null-only
-/// fields are rejected by the shared schema rules. Length keys must name
-/// declared string properties. No rules are inferred from a handler.
+/// Invalid field-rule configuration.
+#derive(Debug, Eq)
+pub suberror JsonObjectRuleError {
+  UnknownProperty(String)
+  KindMismatch(name~ : String, expected~ : String)
+  DuplicateConstraint(String)
+}
+
+///|
+fn rule_matches_kind(rule : JsonFieldRule, kind : JsonKind) -> Bool {
+  match rule {
+    JsonFieldRule::String(_) => kind is JsonKind::String
+    JsonFieldRule::Integer(_) | JsonFieldRule::Number(_) =>
+      kind is JsonKind::Number
+    JsonFieldRule::Array(_) => kind is JsonKind::Array
+    JsonFieldRule::Object(_) => kind is JsonKind::Object
+    JsonFieldRule::Kind(expected) => expected == kind
+  }
+}
+
+///|
+/// Snapshot the fields and optional length/rule assignments. Duplicate or
+/// null-only fields are rejected by the shared schema rules. Length keys must
+/// name declared string properties; rule keys must name declared properties
+/// with a compatible kind and cannot overlap lengths. No rules are inferred
+/// from a handler.
 pub fn JsonObjectContract::new(
   fields : ArrayView[JsonField],
   lengths~ : Map[String, JsonStringLength] = Map([]),
+  rules~ : Map[String, JsonFieldRule] = Map([]),
 ) -> JsonObjectContract raise {
   ignore(json_object_schema(fields))
   for name, _ in lengths {
@@ -25,7 +50,24 @@ pub fn JsonObjectContract::new(
       raise NotStringProperty(name)
     }
   }
-  { fields: fields.to_owned(), lengths: lengths.copy(), }
+  for name, rule in rules {
+    guard !lengths.contains(name) else {
+      raise JsonObjectRuleError::DuplicateConstraint(name)
+    }
+    let mut matched : JsonKind? = None
+    for field in fields {
+      if field.name == name {
+        matched = Some(field.kind)
+      }
+    }
+    guard matched is Some(kind) else {
+      raise JsonObjectRuleError::UnknownProperty(name)
+    }
+    guard rule_matches_kind(rule, kind) else {
+      raise JsonObjectRuleError::KindMismatch(name~, expected=kind.wire_name())
+    }
+  }
+  { fields: fields.to_owned(), lengths: lengths.copy(), rules: rules.copy(), }
 }
 
 ///|
@@ -34,23 +76,60 @@ pub fn JsonObjectContract::validate(
   self : JsonObjectContract,
   body : @json.Json,
 ) -> Array[Violation] {
-  validate_json_object_fields(body, self.fields[:], (field, value) => {
-    match self.lengths.get(field.name) {
-      Some(bounds) => bounds.validate([field.name], value)
-      None => json_type([field.name], Some(value), expected=field.kind)
+  guard body is @json.Object(properties) else {
+    return match json_type([], Some(body), expected=Object) {
+      Some(issue) => [issue]
+      None => []
     }
-  })
+  }
+  let issues = []
+  for field in self.fields {
+    let issue_list = match properties.get(field.name) {
+      Some(value) =>
+        match self.rules.get(field.name) {
+          Some(rule) => rule.validate([field.name], value)
+          None =>
+            match self.lengths.get(field.name) {
+              Some(bounds) =>
+                match bounds.validate([field.name], value) {
+                  Some(issue) => [issue]
+                  None => []
+                }
+              None =>
+                match
+                  json_type([field.name], Some(value), expected=field.kind) {
+                  Some(issue) => [issue]
+                  None => []
+                }
+            }
+        }
+      None if field.required =>
+        match required([field.name], (None : @json.Json?)) {
+          Some(issue) => [issue]
+          None => []
+        }
+      None => []
+    }
+    for issue in issue_list {
+      issues.push(issue)
+    }
+  }
+  issues
 }
 
 ///|
-/// Render a fresh schema fragment with the same declared length constraints.
+/// Render a fresh schema fragment with the same declared constraints.
 pub fn JsonObjectContract::schema(
   self : JsonObjectContract,
 ) -> @json.Json raise JsonObjectSchemaError {
   render_json_object_schema(self.fields[:], field => {
-    match self.lengths.get(field.name) {
-      Some(bounds) => bounds.schema()
-      None => json_schema_for_field(field)
+    match self.rules.get(field.name) {
+      Some(rule) => rule.schema()
+      None =>
+        match self.lengths.get(field.name) {
+          Some(bounds) => bounds.schema()
+          None => json_schema_for_field(field)
+        }
     }
   })
 }

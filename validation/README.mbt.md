@@ -117,6 +117,31 @@ arguments, `int_range` uses JSON numbers from -2^53 through 2^53 (inclusive)
 and decimal strings outside those bounds. Use `int64_arg(value)` in a custom
 rule to follow the same convention without rounding.
 
+## Shared field rules and request validation
+
+`JsonObjectContract::new(fields, lengths~, rules~)` accepts an optional
+`rules : Map[String, JsonFieldRule]` alongside the legacy `lengths` map. Each
+rule describes both validation and the generated OpenAPI/JSON Schema:
+`JsonFieldRule::String(JsonStringRule::new(min?, max?, one_of?))` covers
+Unicode length and exact enum membership; `JsonFieldRule::Integer(JsonNumberRule::new(min?, max?, integer=true))`
+and `JsonFieldRule::Number(...)` cover inclusive numeric bounds and integral
+checks; `JsonFieldRule::Array(JsonArrayRule::new(min?, max?, items?))` covers
+`minItems`/`maxItems` and recursive item rules (`JsonFieldRule::Kind(kind)` for
+a plain element kind); `JsonFieldRule::Object(contract)` nests a full contract.
+Invalid declarations return typed errors (`JsonStringRuleError`,
+`JsonNumberRuleError`, `JsonArrayRuleError`, and `JsonObjectRuleError` for
+unknown/mismatched/duplicate assignments) rather than producing an unusable
+schema.
+
+`Request::validate_json(contract, require_content_type~=false)` is the opt-in
+one-step request entry: it decodes the body with the route's effective JSON
+limit, returns the decoded `@json.Json`, or raises a typed
+`JsonValidationError::Failed`. `Service::call_or_error` maps that failure to
+`Response::json(errors_to_json(errors)).status(422)`. Syntax/UTF-8 failures
+stay `400`, an over-limit body stays `413`, and an explicit
+`require_content_type=true` rejects a missing/wrong media type with `415`
+before decoding. No global state or handler reflection is involved.
+
 Text is not part of the record. An application that wants a sentence next to
 a code passes a translator closure; returning `None` leaves the envelope
 neutral, byte for byte. The machine-readable fields for the whole list are

@@ -4,7 +4,7 @@
 
 **A web framework for [MoonBit](https://www.moonbitlang.com/) — HTTP/1.0 through HTTP/3, WebSocket, SSE, TLS, SQL, Redis, S3-compatible storage, and an HTTP client, in one repository and built only on `moonbitlang/core`.**
 
-[![Module version](https://img.shields.io/badge/version-1.2.0-blue)](CHANGELOG.md)
+[![Module version](https://img.shields.io/badge/version-1.3.0-blue)](CHANGELOG.md)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![Target compatibility](https://img.shields.io/badge/native%20%7C%20selected%20wasm-packages-lightgrey)](docs/COMPATIBILITY.md)
 [![CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml/badge.svg)](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)
@@ -25,8 +25,8 @@ Two conventions run through the code. Wire formats are plain functions over byte
 | Data and storage | SQLite, PostgreSQL, MySQL/MariaDB, Redis, LRU/Redis cache, local and S3-compatible object storage |
 | Native target | Linux; system libraries are loaded with `dlopen` (OpenSSL, SQLite, `libmariadb`, `libquiche`, zlib) |
 | Wasm packages | `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, `resource`, `openapi` |
-| Size (1.2.0) | 69 packages · ~57k non-test MoonBit lines · 1,615 `pub` symbols |
-| Tests | 2,416 native · 990 wasm · 604 test files · 17 packages under the 80% absolute coverage gate |
+| Size (1.3.0) | 69 packages · ~60k non-test MoonBit lines · 1,663 `pub` symbols |
+| Tests | 2,498 native · 1,021 wasm · 618 test files · 17 packages under the 80% absolute coverage gate |
 | Distribution | Source tag / checkout · Apache-2.0 · not published to mooncakes |
 
 ## Core traits
@@ -232,8 +232,8 @@ Beyond unit tests, CI runs independent-client interop (curl, hyper-h2, Python
 `websockets`, aioquic, Node HTTP/2 and proxy fixtures), byte-level codec and
 truncation tests, deterministic parser fuzz tests, the DoS smoke test, an 80%
 absolute coverage gate over 17 packages with per-package regression baselines,
-the ratio-based performance gate, release dry-run, and roadmap snapshot checks.
-At 1.2.0 the suite has 2,416 native tests and 990 wasm tests.
+the ratio-based performance gate, release dry-run, and contract gates.
+At 1.3.0 the suite has 2,498 native tests and 1,021 wasm tests.
 
 ## Examples
 

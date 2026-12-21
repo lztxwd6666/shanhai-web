@@ -4,7 +4,7 @@
 
 **面向 [MoonBit](https://www.moonbitlang.com/) 的 Web 框架：HTTP/1.0 到 HTTP/3、WebSocket、SSE、TLS、SQL、Redis、S3 兼容存储与 HTTP 客户端都在同一个仓库里，MoonBit 依赖只有 `moonbitlang/core`。**
 
-[![version](https://img.shields.io/badge/version-1.2.0-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-1.3.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm-lightgrey)](docs/COMPATIBILITY.md)
 [![CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml/badge.svg)](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)
@@ -25,8 +25,8 @@
 | 数据与存储 | SQLite、PostgreSQL、MySQL/MariaDB、Redis、LRU/Redis 缓存、本地与 S3 兼容对象存储 |
 | Native 目标 | Linux；系统库通过 `dlopen` 加载（OpenSSL、SQLite、`libmariadb`、`libquiche`、zlib） |
 | Wasm 包 | `http`、`http2`、`router`、`util`、`files`、`sse`、`template`、`validation`、`web`、`testkit`、`i18n`、`resource`、`openapi` |
-| 规模（1.2.0） | 69 个包 · 约 5.7 万行非测试 MoonBit 代码 · 1,615 个 `pub` 符号 |
-| 测试 | 2,416 个 native 测试 · 990 个 wasm 测试 · 604 个测试文件 · 17 个包受 80% 绝对覆盖率门禁约束 |
+| 规模（1.3.0） | 69 个包 · 约 6 万行非测试 MoonBit 代码 · 1,663 个 `pub` 符号 |
+| 测试 | 2,498 个 native 测试 · 1,021 个 wasm 测试 · 618 个测试文件 · 17 个包受 80% 绝对覆盖率门禁约束 |
 | 分发 | 源码 tag / checkout · Apache-2.0 · 不发布到 mooncakes |
 
 ## 核心特点
@@ -207,7 +207,7 @@ moon test --target wasm
 python3 scripts/load/tasks_smoke.py
 ```
 
-除单元测试外，CI 还运行独立实现互操作（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 与代理 fixture）、字节级编解码与截断测试、确定性解析器 fuzz 测试、DoS 冒烟测试、覆盖 17 个包的 80% 绝对覆盖率门禁与逐包回归基线、基于相对倍率的性能门禁、发布 dry-run 与 roadmap 快照检查。1.2.0 的测试数为 2,416 个 native、990 个 wasm。
+除单元测试外，CI 还运行独立实现互操作（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 与代理 fixture）、字节级编解码与截断测试、确定性解析器 fuzz 测试、DoS 冒烟测试、覆盖 17 个包的 80% 绝对覆盖率门禁与逐包回归基线、基于相对倍率的性能门禁、发布 dry-run 与契约门禁。1.3.0 的测试数为 2,498 个 native、1,021 个 wasm。
 
 ## 示例
 

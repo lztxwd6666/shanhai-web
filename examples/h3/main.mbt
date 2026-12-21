@@ -45,6 +45,11 @@ async fn main {
       @env.exit(1)
     }
   }
+  let config = config.request_observer(outcome => {
+    eprintln(
+      "h3 outcome \{outcome.outcome.label()} \{outcome.verb} \{outcome.path} \{outcome.status}",
+    )
+  })
   @server.run_h3(
     app,
     "server/tls/test_fixtures/cert.pem",

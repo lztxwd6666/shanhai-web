@@ -22,4 +22,6 @@ import {
 
 import {
   "moonbitlang/core/buffer",
+  "shanhai/shanhai/middleware",
+  "shanhai/shanhai/observe",
 } for "test"

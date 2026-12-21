@@ -181,22 +181,48 @@ def main():
     binary = "_build/h3_example/native/release/build/examples/h3/h3.exe"
     port = free_udp_port()
     env = dict(os.environ, SHANHAI_HOST=HOST, SHANHAI_PORT=str(port), SHANHAI_MAX_CONNECTIONS="1")
-    server = subprocess.Popen([binary], env=env, stdout=subprocess.DEVNULL)
+    server = subprocess.Popen(
+        [binary], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
+    )
+    code = 0
+    stderr = ""
     try:
         # Include the QUIC handshake, all requests and connection teardown
         # in one deadline. A separate UDP readiness probe can itself hang.
         asyncio.run(asyncio.wait_for(check_http3(port), timeout=TIMEOUT))
-        print("http3 smoke: ok")
-        return 0
     except asyncio.TimeoutError:
         print(f"FAIL: HTTP/3 did not finish within {TIMEOUT}s", file=sys.stderr)
-        return 1
+        code = 1
     except (ConnectionError, ValueError) as exc:
         print(f"FAIL: HTTP/3: {exc}", file=sys.stderr)
-        return 1
+        code = 1
     finally:
         server.kill()
-        server.wait(timeout=5)
+        try:
+            _, stderr = server.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            _, stderr = server.communicate(timeout=5)
+    if code != 0:
+        if stderr:
+            print(stderr, file=sys.stderr, end="")
+        return code
+    required = (
+        "h3 outcome completed GET / 200",
+        "h3 outcome completed GET /users/7 200",
+        "h3 outcome completed GET /events 200",
+        "h3 outcome completed POST /echo 200",
+        "h3 outcome body_too_large POST /echo 413",
+    )
+    missing = [line for line in required if line not in stderr]
+    if missing:
+        print(f"FAIL: missing HTTP/3 observer outcomes: {missing!r}", file=sys.stderr)
+        if stderr:
+            print(stderr, file=sys.stderr, end="")
+        return 1
+    print("h3 observer outcomes: ok")
+    print("http3 smoke: ok")
+    return 0
 
 
 if __name__ == "__main__":

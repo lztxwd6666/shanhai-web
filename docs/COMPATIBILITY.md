@@ -1,7 +1,9 @@
 # Compatibility and versioning
 
-Shanhai is at 1.2. This file says what that promise covers, so users can decide
-whether to depend on it and what a release costs them.
+Shanhai is at 1.3. This file says what that promise covers, so users can decide
+whether to depend on it and what a release costs them. Security defaults and
+their pinned negative tests are summarized in
+[SECURITY-MATRIX.md](SECURITY-MATRIX.md).
 
 ## Version policy
 
@@ -76,7 +78,7 @@ build on.
   copy rehearsal keeps explicit review and approval, and `dev` stays a
   foreground rebuild/restart loop.
 - **Distribution:** source checkout/tag only; the module is not published to
-  mooncakes. Release dry-run and roadmap snapshot checks are local/CI scripts
+  mooncakes. Release dry-run and contract gates are local/CI scripts
   and never create tags, push, or publish.
 
 ## Behavior changes in 1.x
@@ -314,7 +316,11 @@ SIGTERM. This check does not cover active-stream draining or TLS
 `openapi` emits OpenAPI 3.0.3 documents for explicitly selected named static
 GET and JSON POST, PUT, and PATCH operations. Supply the metadata you want
 documented. GET supports declared string query parameters and JSON object
-response shapes; JSON request bodies can reuse validation object contracts.
+response shapes; JSON request bodies can reuse validation object contracts,
+including string enums/lengths, numeric ranges/integers, array length/item
+rules, and nested object/array rules generated from the same `JsonFieldRule`
+descriptions used by validation. `Request::validate_json` is an opt-in helper;
+the builder still neither inspects handlers nor installs validation.
 Explicit string header parameters are supported on selected operations through
 `header_fields` (RFC token names; reserved Accept/Content-Type/Authorization
 names and non-string/duplicate declarations are rejected). Checked-in fixture

@@ -142,7 +142,9 @@ fn negotiated_counter() -> @web.App {
 | Body exceeds the route's byte cap | `413` before dispatch, regardless of either media header |
 | Body within the cap but `Content-Type` is missing or not `application/json` | `415` |
 | JSON input media type but `Accept` rules out the only offered response | `406` from the handler |
-| Both media checks pass but JSON syntax or shape is wrong | `400` from `req.json()` |
+| Both media checks pass but JSON syntax or shape is wrong | `400` from `req.json()` / `validate_json` |
+| `validate_json(contract, require_content_type=true)` sees a wrong/missing media type | `415` before decoding |
+| Body is valid JSON but violates contract rules | `422` `errors_to_json` envelope |
 | Valid integer JSON and an acceptable response (including absent `Accept`) | `200` with JSON |
 
 The input check ignores media type case and parameters; it does not validate
@@ -301,10 +303,21 @@ fn localized_signup(
 }
 ```
 
-The framework does not run rules for you: `Route` carries no schema metadata,
-and a global middleware would need global state, which the SO_REUSEPORT
-multi-process model rules out. `HttpError` gains no variant; the `422` is
-`Response::json(...).status(422)`.
+For an object body, `Request::validate_json(contract, require_content_type~=false)`
+is the opt-in one-step path: it decodes with the route's effective JSON limit,
+returns the decoded `@json.Json`, and maps contract violations through
+`JsonValidationError` to the versioned `422` envelope. `400` (syntax/UTF-8),
+`413` (over the route limit), and `415` (only when `require_content_type=true`
+and the media type is missing/wrong) stay distinct. `JsonObjectContract::new`
+accepts a `rules` map (`JsonFieldRule::String/Integer/Number/Array/Object/Kind`)
+so the same declaration drives validation and OpenAPI `enum`, length, range,
+array-bound, and nested schemas; invalid rule configuration raises typed
+errors.
+
+The framework does not run rules automatically for you: `Route` carries no
+schema metadata, and a global middleware would need global state, which the
+SO_REUSEPORT multi-process model rules out. `HttpError` gains no variant; the
+`422` is `Response::json(...).status(422)`.
 
 ## Multiple extractors in one handler
 

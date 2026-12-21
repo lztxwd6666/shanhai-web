@@ -155,6 +155,11 @@ fn Service::respond_error(
     }
     None => ()
   }
+  match err {
+    JsonValidationError::Failed(errors) =>
+      return Response::json(@validation.errors_to_json(errors)).status(422)
+    _ => ()
+  }
   let mapped = match map_error(err) {
     Some(mapped) => mapped
     None =>
@@ -199,6 +204,7 @@ fn error_log_detail(err : Error) -> String? {
     | @http.BodyError::BadLength(_)
     | @http.BodyError::BadChunkSize(_)
     | @http.BodyError::ConflictingFraming(_) => None
+    JsonValidationError::Failed(_) => None
     _ =>
       match map_error(err) {
         Some(mapped) => log_detail(mapped)

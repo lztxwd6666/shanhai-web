@@ -1,8 +1,39 @@
 ///|
 fn catalog_contract() -> @validation.JsonObjectContract raise {
+  let fields : Array[@validation.JsonField] = [
+    { name: "title", kind: String, required: true, },
+    { name: "state", kind: String, required: false, },
+    { name: "priority", kind: Number, required: false, },
+    { name: "tags", kind: Array, required: false, },
+  ]
+  let rules = Map([
+    (
+      "state",
+      @validation.JsonFieldRule::String(
+        @validation.JsonStringRule::new(one_of=["draft", "published"]),
+      ),
+    ),
+    (
+      "priority",
+      @validation.JsonFieldRule::Integer(
+        @validation.JsonNumberRule::new(min=1.0, max=5.0, integer=true),
+      ),
+    ),
+    (
+      "tags",
+      @validation.JsonFieldRule::Array(
+        @validation.JsonArrayRule::new(
+          min=1,
+          max=2,
+          items=@validation.JsonFieldRule::Kind(String),
+        ),
+      ),
+    ),
+  ])
   @validation.JsonObjectContract::new(
-    [{ name: "title", kind: String, required: true, }],
+    fields[:],
     lengths=Map([("title", @validation.JsonStringLength::new(min=2, max=3))]),
+    rules~,
   )
 }
 

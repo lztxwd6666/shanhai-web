@@ -1,5 +1,7 @@
 # Serve a private report
 
+See the [security defaults and negative-regression matrix](SECURITY-MATRIX.md) for the authentication defaults, negative vectors, and pinned tests.
+
 Keep the verifier, role membership, and report data in your application.
 Shanhai can compose them without passing credentials into the report renderer.
 For real bearer credentials, serve the client over HTTPS. This example is a

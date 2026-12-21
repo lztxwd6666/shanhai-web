@@ -28,8 +28,8 @@ pub fn jwt_hs256(
   let secret_bytes = @utf8.encode(secret)
   Some(
     @web.Layer::new("jwt_hs256", (req, next) => {
-      guard req.header("authorization") is Some(header) &&
-        bearer_credential(header) is Some(token) else {
+      let values = req.inner().headers().get_all("authorization")
+      guard values is [header] && bearer_credential(header) is Some(token) else {
         return bearer_challenge()
       }
       let subject = verify_hs256_token(

@@ -169,3 +169,75 @@ test "HTTP/3 streams describe their representation, not a stale header" {
   let empty = h3_response_head(stream.status(204)).0
   assert_false(empty.any(h => h.0 == "content-length"))
 }
+
+///|
+async test "HTTP/3 outcome metadata maps normal, invalid, and overflow requests" {
+  let app = @web.App::new()
+    .try_get("/", _ => @web.Response::text("ok"))
+    .try_post("/echo", req => @web.Response::bytes(req.body()), body_limit=2L)
+  let seen : Array[@web.RequestOutcome] = []
+  let observer : @web.RequestObserver = outcome => seen.push(outcome)
+  let started = 10L
+
+  let normal = PendingRequest::new(app, [
+    (":method", "GET"),
+    (":scheme", "https"),
+    (":path", "/"),
+  ])
+  let (verb, path, route_pattern, kind) = normal.outcome_meta()
+  assert_eq((verb, path, route_pattern), ("GET", "/", Some("/")))
+  assert_eq(kind.label(), "completed")
+  assert_eq(normal.dispatch(app).1.inner().status().code, 200)
+  record_h3_completion(
+    Some(observer),
+    started,
+    verb,
+    path,
+    200,
+    kind,
+    route_pattern,
+  )
+  assert_eq(seen.length(), 1)
+  assert_eq(seen[0].verb, "GET")
+  assert_eq(seen[0].path, "/")
+  assert_eq(seen[0].status, 200)
+  assert_eq(seen[0].route_pattern, Some("/"))
+  assert_eq(seen[0].peer, None)
+
+  let invalid = PendingRequest::new(app, [(":method", "GET"), (":path", "/")])
+  let (verb, path, route_pattern, kind) = invalid.outcome_meta()
+  assert_eq((verb, path, route_pattern), ("GET", "/", None))
+  assert_eq(kind.label(), "parse_error")
+  assert_eq(invalid.dispatch(app).1.inner().status().code, 400)
+  record_h3_completion(Some(observer), started, verb, path, 400, kind, None)
+  assert_eq(seen.length(), 2)
+  assert_eq(seen[1].status, 400)
+  assert_eq(seen[1].outcome.label(), "parse_error")
+
+  let overflow = PendingRequest::new(app, [
+    (":method", "POST"),
+    (":scheme", "https"),
+    (":path", "/echo"),
+  ])
+  overflow.append(b"abc")
+  let (verb, path, route_pattern, kind) = overflow.outcome_meta()
+  assert_eq((verb, path, route_pattern), ("POST", "/echo", Some("/echo")))
+  assert_eq(kind.label(), "body_too_large")
+  assert_eq(overflow.dispatch(app).1.inner().status().code, 413)
+  record_h3_completion(
+    Some(observer),
+    started,
+    verb,
+    path,
+    413,
+    kind,
+    route_pattern,
+  )
+  assert_eq(seen.length(), 3)
+  assert_eq(seen[2].status, 413)
+  assert_eq(seen[2].outcome.label(), "body_too_large")
+  assert_eq(seen[2].route_pattern, Some("/echo"))
+
+  record_h3_completion(None, started, "GET", "/", 200, kind, route_pattern)
+  assert_eq(seen.length(), 3)
+}

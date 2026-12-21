@@ -1,5 +1,7 @@
 # Security policy
 
+See the [security defaults and negative-regression matrix](docs/SECURITY-MATRIX.md) for shipped defaults, audit disposition, and pinned tests.
+
 ## Reporting a vulnerability
 
 Do not open a public issue for a security problem. Report it privately (GitHub
