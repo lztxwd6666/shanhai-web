@@ -12,6 +12,7 @@ priv struct H2Incoming {
   ready : @async.Cond
   mut ended : Bool
   mut failure : @http.BodyError?
+  started : Int64
 }
 
 ///|

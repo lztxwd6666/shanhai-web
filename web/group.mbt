@@ -140,11 +140,15 @@ pub fn RouteGroup::route(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> RouteGroup raise {
   let full_pattern = self.route_pattern(pattern)
   let compiled = @router.Pattern::compile(full_pattern) catch {
     _ => raise RouteError::BadPattern(pattern=full_pattern)
   }
+  check_body_limit(body_limit)
+  check_json_limit(json_limit)
   let all_guards : Array[&Guard] = []
   for g in self.guards {
     all_guards.push(g)
@@ -152,14 +156,21 @@ pub fn RouteGroup::route(
   for g in guards {
     all_guards.push(g)
   }
+  let all_layers : Array[Layer] = []
+  for l in self.layers {
+    all_layers.push(l)
+  }
+  for l in layers {
+    all_layers.push(l)
+  }
   {
     ..self,
     app: self.app.push_route(
       verb,
       compiled,
-      Service::new(pattern, handler, streaming~, body_limit?),
+      Service::new(pattern, handler, streaming~, body_limit?, json_limit?),
       all_guards,
-      self.layers,
+      all_layers,
     ),
   }
 }
@@ -174,17 +185,28 @@ pub fn RouteGroup::try_route(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> RouteGroup {
   let full_pattern = self.route_pattern(pattern)
   let compiled : @router.Pattern? = Some(@router.Pattern::compile(full_pattern)) catch {
     _ => None
   }
+  check_body_limit(body_limit)
+  check_json_limit(json_limit)
   let all_guards : Array[&Guard] = []
   for g in self.guards {
     all_guards.push(g)
   }
   for g in guards {
     all_guards.push(g)
+  }
+  let all_layers : Array[Layer] = []
+  for l in self.layers {
+    all_layers.push(l)
+  }
+  for l in layers {
+    all_layers.push(l)
   }
   match compiled {
     Some(ok) =>
@@ -193,9 +215,9 @@ pub fn RouteGroup::try_route(
         app: self.app.push_route(
           verb,
           ok,
-          Service::new(pattern, handler, streaming~, body_limit?),
+          Service::new(pattern, handler, streaming~, body_limit?, json_limit?),
           all_guards,
-          self.layers,
+          all_layers,
         ),
       }
     None => {
@@ -214,8 +236,19 @@ pub fn RouteGroup::get(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> RouteGroup raise {
-  self.route(Get, pattern, handler, guards~, streaming~, body_limit?)
+  self.route(
+    Get,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -226,8 +259,19 @@ pub fn RouteGroup::post(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> RouteGroup raise {
-  self.route(Post, pattern, handler, guards~, streaming~, body_limit?)
+  self.route(
+    Post,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -238,8 +282,19 @@ pub fn RouteGroup::put(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> RouteGroup raise {
-  self.route(Put, pattern, handler, guards~, streaming~, body_limit?)
+  self.route(
+    Put,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -250,8 +305,19 @@ pub fn RouteGroup::delete(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> RouteGroup raise {
-  self.route(Delete, pattern, handler, guards~, streaming~, body_limit?)
+  self.route(
+    Delete,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -263,8 +329,19 @@ pub fn RouteGroup::try_get(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> RouteGroup {
-  self.try_route(Get, pattern, handler, guards~, streaming~, body_limit?)
+  self.try_route(
+    Get,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -276,8 +353,19 @@ pub fn RouteGroup::try_post(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> RouteGroup {
-  self.try_route(Post, pattern, handler, guards~, streaming~, body_limit?)
+  self.try_route(
+    Post,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -289,8 +377,19 @@ pub fn RouteGroup::try_put(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> RouteGroup {
-  self.try_route(Put, pattern, handler, guards~, streaming~, body_limit?)
+  self.try_route(
+    Put,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -302,8 +401,19 @@ pub fn RouteGroup::try_delete(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> RouteGroup {
-  self.try_route(Delete, pattern, handler, guards~, streaming~, body_limit?)
+  self.try_route(
+    Delete,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -315,8 +425,19 @@ pub fn RouteGroup::try_patch(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> RouteGroup {
-  self.try_route(Patch, pattern, handler, guards~, streaming~, body_limit?)
+  self.try_route(
+    Patch,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -327,8 +448,19 @@ pub fn RouteGroup::patch(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> RouteGroup raise {
-  self.route(Patch, pattern, handler, guards~, streaming~, body_limit?)
+  self.route(
+    Patch,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|

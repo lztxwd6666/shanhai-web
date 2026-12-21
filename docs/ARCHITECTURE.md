@@ -102,7 +102,11 @@ chain and the handler **after dispatch**. The phases before
 dispatch — head parsing, routing and guards, body reading, and the
 400/408/413/417/431 early exits — are **pre-dispatch** and produce no span;
 covering them would require the server drivers to pass an arrival time into
-`Request`, which the server dimension owns.
+`Request`, which the server dimension owns. Wire-level outcomes are observed
+separately: `server.Config::request_observer` reports one `RequestOutcome` per
+completed response, including pre-dispatch early responses and streaming
+completion, with `middleware.logger_observer` and
+`observe.request_metrics(registry)` as adapters. Tracing remains dispatch-only.
 
 Trace context travels in `Request.extensions`, the only request-scoped channel
 the framework has. `Trace::of_request` reads `extensions["traceparent"]` only,

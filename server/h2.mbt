@@ -19,8 +19,15 @@ pub async fn serve_h2_with_prefix(
   transport : &Transport,
   prefix : Bytes,
   idle_timeout_ms~ : Int32 = 15_000,
+  request_observer? : @web.RequestObserver,
 ) -> Unit {
-  serve_h2_with_app(_ => app, transport, prefix, idle_timeout_ms~)
+  serve_h2_with_app(
+    _ => app,
+    transport,
+    prefix,
+    idle_timeout_ms~,
+    request_observer?,
+  )
 }
 
 ///|
@@ -45,6 +52,7 @@ async fn serve_h2_with_app(
   transport : &Transport,
   prefix : Bytes,
   idle_timeout_ms~ : Int32,
+  request_observer? : @web.RequestObserver,
 ) -> Unit {
   let conn = @http2.Http2Conn::new()
   if prefix.length() > 0 {
@@ -71,6 +79,7 @@ async fn serve_h2_with_app(
       windows: window_cond,
       pending: Map([]),
       highest_dispatched: 0,
+      request_observer,
     }
     // Cancellation is a shutdown request: stop reading, then (below) send
     // GOAWAY and let the group drain the streams that were already

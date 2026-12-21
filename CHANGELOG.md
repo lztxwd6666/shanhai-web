@@ -20,12 +20,39 @@ All notable changes to Shanhai are recorded here. The format follows
   on a bodyless GET, over HTTP/2 or the negotiated HTTP/1.1 fallback.
 - Default negotiated HTTPS forwards a single bounded closed or open-ended
   byte range on a bodyless GET, without adding conditional resume support.
+- Route-level middleware: every `App` and `RouteGroup` registration accepts
+  `layers=` with the fixed order app → outer group → inner group → route →
+  handler; `@middleware.timeout(ms, status=504)` adds a cooperative handler
+  deadline that returns `None` for invalid configuration.
+- Per-route JSON decoding limits: `json_limit=` (default 2 MiB, bounded by
+  `body_limit=`) is shared by `Request::json`, number-repr extraction, and typed
+  `Json[T]` extraction.
+- Application-level error responses: `App::on_error((req, err) => Response?)`
+  takes precedence over the built-in mapping and global
+  `register_error_mapper` fallback, stays isolated across `HostRouter` apps,
+  and falls back to a safe 500 (with log-only detail) when the formatter raises.
+- Request-outcome observation: `server.Config::request_observer` reports one
+  bounded `RequestOutcome` per completed response across HTTP/1.x, HTTP/2, and
+  HTTP/3, including early 400/408/413/417/431 responses and streaming
+  completion; `middleware.logger_observer` and
+  `observe.request_metrics(registry)` provide log and Prometheus adapters.
+- Trusted-proxy client resolution: `@middleware.trusted_proxy` parses RFC 7239
+  `Forwarded` or `X-Forwarded-For` only from explicit trusted IPv4/IPv6
+  addresses/CIDRs, with opt-in `client_proto()`/`client_host()` and
+  `Request::client_addr()` falling back to `peer_addr()`.
+- Design note [docs/PRECISE-TYPES-DESIGN.md](docs/PRECISE-TYPES-DESIGN.md)
+  records the compatibility decision for exact Decimal/date-time/bool/JSON
+  types; implementation is deferred.
 
 ### Removed
 
 - The CI roadmap snapshot gate and `scripts/ci/roadmap_snapshot.py` were
   removed; `docs/ROADMAP.md` no longer tracks codebase line, symbol, or test
   counts. `scripts/ci/release_check.py` remains in CI.
+- The stale manual `client/interop/h2_sequential_smoke.py` fixture and its
+  `http2_sequential_wbtest.mbt`/peer script were removed; their pool
+  expectations predated default HTTP/2 multiplexing, and the active coverage
+  path is `scripts/load/client_default_loopback.py`.
 
 ### Fixed
 

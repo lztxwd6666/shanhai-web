@@ -12,6 +12,9 @@ pub struct Request {
   /// A streamed body, when the server chose not to buffer it. `None` means the
   /// bytes are already in `inner.body()`.
   payload : Payload?
+  /// Effective JSON decoding cap attached by the matched route, in bytes.
+  /// `None` uses `default_json_limit` when JSON is decoded directly.
+  json_limit : Int64?
   /// The path in canonical form, computed once from `inner.path()`.
   ///
   /// Routing, guards, middleware, and `path()` all read this value, so two
@@ -44,6 +47,7 @@ pub fn Request::new(
     params,
     extensions: @util.Extensions::new(),
     payload: None,
+    json_limit: None,
     canonical_path: canonicalize_path(inner.path()),
     matched_route_pattern: None,
   }
@@ -70,6 +74,19 @@ pub fn Request::with_body(self : Request, body : Bytes) -> Request {
 /// Attach a streamed body. The server calls this instead of buffering.
 pub fn Request::with_payload(self : Request, payload : Payload) -> Request {
   { ..self, payload: Some(payload), }
+}
+
+///|
+/// Attach the effective JSON decoding cap for the matched route.
+fn Request::with_json_limit(self : Request, limit : Int64) -> Request {
+  { ..self, json_limit: Some(limit), }
+}
+
+///|
+/// The effective JSON decoding cap attached to this request, if a route
+/// supplied one. `None` means the standalone 2 MiB default applies.
+pub fn Request::json_limit(self : Request) -> Int64? {
+  self.json_limit
 }
 
 ///|
@@ -294,6 +311,49 @@ pub fn Request::peer_addr(self : Request) -> String? {
 ///|
 /// The extensions key the driver stores the peer address under.
 pub const PEER_ADDR_KEY : String = "shanhai.peer-addr"
+
+///|
+/// The extensions key a trusted-proxy layer uses for the resolved client
+/// address.
+pub const CLIENT_ADDR_KEY : String = "shanhai.client-addr"
+
+///|
+/// The extensions key a trusted-proxy layer uses for the resolved client
+/// protocol when explicitly enabled.
+pub const CLIENT_PROTO_KEY : String = "shanhai.client-proto"
+
+///|
+/// The extensions key a trusted-proxy layer uses for the resolved client host
+/// when explicitly enabled.
+pub const CLIENT_HOST_KEY : String = "shanhai.client-host"
+
+///|
+/// The effective client address for logging, auditing, or rate limiting.
+///
+/// This is the address resolved from a trusted forwarding header when an
+/// explicit trusted-proxy layer ran and the socket peer was trusted; otherwise
+/// it falls back to the raw socket peer (`peer_addr()`). Forwarding headers
+/// alone never change this value.
+pub fn Request::client_addr(self : Request) -> String? {
+  match self.extensions.get(CLIENT_ADDR_KEY) {
+    Some(value) => Some(value)
+    None => self.peer_addr()
+  }
+}
+
+///|
+/// The client protocol resolved from a trusted forwarding header, when the
+/// trusted-proxy layer was configured to trust proto data.
+pub fn Request::client_proto(self : Request) -> String? {
+  self.extensions.get(CLIENT_PROTO_KEY)
+}
+
+///|
+/// The normalized client host resolved from a trusted forwarding header, when
+/// the trusted-proxy layer was configured to trust host data.
+pub fn Request::client_host(self : Request) -> String? {
+  self.extensions.get(CLIENT_HOST_KEY)
+}
 
 ///|
 /// Request-scoped extensions (middleware data).

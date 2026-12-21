@@ -56,7 +56,14 @@ pub async fn run_h3(
   // If a QUIC operation blocks, it is the only bound left.
   with_drain_deadline(config, async fn() {
     @async.with_task_group(group => {
-      h3_serve_loop(app, server, qconfig, config.max_connections, group)
+      h3_serve_loop(
+        app,
+        server,
+        qconfig,
+        config.max_connections,
+        group,
+        config.request_observer,
+      )
     }) catch {
       _ => ()
     }
@@ -75,6 +82,7 @@ async fn h3_serve_loop(
   qconfig : @quic.Config,
   max_connections : Int32,
   group : @async.TaskGroup,
+  observer : @web.RequestObserver?,
 ) -> Unit {
   // One owner per connection. An Initial retransmission also needs the
   // original destination ID, but its alias must not run a second timer.
@@ -154,6 +162,7 @@ async fn h3_serve_loop(
               peer,
               initial_key,
               server_key,
+              observer,
             }
             active[server_key] = fresh
             initials[initial_key] = fresh
@@ -229,6 +238,7 @@ priv struct H3Connection {
   mut peer : Bytes
   initial_key : String
   server_key : String
+  observer : @web.RequestObserver?
 }
 
 ///|
@@ -242,6 +252,11 @@ priv struct PendingRequest {
   /// Set when the accumulated body exceeded `cap`; the request is answered
   /// 413 when it finishes.
   mut overflow : Bool
+  /// When the request head arrived, for outcome duration.
+  started : Int64
+  /// Raw header values used when a malformed request never becomes a route.
+  method_text : String
+  path_text : String
 }
 
 ///|
@@ -293,6 +308,15 @@ fn PendingRequest::new(
   app : @web.App,
   headers : Array[(String, String)],
 ) -> PendingRequest {
+  let mut method_text = ""
+  let mut path_text = ""
+  for pair in headers {
+    if pair.0 == ":method" {
+      method_text = pair.1
+    } else if pair.0 == ":path" {
+      path_text = pair.1
+    }
+  }
   let route = match to_web_request(headers, b"") {
     Some(request) => Some((request, app.lookup(request)))
     None => None
@@ -301,7 +325,15 @@ fn PendingRequest::new(
     Some((_, matched)) => matched.body_limit().unwrap_or(default_body_limit)
     None => default_body_limit
   }
-  { route, body: @buffer.Buffer(), cap, overflow: false, }
+  {
+    route,
+    body: @buffer.Buffer(),
+    cap,
+    overflow: false,
+    started: @async.now(),
+    method_text,
+    path_text,
+  }
 }
 
 ///|

@@ -36,9 +36,15 @@ should check:
   fail-open/fail-closed), `bearer` / `bearer_async`, `basic_auth`, `jwt_hs256`
   (HS256 only), and identity role/policy layers. The application still chooses
   keys, trust boundaries, credentials, clocks, and backend policy; do not key
-  on unverified proxy headers. JWKS/RS256, OIDC discovery, and OAuth2 flows
-  are out of scope for 1.x built-ins; use the verifier/authenticator callback
-  boundary or an external identity gateway (non-HS256 `alg` is rejected).
-- **Request bodies** are capped; JSON decoding also has a 2 MiB limit, the cap
-  is per server config, and multipart has its own part/total limits, so raise
-  them deliberately.
+  on unverified proxy headers. For a reverse proxy, configure
+  `@middleware.trusted_proxy` with explicit socket-peer addresses/CIDRs: it
+  parses `Forwarded`/`X-Forwarded-For` only when the socket peer is trusted,
+  `Request::client_addr()` otherwise falls back to `peer_addr()`, and
+  `peer_addr()` keeps its original meaning. JWKS/RS256, OIDC discovery, and
+  OAuth2 flows are out of scope for 1.x built-ins; use the
+  verifier/authenticator callback boundary or an external identity gateway
+  (non-HS256 `alg` is rejected).
+- **Request bodies** are capped; JSON decoding defaults to 2 MiB with an
+  explicit per-route `json_limit=` that is always bounded by the route/server
+  body cap, and multipart has its own part/total limits, so raise them
+  deliberately.

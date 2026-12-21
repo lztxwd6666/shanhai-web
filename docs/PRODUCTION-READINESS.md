@@ -80,7 +80,10 @@ or [Run it in a Linux container](DEPLOY-CONTAINER.md).
 1. **Bind and terminate TLS deliberately.** Bind only where your platform expects
    traffic, either behind a reverse proxy or with your configured TLS listener.
    Explicitly decide which proxy may supply forwarding headers; a socket peer address
-   and a forwarded user address are different data.
+   and a forwarded user address are different data. Configure
+   `@middleware.trusted_proxy` with explicit peer addresses/CIDRs and use
+   `Request::client_addr()` only for that trust boundary; never key on raw
+   forwarding headers.
 2. **Set resource limits.** Choose a connection cap, header/body/idle deadlines, route
    body limits, and an upstream timeout budget using representative traffic. Configure
    proxy timeouts and buffering to suit uploads, downloads, WebSockets, and SSE.

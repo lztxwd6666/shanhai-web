@@ -34,6 +34,9 @@ let app = app.get("/users/{id}", req => {
 | Request itself | the `Request` argument |
 
 `req.json()` decodes a JSON body into a type that implements `@json.FromJson`.
+The decoder defaults to 2 MiB; any route registration can set a per-route
+`json_limit=` (validated at registration and bounded by that route's
+`body_limit=`) and `req.json_limit()` exposes the effective cap.
 To read other parts of a request into a custom type, implement
 `@web.Extractor` and call `@web.extract(req)`. Implementing `Extractor` alone
 does not make the type a JSON decoder.

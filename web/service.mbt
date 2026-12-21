@@ -15,6 +15,14 @@
 pub type Handler = async (Request) -> Response
 
 ///|
+/// An application-scoped error formatter.
+///
+/// Returning `Some(response)` answers the error with that response. Returning
+/// `None` falls through to the framework mapping (built-in HTTP errors, then
+/// the process-global `register_error_mapper` fallback, then a safe 500).
+pub type ErrorFormatter = (Request, Error) -> Response? raise
+
+///|
 /// A service is a handler plus a stable name used for logging and debugging.
 pub struct Service {
   priv matched_route_pattern : String?
@@ -30,6 +38,11 @@ pub struct Service {
   /// The buffered body cap for this route, in bytes. `None` uses the server
   /// default.
   body_limit : Int64?
+  /// The JSON decoding cap for this route, in bytes. `None` uses
+  /// `default_json_limit` (2 MiB).
+  json_limit : Int64?
+  /// Optional application-level formatter supplied by the owning `App`.
+  error_handler : ErrorFormatter?
 }
 
 ///|
@@ -38,14 +51,29 @@ pub fn Service::new(
   handler : Handler,
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
 ) -> Service {
-  { name, handler, streaming, body_limit, matched_route_pattern: None, }
+  {
+    name,
+    handler,
+    streaming,
+    body_limit,
+    json_limit,
+    error_handler: None,
+    matched_route_pattern: None,
+  }
 }
 
 ///|
 /// The buffered body cap this service declares, if any.
 pub fn Service::body_limit(self : Service) -> Int64? {
   self.body_limit
+}
+
+///|
+/// The JSON decoding cap this service declares, if any.
+pub fn Service::json_limit(self : Service) -> Int64? {
+  self.json_limit
 }
 
 ///|
@@ -77,41 +105,105 @@ pub const ERROR_DETAIL_KEY : String = "error-detail"
 /// Convert a raised error into a response. This is the single place handler
 /// errors become responses; middleware and the server both use it.
 ///
-/// A 500 drops its detail from the wire (that is correct — a stack message or a
-/// connection string must not reach a client), but the detail is logged here so
-/// the operator can find out what happened. Without this the framework was
-/// silent on the one path that matters most: the `HttpError::Internal` doc
-/// comment promised "details are logged, never sent" while nothing logged.
+/// Precedence is: the owning App's `on_error` formatter, then the built-in
+/// `HttpError`/`http.BodyError` mapping and the process-global
+/// `register_error_mapper` fallback, then a safe 500. A 500 drops its detail
+/// from the wire (that is correct — a stack message or a connection string
+/// must not reach a client), but the detail is recorded in the request
+/// extensions under `ERROR_DETAIL_KEY` so the logger can read it.
 pub async fn Service::call_or_error(self : Service, req : Request) -> Response {
   self.call(req) catch {
-    err => {
-      let mapped = match map_error(err) {
-        Some(mapped) => mapped
-        None =>
-          match err {
-            HttpError::_ as e => e
-            // A body codec error reaches the boundary when a handler or
-            // extractor reads a streamed payload (`Payload::read_all`). It is
-            // a client error — an over-cap or malformed body — not a 500.
-            @http.BodyError::TooLarge(limit~, got~) =>
-              HttpError::PayloadTooLarge(limit~, got~)
-            @http.BodyError::BadLength(_) | @http.BodyError::BadChunkSize(_) =>
-              HttpError::BadRequest("malformed request body framing")
-            @http.BodyError::ConflictingFraming(_) =>
-              HttpError::BadRequest("conflicting request body framing")
-            _ => HttpError::Internal(err.to_string())
+    err => self.respond_error(req, err)
+  }
+}
+
+///|
+/// Turn one error into a response using this service's App formatter when
+/// present, otherwise the framework fallback path.
+fn Service::respond_error(
+  self : Service,
+  req : Request,
+  err : Error,
+) -> Response {
+  match self.error_handler {
+    Some(handler) => {
+      let attempted = Ok(handler(req, err)) catch {
+        handler_error => Err(handler_error)
+      }
+      match attempted {
+        Ok(Some(response)) => {
+          record_error_detail(req, error_log_detail(err))
+          return response
+        }
+        Ok(None) => ()
+        Err(handler_error) => {
+          let original = match error_log_detail(err) {
+            Some(detail) => detail
+            None => err.to_string()
           }
+          record_error_detail(
+            req,
+            Some(
+              original + "; error handler failed: " + handler_error.to_string(),
+            ),
+          )
+          return Response::from_error(
+            HttpError::Internal("error handler failed"),
+          )
+        }
       }
-      // The log-only detail of a server-side failure. It is recorded before
-      // the response is built and never becomes part of it: `Internal` drops
-      // its detail on the way to the wire, and the extension bag is invisible
-      // to the client. The logger middleware reads it back for 5xx.
-      match log_detail(mapped) {
-        Some(detail) => req.extensions().set(ERROR_DETAIL_KEY, detail)
-        None => ()
-      }
-      Response::from_error(mapped)
     }
+    None => ()
+  }
+  let mapped = match map_error(err) {
+    Some(mapped) => mapped
+    None =>
+      match err {
+        HttpError::_ as e => e
+        // A body codec error reaches the boundary when a handler or
+        // extractor reads a streamed payload (`Payload::read_all`). It is
+        // a client error — an over-cap or malformed body — not a 500.
+        @http.BodyError::TooLarge(limit~, got~) =>
+          HttpError::PayloadTooLarge(limit~, got~)
+        @http.BodyError::BadLength(_) | @http.BodyError::BadChunkSize(_) =>
+          HttpError::BadRequest("malformed request body framing")
+        @http.BodyError::ConflictingFraming(_) =>
+          HttpError::BadRequest("conflicting request body framing")
+        _ => HttpError::Internal(err.to_string())
+      }
+  }
+  // The log-only detail of a server-side failure. It is recorded before
+  // the response is built and never becomes part of it: `Internal` drops
+  // its detail on the way to the wire, and the extension bag is invisible
+  // to the client. The logger middleware reads it back for 5xx.
+  record_error_detail(req, log_detail(mapped))
+  Response::from_error(mapped)
+}
+
+///|
+/// Record a log-only error detail on the request.
+fn record_error_detail(req : Request, detail : String?) -> Unit {
+  match detail {
+    Some(detail) => req.extensions().set(ERROR_DETAIL_KEY, detail)
+    None => ()
+  }
+}
+
+///|
+/// The log-only detail to record for an arbitrary error that was handled by an
+/// application formatter or failed before the fallback mapping ran.
+fn error_log_detail(err : Error) -> String? {
+  match err {
+    HttpError::_ as e => log_detail(e)
+    @http.BodyError::TooLarge(..)
+    | @http.BodyError::BadLength(_)
+    | @http.BodyError::BadChunkSize(_)
+    | @http.BodyError::ConflictingFraming(_) => None
+    _ =>
+      match map_error(err) {
+        Some(mapped) => log_detail(mapped)
+        None => Some(err.to_string())
+      }
   }
 }
 

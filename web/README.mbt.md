@@ -112,12 +112,21 @@ Reading the length does not run the producer, including on a HEAD request.
 
 `Request::json()` decodes the body without checking `Content-Type`. Invalid
 UTF-8, malformed JSON, or a value that does not fit the requested type becomes
-`400`; a body over the decoder's 2 MiB limit becomes `413`.
+`400`; a body over the decoder's default 2 MiB limit becomes `413`.
 `Request::form()` and `Request::multipart()` check their respective media
 types and return `415` when the header is missing or the type is wrong.
 
 `@web.extract` for `@web.Json[T]` shares the same UTF-8, JSON, shape, and
-2 MiB decoder rules as `Request::json()`; it does not add a separate limit.
+decoder rules as `Request::json()`; it does not add a separate limit.
+
+Every `App` and `RouteGroup` registration accepts `json_limit=` alongside
+`body_limit=`. The default remains 2 MiB; an explicit value must be between 1
+and 2147483647, and the effective cap is `min(json_limit, body_limit)` whenever
+a body cap is declared. `Request::json()`, `json_value_with_number_repr()`, and
+`@web.extract` for `Json[T]` all enforce that effective cap, and
+`Request::json_limit()` exposes it to a handler. Invalid registration values
+are rejected at startup rather than producing a route that cannot behave as
+documented.
 
 For forwarding or application-specific decimal decoding,
 `Request::json_value_with_number_repr()` returns an untyped JSON value and
@@ -237,6 +246,37 @@ instead. These are distinct paths and can have separate handlers.
 
 **Migrating:** If a grouped route used `""` and relied on the former trailing
 slash, change its route pattern to `"/"` and leave the group prefix unchanged.
+
+## Route-level layers and timeouts
+
+Every `App` and `RouteGroup` registration (`route`, `try_route`, the verb
+helpers, and `try_*`) accepts `layers=[...]`: route-specific middleware that
+runs only for that matched route after its group layers. The execution order is
+fixed: app-wide `wrap` layers (outer to inner), outer group layers, inner group
+layers, route layers, then the handler. A route rejected by a guard does not
+run its route layers, and framework 404/405/OPTIONS responses do not run group
+or route layers. `@middleware.timeout(ms, status=504)` returns a layer that
+bounds the inner middleware and handler until they return a `Response`; `ms`
+must be positive and `status` an error status (400–599), otherwise it returns
+`None`. On deadline the handler is cancelled cooperatively, the timeout
+configured status is returned with the safe body `request timed out`, and a
+late value from a handler that used `@async.handle_cancellation` for cleanup is
+replaced by the timeout response. Streaming bodies produced after the handler
+returns are not covered by this deadline.
+
+## Application-level error responses
+
+`App::on_error((req, err) => Response?)` installs a per-application error
+formatter. Returning `Some(response)` turns the error into that response (any
+status, JSON envelope, headers); returning `None` falls through to the built-in
+`HttpError`/`http.BodyError` mapping, then the process-global
+`register_error_mapper` fallback, then a safe 500. It covers errors raised by
+handlers, middleware, and route layers of that app and stays isolated between
+apps behind a `HostRouter`. Framework-generated 404/405/OPTIONS responses are
+ordinary responses, not errors, and do not pass through the formatter. A
+formatter that raises produces a safe 500 and records a log-only detail in
+`ERROR_DETAIL_KEY` containing both the original failure and the formatter
+failure; `HttpError::Internal` detail never enters the response body or headers.
 
 **Limit:** a request under the prefix that matches no route is a 404 answered by
 the app-wide stack, without the group's layers. Per-prefix 404 middleware would

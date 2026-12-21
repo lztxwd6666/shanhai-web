@@ -37,6 +37,9 @@ pub struct Config {
   /// in-process embedding (tests, a server inside another application) where
   /// exiting the whole process would be wrong.
   shutdown_timeout_ms : Int32
+  /// Optional observer for every completed request/response, including
+  /// pre-dispatch early responses. `None` keeps observation disabled.
+  request_observer : @web.RequestObserver?
 }
 
 ///|
@@ -56,6 +59,7 @@ pub fn Config::new(
     reuse_port: false,
     http2: true,
     shutdown_timeout_ms: 30_000,
+    request_observer: None,
   }
 }
 
@@ -98,6 +102,23 @@ pub fn Config::http2(self : Config, enabled : Bool) -> Config {
 /// in-process embedding that must not let a stuck drain exit the process.
 pub fn Config::shutdown_timeout_ms(self : Config, ms : Int32) -> Config {
   { ..self, shutdown_timeout_ms: ms, }
+}
+
+///|
+/// Install the request-outcome observer.
+///
+/// The observer runs once per completed request/response, after the response
+/// has been written, including pre-dispatch early responses (400/408/413/417/
+/// 431), framework 404/405/OPTIONS responses, and streaming responses after
+/// their producer finishes. A response that upgrades the connection is
+/// reported once when its head is written; takeover bytes are not events.
+/// Observer raises are swallowed, and a slow callback delays only the
+/// connection loop after the response is already on the wire.
+pub fn Config::request_observer(
+  self : Config,
+  observer : @web.RequestObserver,
+) -> Config {
+  { ..self, request_observer: Some(observer), }
 }
 
 ///|
@@ -183,6 +204,7 @@ async fn serve_plain_transport(
       transport,
       prefix,
       idle_timeout_ms=config.idle_timeout_ms,
+      request_observer?=config.request_observer,
     ) catch {
       _ => ()
     }
@@ -300,6 +322,20 @@ async fn write_step(
 ///
 /// Returns the response to write, or `None` when the request was answered
 /// before reaching the handler (a 400/408/413/417 written here).
+priv enum DispatchOutcome {
+  Early(@web.RequestOutcomeKind, Int32)
+  Done(@web.Response)
+  Dropped
+}
+
+///|
+/// The shielded part of one request: read the body, answer `100 Continue`, and
+/// dispatch. The head has already been read, so from here to the handler return
+/// is one unit of accepted work; a shutdown cancellation must not tear it in
+/// half.
+///
+/// Returns the dispatched response or an early outcome already written to the
+/// connection, together with the matched route pattern for the observer.
 async fn dispatch_request(
   select_app : (@web.Request) -> @web.App,
   conn : Connection,
@@ -307,7 +343,7 @@ async fn dispatch_request(
   request : @http.Request,
   version : @http.Version,
   verb : @http.Method,
-) -> @web.Response? {
+) -> (DispatchOutcome, String?) {
   // Decide the route *before* touching the body: a streaming route gets the
   // connection, a buffered route gets the bytes. Reading first would defeat
   // the point of streaming.
@@ -319,6 +355,7 @@ async fn dispatch_request(
   }
   let app = select_app(probe)
   let matched = app.lookup(probe)
+  let route_pattern = matched.route_pattern()
   let streaming = matched.is_streaming()
   // A route may declare its own cap, smaller or larger than the default; it
   // applies to the buffered and the streamed body alike.
@@ -326,7 +363,7 @@ async fn dispatch_request(
   let framing = @http.framing_of(request.headers(), is_request=true) catch {
     _ => {
       write_simple(conn, 400, "bad request framing", version, verb)
-      return None
+      return (Early(ParseError, 400), route_pattern)
     }
   }
   // A known length over the cap is decidable from the head alone, so answer
@@ -335,7 +372,7 @@ async fn dispatch_request(
   // RFC 9110 §10.1.1 explicitly allows a final status instead of 100.
   if framing is @http.Framing::Length(n) && n > body_cap {
     write_simple(conn, 413, "payload too large", version, verb)
-    return None
+    return (Early(BodyTooLarge, 413), route_pattern)
   }
   // `Expect: 100-continue` means the client is waiting for permission before
   // sending the body: answer the interim response first, or the exchange
@@ -349,12 +386,12 @@ async fn dispatch_request(
         ()
       } else {
         conn.write_raw(@http.continue_response()) catch {
-          _ => return None
+          _ => return (Dropped, route_pattern)
         }
       }
     @http.Expect::Unsupported(_) => {
       write_simple(conn, 417, "expectation failed", version, verb)
-      return None
+      return (Early(ExpectationFailed, 417), route_pattern)
     }
     @http.Expect::None => ()
   }
@@ -369,18 +406,18 @@ async fn dispatch_request(
     ) catch {
       TimeoutSentinel => {
         write_simple(conn, 408, "request timeout", version, verb)
-        return None
+        return (Early(BodyTimeout, 408), route_pattern)
       }
       // One status map for both paths: an over-limit body is 413 whether the
       // head declared it or the read discovered it, and it is the same
       // condition `HttpError::PayloadTooLarge` reports from a handler.
       @http.BodyError::TooLarge(..) => {
         write_simple(conn, 413, "payload too large", version, verb)
-        return None
+        return (Early(BodyTooLarge, 413), route_pattern)
       }
       _ => {
         write_simple(conn, 400, "bad request body", version, verb)
-        return None
+        return (Early(ParseError, 400), route_pattern)
       }
     }
     probe.with_body(body)
@@ -390,9 +427,9 @@ async fn dispatch_request(
   // Never reuse a connection whose request body the handler did not finish
   // (RFC 9112 §9.3). Returning early should not wait for the rest of an upload.
   if web_req.body_stream() is Some(payload) && !payload.is_exhausted() {
-    return Some(response.header("Connection", "close"))
+    return (Done(response.header("Connection", "close")), route_pattern)
   }
-  Some(response)
+  (Done(response), route_pattern)
 }
 
 ///|
@@ -463,6 +500,7 @@ async fn serve_connection_with_app(
       config.idle_timeout_ms
     }
     first = false
+    let head_started = @async.now()
     let head = @async.with_timeout(
       wait_ms,
       async fn() { conn.read_head(limits=config.limits) },
@@ -473,11 +511,31 @@ async fn serve_connection_with_app(
         // correct answer; a 408 is only right mid-request.
         if conn.buffered() > 0 {
           write_simple(conn, 408, "request timeout", Http11, Get)
+          notify_request_outcome(
+            config,
+            head_started,
+            "",
+            "",
+            408,
+            HeadTimeout,
+            None,
+            conn.peer_addr(),
+          )
         }
         return
       }
       @http.ParseError::TooLarge(_) => {
         write_simple(conn, 431, "request header fields too large", Http11, Get)
+        notify_request_outcome(
+          config,
+          head_started,
+          "",
+          "",
+          431,
+          HeaderTooLarge,
+          None,
+          conn.peer_addr(),
+        )
         return
       }
       @http.ParseError::UnexpectedEof =>
@@ -486,6 +544,16 @@ async fn serve_connection_with_app(
         return
       _ => {
         write_simple(conn, 400, "bad request", Http11, Get)
+        notify_request_outcome(
+          config,
+          head_started,
+          "",
+          "",
+          400,
+          ParseError,
+          None,
+          conn.peer_addr(),
+        )
         return
       }
     }
@@ -502,13 +570,40 @@ async fn serve_connection_with_app(
     let verb = request.verb()
     let version = request.version()
     let keep_alive = !request.wants_close()
-    let response = @async.protect_from_cancel(async fn() {
+    let outcome_method = verb.text()
+    let outcome_path = request.path()
+    let request_started = @async.now()
+    let (dispatch, route_pattern) = @async.protect_from_cancel(async fn() {
       dispatch_request(select_app, conn, config, request, version, verb)
     })
-    let step = match response {
-      None => ServeStep::Abandoned
-      Some(response) => {
+    let step = match dispatch {
+      Dropped => return
+      Early(kind, status) => {
+        notify_request_outcome(
+          config,
+          request_started,
+          outcome_method,
+          outcome_path,
+          status,
+          kind,
+          route_pattern,
+          conn.peer_addr(),
+        )
+        return
+      }
+      Done(response) => {
+        let status = response.inner().status().code
         let step = write_step(conn, response, version, verb)
+        notify_request_outcome(
+          config,
+          request_started,
+          outcome_method,
+          outcome_path,
+          status,
+          Completed,
+          route_pattern,
+          conn.peer_addr(),
+        )
         if response_closes(response) {
           return
         }
@@ -736,6 +831,7 @@ async fn serve_tls_transport(
       transport,
       b"",
       idle_timeout_ms=config.idle_timeout_ms,
+      request_observer?=config.request_observer,
     ) catch {
       _ => ()
     }

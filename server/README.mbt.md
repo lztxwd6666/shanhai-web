@@ -106,3 +106,22 @@ drain. The default is 30 000 ms; `0` disables the deadline, which is what an
 in-process embedding wants. A drain that misses the deadline exits the process
 with status 1, so a handler that ignores cancellation cannot keep the process
 alive.
+
+
+## Request-outcome observation
+
+`Config::request_observer(observer)` installs an optional synchronous callback
+for every completed request/response. The callback receives one
+`@web.RequestOutcome` with bounded safe `verb` and `path` (empty when the head
+could not be parsed), `status`, `duration_ms`, an `outcome` classification
+(`completed`, `parse_error`, `head_timeout`, `body_timeout`, `body_too_large`,
+`header_too_large`, `expectation_failed`), optional `route_pattern`, and
+optional `peer`; it never contains body or header text. The HTTP/1.x, HTTP/2,
+and HTTP/3 drivers report normal responses (including 404/405/OPTIONS),
+streaming responses after their producer finishes, pre-dispatch early responses
+(400/408/413/417/431), and H2/H3 request-level rejections. An upgraded response
+is reported once when its head is written; takeover bytes are not events.
+Observer raises are swallowed and never disturb the response; a slow callback
+runs after the response is on the wire and delays only the connection loop.
+Observation is off by default. `middleware.logger_observer` and
+`observe.request_metrics(registry)` are ready-made adapters.

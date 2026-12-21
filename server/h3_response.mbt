@@ -81,13 +81,57 @@ async fn H3Connection::write_chunk(
 ///|
 /// Do not FIN until the producer has returned successfully, even if it
 /// explicitly ended its sink. Failed producers reset just this stream.
+
+///|
+/// Report one completed HTTP/3 response to the configured observer.
+fn H3Connection::record_h3_outcome(
+  self : H3Connection,
+  started : Int64,
+  verb : String,
+  path : String,
+  status : Int32,
+  kind : @web.RequestOutcomeKind,
+  route_pattern : String?,
+) -> Unit {
+  match self.observer {
+    Some(observer) =>
+      call_request_observer(
+        observer,
+        make_request_outcome(
+          started,
+          verb,
+          path,
+          status,
+          kind,
+          route_pattern,
+          None,
+        ),
+      )
+    None => ()
+  }
+}
+
+///|
 async fn write_h3_response(
   app : @web.App,
   state : H3Connection,
   stream_id : Int64,
   pending : PendingRequest,
 ) -> Unit {
+  let (outcome_verb, outcome_path, route_pattern) = match pending.route {
+    Some((request, matched)) =>
+      (request.verb().text(), request.path(), matched.route_pattern())
+    None => (pending.method_text, pending.path_text, None)
+  }
+  let outcome_kind : @web.RequestOutcomeKind = if pending.route is None {
+    ParseError
+  } else if pending.overflow {
+    BodyTooLarge
+  } else {
+    Completed
+  }
   let (verb, response) = pending.dispatch(app)
+  let status = response.inner().status().code
   let (headers, _) = h3_response_head(response)
   let payload = response.inner().wire_body(verb)
   let has_body = if response.is_streaming() {
@@ -101,6 +145,14 @@ async fn write_h3_response(
   }
   state.flush()
   if !has_body {
+    state.record_h3_outcome(
+      pending.started,
+      outcome_verb,
+      outcome_path,
+      status,
+      outcome_kind,
+      route_pattern,
+    )
     return
   }
   match response.take_stream() {
@@ -125,6 +177,14 @@ async fn write_h3_response(
     state.progress.wait()
   }
   state.flush()
+  state.record_h3_outcome(
+    pending.started,
+    outcome_verb,
+    outcome_path,
+    status,
+    outcome_kind,
+    route_pattern,
+  )
 }
 
 ///|

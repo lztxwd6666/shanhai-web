@@ -110,6 +110,11 @@ The parser is a pull parser over a byte prefix. It returns `Incomplete` until a
 complete head is present, so the server can feed arbitrary chunks without
 tracking a state machine.
 
+Route registrations may set a buffered `body_limit=` (default 2 MiB) and a
+JSON decoding `json_limit=` (default 2 MiB). The effective JSON cap is
+`min(json_limit, body_limit)` when a body cap is declared; an over-cap JSON
+body is answered `413` by the handler's extractor.
+
 ## Body framing
 
 - `Content-Length` and `Transfer-Encoding` together are **rejected**. This is

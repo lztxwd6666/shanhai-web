@@ -11,13 +11,45 @@ priv struct H2Reader {
   windows : @async.Cond
   pending : Map[Int32, H2Incoming]
   mut highest_dispatched : Int32
+  request_observer : @web.RequestObserver?
+}
+
+///|
+/// Report one completed H2 stream outcome to the configured observer.
+fn H2Reader::record_outcome(
+  self : H2Reader,
+  started : Int64,
+  verb : String,
+  path : String,
+  status : Int32,
+  kind : @web.RequestOutcomeKind,
+  route_pattern : String?,
+) -> Unit {
+  match self.request_observer {
+    Some(observer) =>
+      call_request_observer(
+        observer,
+        make_request_outcome(
+          started,
+          verb,
+          path,
+          status,
+          kind,
+          route_pattern,
+          self.transport.peer_addr(),
+        ),
+      )
+    None => ()
+  }
 }
 
 ///|
 async fn H2Reader::head(self : H2Reader, req : @http2.StreamRequest) -> Unit {
   let id = req.stream_id
+  let started = @async.now()
   guard @http.Method::parse(req.verb) is Some(verb) else {
     self.reject(id, 400, "bad request", req.has_body)
+    self.record_outcome(started, req.verb, req.target, 400, ParseError, None)
     return
   }
   let headers = request_headers(req)
@@ -36,6 +68,7 @@ async fn H2Reader::head(self : H2Reader, req : @http2.StreamRequest) -> Unit {
   }
   let app = (self.select_app)(probe)
   let matched = app.lookup(probe)
+  let route_pattern = matched.route_pattern()
   let cap = matched.body_limit().unwrap_or(default_body_limit)
   let limit = if cap > max_buffered_body { max_buffered_body } else { cap }
   // RFC 9110 §10.1.1: a waiting sender needs an immediate final status
@@ -45,6 +78,14 @@ async fn H2Reader::head(self : H2Reader, req : @http2.StreamRequest) -> Unit {
     @http.Expect::None => ()
     @http.Expect::Unsupported(_) => {
       self.reject(id, 417, "", req.has_body)
+      self.record_outcome(
+        started,
+        probe.verb().text(),
+        probe.path(),
+        417,
+        ExpectationFailed,
+        route_pattern,
+      )
       return
     }
     @http.Expect::Continue =>
@@ -52,11 +93,27 @@ async fn H2Reader::head(self : H2Reader, req : @http2.StreamRequest) -> Unit {
         let framing = @http.framing_of(headers, is_request=true) catch {
           _ => {
             self.reject(id, 400, "", true)
+            self.record_outcome(
+              started,
+              probe.verb().text(),
+              probe.path(),
+              400,
+              ParseError,
+              route_pattern,
+            )
             return
           }
         }
         if framing is @http.Framing::Length(n) && n > limit {
           self.reject(id, 413, "", true)
+          self.record_outcome(
+            started,
+            probe.verb().text(),
+            probe.path(),
+            413,
+            BodyTooLarge,
+            route_pattern,
+          )
           return
         }
         lock_write(
@@ -67,7 +124,7 @@ async fn H2Reader::head(self : H2Reader, req : @http2.StreamRequest) -> Unit {
       }
   }
   if !req.has_body && !matched.is_streaming() {
-    self.dispatch(id, app, probe, matched)
+    self.dispatch(id, app, probe, matched, started)
     return
   }
   let incoming : H2Incoming = {
@@ -80,12 +137,19 @@ async fn H2Reader::head(self : H2Reader, req : @http2.StreamRequest) -> Unit {
     ready: @async.Cond::Cond(),
     ended: !req.has_body,
     failure: None,
+    started,
   }
   if req.has_body {
     self.pending[id] = incoming
   }
   if matched.is_streaming() {
-    self.dispatch(id, app, probe.with_payload(incoming.payload()), matched)
+    self.dispatch(
+      id,
+      app,
+      probe.with_payload(incoming.payload()),
+      matched,
+      started,
+    )
   }
 }
 
@@ -112,6 +176,14 @@ async fn H2Reader::data(
       incoming.stop(@http.BodyError::TooLarge(limit=incoming.limit, got~))
     } else {
       self.reject(id, 413, "payload too large", !end)
+      self.record_outcome(
+        incoming.started,
+        incoming.probe.verb().text(),
+        incoming.probe.path(),
+        413,
+        BodyTooLarge,
+        incoming.matched.route_pattern(),
+      )
     }
     return
   }
@@ -129,6 +201,7 @@ async fn H2Reader::data(
       incoming.app,
       incoming.probe.with_body(incoming.buffer.to_bytes()),
       incoming.matched,
+      incoming.started,
     )
   }
 }
@@ -162,19 +235,32 @@ fn H2Reader::dispatch(
   app : @web.App,
   request : @web.Request,
   matched : @web.Resolved,
+  started : Int64,
 ) -> Unit {
   // Bodies can finish out of order. GOAWAY must cover every dispatched
   // stream, not just the one which happened to finish its upload last.
   if id > self.highest_dispatched {
     self.highest_dispatched = id
   }
+  let outcome_verb = request.verb().text()
+  let outcome_path = request.path()
+  let route_pattern = matched.route_pattern()
   self.group.spawn_bg(no_wait=false, () => {
     guard self.conn.has_stream(id) else { return }
     let response = @async.protect_from_cancel(async fn() {
       app.handle_resolved(request, matched)
     })
     guard self.conn.has_stream(id) else { return }
+    let status = response.inner().status().code
     self.respond(id, request.verb(), response)
+    self.record_outcome(
+      started,
+      outcome_verb,
+      outcome_path,
+      status,
+      Completed,
+      route_pattern,
+    )
     // An early response stops retaining an unread upload. The reader
     // still accounts for any remaining DATA until END_STREAM or reset.
     self.pending.remove(id)

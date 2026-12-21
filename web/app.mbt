@@ -21,10 +21,10 @@ pub struct Route {
   guards : Array[&Guard]
   /// Whether the handler reads its body incrementally.
   streaming : Bool
-  /// Middleware attached by the route group this route was registered in.
+  /// Middleware attached by the route group and this route's registration.
   ///
-  /// These run inside the app-wide layers and outside the handler, outermost
-  /// first. Empty for a route registered directly on the app.
+  /// This runs inside the app-wide layers and outside the handler, outermost
+  /// first. Group layers precede route layers.
   layers : Array[Layer]
 }
 
@@ -119,6 +119,9 @@ pub struct App {
   mut dynamic_ranked : Bool
   priv named_routes : Map[String, (@http.Method, @router.Pattern)]
   priv trailing_slash_redirect : Bool
+  /// Optional application-scoped error formatter. `None` keeps the framework
+  /// and process-global fallback behavior.
+  priv error_handler : ErrorFormatter?
 }
 
 ///|
@@ -133,6 +136,7 @@ pub fn App::new() -> App {
     dynamic_ranked: true,
     named_routes: Map([]),
     trailing_slash_redirect: false,
+    error_handler: None,
   }
 }
 
@@ -249,6 +253,7 @@ fn App::push_route(
     dynamic_ranked,
     named_routes: self.named_routes,
     trailing_slash_redirect: self.trailing_slash_redirect,
+    error_handler: self.error_handler,
   }
 }
 
@@ -262,17 +267,20 @@ pub fn App::route(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> App raise {
   let compiled = @router.Pattern::compile(pattern) catch {
     _ => raise RouteError::BadPattern(pattern~)
   }
   check_body_limit(body_limit)
+  check_json_limit(json_limit)
   self.push_route(
     verb,
     compiled,
-    Service::new(pattern, handler, streaming~, body_limit?),
+    Service::new(pattern, handler, streaming~, body_limit?, json_limit?),
     guards,
-    [],
+    layers,
   )
 }
 
@@ -291,19 +299,22 @@ pub fn App::try_route(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> App {
   let compiled : @router.Pattern? = Some(@router.Pattern::compile(pattern)) catch {
     _ => None
   }
   check_body_limit(body_limit)
+  check_json_limit(json_limit)
   match compiled {
     Some(pattern_ok) =>
       self.push_route(
         verb,
         pattern_ok,
-        Service::new(pattern, handler, streaming~, body_limit?),
+        Service::new(pattern, handler, streaming~, body_limit?, json_limit?),
         guards,
-        [],
+        layers,
       )
     None => {
       let invalid = self.invalid.copy()
@@ -318,6 +329,7 @@ pub fn App::try_route(
         dynamic_ranked: self.dynamic_ranked,
         named_routes: self.named_routes,
         trailing_slash_redirect: self.trailing_slash_redirect,
+        error_handler: self.error_handler,
       }
     }
   }
@@ -361,8 +373,19 @@ pub fn App::get(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> App raise {
-  self.route(Get, pattern, handler, guards~, streaming~, body_limit?)
+  self.route(
+    Get,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -373,8 +396,19 @@ pub fn App::post(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> App raise {
-  self.route(Post, pattern, handler, guards~, streaming~, body_limit?)
+  self.route(
+    Post,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -385,8 +419,19 @@ pub fn App::put(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> App raise {
-  self.route(Put, pattern, handler, guards~, streaming~, body_limit?)
+  self.route(
+    Put,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -397,8 +442,19 @@ pub fn App::delete(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> App raise {
-  self.route(Delete, pattern, handler, guards~, streaming~, body_limit?)
+  self.route(
+    Delete,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -409,8 +465,19 @@ pub fn App::patch(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> App raise {
-  self.route(Patch, pattern, handler, guards~, streaming~, body_limit?)
+  self.route(
+    Patch,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -422,8 +489,19 @@ pub fn App::try_get(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> App {
-  self.try_route(Get, pattern, handler, guards~, streaming~, body_limit?)
+  self.try_route(
+    Get,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -435,8 +513,19 @@ pub fn App::try_post(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> App {
-  self.try_route(Post, pattern, handler, guards~, streaming~, body_limit?)
+  self.try_route(
+    Post,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -448,8 +537,19 @@ pub fn App::try_put(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> App {
-  self.try_route(Put, pattern, handler, guards~, streaming~, body_limit?)
+  self.try_route(
+    Put,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -461,8 +561,19 @@ pub fn App::try_delete(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> App {
-  self.try_route(Delete, pattern, handler, guards~, streaming~, body_limit?)
+  self.try_route(
+    Delete,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
 }
 
 ///|
@@ -474,8 +585,39 @@ pub fn App::try_patch(
   guards~ : Array[&Guard] = [],
   streaming~ : Bool = false,
   body_limit? : Int64,
+  json_limit? : Int64,
+  layers~ : Array[Layer] = [],
 ) -> App {
-  self.try_route(Patch, pattern, handler, guards~, streaming~, body_limit?)
+  self.try_route(
+    Patch,
+    pattern,
+    handler,
+    guards~,
+    streaming~,
+    body_limit?,
+    json_limit?,
+    layers~,
+  )
+}
+
+///|
+/// Install an application-scoped error formatter.
+///
+/// The formatter receives the request and the raised error. Returning
+/// `Some(response)` turns that error into the given response (any status,
+/// JSON envelope, headers); returning `None` falls through to the built-in
+/// mapping and then the process-global `register_error_mapper` fallback.
+///
+/// The formatter covers errors raised by handlers, middleware and route
+/// layers of this app. Framework-generated 404/405/OPTIONS responses are
+/// ordinary responses, not errors, and do not pass through it.
+///
+/// If the formatter itself raises, the client gets a safe 500 and the request
+/// extension `ERROR_DETAIL_KEY` keeps a log-only detail containing both the
+/// original failure and the formatter failure. `HttpError::Internal` detail is
+/// never written to the response.
+pub fn App::on_error(self : App, handler : ErrorFormatter) -> App {
+  { ..self, error_handler: Some(handler), }
 }
 
 ///|
@@ -497,6 +639,7 @@ pub fn App::wrap(self : App, layer : Layer) -> App {
     dynamic_ranked: self.dynamic_ranked,
     named_routes: self.named_routes,
     trailing_slash_redirect: self.trailing_slash_redirect,
+    error_handler: self.error_handler,
   }
 }
 
@@ -513,6 +656,7 @@ pub fn App::fallback(self : App, service : Service) -> App {
     dynamic_ranked: self.dynamic_ranked,
     named_routes: self.named_routes,
     trailing_slash_redirect: self.trailing_slash_redirect,
+    error_handler: self.error_handler,
   }
 }
 
@@ -781,7 +925,7 @@ fn captures_are_valid(route : Route, params : Array[(String, String)]) -> Bool {
 ///|
 /// The outcome of route resolution.
 pub(all) enum Resolved {
-  /// The matched service, its path captures, and the group layers that wrap it.
+  /// The matched service, its path captures, and the group and route layers that wrap it.
   Found(Service, Array[(String, String)], Array[Layer])
   MethodNotAllowed(Array[String])
   NotFound
@@ -805,6 +949,39 @@ pub fn Resolved::body_limit(self : Resolved) -> Int64? {
   match self {
     Found(service, _, _) => service.body_limit()
     _ => None
+  }
+}
+
+///|
+/// The JSON cap the matched service declares, if any.
+pub fn Resolved::json_limit(self : Resolved) -> Int64? {
+  match self {
+    Found(service, _, _) => service.json_limit()
+    _ => None
+  }
+}
+
+///|
+/// The registered route pattern for a matched service, if any. Used by
+/// request-outcome observers; 404/405/OPTIONS and parse failures have none.
+pub fn Resolved::route_pattern(self : Resolved) -> String? {
+  match self {
+    Found(service, _, _) => service.matched_route_pattern
+    _ => None
+  }
+}
+
+///|
+/// The effective JSON decoding cap: the route's declared `json_limit` (or the
+/// 2 MiB default), bounded by the route's buffered body cap when declared.
+fn effective_json_limit(service : Service) -> Int64 {
+  let json = match service.json_limit() {
+    Some(n) => n
+    None => default_json_limit
+  }
+  match service.body_limit() {
+    Some(body) => if body < json { body } else { json }
+    None => json
   }
 }
 
@@ -837,21 +1014,25 @@ pub async fn App::handle_resolved(
   }
   let req = { ..req, matched_route_pattern, }
   match resolved {
-    Resolved::Found(service, params, group_layers) => {
+    Resolved::Found(service, params, route_layers) => {
+      let service = self.attach_error_handler(service)
       // Attach the captures to *this* request rather than building a new one:
       // a fresh `Request::new` would drop the streamed payload the server
       // supplied and the extensions middleware already populated.
-      let req = req.with_params(params)
-      // A group's middleware runs inside the app-wide layers and outside the
-      // handler. Wrapping the service (rather than concatenating the two layer
-      // arrays) keeps the app layers unaware of the group, and a route with no
-      // group keeps the exact old path: `run_layer(layers, 0, service, req)`.
-      let terminal = if group_layers.is_empty() {
+      let req = req
+        .with_json_limit(effective_json_limit(service))
+        .with_params(params)
+      // Group and route middleware run inside the app-wide layers and outside
+      // the handler, in that order. Wrapping the service (rather than
+      // concatenating the arrays) keeps the app layers unaware of the route,
+      // and a route with no group or route layers keeps the exact old path:
+      // `run_layer(layers, 0, service, req)`.
+      let terminal = if route_layers.is_empty() {
         service
       } else {
         {
           ..service,
-          handler: async fn(r) { run_layer(group_layers, 0, service, r) },
+          handler: async fn(r) { run_layer(route_layers, 0, service, r) },
         }
       }
       run_layer(self.layers, 0, terminal, req)
@@ -867,7 +1048,9 @@ pub async fn App::handle_resolved(
         let allow = allowed.join(", ")
         Response::text("method not allowed").status(405).header("Allow", allow)
       }
-      let synthetic = Service::new("auto", _ => response)
+      let synthetic = self.attach_error_handler(
+        Service::new("auto", _ => response),
+      )
       run_layer(self.layers, 0, synthetic, req)
     }
     Resolved::NotFound => {
@@ -889,18 +1072,28 @@ pub async fn App::handle_resolved(
               })
           }
       }
+      let terminal = self.attach_error_handler(terminal)
       run_layer(self.layers, 0, terminal, req)
     }
     Resolved::BadRequest => {
       // Same reasoning as 404: a malformed target is a real request the
       // middleware stack should see, and the answer is a plain 400 rather than
       // a body that repeats the bad input back.
-      let terminal = Service::new("bad-request", _ => {
-        Response::text("bad request").status(400)
-      })
+      let terminal = self.attach_error_handler(
+        Service::new("bad-request", _ => {
+          Response::text("bad request").status(400)
+        }),
+      )
       run_layer(self.layers, 0, terminal, req)
     }
   }
+}
+
+///|
+/// Attach this app's error formatter to a terminal service so every inner and
+/// outer layer boundary uses the same application-scoped precedence.
+fn App::attach_error_handler(self : App, service : Service) -> Service {
+  { ..service, error_handler: self.error_handler, }
 }
 
 ///|
@@ -943,9 +1136,10 @@ async fn run_layer(
       run_layer(layers, index + 1, terminal, next_req)
     },
   }
-  let wrapped = Service::new(layer.name, async fn(r) {
-    (layer.func)(r, next_service)
-  })
+  let wrapped = {
+    ..Service::new(layer.name, async fn(r) { (layer.func)(r, next_service) }),
+    error_handler: terminal.error_handler,
+  }
   wrapped.call_or_error(req)
 }
 
@@ -984,6 +1178,29 @@ fn check_body_limit(body_limit : Int64?) -> Unit {
 }
 
 ///|
+/// Whether a route's explicit JSON decoding limit is valid.
+///
+/// A JSON body can be at most one bufferable body (`Int32::max`), and a
+/// non-positive cap would reject every non-empty JSON payload.
+pub fn is_valid_json_limit(limit : Int64) -> Bool {
+  limit > 0L && limit <= 2147483647L
+}
+
+///|
+/// Reject an invalid route JSON decoding limit at registration.
+fn check_json_limit(json_limit : Int64?) -> Unit {
+  match json_limit {
+    Some(n) =>
+      if !is_valid_json_limit(n) {
+        abort(
+          "route json_limit \{n.to_string()} must be between 1 and 2147483647",
+        )
+      }
+    None => ()
+  }
+}
+
+///|
 /// Every registered route, in registration order.
 ///
 /// This is what a startup log, an API-schema generator, or a `shanhai routes`
@@ -1010,6 +1227,8 @@ pub(all) struct RouteDetails {
   streaming : Bool
   /// Explicit byte limit, or `None` to use the server default.
   body_limit : Int64?
+  /// Explicit JSON decoding limit, or `None` for the 2 MiB default.
+  json_limit : Int64?
 }
 
 ///|
@@ -1020,6 +1239,7 @@ pub fn App::route_details(self : App) -> Array[RouteDetails] {
     route: route.info(),
     streaming: route.service.is_streaming(),
     body_limit: route.service.body_limit(),
+    json_limit: route.service.json_limit(),
   })
 }
 

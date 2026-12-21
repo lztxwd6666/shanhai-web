@@ -487,6 +487,11 @@ sets connector-level connect, read and write timeouts.
 | `Text` | TEXT | text/varchar/char, numeric/timestamp/uuid/json exact text | text |
 | `Blob` | BLOB | bytea hex or escape output | raw bytes with declared `Bytes`; `X'hex'` binds; `query_bytes`/`query_bytes_values` preserve NULL vs empty vs arbitrary bytes |
 
+Exact decimal, date/time, boolean, and JSON types are **proposal only** in
+1.3.0; the compatibility decision and acceptance bar are recorded in
+[PRECISE-TYPES-DESIGN.md](PRECISE-TYPES-DESIGN.md). No `@db.Value` variant is
+added and existing `Text` decoding is unchanged.
+
 ## Transactions
 
 - SQLite: `Conn::transaction` runs `BEGIN IMMEDIATE` at the outer level. In

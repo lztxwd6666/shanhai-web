@@ -41,6 +41,8 @@ pub fn jwt_hs256(secret~ : String, issuer? : String, audience? : String, leeway_
 
 pub fn logger(config? : LoggerConfig) -> @web.Layer
 
+pub fn logger_observer(config? : LoggerConfig, emit? : (String) -> Unit) -> (@web.RequestOutcome) -> Unit raise
+
 pub fn logger_with_emit(LoggerConfig, (String) -> Unit) -> @web.Layer
 
 pub fn logger_with_trace_context(config? : LoggerConfig, emit? : (String) -> Unit) -> @web.Layer
@@ -74,6 +76,10 @@ pub fn[C : @cache.Cache] session_store(C, config? : SessionStoreConfig) -> @web.
 pub fn sign_cookie(SessionConfig, BytesView) -> String
 
 pub fn sign_cookie_at(SessionConfig, BytesView, Int64) -> String
+
+pub fn timeout(Int32, status? : Int32) -> @web.Layer?
+
+pub fn trusted_proxy(config~ : TrustedProxyConfig) -> @web.Layer?
 
 pub fn verify_cookie(SessionConfig, StringView) -> Bytes?
 
@@ -210,6 +216,15 @@ pub fn TokenBucketStore::new(max_entries~ : Int32, capacity~ : UInt64, interval~
 pub fn TokenBucketStore::reclaim_full(Self, now~ : UInt64) -> Int32
 pub fn TokenBucketStore::remove(Self, String) -> Unit
 pub fn TokenBucketStore::take(Self, String, now~ : UInt64) -> Bool?
+
+pub struct TrustedProxyConfig {
+  proxies : Array[String]
+  forwarded_proto : Bool
+  forwarded_host : Bool
+}
+pub fn TrustedProxyConfig::forwarded_host(Self, Bool) -> Self
+pub fn TrustedProxyConfig::forwarded_proto(Self, Bool) -> Self
+pub fn TrustedProxyConfig::new(proxies~ : Array[String]) -> Self
 
 // Type aliases
 

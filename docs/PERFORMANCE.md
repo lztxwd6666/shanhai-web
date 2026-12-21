@@ -211,33 +211,15 @@ throughput, or production capacity, and sets no pass/fail latency threshold.
 
 ## HTTP/2 client loopback coverage
 
-Run the retained verified TLS fixture from the checkout root with Node,
-Python, and the native Moon toolchain available:
-
-```sh
-python3 -B client/interop/h2_sequential_smoke.py --coverage
-```
-
-The fixture checks sequential reuse for eligible requests and that a Secure
-cookie is sent on a fresh HTTP/2 session which is not added to the idle pool.
-On native client-only coverage at `11611fee` plus this fixture change, the
-ordinary suite without the loopback environment covered 917 of 1554 points.
-With the loopback fixture and cookie case it covered 1141 of 1554 points.
-This local measurement does not replace the hosted coverage job, whose
-instrumented test step does not run this fixture.
-
 The default Client coverage is measured by the hosted coverage job through
 `scripts/load/client_default_loopback.py --coverage` (Node multiplexing,
 upload, and proxy fixtures plus deterministic unit and loopback tests). As of
 2026-12-19 it measures `client` at 81.0% in `coverage-baseline.txt` (81.48% in
 the full summary, 2081/2554 points), and `client` is included in the 80%
-absolute gate (`scripts/ci/coverage-absolute.txt`).
-
-Note (2026-12-19): the manual `h2_sequential_smoke.py` fixture above predates
-default HTTP/2 multiplexing. Its session and pool expectations currently fail
-on baseline `81c1c4b`, and it is not part of the CI gates; treat the
-`client_default_loopback.py --coverage` measurement as the active client
-coverage evidence.
+absolute gate (`scripts/ci/coverage-absolute.txt`). The older manual
+`h2_sequential_smoke.py` fixture was retired on 2026-12-21: its session/pool
+expectations predated default HTTP/2 multiplexing and it was not part of the
+CI gates.
 
 ### Isolated HTTPS HTTP/1.1 and CONNECT cases
 

@@ -12,6 +12,8 @@ The middleware a service needs on day one.
 | `security_headers` | CSP, HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` |
 | `csrf` | double-submit CSRF token |
 | `bearer` | bearer-token authentication into `req.extensions()` |
+| `timeout` | cooperative per-handler deadline (`timeout(ms, status=504) -> Layer?`) |
+| `trusted_proxy` | explicit socket-peer trust for `Forwarded` / `X-Forwarded-*` and `client_addr()` |
 
 ```moonbit nocheck
 ///|
@@ -26,6 +28,32 @@ let app = app
 
 Wrap order is outermost-first: the first `wrap` is the layer a request enters
 first.
+
+## Timeouts
+
+`timeout(ms, status=504)` returns a `Layer?`. Positive `ms` and an error status
+(400–599) are required; invalid values return `None`. The layer wraps the inner
+middleware and handler until they return a `Response`; it cancels the handler
+cooperatively on deadline and returns the configured status with the safe body
+`request timed out`. A handler that observes cancellation through
+`@async.handle_cancellation` and returns late still gets the timeout response
+because the deadline wins. A streaming body produced after the handler returns
+is outside this deadline.
+
+## Trusted proxies
+
+`trusted_proxy(config=TrustedProxyConfig::new(proxies=[...]))` returns a
+`Layer?` (`None` for any invalid IP/CIDR; an empty list trusts nobody). Only a
+socket peer matching the configured IPv4/IPv6 addresses or CIDRs may supply
+`Forwarded` (RFC 7239, preferred) or `X-Forwarded-For`; an untrusted peer's
+headers are ignored, so direct clients cannot spoof a client address. The chain
+is read right to left, skipping trusted proxies, and the first untrusted hop is
+stored for `Request::client_addr()`. Without a trusted peer or a valid header,
+`client_addr()` falls back to `Request::peer_addr()`; `peer_addr()` itself is
+never changed. Header length and hop count are bounded, and malformed or
+overlong headers are ignored. `forwarded_proto(true)` / `forwarded_host(true)`
+are explicit opt-ins for `Request::client_proto()` / `Request::client_host()`;
+`host` is normalized by `@http.normalize_host`.
 
 ## Authentication and authorization
 
@@ -130,7 +158,12 @@ cookie after the handler's, and the browser would keep the live one.
   as well. It works in both text and JSON logs without changing the response.
   Raw 5xx details are omitted by default. Only use `with_error_details()`
   when internal errors have been sanitized for your log destination.
-  `logger_with_emit` takes a synchronous, non-blocking line callback.
+  `logger_with_emit` takes a synchronous, non-blocking line callback. The
+  layer is dispatch-only: early pre-dispatch 400/408/413/417/431 responses are
+  not seen. For wire-level logging, `logger_observer(config~, emit~)` returns a
+  `RequestObserver` for `server.Config::request_observer` that also logs those
+  early outcomes; they carry no request id, response size, or 5xx error detail
+  because no `Request` or middleware ran.
 - **Trace context (opt-in).** Use `logger_with_trace_context()` and wrap
   `observe.tracing(...)` first, outside the logger. This appends `trace_id`
   and `span_id` in text or JSON when validated context is already present
@@ -163,7 +196,8 @@ uses finer ticks, convert the remaining duration to seconds and round up.
 This fixture represents one endpoint-wide quota, not a per-client or
 distributed limiter. If you adopt a per-client quota, select a stable key
 from an authenticated identity or an explicitly trusted transport source,
-not from an unverified forwarded header. The application owns synchronization
+not from an unverified forwarded header. `trusted_proxy` can resolve
+`Request::client_addr()` for an explicitly configured proxy chain. The application owns synchronization
 wherever it shares mutable state across concurrent execution contexts.
 
 A bounded `TokenBucketStore` does not evict entries automatically. To free

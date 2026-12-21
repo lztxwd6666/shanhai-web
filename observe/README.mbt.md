@@ -92,6 +92,19 @@ The number of route series scales with the number of distinct registered
 patterns and observed status classes, not the number of concrete request paths.
 If the app registers separate patterns per tenant, those are separate labels.
 
+## Wire-level request outcomes
+
+`request_metrics(registry)` returns a `@web.RequestObserver` for
+`server.Config::request_observer`. It records every completed response,
+including pre-dispatch early 400/408/413/417/431 responses that never reach a
+layer, under distinct wire-level series:
+`shanhai_wire_requests_total{method,status,outcome}` and
+`shanhai_wire_request_duration_ms`. Labels are bounded: known methods only
+(unknown/extension methods collapse to `OTHER`) and status classes. The
+dispatch-only `metrics(registry)` layer keeps `shanhai_requests_total` and
+`shanhai_request_duration_ms`; do not sum the two families, because a
+dispatched request is observed by both when both are installed.
+
 ## Reading histogram snapshots
 
 Use `Registry::histogram_snapshot(name, labels=...)` to read a recorded

@@ -72,7 +72,13 @@ pub fn[T : Extractor] extract(req : Request) -> T raise {
 }
 
 ///|
-/// JSON body extraction with a size cap.
+/// The default JSON decoding cap (2 MiB) used when a route declares no
+/// `json_limit`.
+pub let default_json_limit : Int64 = 2L * 1024L * 1024L
+
+///|
+/// JSON body extraction with a size cap. The cap is the route's effective
+/// `json_limit` (bounded by its body cap), or 2 MiB when none is declared.
 pub fn[T : @json.FromJson] Request::json(self : Request) -> T raise {
   let parsed = self.checked_json_value(preserve_number_repr=false)
   @json.from_json(parsed) catch {
@@ -82,8 +88,8 @@ pub fn[T : @json.FromJson] Request::json(self : Request) -> T raise {
 
 ///|
 /// Decode a JSON value while retaining original number text in Number.repr.
-/// The numeric value remains a Double. UTF-8, JSON errors, and the 2 MiB body
-/// limit are the same as Request::json; Content-Type is not checked.
+/// The numeric value remains a Double. UTF-8, JSON errors, and the effective
+/// JSON limit are the same as Request::json; Content-Type is not checked.
 pub fn Request::json_value_with_number_repr(self : Request) -> @json.Json raise {
   self.checked_json_value(preserve_number_repr=true)
 }
@@ -94,11 +100,9 @@ fn Request::checked_json_value(
   preserve_number_repr~ : Bool,
 ) -> @json.Json raise {
   let body = self.body()
-  if body.length() > 2 * 1024 * 1024 {
-    raise HttpError::PayloadTooLarge(
-      limit=2L * 1024L * 1024L,
-      got=body.length().to_int64(),
-    )
+  let limit = self.json_limit.unwrap_or(default_json_limit)
+  if body.length().to_int64() > limit {
+    raise HttpError::PayloadTooLarge(limit~, got=body.length().to_int64())
   }
   let text = @utf8.decode(body) catch {
     _ => raise HttpError::BadRequest("body is not valid UTF-8")

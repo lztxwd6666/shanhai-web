@@ -209,11 +209,10 @@ Audit of `*_test.mbt` / `*_wbtest.mbt` (2026-12-19):
   `server/h2_test.mbt` (`drive_h2` settle window),
   `middleware/rate_limit_redis_test.mbt`, `client/https2_redirect_wbtest.mbt`,
   `http/date_header_test.mbt` (monotonic floor bracket).
-- **Known pre-existing drift (not a CI gate):** `client/http2_sequential_wbtest.mbt`
-  skips unless the manual `client/interop/h2_sequential_smoke.py` sets its
-  environment. Its session/pool expectations predate HTTP/2 multiplexing and
-  fail at baseline `81c1c4b`; the script is not run by CI and needs a separate
-  re-baseline.
+- **Retired manual fixture:** `client/http2_sequential_wbtest.mbt` and
+  `client/interop/h2_sequential_smoke.py` were removed on 2026-12-21. Their
+  session/pool expectations predated default HTTP/2 multiplexing; the active
+  client loopback evidence is `scripts/load/client_default_loopback.py`.
 
 See the [release gates](PRODUCTION-READINESS.md) for live protocol and provider
 checks. Neither application tests nor protocol interoperability checks alone

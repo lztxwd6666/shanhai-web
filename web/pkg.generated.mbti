@@ -11,17 +11,27 @@ import {
 }
 
 // Values
+pub const CLIENT_ADDR_KEY : String = "shanhai.client-addr"
+
+pub const CLIENT_HOST_KEY : String = "shanhai.client-host"
+
+pub const CLIENT_PROTO_KEY : String = "shanhai.client-proto"
+
 pub const ERROR_DETAIL_KEY : String = "error-detail"
 
 pub const PEER_ADDR_KEY : String = "shanhai.peer-addr"
 
 pub fn canonicalize_path(String) -> CanonicalPath
 
+pub let default_json_limit : Int64
+
 pub fn evaluate(Combinator, Array[&Guard], Request) -> Bool
 
 pub fn[T : Extractor] extract(Request) -> T raise
 
 pub fn is_valid_group_prefix(String) -> Bool
+
+pub fn is_valid_json_limit(Int64) -> Bool
 
 pub fn map_error(Error) -> HttpError?
 
@@ -87,9 +97,9 @@ pub struct App {
   // private fields
 }
 pub fn App::check(Self) -> Unit raise
-pub fn App::delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn App::delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self raise
 pub fn App::fallback(Self, Service) -> Self
-pub fn App::get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn App::get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self raise
 pub fn App::group(Self, String, layers? : Array[Layer], guards? : Array[&Guard]) -> RouteGroup
 pub async fn App::handle(Self, Request) -> Response
 pub async fn App::handle_resolved(Self, Request, Resolved) -> Response
@@ -100,21 +110,22 @@ pub fn App::name_route_with_tail(Self, String, @http.Method, String) -> Self rai
 pub fn App::named_route(Self, String) -> NamedRouteInfo?
 pub fn App::named_routes(Self) -> Array[(String, NamedRouteInfo)]
 pub fn App::new() -> Self
-pub fn App::patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
-pub fn App::post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
-pub fn App::put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn App::on_error(Self, (Request, Error) -> Response? raise) -> Self
+pub fn App::patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self raise
+pub fn App::post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self raise
+pub fn App::put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self raise
 pub fn App::resolve(Self, Request, @http.Method) -> Resolved
 pub fn App::resolve_verbs(Self, Request, Array[@http.Method]) -> Resolved
-pub fn App::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn App::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self raise
 pub fn App::route_count(Self) -> Int32
 pub fn App::route_details(Self) -> Array[RouteDetails]
 pub fn App::routes(Self) -> Array[RouteInfo]
-pub fn App::try_delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
-pub fn App::try_get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
-pub fn App::try_patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
-pub fn App::try_post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
-pub fn App::try_put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
-pub fn App::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
+pub fn App::try_delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self
+pub fn App::try_get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self
+pub fn App::try_patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self
+pub fn App::try_post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self
+pub fn App::try_put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self
+pub fn App::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self
 pub fn App::url_for(Self, String, params? : Map[String, String]) -> String raise NamedRouteError
 pub fn App::url_for_with_tail(Self, String, tail~ : Array[String], params? : Map[String, String]) -> String raise NamedRouteError
 pub fn App::with_trailing_slash_redirect(Self) -> Self
@@ -216,12 +227,16 @@ pub struct Request {
   params : Array[(String, String)]
   extensions : @util.Extensions
   payload : Payload?
+  json_limit : Int64?
   canonical_path : CanonicalPath
   // private fields
 }
 pub fn Request::body(Self) -> Bytes raise
 pub fn Request::body_stream(Self) -> Payload?
 pub fn Request::canonical_path_result(Self) -> CanonicalPath
+pub fn Request::client_addr(Self) -> String?
+pub fn Request::client_host(Self) -> String?
+pub fn Request::client_proto(Self) -> String?
 pub fn Request::cookie(Self, StringView) -> String?
 pub fn Request::extensions(Self) -> @util.Extensions
 pub fn Request::form(Self) -> @http.Form raise
@@ -229,6 +244,7 @@ pub fn Request::header(Self, StringView) -> String?
 pub fn Request::host(Self) -> String?
 pub fn Request::inner(Self) -> @http.Request
 pub fn[T : @json.FromJson] Request::json(Self) -> T raise
+pub fn Request::json_limit(Self) -> Int64?
 pub fn Request::json_value_with_number_repr(Self) -> @json.Json raise
 pub fn Request::matched_route_pattern(Self) -> String?
 pub fn Request::multipart(Self, limits? : @http.MultipartLimits) -> Array[@http.Part] raise
@@ -253,6 +269,29 @@ pub fn Request::with_header(Self, String, String) -> Self
 pub fn Request::with_params(Self, Array[(String, String)]) -> Self
 pub fn Request::with_payload(Self, Payload) -> Self
 
+#derive(Eq, @debug.Debug)
+pub(all) struct RequestOutcome {
+  verb : String
+  path : String
+  status : Int32
+  duration_ms : Int64
+  outcome : RequestOutcomeKind
+  route_pattern : String?
+  peer : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RequestOutcomeKind {
+  Completed
+  ParseError
+  HeadTimeout
+  BodyTimeout
+  BodyTooLarge
+  HeaderTooLarge
+  ExpectationFailed
+}
+pub fn RequestOutcomeKind::label(Self) -> String
+
 pub(all) enum Resolved {
   Found(Service, Array[(String, String)], Array[Layer])
   MethodNotAllowed(Array[String])
@@ -261,6 +300,8 @@ pub(all) enum Resolved {
 }
 pub fn Resolved::body_limit(Self) -> Int64?
 pub fn Resolved::is_streaming(Self) -> Bool
+pub fn Resolved::json_limit(Self) -> Int64?
+pub fn Resolved::route_pattern(Self) -> String?
 
 pub struct Response {
   inner : @http.Response
@@ -314,6 +355,7 @@ pub(all) struct RouteDetails {
   route : RouteInfo
   streaming : Bool
   body_limit : Int64?
+  json_limit : Int64?
 }
 
 pub struct RouteGroup {
@@ -322,22 +364,22 @@ pub struct RouteGroup {
   layers : Array[Layer]
   guards : Array[&Guard]
 }
-pub fn RouteGroup::delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn RouteGroup::delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self raise
 pub fn RouteGroup::done(Self) -> App
-pub fn RouteGroup::get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn RouteGroup::get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self raise
 pub fn RouteGroup::group(Self, String, layers? : Array[Layer], guards? : Array[&Guard]) -> Self
 pub fn RouteGroup::name_route(Self, String, @http.Method, String) -> Self raise NamedRouteError
-pub fn RouteGroup::patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
-pub fn RouteGroup::post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
-pub fn RouteGroup::put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
-pub fn RouteGroup::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self raise
+pub fn RouteGroup::patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self raise
+pub fn RouteGroup::post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self raise
+pub fn RouteGroup::put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self raise
+pub fn RouteGroup::route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self raise
 pub fn RouteGroup::route_pattern(Self, String) -> String
-pub fn RouteGroup::try_delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
-pub fn RouteGroup::try_get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
-pub fn RouteGroup::try_patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
-pub fn RouteGroup::try_post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
-pub fn RouteGroup::try_put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
-pub fn RouteGroup::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64) -> Self
+pub fn RouteGroup::try_delete(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self
+pub fn RouteGroup::try_get(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self
+pub fn RouteGroup::try_patch(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self
+pub fn RouteGroup::try_post(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self
+pub fn RouteGroup::try_put(Self, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self
+pub fn RouteGroup::try_route(Self, @http.Method, String, async (Request) -> Response, guards? : Array[&Guard], streaming? : Bool, body_limit? : Int64, json_limit? : Int64, layers? : Array[Layer]) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct RouteInfo {
@@ -351,19 +393,26 @@ pub struct Service {
   handler : async (Request) -> Response
   streaming : Bool
   body_limit : Int64?
+  json_limit : Int64?
+  error_handler : ((Request, Error) -> Response? raise)?
   // private fields
 }
 pub fn Service::body_limit(Self) -> Int64?
 pub async fn Service::call(Self, Request) -> Response
 pub async fn Service::call_or_error(Self, Request) -> Response
 pub fn Service::is_streaming(Self) -> Bool
+pub fn Service::json_limit(Self) -> Int64?
 pub fn Service::name(Self) -> String
-pub fn Service::new(String, async (Request) -> Response, streaming? : Bool, body_limit? : Int64) -> Self
+pub fn Service::new(String, async (Request) -> Response, streaming? : Bool, body_limit? : Int64, json_limit? : Int64) -> Self
 
 // Type aliases
+pub type ErrorFormatter = (Request, Error) -> Response? raise
+
 pub type Handler = async (Request) -> Response
 
 pub type Middleware = async (Request, Service) -> Response
+
+pub type RequestObserver = (RequestOutcome) -> Unit raise
 
 // Traits
 pub(open) trait BodySink {
