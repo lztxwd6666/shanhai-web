@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Default negotiated HTTPS carries one bounded `Accept-Language` preference
+  on a bodyless GET over HTTP/2 or negotiated HTTP/1.1.
+
 - The WebSocket example interop check now verifies exact text and binary
   echoes on the same connection, with and without negotiated compression.
 

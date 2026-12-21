@@ -424,6 +424,8 @@ fn default_https_request_shape(
       Some(("if-none-match", default_http_entity_tag(value)))
     } else if @util.eq_ignore_case(name, "range") {
       Some(("range", default_http_byte_range(value)))
+    } else if @util.eq_ignore_case(name, "accept-language") {
+      Some(("accept-language", default_http_language_tag(value)))
     } else {
       None
     }
@@ -433,7 +435,7 @@ fn default_https_request_shape(
         request.body.is_empty() &&
         valid else {
         raise Io(
-          "default negotiated HTTPS supports one bounded GET entity tag or byte range",
+          "default negotiated HTTPS supports one bounded GET entity tag, byte range, or language tag",
         )
       }
       get_field = Some((field, value))
@@ -446,6 +448,42 @@ fn default_https_request_shape(
     headers: remaining,
   })
   (verb, upload, accept, get_field)
+}
+
+///|
+/// Admit one bounded tag-shaped preference, not a wildcard or weighted list.
+/// The origin determines whether it recognizes the exact supplied tag.
+fn default_http_language_tag(value : String) -> Bool {
+  guard !value.is_empty() && value.length() <= 35 else { return false }
+  let mut first = true
+  let mut length = 0
+  for c in value.iter() {
+    if c == '-' {
+      guard length > 0 else { return false }
+      first = false
+      length = 0
+    } else {
+      let letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+      guard length < 8 && (letter || (!first && c >= '0' && c <= '9')) else {
+        return false
+      }
+      length += 1
+    }
+  }
+  length > 0
+}
+
+///|
+test "default negotiated GET accepts a bounded single language preference" {
+  for value in ["fr", "fr-CA", "zh-Hant-TW", "es-419"] {
+    assert_true(default_http_language_tag(value))
+  }
+  for
+    value in [
+      "*", "fr, en", "fr;q=0.8", "fr-", "-fr", "fr--CA", "français", "123", "en-abcdefghi",
+    ] {
+    assert_false(default_http_language_tag(value))
+  }
 }
 
 ///|

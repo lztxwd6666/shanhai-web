@@ -130,6 +130,20 @@ even when its Content-Length describes the selected representation.
 python3 -B scripts/load/client_default_loopback.py --filter 'default conditional GET*'
 ```
 
+For a localized representation, set
+`Request::header("Accept-Language", "fr-CA")` on a bodyless GET. The
+default negotiated HTTPS path forwards one ASCII tag of up to 35 characters
+over HTTP/2 or negotiated HTTP/1.1. Each hyphen-separated part contains one
+to eight letters or digits, with letters only in the first part. The origin
+decides which language to serve; inspect `Content-Language` on the response.
+This preference can accompany `Accept`, but not another optional GET field
+such as Range. Weighted lists, wildcards, and explicit one-shot APIs are
+unchanged.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default localized GET*'
+```
+
 `Client::send_h2_upload` streams a POST body with backpressure: the caller's
 `next_chunk` callback is invoked when connection and stream credit permit more
 DATA, or to confirm EOF after the declared length has been sent. The final

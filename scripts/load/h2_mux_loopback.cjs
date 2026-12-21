@@ -309,6 +309,18 @@ server.on('stream', (stream, headers, flags) => {
     stream.end(session.__catalogTrailersSent ? 'trailers sent' : 'no trailers');
     return;
   }
+  if (path === '/localized-catalog') {
+    finish();
+    const localized = headers['accept-language'] === 'fr-CA';
+    stream.respond({
+      ':status': localized ? 200 : 400,
+      'content-language': 'fr-CA', vary: 'Accept-Language',
+      'x-fixture-session': String(stream.session.__id),
+      'x-fixture-stream': String(stream.id),
+    });
+    stream.end(localized ? 'Livres' : 'unexpected language');
+    return;
+  }
   if (path === '/range-catalog' || path === '/range-catalog-full') {
     finish();
     const range = path === '/range-catalog' ? headers.range : undefined;
