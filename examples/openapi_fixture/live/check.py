@@ -113,13 +113,26 @@ def check(binary, schema_path, *, standard=False):
             "type": "array", "minItems": 1, "maxItems": 2,
             "items": {"type": "string"},
         }
+        lookup_schema = paths["/catalog/{item}"]["get"]["responses"]["200"][
+            "content"
+        ]["application/json"]["schema"]
+        creation_schema = operations["post"]["responses"]["201"][
+            "content"
+        ]["application/json"]["schema"]
+        for name in ("state", "priority", "tags"):
+            rule = create_request_schema["properties"][name]
+            for projected in (creation_schema, list_schema["items"], lookup_schema):
+                assert projected["properties"][name] == rule, name
         oak = {"item": "oak", "title": "Oak"}
-        cedar = {"item": "item-1", "title": "Cedar"}
+        create_payload = {
+            "title": "Cedar", "state": "published", "priority": 5, "tags": ["paper", "été"],
+        }
+        cedar = {"item": "item-1", **create_payload}
         check_collection(port, list_schema, [oak])
         created_location = None
         patch_body = {"title": "Ash", "note": "🌿ok"}
         for verb, path, template, payload, expected_status, expected_body in [
-            ("POST", "/catalog", "/catalog", {"title": "Cedar"}, 201, {"title": "Cedar"}),
+            ("POST", "/catalog", "/catalog", create_payload, 201, create_payload),
             ("GET", "/catalog/oak?locale=e%6E", "/catalog/{item}", None, 200, {"item": "oak", "locale": "en", "title": "Oak"}),
             (
                 "PATCH", "/catalog/oak", "/catalog/{item}",
@@ -194,7 +207,7 @@ def check(binary, schema_path, *, standard=False):
                 created = json.loads(reply.read())
             created_schema = lookup["responses"]["200"]["content"]["application/json"]["schema"]
             Draft4Validator(created_schema).validate(created)
-            assert created == {"item": "item-1", "locale": "en", "title": "Cedar"}, created
+            assert created == {**cedar, "locale": "en"}, created
         finally:
             conn.close()
         assert [p for p in lookup["parameters"] if p["in"] == "header"] == [

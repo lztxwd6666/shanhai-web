@@ -66,16 +66,24 @@ async fn main {
       { name: "actor", kind: String, required: false, },
       { name: "title", kind: String, required: true, },
       { name: "note", kind: String, required: false, },
+      { name: "state", kind: String, required: false, },
+      { name: "priority", kind: Number, required: false, },
+      { name: "tags", kind: Array, required: false, },
     ],
     lengths=note_lengths,
+    rules=catalog_rules,
   )
   let collection_item_contract = @validation.JsonObjectContract::new(
     [
       { name: "item", kind: String, required: true, },
       { name: "title", kind: String, required: true, },
       { name: "note", kind: String, required: false, },
+      { name: "state", kind: String, required: false, },
+      { name: "priority", kind: Number, required: false, },
+      { name: "tags", kind: Array, required: false, },
     ],
     lengths=note_lengths,
+    rules=catalog_rules,
   )
   let catalog_items : Map[String, Json] = Map([("oak", { "title": "Oak" })])
   let next_item = Ref(1)
@@ -96,11 +104,7 @@ async fn main {
           ("item", @json.Json::string(item)),
           ("locale", @json.Json::string(value)),
         ])
-        for field in ["title", "note"] {
-          if entry.get(field) is Some(stored) {
-            body.set(field, stored)
-          }
-        }
+        copy_catalog_fields(entry, body)
         if req.header(actor_header.name) is Some(actor) {
           body.set("actor", @json.Json::string(actor))
         }
@@ -259,6 +263,18 @@ async fn main {
 }
 
 ///|
+fn copy_catalog_fields(
+  entry : Map[String, Json],
+  fields : Map[String, Json],
+) -> Unit {
+  for name in ["title", "note", "state", "priority", "tags"] {
+    if entry.get(name) is Some(value) {
+      fields.set(name, value)
+    }
+  }
+}
+
+///|
 fn catalog_list(
   state : Map[String, Json],
   contract : @validation.JsonObjectContract,
@@ -273,11 +289,7 @@ fn catalog_list(
       )
     }
     let fields = Map([("item", @json.Json::string(key))])
-    for name in ["title", "note"] {
-      if entry.get(name) is Some(value) {
-        fields.set(name, value)
-      }
-    }
+    copy_catalog_fields(entry, fields)
     let item = @json.Json::object(fields)
     guard contract.validate(item).is_empty() else {
       return @web.Response::text("Catalog response did not match its contract").status(

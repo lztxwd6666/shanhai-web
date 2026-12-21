@@ -258,8 +258,12 @@ creation, after PATCH changes an item, and after deletion.
 
 POST instead creates a new record in memory and returns a relative
 `Location` generated from the named lookup route. The verifier uses that
-path with the lookup's required `locale` query parameter and checks the
-created title against the GET response schema. The fixture adds a structured `Location` response header schema to the
+path with the lookup's required `locale` query parameter. Its successful
+request includes `state: "published"`, `priority: 5` and two string tags,
+including `"été"`. The client verifies exact values in the 201 response,
+the item GET and the collection GET. It also checks that all three emitted
+response schemas keep those same rules from the request contract.
+The fixture adds a structured `Location` response header schema to the
 generated 201 response (`string`, `uri-reference`) and checks the live
 header against that declaration. It does not add the header to error
 responses or infer it from the handler.

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The live OpenAPI catalog keeps state, priority, and tags in item and
+  collection reads and checks all three against the shared write rules.
+
 - The middleware example verifies identity and gzip framing and validators
   against an independent HTTP/1.1 client.
 
