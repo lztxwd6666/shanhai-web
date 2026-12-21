@@ -68,6 +68,14 @@ loopback example verifies two GETs over exactly one TLS handshake:
 python3 -B scripts/load/client_default_loopback.py --filter 'HTTPS HTTP/1.1 fallback retains*'
 ```
 
+A peer that selects no ALPN also falls back to HTTP/1.1 without relaxing
+certificate or hostname verification. The companion check requires two
+`200 books` responses from the same verified connection:
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'HTTPS without ALPN*'
+```
+
 The same default path also reads a chunked HTTP/1.1 response before returning
 the negotiated TLS connection to the pool. An independent peer sends
 two chunks without a Content-Length; the client receives only the decoded

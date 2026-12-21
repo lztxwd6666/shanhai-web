@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- A Node.js loopback check verifies that the default HTTPS client reuses an
+  authenticated HTTP/1.1 connection when the peer selects no ALPN.
+
 - The authenticated HTTP/3 smoke verifies SSE replay and the empty 204 for
   an up-to-date cursor, then checks that the same connection still serves GETs.
 

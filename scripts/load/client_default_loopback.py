@@ -139,11 +139,11 @@ def main() -> int:
             early_port = start_mux("mux-early")
             solo_port = start_mux("mux-early-solo")
             zero_port = start_mux("mux-zero-window", 0)
-            def start_h1(name: str) -> str:
+            def start_h1(name: str, alpn_mode: str = "explicit") -> str:
                 config = work / f"{name}.json"
                 peer = subprocess.Popen(
                     ["node", str(ROOT / "scripts/load/https_h1_loopback.cjs"),
-                     str(work / "server.key"), str(work / "server.pem"), str(config)],
+                     str(work / "server.key"), str(work / "server.pem"), str(config), alpn_mode],
                     cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 )
                 processes.append(peer)
@@ -151,6 +151,7 @@ def main() -> int:
 
             h1_origin = start_h1("https-h1")
             chunked_origin = start_h1("https-h1-chunked")
+            no_alpn_origin = start_h1("https-h1-no-alpn", "no-alpn")
             proxy_config = work / "proxy.json"
             proxy = subprocess.Popen(
                 [
@@ -164,11 +165,12 @@ def main() -> int:
             proxy_cfg = wait_for_json(proxy_config, proxy, "proxy auth fixture")
             env = {
                 k: v for k, v in os.environ.items()
-                if not k.startswith(("SHANHAI_H2_MUX_", "SHANHAI_PROXY_AUTH_"))
+                if not k.startswith(("SHANHAI_H2_MUX_", "SHANHAI_PROXY_AUTH_", "SHANHAI_HTTPS_H1_"))
             }
             env.update(
                 SHANHAI_HTTPS_H1_URL=h1_origin,
                 SHANHAI_HTTPS_H1_CHUNKED_URL=chunked_origin,
+                SHANHAI_HTTPS_H1_NO_ALPN_URL=no_alpn_origin,
                 SHANHAI_H2_MUX_URL=f"https://localhost:{mux_port}",
                 SHANHAI_H2_MUX_HEAD_URL=f"https://localhost:{head_port}",
                 SHANHAI_H2_MUX_EARLY_URL=f"https://localhost:{early_port}",

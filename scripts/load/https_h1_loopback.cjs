@@ -1,13 +1,13 @@
 const fs = require('node:fs');
 const https = require('node:https');
 
-const [keyPath, certPath, configPath] = process.argv.slice(2);
+const [keyPath, certPath, configPath, alpnMode] = process.argv.slice(2);
 let handshakes = 0;
 let requests = 0;
 const server = https.createServer({
   key: fs.readFileSync(keyPath),
   cert: fs.readFileSync(certPath),
-  ALPNProtocols: ['http/1.1'],
+  ALPNProtocols: alpnMode === 'no-alpn' ? [] : ['http/1.1'],
 }, (req, res) => {
   requests++;
   if (req.url === '/chunked-catalog') {
@@ -15,7 +15,7 @@ const server = https.createServer({
       'Content-Type': 'text/plain',
       'Transfer-Encoding': 'chunked',
       'X-Loopback-Connection': String(req.socket.remotePort),
-      'X-Loopback-ALPN': req.socket.alpnProtocol,
+      'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
     });
     res.write('bo');
     res.end('oks');
@@ -27,7 +27,7 @@ const server = https.createServer({
     res.writeHead(valid ? 204 : 400, {
       Allow: 'GET, HEAD, OPTIONS',
       'X-Loopback-Connection': String(req.socket.remotePort),
-      'X-Loopback-ALPN': req.socket.alpnProtocol,
+      'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
     });
     res.end();
     return;
@@ -40,7 +40,7 @@ const server = https.createServer({
       'Content-Language': 'fr-CA',
       Vary: 'Accept-Language',
       'X-Loopback-Connection': String(req.socket.remotePort),
-      'X-Loopback-ALPN': req.socket.alpnProtocol,
+      'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
     });
     res.end(body);
     return;
@@ -53,7 +53,7 @@ const server = https.createServer({
       'Content-Length': body.length,
       ...(span ? { 'Content-Range': `bytes ${span}/10` } : {}),
       'X-Loopback-Connection': String(req.socket.remotePort),
-      'X-Loopback-ALPN': req.socket.alpnProtocol,
+      'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
     });
     res.end(body);
     return;
@@ -66,7 +66,7 @@ const server = https.createServer({
     'X-Loopback-Connection': String(req.socket.remotePort),
     'X-Loopback-Handshakes': String(handshakes),
     'X-Loopback-Requests': String(requests),
-    'X-Loopback-ALPN': req.socket.alpnProtocol,
+    'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
   });
   res.end(matched ? undefined : 'books');
 });

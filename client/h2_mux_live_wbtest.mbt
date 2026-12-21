@@ -426,6 +426,30 @@ async test "HTTPS HTTP/1.1 fallback retains the negotiated connection" {
 }
 
 ///|
+async test "HTTPS without ALPN reuses the verified HTTP/1.1 connection" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_NO_ALPN_URL") is Some(url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(10000)
+  defer client.close()
+  let first = mux_get(client, url + "/books")
+  let second = mux_get(client, url + "/books")
+  for response in [first, second] {
+    assert_eq(response.status, 200)
+    assert_eq(response.body, b"books")
+    assert_eq(response.header("x-loopback-alpn"), Some("none"))
+    assert_eq(response.header("x-loopback-handshakes"), Some("1"))
+  }
+  assert_eq(first.header("x-loopback-requests"), Some("1"))
+  assert_eq(second.header("x-loopback-requests"), Some("2"))
+  guard first.header("x-loopback-connection") is Some(connection) else {
+    fail("expected the peer's connection identity")
+  }
+  assert_eq(second.header("x-loopback-connection"), Some(connection))
+}
+
+///|
 async test "default client keeps HTTP/2 response sections separate" {
   guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(url) &&
     @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
