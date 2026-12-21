@@ -345,6 +345,19 @@ server.on('stream', (stream, headers, flags) => {
     stream.end(span === '2-4' ? '234' : span === '4-9' ? '456789' : '0123456789');
     return;
   }
+  if (path === '/dated-catalog') {
+    const modified = 'Tue, 15 Dec 2026 10:00:00 GMT';
+    const matched = method === 'GET' && headers['if-modified-since'] === modified;
+    finish();
+    stream.respond({
+      ':status': matched ? 304 : 200,
+      'last-modified': modified, 'content-length': '5',
+      'x-fixture-session': String(stream.session.__id),
+      'x-fixture-stream': String(stream.id),
+    }, { endStream: matched });
+    if (!matched) stream.end('books');
+    return;
+  }
   if (path === '/conditional-catalog') {
     const tag = '"books-v1"';
     const matched = headers['if-none-match'] === tag;

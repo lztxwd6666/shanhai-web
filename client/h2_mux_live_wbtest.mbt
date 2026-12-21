@@ -557,6 +557,81 @@ async test "default conditional HEAD reuses negotiated HTTPS HTTP/1.1" {
 }
 
 ///|
+async fn verify_date_revalidation(
+  client : Client,
+  origin : String,
+) -> (Response, Response) {
+  let url = origin + "/dated-catalog"
+  let initial = mux_get(client, url)
+  assert_eq(initial.status, 200)
+  assert_eq(initial.body, b"books")
+  assert_eq(initial.header("etag"), None)
+  guard initial.header("last-modified") is Some(date) else {
+    fail("expected a date-only validator")
+  }
+  let checked = client.send(
+    Request::new(verb="GET", url~).header("If-Modified-Since", date),
+  )
+  assert_eq(checked.status, 304)
+  assert_eq(checked.body, b"")
+  assert_eq(checked.header("last-modified"), Some(date))
+  (initial, checked)
+}
+
+///|
+async test "default date revalidation reuses verified HTTP/2" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  let (first, checked) = verify_date_revalidation(client, origin)
+  guard first.header("x-fixture-session") is Some(session) else {
+    fail("expected a negotiated HTTP/2 session")
+  }
+  assert_eq(checked.header("x-fixture-session"), Some(session))
+  assert_eq(first.header("x-fixture-stream"), Some("1"))
+  assert_eq(checked.header("x-fixture-stream"), Some("3"))
+}
+
+///|
+async test "default date revalidation reaches sequential verified HTTP/2" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = {
+    ..Client::new().tls_root(ca).timeout_ms(5000),
+    max_idle_per_host: 0,
+  }
+  defer client.close()
+  let (first, checked) = verify_date_revalidation(client, origin)
+  guard first.header("x-fixture-session") is Some(session) &&
+    checked.header("x-fixture-session") is Some(next) else {
+    fail("expected verified HTTP/2 on both requests")
+  }
+  assert_true(session != next)
+  assert_eq(checked.header("x-fixture-stream"), Some("1"))
+}
+
+///|
+async test "default date revalidation reuses negotiated HTTPS HTTP/1.1" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  let (first, checked) = verify_date_revalidation(client, origin)
+  assert_eq(checked.header("x-loopback-alpn"), Some("http/1.1"))
+  guard first.header("x-loopback-connection") is Some(connection) else {
+    fail("expected a negotiated HTTP/1.1 connection")
+  }
+  assert_eq(checked.header("x-loopback-connection"), Some(connection))
+}
+
+///|
 async test "default conditional GET reuses verified HTTP/2 after a bodyless 304" {
   guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(url) &&
     @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {

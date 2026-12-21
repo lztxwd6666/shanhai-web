@@ -151,6 +151,17 @@ python3 -B scripts/load/client_default_loopback.py --filter 'default conditional
 python3 -B scripts/load/client_default_loopback.py --filter 'default conditional HEAD*'
 ```
 
+If the origin supplies `Last-Modified` instead of an ETag, pass that
+canonical HTTP date through `Request::header("If-Modified-Since", date)`
+on a bodyless GET. The default negotiated path preserves it over HTTP/2 and
+HTTP/1.1 and exposes an empty body on 304. Only the 29-character IMF-fixdate
+form is admitted to this path. Do not combine it with an ETag, byte range,
+or language preference; the single extra-header limit still applies.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default date revalidation*'
+```
+
 For a localized representation, set
 `Request::header("Accept-Language", "fr-CA")` on a bodyless GET. The
 default negotiated HTTPS path forwards one ASCII tag of up to 35 characters

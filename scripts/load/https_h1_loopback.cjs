@@ -10,6 +10,18 @@ const server = https.createServer({
   ALPNProtocols: alpnMode === 'no-alpn' ? [] : ['http/1.1'],
 }, (req, res) => {
   requests++;
+  if (req.url === '/dated-catalog') {
+    const modified = 'Tue, 15 Dec 2026 10:00:00 GMT';
+    const matched = req.method === 'GET' && req.headers['if-modified-since'] === modified;
+    res.writeHead(matched ? 304 : 200, {
+      'Last-Modified': modified,
+      'Content-Length': 5,
+      'X-Loopback-Connection': String(req.socket.remotePort),
+      'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
+    });
+    res.end(matched ? undefined : 'books');
+    return;
+  }
   if (req.url === '/chunked-catalog') {
     res.writeHead(200, {
       'Content-Type': 'text/plain',

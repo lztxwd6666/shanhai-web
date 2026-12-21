@@ -429,6 +429,8 @@ fn default_https_request_shape(
   for (name, value) in request.headers {
     let supported = if @util.eq_ignore_case(name, "if-none-match") {
       Some(("if-none-match", default_http_entity_tag(value)))
+    } else if @util.eq_ignore_case(name, "if-modified-since") {
+      Some(("if-modified-since", default_http_date(value)))
     } else if @util.eq_ignore_case(name, "range") {
       Some(("range", default_http_byte_range(value)))
     } else if @util.eq_ignore_case(name, "accept-language") {
@@ -444,7 +446,7 @@ fn default_https_request_shape(
         request.body.is_empty() &&
         valid else {
         raise Io(
-          "default negotiated HTTPS requires one bounded entity tag for HEAD or a bounded entity tag, byte range, or language tag for GET",
+          "default negotiated HTTPS requires one bounded entity tag for HEAD or a bounded entity tag, date, byte range, or language tag for GET",
         )
       }
       get_field = Some((field, value))
@@ -457,6 +459,41 @@ fn default_https_request_shape(
     headers: remaining,
   })
   (verb, upload, accept, get_field)
+}
+
+///|
+/// Use the canonical 29-byte HTTP-date spelling for the negotiated shape.
+fn default_http_date(value : String) -> Bool {
+  guard value.length() == 29 else { return false }
+  match @http.parse_http_date(value[:]) {
+    Some(timestamp) => @http.format_http_date(timestamp) == value
+    None => false
+  }
+}
+
+///|
+test "default date revalidation stays within one GET preference" {
+  let date = "Tue, 15 Dec 2026 10:00:00 GMT"
+  let get = Request::new(verb="GET", url="https://catalog.example/books")
+  let dated = get.header("iF-mOdIfIeD-sInCe", date)
+  assert_true(
+    default_https_request_shape(dated)
+    is (Get, None, None, Some(("if-modified-since", _))),
+  )
+  let explicit = Ok(https2_request_shape(dated)) catch { _ => Err(()) }
+  assert_true(explicit is Err(_))
+  for
+    rejected in [
+      get.header("If-Modified-Since", "Mon, 15 Dec 2026 10:00:00 GMT"),
+      get.header("If-Modified-Since", "Tue Dec 15 10:00:00 2026"),
+      dated.header("If-None-Match", "\"edition\""),
+      Request::new(verb="HEAD", url=get.url).header("If-Modified-Since", date),
+    ] {
+    let result = Ok(default_https_request_shape(rejected)) catch {
+      _ => Err(())
+    }
+    assert_true(result is Err(_))
+  }
 }
 
 ///|

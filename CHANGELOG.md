@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Default negotiated HTTPS GET accepts a single canonical If-Modified-Since
+  date for origins that use Last-Modified rather than ETags; independently
+  verified over HTTP/2 and negotiated HTTP/1.1.
+
 - SQLite model generation projects supported VIRTUAL generated columns as
   read-only fields, including after a reviewed copy-only schema migration.
 
