@@ -326,7 +326,9 @@ See the [supported table shapes](../db/sqlite_codegen/README.mbt.md). Run
 `python3 examples/sqlite_model/verify.py` to create a disposable fixture,
 verify that `--output` writes the exact preview bytes without changing the
 database, compile the exported file as-is, and verify the typed writes with
-independent SQLite readback.
+independent SQLite readback. The generated `WITHOUT ROWID` fixture also
+checks that `Table::delete_get` returns the exact removed record and that a
+decoder-rejected deletion preserves the other row and its blob.
 
 If the named database changes while generating or a SQLite sidecar appears and
 remains, the CLI rejects the captured result as an input error, not model

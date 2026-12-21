@@ -50,6 +50,7 @@ def main():
             conn.execute("INSERT INTO notes(body) VALUES (?)", ("from python",))
             conn.execute("CREATE TABLE keyed_notes (id INTEGER PRIMARY KEY, "
                          "body TEXT NOT NULL, payload BLOB) STRICT, WITHOUT ROWID")
+            conn.execute("INSERT INTO keyed_notes VALUES (?, ?, ?)", (72, "retain", b"\x10\x80"))
             conn.execute('CREATE TABLE quoted_notes (id INTEGER PRIMARY KEY, "select" TEXT) STRICT')
             conn.execute('INSERT INTO quoted_notes("select") VALUES (?)', ("valid SQLite",))
             conn.execute("CREATE TABLE flexible_notes (id INTEGER PRIMARY KEY, payload ANY) STRICT")
@@ -123,7 +124,7 @@ def main():
                 cwd=copy, env=env, check=True, timeout=50,
             )
         with sqlite3.connect(path) as conn:
-            keyed_rows = conn.execute("SELECT id, body, payload FROM keyed_notes").fetchall()
+            keyed_rows = conn.execute("SELECT id, body, payload FROM keyed_notes ORDER BY id").fetchall()
             keyed_shape = conn.execute(
                 "SELECT wr, strict FROM pragma_table_list(?) WHERE schema = 'main'",
                 ("keyed_notes",),
@@ -144,7 +145,7 @@ def main():
             raise RuntimeError(f"unexpected persisted rows: {rows!r}")
         if quoted_rows != [("valid SQLite",)]:
             raise RuntimeError("unsupported projection altered valid SQLite data")
-        if keyed_shape != [(1, 1)] or keyed_rows != [(71, "explicit key", b"\x00\xff")]:
+        if keyed_shape != [(1, 1)] or keyed_rows != [(72, "retain", b"\x10\x80")]:
             raise RuntimeError(f"unexpected STRICT WITHOUT ROWID result: {keyed_shape!r}, {keyed_rows!r}")
         if revision_rows != [(1, "winning write", 1), (10, "first row", 4), (11, "second row", 4)]:
             raise RuntimeError(f"unexpected revision or snapshot result: {revision_rows!r}")

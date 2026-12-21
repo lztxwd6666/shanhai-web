@@ -18,6 +18,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The generated SQLite WITHOUT ROWID example verifies a returning delete
+  and independently confirms that decoder rejection leaves the row intact.
+
 - The middleware demo checks an ordinary CORS preflight and catalog GET,
   plus the Origin-free response, with an independent HTTP client.
 

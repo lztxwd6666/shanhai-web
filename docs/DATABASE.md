@@ -730,7 +730,10 @@ renders the source through `examples/db_codegen_probe`, verifies
 The file-backed check, `python3 examples/sqlite_model/verify.py`, creates
 its own database, verifies the CLI export matches preview bytes without
 changing the database, and compiles that file unchanged before independently
-reading back the typed MoonBit writes. Run
+reading back the typed MoonBit writes. Its generated `STRICT WITHOUT ROWID`
+model returns the deleted record for an explicit primary key. If a decoder
+rejects another deletion, Python confirms that row and its blob remain on
+disk. Run
 `python3 -B examples/sqlite_model/verify_freshness.py` to rehearse a migration
 on a reviewed copy, inspect the stale model's read-only `--diff`, and compile
 the regenerated export.
