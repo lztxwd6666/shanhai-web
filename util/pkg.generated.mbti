@@ -34,6 +34,12 @@ pub fn hmac_sha256(BytesView, BytesView) -> Bytes
 
 pub fn lower(UInt16) -> UInt16
 
+pub let max_scrypt_memory_blocks : Int64
+
+pub let max_scrypt_n : Int32
+
+pub let max_scrypt_work_blocks : Int64
+
 pub fn md5(BytesView) -> Bytes
 
 pub fn needs_rehash(String) -> Bool

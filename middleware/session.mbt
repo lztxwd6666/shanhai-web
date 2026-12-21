@@ -57,7 +57,8 @@ pub fn SessionConfig::new(
 
 ///|
 /// Set the server-enforced lifetime in seconds; `0` means no server-side
-/// expiry (a browser-session cookie).
+/// expiry (a browser-session cookie). Negative values are invalid and fail
+/// closed at verification rather than silently disabling expiry.
 pub fn SessionConfig::max_age(
   self : SessionConfig,
   seconds : Int32,
@@ -132,6 +133,9 @@ pub fn verify_cookie_at(
   raw : StringView,
   now_s : Int64,
 ) -> Bytes? {
+  if config.max_age < 0 {
+    return None
+  }
   let first = match raw.find(".") {
     Some(i) => i
     None => return None
@@ -154,6 +158,11 @@ pub fn verify_cookie_at(
   let expiry = match parse_secs(raw[first + 1:second]) {
     Some(v) => v
     None => return None
+  }
+  // With a positive configured lifetime, a cookie minted without expiry
+  // (max_age=0 under the same secret) must not bypass the new lifetime.
+  if config.max_age > 0 && expiry <= 0 {
+    return None
   }
   // An expiry of 0 means "no server-side limit" (a browser-session cookie).
   if expiry > 0 && now_s > expiry {

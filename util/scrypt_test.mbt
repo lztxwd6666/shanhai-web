@@ -47,3 +47,26 @@ test "scrypt rejects a non-power-of-two N" {
   }
   assert_true(r)
 }
+
+///|
+test "scrypt rejects excessive N and memory/work parameters before deriving" {
+  for
+    (n, r, p) in [
+      (2_097_152, 1, 1),
+      (1_073_741_824, 1, 1),
+      (1_048_576, 64, 1),
+      (32_768, 8, 9),
+      (1, 1, 1),
+      (16, 0, 1),
+      (16, 1, 17),
+      (16, 65, 1),
+    ] {
+    let rejected = try {
+      ignore(scrypt(b"p", b"s", n, r, p, 32))
+      false
+    } catch {
+      ScryptError::InvalidParameter(_) => true
+    }
+    assert_true(rejected, msg="expected invalid parameter rejection")
+  }
+}

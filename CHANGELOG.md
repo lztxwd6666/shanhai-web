@@ -83,6 +83,13 @@ All notable changes to Shanhai are recorded here. The format follows
 - `bearer`, `bearer_async`, and `jwt_hs256` now require exactly one
   `Authorization` header and reject duplicate singleton headers, matching
   `basic_auth`; the hardened paths have negative regression tests.
+- `extract[T]` no longer copies arbitrary non-HTTP error text into a `400`
+  response: a custom extractor's unexpected failure becomes the safe `500
+  internal server error` with detail kept only in `ERROR_DETAIL_KEY`.
+- scrypt now bounds `N`, `N*r` memory blocks, and `N*r*p` work units before
+  allocating, so crafted stored PHC parameters cannot trigger unbounded
+  OOM/CPU work; negative session `max_age` fails closed and cookies minted
+  without expiry are rejected once `max_age` is enabled.
 
 ### Removed
 

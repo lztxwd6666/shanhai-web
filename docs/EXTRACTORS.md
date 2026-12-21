@@ -33,6 +33,10 @@ let app = app.get("/users/{id}", req => {
 | Header | `req.header("name")` / `req.require_header("name")` |
 | Request itself | the `Request` argument |
 
+A custom `Extractor` that raises a non-`HttpError` is treated as an internal
+failure: the client gets the safe `500 internal server error` response and the
+error text is kept only in the log-only `ERROR_DETAIL_KEY` request extension.
+
 `req.json()` decodes a JSON body into a type that implements `@json.FromJson`.
 The decoder defaults to 2 MiB; any route registration can set a per-route
 `json_limit=` (validated at registration and bounded by that route's

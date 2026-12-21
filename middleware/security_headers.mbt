@@ -42,7 +42,9 @@ pub fn SecurityHeaders::plaintext() -> SecurityHeaders {
 }
 
 ///|
-/// Apply the headers to every response.
+/// Apply the headers to every dispatched response. Pre-dispatch early errors
+/// (400/408/413/417/431) are written by the server before middleware and do
+/// not carry these headers; CORS and logger layers also do not see them.
 pub fn security_headers(
   config~ : SecurityHeaders = SecurityHeaders::default(),
 ) -> @web.Layer {

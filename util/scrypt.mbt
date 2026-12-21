@@ -144,6 +144,20 @@ fn scrypt_romix(block : Bytes, n : Int32, r : Int32) -> Bytes {
 /// `N` must be a power of two greater than one; `p` and `r` must be positive.
 /// A caller that supplies a bad parameter gets `Err` rather than a panic,
 /// because a password hash may receive its parameters from storage.
+/// Maximum supported scrypt N. Together with the block/work caps below this
+/// keeps a stored hash or caller-supplied parameter set from turning password
+/// verification into an unbounded allocation or CPU loop.
+pub let max_scrypt_n : Int32 = 1_048_576
+
+///|
+/// Maximum `N * r` blocks (each 128 bytes): at most 128 MiB of ROMix memory.
+pub let max_scrypt_memory_blocks : Int64 = 1_048_576L
+
+///|
+/// Maximum `N * r * p` block-mix work units (about 16x the default cost).
+pub let max_scrypt_work_blocks : Int64 = 2_097_152L
+
+///|
 pub fn scrypt(
   password : BytesView,
   salt : BytesView,
@@ -157,13 +171,28 @@ pub fn scrypt(
       "N must be a power of two greater than 1",
     )
   }
+  if n > max_scrypt_n {
+    raise ScryptError::InvalidParameter("N exceeds the supported maximum")
+  }
   if r <= 0 || p <= 0 {
     raise ScryptError::InvalidParameter("r and p must be positive")
   }
-  // PBKDF2(password, salt, 1) expands the password to `p * 128 * r` bytes, but
-  // a 128*r cap keeps a malicious parameter set from forcing a huge allocation.
   if r > 64 || p > 16 {
     raise ScryptError::InvalidParameter("parameters exceed the supported range")
+  }
+  // PBKDF2(password, salt, 1) expands the password to `p * 128 * r` bytes, and
+  // ROMix allocates `N * 128 * r` bytes. Bound both memory and total work
+  // before allocating so malicious stored PHC parameters cannot force an OOM.
+  let n64 = n.to_int64()
+  if n64 * r.to_int64() > max_scrypt_memory_blocks {
+    raise ScryptError::InvalidParameter(
+      "memory cost exceeds the supported maximum",
+    )
+  }
+  if n64 * r.to_int64() * p.to_int64() > max_scrypt_work_blocks {
+    raise ScryptError::InvalidParameter(
+      "work factor exceeds the supported maximum",
+    )
   }
   let block_len = 128 * r
   let b = pbkdf2_sha256(password, salt, 1, p * block_len)

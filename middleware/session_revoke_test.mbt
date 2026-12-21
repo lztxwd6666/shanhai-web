@@ -39,7 +39,7 @@ async test "revoke_session makes the id stop resolving" {
   // And the next request carrying the revoked cookie loads no payload.
   let layer = session_store(cache)
   let res = (layer.func)(
-    revoke_request("shanhai.sid=" + sid),
+    revoke_request("shanhai.store=" + sid),
     revoke_seen_service(),
   )
   assert_eq(@utf8.decode_lossy(res.inner().body().bytes_of()), "missing")

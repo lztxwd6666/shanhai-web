@@ -235,3 +235,19 @@ test "empty and truncated digests are rejected" {
     assert_false(accepted, msg=stored)
   }
 }
+
+///|
+/// A stored PHC string with an absurd N must be rejected by parameter bounds
+/// before ROMix allocates anything.
+test "oversized stored scrypt parameters are rejected without deriving" {
+  let digest = @base64.encode(Bytes::make(32, b'\x00'), padding=false)
+  let stored = "$scrypt$n=1073741824,r=1,p=1$c2FsdA$" + digest
+  let rejected = try {
+    ignore(verify_password("x", stored))
+    false
+  } catch {
+    PasswordError::Scrypt(ScryptError::InvalidParameter(_)) => true
+    _ => false
+  }
+  assert_true(rejected)
+}

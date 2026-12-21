@@ -82,3 +82,29 @@ test "the legacy payload.signature format is rejected" {
   let legacy = value + "." + @util.hex(mac)
   assert_eq(verify_cookie_at(config, legacy, 1_700_000_000L), None)
 }
+
+///|
+test "negative max_age fails closed instead of disabling expiry" {
+  let secret = @utf8.encode("0123456789abcdef0123456789abcdef")
+  let now = 1_700_000_000L
+  let bad = SessionConfig::new(secret~).max_age(-1)
+  let bad_cookie = sign_cookie_at(bad, @utf8.encode("user=ada"), now)
+  assert_eq(verify_cookie_at(bad, bad_cookie, now), None)
+  let good = SessionConfig::new(secret~).max_age(60)
+  let good_cookie = sign_cookie_at(good, @utf8.encode("user=ada"), now)
+  assert_eq(verify_cookie_at(bad, good_cookie, now), None)
+}
+
+///|
+test "a cookie minted without expiry is rejected once max_age is enabled" {
+  let secret = @utf8.encode("0123456789abcdef0123456789abcdef")
+  let now = 1_700_000_000L
+  let session_only = SessionConfig::new(secret~)
+  let cookie = sign_cookie_at(session_only, @utf8.encode("user=ada"), now)
+  let expiring = session_only.max_age(60)
+  assert_eq(verify_cookie_at(expiring, cookie, now + 1L), None)
+  assert_eq(
+    verify_cookie_at(session_only, cookie, now + 10_000L),
+    Some(b"user=ada"),
+  )
+}

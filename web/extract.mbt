@@ -63,11 +63,14 @@ pub impl[T : @json.FromJson] Extractor for Json[T] with fn extract(
 }
 
 ///|
-/// Run an extractor, converting any non-HTTP error into a 400.
+/// Run an extractor. `HttpError` failures keep their status/message; any other
+/// error is treated as an internal failure (`500 internal server error` with
+/// the error text only in the log-only `ERROR_DETAIL_KEY` extension), never
+/// copied into the response body.
 pub fn[T : Extractor] extract(req : Request) -> T raise {
   T::extract(req) catch {
     HttpError::_ as e => raise e
-    err => raise HttpError::BadRequest(err.to_string())
+    err => raise HttpError::Internal(err.to_string())
   }
 }
 
