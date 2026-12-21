@@ -151,6 +151,7 @@ def main() -> int:
 
             h1_origin = start_h1("https-h1")
             chunked_origin = start_h1("https-h1-chunked")
+            conditional_head_origin = start_h1("https-h1-conditional-head")
             no_alpn_origin = start_h1("https-h1-no-alpn", "no-alpn")
             proxy_config = work / "proxy.json"
             proxy = subprocess.Popen(
@@ -170,6 +171,7 @@ def main() -> int:
             env.update(
                 SHANHAI_HTTPS_H1_URL=h1_origin,
                 SHANHAI_HTTPS_H1_CHUNKED_URL=chunked_origin,
+                SHANHAI_HTTPS_H1_CONDITIONAL_HEAD_URL=conditional_head_origin,
                 SHANHAI_HTTPS_H1_NO_ALPN_URL=no_alpn_origin,
                 SHANHAI_H2_MUX_URL=f"https://localhost:{mux_port}",
                 SHANHAI_H2_MUX_HEAD_URL=f"https://localhost:{head_port}",

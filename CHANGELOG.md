@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The default negotiated HTTPS client accepts one quoted entity tag on a
+  conditional HEAD over HTTP/2 or HTTP/1.1.
+
 - Forward SQLite migration copy reviews list the checksum of each pending
   SQL file without changing the overall approval digest.
 

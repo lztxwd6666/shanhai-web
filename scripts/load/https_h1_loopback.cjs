@@ -63,6 +63,7 @@ const server = https.createServer({
   res.writeHead(matched ? 304 : 200, {
     'Content-Length': 5,
     ETag: tag,
+    'X-Loopback-Method': req.method,
     'X-Loopback-Connection': String(req.socket.remotePort),
     'X-Loopback-Handshakes': String(handshakes),
     'X-Loopback-Requests': String(requests),

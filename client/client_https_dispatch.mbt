@@ -414,7 +414,7 @@ test "held idle H2 reuse age is bounded and clock rollback expires it" {
 }
 
 ///|
-/// Admit one optional bounded GET field in the default negotiated client.
+/// Admit one bounded GET preference or a conditional HEAD entity tag.
 fn default_https_request_shape(
   request : Request,
 ) -> (@http.Method, (Bytes, String)?, String?, (String, String)?) raise ClientError {
@@ -437,12 +437,14 @@ fn default_https_request_shape(
       None
     }
     if supported is Some((field, valid)) {
+      let supports_verb = request.verb == "GET" ||
+        (request.verb == "HEAD" && field == "if-none-match")
       guard get_field is None &&
-        request.verb == "GET" &&
+        supports_verb &&
         request.body.is_empty() &&
         valid else {
         raise Io(
-          "default negotiated HTTPS supports one bounded GET entity tag, byte range, or language tag",
+          "default negotiated HTTPS requires one bounded entity tag for HEAD or a bounded entity tag, byte range, or language tag for GET",
         )
       }
       get_field = Some((field, value))
@@ -552,11 +554,23 @@ test "default conditional shape keeps explicit HTTPS/2 request limits" {
   assert_true(default_https_request_shape(weak) is (Get, None, None, Some(_)))
   let explicit = Ok(https2_request_shape(weak)) catch { _ => Err(()) }
   assert_true(explicit is Err(_))
+  let head = Request::new(verb="HEAD", url="https://catalog.example/books")
+  let conditional_head = head.header("If-None-Match", "\"books-v1\"")
+  assert_true(
+    default_https_request_shape(conditional_head) is (Head, None, None, Some(_)),
+  )
+  let explicit_head = Ok(https2_request_shape(conditional_head)) catch {
+    _ => Err(())
+  }
+  assert_true(explicit_head is Err(_))
   for
     rejected in [
       plain.header("If-None-Match", "*"),
       plain.header("If-None-Match", "\"books-v1\", \"books-v2\""),
       weak.header("If-None-Match", "\"books-v2\""),
+      head.header("Range", "bytes=0-1"),
+      head.header("Accept-Language", "fr-CA"),
+      head.header("If-None-Match", "*"),
     ] {
     let result = Ok(default_https_request_shape(rejected)) catch {
       _ => Err(())

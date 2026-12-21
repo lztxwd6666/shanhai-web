@@ -348,13 +348,15 @@ server.on('stream', (stream, headers, flags) => {
   if (path === '/conditional-catalog') {
     const tag = '"books-v1"';
     const matched = headers['if-none-match'] === tag;
+    const noBody = matched || method === 'HEAD';
     finish();
     stream.respond({
       ':status': matched ? 304 : 200, 'content-length': '5', etag: tag,
+      'x-fixture-method': method,
       'x-fixture-session': String(stream.session.__id),
       'x-fixture-stream': String(stream.id),
-    }, { endStream: matched });
-    if (!matched) stream.end('books');
+    }, { endStream: noBody });
+    if (!noBody) stream.end('books');
     return;
   }
   if (path === '/head-catalog') {

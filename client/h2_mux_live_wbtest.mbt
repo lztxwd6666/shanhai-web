@@ -478,6 +478,85 @@ async test "default client keeps HTTP/2 response sections separate" {
 }
 
 ///|
+async fn verify_conditional_head(
+  client : Client,
+  url : String,
+  method_header : String,
+) -> Response {
+  let tag = "\"books-v1\""
+  let checked = client.send(
+    Request::new(verb="HEAD", url~).header("If-None-Match", tag),
+  )
+  assert_eq(checked.status, 304)
+  assert_eq(checked.header("etag"), Some(tag))
+  assert_eq(checked.header("content-length"), Some("5"))
+  assert_eq(checked.header(method_header), Some("HEAD"))
+  assert_eq(checked.body, b"")
+  checked
+}
+
+///|
+async test "default conditional HEAD reuses verified HTTP/2" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  let url = origin + "/conditional-catalog"
+  let checked = verify_conditional_head(client, url, "x-fixture-method")
+  let next = mux_get(client, url)
+  guard checked.header("x-fixture-session") is Some(session) else {
+    fail("expected the peer's session identity")
+  }
+  assert_eq(next.status, 200)
+  assert_eq(next.body, b"books")
+  assert_eq(next.header("x-fixture-session"), Some(session))
+  assert_eq(checked.header("x-fixture-stream"), Some("1"))
+  assert_eq(next.header("x-fixture-stream"), Some("3"))
+}
+
+///|
+async test "default conditional HEAD reaches sequential verified HTTP/2" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = {
+    ..Client::new().tls_root(ca).timeout_ms(5000),
+    max_idle_per_host: 0,
+  }
+  defer client.close()
+  let checked = verify_conditional_head(
+    client,
+    origin + "/conditional-catalog",
+    "x-fixture-method",
+  )
+  assert_eq(checked.header("x-fixture-stream"), Some("1"))
+}
+
+///|
+async test "default conditional HEAD reuses negotiated HTTPS HTTP/1.1" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_CONDITIONAL_HEAD_URL")
+    is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  let url = origin + "/books"
+  let checked = verify_conditional_head(client, url, "x-loopback-method")
+  let next = mux_get(client, url)
+  assert_eq(checked.header("x-loopback-alpn"), Some("http/1.1"))
+  assert_eq(next.status, 200)
+  assert_eq(next.body, b"books")
+  guard checked.header("x-loopback-connection") is Some(connection) else {
+    fail("expected the peer's connection identity")
+  }
+  assert_eq(next.header("x-loopback-connection"), Some(connection))
+}
+
+///|
 async test "default conditional GET reuses verified HTTP/2 after a bodyless 304" {
   guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(url) &&
     @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
