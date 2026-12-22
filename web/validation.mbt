@@ -16,7 +16,9 @@ pub suberror JsonValidationError {
 /// `JsonValidationError::Failed`; `Service::call_or_error` maps that to the
 /// versioned `422` envelope from `errors_to_json` without extra handler code.
 ///
-/// The method returns the decoded JSON value on success and performs no global
+/// The method retains original number spellings for integral checks and returns
+/// the decoded JSON value on success. Numeric bounds still use Double.
+/// It performs no global
 /// registration or handler reflection.
 pub fn Request::validate_json(
   self : Request,
@@ -38,7 +40,7 @@ pub fn Request::validate_json(
         )
     }
   }
-  let value = self.checked_json_value(preserve_number_repr=false)
+  let value = self.checked_json_value(preserve_number_repr=true)
   let errors = contract.validate(value)
   if !errors.is_empty() {
     raise JsonValidationError::Failed(errors)

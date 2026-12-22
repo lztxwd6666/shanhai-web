@@ -125,7 +125,13 @@ rule describes both validation and the generated OpenAPI/JSON Schema:
 `JsonFieldRule::String(JsonStringRule::new(min?, max?, one_of?))` covers
 Unicode length and exact enum membership; `JsonFieldRule::Integer(JsonNumberRule::new(min?, max?, integer=true))`
 and `JsonFieldRule::Number(...)` cover inclusive numeric bounds and integral
-checks; `JsonFieldRule::Array(JsonArrayRule::new(min?, max?, items?))` covers
+checks. When JSON retains its number spelling, the integer rule checks the
+mathematical value of that decimal token, not the rounded Double (see
+[OpenAPI 3.0.4 numeric types](https://spec.openapis.org/oas/v3.0.4.html)).
+For example, 2.00 and 20e-1 are integral; 2.0000000000000001 is not.
+Bounds still use Double, and numbers without original text use the existing
+Double integrality check. This is not arbitrary-precision range validation.
+`JsonFieldRule::Array(JsonArrayRule::new(min?, max?, items?))` covers
 `minItems`/`maxItems` and recursive item rules (`JsonFieldRule::Kind(kind)` for
 a plain element kind); `JsonFieldRule::Object(contract)` nests a full contract.
 Invalid declarations return typed errors (`JsonStringRuleError`,

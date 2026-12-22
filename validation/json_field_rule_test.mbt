@@ -303,3 +303,16 @@ test "contract rejects unknown, mismatched, and overlapping rule assignments" {
   assert_eq(mismatch, Some(("title", "string")))
   assert_eq(duplicate, Some("title"))
 }
+
+///|
+test "integral number rule uses retained decimal spelling instead of rounded fraction" {
+  let rule = JsonNumberRule::new(integer=true)
+  for text in ["2.00", "20e-1", "-2.00", "0.000", "1200e-2", "1.2e1"] {
+    let value = @json.parse(text, preserve_number_repr=true)
+    assert_eq(rule.validate(["priority"], value), [])
+  }
+  for text in ["2.0000000000000001", "1.2e0", "12e-2", "-1.0000000000000001"] {
+    let value = @json.parse(text, preserve_number_repr=true)
+    assert_eq(rule.validate(["priority"], value).map(i => i.code), ["type"])
+  }
+}

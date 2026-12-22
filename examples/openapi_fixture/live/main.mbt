@@ -557,7 +557,7 @@ fn catalog_write(
   guard @http.ascii_eq_ignore_case(media, "application/json") else {
     return @web.Response::text("Expected application/json").status(415)
   }
-  let body : Json = req.json()
+  let body = req.json_value_with_number_repr()
   let issues = contract.validate(body)
   if issues.is_empty() {
     let output = match record {

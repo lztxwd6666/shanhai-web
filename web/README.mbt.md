@@ -135,6 +135,9 @@ For example, it retains `1.2300e-2` as text. The accompanying numeric value
 is still a `Double`; use the text with an appropriate decoder when you
 need exact decimal arithmetic. This opt-in method shares the usual JSON
 body size and error rules and does not change typed JSON extraction.
+`Request::validate_json` also retains these spellings so that shared integer
+rules inspect the original decimal value, not a rounded Double. Bounds are
+still evaluated as Double.
 
 If your JSON endpoint requires `application/json`, check the media type in
 the handler before decoding. With `shanhai/shanhai/web` and

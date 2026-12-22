@@ -204,6 +204,12 @@ All three JSON write routes document and exercise 400 for an empty body sent as
 verified against the actual decoding error message. This is distinct from
 422 for a well-formed object that violates the contract.
 
+The live integer priority rule accepts mathematically integral 2.00 and
+20e-1, but rejects the exact fractional value 2.0000000000000001.
+The independent verifier uses Python Decimal for these tokens, checks the
+existing type violation and confirms the rejected write does not change
+the previous item. Numeric range bounds still use Double.
+
 The live POST and PUT both return 422 when well-formed JSON omits the
 required title. A note-only request is valid for partial PATCH, but not for
 full PUT replacement. After rejecting the PUT, a collection read confirms

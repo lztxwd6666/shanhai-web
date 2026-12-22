@@ -1,5 +1,6 @@
 """Check generated schema and live catalog over owned IPv4 loopback."""
 import argparse
+from decimal import Decimal
 import hashlib
 import http.client
 import json
@@ -292,6 +293,36 @@ def check(binary, schema_path, *, standard=False):
         request_schema = put["requestBody"]["content"]["application/json"]["schema"]
         put_schema = put["responses"]["200"]["content"]["application/json"]["schema"]
         get_schema = lookup["responses"]["200"]["content"]["application/json"]["schema"]
+        # Check mathematical integrality from the original decimal token,
+        # not a Python float that can also round away the fractional part.
+        for token in ("2.00", "20e-1", "2.0000000000000001"):
+            value = Decimal(token)
+            integral = value == value.to_integral_value()
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            try:
+                conn.request("PUT", "/catalog/oak",
+                             body='{"title":"Maple","priority":' + token + '}',
+                             headers={"Content-Type": "application/json"})
+                reply = conn.getresponse()
+                assert reply.status == (200 if integral else 422), (token, reply.status)
+                result = json.loads(reply.read(), parse_float=Decimal)
+                if integral:
+                    assert result == {"title": "Maple", "priority": 2}
+                else:
+                    issue, = result["errors"]
+                    assert issue["path"] == "/priority" and issue["code"] == "type"
+            finally:
+                conn.close()
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("GET", "/catalog/oak?locale=en")
+            reply = conn.getresponse()
+            assert reply.status == 200
+            assert json.loads(reply.read(), parse_float=Decimal) == {
+                "item": "oak", "locale": "en", "title": "Maple", "priority": 2,
+            }
+        finally:
+            conn.close()
         full_replacement = {
             "title": "Maple", "note": "new", "state": "published",
             "priority": 5, "tags": ["wood", "spring"],

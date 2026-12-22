@@ -162,3 +162,20 @@ async test "Request::validate_json accepts absent Content-Type unless required" 
   assert_eq(accepted.inner().status().code, 200)
   assert_eq(accepted.inner().body().bytes_of(), b"ok")
 }
+
+///|
+async test "Request::validate_json checks exact decimal integrality" {
+  let app = validation_app(true)
+  for token in ["2.00", "20e-1"] {
+    let body = @utf8.encode("{\"title\":\"ok\",\"priority\":" + token + "}")
+    let reply = app.handle(validation_request(Some("application/json"), body))
+    assert_eq(reply.inner().status().code, 200)
+  }
+  let reply = app.handle(
+    validation_request(
+      Some("application/json"),
+      b"{\"title\":\"ok\",\"priority\":2.0000000000000001}",
+    ),
+  )
+  assert_eq(reply.inner().status().code, 422)
+}

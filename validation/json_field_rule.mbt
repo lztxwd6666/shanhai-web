@@ -149,14 +149,24 @@ fn json_type_name_violation(
 /// Validate a present JSON value against numeric bounds. A non-number reports
 /// `type`; an integer rule rejects fractional or non-finite numbers as
 /// `expected: "integer", actual: "number"` before checking the range.
+/// When available, original number text determines integrality; bounds
+/// still use the decoded Double value.
 pub fn JsonNumberRule::validate(
   self : JsonNumberRule,
   path : Array[String],
   value : @json.Json,
 ) -> Array[Violation] {
   match value {
-    @json.Number(number, ..) => {
-      if self.integer && (!number.is_finite() || number.trunc() != number) {
+    @json.Number(number, repr~) => {
+      if self.integer &&
+        (
+          !number.is_finite() ||
+          number.trunc() != number ||
+          !(match repr {
+            Some(text) => decimal_is_integer(text)
+            None => true
+          })
+        ) {
         return [json_type_name_violation(path, "integer", "number")]
       }
       match number_range(path, number, min?=self.min, max?=self.max) {
