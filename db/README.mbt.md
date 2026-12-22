@@ -279,7 +279,11 @@ and PostgreSQL). It takes the same exact labels, including grouped results,
 and can be combined with ordinary output sorts. Don't mix output sorts with
 source sorts. Counts validate the output order but omit sorting and pagination.
 
-A filter on the joined table goes in WHERE, so it can remove unmatched rows.
+A WHERE filter on the joined table can remove unmatched rows. Use
+`left_join_as_filter` with a qualified `Filter` to put the predicate in ON
+and preserve left rows that have no qualifying child. ON parameters bind
+before WHERE parameters. See the [open-notes report](../examples/sqlite_open_notes/README.md)
+for a grouped SQLite example.
 `to_count_sql` counts joined rows, not unique members; select just
 `members.id` and use `distinct()` to count distinct members. When both
 columns are named `id`, `row.get_all("id")` returns both values in order.

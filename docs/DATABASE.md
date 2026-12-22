@@ -228,6 +228,13 @@ must be unique ignoring ASCII case; aliased queries also reject collisions
 in the first 63 bytes. Counts keep the same joins and filters, including
 one-to-many multiplicity unless the result is grouped or distinct.
 
+Use `left_join_as_filter` to put a bound `Filter` on the right side of an
+aliased LEFT JOIN. Qualify its columns with visible aliases. Unlike a
+WHERE condition, the ON filter preserves projects with no qualifying
+right-hand rows. Its parameters bind before WHERE values. The
+[open-notes report](../examples/sqlite_open_notes/README.md) verifies
+grouped counts, including zero, using a disposable SQLite database.
+
 Use `Select::from_as("staff", "employee")` to name the source table
 in a query. After aliasing it, use `employee.column` rather than the
 physical table name in qualified columns and join conditions. Matching

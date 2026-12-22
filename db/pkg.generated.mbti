@@ -326,6 +326,7 @@ pub fn Select::inner_join(Self, String, String, String) -> Self
 pub fn Select::inner_join_as(Self, String, String, String, String) -> Self
 pub fn Select::left_join(Self, String, String, String) -> Self
 pub fn Select::left_join_as(Self, String, String, String, String) -> Self
+pub fn Select::left_join_as_filter(Self, String, String, String, String, Filter) -> Self
 pub fn Select::limit(Self, Int32) -> Self
 pub fn Select::new(String) -> Self
 pub fn Select::offset(Self, Int32) -> Self

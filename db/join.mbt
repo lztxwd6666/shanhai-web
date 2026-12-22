@@ -11,6 +11,7 @@ priv struct Join {
   role : String?
   left : String
   right : String
+  on_filter : Filter?
 }
 
 ///|
@@ -70,6 +71,21 @@ pub fn Select::left_join_as(
 }
 
 ///|
+/// Keep left rows even when all matching rows fail the extra ON filter.
+/// Qualify columns in the filter with visible aliases. ON values bind before
+/// WHERE values, in join order. A WHERE filter instead removes result rows.
+pub fn Select::left_join_as_filter(
+  self : Select,
+  table : String,
+  role : String,
+  left : String,
+  right : String,
+  filter : Filter,
+) -> Select {
+  self.add_join(Left, table, left, right, role~, on_filter=filter)
+}
+
+///|
 fn Select::add_join(
   self : Select,
   kind : JoinKind,
@@ -77,8 +93,9 @@ fn Select::add_join(
   left : String,
   right : String,
   role? : String,
+  on_filter? : Filter,
 ) -> Select {
-  let join = Join::{ kind, table, role, left, right, }
+  let join = Join::{ kind, table, role, left, right, on_filter, }
   { ..self, joins: append(self.joins, join), }
 }
 
@@ -191,5 +208,10 @@ fn Select::render_joins(self : Select, r : Render) -> Unit raise DbError {
     r.write(join.left)
     r.write(" = ")
     r.write(join.right)
+    if join.on_filter is Some(filter) {
+      r.write(" AND (")
+      r.condition(filter.condition)
+      r.write(")")
+    }
   }
 }

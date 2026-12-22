@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Bound filters on aliased LEFT JOINs preserve groups with no matching
+  child rows, verified by an independent SQLite report.
+
 - Reproducible paced HTTP/3 loopback latency observation with one verified
   connection, serial GETs, completed responses, and build provenance.
 
