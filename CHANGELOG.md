@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Copy-only reviewed SQLite migrations can reverse one latest verified
+  ordinary single-column CREATE INDEX via a structured DROP INDEX and
+  forward replay; arbitrary down SQL remains unsupported.
+
 - `Client::consume_sse` adds direct verified HTTPS/1.1 to the existing
   bounded SSE response and caller-owned cursor workflow; the frozen plain
   `consume_sse_once` entry is unchanged.

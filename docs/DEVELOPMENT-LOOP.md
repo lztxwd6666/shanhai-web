@@ -530,7 +530,16 @@ not enforce that boundary for arbitrary SQL; those effects are not made safe
 by staging a copy. This is a local rehearsal, not a production migration,
 backup, schema-equivalence check, or rollback procedure.
 
-Verify the workflow with `python3 examples/sqlite_migrations/verify_copy.py`.
+Verify the workflow with `python3 examples/sqlite_migrations/verify_copy.py`. Besides the
+ordinary forward rehearsal, the CLI offers tightly structured latest-step
+inverses on an explicit new copy: `--reverse-rename VERSION TABLE FROM TO`
+and `--reverse-index VERSION TABLE INDEX COLUMN`. Index reversal supports
+only one matching ordinary nonunique/nonpartial ascending single-column
+CREATE INDEX step; the reviewed operation is a generated main-qualified DROP
+INDEX with catalog declaration and full forward-plan digest. It removes the
+latest verified ledger row on the copy, verifies integrity, and makes the
+step pending for forward replay. It does not accept arbitrary DOWN files.
+See the [disposable index workflow](../examples/sqlite_migrations/README.md#rehearse-removing-one-latest-ordinary-index).
 
 ## Compare several explicit modules
 

@@ -172,6 +172,8 @@ async fn main {
       [_, "apply-working-copy"] => apply_working_copy()
       [_, "review-working-rename"] => rehearse_rename(false)
       [_, "reverse-working-copy"] => rehearse_rename(true)
+      [_, "review-working-index"] => rehearse_index(false)
+      [_, "reverse-working-index"] => rehearse_index(true)
       _ => raise Failure("use scripts/shanhai.py migrate --help")
     }
     println(report.stringify())

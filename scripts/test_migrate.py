@@ -46,6 +46,23 @@ class MigrationPreviewTests(unittest.TestCase):
             with self.subTest(sql=sql), self.assertRaisesRegex(migrate.PreviewError, "single matching"):
                 migrate.check_forward_rename([{"version": "5", "sql": sql}], reversal)
 
+    def test_index_reversal_is_one_ordinary_create(self):
+        inverse = migrate.read_index_reversal(["5", "notes", "notes_title_idx", "title"])
+        self.assertEqual(inverse["statement"], 'DROP INDEX main."notes_title_idx"')
+        for sql in (
+            "CREATE INDEX notes_title_idx ON notes(title);\n",
+            ' create index "main" . "Notes_title_idx" on "Notes" ( "Title" ) ',
+        ):
+            migrate.check_index_sql(sql, inverse)
+        for sql in (
+            "CREATE UNIQUE INDEX notes_title_idx ON notes(title)",
+            "CREATE INDEX notes_title_idx ON notes(title DESC)",
+            "CREATE INDEX notes_title_idx ON notes(title) WHERE title IS NOT NULL",
+            "CREATE INDEX notes_title_idx ON notes(title, id)",
+        ):
+            with self.subTest(sql=sql), self.assertRaisesRegex(migrate.PreviewError, "single matching"):
+                migrate.check_index_sql(sql, inverse)
+
     def test_compound_reverse_apply_does_not_run_native_write(self):
         reversal = migrate.read_reversal(["5", "notes", "title", "label"])
         steps = [{"version": "5", "sql": (

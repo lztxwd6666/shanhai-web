@@ -102,3 +102,37 @@ STRICT table and checks `generate --diff` across all copies: the rename changes
 `field_label` to `field_title`, the reversal clears the diff, and forward
 replay reproduces the same diff bytes. The comparisons leave the model and
 database files unchanged.
+
+## Rehearse removing one latest ordinary index
+
+A second bounded inverse is available when the latest verified migration
+consists of one ordinary, non-unique, non-partial, single ascending-column
+`CREATE INDEX`. Give the same full forward plan and the selected version,
+table, index and column. For example, for `CREATE INDEX notes_title_idx ON
+notes(title)` at version 5:
+
+```sh
+python3 scripts/shanhai.py migrate --sqlite ./forward.sqlite3 \
+  --step 2 First ./first.sql --step 5 Index ./index.sql \
+  --reverse-index 5 notes notes_title_idx title --review-copy ./without-index.sqlite3
+
+python3 scripts/shanhai.py migrate --sqlite ./forward.sqlite3 \
+  --step 2 First ./first.sql --step 5 Index ./index.sql \
+  --reverse-index 5 notes notes_title_idx title --apply-copy ./without-index.sqlite3 \
+  --approve-review REVIEW_SHA256
+```
+
+Review reports the exact generated `DROP INDEX main."notes_title_idx"` and
+the captured catalog creation statement. Approval binds the source snapshot,
+complete forward plan, source and destination paths, and structured inverse.
+The latest verified ledger row and exact simple creation statement must match.
+Only the generated inverse is executed on the private working copy; it is
+checked for index removal, ledger consistency, foreign keys and quick_check
+before exclusive new-file publication. It makes the migration pending again.
+No arbitrary down SQL, unique/partial/expression indexes, in-place rollback,
+or production database is supported.
+
+Run `python3 -B examples/sqlite_migrations/verify_index_reversal.py` for the
+independent disposable SQLite workflow: real forward index creation, stale
+approval refusal, reviewed inverse, exact unchanged data and input bytes,
+then forward replay restoring the index and original checksum.

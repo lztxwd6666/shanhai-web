@@ -50,7 +50,8 @@ def review_digest(
         "steps": sorted(steps, key=lambda step: int(step["version"])),
     }
     if reversal is not None:
-        binding["contract"] = "shanhai.sqlite-rename-rehearsal.v1"
+        binding["contract"] = ("shanhai.sqlite-index-rehearsal.v1" if reversal.get("kind") == "index"
+                               else "shanhai.sqlite-rename-rehearsal.v1")
         binding["reversal"] = reversal
     encoded = json.dumps(binding, sort_keys=True, separators=(",", ":")).encode("ascii")
     return hashlib.sha256(encoded).hexdigest()

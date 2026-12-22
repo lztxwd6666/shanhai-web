@@ -168,9 +168,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--exit-code-on-pending", action="store_true",
         help="return 3 when read-only preview reports pending steps",
     )
-    parser.add_argument(
+    reverse_mode = parser.add_mutually_exclusive_group()
+    reverse_mode.add_argument(
         "--reverse-rename", nargs=4, metavar=("VERSION", "TABLE", "FROM", "TO"),
         help="rehearse one column rename on a new copy, reversing the latest verified step",
+    )
+    reverse_mode.add_argument(
+        "--reverse-index", nargs=4, metavar=("VERSION", "TABLE", "INDEX", "COLUMN"),
+        help="rehearse removing one ordinary index created by the latest verified step on a new copy",
     )
     parser.add_argument("--approve-review", metavar="SHA256", help="required checksum from --review-copy")
 
@@ -178,6 +183,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def verify_flags(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     if args.reverse_rename is not None and args.review_copy is None and args.apply_copy is None:
         parser.error("--reverse-rename requires --review-copy or --apply-copy")
+    if args.reverse_index is not None and args.review_copy is None and args.apply_copy is None:
+        parser.error("--reverse-index requires --review-copy or --apply-copy")
     digest = args.approve_review
     if args.apply_copy is None:
         if digest is not None:
@@ -216,6 +223,64 @@ def check_forward_rename(steps: list[dict[str, str]], reversal: dict[str, str]) 
     sql = next((step["sql"] for step in steps if step["version"] == reversal["version"]), "")
     if re.fullmatch(statement, sql, flags=re.ASCII | re.IGNORECASE) is None:
         raise PreviewError("rename reversal requires a single matching forward ALTER TABLE statement")
+
+
+def read_index_reversal(values: list[str]) -> dict[str, str]:
+    version, table, index, column = values
+    step_version(version)
+    if any(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", name) is None
+           for name in (table, index, column)):
+        raise PreviewError("index reversal requires simple ASCII identifiers")
+    if table.lower() == "schema_migrations" or any(
+        name.lower().startswith("sqlite_") for name in (table, index)
+    ):
+        raise PreviewError("index reversal requires an ordinary application index")
+    return {
+        "kind": "index", "version": version, "table": table,
+        "index": index, "column": column, "statement": f'DROP INDEX main."{index}"',
+    }
+
+
+def check_index_sql(sql: str, reversal: dict[str, str]) -> None:
+    """Accept exactly the creation of the selected ordinary single-column index."""
+    def identifier(name: str) -> str:
+        token = re.escape(name)
+        return rf'(?:{token}|"{token}")'
+
+    table, index, column = (identifier(reversal[key]) for key in ("table", "index", "column"))
+    main = identifier("main")
+    statement = (
+        rf"\s*CREATE\s+INDEX\s+(?:{main}\s*\.\s*)?{index}"
+        rf"\s+ON\s+{table}\s*\(\s*{column}\s*\)\s*;?\s*"
+    )
+    if re.fullmatch(statement, sql, flags=re.ASCII | re.IGNORECASE) is None:
+        raise PreviewError("index reversal requires a single matching ordinary CREATE INDEX statement")
+
+
+def index_reversal_report(
+    args: argparse.Namespace, root: Path, source: Path, destination: Path,
+    snapshot: Path, original: tuple[int, ...], digest: str, reversal: dict[str, str],
+    steps: list[dict[str, str]],
+) -> dict:
+    apply = args.apply_copy is not None
+    if apply and digest != args.approve_review:
+        raise migration_copy.CopyError("index review no longer matches; run --review-copy again")
+    forward = next((step["sql"] for step in steps if step["version"] == reversal["version"]), "")
+    check_index_sql(forward, reversal)
+    (root / "reversal.json").write_text(json.dumps(reversal), encoding="utf-8")
+    operation = "reverse-working-index" if apply else "review-working-index"
+    result = migration_copy.run_working_copy(root, operation, "reversed" if apply else "reversal")
+    # The native private-copy operation checks index structure and returns the
+    # captured catalog declaration. Never publish a catalog shape that differs
+    # from the single supported creation, even if the old ledger still matches.
+    catalog_sql = result.get("catalog_sql")
+    if not isinstance(catalog_sql, str):
+        raise migration_copy.CopyError("index review did not report its catalog declaration")
+    check_index_sql(catalog_sql, reversal)
+    migration_copy.check_source(source, original)
+    if apply:
+        migration_copy.publish_copy(snapshot, source, destination)
+    return {**result, "source": str(source), "destination": str(destination), "review_sha256": digest}
 
 
 def reversal_report(
@@ -267,8 +332,14 @@ def copy_report(
     original = stamp(source.lstat())
     copy_snapshot(source, snapshot)
     reversal = read_reversal(args.reverse_rename) if args.reverse_rename is not None else None
+    if args.reverse_index is not None:
+        reversal = read_index_reversal(args.reverse_index)
     digest = migration_copy.review_digest(source, destination, snapshot, steps, reversal)
-    if reversal is not None:
+    if args.reverse_index is not None:
+        result = index_reversal_report(
+            args, root, source, destination, snapshot, original, digest, reversal, steps,
+        )
+    elif reversal is not None:
         result = reversal_report(
             args, root, source, destination, snapshot, original, digest, reversal, steps,
         )
