@@ -744,8 +744,12 @@ only its body. Python confirms the final body and untouched blob on disk.
 Two generated models also share a single pooled transaction: the example
 passes a new project's key to its note insert. In a separate transaction,
 a note with no matching project triggers SQLite's foreign-key check and
-rolls back the project insert as well. Enable `PRAGMA foreign_keys = ON`
-on each connection before beginning the transaction. Run
+rolls back the project insert as well. For optional work inside that same
+SQLite loan, call `conn.transaction` on the borrowed connection. It creates
+a savepoint. Catch the optional operation's foreign-key error outside the
+nested callback so its writes roll back, then finish and commit the required
+work in the outer transaction. Enable `PRAGMA foreign_keys = ON` on each
+connection before beginning the transaction. Run
 `python3 -B examples/sqlite_model/verify_freshness.py` to rehearse a migration
 on a reviewed copy, inspect the stale model's read-only `--diff`, and compile
 the regenerated export.

@@ -1,4 +1,31 @@
 ///|
+fn assert_foreign_key_failure(write : () -> Unit raise) -> Unit raise {
+  let rejected = try {
+    write()
+    false
+  } catch {
+    @db.DbError::Step("FOREIGN KEY constraint failed") => true
+    err => raise err
+  }
+  assert_true(rejected)
+}
+
+///|
+fn add_project_note(
+  conn : @db.Conn,
+  notes : @db.Table[@sqlite_model.ProjectNote],
+  project_id : Int64,
+  body : String,
+) -> Unit raise {
+  let note = notes.insert_get(conn, [
+    ("project_id", @db.Integer(project_id)),
+    ("body", @db.Text(body)),
+  ])
+  assert_eq(note.field_project_id, project_id)
+  assert_eq(note.field_body, body)
+}
+
+///|
 test "two generated SQLite models share a pooled transaction" {
   let path = @env.get_env_var("SHANHAI_SQLITE_MODEL_FIXTURE").unwrap()
   let pool = @db.Pool::new(path~, max_size=1)
@@ -9,32 +36,27 @@ test "two generated SQLite models share a pooled transaction" {
   let notes = @db.Table::from_schema(@sqlite_model.ProjectNote::table_schema())
   let project_id = pool.transaction(conn => {
     let project_id = projects.insert(conn, [("name", @db.Text("Orchard"))])
-    let note = notes.insert_get(conn, [
-      ("project_id", @db.Integer(project_id)),
-      ("body", @db.Text("Water on Monday")),
-    ])
-    assert_eq(note.field_project_id, project_id)
+    add_project_note(conn, notes, project_id, "Water on Monday")
+    // The optional import must not undo the required work in the same loan.
+    assert_foreign_key_failure(() => {
+      conn.transaction(inner => {
+        add_project_note(inner, notes, project_id, "Optional imported note")
+        add_project_note(inner, notes, 999L, "Missing project")
+      })
+    })
+    assert_eq(notes.count(conn), 1L)
+    add_project_note(conn, notes, project_id, "Prune on Tuesday")
     project_id
   })
-  let rejected = try {
+  assert_foreign_key_failure(() => {
     pool.transaction(conn => {
       ignore(projects.insert(conn, [("name", @db.Text("Unfinished"))]))
-      ignore(
-        notes.insert(conn, [
-          ("project_id", @db.Integer(999L)),
-          ("body", @db.Text("Missing project")),
-        ]),
-      )
+      add_project_note(conn, notes, 999L, "Missing project")
     })
-    false
-  } catch {
-    @db.DbError::Step("FOREIGN KEY constraint failed") => true
-    err => raise err
-  }
-  assert_true(rejected)
+  })
   pool.transaction(conn => {
     assert_eq(projects.count(conn), 1L)
-    assert_eq(notes.count(conn), 1L)
+    assert_eq(notes.count(conn), 2L)
     assert_eq(
       projects.find(conn, @db.Integer(project_id)).unwrap().field_name,
       "Orchard",

@@ -60,7 +60,9 @@ two SQLite connections, and shows that an ID-and-version guarded
 `update_where` leaves the first writer's result intact when the second
 uses a stale version. A second example composes two generated tables in one
 `Pool::transaction` and verifies that a foreign-key constraint failure
-rolls back the whole write. The CLI opens a private copy through
+rolls back the whole write when uncaught. A nested savepoint on the same
+connection instead discards only the failed optional import, leaving
+the required writes to commit. The CLI opens a private copy through
 `Conn::open_read_only`. The direct example with no arguments still
 uses its in-memory fixture by default.
 

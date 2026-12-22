@@ -179,12 +179,13 @@ def main():
             raise RuntimeError(f"unexpected persisted STORED column: {stored_rows!r}")
         if scored_rows != [("ready", 5)]:
             raise RuntimeError(f"unexpected post-trigger transaction result: {scored_rows!r}")
-        if (projects != [("Orchard",)] or project_notes != [("Orchard", "Water on Monday")]
+        required_notes = [("Orchard", "Water on Monday"), ("Orchard", "Prune on Tuesday")]
+        if (projects != [("Orchard",)] or project_notes != required_notes
                 or project_fk_errors):
             raise RuntimeError(f"unexpected two-model transaction: {projects!r}, {project_notes!r}, {project_fk_errors!r}")
         if revision_journal != ("wal",):
             raise RuntimeError(f"expected WAL for the interleaved reader and writer: {revision_journal!r}")
-        print("CLI exports compiled; rowid, WITHOUT ROWID, guarded revision, read snapshot, STORED readback, post-trigger and two-model transactions passed; schema refusals diagnosed")
+        print("CLI exports compiled; rowid, WITHOUT ROWID, guarded revision, read snapshot, STORED readback, post-trigger and two-model transactions with a savepoint passed; schema refusals diagnosed")
 
 
 if __name__ == "__main__":
