@@ -18,7 +18,8 @@ priv enum HavingTest {
 
 ///|
 /// Filter grouped results by the exact name of a projected aggregate.
-/// Multiple comparisons combine with AND; WHERE values are bound first.
+/// Multiple comparisons combine with AND; projection and source values bind
+/// before HAVING values, including any repeated conditional measure filter.
 /// Scalar aggregate queries require Dollar (PostgreSQL) placeholder style;
 /// Question style requires `group_by` because SQLite rejects HAVING without it.
 pub fn Select::having(

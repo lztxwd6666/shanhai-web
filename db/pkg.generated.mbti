@@ -316,6 +316,7 @@ pub fn Select::aggregate(Self, Array[(String, Aggregate)]) -> Self
 pub fn Select::columns(Self, Array[String]) -> Self
 pub fn Select::columns_as(Self, Array[(String, String)]) -> Self
 pub fn Select::count_distinct(Self, String, label~ : String) -> Self
+pub fn Select::count_matching(Self, Filter, label~ : String) -> Self
 pub fn Select::distinct(Self) -> Self
 pub fn Select::from_as(String, String) -> Self
 pub fn Select::group_by(Self, Array[String], aggregates~ : Array[(String, Aggregate)]) -> Self

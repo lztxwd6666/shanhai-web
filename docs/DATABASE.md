@@ -235,6 +235,12 @@ right-hand rows. Its parameters bind before WHERE values. The
 [open-notes report](../examples/sqlite_open_notes/README.md) verifies
 grouped counts, including zero, using a disposable SQLite database.
 
+Use `count_matching` to filter one aggregate without changing the report's
+input. Its conditional count ignores NULL predicates and returns zero on empty
+scalar input; projection values bind before source values. The
+[SQLite job-count report](../examples/sqlite_job_counts/README.md) checks a
+populated and empty team against three independent counts.
+
 Use `Select::union_all_sql` for two selections with the same ordered
 `columns_as` labels and compatible SQL types. It preserves duplicates,
 binds each branch's values left to right, and leaves branch ordering and

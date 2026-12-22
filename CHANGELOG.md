@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Conditional bound aggregate counts preserve the input for other measures;
+  a disposable SQLite jobs report independently verifies totals and empty input.
+
 - Independent loopback check for serving embedded HTML, CSS and binary assets
   from a native executable deployed without its asset directory.
 

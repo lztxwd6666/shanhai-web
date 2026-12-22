@@ -381,6 +381,14 @@ any other named aggregate. A table-wide report has no `group_by`, so
 HAVING is accepted there only with `Dollar` placeholder style. This is a per-column count; `Select::distinct` still
 deduplicates complete projected rows.
 
+Use `count_matching(filter, label="open_n")` to count qualifying rows
+without excluding them from other measures. It renders a conditional count;
+NULL predicates do not count, and an empty scalar input returns zero. The
+filter binds in projection order before JOIN and WHERE parameters. A HAVING
+clause on that label repeats the measure's bound filter before the threshold.
+The [SQLite job-count report](../examples/sqlite_job_counts/README.md)
+compares total, open and overdue counts against independent queries.
+
 ### Grouped filters
 
 Use `Filter::pred` for a leaf, `Filter::any` for OR, `Filter::all` for AND,

@@ -15,6 +15,7 @@ pub(all) enum Aggregate {
 priv enum Measure {
   Plain(Aggregate)
   DistinctCount(String)
+  MatchingCount(Filter)
 }
 
 ///|
@@ -78,10 +79,29 @@ pub fn Select::count_distinct(
 }
 
 ///|
+/// Count rows satisfying a bound filter without narrowing other measures.
+/// On an ordinary select, start a table-wide aggregate report. SQL NULL
+/// predicate results do not count; an empty source returns zero.
+pub fn Select::count_matching(
+  self : Select,
+  filter : Filter,
+  label~ : String,
+) -> Select {
+  let group = self.grouping.unwrap_or(Grouping::{
+    keys: [],
+    scalar: true,
+    aggregates: [],
+  })
+  let aggregates = append(group.aggregates, (label, MatchingCount(filter)))
+  { ..self, grouping: Some({ ..group, aggregates, }), }
+}
+
+///|
 fn Measure::value_kind(self : Measure) -> Aggregate {
   match self {
     Plain(aggregate) => aggregate
     DistinctCount(column) => Count(column)
+    MatchingCount(_) => CountAll
   }
 }
 
@@ -94,6 +114,11 @@ fn Render::measure(self : Render, measure : Measure) -> Unit raise DbError {
       self.write("COUNT(DISTINCT ")
       self.write(column)
       self.write(")")
+    }
+    MatchingCount(filter) => {
+      self.write("COUNT(CASE WHEN ")
+      self.condition(filter.condition)
+      self.write(" THEN 1 END)")
     }
   }
 }
