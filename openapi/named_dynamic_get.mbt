@@ -42,8 +42,16 @@ fn named_dynamic_parameters(
   let pattern = @router.Pattern::compile(binding.pattern) catch {
     _ => raise NamedPathsError::UnsupportedPattern(binding.pattern)
   }
+  dynamic_parameters_from_pattern(pattern, fields)
+}
+
+///|
+fn dynamic_parameters_from_pattern(
+  pattern : @router.Pattern,
+  fields : ArrayView[@validation.JsonField],
+) -> (String, Array[@json.Json]) raise {
   guard pattern.is_dynamic() && !pattern.has_catch_all() else {
-    raise NamedPathsError::UnsupportedPattern(binding.pattern)
+    raise NamedPathsError::UnsupportedPattern(pattern.source())
   }
   let declared : Set[String] = Set([])
   for field in fields {
@@ -65,7 +73,7 @@ fn named_dynamic_parameters(
         let literal = "/" + text
         guard @web.canonicalize_path(literal) is Canonical(canonical) &&
           canonical == literal else {
-          raise NamedPathsError::UnsupportedPattern(binding.pattern)
+          raise NamedPathsError::UnsupportedPattern(pattern.source())
         }
         path.write_string(text)
       }
@@ -111,7 +119,7 @@ fn named_dynamic_parameters(
         parameters.push(parameter)
       }
       @router.Segment::CatchAll(_) =>
-        raise NamedPathsError::UnsupportedPattern(binding.pattern)
+        raise NamedPathsError::UnsupportedPattern(pattern.source())
     }
   }
   for field in fields {

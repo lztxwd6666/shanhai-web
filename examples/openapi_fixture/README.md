@@ -342,3 +342,8 @@ schema and validates the full batch before creating any item. The named
 media builder declares the `201 text/plain` receipt, and the independent
 checker validates both bodies against the served document and reads the
 two created items back from the collection.
+
+The live fixture audits the final App against the emitted document before
+printing or serving it. The catalog collection has two route names but is
+documented once; the serving route `GET /openapi.json` is registered on that
+same App and deliberately excluded by method and original pattern.

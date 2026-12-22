@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- An opt-in named OpenAPI route coverage audit compares actual registrations
+  and documented operations, accounting for explicit exclusions and aliases.
+
 - The SSE batch coordinator optionally confirms an explicit empty-ID reset
   with the caller, clears the cursor and stops without an automatic restart.
 

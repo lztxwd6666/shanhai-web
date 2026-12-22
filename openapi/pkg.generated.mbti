@@ -11,6 +11,8 @@ import {
 // Values
 pub fn attach_header_parameters(Map[String, @json.Json], ArrayView[@validation.JsonField]) -> Unit raise NamedHeaderError
 
+pub fn audit_named_route_document(@web.App, @json.Json, excluded? : ArrayView[(String, String)]) -> Array[NamedRouteCoverage]
+
 pub fn named_contract_media_document(@web.App, ArrayView[NamedRouteContract], Map[String, NamedOperationMedia], response_contracts? : Map[String, Map[Int32, @validation.JsonObjectContract]], query_contracts? : Map[String, @validation.JsonObjectContract], query_fields? : Map[String, Array[@validation.JsonField]], header_contracts? : Map[String, @validation.JsonObjectContract], header_fields? : Map[String, Array[@validation.JsonField]], title~ : String, version~ : String) -> @json.Json raise
 
 pub fn named_contract_routes_document(@web.App, ArrayView[NamedRouteContract], response_contracts? : Map[String, Map[Int32, @validation.JsonObjectContract]], query_contracts? : Map[String, @validation.JsonObjectContract], query_fields? : Map[String, Array[@validation.JsonField]], header_contracts? : Map[String, @validation.JsonObjectContract], header_fields? : Map[String, Array[@validation.JsonField]], title~ : String, version~ : String) -> @json.Json raise
@@ -169,6 +171,17 @@ pub(all) struct NamedRouteContract {
   name : String
   body : (@validation.JsonObjectContract, Bool)?
   responses : Array[ResponseDescription]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum NamedRouteCoverage {
+  UnmatchedRoute(verb~ : String, pattern~ : String)
+  UnsupportedRoute(verb~ : String, pattern~ : String)
+  AmbiguousRoute(verb~ : String, pattern~ : String)
+  Excluded(verb~ : String, pattern~ : String)
+  InvalidExclusion(verb~ : String, pattern~ : String)
+  UnmatchedOperation(verb~ : String, path~ : String, operation_id~ : String?)
+  InvalidPaths
 }
 
 pub(all) enum NamedStaticOperation {

@@ -83,3 +83,21 @@ HEAD remains description-only and bodyless statuses still reject content.
 The [live catalog](../examples/openapi_fixture/README.md) uses one
 `JsonArrayRule` for its batch request schema and runtime validation, and
 declares its plain-text creation receipt through this same builder.
+
+## Auditing route coverage
+
+After building a document, call `audit_named_route_document(app, document)`
+with the final App you will serve. The audit matches registered method and
+original pattern through each operation's named binding, then checks the
+documented verb and canonical path. Multiple names for one registration
+do not create additional coverage obligations. An unnamed registration is
+still reported unless intentionally omitted.
+
+Pass `excluded=[("GET", "/openapi.json")]` to account for an intentionally
+undocumented utility route. Exclusions use uppercase HTTP methods and
+the original registration pattern, not an operation ID or canonical path.
+An empty result or one containing only `Excluded` entries means the audit
+found no gaps; unmatched, unsupported, or ambiguous routes and stale
+exclusions need attention. This checks coverage, not document validity,
+request matching, or handler behavior. Implicit HEAD and OPTIONS are not
+counted; explicitly registered methods are.

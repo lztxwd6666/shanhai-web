@@ -195,6 +195,7 @@ async fn main {
       catalog_list(catalog_items, collection_item_contract)
     })
     .name_route("listItems", @http.Get, "/catalog")
+    .name_route("catalogIndex", @http.Get, "/catalog")
     .try_post("/catalog", req => {
       let item = "item-" + next_item.val.to_string()
       let location = lookup_app.url_for("lookup", params=Map([("item", item)]))
@@ -288,16 +289,23 @@ async fn main {
     app, contract, patch_contract, lookup_contract, collection_item_contract, lookup_query,
     actor_contract, patch_query, batch_rule,
   )
+  let pack = @resource.Pack::new([
+    @resource.Entry::new(
+      "openapi.json",
+      "application/json",
+      @utf8.encode(document.stringify()),
+    ),
+  ])
+  let app = app.try_get("/openapi.json", @resource.pack_handler(pack))
+  let coverage = @openapi.audit_named_route_document(app, document, excluded=[
+    ("GET", "/openapi.json"),
+  ])
+  guard coverage ==
+    [@openapi.NamedRouteCoverage::Excluded(verb="GET", pattern="/openapi.json")] else {
+    abort("unexpected catalog route coverage: " + @debug.to_string(coverage))
+  }
   let args = @env.args()
   if args.length() == 2 && args[1] == "serve" {
-    let pack = @resource.Pack::new([
-      @resource.Entry::new(
-        "openapi.json",
-        "application/json",
-        @utf8.encode(document.stringify()),
-      ),
-    ])
-    let app = app.try_get("/openapi.json", @resource.pack_handler(pack))
     let config = @server.Config::from_env(base=@server.Config::new())
     @server.run_with(app, config=@server.Config::new(port=config.port))
   } else {
@@ -447,7 +455,6 @@ fn catalog_document(
   declare_creation_location(document)
   declare_delete_link(document)
   declare_validation_errors(document)
-  require_named_operations(app, document)
   document
 }
 
@@ -580,57 +587,6 @@ fn declare_delete_link(document : Json) -> Unit {
       "description": "Read the catalog after deletion",
     },
   })
-}
-
-///|
-fn require_named_operations(app : @web.App, document : Json) -> Unit raise {
-  guard document is @json.Object(envelope) &&
-    envelope.get("paths") is Some(@json.Object(paths)) else {
-    abort("live OpenAPI document has no Paths object")
-  }
-  let expected : Array[(String, String, String)] = []
-  for entry in app.named_routes() {
-    let (name, route) = entry
-    let canonical = StringBuilder()
-    for segment in @router.Pattern::compile(route.pattern).segments() {
-      canonical.write_char('/')
-      match segment {
-        @router.Segment::Static(literal) => canonical.write_string(literal)
-        @router.Segment::Dynamic(capture) => {
-          canonical.write_char('{')
-          canonical.write_string(capture)
-          canonical.write_char('}')
-        }
-        @router.Segment::Constrained(capture, _) => {
-          canonical.write_char('{')
-          canonical.write_string(capture)
-          canonical.write_char('}')
-        }
-        @router.Segment::CatchAll(_) =>
-          abort("live OpenAPI fixture does not document catch-alls")
-      }
-    }
-    expected.push((name, route.verb.to_lower(), canonical.to_string()))
-  }
-  let actual : Array[(String, String, String)] = []
-  for path, item in paths {
-    guard item is @json.Object(operations) else {
-      abort("live OpenAPI Path Item is not an object")
-    }
-    for verb, operation in operations {
-      guard operation is @json.Object(fields) &&
-        fields.get("operationId") is Some(@json.String(name)) else {
-        abort("live OpenAPI operation has no operationId")
-      }
-      actual.push((name, verb, path))
-    }
-  }
-  actual.sort_by((left, right) => left.0.lexical_compare(right.0))
-  guard actual == expected else {
-    abort(
-      "live OpenAPI operation IDs, methods, and paths do not match named App routes",
-    )
-  }
 }
 
 ///|

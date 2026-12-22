@@ -153,20 +153,7 @@ fn render_named_contract_routes(
         _ => raise NamedPathsError::UnsupportedMethod(verb)
       }
       let path = if pattern.is_dynamic() {
-        let fields : Array[@validation.JsonField] = []
-        for segment in pattern.segments() {
-          if segment is @router.Segment::Dynamic(capture) {
-            fields.push({ name: capture, kind: String, required: true, })
-          } else if segment is @router.Segment::Constrained(capture, _) {
-            fields.push({ name: capture, kind: String, required: true, })
-          }
-        }
-        let (path, parameters) = named_dynamic_parameters(
-          app,
-          name,
-          verb,
-          fields[:],
-        )
+        let (path, parameters) = contract_dynamic_parameters(pattern)
         operation["parameters"] = @json.Json::array(parameters)
         path
       } else {
@@ -237,4 +224,19 @@ fn render_named_contract_routes(
     })
     @json.Json::object(paths)
   })
+}
+
+///|
+fn contract_dynamic_parameters(
+  pattern : @router.Pattern,
+) -> (String, Array[@json.Json]) raise {
+  let fields : Array[@validation.JsonField] = []
+  for segment in pattern.segments() {
+    if segment is @router.Segment::Dynamic(capture) {
+      fields.push({ name: capture, kind: String, required: true, })
+    } else if segment is @router.Segment::Constrained(capture, _) {
+      fields.push({ name: capture, kind: String, required: true, })
+    }
+  }
+  dynamic_parameters_from_pattern(pattern, fields[:])
 }
