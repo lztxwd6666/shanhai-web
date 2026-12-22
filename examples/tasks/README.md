@@ -38,6 +38,11 @@ the canonical manifest and import described in
 Run `python3 -B examples/tasks/verify_dev_domain.py` to verify a domain-only
 save changes new task behavior while preserving the old row and token.
 
+Use `python3 -B examples/tasks/verify_dev.py --diagnostic-path-only` to
+verify that a normal compiler type error identifies the original source
+file and line even when dev is launched elsewhere, then fixes and reloads
+the app without losing the current row or token.
+
 Use `python3 -B examples/tasks/verify_dev.py --ready-worker-stop-only` to
 verify a stopped ready worker leaves its supervisor idle until the next save,
 then recovers the same disposable database and token.

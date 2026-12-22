@@ -284,7 +284,13 @@ compilation failure still exits. Run `python3 examples/tasks/verify_dev.py
 --save-during-startup` to reproduce an edit during the initial build.
 
 A failed rebuild or invalid input leaves a running worker in place. The
-command reports the error without retrying that same saved revision. After
+command reports the error without retrying that same saved revision. The
+first structured Moon compiler error referring to a captured app source
+uses its original absolute file path and location, not a path relative to
+the launch directory or the disposable build. Unrelated diagnostics are
+not mapped; source context is not printed. Verify the ordinary compiler
+error and subsequent successful reload from a separate working directory
+with `python3 -B examples/tasks/verify_dev.py --diagnostic-path-only`. After
 a successful build, the old worker stops and the new one must own the chosen
 loopback listener within five seconds. If a replacement fails to start,
 `dev` reaps it, keeps this session's SQLite file and token, and waits

@@ -208,7 +208,10 @@ class Foreground:
             staged = area / "project"
             try:
                 module = stage_sources(self.project, staged, inputs, with_domain=self.with_domain)
-                executable = build(staged, area / "target", module, self.control)
+                executable = build(
+                    staged, area / "target", module, self.control,
+                    project=self.project, inputs=frozenset(entry.path for entry in inputs),
+                )
                 current = watched(self.project, with_domain=self.with_domain)
             except (CheckoutMetadataError, DevError, OSError, ScanError) as error:
                 if not self.started_once:

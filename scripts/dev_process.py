@@ -67,8 +67,10 @@ def build_executable(report: bytes, target: Path, module: str) -> Path:
     return paths[0]
 
 
-def compiler_error(report: bytes, project: Path) -> str | None:
-    """Report the first structured error, without printing source context."""
+def compiler_error(
+    report: bytes, staged: Path, project: Path, inputs: frozenset[str],
+) -> str | None:
+    """Report the first structured error against the original captured source."""
     for line in report.splitlines():
         try:
             item = json.loads(line)
@@ -82,11 +84,16 @@ def compiler_error(report: bytes, project: Path) -> str | None:
         path = item.get("path")
         location = item.get("loc")
         where = ""
-        if isinstance(path, str) and Path(path).is_relative_to(project):
-            where = str(Path(path).relative_to(project))
-            if isinstance(location, str):
-                where += ":" + location
-            where += ": "
+        if isinstance(path, str):
+            candidate = Path(path)
+            if candidate.is_absolute() and candidate.is_relative_to(staged):
+                candidate = candidate.relative_to(staged)
+            # Map only exact captured inputs, never resolve diagnostic paths.
+            if candidate.as_posix() in inputs:
+                where = str(project / candidate)
+                if isinstance(location, str):
+                    where += ":" + location
+                where += ": "
         return where + message[:2048]
     return None
 
@@ -105,7 +112,10 @@ def build_environment() -> dict[str, str]:
     return environment
 
 
-def build(project: Path, target: Path, module: str, control: Control) -> Path:
+def build(
+    staged: Path, target: Path, module: str, control: Control, *,
+    project: Path, inputs: frozenset[str],
+) -> Path:
     environment = build_environment()
     moon = shutil.which("moon", path=environment["PATH"])
     if moon is None:
@@ -120,7 +130,7 @@ def build(project: Path, target: Path, module: str, control: Control) -> Path:
     with tempfile.TemporaryFile(dir=temporary) as output, tempfile.TemporaryFile(dir=temporary) as diagnostics:
         control.check()
         proc = subprocess.Popen(
-            command, cwd=project, env=environment, stdout=output, stderr=diagnostics,
+            command, cwd=staged, env=environment, stdout=output, stderr=diagnostics,
             stdin=subprocess.DEVNULL, start_new_session=True,
         )
         try:
@@ -134,7 +144,7 @@ def build(project: Path, target: Path, module: str, control: Control) -> Path:
             output.seek(0)
             report = output.read(64 * 1024 + 1)
             if proc.returncode:
-                detail = compiler_error(report, project)
+                detail = compiler_error(report, staged, project, inputs)
                 if detail is None:
                     diagnostics.seek(0)
                     detail = diagnostics.read(16 * 1024).decode("utf-8", errors="replace").strip()

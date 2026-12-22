@@ -208,7 +208,7 @@ def recover_startup(process, log, helper, port, temporary, previous, token, loca
     check_task(process, current, port, token, location, created)
 
 
-def run_edits(process, log, helper, port, temporary, first_body):
+def run_edits(process, log, helper, port, temporary, first_body, *, recover=True):
     old = wait_log(process, log, started, 55)
     owned_get(process, old, port, first_body)
     token = temporary_token(log, temporary)
@@ -220,6 +220,9 @@ def run_edits(process, log, helper, port, temporary, first_body):
                               and "Expr Type Mismatch" in text) else None,
         50,
     )
+    diagnostic = log.read_text(encoding="utf-8")
+    if not re.search(re.escape(str(helper)) + r":1:\d+[^\n]*Expr Type Mismatch", diagnostic):
+        raise RuntimeError("compiler diagnostic did not identify the original helper source and line")
     owned_get(process, old, port, first_body)
     check_task(process, old, port, token, location, created)
 
@@ -229,8 +232,13 @@ def run_edits(process, log, helper, port, temporary, first_body):
     if is_child(process, old):
         raise RuntimeError("old server remained a child after replacement")
     check_task(process, new, port, token, location, created)
-    recover_startup(process, log, helper, port, temporary, new, token, location, created)
+    if recover:
+        recover_startup(process, log, helper, port, temporary, new, token, location, created)
     return token
+
+
+def run_diagnostic_path(process, log, helper, port, temporary, first_body):
+    return run_edits(process, log, helper, port, temporary, first_body, recover=False)
 
 
 def run_graceful_stop(process, log, helper, port, temporary, first_body):
@@ -457,6 +465,8 @@ def main():
                       help="verify keyset pagination of changing task completion")
     mode.add_argument("--combined-imports-only", action="store_true",
                       help="verify both canonical first-party imports with live HTML and SSE")
+    mode.add_argument("--diagnostic-path-only", action="store_true",
+                      help="verify original source location after a normal compilation error and reload")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="shanhai-dev-fixture-") as directory:
         root = Path(directory)
@@ -512,7 +522,8 @@ def main():
                             run_done_patch if options.done_patch_only else
                             run_combined_imports if options.combined_imports_only else
                             run_template_import if options.template_import_only else
-                            run_graceful_stop if options.ready_worker_stop_only else run_edits)
+                            run_graceful_stop if options.ready_worker_stop_only else
+                            run_diagnostic_path if options.diagnostic_path_only else run_edits)
                 token = exercise(process, log, helper, port, temporary, first_body)
                 if process.poll() is not None:
                     raise RuntimeError("dev exited before the expected interrupt")
@@ -533,7 +544,8 @@ def main():
                   "generated Tasks PUT then repeated PATCH preserves the newer title")
             return
         with_template = options.template_import_only or options.combined_imports_only
-        fresh_body = b"<p>Hello A &amp; B</p>" if with_template else b"recovered"
+        fresh_body = (b"<p>Hello A &amp; B</p>" if with_template else
+                      b"reloaded" if options.diagnostic_path_only else b"recovered")
         fresh_media = "text/html; charset=utf-8" if with_template else "text/plain; charset=utf-8"
         check_fresh_session(command, cwd, environment, root / "fresh-foreground.log",
                             temporary, port, token, fresh_body, fresh_media)
@@ -550,6 +562,7 @@ def main():
         recovery = ("combined canonical template and SSE imports" if options.combined_imports_only else
                     "first-party template import and HTML rendering" if options.template_import_only else
                     "ready-worker stop and next-edit recovery" if options.ready_worker_stop_only else
+                    "original compiler location and successful reload" if options.diagnostic_path_only else
                     "reload, recovery after replacement startup failure")
         print(f"{layout}{startup}, {recovery}, in-session task/token retention, and same-port fresh session verified")
 

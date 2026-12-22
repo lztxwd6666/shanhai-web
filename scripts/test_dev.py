@@ -1,6 +1,7 @@
 """Offline checks for the bounded, generated Tasks development inputs."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -206,11 +207,30 @@ class DevInputTests(unittest.TestCase):
                 self.assertEqual([call.args[0] for call in rebuild.call_args_list],
                                  [initial, latest][:count])
 
+    def test_compiler_diagnostic_points_to_original_captured_source(self):
+        staged = self.root / "private-stage"
+        inputs = frozenset({"cmd/main/routes.mbt", "domain/task_title.mbt"})
+        for path, expected in (
+            (str(staged / "cmd/main/routes.mbt"), self.project / "cmd/main/routes.mbt"),
+            ("domain/task_title.mbt", self.project / "domain/task_title.mbt"),
+            (str(staged / "domain/not-captured.mbt"), None),
+            ("../unrelated.mbt", None),
+        ):
+            with self.subTest(path=path):
+                report = json.dumps({
+                    "$message_type": "diagnostic", "level": "error",
+                    "message": "Expr Type Mismatch", "path": path, "loc": "1:2",
+                }).encode()
+                actual = dev_process.compiler_error(report, staged, self.project, inputs)
+                self.assertEqual(actual, f"{expected}:1:2: Expr Type Mismatch" if expected
+                                 else "Expr Type Mismatch")
+
     def test_dev_reports_missing_moon_before_launch(self):
         missing = str(self.root / "no-toolchain")
         with patch.dict(os.environ, {"PATH": missing}), patch.object(dev_process.subprocess, "Popen") as launch:
             with self.assertRaisesRegex(dev.DevError, "Moon CLI not found on PATH"):
-                dev_process.build(self.project, self.root / "target", "local/my-api", dev.Control())
+                dev_process.build(self.project, self.root / "target", "local/my-api", dev.Control(),
+                                  project=self.project, inputs=frozenset())
         launch.assert_not_called()
 
     def test_invalid_port_and_user_commands_are_refused_before_launch(self):

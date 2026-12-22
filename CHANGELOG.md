@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Foreground Tasks compiler diagnostics identify the original captured
+  source file and line across working directories and private builds.
+
 - A disposable Tasks STRICT-copy rehearsal preserves the v1 migration,
   exports a typed model, and verifies HTTP read/write and ID continuity.
 
