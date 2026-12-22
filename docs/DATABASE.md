@@ -50,7 +50,8 @@ Backend-specific differences are explicit:
 |---|---|---|---|
 | Runtime / error | sync, `DbError` | async, `PgError` | sync, `MysqlError` |
 | Parameter binding | SQLite prepared bind | extended protocol `$n` | typed client encoding (`interpolate_values`: escaped text, decimal numbers, `X'hex'` blobs, `NULL`) |
-| Binary/result decoding | native prepared `Value` tags | text by default; opt-in `query_rows_binary` | `query_rows_typed` with explicit `ColumnType`: strict UTF-8 `Text`, decimal `Int`/`Real`, raw `Bytes`/`Blob`; `query_bytes_values` preserves NULL vs `b""` vs arbitrary bytes |
+| Result decoding | native prepared `Value` tags | text by default; opt-in `query_rows_binary` | Text-protocol result decoding via `query_rows_typed` with explicit `ColumnType`: strict UTF-8 `Text`, decimal `Int`/`Real`, raw `Bytes`/`Blob`; `query_bytes_values` preserves NULL vs `b""` vs arbitrary bytes |
+| Native server-side prepared execution | yes | yes | not implemented by Shanhai; standalone Connector/C support does not establish driver support |
 | `insert` return | rowid / integer key | returned integer key | connector insert ID (0 when none) |
 | `insert_get` | `RETURNING` (SQLite 3.35+) | `RETURNING` | `RETURNING` requires MariaDB 10.5+; Oracle MySQL 8 rejects it |
 | `insert_many` / strict | batch + `OR ABORT` strict | atomic batch | one transaction + exact affected count; both strict/alias rely on strict mode and rollback (no `OR ABORT`) |
