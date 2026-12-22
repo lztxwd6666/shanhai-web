@@ -304,6 +304,18 @@ async fn main {
         body
       })
     })
+    .try_post("/catalog/{item}/capitalize", req => {
+      let item = req.param("item").unwrap_or("")
+      guard catalog_items.get(item) is Some(@json.Object(stored)) &&
+        stored.get("title") is Some(@json.String(title)) else {
+        return @web.Response::text("Item not found").status(404)
+      }
+      let updated = stored.copy()
+      updated["title"] = @json.Json::string(title.to_upper())
+      catalog_items.set(item, @json.Json::object(updated))
+      @web.Response::no_content()
+    })
+    .name_route("capitalizeItem", @http.Post, "/catalog/{item}/capitalize")
     .name_route("replaceItem", @http.Put, "/catalog/{item}")
     .name_route("create", @http.Post, "/catalog")
     .name_route("headItem", @http.Head, "/catalog/{item}")
@@ -382,6 +394,14 @@ fn catalog_document(
         name: "listItems",
         body: None,
         responses: [{ status: 200, description: "Items ordered by item ID", }],
+      },
+      {
+        name: "capitalizeItem",
+        body: None,
+        responses: [
+          { status: 204, description: "Stored title capitalized", },
+          { status: 404, description: "Item not found", },
+        ],
       },
       {
         name: "create",
@@ -469,6 +489,7 @@ fn catalog_document(
         responses: replace_statuses,
       },
     ],
+    bodyless_operations=Set(["capitalizeItem"]),
     media=Map([
       (
         "uploadAttachment",

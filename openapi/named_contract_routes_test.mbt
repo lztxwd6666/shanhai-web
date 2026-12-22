@@ -414,3 +414,30 @@ test "write query contracts coexist with request bodies without widening legacy 
   }
   assert_eq(rejected, Some("PATCH"))
 }
+
+///|
+test "canonical bodyless command documents a capture and a 204 without content" {
+  let app = @web.App::new()
+    .try_post("/report/{id}/publish", _ => @web.Response::no_content())
+    .name_route("publish", @http.Post, "/report/{id}/publish")
+  let doc = @openapi.named_route_document(
+    app,
+    [
+      {
+        name: "publish",
+        body: None,
+        responses: [{ status: 204, description: "Published", }],
+      },
+    ],
+    bodyless_operations=Set(["publish"]),
+    title="Report",
+    version="1",
+  )
+  let path = ["paths", "/report/{id}/publish", "post"]
+  assert_eq(@validation.json_at(path + ["requestBody"], doc), None)
+  assert_eq(
+    @validation.json_at(path + ["responses", "204"], doc),
+    Some({ "description": "Published" }),
+  )
+  assert_eq(@validation.json_at(path + ["operationId"], doc), Some("publish"))
+}

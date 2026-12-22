@@ -372,3 +372,9 @@ The first upload returns 201 and a `Location` for the download; a later
 upload replaces the slot and returns 200. The loopback checker sends
 real multipart requests, reads back the exact bytes from the download
 route, and reads the stored UTF-8 title from the separate metadata route.
+
+
+The fixture also declares and serves `POST /catalog/{item}/capitalize` as
+an explicit bodyless command. It returns a bodyless 204 after updating the
+stored title; a separate GET confirms the new title. Use `--bodyless-only`
+with the live checker to verify just this contract and readback.

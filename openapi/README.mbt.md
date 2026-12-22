@@ -65,6 +65,16 @@ pinned standard validator job (`scripts/ci/openapi_validate.py` with
 `openapi-spec-validator==0.7.1`) in CI, in addition to the independent
 structural check and live loopback fixture.
 
+## Explicit bodyless mutation commands
+
+Use `bodyless_operations=Set(["operationId"])` on `named_route_document`
+for a selected POST, PUT, or PATCH that takes no request body. Its named
+declaration must have `body: None` and cannot supply explicit request media.
+The document omits `requestBody`; path parameters, declared statuses and
+response metadata still work normally. Without this opt-in, missing body
+metadata remains an error for these methods. The builder does not enforce
+whether the live handler reads or accepts a body.
+
 ## Explicit request and response media
 
 Pass `media~` to `named_route_document` when an operation takes a JSON array

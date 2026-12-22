@@ -204,7 +204,7 @@ def check_root_contracts(port, document):
     print("Shared JSON object, array and URL-encoded form contracts verified over HTTP with exact readback")
 
 
-def check(binary, schema_path, *, standard=False, root_contract_only=False):
+def check(binary, schema_path, *, standard=False, root_contract_only=False, bodyless_only=False):
     binary = str(Path(binary).resolve())
     emitted = subprocess.check_output([binary], timeout=5)
     document = json.loads(emitted)
@@ -239,7 +239,7 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False):
             assert served == emitted.removesuffix(b"\n"), "served document differs from stdout"
         finally:
             conn.close()
-        if not root_contract_only:
+        if not (root_contract_only or bodyless_only):
             check_document_not_modified(port, tag)
         assert "/openapi.json" not in document["paths"]
         if standard:
@@ -248,6 +248,9 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False):
                 [sys.executable, "-B", str(validator), "-"],
                 input=served, check=True, timeout=15,
             )
+        if bodyless_only:
+            check_bodyless_action(port, document["paths"])
+            return
         if root_contract_only:
             check_root_contracts(port, document)
             check_attachment_upload(port, document["paths"])
@@ -879,6 +882,25 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False):
             process.wait()
 
 
+def check_bodyless_action(port, paths):
+    operation = paths["/catalog/{item}/capitalize"]["post"]
+    assert operation["operationId"] == "capitalizeItem"
+    assert "requestBody" not in operation
+    assert "204" in operation["responses"] and "content" not in operation["responses"]["204"]
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        conn.request("POST", "/catalog/oak/capitalize")
+        response = conn.getresponse()
+        assert (response.version, response.status, response.read(32)) == (11, 204, b"")
+        conn.request("GET", "/catalog/oak?locale=en")
+        response = conn.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read(4096))["title"] == "OAK"
+    finally:
+        conn.close()
+    print("OpenAPI bodyless POST: 204 without requestBody and persisted title readback")
+
+
 def check_attachment_upload(port, paths):
     path = "/catalog/attachments"
     operation = paths[path]["post"]
@@ -949,5 +971,6 @@ if __name__ == "__main__":
     )
     parser.add_argument("--root-contract-only", action="store_true",
                         help="verify ordinary object and array writes and their persisted readback")
+    parser.add_argument("--bodyless-only", action="store_true", help="verify one bodyless command and readback")
     args = parser.parse_args()
-    check(args.binary, args.schema_path, standard=args.standard, root_contract_only=args.root_contract_only)
+    check(args.binary, args.schema_path, standard=args.standard, root_contract_only=args.root_contract_only, bodyless_only=args.bodyless_only)

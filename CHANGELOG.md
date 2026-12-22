@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Let the canonical named-route OpenAPI builder explicitly document bodyless
+  POST, PUT and PATCH commands without weakening missing-body checks.
+
 - The owned WebSocket client can offer multiple bounded subprotocols on one
   verified TLS connection and returns the selected token.
 

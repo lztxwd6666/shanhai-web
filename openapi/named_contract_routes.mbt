@@ -93,11 +93,14 @@ pub fn named_contract_media_document(
 ///|
 /// Assemble selected named App routes with explicit request and response
 /// metadata. Response headers are supplied by operation ID and declared
-/// status as OpenAPI Header Objects. No runtime behavior is inferred.
+/// status as OpenAPI Header Objects. `bodyless_operations` explicitly selects
+/// POST, PUT or PATCH operations with no request body metadata. No runtime
+/// behavior is inferred.
 pub fn named_route_document(
   app : @web.App,
   declarations : ArrayView[NamedRouteContract],
   media~ : Map[String, NamedOperationMedia] = Map([]),
+  bodyless_operations~ : Set[String] = Set([]),
   response_headers~ : Map[String, Map[Int32, Map[String, @json.Json]]] = Map([]),
   response_contracts~ : Map[String, Map[Int32, @validation.JsonObjectContract]] = Map([],
   ),
@@ -133,6 +136,15 @@ pub fn named_route_document(
       guard !pattern.has_catch_all() else {
         raise NamedPathsError::UnsupportedPattern(binding.pattern)
       }
+      let bodyless = bodyless_operations.contains(name)
+      if bodyless {
+        guard verb == "POST" || verb == "PUT" || verb == "PATCH" else {
+          raise NamedPathsError::UnsupportedMethod(verb)
+        }
+        guard declaration.body is None && request_media is None else {
+          raise NamedRouteContractError::UnexpectedBody(name)
+        }
+      }
       let operation = match verb {
         "GET" | "HEAD" | "DELETE" => {
           if verb == "HEAD" &&
@@ -145,6 +157,8 @@ pub fn named_route_document(
           }
           named_get_fields(app, name, declaration.responses[:])
         }
+        "POST" | "PUT" | "PATCH" if bodyless =>
+          named_get_fields(app, name, declaration.responses[:])
         "POST" | "PUT" | "PATCH" => {
           let fields = match (declaration.body, request_media) {
             (Some(_), Some(_)) =>
@@ -200,6 +214,11 @@ pub fn named_route_document(
         @json.Json::object(operation),
       )
       names.insert(name)
+    }
+    for name in bodyless_operations {
+      guard names.contains(name) else {
+        raise NamedOperationError::UnknownRouteName(name)
+      }
     }
     for name, _ in query_contracts {
       guard names.contains(name) else {
