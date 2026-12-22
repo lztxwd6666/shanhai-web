@@ -39,6 +39,8 @@ pub fn named_operation_document(@web.App, ArrayView[NamedDocumentEntry], title~ 
 
 pub fn named_operation_document_with_contracts(@web.App, ArrayView[NamedDocumentEntry], ArrayView[NamedContractOperation], title~ : String, version~ : String) -> @json.Json raise
 
+pub fn named_route_document(@web.App, ArrayView[NamedRouteContract], media? : Map[String, NamedOperationMedia], response_headers? : Map[String, Map[Int32, Map[String, @json.Json]]], response_contracts? : Map[String, Map[Int32, @validation.JsonObjectContract]], query_contracts? : Map[String, @validation.JsonObjectContract], query_fields? : Map[String, Array[@validation.JsonField]], header_contracts? : Map[String, @validation.JsonObjectContract], header_fields? : Map[String, Array[@validation.JsonField]], title~ : String, version~ : String) -> @json.Json raise
+
 pub fn named_static_operation_document(@web.App, ArrayView[NamedStaticOperation], title~ : String, version~ : String) -> @json.Json raise
 
 pub fn named_static_operation_paths(@web.App, ArrayView[NamedStaticOperation]) -> @json.Json raise
@@ -105,6 +107,12 @@ pub suberror NamedQueryError {
   BlankParameterName
   DuplicateParameter(String)
   UnsupportedKind(String)
+}
+
+pub suberror NamedResponseHeaderError {
+  InvalidName(String)
+  DuplicateName(String)
+  InvalidHeaderObject(String)
 }
 
 pub suberror NamedRouteContractError {

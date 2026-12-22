@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The canonical named-route OpenAPI aggregate accepts explicit response
+  headers by operation and status, while preserving both earlier builders.
+
 - Unified root JSON rule extraction supports array, scalar and object
   contracts with the existing object API and central error handling.
 

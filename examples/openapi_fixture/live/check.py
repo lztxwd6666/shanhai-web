@@ -111,6 +111,11 @@ def check_root_contracts(port, document):
     batch = paths["/catalog/batch/import"]["post"]
     collection = paths["/catalog"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
     lookup = paths["/catalog/{item}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    declared_location = create["responses"]["201"]["headers"]["Location"]
+    assert declared_location == {
+        "description": "Relative path of the created catalog item",
+        "schema": {"type": "string", "format": "uri-reference"},
+    }
     first = {"title": "Pine", "priority": 1}
     group = [{"title": "Cedar", "priority": 5}, {"title": "Beech", "priority": 2}]
     for route, operation, body in (("/catalog", create, first),
@@ -129,7 +134,10 @@ def check_root_contracts(port, document):
                     assert media == "application/json"
                     decoded = json.loads(payload)
                     assert decoded == first
-                    assert reply.getheader("Location") == "/catalog/item-1"
+                    created_location = reply.getheader("Location")
+                    Draft4Validator(declared_location["schema"],
+                                    format_checker=Draft7Validator.FORMAT_CHECKER).validate(created_location)
+                    assert created_location == "/catalog/item-1"
                 else:
                     assert media == "text/plain"
                     decoded = payload.decode()
@@ -138,7 +146,7 @@ def check_root_contracts(port, document):
                 Draft4Validator(response_schema).validate(decoded)
         finally:
             conn.close()
-    check_created_item(port, "/catalog/item-1", lookup, {"item": "item-1", **first})
+    check_created_item(port, created_location, lookup, {"item": "item-1", **first})
     check_collection(port, collection, [
         {"item": "item-1", **first},
         {"item": "item-2", **group[0]},

@@ -1,6 +1,6 @@
 # OpenAPI for named App routes
 
-`named_contract_routes_document` selects named App routes and assembles
+`named_route_document` is the default aggregate builder. It selects named App routes and assembles
 canonical paths and methods into an OpenAPI 3.0.3 document. GET, HEAD, POST, PUT, PATCH and bodyless
 DELETE are supported with static and single-segment captures. Capture schemas
 are required strings with a minimum length of one for ordinary captures;
@@ -16,8 +16,8 @@ contract remains open; the generator does not add this policy independently.
 Supply response descriptions explicitly, and a `JsonObjectContract` and
 body-presence flag for each POST, PUT or PATCH. Optionally pass
 `response_contracts` keyed by operation ID and an explicitly declared status
-to describe an `application/json` object response. HEAD requires an explicit named registration and accepts
-response descriptions only, with no body contracts or generated fallback. The same contract can
+to describe an `application/json` object response. HEAD requires an explicit named registration and has
+no request or response body, and no generated fallback. The same contract can
 validate JSON in application code; emitting a document does not install
 validation or infer response metadata. See the
 [live catalog example](../examples/openapi_fixture/README.md).
@@ -67,7 +67,7 @@ structural check and live loopback fixture.
 
 ## Explicit request and response media
 
-Use `named_contract_media_document` when an operation takes a JSON array
+Pass `media~` to `named_route_document` when an operation takes a JSON array
 or declares a response such as `text/plain`. Pass one
 `Map[String, NamedOperationMedia]` keyed by selected operation ID. In each
 entry, the optional `request` tuple contains the media-to-schema map and
@@ -79,7 +79,7 @@ content already supplied through `response_contracts`.
 Each media value is a caller-supplied OpenAPI 3.0 Schema Object or
 Reference Object. The builder checks declaration placement, not full
 media syntax, schema conformance, or what the handler accepts and emits.
-HEAD remains description-only and bodyless statuses still reject content.
+HEAD and bodyless statuses still reject content.
 The [live catalog](../examples/openapi_fixture/README.md) uses one
 `JsonArrayRule` for its batch request schema and runtime validation, and
 declares its plain-text creation receipt through this same builder.
@@ -101,3 +101,22 @@ found no gaps; unmatched, unsupported, or ambiguous routes and stale
 exclusions need attention. This checks coverage, not document validity,
 request matching, or handler behavior. Implicit HEAD and OPTIONS are not
 counted; explicitly registered methods are.
+
+
+## Declaring response headers
+
+Pass `response_headers~` to `named_route_document` as a map keyed by selected
+operation ID, then exact declared response status, then header name. Values
+are explicit OpenAPI Header Objects or References. For example, the live
+catalog declares `Location` on its create operation's 201 response with a
+string `uri-reference` schema. It verifies the actual header and follows the
+returned path. Status descriptions and media schemas remain intact; headers
+can also be declared on responses without content. Names are case-insensitively
+unique, and `Content-Type` belongs in the response media declaration.
+The builder does not set runtime response headers or validate full Header
+Object semantics.
+
+Existing calls to `named_contract_routes_document` and
+`named_contract_media_document` keep their signatures and behavior. When adding
+response headers, use `named_route_document` and pass any existing media map
+as the labeled `media~` argument.

@@ -330,19 +330,20 @@ failure. These local checks do not expand the verified provider range.
 
 ## OpenAPI scope
 
-Use [`named_contract_routes_document`](../openapi/README.mbt.md#openapi-for-named-app-routes)
+Use [`named_route_document`](../openapi/README.mbt.md#openapi-for-named-app-routes)
 to assemble an OpenAPI 3.0.3 document for explicitly selected named App
 routes. It supports GET, HEAD, POST, PUT, PATCH and bodyless DELETE on
 static paths and paths with single-segment captures. The App supplies
 canonical paths, methods, and path captures; catch-all patterns and
 other methods are out of scope. HEAD must be explicitly registered and
-its responses have descriptions only, not content schemas.
+its responses do not carry content schemas.
 
 Request and response metadata are supplied by the application. Shared
 `JsonObjectContract`s can describe JSON object bodies and responses.
-[`named_contract_media_document`](../openapi/README.mbt.md#explicit-request-and-response-media)
-also accepts explicit schemas keyed by media type, for example a top-level
-JSON array request or a `text/plain` response. String `query_contracts`
+Its [media declarations](../openapi/README.mbt.md#explicit-request-and-response-media)
+accept explicit schemas keyed by media type, for example a top-level
+JSON array request or a `text/plain` response. [Response headers](../openapi/README.mbt.md#declaring-response-headers)
+are explicit per operation and status. String `query_contracts`
 can describe parameters on any supported operation; the older `query_fields`
 option is GET-only. [String header contracts and fields](../openapi/README.mbt.md#header-parameters-and-validation)
 work on selected operations, subject to name, duplicate and reserved-header

@@ -42,17 +42,16 @@ pub fn named_contract_routes_document(
   title~ : String,
   version~ : String,
 ) -> @json.Json raise {
-  render_named_contract_routes(
+  named_route_document(
     app,
     declarations,
-    Map([]),
-    response_contracts,
-    query_contracts,
-    query_fields,
-    header_contracts,
-    header_fields,
-    title,
-    version,
+    response_contracts~,
+    query_contracts~,
+    query_fields~,
+    header_contracts~,
+    header_fields~,
+    title~,
+    version~,
   )
 }
 
@@ -77,24 +76,37 @@ pub fn named_contract_media_document(
   title~ : String,
   version~ : String,
 ) -> @json.Json raise {
-  render_named_contract_routes(
-    app, declarations, media, response_contracts, query_contracts, query_fields,
-    header_contracts, header_fields, title, version,
+  named_route_document(
+    app,
+    declarations,
+    media~,
+    response_contracts~,
+    query_contracts~,
+    query_fields~,
+    header_contracts~,
+    header_fields~,
+    title~,
+    version~,
   )
 }
 
 ///|
-fn render_named_contract_routes(
+/// Assemble selected named App routes with explicit request and response
+/// metadata. Response headers are supplied by operation ID and declared
+/// status as OpenAPI Header Objects. No runtime behavior is inferred.
+pub fn named_route_document(
   app : @web.App,
   declarations : ArrayView[NamedRouteContract],
-  media : Map[String, NamedOperationMedia],
-  response_contracts : Map[String, Map[Int32, @validation.JsonObjectContract]],
-  query_contracts : Map[String, @validation.JsonObjectContract],
-  query_fields : Map[String, Array[@validation.JsonField]],
-  header_contracts : Map[String, @validation.JsonObjectContract],
-  header_fields : Map[String, Array[@validation.JsonField]],
-  title : String,
-  version : String,
+  media~ : Map[String, NamedOperationMedia] = Map([]),
+  response_headers~ : Map[String, Map[Int32, Map[String, @json.Json]]] = Map([]),
+  response_contracts~ : Map[String, Map[Int32, @validation.JsonObjectContract]] = Map([],
+  ),
+  query_contracts~ : Map[String, @validation.JsonObjectContract] = Map([]),
+  query_fields~ : Map[String, Array[@validation.JsonField]] = Map([]),
+  header_contracts~ : Map[String, @validation.JsonObjectContract] = Map([]),
+  header_fields~ : Map[String, Array[@validation.JsonField]] = Map([]),
+  title~ : String,
+  version~ : String,
 ) -> @json.Json raise {
   named_document_envelope(title, version, () => {
     let paths : Map[String, @json.Json] = Map([])
@@ -177,6 +189,9 @@ fn render_named_contract_routes(
       } else if header_fields.get(name) is Some(fields) {
         attach_header_parameters(operation, fields[:])
       }
+      if response_headers.get(name) is Some(headers) {
+        attach_named_response_headers(name, operation, headers)
+      }
       insert_dynamic_operation(
         paths,
         shapes,
@@ -209,6 +224,11 @@ fn render_named_contract_routes(
     attach_mixed_response_content(paths, response_contracts, body => {
       body.schema()
     })
+    for name, _ in response_headers {
+      guard names.contains(name) else {
+        raise NamedMixedResponseError::UnknownResponseOperation(name)
+      }
+    }
     let response_media = Map([])
     for name, value in media {
       guard names.contains(name) else {

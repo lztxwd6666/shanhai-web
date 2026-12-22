@@ -344,7 +344,7 @@ fn catalog_document(
     "type": "array",
     "items": collection_item_contract.schema(),
   }
-  let document = @openapi.named_contract_media_document(
+  let document = @openapi.named_route_document(
     app,
     [
       {
@@ -400,7 +400,7 @@ fn catalog_document(
         responses: replace_statuses,
       },
     ],
-    Map([
+    media=Map([
       (
         "createBatch",
         {
@@ -438,6 +438,25 @@ fn catalog_document(
         },
       ),
     ]),
+    response_headers=Map([
+      (
+        "create",
+        Map([
+          (
+            201,
+            Map([
+              (
+                "Location",
+                {
+                  "description": "Relative path of the created catalog item",
+                  "schema": { "type": "string", "format": "uri-reference" },
+                },
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    ]),
     response_contracts=Map([
       ("create", Map([(201, contract)])),
       ("lookup", Map([(200, lookup_contract)])),
@@ -449,7 +468,6 @@ fn catalog_document(
     title="Live catalog",
     version="1",
   )
-  declare_creation_location(document)
   declare_delete_link(document)
   declare_validation_errors(document)
   document
@@ -544,26 +562,6 @@ fn declare_validation_errors(document : Json) -> Unit raise {
     }
     rejected.set("content", content)
   }
-}
-
-///|
-/// Add this application's response header without changing generated body schemas.
-fn declare_creation_location(document : Json) -> Unit {
-  guard document is @json.Object(envelope) &&
-    envelope.get("paths") is Some(@json.Object(paths)) &&
-    paths.get("/catalog") is Some(@json.Object(catalog)) &&
-    catalog.get("post") is Some(@json.Object(create)) &&
-    create.get("responses") is Some(@json.Object(responses)) &&
-    responses.get("201") is Some(@json.Object(created)) &&
-    !created.contains("headers") else {
-    abort("expected POST /catalog 201 response without declared headers")
-  }
-  created.set("headers", {
-    "Location": {
-      "description": "Relative path of the created catalog item",
-      "schema": { "type": "string", "format": "uri-reference" },
-    },
-  })
 }
 
 ///|
