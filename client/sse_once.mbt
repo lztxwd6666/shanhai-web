@@ -2,7 +2,9 @@
 /// Consume one direct, chunked HTTP/1.1 event stream. Deliver events as bytes
 /// arrive; return an ID update only after complete HTTP body framing. The
 /// byte budget or a callback returning false can end the call without a
-/// cursor. A supplied cursor with edge SP or HTAB cannot round-trip through
+/// cursor. Data-only events inherit the supplied cursor until the stream
+/// changes or clears it; the supplied cursor is not itself an update.
+/// A supplied cursor with edge SP or HTAB cannot round-trip through
 /// HTTP and is rejected before connecting. Leave room in the budget to
 /// observe EOF. The Client deadline
 /// includes the callback. The connection always closes and is never pooled.
@@ -40,6 +42,7 @@ pub async fn Client::consume_sse_once(
         read=async fn(limit) { pull.next(limit).map(view => view.to_owned()) },
         on_event~,
         max_bytes~,
+        initial_id=last_event_id.unwrap_or(""),
       )
     },
     error=ClientError::Timeout,

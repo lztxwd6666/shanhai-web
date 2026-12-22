@@ -99,12 +99,19 @@ class Peer(BaseHTTPRequestHandler):
             self.send_chunk(b"\n")
             self.wfile.write(b"0\r\n\r\n")
             self.server.seen.append("unicode cursor emitted")
+        elif self.path == "/unchanged":
+            wire = self.headers["Last-Event-ID"].encode("latin-1")
+            assert wire == "書架-é".encode("utf-8"), wire
+            self.send_chunk(b"data: inherited without update\n\n")
+            self.wfile.write(b"0\r\n\r\n")
+            self.server.seen.append("unicode cursor inherited without update")
         elif self.path == "/reset":
             # Python's HTTP parser exposes header octets as ISO-8859-1 text.
             wire = self.headers["Last-Event-ID"].encode("latin-1")
             assert wire == "書架-é".encode("utf-8"), wire
             self.send_chunk(b"data: after resume\n\n")
-            self.send_chunk(b"id:\n\n")
+            self.send_chunk(b"id:\ndata: cleared\n\n")
+            self.send_chunk(b"data: after clear\n\n")
             self.wfile.write(b"0\r\n\r\n")
             self.server.seen.append("unicode cursor echoed, then reset")
         elif self.path == "/no-cursor":
@@ -126,7 +133,7 @@ def main():
         peer.timeout = 10
 
         def serve():
-            for _ in range(11):
+            for _ in range(12):
                 peer.handle_request()
 
         future = workers.submit(serve)
@@ -151,7 +158,8 @@ def main():
         future.result(timeout=25)
         # Tests can interleave; each uses distinct loopback routes.
         unicode_sequence = [
-            "unicode cursor emitted", "unicode cursor echoed, then reset",
+            "unicode cursor emitted", "unicode cursor inherited without update",
+            "unicode cursor echoed, then reset",
             "reset omits header",
         ]
         assert [step for step in peer.seen if step in unicode_sequence] == unicode_sequence, peer.seen
@@ -166,7 +174,7 @@ def main():
             "resumed from observed cursor", "unfinished event at terminal trailers, client closed first",
             "example resumed on the same URL",
         ], peer.seen
-    print("SSE one-shot: early delivery, deadline after delivery, 103 then final event, multiline event with comments, trailer completion before peer EOF without advancing an unfinished cursor, split BOM/CRLF with UTF-8 resume, reset, lossy cursor refusal, and same-URL CLI resume verified")
+    print("SSE one-shot: early delivery, deadline after delivery, 103 then final event, multiline event with comments, trailer completion before peer EOF without advancing an unfinished cursor, split BOM/CRLF with UTF-8 resume and cursor inheritance, reset, lossy cursor refusal, and same-URL CLI resume verified")
 
 
 if __name__ == "__main__":

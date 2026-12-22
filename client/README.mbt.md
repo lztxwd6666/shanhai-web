@@ -274,7 +274,9 @@ and the callback. A cursor update is returned only after reading the complete
 chunked body. `Some("")` clears the previous ID; `None` means no update. A
 callback stop or exhausted budget returns no cursor, even if the final chunk
 would have been next. Pass a nonempty `last_event_id` to send it on a later
-explicit call. A supplied ID beginning or ending with a space or tab is
+explicit call for the same logical stream. Events without an ID field inherit
+that supplied ID until a later ID field changes or clears it. Inheritance
+alone does not produce a new cursor update at EOF. A supplied ID beginning or ending with a space or tab is
 rejected before connection: HTTP recipients strip that whitespace, so the
 original ID would not reach the server intact. The independent HTTP/1.1
 fixture checks that one 103 Early Hints response can precede the final

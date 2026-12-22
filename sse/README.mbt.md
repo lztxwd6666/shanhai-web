@@ -207,6 +207,9 @@ on a received message as a continuation of the previous nonempty ID.
 
 Use `consume_client_events_with_cursor` to retrieve the last completed ID
 change after EOF, including changes from blocks that contain no event data.
+When continuing the same logical stream, pass the previously committed ID
+as `initial_id`. Data-only events inherit it until a subsequent ID field
+changes it; a seed alone never counts as an update.
 At EOF, `Some("")` clears a saved cursor and `None` leaves it unchanged.
 On callback stop or byte-limit completion, the cursor update is always
 `None`: the reader may have decoded events the callback did not receive.

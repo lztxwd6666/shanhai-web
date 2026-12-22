@@ -64,9 +64,9 @@ async test "live SSE round-trips a UTF-8 cursor then clears it" {
     return
   }
   let client = Client::new().timeout_ms(2000)
-  let seen : Array[String] = []
+  let seen : Array[(String, String)] = []
   let on_event : async (@sse.ReceivedEvent) -> Bool = fn(event) {
-    seen.push(event.data)
+    seen.push((event.id, event.data))
     true
   }
   let (ended, first) = client.consume_sse_once(
@@ -76,6 +76,14 @@ async test "live SSE round-trips a UTF-8 cursor then clears it" {
   )
   assert_true(ended is @sse.EndOfInput)
   assert_eq(first, Some("書架-é"))
+  let (ended, unchanged) = client.consume_sse_once(
+    origin + "/unchanged",
+    max_bytes=8192,
+    last_event_id?=first,
+    on_event~,
+  )
+  assert_true(ended is @sse.EndOfInput)
+  assert_eq(unchanged, None)
   let (ended, reset) = client.consume_sse_once(
     origin + "/reset",
     max_bytes=8192,
@@ -92,7 +100,14 @@ async test "live SSE round-trips a UTF-8 cursor then clears it" {
   )
   assert_true(ended is @sse.EndOfInput)
   assert_eq(unchanged, None)
-  assert_eq(seen, ["first batch", "after resume", "after reset"])
+  assert_eq(seen, [
+    ("書架-é", "first batch"),
+    ("書架-é", "inherited without update"),
+    ("書架-é", "after resume"),
+    ("", "cleared"),
+    ("", "after clear"),
+    ("", "after reset"),
+  ])
 }
 
 ///|

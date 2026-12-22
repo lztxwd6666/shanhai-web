@@ -42,6 +42,9 @@ pub async fn consume_client_events(
 /// `Some("")` clears the caller's previous cursor; `None` at EOF means
 /// this stream completed no ID update. An ID line in an unfinished block is
 /// not committed. An ID-only block does not invoke the event callback.
+/// Supply initial_id when continuing the same logical stream: data-only
+/// events inherit it until an ID field changes it. The seed is not itself
+/// a committed update.
 ///
 /// Callback stop and byte-budget exhaustion always return no cursor update;
 /// they may leave predecoded events undelivered. The caller still owns the
@@ -51,9 +54,11 @@ pub async fn consume_client_events_with_cursor(
   on_event~ : async (ReceivedEvent) -> Bool,
   max_bytes~ : Int32,
   max_buffer_bytes~ : Int32 = 65536,
+  initial_id~ : String = "",
 ) -> (ClientEventEnd, String?) {
   guard max_bytes >= 0 else { raise ClientEventReadError::InvalidByteBudget }
   let decoder = EventDecoder::new(max_buffer_bytes~)
+  decoder.id = initial_id
   let mut remaining = max_bytes
   while remaining > 0 {
     // A caller reading from a buffer may not otherwise suspend.

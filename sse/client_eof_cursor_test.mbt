@@ -57,3 +57,25 @@ async test "SSE EOF cursor is withheld on callback stop or byte budget" {
   assert_true(ending is ByteLimitReached)
   assert_eq(cursor, None)
 }
+
+///|
+async test "SSE inherited cursor is not a new EOF update" {
+  let mut pending = Some(b"data: inherited\n\nid: future\n")
+  let ids = []
+  let (ending, cursor) = consume_client_events_with_cursor(
+    read=_ => {
+      let chunk = pending
+      pending = None
+      chunk
+    },
+    on_event=event => {
+      ids.push(event.id)
+      true
+    },
+    max_bytes=128,
+    initial_id="saved",
+  )
+  assert_true(ending is EndOfInput)
+  assert_eq(ids, ["saved"])
+  assert_eq(cursor, None)
+}
