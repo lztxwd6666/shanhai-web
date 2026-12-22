@@ -230,3 +230,36 @@ async test "authenticated CONNECT variant leaves the warm direct HTTP/2 pool int
     "verified warm direct HTTP/2 reuse around a distinct authenticated CONNECT session",
   )
 }
+
+///|
+async test "authenticated CONNECT buffered PUT updates and reads back on both transports" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_H2") is Some(h2_origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_HTTPS") is Some(h1_origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy_url) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new()
+    .tls_root(ca)
+    .https_connect_proxy(HttpForwardProxy::parse(proxy_url))
+    .timeout_ms(5000)
+    .proxy_auth("ada", "s3:cret")
+  defer client.close()
+  for origin in [h2_origin, h1_origin] {
+    let url = origin + "/tunnel-put"
+    let body = b"{\"title\":\"Oak\"}"
+    let updated = client.send(
+      Request::new(verb="PUT", url~)
+      .header("Content-Type", "application/json")
+      .body(body),
+    )
+    assert_eq(updated.status, 200)
+    assert_eq(updated.body, b"updated")
+    let receipt = client.send(Request::new(verb="GET", url~))
+    assert_eq(receipt.status, 200)
+    assert_eq(receipt.body, body)
+    assert_true(
+      updated.header("x-fixture-tunnel") != receipt.header("x-fixture-tunnel"),
+    )
+  }
+}

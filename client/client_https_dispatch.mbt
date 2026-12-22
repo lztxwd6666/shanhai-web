@@ -37,7 +37,6 @@ fn Client::negotiated_eligible(
     (
       (
         request.verb == "OPTIONS" ||
-        request.verb == "PUT" ||
         request.verb == "PATCH" ||
         request.verb == "DELETE"
       ) &&

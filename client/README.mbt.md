@@ -698,7 +698,7 @@ See the [runnable example](../examples/alpn_client/README.md).
 
 Call `client.https_connect_proxy(HttpForwardProxy::parse(...))`, then use
 `Client::send`. This configuration supports eligible verified HTTPS GET, HEAD, and nonempty
-buffered POST (up to 32 KiB with Content-Type), with the same optional Accept
+buffered POST or PUT (up to 32 KiB with Content-Type), with the same optional Accept
 field as direct negotiation. Plain HTTP, non-DNS destinations, unverified
 trust, and unsupported request
 shapes fail rather than connecting directly. Cross-origin redirects fail;

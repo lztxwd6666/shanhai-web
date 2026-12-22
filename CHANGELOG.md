@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Default Client supports a bounded nonempty buffered PUT through its configured
+  authenticated HTTPS CONNECT proxy, with verified H2 and H1 readback.
+
 - Buffered handlers can explicitly revalidate a selected GET/HEAD response
   with its own ETag. The live catalog preview shows bodyless matching 304s
   while retaining ETag and Vary.

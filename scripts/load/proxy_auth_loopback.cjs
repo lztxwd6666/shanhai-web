@@ -10,15 +10,43 @@ const httpServer = http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(originBody('forward-ok', req)) });
   res.end(originBody('forward-ok', req));
 });
+const putState = new Map();
+function putReceipt(protocol, tunnel, method, headers, body) {
+  const prior = putState.get(protocol);
+  if (tunnel === undefined || headers['proxy-authorization'] !== undefined) return null;
+  if (method === 'PUT' && !prior && headers['content-type'] === 'application/json' &&
+      body.equals(Buffer.from('{"title":"Oak"}'))) {
+    putState.set(protocol, { tunnel, body });
+    return 'updated';
+  }
+  if (method === 'GET' && prior && tunnel > prior.tunnel && body.length === 0) {
+    return prior.body.toString();
+  }
+  return null;
+}
 const httpsServer = https.createServer({
   key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath),
 }, (req, res) => {
+  if (req.url === '/tunnel-put') {
+    const tunnel = tunnelPorts.get(req.socket.remotePort);
+    const parts = [];
+    req.on('data', part => parts.push(part));
+    req.on('end', () => {
+      const receipt = putReceipt('http/1.1', tunnel, req.method, req.headers, Buffer.concat(parts));
+      const text = receipt ?? 'unexpected request';
+      res.writeHead(receipt === null ? 400 : 200, {
+        'Content-Length': Buffer.byteLength(text), 'X-Fixture-Tunnel': String(tunnel),
+      });
+      res.end(text);
+    });
+    return;
+  }
   const body = originBody('secure-ok', req);
   res.writeHead(200, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(body) });
   res.end(body);
 });
 const tunnelPorts = new Map();
-let acceptedH2Tunnels = 0;
+let acceptedTunnels = 0;
 let redirectStart;
 let bufferedSave;
 const h2Server = http2.createSecureServer({
@@ -31,6 +59,21 @@ h2Server.on('session', session => {
 });
 h2Server.on('stream', (stream, headers) => {
   const path = headers[':path'];
+  if (path === '/tunnel-put') {
+    const tunnel = tunnelPorts.get(stream.session.socket.remotePort);
+    const parts = [];
+    stream.on('data', part => parts.push(part));
+    stream.on('end', () => {
+      const receipt = putReceipt('h2', tunnel, headers[':method'], headers, Buffer.concat(parts));
+      const text = receipt ?? 'unexpected request';
+      stream.respond({
+        ':status': receipt === null ? 400 : 200,
+        'content-length': String(Buffer.byteLength(text)), 'x-fixture-tunnel': String(tunnel),
+      });
+      stream.end(text);
+    });
+    return;
+  }
   if (path === '/tunnel-save' || path === '/tunnel-saved') {
     const tunnel = tunnelPorts.get(stream.session.socket.remotePort);
     const session = stream.session;
@@ -138,11 +181,9 @@ const proxy = net.createServer((client) => {
         return;
       }
       const upstream = net.connect(port, '127.0.0.1', () => {
-        if (h2) {
-          const upstreamPort = upstream.localPort;
-          tunnelPorts.set(upstreamPort, ++acceptedH2Tunnels);
-          upstream.once('close', () => tunnelPorts.delete(upstreamPort));
-        }
+        const upstreamPort = upstream.localPort;
+        tunnelPorts.set(upstreamPort, ++acceptedTunnels);
+        upstream.once('close', () => tunnelPorts.delete(upstreamPort));
         client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (req.rest.length) upstream.write(req.rest);
         upstream.pipe(client);
