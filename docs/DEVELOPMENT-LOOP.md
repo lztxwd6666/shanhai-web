@@ -406,6 +406,13 @@ fixture](../examples/sqlite_model/verify_freshness.py) adds a VIRTUAL column,
 checks that the regenerated model exposes it without permitting direct writes,
 and verifies recalculation on the migrated copy without modifying the source.
 
+For an end-to-end starter example, see the [Tasks STRICT copy rehearsal](../examples/tasks/README.md#rehearse-a-strict-model-on-a-new-copy).
+It leaves the original ordinary table and v1 ledger untouched, reviews a
+fixed v2 conversion on a new disposable file, and compiles the generated
+schema/decoder into the HTTP app. The independent client confirms the
+retained task and nonreused AUTOINCREMENT ID; the generated model still
+matches the final snapshot.
+
 If the named database changes while generating or a SQLite sidecar appears and
 remains, the CLI rejects the captured result as an input error, not model
 drift. Close writers and run the command again on a stable snapshot.

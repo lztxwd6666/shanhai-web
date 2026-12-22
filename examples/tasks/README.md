@@ -49,6 +49,40 @@ that both `tasks-check` and `dev` accept whitespace-only formatting of
 Use `python3 examples/tasks/verify_dev.py --rename-project` to verify that
 layout, including reload and cleanup.
 
+
+## Rehearse a STRICT model on a new copy
+
+The original Tasks migration creates an ordinary SQLite table, while the
+SQLite model generator deliberately requires `STRICT`. Do not edit the
+existing version-1 migration. To see how to retain its ledger and generate a
+typed model, run this **disposable fixture** from the checkout:
+
+```sh
+python3 -B examples/tasks/verify_strict_copy.py
+```
+
+The fixture generates and starts the unmodified app, creates tasks over
+loopback, completes one and deletes the higher ID. It closes the service,
+uses SQLite backup to make a rollback-journal snapshot, then reviews and
+applies the [fixture-specific version-2 migration](strict_copy.sql) to a
+new file only. The new table retains the task IDs, Boolean check and
+AUTOINCREMENT high-water mark. The original schema and ledger remain
+untouched.
+
+It exports `TaskRow` from the STRICT copy with `generate --output` and checks
+freshness. The disposable app is adapted to retain both migration versions
+and use the generated schema and decoder, explicitly translating storage
+`Int64` ID and 0/1 values into the original string ID and Boolean HTTP fields.
+A second owned HTTP server reads the retained task and creates a new task
+without reusing the deleted ID. Python SQLite independently verifies the
+STRICT flag, rows and both checksums, and a final snapshot passes model
+freshness.
+
+The migration SQL is for the untouched **starter v1 schema only**, with no
+extra indexes, triggers, incoming foreign keys, or additional columns. It
+rebuilds the table on a disposable copy; it is not an automatic upgrade,
+generic migration plan or in-place production workflow.
+
 ## Start
 
 From a **generated project**, run:

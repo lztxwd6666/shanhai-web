@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- A disposable Tasks STRICT-copy rehearsal preserves the v1 migration,
+  exports a typed model, and verifies HTTP read/write and ID continuity.
+
 - The server-rendered catalog example includes a real GET search form with
   escaped query redisplay, filtered cards and an explicit empty state.
 
