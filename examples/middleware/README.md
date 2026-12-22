@@ -38,7 +38,16 @@ port and fetches its fixed `/catalog` representation with `identity` and
 `gzip`. It verifies the exact text bytes (decompressing the gzip body
 independently), a single matching Content-Length, and Vary in both cases.
 The example's strong ETag is retained for identity and weakened for the gzip
-representation. No compression ratio or capacity is measured.
+representation. The same independent peer then presents each representation's
+validator in conditional GET and HEAD; both return a bodyless 304 with the
+same tag and `Vary: Accept-Encoding`.
+
+The catalog opts into revalidation in a layer registered **before** compression
+(the first `wrap` runs last on the response). Revalidating inside the route
+would produce a 304 before compression could select and label the encoded
+representation. The example applies this policy only to `/catalog` and does
+not generate validators or change cache policy. This ordering still renders
+and, for gzip, encodes the representation before comparing its tag.
 
 ## Verify the CORS exchange
 

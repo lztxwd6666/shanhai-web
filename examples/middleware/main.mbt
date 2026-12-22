@@ -37,6 +37,17 @@ async fn main {
   let app = app
     .wrap(@mw.logger())
     .wrap(@mw.cors(config=@mw.CorsConfig::permissive()))
+    // Outer layers run last on the response: evaluate the final encoded tag.
+    .wrap(
+      @web.Layer::new("catalog-revalidation", (req, next) => {
+        let response = next.call_or_error(req)
+        if req.path() == "/catalog" {
+          response.revalidate_etag(req)
+        } else {
+          response
+        }
+      }),
+    )
     .wrap(@mw.compress())
     .wrap(@mw.session(config=session))
     .wrap(@observe.metrics(registry))

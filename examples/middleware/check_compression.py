@@ -44,6 +44,18 @@ def check(port, coding):
                 assert reply.getheader("Content-Encoding") is None
                 assert reply.getheader("ETag") == ETAG
                 assert body == EXPECTED
+        for method in ("GET", "HEAD"):
+            conn.request(method, "/catalog", headers={
+                "Accept-Encoding": coding,
+                "If-None-Match": f"W/{ETAG}" if coding == "gzip" else ETAG,
+            })
+            with conn.getresponse() as reply:
+                assert reply.status == 304, (coding, method, reply.status)
+                assert reply.getheader("ETag") == (f"W/{ETAG}" if coding == "gzip" else ETAG)
+                assert "accept-encoding" in header_tokens(reply, "Vary")
+                assert reply.getheader("Content-Length") is None
+                assert reply.getheader("Transfer-Encoding") is None
+                assert reply.read() == b""
     finally:
         conn.close()
 

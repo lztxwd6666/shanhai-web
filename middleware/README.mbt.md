@@ -170,6 +170,10 @@ cookie after the handler's, and the browser would keep the live one.
   signed, digested, streaming and `no-transform` responses. Quoted text in
   another `Cache-Control` directive's value does not count as `no-transform`.
   Gzip weakens a strong ETag because it changes the representation bytes.
+  For conditional GET/HEAD with compression, register a route-scoped
+  revalidation layer before compression so it compares the selected response
+  after encoding. A handler that already returned 304 leaves no representation
+  for compression to select. See the [verified middleware example](../examples/middleware/README.md).
 - **Logger.** Text and JSON formats escape line breaks; elapsed time uses the
   runtime's elapsed-time clock. The size is the buffered or declared
   representation length, not a socket byte count. Unknown sizes are omitted.

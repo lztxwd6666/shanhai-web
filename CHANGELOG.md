@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The middleware catalog example revalidates the selected identity or gzip
+  representation, retaining its validator and Vary on conditional GET and HEAD 304s.
+
 - Independent IMF-fixdate reference vectors for both directions across Unix
   epoch and Gregorian month and century boundaries.
 
