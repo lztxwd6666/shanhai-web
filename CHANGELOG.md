@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Experimental owned WebSocket sessions can explicitly require stateless
+  permessage-deflate; independent WS/WSS peers confirm actual compressed
+  frames in both directions and fragmented messages with control frames.
+
 - Owned WebSocket sends now fragment text and binary messages up to 4 MiB
   under one deadline; independent ws/wss peers verify exact reassembly of
   ordinary document and attachment messages.

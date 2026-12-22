@@ -105,9 +105,25 @@ immediate release. The owned TLS loopback verifies the temporary CA, original
 SNI, HTTP/1 upgrade with no ALPN selected, both close directions and the same
 message exchange without plaintext fallback.
 
+For an owned compression session, opt in explicitly with
+`ClientSession::connect_deflate("localhost", port=8443, secure=true, ca_file="ca.pem")`
+(or `secure=false` only for a trusted plaintext peer). This mode requires
+the existing deflate provider and a selected `permessage-deflate` extension
+with exactly both no-context-takeover flags and default windows. Missing or
+different negotiation is an opening error, never a silent extension-policy
+fallback. The original constructors and pure opening helpers remain
+extension-free. Each compression stream resets per message; messages are
+compressed only when the result is smaller, then fragmented as needed.
+Incoming compressed fragments are assembled within the wire bound, inflated
+after FIN with the existing decoded-size cap, and then validated as UTF-8
+for text. Control frames never use compression. The independent Python
+peer records both directions' actual RSV1 use and verifies a compressed,
+fragmented message with interleaved Ping; it exercises this opt-in over
+ordinary WS and verified WSS.
+
 This owned slice is experimental: plaintext DNS/IPv4 or verified TLS DNS
-only. It does not provide proxies, redirects, subprotocols, compression,
-automatic reconnect or simultaneous operations.
+only. It does not provide proxies, redirects, subprotocols, automatic reconnect or
+simultaneous operations. Other compression negotiation modes remain unsupported.
 The independent [loopback probe](../examples/ws_client_probe/README.md)
 verifies multiple messages on one connection, incoming UTF-8 fragmentation
 with a matching Pong before the last fragment, binary echo, and outgoing

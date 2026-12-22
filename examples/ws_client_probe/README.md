@@ -35,5 +35,10 @@ fallback.
 
 The peer binds to an ephemeral 127.0.0.1 port and passes that port to the
 example. The original two fixed helper exchanges remain unchanged; the new
-owned session is a direct plaintext or verified WSS single-owner API, not
-compression, keepalive or reconnect support.
+owned session is a direct plaintext or verified WSS single-owner API, with optional stateless compression, not keepalive or reconnect support.
+
+The checker also runs explicit stateless permessage-deflate sessions on WS
+and WSS. A Python extension wrapper counts actual encoded/decoded RSV1
+frames and verifies both no-context flags, not merely the presence of an
+extension name. The same ordinary messages, compressed outgoing document and
+attachment, fragmented incoming text with Pong and normal close are checked.

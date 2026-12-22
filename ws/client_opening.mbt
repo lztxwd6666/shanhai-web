@@ -23,6 +23,15 @@ pub fn build_client_opening(
   authority~ : StringView,
   target~ : StringView,
 ) -> ClientOpening raise ClientOpeningError {
+  build_opening_mode(authority, target, compressed=false)
+}
+
+///|
+fn build_opening_mode(
+  authority : StringView,
+  target : StringView,
+  compressed~ : Bool,
+) -> ClientOpening raise ClientOpeningError {
   guard @http.normalize_host(authority) is Some(_) else {
     raise InvalidAuthority
   }
@@ -35,6 +44,12 @@ pub fn build_client_opening(
     ("Sec-WebSocket-Key", key),
     ("Sec-WebSocket-Version", "13"),
   ])
+  if compressed {
+    headers.add(
+      "Sec-WebSocket-Extensions",
+      accept_header({ server_no_context_takeover: true, }),
+    )
+  }
   let out = @buffer.Buffer()
   @http.encode_request_head(out, Get, target, Http11, headers)
   { wire: out.to_bytes(), key, }

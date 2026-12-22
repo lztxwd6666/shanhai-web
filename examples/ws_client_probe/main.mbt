@@ -63,16 +63,31 @@ async fn owned_session(
   port : UInt16,
   peer_closes : Bool,
   ca_file~ : String?,
+  compressed~ : Bool,
 ) -> Unit {
-  let session = match ca_file {
-    Some(path) =>
-      @ws.ClientSession::connect_tls(
-        "localhost",
-        port~,
-        ca_file=path,
-        timeout_ms=2000,
-      )
-    None => @ws.ClientSession::connect("127.0.0.1", port~, timeout_ms=2000)
+  let session = if compressed {
+    @ws.ClientSession::connect_deflate(
+      if ca_file is Some(_) {
+        "localhost"
+      } else {
+        "127.0.0.1"
+      },
+      port~,
+      secure=ca_file is Some(_),
+      timeout_ms=2000,
+      ca_file?,
+    )
+  } else {
+    match ca_file {
+      Some(path) =>
+        @ws.ClientSession::connect_tls(
+          "localhost",
+          port~,
+          ca_file=path,
+          timeout_ms=2000,
+        )
+      None => @ws.ClientSession::connect("127.0.0.1", port~, timeout_ms=2000)
+    }
   }
   defer session.abort()
   guard session.recv() is Some(greeting) else { fail("missing greeting") }
@@ -86,6 +101,7 @@ async fn owned_session(
   guard session.recv() is Some(second) else { fail("missing second response") }
   assert_true(second.opcode is @ws.Text)
   assert_eq(second.text(), Some("saved: 書架"))
+  assert_eq(second.compressed, compressed)
   session.send_binary(b"\x00\xffbooks")
   guard session.recv() is Some(binary) else { fail("missing binary response") }
   assert_true(binary.opcode is @ws.Binary)
@@ -115,9 +131,14 @@ async fn main {
   let args = @env.args()
   let mode = if args.length() >= 3 { args[2] } else { "" }
   let peer_closes = mode == "peer-close"
-  let owned = mode == "owned-peer-close" || mode == "owned-client-close"
+  let compressed = mode == "owned-deflate-client-close" ||
+    mode == "owned-deflate-tls-peer-close"
+  let owned = mode == "owned-peer-close" ||
+    mode == "owned-client-close" ||
+    mode == "owned-deflate-client-close"
   let tls_owned = mode == "owned-tls-peer-close" ||
-    mode == "owned-tls-client-close"
+    mode == "owned-tls-client-close" ||
+    mode == "owned-deflate-tls-peer-close"
   guard (
       args.length() == 2 ||
       (args.length() == 3 && (peer_closes || owned)) ||
@@ -131,8 +152,11 @@ async fn main {
   if owned || tls_owned {
     owned_session(
       port.to_uint16(),
-      mode == "owned-peer-close" || mode == "owned-tls-peer-close",
+      mode == "owned-peer-close" ||
+      mode == "owned-tls-peer-close" ||
+      mode == "owned-deflate-tls-peer-close",
       ca_file=if tls_owned { Some(args[3]) } else { None },
+      compressed~,
     )
     return
   }

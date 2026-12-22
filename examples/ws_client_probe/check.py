@@ -7,6 +7,9 @@ import sys
 import tempfile
 
 from websockets.asyncio.server import serve
+from websockets.extensions.base import Extension
+from websockets.extensions.permessage_deflate import ServerPerMessageDeflateFactory
+from websockets.frames import Opcode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/load'))
 from client_default_loopback import make_fixtures
@@ -56,13 +59,44 @@ async def check(executable, peer_closes):
     print(f"verified WebSocket opening, UTF-8 text round trip, and {controls}", flush=True)
 
 
-async def check_session(executable, peer_closes, ca_file=None):
+class ObservedDeflate(Extension):
+    name = "permessage-deflate"
+
+    def __init__(self, inner, incoming, outgoing):
+        self.inner = inner
+        self.incoming = incoming
+        self.outgoing = outgoing
+
+    def decode(self, frame, *, max_size=None):
+        self.incoming.append((frame.opcode, frame.fin, frame.rsv1))
+        return self.inner.decode(frame, max_size=max_size)
+
+    def encode(self, frame):
+        encoded = self.inner.encode(frame)
+        self.outgoing.append((encoded.opcode, encoded.fin, encoded.rsv1))
+        return encoded
+
+
+class ObservedFactory(ServerPerMessageDeflateFactory):
+    def __init__(self, incoming, outgoing, selected):
+        super().__init__(server_no_context_takeover=True, client_no_context_takeover=True)
+        self.incoming, self.outgoing, self.selected = incoming, outgoing, selected
+
+    def process_request_params(self, params, accepted_extensions):
+        response, extension = super().process_request_params(params, accepted_extensions)
+        self.selected.append(response)
+        return response, ObservedDeflate(extension, self.incoming, self.outgoing)
+
+
+async def check_session(executable, peer_closes, ca_file=None, compressed=False):
     requests = []
     accepted = 0
     result = asyncio.get_running_loop().create_future()
     expected_reason = "catalog complete" if peer_closes else ""
     context = None
     names = []
+    incoming, outgoing, selected = [], [], []
+    extensions = [ObservedFactory(incoming, outgoing, selected)] if compressed else None
     if ca_file is not None:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(ca_file.with_name("server.pem"), ca_file.with_name("server.key"))
@@ -97,10 +131,11 @@ async def check_session(executable, peer_closes, ca_file=None):
             assert requests[-1] == b"\x00\xffbooks"
             await connection.send(requests[-1])
             document = [part async for part in connection.recv_streaming()]
-            assert len(document) == 2 and "".join(document) == "a" * 65535 + "書" + "b" * 5000
+            assert len(document) == (1 if compressed else 2)
+            assert "".join(document) == "a" * 65535 + "書" + "b" * 5000
             await connection.send("document received")
             attachment = [part async for part in connection.recv_streaming()]
-            assert [len(part) for part in attachment] == [65536, 65536]
+            assert [len(part) for part in attachment] == ([131072] if compressed else [65536, 65536])
             assert b"".join(attachment) == b"\x00" + b"Z" * 131070 + b"\xff"
             await connection.send("attachment received")
             if peer_closes:
@@ -114,12 +149,14 @@ async def check_session(executable, peer_closes, ca_file=None):
             raise
 
     async with serve(peer, "127.0.0.1", 0, compression=None, ping_interval=None,
-                     close_timeout=1, ssl=context) as listener:
+                     close_timeout=1, ssl=context, extensions=extensions) as listener:
         port = listener.sockets[0].getsockname()[1]
         mode = "owned-peer-close" if peer_closes else "owned-client-close"
         args = [mode]
         if ca_file is not None:
             args = [mode.replace("owned-", "owned-tls-"), str(ca_file)]
+        if compressed:
+            args[0] = args[0].replace("owned-", "owned-deflate-")
         child = await asyncio.create_subprocess_exec(executable, str(port), *args)
         try:
             async with asyncio.timeout(6):
@@ -130,6 +167,17 @@ async def check_session(executable, peer_closes, ca_file=None):
                 assert accepted == 1 and requests == ["書架 café", "second entry", b"\x00\xffbooks"]
                 if context is not None:
                     assert names == ["localhost"], names
+                if compressed:
+                    assert len(selected) == 1 and set(selected[0]) == {
+                        ("server_no_context_takeover", None), ("client_no_context_takeover", None),
+                    }, selected
+                    assert any(opcode == Opcode.TEXT and fin and rsv1 for opcode, fin, rsv1 in incoming)
+                    assert any(opcode == Opcode.BINARY and fin and rsv1 for opcode, fin, rsv1 in incoming)
+                    assert (Opcode.TEXT, False, True) in outgoing
+                    assert (Opcode.CONT, False, False) in outgoing
+                    assert all(not rsv1 for opcode, _, rsv1 in incoming + outgoing
+                               if opcode in (Opcode.CONT, Opcode.PING, Opcode.PONG, Opcode.CLOSE))
+
         finally:
             if child.returncode is None:
                 child.kill()
@@ -137,7 +185,7 @@ async def check_session(executable, peer_closes, ca_file=None):
             if result.done() and not result.cancelled():
                 result.exception()  # Retrieve any peer exception on child failure.
     scheme = "wss" if context is not None else "ws"
-    print(f"owned {scheme} session: greeting, incoming fragments + Pong, binary, outgoing document/attachment fragments, {mode} verified")
+    print(f"owned {scheme}{' deflate' if compressed else ''} session: greeting, incoming fragments + Pong, binary, outgoing document/attachment fragments, {mode} verified")
 
 
 async def main(executable):
@@ -145,11 +193,13 @@ async def main(executable):
     await check(executable, peer_closes=True)
     await check_session(executable, peer_closes=False)
     await check_session(executable, peer_closes=True)
+    await check_session(executable, peer_closes=False, compressed=True)
     with tempfile.TemporaryDirectory(prefix="shanhai-wss-proof-") as work:
         directory = Path(work)
         make_fixtures(directory)
         await check_session(executable, peer_closes=False, ca_file=directory / "ca.pem")
         await check_session(executable, peer_closes=True, ca_file=directory / "ca.pem")
+        await check_session(executable, peer_closes=True, ca_file=directory / "ca.pem", compressed=True)
 
 
 if __name__ == "__main__":

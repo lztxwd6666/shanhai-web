@@ -1,11 +1,12 @@
 ///|
-/// An owned native, extension-free WebSocket session.
+/// An owned native WebSocket session. Compression is explicit.
 /// Each operation has a deadline; an application owns one operation at a
 /// time. Abort releases the transport without a close handshake.
 pub struct ClientSession {
   priv transport : &@server.Transport
   priv timeout_ms : Int32
   priv finish_tls : (async () -> Unit)?
+  priv compressed : Bool
   priv mut pending : Bytes
   priv mut closed : Bool
   priv mut busy : Bool
@@ -29,6 +30,8 @@ pub(all) suberror ClientSessionError {
   UnexpectedFrame
   MessageLimit
   InvalidText
+  CompressionUnavailable
+  CompressionFailed
   IoFailed
 }
 
@@ -43,17 +46,14 @@ pub async fn ClientSession::connect(
   target~ : StringView = "/",
   timeout_ms~ : Int32 = 5000,
 ) -> ClientSession raise ClientSessionError {
-  open_client_session(host, port, target, timeout_ms, async fn() {
-    let transport : &@server.Transport = @server.TcpTransport::connect_host_once(
-      host,
-      port~,
-      timeout_ms~,
-    ) catch {
-      @server.TcpConnectError::Timeout => raise ClientSessionError::Timeout
-      err => raise ClientSessionError::Connect(err)
-    }
-    (transport, None)
-  })
+  open_client_session(
+    host,
+    port,
+    target,
+    timeout_ms,
+    () => dial_ws_plain(host, port, timeout_ms),
+    compressed=false,
+  )
 }
 
 ///|
@@ -67,19 +67,81 @@ pub async fn ClientSession::connect_tls(
   timeout_ms~ : Int32 = 5000,
   ca_file? : String,
 ) -> ClientSession raise ClientSessionError {
-  open_client_session(host, port, target, timeout_ms, async fn() {
-    let transport = @server.VerifiedClientTlsTransport::connect(
-      host,
-      port~,
-      timeout_ms~,
-      ca_file?,
-    ) catch {
-      @server.VerifiedClientTlsError::Timeout =>
-        raise ClientSessionError::Timeout
-      err => raise ClientSessionError::Tls(err)
-    }
-    (transport, Some(() => transport.shutdown()))
-  })
+  open_client_session(
+    host,
+    port,
+    target,
+    timeout_ms,
+    () => dial_ws_tls(host, port, timeout_ms, ca_file),
+    compressed=false,
+  )
+}
+
+///|
+/// Open an owned WebSocket session requiring both no-context-takeover
+/// permessage-deflate flags. Specify secure=true for verified WSS or
+/// secure=false for a trusted plaintext WS endpoint. No silent fallback
+/// if the provider or negotiated parameters are unavailable.
+pub async fn ClientSession::connect_deflate(
+  host : StringView,
+  port~ : UInt16,
+  secure~ : Bool,
+  target~ : StringView = "/",
+  timeout_ms~ : Int32 = 5000,
+  ca_file? : String,
+) -> ClientSession raise ClientSessionError {
+  guard @deflate.available() else { raise CompressionUnavailable }
+  guard secure || ca_file is None else { raise InvalidEndpoint }
+  open_client_session(
+    host,
+    port,
+    target,
+    timeout_ms,
+    () => {
+      if secure {
+        dial_ws_tls(host, port, timeout_ms, ca_file)
+      } else {
+        dial_ws_plain(host, port, timeout_ms)
+      }
+    },
+    compressed=true,
+  )
+}
+
+///|
+async fn dial_ws_plain(
+  host : StringView,
+  port : UInt16,
+  timeout_ms : Int32,
+) -> (&@server.Transport, (async () -> Unit)?) raise ClientSessionError {
+  let transport : &@server.Transport = @server.TcpTransport::connect_host_once(
+    host,
+    port~,
+    timeout_ms~,
+  ) catch {
+    @server.TcpConnectError::Timeout => raise ClientSessionError::Timeout
+    err => raise ClientSessionError::Connect(err)
+  }
+  (transport, None)
+}
+
+///|
+async fn dial_ws_tls(
+  host : StringView,
+  port : UInt16,
+  timeout_ms : Int32,
+  ca_file : String?,
+) -> (&@server.Transport, (async () -> Unit)?) raise ClientSessionError {
+  let transport = @server.VerifiedClientTlsTransport::connect(
+    host,
+    port~,
+    timeout_ms~,
+    ca_file?,
+  ) catch {
+    @server.VerifiedClientTlsError::Timeout => raise ClientSessionError::Timeout
+    err => raise ClientSessionError::Tls(err)
+  }
+  (transport, Some(() => transport.shutdown()))
 }
 
 ///|
@@ -89,6 +151,7 @@ async fn open_client_session(
   target : StringView,
   timeout_ms : Int32,
   dial : async () -> (&@server.Transport, (async () -> Unit)?),
+  compressed~ : Bool,
 ) -> ClientSession raise ClientSessionError {
   guard timeout_ms > 0 else { raise InvalidDeadline }
   guard port != 0 &&
@@ -106,12 +169,13 @@ async fn open_client_session(
     async fn() {
       let (transport, finish_tls) = dial()
       owned = Some(transport)
-      let opening = exchange_client_opening(
-        authority~,
-        target~,
-        timeout_ms~,
-        write=bytes => transport.write_all(bytes[:]),
-        read=limit => transport.read_some(max_len=limit),
+      let opening = exchange_opening_mode(
+        authority,
+        target,
+        bytes => transport.write_all(bytes[:]),
+        limit => transport.read_some(max_len=limit),
+        timeout_ms,
+        compressed~,
       ) catch {
         ClientOpeningExchangeError::Timeout => raise ClientSessionError::Timeout
         err => raise ClientSessionError::Opening(err)
@@ -120,6 +184,7 @@ async fn open_client_session(
         transport,
         timeout_ms,
         finish_tls,
+        compressed,
         pending: opening.unread,
         closed: false,
         busy: false,
@@ -184,13 +249,14 @@ async fn ClientSession::write_frame(
   opcode : Opcode,
   payload : Bytes,
   fin~ : Bool = true,
+  rsv1~ : Bool = false,
 ) -> Unit {
   guard !self.closed else { raise ClientSessionError::Disconnected }
   guard @util.crypto_random(4) is Some(mask) else {
     raise ClientSessionError::EntropyUnavailable
   }
   let wire = encode(
-    { fin, rsv1: false, rsv2: false, rsv3: false, opcode, payload, },
+    { fin, rsv1, rsv2: false, rsv3: false, opcode, payload, },
     mask~,
   )
   self.transport.write_all(wire[:])
@@ -223,23 +289,40 @@ async fn ClientSession::send_message(
 ) -> Unit raise ClientSessionError {
   guard payload.length() <= client_message_limit else { raise MessageLimit }
   self.operation(async fn() {
-    if payload.length() <= default_limits.max_payload {
-      self.write_frame(opcode, payload)
-      return
+    let compressed = if self.compressed {
+      compress_message(payload[:], config={ server_no_context_takeover: true, })
+    } else {
+      None
     }
-    let mut offset = 0
-    while offset < payload.length() {
-      @async.pause()
-      let end = (offset + default_limits.max_payload).min(payload.length())
-      let kind = if offset == 0 { opcode } else { Continuation }
-      self.write_frame(
-        kind,
-        payload[offset:end].to_owned(),
-        fin=end == payload.length(),
-      )
-      offset = end
-    }
+    let wire = compressed.unwrap_or(payload)
+    self.write_message_frames(opcode, wire, compressed is Some(_))
   })
+}
+
+///|
+async fn ClientSession::write_message_frames(
+  self : ClientSession,
+  opcode : Opcode,
+  payload : Bytes,
+  compressed : Bool,
+) -> Unit {
+  if payload.length() <= default_limits.max_payload {
+    self.write_frame(opcode, payload, rsv1=compressed)
+    return
+  }
+  let mut offset = 0
+  while offset < payload.length() {
+    @async.pause()
+    let end = (offset + default_limits.max_payload).min(payload.length())
+    let kind = if offset == 0 { opcode } else { Continuation }
+    self.write_frame(
+      kind,
+      payload[offset:end].to_owned(),
+      fin=end == payload.length(),
+      rsv1=offset == 0 && compressed,
+    )
+    offset = end
+  }
 }
 
 ///|
@@ -253,7 +336,10 @@ async fn ClientSession::read_frame(self : ClientSession) -> Frame {
     }
     match decoded {
       Decoded::Frame(frame, used) => {
-        guard !frame.rsv1 else { raise ClientSessionError::UnexpectedFrame }
+        guard !frame.rsv1 ||
+          (self.compressed && frame.opcode is (Text | Binary)) else {
+          raise ClientSessionError::UnexpectedFrame
+        }
         self.pending = wire[used:].to_owned()
         return frame
       }
@@ -278,9 +364,19 @@ let client_frame_limit : Int32 = 1024
 fn client_message(
   opcode : Opcode,
   payload : Bytes,
+  compressed : Bool,
 ) -> Message raise ClientSessionError {
-  guard opcode != Text || is_valid_utf8(payload[:]) else { raise InvalidText }
-  { opcode, payload, compressed: false, }
+  let decoded = if compressed {
+    guard decompress_message(payload[:], max_out=client_message_limit)
+      is Some(bytes) else {
+      raise CompressionFailed
+    }
+    bytes
+  } else {
+    payload
+  }
+  guard opcode != Text || is_valid_utf8(decoded[:]) else { raise InvalidText }
+  { opcode, payload: decoded, compressed, }
 }
 
 ///|
@@ -305,6 +401,7 @@ async fn ClientSession::accept_close(
 async fn ClientSession::read_message(self : ClientSession) -> Message? {
   let fragment = @buffer.Buffer()
   let mut kind : Opcode? = None
+  let mut compressed = false
   for _ in 0..<client_frame_limit {
     let frame = self.read_frame()
     match frame.opcode {
@@ -317,9 +414,10 @@ async fn ClientSession::read_message(self : ClientSession) -> Message? {
       Text | Binary => {
         guard kind is None else { raise ClientSessionError::UnexpectedFrame }
         if frame.fin {
-          return Some(client_message(frame.opcode, frame.payload))
+          return Some(client_message(frame.opcode, frame.payload, frame.rsv1))
         }
         kind = Some(frame.opcode)
+        compressed = frame.rsv1
         fragment.write_bytesview(frame.payload)
       }
       Continuation => {
@@ -331,7 +429,7 @@ async fn ClientSession::read_message(self : ClientSession) -> Message? {
         }
         fragment.write_bytesview(frame.payload)
         if frame.fin {
-          return Some(client_message(opcode, fragment.to_bytes()))
+          return Some(client_message(opcode, fragment.to_bytes(), compressed))
         }
       }
     }
@@ -340,7 +438,7 @@ async fn ClientSession::read_message(self : ClientSession) -> Message? {
 }
 
 ///|
-/// Receive one complete uncompressed text or binary message, including
+/// Receive one complete text or binary message, including negotiated compression and
 /// fragmented messages up to 4 MiB and 1024 frames per receive. Ping/Pong is
 /// handled while receiving. None denotes an observed, answered peer Close;
 /// transport EOF without Close is an error. Any failed receive releases TCP.

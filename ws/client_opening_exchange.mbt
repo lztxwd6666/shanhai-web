@@ -35,15 +35,34 @@ pub async fn exchange_client_opening(
   read~ : async (Int32) -> Bytes?,
   timeout_ms~ : Int32,
 ) -> ClientOpeningExchange raise ClientOpeningExchangeError {
+  exchange_opening_mode(
+    authority,
+    target,
+    write,
+    read,
+    timeout_ms,
+    compressed=false,
+  )
+}
+
+///|
+async fn exchange_opening_mode(
+  authority : StringView,
+  target : StringView,
+  write : async (Bytes) -> Unit,
+  read : async (Int32) -> Bytes?,
+  timeout_ms : Int32,
+  compressed~ : Bool,
+) -> ClientOpeningExchange raise ClientOpeningExchangeError {
   guard timeout_ms > 0 else { raise InvalidDeadline }
-  let opening = build_client_opening(authority~, target~) catch {
+  let opening = build_opening_mode(authority, target, compressed~) catch {
     err => raise Build(err)
   }
   @async.with_timeout(
     timeout_ms,
     async fn() {
       write(opening.wire)
-      receive_client_opening(opening.key, read)
+      receive_client_opening(opening.key, read, compressed~)
     },
     error=ClientOpeningExchangeError::Timeout,
   ) catch {
@@ -56,6 +75,7 @@ pub async fn exchange_client_opening(
 async fn receive_client_opening(
   key : String,
   read : async (Int32) -> Bytes?,
+  compressed~ : Bool,
 ) -> ClientOpeningExchange {
   let pending = @buffer.Buffer()
   for ;; {
@@ -64,7 +84,7 @@ async fn receive_client_opening(
       err => raise ClientOpeningExchangeError::Parse(err)
     }
     if response is Complete(head, used) {
-      ignore(validate_client_handshake(head, key)) catch {
+      ignore(validate_opening_mode(head, key, [], compressed~)) catch {
         err => raise ClientOpeningExchangeError::Handshake(err)
       }
       return { head, unread: bytes[used:].to_owned(), }
