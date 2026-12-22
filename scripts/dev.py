@@ -24,6 +24,8 @@ from new import (
 )
 
 PACKAGE = "cmd/main"
+DOMAIN = "domain"
+DOMAIN_MANIFEST = b'supported_targets = "-all+native"\n'
 WATCH_INTERVAL = 0.25
 SOURCE_LIMIT = 2 * 1024 * 1024
 REQUIRED = {
@@ -32,14 +34,16 @@ REQUIRED = {
 }
 
 
-def watched(project: Path) -> tuple[InputStamp, ...]:
+def watched(project: Path, *, with_domain: bool = False) -> tuple[InputStamp, ...]:
+    packages = {PACKAGE, DOMAIN} if with_domain else {PACKAGE}
+    required = REQUIRED | {f"{DOMAIN}/moon.pkg"} if with_domain else REQUIRED
     current = snapshot(
-        project, entry_limit=512, depth_limit=2, descend_into=frozenset({"cmd", PACKAGE}),
+        project, entry_limit=512, depth_limit=2, descend_into=frozenset({"cmd", *packages}),
     )
-    picked = tuple(item for item in current if item.path in REQUIRED or (
-        Path(item.path).parent.as_posix() == PACKAGE and item.path.endswith(".mbt")
+    picked = tuple(item for item in current if item.path in required or (
+        Path(item.path).parent.as_posix() in packages and item.path.endswith(".mbt")
     ))
-    missing = REQUIRED - {item.path for item in picked}
+    missing = required - {item.path for item in picked}
     if missing:
         raise DevError("missing generated Tasks inputs: " + ", ".join(sorted(missing)))
     if len(picked) > 64 or sum(item.size for item in picked) > SOURCE_LIMIT:
@@ -100,14 +104,15 @@ def generated_package_variants(starter: bytes) -> tuple[bytes, ...]:
     )
 
 
-def stage_sources(project: Path, destination: Path, inputs: tuple[InputStamp, ...]) -> str:
+def stage_sources(
+    project: Path, destination: Path, inputs: tuple[InputStamp, ...], *, with_domain: bool = False,
+) -> str:
     version = checkout_metadata(ROOT)["version"]
     strict = {
         f"{PACKAGE}/main.mbt": ((EXAMPLE / "main.mbt").read_bytes(),),
         f"{PACKAGE}/moon.pkg": generated_package_variants((EXAMPLE / "moon.pkg").read_bytes()),
     }
     (destination / PACKAGE).mkdir(parents=True)
-    module = None
     with ExitStack() as stack:
         root = os.open(project, DIRECTORY_FLAGS)
         stack.callback(os.close, root)
@@ -115,12 +120,30 @@ def stage_sources(project: Path, destination: Path, inputs: tuple[InputStamp, ..
         stack.callback(os.close, cmd)
         package = os.open("main", DIRECTORY_FLAGS, dir_fd=cmd)
         stack.callback(os.close, package)
+        module_stamp = next((entry for entry in inputs if entry.path == "moon.mod"), None)
+        if module_stamp is None:
+            raise DevError("missing generated Tasks inputs: moon.mod")
+        module_data = captured(root, "moon.mod", module_stamp)
+        module = generated_module(module_data)
+        directories = {PACKAGE: package, ".": root}
+        if with_domain:
+            domain = os.open(DOMAIN, DIRECTORY_FLAGS, dir_fd=root)
+            stack.callback(os.close, domain)
+            directories[DOMAIN] = domain
+            (destination / DOMAIN).mkdir()
+            strict[f"{DOMAIN}/moon.pkg"] = (DOMAIN_MANIFEST,)
+            line = f'  "{module}/domain",\n'.encode("ascii")
+            strict[f"{PACKAGE}/moon.pkg"] = tuple(
+                variant.replace(b'import {\n', b'import {\n' + line, 1)
+                for variant in strict[f"{PACKAGE}/moon.pkg"]
+            )
         for entry in inputs:
-            name = Path(entry.path).name
-            fd = root if "/" not in entry.path else package
-            data = captured(fd, name, entry)
+            path = Path(entry.path)
+            name = path.name
+            data = module_data if entry.path == "moon.mod" else captured(
+                directories[path.parent.as_posix()], name, entry,
+            )
             if entry.path == "moon.mod":
-                module = generated_module(data)
                 # The pinned local workspace member supplies the current
                 # checkout; only its private staged dependency is updated.
                 data = tasks_manifest(module.removeprefix("local/"), version).encode("utf-8")
@@ -135,8 +158,6 @@ def stage_sources(project: Path, destination: Path, inputs: tuple[InputStamp, ..
                     raise DevError("dev requires unchanged generated Tasks input: moon.work members")
                 data = tasks_workspace_manifest(destination).encode("utf-8")
             (destination / entry.path).write_bytes(data)
-    if module is None:
-        raise DevError("missing generated Tasks inputs: moon.mod")
     return module
 
 
@@ -149,11 +170,12 @@ class BuildSuperseded(DevError):
 
 
 class Foreground:
-    def __init__(self, project: Path, scratch: Path, port: int, control: Control):
+    def __init__(self, project: Path, scratch: Path, port: int, control: Control, *, with_domain: bool = False):
         self.project = project
         self.scratch = scratch
         self.port = port
         self.control = control
+        self.with_domain = with_domain
         self.child = None
         self.started_once = False
         secret = secrets.token_hex(32)
@@ -185,9 +207,9 @@ class Foreground:
             area = Path(private)
             staged = area / "project"
             try:
-                module = stage_sources(self.project, staged, inputs)
+                module = stage_sources(self.project, staged, inputs, with_domain=self.with_domain)
                 executable = build(staged, area / "target", module, self.control)
-                current = watched(self.project)
+                current = watched(self.project, with_domain=self.with_domain)
             except (CheckoutMetadataError, DevError, OSError, ScanError) as error:
                 if not self.started_once:
                     raise
@@ -219,16 +241,16 @@ class Foreground:
             log(f"listening on http://127.0.0.1:{self.port} (pid {self.child.pid})")
 
     def start(self) -> tuple[InputStamp, ...]:
-        inputs = watched(self.project)
+        inputs = watched(self.project, with_domain=self.with_domain)
         try:
             self.rebuild(inputs)
         except BuildSuperseded:
             self.control.check()
             log("initial build superseded by an edit; checking for a stable revision")
-            inputs = watched(self.project)
+            inputs = watched(self.project, with_domain=self.with_domain)
             time.sleep(WATCH_INTERVAL)
             self.control.check()
-            if watched(self.project) != inputs:
+            if watched(self.project, with_domain=self.with_domain) != inputs:
                 raise DevError("inputs still changing during startup; try again after saving")
             self.rebuild(inputs)
         return inputs
@@ -247,7 +269,7 @@ class Foreground:
             time.sleep(WATCH_INTERVAL)
             self.control.check()
             try:
-                observed = watched(self.project)
+                observed = watched(self.project, with_domain=self.with_domain)
             except (ScanError, DevError) as error:
                 if str(error) != scan_failure:
                     scan_failure = str(error)
@@ -266,6 +288,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "project", type=Path, help="trusted generated Tasks project (use . from its root)",
     )
     parser.add_argument("--port", type=int, required=True, help="explicit IPv4 loopback port (1024–65535)")
+    parser.add_argument("--with-domain", action="store_true", help="watch the fixed app-owned domain package")
 
 
 def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
@@ -283,7 +306,7 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             raise DevError("choose a generated Tasks project outside the checkout")
         check_port(args.port)
         with tempfile.TemporaryDirectory(prefix="shanhai-dev-") as private:
-            worker = Foreground(project, Path(private), args.port, control)
+            worker = Foreground(project, Path(private), args.port, control, with_domain=args.with_domain)
             try:
                 worker.run()
             finally:

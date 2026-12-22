@@ -29,7 +29,14 @@ either independently or together in that order. Run
 `python3 -B examples/tasks/verify_dev.py --combined-imports-only` to verify
 escaped HTML and a finite SSE response after reload with the same row and
 token. `--template-import-only` still checks template alone.
-Other package configuration edits remain outside the constrained dev runner.
+Other package configuration edits remain outside the constrained dev runner,
+except for the domain package described below.
+
+For a fixed app-owned `domain/` package, use `dev --with-domain` with
+the canonical manifest and import described in
+[Development loop](../../docs/DEVELOPMENT-LOOP.md#run-the-foreground-tasks-development-loop).
+Run `python3 -B examples/tasks/verify_dev_domain.py` to verify a domain-only
+save changes new task behavior while preserving the old row and token.
 
 Use `python3 -B examples/tasks/verify_dev.py --ready-worker-stop-only` to
 verify a stopped ready worker leaves its supervisor idle until the next save,

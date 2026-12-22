@@ -63,6 +63,34 @@ class DevInputTests(unittest.TestCase):
                 self.assertEqual(package.read_bytes(), variant)
                 self.assertEqual((stage / "moon.mod").read_bytes(), (self.project / "moon.mod").read_bytes())
 
+    def test_domain_package_is_watched_and_staged_with_generated_module(self):
+        domain = self.project / "domain"
+        domain.mkdir()
+        manifest = b'supported_targets = "-all+native"\n'
+        (domain / "moon.pkg").write_bytes(manifest)
+        source = domain / "task_title.mbt"
+        source.write_text('pub fn title() -> String { "today" }\n')
+        package = self.package / "moon.pkg"
+        main_manifest = package.read_bytes().replace(
+            b'import {\n', b'import {\n  "local/my-api/domain",\n', 1,
+        )
+        package.write_bytes(main_manifest)
+        before = dev.watched(self.project, with_domain=True)
+        self.assertIn("domain/task_title.mbt", {entry.path for entry in before})
+        source.write_text('pub fn title() -> String { "tomorrow" }\n')
+        after = dev.watched(self.project, with_domain=True)
+        self.assertNotEqual(before, after)
+        stage = self.root / "staged-domain"
+        self.assertEqual(dev.stage_sources(self.project, stage, after, with_domain=True),
+                         "local/my-api")
+        self.assertEqual((stage / "domain/moon.pkg").read_bytes(), manifest)
+        self.assertEqual((stage / "domain/task_title.mbt").read_bytes(), source.read_bytes())
+        self.assertEqual((stage / "cmd/main/moon.pkg").read_bytes(), main_manifest)
+        self.assertNotIn("domain/task_title.mbt", {entry.path for entry in dev.watched(self.project)})
+        for index in range(64 - len(after)):
+            (domain / f"helper_{index}.mbt").write_text("// source\n")
+        self.assertEqual(len(dev.watched(self.project, with_domain=True)), 64)
+
     def test_staging_keeps_declared_module_after_same_parent_rename(self):
         project = self.project.rename(self.root / "new-folder")
         stage = self.root / "staged"
@@ -141,7 +169,7 @@ class DevInputTests(unittest.TestCase):
         try:
             os.chdir(self.project)
             parser = argparse.ArgumentParser()
-            args = argparse.Namespace(project=Path("."), port=8081)
+            args = argparse.Namespace(project=Path("."), port=8081, with_domain=False)
             with patch.object(dev, "check_port") as port, patch.object(dev, "Foreground") as runner:
                 self.assertEqual(dev.report(parser, args), 0)
             port.assert_called_once_with(8081)

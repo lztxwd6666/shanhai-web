@@ -216,16 +216,16 @@ The command binds only IPv4 `127.0.0.1` and runs in the foreground. Edit
 `cmd/main/routes.mbt`, `store.mbt`, or another regular MoonBit source directly
 in `cmd/main`. The watcher reuses the build-only input scanner, compares
 two stable observations of a changed snapshot, and builds each observed
-revision once. It does not track tests, other packages, or changes in the
-linked framework; restart the command after changing the framework checkout.
-The watcher lists only the project root, `cmd`, and `cmd/main`. The 512-entry
+revision once. By default it does not track tests, other packages, or changes
+in the linked framework; restart the command after changing the framework checkout.
+By default the watcher lists only the project root, `cmd`, and `cmd/main`. The 512-entry
 scan budget applies to those directory listings, not to files inside unrelated
 trees such as `docs/`. Selected inputs are bounded to 64 files and 2 MiB.
 Symlinks are not staged.
 
 The generated `moon.mod`, `cmd/main/moon.pkg`, and `cmd/main/main.mbt` must
-retain their starter shape. The only extra package imports accepted by `dev`
-are the exact first-party lines below, either independently or together in
+retain their starter shape. Without `--with-domain`, the only extra package
+imports accepted by `dev` are the exact first-party lines below, either independently or together in
 this order, between the server and validation imports in `cmd/main/moon.pkg`:
 
 ```text
@@ -233,7 +233,36 @@ this order, between the server and validation imports in `cmd/main/moon.pkg`:
   "shanhai/shanhai/template",
 ```
 
-The captured package is staged unchanged; other imports, aliases or manifest
+For a small app-owned business logic package, use `--with-domain` when
+starting the trusted generated project:
+
+```sh
+python3 scripts/shanhai.py dev ../my-service --port 8080 --with-domain
+```
+
+Before starting, create `domain/moon.pkg` with
+this exact single line and a final newline:
+
+```text
+supported_targets = "-all+native"
+```
+
+Add regular MoonBit sources directly in `domain/` and put the exact import
+of the declared local module's `domain` package as the first line inside
+the main `import {` block (e.g. `"local/my-service/domain",`). Use `@domain`
+from the route code. The flag extends the existing watch and capture rules
+to this one fixed package; both packages share the 512-entry, 64-file, and
+2 MiB limits. Tests, nested packages, C files, and unrelated directories
+are not staged. The domain manifest accepts no extra imports, build
+configuration or external dependencies. The optional first-party SSE
+and template lines in the main manifest remain supported.
+
+Run `python3 -B examples/tasks/verify_dev_domain.py` for an owned loopback
+example that extracts new task-title normalization into `domain/`, edits only
+that package, and checks the changed title on a newly created task. The old
+task, development token, and original manifests remain unchanged.
+
+The captured packages are staged unchanged; other imports, aliases or manifest
 configuration edits remain outside this dev slice. If only the paired checkout release changes,
 `dev` accepts the exact generated module manifest at its recorded release
 and writes the current checkout version into the private staged manifest.
