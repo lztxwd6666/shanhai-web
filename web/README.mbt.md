@@ -108,6 +108,21 @@ test "a CSV response explicitly labels its already encoded bytes" {
 the declared length of a stream. An unsized stream returns `None`, not zero.
 Reading the length does not run the producer, including on a HEAD request.
 
+## Revalidate a buffered response
+
+After choosing a buffered GET/HEAD representation, a handler may set its
+own `ETag` and call `response.revalidate_etag(request)`. It checks a single
+response tag against the request's `If-None-Match` values with weak comparison
+and returns a bodyless 304 when they match. The response keeps its ETag, Vary,
+and existing cache policy; payload framing headers are removed on 304.
+The handler owns the tag, including updating it for changes and choosing a
+different tag for each distinct representation. This is not automatic
+caching or general precondition evaluation: non-200, non-GET/HEAD, streamed,
+upgrade, If-Match, and If-Unmodified-Since cases are left untouched.
+
+See [RFC 9110 §13.1.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.2)
+and the [catalog loopback example](../examples/catalog_view/README.md).
+
 ## Body decoding and Content-Type
 
 `Request::json()` decodes the body without checking `Content-Type`. Invalid

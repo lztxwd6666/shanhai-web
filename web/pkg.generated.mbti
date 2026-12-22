@@ -335,6 +335,7 @@ pub fn Response::permanent_redirect(String) -> Self
 pub fn Response::redirect(String) -> Self
 pub fn Response::remove_header(Self, StringView) -> Self
 pub fn Response::replace_header(Self, String, String) -> Self
+pub fn Response::revalidate_etag(Self, Request) -> Self
 pub fn Response::see_other(String) -> Self
 pub fn Response::set_cookie(Self, String) -> Self
 pub fn Response::status(Self, Int32) -> Self

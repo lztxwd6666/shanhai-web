@@ -182,10 +182,21 @@ fn catalog_app() -> @web.App raise {
     slots=Map([("title", literal("Specials")), ("body", featured)]),
   )
   let preview = @web.representations([
-    ("text/html", _ => @web.Response::html(index.render())),
+    (
+      "text/html",
+      _ => {
+        @web.Response::html(index.render()).header(
+          "ETag", "\"catalog-html-v1\"",
+        )
+      },
+    ),
     (
       "text/plain",
-      _ => @web.Response::text("Catalog: Café & Tea, Field Notes"),
+      _ => {
+        @web.Response::text("Catalog: Café & Tea, Field Notes").header(
+          "ETag", "\"catalog-text-v1\"",
+        )
+      },
     ),
   ])
   let app = @web.App::new()
@@ -196,7 +207,7 @@ fn catalog_app() -> @web.App raise {
       let query = req.query().get("q").unwrap_or("")
       search_page(layout, titles, query)
     })
-    .try_get("/catalog/preview", preview)
+    .try_get("/catalog/preview", req => preview(req).revalidate_etag(req))
     .try_get("/catalog/summary", req => {
       let edition = req.query().get("edition").unwrap_or("current")
       @web.Response::text("Catalog edition: " + edition)

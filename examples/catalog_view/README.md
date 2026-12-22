@@ -51,6 +51,11 @@ renders the captured ID. The literal sibling `/catalog/items/new` serves its
 own page, not a detail view. The verifier follows the generated numeric link
 and independently checks the literal page.
 
+The preview tags its HTML and plain-text representations separately. Its
+loopback verifier observes one full HTML GET, matching conditional GET and
+HEAD with 304 and no body bytes, then the unchanged full GET. The handler
+sets the tag and explicitly opts into revalidation; no cache is created.
+
 From the checkout root, build and verify against an independent Python
 HTTP client. The verifier starts the example on IPv4 loopback and stops it
 after the requests.

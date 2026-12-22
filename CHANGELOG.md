@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Buffered handlers can explicitly revalidate a selected GET/HEAD response
+  with its own ETag. The live catalog preview shows bodyless matching 304s
+  while retaining ETag and Vary.
+
 - SQLite CLI schema generation supports a bounded two-integer composite key
   on STRICT WITHOUT ROWID tables with typed CRUD, preserving single-key APIs.
 

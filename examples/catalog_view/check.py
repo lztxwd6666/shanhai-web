@@ -35,6 +35,46 @@ def check(port, accept, status, media_type, expected):
         conn.close()
 
 
+def check_revalidation(port, original):
+    def exchange(method, tag=None, accept=None):
+        request = (
+            f"{method} /catalog/preview HTTP/1.1\r\n"
+            "Host: localhost\r\nConnection: close\r\n"
+            + (f"If-None-Match: {tag}\r\n" if tag is not None else "")
+            + (f"Accept: {accept}\r\n" if accept is not None else "")
+            + "\r\n"
+        ).encode("ascii")
+        with socket.create_connection(("127.0.0.1", port), timeout=2) as conn:
+            conn.sendall(request)
+            wire = bytearray()
+            while chunk := conn.recv(4096):
+                wire.extend(chunk)
+                assert len(wire) < 8192
+        head, separator, body = bytes(wire).partition(b"\r\n\r\n")
+        assert separator
+        lines = head.split(b"\r\n")
+        fields = dict((name.lower(), value.strip()) for name, value in
+                      (line.split(b":", 1) for line in lines[1:]))
+        return lines[0].split()[1], fields, body
+
+    status, fields, body = exchange("GET")
+    assert status == b"200" and body == original
+    tag = fields[b"etag"].decode("ascii")
+    for method in ("GET", "HEAD"):
+        status, metadata, body = exchange(method, "W/" + tag)
+        assert status == b"304" and body == b""
+        assert metadata[b"etag"] == fields[b"etag"]
+        assert metadata[b"vary"].lower() == b"accept"
+        assert b"content-length" not in metadata
+        assert b"transfer-encoding" not in metadata
+    status, metadata, body = exchange("GET")
+    assert status == b"200" and metadata[b"etag"] == fields[b"etag"] and body == original
+    status, plain, body = exchange("GET", tag, "text/plain")
+    assert status == b"200" and plain[b"etag"] != fields[b"etag"]
+    assert body == "Catalog: Café & Tea, Field Notes".encode()
+    print("Catalog preview: conditional GET and HEAD preserve metadata without body")
+
+
 def check_redirect(port):
     slash_target = "/catalog/summary/?edition=summer%20guide"
     target = "/catalog/summary?edition=summer%20guide"
@@ -201,7 +241,7 @@ def check_comparison(port):
     print("Catalog comparison: repeated form fields, decoded UTF-8 and submitted order verified")
 
 
-def main(binary, *, search_only=False, compare_only=False):
+def main(binary, *, search_only=False, compare_only=False, revalidate_only=False):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -213,15 +253,19 @@ def main(binary, *, search_only=False, compare_only=False):
             if compare_only:
                 check_comparison(port)
                 return
-            check_search(port)
-            if search_only:
-                return
-            check_comparison(port)
             html = (
                 "<main><h1>Catalog</h1><article>Café &amp; Tea</article><hr>"
                 "<article>Field Notes</article><footer>Catalog demo</footer></main>"
             ).encode()
+            if revalidate_only:
+                check_revalidation(port, html)
+                return
+            check_search(port)
+            if search_only:
+                return
+            check_comparison(port)
             check(port, None, 200, "text/html", html)
+            check_revalidation(port, html)
             check(port, "text/html;q=0.2, text/plain;q=0.9", 200, "text/plain",
                   "Catalog: Café & Tea, Field Notes".encode())
             check(port, "image/png", 406, "text/plain", b"not acceptable")
@@ -247,5 +291,8 @@ if __name__ == "__main__":
                         help="verify only ordinary server-rendered query results")
     mode.add_argument("--compare-only", action="store_true",
                       help="verify the ordinary URL-encoded comparison form")
+    mode.add_argument("--revalidate-only", action="store_true",
+                      help="verify ordinary conditional GET/HEAD of the preview")
     args = parser.parse_args()
-    main(args.binary, search_only=args.search_only, compare_only=args.compare_only)
+    main(args.binary, search_only=args.search_only, compare_only=args.compare_only,
+         revalidate_only=args.revalidate_only)
