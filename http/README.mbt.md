@@ -89,6 +89,14 @@ the body must be chunked on HTTP/1.1 or ended by a close on HTTP/1.0.
 
 ## HTTP dates
 
+The [IMF-fixdate reference test](date_imf_reference_test.mbt) checks both
+formatting and parsing against Python's UTC `datetime` and
+`email.utils.format_datetime(usegmt=True)`. Its 20 fixed instants are the
+last second of February and December and the first second immediately
+after each, in 1900, 1969, 1970, 2000, and 2100. These cover negative
+Unix timestamps, the epoch rollover, and the Gregorian century rule.
+Run `moon test http/date_imf_reference_test.mbt --target native --frozen --deny-warn`.
+
 `parse_http_date` resolves obsolete RFC 850 two-digit years
 relative to the current UTC time, as required by RFC 9110. For replay or
 tests, use `parse_http_date_at(text, received_at=...)` with the receive time

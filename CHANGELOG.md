@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Independent IMF-fixdate reference vectors for both directions across Unix
+  epoch and Gregorian month and century boundaries.
+
 - Let the canonical named-route OpenAPI builder explicitly document bodyless
   POST, PUT and PATCH commands without weakening missing-body checks.
 
