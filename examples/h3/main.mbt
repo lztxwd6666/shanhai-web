@@ -36,6 +36,17 @@ async fn main {
     },
     body_limit=256L * 1024L,
   )
+  let app = app.try_post(
+    "/catalog/compare",
+    req => {
+      let items = req.form().get_all("item")
+      guard items.length() == 2 && items.all(item => !item.is_empty()) else {
+        raise @web.HttpError::BadRequest("choose two catalog titles")
+      }
+      @web.Response::json({ "titles": Json::array(items.map(Json::string)) })
+    },
+    body_limit=1024L,
+  )
   let assets = @resource.Pack::new([
     @resource.Entry::new("guide.txt", "text/plain", b"Shanhai HTTP/3 asset\n"),
   ])

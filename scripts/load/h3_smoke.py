@@ -14,6 +14,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+from urllib.parse import urlencode
 
 from client_default_loopback import make_fixtures
 
@@ -46,7 +47,7 @@ def verify(path, headers, body, *, expected_id="7"):
     print(f"h3 GET {path} -> 200 {body!r}")
 
 
-async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_only=False):
+async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_only=False, form_only=False):
     # Keep the explicit skip path usable even without the optional client.
     from aioquic.asyncio import connect
     from aioquic.asyncio.protocol import QuicConnectionProtocol
@@ -195,6 +196,19 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
         idle_timeout=5,
     )
     async with connect(HOST, port, configuration=cfg, create_protocol=Client) as client:
+        if form_only:
+            titles = ["Café + Maps", "Tea & Paper"]
+            data = urlencode([("item", title) for title in titles]).encode("ascii")
+            sid = client.request(
+                "/catalog/compare", method=b"POST", data=data,
+                fields=[(b"content-type", b"application/x-www-form-urlencoded")],
+            )
+            headers, body = await client.read(sid)
+            media = dict(headers).get(b"content-type", b"").split(b";", 1)[0]
+            if media != b"application/json" or json.loads(body) != {"titles": titles}:
+                raise ValueError("HTTP/3 catalog comparison did not preserve both form values")
+            print("h3 catalog form: exact ordered titles decoded from a repeated field")
+            return
         if assets_only:
             await check_asset(client)
             return
@@ -302,6 +316,8 @@ def main():
                        help="verify authenticated SSE replay and caught-up termination only")
     focus.add_argument("--verified-assets-only", action="store_true",
                        help="verify an authenticated embedded asset, its range and cache validator")
+    focus.add_argument("--verified-form-only", action="store_true",
+                       help="verify a URL-encoded catalog comparison over authenticated QUIC")
     focus.add_argument("--verified-curl-head-only", action="store_true",
                        help="verify authenticated asset HEAD using HTTP/3-enabled curl")
     args = parser.parse_args()
@@ -325,10 +341,11 @@ def main():
         (work / "server.key").replace(certdir / "key.pem")
         return run_smoke(binary, work, get_only=args.verified_get_only,
                          sse_only=args.verified_sse_only, assets_only=args.verified_assets_only,
-                         curl_head_only=args.verified_curl_head_only)
+                         curl_head_only=args.verified_curl_head_only,
+                         form_only=args.verified_form_only)
 
 
-def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only):
+def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only, form_only):
     port = free_udp_port()
     env = dict(os.environ, SHANHAI_HOST=HOST, SHANHAI_PORT=str(port), SHANHAI_MAX_CONNECTIONS="1")
     library = Path(env["SHANHAI_QUICHE_LIB"])
@@ -347,7 +364,7 @@ def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only):
         else:
             asyncio.run(asyncio.wait_for(
                 check_http3(port, work / "ca.pem", get_only=get_only, sse_only=sse_only,
-                            assets_only=assets_only),
+                            assets_only=assets_only, form_only=form_only),
                 timeout=TIMEOUT,
             ))
     except (asyncio.TimeoutError, subprocess.TimeoutExpired):
@@ -367,6 +384,13 @@ def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only):
         if stderr:
             print(stderr, file=sys.stderr, end="")
         return code
+    if form_only:
+        records = [line for line in stderr.splitlines() if line.startswith("h3 outcome ")]
+        if records != ["h3 outcome completed POST /catalog/compare 200"]:
+            print("FAIL: expected one completed catalog form POST", file=sys.stderr)
+            return 1
+        print("h3 authenticated catalog form outcome: ok")
+        return 0
     if curl_head_only:
         required = ["h3 outcome completed HEAD /assets/guide.txt 200"]
     else:

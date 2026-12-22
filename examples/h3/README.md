@@ -91,6 +91,14 @@ For HEAD interoperability, run
 build that lists `HTTP3`. It requires HTTP/3 with no TCP fallback, verifies
 the temporary CA and localhost name, and checks the representation length
 and ETag on the bodyless response. This mode does not require aioquic.
+To verify a form submission, run
+`python3 -B scripts/load/h3_smoke.py --verified-form-only`. The independent
+client URL-encodes two selected catalog titles as repeated `item` fields
+and posts them to `/catalog/compare`. The route uses `Request::form` and
+returns JSON with the two titles in submission order. The check verifies
+the exact UTF-8 and punctuation, a single completed 200 response, and the
+authenticated QUIC connection.
+
 The temporary CA and private keys are removed when the smoke exits.
 
 To verify certificate replacement across a listener restart, run
