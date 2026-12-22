@@ -244,6 +244,12 @@ multiplexing, streaming upload, proxy authentication, and one-shot API scope.
 
 ### Client transport boundaries
 
+The bounded SSE batch client accepts a bodyless HTTP/1.1 204 as a terminal
+response. It retains the last confirmed cursor and stops with `NoProgress`
+without reconnecting. The independent Python TLS
+fixture verifies this with an owned localhost peer and explicit fixture trust;
+the one-response APIs remain 200-only.
+
 - **Default multiplexed HTTPS/2.** Eligible direct verified requests share one
   HTTP/2 session per origin and trust key. Concurrent streams honor peer
   `SETTINGS_MAX_CONCURRENT_STREAMS`, `SETTINGS_INITIAL_WINDOW_SIZE`,

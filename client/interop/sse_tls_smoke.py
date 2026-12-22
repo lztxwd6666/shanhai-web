@@ -42,6 +42,15 @@ class Peer(BaseHTTPRequestHandler):
         assert self.headers["Accept-Encoding"] == "identity"
         assert self.headers["Connection"] == "close"
         assert "Cookie" not in self.headers
+        if self.path == "/batch-terminal" and "Last-Event-ID" in self.headers:
+            assert self.headers.get_all("Last-Event-ID") == ["terminal-1"]
+            assert self.server.seen.count("batch terminal checkpoint") == 1
+            assert "batch terminal 204" not in self.server.seen
+            self.send_response_only(204)
+            self.end_headers()
+            self.observe_close()
+            self.server.seen.append("batch terminal 204")
+            return
         self.send_response_only(200)
         self.send_header("Content-Type", "text/event-stream")
         if self.path == "/stop":
@@ -68,6 +77,14 @@ class Peer(BaseHTTPRequestHandler):
             self.wfile.write(b"0\r\n\r\n")
             self.observe_close()
             self.server.seen.append("resumed chunked body completed before peer EOF")
+        elif self.path == "/batch-terminal":
+            assert "batch terminal checkpoint" not in self.server.seen
+            body = b"id: terminal-1\ndata: last batch\n\n"
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            self.observe_close()
+            self.server.seen.append("batch terminal checkpoint")
         elif self.path == "/batch-series":
             cursor = self.headers.get("Last-Event-ID")
             assert cursor in (None, "checkpoint-1"), cursor
@@ -146,9 +163,9 @@ def main():
 
             def serve():
                 deadline = time.monotonic() + 25
-                while len(peer.seen) < 14 and time.monotonic() < deadline:
+                while len(peer.seen) < 16 and time.monotonic() < deadline:
                     peer.handle_request()
-                assert len(peer.seen) == 14, peer.seen
+                assert len(peer.seen) == 16, peer.seen
 
             future = workers.submit(serve)
             ca = str(fixture / "ca.pem")
@@ -166,11 +183,14 @@ def main():
             resumed = subprocess.check_output([*example, cursor], cwd=ROOT, text=True, timeout=20)
             assert resumed == "inherited\nresumed TLS batch\ncursor: after-next\n", resumed
             future.result(timeout=15)
-            assert names == ["localhost"] * 14, names
+            assert [event for event in peer.seen if event.startswith("batch terminal")] == [
+                "batch terminal checkpoint", "batch terminal 204",
+            ], peer.seen
+            assert names == ["localhost"] * 16, names
             reset_trace = ["batch reset", "batch reset", "batch reset", "batch explicit fresh start"]
             assert [event for event in peer.seen if event in reset_trace] == reset_trace, peer.seen
             assert [event for event in peer.seen
-                    if event.startswith("batch ") and event not in reset_trace] == [
+                    if event.startswith("batch ") and event not in reset_trace and not event.startswith("batch terminal")] == [
                 "batch first", "batch resumed", "batch no progress", "batch declined", "batch confirmed stop",
             ], peer.seen
             assert [event for event in peer.seen if not event.startswith("batch ")] == [

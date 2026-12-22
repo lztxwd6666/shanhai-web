@@ -196,3 +196,35 @@ async test "live SSE batch reset only clears with caller consent and stops" {
   assert_true(ended is @sse.EndOfInput)
   assert_eq(cursor, Some("fresh"))
 }
+
+///|
+async test "verified SSE batches stop on an explicit bodyless 204" {
+  guard @env.get_env_var("SHANHAI_SSE_TLS_ORIGIN") is Some(origin) &&
+    @env.get_env_var("SHANHAI_SSE_TLS_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(2000)
+  defer client.close()
+  let events = Ref(0)
+  let checkpoints = Ref(0)
+  let result = client.consume_sse_batches(
+    origin + "/batch-terminal",
+    max_bytes=512,
+    max_responses=4,
+    total_timeout_ms=5000,
+    on_event=_ => {
+      events.val += 1
+      true
+    },
+    confirm_checkpoint=cursor => {
+      assert_eq(cursor, "terminal-1")
+      checkpoints.val += 1
+      ConfirmAndContinue
+    },
+  )
+  assert_eq(result.responses, 2)
+  assert_eq(result.cursor, Some("terminal-1"))
+  assert_true(result.reason is NoProgress)
+  assert_eq(events.val, 1)
+  assert_eq(checkpoints.val, 1)
+}

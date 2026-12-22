@@ -45,6 +45,8 @@ pub(all) struct SseBatchResult {
 /// clear the saved cursor and return true. A confirmed reset always stops
 /// with ConfirmedStop and no cursor. False declines and retains the cursor.
 /// Without this callback, an empty ID remains NoProgress.
+/// A bodyless HTTP/1.1 204 counts as a response and stops with NoProgress
+/// and the last confirmed cursor, without opening another response.
 /// This is not exactly-once delivery: the application owns that checkpoint
 /// contract and durable state. No retries after faults, redirects, or
 /// reconnects from a partial response. The total deadline includes callbacks;
@@ -71,12 +73,17 @@ pub async fn Client::consume_sse_batches(
       let mut cursor = last_event_id
       for index in 0..<max_responses {
         let responses = index + 1
-        let (end, observed) = self.consume_sse(
+        let server_stopped = Ref(false)
+        let (end, observed) = self.consume_sse_exchange(
           url,
-          max_bytes~,
-          last_event_id?=cursor,
-          on_event~,
+          max_bytes,
+          cursor,
+          on_event,
+          server_stopped~,
         )
+        if server_stopped.val {
+          return { responses, cursor, reason: NoProgress, }
+        }
         match end {
           @sse.StoppedByConsumer =>
             return { responses, cursor, reason: ConsumerStopped, }

@@ -38,10 +38,31 @@ pub async fn Client::consume_sse(
   last_event_id? : String,
   on_event~ : async (@sse.ReceivedEvent) -> Bool,
 ) -> (@sse.ClientEventEnd, String?) raise ClientError {
+  self.consume_sse_exchange(url, max_bytes, last_event_id, on_event)
+}
+
+///|
+async fn Client::consume_sse_exchange(
+  self : Client,
+  url : String,
+  max_bytes : Int32,
+  last_event_id : String?,
+  on_event : async (@sse.ReceivedEvent) -> Bool,
+  server_stopped? : Ref[Bool],
+) -> (@sse.ClientEventEnd, String?) raise ClientError {
   self.check_sse_limits(max_bytes)
   let endpoint = Url::parse(url)
   if endpoint.scheme == "http" {
-    return self.consume_sse_once(url, max_bytes~, last_event_id?, on_event~)
+    let endpoint = sse_endpoint(url)
+    let request = sse_request(endpoint, last_event_id)
+    return self.consume_sse_on(
+      request,
+      max_bytes,
+      last_event_id,
+      on_event,
+      () => dial_sse(endpoint, self.timeout_ms),
+      server_stopped?,
+    )
   }
   check_sse_authority(url, "expected an HTTPS SSE URL without a fragment")
   guard endpoint.scheme == "https" &&
@@ -60,21 +81,28 @@ pub async fn Client::consume_sse(
     _ => raise Io("SSE HTTPS requires verified TLS")
   }
   let request = sse_request(endpoint, last_event_id)
-  self.consume_sse_on(request, max_bytes, last_event_id, on_event, () => {
-    let transport : &@server.Transport = @server.VerifiedClientTlsTransport::connect(
-      endpoint.host,
-      port=endpoint.port.to_uint16(),
-      timeout_ms=self.timeout_ms,
-      ca_file?,
-    ) catch {
-      @server.VerifiedClientTlsError::Timeout => raise ClientError::Timeout
-      _ =>
-        raise ClientError::Connect(
-          "cannot connect to verified HTTPS SSE endpoint",
-        )
-    }
-    transport
-  })
+  self.consume_sse_on(
+    request,
+    max_bytes,
+    last_event_id,
+    on_event,
+    () => {
+      let transport : &@server.Transport = @server.VerifiedClientTlsTransport::connect(
+        endpoint.host,
+        port=endpoint.port.to_uint16(),
+        timeout_ms=self.timeout_ms,
+        ca_file?,
+      ) catch {
+        @server.VerifiedClientTlsError::Timeout => raise ClientError::Timeout
+        _ =>
+          raise ClientError::Connect(
+            "cannot connect to verified HTTPS SSE endpoint",
+          )
+      }
+      transport
+    },
+    server_stopped?,
+  )
 }
 
 ///|
@@ -98,6 +126,7 @@ async fn Client::consume_sse_on(
   last_event_id : String?,
   on_event : async (@sse.ReceivedEvent) -> Bool,
   dial : async () -> &@server.Transport,
+  server_stopped? : Ref[Bool],
 ) -> (@sse.ClientEventEnd, String?) raise ClientError {
   @async.with_timeout(
     self.timeout_ms,
@@ -106,7 +135,13 @@ async fn Client::consume_sse_on(
       defer channel.close()
       channel.write_all(request)
       let read = async fn(limit) { channel.read_some(max_len=limit) }
-      let (framing, rest) = sse_response_prefix(read)
+      guard sse_response_prefix(read, allow_stop=server_stopped is Some(_))
+        is Some((framing, rest)) else {
+        if server_stopped is Some(flag) {
+          flag.val = true
+        }
+        return (@sse.EndOfInput, None)
+      }
       let body_read = sse_body_reader(
         read,
         framing,
@@ -215,7 +250,8 @@ async fn dial_sse(
 ///|
 async fn sse_response_prefix(
   read : async (Int32) -> Bytes?,
-) -> (@http.Framing, BytesView) {
+  allow_stop~ : Bool,
+) -> (@http.Framing, BytesView)? {
   let mut pending = b""[:]
   let mut interim = 0U
   for ;; {
@@ -227,6 +263,14 @@ async fn sse_response_prefix(
       interim += 1U
       pending = rest
       continue
+    }
+    if allow_stop && head.status == 204 && head.version is @http.Http11 {
+      guard rest.is_empty() &&
+        head.headers.get_all("content-length").is_empty() &&
+        head.headers.get_all("transfer-encoding").is_empty() else {
+        raise ClientError::Io("expected bodyless HTTP/1.1 204 for SSE")
+      }
+      return None
     }
     guard head.status == 200 && head.version is @http.Http11 else {
       raise ClientError::Io("expected HTTP/1.1 200 for SSE")
@@ -246,7 +290,7 @@ async fn sse_response_prefix(
       raise ClientError::Io("unsupported SSE content encoding")
     }
     let framing = @http.framing_of(head.headers, is_request=false)
-    return (framing, rest)
+    return Some((framing, rest))
   }
 }
 

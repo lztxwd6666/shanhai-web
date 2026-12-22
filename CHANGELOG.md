@@ -245,6 +245,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Stop bounded SSE batches cleanly on a bodyless HTTP/1.1 204, retaining the
+  confirmed cursor without reconnecting.
+
 - Bound collector acknowledgment bodies for OTLP metrics and trace report
   APIs. Oversized HTTP-success acknowledgments report unknown acceptance; no
   retry is sent. Legacy status-only exporters are unchanged.

@@ -370,6 +370,12 @@ and return `true`; the coordinator returns `ConfirmedStop` with no cursor.
 Returning `false` keeps the prior cursor and returns `CheckpointDeclined`.
 A reset never starts another request automatically.
 
+A bodyless HTTP/1.1 204 is terminal for `consume_sse_batches`: it counts as a
+response and returns `NoProgress` with the last confirmed cursor, without
+delivering an event, confirming a checkpoint, or reconnecting. The result does not distinguish a terminal 204 from a
+completed 200 with no fresh checkpoint; stop the bounded sequence on
+`NoProgress`. The one-response APIs still require a 200.
+
 The result gives the response count, last supplied or confirmed cursor, and
 a `SseBatchEnd` reason (response limit, no progress, declined checkpoint, confirmed stop,
 consumer stop, or byte limit). Inherited/unchanged, empty, missing or
