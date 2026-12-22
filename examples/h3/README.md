@@ -74,10 +74,12 @@ connection, it replays exactly event 2 after cursor 1, requires a normally
 terminated, empty 204 after cursor 2, and then verifies that a regular GET
 still succeeds. It also requires the corresponding server outcomes.
 The demo also serves an embedded `/assets/guide.txt` through the framework's
-resource handler. The default smoke checks the exact GET bytes, a single byte
-range with a matching If-Range, a full 200 with no Content-Range when If-Range
-is stale, and an empty 304 with the same ETag. All four requests use one
-authenticated connection and require matching server outcomes.
+resource handler. The default smoke checks the exact GET bytes, a single
+bounded range and a suffix range with matching If-Range, a full 200 with no
+Content-Range when If-Range is stale, and an empty 304 with the same ETag.
+The suffix response must contain the exact final six bytes, range, length,
+and ETag. All five requests use one authenticated connection, requiring two
+completed 206 and two completed 200 asset outcomes plus the 304.
 To run only these asset checks, add `--verified-assets-only`.
 For HEAD interoperability, run
 `python3 -B scripts/load/h3_smoke.py --verified-curl-head-only` with a curl

@@ -158,6 +158,17 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
         head, body = await client.read(partial, status=b"206")
         if body != b"Shanhai" or dict(head).get(b"content-range") != b"bytes 0-6/" + length:
             raise ValueError("asset range did not return the requested bytes")
+        suffix = client.request(path, fields=[(b"range", b"bytes=-6"), (b"if-range", tag)])
+        head, body = await client.read(suffix, status=b"206")
+        if body != b"asset\n":
+            raise ValueError("asset suffix range did not return the requested tail")
+        for name, value in (
+            (b"content-range", b"bytes 15-20/21"),
+            (b"content-length", b"6"),
+            (b"etag", tag),
+        ):
+            if [actual for key, actual in head if key == name] != [value]:
+                raise ValueError(f"asset suffix range has unexpected {name!r}: {head!r}")
         old_tag = b'"older-guide"'
         if old_tag == tag:
             raise ValueError("stale If-Range test requires a different ETag")
@@ -171,7 +182,7 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
         head, body = await client.read(unchanged, status=b"304")
         if body or dict(head).get(b"etag") != tag:
             raise ValueError("asset 304 did not retain the ETag or was not empty")
-        print("h3 asset GET, matching and stale If-Range, and 304: ok")
+        print("h3 asset GET, bounded and suffix ranges, stale If-Range, and 304: ok")
 
     cfg = QuicConfiguration(
         is_client=True,
@@ -375,6 +386,9 @@ def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only):
     missing = [line for line in required if line not in observed]
     if check_assets and observed.count(full_asset) != 2:
         print("FAIL: expected two completed full asset GETs", file=sys.stderr)
+        return 1
+    if check_assets and observed.count("h3 outcome completed GET /assets/guide.txt 206") != 2:
+        print("FAIL: expected two completed partial asset GETs", file=sys.stderr)
         return 1
     if missing:
         print(f"FAIL: missing HTTP/3 observer outcomes: {missing!r}", file=sys.stderr)

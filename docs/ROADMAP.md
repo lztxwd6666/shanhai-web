@@ -140,7 +140,7 @@ with `SHANHAI_H3_ALLOW_SKIP=0`. Missing prerequisites do not pass as a skip.
 This run verifies that combination, not other versions or platforms.
 The local [HTTP/3 example smoke](../examples/h3/README.md) also checks
 that a stale If-Range returns the full current embedded asset over
-the same authenticated connection that served a matching 206, and verifies
+the same authenticated connection that served matching bounded and suffix 206 responses with exact suffix metadata, and verifies
 separate Set-Cookie and split Cookie fields for two ordinary preferences. A separate
 curl HTTP/3-only check verifies the exact leaf and GET before and after
 restarting the listener on the same UDP port with a replacement certificate.
