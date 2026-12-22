@@ -222,11 +222,14 @@ response on the mutual-TLS listener. This covers one provider with one
 positive mTLS HTTP/2 exchange, not a supported version range. The
 `tls-provider-matrix` CI job runs the full loopback verification (`--full-h2
 --mtls --tls12 --restart-cert --live-reload`) on Ubuntu 22.04 and 24.04
-runners; both provider jobs passed for commit `71bc4d0` in
+runners. On commit `0b9289a`, [Ubuntu 22.04 with OpenSSL 3.0.2](https://github.com/lztxwd6666/shanhai-web/actions/runs/51144431469/job/157948316928)
+and [Ubuntu 24.04 with OpenSSL 3.0.13](https://github.com/lztxwd6666/shanhai-web/actions/runs/51144431469/job/157948316665)
+both passed the provider job, including live reload. The earlier
 [run 50265127493](https://github.com/lztxwd6666/shanhai-web/actions/runs/50265127493)
-(jobs `155033160926` and `155033160810`). The Linux OpenSSL 3.x adapter is
-supported with the behaviors above; per-run observations are not a blanket
-claim about every OpenSSL release.
+on `71bc4d0` passed both provider jobs before the workflow added the
+`--live-reload` option. The Linux OpenSSL 3.x adapter is supported within the
+scope above; these observations are not a blanket claim about every
+OpenSSL release.
 
 The manual `server/tls_client_interop/memory_bio_smoke.py --shanhai` fixture
 also verified the opt-in Shanhai HTTPS HTTP/2 GET and bounded POST against Node on Linux.
