@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- A runnable private report walkthrough verifies grouped bearer, role and
+  identity-keyed quota composition across two report views and refill.
+
 - The HTTPS example offers a non-binding configuration preflight that
   initializes enabled TLS settings before reporting sanitized capabilities.
 

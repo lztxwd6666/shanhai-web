@@ -123,3 +123,38 @@ credentials or opening a port:
 ```sh
 moon test examples/doc_snippets/private_report_test.mbt --target native --frozen --deny-warn
 ```
+
+## Share a reader quota across report views
+
+When both today's report and the archive share a quota, create one bounded
+`TokenBucketStore` for the group. Place the limiter after the verifier and
+role policy so admission uses the verified account ID, not a credential,
+display name or forwarded address. Use the same identity extension key in
+all three layers:
+
+```moonbit
+let quota = @mw.rate_limit_identity(store~, now~, key=REPORT_IDENTITY)
+let reports = app.group("/reports", layers=[no_store, auth, policy, quota])
+```
+
+The application supplies a consistent monotonic tick source and owns
+synchronization and periodic `store.reclaim_full(now=...)` maintenance.
+For a deployment with multiple processes, an in-memory store is local to
+each process; choose a shared backend if the quota must span instances.
+
+Run the [private report interop example](../server/private_report_interop/main.mbt)
+with Python 3 installed:
+
+```sh
+moon run server/private_report_interop --target native --frozen --deny-warn
+```
+
+It starts a disposable HTTP/1.1 listener on loopback with synthetic bearer
+credentials. An independent Python client reads today's report and the
+archive as one reader, then today's report as another, in three separate
+connections. All three responses have exact escaped HTML and `no-store`.
+After the server task stops, deterministic refill checks confirm that the
+two views consumed the first reader's shared bucket while the second reader
+has an independent bucket. The fixed fixture clock and fixture identities are
+not production configuration. This checks successful admission and accounting,
+not cross-process limits or credential transport over TLS.

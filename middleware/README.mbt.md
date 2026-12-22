@@ -234,6 +234,10 @@ rejects the second, on a separate TCP connection, with 429 and
 the shared quota and response headers, not refill timing, multi-instance
 coordination, or an IP-based quota.
 
+The [private report walkthrough](../docs/AUTHENTICATION.md#share-a-reader-quota-across-report-views)
+shows identity-keyed admission after role authorization across two report
+views, with an independent live loopback check and deterministic refill.
+
 For a shared limiter across processes, `redis_rate_limit(pool~, limit~,
 window_ms~, key~, ...)` and `redis_rate_limit_identity(...)` use a fixed
 window stored in Redis. The EVAL script atomically increments the key, sets
