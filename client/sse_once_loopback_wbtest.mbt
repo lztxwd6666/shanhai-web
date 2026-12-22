@@ -134,10 +134,6 @@ async test "loopback SSE rejects malformed response heads and interim floods" {
       "unsupported SSE content encoding",
     ),
     (
-      "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 0\r\n\r\n",
-      "expected chunked SSE framing",
-    ),
-    (
       "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n", "SSE exchange failed",
     ),
     (flood, "too many SSE informational responses"),
@@ -282,5 +278,85 @@ async test "loopback SSE reports body overflow and byte budget with no cursor" {
     assert_true(ended is @sse.ByteLimitReached)
     assert_eq(cursor, None)
     assert_eq(seen, [])
+  })
+}
+
+///|
+async test "loopback SSE consumes exact fixed-length finite batch" {
+  let body = "id: next\ndata: ready\n\nid: unfinished\n"
+  let response = @utf8.encode(
+    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n" +
+    "Content-Length: " +
+    body.length().to_string() +
+    "\r\n\r\n" +
+    body,
+  )
+  with_sse_loopback(response, async fn(port, _) {
+    let client = Client::new().timeout_ms(2000)
+    defer client.close()
+    let seen : Array[String] = []
+    let (ended, cursor) = client.consume_sse_once(
+      "http://127.0.0.1:\{port}/events",
+      max_bytes=8192,
+      on_event=fn(event) {
+        seen.push(event.data)
+        true
+      },
+    )
+    assert_true(ended is @sse.EndOfInput)
+    assert_eq(cursor, Some("next"))
+    assert_eq(seen, ["ready"])
+  })
+}
+
+///|
+async test "loopback SSE fixed-length empty response and ordinary budgets" {
+  let prefix = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+  with_sse_loopback(@utf8.encode(prefix + "Content-Length: 0\r\n\r\n"), async fn(
+    port,
+    _,
+  ) {
+    let client = Client::new().timeout_ms(2000)
+    defer client.close()
+    let (ended, cursor) = client.consume_sse_once(
+      "http://127.0.0.1:\{port}/events",
+      max_bytes=8192,
+      on_event=_ => fail("unexpected event"),
+    )
+    assert_true(ended is @sse.EndOfInput)
+    assert_eq(cursor, None)
+  })
+  let body = "id: next\ndata: ready\n\n"
+  let response = @utf8.encode(
+    prefix + "Content-Length: " + body.length().to_string() + "\r\n\r\n" + body,
+  )
+  with_sse_loopback(response, async fn(port, _) {
+    let client = Client::new().timeout_ms(2000).max_body_bytes(10L)
+    defer client.close()
+    let capped = try {
+      ignore(
+        client.consume_sse_once(
+          "http://127.0.0.1:\{port}/events",
+          max_bytes=8192,
+          on_event=_ => fail("unexpected event"),
+        ),
+      )
+      false
+    } catch {
+      ClientError::BodyTooLarge(10L) => true
+      _ => false
+    }
+    assert_true(capped)
+  })
+  with_sse_loopback(response, async fn(port, _) {
+    let client = Client::new().timeout_ms(2000)
+    defer client.close()
+    let (ended, cursor) = client.consume_sse_once(
+      "http://127.0.0.1:\{port}/events",
+      max_bytes=body.length(),
+      on_event=fn(_) { true },
+    )
+    assert_true(ended is @sse.ByteLimitReached)
+    assert_eq(cursor, None)
   })
 }

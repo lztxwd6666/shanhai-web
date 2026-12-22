@@ -27,7 +27,10 @@ head followed by the final stream in the same write; the client delivers
 exactly the final event and its cursor and closes after the terminal chunk.
 An open subscription delivers its first event, then returns
 `ClientError::Timeout` when the configured deadline expires; the peer
-observes the client close without reconnecting.
+observes the client close without reconnecting. A separate finite batch uses
+Content-Length instead of chunked coding; the client delivers the inherited
+and updated cursor events and closes at the declared byte count while the
+peer remains open. An unfinished final block does not replace the committed ID.
 
 With a compatible local server listening on port 8080 and serving `/finite`,
 make the first call without a cursor. To resume, pass the ID printed after

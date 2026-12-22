@@ -266,8 +266,8 @@ multiplexing, streaming upload, proxy authentication, and one-shot API scope.
   `HttpForwardProxy::exchange_once*`, and `Client::consume_sse_once` are explicit
   caller-owned boundaries with fixed limits, not silently upgraded default
   paths. `consume_sse_once` is permanently one direct trusted plain HTTP/1.1
-  chunked response: HTTPS, configured proxies, redirects, cookies, automatic
-  reconnect/backoff, and connection reuse are rejected or undocumented and
+  chunked or fixed-length response: HTTPS, configured proxies, redirects,
+  cookies, automatic reconnect/backoff, and connection reuse are rejected or undocumented and
   locked by `client/sse_once_wbtest.mbt`.
 - **WebSocket client.** The 1.x boundary for `ws` client helpers is frozen:
   `generate_client_key`, `build_client_opening`, `validate_client_handshake`,

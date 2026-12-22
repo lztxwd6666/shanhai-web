@@ -1,6 +1,6 @@
 ///|
-/// Consume one direct, chunked HTTP/1.1 event stream. Deliver events as bytes
-/// arrive; return an ID update only after complete HTTP body framing. The
+/// Consume one direct, chunked or fixed-length HTTP/1.1 event stream.
+/// Deliver events as bytes arrive; return an ID update only after complete HTTP body framing. The
 /// byte budget or a callback returning false can end the call without a
 /// cursor. Data-only events inherit the supplied cursor until the stream
 /// changes or clears it; the supplied cursor is not itself an update.
@@ -32,14 +32,15 @@ pub async fn Client::consume_sse_once(
       defer channel.close()
       channel.write_all(request)
       let read = async fn(limit) { channel.read_some(max_len=limit) }
-      let rest = sse_response_prefix(read)
-      let pull = ForwardChunkPull::new(
+      let (framing, rest) = sse_response_prefix(read)
+      let body_read = sse_body_reader(
         read,
+        framing,
         rest,
         self.max_body_bytes.min(2147483647L).to_int(),
       )
       @sse.consume_client_events_with_cursor(
-        read=async fn(limit) { pull.next(limit).map(view => view.to_owned()) },
+        read=body_read,
         on_event~,
         max_bytes~,
         initial_id=last_event_id.unwrap_or(""),
@@ -130,7 +131,9 @@ async fn dial_sse(
 }
 
 ///|
-async fn sse_response_prefix(read : async (Int32) -> Bytes?) -> BytesView {
+async fn sse_response_prefix(
+  read : async (Int32) -> Bytes?,
+) -> (@http.Framing, BytesView) {
   let mut pending = b""[:]
   let mut interim = 0U
   for ;; {
@@ -160,9 +163,47 @@ async fn sse_response_prefix(read : async (Int32) -> Bytes?) -> BytesView {
       ) else {
       raise ClientError::Io("unsupported SSE content encoding")
     }
-    guard @http.framing_of(head.headers, is_request=false) is @http.Chunked else {
-      raise ClientError::Io("expected chunked SSE framing")
+    let framing = @http.framing_of(head.headers, is_request=false)
+    return (framing, rest)
+  }
+}
+
+///|
+fn sse_body_reader(
+  read : async (Int32) -> Bytes?,
+  framing : @http.Framing,
+  rest : BytesView,
+  max_body : Int32,
+) -> (async (Int32) -> Bytes?) raise ClientError {
+  match framing {
+    @http.Chunked => {
+      let pull = ForwardChunkPull::new(read, rest, max_body)
+      async fn(limit) { pull.next(limit).map(view => view.to_owned()) }
     }
-    return rest
+    @http.None => fn(_limit) { None }
+    @http.Length(length) => {
+      guard length <= max_body.to_int64() else {
+        raise BodyTooLarge(max_body.to_int64())
+      }
+      let mut pending = rest
+      let mut remaining = length.to_int()
+      async fn(limit) {
+        if remaining == 0 {
+          return None
+        }
+        let want = remaining.min(limit)
+        let part = if pending.is_empty() {
+          read_forward_chunk(read, want)
+        } else {
+          let take = pending.length().min(want)
+          let bytes = pending[:take].to_owned()
+          pending = pending[take:]
+          bytes
+        }
+        remaining -= part.length()
+        Some(part)
+      }
+    }
+    _ => raise Io("expected chunked or fixed-length SSE framing")
   }
 }

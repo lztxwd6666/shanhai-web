@@ -174,3 +174,25 @@ async test "live SSE ignores heartbeat comments inside a multiline event" {
   assert_eq(cursor, Some("shelf-7"))
   assert_eq(seen, [("message", "shelf-7", "green\ntea")])
 }
+
+///|
+async test "live SSE consumes a fixed-length batch without peer EOF" {
+  guard @env.get_env_var("SHANHAI_SSE_TEST_ORIGIN") is Some(origin) else {
+    return
+  }
+  let client = Client::new().timeout_ms(2000)
+  defer client.close()
+  let seen : Array[(String, String)] = []
+  let (ended, cursor) = client.consume_sse_once(
+    origin + "/fixed-batch",
+    max_bytes=8192,
+    last_event_id="saved",
+    on_event=fn(event) {
+      seen.push((event.id, event.data))
+      true
+    },
+  )
+  assert_true(ended is @sse.EndOfInput)
+  assert_eq(cursor, Some("fixed-next"))
+  assert_eq(seen, [("saved", "inherited batch"), ("fixed-next", "finite batch")])
+}

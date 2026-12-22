@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The one-shot SSE client supports finite Content-Length batches as well as
+  chunked streams; an independent loopback peer verifies cursor inheritance,
+  exact completion and client closure before peer EOF.
+
 - The live OpenAPI catalog documents the collection refresh after DELETE
   with a standard response link and verifies the linked GET over HTTP.
 

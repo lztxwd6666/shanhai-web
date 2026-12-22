@@ -275,18 +275,18 @@ documented ownership limits; they are not deprecated and are not used by
 ## Consume one SSE response
 
 `Client::consume_sse_once` sends an unpooled GET directly to a trusted
-`http://` endpoint. It consumes a chunked HTTP/1.1 200 response with
-`Content-Type: text/event-stream` and no non-identity content coding. The
+`http://` endpoint. It consumes a chunked or fixed-length HTTP/1.1 200 response
+with `Content-Type: text/event-stream` and no non-identity content coding. The
 callback receives events without waiting for the server to finish. Returning
 `false` stops delivery and closes the connection.
 
 `max_bytes` is the decoded SSE byte budget; the Client's `max_body_bytes` also
-caps the cumulative declared chunk sizes. The deadline covers the exchange
-and the callback. A cursor update is returned only after reading the complete
-chunked body. `Some("")` clears the previous ID; `None` means no update. A
-callback stop or exhausted budget returns no cursor, even if the final chunk
-would have been next. Pass a nonempty `last_event_id` to send it on a later
-explicit call for the same logical stream. Events without an ID field inherit
+caps the cumulative declared chunk sizes or the declared Content-Length.
+The deadline covers the exchange and the callback. A cursor update is returned only after reading the complete
+HTTP body. `Some("")` clears the previous ID; `None` means no update. A
+callback stop or exhausted budget returns no cursor, even if HTTP body completion
+would have been observed on the next read. Pass a nonempty `last_event_id`
+to send it on a later explicit call for the same logical stream. Events without an ID field inherit
 that supplied ID until a later ID field changes or clears it. Inheritance
 alone does not produce a new cursor update at EOF. A supplied ID beginning or ending with a space or tab is
 rejected before connection: HTTP recipients strip that whitespace, so the
@@ -298,8 +298,9 @@ delivers its first event, then ends with `ClientError::Timeout` and closes
 without reconnecting. The fixture checks exact UTF-8 header bytes and that a
 cleared ID omits the next header. It also keeps the server socket open after
 a declared HTTP trailer to verify that terminal chunk framing completes the
-finite read. An unfinished SSE event before that HTTP terminator is not
-delivered and does not replace the last completed cursor. The SSE decoder
+finite read. A fixed-length batch also finishes at the declared byte count
+without waiting for socket EOF. An unfinished SSE event before HTTP body
+completion is not delivered and does not replace the last completed cursor. The SSE decoder
 still returns completed IDs exactly as received.
 
 This is a permanent 1.x one-shot, caller-owned boundary: HTTPS and configured

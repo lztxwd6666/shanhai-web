@@ -34,6 +34,19 @@ class Peer(BaseHTTPRequestHandler):
             assert self.connection.recv(1) == b""
             self.server.seen.append("early hints followed by one finite event")
             return
+        if self.path == "/fixed-batch":
+            assert self.headers.get_all("Last-Event-ID") == ["saved"]
+            body = b"data: inherited batch\n\nid: fixed-next\ndata: finite batch\n\nid: unfinished\n"
+            self.send_response_only(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body[:20])
+            self.wfile.write(body[20:])
+            self.connection.settimeout(4)
+            assert self.connection.recv(1) == b""
+            self.server.seen.append("fixed-length batch, client closed first")
+            return
         self.send_response_only(200)
         self.send_header("Content-Type", "Text/Event-Stream; charset=utf-8")
         self.send_header("Transfer-Encoding", "chunked")
@@ -133,7 +146,7 @@ def main():
         peer.timeout = 10
 
         def serve():
-            for _ in range(12):
+            for _ in range(13):
                 peer.handle_request()
 
         future = workers.submit(serve)
@@ -169,12 +182,14 @@ def main():
         assert peer.seen.count(idle) == 1, peer.seen
         heartbeat = "multiline event with comments, client closed"
         assert peer.seen.count(heartbeat) == 1, peer.seen
-        assert [step for step in peer.seen if step not in (*unicode_sequence, hinted, idle, heartbeat)] == [
+        fixed = "fixed-length batch, client closed first"
+        assert peer.seen.count(fixed) == 1, peer.seen
+        assert [step for step in peer.seen if step not in (*unicode_sequence, hinted, idle, heartbeat, fixed)] == [
             "stopped before EOF", "unfinished event at terminal trailers, client closed first",
             "resumed from observed cursor", "unfinished event at terminal trailers, client closed first",
             "example resumed on the same URL",
         ], peer.seen
-    print("SSE one-shot: early delivery, deadline after delivery, 103 then final event, multiline event with comments, trailer completion before peer EOF without advancing an unfinished cursor, split BOM/CRLF with UTF-8 resume and cursor inheritance, reset, lossy cursor refusal, and same-URL CLI resume verified")
+    print("SSE one-shot: early delivery, deadline after delivery, 103 then final event, multiline event with comments, fixed-length and trailer completion before peer EOF without advancing an unfinished cursor, split BOM/CRLF with UTF-8 resume and cursor inheritance, reset, lossy cursor refusal, and same-URL CLI resume verified")
 
 
 if __name__ == "__main__":

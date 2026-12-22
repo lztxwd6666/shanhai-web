@@ -36,7 +36,7 @@ Use `Event::new(data=...)` for plain text or JSON you've already serialized.
 For a native client that owns the connection, see
 [`Client::consume_sse_once`](../client/README.mbt.md#consume-one-sse-response).
 This is a permanently documented 1.x one-shot boundary: one trusted direct
-plain HTTP/1.1 chunked response, caller-owned cursor and reconnect policy;
+plain HTTP/1.1 chunked or fixed-length response, caller-owned cursor and reconnect policy;
 HTTPS, configured proxies, redirects, automatic reconnect/backoff, and
 connection reuse are rejected or omitted (locked by
 `client/sse_once_wbtest.mbt`). See
