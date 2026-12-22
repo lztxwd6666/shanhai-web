@@ -136,6 +136,52 @@ let paced_timeline : String =
   #|    conn.close()
 
 ///|
+let h2_resume : String =
+  #|const assert = require("node:assert/strict");
+  #|const http2 = require("node:http2");
+  #|const { once } = require("node:events");
+  #|const address = process.argv[1];
+  #|assert.match(address, /^127\.0\.0\.1:[0-9]+$/);
+  #|async function main() {
+  #|  const session = http2.connect("http://" + address);
+  #|  try {
+  #|    await once(session, "connect");
+  #|    const socket = session.socket;
+  #|    async function fetch(path, id, cursor) {
+  #|      assert.equal(session.socket, socket);
+  #|      const headers = { ":method": "GET", ":path": path };
+  #|      if (cursor !== undefined) headers["last-event-id"] = cursor;
+  #|      const stream = session.request(headers);
+  #|      const response = once(stream, "response");
+  #|      const chunks = [];
+  #|      let size = 0;
+  #|      for await (const chunk of stream) {
+  #|        size += chunk.length;
+  #|        assert.ok(size <= 127);
+  #|        chunks.push(chunk);
+  #|      }
+  #|      const [head] = await response;
+  #|      assert.equal(stream.id, id);
+  #|      assert.equal(stream.rstCode, 0);
+  #|      assert.equal(head[":status"], 200);
+  #|      assert.equal(head["transfer-encoding"], undefined);
+  #|      assert.equal(session.socket, socket);
+  #|      if (path.startsWith("/events")) {
+  #|        assert.equal(head["content-type"], "text/event-stream");
+  #|      }
+  #|      return Buffer.concat(chunks);
+  #|    }
+  #|    const first = await fetch("/events?batch=first", 1);
+  #|    assert.deepEqual(first, Buffer.from("id: 1\nevent: update\ndata: café\ndata: tea\n\n"));
+  #|    const cursor = first.toString("utf8").split("\n")[0].slice(4);
+  #|    assert.deepEqual(await fetch("/events", 3, cursor), Buffer.from("id: 2\ndata: maps\n\n"));
+  #|    assert.deepEqual(await fetch("/ready", 5), Buffer.from("ready"));
+  #|    console.log("verified SSE resume cursor and clean HTTP/2 completion across streams 1, 3 and 5");
+  #|  } finally { session.destroy(); }
+  #|}
+  #|main().catch(error => { console.error(error); process.exitCode = 1; });
+
+///|
 async fn verify_buffered_resume(address : String) -> Unit {
   let client = @client.Client::new().max_body_bytes(127).timeout_ms(2000)
   defer client.close()
@@ -188,10 +234,11 @@ async fn read_batch(
 
 ///|
 async fn main {
-  let paced = match @env.args() {
-    [_] => false
-    [_, "--paced-timeline"] => true
-    _ => fail("expected no arguments or --paced-timeline")
+  let mode = match @env.args() {
+    [_] => "http1"
+    [_, "--paced-timeline"] => "paced"
+    [_, "--h2-resume"] => "http2"
+    _ => fail("expected no arguments, --paced-timeline or --h2-resume")
   }
   let app = with_finite_timeline(with_events(@web.App::new()))
   let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
@@ -203,15 +250,23 @@ async fn main {
         () => @server.serve_forever(app, listener, @server.Config::new()),
         no_wait=true,
       )
-      if !paced {
+      if mode == "http1" {
         verify_buffered_resume(address)
       }
-      let script = if paced { paced_timeline } else { verifier }
-      let status = @process.run(
-        "python3",
-        ["-I", "-B", "-c", script, address],
-        cancel_handler=@process.hard_cancel(),
-      )
+      let status = if mode == "http2" {
+        @process.run(
+          "node",
+          ["-e", h2_resume, address],
+          cancel_handler=@process.hard_cancel(),
+        )
+      } else {
+        let script = if mode == "paced" { paced_timeline } else { verifier }
+        @process.run(
+          "python3",
+          ["-I", "-B", "-c", script, address],
+          cancel_handler=@process.hard_cancel(),
+        )
+      }
       assert_eq(status.exit_code, 0)
     })
   })

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- An independent Node h2c SSE replay check verifies the observed cursor,
+  clean stream completion and subsequent request on one HTTP/2 session.
+
 - Generated Tasks foreground dev accepts the canonical first-party template
   import while keeping the rest of the starter package configuration fixed;
   a disposable live app renders escaped HTML after reload.

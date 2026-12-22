@@ -247,6 +247,18 @@ a small, paced local observation of two client implementations and two
 connections. They do not isolate protocol overhead, demonstrate relative
 production performance, estimate tail latency or imply throughput/capacity.
 
+## HTTP/2 SSE cursor replay
+
+```sh
+moon build server/sse_interop --target native --release --frozen --deny-warn -j 1
+_build/native/release/build/server/sse_interop/sse_interop.exe --h2-resume
+```
+
+Independent Node h2c on the owned loopback listener verifies exact UTF-8
+first-batch and resumed event bytes, clean END_STREAM on streams 1, 3 and 5,
+and a subsequent successful GET on the same session. This is an ordinary
+protocol/application contract check; no latency or capacity claim.
+
 ## Paced finite SSE loopback latency
 
 ```sh

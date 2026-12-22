@@ -219,3 +219,17 @@ At EOF, `Some("")` clears a saved cursor and `None` leaves it unchanged.
 On callback stop or byte-limit completion, the cursor update is always
 `None`: the reader may have decoded events the callback did not receive.
 The caller decides whether and how to reconnect.
+
+### Verify resume over one real cleartext HTTP/2 session
+
+```sh
+moon build server/sse_interop --target native --release --frozen --deny-warn -j 1
+_build/native/release/build/server/sse_interop/sse_interop.exe --h2-resume
+```
+
+The existing owned loopback fixture uses an independent Node HTTP/2 client
+with prior knowledge (h2c). It reads a complete first UTF-8 event on stream 1,
+uses the observed ID as Last-Event-ID on stream 3 and gets only the remaining
+event, then receives /ready on stream 5 of the same session. All three streams
+finish without reset and without HTTP/1 Transfer-Encoding. This is conformance
+evidence, not a timing or throughput test.
