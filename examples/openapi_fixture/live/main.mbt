@@ -309,9 +309,11 @@ async fn main {
     .name_route("headItem", @http.Head, "/catalog/{item}")
     .name_route("deleteItem", @http.Delete, "/catalog/{item}")
     .name_route("update", @http.Patch, "/catalog/{item}")
+  let attachment_metadata = attachment_metadata_contract()
+  let app = with_catalog_attachment(app, attachment_metadata)
   let document = catalog_document(
     app, contract, patch_contract, lookup_contract, collection_item_contract, lookup_query,
-    actor_contract, patch_query, batch_rule, form_contract,
+    actor_contract, patch_query, batch_rule, form_contract, attachment_metadata,
   )
   let pack = @resource.Pack::new([
     @resource.Entry::new(
@@ -349,6 +351,7 @@ fn catalog_document(
   patch_query : @validation.JsonObjectContract,
   batch_rule : @validation.JsonFieldRule,
   form_contract : @validation.JsonObjectContract,
+  attachment_metadata : @validation.JsonObjectContract,
 ) -> Json raise {
   let write_statuses : (Int32, String) -> Array[@openapi.ResponseDescription] = (
     code : Int32,
@@ -386,6 +389,34 @@ fn catalog_document(
         responses: write_statuses(
           201, "Created; Location identifies the new item path",
         ),
+      },
+      {
+        name: "uploadAttachment",
+        body: None,
+        responses: [
+          { status: 200, description: "Attachment replaced", },
+          { status: 201, description: "Attachment stored", },
+          { status: 400, description: "Invalid upload", },
+          { status: 413, description: "Upload exceeds the byte limit", },
+          { status: 415, description: "Unsupported media type", },
+          { status: 422, description: "Metadata validation failed", },
+        ],
+      },
+      {
+        name: "downloadAttachment",
+        body: None,
+        responses: [
+          { status: 200, description: "Stored attachment bytes", },
+          { status: 404, description: "No attachment", },
+        ],
+      },
+      {
+        name: "attachmentMetadata",
+        body: None,
+        responses: [
+          { status: 200, description: "Stored attachment metadata", },
+          { status: 404, description: "No attachment", },
+        ],
       },
       {
         name: "createForm",
@@ -440,6 +471,42 @@ fn catalog_document(
     ],
     media=Map([
       (
+        "uploadAttachment",
+        {
+          request: Some(
+            (
+              Map([
+                (
+                  "multipart/form-data",
+                  attachment_request_schema(attachment_metadata),
+                ),
+              ]),
+              true,
+            ),
+          ),
+          responses: Map([(400, plain), (413, plain), (415, plain)]),
+        },
+      ),
+      (
+        "downloadAttachment",
+        {
+          request: None,
+          responses: Map([
+            (
+              200,
+              Map([
+                (
+                  "application/octet-stream",
+                  { "type": "string", "format": "binary" },
+                ),
+              ]),
+            ),
+            (404, plain),
+          ]),
+        },
+      ),
+      ("attachmentMetadata", { request: None, responses: Map([(404, plain)]), }),
+      (
         "createForm",
         {
           request: Some(
@@ -492,6 +559,23 @@ fn catalog_document(
     ]),
     response_headers=Map([
       (
+        "uploadAttachment",
+        Map([
+          (
+            201,
+            Map([
+              (
+                "Location",
+                {
+                  "description": "Relative path of the stored attachment",
+                  "schema": { "type": "string", "format": "uri-reference" },
+                },
+              ),
+            ]),
+          ),
+        ]),
+      ),
+      (
         "create",
         Map([
           (
@@ -510,6 +594,11 @@ fn catalog_document(
       ),
     ]),
     response_contracts=Map([
+      (
+        "uploadAttachment",
+        Map([(200, attachment_metadata), (201, attachment_metadata)]),
+      ),
+      ("attachmentMetadata", Map([(200, attachment_metadata)])),
       ("createForm", Map([(201, form_contract)])),
       ("create", Map([(201, contract)])),
       ("lookup", Map([(200, lookup_contract)])),
@@ -598,6 +687,7 @@ fn declare_validation_errors(document : Json) -> Unit raise {
       ("/catalog", "post"),
       ("/catalog/batch/import", "post"),
       ("/catalog/form/create", "post"),
+      ("/catalog/attachments", "post"),
       ("/catalog/{item}", "get"),
       ("/catalog/{item}", "patch"),
       ("/catalog/{item}", "put"),

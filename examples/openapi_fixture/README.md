@@ -359,3 +359,16 @@ contract. Submit one title and one or two repeated `tags` pairs as
 `application/x-www-form-urlencoded`. The loopback checker submits two
 ordinary forms and confirms UTF-8 decoding, tag order, the array shape
 for one tag, and persisted collection readback.
+
+`POST /catalog/attachments` accepts a multipart form with one UTF-8
+`title` and one binary `file`. The text title uses a shared validation
+contract; the file part is separately declared as OpenAPI `format: binary`
+and kept as bytes. The sample caps the whole request body at 8 KiB
+(including multipart framing) and each part at 4 KiB. It keeps one
+attachment in memory for the life of the fixture. The supplied filename
+is not a storage path or key.
+
+The first upload returns 201 and a `Location` for the download; a later
+upload replaces the slot and returns 200. The loopback checker sends
+real multipart requests, reads back the exact bytes from the download
+route, and reads the stored UTF-8 title from the separate metadata route.

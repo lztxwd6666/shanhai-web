@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The live OpenAPI catalog demonstrates a bounded multipart upload with
+  shared text metadata validation and exact binary download readback.
+
 - Validate URL-encoded forms with a shared object contract, retaining
   repeated string fields in order and documenting the same schema in OpenAPI.
 

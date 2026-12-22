@@ -248,6 +248,8 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False):
             )
         if root_contract_only:
             check_root_contracts(port, document)
+            check_attachment_upload(port, document["paths"])
+            print("Shared multipart metadata and binary attachment verified over HTTP with exact readback")
             return
         paths = document["paths"]
         check_allowed_methods(port, "/catalog", paths["/catalog"])
@@ -864,7 +866,8 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False):
             {"item": "item-3", **payload[0]}, {"item": "item-4", **payload[1]},
             {"item": "item-5", **form_items[0]}, {"item": "item-6", **form_items[1]},
         ])
-        print("OpenAPI and live OPTIONS/Allow, collection GET (including empty), distinct POST creation/readback, array batch POST and URL-encoded form creation/readback, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
+        check_attachment_upload(port, paths)
+        print("OpenAPI and live OPTIONS/Allow, collection GET (including empty), distinct POST creation/readback, array batch POST and URL-encoded form and multipart attachment readback, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
     finally:
         process.terminate()
         try:
@@ -872,6 +875,66 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False):
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
+
+
+def check_attachment_upload(port, paths):
+    path = "/catalog/attachments"
+    operation = paths[path]["post"]
+    request_schema = operation["requestBody"]["content"]["multipart/form-data"]["schema"]
+    assert operation["requestBody"]["required"] is True
+    assert set(request_schema["required"]) == {"title", "file"}
+    assert request_schema["additionalProperties"] is False
+    assert request_schema["properties"]["file"] == {"type": "string", "format": "binary"}
+    metadata_path = path + "/current/metadata"
+    metadata_schema = paths[metadata_path]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    assert request_schema["properties"]["title"] == metadata_schema["properties"]["title"]
+    expected_path = path + "/current"
+    assert paths[expected_path]["get"]["responses"]["200"]["content"]["application/octet-stream"]["schema"] == {
+        "type": "string", "format": "binary",
+    }
+    boundary = b"shanhai-catalog-attachment"
+    for status, title, blob in [
+        (201, "Café & Tea", b"\x00catalog\xff\n"),
+        (200, "Édition 2", b"updated\x00bytes"),
+    ]:
+        body = (
+            b"--" + boundary + b'\r\nContent-Disposition: form-data; name="title"\r\n'
+            b"Content-Type: text/plain; charset=utf-8\r\n\r\n" + title.encode("utf-8") +
+            b"\r\n--" + boundary + b'\r\nContent-Disposition: form-data; name="file"; filename="sample.bin"\r\n'
+            b"Content-Type: application/octet-stream\r\n\r\n" + blob + b"\r\n--" + boundary + b"--\r\n"
+        )
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("POST", path, body=body, headers={
+                "Content-Type": "multipart/form-data; boundary=" + boundary.decode("ascii"),
+            })
+            with conn.getresponse() as reply:
+                assert reply.status == status, reply.status
+                receipt = json.loads(reply.read())
+                location = reply.getheader("Location")
+            declared = operation["responses"][str(status)]
+            Draft4Validator(declared["content"]["application/json"]["schema"]).validate(receipt)
+            assert receipt == {"title": title}
+            if status == 201:
+                assert location == expected_path
+                Draft4Validator(
+                    declared["headers"]["Location"]["schema"],
+                    format_checker=Draft4Validator.FORMAT_CHECKER,
+                ).validate(location)
+            conn.request("GET", expected_path)
+            with conn.getresponse() as reply:
+                assert reply.status == 200
+                assert reply.getheader("Content-Type") == "application/octet-stream"
+                assert reply.read() == blob
+            conn.request("GET", metadata_path)
+            with conn.getresponse() as reply:
+                assert reply.status == 200
+                assert reply.getheader("Content-Type") == "application/json"
+                metadata = json.loads(reply.read())
+            Draft4Validator(metadata_schema).validate(metadata)
+            assert metadata == {"title": title}
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":
