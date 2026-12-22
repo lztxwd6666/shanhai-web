@@ -8,14 +8,19 @@ import argparse
 import asyncio
 from email.message import EmailMessage
 from email.policy import SMTP
+import hashlib
+from importlib.metadata import version
 import json
 import os
+import platform
 from pathlib import Path
 import socket
 import ssl
+from statistics import median
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import urlencode
 
 from client_default_loopback import make_fixtures
@@ -23,6 +28,8 @@ from client_default_loopback import make_fixtures
 HOST = "127.0.0.1"
 SERVER_NAME = "localhost"
 TIMEOUT = 10
+PACED_SAMPLES = 12
+PACED_SPACING_NS = 50_000_000
 USER_ID_PATHS = ("/users/Caf%C3%A9%20Nord", "/users/Caf%c3%a9%20Nord")
 
 
@@ -71,8 +78,45 @@ def make_attachment_form(title, filename, payload):
     return message["Content-Type"].encode("ascii"), body
 
 
+async def paced_get(client):
+    """Measure sequential warmed HTTP/3 GETs, never running two in parallel."""
+    previous = None
+    spacing = []
+    elapsed = []
+    streams = []
+    for sample in range(PACED_SAMPLES + 1):
+        if previous is not None:
+            while (remaining := previous + PACED_SPACING_NS - time.monotonic_ns()) > 0:
+                await asyncio.sleep(remaining / 1e9)
+        started = time.monotonic_ns()
+        stream = client.request("/")
+        headers, body = await client.read(stream)
+        complete = time.monotonic_ns()
+        streams.append(stream)
+        if previous is not None:
+            gap = started - previous
+            if gap < PACED_SPACING_NS or complete < started:
+                raise ValueError("paced HTTP/3 clock invariant failed")
+            spacing.append(gap)
+        previous = started
+        verify("/", headers, body)
+        if sample != 0:
+            elapsed.append(complete - started)
+    if streams != list(range(0, 4 * (PACED_SAMPLES + 1), 4)):
+        raise ValueError("expected successive streams on one HTTP/3 connection")
+    return {
+        "mode": "paced-http3-get", "sessions": 1, "warmup": 1, "samples": len(elapsed),
+        "requested_spacing_ms": PACED_SPACING_NS / 1e6,
+        "min_observed_spacing_ms": round(min(spacing) / 1e6, 3),
+        "response_complete_ms": {
+            "median": round(median(elapsed) / 1e6, 3),
+            "max": round(max(elapsed) / 1e6, 3),
+        },
+    }
+
+
 async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_only=False,
-                      form_only=False, attachment_only=False):
+                      form_only=False, attachment_only=False, paced_only=False):
     # Keep the explicit skip path usable even without the optional client.
     from aioquic.asyncio import connect
     from aioquic.asyncio.protocol import QuicConnectionProtocol
@@ -221,6 +265,8 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
         idle_timeout=5,
     )
     async with connect(HOST, port, configuration=cfg, create_protocol=Client) as client:
+        if paced_only:
+            return await paced_get(client)
         if attachment_only:
             title, filename, payload = "Café supplement", "notes.bin", b"\x00\xffdoc\x7f"
             content_type, data = make_attachment_form(title, filename, payload)
@@ -358,6 +404,8 @@ def main():
                        help="verify an authenticated embedded asset, its range and cache validator")
     focus.add_argument("--verified-attachment-only", action="store_true",
                        help="verify a multipart catalog attachment over authenticated QUIC")
+    focus.add_argument("--verified-paced-get-only", action="store_true",
+                       help="measure 12 serial authenticated GETs on one HTTP/3 connection")
     focus.add_argument("--verified-form-only", action="store_true",
                        help="verify a URL-encoded catalog comparison over authenticated QUIC")
     focus.add_argument("--verified-curl-head-only", action="store_true",
@@ -385,11 +433,12 @@ def main():
                          sse_only=args.verified_sse_only, assets_only=args.verified_assets_only,
                          curl_head_only=args.verified_curl_head_only,
                          form_only=args.verified_form_only,
-                         attachment_only=args.verified_attachment_only)
+                         attachment_only=args.verified_attachment_only,
+                         paced_only=args.verified_paced_get_only)
 
 
 def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only,
-              form_only, attachment_only):
+              form_only, attachment_only, paced_only):
     port = free_udp_port()
     env = dict(os.environ, SHANHAI_HOST=HOST, SHANHAI_PORT=str(port), SHANHAI_MAX_CONNECTIONS="1")
     library = Path(env["SHANHAI_QUICHE_LIB"])
@@ -400,16 +449,17 @@ def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only,
     )
     code = 0
     stderr = ""
+    paced_report = None
     try:
         # Include the QUIC handshake, all requests and connection teardown
         # in one deadline. A separate UDP readiness probe can itself hang.
         if curl_head_only:
             check_asset_head_curl(port, work / "ca.pem")
         else:
-            asyncio.run(asyncio.wait_for(
+            paced_report = asyncio.run(asyncio.wait_for(
                 check_http3(port, work / "ca.pem", get_only=get_only, sse_only=sse_only,
                             assets_only=assets_only, form_only=form_only,
-                            attachment_only=attachment_only),
+                            attachment_only=attachment_only, paced_only=paced_only),
                 timeout=TIMEOUT,
             ))
     except (asyncio.TimeoutError, subprocess.TimeoutExpired):
@@ -429,6 +479,20 @@ def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only,
         if stderr:
             print(stderr, file=sys.stderr, end="")
         return code
+    if paced_only:
+        records = [line for line in stderr.splitlines() if line.startswith("h3 outcome ")]
+        if paced_report is None or records != ["h3 outcome completed GET / 200"] * (PACED_SAMPLES + 1):
+            print("FAIL: paced GET did not produce one completion per request", file=sys.stderr)
+            return 1
+        with binary.open("rb") as executable:
+            digest = hashlib.sha256()
+            for block in iter(lambda: executable.read(1024 * 1024), b""):
+                digest.update(block)
+        paced_report.update(executable_sha256=digest.hexdigest(), aioquic=version("aioquic"),
+                            python=platform.python_version(), machine=platform.machine(),
+                            kernel_release=platform.release())
+        print(json.dumps(paced_report, sort_keys=True))
+        return 0
     if form_only or attachment_only:
         path, kind = (("/catalog/attachment-preview", "attachment") if attachment_only
                       else ("/catalog/compare", "form"))

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Reproducible paced HTTP/3 loopback latency observation with one verified
+  connection, serial GETs, completed responses, and build provenance.
+
 - A runnable SQLite inventory request unit-of-work example verifies explicit
   commit/rollback decisions, pool loan counts and independent SQLite readback.
 

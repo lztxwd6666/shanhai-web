@@ -247,6 +247,32 @@ a small, paced local observation of two client implementations and two
 connections. They do not isolate protocol overhead, demonstrate relative
 production performance, estimate tail latency or imply throughput/capacity.
 
+## Paced verified HTTP/3 loopback latency
+
+```sh
+moon build examples/h3 --target native --release --frozen --deny-warn -j 1 --target-dir _build/h3_example
+SHANHAI_QUICHE_LIB=/absolute/path/to/libquiche.so SHANHAI_H3_ALLOW_SKIP=0 \
+  python3 -B scripts/load/h3_smoke.py --verified-paced-get-only
+```
+
+This opt-in observation uses the same independent aioquic client and temporary
+CA as the HTTP/3 smoke test. One warm-up and 12 timed GETs reuse one
+authenticated QUIC connection on IPv4 loopback. Each GET must finish with
+HTTP 200 and the exact response bytes before the next starts; the start
+interval is at least 50 ms. The probe checks successive client stream IDs and
+one completed server outcome per GET. The JSON report records measured pacing,
+the response-completion median and maximum, and executable/client provenance.
+The timing excludes connection setup and the warm-up. It is not a throughput
+test and cannot be compared directly with the separate HTTP/1.1 or HTTP/2
+observations.
+
+Reference observation (2026-12-22 UTC, Linux 6.18.64 x86_64, Python
+3.12.16, aioquic 1.9.3, native frozen release): 12 timed GETs,
+minimum start spacing 50.422 ms, response-completion median 4.840 ms
+and maximum 168.226 ms. Executable SHA-256:
+`39d2e974c12c012c24d03924fc6283b99e7195d63c1ce704aa3871284b474421`.
+This single small observation does not establish tail latency or capacity.
+
 ## HTTP/2 SSE cursor replay
 
 ```sh
