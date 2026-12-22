@@ -9,6 +9,23 @@ async fn read_reload_files(paths : Array[String]) -> Array[Bytes]? {
 }
 
 ///|
+fn reload_scope(before : Array[Bytes], after : Array[Bytes]) -> String? {
+  guard before.length() == after.length() &&
+    (after.length() == 2 || after.length() == 4) else {
+    return None
+  }
+  let primary = before[0] != after[0] || before[1] != after[1]
+  let alternate = after.length() == 4 &&
+    (before[2] != after[2] || before[3] != after[3])
+  match (primary, alternate) {
+    (true, true) => Some("both")
+    (true, false) => Some("default")
+    (false, true) => Some("alternate")
+    (false, false) => None
+  }
+}
+
+///|
 /// Watch the registered certificate pairs, including the optional SNI host.
 /// A failed reload leaves the currently serving context intact.
 async fn watch_reload_files(
@@ -18,12 +35,13 @@ async fn watch_reload_files(
   paths : Array[String],
   interval_ms : Int32,
 ) -> Unit {
-  let mut last = read_reload_files(paths)
+  let mut observed = read_reload_files(paths)
+  let mut applied = observed
   for ;; {
     @async.sleep(interval_ms)
     guard read_reload_files(paths) is Some(snapshot) else { continue }
-    if last != Some(snapshot) {
-      last = Some(snapshot)
+    if observed != Some(snapshot) {
+      observed = Some(snapshot)
       let outcome = try {
         ctx.reload(cert_path, key_path)
         Ok(())
@@ -31,7 +49,21 @@ async fn watch_reload_files(
         err => Err(err)
       }
       match outcome {
-        Ok(_) => eprintln("TLS certificate reloaded")
+        Ok(_) => {
+          eprintln("TLS certificate reloaded")
+          // The provider reloads paths. Do not attribute a change if the
+          // files disagree with the snapshot after that read.
+          if read_reload_files(paths) == Some(snapshot) {
+            if applied is Some(previous) {
+              if reload_scope(previous, snapshot) is Some(scope) {
+                eprintln("TLS certificate reload scope: \{scope}")
+              }
+            }
+            applied = Some(snapshot)
+          } else {
+            applied = None
+          }
+        }
         Err(_) => eprintln("TLS certificate reload failed; keeping previous")
       }
     }

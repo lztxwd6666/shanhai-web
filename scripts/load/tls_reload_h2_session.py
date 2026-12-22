@@ -101,8 +101,10 @@ def verify(binary, work, *, mode="default"):
                     return
                 log_offset = log.stat().st_size
                 rotate(work)
-                wait_until(lambda: b"TLS certificate reloaded\n" in log.read_bytes()[log_offset:],
-                           server, client)
+                scope = b"alternate" if mode in ("sni", "sni-tls12") else b"default"
+                expected = b"TLS certificate reload scope: " + scope + b"\n"
+                wait_until(lambda: expected in log.read_bytes()[log_offset:], server, client)
+                print(f"verified HTTPS reload diagnostic scope: {scope.decode()}")
                 client.communicate(b"reload\n", timeout=8)
                 if client.returncode or server.poll() is not None:
                     raise RuntimeError("established mTLS HTTP/2 reload verification failed")

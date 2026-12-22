@@ -47,6 +47,12 @@ previous certificates when validation fails. Only new connections observe the
 replacement; established connections keep their negotiated state, and old
 contexts are retained until `ctx.close()`.
 
+After a successful reload, the example can also log
+`TLS certificate reload scope: default`, `alternate`, or `both`, based on
+which watched certificate/key pairs changed since its previous applied
+snapshot. It omits the scope if it cannot attribute the change to a stable
+snapshot. The diagnostic does not print paths or credentials.
+
 Run `python3 -B scripts/load/tls_verified_loopback.py --live-reload` to verify
 SNI-only rotation without changing the default leaf, successful default
 replacement, rejection of an invalid file while the old leaf keeps
