@@ -1151,3 +1151,75 @@ async test "HTTPS HTTP/1.1 fallback decodes a chunked body before reuse" {
   assert_eq(next.header("x-loopback-handshakes"), Some("1"))
   assert_eq(next.header("x-loopback-connection"), Some(connection))
 }
+
+///|
+async fn resume_catalog(
+  client : Client,
+  origin : String,
+) -> (Response, Response) {
+  let url = origin + "/resume-catalog"
+  let partial = client.send(
+    Request::new(verb="GET", url~)
+    .header("Range", "bytes=4-")
+    .header("If-Range", "\"current\""),
+  )
+  assert_eq(partial.status, 206)
+  assert_eq(partial.header("content-range"), Some("bytes 4-9/10"))
+  assert_eq(partial.header("etag"), Some("\"current\""))
+  assert_eq(partial.body, b"456789")
+  let whole = client.send(
+    Request::new(verb="GET", url~)
+    .header("If-Range", "\"older\"")
+    .header("Range", "bytes=4-"),
+  )
+  assert_eq(whole.status, 200)
+  assert_eq(whole.header("content-range"), None)
+  assert_eq(whole.header("etag"), Some("\"current\""))
+  assert_eq(whole.body, b"0123456789")
+  (partial, whole)
+}
+
+///|
+async test "default range GET resumes with strong tag on both HTTP/2 paths" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  for idle in [2, 0] {
+    let client = {
+      ..Client::new().tls_root(ca).timeout_ms(5000),
+      max_idle_per_host: idle,
+    }
+    defer client.close()
+    let (partial, whole) = resume_catalog(client, origin)
+    assert_eq(partial.header("x-fixture-stream"), Some("1"))
+    assert_true(partial.header("x-fixture-session") is Some(_))
+    if idle > 0 {
+      assert_eq(whole.header("x-fixture-stream"), Some("3"))
+      assert_eq(
+        whole.header("x-fixture-session"),
+        partial.header("x-fixture-session"),
+      )
+    } else {
+      assert_eq(whole.header("x-fixture-stream"), Some("1"))
+    }
+  }
+}
+
+///|
+async test "default range GET resumes with strong tag over negotiated HTTP/1.1" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  let (partial, whole) = resume_catalog(client, origin)
+  assert_eq(partial.header("x-loopback-alpn"), Some("http/1.1"))
+  assert_eq(whole.header("x-loopback-alpn"), Some("http/1.1"))
+  assert_true(partial.header("x-loopback-connection") is Some(_))
+  assert_eq(
+    whole.header("x-loopback-connection"),
+    partial.header("x-loopback-connection"),
+  )
+}

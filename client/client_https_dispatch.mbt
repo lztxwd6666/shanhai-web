@@ -414,7 +414,7 @@ test "held idle H2 reuse age is bounded and clock rollback expires it" {
 }
 
 ///|
-/// Admit one bounded GET preference, or language plus entity tag for GET.
+/// Admit bounded GET preferences, language plus entity tag, or range plus strong tag.
 /// HEAD still admits only a single validator.
 fn default_https_request_shape(
   request : Request,
@@ -434,6 +434,10 @@ fn default_https_request_shape(
       Some(("if-modified-since", default_http_date(value)))
     } else if @util.eq_ignore_case(name, "range") {
       Some(("range", default_http_byte_range(value)))
+    } else if @util.eq_ignore_case(name, "if-range") {
+      Some(
+        ("if-range", !value.has_prefix("W/") && default_http_entity_tag(value)),
+      )
     } else if @util.eq_ignore_case(name, "accept-language") {
       Some(("accept-language", default_http_language_tag(value)))
     } else {
@@ -447,17 +451,22 @@ fn default_https_request_shape(
         [] => true
         [("accept-language", _)] => field == "if-none-match"
         [("if-none-match", _)] => field == "accept-language"
+        [("range", _)] => field == "if-range"
+        [("if-range", _)] => field == "range"
         _ => false
       }
       guard compatible && supports_verb && request.body.is_empty() && valid else {
         raise Io(
-          "default negotiated HTTPS requires one bounded entity tag or date for HEAD, or one bounded field or language with an entity tag for GET",
+          "default negotiated HTTPS requires one bounded entity tag or date for HEAD, or bounded GET fields (language with entity tag, range with strong tag)",
         )
       }
       get_fields.push((field, value))
     } else {
       remaining.push((name, value))
     }
+  }
+  guard !(get_fields is [("if-range", _)]) else {
+    raise Io("default negotiated If-Range requires a byte range")
   }
   let (verb, upload, accept) = https2_request_shape({
     ..request,
@@ -547,7 +556,7 @@ test "default negotiated GET accepts a bounded single language preference" {
 }
 
 ///|
-test "default GET combines only language and an entity tag" {
+test "default GET combines language and an entity tag" {
   let get = Request::new(verb="GET", url="https://catalog.example/books")
   let french = get.header("Accept-Language", "fr-CA")
   let tagged = get.header("If-None-Match", "\"fr-1\"")
@@ -653,6 +662,38 @@ test "default conditional shape keeps explicit HTTPS/2 request limits" {
       head.header("Range", "bytes=0-1"),
       head.header("Accept-Language", "fr-CA"),
       head.header("If-None-Match", "*"),
+    ] {
+    let result = Ok(default_https_request_shape(rejected)) catch {
+      _ => Err(())
+    }
+    assert_true(result is Err(_))
+  }
+}
+
+///|
+test "default range GET requires a matching request shape for If-Range" {
+  let get = Request::new(verb="GET", url="https://catalog.example/books")
+  let range = get.header("Range", "bytes=4-")
+  let tagged = get.header("If-Range", "\"current\"")
+  assert_true(
+    default_https_request_shape(range.header("If-Range", "\"current\""))
+    is (Get, None, None, [("range", _), ("if-range", _)]),
+  )
+  let pair = tagged.header("Range", "bytes=4-")
+  assert_true(
+    default_https_request_shape(pair)
+    is (Get, None, None, [("if-range", _), ("range", _)]),
+  )
+  let explicit = Ok(https2_request_shape(pair)) catch { _ => Err(()) }
+  assert_true(explicit is Err(_))
+  for
+    rejected in [
+      tagged,
+      range.header("If-Range", "W/\"current\""),
+      range.header("If-Range", "Tue, 15 Dec 2026 10:00:00 GMT"),
+      pair.header("If-Range", "\"older\""),
+      pair.header("If-None-Match", "\"current\""),
+      { ..pair, verb: "HEAD", },
     ] {
     let result = Ok(default_https_request_shape(rejected)) catch {
       _ => Err(())

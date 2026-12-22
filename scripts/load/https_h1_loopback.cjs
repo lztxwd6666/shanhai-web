@@ -63,6 +63,21 @@ const server = https.createServer({
     res.end(unchanged ? undefined : body);
     return;
   }
+  if (req.url === '/resume-catalog') {
+    const tag = req.headers['if-range'];
+    const valid = req.method === 'GET' && req.headers.range === 'bytes=4-' &&
+      (tag === '"current"' || tag === '"older"');
+    const partial = valid && tag === '"current"';
+    const body = !valid ? 'unexpected resume request' : partial ? '456789' : '0123456789';
+    res.writeHead(!valid ? 400 : partial ? 206 : 200, {
+      'Content-Length': body.length, ETag: '"current"',
+      ...(partial ? { 'Content-Range': 'bytes 4-9/10' } : {}),
+      'X-Loopback-Connection': String(req.socket.remotePort),
+      'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
+    });
+    res.end(body);
+    return;
+  }
   if (req.url === '/range-catalog') {
     const range = req.headers.range;
     const span = range === 'bytes=2-4' ? '2-4' : range === 'bytes=4-' ? '4-9' : null;

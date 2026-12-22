@@ -139,9 +139,13 @@ has at most 18 digits; `Accept` is optional. The server's 206 and
 `Content-Range` are forwarded unchanged, and a server can instead return the
 whole representation with 200. A range alone does not prove the resource
 is unchanged. Check its identity, the status, and the range before appending
-to an existing file. `If-Range`, combining Range with conditional headers,
-suffix ranges, and multiple ranges are outside this negotiated request
-shape; explicit one-shot APIs are unchanged.
+to an existing file. To resume a known representation, pair the range with
+`Request::header("If-Range", tag)` using one strong ASCII quoted ETag of
+up to 256 characters. The peer can respond with the requested 206 if the tag
+matches or with the entire current representation (200) if it does not.
+The client does not append or replace a file automatically. Date-form or
+weak If-Range, other combinations, suffix ranges and multiple ranges remain
+outside this negotiated shape; explicit one-shot APIs are unchanged.
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default range GET*'

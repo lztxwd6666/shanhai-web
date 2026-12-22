@@ -372,6 +372,22 @@ server.on('stream', (stream, headers, flags) => {
     stream.end(unchanged ? undefined : localized ? 'Livres' : 'unexpected language');
     return;
   }
+  if (path === '/resume-catalog') {
+    finish();
+    const tag = headers['if-range'];
+    const valid = method === 'GET' && headers.range === 'bytes=4-' &&
+      (tag === '"current"' || tag === '"older"');
+    const partial = valid && tag === '"current"';
+    stream.respond({
+      ':status': !valid ? 400 : partial ? 206 : 200,
+      etag: '"current"',
+      ...(partial ? { 'content-range': 'bytes 4-9/10' } : {}),
+      'x-fixture-session': String(stream.session.__id),
+      'x-fixture-stream': String(stream.id),
+    });
+    stream.end(!valid ? 'unexpected resume request' : partial ? '456789' : '0123456789');
+    return;
+  }
   if (path === '/range-catalog' || path === '/range-catalog-full') {
     finish();
     const range = path === '/range-catalog' ? headers.range : undefined;
