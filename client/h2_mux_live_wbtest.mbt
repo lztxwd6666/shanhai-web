@@ -1280,3 +1280,64 @@ async test "default empty POST reaches negotiated HTTP/1.1" {
     result.header("x-loopback-connection"),
   )
 }
+
+///|
+async test "default HTTPS close through an option clears both shared negotiated pools" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(h2) &&
+    @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(h1) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let base = Client::new().tls_root(ca)
+  defer base.close()
+  let timeout = base.timeout_ms(5000)
+  let bounded = base.max_body_bytes(128L)
+  for
+    (url, identity) in [
+      (h2 + "/head-catalog", "x-fixture-session"),
+      (h1 + "/books", "x-loopback-connection"),
+    ] {
+    let first = mux_get(timeout, url)
+    let reused = mux_get(bounded, url)
+    assert_true(first.header(identity) is Some(_))
+    assert_eq(reused.header(identity), first.header(identity))
+    for response in [first, reused] {
+      assert_eq(response.status, 200)
+      assert_eq(response.body, b"books")
+    }
+    if url.has_suffix("/head-catalog") {
+      assert_eq(first.header("x-fixture-stream"), Some("1"))
+      assert_eq(reused.header("x-fixture-stream"), Some("3"))
+    } else {
+      assert_eq(first.header("x-loopback-alpn"), Some("http/1.1"))
+      assert_eq(reused.header("x-loopback-alpn"), Some("http/1.1"))
+    }
+  }
+  assert_eq(base.pool_size(), 2)
+  // Retain both peer-generated identities across the explicit client close.
+  let h2_before = mux_get(base, h2 + "/head-catalog")
+  let h1_before = mux_get(base, h1 + "/books")
+  timeout.close()
+  for variant in [base, timeout, bounded] {
+    assert_eq(variant.pool_size(), 0)
+  }
+  let h2_after = mux_get(bounded, h2 + "/head-catalog")
+  let h1_after = mux_get(base, h1 + "/books")
+  for
+    (previous, current, key) in [
+      (h2_before, h2_after, "x-fixture-session"),
+      (h1_before, h1_after, "x-loopback-connection"),
+    ] {
+    assert_true(previous.header(key) is Some(_))
+    assert_true(current.header(key) is Some(_))
+    assert_true(current.header(key) != previous.header(key))
+    assert_eq(current.status, 200)
+    assert_eq(current.body, b"books")
+  }
+  assert_eq(h2_after.header("x-fixture-stream"), Some("1"))
+  assert_eq(h1_after.header("x-loopback-alpn"), Some("http/1.1"))
+  assert_eq(bounded.pool_size(), 2)
+  println(
+    "verified shared HTTPS option close and fresh HTTP/1.1 and HTTP/2 connections",
+  )
+}

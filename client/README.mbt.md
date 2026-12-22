@@ -34,6 +34,15 @@ Timeout and response-size variants share the original client's idle pool.
 Calling `close()` clears the shared pool; a later request opens a fresh
 connection.
 
+The independent loopback fixture also warms both negotiated HTTPS pools
+(HTTP/1.1 and HTTP/2) through shared option variants. After one variant
+calls `close()`, the surviving variants reopen both connections with new
+peer-observed identities:
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default HTTPS close through an option*'
+```
+
 ## Limits and deadlines
 
 | Option | Default | Meaning |
