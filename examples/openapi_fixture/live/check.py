@@ -43,6 +43,20 @@ def check_head(port, status, length):
     assert f"content-length: {length}".encode() in header.lower().split(b"\r\n"), wire
 
 
+def check_delete(port, target):
+    # HTTPResponse would suppress any illegal bytes after a 204.
+    with socket.create_connection(("127.0.0.1", port), timeout=2) as conn:
+        conn.sendall(
+            b"DELETE " + target.encode("ascii")
+            + b" HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        )
+        with conn.makefile("rb") as reply:
+            wire = reply.read(4096)
+    header, separator, body = wire.partition(b"\r\n\r\n")
+    assert separator and not body, (target, wire)
+    assert header.split(b"\r\n", 1)[0].split()[1] == b"204", (target, wire)
+
+
 def check_allowed_methods(port, path, path_item):
     operation_keys = {"get", "head", "post", "put", "patch", "delete", "options", "trace"}
     expected = {key.upper() for key in path_item if key in operation_keys}
@@ -515,13 +529,7 @@ def check(binary, schema_path, *, standard=False):
         assert [(target, verb) for target, verb, _ in matches] == [("/catalog", "get")], matches
         (refresh_path, _, refresh), = matches
         refresh_schema = refresh["responses"]["200"]["content"]["application/json"]["schema"]
-        with socket.create_connection(("127.0.0.1", port), timeout=2) as conn:
-            conn.sendall(b"DELETE /catalog/oak HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
-            with conn.makefile("rb") as reply:
-                wire = reply.read(4096)
-        head_bytes, separator, body = wire.partition(b"\r\n\r\n")
-        assert separator and not body
-        assert head_bytes.split(b"\r\n", 1)[0].split()[1] == b"204"
+        check_delete(port, "/catalog/oak")
         check_head(port, 404, len(b"Item not found"))
         check_collection(port, refresh_schema, [cedar], target=refresh_path)
         assert head["responses"] == {
@@ -577,7 +585,11 @@ def check(binary, schema_path, *, standard=False):
         check_created_item(port, created_location, lookup_schema, cedar)
         check_created_item(port, new_location, lookup_schema, elm)
         check_collection(port, list_schema, [cedar, elm])
-        print("OpenAPI and live OPTIONS/Allow, collection GET, distinct POST creation/readback, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
+        check_delete(port, created_location)
+        check_collection(port, refresh_schema, [elm], target=refresh_path)
+        check_delete(port, new_location)
+        check_collection(port, refresh_schema, [], target=refresh_path)
+        print("OpenAPI and live OPTIONS/Allow, collection GET (including empty), distinct POST creation/readback, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
     finally:
         process.terminate()
         try:

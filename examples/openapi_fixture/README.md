@@ -296,3 +296,6 @@ named `listRemainingItems` pointing to `listItems`. The loopback checker resolve
 it to the documented GET and uses that operation's response schema to verify the
 remaining collection. The link is documentation: the DELETE still returns
 204 without a body or redirect, and repeating it returns the declared 404.
+The verifier also deletes both created records at their returned locations.
+After the last deletion, the linked GET still returns HTTP 200 with the
+schema-valid JSON array `[]`, not 204 or 404.
