@@ -721,7 +721,11 @@ tunnels with fresh HTTP/2 streams, and checks the exact final URL and body.
 The same fixture accepts an exact buffered JSON POST, returns 303, and
 requires the receipt GET to preserve Accept without resending the upload.
 The peer confirms two distinct authenticated tunnels and HTTPS HTTP/2
-sessions. Reproduce these checks locally:
+sessions. A separate check warms a direct HTTP/2 session, sends one GET
+through a CONNECT-configured variant, then verifies the original client
+reuses its direct session. The peer reports a different session for the
+tunnel and verifies the next stream on the original direct session. Reproduce these checks
+locally:
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'authenticated CONNECT*'

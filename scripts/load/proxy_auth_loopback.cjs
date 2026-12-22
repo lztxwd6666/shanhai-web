@@ -25,6 +25,10 @@ const h2Server = http2.createSecureServer({
   key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath),
   allowHTTP1: false,
 });
+let nextH2OriginSession = 0;
+h2Server.on('session', session => {
+  session.__originFixtureSession = ++nextH2OriginSession;
+});
 h2Server.on('stream', (stream, headers) => {
   const path = headers[':path'];
   if (path === '/tunnel-save' || path === '/tunnel-saved') {
@@ -94,6 +98,8 @@ h2Server.on('stream', (stream, headers) => {
     'x-origin-alpn': stream.session.alpnProtocol,
     'x-origin-proxy-auth': headers['proxy-authorization'] ? 'seen' : 'absent',
     'x-fixture-tunnel': tunnelPorts.has(stream.session.socket.remotePort) ? 'yes' : 'no',
+    'x-origin-session': String(stream.session.__originFixtureSession),
+    'x-origin-stream': String(stream.id),
     etag: tag,
   }, { endStream: matched });
   if (!matched) stream.end(body);

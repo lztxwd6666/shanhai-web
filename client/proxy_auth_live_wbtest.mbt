@@ -188,3 +188,45 @@ async test "authenticated CONNECT buffered POST follows 303 as a fresh receipt G
     "verified buffered POST and 303 receipt GET over two authenticated HTTP/2 tunnels",
   )
 }
+
+///|
+async test "authenticated CONNECT variant leaves the warm direct HTTP/2 pool intact" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_H2") is Some(origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy_url) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_CA") is Some(ca) else {
+    return
+  }
+  let direct = Client::new().tls_root(ca).timeout_ms(5000)
+  defer direct.close()
+  let request = Request::new(verb="GET", url=origin + "/books")
+  let initial = direct.send(request)
+  assert_eq(direct.pool_size(), 1)
+  let tunneled = direct
+    .https_connect_proxy(HttpForwardProxy::parse(proxy_url))
+    .proxy_auth("ada", "s3:cret")
+  let through = tunneled.send(request)
+  assert_eq(direct.pool_size(), 1)
+  let reused = direct.send(request)
+  for response in [initial, through, reused] {
+    assert_eq(response.status, 200)
+    assert_eq(response.url, origin + "/books")
+    assert_eq(response.body, b"h2 secure")
+    assert_eq(response.header("x-origin-alpn"), Some("h2"))
+  }
+  guard initial.header("x-origin-session") is Some(direct_session) &&
+    through.header("x-origin-session") is Some(tunnel_session) else {
+    fail("missing HTTP/2 peer session identities")
+  }
+  assert_true(direct_session != tunnel_session)
+  assert_eq(reused.header("x-origin-session"), Some(direct_session))
+  assert_eq(initial.header("x-origin-stream"), Some("1"))
+  assert_eq(through.header("x-origin-stream"), Some("1"))
+  assert_eq(reused.header("x-origin-stream"), Some("3"))
+  assert_eq(initial.header("x-fixture-tunnel"), Some("no"))
+  assert_eq(through.header("x-fixture-tunnel"), Some("yes"))
+  assert_eq(reused.header("x-fixture-tunnel"), Some("no"))
+  assert_eq(direct.pool_size(), 1)
+  println(
+    "verified warm direct HTTP/2 reuse around a distinct authenticated CONNECT session",
+  )
+}
