@@ -41,6 +41,12 @@ This runs a query against a temporary in-memory SQLite database, not the
 service's database. A successful probe does not establish that the service
 can open its state directory or migrate existing data.
 
+For a separately prepared, closed and trusted existing Tasks snapshot,
+the packaged binary also supports `TASKS_DB=/path/to/copy.sqlite3 /opt/shanhai-tasks/tasks --check-existing-db`.
+This is a read-only table query, not a write or migration check. It is not
+part of the systemd launcher, and does not replace `/readyz`.
+See the [offline probe details](../examples/tasks/README.md#check-an-existing-tasks-database-before-startup).
+
 Provision `/etc/shanhai-tasks/token` through your secret store. The file must
 be owned by root, mode `0600`, with a fresh 64-character hexadecimal token
 on one line. Do not copy the development `.local-token`. The unit supplies the

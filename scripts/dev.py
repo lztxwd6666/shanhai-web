@@ -109,7 +109,10 @@ def stage_sources(
 ) -> str:
     version = checkout_metadata(ROOT)["version"]
     strict = {
-        f"{PACKAGE}/main.mbt": ((EXAMPLE / "main.mbt").read_bytes(),),
+        f"{PACKAGE}/main.mbt": (
+            (EXAMPLE / "main.mbt").read_bytes(),
+            (EXAMPLE / "main_before_existing_db.mbt.in").read_bytes(),
+        ),
         f"{PACKAGE}/moon.pkg": generated_package_variants((EXAMPLE / "moon.pkg").read_bytes()),
     }
     (destination / PACKAGE).mkdir(parents=True)

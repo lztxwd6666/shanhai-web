@@ -142,6 +142,31 @@ or bind a listener. Unlike `--check-config`, this verifies that the running
 artifact can use `libsqlite3`, but not that it can write the deployed state
 volume, run your migrations, or become ready to serve.
 
+## Check an existing Tasks database before startup
+
+For an already initialized, trusted offline database or consistent snapshot,
+use the packaged binary's read-only probe:
+
+```sh
+TASKS_DB=/path/to/closed-tasks-copy.sqlite3 /path/to/main.exe --check-existing-db
+```
+
+The explicit `TASKS_DB` is required. This checks the same table projection
+as `/readyz` using a read-only connection and a short busy timeout. It
+does not require or read `TASKS_TOKEN`, migrate the database, create a
+new database, or bind a listener. Success establishes that the Tasks read
+query works, not that writes, migration checksums, row types, or integrity
+will pass on startup. SQLite read-only opens can interact with WAL sidecars;
+prefer a closed rollback-journal snapshot for a nonmutating offline check.
+The probe is not part of the default deployment launcher or a substitute
+for the live readiness endpoint.
+
+Run `python3 -B examples/tasks/verify_existing_db.py` from the checkout to
+build a generated app, create a real task, verify `/readyz`, then check a closed
+disposable snapshot with no credentials and a reserved loopback port.
+Independent SQLite readback confirms the original row and unchanged file
+bytes for that snapshot.
+
 ## Try the API
 
 In a second terminal, use the port of your running service. For the manual

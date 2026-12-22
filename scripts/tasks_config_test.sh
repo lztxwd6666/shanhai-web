@@ -57,7 +57,7 @@ reject() {
 reject 'TASKS_TOKEN must be 64 hexadecimal characters' invalid "$fixture_db" 8080 --check-config
 reject 'SHANHAI_PORT must be between 1 and 65535' "$fixture_token" "$fixture_db" 0 --check-config
 reject 'TASKS_DB cannot be empty' "$fixture_token" '' 8080 --check-config
-reject 'usage: tasks [--check-config | --check-sqlite]' "$fixture_token" "$fixture_db" 8080 --check-confgi
+reject 'usage: tasks [--check-config | --check-sqlite | --check-existing-db]' "$fixture_token" "$fixture_db" 8080 --check-confgi
 reject 'unable to open database file' "$fixture_token" "$fixture_db" 8080
 [ ! -e "$tmp/absent-parent" ] || fail 'check-config touched the database directory'
 printf '%s\n' 'Generated Tasks configuration and SQLite runtime preflights passed.'

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Packaged Tasks can check an explicitly selected existing database read-only
+  with the readiness projection, without credentials, migration or binding.
+
 - A live catalog comparison form demonstrates bounded URL-encoded extraction
   of repeated fields, preserving the selected card order and escaping.
 

@@ -53,6 +53,21 @@ fn check_sqlite() -> Unit raise @db.DbError {
 }
 
 ///|
+/// Check a deliberately selected existing database without opening a writer.
+fn check_existing_db() -> Unit raise {
+  guard @env.get_env_var("TASKS_DB") is Some(path) && !path.trim().is_empty() else {
+    raise Failure("set TASKS_DB to an existing database for the read check")
+  }
+  let conn = @db.Conn::open_read_only(path~, busy_ms=100) catch {
+    _ => raise Failure("cannot open existing Tasks database read-only")
+  }
+  defer conn.close()
+  check_tasks_table(conn) catch {
+    _ => raise Failure("existing Tasks table is not readable")
+  }
+}
+
+///|
 async fn run_command() -> Unit {
   match @env.args() {
     [_] => serve(startup_settings())
@@ -71,7 +86,14 @@ async fn run_command() -> Unit {
       }
       println("tasks: SQLite in-memory check passed")
     }
-    _ => raise Failure("usage: tasks [--check-config | --check-sqlite]")
+    [_, "--check-existing-db"] => {
+      check_existing_db()
+      println("tasks: existing database read check passed")
+    }
+    _ =>
+      raise Failure(
+        "usage: tasks [--check-config | --check-sqlite | --check-existing-db]",
+      )
   }
 }
 

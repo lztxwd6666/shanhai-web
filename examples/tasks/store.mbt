@@ -23,6 +23,12 @@ fn TaskInput::columns(self : TaskInput) -> Array[(String, @db.Value)] {
 }
 
 ///|
+/// Confirm the Tasks read projection is accessible without changing the schema.
+fn check_tasks_table(conn : @db.Conn) -> Unit raise @db.DbError {
+  conn.exec("SELECT id, title, done FROM tasks LIMIT 1")
+}
+
+///|
 /// Add a new version for a schema change; never edit an applied migration.
 fn migrate(conn : @db.Conn) -> @db.Table[Task] raise {
   let _ = @db.run(conn, [

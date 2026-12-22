@@ -100,7 +100,7 @@ fn routes(conn : @db.Conn, token : String) -> @web.App raise {
     .wrap(@mw.security_headers(config=@mw.SecurityHeaders::plaintext()))
     .try_get("/livez", _ => @web.Response::text("ok"))
     .try_get("/readyz", _ => {
-      conn.exec("SELECT id, title, done FROM tasks LIMIT 1") catch {
+      check_tasks_table(conn) catch {
         _ => return @web.Response::text("not ready").status(503)
       }
       @web.Response::text("ready")
