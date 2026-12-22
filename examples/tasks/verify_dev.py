@@ -140,6 +140,32 @@ def run_done_patch(process, log, _helper, port, temporary, first_body):
     return token
 
 
+def run_cursor_pages(process, log, _helper, port, temporary, first_body):
+    child = wait_log(process, log, started, 55)
+    owned_get(process, child, port, first_body)
+    token = temporary_token(log, temporary)
+    tasks = [create_task(process, child, port, token) for _ in range(3)]
+
+    def page(query, expected):
+        status, media, _, body = owned_request(
+            process, child, port, "GET", "/api/tasks?" + query, token=token,
+        )
+        assert (status, media, json.loads(body)) == (200, "application/json", expected)
+
+    first, second, third = [entry for _, entry in tasks]
+    page("done=false&limit=1", [first])
+    page("done=false&limit=1&offset=1", [second])
+    status, _, _, body = owned_request(
+        process, child, port, "PATCH", tasks[0][0], token=token, payload={"done": True},
+    )
+    assert (status, body) == (204, b"")
+    page("done=false&limit=1&after_id=" + first["id"], [second])
+    page("done=false&limit=1&after_id=" + second["id"], [third])
+    page("done=false&limit=1&after_id=" + third["id"], [])
+    page("done=false&limit=1&offset=1", [third])
+    return token
+
+
 def source_helper(project):
     routes = project / "cmd/main/routes.mbt"
     original = routes.read_text(encoding="utf-8")
@@ -427,6 +453,8 @@ def main():
                       help="verify one supported first-party template import and live HTML render")
     mode.add_argument("--done-patch-only", action="store_true",
                       help="verify an owned generated Tasks partial update preserves the newer title")
+    mode.add_argument("--cursor-pages-only", action="store_true",
+                      help="verify keyset pagination of changing task completion")
     mode.add_argument("--combined-imports-only", action="store_true",
                       help="verify both canonical first-party imports with live HTML and SSE")
     options = parser.parse_args()
@@ -458,13 +486,13 @@ def main():
             if formatted == original:
                 raise RuntimeError("fixture did not reformat moon.work")
             workspace.write_text(formatted, encoding="utf-8")
-        if options.rename_project or options.reformat_workspace or options.done_patch_only:
+        if options.rename_project or options.reformat_workspace or options.done_patch_only or options.cursor_pages_only:
             subprocess.run([*CLI, "tasks-check", str(project)], cwd=cwd, check=True,
                            capture_output=True, timeout=5)
         helper = source_helper(project)
         docs = project / "docs"
         docs.mkdir()
-        if not options.done_patch_only and not options.combined_imports_only:
+        if not options.done_patch_only and not options.combined_imports_only and not options.cursor_pages_only:
             for index in range(513):
                 (docs / f"chapter-{index:03}.txt").write_text("draft\n", encoding="utf-8")
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reserve:
@@ -480,7 +508,8 @@ def main():
                 first_body = b"ok"
                 if gate is not None:
                     first_body = save_while_building(process, log, helper, *gate)
-                exercise = (run_done_patch if options.done_patch_only else
+                exercise = (run_cursor_pages if options.cursor_pages_only else
+                            run_done_patch if options.done_patch_only else
                             run_combined_imports if options.combined_imports_only else
                             run_template_import if options.template_import_only else
                             run_graceful_stop if options.ready_worker_stop_only else run_edits)
@@ -494,12 +523,14 @@ def main():
                     process.send_signal(signal.SIGTERM)
                     process.wait(timeout=8)
         check_stopped(process, temporary, port)
-        if options.done_patch_only:
+        if options.done_patch_only or options.cursor_pages_only:
             if list(project.glob("*.sqlite3*")) or ignored_database.read_bytes() != b"must not be opened or written":
                 raise RuntimeError("foreground dev did not isolate its database")
             if token.encode("ascii") in log.read_bytes():
                 raise RuntimeError("the disposable token was logged")
-            print("generated Tasks PUT then repeated PATCH preserves the newer title")
+            print("generated Tasks cursor pages retain unseen tasks after completion changes"
+                  if options.cursor_pages_only else
+                  "generated Tasks PUT then repeated PATCH preserves the newer title")
             return
         with_template = options.template_import_only or options.combined_imports_only
         fresh_body = b"<p>Hello A &amp; B</p>" if with_template else b"recovered"

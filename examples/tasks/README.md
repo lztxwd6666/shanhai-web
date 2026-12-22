@@ -134,6 +134,10 @@ curl -i -X DELETE -H "$auth" "$task"
   Use a single `done=true` or `done=false` to filter; omit it to list both.
   The offset starts within the filtered list. For example,
   `done=false&limit=1&offset=1` returns the second pending task by ID.
+  Alternatively pass `after_id` as a positive decimal Int64 task ID to
+  continue strictly after that ID with the same filter and limit; do not
+  supply `offset` with it. This avoids skipping later tasks when earlier
+  tasks leave the filter, but is not a database snapshot.
 - PATCH changes only completion and accepts a JSON object containing only a
   boolean `done`. It leaves the existing title unchanged. Resending the same
   completion value still returns 204. PUT still replaces both fields.
@@ -173,3 +177,6 @@ over HTTP against its disposable SQLite database.
 Run `python3 -B examples/tasks/verify_dev.py --done-patch-only` from the
 framework checkout to verify that a generated app preserves a newer title
 across repeated completion updates on an owned loopback listener.
+
+Run `python3 -B examples/tasks/verify_dev.py --cursor-pages-only` to verify
+keyset pagination across a normal completion update on the generated app.

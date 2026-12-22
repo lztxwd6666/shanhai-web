@@ -119,3 +119,17 @@ async test "updating completion for a missing task returns not found" {
     .send(app)
   assert_eq(result.status(), 404)
 }
+
+///|
+async test "completion list accepts an ID cursor and requires one pagination mode" {
+  let conn = @db.Conn::memory()
+  defer conn.close()
+  let app = routes(conn, "unit-test")
+  let page = request(@http.Get, "/api/tasks?after_id=9223372036854775807").send(
+    app,
+  )
+  assert_eq(page.status(), 200)
+  assert_eq(page.json(), [])
+  let conflict = request(@http.Get, "/api/tasks?after_id=1&offset=0").send(app)
+  assert_eq(conflict.status(), 400)
+}

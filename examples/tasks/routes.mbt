@@ -66,6 +66,31 @@ fn page_arg(
 }
 
 ///|
+fn after_task_id(query : @http.Query) -> Int64? raise {
+  match query.get_all("after_id") {
+    [] => None
+    [value] => {
+      if !query.get_all("offset").is_empty() || value.is_empty() {
+        raise @web.HttpError::BadRequest("expected after_id without offset")
+      }
+      for ch in value {
+        if ch < '0' || ch > '9' {
+          raise @web.HttpError::BadRequest("expected a positive after_id")
+        }
+      }
+      let id = @string.parse_int64(value) catch {
+        _ => raise @web.HttpError::BadRequest("invalid after_id")
+      }
+      if id <= 0L {
+        raise @web.HttpError::BadRequest("expected a positive after_id")
+      }
+      Some(id)
+    }
+    _ => raise @web.HttpError::BadRequest("duplicate after_id")
+  }
+}
+
+///|
 /// Inject the connection so unit tests can use SQLite in memory.
 fn routes(conn : @db.Conn, token : String) -> @web.App raise {
   let tasks = migrate(conn)
@@ -97,6 +122,9 @@ fn routes(conn : @db.Conn, token : String) -> @web.App raise {
         raise @web.HttpError::BadRequest(
           "expected a single done=true or done=false",
         )
+    }
+    if after_task_id(query) is Some(id) {
+      filters.push(@db.Gt("id", @db.Integer(id)))
     }
     @web.Response::json(tasks.list_where(conn, filters, limit~, offset~))
   })

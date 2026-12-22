@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Generated Tasks lists support optional ID-based continuation without
+  offset shifts when earlier tasks leave the selected completion filter.
+
 - Generated Tasks foreground dev admits canonical SSE and template imports
   together, retaining the fixed build and source staging rules.
 
