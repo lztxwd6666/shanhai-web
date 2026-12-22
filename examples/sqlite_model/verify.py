@@ -52,7 +52,7 @@ def main():
             conn.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, "
                          "body TEXT NOT NULL DEFAULT 'draft', payload BLOB DEFAULT X'') STRICT")
             conn.execute("INSERT INTO notes(body) VALUES (?)", ("from python",))
-            conn.execute("CREATE TABLE keyed_notes (id INTEGER PRIMARY KEY, "
+            conn.execute("CREATE TABLE keyed_notes (id INTEGER PRIMARY KEY ON CONFLICT REPLACE, "
                          "body TEXT NOT NULL, payload BLOB) STRICT, WITHOUT ROWID")
             conn.execute("INSERT INTO keyed_notes VALUES (?, ?, ?)", (72, "retain", b"\x10\x80"))
             conn.execute('CREATE TABLE quoted_notes (id INTEGER PRIMARY KEY, "select" TEXT) STRICT')
@@ -171,7 +171,11 @@ def main():
             raise RuntimeError(f"unexpected persisted rows: {rows!r}")
         if quoted_rows != [("valid SQLite",)]:
             raise RuntimeError("unsupported projection altered valid SQLite data")
-        if keyed_shape != [(1, 1)] or keyed_rows != [(72, "updated", b"\x10\x80")]:
+        if keyed_shape != [(1, 1)] or keyed_rows != [
+            (72, "updated", b"\x10\x80"),
+            (74, "batch first", b"\x00\xff"),
+            (75, "batch second", b""),
+        ]:
             raise RuntimeError(f"unexpected STRICT WITHOUT ROWID result: {keyed_shape!r}, {keyed_rows!r}")
         if revision_rows != [(1, "winning write", 1), (10, "first row", 4), (11, "second row", 4)]:
             raise RuntimeError(f"unexpected revision or snapshot result: {revision_rows!r}")
@@ -185,7 +189,7 @@ def main():
             raise RuntimeError(f"unexpected two-model transaction: {projects!r}, {project_notes!r}, {project_fk_errors!r}")
         if revision_journal != ("wal",):
             raise RuntimeError(f"expected WAL for the interleaved reader and writer: {revision_journal!r}")
-        print("CLI exports compiled; rowid, WITHOUT ROWID, guarded revision, read snapshot, STORED readback, post-trigger and two-model transactions with a savepoint passed; schema refusals diagnosed")
+        print("CLI exports compiled; rowid, WITHOUT ROWID strict batch, guarded revision, read snapshot, STORED readback, post-trigger and two-model transactions with a savepoint passed; schema refusals diagnosed")
 
 
 if __name__ == "__main__":

@@ -740,7 +740,11 @@ reading back the typed MoonBit writes. Its generated `STRICT WITHOUT ROWID`
 model returns the deleted record for an explicit primary key. If a decoder
 rejects another deletion, the model confirms the record was retained, then
 uses upsert to show that a no-op preserves it and a selective update changes
-only its body. Python confirms the final body and untouched blob on disk.
+only its body. For a table declaring primary-key ON CONFLICT REPLACE,
+`insert_many_strict` rejects a duplicate explicit key, rolls back the
+partial batch and retains the previous row. A subsequent two-row import
+round-trips nonempty and empty blobs through the generated decoder. Python
+confirms all three final rows and their exact blobs on disk.
 Two generated models also share a single pooled transaction: the example
 passes a new project's key to its note insert. In a separate transaction,
 a note with no matching project triggers SQLite's foreign-key check and

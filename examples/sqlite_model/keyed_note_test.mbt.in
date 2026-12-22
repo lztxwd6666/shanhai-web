@@ -43,6 +43,7 @@ test "compiled model round trips and deletes a STRICT WITHOUT ROWID record by it
   assert_eq(retained.field_body, "retain")
   assert_eq(retained.field_payload, Some(b"\x10\x80"))
   check_upsert(conn, table)
+  check_strict_batch(conn, table)
 }
 
 ///|
@@ -64,4 +65,44 @@ fn check_upsert(
   assert_eq(updated.field_id, 72L)
   assert_eq(updated.field_body, "updated")
   assert_eq(updated.field_payload, Some(b"\x10\x80"))
+}
+
+///|
+fn batch_fields(id : Int64, body : String, payload : Bytes) -> Array[(String, @db.Value)] {
+  [("id", @db.Integer(id)), ("body", @db.Text(body)), ("payload", @db.Blob(payload))]
+}
+
+///|
+fn check_strict_batch(
+  conn : @db.Conn,
+  table : @db.Table[@sqlite_model.KeyedNote],
+) -> Unit raise {
+  let rejected = try {
+    ignore(table.insert_many_strict(conn, [
+      batch_fields(73L, "partial", b"\x21"),
+      batch_fields(72L, "replacement", b"\x22"),
+    ]))
+    false
+  } catch {
+    @db.DbError::Step(message) => message.contains("UNIQUE")
+    _ => false
+  }
+  assert_true(rejected)
+  assert_true(table.find(conn, @db.Integer(73L)) is None)
+  let retained = table.find(conn, @db.Integer(72L)).unwrap()
+  assert_eq(retained.field_body, "updated")
+  assert_eq(retained.field_payload, Some(b"\x10\x80"))
+  assert_eq(
+    table.insert_many_strict(conn, [
+      batch_fields(74L, "batch first", b"\x00\xff"),
+      batch_fields(75L, "batch second", b""),
+    ]),
+    2L,
+  )
+  let first = table.find(conn, @db.Integer(74L)).unwrap()
+  let second = table.find(conn, @db.Integer(75L)).unwrap()
+  assert_eq(first.field_body, "batch first")
+  assert_eq(first.field_payload, Some(b"\x00\xff"))
+  assert_eq(second.field_body, "batch second")
+  assert_eq(second.field_payload, Some(b""))
 }
