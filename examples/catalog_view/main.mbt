@@ -52,6 +52,40 @@ fn with_browse(app : @web.App) -> @web.App raise {
 }
 
 ///|
+fn search_form(query : String) -> @template.Template {
+  @template.Template::new([
+    @template.Piece::Text(
+      "<form action=\"/catalog/search\" method=\"get\"><label>Title <input name=\"q\" value=\"",
+    ),
+    @template.Piece::Value(query),
+    @template.Piece::Text("\"></label><button>Search</button></form>"),
+  ])
+}
+
+///|
+fn search_page(
+  layout : @template.TemplateLayout,
+  titles : Array[String],
+  query : String,
+) -> @web.Response raise {
+  let matches = titles
+    .filter(title => query.is_empty() || title.contains(query))
+    .map(card)
+  let results = if matches.is_empty() {
+    literal("<p>No matching titles.</p>")
+  } else {
+    @template.Template::join(matches, separator=literal("<hr>"))
+  }
+  let page = layout.compose(
+    slots=Map([
+      ("title", literal("Search catalog")),
+      ("body", @template.Template::concat([search_form(query), results])),
+    ]),
+  )
+  @web.Response::html(page.render())
+}
+
+///|
 fn catalog_app() -> @web.App raise {
   let layout = @template.TemplateLayout::new([
     @template.LayoutPart::Fragment(literal("<main><h1>")),
@@ -62,15 +96,13 @@ fn catalog_app() -> @web.App raise {
       literal("<footer>Catalog demo</footer></main>"),
     ),
   ])
-  let featured = card("Café & Tea")
+  let titles = ["Café & Tea", "Field Notes"]
+  let featured = card(titles[0])
   let index = layout.compose(
     slots=Map([
       (
         "body",
-        @template.Template::join(
-          [featured, card("Field Notes")],
-          separator=literal("<hr>"),
-        ),
+        @template.Template::join(titles.map(card), separator=literal("<hr>")),
       ),
     ]),
   )
@@ -88,6 +120,10 @@ fn catalog_app() -> @web.App raise {
     .with_trailing_slash_redirect()
     .try_get("/catalog", _ => @web.Response::html(index.render()))
     .try_get("/catalog/specials", _ => @web.Response::html(specials.render()))
+    .try_get("/catalog/search", req => {
+      let query = req.query().get("q").unwrap_or("")
+      search_page(layout, titles, query)
+    })
     .try_get("/catalog/preview", preview)
     .try_get("/catalog/summary", req => {
       let edition = req.query().get("edition").unwrap_or("current")

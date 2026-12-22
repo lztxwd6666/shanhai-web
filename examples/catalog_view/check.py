@@ -1,11 +1,11 @@
 """Verify catalog negotiation, redirects, and named links on owned loopback."""
 from html.parser import HTMLParser
+import argparse
 import http.client
 import os
 from pathlib import Path
 import socket
 import subprocess
-import sys
 import time
 
 
@@ -110,7 +110,52 @@ def check_browse_link(port):
         conn.close()
 
 
-def main(binary):
+def check_search(port):
+    class SearchForm(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.form = None
+            self.query = None
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == "form":
+                self.form = (attrs.get("action"), attrs.get("method"))
+            if tag == "input" and attrs.get("name") == "q":
+                self.query = attrs.get("value")
+
+    for target, query, raw in (
+        ("/catalog/search", "",
+         "<article>Café &amp; Tea</article><hr><article>Field Notes</article>"),
+        ("/catalog/search?q=Caf%C3%A9+%26+Tea", "Café & Tea",
+         "<article>Café &amp; Tea</article>"),
+        ("/catalog/search?q=Stationery", "Stationery", "<p>No matching titles.</p>"),
+    ):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("GET", target)
+            with conn.getresponse() as reply:
+                assert reply.status == 200
+                assert reply.getheader("Content-Type") == "text/html; charset=utf-8"
+                text = reply.read(4096).decode()
+                form = SearchForm()
+                form.feed(text)
+                form.close()
+                assert form.form == ("/catalog/search", "get")
+                assert form.query == query
+                escaped = query.replace("&", "&amp;")
+                assert text == (
+                    '<main><h1>Search catalog</h1><form action="/catalog/search" method="get">'
+                    '<label>Title <input name="q" value="' + escaped +
+                    '"></label><button>Search</button></form>' + raw +
+                    '<footer>Catalog demo</footer></main>'
+                )
+        finally:
+            conn.close()
+    print("Catalog search: all titles, one escaped match, and empty state verified")
+
+
+def main(binary, *, search_only=False):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -119,6 +164,9 @@ def main(binary):
     with subprocess.Popen([str(Path(binary).resolve(strict=True))], env=env) as server:
         try:
             ready(server, port)
+            check_search(port)
+            if search_only:
+                return
             html = (
                 "<main><h1>Catalog</h1><article>Café &amp; Tea</article><hr>"
                 "<article>Field Notes</article><footer>Catalog demo</footer></main>"
@@ -140,6 +188,11 @@ def main(binary):
 
 
 if __name__ == "__main__":
-    if not __debug__ or len(sys.argv) != 2:
-        raise SystemExit("usage: python3 check.py <built catalog_view executable> (no -O)")
-    main(sys.argv[1])
+    if not __debug__:
+        raise SystemExit("run without -O")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary")
+    parser.add_argument("--search-only", action="store_true",
+                        help="verify only ordinary server-rendered query results")
+    args = parser.parse_args()
+    main(args.binary, search_only=args.search_only)

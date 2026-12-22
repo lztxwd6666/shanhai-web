@@ -30,6 +30,12 @@ after the last fragment. This does not add a template language or named blocks.
 `Value` is escaped; `Trusted` is rendered as-is and must be named explicitly, so
 the unsafe path is visible in the source.
 
+For a real request-driven example, see the [catalog search page](../examples/catalog_view/README.md).
+It uses ordinary MoonBit filtering and an explicit empty-state branch,
+composing reusable escaped cards and a search form into the same layout
+each request. The independent HTTP client confirms the redisplayed form
+value and result list.
+
 ## Rendering to bytes
 
 Use `render()` for a String and `render_utf8()` for a UTF-8 response body

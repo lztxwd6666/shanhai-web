@@ -16,3 +16,30 @@ async test "catalog pages reuse one escaped card and distinct slots" {
     assert_eq(response.body(), expected)
   }
 }
+
+///|
+async test "catalog search composes the result list and redisplays its query" {
+  let app = catalog_app()
+  for
+    (target, query, body) in [
+      (
+        "/catalog/search", "", "<article>Café &amp; Tea</article><hr><article>Field Notes</article>",
+      ),
+      (
+        "/catalog/search?q=Caf%C3%A9+%26+Tea", "Café &amp; Tea", "<article>Café &amp; Tea</article>",
+      ),
+      (
+        "/catalog/search?q=Stationery", "Stationery", "<p>No matching titles.</p>",
+      ),
+    ] {
+    let response = @testkit.TestRequest::new(@http.Get, target).send(app)
+    assert_eq(response.status, 200)
+    assert_eq(response.header("content-type"), Some("text/html; charset=utf-8"))
+    let expected = "<main><h1>Search catalog</h1><form action=\"/catalog/search\" method=\"get\"><label>Title <input name=\"q\" value=\"" +
+      query +
+      "\"></label><button>Search</button></form>" +
+      body +
+      "<footer>Catalog demo</footer></main>"
+    assert_eq(response.text(), expected)
+  }
+}

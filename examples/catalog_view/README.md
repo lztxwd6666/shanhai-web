@@ -12,6 +12,20 @@ All three preview responses set `Vary: Accept`. The offers select handlers;
 each handler supplies its actual `Content-Type`. This example does not
 negotiate media parameters.
 
+Open `/catalog/search` for a server-rendered GET search form. The handler
+reads the decoded `q` query field, filters the same in-memory titles using a
+case-sensitive substring match, and composes the existing layout and cards
+per request. An empty query shows all titles. A nonempty query with no match
+displays an explicit empty state. `Piece::Value` escapes both the redisplayed
+query in the quoted input attribute and the catalog title in HTML text.
+This uses ordinary MoonBit conditions and list operations, not a template
+language.
+
+To verify just the search workflow after building, pass `--search-only` to
+the checker below. It checks a normal UTF-8 form query for `Café & Tea`,
+the resulting escaped card and decoded input value, as well as the all-title
+and empty-result pages.
+
 The sample also opts into `App::with_trailing_slash_redirect()`. For example,
 `GET /catalog/summary/?edition=summer%20guide` returns 308 with the relative
 `Location: /catalog/summary?edition=summer%20guide`. Following it returns
