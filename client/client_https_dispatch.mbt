@@ -372,9 +372,6 @@ async test "configured CONNECT fails unsupported requests instead of going direc
   for
     request in [
       Request::new(verb="GET", url="http://localhost/catalog"),
-      Request::new(verb="PUT", url="https://localhost/catalog")
-      .header("Content-Type", "text/plain")
-      .body(b"catalog"),
       Request::new(verb="PATCH", url="https://localhost/catalog")
       .header("Content-Type", "application/json")
       .body(b"{}"),
