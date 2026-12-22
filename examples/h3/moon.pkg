@@ -4,6 +4,8 @@ supported_targets = "-all+native"
 
 import {
   "shanhai/shanhai/server",
+  "shanhai/shanhai/http",
+  "moonbitlang/core/encoding/utf8",
   "shanhai/shanhai/web",
   "shanhai/shanhai/sse",
   "shanhai/shanhai/resource",
@@ -13,7 +15,3 @@ import {
 }
 
 pkgtype(kind: "executable")
-
-import {
-  "shanhai/shanhai/http",
-} for "wbtest"

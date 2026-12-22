@@ -47,6 +47,11 @@ async fn main {
     },
     body_limit=1024L,
   )
+  let app = app.try_post(
+    "/catalog/attachment-preview",
+    req => preview_attachment(req),
+    body_limit=4096L,
+  )
   let assets = @resource.Pack::new([
     @resource.Entry::new("guide.txt", "text/plain", b"Shanhai HTTP/3 asset\n"),
   ])
@@ -113,5 +118,38 @@ fn with_demo_preferences(app : @web.App) -> @web.App {
     let lang = req.cookie("lang").unwrap_or("unset")
     let theme = req.cookie("theme").unwrap_or("unset")
     @web.Response::text("lang=\{lang}; theme=\{theme}")
+  })
+}
+
+///|
+/// An inline catalog preview: report metadata and bytes without storing a file.
+fn preview_attachment(req : @web.Request) -> @web.Response raise {
+  let parts = req.multipart(
+    limits=@http.MultipartLimits::new(
+      parts=2,
+      part_bytes=1024,
+      total_bytes=2048L,
+    ),
+  )
+  guard parts is [title, attachment] &&
+    title.name == "title" &&
+    title.filename is None &&
+    attachment.name == "attachment" &&
+    attachment.filename is Some(filename) &&
+    attachment.content_type is Some(content_type) else {
+    raise @web.HttpError::BadRequest("expected title and one attachment")
+  }
+  let title_text = @utf8.decode(title.data) catch {
+    _ => raise @web.HttpError::BadRequest("expected UTF-8 title")
+  }
+  let bytes = attachment.data
+    .iter()
+    .map(b => Json::number(b.to_int().to_double()))
+    .collect()
+  @web.Response::json({
+    "title": Json::string(title_text),
+    "filename": Json::string(filename),
+    "content_type": Json::string(content_type),
+    "bytes": Json::array(bytes),
   })
 }

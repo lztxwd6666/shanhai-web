@@ -99,6 +99,13 @@ returns JSON with the two titles in submission order. The check verifies
 the exact UTF-8 and punctuation, a single completed 200 response, and the
 authenticated QUIC connection.
 
+Run `python3 -B scripts/load/h3_smoke.py --verified-attachment-only` to
+check a multipart upload. The independent client uses Python's MIME
+serializer to send a title and a small binary attachment. The example's
+`Request::multipart` handler previews the exact filename, media type,
+title and bytes as JSON without writing the upload to storage. The check
+requires one completed POST on the authenticated local HTTP/3 connection.
+
 The temporary CA and private keys are removed when the smoke exits.
 
 To verify certificate replacement across a listener restart, run
