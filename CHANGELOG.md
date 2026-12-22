@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Named-route OpenAPI aggregation can reuse explicit header contracts for
+  string constraints with case-insensitive parameter-name checks.
+
 - Named-route OpenAPI aggregation can reuse explicit decoded query contracts
   for string length and enum constraints, as verified with the live catalog.
 

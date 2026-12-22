@@ -101,6 +101,12 @@ async fn main {
     kind: String,
     required: false,
   }
+  let actor_contract = @validation.JsonObjectContract::new(
+    [actor_header],
+    lengths=Map([
+      (actor_header.name, @validation.JsonStringLength::new(min=2, max=24)),
+    ]),
+  )
   let lookup_contract = @validation.JsonObjectContract::new(
     [
       { name: "item", kind: String, required: true, },
@@ -139,7 +145,15 @@ async fn main {
         Some(value) => { "locale": value }
         _ => {}
       }
+      let actor = req.header(actor_header.name)
+      let header_values : Map[String, Json] = Map([])
+      if actor is Some(value) {
+        header_values.set(actor_header.name, @json.Json::string(value))
+      }
       let issues = lookup_query.validate(query)
+      issues.append(
+        actor_contract.validate(@json.Json::object(header_values))[:],
+      )
       if issues.is_empty() {
         let item = req.param("item").unwrap_or("")
         guard catalog_items.get(item) is Some(@json.Object(entry)) else {
@@ -151,8 +165,8 @@ async fn main {
           ("locale", @json.Json::string(value)),
         ])
         copy_catalog_fields(entry, body)
-        if req.header(actor_header.name) is Some(actor) {
-          body.set("actor", @json.Json::string(actor))
+        if actor is Some(value) {
+          body.set("actor", @json.Json::string(value))
         }
         catalog_reply(@json.Json::object(body), lookup_contract, 200)
       } else {
@@ -219,7 +233,7 @@ async fn main {
     .name_route("update", @http.Patch, "/catalog/{item}")
   let document = catalog_document(
     app, contract, patch_contract, lookup_contract, collection_item_contract, lookup_query,
-    actor_header,
+    actor_contract,
   )
   let args = @env.args()
   if args.length() == 2 && args[1] == "serve" {
@@ -246,7 +260,7 @@ fn catalog_document(
   lookup_contract : @validation.JsonObjectContract,
   collection_item_contract : @validation.JsonObjectContract,
   lookup_query : @validation.JsonObjectContract,
-  actor_header : @validation.JsonField,
+  actor_contract : @validation.JsonObjectContract,
 ) -> Json raise {
   let write_statuses : (Int32, String) -> Array[@openapi.ResponseDescription] = (
     code : Int32,
@@ -321,7 +335,7 @@ fn catalog_document(
       ("replaceItem", Map([(200, contract)])),
     ]),
     query_contracts=Map([("lookup", lookup_query)]),
-    header_fields=Map([("lookup", [actor_header])]),
+    header_contracts=Map([("lookup", actor_contract)]),
     title="Live catalog",
     version="1",
   )

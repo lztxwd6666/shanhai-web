@@ -26,7 +26,8 @@ pub suberror NamedRouteContractError {
 /// Query contracts also preserve explicit string property constraints. Only
 /// individual declared fields are expressed; the caller decodes query input.
 /// optional header fields declare string header parameters on any selected
-/// operation. Both coexist with path captures. No handler reflection or
+/// operation. Header contracts preserve string property constraints as well.
+/// Parameters coexist with path captures. No handler reflection or
 /// runtime validation occurs here.
 pub fn named_contract_routes_document(
   app : @web.App,
@@ -35,6 +36,7 @@ pub fn named_contract_routes_document(
   ),
   query_contracts~ : Map[String, @validation.JsonObjectContract] = Map([]),
   query_fields~ : Map[String, Array[@validation.JsonField]] = Map([]),
+  header_contracts~ : Map[String, @validation.JsonObjectContract] = Map([]),
   header_fields~ : Map[String, Array[@validation.JsonField]] = Map([]),
   title~ : String,
   version~ : String,
@@ -114,7 +116,10 @@ pub fn named_contract_routes_document(
         }
         attach_query_parameters(operation, fields[:])
       }
-      if header_fields.get(name) is Some(fields) {
+      if header_contracts.get(name) is Some(contract) {
+        let fields = header_fields.get(name).unwrap_or([])
+        attach_header_contract(operation, fields[:], contract)
+      } else if header_fields.get(name) is Some(fields) {
         attach_header_parameters(operation, fields[:])
       }
       insert_dynamic_operation(
@@ -132,6 +137,11 @@ pub fn named_contract_routes_document(
       }
     }
     for name, _ in query_fields {
+      guard names.contains(name) else {
+        raise NamedOperationError::UnknownRouteName(name)
+      }
+    }
+    for name, _ in header_contracts {
       guard names.contains(name) else {
         raise NamedOperationError::UnknownRouteName(name)
       }

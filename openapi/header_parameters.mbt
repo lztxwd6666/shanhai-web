@@ -18,6 +18,27 @@ pub fn attach_header_parameters(
   operation : Map[String, @json.Json],
   fields : ArrayView[@validation.JsonField],
 ) -> Unit raise NamedHeaderError {
+  attach_header_parameter_schemas(operation, fields, Map([]))
+}
+
+///|
+fn attach_header_contract(
+  operation : Map[String, @json.Json],
+  declared : ArrayView[@validation.JsonField],
+  contract : @validation.JsonObjectContract,
+) -> Unit raise {
+  let (fields, schemas) = string_parameter_contract(contract, declared, name => {
+    raise NamedHeaderError::UnsupportedKind(name)
+  })
+  attach_header_parameter_schemas(operation, fields[:], schemas)
+}
+
+///|
+fn attach_header_parameter_schemas(
+  operation : Map[String, @json.Json],
+  fields : ArrayView[@validation.JsonField],
+  schemas : Map[String, @json.Json],
+) -> Unit raise NamedHeaderError {
   let parameters = match operation.get("parameters") {
     Some(@json.Array(existing)) => existing.copy()
     _ => []
@@ -41,7 +62,7 @@ pub fn attach_header_parameters(
       "name": @json.Json::string(name),
       "in": "header",
       "required": @json.to_json(field.required),
-      "schema": { "type": "string" },
+      "schema": schemas.get(name).unwrap_or({ "type": "string" }),
     }
     parameters.push(item)
   }

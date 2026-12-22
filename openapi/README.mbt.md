@@ -34,6 +34,13 @@ catalog shares one nonempty `locale` contract between docs and the handler.
 
 ## Header parameters and validation
 
+Pass `header_contracts` to reuse string property constraints from a
+`JsonObjectContract` in an operation's header schemas. Header names still
+use case-insensitive duplicate checks, including across `header_fields`.
+The application reads header values and validates them explicitly; the
+document does not express object-level rules for undeclared headers.
+
+
 `named_contract_routes_document` and `named_mixed_operation_document` accept
 optional `header_fields~ : Map[String, Array[@validation.JsonField]]` keyed by
 selected operation ID. Only explicit string header fields are accepted; names

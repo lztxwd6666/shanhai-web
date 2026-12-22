@@ -72,6 +72,18 @@ fn attach_query_contract(
   declared : ArrayView[@validation.JsonField],
   contract : @validation.JsonObjectContract,
 ) -> Unit raise {
+  let (fields, properties) = string_parameter_contract(contract, declared, name => {
+    raise NamedQueryError::UnsupportedKind(name)
+  })
+  attach_query_parameters(operation, fields[:], schemas=properties)
+}
+
+///|
+fn string_parameter_contract(
+  contract : @validation.JsonObjectContract,
+  declared : ArrayView[@validation.JsonField],
+  unsupported : (String) -> Unit raise,
+) -> (Array[@validation.JsonField], Map[String, @json.Json]) raise {
   guard contract.schema() is @json.Object(schema) &&
     schema.get("properties") is Some(@json.Object(properties)) else {
     abort("JSON object contract must render properties")
@@ -86,11 +98,11 @@ fn attach_query_contract(
   }
   let fields = declared.to_owned()
   for name, property in properties {
-    guard property is @json.Object(shape) &&
-      shape.get("type") is Some(@json.String("string")) else {
-      raise NamedQueryError::UnsupportedKind(name)
+    if !(property is @json.Object(shape) &&
+      shape.get("type") is Some(@json.String("string"))) {
+      unsupported(name)
     }
     fields.push({ name, kind: String, required: required.contains(name), })
   }
-  attach_query_parameters(operation, fields[:], schemas=properties)
+  (fields, properties)
 }

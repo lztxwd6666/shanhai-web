@@ -310,7 +310,7 @@ def check(binary, schema_path, *, standard=False):
         check_created_item(port, created_location, lookup_schema, cedar)
         assert [p for p in lookup["parameters"] if p["in"] == "header"] == [
             {"name": "X-Catalog-Actor", "in": "header", "required": False,
-             "schema": {"type": "string"}},
+             "schema": {"type": "string", "minLength": 2, "maxLength": 24}},
         ]
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
         try:
@@ -330,6 +330,25 @@ def check(binary, schema_path, *, standard=False):
             assert schema["properties"]["note"] == {
                 "type": "string", "minLength": 2, "maxLength": 3,
             }
+        finally:
+            conn.close()
+        actor_parameter = next(p for p in lookup["parameters"] if p["in"] == "header")
+        actor_schema = Draft4Validator(actor_parameter["schema"])
+        actor_schema.validate("catalog-demo")
+        assert not actor_schema.is_valid("x")
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("GET", "/catalog/oak?locale=en", headers={"x-catalog-actor": "x"})
+            with conn.getresponse() as reply:
+                assert reply.status == 422
+                assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
+                rejected_actor = json.loads(reply.read())
+            actor_error = lookup["responses"]["422"]["content"]["application/json"]["schema"]
+            Draft4Validator(actor_error).validate(rejected_actor)
+            assert rejected_actor == {
+                "schema_version": 1,
+                "errors": [{"path": "/X-Catalog-Actor", "code": "length", "args": {"min": 2, "max": 24}}],
+            }, rejected_actor
         finally:
             conn.close()
         put = document["paths"]["/catalog/{item}"]["put"]

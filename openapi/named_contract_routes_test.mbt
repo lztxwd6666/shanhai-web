@@ -286,3 +286,60 @@ test "aggregated string query contract keeps its field constraints and rejects o
   }
   assert_eq(duplicate, Some("locale"))
 }
+
+///|
+test "aggregated header contract preserves string bounds and rejects case variants" {
+  let app = @web.App::new()
+    .try_get("/catalog", _ => @web.Response::text("catalog"))
+    .name_route("lookup", @http.Get, "/catalog")
+  let actor : @validation.JsonField = {
+    name: "X-Actor",
+    kind: String,
+    required: false,
+  }
+  let contract = @validation.JsonObjectContract::new(
+    [actor],
+    lengths=Map([("X-Actor", @validation.JsonStringLength::new(min=2, max=24))]),
+  )
+  let declarations : Array[@openapi.NamedRouteContract] = [
+    {
+      name: "lookup",
+      body: None,
+      responses: [{ status: 200, description: "Catalog", }],
+    },
+  ]
+  let contracts = Map([("lookup", contract)])
+  let doc = @openapi.named_contract_routes_document(
+    app,
+    declarations[:],
+    header_contracts=contracts,
+    title="Catalog",
+    version="1",
+  )
+  let expected : Json = {
+    "name": "X-Actor",
+    "in": "header",
+    "required": false,
+    "schema": { "type": "string", "minLength": 2, "maxLength": 24 },
+  }
+  assert_eq(
+    @validation.json_at(["paths", "/catalog", "get", "parameters", "0"], doc),
+    Some(expected),
+  )
+  let duplicate = try
+    @openapi.named_contract_routes_document(
+      app,
+      declarations[:],
+      header_contracts=contracts,
+      header_fields=Map([("lookup", [{ ..actor, name: "x-actor", }])]),
+      title="Catalog",
+      version="1",
+    )
+  catch {
+    @openapi.NamedHeaderError::DuplicateParameter(name) => Some(name)
+    error => raise error
+  } noraise {
+    _ => None
+  }
+  assert_eq(duplicate, Some("X-Actor"))
+}
