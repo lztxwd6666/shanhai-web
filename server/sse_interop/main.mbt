@@ -6,11 +6,26 @@ fn with_events(app : @web.App) -> @web.App {
       Some("2") => 2
       _ => 0
     }
-    let end = if req.query_string() == Some("batch=first") { 1 } else { 2 }
+    let automatic = req.query_string() == Some("batch=automatic")
+    if automatic && first == 2 {
+      return @web.Response::new(204)
+    }
+    let end = if automatic {
+      first + 1
+    } else if req.query_string() == Some("batch=first") {
+      1
+    } else {
+      2
+    }
     @sse.response(
       async fn(stream) {
         let events = [
-          @sse.Event::new(data="café\ntea", id="1", kind="update"),
+          @sse.Event::new(
+            data="café\ntea",
+            id="1",
+            kind="update",
+            retry?=if automatic { Some(25) } else { None },
+          ),
           @sse.Event::new(data="maps", id="2"),
         ]
         for i in first..<end {
@@ -182,6 +197,31 @@ let h2_resume : String =
   #|main().catch(error => { console.error(error); process.exitCode = 1; });
 
 ///|
+let automatic_resume : String =
+  #|const assert = require("node:assert/strict");
+  #|const address = process.argv[1];
+  #|assert.match(address, /^127[.]0[.]0[.]1:[0-9]+$/);
+  #|const source = new EventSource("http://" + address + "/events?batch=automatic");
+  #|const events = [];
+  #|// Node's reconnect timer is unreferenced; own a bounded lifetime for the check.
+  #|const watchdog = setTimeout(() => {
+  #|  source.close();
+  #|  throw new Error("EventSource did not reach terminal closure");
+  #|}, 4000);
+  #|source.addEventListener("update", event => events.push([event.type, event.data, event.lastEventId]));
+  #|source.addEventListener("message", event => events.push([event.type, event.data, event.lastEventId]));
+  #|source.addEventListener("error", () => {
+  #|  // An ordinary EOF reconnects; the backend's 204 stops the client.
+  #|  if (source.readyState !== EventSource.CLOSED) return;
+  #|  clearTimeout(watchdog);
+  #|  assert.deepEqual(events, [
+  #|    ["update", "café\ntea", "1"],
+  #|    ["message", "maps", "2"],
+  #|  ]);
+  #|  console.log("verified EventSource automatic cursor replay and terminal closure");
+  #|});
+
+///|
 async fn verify_buffered_resume(address : String) -> Unit {
   let client = @client.Client::new().max_body_bytes(127).timeout_ms(2000)
   defer client.close()
@@ -238,16 +278,30 @@ async fn main {
     [_] => "http1"
     [_, "--paced-timeline"] => "paced"
     [_, "--h2-resume"] => "http2"
-    _ => fail("expected no arguments, --paced-timeline or --h2-resume")
+    [_, "--eventsource-resume"] => "eventsource"
+    _ =>
+      fail(
+        "expected no arguments, --paced-timeline, --h2-resume or --eventsource-resume",
+      )
   }
   let app = with_finite_timeline(with_events(@web.App::new()))
   let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
   defer listener.close()
   let address = listener.local_addr().to_string()
+  let outcomes : Array[(String, String, Int32, String)] = []
+  let config = if mode == "eventsource" {
+    @server.Config::new().request_observer(outcome => {
+      outcomes.push(
+        (outcome.verb, outcome.path, outcome.status, outcome.outcome.label()),
+      )
+    })
+  } else {
+    @server.Config::new()
+  }
   @async.with_timeout(6000, () => {
     @async.with_task_group(group => {
       group.spawn_bg(
-        () => @server.serve_forever(app, listener, @server.Config::new()),
+        () => @server.serve_forever(app, listener, config),
         no_wait=true,
       )
       if mode == "http1" {
@@ -259,6 +313,15 @@ async fn main {
           ["-e", h2_resume, address],
           cancel_handler=@process.hard_cancel(),
         )
+      } else if mode == "eventsource" {
+        @process.run(
+          "node",
+          [
+            "--no-use-env-proxy", "--experimental-eventsource", "-e", automatic_resume,
+            address,
+          ],
+          cancel_handler=@process.hard_cancel(),
+        )
       } else {
         let script = if mode == "paced" { paced_timeline } else { verifier }
         @process.run(
@@ -268,6 +331,16 @@ async fn main {
         )
       }
       assert_eq(status.exit_code, 0)
+      if mode == "eventsource" {
+        assert_eq(outcomes, [
+          ("GET", "/events", 200, "completed"),
+          ("GET", "/events", 200, "completed"),
+          ("GET", "/events", 204, "completed"),
+        ])
+        println(
+          "verified two EventSource deliveries followed by one completed HTTP 204",
+        )
+      }
     })
   })
 }

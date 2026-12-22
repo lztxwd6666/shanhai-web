@@ -52,7 +52,7 @@ remains a library target where a package declares it. See the
 | Server | TCP accept loop, keep-alive, pipelining, limits | done |
 | Static files | ranges, ETags, conditionals, listings, traversal guard | done |
 | WebSocket | frame codec, handshake, message assembly | done |
-| SSE | event framing and streaming writer | done |
+| SSE | event framing and streaming writer | done; [Node 24 EventSource automatic replay and terminal 204 verified](../sse/README.mbt.md#verify-automatic-eventsource-reconnect-and-stop) on owned HTTP/1.1 loopback |
 | Sessions | signed cookies, constant-time verification | done |
 | CORS | preflight, origin policy, credentials; [independent loopback preflight and GET](../examples/middleware/README.md#verify-the-cors-exchange) | done |
 | Compression | gzip negotiation with q-values, with [independent identity/gzip wire checks](../examples/middleware/README.md#repeatable-wire-check) | done |

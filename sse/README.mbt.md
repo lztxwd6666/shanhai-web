@@ -237,3 +237,18 @@ uses the observed ID as Last-Event-ID on stream 3 and gets only the remaining
 event, then receives /ready on stream 5 of the same session. All three streams
 finish without reset and without HTTP/1 Transfer-Encoding. This is conformance
 evidence, not a timing or throughput test.
+
+### Verify automatic EventSource reconnect and stop
+
+```sh
+moon build server/sse_interop --target native --release --frozen --deny-warn -j 1
+_build/native/release/build/server/sse_interop/sse_interop.exe --eventsource-resume
+```
+
+With Node.js 24's experimental built-in EventSource, this opt-in fixture
+uses one EventSource on an owned IPv4 loopback URL. The client delivers the
+first UTF-8 event and automatically reconnects with the observed ID. It
+delivers only the next event, then closes when the endpoint returns 204 for
+cursor 2. The server observer confirms exactly two 200s and one 204. The
+test uses a short retry setting but does not measure reconnect timing or
+claim browser-wide compatibility.
