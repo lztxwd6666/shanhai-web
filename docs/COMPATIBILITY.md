@@ -328,29 +328,38 @@ failure. These local checks do not expand the verified provider range.
 
 ## OpenAPI scope
 
-`openapi` emits OpenAPI 3.0.3 documents for explicitly selected named static
-GET and JSON POST, PUT, and PATCH operations. Supply the metadata you want
-documented. GET supports declared string query parameters and JSON object
-response shapes; JSON request bodies can reuse validation object contracts,
-including string enums/lengths, numeric ranges/integers, array length/item
-rules, and nested object/array rules generated from the same `JsonFieldRule`
-descriptions used by validation. `Request::validate_json` is an opt-in helper;
-the builder still neither inspects handlers nor installs validation.
-Explicit string header parameters are supported on selected operations through
-`header_fields` (RFC token names; reserved Accept/Content-Type/Authorization
-names and non-string/duplicate declarations are rejected). Checked-in fixture
-documents are validated in CI by the pinned standard
-`openapi-spec-validator==0.7.1` tool.
-Standalone body fragments do not check the route method. Use a body fragment
-for POST, PUT, or PATCH and a response-only declaration for GET.
-A named dynamic GET with explicit required string path parameters can emit
-a single Paths fragment, not a set of dynamic paths.
+Use [`named_contract_routes_document`](../openapi/README.mbt.md#openapi-for-named-app-routes)
+to assemble an OpenAPI 3.0.3 document for explicitly selected named App
+routes. It supports GET, HEAD, POST, PUT, PATCH and bodyless DELETE on
+static paths and paths with single-segment captures. The App supplies
+canonical paths, methods, and path captures; catch-all patterns and
+other methods are out of scope. HEAD must be explicitly registered and
+its responses have descriptions only, not content schemas.
 
-Use `named_operation_document` for those supported static operations, or
-`named_operation_document_with_contracts` for explicit validation-backed
-request bodies in the same document. Neither invokes handlers, inspects
-responses, nor installs validation. This scope does not establish full
-OpenAPI conformance.
+Request and response metadata are supplied by the application. Shared
+`JsonObjectContract`s can describe JSON object bodies and responses.
+[`named_contract_media_document`](../openapi/README.mbt.md#explicit-request-and-response-media)
+also accepts explicit schemas keyed by media type, for example a top-level
+JSON array request or a `text/plain` response. String `query_contracts`
+can describe parameters on any supported operation; the older `query_fields`
+option is GET-only. [String header contracts and fields](../openapi/README.mbt.md#header-parameters-and-validation)
+work on selected operations, subject to name, duplicate and reserved-header
+checks. The application still decodes and validates input explicitly,
+for example with `Request::validate_json` for JSON object contracts.
+
+Use [`audit_named_route_document`](../openapi/README.mbt.md#auditing-route-coverage)
+to check the generated document against the final App's route registrations.
+The audit checks bindings, methods and canonical paths, counts aliases once
+per registration, and reports gaps or explicit exclusions. It does not
+infer schemas, inspect handlers, install validation, or replace an OpenAPI
+validator. Standalone body fragments still do not check the route method.
+
+CI runs the pinned `openapi-spec-validator==0.7.1` against the
+[checked-in fixture documents](../examples/openapi_fixture/README.md#independently-check-the-document-structure).
+Separately, the [local loopback fixture](../examples/openapi_fixture/README.md#verify-against-a-live-loopback-service)
+can run that validator on the exact served `/openapi.json` bytes using
+`--standard`, then check actual HTTP behavior against that document.
+These checks do not establish full OpenAPI conformance.
 
 ## MoonBit toolchain
 
