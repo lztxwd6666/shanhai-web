@@ -730,7 +730,35 @@ def check(binary, schema_path, *, standard=False):
         check_collection(port, refresh_schema, [elm], target=refresh_path)
         check_delete(port, new_location)
         check_collection(port, refresh_schema, [], target=refresh_path)
-        print("OpenAPI and live OPTIONS/Allow, collection GET (including empty), distinct POST creation/readback, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
+        batch_path = "/catalog/batch/import"
+        check_allowed_methods(port, batch_path, paths[batch_path])
+        batch = paths[batch_path]["post"]
+        assert batch["operationId"] == "createBatch"
+        request = batch["requestBody"]
+        assert request["required"] is True
+        schema = request["content"]["application/json"]["schema"]
+        assert schema == {
+            "type": "array", "minItems": 1, "maxItems": 4, "items": create_request_schema,
+        }, schema
+        payload = [{"title": "Ash"}, {"title": "Beech", "priority": 3}]
+        Draft4Validator(schema).validate(payload)
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("POST", batch_path, body=json.dumps(payload),
+                         headers={"Content-Type": "application/json"})
+            with conn.getresponse() as reply:
+                assert reply.status == 201, reply.status
+                media = reply.getheader("Content-Type", "").split(";", 1)[0]
+                receipt = reply.read().decode("utf-8", errors="strict")
+        finally:
+            conn.close()
+        assert media == "text/plain"
+        Draft4Validator(batch["responses"]["201"]["content"][media]["schema"]).validate(receipt)
+        assert receipt == "Created 2 items", receipt
+        check_collection(port, list_schema, [
+            {"item": "item-3", **payload[0]}, {"item": "item-4", **payload[1]},
+        ])
+        print("OpenAPI and live OPTIONS/Allow, collection GET (including empty), distinct POST creation/readback, array batch POST with text receipt, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
     finally:
         process.terminate()
         try:

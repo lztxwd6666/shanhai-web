@@ -64,3 +64,22 @@ checked-in documents under `examples/openapi_fixture/` are validated by the
 pinned standard validator job (`scripts/ci/openapi_validate.py` with
 `openapi-spec-validator==0.7.1`) in CI, in addition to the independent
 structural check and live loopback fixture.
+
+## Explicit request and response media
+
+Use `named_contract_media_document` when an operation takes a JSON array
+or declares a response such as `text/plain`. Pass one
+`Map[String, NamedOperationMedia]` keyed by selected operation ID. In each
+entry, the optional `request` tuple contains the media-to-schema map and
+the body-required flag; set the route declaration's object `body` to
+`None` when supplying media this way. `responses` maps declared statuses
+to media-to-schema maps without replacing statuses, descriptions, or
+content already supplied through `response_contracts`.
+
+Each media value is a caller-supplied OpenAPI 3.0 Schema Object or
+Reference Object. The builder checks declaration placement, not full
+media syntax, schema conformance, or what the handler accepts and emits.
+HEAD remains description-only and bodyless statuses still reject content.
+The [live catalog](../examples/openapi_fixture/README.md) uses one
+`JsonArrayRule` for its batch request schema and runtime validation, and
+declares its plain-text creation receipt through this same builder.

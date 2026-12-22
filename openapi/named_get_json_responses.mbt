@@ -71,8 +71,15 @@ fn json_response_content_with(
   status : Int32,
   schema : () -> @json.Json raise,
 ) -> @json.Json raise {
+  require_response_content_status(status)
+  { "application/json": { "schema": schema() } }
+}
+
+///|
+fn require_response_content_status(
+  status : Int32,
+) -> Unit raise NamedJsonResponseError {
   guard status >= 200 && status != 204 && status != 205 && status != 304 else {
     raise NamedJsonResponseError::NoContentStatus(status)
   }
-  { "application/json": { "schema": schema() } }
 }

@@ -12,6 +12,17 @@ fn[T] attach_mixed_response_content(
   declarations : Map[String, Map[Int32, T]],
   render : (T) -> @json.Json raise,
 ) -> Unit raise {
+  attach_mixed_content(paths, declarations, (status, descriptor) => {
+    json_response_content_with(status, () => render(descriptor))
+  })
+}
+
+///|
+fn[T] attach_mixed_content(
+  paths : Map[String, @json.Json],
+  declarations : Map[String, Map[Int32, T]],
+  render : (Int32, T) -> @json.Json raise,
+) -> Unit raise {
   guard !declarations.is_empty() else { return }
   let responses_by_operation : Map[String, Map[String, @json.Json]] = Map([])
   for _, path_item in paths {
@@ -41,9 +52,7 @@ fn[T] attach_mixed_response_content(
           status~,
         )
       }
-      response["content"] = json_response_content_with(status, () => {
-        render(descriptor)
-      })
+      response["content"] = render(status, descriptor)
     }
   }
 }

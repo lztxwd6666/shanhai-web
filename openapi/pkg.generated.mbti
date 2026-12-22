@@ -11,6 +11,8 @@ import {
 // Values
 pub fn attach_header_parameters(Map[String, @json.Json], ArrayView[@validation.JsonField]) -> Unit raise NamedHeaderError
 
+pub fn named_contract_media_document(@web.App, ArrayView[NamedRouteContract], Map[String, NamedOperationMedia], response_contracts? : Map[String, Map[Int32, @validation.JsonObjectContract]], query_contracts? : Map[String, @validation.JsonObjectContract], query_fields? : Map[String, Array[@validation.JsonField]], header_contracts? : Map[String, @validation.JsonObjectContract], header_fields? : Map[String, Array[@validation.JsonField]], title~ : String, version~ : String) -> @json.Json raise
+
 pub fn named_contract_routes_document(@web.App, ArrayView[NamedRouteContract], response_contracts? : Map[String, Map[Int32, @validation.JsonObjectContract]], query_contracts? : Map[String, @validation.JsonObjectContract], query_fields? : Map[String, Array[@validation.JsonField]], header_contracts? : Map[String, @validation.JsonObjectContract], header_fields? : Map[String, Array[@validation.JsonField]], title~ : String, version~ : String) -> @json.Json raise
 
 pub fn named_dynamic_get_paths(@web.App, String, ArrayView[@validation.JsonField], ArrayView[ResponseDescription]) -> @json.Json raise
@@ -83,6 +85,13 @@ pub suberror NamedOperationError {
   AmbiguousRouteName(String)
 }
 
+pub suberror NamedOperationMediaError {
+  EmptyContent
+  BlankMediaType
+  InvalidSchema(String)
+  RequestContentAlreadyDeclared(String)
+}
+
 pub suberror NamedPathsError {
   UnsupportedPattern(String)
   UnsupportedMethod(String)
@@ -149,6 +158,11 @@ pub(all) struct NamedJsonBody {
 pub(all) struct NamedJsonOperation {
   body : NamedJsonBody
   responses : Array[ResponseDescription]
+}
+
+pub(all) struct NamedOperationMedia {
+  request : (Map[String, @json.Json], Bool)?
+  responses : Map[Int32, Map[String, @json.Json]]
 }
 
 pub(all) struct NamedRouteContract {

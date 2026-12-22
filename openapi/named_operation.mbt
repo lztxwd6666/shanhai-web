@@ -44,13 +44,25 @@ fn named_json_schema_fields(
   body_required : Bool,
   render_schema : () -> @json.Json raise,
 ) -> Map[String, @json.Json] raise {
+  named_body_content_fields(app, name, body_required, () => {
+    "application/json": { "schema": render_schema() },
+  })
+}
+
+///|
+fn named_body_content_fields(
+  app : @web.App,
+  name : String,
+  body_required : Bool,
+  render_content : () -> @json.Json raise,
+) -> Map[String, @json.Json] raise {
   require_unique_named_route(app, name)
-  let schema = render_schema()
+  let content = render_content()
   {
     "operationId": @json.Json::string(name),
     "requestBody": {
       "required": @json.to_json(body_required),
-      "content": { "application/json": { "schema": schema } },
+      "content": content,
     },
   }
 }

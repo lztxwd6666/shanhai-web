@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- A media-aware named OpenAPI document builder supports explicit request and
+  response content, including top-level JSON arrays and text receipts; the
+  legacy builder is unchanged.
+
 - Named-route OpenAPI can share explicit query contracts on write operations
   as well as GET, demonstrated by the catalog's non-persisting PATCH preview.
 

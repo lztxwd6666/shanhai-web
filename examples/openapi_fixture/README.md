@@ -335,3 +335,10 @@ The live PATCH also accepts optional `?mode=validate`. It checks the same
 JSON body and returns the prospective complete item without storing it.
 The checker verifies both declared schemas and confirms the stored
 collection is unchanged; PATCH without the query parameter still applies.
+
+The live catalog also accepts `POST /catalog/batch/import`: one required
+JSON array of 1–4 catalog objects. A shared `JsonArrayRule` renders its
+schema and validates the full batch before creating any item. The named
+media builder declares the `201 text/plain` receipt, and the independent
+checker validates both bodies against the served document and reads the
+two created items back from the collection.

@@ -148,6 +148,11 @@ async fn main {
       ),
     ]),
   )
+  let batch_rule = @validation.JsonArrayRule::new(
+    min=1,
+    max=4,
+    items=@validation.JsonFieldRule::Object(contract),
+  )
   let catalog_items : Map[String, Json] = Map([("oak", { "title": "Oak" })])
   let next_item = Ref(1)
   let lookup_app = @web.App::new()
@@ -199,6 +204,30 @@ async fn main {
         body
       })
     })
+    .try_post("/catalog/batch/import", req => {
+      guard catalog_has_json_media(req) else {
+        return @web.Response::text("Expected application/json").status(415)
+      }
+      let body = req.json_value_with_number_repr()
+      let issues = batch_rule.validate([], body)
+      if !issues.is_empty() {
+        return @web.Response::json(@validation.errors_to_json(issues)).status(
+          422,
+        )
+      }
+      guard body is @json.Array(items) else {
+        abort("expected validated array")
+      }
+      for item in items {
+        let id = "item-" + next_item.val.to_string()
+        catalog_items.set(id, item)
+        next_item.val += 1
+      }
+      @web.Response::text("Created " + items.length().to_string() + " items").status(
+        201,
+      )
+    })
+    .name_route("createBatch", @http.Post, "/catalog/batch/import")
     .try_route(@http.Head, "/catalog/{item}", req => {
       let item = req.param("item").unwrap_or("")
       if catalog_items.contains(item) {
@@ -257,7 +286,7 @@ async fn main {
     .name_route("update", @http.Patch, "/catalog/{item}")
   let document = catalog_document(
     app, contract, patch_contract, lookup_contract, collection_item_contract, lookup_query,
-    actor_contract, patch_query,
+    actor_contract, patch_query, batch_rule,
   )
   let args = @env.args()
   if args.length() == 2 && args[1] == "serve" {
@@ -286,6 +315,7 @@ fn catalog_document(
   lookup_query : @validation.JsonObjectContract,
   actor_contract : @validation.JsonObjectContract,
   patch_query : @validation.JsonObjectContract,
+  batch_rule : @validation.JsonArrayRule,
 ) -> Json raise {
   let write_statuses : (Int32, String) -> Array[@openapi.ResponseDescription] = (
     code : Int32,
@@ -304,7 +334,12 @@ fn catalog_document(
   update_statuses.push({ status: 404, description: "Item not found", })
   let replace_statuses = write_statuses(200, "Replaced")
   replace_statuses.push({ status: 404, description: "Item not found", })
-  let document = @openapi.named_contract_routes_document(
+  let plain : Map[String, Json] = Map([("text/plain", { "type": "string" })])
+  let array_items : Json = {
+    "type": "array",
+    "items": collection_item_contract.schema(),
+  }
+  let document = @openapi.named_contract_media_document(
     app,
     [
       {
@@ -318,6 +353,11 @@ fn catalog_document(
         responses: write_statuses(
           201, "Created; Location identifies the new item path",
         ),
+      },
+      {
+        name: "createBatch",
+        body: None,
+        responses: write_statuses(201, "Batch created; plain text receipt"),
       },
       {
         name: "lookup",
@@ -355,6 +395,44 @@ fn catalog_document(
         responses: replace_statuses,
       },
     ],
+    Map([
+      (
+        "createBatch",
+        {
+          request: Some(
+            (Map([("application/json", batch_rule.schema())]), true),
+          ),
+          responses: Map([(201, plain), (400, plain), (415, plain)]),
+        },
+      ),
+      (
+        "listItems",
+        {
+          request: None,
+          responses: Map([(200, Map([("application/json", array_items)]))]),
+        },
+      ),
+      (
+        "create",
+        { request: None, responses: Map([(400, plain), (415, plain)]), },
+      ),
+      ("lookup", { request: None, responses: Map([(404, plain)]), }),
+      ("deleteItem", { request: None, responses: Map([(404, plain)]), }),
+      (
+        "update",
+        {
+          request: None,
+          responses: Map([(400, plain), (404, plain), (415, plain)]),
+        },
+      ),
+      (
+        "replaceItem",
+        {
+          request: None,
+          responses: Map([(400, plain), (404, plain), (415, plain)]),
+        },
+      ),
+    ]),
     response_contracts=Map([
       ("create", Map([(201, contract)])),
       ("lookup", Map([(200, lookup_contract)])),
@@ -368,10 +446,7 @@ fn catalog_document(
   )
   declare_creation_location(document)
   declare_delete_link(document)
-  declare_collection_items(document, collection_item_contract)
   declare_validation_errors(document)
-  declare_not_found_content(document)
-  declare_write_error_content(document)
   require_named_operations(app, document)
   document
 }
@@ -419,83 +494,6 @@ fn catalog_list(
 }
 
 ///|
-fn declare_collection_items(
-  document : Json,
-  item_contract : @validation.JsonObjectContract,
-) -> Unit raise {
-  guard document is @json.Object(envelope) &&
-    envelope.get("paths") is Some(@json.Object(paths)) &&
-    paths.get("/catalog") is Some(@json.Object(catalog)) &&
-    catalog.get("get") is Some(@json.Object(list)) &&
-    list.get("responses") is Some(@json.Object(responses)) &&
-    responses.get("200") is Some(@json.Object(ok)) &&
-    !ok.contains("content") else {
-    abort("expected GET /catalog 200 without declared content")
-  }
-  ok.set("content", {
-    "application/json": {
-      "schema": { "type": "array", "items": item_contract.schema() },
-    },
-  })
-}
-
-///|
-/// The explicit HEAD route uses the same status but never sends a body.
-fn declare_not_found_content(document : Json) -> Unit {
-  guard document is @json.Object(envelope) &&
-    envelope.get("paths") is Some(@json.Object(paths)) &&
-    paths.get("/catalog/{item}") is Some(@json.Object(item)) else {
-    abort("expected catalog item path")
-  }
-  let content : Json = { "text/plain": { "schema": { "type": "string" } } }
-  for verb in ["get", "patch", "put", "delete"] {
-    guard item.get(verb) is Some(@json.Object(operation)) &&
-      operation.get("responses") is Some(@json.Object(responses)) &&
-      responses.get("404") is Some(@json.Object(missing)) &&
-      !missing.contains("content") else {
-      abort("expected declared 404 without content: " + verb)
-    }
-    missing.set("content", content)
-  }
-}
-
-///|
-/// Describe plain-text decoding and media errors from the three JSON write routes.
-fn declare_write_error_content(document : Json) -> Unit {
-  guard document is @json.Object(envelope) &&
-    envelope.get("paths") is Some(@json.Object(paths)) else {
-    abort("expected catalog paths")
-  }
-  let content : Json = { "text/plain": { "schema": { "type": "string" } } }
-  for
-    (path, verb) in [
-      ("/catalog", "post"),
-      ("/catalog/{item}", "patch"),
-      ("/catalog/{item}", "put"),
-    ] {
-    guard paths.get(path) is Some(@json.Object(item)) &&
-      item.get(verb) is Some(@json.Object(operation)) &&
-      operation.get("responses") is Some(@json.Object(responses)) else {
-      abort("expected write responses: " + verb + " " + path)
-    }
-    for status in ["400", "415"] {
-      guard responses.get(status) is Some(@json.Object(rejected)) &&
-        !rejected.contains("content") else {
-        abort(
-          "expected declared " +
-          status +
-          " without content: " +
-          verb +
-          " " +
-          path,
-        )
-      }
-      rejected.set("content", content)
-    }
-  }
-}
-
-///|
 /// Attach the versioned validation envelope to the explicitly declared 422s.
 fn declare_validation_errors(document : Json) -> Unit raise {
   guard document is @json.Object(envelope) &&
@@ -523,6 +521,7 @@ fn declare_validation_errors(document : Json) -> Unit raise {
   for
     (path, verb) in [
       ("/catalog", "post"),
+      ("/catalog/batch/import", "post"),
       ("/catalog/{item}", "get"),
       ("/catalog/{item}", "patch"),
       ("/catalog/{item}", "put"),
@@ -635,6 +634,13 @@ fn require_named_operations(app : @web.App, document : Json) -> Unit raise {
 }
 
 ///|
+fn catalog_has_json_media(req : @web.Request) -> Bool {
+  let content_type = req.header("Content-Type").unwrap_or("")
+  let media = content_type.split(";").next().unwrap_or("").trim()
+  @http.ascii_eq_ignore_case(media, "application/json")
+}
+
+///|
 fn catalog_write(
   req : @web.Request,
   contract : @validation.JsonObjectContract,
@@ -642,9 +648,7 @@ fn catalog_write(
   record? : (Json) -> Json,
   location? : String,
 ) -> @web.Response raise {
-  let content_type = req.header("Content-Type").unwrap_or("")
-  let media = content_type.split(";").next().unwrap_or("").trim()
-  guard @http.ascii_eq_ignore_case(media, "application/json") else {
+  guard catalog_has_json_media(req) else {
     return @web.Response::text("Expected application/json").status(415)
   }
   let body = req.json_value_with_number_repr()

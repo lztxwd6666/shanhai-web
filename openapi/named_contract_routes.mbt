@@ -42,6 +42,60 @@ pub fn named_contract_routes_document(
   title~ : String,
   version~ : String,
 ) -> @json.Json raise {
+  render_named_contract_routes(
+    app,
+    declarations,
+    Map([]),
+    response_contracts,
+    query_contracts,
+    query_fields,
+    header_contracts,
+    header_fields,
+    title,
+    version,
+  )
+}
+
+///|
+/// Aggregate named routes with explicit Schema Objects or References keyed by
+/// media type. The method support and validation of route bindings and
+/// descriptions are the same as named_contract_routes_document. An explicit
+/// request replaces the object body slot, which must be None in that case.
+/// Response media belongs to a selected operation and declared status; it
+/// cannot replace a response_contracts entry. No schema or media is inferred,
+/// and the application remains responsible for decoding and validation.
+pub fn named_contract_media_document(
+  app : @web.App,
+  declarations : ArrayView[NamedRouteContract],
+  media : Map[String, NamedOperationMedia],
+  response_contracts~ : Map[String, Map[Int32, @validation.JsonObjectContract]] = Map([],
+  ),
+  query_contracts~ : Map[String, @validation.JsonObjectContract] = Map([]),
+  query_fields~ : Map[String, Array[@validation.JsonField]] = Map([]),
+  header_contracts~ : Map[String, @validation.JsonObjectContract] = Map([]),
+  header_fields~ : Map[String, Array[@validation.JsonField]] = Map([]),
+  title~ : String,
+  version~ : String,
+) -> @json.Json raise {
+  render_named_contract_routes(
+    app, declarations, media, response_contracts, query_contracts, query_fields,
+    header_contracts, header_fields, title, version,
+  )
+}
+
+///|
+fn render_named_contract_routes(
+  app : @web.App,
+  declarations : ArrayView[NamedRouteContract],
+  media : Map[String, NamedOperationMedia],
+  response_contracts : Map[String, Map[Int32, @validation.JsonObjectContract]],
+  query_contracts : Map[String, @validation.JsonObjectContract],
+  query_fields : Map[String, Array[@validation.JsonField]],
+  header_contracts : Map[String, @validation.JsonObjectContract],
+  header_fields : Map[String, Array[@validation.JsonField]],
+  title : String,
+  version : String,
+) -> @json.Json raise {
   named_document_envelope(title, version, () => {
     let paths : Map[String, @json.Json] = Map([])
     let shapes : Map[String, String] = Map([])
@@ -55,6 +109,12 @@ pub fn named_contract_routes_document(
         raise NamedOperationError::UnknownRouteName(name)
       }
       let verb = binding.verb
+      let request_media = media.get(name).bind(value => value.request)
+      if verb == "HEAD" &&
+        media.get(name) is Some(value) &&
+        !value.responses.is_empty() {
+        raise NamedPathsError::UnsupportedMethod(verb)
+      }
       let pattern = @router.Pattern::compile(binding.pattern) catch {
         _ => raise NamedPathsError::UnsupportedPattern(binding.pattern)
       }
@@ -68,18 +128,25 @@ pub fn named_contract_routes_document(
             !contracts.is_empty() {
             raise NamedPathsError::UnsupportedMethod(verb)
           }
-          guard declaration.body is None else {
+          guard declaration.body is None && request_media is None else {
             raise NamedRouteContractError::UnexpectedBody(name)
           }
           named_get_fields(app, name, declaration.responses[:])
         }
         "POST" | "PUT" | "PATCH" => {
-          guard declaration.body is Some((body, needed)) else {
-            raise NamedRouteContractError::MissingBody(name)
+          let fields = match (declaration.body, request_media) {
+            (Some(_), Some(_)) =>
+              raise NamedOperationMediaError::RequestContentAlreadyDeclared(
+                name,
+              )
+            (Some((body, needed)), None) =>
+              named_json_schema_fields(app, name, needed, () => body.schema())
+            (None, Some((schemas, needed))) =>
+              named_body_content_fields(app, name, needed, () => {
+                render_operation_media(schemas)
+              })
+            (None, None) => raise NamedRouteContractError::MissingBody(name)
           }
-          let fields = named_json_schema_fields(app, name, needed, () => {
-            body.schema()
-          })
           fields["responses"] = response_descriptions(declaration.responses[:])
           fields
         }
@@ -154,6 +221,19 @@ pub fn named_contract_routes_document(
     }
     attach_mixed_response_content(paths, response_contracts, body => {
       body.schema()
+    })
+    let response_media = Map([])
+    for name, value in media {
+      guard names.contains(name) else {
+        raise NamedOperationError::UnknownRouteName(name)
+      }
+      if !value.responses.is_empty() {
+        response_media[name] = value.responses
+      }
+    }
+    attach_mixed_content(paths, response_media, (status, schemas) => {
+      require_response_content_status(status)
+      render_operation_media(schemas)
     })
     @json.Json::object(paths)
   })
