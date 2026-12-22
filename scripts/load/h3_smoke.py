@@ -20,6 +20,7 @@ from client_default_loopback import make_fixtures
 HOST = "127.0.0.1"
 SERVER_NAME = "localhost"
 TIMEOUT = 10
+USER_ID_PATHS = ("/users/Caf%C3%A9%20Nord", "/users/Caf%c3%a9%20Nord")
 
 
 def free_udp_port():
@@ -28,7 +29,7 @@ def free_udp_port():
         return sock.getsockname()[1]
 
 
-def verify(path, headers, body):
+def verify(path, headers, body, *, expected_id="7"):
     # Never accept a string found somewhere in a raw QUIC stream: HTTP/3
     # control frames and QPACK header bytes are not response content.
     statuses = [v for k, v in headers if k == b":status"]
@@ -39,7 +40,7 @@ def verify(path, headers, body):
         if media != b"text/plain" or body != b"hello over h3":
             raise ValueError(f"{path}: unexpected {media!r} response {body!r}")
     else:
-        expected = {"id": "7", "greeting": "welcome over QUIC"}
+        expected = {"id": expected_id, "greeting": "welcome over QUIC"}
         if media != b"application/json" or json.loads(body) != expected:
             raise ValueError(f"{path}: unexpected {media!r} response {body!r}")
     print(f"h3 GET {path} -> 200 {body!r}")
@@ -202,6 +203,9 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
             return
         verify("/", *await client.read(client.request("/")))
         await check_preferences(client)
+        # Percent-escape hex case does not change the decoded UTF-8 ID.
+        for path in USER_ID_PATHS:
+            verify(path, *await client.read(client.request(path)), expected_id="Café Nord")
         if get_only:
             verify("/users/7", *await client.read(client.request("/users/7")))
             return
@@ -396,6 +400,12 @@ def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only):
                 "h3 outcome body_too_large POST /echo 413",
             ))
     observed = stderr.splitlines()
+    if not curl_head_only and not assets_only and not sse_only:
+        canonical_user = f"h3 outcome completed GET {USER_ID_PATHS[0]} 200"
+        if observed.count(canonical_user) != len(USER_ID_PATHS):
+            print("FAIL: expected both URL spellings to log the same canonical user path",
+                  file=sys.stderr)
+            return 1
     missing = [line for line in required if line not in observed]
     if check_assets and observed.count(full_asset) != 2:
         print("FAIL: expected two completed full asset GETs", file=sys.stderr)

@@ -65,6 +65,9 @@ Missing `SHANHAI_QUICHE_LIB` fails by default. Only
 
 For a focused authenticated check of the text and JSON GET routes and their
 observer outcomes, run `python3 -B scripts/load/h3_smoke.py --verified-get-only`.
+The client sends both uppercase and lowercase percent escapes for the same
+UTF-8 user ID, requires the exact decoded JSON value `Café Nord`, and checks
+that both server outcomes record the canonical path.
 This also checks the preference example: `GET /preferences/defaults` sends
 two separate Set-Cookie fields. The independent client returns those two
 non-sensitive preference pairs as separate Cookie fields on
