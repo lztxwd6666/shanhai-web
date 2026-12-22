@@ -474,6 +474,13 @@ pub fn Select::to_sql(
   self : Select,
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
+  let r = Render::new(style)
+  self.render_select(r)
+  r.finish()
+}
+
+///|
+fn Select::render_select(self : Select, r : Render) -> Unit raise DbError {
   match (self.limit_n, self.offset_n) {
     (Some(n), _) if n < 0 => raise DbError::Invalid("LIMIT must be nonnegative")
     (_, Some(n)) if n < 0 =>
@@ -484,7 +491,6 @@ pub fn Select::to_sql(
       raise DbError::Invalid("OFFSET requires LIMIT")
     _ => ()
   }
-  let r = Render::new(style)
   let output_order = self.resolve_output_order()
   self.render_rows(r)
   self.render_order(r, output_order)
@@ -502,7 +508,6 @@ pub fn Select::to_sql(
     }
     None => ()
   }
-  r.finish()
 }
 
 ///|

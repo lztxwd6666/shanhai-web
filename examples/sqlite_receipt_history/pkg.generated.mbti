@@ -1,0 +1,13 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "shanhai/shanhai/examples/sqlite_receipt_history"
+
+// Values
+
+// Errors
+
+// Types and methods
+type Receipt
+
+// Type aliases
+
+// Traits

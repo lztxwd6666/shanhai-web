@@ -288,6 +288,17 @@ for a grouped SQLite example.
 `members.id` and use `distinct()` to count distinct members. When both
 columns are named `id`, `row.get_all("id")` returns both values in order.
 
+### Combine two explicit projections
+
+`Select::union_all_sql(other, order=...)` combines two `columns_as`
+selections with matching output labels in the same order and compatible
+SQL types. Duplicates are retained; parameters bind left branch then
+right branch, and branch limits remain local. Optional outer `order`
+uses exact output labels. Without it, row order is unspecified. The
+[SQLite receipt history](../examples/sqlite_receipt_history/README.md)
+verifies the normal read-only report; other engines are not live-verified
+for this operation.
+
 ### Grouped aggregates
 
 ```moonbit nocheck

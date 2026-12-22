@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Compose two matching projections with bound UNION ALL, branch-local
+  paging and optional outer order, verified with an independent SQLite report.
+
 - Bound filters on aliased LEFT JOINs preserve groups with no matching
   child rows, verified by an independent SQLite report.
 

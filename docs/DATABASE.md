@@ -235,6 +235,14 @@ right-hand rows. Its parameters bind before WHERE values. The
 [open-notes report](../examples/sqlite_open_notes/README.md) verifies
 grouped counts, including zero, using a disposable SQLite database.
 
+Use `Select::union_all_sql` for two selections with the same ordered
+`columns_as` labels and compatible SQL types. It preserves duplicates,
+binds each branch's values left to right, and leaves branch ordering and
+limits local. Pass `order` with exact output labels for outer ordering;
+without it the combined row order is unspecified. See the
+[SQLite receipt history](../examples/sqlite_receipt_history/README.md)
+for a bounded active branch and archive read.
+
 Use `Select::from_as("staff", "employee")` to name the source table
 in a query. After aliasing it, use `employee.column` rather than the
 physical table name in qualified columns and join conditions. Matching

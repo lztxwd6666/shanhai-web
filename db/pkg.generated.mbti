@@ -336,6 +336,7 @@ pub fn Select::order_by_output(Self, String, Direction) -> Self
 pub fn Select::order_by_output_nulls(Self, String, Direction, nulls_first~ : Bool) -> Self
 pub fn Select::to_count_sql(Self, style? : Placeholder) -> Sql raise DbError
 pub fn Select::to_sql(Self, style? : Placeholder) -> Sql raise DbError
+pub fn Select::union_all_sql(Self, Self, order? : Array[(String, Direction)], style? : Placeholder) -> Sql raise DbError
 pub fn Select::where_all(Self, Array[Predicate]) -> Self
 pub fn Select::where_eq(Self, String, Value) -> Self
 pub fn Select::where_filter(Self, Filter) -> Self
