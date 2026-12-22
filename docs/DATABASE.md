@@ -736,7 +736,9 @@ renders the source through `examples/db_codegen_probe`, verifies
 The file-backed check, `python3 examples/sqlite_model/verify.py`, creates
 its own database, verifies the CLI export matches preview bytes without
 changing the database, and compiles that file unchanged before independently
-reading back the typed MoonBit writes. Its generated `STRICT WITHOUT ROWID`
+reading back the typed MoonBit writes. Main-schema discovery and generated
+writes ignore a normal same-name TEMP scratch table, verified on the
+disposable database connection with the scratch row left intact. Its generated `STRICT WITHOUT ROWID`
 model returns the deleted record for an explicit primary key. If a decoder
 rejects another deletion, the model confirms the record was retained, then
 uses upsert to show that a no-op preserves it and a selective update changes

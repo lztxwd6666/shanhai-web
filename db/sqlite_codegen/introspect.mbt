@@ -20,16 +20,17 @@ fn catalog(
 ///|
 /// Generate MoonBit source from one ordinary STRICT main-schema table.
 /// STORED and VIRTUAL generated columns are read-only projections. Reject
-/// other hidden columns, same-name tables in other schemas, unsupported scalar
-/// declarations, non-single-column keys, and projections that require quoted names. Call on a stable schema; the generated factory
-/// targets the inspected main table.
+/// other hidden columns, unsupported scalar declarations, non-single-column
+/// keys, and projections that require quoted names. Call on a stable schema;
+/// discovery and the generated factory target main, ignoring other schemas.
 pub fn render_table_source(
   conn : @db.Conn,
   name : @codegen.RowTypeName,
   table~ : String,
 ) -> String raise {
   let tables = catalog(
-    conn, "SELECT schema, type, strict FROM pragma_table_list(?)", table,
+    conn, "SELECT schema, type, strict FROM pragma_table_list(?) WHERE schema = 'main'",
+    table,
   )
   guard tables is [entry] &&
     @db.row_text(entry, "schema") == Some("main") &&

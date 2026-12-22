@@ -38,7 +38,7 @@ fn column_name_diagnostic(name : String) -> String {
 fn model_diagnostic(error : Error) -> String {
   match error {
     @sqlite_codegen.IntrospectionError::UnsupportedTable(name) =>
-      "UnsupportedTable: \{@json.Json::string(name).stringify()}; choose an ordinary STRICT table in main without a same-name table in another schema or names that require quoted identifiers"
+      "UnsupportedTable: \{@json.Json::string(name).stringify()}; choose an ordinary STRICT table in main with names that do not require quoted identifiers"
     @sqlite_codegen.IntrospectionError::UnsupportedColumn(name) =>
       "UnsupportedColumn: \{@json.Json::string(name).stringify()} must be an ordinary or VIRTUAL/STORED generated column declared INT, INTEGER, REAL, TEXT, or BLOB"
     @sqlite_codegen.IntrospectionError::UnsupportedKey(context) =>

@@ -9,16 +9,15 @@ test "reject unsupported schemas before source generation" {
   conn.exec(
     "CREATE TABLE compound (id INT, item INT, PRIMARY KEY(id, item)) STRICT",
   )
-  conn.exec("CREATE TABLE shadowed (id INTEGER PRIMARY KEY) STRICT")
-  conn.exec("CREATE TEMP TABLE SHADOWED (id INTEGER PRIMARY KEY) STRICT")
+  conn.exec("CREATE TEMP TABLE temp_only (id INTEGER PRIMARY KEY) STRICT")
   let name = @codegen.RowTypeName::parse("Note").unwrap()
-  for table in ["legacy", "computed", "compound", "shadowed"] {
+  for table in ["legacy", "computed", "compound", "temp_only"] {
     let rejected = try {
       ignore(@sqlite_codegen.render_table_source(conn, name, table~))
       false
     } catch {
       @sqlite_codegen.UnsupportedTable(_) if table == "legacy" ||
-        table == "shadowed" => true
+        table == "temp_only" => true
       @sqlite_codegen.UnsupportedColumn(_) if table == "computed" => true
       @sqlite_codegen.UnsupportedKey(_) if table == "compound" => true
       _ => false
@@ -45,4 +44,20 @@ test "SQLite codegen refuses a reserved name that requires SQL quotes" {
     _ => false
   }
   assert_true(rejected)
+}
+
+///|
+test "SQLite codegen resolves main despite an ordinary same-name TEMP table" {
+  let conn = @db.Conn::memory()
+  defer conn.close()
+  conn.exec(
+    "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL) STRICT",
+  )
+  let name = @codegen.RowTypeName::parse("Note").unwrap()
+  let expected = @sqlite_codegen.render_table_source(conn, name, table="notes")
+  conn.exec("CREATE TEMP TABLE NOTES (scratch TEXT NOT NULL) STRICT")
+  assert_eq(
+    @sqlite_codegen.render_table_source(conn, name, table="notes"),
+    expected,
+  )
 }

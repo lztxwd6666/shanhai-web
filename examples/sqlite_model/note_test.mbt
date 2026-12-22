@@ -65,6 +65,7 @@ test "generated model reads and writes the external disposable fixture" {
     let found = table.find(conn, @db.Integer(2L)).unwrap()
     assert_eq(found.field_payload, Some(b"\x00\xff"))
     check_nullable_payloads(conn, table)
+    check_main_with_scratch(conn, table)
   })
 }
 
@@ -90,4 +91,29 @@ fn check_nullable_payloads(
     table.find(conn, @db.Integer(empty_id)).unwrap().field_payload,
     Some(b""),
   )
+}
+
+///|
+fn check_main_with_scratch(
+  conn : @db.Conn,
+  table : @db.Table[@sqlite_model.Note],
+) -> Unit raise {
+  conn.exec("CREATE TEMP TABLE notes (scratch TEXT NOT NULL) STRICT")
+  conn.exec("INSERT INTO temp.notes VALUES ('scratch only')")
+  let original = table.find(conn, @db.Integer(2L)).unwrap()
+  assert_eq(original.field_body, "from moonbit")
+  assert_eq(
+    table.update(conn, @db.Integer(2L), [
+      ("body", @db.Text("from moonbit revised")),
+    ]),
+    1L,
+  )
+  let stored = table.find(conn, @db.Integer(2L)).unwrap()
+  assert_eq(stored.field_body, "from moonbit revised")
+  assert_eq(stored.field_payload, Some(b"\x00\xff"))
+  let stmt = conn.prepare("SELECT scratch FROM temp.notes")
+  defer stmt.finalize()
+  let scratch = stmt.all([])
+  assert_eq(scratch.length(), 1)
+  assert_eq(@db.row_text(scratch[0], "scratch"), Some("scratch only"))
 }

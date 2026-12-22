@@ -5,8 +5,9 @@ and returns MoonBit source for a record, exact-tag row decoder, and
 typed table factory. It executes read-only metadata queries with bound
 parameters. It does not write files or run migrations.
 
-Use one ordinary STRICT table in `main`, with no same-name table in
-another schema. The table needs one nonnullable primary-key column:
+Use one ordinary STRICT table in `main`. Discovery ignores same-name tables
+in other schemas; a TEMP-only table is not eligible. The table needs one
+nonnullable primary-key column:
 a proven INTEGER rowid alias or a key explicitly reported as NOT NULL.
 Column order follows the catalog. INT/INTEGER, REAL, TEXT and BLOB
 are supported, including VIRTUAL and STORED generated non-key columns as read-only
@@ -50,7 +51,9 @@ before generating again.
 Run `python3 examples/sqlite_model/verify.py` for the file-backed example:
 Python creates a disposable database, invokes the CLI, and verifies the
 original bytes and absence of sidecars before compiling the freshly emitted
-source and writing through its typed table. A generated STORED column is
+source and writing through its typed table. A same-name TEMP scratch table
+does not change the rendered main model or receive its typed writes.
+A generated STORED column is
 read after its source column changes and cannot be assigned directly. The
 fixture also generates a separate model for a STRICT `WITHOUT ROWID` table, binds its explicit primary key and blob
 through `insert_get_atomic`, and checks `find` and persisted bytes. Use

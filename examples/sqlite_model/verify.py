@@ -106,6 +106,12 @@ def main():
             raise RuntimeError("preview did not emit the requested MoonBit record")
         if b'name="main.notes"' not in generated:
             raise RuntimeError("generated model did not retain the inspected main schema")
+        # The same main catalog must render identically with a TEMP scratch table.
+        subprocess.run(
+            ["moon", "test", "examples/sqlite_model/generate", "--target", "native",
+             "--frozen", "--deny-warn", "-F", "*scratch table*"],
+            cwd=copy, env=env, check=True, timeout=50,
+        )
         # Replace only the bundled fixture in the disposable source checkout.
         output.unlink()
         exported = subprocess.run(
@@ -163,7 +169,7 @@ def main():
         conn.close()
         if rows != [
             (1, "from python", b""),
-            (2, "from moonbit", b"\x00\xff"),
+            (2, "from moonbit revised", b"\x00\xff"),
             (3, "draft", b""),
             (4, "explicit null", None),
             (5, "explicit empty", b""),
@@ -189,7 +195,7 @@ def main():
             raise RuntimeError(f"unexpected two-model transaction: {projects!r}, {project_notes!r}, {project_fk_errors!r}")
         if revision_journal != ("wal",):
             raise RuntimeError(f"expected WAL for the interleaved reader and writer: {revision_journal!r}")
-        print("CLI exports compiled; rowid, WITHOUT ROWID strict batch, guarded revision, read snapshot, STORED readback, post-trigger and two-model transactions with a savepoint passed; schema refusals diagnosed")
+        print("CLI exports compiled; main-schema scratch isolation, rowid, WITHOUT ROWID strict batch, guarded revision, read snapshot, STORED readback, post-trigger and two-model transactions with a savepoint passed; schema refusals diagnosed")
 
 
 if __name__ == "__main__":
