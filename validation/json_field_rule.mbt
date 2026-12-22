@@ -352,6 +352,7 @@ pub fn JsonFieldRule::schema(
     Kind(kind) =>
       match kind {
         Null => raise UnsupportedNullProperty("array-item")
+        Array => { "type": "array", "items": {} }
         _ => { "type": @json.Json::string(kind.wire_name()) }
       }
   }

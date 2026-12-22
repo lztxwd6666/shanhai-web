@@ -289,7 +289,8 @@ creation, after PATCH changes an item, and after deletion.
 POST instead creates a new record in memory and returns a relative
 `Location` generated from the named lookup route. The verifier uses that
 path with the lookup's required `locale` query parameter. Its successful
-request includes `state: "published"`, `priority: 5` and two string tags,
+request includes `state: "published"`, `priority: 5`, two string tags and
+two nested groups (including an empty group),
 including `"été"`. The client verifies exact values in the 201 response,
 the item GET and the collection GET. It also checks that all three emitted
 response schemas keep those same rules from the request contract.
@@ -317,3 +318,9 @@ remaining collection. The link is documentation: the DELETE still returns
 The verifier also deletes both created records at their returned locations.
 After the last deletion, the linked GET still returns HTTP 200 with the
 schema-valid JSON array `[]`, not 204 or 404.
+
+The live catalog's optional groups field is a bounded outer array whose
+items may be arbitrary arrays. Its emitted item schema contains both
+`type: array` and the required unconstrained `items: {}`. The ordinary POST
+and Location follow-up verify exact nested arrays in the shared schema and
+actual stored response.

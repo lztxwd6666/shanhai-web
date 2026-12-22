@@ -141,6 +141,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- A bare nested array validation kind emits the required unconstrained
+  OpenAPI array items schema, verified through actual catalog creation/readback.
+
 - Foreground Tasks development retains its disposable database and token
   after a ready worker exits, waiting for a new stable edit without auto-respawn.
 

@@ -316,3 +316,17 @@ test "integral number rule uses retained decimal spelling instead of rounded fra
     assert_eq(rule.validate(["priority"], value).map(i => i.code), ["type"])
   }
 }
+
+///|
+test "bare array item kind emits the required unconstrained items schema" {
+  let rule = JsonFieldRule::Kind(Array)
+  let groups = JsonArrayRule::new(min=1, max=2, items=rule)
+  assert_eq(rule.schema(), { "type": "array", "items": {} })
+  assert_eq(groups.schema(), {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 2,
+    "items": { "type": "array", "items": {} },
+  })
+  assert_eq(groups.validate([], [["paper", "wood"], []]), [])
+}

@@ -135,7 +135,9 @@ Bounds still use Double, and numbers without original text use the existing
 Double integrality check. This is not arbitrary-precision range validation.
 `JsonFieldRule::Array(JsonArrayRule::new(min?, max?, items?))` covers
 `minItems`/`maxItems` and recursive item rules (`JsonFieldRule::Kind(kind)` for
-a plain element kind); `JsonFieldRule::Object(contract)` nests a full contract.
+a plain element kind); `JsonFieldRule::Kind(Array)` explicitly emits
+`type: array, items: {}` for unconstrained nested arrays, matching the runtime.
+`JsonFieldRule::Object(contract)` nests a full contract.
 Objects are open by default. Use `contract.closed()` to obtain a closed
 version with the same declared fields and constraints; it rejects undeclared
 properties and emits `additionalProperties: false` from the same contract.

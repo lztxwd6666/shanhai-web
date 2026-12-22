@@ -6,6 +6,9 @@ DELETE are supported with static and single-segment captures. Capture schemas
 are required strings with a minimum length of one for ordinary captures;
 constrained capture patterns already require one or more characters. Catch-alls and other methods are not supported.
 
+Bare nested array kinds retain the required empty `items` schema without
+restricting their contents; the same shared field rule validates runtime arrays.
+
 Use `JsonObjectContract::closed` for explicit unknown-property rejection
 shared with the generated `additionalProperties: false` schema. The default
 contract remains open; the generator does not add this policy independently.

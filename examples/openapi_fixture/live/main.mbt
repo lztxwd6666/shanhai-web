@@ -26,6 +26,16 @@ async fn main {
         ),
       ),
     ),
+    (
+      "groups",
+      @validation.JsonFieldRule::Array(
+        @validation.JsonArrayRule::new(
+          min=1,
+          max=2,
+          items=@validation.JsonFieldRule::Kind(Array),
+        ),
+      ),
+    ),
   ])
   let contract = @validation.JsonObjectContract::new(
     [
@@ -34,6 +44,7 @@ async fn main {
       { name: "state", kind: String, required: false, },
       { name: "priority", kind: Number, required: false, },
       { name: "tags", kind: Array, required: false, },
+      { name: "groups", kind: Array, required: false, },
     ],
     lengths=note_lengths,
     rules=catalog_rules,
@@ -45,6 +56,7 @@ async fn main {
       { name: "state", kind: String, required: false, },
       { name: "priority", kind: Number, required: false, },
       { name: "tags", kind: Array, required: false, },
+      { name: "groups", kind: Array, required: false, },
     ],
     lengths=note_lengths,
     rules=catalog_rules,
@@ -69,6 +81,7 @@ async fn main {
       { name: "state", kind: String, required: false, },
       { name: "priority", kind: Number, required: false, },
       { name: "tags", kind: Array, required: false, },
+      { name: "groups", kind: Array, required: false, },
     ],
     lengths=note_lengths,
     rules=catalog_rules,
@@ -81,6 +94,7 @@ async fn main {
       { name: "state", kind: String, required: false, },
       { name: "priority", kind: Number, required: false, },
       { name: "tags", kind: Array, required: false, },
+      { name: "groups", kind: Array, required: false, },
     ],
     lengths=note_lengths,
     rules=catalog_rules,
@@ -294,7 +308,7 @@ fn copy_catalog_fields(
   entry : Map[String, Json],
   fields : Map[String, Json],
 ) -> Unit {
-  for name in ["title", "note", "state", "priority", "tags"] {
+  for name in ["title", "note", "state", "priority", "tags", "groups"] {
     if entry.get(name) is Some(value) {
       fields.set(name, value)
     }
