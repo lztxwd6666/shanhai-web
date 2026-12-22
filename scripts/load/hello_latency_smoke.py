@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Measure paced, fixed-size HTTP exchanges on owned loopback."""
+import hashlib
 import http.client
 import json
 import math
 import os
 from pathlib import Path
+import platform
 import socket
 import ssl
 import subprocess
@@ -117,6 +119,20 @@ def measure_fresh_https(port: int) -> dict:
             **{phase: summary(samples) for phase, samples in timings.items()}}
 
 
+def provenance(binary: Path) -> dict:
+    digest = hashlib.sha256()
+    with binary.open("rb") as executable:
+        for chunk in iter(lambda: executable.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return {
+        "executable_sha256": digest.hexdigest(),
+        "python_implementation": platform.python_implementation(),
+        "python_version": platform.python_version(),
+        "kernel_release": platform.release(),
+        "machine": platform.machine(),
+    }
+
+
 def main() -> None:
     if len(sys.argv) != 2 and not (
         len(sys.argv) == 3 and sys.argv[2] in ("--https", "--https-fresh", "--https-h2")
@@ -124,6 +140,7 @@ def main() -> None:
         raise SystemExit("usage: hello_latency_smoke.py <built executable> [--https | --https-fresh | --https-h2]")
     mode = sys.argv[2] if len(sys.argv) == 3 else ""
     binary = Path(sys.argv[1]).resolve(strict=True)
+    metadata = provenance(binary)
     with socket.socket() as reservation:
         reservation.bind((LOOPBACK, 0))
         port = reservation.getsockname()[1]
@@ -151,7 +168,7 @@ def main() -> None:
                 report = json.loads(exchange.stdout)
             else:
                 report = measure(port, mode == "--https")
-            print(json.dumps(report))
+            print(json.dumps({**report, "provenance": metadata}))
         finally:
             if server.poll() is None:
                 server.terminate()

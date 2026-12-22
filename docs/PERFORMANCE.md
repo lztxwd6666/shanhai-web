@@ -91,6 +91,12 @@ starts before the request and ends after reading the body; it excludes
 startup and the readiness connection. Percentiles use nearest rank, so
 with 40 samples p99 is the maximum.
 
+The JSON report includes `provenance`: the executable's SHA-256 calculated
+before launch, Python harness implementation and version, kernel release,
+and machine architecture. Compare the digest with `sha256sum` on the
+executable to identify the measured build. The same metadata is recorded in
+HTTPS modes. No executable path, hostname, or CPU quota is recorded.
+
 | Source | Environment | Responses | P50 | P99 / max |
 |---|---|---:|---:|---:|
 | `f574b29`, 2026-12-18 | Linux 6.18.64 x86-64, virtual AMD EPYC 9V74; Moon 0.1.20261207 / moonc 1.0.0-rc2; CPython 3.12.16 | 40/40 | 0.580 ms | 1.585 ms |
