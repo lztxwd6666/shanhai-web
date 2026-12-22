@@ -491,7 +491,8 @@ is not sent in the next request.
 - **Automatic retries.** A retry beyond the stale-connection case needs
   idempotency knowledge the client does not have.
 - **A full cookie jar.** Cookies are keyed by host and the `Secure` attribute is
-  honoured, but `Path`, `Domain`, and expiry are not modelled.
+  honoured. An explicit `Max-Age=0` removes the named host cookie; `Path`,
+  `Domain`, and timed expiry are not modelled.
 
 ## URLs
 

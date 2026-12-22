@@ -182,6 +182,19 @@ const server = https.createServer({
     res.end(body);
     return;
   }
+  if (['/theme-reset', '/theme-default'].includes(req.url)) {
+    const reset = req.url === '/theme-reset';
+    const ok = req.method === 'GET' &&
+      (reset ? req.headers.cookie === 'theme=light' : req.headers.cookie === undefined);
+    const body = ok ? reset ? 'reset' : 'default catalog' : 'unexpected theme';
+    res.writeHead(ok ? 200 : 400, {
+      'Content-Length': Buffer.byteLength(body),
+      'X-Loopback-Connection': String(req.socket.remotePort),
+      ...(reset && ok ? { 'Set-Cookie': 'theme=; Path=/; Max-Age=0' } : {}),
+    });
+    res.end(body);
+    return;
+  }
   if (req.url === '/range-catalog') {
     const range = req.headers.range;
     const span = range === 'bytes=2-4' ? '2-4' : range === 'bytes=4-' ? '4-9' : null;

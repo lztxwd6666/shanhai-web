@@ -572,6 +572,18 @@ server.on('stream', (stream, headers, flags) => {
     });
     return;
   }
+  if (path === '/theme-reset' || path === '/theme-default') {
+    finish();
+    const reset = path === '/theme-reset';
+    const ok = method === 'GET' && (reset ? headers.cookie === 'theme=light' : headers.cookie === undefined);
+    stream.respond({
+      ':status': ok ? 200 : 400,
+      'x-fixture-session': String(stream.session.__id),
+      ...(reset && ok ? { 'set-cookie': 'theme=; Path=/; Max-Age=0' } : {}),
+    });
+    stream.end(ok ? reset ? 'reset' : 'default catalog' : 'unexpected theme');
+    return;
+  }
   if (path === '/theme-preference' || path === '/theme-catalog') {
     const parts = [];
     stream.on('data', chunk => parts.push(chunk));

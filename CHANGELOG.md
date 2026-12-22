@@ -248,6 +248,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Remove a stored host cookie on explicit `Max-Age=0` rather than resending
+  its empty replacement value.
+
 - Stop bounded SSE batches cleanly on a bodyless HTTP/1.1 204, retaining the
   confirmed cursor without reconnecting.
 

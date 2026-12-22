@@ -868,7 +868,8 @@ fn is_secure_cookie(set_cookie : StringView) -> Bool {
 /// name. Only the `name=value` pair is kept: attributes are the server's
 /// enforcement, and a client that re-sends them is wrong.
 ///
-/// The jar is host-keyed and does not model `Path`, `Domain`, or expiry; it is
+/// The host-keyed jar honors explicit Max-Age=0 removal, but does not model
+/// `Path`, `Domain`, or timed expiry; it is
 /// a single service's request helper, not a browser cookie store. The `Secure`
 /// attribute is remembered so the cookie is withheld from an `http` request.
 fn Client::store_cookie(
@@ -897,6 +898,24 @@ fn Client::store_cookie(
     if existing_name != name {
       next.push(existing)
     }
+  }
+  let attrs = match set_cookie.find(";") {
+    Some(i) => set_cookie[i + 1:]
+    None => ""[:]
+  }
+  let mut max_age = None
+  for attr in attrs.split(";") {
+    if attr.find("=") is Some(i) &&
+      @util.eq_ignore_case(attr[:i].trim(), "max-age") {
+      max_age = Some(attr[i + 1:].trim())
+    }
+  }
+  if max_age is Some("0") {
+    self.cookies[host] = next
+    if self.secure_cookies.get(host) is Some(names) {
+      names.remove(name.to_owned())
+    }
+    return
   }
   next.push(pair)
   self.cookies[host] = next

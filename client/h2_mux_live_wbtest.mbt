@@ -1341,3 +1341,35 @@ async test "default HTTPS close through an option clears both shared negotiated 
     "verified shared HTTPS option close and fresh HTTP/1.1 and HTTP/2 connections",
   )
 }
+
+///|
+async test "default client clears a theme cookie on Max-Age zero" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(h2) &&
+    @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(h1) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  for url in [h2, h1] {
+    let client = Client::new().tls_root(ca).timeout_ms(5000)
+    defer client.close()
+    let set = mux_get(client, url + "/theme-preference")
+    assert_eq(set.status, 200)
+    assert_eq(set.body, b"preference saved")
+    let cleared = mux_get(client, url + "/theme-reset")
+    assert_eq(cleared.status, 200)
+    assert_eq(cleared.body, b"reset")
+    let defaults = mux_get(client, url + "/theme-default")
+    assert_eq(defaults.status, 200)
+    assert_eq(defaults.body, b"default catalog")
+    let marker = if url == h2 {
+      "x-fixture-session"
+    } else {
+      "x-loopback-connection"
+    }
+    guard set.header(marker) is Some(session) else {
+      fail("missing fixture session")
+    }
+    assert_eq(cleared.header(marker), Some(session))
+    assert_eq(defaults.header(marker), Some(session))
+  }
+}
