@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The HTTPS example offers a non-binding configuration preflight that
+  initializes enabled TLS settings before reporting sanitized capabilities.
+
 - Generated Tasks lists support optional ID-based continuation without
   offset shifts when earlier tasks leave the selected completion filter.
 

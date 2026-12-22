@@ -87,3 +87,17 @@ releases the handler only after Node observes GOAWAY(NO_ERROR) covering that
 stream. The original authenticated HTTP/2 session must deliver the exact
 200 response and end the stream. The barrier route is enabled only for this
 fixture; it is not part of the example's default routes.
+
+### Non-binding configuration preflight
+
+Run the built HTTPS example with `--check-config` in the same working
+directory and with the same environment you use to serve. It initializes
+the configured TLS context (including enabled ALPN, SNI and client
+verification) then exits before binding or starting certificate reload.
+Success prints the provider release and configured capability flags, not
+certificate paths or host names. Configuration setup failures return nonzero.
+This does not verify a peer handshake or guarantee that the port is free.
+
+Run `python3 -B scripts/load/tls_reload_h2_session.py --preflight` after
+building the example to verify the no-bind behavior and the same configured
+mTLS/SNI setup over actual independent HTTP/1.1 and HTTP/2 loopback requests.

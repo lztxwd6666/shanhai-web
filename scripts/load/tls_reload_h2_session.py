@@ -44,6 +44,54 @@ def stop(process):
             process.wait(timeout=3)
 
 
+def verify_preflight(binary, work):
+    make_fixtures(work)
+    make_client_fixtures(work)
+    issue_alt_certificate(work)
+    certdir = work / "server/tls/test_fixtures"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SHANHAI_")}
+    env.update(SHANHAI_HOST="127.0.0.1", SHANHAI_MTLS_CA=str(work / "other.pem"),
+               SHANHAI_SNI_NAME="alt.fixture.test",
+               SHANHAI_SNI_CERT=str(certdir / "alt_cert.pem"),
+               SHANHAI_SNI_KEY=str(certdir / "alt_key.pem"),
+               SHANHAI_TLS_RELOAD_MS="100")
+    # Keep an owned loopback listener on the configured port during the dry run.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reserved:
+        reserved.bind(("127.0.0.1", 0))
+        reserved.listen(1)
+        port = reserved.getsockname()[1]
+        env["SHANHAI_PORT"] = str(port)
+        checked = subprocess.run([binary, "--check-config"], cwd=work, env=env,
+                                 check=True, capture_output=True, text=True, timeout=5)
+        assert checked.stdout.startswith("HTTPS configuration checked: provider=")
+        assert checked.stdout.endswith("; h2=true; sni=true; mtls=true\n")
+        assert checked.stdout.count("\n") == 1 and checked.stderr == ""
+        assert str(work) not in checked.stdout and "alt.fixture.test" not in checked.stdout
+    # Now serve the same configuration and independently check both names and
+    # negotiated protocols using the disposable trusted client certificate.
+    with (work / "preflight-listener.log").open("wb") as diagnostics:
+        server = subprocess.Popen([binary], cwd=work, env=env,
+                                  stdout=subprocess.DEVNULL, stderr=diagnostics)
+        try:
+            wait_until(lambda: accepts_loopback(port), server)
+            for name in ("fixture.test", "alt.fixture.test"):
+                for protocol, version in (("--http1.1", "1.1"), ("--http2", "2")):
+                    received = subprocess.run(
+                        ["curl", "--disable", "--noproxy", "*", "--silent", "--show-error",
+                         "--max-time", "3", protocol, "--cacert", str(work / "trusted.pem"),
+                         "--cert", str(work / "member.pem"), "--key", str(work / "member.key"),
+                         "--resolve", f"{name}:{port}:127.0.0.1",
+                         "--write-out", "\n%{http_version} %{http_code}",
+                         f"https://{name}:{port}/"],
+                        cwd=work, capture_output=True, text=True, check=True, timeout=5,
+                    )
+                    assert received.stdout == f"hello over TLS\n{version} 200"
+            assert server.poll() is None
+        finally:
+            stop(server)
+    print("HTTPS preflight: no bind, same configured mTLS/SNI verified over HTTP/1.1 and HTTP/2")
+
+
 def verify(binary, work, *, mode="default"):
     make_fixtures(work)
     make_client_fixtures(work)
@@ -147,11 +195,16 @@ def main():
                        help="verify one dispatched GET completes after graceful GOAWAY")
     modes.add_argument("--both", dest="mode", action="store_const", const="both",
                        help="publish both complete certificate pairs in one generation")
+    modes.add_argument("--preflight", dest="mode", action="store_const", const="preflight",
+                       help="verify no-bind configuration check and same-config live requests")
     parser.set_defaults(mode="default")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="shanhai-mtls-h2-reload-") as directory:
-        verify(binary, Path(directory), mode=args.mode)
+        if args.mode == "preflight":
+            verify_preflight(binary, Path(directory))
+        else:
+            verify(binary, Path(directory), mode=args.mode)
 
 
 if __name__ == "__main__":

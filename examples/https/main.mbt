@@ -112,22 +112,36 @@ fn with_drain_fixture(app : @web.App) -> @web.App raise {
 ///   host's certificate;
 /// - `SHANHAI_MTLS_CA` requires a client certificate signed by that CA.
 async fn main {
+  let args = @env.args()
+  let check_config = args.length() == 2 && args[1] == "--check-config"
   let app = @web.App::new()
   let app = app.get("/", _req => @web.Response::text("hello over TLS")) catch {
     err => {
-      eprintln("route registration failed: \{err}")
+      setup_error(
+        check_config,
+        "route registration",
+        "route registration failed: \{err}",
+      )
       return
     }
   }
   let app = app.get("/health", _req => @web.Response::json({ "ok": true })) catch {
     err => {
-      eprintln("route registration failed: \{err}")
+      setup_error(
+        check_config,
+        "route registration",
+        "route registration failed: \{err}",
+      )
       return
     }
   }
   let app = with_drain_fixture(app) catch {
     err => {
-      eprintln("fixture route registration failed: \{err}")
+      setup_error(
+        check_config,
+        "route registration",
+        "fixture route registration failed: \{err}",
+      )
       return
     }
   }
@@ -135,7 +149,11 @@ async fn main {
     base=@server.Config::new(host="127.0.0.1", port=8443),
   ) catch {
     err => {
-      eprintln("bad configuration: \{err.to_string()}")
+      setup_error(
+        check_config,
+        "server configuration",
+        "bad configuration: \{err.to_string()}",
+      )
       return
     }
   }
@@ -143,15 +161,21 @@ async fn main {
   let key_path = "server/tls/test_fixtures/key.pem"
   let ctx = @tls.Context::new(cert_path, key_path) catch {
     @tls.TlsError::BadCredentials(m) => {
-      eprintln("bad TLS credentials: \{m}")
+      setup_error(
+        check_config,
+        "default credentials",
+        "bad TLS credentials: \{m}",
+      )
       return
     }
     @tls.TlsError::OpenSslUnavailable => {
-      eprintln("OpenSSL is not available on this host")
+      setup_error(
+        check_config, "provider unavailable", "OpenSSL is not available on this host",
+      )
       return
     }
     _ => {
-      eprintln("cannot initialise TLS")
+      setup_error(check_config, "TLS context", "cannot initialise TLS")
       return
     }
   }
@@ -161,7 +185,7 @@ async fn main {
   // that asks for HTTP/2 silently gets HTTP/1.1.
   if config.http2 {
     ctx.enable_h2() catch {
-      _ => ()
+      _ => if check_config { setup_error(true, "HTTP/2 ALPN", "") }
     }
   }
   let watched_paths = [cert_path, key_path]
@@ -171,11 +195,13 @@ async fn main {
       let alt_key = @env.get_env_var("SHANHAI_SNI_KEY").unwrap_or("")
       ctx.add_host(name, alt_cert, alt_key) catch {
         @tls.TlsError::BadHost(m) => {
-          eprintln("bad SNI host: \{m}")
+          setup_error(check_config, "SNI configuration", "bad SNI host: \{m}")
           return
         }
         _ => {
-          eprintln("cannot add SNI certificate")
+          setup_error(
+            check_config, "SNI configuration", "cannot add SNI certificate",
+          )
           return
         }
       }
@@ -188,15 +214,30 @@ async fn main {
     Some(ca) =>
       ctx.require_client_cert(ca_file=ca) catch {
         @tls.TlsError::Protocol(m) => {
-          eprintln("cannot enable client verification: \{m}")
+          setup_error(
+            check_config,
+            "client verification",
+            "cannot enable client verification: \{m}",
+          )
           return
         }
         _ => {
-          eprintln("cannot enable client verification")
+          setup_error(
+            check_config, "client verification", "cannot enable client verification",
+          )
           return
         }
       }
     None => ()
+  }
+  if check_config {
+    let version = @tls.library_version().unwrap_or("unavailable")
+    let sni = watched_paths.length() == 4
+    let mtls = @env.get_env_var("SHANHAI_MTLS_CA") is Some(_)
+    println(
+      "HTTPS configuration checked: provider=\{version}; h2=\{config.http2}; sni=\{sni}; mtls=\{mtls}",
+    )
+    return
   }
   if @env.get_env_var("SHANHAI_TLS_REPORT_PROVIDER") is Some("1") {
     match @tls.library_version() {
@@ -226,5 +267,15 @@ async fn main {
         serve_https(app, ctx, config)
       })
     None => serve_https(app, ctx, config)
+  }
+}
+
+///|
+fn setup_error(check_config : Bool, stage : String, normal : String) -> Unit {
+  if check_config {
+    eprintln("HTTPS configuration check failed: " + stage)
+    @env.exit(1)
+  } else {
+    eprintln(normal)
   }
 }
