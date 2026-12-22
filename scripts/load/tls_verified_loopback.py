@@ -61,8 +61,9 @@ def make_fixtures(work: Path) -> None:
     issue_server_certificate(work)
 
 
-def issue_server_certificate(work: Path) -> None:
-    certdir = work / "server/tls/test_fixtures"
+def issue_server_certificate(work: Path, *, certdir: Path | None = None) -> None:
+    if certdir is None:
+        certdir = work / "server/tls/test_fixtures"
     openssl(
         work, "req", "-new", "-newkey", "rsa:2048", "-nodes",
         "-subj", "/CN=fixture.test", "-keyout", str(certdir / "key.pem"),
@@ -80,8 +81,9 @@ def issue_server_certificate(work: Path) -> None:
     )
 
 
-def issue_alt_certificate(work: Path) -> None:
-    certdir = work / "server/tls/test_fixtures"
+def issue_alt_certificate(work: Path, *, certdir: Path | None = None) -> None:
+    if certdir is None:
+        certdir = work / "server/tls/test_fixtures"
     openssl(
         work, "req", "-new", "-newkey", "rsa:2048", "-nodes",
         "-subj", "/CN=alt.fixture.test", "-keyout", str(certdir / "alt_key.pem"),

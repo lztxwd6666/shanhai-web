@@ -53,6 +53,14 @@ which watched certificate/key pairs changed since its previous applied
 snapshot. It omits the scope if it cannot attribute the change to a stable
 snapshot. The diagnostic does not print paths or credentials.
 
+Run `python3 -B scripts/load/tls_reload_h2_session.py --both` after building
+the native example to verify one paired rotation. The disposable fixture
+publishes both complete pairs with a single directory-pointer replacement.
+An independent Node client verifies that existing mTLS HTTP/2 sessions for
+both DNS names still serve requests with their previous leaves, while fresh
+sessions serve requests with the new leaves. The example reports scope
+`both`. This is not a guarantee for separate updates to individual files.
+
 Run `python3 -B scripts/load/tls_verified_loopback.py --live-reload` to verify
 SNI-only rotation without changing the default leaf, successful default
 replacement, rejection of an invalid file while the old leaf keeps

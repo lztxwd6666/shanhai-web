@@ -52,13 +52,29 @@ def verify(binary, work, *, mode="default"):
     env.update(SHANHAI_HOST="127.0.0.1", SHANHAI_PORT=str(port),
                SHANHAI_TLS_RELOAD_MS="100", SHANHAI_MTLS_CA=str(work / "other.pem"))
     rotate = issue_server_certificate
-    if mode in ("sni", "sni-tls12"):
+    if mode in ("sni", "sni-tls12", "both"):
         certdir = work / "server/tls/test_fixtures"
         issue_alt_certificate(work)
         env.update(SHANHAI_SNI_NAME="alt.fixture.test",
                    SHANHAI_SNI_CERT=str(certdir / "alt_cert.pem"),
                    SHANHAI_SNI_KEY=str(certdir / "alt_key.pem"))
         rotate = issue_alt_certificate
+    if mode == "both":
+        # Prepare the second generation before starting the listener.
+        # Replacing one symlink publishes both complete pairs together.
+        initial = certdir.with_name("generation-one")
+        final = certdir.with_name("generation-two")
+        certdir.rename(initial)
+        certdir.symlink_to(initial.name, target_is_directory=True)
+        final.mkdir()
+        issue_server_certificate(work, certdir=final)
+        issue_alt_certificate(work, certdir=final)
+
+        def rotate(_work):
+            pending = certdir.with_name("next-generation")
+            pending.symlink_to(final.name, target_is_directory=True)
+            pending.replace(certdir)
+
     active = mode == "shutdown-active"
     shutdown = mode in ("shutdown", "shutdown-active")
     if shutdown:
@@ -101,7 +117,8 @@ def verify(binary, work, *, mode="default"):
                     return
                 log_offset = log.stat().st_size
                 rotate(work)
-                scope = b"alternate" if mode in ("sni", "sni-tls12") else b"default"
+                scope = {"both": b"both", "sni": b"alternate",
+                         "sni-tls12": b"alternate"}.get(mode, b"default")
                 expected = b"TLS certificate reload scope: " + scope + b"\n"
                 wait_until(lambda: expected in log.read_bytes()[log_offset:], server, client)
                 print(f"verified HTTPS reload diagnostic scope: {scope.decode()}")
@@ -128,6 +145,8 @@ def main():
     modes.add_argument("--shutdown-active", dest="mode", action="store_const",
                        const="shutdown-active",
                        help="verify one dispatched GET completes after graceful GOAWAY")
+    modes.add_argument("--both", dest="mode", action="store_const", const="both",
+                       help="publish both complete certificate pairs in one generation")
     parser.set_defaults(mode="default")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)

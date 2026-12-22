@@ -7,7 +7,7 @@ const { createInterface } = require('node:readline');
 const { X509Certificate } = require('node:crypto');
 
 const [port, mode = 'default'] = process.argv.slice(2);
-assert.ok(['default', 'sni', 'sni-tls12', 'shutdown', 'shutdown-active'].includes(mode));
+assert.ok(['default', 'sni', 'sni-tls12', 'shutdown', 'shutdown-active', 'both'].includes(mode));
 const rotateSni = mode === 'sni' || mode === 'sni-tls12';
 const name = rotateSni ? 'alt.fixture.test' : 'fixture.test';
 const authority = `https://127.0.0.1:${port}`;
@@ -83,7 +83,50 @@ async function checkShutdown() {
   }
 }
 
+async function checkBoth() {
+  const sessions = [];
+  try {
+    for (const [host, path] of [
+      ['fixture.test', defaultPath],
+      ['alt.fixture.test', 'server/tls/test_fixtures/alt_cert.pem'],
+    ]) {
+      const session = await open(host);
+      const socket = session.socket;
+      const leaf = configured(path);
+      sessions.push({ host, path, session, socket, leaf });
+      assert.deepEqual(socket.getPeerCertificate().raw, leaf);
+      await check(session, 1, host);
+    }
+    const input = createInterface({ input: process.stdin });
+    try {
+      const command = once(input, 'line');
+      fs.writeFileSync('first-h2-ready', 'ready\n');
+      assert.deepEqual(await command, ['reload']);
+    } finally {
+      input.close();
+    }
+    for (const { host, path, session, socket, leaf } of sessions) {
+      const next = configured(path);
+      assert.notDeepEqual(next, leaf);
+      await check(session, 3, host);
+      assert.equal(session.socket, socket);
+      assert.deepEqual(socket.getPeerCertificate().raw, leaf);
+      const fresh = await open(host);
+      try {
+        assert.deepEqual(fresh.socket.getPeerCertificate().raw, next);
+        await check(fresh, 1, host);
+      } finally {
+        fresh.destroy();
+      }
+    }
+  } finally {
+    for (const { session } of sessions) session.destroy();
+  }
+  console.log('mTLS HTTP/2: both retained and fresh sessions verified paired rotation');
+}
+
 async function main() {
+  if (mode === 'both') return checkBoth();
   if (shutdown) return checkShutdown();
   const originalDefault = configured(defaultPath);
   const old = await open();
