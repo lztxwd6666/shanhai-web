@@ -80,3 +80,12 @@ build that lists `HTTP3`. It requires HTTP/3 with no TCP fallback, verifies
 the temporary CA and localhost name, and checks the representation length
 and ETag on the bodyless response. This mode does not require aioquic.
 The temporary CA and private keys are removed when the smoke exits.
+
+To verify certificate replacement across a listener restart, run
+`python3 -B scripts/load/h3_restart_certificate.py` after the same release
+build. It needs an HTTP/3-enabled curl that reports peer certificates through
+`%{certs}`. The check starts the example twice on the same loopback UDP port,
+with a different temporary CA and its localhost leaf each time. Each fresh
+GET verifies the CA and name, observes the exact expected leaf, and returns
+the expected HTTP/3 body. This does not test hot reload or connection
+continuity across restart.
