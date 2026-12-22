@@ -271,6 +271,34 @@ def check(binary, schema_path, *, standard=False):
             if verb == "POST":
                 check_collection(port, list_schema, [cedar, oak])
         check_collection(port, list_schema, [cedar, {"item": "oak", **patch_body}])
+        patch_operation = document["paths"]["/catalog/{item}"]["patch"]
+        mode = next(p for p in patch_operation["parameters"] if p["in"] == "query")
+        assert mode == {
+            "name": "mode", "in": "query", "required": False,
+            "schema": {"type": "string", "enum": ["validate"]},
+        }
+        Draft4Validator(mode["schema"]).validate("validate")
+        prospective = {"title": "Preview"}
+        Draft4Validator(
+            patch_operation["requestBody"]["content"]["application/json"]["schema"]
+        ).validate(prospective)
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request(
+                "PATCH", "/catalog/oak?mode=validate", body=json.dumps(prospective),
+                headers={"Content-Type": "application/json"},
+            )
+            with conn.getresponse() as reply:
+                assert reply.status == 200
+                assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
+                preview = json.loads(reply.read())
+            Draft4Validator(
+                patch_operation["responses"]["200"]["content"]["application/json"]["schema"]
+            ).validate(preview)
+            assert preview == {**patch_body, **prospective}, preview
+        finally:
+            conn.close()
+        check_collection(port, list_schema, [cedar, {"item": "oak", **patch_body}])
         # A normal misspelling must not silently discard a requested change.
         for verb, path, template, payload in (
             ("PATCH", "/catalog/oak", "/catalog/{item}", {"titel": "Misspelled"}),

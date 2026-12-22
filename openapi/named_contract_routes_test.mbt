@@ -343,3 +343,74 @@ test "aggregated header contract preserves string bounds and rejects case varian
   }
   assert_eq(duplicate, Some("X-Actor"))
 }
+
+///|
+test "write query contracts coexist with request bodies without widening legacy query fields" {
+  let app = @web.App::new()
+    .try_patch("/catalog/{item}", _ => @web.Response::text("updated"))
+    .name_route("update", @http.Patch, "/catalog/{item}")
+  let body = @validation.JsonObjectContract::new([
+    { name: "title", kind: String, required: false, },
+  ])
+  let mode : @validation.JsonField = {
+    name: "mode",
+    kind: String,
+    required: false,
+  }
+  let mode_rule = @validation.JsonFieldRule::String(
+    @validation.JsonStringRule::new(one_of=["validate"]),
+  )
+  let query = @validation.JsonObjectContract::new(
+    [mode],
+    rules=Map([("mode", mode_rule)]),
+  )
+  let declarations : Array[@openapi.NamedRouteContract] = [
+    {
+      name: "update",
+      body: Some((body, true)),
+      responses: [{ status: 200, description: "Updated", }],
+    },
+  ]
+  let document = @openapi.named_contract_routes_document(
+    app,
+    declarations[:],
+    query_contracts=Map([("update", query)]),
+    title="Catalog",
+    version="1",
+  )
+  let expected : Json = {
+    "name": "mode",
+    "in": "query",
+    "required": false,
+    "schema": { "type": "string", "enum": ["validate"] },
+  }
+  assert_eq(
+    @validation.json_at(
+      ["paths", "/catalog/{item}", "patch", "parameters", "1"],
+      document,
+    ),
+    Some(expected),
+  )
+  assert_eq(
+    @validation.json_at(
+      ["paths", "/catalog/{item}", "patch", "requestBody", "required"],
+      document,
+    ),
+    Some(true),
+  )
+  let rejected = try
+    @openapi.named_contract_routes_document(
+      app,
+      declarations[:],
+      query_fields=Map([("update", [mode])]),
+      title="Catalog",
+      version="1",
+    )
+  catch {
+    @openapi.NamedPathsError::UnsupportedMethod(verb) => Some(verb)
+    error => raise error
+  } noraise {
+    _ => None
+  }
+  assert_eq(rejected, Some("PATCH"))
+}

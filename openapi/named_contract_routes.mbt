@@ -23,7 +23,8 @@ pub suberror NamedRouteContractError {
 /// HEAD accepts descriptions only and is emitted only when explicitly named
 /// and selected, never from GET fallback.
 /// Optional query fields declare string parameters on selected GET routes.
-/// Query contracts also preserve explicit string property constraints. Only
+/// Query contracts preserve explicit string property constraints on any
+/// supported operation. Only
 /// individual declared fields are expressed; the caller decodes query input.
 /// optional header fields declare string header parameters on any selected
 /// operation. Header contracts preserve string property constraints as well.
@@ -105,7 +106,7 @@ pub fn named_contract_routes_document(
         app.url_for(name)
       }
       if query_contracts.get(name) is Some(contract) {
-        guard verb == "GET" else {
+        guard verb == "GET" || !query_fields.contains(name) else {
           raise NamedPathsError::UnsupportedMethod(verb)
         }
         let fields = query_fields.get(name).unwrap_or([])

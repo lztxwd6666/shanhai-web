@@ -137,6 +137,17 @@ async fn main {
     lengths=note_lengths,
     rules=catalog_rules,
   )
+  let patch_query = @validation.JsonObjectContract::new(
+    [{ name: "mode", kind: String, required: false, }],
+    rules=Map([
+      (
+        "mode",
+        @validation.JsonFieldRule::String(
+          @validation.JsonStringRule::new(one_of=["validate"]),
+        ),
+      ),
+    ]),
+  )
   let catalog_items : Map[String, Json] = Map([("oak", { "title": "Oak" })])
   let next_item = Ref(1)
   let lookup_app = @web.App::new()
@@ -210,9 +221,22 @@ async fn main {
       guard catalog_items.get(item) is Some(@json.Object(stored)) else {
         return @web.Response::text("Item not found").status(404)
       }
+      let mode = req.query().get("mode")
+      let query : Json = match mode {
+        Some(value) => { "mode": value }
+        None => {}
+      }
+      let issues = patch_query.validate(query)
+      if !issues.is_empty() {
+        return @web.Response::json(@validation.errors_to_json(issues)).status(
+          422,
+        )
+      }
       catalog_write(req, patch_contract, 200, record=body => {
         let updated = apply_catalog_patch(stored, body)
-        catalog_items.set(item, updated)
+        if mode is None {
+          catalog_items.set(item, updated)
+        }
         updated
       })
     })
@@ -233,7 +257,7 @@ async fn main {
     .name_route("update", @http.Patch, "/catalog/{item}")
   let document = catalog_document(
     app, contract, patch_contract, lookup_contract, collection_item_contract, lookup_query,
-    actor_contract,
+    actor_contract, patch_query,
   )
   let args = @env.args()
   if args.length() == 2 && args[1] == "serve" {
@@ -261,6 +285,7 @@ fn catalog_document(
   collection_item_contract : @validation.JsonObjectContract,
   lookup_query : @validation.JsonObjectContract,
   actor_contract : @validation.JsonObjectContract,
+  patch_query : @validation.JsonObjectContract,
 ) -> Json raise {
   let write_statuses : (Int32, String) -> Array[@openapi.ResponseDescription] = (
     code : Int32,
@@ -273,7 +298,9 @@ fn catalog_document(
       { status: 422, description: "Validation failed", },
     ]
   }
-  let update_statuses = write_statuses(200, "Updated")
+  let update_statuses = write_statuses(
+    200, "Updated, or prospective item when mode=validate",
+  )
   update_statuses.push({ status: 404, description: "Item not found", })
   let replace_statuses = write_statuses(200, "Replaced")
   replace_statuses.push({ status: 404, description: "Item not found", })
@@ -334,7 +361,7 @@ fn catalog_document(
       ("update", Map([(200, contract)])),
       ("replaceItem", Map([(200, contract)])),
     ]),
-    query_contracts=Map([("lookup", lookup_query)]),
+    query_contracts=Map([("lookup", lookup_query), ("update", patch_query)]),
     header_contracts=Map([("lookup", actor_contract)]),
     title="Live catalog",
     version="1",

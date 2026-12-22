@@ -27,6 +27,8 @@ string query parameters, including on templated paths. Path captures and
 query parameters coexist. The caller still decodes the query and chooses
 how repeated values are handled. Use `query_contracts` instead to carry string property constraints such as
 length or enum from a `JsonObjectContract` into the parameter schemas.
+Unlike the GET-only `query_fields`, query contracts work on any supported
+named operation, including writes that also document a JSON request body.
 Object-level rules for unknown keys are not represented in the parameter list.
 A name may not be declared in both sources for one operation. The live
 catalog shares one nonempty `locale` contract between docs and the handler.

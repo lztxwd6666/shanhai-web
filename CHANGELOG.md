@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Named-route OpenAPI can share explicit query contracts on write operations
+  as well as GET, demonstrated by the catalog's non-persisting PATCH preview.
+
 - Owned WebSocket subprotocol sessions can also explicitly require stateless
   compression, verified over WS and WSS without changing the default.
 

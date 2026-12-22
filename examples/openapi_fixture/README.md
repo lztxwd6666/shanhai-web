@@ -330,3 +330,8 @@ supplied array contains one or two closed objects with a required string
 `name` and optional `role` (`editor` or `author`). The same nested contract
 validates the request and describes the emitted response, including catalog
 list and item readback; no handler reflection is needed.
+
+The live PATCH also accepts optional `?mode=validate`. It checks the same
+JSON body and returns the prospective complete item without storing it.
+The checker verifies both declared schemas and confirms the stored
+collection is unchanged; PATCH without the query parameter still applies.
