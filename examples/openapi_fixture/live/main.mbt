@@ -3,7 +3,31 @@ async fn main {
   let note_lengths = Map([
     ("note", @validation.JsonStringLength::new(min=2, max=3)),
   ])
+  let contributor = @validation.JsonObjectContract::new(
+    [
+      { name: "name", kind: String, required: true, },
+      { name: "role", kind: String, required: false, },
+    ],
+    rules=Map([
+      (
+        "role",
+        @validation.JsonFieldRule::String(
+          @validation.JsonStringRule::new(one_of=["editor", "author"]),
+        ),
+      ),
+    ]),
+  ).closed()
   let catalog_rules = Map([
+    (
+      "contributors",
+      @validation.JsonFieldRule::Array(
+        @validation.JsonArrayRule::new(
+          min=1,
+          max=2,
+          items=@validation.JsonFieldRule::Object(contributor),
+        ),
+      ),
+    ),
     (
       "state",
       @validation.JsonFieldRule::String(
@@ -45,6 +69,7 @@ async fn main {
       { name: "priority", kind: Number, required: false, },
       { name: "tags", kind: Array, required: false, },
       { name: "groups", kind: Array, required: false, },
+      { name: "contributors", kind: Array, required: false, },
     ],
     lengths=note_lengths,
     rules=catalog_rules,
@@ -57,6 +82,7 @@ async fn main {
       { name: "priority", kind: Number, required: false, },
       { name: "tags", kind: Array, required: false, },
       { name: "groups", kind: Array, required: false, },
+      { name: "contributors", kind: Array, required: false, },
     ],
     lengths=note_lengths,
     rules=catalog_rules,
@@ -82,6 +108,7 @@ async fn main {
       { name: "priority", kind: Number, required: false, },
       { name: "tags", kind: Array, required: false, },
       { name: "groups", kind: Array, required: false, },
+      { name: "contributors", kind: Array, required: false, },
     ],
     lengths=note_lengths,
     rules=catalog_rules,
@@ -95,6 +122,7 @@ async fn main {
       { name: "priority", kind: Number, required: false, },
       { name: "tags", kind: Array, required: false, },
       { name: "groups", kind: Array, required: false, },
+      { name: "contributors", kind: Array, required: false, },
     ],
     lengths=note_lengths,
     rules=catalog_rules,
@@ -308,7 +336,10 @@ fn copy_catalog_fields(
   entry : Map[String, Json],
   fields : Map[String, Json],
 ) -> Unit {
-  for name in ["title", "note", "state", "priority", "tags", "groups"] {
+  for
+    name in [
+      "title", "note", "state", "priority", "tags", "groups", "contributors",
+    ] {
     if entry.get(name) is Some(value) {
       fields.set(name, value)
     }

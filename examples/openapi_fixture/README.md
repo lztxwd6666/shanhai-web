@@ -324,3 +324,9 @@ items may be arbitrary arrays. Its emitted item schema contains both
 `type: array` and the required unconstrained `items: {}`. The ordinary POST
 and Location follow-up verify exact nested arrays in the shared schema and
 actual stored response.
+
+The live create/readback also uses an optional `contributors` array. A
+supplied array contains one or two closed objects with a required string
+`name` and optional `role` (`editor` or `author`). The same nested contract
+validates the request and describes the emitted response, including catalog
+list and item readback; no handler reflection is needed.

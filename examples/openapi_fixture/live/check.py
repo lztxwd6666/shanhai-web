@@ -184,14 +184,26 @@ def check(binary, schema_path, *, standard=False):
         creation_schema = operations["post"]["responses"]["201"][
             "content"
         ]["application/json"]["schema"]
-        for name in ("state", "priority", "tags", "groups"):
+        for name in ("state", "priority", "tags", "groups", "contributors"):
             rule = create_request_schema["properties"][name]
             for projected in (creation_schema, list_schema["items"], lookup_schema):
                 assert projected["properties"][name] == rule, name
         oak = {"item": "oak", "title": "Oak"}
+        contributors_schema = create_request_schema["properties"]["contributors"]
+        assert contributors_schema == {
+            "type": "array", "minItems": 1, "maxItems": 2,
+            "items": {
+                "type": "object", "required": ["name"], "additionalProperties": False,
+                "properties": {
+                    "name": {"type": "string"},
+                    "role": {"type": "string", "enum": ["editor", "author"]},
+                },
+            },
+        }
         create_payload = {
             "title": "Cedar", "state": "published", "priority": 5, "tags": ["paper", "été"],
             "groups": [["paper", "wood"], []],
+            "contributors": [{"name": "Aki", "role": "editor"}, {"name": "Ren"}],
         }
         cedar = {"item": "item-1", **create_payload}
         check_collection(port, list_schema, [oak])
