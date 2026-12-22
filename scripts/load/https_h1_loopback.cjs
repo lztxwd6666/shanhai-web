@@ -39,6 +39,29 @@ const server = https.createServer({
     res.end('oks');
     return;
   }
+  if (req.url === '/theme-preference' || req.url === '/theme-catalog') {
+    const parts = [];
+    req.on('data', chunk => parts.push(chunk));
+    req.on('end', () => {
+      const setting = req.url === '/theme-preference';
+      const requestBody = Buffer.concat(parts);
+      const initial = setting && req.method === 'GET' && req.headers.cookie === undefined && requestBody.length === 0;
+      const change = setting && req.method === 'POST' && req.headers.cookie === 'theme=light' &&
+        req.headers['content-type'] === 'application/json' && requestBody.equals(Buffer.from('{"theme":"dark"}'));
+      const theme = !setting && req.method === 'GET' && requestBody.length === 0 &&
+        ['theme=light', 'theme=dark'].includes(req.headers.cookie) ? req.headers.cookie.split('=')[1] : null;
+      const valid = initial || change || theme !== null;
+      const body = valid ? initial || change ? 'preference saved' : theme + ' catalog' : 'unexpected preference';
+      res.writeHead(valid ? 200 : 400, {
+        'Content-Length': body.length,
+        'X-Loopback-Connection': String(req.socket.remotePort),
+        'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
+        ...(initial || change ? { 'Set-Cookie': change ? 'theme=dark; Path=/' : 'theme=light; Path=/' } : {}),
+      });
+      res.end(body);
+    });
+    return;
+  }
   if (req.url === '/catalog-edit/9') {
     const parts = [];
     req.on('data', chunk => parts.push(chunk));

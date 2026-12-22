@@ -83,6 +83,14 @@ test "mux trust and transport eligibility reject unsupported shapes" {
   let cookied = Client::new()
   cookied.store_cookie("example.test", "a=b; Path=/")
   assert_false(cookied.mux_transport_ok(url))
+  assert_true(mux_cookie_eligible(Some("theme=light")))
+  assert_false(mux_cookie_eligible(Some("theme=" + "x".repeat(4096))))
+  if verified_client_available(0, 1) == 1 {
+    assert_true(cookied.mux_transport_ok(url, allow_jar=true))
+    assert_true(
+      cookied.mux_eligible(Request::new(verb="GET", url=url.to_string()), url),
+    )
+  }
   let head_shape = Request::new(verb="HEAD", url=url.to_string())
   assert_false(
     client.mux_eligible(
@@ -90,12 +98,13 @@ test "mux trust and transport eligibility reject unsupported shapes" {
       url,
     ),
   )
-  assert_false(
-    client.mux_eligible(Request::new(verb="POST", url=url.to_string()), url),
-  )
+  let empty_post = Request::new(verb="POST", url=url.to_string())
+  assert_false(client.mux_eligible(empty_post.body(b"data"), url))
   if verified_client_available(0, 1) == 1 {
     assert_true(client.mux_transport_ok(url))
     assert_true(client.mux_eligible(head_shape, url))
+    // Direct zero-byte POST is an explicitly supported default shape.
+    assert_true(client.mux_eligible(empty_post, url))
   }
 }
 

@@ -541,6 +541,29 @@ server.on('stream', (stream, headers, flags) => {
     text(stream, 'head only');
     return;
   }
+  if (path === '/theme-preference' || path === '/theme-catalog') {
+    const parts = [];
+    stream.on('data', chunk => parts.push(chunk));
+    stream.on('end', () => {
+      finish();
+      const setting = path === '/theme-preference';
+      const body = Buffer.concat(parts);
+      const initial = setting && method === 'GET' && headers.cookie === undefined && body.length === 0;
+      const change = setting && method === 'POST' && headers.cookie === 'theme=light' &&
+        headers['content-type'] === 'application/json' && body.equals(Buffer.from('{"theme":"dark"}'));
+      const theme = !setting && method === 'GET' && body.length === 0 &&
+        ['theme=light', 'theme=dark'].includes(headers.cookie) ? headers.cookie.split('=')[1] : null;
+      const valid = initial || change || theme !== null;
+      stream.respond({
+        ':status': valid ? 200 : 400,
+        'x-fixture-session': String(stream.session.__id),
+        'x-fixture-stream': String(stream.id),
+        ...(initial || change ? { 'set-cookie': change ? 'theme=dark; Path=/' : 'theme=light; Path=/' } : {}),
+      });
+      stream.end(valid ? initial || change ? 'preference saved' : theme + ' catalog' : 'unexpected preference');
+    });
+    return;
+  }
   if (path === '/set-cookie') {
     finish();
     if (stream.destroyed || stream.closed) return;

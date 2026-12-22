@@ -47,9 +47,10 @@ is retried.
 
 ## Default HTTP/2 multiplexing, streaming upload, and proxy auth
 
-For eligible direct `https` requests (verified system or custom PEM trust, no
-stored cookie, no configured proxy, and a supported bounded GET/HEAD/POST/OPTIONS
-request shape), `Client::send` shares one verified HTTP/2
+For eligible direct `https` requests (verified system or custom PEM trust,
+no configured proxy, a supported bounded request shape for GET/HEAD/POST/PUT/
+PATCH/DELETE/OPTIONS, and absent or valid stored Cookie of at most 4096 UTF-8
+bytes), `Client::send` shares one verified HTTP/2
 connection per origin and trust key. Concurrent calls multiplex streams on that
 connection; the peer's `SETTINGS_MAX_CONCURRENT_STREAMS` bounds active streams,
 `SETTINGS_INITIAL_WINDOW_SIZE` and `WINDOW_UPDATE` credit both upload and
@@ -60,6 +61,21 @@ RST_STREAM and does not leak its slot), and idle reuse with a bounded PING
 probe so a delayed GOAWAY or server close replaces the pooled session. A
 non-idempotent POST is never retried after it is sent; an idempotent GET/HEAD
 may retry once on a fresh connection after a closed/goaway transport failure.
+For ordinary default requests the existing host-keyed cookie jar is consulted
+on each dispatch, and the response's Set-Cookie updates that jar for subsequent
+requests. The pooled session itself does not own a cookie. The independent
+Node fixture verifies a light display preference, changes it to dark with
+a buffered POST, and reads the new preference; all four requests reuse one
+verified H2 session (or one negotiated H1 connection when available).
+The sequential H2 path sends the same preference on fresh connections.
+Cookie scope and expiry limitations are unchanged; valid longer jar headers
+keep their existing non-multiplexed path. Streaming uploads retain their
+existing cookie eligibility boundary.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default preference cookie*'
+```
+
 When the peer negotiates HTTP/1.1, the default client sends on that same
 verified connection and reuses it when the response permits. The focused
 loopback example verifies two GETs over exactly one TLS handshake:
@@ -592,12 +608,13 @@ HTTPS/2 still tries only its first resolved address. The Client does
 not switch protocols after attempting an application write and never retries
 a POST transport failure or a direct negotiated PUT, PATCH or DELETE failure. Negotiated
 persistent HTTP/1.1 sockets may be pooled, keyed by origin and TLS trust.
-Eligible direct, buffered HTTPS HTTP/2 GET/HEAD using system trust and a
-configured deadline of at least 3000 ms can reuse an exact-origin lease,
-one active request per lease. Requests with jar cookies and responses that
-set cookies are not pooled. Custom roots, shorter deadlines, buffered uploads, CONNECT,
-and explicit one-shot APIs remain fresh on HTTP/2. There is no multiplexing
-or streaming.
+When using the separate sequential HTTP/2 path, eligible direct GET/HEAD
+using system trust and a configured deadline of at least 3000 ms can reuse
+an exact-origin lease with one active request per lease. On that path,
+requests with jar cookies and responses that set cookies are not pooled;
+custom roots, shorter deadlines, buffered uploads, CONNECT and explicit
+one-shot APIs remain fresh. Multiplexing and streaming are handled by the
+separate default mux driver and streaming upload API described above.
 
 The idle HTTP/2 pool holds at most 16 leases across origins and at most one
 per origin, within the existing per-origin limit. It checks 30 seconds since

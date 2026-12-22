@@ -8,12 +8,17 @@ fn Client::mux_trust_key(self : Client) -> String? {
 }
 
 ///|
-fn Client::mux_transport_ok(self : Client, url : Url) -> Bool {
+fn Client::mux_transport_ok(
+  self : Client,
+  url : Url,
+  allow_jar~ : Bool = false,
+) -> Bool {
   let trust = match self.mux_trust_key() {
     Some(key) => key
     None => return false
   }
   let custom_root = if trust == "system" { 0 } else { 1 }
+  let cookie = self.cookie_header(url.host, url.scheme)
   if url.scheme != "https" ||
     url.port < 1 ||
     url.port > 65535 ||
@@ -24,10 +29,8 @@ fn Client::mux_transport_ok(self : Client, url : Url) -> Bool {
     self.max_body_bytes > 2147483647L ||
     self.max_idle_per_host <= 0 ||
     verified_client_available(custom_root, 1) != 1 ||
-    !@http.valid_field_value(
-      self.cookie_header(url.host, url.scheme).unwrap_or(""),
-    ) ||
-    self.cookie_header(url.host, url.scheme) is Some(_) ||
+    !mux_cookie_eligible(cookie) ||
+    (!allow_jar && cookie is Some(_)) ||
     !url.path.has_prefix("/") ||
     !(url.path + url.query).iter().all(c => c >= '!' && c <= '~') ||
     !url.host
@@ -46,8 +49,19 @@ fn Client::mux_transport_ok(self : Client, url : Url) -> Bool {
 }
 
 ///|
+fn mux_cookie_eligible(cookie : String?) -> Bool {
+  match cookie {
+    None => true
+    Some(value) =>
+      value.length() <= 4096 &&
+      @utf8.encode(value).length() <= 4096 &&
+      @http.valid_field_value(value)
+  }
+}
+
+///|
 fn Client::mux_eligible(self : Client, request : Request, url : Url) -> Bool {
-  if !self.mux_transport_ok(url) {
+  if !self.mux_transport_ok(url, allow_jar=true) {
     return false
   }
   try {
@@ -173,13 +187,25 @@ async fn Client::send_h2_mux(
           FallbackH1(lease) =>
             Ok(self.send_negotiated(request, url, initial_lease=lease))
           ReadyH2(session) => {
+            // Assemble a fresh field list for each dispatch, not for the
+            // session. Use the existing host/scheme jar and stateless encoder.
+            let cookie = self.cookie_header(url.host, url.scheme)
+            guard mux_cookie_eligible(cookie) else {
+              raise ClientError::Io(
+                "stored cookie exceeds the negotiated request shape",
+              )
+            }
+            let fields = get_fields.copy()
+            if cookie is Some(value) {
+              fields.push(("cookie", value))
+            }
             let response = session.exchange(
               url,
               verb,
               upload,
               accept,
               max_body,
-              get_fields~,
+              get_fields=fields,
             )
             for (name, value) in response.headers {
               if @util.eq_ignore_case(name, "set-cookie") {

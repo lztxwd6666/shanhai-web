@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Default multiplexed HTTPS requests with a valid bounded jar Cookie can
+  reuse their HTTP/2 session; independent light/dark preference workflow
+  verifies per-request jar updates without widening streaming upload scope.
+
 - Default direct negotiated HTTPS accepts bounded buffered PATCH and
   bodyless DELETE, verified through a real Node catalog update/read/delete
   workflow on HTTP/2 and HTTP/1.1 without widening proxy or one-shot scope.
