@@ -159,3 +159,32 @@ async test "authenticated CONNECT follows a same-origin HTTP/2 redirect on a fre
   assert_eq(result.header("x-origin-proxy-auth"), Some("absent"))
   assert_eq(result.header("x-fixture-connects"), Some("2"))
 }
+
+///|
+async test "authenticated CONNECT buffered POST follows 303 as a fresh receipt GET" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_H2") is Some(origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy_url) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new()
+    .tls_root(ca)
+    .https_connect_proxy(HttpForwardProxy::parse(proxy_url))
+    .timeout_ms(5000)
+    .proxy_auth("ada", "s3:cret")
+  defer client.close()
+  let receipt = client.send(
+    Request::new(verb="POST", url=origin + "/tunnel-save")
+    .header("Content-Type", "application/json")
+    .header("Accept", "text/plain")
+    .body(b"{\"title\":\"Oak\"}"),
+  )
+  assert_eq(receipt.status, 200)
+  assert_eq(receipt.url, origin + "/tunnel-saved")
+  assert_eq(receipt.body, b"receipt: one POST, one GET, two tunnels")
+  assert_eq(receipt.header("x-origin-alpn"), Some("h2"))
+  assert_eq(receipt.header("x-fixture-connects"), Some("2"))
+  println(
+    "verified buffered POST and 303 receipt GET over two authenticated HTTP/2 tunnels",
+  )
+}

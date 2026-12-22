@@ -718,7 +718,10 @@ through an authenticated CONNECT tunnel: the origin observes h2 and no proxy
 credentials, and the final 304 has no body. A separate same-origin GET
 redirect verifies that both hops arrive through distinct authenticated CONNECT
 tunnels with fresh HTTP/2 streams, and checks the exact final URL and body.
-Reproduce them locally:
+The same fixture accepts an exact buffered JSON POST, returns 303, and
+requires the receipt GET to preserve Accept without resending the upload.
+The peer confirms two distinct authenticated tunnels and HTTPS HTTP/2
+sessions. Reproduce these checks locally:
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'authenticated CONNECT*'

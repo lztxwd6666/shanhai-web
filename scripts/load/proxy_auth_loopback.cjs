@@ -20,12 +20,48 @@ const httpsServer = https.createServer({
 const tunnelPorts = new Map();
 let acceptedH2Tunnels = 0;
 let redirectStart;
+let bufferedSave;
 const h2Server = http2.createSecureServer({
   key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath),
   allowHTTP1: false,
 });
 h2Server.on('stream', (stream, headers) => {
   const path = headers[':path'];
+  if (path === '/tunnel-save' || path === '/tunnel-saved') {
+    const tunnel = tunnelPorts.get(stream.session.socket.remotePort);
+    const session = stream.session;
+    const parts = [];
+    stream.on('data', chunk => parts.push(chunk));
+    stream.on('end', () => {
+      const body = Buffer.concat(parts);
+      const valid = tunnel !== undefined && stream.id === 1 &&
+        session.alpnProtocol === 'h2' && headers.accept === 'text/plain' &&
+        headers['proxy-authorization'] === undefined;
+      if (path === '/tunnel-save' && valid && headers[':method'] === 'POST' &&
+          headers['content-type'] === 'application/json' &&
+          body.equals(Buffer.from('{"title":"Oak"}'))) {
+        bufferedSave = { tunnel, session };
+        stream.respond({ ':status': 303, location: '/tunnel-saved' }, { endStream: true });
+        return;
+      }
+      // Other tests can use the peer concurrently; require a new tunnel, not a globally consecutive ID.
+      const receipt = path === '/tunnel-saved' && valid && bufferedSave &&
+        tunnel > bufferedSave.tunnel && session !== bufferedSave.session &&
+        headers[':method'] === 'GET' && headers['content-type'] === undefined &&
+        body.length === 0;
+      bufferedSave = undefined;
+      const text = receipt ? 'receipt: one POST, one GET, two tunnels' : 'unexpected receipt exchange';
+      stream.respond({
+        ':status': receipt ? 200 : 400,
+        'content-type': 'text/plain',
+        'content-length': String(Buffer.byteLength(text)),
+        'x-origin-alpn': session.alpnProtocol,
+        'x-fixture-connects': receipt ? '2' : '0',
+      });
+      stream.end(text);
+    });
+    return;
+  }
   if (path === '/redirect-start' || path === '/redirect-receipt') {
     const tunnel = tunnelPorts.get(stream.session.socket.remotePort);
     const normal = tunnel !== undefined && headers[':method'] === 'GET' &&
@@ -36,7 +72,7 @@ h2Server.on('stream', (stream, headers) => {
       return;
     }
     const receipt = path === '/redirect-receipt' && normal && redirectStart &&
-      tunnel === redirectStart.tunnel + 1 && stream.session !== redirectStart.session;
+      tunnel > redirectStart.tunnel && stream.session !== redirectStart.session;
     redirectStart = undefined;
     const body = receipt ? 'receipt on fresh tunnel' : 'unexpected redirect exchange';
     stream.respond({
