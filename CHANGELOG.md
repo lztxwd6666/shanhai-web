@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- A runnable SQLite inventory request unit-of-work example verifies explicit
+  commit/rollback decisions, pool loan counts and independent SQLite readback.
+
 - The live OpenAPI catalog demonstrates a bounded multipart upload with
   shared text metadata validation and exact binary download readback.
 

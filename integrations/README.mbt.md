@@ -64,6 +64,11 @@ action succeeds. The adapter rejects streams and upgrades before commit and
 does not store the connection on the request. Keep the loan inside the
 callback and let the handler return a fully buffered response.
 
+The [SQLite inventory example](../examples/sqlite_unit_of_work/README.md)
+runs this adapter over loopback HTTP, exercises explicit commit and business
+rollback with one pooled connection, and checks persisted inventory and
+receipts with an independent SQLite reader.
+
 Use `postgres_transaction_handler` for the PostgreSQL pool's asynchronous
 callback. It has the same explicit response decision and buffered-response
 restriction, and returns the business rollback response only after the pool
