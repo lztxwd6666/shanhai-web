@@ -50,7 +50,7 @@ remains a library target where a package declares it. See the
 | Router | pattern compile, precedence, 405/404 | done |
 | Framework | `App`, `Route`, `Service`, `Layer`, `HttpError`, `Response` | done |
 | Server | TCP accept loop, keep-alive, pipelining, limits | done |
-| Static files | ranges, ETags, conditionals, listings, traversal guard | done |
+| Static files | ranges, ETags, conditionals, listings, traversal guard | done; [embedded assets verified from an executable-only deployment directory](../examples/resource_demo/README.md#verify-the-single-executable-deployment) |
 | WebSocket | frame codec, handshake, message assembly | done |
 | SSE | event framing and streaming writer | done; [Node 24 EventSource automatic replay and terminal 204 verified](../sse/README.mbt.md#verify-automatic-eventsource-reconnect-and-stop) on owned HTTP/1.1 loopback |
 | Sessions | signed cookies, constant-time verification | done |

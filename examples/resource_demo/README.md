@@ -119,3 +119,20 @@ test "$status" -eq 1
 ```
 
 Expect the diagnostic `bad configuration: SHANHAI_PORT is not a number: not-a-port`.
+
+## Verify the single-executable deployment
+
+```sh
+moon build examples/resource_demo --target native --release --frozen --deny-warn
+python3 -B examples/resource_demo/verify_deploy.py \
+  _build/native/release/build/examples/resource_demo/resource_demo.exe
+```
+
+The check copies only the native executable into an otherwise empty temporary
+directory and launches it there on IPv4 loopback. Python's independent HTTP
+client requests the demo's HTML, CSS and binary asset and compares status,
+media type, length and exact bytes against the checked-in originals. The
+originals are inputs to the verifier, not copied into the deployment directory.
+The check terminates the worker and deletes the temporary directory.
+This checks asset delivery without shipping an asset directory, not portability
+across distributions or freedom from system libraries.

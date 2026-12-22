@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Independent loopback check for serving embedded HTML, CSS and binary assets
+  from a native executable deployed without its asset directory.
+
 - Compose two matching projections with bound UNION ALL, branch-local
   paging and optional outer order, verified with an independent SQLite report.
 
