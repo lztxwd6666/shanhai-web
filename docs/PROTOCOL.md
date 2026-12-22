@@ -217,3 +217,16 @@ timeouts or replay durability.
   at startup. When the client offers ALPN but no protocol overlaps, the
   handshake does not silently fall through to HTTP/1.1. An SNI switch retains
   the listener’s client-certificate policy and trust store.
+
+### Verify an HTTP/1.1 upload gated on 100 Continue
+
+From the checkout root with Node.js available:
+
+```sh
+moon run server/multipart_interop --target native --frozen --deny-warn -- --expect-continue
+```
+
+The independent Node HTTP client sends only the request headers to an owned
+loopback listener. It sends the multipart attachment only after the client's
+`continue` event, and checks the final 200 and exact receipt. The server
+checks both decoded parts, including the exact UTF-8 field and file bytes.

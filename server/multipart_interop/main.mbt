@@ -1,5 +1,7 @@
 ///|
 async fn main {
+  let args = @env.args()
+  let expect_continue = args.length() == 2 && args[1] == "--expect-continue"
   let app = @web.App::new().try_post(
     "/upload",
     req => {
@@ -26,13 +28,21 @@ async fn main {
         () => @server.serve_forever(app, listener, @server.Config::new()),
         no_wait=true,
       )
-      let result = @process.run(
-        "python3",
-        [
-          "-I", "-B", "scripts/check_multipart_fixture.py", "--loopback", address,
-        ],
-        cancel_handler=@process.hard_cancel(),
-      )
+      let result = if expect_continue {
+        @process.run(
+          "node",
+          ["server/multipart_interop/expect_continue.mjs", address],
+          cancel_handler=@process.hard_cancel(),
+        )
+      } else {
+        @process.run(
+          "python3",
+          [
+            "-I", "-B", "scripts/check_multipart_fixture.py", "--loopback", address,
+          ],
+          cancel_handler=@process.hard_cancel(),
+        )
+      }
       assert_eq(result.exit_code, 0)
     })
   })
