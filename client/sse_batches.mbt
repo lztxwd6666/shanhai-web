@@ -8,7 +8,7 @@ pub(all) enum SseBatchEnd {
   NoProgress
   /// The application did not confirm the proposed checkpoint.
   CheckpointDeclined
-  /// The application confirmed a checkpoint and chose to stop.
+  /// The application confirmed a checkpoint and chose to stop, or confirmed a reset.
   ConfirmedStop
   /// The event callback stopped within a response.
   ConsumerStopped
@@ -41,6 +41,10 @@ pub(all) struct SseBatchResult {
 /// endpoint's exclusive checkpoint covers all accepted events; the caller
 /// chooses to continue, stop with confirmation, or decline without advancing.
 /// The decision is also requested for the final allowed response.
+/// On a completed explicit empty ID, optional confirm_reset may durably
+/// clear the saved cursor and return true. A confirmed reset always stops
+/// with ConfirmedStop and no cursor. False declines and retains the cursor.
+/// Without this callback, an empty ID remains NoProgress.
 /// This is not exactly-once delivery: the application owns that checkpoint
 /// contract and durable state. No retries after faults, redirects, or
 /// reconnects from a partial response. The total deadline includes callbacks;
@@ -55,6 +59,7 @@ pub async fn Client::consume_sse_batches(
   last_event_id? : String,
   on_event~ : async (@sse.ReceivedEvent) -> Bool,
   confirm_checkpoint~ : async (String) -> SseCheckpointDecision,
+  confirm_reset? : async () -> Bool,
 ) -> SseBatchResult raise ClientError {
   self.check_sse_limits(max_bytes)
   guard max_responses > 0 && max_responses <= 64 && total_timeout_ms > 0 else {
@@ -78,6 +83,12 @@ pub async fn Client::consume_sse_batches(
           @sse.ByteLimitReached =>
             return { responses, cursor, reason: ByteLimit, }
           @sse.EndOfInput => ()
+        }
+        if observed is Some("") && confirm_reset is Some(clear) {
+          if clear() {
+            return { responses, cursor: None, reason: ConfirmedStop, }
+          }
+          return { responses, cursor, reason: CheckpointDeclined, }
         }
         guard next_sse_checkpoint(cursor, observed) is Some(next) else {
           return { responses, cursor, reason: NoProgress, }

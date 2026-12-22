@@ -102,6 +102,23 @@ class Peer(BaseHTTPRequestHandler):
             self.wfile.write(body)
             self.observe_close()
             self.server.seen.append("batch confirmed stop")
+        elif self.path == "/batch-reset":
+            cursor = self.headers.get_all("Last-Event-ID")
+            count = self.server.seen.count("batch reset")
+            if count < 3:
+                assert cursor == ["saved"], cursor
+                body = b"data: closing this batch\n\nid:\n\n"
+                label = "batch reset"
+            else:
+                assert count == 3 and "batch explicit fresh start" not in self.server.seen
+                assert cursor is None, cursor
+                body = b"id: fresh\ndata: new start\n\n"
+                label = "batch explicit fresh start"
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            self.observe_close()
+            self.server.seen.append(label)
         else:
             raise AssertionError(self.path)
 
@@ -129,9 +146,9 @@ def main():
 
             def serve():
                 deadline = time.monotonic() + 25
-                while len(peer.seen) < 10 and time.monotonic() < deadline:
+                while len(peer.seen) < 14 and time.monotonic() < deadline:
                     peer.handle_request()
-                assert len(peer.seen) == 10, peer.seen
+                assert len(peer.seen) == 14, peer.seen
 
             future = workers.submit(serve)
             ca = str(fixture / "ca.pem")
@@ -149,8 +166,11 @@ def main():
             resumed = subprocess.check_output([*example, cursor], cwd=ROOT, text=True, timeout=20)
             assert resumed == "inherited\nresumed TLS batch\ncursor: after-next\n", resumed
             future.result(timeout=15)
-            assert names == ["localhost"] * 10, names
-            assert [event for event in peer.seen if event.startswith("batch ")] == [
+            assert names == ["localhost"] * 14, names
+            reset_trace = ["batch reset", "batch reset", "batch reset", "batch explicit fresh start"]
+            assert [event for event in peer.seen if event in reset_trace] == reset_trace, peer.seen
+            assert [event for event in peer.seen
+                    if event.startswith("batch ") and event not in reset_trace] == [
                 "batch first", "batch resumed", "batch no progress", "batch declined", "batch confirmed stop",
             ], peer.seen
             assert [event for event in peer.seen if not event.startswith("batch ")] == [
@@ -160,7 +180,7 @@ def main():
                 "fixed length completed before peer EOF",
                 "resumed chunked body completed before peer EOF",
             ], peer.seen
-    print("verified HTTPS SSE: SNI, early delivery, exact fixed/chunked completion, CLI resume and confirmed batches/no progress/decline/confirmed stop")
+    print("verified HTTPS SSE: SNI, early delivery, exact fixed/chunked completion, CLI resume and confirmed batches/no progress/decline/confirmed stop/reset")
 
 
 if __name__ == "__main__":

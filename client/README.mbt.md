@@ -364,6 +364,12 @@ if the bound permits, the latter stops with the confirmed cursor. The
 coordinator also offers the final allowed response's checkpoint for
 confirmation. `DeclineCheckpoint` stops without advancing.
 
+By default, a completed empty SSE ID stops the sequence without clearing the
+saved cursor. With `confirm_reset`, the application can persist that clear
+and return `true`; the coordinator returns `ConfirmedStop` with no cursor.
+Returning `false` keeps the prior cursor and returns `CheckpointDeclined`.
+A reset never starts another request automatically.
+
 The result gives the response count, last supplied or confirmed cursor, and
 a `SseBatchEnd` reason (response limit, no progress, declined checkpoint, confirmed stop,
 consumer stop, or byte limit). Inherited/unchanged, empty, missing or

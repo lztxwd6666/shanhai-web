@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The SSE batch coordinator optionally confirms an explicit empty-ID reset
+  with the caller, clears the cursor and stops without an automatic restart.
+
 - A media-aware named OpenAPI document builder supports explicit request and
   response content, including top-level JSON arrays and text receipts; the
   legacy builder is unchanged.

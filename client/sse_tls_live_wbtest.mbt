@@ -132,3 +132,67 @@ async test "live verified HTTPS SSE batches require application checkpoint confi
   assert_eq(confirmed_stop.cursor, Some("stop-next"))
   assert_eq(confirmed_stop.reason, ConfirmedStop)
 }
+
+///|
+async test "live SSE batch reset only clears with caller consent and stops" {
+  guard @env.get_env_var("SHANHAI_SSE_TLS_ORIGIN") is Some(origin) &&
+    @env.get_env_var("SHANHAI_SSE_TLS_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(2000)
+  defer client.close()
+  let mut durable : String? = Some("saved")
+  for decision in [None, Some(false), Some(true)] {
+    let mut reset_calls = 0
+    let result = client.consume_sse_batches(
+      origin + "/batch-reset",
+      max_bytes=8192,
+      max_responses=2,
+      total_timeout_ms=5000,
+      last_event_id?=durable,
+      on_event=event => {
+        assert_eq(event.id, "saved")
+        assert_eq(event.data, "closing this batch")
+        true
+      },
+      confirm_checkpoint=_ => fail("empty ID is not a nonempty checkpoint"),
+      confirm_reset?=decision.map(accept => {
+        fn() {
+          reset_calls += 1
+          if accept {
+            durable = None
+          }
+          accept
+        }
+      }),
+    )
+    assert_eq(result.responses, 1)
+    assert_eq(result.cursor, durable)
+    match decision {
+      None => {
+        assert_eq(reset_calls, 0)
+        assert_eq(result.reason, NoProgress)
+      }
+      Some(false) => {
+        assert_eq(reset_calls, 1)
+        assert_eq(result.reason, CheckpointDeclined)
+      }
+      Some(true) => {
+        assert_eq(reset_calls, 1)
+        assert_eq(result.reason, ConfirmedStop)
+      }
+    }
+  }
+  assert_eq(durable, None)
+  let (ended, cursor) = client.consume_sse(
+    origin + "/batch-reset",
+    max_bytes=8192,
+    last_event_id?=durable,
+    on_event=event => {
+      assert_eq(event.data, "new start")
+      true
+    },
+  )
+  assert_true(ended is @sse.EndOfInput)
+  assert_eq(cursor, Some("fresh"))
+}
