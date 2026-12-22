@@ -139,8 +139,9 @@ fragmented message with interleaved Ping; it exercises this opt-in over
 ordinary WS and verified WSS.
 
 This owned slice is experimental: plaintext DNS/IPv4 or verified TLS DNS
-only. It does not provide proxies, redirects, subprotocols, automatic reconnect or
-simultaneous operations. Other compression negotiation modes remain unsupported.
+only. It supports one required application subprotocol, optionally combined with
+stateless compression. Proxies, redirects, automatic reconnect and simultaneous
+operations are not provided. Other compression negotiation modes remain unsupported.
 The independent [loopback probe](../examples/ws_client_probe/README.md)
 verifies multiple messages on one connection, incoming UTF-8 fragmentation
 with a matching Pong before the last fragment, binary echo, and outgoing

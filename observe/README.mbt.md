@@ -250,9 +250,12 @@ For a buffered HTTP response, install tracing before the trace-aware JSON
 log layer, then install route metrics on the same app:
 
 ```moonbit nocheck
+///|
 let app = app
   .wrap(@observe.tracing(buffer))
-  .wrap(@mw.logger_with_trace_context(config=@mw.LoggerConfig::default().json()))
+  .wrap(
+    @mw.logger_with_trace_context(config=@mw.LoggerConfig::default().json()),
+  )
   .wrap(@observe.metrics_with_route_counts(registry))
 ```
 
