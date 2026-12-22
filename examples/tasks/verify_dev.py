@@ -90,9 +90,9 @@ def owned_request(process, child, port, method, path, *, token=None, payload=Non
         client.close()
 
 
-def owned_get(process, child, port, expected):
+def owned_get(process, child, port, expected, media_expected='text/plain; charset=utf-8'):
     status, media, _, data = owned_request(process, child, port, "GET", "/livez")
-    if (status, media, data) != (200, "text/plain; charset=utf-8", expected):
+    if (status, media, data) != (200, media_expected, expected):
         raise RuntimeError("unexpected owned liveness response")
 
 
@@ -219,6 +219,52 @@ def run_graceful_stop(process, log, helper, port, temporary, first_body):
     return token
 
 
+def run_template_import(process, log, helper, port, temporary, first_body):
+    old = wait_log(process, log, started, 55)
+    owned_get(process, old, port, first_body)
+    token = temporary_token(log, temporary)
+    location, created = create_task(process, old, port, token)
+    package = helper.parent / "moon.pkg"
+    manifest = helper.parents[2] / "moon.mod"
+    routes = helper.with_name("routes.mbt")
+    original_manifest = manifest.read_bytes()
+    anchor = b'  "shanhai/shanhai/server",\n  "shanhai/shanhai/validation",\n'
+    original = package.read_bytes()
+    assert original.count(anchor) == 1
+    updated = original.replace(anchor, b'  "shanhai/shanhai/server",\n  "shanhai/shanhai/template",\n  "shanhai/shanhai/validation",\n')
+    offset = len(log.read_text(encoding="utf-8"))
+    package.write_bytes(updated)
+    routes.write_text(
+        routes.read_text(encoding="utf-8").replace("@web.Response::text(live_text())",
+                                                  "@web.Response::html(live_text())"),
+        encoding="utf-8",
+    )
+    helper.write_text(
+        'fn live_text() -> String { @template.Template::new(['
+        '@template.Piece::Text("<p>Hello "), @template.Piece::Value("A & B"), '
+        '@template.Piece::Text("</p>")]).render() }\n',
+        encoding="utf-8",
+    )
+
+    def newly_started(text):
+        suffix = text[offset:]
+        if "dev: build failed;" in suffix:
+            raise RuntimeError("first-party template edit was rejected: " + suffix[-1500:])
+        return started(suffix, old)
+
+    new = wait_log(process, log, newly_started, 55)
+    owned_get(process, new, port, b"<p>Hello A &amp; B</p>", "text/html; charset=utf-8")
+    check_task(process, new, port, token, location, created)
+    assert temporary_token(log, temporary) == token
+    assert package.read_bytes() == updated and manifest.read_bytes() == original_manifest
+    subprocess.run([*CLI, "tasks-check", str(helper.parents[2])],
+                   cwd=ROOT, check=True, capture_output=True, timeout=5)
+    subprocess.run(["moon", "check", "cmd/main", "--target", "native", "--frozen", "--deny-warn"],
+                   cwd=helper.parents[2], check=True, capture_output=True, timeout=45)
+    assert package.read_bytes() == updated and manifest.read_bytes() == original_manifest
+    return token
+
+
 def development_command(project, cwd):
     generated = subprocess.run(
         [*CLI, "new", str(project)], cwd=cwd, check=True, capture_output=True, text=True, timeout=5,
@@ -303,12 +349,13 @@ def check_stopped(process, temporary, port):
         released.bind(("127.0.0.1", port))
 
 
-def check_fresh_session(command, cwd, environment, log, temporary, port, previous_token):
+def check_fresh_session(command, cwd, environment, log, temporary, port, previous_token,
+                        expected_body=b"recovered", expected_media="text/plain; charset=utf-8"):
     with log.open("wb") as output:
         process = subprocess.Popen(command, cwd=cwd, env=environment, stdout=output, stderr=output)
         try:
             child = wait_log(process, log, started, 55)
-            owned_get(process, child, port, b"recovered")
+            owned_get(process, child, port, expected_body, expected_media)
             token = temporary_token(log, temporary)
             if token == previous_token:
                 raise RuntimeError("a fresh dev session reused the previous token")
@@ -334,8 +381,11 @@ def main():
                         help="save a new revision after the initial build has captured its sources")
     parser.add_argument("--reformat-workspace", action="store_true",
                         help="verify harmless moon.work formatting changes before starting dev")
-    parser.add_argument("--ready-worker-stop-only", action="store_true",
-                        help="verify owned worker SIGTERM, idle supervisor and recovery after an edit")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--ready-worker-stop-only", action="store_true",
+                      help="verify owned worker SIGTERM, idle supervisor and recovery after an edit")
+    mode.add_argument("--template-import-only", action="store_true",
+                      help="verify one supported first-party template import and live HTML render")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="shanhai-dev-fixture-") as directory:
         root = Path(directory)
@@ -386,7 +436,8 @@ def main():
                 first_body = b"ok"
                 if gate is not None:
                     first_body = save_while_building(process, log, helper, *gate)
-                exercise = run_graceful_stop if options.ready_worker_stop_only else run_edits
+                exercise = (run_template_import if options.template_import_only else
+                            run_graceful_stop if options.ready_worker_stop_only else run_edits)
                 token = exercise(process, log, helper, port, temporary, first_body)
                 if process.poll() is not None:
                     raise RuntimeError("dev exited before the expected interrupt")
@@ -397,8 +448,10 @@ def main():
                     process.send_signal(signal.SIGTERM)
                     process.wait(timeout=8)
         check_stopped(process, temporary, port)
+        fresh_body = b"<p>Hello A &amp; B</p>" if options.template_import_only else b"recovered"
+        fresh_media = "text/html; charset=utf-8" if options.template_import_only else "text/plain; charset=utf-8"
         check_fresh_session(command, cwd, environment, root / "fresh-foreground.log",
-                            temporary, port, token)
+                            temporary, port, token, fresh_body, fresh_media)
         if list(project.glob("*.sqlite3*")) or ignored_database.read_bytes() != b"must not be opened or written":
             raise RuntimeError("foreground dev did not isolate its database")
         if token.encode("ascii") in log.read_bytes():
@@ -409,7 +462,9 @@ def main():
                 raise RuntimeError("dev rewrote the original moon.work")
             layout += ", reformatted workspace"
         startup = ", save during initial build" if gate is not None else ""
-        recovery = "ready-worker stop and next-edit recovery" if options.ready_worker_stop_only else "reload, recovery after replacement startup failure"
+        recovery = ("first-party template import and HTML rendering" if options.template_import_only else
+                    "ready-worker stop and next-edit recovery" if options.ready_worker_stop_only else
+                    "reload, recovery after replacement startup failure")
         print(f"{layout}{startup}, {recovery}, in-session task/token retention, and same-port fresh session verified")
 
 

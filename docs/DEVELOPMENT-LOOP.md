@@ -224,7 +224,11 @@ trees such as `docs/`. Selected inputs are bounded to 64 files and 2 MiB.
 Symlinks are not staged.
 
 The generated `moon.mod`, `cmd/main/moon.pkg`, and `cmd/main/main.mbt` must
-retain their starter shape. If only the paired checkout release changes,
+retain their starter shape, except for one optional exact first-party
+`"shanhai/shanhai/template",` import line between the server and validation
+imports in `cmd/main/moon.pkg`. The captured package is staged unchanged;
+other import forms, aliases or manifest configuration edits remain outside
+this dev slice. If only the paired checkout release changes,
 `dev` accepts the exact generated module manifest at its recorded release
 and writes the current checkout version into the private staged manifest.
 The project manifest remains unchanged. This follows the pinned local
@@ -268,6 +272,13 @@ To verify the release-only checkout update on a disposable project, run
 `python3 -B examples/tasks/verify_dev_upgrade.py`. It starts the owned local
 worker, verifies one normal reload, and checks that the original generated
 manifest stays byte-identical.
+
+To verify the optional first-party template import, run
+`python3 -B examples/tasks/verify_dev.py --template-import-only`. The
+disposable generated app adds the import after startup and renders real HTML
+with an escaped value, keeps the original authenticated row and token after
+reload, and checks that staging and the native package check leave the
+source manifests unchanged.
 
 To reproduce the live loop, run `python3 examples/tasks/verify_dev.py`. It
 uses the command printed by `new` from another working directory, starts

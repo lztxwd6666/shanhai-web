@@ -42,6 +42,18 @@ class DevInputTests(unittest.TestCase):
         self.assertFalse((stage / ".local-token").exists())
         self.assertFalse((stage / "another.mbt").exists())
 
+    def test_staging_retains_the_first_party_template_import(self):
+        package = self.package / "moon.pkg"
+        starter = package.read_bytes()
+        variants = dev.generated_package_variants(starter)
+        self.assertEqual(len(variants), 2)
+        package.write_bytes(variants[1])
+        stage = self.root / "template-stage"
+        dev.stage_sources(self.project, stage, dev.watched(self.project))
+        self.assertEqual((stage / "cmd/main/moon.pkg").read_bytes(), variants[1])
+        self.assertEqual(package.read_bytes(), variants[1])
+        self.assertEqual((stage / "moon.mod").read_bytes(), (self.project / "moon.mod").read_bytes())
+
     def test_staging_keeps_declared_module_after_same_parent_rename(self):
         project = self.project.rename(self.root / "new-folder")
         stage = self.root / "staged"

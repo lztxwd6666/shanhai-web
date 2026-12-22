@@ -84,11 +84,24 @@ def generated_module(data: bytes) -> str:
     raise DevError("dev requires unchanged generated Tasks input: moon.mod")
 
 
+def generated_package_variants(starter: bytes) -> tuple[bytes, ...]:
+    # Accept one ordinary first-party import without interpreting or executing
+    # arbitrary manifest configuration. Keep every other starter byte fixed.
+    anchor = b'  "shanhai/shanhai/server",\n  "shanhai/shanhai/validation",\n'
+    if starter.count(anchor) != 1:
+        return (starter,)
+    with_template = starter.replace(
+        anchor,
+        b'  "shanhai/shanhai/server",\n  "shanhai/shanhai/template",\n  "shanhai/shanhai/validation",\n',
+    )
+    return (starter, with_template)
+
+
 def stage_sources(project: Path, destination: Path, inputs: tuple[InputStamp, ...]) -> str:
     version = checkout_metadata(ROOT)["version"]
     strict = {
-        f"{PACKAGE}/main.mbt": (EXAMPLE / "main.mbt").read_bytes(),
-        f"{PACKAGE}/moon.pkg": (EXAMPLE / "moon.pkg").read_bytes(),
+        f"{PACKAGE}/main.mbt": ((EXAMPLE / "main.mbt").read_bytes(),),
+        f"{PACKAGE}/moon.pkg": generated_package_variants((EXAMPLE / "moon.pkg").read_bytes()),
     }
     (destination / PACKAGE).mkdir(parents=True)
     module = None
@@ -108,7 +121,7 @@ def stage_sources(project: Path, destination: Path, inputs: tuple[InputStamp, ..
                 # The pinned local workspace member supplies the current
                 # checkout; only its private staged dependency is updated.
                 data = tasks_manifest(module.removeprefix("local/"), version).encode("utf-8")
-            if entry.path in strict and data != strict[entry.path]:
+            if entry.path in strict and data not in strict[entry.path]:
                 raise DevError(f"dev requires unchanged generated Tasks input: {entry.path}")
             if entry.path == "moon.work":
                 try:

@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Generated Tasks foreground dev accepts the canonical first-party template
+  import while keeping the rest of the starter package configuration fixed;
+  a disposable live app renders escaped HTML after reload.
+
 - The generated SQLite model fixture demonstrates explicit one-query typed
   relation loading, preserving unmatched parents and ordering related notes.
 
