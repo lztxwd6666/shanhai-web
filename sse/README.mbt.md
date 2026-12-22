@@ -33,7 +33,12 @@ Use `Event::new(data=...)` for plain text or JSON you've already serialized.
 - `retry` is emitted only for a non-negative value. The spec accepts ASCII
   digits only, so a negative `retry` is omitted rather than clamped.
 
-For a native client that owns the connection, see
+For a native client that owns a direct HTTP or verified HTTPS connection,
+see [`Client::consume_sse`](../client/README.mbt.md#consume-one-sse-response).
+It uses the same bounded body and caller-owned cursor behavior and supports
+explicit subsequent calls rather than automatic reconnect.
+
+For the frozen plaintext entry, see
 [`Client::consume_sse_once`](../client/README.mbt.md#consume-one-sse-response).
 This is a permanently documented 1.x one-shot boundary: one trusted direct
 plain HTTP/1.1 chunked or fixed-length response, caller-owned cursor and reconnect policy;

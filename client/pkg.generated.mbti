@@ -105,6 +105,7 @@ pub struct Client {
   // private fields
 }
 pub fn Client::close(Self) -> Unit
+pub async fn Client::consume_sse(Self, String, max_bytes~ : Int32, last_event_id? : String, on_event~ : async (@sse.ReceivedEvent) -> Bool) -> (@sse.ClientEventEnd, String?) raise ClientError
 pub async fn Client::consume_sse_once(Self, String, max_bytes~ : Int32, last_event_id? : String, on_event~ : async (@sse.ReceivedEvent) -> Bool) -> (@sse.ClientEventEnd, String?) raise ClientError
 pub fn Client::http_forward_proxy(Self, HttpForwardProxy) -> Self
 pub fn Client::https_connect_proxy(Self, HttpForwardProxy) -> Self

@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- `Client::consume_sse` adds direct verified HTTPS/1.1 to the existing
+  bounded SSE response and caller-owned cursor workflow; the frozen plain
+  `consume_sse_once` entry is unchanged.
+
 - The owned native WebSocket session also connects to verified WSS using
   a direct outbound standard TLS adapter, with a local custom-CA proof of
   SNI, HTTP/1 upgrade, messages and normal close in both directions.

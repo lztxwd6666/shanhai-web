@@ -17,18 +17,92 @@ pub async fn Client::consume_sse_once(
   last_event_id? : String,
   on_event~ : async (@sse.ReceivedEvent) -> Bool,
 ) -> (@sse.ClientEventEnd, String?) raise ClientError {
+  self.check_sse_limits(max_bytes)
+  let endpoint = sse_endpoint(url)
+  let request = sse_request(endpoint, last_event_id)
+  self.consume_sse_on(request, max_bytes, last_event_id, on_event, () => {
+    dial_sse(endpoint, self.timeout_ms)
+  })
+}
+
+///|
+/// Consume one bounded event stream from direct HTTP or verified HTTPS.
+/// Uses HTTP/1.1, the configured deadline and body cap, and caller-owned
+/// resume cursor. HTTPS uses system or explicit PEM trust and a DNS hostname.
+/// No proxy, cookies, redirects, pooling, automatic reconnect, or downgrade.
+/// The original plain-only consume_sse_once entry keeps its existing scope.
+pub async fn Client::consume_sse(
+  self : Client,
+  url : String,
+  max_bytes~ : Int32,
+  last_event_id? : String,
+  on_event~ : async (@sse.ReceivedEvent) -> Bool,
+) -> (@sse.ClientEventEnd, String?) raise ClientError {
+  self.check_sse_limits(max_bytes)
+  let endpoint = Url::parse(url)
+  if endpoint.scheme == "http" {
+    return self.consume_sse_once(url, max_bytes~, last_event_id?, on_event~)
+  }
+  check_sse_authority(url, "expected an HTTPS SSE URL without a fragment")
+  guard endpoint.scheme == "https" &&
+    endpoint.port > 0 &&
+    endpoint.port <= 65535 &&
+    !endpoint.host.contains(":") &&
+    endpoint.host
+    .iter()
+    .any(c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) &&
+    @http.normalize_host(endpoint.authority) is Some(_) else {
+    raise BadUrl("expected a valid HTTPS SSE DNS origin")
+  }
+  let ca_file = match self.tls_trust {
+    @tls.SystemRoot => None
+    @tls.CustomPemFile(path) if !path.is_empty() => Some(path)
+    _ => raise Io("SSE HTTPS requires verified TLS")
+  }
+  let request = sse_request(endpoint, last_event_id)
+  self.consume_sse_on(request, max_bytes, last_event_id, on_event, () => {
+    let transport : &@server.Transport = @server.VerifiedClientTlsTransport::connect(
+      endpoint.host,
+      port=endpoint.port.to_uint16(),
+      timeout_ms=self.timeout_ms,
+      ca_file?,
+    ) catch {
+      @server.VerifiedClientTlsError::Timeout => raise ClientError::Timeout
+      _ =>
+        raise ClientError::Connect(
+          "cannot connect to verified HTTPS SSE endpoint",
+        )
+    }
+    transport
+  })
+}
+
+///|
+fn Client::check_sse_limits(
+  self : Client,
+  max_bytes : Int32,
+) -> Unit raise ClientError {
   guard self.connect_proxy is None && self.forward_proxy is None else {
     raise Io("SSE does not support a configured proxy")
   }
   guard self.timeout_ms > 0 && max_bytes > 0 && self.max_body_bytes > 0L else {
     raise Io("invalid SSE exchange limits")
   }
-  let endpoint = sse_endpoint(url)
-  let request = sse_request(endpoint, last_event_id)
+}
+
+///|
+async fn Client::consume_sse_on(
+  self : Client,
+  request : Bytes,
+  max_bytes : Int32,
+  last_event_id : String?,
+  on_event : async (@sse.ReceivedEvent) -> Bool,
+  dial : async () -> &@server.Transport,
+) -> (@sse.ClientEventEnd, String?) raise ClientError {
   @async.with_timeout(
     self.timeout_ms,
     async fn() {
-      let channel = dial_sse(endpoint, self.timeout_ms)
+      let channel = dial()
       defer channel.close()
       channel.write_all(request)
       let read = async fn(limit) { channel.read_some(max_len=limit) }
@@ -57,8 +131,17 @@ pub async fn Client::consume_sse_once(
 
 ///|
 fn sse_endpoint(raw : String) -> Url raise ClientError {
+  check_sse_authority(raw, "expected a plain SSE URL without a fragment")
+  plain_forward_url(raw, "expected a valid plain HTTP SSE URL")
+}
+
+///|
+fn check_sse_authority(
+  raw : String,
+  message : String,
+) -> Unit raise ClientError {
   guard raw.find("://") is Some(sep) && raw.find("#") is None else {
-    raise BadUrl("expected a plain SSE URL without a fragment")
+    raise BadUrl(message)
   }
   let rest = raw[sep + 3:]
   let end = rest
@@ -68,7 +151,6 @@ fn sse_endpoint(raw : String) -> Url raise ClientError {
   guard @http.normalize_host(rest[:end]) is Some(_) else {
     raise BadUrl("invalid SSE authority")
   }
-  plain_forward_url(raw, "expected a valid plain HTTP SSE URL")
 }
 
 ///|

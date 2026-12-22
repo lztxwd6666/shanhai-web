@@ -268,7 +268,11 @@ multiplexing, streaming upload, proxy authentication, and one-shot API scope.
   paths. `consume_sse_once` is permanently one direct trusted plain HTTP/1.1
   chunked or fixed-length response: HTTPS, configured proxies, redirects,
   cookies, automatic reconnect/backoff, and connection reuse are rejected or undocumented and
-  locked by `client/sse_once_wbtest.mbt`.
+  locked by `client/sse_once_wbtest.mbt`. The separate additive
+  `Client::consume_sse` entry also supports direct verified HTTPS/1 with
+  original DNS/SNI and system or custom roots, preserving the one-response
+  cursor/framing semantics. It does not add proxies, cookie handling,
+  reconnect, or plaintext fallback; the frozen plaintext entry is unchanged.
 - **WebSocket client.** The 1.x boundary for `ws` client helpers is frozen:
   `generate_client_key`, `build_client_opening`, `validate_client_handshake`,
   `exchange_client_opening`, `decode_client_text`, and `encode_client_text`

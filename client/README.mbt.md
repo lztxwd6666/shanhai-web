@@ -316,6 +316,30 @@ documented ownership limits; they are not deprecated and are not used by
 
 ## Consume one SSE response
 
+Use `Client::consume_sse` for a direct trusted HTTP or verified HTTPS SSE
+response. It accepts the same callback, byte budget and optional last-event
+ID as the existing `consume_sse_once` method; HTTP delegates to the frozen
+plain entry. HTTPS uses the Client's system roots or explicit PEM trust,
+verifies the original DNS hostname with SNI, and uses the outbound TLS
+HTTP/1 transport without ALPN negotiation. The original input's authority
+is checked before dialing. Unverified trust and configured proxies are not
+supported; no plaintext fallback, cookie handling, redirect, retry,
+connection reuse or automatic reconnect is attempted.
+
+Finite chunked or Content-Length bodies complete at their HTTP framing,
+not socket EOF. The local connection is released without a separate TLS
+shutdown handshake so the caller can receive a committed cursor even while
+the peer keeps TCP open. Early callback stop releases the stream and returns
+no cursor. The independent local TLS fixture proves early delivery, fixed
+and chunked completion, and explicit resume on the same URL, including two
+ordinary CLI invocations using a temporary trusted CA.
+
+```sh
+python3 -B client/interop/sse_tls_smoke.py
+```
+
+### Frozen plaintext entry
+
 `Client::consume_sse_once` sends an unpooled GET directly to a trusted
 `http://` endpoint. It consumes a chunked or fixed-length HTTP/1.1 200 response
 with `Content-Type: text/event-stream` and no non-identity content coding. The

@@ -43,3 +43,24 @@ moon run examples/sse_client --target native -- 8080 'next'
 
 Each call consumes one response. The example does not reconnect or persist
 the cursor, and the server must support `Last-Event-ID` on the same URL.
+
+## Verified HTTPS
+
+The same example accepts an explicit trust file for a local HTTPS endpoint
+whose certificate verifies for localhost. Use the unified `Client::consume_sse`
+entry for both schemes:
+
+```sh
+moon run examples/sse_client --target native -- --tls-ca /path/to/ca.pem 8443
+moon run examples/sse_client --target native -- --tls-ca /path/to/ca.pem 8443 next
+```
+
+A separate independent Python TLS/HTTP1 fixture creates its own temporary CA,
+checks the original localhost SNI, sends an event before terminal framing,
+then tests fixed-length and chunked batches and same-URL explicit resume.
+The client returns without waiting for TLS or TCP EOF and the peer observes
+closure. It also runs two actual example invocations. Run from the checkout root:
+
+```sh
+python3 -B client/interop/sse_tls_smoke.py
+```
