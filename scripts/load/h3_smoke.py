@@ -131,6 +131,20 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
         verify("/", *await client.read(client.request("/")))
         print("h3 SSE replay, caught-up 204 and subsequent GET: ok")
 
+    async def check_preferences(client):
+        headers, body = await client.read(client.request("/preferences/defaults"))
+        cookies = [value for name, value in headers if name == b"set-cookie"]
+        if body != b"preferences initialized" or cookies != [
+            b"lang=zh; Path=/preferences", b"theme=dark; Path=/preferences",
+        ]:
+            raise ValueError("preference cookies must be separate response fields")
+        # Send only the ordinary preference pairs, split across two Cookie fields.
+        fields = [(b"cookie", value.split(b";", 1)[0]) for value in cookies]
+        headers, body = await client.read(client.request("/preferences", fields=fields))
+        if body != b"lang=zh; theme=dark":
+            raise ValueError("application did not receive both preference cookies")
+        print("h3 preference cookies: separate Set-Cookie and split Cookie fields verified")
+
     async def check_asset(client):
         path = "/assets/guide.txt"
         expected = b"Shanhai HTTP/3 asset\n"
@@ -176,6 +190,7 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
             await check_sse_replay(client)
             return
         verify("/", *await client.read(client.request("/")))
+        await check_preferences(client)
         if get_only:
             verify("/users/7", *await client.read(client.request("/users/7")))
             return
@@ -341,7 +356,11 @@ def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only):
     if not curl_head_only and not assets_only:
         required.append("h3 outcome completed GET / 200")
         if not sse_only:
-            required.append("h3 outcome completed GET /users/7 200")
+            required.extend((
+                "h3 outcome completed GET /users/7 200",
+                "h3 outcome completed GET /preferences/defaults 200",
+                "h3 outcome completed GET /preferences 200",
+            ))
         if not get_only:
             required.extend((
                 "h3 outcome completed GET /events 200",

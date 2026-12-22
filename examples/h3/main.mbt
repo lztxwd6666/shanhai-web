@@ -39,7 +39,7 @@ async fn main {
   let assets = @resource.Pack::new([
     @resource.Entry::new("guide.txt", "text/plain", b"Shanhai HTTP/3 asset\n"),
   ])
-  let app = with_demo_events(app).try_get(
+  let app = with_demo_preferences(with_demo_events(app)).try_get(
     "/assets/{path:*}",
     @resource.pack_handler(assets, prefix="/assets"),
   )
@@ -86,5 +86,21 @@ fn with_demo_events(app : @web.App) -> @web.App {
       }
       stream.send(@sse.Event::new(id="2", data="done"))
     })
+  })
+}
+
+///|
+// Demonstrate independent, non-sensitive preferences across HTTP/3 requests.
+fn with_demo_preferences(app : @web.App) -> @web.App {
+  app
+  .try_get("/preferences/defaults", _req => {
+    @web.Response::text("preferences initialized")
+    .set_cookie("lang=zh; Path=/preferences")
+    .set_cookie("theme=dark; Path=/preferences")
+  })
+  .try_get("/preferences", req => {
+    let lang = req.cookie("lang").unwrap_or("unset")
+    let theme = req.cookie("theme").unwrap_or("unset")
+    @web.Response::text("lang=\{lang}; theme=\{theme}")
   })
 }

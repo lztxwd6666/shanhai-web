@@ -63,6 +63,11 @@ Missing `SHANHAI_QUICHE_LIB` fails by default. Only
 
 For a focused authenticated check of the text and JSON GET routes and their
 observer outcomes, run `python3 -B scripts/load/h3_smoke.py --verified-get-only`.
+This also checks the preference example: `GET /preferences/defaults` sends
+two separate Set-Cookie fields. The independent client returns those two
+non-sensitive preference pairs as separate Cookie fields on
+`GET /preferences`, and the application reads both through `Request::cookie`.
+Both requests use the same authenticated HTTP/3 connection.
 For a focused SSE check, run
 `python3 -B scripts/load/h3_smoke.py --verified-sse-only`. On one authenticated
 connection, it replays exactly event 2 after cursor 1, requires a normally
