@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Named-route OpenAPI aggregation can reuse explicit decoded query contracts
+  for string length and enum constraints, as verified with the live catalog.
+
 - Experimental owned WebSocket sessions can require one exact application
   subprotocol; independent WS and verified WSS peers confirm selection,
   application exchange and normal close.

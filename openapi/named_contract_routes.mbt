@@ -22,7 +22,9 @@ pub suberror NamedRouteContractError {
 /// object schemas to explicit operation IDs and declared response statuses.
 /// HEAD accepts descriptions only and is emitted only when explicitly named
 /// and selected, never from GET fallback.
-/// Optional query fields declare string parameters on selected GET routes;
+/// Optional query fields declare string parameters on selected GET routes.
+/// Query contracts also preserve explicit string property constraints. Only
+/// individual declared fields are expressed; the caller decodes query input.
 /// optional header fields declare string header parameters on any selected
 /// operation. Both coexist with path captures. No handler reflection or
 /// runtime validation occurs here.
@@ -31,6 +33,7 @@ pub fn named_contract_routes_document(
   declarations : ArrayView[NamedRouteContract],
   response_contracts~ : Map[String, Map[Int32, @validation.JsonObjectContract]] = Map([],
   ),
+  query_contracts~ : Map[String, @validation.JsonObjectContract] = Map([]),
   query_fields~ : Map[String, Array[@validation.JsonField]] = Map([]),
   header_fields~ : Map[String, Array[@validation.JsonField]] = Map([]),
   title~ : String,
@@ -99,7 +102,13 @@ pub fn named_contract_routes_document(
       } else {
         app.url_for(name)
       }
-      if query_fields.get(name) is Some(fields) {
+      if query_contracts.get(name) is Some(contract) {
+        guard verb == "GET" else {
+          raise NamedPathsError::UnsupportedMethod(verb)
+        }
+        let fields = query_fields.get(name).unwrap_or([])
+        attach_query_contract(operation, fields[:], contract)
+      } else if query_fields.get(name) is Some(fields) {
         guard verb == "GET" else {
           raise NamedPathsError::UnsupportedMethod(verb)
         }
@@ -116,6 +125,11 @@ pub fn named_contract_routes_document(
         @json.Json::object(operation),
       )
       names.insert(name)
+    }
+    for name, _ in query_contracts {
+      guard names.contains(name) else {
+        raise NamedOperationError::UnknownRouteName(name)
+      }
     }
     for name, _ in query_fields {
       guard names.contains(name) else {

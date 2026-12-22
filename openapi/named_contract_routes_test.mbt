@@ -226,3 +226,63 @@ test "named DELETE is documented without a request body and rejects one" {
   }
   assert_eq(rejected, Some("deleteItem"))
 }
+
+///|
+test "aggregated string query contract keeps its field constraints and rejects overlap" {
+  let app = @web.App::new()
+    .try_get("/catalog/{item}", _ => @web.Response::text("catalog"))
+    .name_route("lookup", @http.Get, "/catalog/{item}")
+  let locale : @validation.JsonField = {
+    name: "locale",
+    kind: String,
+    required: true,
+  }
+  let contract = @validation.JsonObjectContract::new(
+    [locale],
+    lengths=Map([("locale", @validation.JsonStringLength::new(min=1))]),
+  )
+  let declarations : Array[@openapi.NamedRouteContract] = [
+    {
+      name: "lookup",
+      body: None,
+      responses: [{ status: 200, description: "Item", }],
+    },
+  ]
+  let contracts = Map([("lookup", contract)])
+  let doc = @openapi.named_contract_routes_document(
+    app,
+    declarations[:],
+    query_contracts=contracts,
+    title="Catalog",
+    version="1",
+  )
+  let expected : Json = {
+    "name": "locale",
+    "in": "query",
+    "required": true,
+    "schema": { "type": "string", "minLength": 1 },
+  }
+  assert_eq(
+    @validation.json_at(
+      ["paths", "/catalog/{item}", "get", "parameters", "1"],
+      doc,
+    ),
+    Some(expected),
+  )
+  let duplicate = try
+    @openapi.named_contract_routes_document(
+      app,
+      declarations[:],
+      query_contracts=contracts,
+      query_fields=Map([("lookup", [locale])]),
+      title="Catalog",
+      version="1",
+    )
+  catch {
+    @openapi.NamedQueryError::DuplicateParameter(name) => Some(name)
+    error => raise error
+  } noraise {
+    _ => None
+  }
+  assert_eq(duplicate, Some("locale"))
+}

@@ -249,7 +249,7 @@ def check(binary, schema_path, *, standard=False):
                 ]
             if verb == "GET":
                 assert [p for p in operation["parameters"] if p["in"] == "query"] == [
-                    {"name": "locale", "in": "query", "required": True, "schema": {"type": "string"}},
+                    {"name": "locale", "in": "query", "required": True, "schema": {"type": "string", "minLength": 1}},
                 ]
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
             try:
@@ -571,6 +571,11 @@ def check(binary, schema_path, *, standard=False):
             assert preserved == {"item": "oak", "locale": "en", "title": "Birch"}, preserved
         finally:
             conn.close()
+        locale_parameter = next(
+            p for p in lookup["parameters"] if p["in"] == "query" and p["name"] == "locale"
+        )
+        locale_schema = Draft4Validator(locale_parameter["schema"])
+        assert locale_schema.is_valid("en") and not locale_schema.is_valid("")
         for target in ("/catalog/oak?locale=", "/catalog/oak"):
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
             try:
@@ -584,7 +589,8 @@ def check(binary, schema_path, *, standard=False):
                 assert set(schema["required"]) == {"schema_version", "errors"}
                 assert outcome["schema_version"] == 1 and len(outcome["errors"]) == 1
                 violation = outcome["errors"][0]
-                assert (violation["path"], violation["code"]) == ("/locale", "missing"), violation
+                expected = "length" if target.endswith("locale=") else "missing"
+                assert (violation["path"], violation["code"]) == ("/locale", expected), violation
             finally:
                 conn.close()
 

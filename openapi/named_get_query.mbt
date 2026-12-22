@@ -37,6 +37,7 @@ pub fn named_get_query_paths(
 fn attach_query_parameters(
   operation : Map[String, @json.Json],
   fields : ArrayView[@validation.JsonField],
+  schemas~ : Map[String, @json.Json] = Map([]),
 ) -> Unit raise NamedQueryError {
   let parameters = match operation.get("parameters") {
     Some(@json.Array(existing)) => existing.copy()
@@ -56,11 +57,40 @@ fn attach_query_parameters(
       "name": @json.Json::string(field.name),
       "in": "query",
       "required": @json.to_json(field.required),
-      "schema": { "type": "string" },
+      "schema": schemas.get(field.name).unwrap_or({ "type": "string" }),
     }
     parameters.push(item)
   }
   if !parameters.is_empty() {
     operation["parameters"] = @json.Json::array(parameters)
   }
+}
+
+///|
+fn attach_query_contract(
+  operation : Map[String, @json.Json],
+  declared : ArrayView[@validation.JsonField],
+  contract : @validation.JsonObjectContract,
+) -> Unit raise {
+  guard contract.schema() is @json.Object(schema) &&
+    schema.get("properties") is Some(@json.Object(properties)) else {
+    abort("JSON object contract must render properties")
+  }
+  let required : Set[String] = Set([])
+  if schema.get("required") is Some(@json.Array(items)) {
+    for item in items {
+      if item is @json.String(name) {
+        required.insert(name)
+      }
+    }
+  }
+  let fields = declared.to_owned()
+  for name, property in properties {
+    guard property is @json.Object(shape) &&
+      shape.get("type") is Some(@json.String("string")) else {
+      raise NamedQueryError::UnsupportedKind(name)
+    }
+    fields.push({ name, kind: String, required: required.contains(name), })
+  }
+  attach_query_parameters(operation, fields[:], schemas=properties)
 }

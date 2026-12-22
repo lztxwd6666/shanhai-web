@@ -92,6 +92,10 @@ async fn main {
     kind: String,
     required: true,
   }
+  let lookup_query = @validation.JsonObjectContract::new(
+    [locale],
+    lengths=Map([("locale", @validation.JsonStringLength::new(min=1))]),
+  )
   let actor_header : @validation.JsonField = {
     name: "X-Catalog-Actor",
     kind: String,
@@ -132,10 +136,10 @@ async fn main {
   let lookup_app = @web.App::new()
     .try_get("/catal%6Fg/{item}", req => {
       let query : Json = match req.query().get(locale.name) {
-        Some(value) if !value.is_empty() => { "locale": value }
+        Some(value) => { "locale": value }
         _ => {}
       }
-      let issues = @validation.validate_json_object(query, [locale])
+      let issues = lookup_query.validate(query)
       if issues.is_empty() {
         let item = req.param("item").unwrap_or("")
         guard catalog_items.get(item) is Some(@json.Object(entry)) else {
@@ -214,7 +218,7 @@ async fn main {
     .name_route("deleteItem", @http.Delete, "/catalog/{item}")
     .name_route("update", @http.Patch, "/catalog/{item}")
   let document = catalog_document(
-    app, contract, patch_contract, lookup_contract, collection_item_contract, locale,
+    app, contract, patch_contract, lookup_contract, collection_item_contract, lookup_query,
     actor_header,
   )
   let args = @env.args()
@@ -241,7 +245,7 @@ fn catalog_document(
   patch_contract : @validation.JsonObjectContract,
   lookup_contract : @validation.JsonObjectContract,
   collection_item_contract : @validation.JsonObjectContract,
-  locale : @validation.JsonField,
+  lookup_query : @validation.JsonObjectContract,
   actor_header : @validation.JsonField,
 ) -> Json raise {
   let write_statuses : (Int32, String) -> Array[@openapi.ResponseDescription] = (
@@ -316,7 +320,7 @@ fn catalog_document(
       ("update", Map([(200, contract)])),
       ("replaceItem", Map([(200, contract)])),
     ]),
-    query_fields=Map([("lookup", [locale])]),
+    query_contracts=Map([("lookup", lookup_query)]),
     header_fields=Map([("lookup", [actor_header])]),
     title="Live catalog",
     version="1",

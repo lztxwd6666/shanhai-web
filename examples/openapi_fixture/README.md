@@ -246,14 +246,11 @@ response has no `actor` field. The verifier sends a lower-case header name to
 exercise case-insensitive lookup. This is caller-supplied display data, not an
 authenticated identity.
 
-The live GET uses `/catalog/oak?locale=e%6E` to check that the response
-contains the decoded value `en`. Its shared `locale` descriptor documents a
-required string query parameter alongside the generated `item` path
-parameter. The handler treats missing and empty `locale` alike, consistent
-with [OpenAPI 3.0.3's default query parameter policy](https://spec.openapis.org/oas/v3.0.3.html#parameter-object)
-of not accepting an empty value. Both return a documented JSON 422, with
-version 1 and a `/locale` violation checked by the live client. The response
-schema constrains its envelope, not individual violations.
+The live GET uses `/catalog/oak?locale=e%6E` to verify the decoded value
+`en`. The same query contract emits a required string with `minLength: 1`
+and validates the decoded field in the handler. Omission reports a missing
+field; an explicit empty value reports a length violation. Both use the
+documented 422 response envelope.
 
 The live fixture also explicitly registers and selects HEAD for the item
 template. An existing item returns the explicit route's 202 and a deleted item
