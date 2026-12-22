@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Experimental owned WebSocket sessions can require one exact application
+  subprotocol; independent WS and verified WSS peers confirm selection,
+  application exchange and normal close.
+
 - Experimental owned WebSocket sessions can send a Ping under one deadline,
   preserve pending application messages and resume fragmented receive after Pong.
 

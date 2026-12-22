@@ -230,6 +230,48 @@ async def check_owned_ping(executable):
     print("owned Ping: FIFO messages and fragmented message preserved across Pong")
 
 
+async def check_owned_protocol(executable, ca_file=None):
+    context = None
+    names = []
+    if ca_file is not None:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(ca_file.with_name("server.pem"), ca_file.with_name("server.key"))
+        context.set_servername_callback(lambda _, name, __: names.append(name))
+    result = asyncio.get_running_loop().create_future()
+
+    async def peer(connection):
+        try:
+            assert connection.subprotocol == "catalog.v2"
+            assert connection.request.headers["Sec-WebSocket-Protocol"] == "catalog.v2"
+            assert await connection.recv() == "list books"
+            await connection.send("catalog.v2: 2 books")
+            await connection.wait_closed()
+            assert connection.close_code == 1000
+        except Exception as exc:
+            result.set_exception(exc)
+        else:
+            result.set_result(None)
+
+    async with serve(peer, "127.0.0.1", 0, subprotocols=["catalog.v2"],
+                     compression=None, ping_interval=None, close_timeout=1, ssl=context) as listener:
+        port = listener.sockets[0].getsockname()[1]
+        args = ["owned-protocol"] if ca_file is None else ["owned-protocol-tls", str(ca_file)]
+        child = await asyncio.create_subprocess_exec(executable, str(port), *args)
+        try:
+            async with asyncio.timeout(6):
+                assert await child.wait() == 0
+                await result
+                if ca_file is not None:
+                    assert names == ["localhost"]
+        finally:
+            if child.returncode is None:
+                child.kill()
+                await child.wait()
+            if result.done() and not result.cancelled():
+                result.exception()
+    print(f"owned {'wss' if ca_file else 'ws'} session: required catalog.v2 selected, exact reply and close verified")
+
+
 async def main(executable):
     await check(executable, peer_closes=False)
     await check(executable, peer_closes=True)
@@ -237,9 +279,11 @@ async def main(executable):
     await check_session(executable, peer_closes=True)
     await check_session(executable, peer_closes=False, compressed=True)
     await check_owned_ping(executable)
+    await check_owned_protocol(executable)
     with tempfile.TemporaryDirectory(prefix="shanhai-wss-proof-") as work:
         directory = Path(work)
         make_fixtures(directory)
+        await check_owned_protocol(executable, ca_file=directory / "ca.pem")
         await check_session(executable, peer_closes=False, ca_file=directory / "ca.pem")
         await check_session(executable, peer_closes=True, ca_file=directory / "ca.pem")
         await check_session(executable, peer_closes=True, ca_file=directory / "ca.pem", compressed=True)

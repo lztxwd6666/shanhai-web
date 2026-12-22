@@ -105,6 +105,13 @@ closes normally before answering, `ping()` returns `false` and already
 queued messages remain readable. Once drained, a further receive reports
 `Disconnected`; explicit abort discards queued messages.
 
+For an endpoint that requires an application subprotocol, use
+`ClientSession::connect_protocol(host, protocol="catalog.v2", port=..., secure=...)`.
+The peer must select that exact token before the session can send messages.
+This constructor does not offer compression; the other constructors keep
+their existing behavior. Use verified TLS for endpoints outside trusted
+plaintext environments.
+
 For verified direct WSS, use
 `ClientSession::connect_tls("localhost", port=8443, target="/chat", ca_file="ca.pem")`.
 Omit `ca_file` for system trust. This uses the existing native async TLS

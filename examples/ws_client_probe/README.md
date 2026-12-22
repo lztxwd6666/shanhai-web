@@ -45,3 +45,7 @@ attachment, fragmented incoming text with Pong and normal close are checked.
 
 The owned Ping case queues two peer messages before Pong and preserves a
 partial third message until its continuation arrives after Pong.
+
+The owned subprotocol case requires `catalog.v2` and verifies the selected
+protocol, application reply, and normal close with the Python peer over
+both direct WS and custom-CA verified WSS (including original DNS SNI).

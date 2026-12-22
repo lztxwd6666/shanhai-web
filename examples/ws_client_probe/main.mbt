@@ -144,6 +144,28 @@ async fn owned_ping(port : UInt16) -> Unit {
 }
 
 ///|
+async fn owned_protocol(port : UInt16, ca_file : String?) -> Unit {
+  let session = @ws.ClientSession::connect_protocol(
+    if ca_file is Some(_) {
+      "localhost"
+    } else {
+      "127.0.0.1"
+    },
+    protocol="catalog.v2",
+    port~,
+    secure=ca_file is Some(_),
+    timeout_ms=2000,
+    ca_file?,
+  )
+  defer session.abort()
+  session.send_text("list books")
+  guard session.recv() is Some(reply) else { fail("expected catalog reply") }
+  assert_eq(reply.opcode, @ws.Text)
+  assert_eq(reply.payload, b"catalog.v2: 2 books")
+  session.close()
+}
+
+///|
 async fn main {
   let args = @env.args()
   let mode = if args.length() >= 3 { args[2] } else { "" }
@@ -158,13 +180,29 @@ async fn main {
     mode == "owned-deflate-tls-peer-close"
   guard (
       args.length() == 2 ||
-      (args.length() == 3 && (peer_closes || owned || mode == "owned-ping")) ||
-      (args.length() == 4 && tls_owned)
+      (
+        args.length() == 3 &&
+        (
+          peer_closes ||
+          owned ||
+          mode == "owned-ping" ||
+          mode == "owned-protocol"
+        )
+      ) ||
+      (args.length() == 4 && (tls_owned || mode == "owned-protocol-tls"))
     ) &&
     @string.parse_int(args[1]) is port &&
     port > 0 &&
     port <= 65535 else {
     fail("expected a loopback port and optional peer-close mode")
+  }
+  if mode == "owned-protocol" {
+    owned_protocol(port.to_uint16(), None)
+    return
+  }
+  if mode == "owned-protocol-tls" {
+    owned_protocol(port.to_uint16(), Some(args[3]))
+    return
   }
   if mode == "owned-ping" {
     owned_ping(port.to_uint16())

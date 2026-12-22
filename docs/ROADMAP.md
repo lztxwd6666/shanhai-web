@@ -371,7 +371,7 @@ These are real gaps, recorded so they are not mistaken for missing intent.
   primitive set documented in the [ws README](../ws/README.mbt.md#client-boundary-in-1x);
   The experimental owned native session separately supports verified WSS,
   bounded fragmented messages, explicit Ping with ordered queued messages,
-  and opt-in stateless compression, demonstrated by the independent
+  required application subprotocol selection and opt-in stateless compression, demonstrated by the independent
   [loopback probe](../examples/ws_client_probe/README.md). Reconnection,
   background keepalive and a stable general session API are not promised
   in 1.x.

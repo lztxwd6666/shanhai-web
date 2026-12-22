@@ -115,6 +115,41 @@ pub async fn ClientSession::connect_deflate(
 }
 
 ///|
+/// Open a direct session requiring the peer to select this exact application
+/// subprotocol. Use secure=true for verified TLS or secure=false for a
+/// trusted plaintext peer. Does not offer WebSocket extensions.
+pub async fn ClientSession::connect_protocol(
+  host : StringView,
+  protocol~ : String,
+  port~ : UInt16,
+  secure~ : Bool,
+  target~ : StringView = "/",
+  timeout_ms~ : Int32 = 5000,
+  ca_file? : String,
+) -> ClientSession raise ClientSessionError {
+  guard @http.is_token(protocol) &&
+    protocol.length() <= 256 &&
+    (secure || ca_file is None) else {
+    raise InvalidEndpoint
+  }
+  open_client_session(
+    host,
+    port,
+    target,
+    timeout_ms,
+    () => {
+      if secure {
+        dial_ws_tls(host, port, timeout_ms, ca_file)
+      } else {
+        dial_ws_plain(host, port, timeout_ms)
+      }
+    },
+    compressed=false,
+    protocol~,
+  )
+}
+
+///|
 async fn dial_ws_plain(
   host : StringView,
   port : UInt16,
@@ -158,6 +193,7 @@ async fn open_client_session(
   timeout_ms : Int32,
   dial : async () -> (&@server.Transport, (async () -> Unit)?),
   compressed~ : Bool,
+  protocol? : String,
 ) -> ClientSession raise ClientSessionError {
   guard timeout_ms > 0 else { raise InvalidDeadline }
   guard port != 0 &&
@@ -182,6 +218,7 @@ async fn open_client_session(
         limit => transport.read_some(max_len=limit),
         timeout_ms,
         compressed~,
+        protocol?,
       ) catch {
         ClientOpeningExchangeError::Timeout => raise ClientSessionError::Timeout
         err => raise ClientSessionError::Opening(err)

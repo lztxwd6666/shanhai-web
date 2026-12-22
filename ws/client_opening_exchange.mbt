@@ -53,16 +53,17 @@ async fn exchange_opening_mode(
   read : async (Int32) -> Bytes?,
   timeout_ms : Int32,
   compressed~ : Bool,
+  protocol? : String,
 ) -> ClientOpeningExchange raise ClientOpeningExchangeError {
   guard timeout_ms > 0 else { raise InvalidDeadline }
-  let opening = build_opening_mode(authority, target, compressed~) catch {
+  let opening = build_opening_mode(authority, target, compressed~, protocol?) catch {
     err => raise Build(err)
   }
   @async.with_timeout(
     timeout_ms,
     async fn() {
       write(opening.wire)
-      receive_client_opening(opening.key, read, compressed~)
+      receive_client_opening(opening.key, read, compressed~, protocol?)
     },
     error=ClientOpeningExchangeError::Timeout,
   ) catch {
@@ -76,6 +77,7 @@ async fn receive_client_opening(
   key : String,
   read : async (Int32) -> Bytes?,
   compressed~ : Bool,
+  protocol? : String,
 ) -> ClientOpeningExchange {
   let pending = @buffer.Buffer()
   for ;; {
@@ -84,8 +86,17 @@ async fn receive_client_opening(
       err => raise ClientOpeningExchangeError::Parse(err)
     }
     if response is Complete(head, used) {
-      ignore(validate_opening_mode(head, key, [], compressed~)) catch {
+      let offered = match protocol {
+        Some(name) => [name]
+        None => []
+      }
+      let selected = validate_opening_mode(head, key, offered, compressed~) catch {
         err => raise ClientOpeningExchangeError::Handshake(err)
+      }
+      guard selected == protocol else {
+        raise ClientOpeningExchangeError::Handshake(
+          ClientHandshakeError::UnofferedSubprotocol,
+        )
       }
       return { head, unread: bytes[used:].to_owned(), }
     }
