@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Owned WebSocket sends now fragment text and binary messages up to 4 MiB
+  under one deadline; independent ws/wss peers verify exact reassembly of
+  ordinary document and attachment messages.
+
 - Copy-only reviewed SQLite migrations can reverse one latest verified
   ordinary single-column CREATE INDEX via a structured DROP INDEX and
   forward replay; arbitrary down SQL remains unsupported.

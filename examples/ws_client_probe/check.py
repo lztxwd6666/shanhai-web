@@ -96,6 +96,13 @@ async def check_session(executable, peer_closes, ca_file=None):
             requests.append(await connection.recv())
             assert requests[-1] == b"\x00\xffbooks"
             await connection.send(requests[-1])
+            document = [part async for part in connection.recv_streaming()]
+            assert len(document) == 2 and "".join(document) == "a" * 65535 + "書" + "b" * 5000
+            await connection.send("document received")
+            attachment = [part async for part in connection.recv_streaming()]
+            assert [len(part) for part in attachment] == [65536, 65536]
+            assert b"".join(attachment) == b"\x00" + b"Z" * 131070 + b"\xff"
+            await connection.send("attachment received")
             if peer_closes:
                 await connection.close(code=1000, reason=expected_reason)
             else:
@@ -130,7 +137,7 @@ async def check_session(executable, peer_closes, ca_file=None):
             if result.done() and not result.cancelled():
                 result.exception()  # Retrieve any peer exception on child failure.
     scheme = "wss" if context is not None else "ws"
-    print(f"owned {scheme} session: greeting, UTF-8 fragments + Pong, binary, {mode} verified")
+    print(f"owned {scheme} session: greeting, incoming fragments + Pong, binary, outgoing document/attachment fragments, {mode} verified")
 
 
 async def main(executable):

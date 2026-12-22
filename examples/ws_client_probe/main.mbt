@@ -90,6 +90,20 @@ async fn owned_session(
   guard session.recv() is Some(binary) else { fail("missing binary response") }
   assert_true(binary.opcode is @ws.Binary)
   assert_eq(binary.bytes(), b"\x00\xffbooks")
+  // A normal document crosses the default per-frame boundary, including a
+  // split UTF-8 scalar. The peer acknowledges the complete message.
+  let document = "a".repeat(65535) + "書" + "b".repeat(5000)
+  session.send_text(document)
+  guard session.recv() is Some(document_receipt) else {
+    fail("missing document receipt")
+  }
+  assert_eq(document_receipt.text(), Some("document received"))
+  let attachment = b"\x00" + Bytes::make(131070, b'Z') + b"\xff"
+  session.send_binary(attachment)
+  guard session.recv() is Some(attachment_receipt) else {
+    fail("missing attachment receipt")
+  }
+  assert_eq(attachment_receipt.text(), Some("attachment received"))
   if peer_closes {
     assert_true(session.recv() is None)
   }

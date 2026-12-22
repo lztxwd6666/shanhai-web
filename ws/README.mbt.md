@@ -82,7 +82,9 @@ client.close()
 ```
 
 Send a complete text or binary message with `send_text` or `send_binary`;
-each outgoing message is bounded to 64 KiB. `recv` returns a complete
+each outgoing message is bounded to 4 MiB and fragmented when needed
+into frames of at most 64 KiB, using one operation deadline for the entire
+message. The session aborts rather than replaying if a send fails. `recv` returns a complete
 uncompressed `Message`, handling fragments up to 4 MiB and 1024 frames per
 receive. It answers Ping with matching Pong while receiving, validates UTF-8
 after text reassembly, echoes an observed peer Close and returns None.
@@ -105,11 +107,12 @@ message exchange without plaintext fallback.
 
 This owned slice is experimental: plaintext DNS/IPv4 or verified TLS DNS
 only. It does not provide proxies, redirects, subprotocols, compression,
-outgoing fragmented sends, automatic reconnect or simultaneous operations.
+automatic reconnect or simultaneous operations.
 The independent [loopback probe](../examples/ws_client_probe/README.md)
 verifies multiple messages on one connection, incoming UTF-8 fragmentation
-with a matching Pong before the last fragment, binary echo and both normal
-close directions.
+with a matching Pong before the last fragment, binary echo, and outgoing
+~70 KiB UTF-8 documents and exact two-frame 128 KiB binary attachments on
+both plaintext and verified TLS. Both normal close directions are checked.
 
 ### Prepare an opening request and check the response
 

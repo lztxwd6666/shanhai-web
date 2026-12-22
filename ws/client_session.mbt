@@ -183,30 +183,31 @@ async fn ClientSession::write_frame(
   self : ClientSession,
   opcode : Opcode,
   payload : Bytes,
+  fin~ : Bool = true,
 ) -> Unit {
   guard !self.closed else { raise ClientSessionError::Disconnected }
   guard @util.crypto_random(4) is Some(mask) else {
     raise ClientSessionError::EntropyUnavailable
   }
   let wire = encode(
-    { fin: true, rsv1: false, rsv2: false, rsv3: false, opcode, payload, },
+    { fin, rsv1: false, rsv2: false, rsv3: false, opcode, payload, },
     mask~,
   )
   self.transport.write_all(wire[:])
 }
 
 ///|
-/// Send one UTF-8 text message, at most the default 64 KiB frame payload.
+/// Send one UTF-8 text message of at most 4 MiB, fragmenting across 64 KiB frames.
 pub async fn ClientSession::send_text(
   self : ClientSession,
   text : StringView,
 ) -> Unit raise ClientSessionError {
-  guard text.length() <= default_limits.max_payload else { raise MessageLimit }
+  guard text.length() <= client_message_limit else { raise MessageLimit }
   self.send_message(Text, @utf8.encode(text))
 }
 
 ///|
-/// Send one binary message, at most the default 64 KiB frame payload.
+/// Send one binary message of at most 4 MiB, fragmenting across 64 KiB frames.
 pub async fn ClientSession::send_binary(
   self : ClientSession,
   payload : Bytes,
@@ -220,10 +221,25 @@ async fn ClientSession::send_message(
   opcode : Opcode,
   payload : Bytes,
 ) -> Unit raise ClientSessionError {
-  guard payload.length() <= default_limits.max_payload else {
-    raise MessageLimit
-  }
-  self.operation(() => self.write_frame(opcode, payload))
+  guard payload.length() <= client_message_limit else { raise MessageLimit }
+  self.operation(async fn() {
+    if payload.length() <= default_limits.max_payload {
+      self.write_frame(opcode, payload)
+      return
+    }
+    let mut offset = 0
+    while offset < payload.length() {
+      @async.pause()
+      let end = (offset + default_limits.max_payload).min(payload.length())
+      let kind = if offset == 0 { opcode } else { Continuation }
+      self.write_frame(
+        kind,
+        payload[offset:end].to_owned(),
+        fin=end == payload.length(),
+      )
+      offset = end
+    }
+  })
 }
 
 ///|

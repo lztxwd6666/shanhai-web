@@ -23,7 +23,9 @@ direction. On exactly one connection per run, it receives an immediate
 greeting, exchanges two text messages and a binary message, and reassembles
 the second UTF-8 text response split across frames while answering the peer's
 Ping before the remaining fragment is sent. The peer checks the text and
-binary values and the final close code and reason. The client releases the
+binary values, then receives an outgoing UTF-8 document split across two
+frames and a binary attachment of exactly two 64 KiB frames, verifies the
+reassembled bytes and sends receipts. It checks the final close code and reason. The client releases the
 connection after the normal handshake.
 
 The same owned exchanges also run over verified WSS using a temporary CA
