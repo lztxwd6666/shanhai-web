@@ -34,7 +34,10 @@ fn Client::negotiated_eligible(
       request.body.is_empty() &&
       self.connect_proxy is Some(_)
     ) ||
-    (request.verb == "OPTIONS" && self.connect_proxy is Some(_)) ||
+    (
+      (request.verb == "OPTIONS" || request.verb == "PUT") &&
+      self.connect_proxy is Some(_)
+    ) ||
     !url.host
     .iter()
     .all(c => {
@@ -300,7 +303,8 @@ async fn Client::send_negotiated(
   ) catch {
     ClientError::Io(_) if used_idle &&
       !attempted_write.val &&
-      verb != @http.Post => {
+      verb != @http.Post &&
+      verb != @http.Put => {
       if owned is Some(lease) {
         lease.close()
       }
@@ -428,6 +432,15 @@ fn default_https_request_shape(
       raise Io("default negotiated OPTIONS requires no body or caller headers")
     }
     return (@http.Options, None, None, [])
+  }
+  if request.verb == "PUT" {
+    // Reuse the bounded buffered-upload shape without widening explicit
+    // one-shot POST admission. Only the default direct path emits PUT.
+    guard !request.body.is_empty() else {
+      raise Io("default negotiated PUT requires a buffered body")
+    }
+    let (_, upload, accept) = https2_request_shape({ ..request, verb: "POST", })
+    return (@http.Put, upload, accept, [])
   }
   if request.verb == "POST" && request.body.is_empty() {
     // No representation is uploaded. Use explicit zero framing, not an
@@ -748,4 +761,28 @@ test "default empty POST shape frames zero bytes without inferring a media type"
     HttpForwardProxy::parse("http://127.0.0.1:1"),
   )
   assert_false(client.negotiated_eligible(empty, Url::parse(empty.url)))
+}
+
+///|
+test "default PUT keeps buffered upload bounds and explicit helper scope" {
+  let req = Request::new(verb="PUT", url="https://catalog.example/books/7")
+    .header("Content-Type", "application/json")
+    .header("Accept", "text/plain")
+    .body(b"{}")
+  assert_true(
+    default_https_request_shape(req)
+    is (Put, Some((_, "application/json")), Some("text/plain"), []),
+  )
+  assert_true((Ok(https2_request_shape(req)) catch { _ => Err(()) }) is Err(_))
+  for
+    invalid in [
+      { ..req, body: b"", },
+      { ..req, body: Bytes::make(32769, b'x'), },
+      { ..req, headers: [("Accept", "text/plain")], },
+    ] {
+    assert_true(
+      (Ok(default_https_request_shape(invalid)) catch { _ => Err(()) })
+      is Err(_),
+    )
+  }
 }

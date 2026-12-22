@@ -18,6 +18,7 @@ let goawayOnce = 0;
 let calendarSession;
 let receiptPosts = 0;
 let receiptGets = 0;
+const replacements = new Map();
 let draftSource;
 let draftDestinationCount = 0;
 let savedSession;
@@ -264,6 +265,38 @@ server.on('stream', (stream, headers, flags) => {
         }
       }
       stream.respond({ ':status': 400 }, { endStream: true });
+    });
+    return;
+  }
+  if (path === '/catalog-replacement/7' || path === '/catalog-replacement/8') {
+    if (method === 'GET') {
+      finish();
+      const saved = replacements.get(path);
+      stream.respond({
+        ':status': saved ? 200 : 404,
+        'content-type': 'application/json',
+        'x-fixture-session': String(stream.session.__id),
+        'x-fixture-stream': String(stream.id),
+      });
+      stream.end(saved);
+      return;
+    }
+    const expected = Buffer.from('{"title":"Atlas 2"}');
+    const parts = [];
+    stream.on('data', chunk => parts.push(chunk));
+    stream.on('end', () => {
+      finish();
+      const body = Buffer.concat(parts);
+      const valid = method === 'PUT' && headers['content-length'] === String(expected.length) &&
+        headers['content-type'] === 'application/json' && headers.accept === 'text/plain' &&
+        body.equals(expected);
+      stream.respond({
+        ':status': valid ? 200 : 400,
+        'x-fixture-session': String(stream.session.__id),
+        'x-fixture-stream': String(stream.id),
+      });
+      if (valid) replacements.set(path, body);
+      stream.end(valid ? 'replaced Atlas 2' : 'unexpected replacement');
     });
     return;
   }

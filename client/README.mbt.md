@@ -117,6 +117,19 @@ existing eligibility rules.
 python3 -B scripts/load/client_default_loopback.py --filter 'default empty POST*'
 ```
 
+For replacing a resource, the default direct negotiated client also supports
+a nonempty buffered PUT (up to 32 KiB, one valid Content-Type, optional
+bounded Accept). The Node loopback checks exact JSON bytes, obtains the
+replacement receipt, then reads back the saved representation over pooled
+and sequential verified HTTP/2 and negotiated HTTP/1.1. Where pooling is
+enabled, the follow-up uses the same TLS connection. The negotiated PUT
+path does not automatically retry; explicit one-shot and proxy admission
+are unchanged.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default buffered PUT*'
+```
+
 Without a redirect, a buffered POST can succeed with an empty 204. The
 same client can then fetch the receipt on its existing HTTP/2 session.
 
@@ -541,14 +554,14 @@ retry the POST, dial, or negotiate TLS.
 ### Default HTTPS protocol selection
 
 `Client::send` can negotiate HTTP/2 or HTTP/1.1 for native direct, bodyless
-GET and HEAD, and buffered POST to a DNS hostname with verified TLS
-and supported limits. A nonempty POST requires one valid Content-Type and
+GET and HEAD, buffered POST, and direct nonempty buffered PUT to a DNS
+hostname with verified TLS and supported limits. A buffered upload requires one valid Content-Type and
 at most 32 KiB; the same bytes are written with Content-Length on HTTP/1.1.
 A direct empty POST sends Content-Length: 0 and needs no Content-Type;
 if one is supplied it is validated as before. HTTP/2
 requires the entire upload to fit the initial stream credit before it
-sends a request head. These
-requests may have one bounded Accept header; the Client still supplies
+sends a request head on the sequential path; the multiplexed path uses
+flow control. These requests may have one bounded Accept header; the Client still supplies
 Accept-Encoding and applicable cookie-jar entries. Other custom request
 headers, unsupported body shapes, other methods, plain HTTP, non-DNS origins,
 unsupported provider/options, and requests with an existing legacy H1 idle
@@ -563,12 +576,12 @@ before writing any HTTP/2 data. Default
 connections use the legacy client's address selection; explicit one-shot
 HTTPS/2 still tries only its first resolved address. The Client does
 not switch protocols after attempting an application write and never retries
-a POST transport failure. Negotiated
+a POST transport failure or a direct negotiated PUT failure. Negotiated
 persistent HTTP/1.1 sockets may be pooled, keyed by origin and TLS trust.
 Eligible direct, buffered HTTPS HTTP/2 GET/HEAD using system trust and a
 configured deadline of at least 3000 ms can reuse an exact-origin lease,
 one active request per lease. Requests with jar cookies and responses that
-set cookies are not pooled. Custom roots, shorter deadlines, POST, CONNECT,
+set cookies are not pooled. Custom roots, shorter deadlines, buffered uploads, CONNECT,
 and explicit one-shot APIs remain fresh on HTTP/2. There is no multiplexing
 or streaming.
 

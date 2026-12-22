@@ -38,3 +38,18 @@ test "client HEAD response can complete on its final head" {
   }
   assert_true(state.receive_head(head, end_stream=true).is_complete())
 }
+
+///|
+test "client PUT response sequence allows a completed representation" {
+  let state = ClientResponseSequence::new(1, @http.Put)
+  guard parse_client_response_head([Field::{ name: ":status", value: "200", }])
+    is Some(head) else {
+    fail("expected final head")
+  }
+  let opened = state.receive_head(head, end_stream=false)
+  let data = decode_client_response_data({
+    header: { length: 7, kind: Data, flags: flag_end_stream(), stream_id: 1, },
+    payload: b"updated",
+  })
+  assert_true(opened.receive_data(data).is_complete())
+}

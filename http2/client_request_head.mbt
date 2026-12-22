@@ -1,7 +1,7 @@
 ///|
-/// Encode a bodyless GET, HEAD, or OPTIONS, or a buffered POST request head.
-/// POST requires one Content-Length exactly matching its buffered body.
-/// A nonempty POST body must be sent separately in DATA frames.
+/// Encode a bodyless GET, HEAD, or OPTIONS, or a buffered POST or PUT request head.
+/// POST and PUT require one Content-Length exactly matching its buffered body.
+/// A nonempty upload body must be sent separately in DATA frames.
 /// Supply the parsed origin scheme and authority explicitly. Request targets
 /// must be origin-form; Host is represented by the supplied :authority.
 /// This helper does not allocate stream IDs or send anything.
@@ -16,14 +16,15 @@ pub fn encode_client_request_head(
   }
   let verb = request.verb()
   let body_length = request.body().length()
-  if verb is @http.Post {
+  let has_upload = verb is (@http.Post | @http.Put)
+  if has_upload {
     guard request.headers().get_all("content-length") is [length] &&
       length == body_length.to_string() else {
-      raise Malformed("POST requires matching Content-Length")
+      raise Malformed("POST or PUT requires matching Content-Length")
     }
   } else {
     guard verb is (@http.Get | @http.Head | @http.Options) && body_length == 0 else {
-      raise Malformed("expected GET, HEAD, OPTIONS or buffered POST")
+      raise Malformed("expected GET, HEAD, OPTIONS or buffered POST or PUT")
     }
   }
   let target = request.target()
@@ -60,8 +61,7 @@ pub fn encode_client_request_head(
       | "te"
       | "trailer"
       | "expect" => unsupported = true
-      "content-length" if verb != @http.Post && value != "0" =>
-        unsupported = true
+      "content-length" if !has_upload && value != "0" => unsupported = true
       _ =>
         if @http.valid_field_name(name) && @http.valid_field_value(value) {
           fields.push({ name, value, })

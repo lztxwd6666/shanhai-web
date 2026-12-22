@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Default direct negotiated HTTPS accepts bounded nonempty PUT uploads;
+  the independent Node peer verifies receipt and exact readback on h2 and h1
+  without widening proxy or explicit one-shot admission.
+
 - The one-shot SSE client supports finite Content-Length batches as well as
   chunked streams; an independent loopback peer verifies cursor inheritance,
   exact completion and client closure before peer EOF.

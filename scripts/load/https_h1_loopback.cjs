@@ -4,6 +4,7 @@ const https = require('node:https');
 const [keyPath, certPath, configPath, alpnMode] = process.argv.slice(2);
 let handshakes = 0;
 let requests = 0;
+let replacement;
 const server = https.createServer({
   key: fs.readFileSync(keyPath),
   cert: fs.readFileSync(certPath),
@@ -35,6 +36,35 @@ const server = https.createServer({
     });
     res.write('bo');
     res.end('oks');
+    return;
+  }
+  if (req.url === '/catalog-replacement/7') {
+    if (req.method === 'GET') {
+      res.writeHead(replacement ? 200 : 404, {
+        'Content-Length': replacement ? replacement.length : 0,
+        'Content-Type': 'application/json',
+        'X-Loopback-Connection': String(req.socket.remotePort),
+        'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
+      });
+      res.end(replacement);
+      return;
+    }
+    const expected = Buffer.from('{"title":"Atlas 2"}');
+    const parts = [];
+    req.on('data', chunk => parts.push(chunk));
+    req.on('end', () => {
+      const valid = req.method === 'PUT' && req.headers['content-length'] === String(expected.length) &&
+        req.headers['content-type'] === 'application/json' && req.headers.accept === 'text/plain' &&
+        Buffer.concat(parts).equals(expected);
+      if (valid) replacement = Buffer.concat(parts);
+      const body = valid ? 'replaced Atlas 2' : 'unexpected replacement';
+      res.writeHead(valid ? 200 : 400, {
+        'Content-Length': body.length,
+        'X-Loopback-Connection': String(req.socket.remotePort),
+        'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
+      });
+      res.end(body);
+    });
     return;
   }
   if (req.url === '/exports/7/start') {
