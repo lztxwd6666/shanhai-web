@@ -42,17 +42,26 @@ class DevInputTests(unittest.TestCase):
         self.assertFalse((stage / ".local-token").exists())
         self.assertFalse((stage / "another.mbt").exists())
 
-    def test_staging_retains_the_first_party_template_import(self):
+    def test_staging_retains_canonical_first_party_import_variants(self):
         package = self.package / "moon.pkg"
         starter = package.read_bytes()
+        anchor = b'  "shanhai/shanhai/validation",\n'
+        sse = b'  "shanhai/shanhai/sse",\n'
+        template = b'  "shanhai/shanhai/template",\n'
+        expected = tuple(
+            starter.replace(anchor, additions + anchor, 1)
+            for additions in (b"", sse, template, sse + template)
+        )
         variants = dev.generated_package_variants(starter)
-        self.assertEqual(len(variants), 2)
-        package.write_bytes(variants[1])
-        stage = self.root / "template-stage"
-        dev.stage_sources(self.project, stage, dev.watched(self.project))
-        self.assertEqual((stage / "cmd/main/moon.pkg").read_bytes(), variants[1])
-        self.assertEqual(package.read_bytes(), variants[1])
-        self.assertEqual((stage / "moon.mod").read_bytes(), (self.project / "moon.mod").read_bytes())
+        self.assertEqual(variants, expected)
+        for index, variant in enumerate(expected):
+            with self.subTest(index=index):
+                package.write_bytes(variant)
+                stage = self.root / f"import-stage-{index}"
+                dev.stage_sources(self.project, stage, dev.watched(self.project))
+                self.assertEqual((stage / "cmd/main/moon.pkg").read_bytes(), variant)
+                self.assertEqual(package.read_bytes(), variant)
+                self.assertEqual((stage / "moon.mod").read_bytes(), (self.project / "moon.mod").read_bytes())
 
     def test_staging_keeps_declared_module_after_same_parent_rename(self):
         project = self.project.rename(self.root / "new-folder")

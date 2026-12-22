@@ -23,10 +23,12 @@ the dependency version in its private staged manifest, not the original
 generated project. Reproduce that workflow with
 `python3 -B examples/tasks/verify_dev_upgrade.py`. This is not a starter
 migration or dependency upgrade command.
-The generated package may also add the canonical first-party
-`"shanhai/shanhai/template",` line between its server and validation imports.
-Use `python3 -B examples/tasks/verify_dev.py --template-import-only` to verify
-real HTML rendering after a reload and retention of the same token and row.
+The generated package may add the exact lines `"shanhai/shanhai/sse",` and
+`"shanhai/shanhai/template",` between the server and validation imports,
+either independently or together in that order. Run
+`python3 -B examples/tasks/verify_dev.py --combined-imports-only` to verify
+escaped HTML and a finite SSE response after reload with the same row and
+token. `--template-import-only` still checks template alone.
 Other package configuration edits remain outside the constrained dev runner.
 
 Use `python3 -B examples/tasks/verify_dev.py --ready-worker-stop-only` to

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Generated Tasks foreground dev admits canonical SSE and template imports
+  together, retaining the fixed build and source staging rules.
+
 - The generated Tasks starter supports a single-field completion PATCH,
   preserving the existing title and leaving full PUT unchanged.
 

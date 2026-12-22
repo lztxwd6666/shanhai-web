@@ -85,16 +85,19 @@ def generated_module(data: bytes) -> str:
 
 
 def generated_package_variants(starter: bytes) -> tuple[bytes, ...]:
-    # Accept one ordinary first-party import without interpreting or executing
-    # arbitrary manifest configuration. Keep every other starter byte fixed.
-    anchor = b'  "shanhai/shanhai/server",\n  "shanhai/shanhai/validation",\n'
+    # Only these two reviewed first-party lines may be inserted, in order.
+    # Keep every other starter byte fixed; never parse arbitrary configuration.
+    server = b'  "shanhai/shanhai/server",\n'
+    validation = b'  "shanhai/shanhai/validation",\n'
+    anchor = server + validation
     if starter.count(anchor) != 1:
         return (starter,)
-    with_template = starter.replace(
-        anchor,
-        b'  "shanhai/shanhai/server",\n  "shanhai/shanhai/template",\n  "shanhai/shanhai/validation",\n',
+    sse = b'  "shanhai/shanhai/sse",\n'
+    template = b'  "shanhai/shanhai/template",\n'
+    return (starter,) + tuple(
+        starter.replace(anchor, server + extra + validation, 1)
+        for extra in (sse, template, sse + template)
     )
-    return (starter, with_template)
 
 
 def stage_sources(project: Path, destination: Path, inputs: tuple[InputStamp, ...]) -> str:

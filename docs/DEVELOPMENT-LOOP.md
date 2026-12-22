@@ -224,11 +224,17 @@ trees such as `docs/`. Selected inputs are bounded to 64 files and 2 MiB.
 Symlinks are not staged.
 
 The generated `moon.mod`, `cmd/main/moon.pkg`, and `cmd/main/main.mbt` must
-retain their starter shape, except for one optional exact first-party
-`"shanhai/shanhai/template",` import line between the server and validation
-imports in `cmd/main/moon.pkg`. The captured package is staged unchanged;
-other import forms, aliases or manifest configuration edits remain outside
-this dev slice. If only the paired checkout release changes,
+retain their starter shape. The only extra package imports accepted by `dev`
+are the exact first-party lines below, either independently or together in
+this order, between the server and validation imports in `cmd/main/moon.pkg`:
+
+```text
+  "shanhai/shanhai/sse",
+  "shanhai/shanhai/template",
+```
+
+The captured package is staged unchanged; other imports, aliases or manifest
+configuration edits remain outside this dev slice. If only the paired checkout release changes,
 `dev` accepts the exact generated module manifest at its recorded release
 and writes the current checkout version into the private staged manifest.
 The project manifest remains unchanged. This follows the pinned local
@@ -279,6 +285,12 @@ disposable generated app adds the import after startup and renders real HTML
 with an escaped value, keeps the original authenticated row and token after
 reload, and checks that staging and the native package check leave the
 source manifests unchanged.
+
+Run `python3 -B examples/tasks/verify_dev.py --combined-imports-only` to
+verify both imports together. An independent HTTP/1.1 client checks escaped
+HTML and reads one finite SSE event from the disposable Tasks worker after
+reload. The fixture also checks the existing authenticated row and token, and
+that staging and the native package check leave the source manifests unchanged.
 
 To reproduce the live loop, run `python3 examples/tasks/verify_dev.py`. It
 uses the command printed by `new` from another working directory, starts

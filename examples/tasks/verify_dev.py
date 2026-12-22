@@ -239,7 +239,7 @@ def run_graceful_stop(process, log, helper, port, temporary, first_body):
     return token
 
 
-def run_template_import(process, log, helper, port, temporary, first_body):
+def run_template_import(process, log, helper, port, temporary, first_body, *, with_sse=False):
     old = wait_log(process, log, started, 55)
     owned_get(process, old, port, first_body)
     token = temporary_token(log, temporary)
@@ -251,14 +251,25 @@ def run_template_import(process, log, helper, port, temporary, first_body):
     anchor = b'  "shanhai/shanhai/server",\n  "shanhai/shanhai/validation",\n'
     original = package.read_bytes()
     assert original.count(anchor) == 1
-    updated = original.replace(anchor, b'  "shanhai/shanhai/server",\n  "shanhai/shanhai/template",\n  "shanhai/shanhai/validation",\n')
+    additions = b'  "shanhai/shanhai/template",\n'
+    if with_sse:
+        additions = b'  "shanhai/shanhai/sse",\n' + additions
+    server, validation = anchor.splitlines(keepends=True)
+    updated = original.replace(anchor, server + additions + validation, 1)
     offset = len(log.read_text(encoding="utf-8"))
     package.write_bytes(updated)
-    routes.write_text(
-        routes.read_text(encoding="utf-8").replace("@web.Response::text(live_text())",
-                                                  "@web.Response::html(live_text())"),
-        encoding="utf-8",
+    edited_routes = routes.read_text(encoding="utf-8").replace(
+        "@web.Response::text(live_text())", "@web.Response::html(live_text())",
     )
+    if with_sse:
+        hook = '    .try_get("/readyz", _ => {'
+        assert edited_routes.count(hook) == 1
+        edited_routes = edited_routes.replace(hook, (
+            '    .try_get("/events", _ => @sse.response(async fn(stream) {\n'
+            '      stream.send(@sse.Event::new(id="1", data="ready"))\n'
+            '    }), streaming=true)\n'
+        ) + hook, 1)
+    routes.write_text(edited_routes, encoding="utf-8")
     helper.write_text(
         'fn live_text() -> String { @template.Template::new(['
         '@template.Piece::Text("<p>Hello "), @template.Piece::Value("A & B"), '
@@ -269,11 +280,15 @@ def run_template_import(process, log, helper, port, temporary, first_body):
     def newly_started(text):
         suffix = text[offset:]
         if "dev: build failed;" in suffix:
-            raise RuntimeError("first-party template edit was rejected: " + suffix[-1500:])
+            raise RuntimeError("first-party import edit was rejected: " + suffix[-1500:])
         return started(suffix, old)
 
     new = wait_log(process, log, newly_started, 55)
     owned_get(process, new, port, b"<p>Hello A &amp; B</p>", "text/html; charset=utf-8")
+    if with_sse:
+        status, media, _, body = owned_request(process, new, port, "GET", "/events")
+        assert (status, media, body) == (200, "text/event-stream",
+                                        b"id: 1\ndata: ready\n\n")
     check_task(process, new, port, token, location, created)
     assert temporary_token(log, temporary) == token
     assert package.read_bytes() == updated and manifest.read_bytes() == original_manifest
@@ -283,6 +298,10 @@ def run_template_import(process, log, helper, port, temporary, first_body):
                    cwd=helper.parents[2], check=True, capture_output=True, timeout=45)
     assert package.read_bytes() == updated and manifest.read_bytes() == original_manifest
     return token
+
+
+def run_combined_imports(process, log, helper, port, temporary, first_body):
+    return run_template_import(process, log, helper, port, temporary, first_body, with_sse=True)
 
 
 def development_command(project, cwd):
@@ -408,6 +427,8 @@ def main():
                       help="verify one supported first-party template import and live HTML render")
     mode.add_argument("--done-patch-only", action="store_true",
                       help="verify an owned generated Tasks partial update preserves the newer title")
+    mode.add_argument("--combined-imports-only", action="store_true",
+                      help="verify both canonical first-party imports with live HTML and SSE")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="shanhai-dev-fixture-") as directory:
         root = Path(directory)
@@ -443,7 +464,7 @@ def main():
         helper = source_helper(project)
         docs = project / "docs"
         docs.mkdir()
-        if not options.done_patch_only:
+        if not options.done_patch_only and not options.combined_imports_only:
             for index in range(513):
                 (docs / f"chapter-{index:03}.txt").write_text("draft\n", encoding="utf-8")
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reserve:
@@ -460,6 +481,7 @@ def main():
                 if gate is not None:
                     first_body = save_while_building(process, log, helper, *gate)
                 exercise = (run_done_patch if options.done_patch_only else
+                            run_combined_imports if options.combined_imports_only else
                             run_template_import if options.template_import_only else
                             run_graceful_stop if options.ready_worker_stop_only else run_edits)
                 token = exercise(process, log, helper, port, temporary, first_body)
@@ -479,8 +501,9 @@ def main():
                 raise RuntimeError("the disposable token was logged")
             print("generated Tasks PUT then repeated PATCH preserves the newer title")
             return
-        fresh_body = b"<p>Hello A &amp; B</p>" if options.template_import_only else b"recovered"
-        fresh_media = "text/html; charset=utf-8" if options.template_import_only else "text/plain; charset=utf-8"
+        with_template = options.template_import_only or options.combined_imports_only
+        fresh_body = b"<p>Hello A &amp; B</p>" if with_template else b"recovered"
+        fresh_media = "text/html; charset=utf-8" if with_template else "text/plain; charset=utf-8"
         check_fresh_session(command, cwd, environment, root / "fresh-foreground.log",
                             temporary, port, token, fresh_body, fresh_media)
         if list(project.glob("*.sqlite3*")) or ignored_database.read_bytes() != b"must not be opened or written":
@@ -493,7 +516,8 @@ def main():
                 raise RuntimeError("dev rewrote the original moon.work")
             layout += ", reformatted workspace"
         startup = ", save during initial build" if gate is not None else ""
-        recovery = ("first-party template import and HTML rendering" if options.template_import_only else
+        recovery = ("combined canonical template and SSE imports" if options.combined_imports_only else
+                    "first-party template import and HTML rendering" if options.template_import_only else
                     "ready-worker stop and next-edit recovery" if options.ready_worker_stop_only else
                     "reload, recovery after replacement startup failure")
         print(f"{layout}{startup}, {recovery}, in-session task/token retention, and same-port fresh session verified")
