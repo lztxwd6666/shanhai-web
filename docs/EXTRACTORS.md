@@ -99,6 +99,19 @@ still satisfies `Handler`, because MoonBit infers the effect), and
 `Service::call_or_error` turns any error that does escape into the matching
 response.
 
+### Read repeated form fields
+
+Use `req.form()` for a buffered `application/x-www-form-urlencoded`
+submission. Unlike `req.json()`, this extractor checks its own request
+media type. Use `form.get_all("item")` when repeated fields are meaningful;
+the resulting values retain submitted order. Set a route body limit and
+validate the count and allowed values in the handler.
+
+The [catalog comparison example](../examples/catalog_view/README.md) serves
+an actual HTML form with two selectors named `item`, submits them using
+an independent URL encoder, and renders the same two escaped cards in the
+submitted order. It has no persistent side effects.
+
 ### Check the request media type and negotiate the response
 
 `Content-Type` describes the body the caller sent. `Accept` says which response

@@ -43,3 +43,17 @@ async test "catalog search composes the result list and redisplays its query" {
     assert_eq(response.text(), expected)
   }
 }
+
+///|
+async test "catalog comparison preserves submitted form order" {
+  let app = catalog_app()
+  let response = @testkit.TestRequest::new(@http.Post, "/catalog/compare")
+    .with_form([("item", "Field Notes"), ("item", "Café & Tea")])
+    .send(app)
+  assert_eq(response.status, 200)
+  assert_eq(response.header("content-type"), Some("text/html; charset=utf-8"))
+  assert_eq(
+    response.text(),
+    "<main><h1>Compare catalog titles</h1><article>Field Notes</article><hr><article>Café &amp; Tea</article><footer>Catalog demo</footer></main>",
+  )
+}

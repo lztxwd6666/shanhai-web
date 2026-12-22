@@ -7,6 +7,7 @@ from pathlib import Path
 import socket
 import subprocess
 import time
+from urllib.parse import urlencode
 
 
 def ready(server, port):
@@ -155,7 +156,52 @@ def check_search(port):
     print("Catalog search: all titles, one escaped match, and empty state verified")
 
 
-def main(binary, *, search_only=False):
+def check_comparison(port):
+    class ComparisonForm(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.form = None
+            self.selects = []
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == "form":
+                self.form = (attrs.get("action"), attrs.get("method"))
+            elif tag == "select":
+                assert attrs.get("name") == "item"
+                self.selects.append([])
+            elif tag == "option":
+                self.selects[-1].append(attrs.get("value"))
+
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        conn.request("GET", "/catalog/compare")
+        with conn.getresponse() as reply:
+            assert reply.status == 200
+            assert reply.getheader("Content-Type") == "text/html; charset=utf-8"
+            form = ComparisonForm()
+            text = reply.read(4096).decode()
+            form.feed(text)
+            form.close()
+            assert form.form == ("/catalog/compare", "post")
+            assert form.selects == [["Café & Tea", "Field Notes"]] * 2
+            assert 'value="Café &amp; Tea"' in text
+        selected = [("item", form.selects[0][1]), ("item", form.selects[1][0])]
+        conn.request("POST", form.form[0], body=urlencode(selected),
+                     headers={"Content-Type": "application/x-www-form-urlencoded"})
+        with conn.getresponse() as reply:
+            assert reply.status == 200
+            assert reply.getheader("Content-Type") == "text/html; charset=utf-8"
+            assert reply.read(4096).decode() == (
+                "<main><h1>Compare catalog titles</h1><article>Field Notes</article><hr>"
+                "<article>Café &amp; Tea</article><footer>Catalog demo</footer></main>"
+            )
+    finally:
+        conn.close()
+    print("Catalog comparison: repeated form fields, decoded UTF-8 and submitted order verified")
+
+
+def main(binary, *, search_only=False, compare_only=False):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -164,9 +210,13 @@ def main(binary, *, search_only=False):
     with subprocess.Popen([str(Path(binary).resolve(strict=True))], env=env) as server:
         try:
             ready(server, port)
+            if compare_only:
+                check_comparison(port)
+                return
             check_search(port)
             if search_only:
                 return
+            check_comparison(port)
             html = (
                 "<main><h1>Catalog</h1><article>Café &amp; Tea</article><hr>"
                 "<article>Field Notes</article><footer>Catalog demo</footer></main>"
@@ -192,7 +242,10 @@ if __name__ == "__main__":
         raise SystemExit("run without -O")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary")
-    parser.add_argument("--search-only", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--search-only", action="store_true",
                         help="verify only ordinary server-rendered query results")
+    mode.add_argument("--compare-only", action="store_true",
+                      help="verify the ordinary URL-encoded comparison form")
     args = parser.parse_args()
-    main(args.binary, search_only=args.search_only)
+    main(args.binary, search_only=args.search_only, compare_only=args.compare_only)

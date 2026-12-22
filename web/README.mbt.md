@@ -116,6 +116,9 @@ UTF-8, malformed JSON, or a value that does not fit the requested type becomes
 Quoted disposition parameters in `Request::multipart()` preserve semicolons
 in display filenames; the extractor does not choose storage keys.
 
+For repeated URL-encoded fields, use `req.form().get_all(name)` in
+submitted order; see the [live catalog comparison](../examples/catalog_view/README.md).
+
 `Request::form()` and `Request::multipart()` check their respective media
 types and return `415` when the header is missing or the type is wrong.
 

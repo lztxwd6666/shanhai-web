@@ -86,6 +86,78 @@ fn search_page(
 }
 
 ///|
+fn comparison_select(
+  label : String,
+  titles : Array[String],
+) -> @template.Template {
+  let options = titles.map(title => {
+    @template.Template::new([
+      @template.Piece::Text("<option value=\""),
+      @template.Piece::Value(title),
+      @template.Piece::Text("\">"),
+      @template.Piece::Value(title),
+      @template.Piece::Text("</option>"),
+    ])
+  })
+  @template.Template::concat([
+    @template.Template::new([
+      @template.Piece::Text("<label>"),
+      @template.Piece::Value(label),
+      @template.Piece::Text(" <select name=\"item\">"),
+    ]),
+    @template.Template::concat(options),
+    literal("</select></label>"),
+  ])
+}
+
+///|
+fn comparison_form(titles : Array[String]) -> @template.Template {
+  @template.Template::concat([
+    literal("<form action=\"/catalog/compare\" method=\"post\">"),
+    comparison_select("First title", titles),
+    comparison_select("Second title", titles),
+    literal("<button>Compare</button></form>"),
+  ])
+}
+
+///|
+fn comparison_page(
+  layout : @template.TemplateLayout,
+  body : @template.Template,
+) -> @web.Response raise {
+  let page = layout.compose(
+    slots=Map([("title", literal("Compare catalog titles")), ("body", body)]),
+  )
+  @web.Response::html(page.render())
+}
+
+///|
+fn with_comparison(
+  app : @web.App,
+  layout : @template.TemplateLayout,
+  titles : Array[String],
+) -> @web.App {
+  app
+  .try_get("/catalog/compare", _ => {
+    comparison_page(layout, comparison_form(titles))
+  })
+  .try_post(
+    "/catalog/compare",
+    req => {
+      let items = req.form().get_all("item")
+      guard items.length() == 2 && items.all(title => titles.contains(title)) else {
+        raise @web.HttpError::BadRequest("choose two catalog titles")
+      }
+      comparison_page(
+        layout,
+        @template.Template::join(items.map(card), separator=literal("<hr>")),
+      )
+    },
+    body_limit=1024L,
+  )
+}
+
+///|
 fn catalog_app() -> @web.App raise {
   let layout = @template.TemplateLayout::new([
     @template.LayoutPart::Fragment(literal("<main><h1>")),
@@ -129,7 +201,7 @@ fn catalog_app() -> @web.App raise {
       let edition = req.query().get("edition").unwrap_or("current")
       @web.Response::text("Catalog edition: " + edition)
     })
-  with_browse(app)
+  with_browse(with_comparison(app, layout, titles))
 }
 
 ///|

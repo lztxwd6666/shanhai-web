@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- A live catalog comparison form demonstrates bounded URL-encoded extraction
+  of repeated fields, preserving the selected card order and escaping.
+
 - Foreground Tasks compiler diagnostics identify the original captured
   source file and line across working directories and private builds.
 
