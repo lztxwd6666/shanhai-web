@@ -279,3 +279,36 @@ registered route and concrete path, status 200, and the exported route counter
 of one. Both exports require accepted acknowledgments. The fixture uses
 disposable loopback listeners; it does not claim OTLP log transport, a real
 collector deployment, or streaming-completion timing.
+
+
+## Export bounded OTLP access logs
+
+Create an `AccessLogBuffer` with `AccessLogBuffer::new()` (256 records by
+default, hard cap 2048), then install `access_logs(buffer)` with `App::wrap`.
+If also using `tracing(spans)`, wrap it first (outside the access log layer)
+to attach the actual local server span ID, never the incoming parent ID.
+`AccessLogBuffer::dropped()` counts new records discarded on a full buffer.
+The `AccessLogExportOutcome` reports no records, accepted, partial success, or
+an acknowledgment whose acceptance is unknown.
+
+Each record describes a completed dispatch, not a completed wire response.
+Only registered patterns at most 256 string units long are recorded. Records
+have a fixed body and include the pattern, bounded method, status, timestamp,
+and dispatch duration, plus local trace/span IDs when available. They do not
+include a concrete path, query, body, request headers, or error detail.
+
+Call `export_access_logs(buffer, config=...)` outside the request with an
+`ExporterConfig` pointing to the full `/v1/logs` endpoint. It drains at most
+`max_points` in queue order, posts OTLP/HTTP JSON once, and never retries or
+requeues that batch. The exchange has a five-second deadline and a 4096-byte
+acknowledgment cap; warning text is not surfaced. It does not install
+background delivery or change existing metrics/trace exporters.
+
+```sh
+moon build examples/otlp_access_logs --target native --frozen --deny-warn
+python3 -B examples/otlp_access_logs/check.py _build/native/debug/build/examples/otlp_access_logs/otlp_access_logs.exe
+```
+
+The owned fixture correlates one ordinary independently issued HTTP GET
+with its OTLP log and trace at a Python loopback collector. It does not
+establish general collector conformance.

@@ -1,0 +1,65 @@
+"""Verify one allowed OTLP access record against an independently received span."""
+import http.server
+import json
+import re
+import subprocess
+import sys
+import threading
+
+
+def main():
+    signals = {}
+
+    class Collector(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            assert self.path in ("/v1/logs", "/v1/traces") and self.path not in signals
+            assert self.headers["Content-Type"] == "application/json"
+            length = int(self.headers["Content-Length"])
+            assert 0 < length < 4096
+            signals[self.path] = json.loads(self.rfile.read(length))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *_args):
+            pass
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Collector) as collector:
+        worker = threading.Thread(target=collector.serve_forever)
+        worker.start()
+        try:
+            subprocess.run([sys.argv[1], str(collector.server_port)], check=True, timeout=12)
+        finally:
+            collector.shutdown()
+            worker.join(2)
+
+    resources, = signals["/v1/logs"]["resourceLogs"]
+    scope, = resources["scopeLogs"]
+    log, = scope["logRecords"]
+    trace_resource, = signals["/v1/traces"]["resourceSpans"]
+    span_scope, = trace_resource["scopeSpans"]
+    span, = span_scope["spans"]
+    assert scope["scope"] == span_scope["scope"]
+    assert resources["resource"] == trace_resource["resource"]
+    assert set(log) == {"timeUnixNano", "body", "attributes", "traceId", "spanId", "flags"}
+    assert log["body"] == {"stringValue": "HTTP request dispatched"}
+    assert int(log["timeUnixNano"]) > 0 and log["flags"] == 1
+    assert re.fullmatch("[0-9a-f]{32}", log["traceId"])
+    assert re.fullmatch("[0-9a-f]{16}", log["spanId"])
+    assert (log["traceId"], log["spanId"]) == (span["traceId"], span["spanId"])
+    assert log["traceId"] == "0123456789abcdef0123456789abcdef"
+    assert span["parentSpanId"] == "0123456789abcdef"
+    assert log["spanId"] != span["parentSpanId"]
+    attrs = {entry["key"]: entry["value"] for entry in log["attributes"]}
+    assert len(log["attributes"]) == 4
+    assert int(attrs.pop("shanhai.dispatch.duration_ms")["intValue"]) >= 0
+    assert attrs == {"http.route": {"stringValue": "/report/{id}"},
+                     "http.request.method": {"stringValue": "GET"},
+                     "http.response.status_code": {"intValue": "200"}}
+    print("collector acknowledged one bounded access log matching the server span")
+
+
+if __name__ == "__main__":
+    main()

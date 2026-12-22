@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Native bounded OTLP access-log batches correlate registered-route dispatch
+  with local server spans, without exporting concrete URLs or request data.
+
 - The canonical named-route OpenAPI aggregate accepts explicit response
   headers by operation and status, while preserving both earlier builders.
 

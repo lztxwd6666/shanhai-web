@@ -328,6 +328,14 @@ Python peer validates the local CA and hostname, supplies the trusted client
 certificate, checks ALPN, and treats a TCP EOF without `close_notify` as a
 failure. These local checks do not expand the verified provider range.
 
+## OTLP access logs
+
+The native [access logs exporter](../observe/README.mbt.md#export-bounded-otlp-access-logs)
+sends caller-drained OTLP/HTTP JSON batches. Records cover registered route
+dispatch, not arbitrary application messages or wire completion; they omit
+concrete paths and request data. Correlation uses the local server span
+when tracing wraps the log layer. No background flushing or retry is provided.
+
 ## OpenAPI scope
 
 Use [`named_route_document`](../openapi/README.mbt.md#openapi-for-named-app-routes)

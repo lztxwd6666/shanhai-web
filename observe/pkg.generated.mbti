@@ -7,9 +7,13 @@ import {
 }
 
 // Values
+pub fn access_logs(AccessLogBuffer) -> @web.Layer
+
 pub fn encode_otlp(Registry, service_name~ : String, now_unix_nano~ : Int64, start_unix_nano? : Int64) -> String
 
 pub fn encode_otlp_traces(Array[Span], service_name~ : String) -> String
+
+pub async fn export_access_logs(AccessLogBuffer, config~ : ExporterConfig) -> AccessLogExportOutcome raise ExportError
 
 pub async fn export_metrics(Registry, config~ : ExporterConfig) -> Unit raise ExportError
 
@@ -39,6 +43,19 @@ pub(all) suberror ExportError {
 }
 
 // Types and methods
+pub struct AccessLogBuffer {
+  // private fields
+}
+pub fn AccessLogBuffer::dropped(Self) -> UInt64
+pub fn AccessLogBuffer::new(capacity? : Int32) -> Self
+
+pub(all) enum AccessLogExportOutcome {
+  NoLogs
+  Accepted
+  PartialSuccess(rejected_log_records~ : Int64)
+  UnrecognizedAcknowledgment
+}
+
 pub(all) enum AttributeValue {
   StringValue(String)
   IntValue(Int64)

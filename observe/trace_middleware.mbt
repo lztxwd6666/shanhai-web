@@ -44,15 +44,17 @@ pub fn tracing(buffer : SpanBuffer, sample_ratio~ : Double = 1.0) -> @web.Layer 
           sampled: current.sampled,
         }
         req.extensions().set("traceparent", context.to_header())
+        req.extensions().set(access_log_span_key, context.to_header())
       }
-      None =>
-        // Fail-closed: with no RNG there is no new span, but a valid inbound
-        // context still propagates in canonical form.
+      None => {
+        // With no local span, a valid inbound context still propagates.
+        req.extensions().remove(access_log_span_key)
         match inbound {
           Some(parent) =>
             req.extensions().set("traceparent", parent.to_header())
           None => req.extensions().remove("traceparent")
         }
+      }
     }
     match inbound {
       Some(_) => {
