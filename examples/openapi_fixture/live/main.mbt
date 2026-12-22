@@ -284,6 +284,7 @@ fn catalog_document(
   declare_collection_items(document, collection_item_contract)
   declare_validation_errors(document)
   declare_not_found_content(document)
+  declare_unsupported_media_content(document)
   require_named_operations(app, document)
   document
 }
@@ -365,6 +366,31 @@ fn declare_not_found_content(document : Json) -> Unit {
       abort("expected declared 404 without content: " + verb)
     }
     missing.set("content", content)
+  }
+}
+
+///|
+/// Describe the plain-text media rejection from the three JSON write routes.
+fn declare_unsupported_media_content(document : Json) -> Unit {
+  guard document is @json.Object(envelope) &&
+    envelope.get("paths") is Some(@json.Object(paths)) else {
+    abort("expected catalog paths")
+  }
+  let content : Json = { "text/plain": { "schema": { "type": "string" } } }
+  for
+    (path, verb) in [
+      ("/catalog", "post"),
+      ("/catalog/{item}", "patch"),
+      ("/catalog/{item}", "put"),
+    ] {
+    guard paths.get(path) is Some(@json.Object(item)) &&
+      item.get(verb) is Some(@json.Object(operation)) &&
+      operation.get("responses") is Some(@json.Object(responses)) &&
+      responses.get("415") is Some(@json.Object(rejected)) &&
+      !rejected.contains("content") else {
+      abort("expected declared 415 without content: " + verb + " " + path)
+    }
+    rejected.set("content", content)
   }
 }
 

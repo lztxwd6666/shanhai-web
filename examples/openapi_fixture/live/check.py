@@ -337,11 +337,15 @@ def check(binary, schema_path, *, standard=False):
                 )
                 reply = conn.getresponse()
                 assert reply.status == 415, (verb, reply.status)
-                assert reply.read() == b"Expected application/json"
+                assert reply.getheader("Content-Type", "").split(";", 1)[0] == "text/plain"
+                message = reply.read().decode("utf-8")
+                assert message == "Expected application/json"
                 operation = document["paths"][route][verb.lower()]
-                assert operation["responses"]["415"] == {
-                    "description": "Unsupported media type",
-                }
+                response = operation["responses"]["415"]
+                assert response["description"] == "Unsupported media type"
+                schema = response["content"]["text/plain"]["schema"]
+                assert schema == {"type": "string"}
+                Draft4Validator(schema).validate(message)
             finally:
                 conn.close()
 

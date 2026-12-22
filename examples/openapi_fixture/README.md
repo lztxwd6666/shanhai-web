@@ -194,8 +194,8 @@ contracts.
 The fixture's POST, PATCH, and PUT handlers explicitly require the
 `application/json` media type. The verifier sends JSON with
 `Application/JSON; charset=utf-8` and checks that the same valid payload
-labeled `text/plain` gets a documented 415. These 415 entries describe the
-status only. The policy belongs to the handlers; emitting a JSON
+labeled `text/plain` gets a documented 415. These 415 entries declare a text/plain string response; the verifier checks
+the actual media type and message against that schema. The policy belongs to the handlers; emitting a JSON
 `requestBody` does not enforce it at runtime.
 
 All three JSON write routes document and exercise 400 for an empty body sent as
