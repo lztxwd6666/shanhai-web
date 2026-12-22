@@ -298,6 +298,7 @@ pub fn JsonArrayRule::schema(
 
 ///|
 /// One field constraint shared by validation and OpenAPI schema rendering.
+/// Integer always requires integrality. Number honors the supplied rule flag.
 pub(all) enum JsonFieldRule {
   String(JsonStringRule)
   Integer(JsonNumberRule)
@@ -317,7 +318,8 @@ pub fn JsonFieldRule::validate(
 ) -> Array[Violation] {
   match self {
     String(rule) => rule.validate(path, value)
-    Integer(rule) | Number(rule) => rule.validate(path, value)
+    Integer(rule) => { ..rule, integer: true, }.validate(path, value)
+    Number(rule) => rule.validate(path, value)
     Array(rule) => rule.validate(path, value)
     Object(contract) =>
       contract
@@ -346,7 +348,8 @@ pub fn JsonFieldRule::schema(
 ) -> @json.Json raise JsonObjectSchemaError {
   match self {
     String(rule) => rule.schema()
-    Integer(rule) | Number(rule) => rule.schema()
+    Integer(rule) => { ..rule, integer: true, }.schema()
+    Number(rule) => rule.schema()
     Array(rule) => rule.schema()
     Object(contract) => contract.schema()
     Kind(kind) =>

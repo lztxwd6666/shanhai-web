@@ -37,7 +37,7 @@ async fn main {
     (
       "priority",
       @validation.JsonFieldRule::Integer(
-        @validation.JsonNumberRule::new(min=1.0, max=5.0, integer=true),
+        @validation.JsonNumberRule::new(min=1.0, max=5.0),
       ),
     ),
     (

@@ -158,6 +158,8 @@ def check_root_contracts(port, document):
     for route, operation, body in (("/catalog", create, first),
                                    ("/catalog/batch/import", batch, group)):
         request = operation["requestBody"]["content"]["application/json"]["schema"]
+        properties = request["properties"] if route == "/catalog" else request["items"]["properties"]
+        assert properties["priority"] == {"type": "integer", "minimum": 1, "maximum": 5}
         Draft4Validator(request).validate(body)
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
         try:

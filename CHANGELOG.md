@@ -254,6 +254,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- `JsonFieldRule::Integer` now enforces and documents integer values even
+  when the supplied number rule omits `integer=true`. Use `Number` when
+  fractional values are intended.
+
 - Generated Tasks liveness and readiness responses explicitly tell HTTP caches
   not to store probe results.
 

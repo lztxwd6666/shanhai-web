@@ -125,9 +125,11 @@ with empty `args` and without echoing its value.
 `rules : Map[String, JsonFieldRule]` alongside the legacy `lengths` map. Each
 rule describes both validation and the generated OpenAPI/JSON Schema:
 `JsonFieldRule::String(JsonStringRule::new(min?, max?, one_of?))` covers
-Unicode length and exact enum membership; `JsonFieldRule::Integer(JsonNumberRule::new(min?, max?, integer=true))`
-and `JsonFieldRule::Number(...)` cover inclusive numeric bounds and integral
-checks. When JSON retains its number spelling, the integer rule checks the
+Unicode length and exact enum membership; `JsonFieldRule::Integer(JsonNumberRule::new(min?, max?))`
+and `JsonFieldRule::Number(...)` cover inclusive numeric bounds. The
+`Integer` case always requires an integral value and emits `type: integer`;
+existing `integer=true` declarations work unchanged. Use `Number` with its
+default number rule if fractional values are intended. When JSON retains its number spelling, the integer rule checks the
 mathematical value of that decimal token, not the rounded Double (see
 [OpenAPI 3.0.4 numeric types](https://spec.openapis.org/oas/v3.0.4.html)).
 For example, 2.00 and 20e-1 are integral; 2.0000000000000001 is not.
