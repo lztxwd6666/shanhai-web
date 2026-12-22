@@ -64,6 +64,21 @@ can be larger than the threshold. If the sum exceeds the threshold, the
 handler sends a full `200` instead, streaming it when the full file exceeds
 the threshold.
 
+To verify CSV delivery over a real connection, run the native loopback
+fixture with Python 3:
+
+```sh
+moon build server/files_interop --target native --release --frozen --deny-warn -j 1
+_build/native/release/build/server/files_interop/files_interop.exe
+```
+
+It creates a disposable UTF-8 CSV and uses one HTTP/1.1 connection. HEAD
+checks the media type, size, and validator. A matching If-Range selects
+two byte ranges whose nine file bytes fit the buffering threshold. Python's
+MIME parser checks both parts' types, byte offsets and exact payloads,
+including a UTF-8 field. The final GET streams the complete CSV on the
+same connection.
+
 This example requests two one-byte ranges. At a two-byte threshold the
 multipart body is buffered; at a one-byte threshold the same request gets
 a full streamed response.

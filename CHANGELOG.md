@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- A native disk CSV example independently verifies multipart byte ranges and
+  a complete streamed file on a reused HTTP/1.1 connection.
+
 - Packaged Tasks can check an explicitly selected existing database read-only
   with the readiness projection, without credentials, migration or binding.
 
