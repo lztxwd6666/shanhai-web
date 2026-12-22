@@ -724,6 +724,12 @@ row decoder when you explicitly reuse a prepared statement.
 
 ### Generate a typed model from SQLite
 
+STRICT `WITHOUT ROWID` tables with exactly two nonnullable integer
+primary-key columns and no generated columns can export a SQLite-only
+`composite_table()` factory. Operations bind both keys in the declared
+primary-key order. Run `python3 -B examples/sqlite_model/verify_composite.py`
+to see actual CLI output compiled and consumed in a disposable SQLite file.
+
 For a native SQLite 3.37+ STRICT table, `@sqlite_codegen.render_table_source`
 can derive a MoonBit record, decoder and typed table factory from the
 catalog. Supported VIRTUAL and STORED generated non-key columns stay in the read

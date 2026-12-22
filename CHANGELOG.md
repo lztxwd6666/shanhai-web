@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- SQLite CLI schema generation supports a bounded two-integer composite key
+  on STRICT WITHOUT ROWID tables with typed CRUD, preserving single-key APIs.
+
 - Native bounded OTLP access-log batches correlate registered-route dispatch
   with local server spans, without exporting concrete URLs or request data.
 

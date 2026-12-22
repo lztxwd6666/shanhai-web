@@ -701,3 +701,10 @@ generated row codecs, and groups ordered results into parents with child
 arrays (including empty arrays). The existing real SQLite fixture verifies
 the persisted join independently. There is no implicit relation DSL or
 claim of live PostgreSQL/MySQL parity.
+
+
+`Int64PairTable[T]` is a SQLite-only typed descriptor for two ordered
+integer primary-key columns. Use it with a database-enforced composite
+primary key. `find`, `insert`, `update`, and `delete` accept both key
+values; writes return SQLite's change count, not a rowid. The existing
+`Table[T]` and shared `TableSchema[T]` remain single-key APIs.

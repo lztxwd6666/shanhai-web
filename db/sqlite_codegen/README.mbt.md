@@ -73,3 +73,18 @@ Run `python3 examples/sqlite_model/verify_freshness.py` for an independent
 SQLite fixture that checks the model before and after a reviewed copy-only
 migration. It compares the regenerated file and verifies that a newly added
 VIRTUAL column is read-only and recomputes after a typed update.
+
+For a STRICT `WITHOUT ROWID` table with exactly two nonnullable ordinary
+`INT` or `INTEGER` primary-key columns and no generated columns, the
+same CLI emits `RowType::composite_table()` rather than `table_schema()`.
+The factory constructs a SQLite `@db.Int64PairTable`. Supply both
+`Int64` key values in the primary key's declared order, which can
+differ from the projection order. Insert accepts the key separately from
+non-key values, so omitted non-key columns still use SQLite defaults;
+update and delete bind the complete key. Writes return SQLite's change
+count, not a rowid. This does not alter the single-key factory or add
+PostgreSQL/MySQL support.
+
+Run `python3 -B examples/sqlite_model/verify_composite.py` for a
+disposable `order_lines` schema with shared-key siblings, actual CLI
+export and compiled typed CRUD, and independent SQLite readback.

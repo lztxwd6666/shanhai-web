@@ -2,6 +2,8 @@
 package "shanhai/shanhai/db/schema_codegen"
 
 // Values
+pub fn render_int64_pair_model_source(RowTypeName, table~ : String, first_key~ : String, second_key~ : String, ArrayView[ColumnSpec]) -> String raise
+
 pub fn render_named_row_source(RowTypeName, ArrayView[ColumnSpec]) -> String raise RowSourceError
 
 pub fn render_row_model_source(RowTypeName, ArrayView[ColumnSpec]) -> String raise RowSourceError

@@ -1,0 +1,128 @@
+///|
+/// A SQLite table keyed by two explicitly ordered, nonnullable integer columns.
+/// Use a database-enforced composite primary key on those columns.
+pub struct Int64PairTable[T] {
+  priv table : String
+  priv first_key : String
+  priv second_key : String
+  priv projection : Array[String]
+  priv decode : (Row) -> T?
+}
+
+///|
+/// Describe a composite table; key order is the order of the SQL primary key.
+pub fn[T] Int64PairTable::new(
+  name~ : String,
+  first_key~ : String,
+  second_key~ : String,
+  columns~ : Array[String],
+  decode~ : (Row) -> T?,
+) -> Int64PairTable[T] raise DbError {
+  check_identifier(name)
+  let seen = Map([])
+  for column in columns {
+    check_column_name(column)
+    let folded = column.to_lower()
+    guard !seen.contains(folded) else {
+      raise DbError::Invalid("duplicate column: " + column)
+    }
+    seen.set(folded, ())
+  }
+  guard first_key != second_key &&
+    columns.contains(first_key) &&
+    columns.contains(second_key) else {
+    raise DbError::Invalid("invalid two-column key")
+  }
+  { table: name, first_key, second_key, projection: columns.copy(), decode, }
+}
+
+///|
+fn[T] Int64PairTable::check_values(
+  self : Int64PairTable[T],
+  values : Array[(String, Value)],
+) -> Unit raise DbError {
+  for (column, _) in values {
+    guard column != self.first_key &&
+      column != self.second_key &&
+      self.projection.contains(column) else {
+      raise DbError::Invalid("undeclared non-key write column: " + column)
+    }
+  }
+}
+
+///|
+/// Look up a single row using both ordered key components.
+pub fn[T] Int64PairTable::find(
+  self : Int64PairTable[T],
+  conn : Conn,
+  key : (Int64, Int64),
+) -> T? raise DbError {
+  let sql = Select::new(self.table)
+    .columns(self.projection)
+    .where_eq(self.first_key, Integer(key.0))
+    .where_eq(self.second_key, Integer(key.1))
+    .limit(2)
+    .to_sql()
+  let stmt = conn.prepare(sql.text)
+  defer stmt.finalize()
+  match stmt.all(sql.params) {
+    [] => None
+    [row] => {
+      guard (self.decode)(row) is Some(value) else {
+        raise DbError::Decode("composite row did not decode")
+      }
+      Some(value)
+    }
+    _ => raise DbError::Invalid("composite key matched multiple rows")
+  }
+}
+
+///|
+/// Insert with an explicit key, returning the SQLite write count, not a rowid.
+pub fn[T] Int64PairTable::insert(
+  self : Int64PairTable[T],
+  conn : Conn,
+  key : (Int64, Int64),
+  values : Array[(String, Value)],
+) -> Int64 raise DbError {
+  self.check_values(values)
+  let columns = [self.first_key, self.second_key]
+  let params = [Integer(key.0), Integer(key.1)]
+  for (column, value) in values {
+    columns.push(column)
+    params.push(value)
+  }
+  execute_change(conn, Insert::new(self.table).set(columns, params).to_sql())
+}
+
+///|
+/// Update a row by the complete key. The key columns cannot be reassigned.
+pub fn[T] Int64PairTable::update(
+  self : Int64PairTable[T],
+  conn : Conn,
+  key : (Int64, Int64),
+  values : Array[(String, Value)],
+) -> Int64 raise DbError {
+  self.check_values(values)
+  let mut update = Update::new(self.table)
+    .where_eq(self.first_key, Integer(key.0))
+    .where_eq(self.second_key, Integer(key.1))
+  for (column, value) in values {
+    update = update.set(column, value)
+  }
+  execute_change(conn, update.to_sql())
+}
+
+///|
+/// Delete a row by the complete key.
+pub fn[T] Int64PairTable::delete(
+  self : Int64PairTable[T],
+  conn : Conn,
+  key : (Int64, Int64),
+) -> Int64 raise DbError {
+  let sql = Delete::new(self.table)
+    .where_eq(self.first_key, Integer(key.0))
+    .where_eq(self.second_key, Integer(key.1))
+    .to_sql()
+  execute_change(conn, sql)
+}

@@ -20,8 +20,9 @@ fn catalog(
 ///|
 /// Generate MoonBit source from one ordinary STRICT main-schema table.
 /// STORED and VIRTUAL generated columns are read-only projections. Reject
-/// other hidden columns, unsupported scalar declarations, non-single-column
-/// keys, and projections that require quoted names. Call on a stable schema;
+/// other hidden columns, unsupported scalar declarations, and projections
+/// that require quoted names. STRICT WITHOUT ROWID tables may have two
+/// ordinary integer primary-key columns. Call on a stable schema;
 /// discovery and the generated factory target main, ignoring other schemas.
 pub fn render_table_source(
   conn : @db.Conn,
@@ -29,7 +30,7 @@ pub fn render_table_source(
   table~ : String,
 ) -> String raise {
   let tables = catalog(
-    conn, "SELECT schema, type, strict FROM pragma_table_list(?) WHERE schema = 'main'",
+    conn, "SELECT schema, type, strict, wr FROM pragma_table_list(?) WHERE schema = 'main'",
     table,
   )
   guard tables is [entry] &&
@@ -43,6 +44,9 @@ pub fn render_table_source(
     table,
   )
   let keys = rows.filter(row => @db.row_int(row, "pk").unwrap_or(0L) > 0L)
+  if keys.length() == 2 && @db.row_int(entry, "wr") == Some(1L) {
+    return render_pair(conn, name, table, rows, keys)
+  }
   guard keys is [key_row] && @db.row_text(key_row, "name") is Some(key) else {
     raise UnsupportedKey(table)
   }
@@ -59,13 +63,21 @@ pub fn render_table_source(
     .where_eq(key, @db.Integer(0L))
     .limit(1)
     .to_sql()
-  // Use the same read shape as the generated table; prepare without stepping.
+  check_projection(conn, table, sql)
+  source
+}
+
+///|
+fn check_projection(
+  conn : @db.Conn,
+  table : String,
+  sql : @db.Sql,
+) -> Unit raise {
   let statement = conn.prepare(sql.text) catch {
     @db.DbError::Prepare(_) => raise UnsupportedTable(table)
     @db.DbError::_ as error => raise error
   }
   statement.finalize()
-  source
 }
 
 ///|
@@ -119,4 +131,45 @@ fn column_spec(
     !(name == key && key_is_alias)
   guard name != key || !nullable else { raise UnsupportedKey(key) }
   { name, kind, nullable, }
+}
+
+///|
+fn render_pair(
+  conn : @db.Conn,
+  name : @codegen.RowTypeName,
+  table : String,
+  rows : Array[@db.Row],
+  keys : Array[@db.Row],
+) -> String raise {
+  let rank_one = keys.filter(row => @db.row_int(row, "pk") == Some(1L))
+  let rank_two = keys.filter(row => @db.row_int(row, "pk") == Some(2L))
+  guard rank_one is [one] &&
+    rank_two is [two] &&
+    @db.row_text(one, "name") is Some(first_key) &&
+    @db.row_text(two, "name") is Some(second_key) else {
+    raise UnsupportedKey(table)
+  }
+  let columns = []
+  for row in rows {
+    guard @db.row_int(row, "hidden") == Some(0L) else {
+      raise UnsupportedColumn(@db.row_text(row, "name").unwrap_or(""))
+    }
+    columns.push(column_spec(row, first_key, false))
+  }
+  let qualified = "main." + table
+  let source = @codegen.render_int64_pair_model_source(
+    name,
+    table=qualified,
+    first_key~,
+    second_key~,
+    columns[:],
+  )
+  let sql = @db.Select::new(qualified)
+    .columns(columns.map(column => column.name))
+    .where_eq(first_key, @db.Integer(0L))
+    .where_eq(second_key, @db.Integer(0L))
+    .limit(2)
+    .to_sql()
+  check_projection(conn, table, sql)
+  source
 }
