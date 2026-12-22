@@ -108,3 +108,14 @@ async test "task title trims Unicode whitespace without changing its text" {
   let saved = request(@http.Get, "/api/tasks/1").send(app)
   assert_eq(saved.json(), { "id": "1", "title": "京都　🌊", "done": false })
 }
+
+///|
+async test "updating completion for a missing task returns not found" {
+  let conn = @db.Conn::memory()
+  defer conn.close()
+  let app = routes(conn, "unit-test")
+  let result = request(@http.Patch, "/api/tasks/1")
+    .with_json({ "done": true })
+    .send(app)
+  assert_eq(result.status(), 404)
+}

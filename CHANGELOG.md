@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The generated Tasks starter supports a single-field completion PATCH,
+  preserving the existing title and leaving full PUT unchanged.
+
 - An opt-in named OpenAPI route coverage audit compares actual registrations
   and documented operations, accounting for explicit exclusions and aliases.
 

@@ -112,25 +112,30 @@ curl -i -H "$auth" "$base/api/tasks?done=false&limit=20&offset=0"
 ```
 
 Use the path from the POST response's `Location` header (on a fresh database,
-`/api/tasks/1`) to retrieve, replace or delete a task:
+`/api/tasks/1`) to retrieve, replace, update completion or delete a task:
 
 ```sh
 task="$base/api/tasks/1"
 curl -i -H "$auth" "$task"
 curl -i -X PUT -H "$auth" -H 'Content-Type: application/json' \
   -d '{"title":"Ship the API","done":true}' "$task"
+curl -i -X PATCH -H "$auth" -H 'Content-Type: application/json' \
+  -d '{"done":false}' "$task"
 curl -i -X DELETE -H "$auth" "$task"
 ```
 
 - `GET /livez` reports liveness. `GET /readyz` reads the tasks table; a
   failed read returns 503. Both are public.
-- Task endpoints require the token. POST returns 201, PUT and DELETE return
+- Task endpoints require the token. POST returns 201; PUT, PATCH and DELETE return
   204, missing tasks return 404. IDs are decimal strings. Lists are ordered
   by ID with a default limit of 20, maximum 100 and nonnegative offset.
   Use a single `done=true` or `done=false` to filter; omit it to list both.
   The offset starts within the filtered list. For example,
   `done=false&limit=1&offset=1` returns the second pending task by ID.
-- POST and PUT take at most 4 KiB of JSON (413 on overflow). Wrong media
+- PATCH changes only completion and accepts a JSON object containing only a
+  boolean `done`. It leaves the existing title unchanged. Resending the same
+  completion value still returns 204. PUT still replaces both fields.
+- POST, PUT and PATCH take at most 4 KiB of JSON (413 on overflow). Wrong media
   type is 415; malformed JSON, missing fields or incorrect types are 400.
   Leading and trailing Unicode whitespace is trimmed. A title outside
   1–200 Unicode scalar values after trimming returns 422 with
@@ -160,3 +165,7 @@ over HTTP against its disposable SQLite database.
 - Invalid settings, failed migrations and bind errors exit nonzero. On Unix,
   send SIGTERM to the executable and allow more than
   `SHANHAI_SHUTDOWN_TIMEOUT_MS` (default 30000) before forcing termination.
+
+Run `python3 -B examples/tasks/verify_dev.py --done-patch-only` from the
+framework checkout to verify that a generated app preserves a newer title
+across repeated completion updates on an owned loopback listener.

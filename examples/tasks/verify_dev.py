@@ -120,6 +120,26 @@ def check_task(process, child, port, token, location, created):
         raise RuntimeError(f"owned worker did not return the original task: {status}")
 
 
+def run_done_patch(process, log, _helper, port, temporary, first_body):
+    child = wait_log(process, log, started, 55)
+    owned_get(process, child, port, first_body)
+    token = temporary_token(log, temporary)
+    location, created = create_task(process, child, port, token)
+    newer = {"title": "newer title", "done": False}
+    status, _, _, body = owned_request(
+        process, child, port, "PUT", location, token=token, payload=newer,
+    )
+    assert (status, body) == (204, b"")
+    for _ in range(2):
+        status, _, _, body = owned_request(
+            process, child, port, "PATCH", location, token=token, payload={"done": True},
+        )
+        assert (status, body) == (204, b"")
+        check_task(process, child, port, token, location,
+                   {"id": created["id"], **newer, "done": True})
+    return token
+
+
 def source_helper(project):
     routes = project / "cmd/main/routes.mbt"
     original = routes.read_text(encoding="utf-8")
@@ -386,6 +406,8 @@ def main():
                       help="verify owned worker SIGTERM, idle supervisor and recovery after an edit")
     mode.add_argument("--template-import-only", action="store_true",
                       help="verify one supported first-party template import and live HTML render")
+    mode.add_argument("--done-patch-only", action="store_true",
+                      help="verify an owned generated Tasks partial update preserves the newer title")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="shanhai-dev-fixture-") as directory:
         root = Path(directory)
@@ -415,14 +437,15 @@ def main():
             if formatted == original:
                 raise RuntimeError("fixture did not reformat moon.work")
             workspace.write_text(formatted, encoding="utf-8")
-        if options.rename_project or options.reformat_workspace:
+        if options.rename_project or options.reformat_workspace or options.done_patch_only:
             subprocess.run([*CLI, "tasks-check", str(project)], cwd=cwd, check=True,
                            capture_output=True, timeout=5)
         helper = source_helper(project)
         docs = project / "docs"
         docs.mkdir()
-        for index in range(513):
-            (docs / f"chapter-{index:03}.txt").write_text("draft\n", encoding="utf-8")
+        if not options.done_patch_only:
+            for index in range(513):
+                (docs / f"chapter-{index:03}.txt").write_text("draft\n", encoding="utf-8")
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reserve:
             reserve.bind(("127.0.0.1", 0))
             port = reserve.getsockname()[1]
@@ -436,7 +459,8 @@ def main():
                 first_body = b"ok"
                 if gate is not None:
                     first_body = save_while_building(process, log, helper, *gate)
-                exercise = (run_template_import if options.template_import_only else
+                exercise = (run_done_patch if options.done_patch_only else
+                            run_template_import if options.template_import_only else
                             run_graceful_stop if options.ready_worker_stop_only else run_edits)
                 token = exercise(process, log, helper, port, temporary, first_body)
                 if process.poll() is not None:
@@ -448,6 +472,13 @@ def main():
                     process.send_signal(signal.SIGTERM)
                     process.wait(timeout=8)
         check_stopped(process, temporary, port)
+        if options.done_patch_only:
+            if list(project.glob("*.sqlite3*")) or ignored_database.read_bytes() != b"must not be opened or written":
+                raise RuntimeError("foreground dev did not isolate its database")
+            if token.encode("ascii") in log.read_bytes():
+                raise RuntimeError("the disposable token was logged")
+            print("generated Tasks PUT then repeated PATCH preserves the newer title")
+            return
         fresh_body = b"<p>Hello A &amp; B</p>" if options.template_import_only else b"recovered"
         fresh_media = "text/html; charset=utf-8" if options.template_import_only else "text/plain; charset=utf-8"
         check_fresh_session(command, cwd, environment, root / "fresh-foreground.log",

@@ -26,14 +26,19 @@ fn trim_task_title(title : String) -> String {
 }
 
 ///|
-/// Shape errors are 400. A well-formed task with an invalid value gets a
-/// machine-readable 422 that identifies the field.
-fn task_input(req : @web.Request) -> Result[TaskInput, @web.Response] raise {
+fn require_task_json(req : @web.Request) -> Unit raise {
   let ct = req.header("Content-Type").unwrap_or("")
   let media_type = ct.split(";").next().unwrap_or("").trim()
   if !@http.ascii_eq_ignore_case(media_type, "application/json") {
     raise @web.HttpError::Status(code=415, message="expected application/json")
   }
+}
+
+///|
+/// Shape errors are 400. A well-formed task with an invalid value gets a
+/// machine-readable 422 that identifies the field.
+fn task_input(req : @web.Request) -> Result[TaskInput, @web.Response] raise {
+  require_task_json(req)
   let input : TaskInput = req.json()
   let title = trim_task_title(input.title)
   if @validation.string_length(["title"], title, min=1, max=200) is Some(error) {
@@ -123,6 +128,39 @@ fn routes(conn : @db.Conn, token : String) -> @web.App raise {
         Err(response) => return response
       }
       if tasks.update(conn, id, input.columns()) == 0L {
+        raise @web.HttpError::NotFound("task not found")
+      }
+      @web.Response::no_content()
+    },
+    body_limit=4096L,
+  )
+  let api = api.try_patch(
+    "/tasks/{id}",
+    req => {
+      let id = task_id(req)
+      require_task_json(req)
+      let body : Json = req.json()
+      let done = match body {
+        Object(fields) if fields.length() == 1 =>
+          match fields.get("done") {
+            Some(True) => true
+            Some(False) => false
+            _ =>
+              raise @web.HttpError::Status(
+                code=400,
+                message="expected one boolean done field",
+              )
+          }
+        _ =>
+          raise @web.HttpError::Status(
+            code=400,
+            message="expected one boolean done field",
+          )
+      }
+      if tasks.update(conn, id, [
+          ("done", @db.Integer(if done { 1L } else { 0L })),
+        ]) ==
+        0L {
         raise @web.HttpError::NotFound("task not found")
       }
       @web.Response::no_content()
