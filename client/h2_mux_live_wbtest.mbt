@@ -1223,3 +1223,60 @@ async test "default range GET resumes with strong tag over negotiated HTTP/1.1" 
     partial.header("x-loopback-connection"),
   )
 }
+
+///|
+async fn start_empty_export(client : Client, origin : String) -> Response {
+  let url = origin + "/exports/7/start"
+  let result = client.send(
+    Request::new(verb="POST", url~).header("Accept", "text/plain"),
+  )
+  assert_eq(result.status, 202)
+  assert_eq(result.body, b"export 7 queued")
+  assert_eq(result.url, url)
+  result
+}
+
+///|
+async test "default empty POST reaches pooled and sequential HTTP/2" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  for idle in [2, 0] {
+    let client = {
+      ..Client::new().tls_root(ca).timeout_ms(5000),
+      max_idle_per_host: idle,
+    }
+    defer client.close()
+    let result = start_empty_export(client, origin)
+    assert_eq(result.header("x-fixture-stream"), Some("1"))
+    assert_true(result.header("x-fixture-session") is Some(_))
+    if idle > 0 {
+      let follow = mux_get(client, origin + "/range-catalog")
+      assert_eq(follow.status, 200)
+      assert_eq(
+        follow.header("x-fixture-session"),
+        result.header("x-fixture-session"),
+      )
+      assert_eq(follow.header("x-fixture-stream"), Some("3"))
+    }
+  }
+}
+
+///|
+async test "default empty POST reaches negotiated HTTP/1.1" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  let result = start_empty_export(client, origin)
+  assert_eq(result.header("x-loopback-alpn"), Some("http/1.1"))
+  let follow = mux_get(client, origin + "/range-catalog")
+  assert_eq(follow.status, 200)
+  assert_eq(
+    follow.header("x-loopback-connection"),
+    result.header("x-loopback-connection"),
+  )
+}

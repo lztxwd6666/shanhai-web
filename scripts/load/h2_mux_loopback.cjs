@@ -267,6 +267,23 @@ server.on('stream', (stream, headers, flags) => {
     });
     return;
   }
+  if (path === '/exports/7/start') {
+    let size = 0;
+    stream.on('data', chunk => { size += chunk.length; });
+    stream.on('end', () => {
+      finish();
+      const valid = method === 'POST' && (flags & NGHTTP2_FLAG_END_STREAM) &&
+        headers['content-length'] === '0' && headers['content-type'] === undefined &&
+        headers.accept === 'text/plain' && size === 0;
+      stream.respond({
+        ':status': valid ? 202 : 400,
+        'x-fixture-session': String(stream.session.__id),
+        'x-fixture-stream': String(stream.id),
+      });
+      stream.end(valid ? 'export 7 queued' : 'unexpected export request');
+    });
+    return;
+  }
   if (path === '/empty-upload') {
     let size = 0;
     stream.on('data', chunk => { size += chunk.length; });

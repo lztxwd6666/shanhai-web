@@ -105,6 +105,18 @@ follow-up, not an automatic transport retry.
 python3 -B scripts/load/client_default_loopback.py --filter 'default HTTPS 307*'
 ```
 
+For an action with no uploaded representation, such as starting an export,
+use `Client::send(Request::new(verb="POST", url=...))`. The default direct
+negotiated path sends an empty body with Content-Length: 0, without inventing
+a media type. The independent fixture verifies a 202 receipt on multiplexed
+and sequential HTTP/2 and negotiated HTTP/1.1. The request is not retried
+automatically; explicit HTTPS/2 helpers and configured CONNECT retain their
+existing eligibility rules.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default empty POST*'
+```
+
 Without a redirect, a buffered POST can succeed with an empty 204. The
 same client can then fetch the receipt on its existing HTTP/2 session.
 
@@ -528,9 +540,11 @@ retry the POST, dial, or negotiate TLS.
 ### Default HTTPS protocol selection
 
 `Client::send` can negotiate HTTP/2 or HTTP/1.1 for native direct, bodyless
-GET and HEAD, and nonempty buffered POST to a DNS hostname with verified TLS
-and supported limits. POST requires one valid Content-Type and at most
-32 KiB; the same bytes are written with Content-Length on HTTP/1.1. HTTP/2
+GET and HEAD, and buffered POST to a DNS hostname with verified TLS
+and supported limits. A nonempty POST requires one valid Content-Type and
+at most 32 KiB; the same bytes are written with Content-Length on HTTP/1.1.
+A direct empty POST sends Content-Length: 0 and needs no Content-Type;
+if one is supplied it is validated as before. HTTP/2
 requires the entire upload to fit the initial stream credit before it
 sends a request head. These
 requests may have one bounded Accept header; the Client still supplies

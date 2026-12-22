@@ -37,6 +37,23 @@ const server = https.createServer({
     res.end('oks');
     return;
   }
+  if (req.url === '/exports/7/start') {
+    let size = 0;
+    req.on('data', chunk => { size += chunk.length; });
+    req.on('end', () => {
+      const valid = req.method === 'POST' && req.headers['content-length'] === '0' &&
+        req.headers['content-type'] === undefined && req.headers.accept === 'text/plain' &&
+        size === 0;
+      const body = valid ? 'export 7 queued' : 'unexpected export request';
+      res.writeHead(valid ? 202 : 400, {
+        'Content-Length': body.length,
+        'X-Loopback-Connection': String(req.socket.remotePort),
+        'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
+      });
+      res.end(body);
+    });
+    return;
+  }
   if (req.url === '/capabilities') {
     const valid = req.method === 'OPTIONS' && !req.headers['content-length'] &&
       !req.headers['transfer-encoding'];

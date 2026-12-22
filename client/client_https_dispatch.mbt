@@ -29,7 +29,11 @@ fn Client::negotiated_eligible(
     ) ||
     !url.path.has_prefix("/") ||
     !(url.path + url.query).iter().all(c => c >= '!' && c <= '~') ||
-    (request.verb == "POST" && request.body.is_empty()) ||
+    (
+      request.verb == "POST" &&
+      request.body.is_empty() &&
+      self.connect_proxy is Some(_)
+    ) ||
     (request.verb == "OPTIONS" && self.connect_proxy is Some(_)) ||
     !url.host
     .iter()
@@ -346,7 +350,7 @@ test "default POST candidate keeps existing bounded request shape" {
   let request = Request::new(verb="POST", url="https://catalog.example/books").header(
     "Content-Type", "application/json",
   )
-  assert_false(client.negotiated_eligible(request, url))
+  assert_true(default_https_request_shape(request) is (Post, Some(_), None, []))
   let oversized = { ..request, body: Bytes::make(32769, b'x'), }
   assert_false(client.negotiated_eligible(oversized, url))
   let duplicate = request.header("content-type", "text/plain").body(b"{}")
@@ -424,6 +428,18 @@ fn default_https_request_shape(
       raise Io("default negotiated OPTIONS requires no body or caller headers")
     }
     return (@http.Options, None, None, [])
+  }
+  if request.verb == "POST" && request.body.is_empty() {
+    // No representation is uploaded. Use explicit zero framing, not an
+    // invented media type. A caller-supplied Content-Type keeps the existing
+    // buffered POST validation below.
+    match request.headers {
+      [] => return (@http.Post, None, None, [("content-length", "0")])
+      [(name, value)] if @util.eq_ignore_case(name, "accept") &&
+        https2_valid_accept(value) =>
+        return (@http.Post, None, Some(value), [("content-length", "0")])
+      _ => ()
+    }
   }
   let get_fields = []
   let remaining = []
@@ -700,4 +716,36 @@ test "default range GET requires a matching request shape for If-Range" {
     }
     assert_true(result is Err(_))
   }
+}
+
+///|
+test "default empty POST shape frames zero bytes without inferring a media type" {
+  let empty = Request::new(
+    verb="POST",
+    url="https://catalog.example/exports/7/start",
+  )
+  assert_true(
+    default_https_request_shape(empty)
+    is (Post, None, None, [("content-length", "0")]),
+  )
+  assert_true(
+    default_https_request_shape(empty.header("Accept", "text/plain"))
+    is (Post, None, Some("text/plain"), [("content-length", "0")]),
+  )
+  let explicit = Ok(https2_request_shape(empty)) catch { _ => Err(()) }
+  assert_true(explicit is Err(_))
+  for
+    rejected in [
+      empty.body(b"x"),
+      empty.header("X-Other", "value"),
+      empty.header("Content-Length", "0"),
+      empty.header("Accept", "text/plain").header("Accept", "text/plain"),
+    ] {
+    let shape = Ok(default_https_request_shape(rejected)) catch { _ => Err(()) }
+    assert_true(shape is Err(_))
+  }
+  let client = Client::new().https_connect_proxy(
+    HttpForwardProxy::parse("http://127.0.0.1:1"),
+  )
+  assert_false(client.negotiated_eligible(empty, Url::parse(empty.url)))
 }
