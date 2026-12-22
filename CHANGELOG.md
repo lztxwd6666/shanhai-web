@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The owned native WebSocket session also connects to verified WSS using
+  a direct outbound standard TLS adapter, with a local custom-CA proof of
+  SNI, HTTP/1 upgrade, messages and normal close in both directions.
+
 - Experimental native `ws.ClientSession` owns a direct trusted plaintext
   connection, bounded text/binary exchange, incoming fragmentation, Ping/Pong
   and normal close; existing caller-owned helpers retain their contracts.

@@ -125,3 +125,17 @@ Observer raises are swallowed and never disturb the response; a slow callback
 runs after the response is on the wire and delays only the connection loop.
 Observation is off by default. `middleware.logger_observer` and
 `observe.request_metrics(registry)` are ready-made adapters.
+
+## Verified outbound TLS transport
+
+`VerifiedClientTlsTransport::connect(host, port~, timeout_ms~, ca_file?)`
+connects to an explicit DNS hostname using the standard async TLS client
+and either system roots or a supplied PEM trust file. It verifies the
+original hostname and sends its SNI, owns both TCP and TLS, and provides the
+existing bounded `Transport` operations. The verified WSS loopback uses
+this no-ALPN HTTP/1 transport with a local temporary CA. This is a separate
+outbound adapter, not a change to the listening server's TLS provider or
+a claim about the full TLS version matrix. No unverified or plaintext
+fallback mode is exposed. Use `shutdown()` under the caller's deadline for
+normal TLS termination, then `Transport::close`; close alone releases TLS
+before TCP.

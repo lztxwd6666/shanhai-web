@@ -9,7 +9,7 @@ In the second exchange the client checks the exact Close payload, echoes it
 with a fresh mask, and releases TCP. The independent Python peer verifies the
 received text, close code, and reason. Both programs have short deadlines.
 
-Reproduce with MoonBit and an already-installed Python 3.11+ and
+Reproduce with MoonBit, OpenSSL CLI, and an already-installed Python 3.11+ and
 `websockets` (verified with 16.0). The Python library is only the independent
 verification peer, not a framework or example build dependency.
 
@@ -26,7 +26,12 @@ Ping before the remaining fragment is sent. The peer checks the text and
 binary values and the final close code and reason. The client releases the
 connection after the normal handshake.
 
+The same owned exchanges also run over verified WSS using a temporary CA
+and localhost DNS SAN. The peer records the original SNI and no negotiated
+ALPN; the client completes the WebSocket and TLS shutdown, with no plaintext
+fallback.
+
 The peer binds to an ephemeral 127.0.0.1 port and passes that port to the
 example. The original two fixed helper exchanges remain unchanged; the new
-owned session is a direct plaintext single-owner API, not TLS, compression,
-keepalive or reconnect support.
+owned session is a direct plaintext or verified WSS single-owner API, not
+compression, keepalive or reconnect support.

@@ -69,6 +69,15 @@ pub(all) suberror TlsTransportError {
   Closed
 }
 
+#derive(@debug.Debug)
+pub(all) suberror VerifiedClientTlsError {
+  InvalidEndpoint
+  InvalidDeadline
+  Connect(TcpConnectError)
+  Handshake
+  Timeout
+}
+
 // Types and methods
 pub struct ChunkedSink {
   transport : &Transport
@@ -182,6 +191,13 @@ pub async fn TlsTransport::read_plain(Self, max_len~ : Int32) -> Bytes? raise Tl
 pub fn TlsTransport::version(Self) -> String
 pub async fn TlsTransport::write_plain(Self, BytesView) -> Unit raise TlsTransportError
 pub impl Transport for TlsTransport
+
+pub struct VerifiedClientTlsTransport {
+  // private fields
+}
+pub async fn VerifiedClientTlsTransport::connect(StringView, port~ : UInt16, timeout_ms~ : Int32, ca_file? : String) -> Self raise VerifiedClientTlsError
+pub async fn VerifiedClientTlsTransport::shutdown(Self) -> Unit
+pub impl Transport for VerifiedClientTlsTransport
 
 // Type aliases
 

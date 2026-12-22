@@ -59,8 +59,21 @@ async fn send_control(
 }
 
 ///|
-async fn owned_session(port : UInt16, peer_closes : Bool) -> Unit {
-  let session = @ws.ClientSession::connect("127.0.0.1", port~, timeout_ms=2000)
+async fn owned_session(
+  port : UInt16,
+  peer_closes : Bool,
+  ca_file~ : String?,
+) -> Unit {
+  let session = match ca_file {
+    Some(path) =>
+      @ws.ClientSession::connect_tls(
+        "localhost",
+        port~,
+        ca_file=path,
+        timeout_ms=2000,
+      )
+    None => @ws.ClientSession::connect("127.0.0.1", port~, timeout_ms=2000)
+  }
   defer session.abort()
   guard session.recv() is Some(greeting) else { fail("missing greeting") }
   assert_true(greeting.opcode is @ws.Text)
@@ -86,17 +99,27 @@ async fn owned_session(port : UInt16, peer_closes : Bool) -> Unit {
 ///|
 async fn main {
   let args = @env.args()
-  let mode = if args.length() == 3 { args[2] } else { "" }
+  let mode = if args.length() >= 3 { args[2] } else { "" }
   let peer_closes = mode == "peer-close"
   let owned = mode == "owned-peer-close" || mode == "owned-client-close"
-  guard (args.length() == 2 || peer_closes || owned) &&
+  let tls_owned = mode == "owned-tls-peer-close" ||
+    mode == "owned-tls-client-close"
+  guard (
+      args.length() == 2 ||
+      (args.length() == 3 && (peer_closes || owned)) ||
+      (args.length() == 4 && tls_owned)
+    ) &&
     @string.parse_int(args[1]) is port &&
     port > 0 &&
     port <= 65535 else {
     fail("expected a loopback port and optional peer-close mode")
   }
-  if owned {
-    owned_session(port.to_uint16(), mode == "owned-peer-close")
+  if owned || tls_owned {
+    owned_session(
+      port.to_uint16(),
+      mode == "owned-peer-close" || mode == "owned-tls-peer-close",
+      ca_file=if tls_owned { Some(args[3]) } else { None },
+    )
     return
   }
   let authority = "127.0.0.1:\{port}"

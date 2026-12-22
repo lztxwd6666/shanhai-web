@@ -1,10 +1,11 @@
 ///|
-/// An owned native, extension-free, trusted plaintext WebSocket session.
+/// An owned native, extension-free WebSocket session.
 /// Each operation has a deadline; an application owns one operation at a
 /// time. Abort releases the transport without a close handshake.
 pub struct ClientSession {
   priv transport : &@server.Transport
   priv timeout_ms : Int32
+  priv finish_tls : (async () -> Unit)?
   priv mut pending : Bytes
   priv mut closed : Bool
   priv mut busy : Bool
@@ -18,6 +19,7 @@ pub(all) suberror ClientSessionError {
   InvalidDeadline
   Opening(ClientOpeningExchangeError)
   Connect(@server.TcpConnectError)
+  Tls(@server.VerifiedClientTlsError)
   Timeout
   Disconnected
   Busy
@@ -41,6 +43,53 @@ pub async fn ClientSession::connect(
   target~ : StringView = "/",
   timeout_ms~ : Int32 = 5000,
 ) -> ClientSession raise ClientSessionError {
+  open_client_session(host, port, target, timeout_ms, async fn() {
+    let transport : &@server.Transport = @server.TcpTransport::connect_host_once(
+      host,
+      port~,
+      timeout_ms~,
+    ) catch {
+      @server.TcpConnectError::Timeout => raise ClientSessionError::Timeout
+      err => raise ClientSessionError::Connect(err)
+    }
+    (transport, None)
+  })
+}
+
+///|
+/// Open a direct verified WebSocket session over TLS (wss://) to a DNS
+/// hostname, using system roots or an explicit PEM trust file. No ALPN
+/// offer, unverified option, proxy, redirect or plaintext fallback.
+pub async fn ClientSession::connect_tls(
+  host : StringView,
+  port~ : UInt16 = 443,
+  target~ : StringView = "/",
+  timeout_ms~ : Int32 = 5000,
+  ca_file? : String,
+) -> ClientSession raise ClientSessionError {
+  open_client_session(host, port, target, timeout_ms, async fn() {
+    let transport = @server.VerifiedClientTlsTransport::connect(
+      host,
+      port~,
+      timeout_ms~,
+      ca_file?,
+    ) catch {
+      @server.VerifiedClientTlsError::Timeout =>
+        raise ClientSessionError::Timeout
+      err => raise ClientSessionError::Tls(err)
+    }
+    (transport, Some(() => transport.shutdown()))
+  })
+}
+
+///|
+async fn open_client_session(
+  host : StringView,
+  port : UInt16,
+  target : StringView,
+  timeout_ms : Int32,
+  dial : async () -> (&@server.Transport, (async () -> Unit)?),
+) -> ClientSession raise ClientSessionError {
   guard timeout_ms > 0 else { raise InvalidDeadline }
   guard port != 0 &&
     !host.contains(":") &&
@@ -55,14 +104,7 @@ pub async fn ClientSession::connect(
   let session = @async.with_timeout(
     timeout_ms,
     async fn() {
-      let transport : &@server.Transport = @server.TcpTransport::connect_host_once(
-        host,
-        port~,
-        timeout_ms~,
-      ) catch {
-        @server.TcpConnectError::Timeout => raise ClientSessionError::Timeout
-        err => raise ClientSessionError::Connect(err)
-      }
+      let (transport, finish_tls) = dial()
       owned = Some(transport)
       let opening = exchange_client_opening(
         authority~,
@@ -77,6 +119,7 @@ pub async fn ClientSession::connect(
       {
         transport,
         timeout_ms,
+        finish_tls,
         pending: opening.unread,
         closed: false,
         busy: false,
@@ -95,7 +138,8 @@ pub async fn ClientSession::connect(
 }
 
 ///|
-/// Release the owned connection immediately. Safe to call after normal close.
+/// Release the owned connection immediately, without TLS shutdown. Safe to call
+/// after normal close.
 pub fn ClientSession::abort(self : ClientSession) -> Unit {
   if !self.closed {
     self.closed = true
@@ -235,6 +279,9 @@ async fn ClientSession::accept_close(
   if echo {
     self.write_frame(Close, value)
   }
+  if self.finish_tls is Some(finish) {
+    finish()
+  }
   self.abort()
 }
 
@@ -289,6 +336,7 @@ pub async fn ClientSession::recv(
 
 ///|
 /// Send normal Close 1000 and wait for the peer's Close within the deadline.
+/// A verified TLS session also shuts down TLS before freeing the connection.
 /// A session already closed by the peer or aborted is left alone.
 pub async fn ClientSession::close(
   self : ClientSession,

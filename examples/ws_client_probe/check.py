@@ -1,9 +1,15 @@
 """Verify the fixed MoonBit probe against an installed Python websockets peer."""
 
 import asyncio
+from pathlib import Path
+import ssl
 import sys
+import tempfile
 
 from websockets.asyncio.server import serve
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/load'))
+from client_default_loopback import make_fixtures
 
 
 async def check(executable, peer_closes):
@@ -50,16 +56,27 @@ async def check(executable, peer_closes):
     print(f"verified WebSocket opening, UTF-8 text round trip, and {controls}", flush=True)
 
 
-async def check_session(executable, peer_closes):
+async def check_session(executable, peer_closes, ca_file=None):
     requests = []
     accepted = 0
     result = asyncio.get_running_loop().create_future()
     expected_reason = "catalog complete" if peer_closes else ""
+    context = None
+    names = []
+    if ca_file is not None:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(ca_file.with_name("server.pem"), ca_file.with_name("server.key"))
+        context.set_alpn_protocols(["http/1.1"])
+        context.set_servername_callback(lambda _, name, __: names.append(name))
 
     async def peer(connection):
         nonlocal accepted
         accepted += 1
         try:
+            if context is not None:
+                tls = connection.transport.get_extra_info("ssl_object")
+                assert tls is not None and tls.version() in ("TLSv1.2", "TLSv1.3")
+                assert tls.selected_alpn_protocol() is None
             await connection.send("welcome")
             requests.append(await connection.recv())
             assert requests[-1] == "書架 café"
@@ -90,10 +107,13 @@ async def check_session(executable, peer_closes):
             raise
 
     async with serve(peer, "127.0.0.1", 0, compression=None, ping_interval=None,
-                     close_timeout=1) as listener:
+                     close_timeout=1, ssl=context) as listener:
         port = listener.sockets[0].getsockname()[1]
         mode = "owned-peer-close" if peer_closes else "owned-client-close"
-        child = await asyncio.create_subprocess_exec(executable, str(port), mode)
+        args = [mode]
+        if ca_file is not None:
+            args = [mode.replace("owned-", "owned-tls-"), str(ca_file)]
+        child = await asyncio.create_subprocess_exec(executable, str(port), *args)
         try:
             async with asyncio.timeout(6):
                 status = await child.wait()
@@ -101,13 +121,16 @@ async def check_session(executable, peer_closes):
                     raise RuntimeError(f"owned session exited with status {status}")
                 assert await result == (1000, expected_reason)
                 assert accepted == 1 and requests == ["書架 café", "second entry", b"\x00\xffbooks"]
+                if context is not None:
+                    assert names == ["localhost"], names
         finally:
             if child.returncode is None:
                 child.kill()
                 await child.wait()
             if result.done() and not result.cancelled():
                 result.exception()  # Retrieve any peer exception on child failure.
-    print(f"owned WebSocket session: greeting, UTF-8 fragments + Pong, binary, {mode} verified")
+    scheme = "wss" if context is not None else "ws"
+    print(f"owned {scheme} session: greeting, UTF-8 fragments + Pong, binary, {mode} verified")
 
 
 async def main(executable):
@@ -115,6 +138,11 @@ async def main(executable):
     await check(executable, peer_closes=True)
     await check_session(executable, peer_closes=False)
     await check_session(executable, peer_closes=True)
+    with tempfile.TemporaryDirectory(prefix="shanhai-wss-proof-") as work:
+        directory = Path(work)
+        make_fixtures(directory)
+        await check_session(executable, peer_closes=False, ca_file=directory / "ca.pem")
+        await check_session(executable, peer_closes=True, ca_file=directory / "ca.pem")
 
 
 if __name__ == "__main__":

@@ -64,7 +64,7 @@ expand without bound.
 The frame codec preserves RSV1 and rejects RSV2/RSV3: RSV1 belongs to this
 extension, and an unknown reserved bit is a protocol error.
 
-## Owned plaintext WebSocket client
+## Owned WebSocket client
 
 `ClientSession::connect("localhost", port=8080, target="/chat")` opens one
 native direct trusted `ws://` connection and owns its handshake, TCP and
@@ -93,10 +93,20 @@ immediately. A failed I/O operation releases the session, and a concurrent
 operation is refused; this is a single-owner session, not a background
 reader or keepalive engine.
 
-This first owned slice is experimental and intentionally plaintext
-DNS/IPv4 only. It does not provide WSS, proxies, redirects, subprotocols,
-compression, outgoing fragmented sends, automatic reconnect or simultaneous
-operations. The independent [loopback probe](../examples/ws_client_probe/README.md)
+For verified direct WSS, use
+`ClientSession::connect_tls("localhost", port=8443, target="/chat", ca_file="ca.pem")`.
+Omit `ca_file` for system trust. This uses the existing native async TLS
+client with the original DNS hostname and SNI, no ALPN offer, and a single
+deadline covering TCP, TLS and WebSocket opening. Normal Close also runs TLS
+shutdown under that deadline before releasing the transport; abort is an
+immediate release. The owned TLS loopback verifies the temporary CA, original
+SNI, HTTP/1 upgrade with no ALPN selected, both close directions and the same
+message exchange without plaintext fallback.
+
+This owned slice is experimental: plaintext DNS/IPv4 or verified TLS DNS
+only. It does not provide proxies, redirects, subprotocols, compression,
+outgoing fragmented sends, automatic reconnect or simultaneous operations.
+The independent [loopback probe](../examples/ws_client_probe/README.md)
 verifies multiple messages on one connection, incoming UTF-8 fragmentation
 with a matching Pong before the last fragment, binary echo and both normal
 close directions.

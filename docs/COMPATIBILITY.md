@@ -278,10 +278,11 @@ multiplexing, streaming upload, proxy authentication, and one-shot API scope.
   (`ws/client_boundary_test.mbt` locks the complete-frame, extension-free
   limits, and the [loopback probe](../examples/ws_client_probe/README.md)
   covers one verified control exchange). An additive experimental native
-  `ws.ClientSession` now owns a direct plaintext connection and bounded text/
+  `ws.ClientSession` now owns a direct plaintext or verified no-ALPN WSS connection and bounded text/
   binary exchange with incoming fragmentation, Ping/Pong and normal close.
-  The frozen helper signatures and limits above are unchanged; WSS, proxy,
-  compression, reconnect and simultaneous operations are not promised.
+  The frozen helper signatures and limits above are unchanged. The WSS path has a local custom-CA HTTP/1 interoperability proof, not a
+  general TLS provider matrix. Proxy, compression, reconnect and simultaneous
+  operations are not promised.
 
 ### Live certificate reload
 
