@@ -148,6 +148,25 @@ async fn main {
       ),
     ]),
   )
+  let form_contract = @validation.JsonObjectContract::new(
+    [
+      { name: "title", kind: String, required: true, },
+      { name: "tags", kind: Array, required: true, },
+    ],
+    lengths=Map([("title", @validation.JsonStringLength::new(min=1))]),
+    rules=Map([
+      (
+        "tags",
+        @validation.JsonFieldRule::Array(
+          @validation.JsonArrayRule::new(
+            min=1,
+            max=2,
+            items=@validation.JsonFieldRule::Kind(String),
+          ),
+        ),
+      ),
+    ]),
+  ).closed()
   let batch_rule = @validation.JsonFieldRule::Array(
     @validation.JsonArrayRule::new(
       min=1,
@@ -207,6 +226,14 @@ async fn main {
         body
       })
     })
+    .try_post("/catalog/form/create", req => {
+      let item = req.validate_form(form_contract)
+      let id = "item-" + next_item.val.to_string()
+      catalog_items.set(id, item)
+      next_item.val += 1
+      @web.Response::json(item).status(201)
+    })
+    .name_route("createForm", @http.Post, "/catalog/form/create")
     .try_post("/catalog/batch/import", req => {
       let body = req.validate_json_rule(batch_rule, require_content_type=true) catch {
         @web.HttpError::Status(code=415, ..) =>
@@ -284,7 +311,7 @@ async fn main {
     .name_route("update", @http.Patch, "/catalog/{item}")
   let document = catalog_document(
     app, contract, patch_contract, lookup_contract, collection_item_contract, lookup_query,
-    actor_contract, patch_query, batch_rule,
+    actor_contract, patch_query, batch_rule, form_contract,
   )
   let pack = @resource.Pack::new([
     @resource.Entry::new(
@@ -321,6 +348,7 @@ fn catalog_document(
   actor_contract : @validation.JsonObjectContract,
   patch_query : @validation.JsonObjectContract,
   batch_rule : @validation.JsonFieldRule,
+  form_contract : @validation.JsonObjectContract,
 ) -> Json raise {
   let write_statuses : (Int32, String) -> Array[@openapi.ResponseDescription] = (
     code : Int32,
@@ -358,6 +386,16 @@ fn catalog_document(
         responses: write_statuses(
           201, "Created; Location identifies the new item path",
         ),
+      },
+      {
+        name: "createForm",
+        body: None,
+        responses: [
+          { status: 201, description: "Created from submitted fields", },
+          { status: 400, description: "Invalid form body", },
+          { status: 415, description: "Unsupported media type", },
+          { status: 422, description: "Validation failed", },
+        ],
       },
       {
         name: "createBatch",
@@ -401,6 +439,20 @@ fn catalog_document(
       },
     ],
     media=Map([
+      (
+        "createForm",
+        {
+          request: Some(
+            (
+              Map([
+                ("application/x-www-form-urlencoded", form_contract.schema()),
+              ]),
+              true,
+            ),
+          ),
+          responses: Map([(400, plain), (415, plain)]),
+        },
+      ),
       (
         "createBatch",
         {
@@ -458,6 +510,7 @@ fn catalog_document(
       ),
     ]),
     response_contracts=Map([
+      ("createForm", Map([(201, form_contract)])),
       ("create", Map([(201, contract)])),
       ("lookup", Map([(200, lookup_contract)])),
       ("update", Map([(200, contract)])),
@@ -544,6 +597,7 @@ fn declare_validation_errors(document : Json) -> Unit raise {
     (path, verb) in [
       ("/catalog", "post"),
       ("/catalog/batch/import", "post"),
+      ("/catalog/form/create", "post"),
       ("/catalog/{item}", "get"),
       ("/catalog/{item}", "patch"),
       ("/catalog/{item}", "put"),

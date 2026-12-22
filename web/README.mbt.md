@@ -146,6 +146,11 @@ JSON limit and optional media check. `Request::validate_json(contract)`
 remains the object-compatible entry point. Both use the same typed
 contract failure and application error formatting.
 
+`Request::validate_form(contract)` reuses a shared object contract for
+URL-encoded string fields and explicit arrays of strings. It preserves
+repeated array values, rejects duplicate declared scalar fields, and uses
+the same 422 envelope. See [form validation](../docs/EXTRACTORS.md#validate-a-url-encoded-form).
+
 Every `App` and `RouteGroup` registration accepts `json_limit=` alongside
 `body_limit=`. The default remains 2 MiB; an explicit value must be between 1
 and 2147483647, and the effective cap is `min(json_limit, body_limit)` whenever

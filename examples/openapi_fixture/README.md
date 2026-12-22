@@ -353,3 +353,9 @@ The live fixture audits the final App against the emitted document before
 printing or serving it. The catalog collection has two route names but is
 documented once; the serving route `GET /openapi.json` is registered on that
 same App and deliberately excluded by method and original pattern.
+
+`POST /catalog/form/create` documents and validates the same closed form
+contract. Submit one title and one or two repeated `tags` pairs as
+`application/x-www-form-urlencoded`. The loopback checker submits two
+ordinary forms and confirms UTF-8 decoding, tag order, the array shape
+for one tag, and persisted collection readback.

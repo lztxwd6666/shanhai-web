@@ -61,3 +61,20 @@ pub fn Request::validate_json_rule(
   }
   value
 }
+
+///|
+/// Parse and validate a URL-encoded form with the shared object contract.
+/// Media and decoding errors follow Request::form. Contract violations use
+/// the same versioned 422 envelope as JSON validation. Unsupported field
+/// declarations raise a FormContractError rather than coercing values.
+pub fn Request::validate_form(
+  self : Request,
+  contract : @validation.JsonObjectContract,
+) -> @json.Json raise {
+  let pairs = self.form().fields()
+  let (body, issues) = contract.validate_form_pairs(pairs[:])
+  if !issues.is_empty() {
+    raise JsonValidationError::Failed(issues)
+  }
+  body
+}

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Validate URL-encoded forms with a shared object contract, retaining
+  repeated string fields in order and documenting the same schema in OpenAPI.
+
 - Default Client supports a bounded nonempty buffered PUT through its configured
   authenticated HTTPS CONNECT proxy, with verified H2 and H1 readback.
 

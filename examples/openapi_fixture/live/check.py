@@ -1,5 +1,6 @@
 """Check generated schema and live catalog over owned IPv4 loopback."""
 import argparse
+from urllib.parse import urlencode
 from decimal import Decimal
 import hashlib
 import http.client
@@ -105,6 +106,42 @@ def check_created_item(port, location, schema, expected):
         conn.close()
 
 
+def check_form_creation(port, document):
+    paths = document["paths"]
+    form_path = "/catalog/form/create"
+    form = paths[form_path]["post"]
+    form_media = "application/x-www-form-urlencoded"
+    assert form["operationId"] == "createForm"
+    assert form["requestBody"]["required"] is True
+    form_schema = form["requestBody"]["content"][form_media]["schema"]
+    assert form_schema["additionalProperties"] is False
+    assert form_schema["properties"]["tags"] == {
+        "type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 2,
+    }
+    form_response = form["responses"]["201"]["content"]["application/json"]["schema"]
+    assert form_response == form_schema
+    form_items = [
+        {"title": "Café & Tea", "tags": ["seasonal", "hot drinks"]},
+        {"title": "Birch", "tags": ["wood"]},
+    ]
+    for item in form_items:
+        fields = [("title", item["title"])] + [("tags", value) for value in item["tags"]]
+        Draft4Validator(form_schema).validate(item)
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("POST", form_path, body=urlencode(fields),
+                         headers={"Content-Type": form_media})
+            with conn.getresponse() as reply:
+                assert reply.status == 201, reply.status
+                assert reply.getheader("Content-Type", "").split(";", 1)[0] == "application/json"
+                actual = json.loads(reply.read())
+        finally:
+            conn.close()
+        Draft4Validator(form_response).validate(actual)
+        assert actual == item, actual
+    return form_items
+
+
 def check_root_contracts(port, document):
     paths = document["paths"]
     create = paths["/catalog"]["post"]
@@ -153,7 +190,16 @@ def check_root_contracts(port, document):
         {"item": "item-3", **group[1]},
         {"item": "oak", "title": "Oak"},
     ])
-    print("Shared JSON object and array root contracts verified over HTTP with exact readback")
+    form_items = check_form_creation(port, document)
+    check_collection(port, collection, [
+        {"item": "item-1", **first},
+        {"item": "item-2", **group[0]},
+        {"item": "item-3", **group[1]},
+        {"item": "item-4", **form_items[0]},
+        {"item": "item-5", **form_items[1]},
+        {"item": "oak", "title": "Oak"},
+    ])
+    print("Shared JSON object, array and URL-encoded form contracts verified over HTTP with exact readback")
 
 
 def check(binary, schema_path, *, standard=False, root_contract_only=False):
@@ -813,7 +859,12 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False):
         check_collection(port, list_schema, [
             {"item": "item-3", **payload[0]}, {"item": "item-4", **payload[1]},
         ])
-        print("OpenAPI and live OPTIONS/Allow, collection GET (including empty), distinct POST creation/readback, array batch POST with text receipt, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
+        form_items = check_form_creation(port, document)
+        check_collection(port, list_schema, [
+            {"item": "item-3", **payload[0]}, {"item": "item-4", **payload[1]},
+            {"item": "item-5", **form_items[0]}, {"item": "item-6", **form_items[1]},
+        ])
+        print("OpenAPI and live OPTIONS/Allow, collection GET (including empty), distinct POST creation/readback, array batch POST and URL-encoded form creation/readback, GET, HEAD, partial PATCH, PUT replacement/readback, and DELETE passed")
     finally:
         process.terminate()
         try:

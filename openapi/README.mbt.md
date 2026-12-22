@@ -83,6 +83,9 @@ HEAD and bodyless statuses still reject content.
 The [live catalog](../examples/openapi_fixture/README.md) uses one
 `JsonArrayRule` for its batch request schema and runtime validation, and
 declares its plain-text creation receipt through this same builder.
+The same catalog declares an `application/x-www-form-urlencoded` object
+schema from the contract used by `Request::validate_form`; its repeated
+string values and singleton arrays are independently created and read back.
 
 ## Auditing route coverage
 

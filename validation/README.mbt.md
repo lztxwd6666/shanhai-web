@@ -169,3 +169,9 @@ neutral, byte for byte. The machine-readable fields for the whole list are
 captured before the first translation. The translator receives a separate
 copy of each path and its arguments in input order. Reusing argument arrays
 or objects later does not change an already rendered envelope.
+
+For URL-encoded bodies, `JsonObjectContract::validate_form_pairs` projects
+already-decoded name/value pairs before applying the contract. Its object
+is usable only when the returned violations are empty. See
+[Validate a URL-encoded form](../docs/EXTRACTORS.md#validate-a-url-encoded-form)
+for the request-level workflow.

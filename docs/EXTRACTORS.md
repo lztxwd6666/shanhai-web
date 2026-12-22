@@ -365,3 +365,19 @@ would duplicate bodies for no call-site gain. Typed path parameters are covered
 instead by `Request::param_typed[T]` (`FromParam` for `String`/`Int64`/`Int32`/
 `Bool`), which parses and validates a segment in one step and answers `400` on a
 bad value. See [ROADMAP.md](ROADMAP.md) Phase 2e.
+
+## Validate a URL-encoded form
+
+`req.validate_form(contract)` decodes a normal URL-encoded form and validates
+its object with the same `JsonObjectContract` used for an OpenAPI form schema.
+Declare a `String` property for a single field or an `Array` with an explicit
+string item rule for repeated fields. Arrays keep submission order, even
+for one occurrence. A repeated declared single field is rejected, and
+values are never coerced to numbers or booleans. Unsupported declared
+shapes raise configuration errors; use `req.form()` for custom decoding.
+
+Open contracts retain unknown names as a string or, for repeated names,
+a string array. Closed contracts reject them. Missing properties and
+constraint violations use the versioned 422 envelope shared with JSON
+validation. Existing form media-type and decoding behavior is unchanged.
+See the [live catalog form](../examples/openapi_fixture/README.md).
