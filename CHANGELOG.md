@@ -102,6 +102,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The live OpenAPI catalog applies validated PATCH state, priority and tags
+  rather than silently dropping them; partial writes preserve omitted fields.
+
 - Multipart Content-Disposition parameter splitting preserves semicolons
   inside quoted field names and display filenames.
 

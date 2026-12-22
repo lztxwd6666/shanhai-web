@@ -578,11 +578,7 @@ fn catalog_write(
 fn apply_catalog_patch(stored : Map[String, Json], patch : Json) -> Json {
   let updated = stored.copy()
   if patch is @json.Object(fields) {
-    for name in ["title", "note"] {
-      if fields.get(name) is Some(value) {
-        updated.set(name, value)
-      }
-    }
+    copy_catalog_fields(fields, updated)
   }
   @json.Json::object(updated)
 }

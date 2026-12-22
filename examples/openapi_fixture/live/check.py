@@ -191,13 +191,16 @@ def check(binary, schema_path, *, standard=False):
         cedar = {"item": "item-1", **create_payload}
         check_collection(port, list_schema, [oak])
         created_location = None
-        patch_body = {"title": "Ash", "note": "🌿ok"}
+        typed_patch = {
+            "note": "🌿ok", "state": "published", "priority": 5, "tags": ["wood"],
+        }
+        patch_body = {"title": "Ash", **typed_patch}
         for verb, path, template, payload, expected_status, expected_body in [
             ("POST", "/catalog", "/catalog", create_payload, 201, create_payload),
             ("GET", "/catalog/oak?locale=e%6E", "/catalog/{item}", None, 200, {"item": "oak", "locale": "en", "title": "Oak"}),
             (
                 "PATCH", "/catalog/oak", "/catalog/{item}",
-                {"note": "🌿ok"}, 200, {"title": "Oak", "note": "🌿ok"},
+                typed_patch, 200, {"title": "Oak", **typed_patch},
             ),
             (
                 "PATCH", "/catalog/oak", "/catalog/{item}",
@@ -274,7 +277,7 @@ def check(binary, schema_path, *, standard=False):
             reply = conn.getresponse()
             assert reply.status == 200
             actual = json.loads(reply.read())
-            assert actual == {"item": "oak", "locale": "en", "title": "Ash", "note": "🌿ok", "actor": "catalog-demo"}, actual
+            assert actual == {"item": "oak", "locale": "en", **patch_body, "actor": "catalog-demo"}, actual
             schema = lookup["responses"]["200"]["content"]["application/json"]["schema"]
             assert schema["properties"]["actor"] == {"type": "string"}
             assert "actor" not in schema["required"]

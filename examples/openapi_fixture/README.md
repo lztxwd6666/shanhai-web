@@ -222,8 +222,8 @@ a JSON Pointer `path`, a string `code`, and an `args` object whose keys vary
 by error. `message` is an optional string for translated diagnostics. The
 verifier checks real POST, GET, PATCH and PUT errors against that document.
 
-The successful POST omits the optional catalog note, while note-only PATCH sends
-`🌿ok`, three Unicode scalar values. Both write contracts limit a supplied
+The successful POST omits the optional catalog note, while a partial PATCH sends
+`🌿ok`, three Unicode scalar values, along with a valid state, priority and tags. Both write contracts limit a supplied
 note to two or three scalar values. The
 verifier checks that the request and success response schemas retain that limit.
 
@@ -265,13 +265,16 @@ The same seeded in-memory item is used for lookup, PATCH and deletion. The
 verifier gets and patches it (both 200), deletes it (204), then retries lookup, PATCH, PUT and DELETE. Their 404 responses declare a
 `text/plain` string; the verifier checks the live media type and body against
 each operation's emitted schema. The HEAD 404 still declares no content. PATCH checks that the item exists before validating
-the body. PATCH updates only the supplied title or note in memory and returns the
-full record. A note-only update keeps the title, and a title-only update
-keeps the note. The request schema makes both fields optional; the successful
+the body. PATCH updates the supplied title, note, state, priority or tags in
+memory and returns the full record. A note-only update keeps the title, and
+a title-only update keeps the note. All PATCH fields are optional in the
+request schema; the successful
 response still requires a title. An empty object is a no-op, unrelated keys
 are ignored, and explicit null is not a deletion. The verifier checks that
 a rejected note leaves the record unchanged. This is a fixture-specific
-partial update, not JSON Merge Patch.
+partial update, not JSON Merge Patch. The independent live verifier checks
+that a typed PATCH applies state, integer priority and tags, and a subsequent
+title-only PATCH preserves those fields in both item and collection reads.
 The collection GET and POST share the `/catalog` Path Item. GET lists the
 current in-memory records in item-ID order. The fixture attaches a JSON
 array response explicitly, using the same item contract it checks while
