@@ -42,3 +42,6 @@ and WSS. A Python extension wrapper counts actual encoded/decoded RSV1
 frames and verifies both no-context flags, not merely the presence of an
 extension name. The same ordinary messages, compressed outgoing document and
 attachment, fragmented incoming text with Pong and normal close are checked.
+
+The owned Ping case queues two peer messages before Pong and preserves a
+partial third message until its continuation arrives after Pong.

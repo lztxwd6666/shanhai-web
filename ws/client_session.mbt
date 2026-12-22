@@ -10,6 +10,12 @@ pub struct ClientSession {
   priv mut pending : Bytes
   priv mut closed : Bool
   priv mut busy : Bool
+  priv inbox : Array[Message]
+  priv mut inbox_bytes : Int32
+  priv mut fragment : @buffer.Buffer
+  priv mut fragment_kind : Opcode?
+  priv mut fragment_compressed : Bool
+  priv mut fragment_frames : Int32
 }
 
 ///|
@@ -188,6 +194,12 @@ async fn open_client_session(
         pending: opening.unread,
         closed: false,
         busy: false,
+        inbox: [],
+        inbox_bytes: 0,
+        fragment: @buffer.Buffer(),
+        fragment_kind: None,
+        fragment_compressed: false,
+        fragment_frames: 0,
       }
     },
     error=ClientSessionError::Timeout,
@@ -206,9 +218,19 @@ async fn open_client_session(
 /// Release the owned connection immediately, without TLS shutdown. Safe to call
 /// after normal close.
 pub fn ClientSession::abort(self : ClientSession) -> Unit {
+  self.inbox.clear()
+  self.inbox_bytes = 0
+  self.release_transport()
+}
+
+///|
+fn ClientSession::release_transport(self : ClientSession) -> Unit {
   if !self.closed {
     self.closed = true
     self.pending = b""
+    self.fragment = @buffer.Buffer()
+    self.fragment_kind = None
+    self.fragment_frames = 0
     self.transport.close()
   }
 }
@@ -394,44 +416,108 @@ async fn ClientSession::accept_close(
   if self.finish_tls is Some(finish) {
     finish()
   }
-  self.abort()
+  self.release_transport()
+}
+
+///|
+priv enum ClientReadStep {
+  More
+  Received(Message)
+  ReceivedPong(Bytes)
+  PeerClosed
+}
+
+///|
+async fn ClientSession::read_step(self : ClientSession) -> ClientReadStep {
+  let frame = self.read_frame()
+  match frame.opcode {
+    Ping => {
+      self.write_frame(Pong, frame.payload)
+      More
+    }
+    Pong => ReceivedPong(frame.payload)
+    Close => {
+      self.accept_close(frame.payload, echo=true)
+      PeerClosed
+    }
+    Text | Binary => {
+      guard self.fragment_kind is None else {
+        raise ClientSessionError::UnexpectedFrame
+      }
+      if frame.fin {
+        return Received(client_message(frame.opcode, frame.payload, frame.rsv1))
+      }
+      self.fragment_kind = Some(frame.opcode)
+      self.fragment_compressed = frame.rsv1
+      self.fragment_frames = 1
+      self.fragment.write_bytesview(frame.payload)
+      More
+    }
+    Continuation => {
+      guard self.fragment_kind is Some(opcode) else {
+        raise ClientSessionError::UnexpectedFrame
+      }
+      guard self.fragment_frames < client_frame_limit else {
+        raise ClientSessionError::MessageLimit
+      }
+      self.fragment_frames += 1
+      guard frame.payload.length() <=
+        client_message_limit - self.fragment.length() else {
+        raise ClientSessionError::MessageLimit
+      }
+      self.fragment.write_bytesview(frame.payload)
+      if frame.fin {
+        let bytes = self.fragment.to_bytes()
+        self.fragment = @buffer.Buffer()
+        self.fragment_kind = None
+        self.fragment_frames = 0
+        return Received(client_message(opcode, bytes, self.fragment_compressed))
+      }
+      More
+    }
+  }
+}
+
+///|
+/// Send a Ping and wait for its matching Pong under the operation deadline.
+/// Return false if the peer closes normally first. Preserve up to eight
+/// completed messages (4 MiB total) for recv; exceeding that budget fails
+/// with MessageLimit and aborts. No background pings or concurrent operation.
+pub async fn ClientSession::ping(
+  self : ClientSession,
+) -> Bool raise ClientSessionError {
+  self.operation(async fn() {
+    guard @util.crypto_random(8) is Some(token) else {
+      raise ClientSessionError::EntropyUnavailable
+    }
+    self.write_frame(Ping, token)
+    for _ in 0..<client_frame_limit {
+      match self.read_step() {
+        ReceivedPong(payload) if payload == token => return true
+        PeerClosed => return false
+        Received(message) => {
+          let size = message.payload.length()
+          guard self.inbox.length() < 8 &&
+            size <= client_message_limit - self.inbox_bytes else {
+            raise ClientSessionError::MessageLimit
+          }
+          self.inbox.push(message)
+          self.inbox_bytes += size
+        }
+        _ => ()
+      }
+    }
+    raise ClientSessionError::MessageLimit
+  })
 }
 
 ///|
 async fn ClientSession::read_message(self : ClientSession) -> Message? {
-  let fragment = @buffer.Buffer()
-  let mut kind : Opcode? = None
-  let mut compressed = false
   for _ in 0..<client_frame_limit {
-    let frame = self.read_frame()
-    match frame.opcode {
-      Ping => self.write_frame(Pong, frame.payload)
-      Pong => ()
-      Close => {
-        self.accept_close(frame.payload, echo=true)
-        return None
-      }
-      Text | Binary => {
-        guard kind is None else { raise ClientSessionError::UnexpectedFrame }
-        if frame.fin {
-          return Some(client_message(frame.opcode, frame.payload, frame.rsv1))
-        }
-        kind = Some(frame.opcode)
-        compressed = frame.rsv1
-        fragment.write_bytesview(frame.payload)
-      }
-      Continuation => {
-        guard kind is Some(opcode) else {
-          raise ClientSessionError::UnexpectedFrame
-        }
-        guard frame.payload.length() <= client_message_limit - fragment.length() else {
-          raise ClientSessionError::MessageLimit
-        }
-        fragment.write_bytesview(frame.payload)
-        if frame.fin {
-          return Some(client_message(opcode, fragment.to_bytes(), compressed))
-        }
-      }
+    match self.read_step() {
+      Received(message) => return Some(message)
+      PeerClosed => return None
+      _ => ()
     }
   }
   raise ClientSessionError::MessageLimit
@@ -439,12 +525,21 @@ async fn ClientSession::read_message(self : ClientSession) -> Message? {
 
 ///|
 /// Receive one complete text or binary message, including negotiated compression and
-/// fragmented messages up to 4 MiB and 1024 frames per receive. Ping/Pong is
+/// fragmented messages up to 4 MiB and 1024 data frames per message.
+/// Each receive processes at most 1024 frames. Ping/Pong is
 /// handled while receiving. None denotes an observed, answered peer Close;
 /// transport EOF without Close is an error. Any failed receive releases TCP.
+/// Messages queued by ping are delivered first, even if that ping observed
+/// a normal peer Close; ping's false result already reports that Close.
 pub async fn ClientSession::recv(
   self : ClientSession,
 ) -> Message? raise ClientSessionError {
+  guard !self.busy else { raise Busy }
+  if !self.inbox.is_empty() {
+    let message = self.inbox.remove(0)
+    self.inbox_bytes -= message.payload.length()
+    return Some(message)
+  }
   self.operation(() => self.read_message())
 }
 

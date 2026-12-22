@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Experimental owned WebSocket sessions can send a Ping under one deadline,
+  preserve pending application messages and resume fragmented receive after Pong.
+
 - `Client::consume_sse_batches` coordinates finite SSE responses with a total
   deadline, response cap and explicit checkpoint confirmation, without
   inventing a cursor or automatically retrying an incomplete response.

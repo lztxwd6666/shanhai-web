@@ -188,12 +188,55 @@ async def check_session(executable, peer_closes, ca_file=None, compressed=False)
     print(f"owned {scheme}{' deflate' if compressed else ''} session: greeting, incoming fragments + Pong, binary, outgoing document/attachment fragments, {mode} verified")
 
 
+async def check_owned_ping(executable):
+    result = asyncio.get_running_loop().create_future()
+
+    async def peer(connection):
+        try:
+            assert await connection.recv() == "start"
+            # Flush the readiness signal, two whole messages and the first
+            # fragment together, before the client can send its Ping.
+            async with connection.send_context():
+                connection.protocol.send_text(b"armed")
+                connection.protocol.send_text(b"queued first")
+                connection.protocol.send_text(b"queued second")
+                connection.protocol.send_text(b"green ", fin=False)
+            # This command is sent only after the client observes Pong.
+            assert await connection.recv() == "finish"
+            async with connection.send_context():
+                connection.protocol.send_continuation(b"tea", fin=True)
+            await connection.wait_closed()
+            assert connection.close_code == 1000
+        except Exception as exc:
+            result.set_exception(exc)
+        else:
+            result.set_result(None)
+
+    async with serve(
+        peer, "127.0.0.1", 0, compression=None, ping_interval=None, close_timeout=1
+    ) as listener:
+        port = listener.sockets[0].getsockname()[1]
+        child = await asyncio.create_subprocess_exec(executable, str(port), "owned-ping")
+        try:
+            async with asyncio.timeout(6):
+                assert await child.wait() == 0
+                await result
+        finally:
+            if child.returncode is None:
+                child.kill()
+                await child.wait()
+            if result.done() and not result.cancelled():
+                result.exception()
+    print("owned Ping: FIFO messages and fragmented message preserved across Pong")
+
+
 async def main(executable):
     await check(executable, peer_closes=False)
     await check(executable, peer_closes=True)
     await check_session(executable, peer_closes=False)
     await check_session(executable, peer_closes=True)
     await check_session(executable, peer_closes=False, compressed=True)
+    await check_owned_ping(executable)
     with tempfile.TemporaryDirectory(prefix="shanhai-wss-proof-") as work:
         directory = Path(work)
         make_fixtures(directory)

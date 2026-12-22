@@ -85,8 +85,9 @@ Send a complete text or binary message with `send_text` or `send_binary`;
 each outgoing message is bounded to 4 MiB and fragmented when needed
 into frames of at most 64 KiB, using one operation deadline for the entire
 message. The session aborts rather than replaying if a send fails. `recv` returns a complete
-uncompressed `Message`, handling fragments up to 4 MiB and 1024 frames per
-receive. It answers Ping with matching Pong while receiving, validates UTF-8
+uncompressed `Message`, handling fragments up to 4 MiB and 1024 data
+frames per message, including across Ping operations. Each receive processes
+at most 1024 frames. It answers Ping with matching Pong while receiving, validates UTF-8
 after text reassembly, echoes an observed peer Close and returns None.
 An unexpected transport EOF is an error, not a normal Close. Each outgoing
 frame uses a fresh platform-generated mask. `close` sends normal status 1000
@@ -94,6 +95,15 @@ and waits for the peer within the operation deadline; `abort` releases TCP
 immediately. A failed I/O operation releases the session, and a concurrent
 operation is refused; this is a single-owner session, not a background
 reader or keepalive engine.
+
+Call `ping()` to send one Ping and wait for the matching Pong within the
+operation deadline. It does not run in the background. Messages that arrive
+first are delivered by `recv()` in order, up to eight messages and 4 MiB
+combined; exceeding either limit aborts the session with `MessageLimit`.
+An unfinished message remains available to the next receive. If the peer
+closes normally before answering, `ping()` returns `false` and already
+queued messages remain readable. Once drained, a further receive reports
+`Disconnected`; explicit abort discards queued messages.
 
 For verified direct WSS, use
 `ClientSession::connect_tls("localhost", port=8443, target="/chat", ca_file="ca.pem")`.

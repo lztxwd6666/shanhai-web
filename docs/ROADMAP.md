@@ -369,8 +369,11 @@ These are real gaps, recorded so they are not mistaken for missing intent.
   HTTP/3 listener routing and wildcard host selection are 1.x non-goals.
 - **WebSocket client session.** The 1.x client surface is the caller-owned
   primitive set documented in the [ws README](../ws/README.mbt.md#client-boundary-in-1x);
-  TLS client integration, a reusable session, reconnection/cancellation,
-  fragmentation assembly, and permessage-deflate negotiation are not promised
+  The experimental owned native session separately supports verified WSS,
+  bounded fragmented messages, explicit Ping with ordered queued messages,
+  and opt-in stateless compression, demonstrated by the independent
+  [loopback probe](../examples/ws_client_probe/README.md). Reconnection,
+  background keepalive and a stable general session API are not promised
   in 1.x.
 - **Broad TLS provider certification.** The verified 1.x scope is Linux
   OpenSSL 3.x on the Ubuntu 22.04/24.04 runners; other distributions and
