@@ -50,14 +50,14 @@ async def ping_between_fragments(ws):
 
 
 async def check_mixed_echo(ws, mode):
-    # Non-UTF-8 bytes must remain binary, and the next text stays text.
-    messages = ("catalog", bytes([0, 1, 127, 128, 255]), "done")
+    # Empty messages are data, not EOF, and preserve the text/binary type.
+    messages = ("catalog", bytes([0, 1, 127, 128, 255]), "", b"", "after empty")
     for message in messages:
         await ws.send(message)
         reply = await asyncio.wait_for(ws.recv(), timeout=2)
         if type(reply) is not type(message) or reply != message:
             return f"mixed echo mismatch ({mode}): expected {message!r}, got {reply!r}"
-    print(f"{mode}: exact text, binary, and text echoes")
+    print(f"{mode}: exact mixed echo including empty text and binary")
     return None
 
 
