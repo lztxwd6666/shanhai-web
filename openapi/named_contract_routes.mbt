@@ -95,12 +95,14 @@ pub fn named_contract_media_document(
 /// metadata. Response headers are supplied by operation ID and declared
 /// status as OpenAPI Header Objects. `bodyless_operations` explicitly selects
 /// POST, PUT or PATCH operations with no request body metadata. No runtime
-/// behavior is inferred.
+/// behavior is inferred. Optional schema components are emitted under
+/// components.schemas for explicit local references.
 pub fn named_route_document(
   app : @web.App,
   declarations : ArrayView[NamedRouteContract],
   media~ : Map[String, NamedOperationMedia] = Map([]),
   bodyless_operations~ : Set[String] = Set([]),
+  schema_components~ : Map[String, @json.Json] = Map([]),
   response_headers~ : Map[String, Map[Int32, Map[String, @json.Json]]] = Map([]),
   response_contracts~ : Map[String, Map[Int32, @validation.JsonObjectContract]] = Map([],
   ),
@@ -111,7 +113,7 @@ pub fn named_route_document(
   title~ : String,
   version~ : String,
 ) -> @json.Json raise {
-  named_document_envelope(title, version, () => {
+  named_document_envelope(title, version, schema_components~, () => {
     let paths : Map[String, @json.Json] = Map([])
     let shapes : Map[String, String] = Map([])
     let names : Set[String] = Set([])

@@ -342,7 +342,8 @@ JSON body and returns the prospective complete item without storing it.
 The checker verifies both declared schemas and confirms the stored
 collection is unchanged; PATCH without the query parameter still applies.
 
-The live catalog also accepts `POST /catalog/batch/import`: one required
+The live catalog also accepts `POST /catalog/batch/import`: a local
+`#/components/schemas/CatalogImport` reference describes one required
 JSON array of 1–4 catalog objects. A shared `JsonArrayRule` renders its
 schema and validates the full batch before creating any item. The named
 media builder declares the `201 text/plain` receipt, and the independent

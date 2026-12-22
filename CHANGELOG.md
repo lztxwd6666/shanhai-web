@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Define reusable OpenAPI schema components explicitly in the canonical
+  named-route document, with a live referenced catalog import contract.
+
 - SQLite connections accept explicit transaction decisions inside a
   savepoint, so an application can decline optional work without raising.
 

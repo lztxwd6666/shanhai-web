@@ -490,6 +490,7 @@ fn catalog_document(
       },
     ],
     bodyless_operations=Set(["capitalizeItem"]),
+    schema_components=Map([("CatalogImport", batch_rule.schema())]),
     media=Map([
       (
         "uploadAttachment",
@@ -545,7 +546,15 @@ fn catalog_document(
         "createBatch",
         {
           request: Some(
-            (Map([("application/json", batch_rule.schema())]), true),
+            (
+              Map([
+                (
+                  "application/json",
+                  { "$ref": "#/components/schemas/CatalogImport" },
+                ),
+              ]),
+              true,
+            ),
           ),
           responses: Map([(201, plain), (400, plain), (415, plain)]),
         },

@@ -44,11 +44,12 @@ fn named_document_envelope(
   title : String,
   version : String,
   render_paths : () -> @json.Json raise,
+  schema_components~ : Map[String, @json.Json] = Map([]),
 ) -> @json.Json raise {
   guard !title.trim().is_empty() else { raise BlankTitle }
   guard !version.trim().is_empty() else { raise BlankVersion }
   let paths = render_paths()
-  {
+  let document : Map[String, @json.Json] = {
     "openapi": "3.0.3",
     "info": {
       "title": @json.Json::string(title),
@@ -56,4 +57,8 @@ fn named_document_envelope(
     },
     "paths": paths,
   }
+  if !schema_components.is_empty() {
+    document["components"] = checked_schema_components(schema_components)
+  }
+  @json.Json::object(document)
 }

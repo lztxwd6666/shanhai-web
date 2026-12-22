@@ -142,6 +142,11 @@ def check_form_creation(port, document):
     return form_items
 
 
+def resolve_batch_request(document, schema):
+    assert schema == {"$ref": "#/components/schemas/CatalogImport"}
+    return document["components"]["schemas"]["CatalogImport"]
+
+
 def check_root_contracts(port, document):
     paths = document["paths"]
     create = paths["/catalog"]["post"]
@@ -158,6 +163,8 @@ def check_root_contracts(port, document):
     for route, operation, body in (("/catalog", create, first),
                                    ("/catalog/batch/import", batch, group)):
         request = operation["requestBody"]["content"]["application/json"]["schema"]
+        if route != "/catalog":
+            request = resolve_batch_request(document, request)
         properties = request["properties"] if route == "/catalog" else request["items"]["properties"]
         assert properties["priority"] == {"type": "integer", "minimum": 1, "maximum": 5}
         Draft4Validator(request).validate(body)
@@ -844,7 +851,7 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False, body
         assert batch["operationId"] == "createBatch"
         request = batch["requestBody"]
         assert request["required"] is True
-        schema = request["content"]["application/json"]["schema"]
+        schema = resolve_batch_request(document, request["content"]["application/json"]["schema"])
         assert schema == {
             "type": "array", "minItems": 1, "maxItems": 4, "items": create_request_schema,
         }, schema

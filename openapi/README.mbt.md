@@ -75,6 +75,15 @@ response metadata still work normally. Without this opt-in, missing body
 metadata remains an error for these methods. The builder does not enforce
 whether the live handler reads or accepts a body.
 
+## Reusable schema components
+
+Pass `schema_components=Map([("CatalogImport", schema)])` to
+`named_route_document`, then reference `#/components/schemas/CatalogImport`
+from an explicit media declaration. Component keys use letters, digits,
+periods, hyphens, or underscores, and values are JSON objects. An empty map
+omits `components`. The builder does not dereference schemas or validate the
+whole document; use an independent validator before publishing it.
+
 ## Explicit request and response media
 
 Pass `media~` to `named_route_document` when an operation takes a JSON array
