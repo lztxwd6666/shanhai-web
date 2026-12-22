@@ -194,13 +194,15 @@ contracts.
 The fixture's POST, PATCH, and PUT handlers explicitly require the
 `application/json` media type. The verifier sends JSON with
 `Application/JSON; charset=utf-8` and checks that the same valid payload
-labeled `text/plain` gets a documented 415. These 415 entries declare a text/plain string response; the verifier checks
-the actual media type and message against that schema. The policy belongs to the handlers; emitting a JSON
+labeled `text/plain` gets a documented 415. These entries declare a
+`text/plain` string response; the verifier checks the actual media type and
+message against that schema. The policy belongs to the handlers; emitting a JSON
 `requestBody` does not enforce it at runtime.
 
 All three JSON write routes document and exercise 400 for an empty body sent as
-`application/json`. This is a JSON decoding error, distinct from 422 for
-a well-formed object that violates the contract.
+`application/json`. The 400 response also declares a `text/plain` string,
+verified against the actual decoding error message. This is distinct from
+422 for a well-formed object that violates the contract.
 
 The live POST and PUT both return 422 when well-formed JSON omits the
 required title. A note-only request is valid for partial PATCH, but not for

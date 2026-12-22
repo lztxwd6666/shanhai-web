@@ -284,7 +284,7 @@ fn catalog_document(
   declare_collection_items(document, collection_item_contract)
   declare_validation_errors(document)
   declare_not_found_content(document)
-  declare_unsupported_media_content(document)
+  declare_write_error_content(document)
   require_named_operations(app, document)
   document
 }
@@ -370,8 +370,8 @@ fn declare_not_found_content(document : Json) -> Unit {
 }
 
 ///|
-/// Describe the plain-text media rejection from the three JSON write routes.
-fn declare_unsupported_media_content(document : Json) -> Unit {
+/// Describe plain-text decoding and media errors from the three JSON write routes.
+fn declare_write_error_content(document : Json) -> Unit {
   guard document is @json.Object(envelope) &&
     envelope.get("paths") is Some(@json.Object(paths)) else {
     abort("expected catalog paths")
@@ -385,12 +385,23 @@ fn declare_unsupported_media_content(document : Json) -> Unit {
     ] {
     guard paths.get(path) is Some(@json.Object(item)) &&
       item.get(verb) is Some(@json.Object(operation)) &&
-      operation.get("responses") is Some(@json.Object(responses)) &&
-      responses.get("415") is Some(@json.Object(rejected)) &&
-      !rejected.contains("content") else {
-      abort("expected declared 415 without content: " + verb + " " + path)
+      operation.get("responses") is Some(@json.Object(responses)) else {
+      abort("expected write responses: " + verb + " " + path)
     }
-    rejected.set("content", content)
+    for status in ["400", "415"] {
+      guard responses.get(status) is Some(@json.Object(rejected)) &&
+        !rejected.contains("content") else {
+        abort(
+          "expected declared " +
+          status +
+          " without content: " +
+          verb +
+          " " +
+          path,
+        )
+      }
+      rejected.set("content", content)
+    }
   }
 }
 

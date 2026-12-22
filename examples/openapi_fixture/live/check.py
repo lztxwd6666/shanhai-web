@@ -364,8 +364,13 @@ def check(binary, schema_path, *, standard=False):
                 reply = conn.getresponse()
                 assert reply.status == 400, (verb, reply.status)
                 assert reply.getheader("Content-Type", "").split(";", 1)[0] == "text/plain"
-                assert reply.read() == b"body is not valid JSON"
-                assert operation["responses"]["400"] == {"description": "Invalid JSON body"}
+                message = reply.read().decode("utf-8")
+                assert message == "body is not valid JSON"
+                response = operation["responses"]["400"]
+                assert response["description"] == "Invalid JSON body"
+                schema = response["content"]["text/plain"]["schema"]
+                assert schema == {"type": "string"}
+                Draft4Validator(schema).validate(message)
             finally:
                 conn.close()
 
