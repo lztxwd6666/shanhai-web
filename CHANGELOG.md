@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- An independent loopback observability example correlates a real catalog
+  request’s JSON access log with its OTLP server span and route counter.
+
 - Foreground Tasks development can watch a fixed app-owned domain package;
   a live domain-only save changes new tasks without losing existing state.
 

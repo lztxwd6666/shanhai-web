@@ -242,3 +242,37 @@ async test "middleware reads the selected pattern alongside built-in traces" {
   ])
 }
 ```
+
+
+### Correlating the access log, span and route counter
+
+For a buffered HTTP response, install tracing before the trace-aware JSON
+log layer, then install route metrics on the same app:
+
+```moonbit nocheck
+let app = app
+  .wrap(@observe.tracing(buffer))
+  .wrap(@mw.logger_with_trace_context(config=@mw.LoggerConfig::default().json()))
+  .wrap(@observe.metrics_with_route_counts(registry))
+```
+
+Use `trace_id` and `span_id` from the JSON access log to correlate with the
+server span. The incoming parent span ID is not the server's span ID.
+Route metrics use the registered pattern and status class; they deliberately
+do not carry request-specific trace IDs.
+
+[The catalog interop example](../server/observe_interop/main.mbt) makes one
+actual HTTP/1.1 request with a synthetic sampled parent context, drains the
+completed server span, and exports spans and metrics to a separate local
+OTLP/HTTP JSON receiver. Run from this checkout with Python 3:
+
+```sh
+moon build server/observe_interop --target native --frozen --deny-warn
+python3 -B scripts/load/observe_request_check.py _build/native/debug/build/server/observe_interop/observe_interop.exe
+```
+
+The receiver verifies the exact child IDs in the log and exported trace, the
+registered route and concrete path, status 200, and the exported route counter
+of one. Both exports require accepted acknowledgments. The fixture uses
+disposable loopback listeners; it does not claim OTLP log transport, a real
+collector deployment, or streaming-completion timing.

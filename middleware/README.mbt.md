@@ -187,6 +187,8 @@ cookie after the handler's, and the browser would keep the live one.
   `observe.tracing(...)` first, outside the logger. This appends `trace_id`
   and `span_id` in text or JSON when validated context is already present
   at logger entry. The logger does not use raw request trace headers.
+  See [request correlation interop](../observe/README.mbt.md#correlating-the-access-log-span-and-route-counter)
+  for the independent live log/trace/metrics check.
   If tracing cannot create a local span, the active context can be a
   validated parent instead. The default logger output is unchanged.
 - **Request ids.** Wrap with `request_id()` before the logger. The selected id
