@@ -23,6 +23,10 @@ the dependency version in its private staged manifest, not the original
 generated project. Reproduce that workflow with
 `python3 -B examples/tasks/verify_dev_upgrade.py`. This is not a starter
 migration or dependency upgrade command.
+Use `python3 -B examples/tasks/verify_dev.py --ready-worker-stop-only` to
+verify a stopped ready worker leaves its supervisor idle until the next save,
+then recovers the same disposable database and token.
+
 Use `python3 -B examples/tasks/verify_dev.py --reformat-workspace` to verify
 that both `tasks-check` and `dev` accept whitespace-only formatting of
 `moon.work` without changing either generated member or rewriting the source.

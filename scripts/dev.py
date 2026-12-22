@@ -223,7 +223,11 @@ class Foreground:
         while True:
             self.control.check()
             if self.child is not None and self.child.poll() is not None:
-                raise DevError(f"Tasks process exited (status {self.child.returncode})")
+                status = self.child.returncode
+                self.child = None
+                # A ready worker has exited. Preserve the session's scratch
+                # database and token; only a new stable source stamp rebuilds.
+                log(f"Tasks process exited (status {status}); {self.waiting_state()}")
             time.sleep(WATCH_INTERVAL)
             self.control.check()
             try:

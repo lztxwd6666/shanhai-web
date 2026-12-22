@@ -187,6 +187,38 @@ def run_edits(process, log, helper, port, temporary, first_body):
     return token
 
 
+def run_graceful_stop(process, log, helper, port, temporary, first_body):
+    old = wait_log(process, log, started, 55)
+    owned_get(process, old, port, first_body)
+    token = temporary_token(log, temporary)
+    location, created = create_task(process, old, port, token)
+    offset = len(log.read_text(encoding="utf-8"))
+    if process.poll() is not None or not is_child(process, old) or not owns_socket(old, port, "0A"):
+        raise RuntimeError("refusing to signal a worker without verified ownership")
+    os.kill(old, signal.SIGTERM)
+    wait_log(
+        process, log,
+        lambda text: re.search(r"dev: Tasks process exited \(status (0|-15)\); waiting for the next saved revision", text[offset:]),
+        8,
+    )
+    if is_child(process, old):
+        raise RuntimeError("stopped worker remained a child")
+    time.sleep(0.8)  # More than two watch intervals with unchanged inputs.
+    if process.poll() is not None or STARTED.search(log.read_text(encoding="utf-8")[offset:]):
+        raise RuntimeError("supervisor stopped or restarted unchanged source")
+    assert temporary_token(log, temporary) == token
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as released:
+        released.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        released.bind(("127.0.0.1", port))
+    offset = len(log.read_text(encoding="utf-8"))
+    helper.write_text('fn live_text() -> String { "recovered" }\n', encoding="utf-8")
+    new = wait_log(process, log, lambda text: started(text[offset:], old), 55)
+    owned_get(process, new, port, b"recovered")
+    check_task(process, new, port, token, location, created)
+    assert temporary_token(log, temporary) == token
+    return token
+
+
 def development_command(project, cwd):
     generated = subprocess.run(
         [*CLI, "new", str(project)], cwd=cwd, check=True, capture_output=True, text=True, timeout=5,
@@ -302,6 +334,8 @@ def main():
                         help="save a new revision after the initial build has captured its sources")
     parser.add_argument("--reformat-workspace", action="store_true",
                         help="verify harmless moon.work formatting changes before starting dev")
+    parser.add_argument("--ready-worker-stop-only", action="store_true",
+                        help="verify owned worker SIGTERM, idle supervisor and recovery after an edit")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="shanhai-dev-fixture-") as directory:
         root = Path(directory)
@@ -352,7 +386,8 @@ def main():
                 first_body = b"ok"
                 if gate is not None:
                     first_body = save_while_building(process, log, helper, *gate)
-                token = run_edits(process, log, helper, port, temporary, first_body)
+                exercise = run_graceful_stop if options.ready_worker_stop_only else run_edits
+                token = exercise(process, log, helper, port, temporary, first_body)
                 if process.poll() is not None:
                     raise RuntimeError("dev exited before the expected interrupt")
                 process.send_signal(signal.SIGINT)
@@ -374,7 +409,8 @@ def main():
                 raise RuntimeError("dev rewrote the original moon.work")
             layout += ", reformatted workspace"
         startup = ", save during initial build" if gate is not None else ""
-        print(f"{layout}{startup}, reload, recovery after replacement startup failure, in-session task/token retention, and same-port fresh session verified")
+        recovery = "ready-worker stop and next-edit recovery" if options.ready_worker_stop_only else "reload, recovery after replacement startup failure"
+        print(f"{layout}{startup}, {recovery}, in-session task/token retention, and same-port fresh session verified")
 
 
 if __name__ == "__main__":

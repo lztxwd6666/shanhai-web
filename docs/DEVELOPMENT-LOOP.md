@@ -249,8 +249,10 @@ command reports the error without retrying that same saved revision. After
 a successful build, the old worker stops and the new one must own the chosen
 loopback listener within five seconds. If a replacement fails to start,
 `dev` reaps it, keeps this session's SQLite file and token, and waits
-without a listener until another stable save. Failure to start the first
-worker still exits. There is no automatic restart of the old binary,
+without a listener until another stable save. If an already-ready worker
+exits, dev reports its exit status, reaps it, and keeps the same session waiting
+for a new stable saved revision; it does not repeatedly restart unchanged code.
+Failure to start the first worker still exits. There is no automatic restart of the old binary,
 database rollback, or zero-downtime reload. The build timeout is 45 seconds;
 stopping a worker allows three seconds before a forced stop.
 
@@ -275,6 +277,13 @@ restart, and recovery from a replacement that exits before listening, using
 the original token throughout that foreground session. It then interrupts
 the CLI and verifies clean exit, removal of temporary state, and reuse of the
 same port by a new session with a fresh token and an empty task list.
+
+For the narrower ready-worker lifecycle check, run
+`python3 -B examples/tasks/verify_dev.py --ready-worker-stop-only`.
+It sends ordinary SIGTERM to the verified child worker, checks that the
+supervisor remains idle without a listener or respawning unchanged inputs,
+then saves one valid edit and reads the original task using the original token.
+This checks the local supervisor behavior, not protocol-level drain.
 
 ## Generate a model from a local SQLite snapshot
 

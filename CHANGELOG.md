@@ -106,6 +106,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Foreground Tasks development retains its disposable database and token
+  after a ready worker exits, waiting for a new stable edit without auto-respawn.
+
 - The live OpenAPI catalog applies validated PATCH state, priority and tags
   rather than silently dropping them; partial writes preserve omitted fields.
 
