@@ -232,6 +232,17 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
         ):
             raise ValueError("unexpected SSE headers or event bytes")
         print("h3 SSE + parallel GET: ok")
+        # Method discovery and an ordinary unsupported method on a POST-only
+        # resource must advertise the same methods on the authenticated session.
+        for method, status, expected_body in (
+            (b"OPTIONS", b"204", b""),
+            (b"GET", b"405", b"method not allowed"),
+        ):
+            head, body = await client.read(client.request("/echo", method=method), status=status)
+            allow = [value for name, value in head if name == b"allow"]
+            if allow != [b"POST, OPTIONS"] or body != expected_body:
+                raise ValueError(f"{method!r} /echo: unexpected Allow or response body")
+        print("h3 POST-only route OPTIONS/GET method discovery: ok")
         data = bytes(range(256)) * 512
         for trailers in ((), ((b"x-client-note", b"complete"),)):
             sid = client.request("/echo", method=b"POST", data=data, trailers=trailers)
@@ -379,6 +390,8 @@ def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only):
             ))
         if not get_only and not sse_only:
             required.extend((
+                "h3 outcome completed OPTIONS /echo 204",
+                "h3 outcome completed GET /echo 405",
                 "h3 outcome completed POST /echo 200",
                 "h3 outcome body_too_large POST /echo 413",
             ))
@@ -390,6 +403,11 @@ def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only):
     if check_assets and observed.count("h3 outcome completed GET /assets/guide.txt 206") != 2:
         print("FAIL: expected two completed partial asset GETs", file=sys.stderr)
         return 1
+    if not any((curl_head_only, get_only, sse_only, assets_only)):
+        for line in ("h3 outcome completed OPTIONS /echo 204", "h3 outcome completed GET /echo 405"):
+            if observed.count(line) != 1:
+                print(f"FAIL: expected exactly one {line}", file=sys.stderr)
+                return 1
     if missing:
         print(f"FAIL: missing HTTP/3 observer outcomes: {missing!r}", file=sys.stderr)
         if stderr:

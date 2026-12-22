@@ -56,7 +56,9 @@ python3 scripts/load/h3_smoke.py
 The smoke test launches that binary on an ephemeral loopback UDP port. It
 requires certificate verification with its temporary CA and a `localhost`
 DNS SAN while dialing only `127.0.0.1`. It checks decoded headers, exact response bodies, concurrent progress of SSE
-and JSON streams, a 128 KiB echo through an 8 KiB initial stream window
+and JSON streams, POST-only method discovery on the same session (OPTIONS
+204, GET 405 and exactly one `Allow: POST, OPTIONS` on both), a 128 KiB echo
+through an 8 KiB initial stream window
 (with and without request trailers), the upload limit, and reconnection.
 Missing `SHANHAI_QUICHE_LIB` fails by default. Only
 `SHANHAI_H3_ALLOW_SKIP=1` opts into an explicit skip (exit 77).

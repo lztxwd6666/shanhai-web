@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The authenticated HTTP/3 smoke checks POST-only route discovery (empty
+  OPTIONS 204 and GET 405 with the same exact Allow) before a successful echo.
+
 - `JsonObjectContract::closed` shares unknown-property rejection and
   `additionalProperties: false` schema rendering, retaining the open default.
   The live catalog confirms a misspelled write field returns 422 without mutation.
