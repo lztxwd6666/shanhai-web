@@ -218,7 +218,7 @@ curl -i -X DELETE -H "$auth" "$task"
   1–200 Unicode scalar values after trimming returns 422 with
   `errors[0].path` set to `/title`. Framework errors can be plain text.
 
-From the checkout, `python3 -B scripts/load/tasks_smoke.py --probe-logs-only` verifies that each public health response ID matches one JSON access record.
+From the checkout, `python3 -B scripts/load/tasks_smoke.py --probe-logs-only` verifies that each public health response is marked `Cache-Control: no-store` and that its request ID matches one JSON access record.
 
 From the framework checkout, run `python3 -B scripts/load/tasks_smoke.py`
 to build a fresh downstream starter and verify filtering before pagination

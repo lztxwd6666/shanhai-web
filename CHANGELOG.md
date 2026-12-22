@@ -248,6 +248,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Generated Tasks liveness and readiness responses explicitly tell HTTP caches
+  not to store probe results.
+
 - Remove a stored host cookie on explicit `Max-Age=0` rather than resending
   its empty replacement value.
 

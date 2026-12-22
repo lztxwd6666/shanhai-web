@@ -133,3 +133,17 @@ async test "completion list accepts an ID cursor and requires one pagination mod
   let conflict = request(@http.Get, "/api/tasks?after_id=1&offset=0").send(app)
   assert_eq(conflict.status(), 400)
 }
+
+///|
+async test "successful health probes tell intermediaries not to store them" {
+  let conn = @db.Conn::memory()
+  defer conn.close()
+  let app = routes(conn, "unit-test")
+  app.check()
+  for (path, expected) in [("/livez", "ok"), ("/readyz", "ready")] {
+    let response = request(@http.Get, path, auth=false).send(app)
+    assert_eq(response.status(), 200)
+    assert_eq(response.text(), expected)
+    assert_eq(response.header_values("Cache-Control"), ["no-store"])
+  }
+}

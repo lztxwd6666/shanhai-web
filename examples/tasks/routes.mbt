@@ -98,12 +98,17 @@ fn routes(conn : @db.Conn, token : String) -> @web.App raise {
     .wrap(@mw.request_id())
     .wrap(@mw.logger(config=@mw.LoggerConfig::default().json()))
     .wrap(@mw.security_headers(config=@mw.SecurityHeaders::plaintext()))
-    .try_get("/livez", _ => @web.Response::text("ok"))
+    .try_get("/livez", _ => {
+      @web.Response::text("ok").header("Cache-Control", "no-store")
+    })
     .try_get("/readyz", _ => {
       check_tasks_table(conn) catch {
-        _ => return @web.Response::text("not ready").status(503)
+        _ =>
+          return @web.Response::text("not ready")
+            .status(503)
+            .header("Cache-Control", "no-store")
       }
-      @web.Response::text("ready")
+      @web.Response::text("ready").header("Cache-Control", "no-store")
     })
   let auth = @mw.bearer(config=@mw.BearerConfig::fixed(token~))
   let api = app.group("/api", layers=[auth])

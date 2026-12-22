@@ -84,7 +84,9 @@ def check_probe_request_logs(project):
             for path, body in (("/livez", b"ok"), ("/readyz", b"ready")):
                 conn.request("GET", path)
                 with conn.getresponse() as response:
-                    assert (response.status, response.read(16)) == (200, body)
+                    assert (response.version, response.status, response.read(16)) == (11, 200, body)
+                    assert [value for name, value in response.getheaders()
+                            if name.lower() == "cache-control"] == ["no-store"]
                     values = [value for key, value in response.getheaders()
                               if key.lower() == "x-request-id"]
                     assert len(values) == 1 and values[0], path
