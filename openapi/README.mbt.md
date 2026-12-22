@@ -3,7 +3,8 @@
 `named_contract_routes_document` selects named App routes and assembles
 canonical paths and methods into an OpenAPI 3.0.3 document. GET, HEAD, POST, PUT, PATCH and bodyless
 DELETE are supported with static and single-segment captures. Capture schemas
-are required strings; catch-alls and other methods are not supported.
+are required strings with a minimum length of one for ordinary captures;
+constrained capture patterns already require one or more characters. Catch-alls and other methods are not supported.
 
 Supply response descriptions explicitly, and a `JsonObjectContract` and
 body-presence flag for each POST, PUT or PATCH. Optionally pass

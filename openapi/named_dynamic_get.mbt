@@ -10,7 +10,8 @@ pub suberror NamedDynamicGetError {
 
 ///|
 /// Document one named dynamic GET with explicit required string parameters
-/// and response descriptions. Capture-all templates and static routes are
+/// and response descriptions. Ordinary captures have a minimum length of one.
+/// Capture-all templates and static routes are
 /// excluded. The path literals retain router canonical spelling. This is a
 /// single Paths fragment, not aggregation or runtime route validation.
 pub fn named_dynamic_get_paths(
@@ -81,7 +82,7 @@ fn named_dynamic_parameters(
           "name": @json.Json::string(capture),
           "in": "path",
           "required": true,
-          "schema": { "type": "string" },
+          "schema": { "type": "string", "minLength": 1 },
         }
         parameters.push(parameter)
       }

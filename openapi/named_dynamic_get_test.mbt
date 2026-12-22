@@ -18,7 +18,7 @@ test "named dynamic GET preserves canonical literals and explicitly declares eac
             "name": "item",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" },
+            "schema": { "type": "string", "minLength": 1 },
           },
         ],
       },

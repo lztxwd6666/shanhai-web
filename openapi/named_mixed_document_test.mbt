@@ -56,7 +56,7 @@ test "mixed document preserves static and contract operations alongside an expli
       "name": "item",
       "in": "path",
       "required": true,
-      "schema": { "type": "string" },
+      "schema": { "type": "string", "minLength": 1 },
     },
   ]
   assert_eq(

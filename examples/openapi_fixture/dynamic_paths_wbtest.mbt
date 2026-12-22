@@ -29,7 +29,7 @@ test "put a named dynamic GET fragment in an OpenAPI document" {
               "name": "item",
               "in": "path",
               "required": true,
-              "schema": { "type": "string" },
+              "schema": { "type": "string", "minLength": 1 },
             },
           ],
         },

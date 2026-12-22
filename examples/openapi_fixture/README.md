@@ -129,7 +129,7 @@ See the [checked example](dynamic_paths_wbtest.mbt) for the emitted shape.
 
 The [aggregate fixture](main.mbt) lists route names, explicit response
 descriptions, and request contracts where needed. The builder reads the
-registered methods, paths and required string captures from the named App
+registered methods, paths and required nonempty string captures from the named App
 bindings, so GET and PATCH at the same template share one Path Item.
 
 ```sh
@@ -188,8 +188,10 @@ other documents can select only a subset of an App's operations.
 Before emitting a document, this fixture checks operation IDs, methods and
 canonical path keys against the App's named route inventory. The lookup is
 registered as `/catal%6Fg/{item}`; the document and live client both use
-`/catalog/{item}`. This checks named routes only and does not infer handler
-contracts.
+`/catalog/{item}`. The live verifier checks the emitted capture schema
+accepts a normal item name and excludes empty strings, matching the route's
+nonempty segment contract. This checks named routes only and does not infer
+handler contracts.
 
 The fixture's POST, PATCH, and PUT handlers explicitly require the
 `application/json` media type. The verifier sends JSON with

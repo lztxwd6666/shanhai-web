@@ -220,8 +220,12 @@ def check(binary, schema_path, *, standard=False):
                         "type": "string", "minLength": 2, "maxLength": 3,
                     }
             if "{item}" in template:
-                assert [p for p in operation["parameters"] if p["in"] == "path"] == [
-                    {"name": "item", "in": "path", "required": True, "schema": {"type": "string"}},
+                captures = [p for p in operation["parameters"] if p["in"] == "path"]
+                assert len(captures) == 1
+                validator = Draft4Validator(captures[0]["schema"])
+                assert validator.is_valid("oak") and not validator.is_valid("")
+                assert captures == [
+                    {"name": "item", "in": "path", "required": True, "schema": {"type": "string", "minLength": 1}},
                 ]
             if verb == "GET":
                 assert [p for p in operation["parameters"] if p["in"] == "query"] == [
@@ -287,7 +291,7 @@ def check(binary, schema_path, *, standard=False):
         put = document["paths"]["/catalog/{item}"]["put"]
         assert put["operationId"] == "replaceItem"
         assert put["parameters"] == [
-            {"name": "item", "in": "path", "required": True, "schema": {"type": "string"}},
+            {"name": "item", "in": "path", "required": True, "schema": {"type": "string", "minLength": 1}},
         ]
         assert put["requestBody"]["required"] is True
         request_schema = put["requestBody"]["content"]["application/json"]["schema"]
@@ -543,7 +547,7 @@ def check(binary, schema_path, *, standard=False):
         head = document["paths"]["/catalog/{item}"]["head"]
         assert head["operationId"] == "headItem"
         assert head["parameters"] == [
-            {"name": "item", "in": "path", "required": True, "schema": {"type": "string"}},
+            {"name": "item", "in": "path", "required": True, "schema": {"type": "string", "minLength": 1}},
         ]
         check_head(port, 202, 6)
         item_not_found = {

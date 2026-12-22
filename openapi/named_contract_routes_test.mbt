@@ -109,7 +109,7 @@ test "aggregated GET query fields preserve the generated path parameter" {
       "name": "item",
       "in": "path",
       "required": true,
-      "schema": { "type": "string" },
+      "schema": { "type": "string", "minLength": 1 },
     },
     {
       "name": "locale",
