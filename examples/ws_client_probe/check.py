@@ -230,9 +230,12 @@ async def check_owned_ping(executable):
     print("owned Ping: FIFO messages and fragmented message preserved across Pong")
 
 
-async def check_owned_protocol(executable, ca_file=None):
+async def check_owned_protocol(executable, ca_file=None, compressed=False):
     context = None
     names = []
+    incoming, outgoing, selected = [], [], []
+    extensions = [ObservedFactory(incoming, outgoing, selected)] if compressed else None
+    count = 32 if compressed else 1
     if ca_file is not None:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(ca_file.with_name("server.pem"), ca_file.with_name("server.key"))
@@ -243,8 +246,8 @@ async def check_owned_protocol(executable, ca_file=None):
         try:
             assert connection.subprotocol == "catalog.v2"
             assert connection.request.headers["Sec-WebSocket-Protocol"] == "catalog.v2"
-            assert await connection.recv() == "list books"
-            await connection.send("catalog.v2: 2 books")
+            assert await connection.recv() == "list books" * count
+            await connection.send("catalog.v2: 2 books" * count)
             await connection.wait_closed()
             assert connection.close_code == 1000
         except Exception as exc:
@@ -253,14 +256,26 @@ async def check_owned_protocol(executable, ca_file=None):
             result.set_result(None)
 
     async with serve(peer, "127.0.0.1", 0, subprotocols=["catalog.v2"],
-                     compression=None, ping_interval=None, close_timeout=1, ssl=context) as listener:
+                     compression=None, extensions=extensions, ping_interval=None, close_timeout=1, ssl=context) as listener:
         port = listener.sockets[0].getsockname()[1]
-        args = ["owned-protocol"] if ca_file is None else ["owned-protocol-tls", str(ca_file)]
+        mode = "owned-protocol-deflate" if compressed else "owned-protocol"
+        args = [mode] if ca_file is None else [mode + "-tls", str(ca_file)]
         child = await asyncio.create_subprocess_exec(executable, str(port), *args)
         try:
             async with asyncio.timeout(6):
                 assert await child.wait() == 0
                 await result
+                if compressed:
+                    assert len(selected) == 1
+                    assert set(selected[0]) == {
+                        ("server_no_context_takeover", None),
+                        ("client_no_context_takeover", None),
+                    }
+                    for frames in (incoming, outgoing):
+                        assert [(fin, rsv1) for opcode, fin, rsv1 in frames
+                                if opcode == Opcode.TEXT] == [(True, True)]
+                        assert all(not rsv1 for opcode, _, rsv1 in frames
+                                   if opcode == Opcode.CLOSE)
                 if ca_file is not None:
                     assert names == ["localhost"]
         finally:
@@ -280,10 +295,12 @@ async def main(executable):
     await check_session(executable, peer_closes=False, compressed=True)
     await check_owned_ping(executable)
     await check_owned_protocol(executable)
+    await check_owned_protocol(executable, compressed=True)
     with tempfile.TemporaryDirectory(prefix="shanhai-wss-proof-") as work:
         directory = Path(work)
         make_fixtures(directory)
         await check_owned_protocol(executable, ca_file=directory / "ca.pem")
+        await check_owned_protocol(executable, ca_file=directory / "ca.pem", compressed=True)
         await check_session(executable, peer_closes=False, ca_file=directory / "ca.pem")
         await check_session(executable, peer_closes=True, ca_file=directory / "ca.pem")
         await check_session(executable, peer_closes=True, ca_file=directory / "ca.pem", compressed=True)

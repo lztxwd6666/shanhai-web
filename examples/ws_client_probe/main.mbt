@@ -144,7 +144,11 @@ async fn owned_ping(port : UInt16) -> Unit {
 }
 
 ///|
-async fn owned_protocol(port : UInt16, ca_file : String?) -> Unit {
+async fn owned_protocol(
+  port : UInt16,
+  ca_file : String?,
+  compressed : Bool,
+) -> Unit {
   let session = @ws.ClientSession::connect_protocol(
     if ca_file is Some(_) {
       "localhost"
@@ -156,12 +160,15 @@ async fn owned_protocol(port : UInt16, ca_file : String?) -> Unit {
     secure=ca_file is Some(_),
     timeout_ms=2000,
     ca_file?,
+    compressed~,
   )
   defer session.abort()
-  session.send_text("list books")
+  let count = if compressed { 32 } else { 1 }
+  session.send_text("list books".repeat(count))
   guard session.recv() is Some(reply) else { fail("expected catalog reply") }
   assert_eq(reply.opcode, @ws.Text)
-  assert_eq(reply.payload, b"catalog.v2: 2 books")
+  assert_eq(reply.text(), Some("catalog.v2: 2 books".repeat(count)))
+  assert_eq(reply.is_compressed(), compressed)
   session.close()
 }
 
@@ -186,22 +193,34 @@ async fn main {
           peer_closes ||
           owned ||
           mode == "owned-ping" ||
-          mode == "owned-protocol"
+          mode == "owned-protocol" ||
+          mode == "owned-protocol-deflate"
         )
       ) ||
-      (args.length() == 4 && (tls_owned || mode == "owned-protocol-tls"))
+      (
+        args.length() == 4 &&
+        (
+          tls_owned ||
+          mode == "owned-protocol-tls" ||
+          mode == "owned-protocol-deflate-tls"
+        )
+      )
     ) &&
     @string.parse_int(args[1]) is port &&
     port > 0 &&
     port <= 65535 else {
     fail("expected a loopback port and optional peer-close mode")
   }
-  if mode == "owned-protocol" {
-    owned_protocol(port.to_uint16(), None)
+  if mode == "owned-protocol" || mode == "owned-protocol-deflate" {
+    owned_protocol(port.to_uint16(), None, mode == "owned-protocol-deflate")
     return
   }
-  if mode == "owned-protocol-tls" {
-    owned_protocol(port.to_uint16(), Some(args[3]))
+  if mode == "owned-protocol-tls" || mode == "owned-protocol-deflate-tls" {
+    owned_protocol(
+      port.to_uint16(),
+      Some(args[3]),
+      mode == "owned-protocol-deflate-tls",
+    )
     return
   }
   if mode == "owned-ping" {

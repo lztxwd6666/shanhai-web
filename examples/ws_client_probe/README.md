@@ -49,3 +49,6 @@ partial third message until its continuation arrives after Pong.
 The owned subprotocol case requires `catalog.v2` and verifies the selected
 protocol, application reply, and normal close with the Python peer over
 both direct WS and custom-CA verified WSS (including original DNS SNI).
+
+The subprotocol case also runs with required stateless compression on both
+WS and WSS, checking the two reset flags and actual compressed text frames.

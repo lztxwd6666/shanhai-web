@@ -117,7 +117,8 @@ pub async fn ClientSession::connect_deflate(
 ///|
 /// Open a direct session requiring the peer to select this exact application
 /// subprotocol. Use secure=true for verified TLS or secure=false for a
-/// trusted plaintext peer. Does not offer WebSocket extensions.
+/// trusted plaintext peer. Set compressed=true to require stateless
+/// permessage-deflate with both no-context-takeover flags as well.
 pub async fn ClientSession::connect_protocol(
   host : StringView,
   protocol~ : String,
@@ -126,11 +127,15 @@ pub async fn ClientSession::connect_protocol(
   target~ : StringView = "/",
   timeout_ms~ : Int32 = 5000,
   ca_file? : String,
+  compressed~ : Bool = false,
 ) -> ClientSession raise ClientSessionError {
   guard @http.is_token(protocol) &&
     protocol.length() <= 256 &&
     (secure || ca_file is None) else {
     raise InvalidEndpoint
+  }
+  guard !compressed || @deflate.available() else {
+    raise CompressionUnavailable
   }
   open_client_session(
     host,
@@ -144,7 +149,7 @@ pub async fn ClientSession::connect_protocol(
         dial_ws_plain(host, port, timeout_ms)
       }
     },
-    compressed=false,
+    compressed~,
     protocol~,
   )
 }

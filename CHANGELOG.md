@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Owned WebSocket subprotocol sessions can also explicitly require stateless
+  compression, verified over WS and WSS without changing the default.
+
 - Named-route OpenAPI aggregation can reuse explicit header contracts for
   string constraints with case-insensitive parameter-name checks.
 

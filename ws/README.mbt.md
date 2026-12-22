@@ -108,8 +108,8 @@ queued messages remain readable. Once drained, a further receive reports
 For an endpoint that requires an application subprotocol, use
 `ClientSession::connect_protocol(host, protocol="catalog.v2", port=..., secure=...)`.
 The peer must select that exact token before the session can send messages.
-This constructor does not offer compression; the other constructors keep
-their existing behavior. Use verified TLS for endpoints outside trusted
+Pass `compressed=true` to require stateless permessage-deflate with both
+no-context-takeover flags in addition to that token. The default is uncompressed. Use verified TLS for endpoints outside trusted
 plaintext environments.
 
 For verified direct WSS, use
