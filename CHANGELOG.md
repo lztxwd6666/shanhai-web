@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Experimental native `ws.ClientSession` owns a direct trusted plaintext
+  connection, bounded text/binary exchange, incoming fragmentation, Ping/Pong
+  and normal close; existing caller-owned helpers retain their contracts.
+
 - The authenticated HTTP/3 smoke checks POST-only route discovery (empty
   OPTIONS 204 and GET 405 with the same exact Allow) before a successful echo.
 

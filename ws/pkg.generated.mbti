@@ -6,6 +6,7 @@ import {
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
   "shanhai/shanhai/http",
+  "shanhai/shanhai/server",
   "shanhai/shanhai/web",
 }
 
@@ -78,6 +79,24 @@ pub(all) suberror ClientOpeningExchangeError {
   Handshake(ClientHandshakeError)
 }
 
+#derive(@debug.Debug)
+pub(all) suberror ClientSessionError {
+  InvalidEndpoint
+  InvalidDeadline
+  Opening(ClientOpeningExchangeError)
+  Connect(@server.TcpConnectError)
+  Timeout
+  Disconnected
+  Busy
+  EntropyUnavailable
+  Frame(FrameError)
+  UnexpectedEof
+  UnexpectedFrame
+  MessageLimit
+  InvalidText
+  IoFailed
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) suberror ClientTextDecodeError {
   Frame(FrameError)
@@ -122,6 +141,16 @@ pub struct ClientOpeningExchange {
   head : @http.ResponseHead
   unread : Bytes
 }
+
+pub struct ClientSession {
+  // private fields
+}
+pub fn ClientSession::abort(Self) -> Unit
+pub async fn ClientSession::close(Self) -> Unit raise ClientSessionError
+pub async fn ClientSession::connect(StringView, port? : UInt16, target? : StringView, timeout_ms? : Int32) -> Self raise ClientSessionError
+pub async fn ClientSession::recv(Self) -> Message? raise ClientSessionError
+pub async fn ClientSession::send_binary(Self, Bytes) -> Unit raise ClientSessionError
+pub async fn ClientSession::send_text(Self, StringView) -> Unit raise ClientSessionError
 
 #derive(Eq, @debug.Debug)
 pub(all) enum CloseState {

@@ -8,6 +8,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/async",
   "shanhai/shanhai/http",
+  "shanhai/shanhai/server",
   "shanhai/shanhai/web",
   "shanhai/shanhai/util",
   "shanhai/shanhai/util/deflate",

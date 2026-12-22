@@ -59,14 +59,45 @@ async fn send_control(
 }
 
 ///|
+async fn owned_session(port : UInt16, peer_closes : Bool) -> Unit {
+  let session = @ws.ClientSession::connect("127.0.0.1", port~, timeout_ms=2000)
+  defer session.abort()
+  guard session.recv() is Some(greeting) else { fail("missing greeting") }
+  assert_true(greeting.opcode is @ws.Text)
+  assert_eq(greeting.text(), Some("welcome"))
+  session.send_text("書架 café")
+  guard session.recv() is Some(first) else { fail("missing first response") }
+  assert_true(first.opcode is @ws.Text)
+  assert_eq(first.text(), Some("saved: 書架 café"))
+  session.send_text("second entry")
+  guard session.recv() is Some(second) else { fail("missing second response") }
+  assert_true(second.opcode is @ws.Text)
+  assert_eq(second.text(), Some("saved: 書架"))
+  session.send_binary(b"\x00\xffbooks")
+  guard session.recv() is Some(binary) else { fail("missing binary response") }
+  assert_true(binary.opcode is @ws.Binary)
+  assert_eq(binary.bytes(), b"\x00\xffbooks")
+  if peer_closes {
+    assert_true(session.recv() is None)
+  }
+  session.close()
+}
+
+///|
 async fn main {
   let args = @env.args()
-  let peer_closes = args.length() == 3 && args[2] == "peer-close"
-  guard (args.length() == 2 || peer_closes) &&
+  let mode = if args.length() == 3 { args[2] } else { "" }
+  let peer_closes = mode == "peer-close"
+  let owned = mode == "owned-peer-close" || mode == "owned-client-close"
+  guard (args.length() == 2 || peer_closes || owned) &&
     @string.parse_int(args[1]) is port &&
     port > 0 &&
     port <= 65535 else {
     fail("expected a loopback port and optional peer-close mode")
+  }
+  if owned {
+    owned_session(port.to_uint16(), mode == "owned-peer-close")
+    return
   }
   let authority = "127.0.0.1:\{port}"
   @async.with_timeout(4000, async fn() {

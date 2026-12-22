@@ -1,4 +1,4 @@
-# One WebSocket text and control exchange
+# WebSocket client opening helpers and owned session
 
 This native loopback example owns one TCP connection. It verifies the opening
 with `exchange_client_opening`, sends one masked UTF-8 text frame using
@@ -18,7 +18,15 @@ moon build examples/ws_client_probe --target native --frozen --deny-warn -j 1
 python3 examples/ws_client_probe/check.py _build/native/debug/build/examples/ws_client_probe/ws_client_probe.exe
 ```
 
-The checker binds to an ephemeral 127.0.0.1 port and passes that port to the
-example. These are fixed exchanges, not a reusable client session or a
-general-purpose frame reader. It does not demonstrate TLS, fragmentation,
-extensions, keepalive, or reconnects.
+The checker also runs an owned `ws.ClientSession` in each normal close
+direction. On exactly one connection per run, it receives an immediate
+greeting, exchanges two text messages and a binary message, and reassembles
+the second UTF-8 text response split across frames while answering the peer's
+Ping before the remaining fragment is sent. The peer checks the text and
+binary values and the final close code and reason. The client releases the
+connection after the normal handshake.
+
+The peer binds to an ephemeral 127.0.0.1 port and passes that port to the
+example. The original two fixed helper exchanges remain unchanged; the new
+owned session is a direct plaintext single-owner API, not TLS, compression,
+keepalive or reconnect support.

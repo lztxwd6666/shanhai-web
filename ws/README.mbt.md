@@ -64,6 +64,43 @@ expand without bound.
 The frame codec preserves RSV1 and rejects RSV2/RSV3: RSV1 belongs to this
 extension, and an unknown reserved bit is a protocol error.
 
+## Owned plaintext WebSocket client
+
+`ClientSession::connect("localhost", port=8080, target="/chat")` opens one
+native direct trusted `ws://` connection and owns its handshake, TCP and
+remaining opening bytes. The additive session is separate from the frozen
+caller-owned helpers below.
+
+```moonbit nocheck
+let client = @ws.ClientSession::connect("localhost", port=8080, target="/chat")
+defer client.abort()
+client.send_text("hello")
+if client.recv() is Some(reply) {
+  println(reply.text())
+}
+client.close()
+```
+
+Send a complete text or binary message with `send_text` or `send_binary`;
+each outgoing message is bounded to 64 KiB. `recv` returns a complete
+uncompressed `Message`, handling fragments up to 4 MiB and 1024 frames per
+receive. It answers Ping with matching Pong while receiving, validates UTF-8
+after text reassembly, echoes an observed peer Close and returns None.
+An unexpected transport EOF is an error, not a normal Close. Each outgoing
+frame uses a fresh platform-generated mask. `close` sends normal status 1000
+and waits for the peer within the operation deadline; `abort` releases TCP
+immediately. A failed I/O operation releases the session, and a concurrent
+operation is refused; this is a single-owner session, not a background
+reader or keepalive engine.
+
+This first owned slice is experimental and intentionally plaintext
+DNS/IPv4 only. It does not provide WSS, proxies, redirects, subprotocols,
+compression, outgoing fragmented sends, automatic reconnect or simultaneous
+operations. The independent [loopback probe](../examples/ws_client_probe/README.md)
+verifies multiple messages on one connection, incoming UTF-8 fragmentation
+with a matching Pong before the last fragment, binary echo and both normal
+close directions.
+
 ### Prepare an opening request and check the response
 
 Use `build_client_opening` with a host authority and an encoded path and query

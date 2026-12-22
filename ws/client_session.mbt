@@ -1,0 +1,314 @@
+///|
+/// An owned native, extension-free, trusted plaintext WebSocket session.
+/// Each operation has a deadline; an application owns one operation at a
+/// time. Abort releases the transport without a close handshake.
+pub struct ClientSession {
+  priv transport : &@server.Transport
+  priv timeout_ms : Int32
+  priv mut pending : Bytes
+  priv mut closed : Bool
+  priv mut busy : Bool
+}
+
+///|
+/// Failure of an owned WebSocket session operation.
+#derive(Debug)
+pub(all) suberror ClientSessionError {
+  InvalidEndpoint
+  InvalidDeadline
+  Opening(ClientOpeningExchangeError)
+  Connect(@server.TcpConnectError)
+  Timeout
+  Disconnected
+  Busy
+  EntropyUnavailable
+  Frame(FrameError)
+  UnexpectedEof
+  UnexpectedFrame
+  MessageLimit
+  InvalidText
+  IoFailed
+}
+
+///|
+/// Connect directly to an explicit DNS or IPv4 host and port using plaintext
+/// WebSocket (ws://). The target is an encoded origin-form path and query.
+/// No TLS, proxy, redirects, subprotocols, extension negotiation or reconnect.
+/// A single deadline covers TCP setup and the opening handshake.
+pub async fn ClientSession::connect(
+  host : StringView,
+  port~ : UInt16 = 80,
+  target~ : StringView = "/",
+  timeout_ms~ : Int32 = 5000,
+) -> ClientSession raise ClientSessionError {
+  guard timeout_ms > 0 else { raise InvalidDeadline }
+  guard port != 0 &&
+    !host.contains(":") &&
+    !host.has_prefix("[") &&
+    @http.normalize_host(host) is Some(_) &&
+    valid_client_opening_target(target) else {
+    raise InvalidEndpoint
+  }
+  let authority = "\{host}:\{port}"
+  let mut owned : &@server.Transport? = None
+  defer (if owned is Some(transport) { transport.close() })
+  let session = @async.with_timeout(
+    timeout_ms,
+    async fn() {
+      let transport : &@server.Transport = @server.TcpTransport::connect_host_once(
+        host,
+        port~,
+        timeout_ms~,
+      ) catch {
+        @server.TcpConnectError::Timeout => raise ClientSessionError::Timeout
+        err => raise ClientSessionError::Connect(err)
+      }
+      owned = Some(transport)
+      let opening = exchange_client_opening(
+        authority~,
+        target~,
+        timeout_ms~,
+        write=bytes => transport.write_all(bytes[:]),
+        read=limit => transport.read_some(max_len=limit),
+      ) catch {
+        ClientOpeningExchangeError::Timeout => raise ClientSessionError::Timeout
+        err => raise ClientSessionError::Opening(err)
+      }
+      {
+        transport,
+        timeout_ms,
+        pending: opening.unread,
+        closed: false,
+        busy: false,
+      }
+    },
+    error=ClientSessionError::Timeout,
+  ) catch {
+    ClientSessionError::_ as err => raise err
+    _ => raise IoFailed
+  }
+  if @async.is_being_cancelled() {
+    @async.pause()
+  }
+  owned = None
+  session
+}
+
+///|
+/// Release the owned connection immediately. Safe to call after normal close.
+pub fn ClientSession::abort(self : ClientSession) -> Unit {
+  if !self.closed {
+    self.closed = true
+    self.pending = b""
+    self.transport.close()
+  }
+}
+
+///|
+async fn[T] ClientSession::operation(
+  self : ClientSession,
+  action : async () -> T,
+) -> T raise ClientSessionError {
+  guard !self.closed else { raise Disconnected }
+  guard !self.busy else { raise Busy }
+  self.busy = true
+  let mut complete = false
+  defer {
+    self.busy = false
+    if !complete {
+      self.abort()
+    }
+  }
+  let result = @async.with_timeout(
+    self.timeout_ms,
+    action,
+    error=ClientSessionError::Timeout,
+  ) catch {
+    ClientSessionError::_ as err => raise err
+    _ => raise IoFailed
+  }
+  if @async.is_being_cancelled() {
+    @async.pause()
+  }
+  complete = true
+  result
+}
+
+///|
+async fn ClientSession::write_frame(
+  self : ClientSession,
+  opcode : Opcode,
+  payload : Bytes,
+) -> Unit {
+  guard !self.closed else { raise ClientSessionError::Disconnected }
+  guard @util.crypto_random(4) is Some(mask) else {
+    raise ClientSessionError::EntropyUnavailable
+  }
+  let wire = encode(
+    { fin: true, rsv1: false, rsv2: false, rsv3: false, opcode, payload, },
+    mask~,
+  )
+  self.transport.write_all(wire[:])
+}
+
+///|
+/// Send one UTF-8 text message, at most the default 64 KiB frame payload.
+pub async fn ClientSession::send_text(
+  self : ClientSession,
+  text : StringView,
+) -> Unit raise ClientSessionError {
+  guard text.length() <= default_limits.max_payload else { raise MessageLimit }
+  self.send_message(Text, @utf8.encode(text))
+}
+
+///|
+/// Send one binary message, at most the default 64 KiB frame payload.
+pub async fn ClientSession::send_binary(
+  self : ClientSession,
+  payload : Bytes,
+) -> Unit raise ClientSessionError {
+  self.send_message(Binary, payload)
+}
+
+///|
+async fn ClientSession::send_message(
+  self : ClientSession,
+  opcode : Opcode,
+  payload : Bytes,
+) -> Unit raise ClientSessionError {
+  guard payload.length() <= default_limits.max_payload else {
+    raise MessageLimit
+  }
+  self.operation(() => self.write_frame(opcode, payload))
+}
+
+///|
+async fn ClientSession::read_frame(self : ClientSession) -> Frame {
+  let pending = @buffer.from_bytes(self.pending)
+  self.pending = b""
+  for ;; {
+    let wire = pending.to_bytes()
+    let decoded = decode(wire[:], is_client=false, limits=default_limits) catch {
+      err => raise ClientSessionError::Frame(err)
+    }
+    match decoded {
+      Decoded::Frame(frame, used) => {
+        guard !frame.rsv1 else { raise ClientSessionError::UnexpectedFrame }
+        self.pending = wire[used:].to_owned()
+        return frame
+      }
+      NeedMore => {
+        guard self.transport.read_some(max_len=8192) is Some(piece) &&
+          !piece.is_empty() else {
+          raise ClientSessionError::UnexpectedEof
+        }
+        pending.write_bytesview(piece[:])
+      }
+    }
+  }
+}
+
+///|
+let client_message_limit : Int32 = 4 * 1024 * 1024
+
+///|
+let client_frame_limit : Int32 = 1024
+
+///|
+fn client_message(
+  opcode : Opcode,
+  payload : Bytes,
+) -> Message raise ClientSessionError {
+  guard opcode != Text || is_valid_utf8(payload[:]) else { raise InvalidText }
+  { opcode, payload, compressed: false, }
+}
+
+///|
+async fn ClientSession::accept_close(
+  self : ClientSession,
+  payload : Bytes,
+  echo~ : Bool,
+) -> Unit {
+  guard close_status(payload) is CloseVerdict::Echo(value) else {
+    raise ClientSessionError::UnexpectedFrame
+  }
+  if echo {
+    self.write_frame(Close, value)
+  }
+  self.abort()
+}
+
+///|
+async fn ClientSession::read_message(self : ClientSession) -> Message? {
+  let fragment = @buffer.Buffer()
+  let mut kind : Opcode? = None
+  for _ in 0..<client_frame_limit {
+    let frame = self.read_frame()
+    match frame.opcode {
+      Ping => self.write_frame(Pong, frame.payload)
+      Pong => ()
+      Close => {
+        self.accept_close(frame.payload, echo=true)
+        return None
+      }
+      Text | Binary => {
+        guard kind is None else { raise ClientSessionError::UnexpectedFrame }
+        if frame.fin {
+          return Some(client_message(frame.opcode, frame.payload))
+        }
+        kind = Some(frame.opcode)
+        fragment.write_bytesview(frame.payload)
+      }
+      Continuation => {
+        guard kind is Some(opcode) else {
+          raise ClientSessionError::UnexpectedFrame
+        }
+        guard frame.payload.length() <= client_message_limit - fragment.length() else {
+          raise ClientSessionError::MessageLimit
+        }
+        fragment.write_bytesview(frame.payload)
+        if frame.fin {
+          return Some(client_message(opcode, fragment.to_bytes()))
+        }
+      }
+    }
+  }
+  raise ClientSessionError::MessageLimit
+}
+
+///|
+/// Receive one complete uncompressed text or binary message, including
+/// fragmented messages up to 4 MiB and 1024 frames per receive. Ping/Pong is
+/// handled while receiving. None denotes an observed, answered peer Close;
+/// transport EOF without Close is an error. Any failed receive releases TCP.
+pub async fn ClientSession::recv(
+  self : ClientSession,
+) -> Message? raise ClientSessionError {
+  self.operation(() => self.read_message())
+}
+
+///|
+/// Send normal Close 1000 and wait for the peer's Close within the deadline.
+/// A session already closed by the peer or aborted is left alone.
+pub async fn ClientSession::close(
+  self : ClientSession,
+) -> Unit raise ClientSessionError {
+  if self.closed {
+    return
+  }
+  self.operation(async fn() {
+    self.write_frame(Close, b"\x03\xe8")
+    for _ in 0..<client_frame_limit {
+      let frame = self.read_frame()
+      match frame.opcode {
+        Close => {
+          self.accept_close(frame.payload, echo=false)
+          return
+        }
+        Ping => self.write_frame(Pong, frame.payload)
+        _ => () // Discard pending application data during normal close.
+      }
+    }
+    raise ClientSessionError::MessageLimit
+  })
+}
