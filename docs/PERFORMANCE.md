@@ -86,7 +86,13 @@ This runs the real `examples/hello` executable on IPv4 loopback. A separate
 Python stdlib HTTP client uses one keep-alive connection for five warm-up
 requests and 40 timed `GET /` requests. Starts are spaced at least 50 ms
 apart, each socket operation has a two-second timeout, and an unexpected
-HTTP version, status, connection policy, or body aborts the run. Timing
+HTTP version, status, connection policy, or body aborts the run. Both
+plaintext and verified HTTPS check the actual socket identity before every
+subsequent request and after each response; an implicit reconnect fails
+the measurement. The JSON reports `sessions: 1`, the configured
+`start_spacing_ms`, and the measured `min_observed_start_spacing_ms` across
+warm-up and timed requests. The probe checks each observed start interval
+against the configured minimum. Timing
 starts before the request and ends after reading the body; it excludes
 startup and the readiness connection. Percentiles use nearest rank, so
 with 40 samples p99 is the maximum.
@@ -102,6 +108,13 @@ HTTPS modes. No executable path, hostname, or CPU quota is recorded.
 | `f574b29`, 2026-12-18 | Linux 6.18.64 x86-64, virtual AMD EPYC 9V74; Moon 0.1.20261207 / moonc 1.0.0-rc2; CPython 3.12.16 | 40/40 | 0.580 ms | 1.585 ms |
 
 The client and server shared one managed VM, and CPU quota was not recorded.
+The historical row predates the socket-identity and observed-spacing checks.
+A separate 2026-12-22 UTC run from source `27ac9fa` with the strengthened
+probe verified one reused socket, all 40 timed responses, and a minimum start
+interval of 50.088 ms. It observed p50 0.443 ms and p99/max 13.564 ms
+(CPython 3.12.16, Linux 6.18.64 x86_64).
+Executable SHA-256:
+`29739bff40c18dc4cd150382e39322a9a96887e6f24d7313b9012a9b31bcd558`.
 This is a single paced HTTP/1.1 smoke measurement, not a throughput ceiling,
 a regression threshold, or evidence for TLS, HTTP/2, HTTP/3, or production
 capacity. The sample below is a separate historical benchmark.
@@ -134,6 +147,15 @@ path as the OpenSSL 3.5.10 CLI. CPU quota was not recorded. This is a single
 paced observation, not a throughput, handshake-latency or capacity claim.
 The plaintext row above came from a different run with a different handler,
 body and sample count; do not subtract these numbers to estimate TLS overhead.
+
+The strengthened probe's separate 2026-12-22 UTC run from source `27ac9fa`
+verified one reused TLS 1.3 / HTTP/1.1 connection
+(`TLS_AES_256_GCM_SHA384`), 35 timed responses, minimum start interval
+50.103 ms, p50 0.689 ms and p99/max 15.476 ms (CPython 3.12.16,
+Linux 6.18.64 x86_64). Executable SHA-256:
+`cfccf3315cb2f92e54294d528644549e912e112958eaab2e0d087bd7c61326fa`.
+Do not extrapolate either single-run latency observation to capacity or
+attribute the differences to protocol overhead.
 
 ## Fresh verified HTTPS connection phases
 

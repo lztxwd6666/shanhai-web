@@ -47,21 +47,35 @@ def measure(port: int, https: bool = False) -> dict:
         connection = http.client.HTTPConnection(LOOPBACK, port, timeout=2)
     tls_info = {}
     first_socket = None
+    previous_start = None
+    min_spacing_ns = None
+    spacing_ns = round(SPACING * 1_000_000_000)
     try:
         for index in range(warmup + samples):
+            if index and connection.sock is not first_socket:
+                raise RuntimeError("expected one reused HTTP connection before request")
             start = time.monotonic_ns()
+            if previous_start is not None:
+                delta = start - previous_start
+                if delta < spacing_ns:
+                    raise RuntimeError("request starts did not meet configured spacing")
+                min_spacing_ns = delta if min_spacing_ns is None else min(min_spacing_ns, delta)
+            previous_start = start
             connection.request("GET", "/")
             response = connection.getresponse()
             body = response.read(len(body_expected) + 1)
             if response.status != 200 or response.version != 11 or response.will_close or body != body_expected:
                 raise RuntimeError("unexpected status, protocol, persistence, or body")
             elapsed = time.monotonic_ns() - start
-            if https and index == 0:
+            if index == 0:
                 first_socket = connection.sock
-                tls_info = {"tls": first_socket.version(), "cipher": first_socket.cipher()[0],
-                            "alpn": first_socket.selected_alpn_protocol()}
-            if https and connection.sock is not first_socket:
-                raise RuntimeError("expected one reused TLS connection")
+                if first_socket is None:
+                    raise RuntimeError("expected one reused HTTP connection after warm-up")
+                if https:
+                    tls_info = {"tls": first_socket.version(), "cipher": first_socket.cipher()[0],
+                                "alpn": first_socket.selected_alpn_protocol()}
+            if connection.sock is not first_socket:
+                raise RuntimeError("expected one reused HTTP connection after response")
             if index >= warmup:
                 times.append(elapsed / 1_000_000)
             time.sleep(max(0, SPACING - elapsed / 1_000_000_000))
@@ -70,6 +84,7 @@ def measure(port: int, https: bool = False) -> dict:
     times.sort()
     return {
         **tls_info, "warmup": warmup, "samples": len(times), "start_spacing_ms": SPACING * 1000,
+        "sessions": 1, "min_observed_start_spacing_ms": round(min_spacing_ns / 1_000_000, 3),
         "p50_ms": round(times[math.ceil(0.50 * len(times)) - 1], 3),
         "p99_ms": round(times[math.ceil(0.99 * len(times)) - 1], 3),
         "max_ms": round(times[-1], 3),
