@@ -150,9 +150,9 @@ def provenance(binary: Path) -> dict:
 
 def main() -> None:
     if len(sys.argv) != 2 and not (
-        len(sys.argv) == 3 and sys.argv[2] in ("--https", "--https-fresh", "--https-h2")
+        len(sys.argv) == 3 and sys.argv[2] in ("--https", "--https-fresh", "--https-h2", "--https-paired")
     ):
-        raise SystemExit("usage: hello_latency_smoke.py <built executable> [--https | --https-fresh | --https-h2]")
+        raise SystemExit("usage: hello_latency_smoke.py <built executable> [--https | --https-fresh | --https-h2 | --https-paired]")
     mode = sys.argv[2] if len(sys.argv) == 3 else ""
     binary = Path(sys.argv[1]).resolve(strict=True)
     metadata = provenance(binary)
@@ -174,8 +174,9 @@ def main() -> None:
                     time.sleep(0.025)
             if mode == "--https-fresh":
                 report = measure_fresh_https(port)
-            elif mode == "--https-h2":
-                helper = Path(__file__).with_name("hello_h2_latency.cjs").resolve()
+            elif mode in ("--https-h2", "--https-paired"):
+                name = "hello_https_paired.cjs" if mode == "--https-paired" else "hello_h2_latency.cjs"
+                helper = Path(__file__).with_name(name).resolve()
                 exchange = subprocess.run(
                     ["node", str(helper), str(port)], check=True, timeout=10,
                     stdout=subprocess.PIPE, text=True,

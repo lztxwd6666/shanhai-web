@@ -211,6 +211,42 @@ x86-64, Moon 0.1.20261207 release build, Node v24.24.0 linked to OpenSSL
 one paced observation, not a p99, throughput, multiplexing, or capacity
 measurement. Do not use it to compare HTTP versions against the other runs.
 
+## Matched paced HTTPS HTTP/1.1 and HTTP/2 loopback observation
+
+```sh
+moon build examples/https --target native --release --frozen --deny-warn -j 1
+node --test scripts/load/test_hello_https_paired.cjs
+python3 -B scripts/load/hello_latency_smoke.py \
+  _build/native/release/build/examples/https/https.exe --https-paired
+```
+
+This optional paired probe runs a single HTTPS example process and one Node
+client runtime. One verified HTTP/1.1 keep-alive Agent socket and one verified
+HTTP/2 session dial IPv4 loopback, validate the same certificate for localhost,
+and negotiate the same TLS parameters. After one warm-up for each protocol,
+eight pairs of serial GETs alternate which protocol is first (four pairs each).
+Every request start is separated by at least 50 ms across both protocols;
+only one request is outstanding. Each response must be HTTP 200 and the exact
+`hello over TLS` body on its original socket/session. The timer runs from
+request submission to complete body, excluding setup and warm-up.
+
+| Local observation | Samples | Median | Minimum | Maximum |
+|---|---:|---:|---:|---:|
+| HTTP/1.1 completion | 8 | 2.289 ms | 1.495 ms | 3.454 ms |
+| HTTP/2 completion | 8 | 1.608 ms | 1.209 ms | 5.280 ms |
+| Within-pair H2 minus H1 | 8 | -0.191 ms | -1.910 ms | 2.882 ms |
+
+Reference: source `00d5d32` plus this probe, 2026-12-22 UTC; Linux 6.18.64
+x86_64, Moon 0.1.20261207 release build, Node v24.24.0 linked to OpenSSL
+3.5.10; both connections negotiated TLS 1.3 / TLS_AES_256_GCM_SHA384.
+Minimum observed start interval: 50.095 ms. Executable SHA-256:
+`cfccf3315cb2f92e54294d528644549e912e112958eaab2e0d087bd7c61326fa`.
+The paired difference median is computed from each raw matched pair, not
+by subtracting the independently summarized medians. The results are only
+a small, paced local observation of two client implementations and two
+connections. They do not isolate protocol overhead, demonstrate relative
+production performance, estimate tail latency or imply throughput/capacity.
+
 ## Paced finite SSE loopback latency
 
 ```sh

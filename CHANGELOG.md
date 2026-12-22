@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- An opt-in matched HTTPS loopback probe records serial HTTP/1.1 and HTTP/2
+  request completion times in eight alternating pairs on one server process.
+
 - The storage example includes a bounded metadata-only multipart preview
   with independent HTTP verification of a quoted semicolon filename.
 

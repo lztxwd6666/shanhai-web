@@ -5,12 +5,21 @@ const { readFileSync } = require('node:fs');
 const http2 = require('node:http2');
 const { setTimeout: delay } = require('node:timers/promises');
 
-const port = Number(process.argv[2]);
-assert.ok(Number.isInteger(port) && port > 0 && port <= 65535);
 const now = () => Number(process.hrtime.bigint()) / 1e6;
 const SPACING_MS = 50;
 const SAMPLES = 15;
 const expected = Buffer.from('hello over TLS');
+
+async function readComplete(stream) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of stream) {
+    size += chunk.length;
+    assert.ok(size <= expected.length);
+    chunks.push(chunk);
+  }
+  return { done: now(), body: Buffer.concat(chunks) };
+}
 
 async function sample(session, id) {
   const start = now();
@@ -21,17 +30,10 @@ async function sample(session, id) {
     headersAt = now();
     status = headers[':status'];
   });
-  let size = 0;
-  const chunks = [];
-  for await (const chunk of stream) {
-    size += chunk.length;
-    assert.ok(size <= expected.length);
-    chunks.push(chunk);
-  }
-  const done = now();
+  const { done, body } = await readComplete(stream);
   assert.equal(status, 200);
   assert.equal(stream.id, id);
-  assert.deepEqual(Buffer.concat(chunks), expected);
+  assert.deepEqual(body, expected);
   assert.ok(start <= headersAt && headersAt <= done);
   return { start, headers: headersAt - start, body: done - start };
 }
@@ -41,7 +43,8 @@ function summarize(samples) {
   return { median_ms: +sorted[sorted.length >> 1].toFixed(3), max_ms: +sorted.at(-1).toFixed(3) };
 }
 
-async function main() {
+async function main(port) {
+  assert.ok(Number.isInteger(port) && port > 0 && port <= 65535);
   const session = http2.connect(`https://127.0.0.1:${port}`, {
     ca: readFileSync('server/tls/test_fixtures/cert.pem'),
     servername: 'localhost',
@@ -79,4 +82,7 @@ async function main() {
   }
 }
 
-main().catch(error => { console.error(error); process.exitCode = 1; });
+if (require.main === module) {
+  main(Number(process.argv[2])).catch(error => { console.error(error); process.exitCode = 1; });
+}
+module.exports = { sample, readComplete, now, expected, SPACING_MS };
