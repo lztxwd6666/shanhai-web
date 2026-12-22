@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The generated SQLite model fixture demonstrates explicit one-query typed
+  relation loading, preserving unmatched parents and ordering related notes.
+
 - Experimental owned WebSocket sessions can explicitly require stateless
   permessage-deflate; independent WS/WSS peers confirm actual compressed
   frames in both directions and fragmented messages with control frames.

@@ -26,6 +26,91 @@ fn add_project_note(
 }
 
 ///|
+priv struct JoinedProjectNote {
+  project : @sqlite_model.Project
+  note : @sqlite_model.ProjectNote?
+}
+
+///|
+impl @db.RowDecoder for JoinedProjectNote with fn decode(row) {
+  guard row.get_all("project_id") is [project_id] &&
+    row.get_all("project_name") is [project_name] &&
+    row.get_all("note_id") is [note_id] &&
+    row.get_all("note_project_id") is [note_project_id] &&
+    row.get_all("note_body") is [note_body] else {
+    return None
+  }
+  let decoded_project : @sqlite_model.Project? = @db.RowDecoder::decode(
+    @db.Row::new(["id", "name"], [project_id, project_name]),
+  )
+  guard decoded_project is Some(project) else { return None }
+  let note = match (note_id, note_project_id, note_body) {
+    (@db.Null, @db.Null, @db.Null) => None
+    _ => {
+      let decoded : @sqlite_model.ProjectNote? = @db.RowDecoder::decode(
+        @db.Row::new(["id", "project_id", "body"], [
+          note_id, note_project_id, note_body,
+        ]),
+      )
+      guard decoded is Some(_) else { return None }
+      decoded
+    }
+  }
+  Some({ project, note, })
+}
+
+///|
+priv struct ProjectWithNotes {
+  project : @sqlite_model.Project
+  notes : Array[@sqlite_model.ProjectNote]
+}
+
+///|
+/// Explicit relation loading, one query with bound parent keys. Use generated
+/// table metadata and reuse generated decoders rather than implicit relations.
+fn load_projects_with_notes(
+  conn : @db.Conn,
+  requested : Array[@db.Value],
+) -> Array[ProjectWithNotes] raise {
+  let parent = @sqlite_model.Project::table_schema()
+  let child = @sqlite_model.ProjectNote::table_schema()
+  let parent_id = "p." + parent.id_column
+  let child_id = "n." + child.id_column
+  let sql = @db.Select::from_as(parent.name, "p")
+    .left_join_as(child.name, "n", parent_id, "n.project_id")
+    .columns_as([
+      (parent_id, "project_id"),
+      ("p.name", "project_name"),
+      (child_id, "note_id"),
+      ("n.project_id", "note_project_id"),
+      ("n.body", "note_body"),
+    ])
+    .where_in(parent_id, requested)
+    .order_by(parent_id, @db.Asc)
+    .order_by(child_id, @db.Asc)
+    .to_sql()
+  let stmt = conn.prepare(sql.text)
+  defer stmt.finalize()
+  let rows : Array[JoinedProjectNote] = stmt.all_typed(sql.params)
+  let grouped : Array[ProjectWithNotes] = []
+  for row in rows {
+    if grouped.last() is Some(group) &&
+      group.project.field_id == row.project.field_id {
+      if row.note is Some(note) {
+        group.notes.push(note)
+      }
+    } else {
+      let notes = match row.note {
+        Some(note) => [note]
+        None => []
+      }
+      grouped.push({ project: row.project, notes, })
+    }
+  }
+  grouped
+}
+
+///|
 test "two generated SQLite models share a pooled transaction" {
   let path = @env.get_env_var("SHANHAI_SQLITE_MODEL_FIXTURE").unwrap()
   let pool = @db.Pool::new(path~, max_size=1)
@@ -61,5 +146,19 @@ test "two generated SQLite models share a pooled transaction" {
       projects.find(conn, @db.Integer(project_id)).unwrap().field_name,
       "Orchard",
     )
+    let empty_id = projects.insert(conn, [("name", @db.Text("Unassigned"))])
+    let decoy_id = projects.insert(conn, [("name", @db.Text("Other project"))])
+    add_project_note(conn, notes, decoy_id, "Not part of the requested set")
+    let loaded = load_projects_with_notes(conn, [
+      @db.Integer(empty_id),
+      @db.Integer(project_id),
+    ])
+    assert_eq(loaded.length(), 2)
+    assert_eq(loaded[0].project.field_name, "Orchard")
+    assert_eq(loaded[0].notes.map(note => note.field_body), [
+      "Water on Monday", "Prune on Tuesday",
+    ])
+    assert_eq(loaded[1].project.field_name, "Unassigned")
+    assert_eq(loaded[1].notes.length(), 0)
   })
 }

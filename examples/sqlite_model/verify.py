@@ -164,6 +164,11 @@ def main():
                 "SELECT projects.name, project_notes.body FROM project_notes "
                 "JOIN projects ON projects.id = project_notes.project_id ORDER BY project_notes.id"
             ).fetchall()
+            relation_rows = conn.execute(
+                "SELECT p.name, n.body FROM projects AS p "
+                "LEFT JOIN project_notes AS n ON p.id = n.project_id "
+                "WHERE p.name IN (?, ?) ORDER BY p.id, n.id", ("Unassigned", "Orchard"),
+            ).fetchall()
             project_fk_errors = conn.execute("PRAGMA foreign_key_check(project_notes)").fetchall()
             quoted_rows = conn.execute('SELECT "select" FROM quoted_notes').fetchall()
         conn.close()
@@ -190,12 +195,14 @@ def main():
         if scored_rows != [("ready", 5)]:
             raise RuntimeError(f"unexpected post-trigger transaction result: {scored_rows!r}")
         required_notes = [("Orchard", "Water on Monday"), ("Orchard", "Prune on Tuesday")]
-        if (projects != [("Orchard",)] or project_notes != required_notes
+        if (projects != [("Orchard",), ("Unassigned",), ("Other project",)]
+                or project_notes != required_notes + [("Other project", "Not part of the requested set")]
+                or relation_rows != required_notes + [("Unassigned", None)]
                 or project_fk_errors):
-            raise RuntimeError(f"unexpected two-model transaction: {projects!r}, {project_notes!r}, {project_fk_errors!r}")
+            raise RuntimeError(f"unexpected two-model transaction or relation: {projects!r}, {project_notes!r}, {relation_rows!r}, {project_fk_errors!r}")
         if revision_journal != ("wal",):
             raise RuntimeError(f"expected WAL for the interleaved reader and writer: {revision_journal!r}")
-        print("CLI exports compiled; main-schema scratch isolation, rowid, WITHOUT ROWID strict batch, guarded revision, read snapshot, STORED readback, post-trigger and two-model transactions with a savepoint passed; schema refusals diagnosed")
+        print("CLI exports compiled; main-schema scratch isolation, rowid, WITHOUT ROWID strict batch, guarded revision, read snapshot, STORED readback, post-trigger and two-model transactions with a savepoint and one-query typed relation loading passed; schema refusals diagnosed")
 
 
 if __name__ == "__main__":

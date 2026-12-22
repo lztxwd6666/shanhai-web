@@ -693,3 +693,11 @@ uses that check on an explicit local SQLite snapshot and migration SQL files
 without applying or rolling back by default. Its opt-in copy rehearsal
 uses a distinct, new destination and an explicit review digest; it is not an
 in-place apply or rollback command.
+
+For an explicit typed one-to-many relation, see the generated
+[Project/ProjectNote loader](../examples/sqlite_model/project_note_test.mbt.in).
+It performs one bound LEFT JOIN with distinct aliases, decodes through both
+generated row codecs, and groups ordered results into parents with child
+arrays (including empty arrays). The existing real SQLite fixture verifies
+the persisted join independently. There is no implicit relation DSL or
+claim of live PostgreSQL/MySQL parity.

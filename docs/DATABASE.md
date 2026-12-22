@@ -329,6 +329,20 @@ Both read the same version before either writes. The first guarded update
 changes one row; the second, using its stale read, changes none. An
 independent SQLite reader confirms only the first update persisted.
 
+**Explicit relation loading.** The generated-model example also derives
+the source table names and primary-key columns from its exported Project and
+ProjectNote schemas and loads a small requested parent-key set using one
+bound LEFT JOIN. It projects distinct aliases, calls `Statement::all_typed`
+once and delegates decoded parent and child rows to the generated codecs.
+A nullable child is represented by an empty notes array rather than a
+constructed placeholder record; parent and child order are explicit. See
+[`load_projects_with_notes`](../examples/sqlite_model/project_note_test.mbt.in)
+in the disposable fixture. An independent SQLite query confirms two ordered
+notes, a parent without notes, and exclusion of an unrequested parent.
+This is an application-level relation pattern, not implicit relationship
+metadata, an identity map, or a cross-backend live claim. Keep the selected
+parent set and returned rows bounded, since all_typed collects the result.
+
 **Batch inserts.** `Table::insert_many` and `PgTable::insert_many` bind one
 multi-row INSERT inside a transaction or savepoint and require every row
 to be inserted. Each row must supply the same nonempty, ordered declaration
