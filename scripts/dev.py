@@ -19,7 +19,7 @@ from dev_process import (
     Control, DevError, StopRequested, await_listener, build, check_port, stop_child,
 )
 from new import (
-    ROOT, EXAMPLE, CheckoutMetadataError, checkout_metadata, tasks_manifest,
+    ROOT, EXAMPLE, SHANHAI_MODULE, CheckoutMetadataError, checkout_metadata, is_release_version, tasks_manifest,
     tasks_workspace_manifest, tasks_workspace_members,
 )
 
@@ -70,11 +70,16 @@ def captured(directory: int, name: str, expected: InputStamp) -> bytes:
         os.close(fd)
 
 
-def generated_module(data: bytes, version: str) -> str:
+def generated_module(data: bytes) -> str:
     declaration = re.match(rb'name = "local/([a-z][a-z0-9_-]*)"\n', data)
-    if declaration is not None:
+    dependency = re.search(
+        rb'^  "' + re.escape(SHANHAI_MODULE.encode("ascii")) + rb'@([0-9A-Za-z.+-]+)",$',
+        data, flags=re.MULTILINE,
+    )
+    if declaration is not None and dependency is not None:
         name = declaration[1].decode("ascii")
-        if data == tasks_manifest(name, version).encode("utf-8"):
+        recorded = dependency[1].decode("ascii")
+        if is_release_version(recorded) and data == tasks_manifest(name, recorded).encode("utf-8"):
             return "local/" + name
     raise DevError("dev requires unchanged generated Tasks input: moon.mod")
 
@@ -99,7 +104,10 @@ def stage_sources(project: Path, destination: Path, inputs: tuple[InputStamp, ..
             fd = root if "/" not in entry.path else package
             data = captured(fd, name, entry)
             if entry.path == "moon.mod":
-                module = generated_module(data, version)
+                module = generated_module(data)
+                # The pinned local workspace member supplies the current
+                # checkout; only its private staged dependency is updated.
+                data = tasks_manifest(module.removeprefix("local/"), version).encode("utf-8")
             if entry.path in strict and data != strict[entry.path]:
                 raise DevError(f"dev requires unchanged generated Tasks input: {entry.path}")
             if entry.path == "moon.work":

@@ -224,7 +224,12 @@ trees such as `docs/`. Selected inputs are bounded to 64 files and 2 MiB.
 Symlinks are not staged.
 
 The generated `moon.mod`, `cmd/main/moon.pkg`, and `cmd/main/main.mbt` must
-be unchanged. As in `tasks-check`, whitespace changes in `moon.work` are
+retain their starter shape. If only the paired checkout release changes,
+`dev` accepts the exact generated module manifest at its recorded release
+and writes the current checkout version into the private staged manifest.
+The project manifest remains unchanged. This follows the pinned local
+workspace member; it does not update project dependencies or migrate an
+incompatible starter. As in `tasks-check`, whitespace changes in `moon.work` are
 accepted as long as both generated workspace members are unchanged. The
 command never follows paths from that manifest; it writes a fresh workspace
 in the private staging directory. It stages the selected source privately and builds only `cmd/main` with fixed Moon arguments and
@@ -256,6 +261,11 @@ the token file path printed by the command for authenticated local requests;
 the token value itself is not printed. Ctrl+C or SIGTERM stops the owned
 child and removes the temporary state. This is for local development,
 not a daemon, production supervisor, or persistent database.
+
+To verify the release-only checkout update on a disposable project, run
+`python3 -B examples/tasks/verify_dev_upgrade.py`. It starts the owned local
+worker, verifies one normal reload, and checks that the original generated
+manifest stays byte-identical.
 
 To reproduce the live loop, run `python3 examples/tasks/verify_dev.py`. It
 uses the command printed by `new` from another working directory, starts

@@ -50,6 +50,17 @@ class DevInputTests(unittest.TestCase):
         self.assertEqual((stage / "moon.mod").read_bytes(), (project / "moon.mod").read_bytes())
         self.assertEqual((stage / "moon.work").read_text(), new.tasks_workspace_manifest(stage))
 
+    def test_staging_uses_current_paired_checkout_version_without_rewriting_project(self):
+        previous = "0.9.0" if self.version != "0.9.0" else "0.8.0"
+        manifest = self.project / "moon.mod"
+        original = new.tasks_manifest("my-api", previous).encode("utf-8")
+        manifest.write_bytes(original)
+        stage = self.root / "staged"
+        self.assertEqual(dev.stage_sources(self.project, stage, dev.watched(self.project)),
+                         "local/my-api")
+        self.assertEqual(manifest.read_bytes(), original)
+        self.assertEqual((stage / "moon.mod").read_text(), new.tasks_manifest("my-api", self.version))
+
     def test_input_limit_still_applies_to_selected_source_files(self):
         initial_count = len(dev.watched(self.project))
         for index in range(64 - initial_count):

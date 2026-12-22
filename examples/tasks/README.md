@@ -18,6 +18,11 @@ after a failed rebuild and after a successful worker restart. Stopping
 and verifies that it uses a new disposable token and an empty task list.
 If you rename the generated directory within its existing parent, pass the
 new directory path to `dev` and leave the module name in `moon.mod` intact.
+When only the paired checkout release changes, restart `dev`: it updates
+the dependency version in its private staged manifest, not the original
+generated project. Reproduce that workflow with
+`python3 -B examples/tasks/verify_dev_upgrade.py`. This is not a starter
+migration or dependency upgrade command.
 Use `python3 -B examples/tasks/verify_dev.py --reformat-workspace` to verify
 that both `tasks-check` and `dev` accept whitespace-only formatting of
 `moon.work` without changing either generated member or rewriting the source.
