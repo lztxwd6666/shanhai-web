@@ -4,6 +4,24 @@ fn pool_counts(pool : @db.Pool) -> String {
 }
 
 ///|
+fn stage_bonus(conn : @db.Conn) -> String raise {
+  conn.transaction_decide(conn => {
+    let bonus = conn.prepare("INSERT INTO bonuses (quantity) VALUES (?)")
+    defer bonus.finalize()
+    bonus.execute([@db.Integer(1L)])
+    let eligible = conn.prepare(
+      "SELECT 1 FROM inventory WHERE id = ? AND quantity >= ?",
+    )
+    defer eligible.finalize()
+    if eligible.first([@db.Integer(1L), @db.Integer(3L)]) is Some(_) {
+      @db.Commit("bonus accepted")
+    } else {
+      @db.Rollback("bonus declined")
+    }
+  })
+}
+
+///|
 fn reserve(
   pool : @db.Pool,
   conn : @db.Conn,
@@ -19,7 +37,9 @@ fn reserve(
   stock.execute([@db.Integer(2L), @db.Integer(1L), @db.Integer(2L)])
   let counts = pool_counts(pool)
   if conn.changes() == 1L {
-    @db.Commit(@web.Response::text("reserved " + counts))
+    @db.Commit(
+      @web.Response::text("reserved " + counts + "; " + stage_bonus(conn)),
+    )
   } else {
     @db.Rollback(@web.Response::text("declined " + counts))
   }

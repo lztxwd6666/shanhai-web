@@ -20,6 +20,37 @@ pub fn[T] Pool::transaction_decide(
 }
 
 ///|
+/// Apply an explicit decision on this connection. Inside an existing SQLite
+/// transaction, use a savepoint. A nested Commit releases the savepoint;
+/// the caller's outer transaction still decides durability. A Rollback
+/// returns the callback value only after SQLite undoes the selected scope.
+/// Do not issue transaction control within the callback.
+pub fn[T] Conn::transaction_decide(
+  self : Conn,
+  body : (Conn) -> TransactionDecision[T] raise,
+) -> T raise {
+  self.ensure_can_execute()
+  if sh_db_autocommit(self.handle) != 0 {
+    return self.transaction_top_level(body)
+  }
+  self.savepoint_seq = self.savepoint_seq + 1
+  let name = "shanhai_sp_" + self.savepoint_seq.to_string()
+  self.exec("SAVEPOINT " + name)
+  errdefer rollback_savepoint(self, name)
+  match self.run_transaction_body(body) {
+    Commit(value) => {
+      self.exec("RELEASE SAVEPOINT " + name)
+      value
+    }
+    Rollback(value) => {
+      self.exec("ROLLBACK TO SAVEPOINT " + name)
+      self.exec("RELEASE SAVEPOINT " + name)
+      value
+    }
+  }
+}
+
+///|
 fn[T] Conn::transaction_top_level(
   self : Conn,
   body : (Conn) -> TransactionDecision[T] raise,

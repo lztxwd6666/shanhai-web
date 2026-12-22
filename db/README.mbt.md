@@ -731,3 +731,9 @@ integer primary-key columns. Use it with a database-enforced composite
 primary key. `find`, `insert`, `update`, and `delete` accept both key
 values; writes return SQLite's change count, not a rowid. The existing
 `Table[T]` and shared `TableSchema[T]` remain single-key APIs.
+
+
+SQLite `Conn::transaction_decide` accepts explicit `Commit` and `Rollback`
+decisions on one connection. A nested operation uses a savepoint, so a
+released savepoint does not commit the enclosing transaction. An explicit
+nested rollback returns its value after undoing that savepoint.

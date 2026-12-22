@@ -118,7 +118,13 @@ For a typed business outcome on SQLite, return `@db.Commit(Ok(value))`
 or `@db.Rollback(Err(reason))` from `@db.Pool::transaction_decide`. The
 decision is acknowledged before the value returns. The generated SQLite
 model fixture tests a committed insert and a declined update plus insert
-against an independent SQLite reader. To validate a final value that an
+against an independent SQLite reader. On an existing SQLite loan, use
+`Conn::transaction_decide` to accept or decline optional work without
+throwing. Inside a transaction it uses a savepoint: rollback discards
+that scope, while commit releases it but leaves the outer transaction in
+charge. The [inventory example](../examples/sqlite_unit_of_work/README.md)
+keeps a reservation and discards an optional bonus independently.
+To validate a final value that an
 SQLite `AFTER INSERT` trigger writes, re-read the typed row on the same
 loan before returning the decision. The
 [scored note fixture](../examples/sqlite_model/scored_note_test.mbt.in) contrasts the

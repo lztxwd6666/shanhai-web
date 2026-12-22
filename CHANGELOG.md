@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- SQLite connections accept explicit transaction decisions inside a
+  savepoint, so an application can decline optional work without raising.
+
 - The middleware catalog example revalidates the selected identity or gzip
   representation, retaining its validator and Vary on conditional GET and HEAD 304s.
 

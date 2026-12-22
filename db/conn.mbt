@@ -161,18 +161,7 @@ pub fn Conn::last_insert_rowid(self : Conn) -> Int64 {
 /// roll back the entire transaction on some errors. If the callback catches
 /// one, further execution in that callback raises Step until it unwinds.
 pub fn[T] Conn::transaction(self : Conn, body : (Conn) -> T raise) -> T raise {
-  self.ensure_can_execute()
-  if sh_db_autocommit(self.handle) == 0 {
-    // Only the connection's counter contributes to the generated identifier.
-    self.savepoint_seq = self.savepoint_seq + 1
-    let name = "shanhai_sp_" + self.savepoint_seq.to_string()
-    self.exec("SAVEPOINT " + name)
-    errdefer rollback_savepoint(self, name)
-    let value = self.run_transaction_body(body)
-    self.exec("RELEASE SAVEPOINT " + name)
-    return value
-  }
-  self.transaction_top_level(conn => Commit(body(conn)))
+  self.transaction_decide(conn => Commit(body(conn)))
 }
 
 ///|

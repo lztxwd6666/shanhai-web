@@ -158,6 +158,7 @@ pub fn Conn::open_read_only(path~ : String, busy_ms? : Int32) -> Self raise DbEr
 pub fn Conn::prepare(Self, String) -> Statement raise DbError
 pub fn Conn::prepare_one(Self, String) -> Statement raise DbError
 pub fn[T] Conn::transaction(Self, (Self) -> T raise) -> T raise
+pub fn[T] Conn::transaction_decide(Self, (Self) -> TransactionDecision[T] raise) -> T raise
 
 pub struct Delete {
   table : String

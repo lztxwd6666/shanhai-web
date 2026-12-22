@@ -12,7 +12,9 @@ connection, then tries to reserve two units. The guarded update makes the
 first request commit and the second return an explicit business rollback.
 Both responses are HTTP 200 and fully buffered; HTTP status does not decide
 whether to commit. An independent SQLite reader verifies one receipt and
-one unit remaining after the app exits.
+one unit remaining after the app exits. The accepted reservation also
+stages an optional bonus in a nested SQLite savepoint. Its business
+rollback leaves no bonus while preserving the outer receipt.
 
 For illustration only, `GET /pool` reports `live/idle`: `0/0` before the first
 request, `1/0` inside either transaction and `1/1` afterward. The synchronous
