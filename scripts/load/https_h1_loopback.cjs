@@ -5,6 +5,7 @@ const [keyPath, certPath, configPath, alpnMode] = process.argv.slice(2);
 let handshakes = 0;
 let requests = 0;
 let replacement;
+let editableCatalog = { title: 'Original', edition: 2 };
 const server = https.createServer({
   key: fs.readFileSync(keyPath),
   cert: fs.readFileSync(certPath),
@@ -36,6 +37,39 @@ const server = https.createServer({
     });
     res.write('bo');
     res.end('oks');
+    return;
+  }
+  if (req.url === '/catalog-edit/9') {
+    const parts = [];
+    req.on('data', chunk => parts.push(chunk));
+    req.on('end', () => {
+      const body = Buffer.concat(parts);
+      const response = (status, value = '') => {
+        res.writeHead(status, {
+          ...(status === 204 ? {} : { 'Content-Length': Buffer.byteLength(value) }),
+          'X-Loopback-Connection': String(req.socket.remotePort),
+          'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
+        });
+        res.end(value);
+      };
+      if (req.method === 'GET' && body.length === 0) {
+        return response(editableCatalog ? 200 : 404, editableCatalog ? JSON.stringify(editableCatalog) : '');
+      }
+      const patch = Buffer.from('{"title":"Revised"}');
+      if (req.method === 'PATCH' && editableCatalog && body.equals(patch) &&
+          req.headers['content-type'] === 'application/json' &&
+          req.headers['content-length'] === String(patch.length)) {
+        editableCatalog.title = 'Revised';
+        return response(200, JSON.stringify(editableCatalog));
+      }
+      if (req.method === 'DELETE' && editableCatalog && body.length === 0 &&
+          req.headers.accept === 'text/plain' && req.headers['content-type'] === undefined &&
+          (req.headers['content-length'] === undefined || req.headers['content-length'] === '0')) {
+        editableCatalog = null;
+        return response(204);
+      }
+      return response(400, 'unexpected edit request');
+    });
     return;
   }
   if (req.url === '/catalog-replacement/7') {

@@ -130,6 +130,19 @@ are unchanged.
 python3 -B scripts/load/client_default_loopback.py --filter 'default buffered PUT*'
 ```
 
+The same default direct path supports nonempty buffered PATCH and bodyless
+DELETE (optional bounded Accept; no invented representation headers).
+The owned Node fixture reads an existing item, patches its title with exact
+JSON bytes, reads back the new title and unchanged edition, deletes it with
+a bodyless 204, then verifies that the item is absent. It checks the entire
+workflow over multiplexed and sequential verified HTTP/2 and negotiated
+HTTP/1.1, and uses one connection when pooling is enabled. No new retry,
+proxy, streaming, or explicit one-shot admission is added.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default catalog PATCH and DELETE*'
+```
+
 Without a redirect, a buffered POST can succeed with an empty 204. The
 same client can then fetch the receipt on its existing HTTP/2 session.
 
@@ -554,8 +567,9 @@ retry the POST, dial, or negotiate TLS.
 ### Default HTTPS protocol selection
 
 `Client::send` can negotiate HTTP/2 or HTTP/1.1 for native direct, bodyless
-GET and HEAD, buffered POST, and direct nonempty buffered PUT to a DNS
-hostname with verified TLS and supported limits. A buffered upload requires one valid Content-Type and
+GET and HEAD, buffered POST, direct nonempty buffered PUT/PATCH, and
+bodyless direct DELETE to a DNS hostname with verified TLS and supported
+limits. A buffered upload requires one valid Content-Type and
 at most 32 KiB; the same bytes are written with Content-Length on HTTP/1.1.
 A direct empty POST sends Content-Length: 0 and needs no Content-Type;
 if one is supplied it is validated as before. HTTP/2
@@ -576,7 +590,7 @@ before writing any HTTP/2 data. Default
 connections use the legacy client's address selection; explicit one-shot
 HTTPS/2 still tries only its first resolved address. The Client does
 not switch protocols after attempting an application write and never retries
-a POST transport failure or a direct negotiated PUT failure. Negotiated
+a POST transport failure or a direct negotiated PUT, PATCH or DELETE failure. Negotiated
 persistent HTTP/1.1 sockets may be pooled, keyed by origin and TLS trust.
 Eligible direct, buffered HTTPS HTTP/2 GET/HEAD using system trust and a
 configured deadline of at least 3000 ms can reuse an exact-origin lease,

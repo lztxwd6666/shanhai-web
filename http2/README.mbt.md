@@ -132,7 +132,7 @@ the response head. It applies the same body, frame, and Content-Length limits
 as the original buffered decoder. The original decoder and default one-shot GET still do not accept trailers.
 The client package exposes a separate opt-in one-shot GET for them.
 
-The client request-head and response-sequence helpers also accept a buffered
-PUT with matching Content-Length. As with buffered POST, a nonempty request
-body is transmitted separately as DATA; the explicit one-shot client methods
+The client request-head and response-sequence helpers also accept bodyless DELETE and buffered
+PUT or PATCH with matching Content-Length. As with buffered POST, a
+nonempty request body is transmitted separately as DATA; the explicit one-shot client methods
 retain their own method admission.

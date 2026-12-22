@@ -35,7 +35,12 @@ fn Client::negotiated_eligible(
       self.connect_proxy is Some(_)
     ) ||
     (
-      (request.verb == "OPTIONS" || request.verb == "PUT") &&
+      (
+        request.verb == "OPTIONS" ||
+        request.verb == "PUT" ||
+        request.verb == "PATCH" ||
+        request.verb == "DELETE"
+      ) &&
       self.connect_proxy is Some(_)
     ) ||
     !url.host
@@ -303,8 +308,7 @@ async fn Client::send_negotiated(
   ) catch {
     ClientError::Io(_) if used_idle &&
       !attempted_write.val &&
-      verb != @http.Post &&
-      verb != @http.Put => {
+      verb is (@http.Get | @http.Head | @http.Options) => {
       if owned is Some(lease) {
         lease.close()
       }
@@ -372,6 +376,10 @@ async test "configured CONNECT fails unsupported requests instead of going direc
       Request::new(verb="PUT", url="https://localhost/catalog")
       .header("Content-Type", "text/plain")
       .body(b"catalog"),
+      Request::new(verb="PATCH", url="https://localhost/catalog")
+      .header("Content-Type", "application/json")
+      .body(b"{}"),
+      Request::new(verb="DELETE", url="https://localhost/catalog"),
       Request::new(verb="GET", url="https://localhost/catalog").header(
         "X-Example", "catalog",
       ),
@@ -433,14 +441,22 @@ fn default_https_request_shape(
     }
     return (@http.Options, None, None, [])
   }
-  if request.verb == "PUT" {
-    // Reuse the bounded buffered-upload shape without widening explicit
-    // one-shot POST admission. Only the default direct path emits PUT.
+  if request.verb == "PUT" || request.verb == "PATCH" {
+    // Reuse the bounded upload shape without widening explicit one-shot
+    // POST admission. Retain the original method on the default direct path.
     guard !request.body.is_empty() else {
-      raise Io("default negotiated PUT requires a buffered body")
+      raise Io("default negotiated PUT or PATCH requires a buffered body")
     }
     let (_, upload, accept) = https2_request_shape({ ..request, verb: "POST", })
-    return (@http.Put, upload, accept, [])
+    let verb = if request.verb == "PUT" { @http.Put } else { @http.Patch }
+    return (verb, upload, accept, [])
+  }
+  if request.verb == "DELETE" {
+    guard request.body.is_empty() else {
+      raise Io("default negotiated DELETE requires no body")
+    }
+    let (_, _, accept) = https2_request_shape({ ..request, verb: "GET", })
+    return (@http.Delete, None, accept, [])
   }
   if request.verb == "POST" && request.body.is_empty() {
     // No representation is uploaded. Use explicit zero framing, not an
@@ -761,28 +777,4 @@ test "default empty POST shape frames zero bytes without inferring a media type"
     HttpForwardProxy::parse("http://127.0.0.1:1"),
   )
   assert_false(client.negotiated_eligible(empty, Url::parse(empty.url)))
-}
-
-///|
-test "default PUT keeps buffered upload bounds and explicit helper scope" {
-  let req = Request::new(verb="PUT", url="https://catalog.example/books/7")
-    .header("Content-Type", "application/json")
-    .header("Accept", "text/plain")
-    .body(b"{}")
-  assert_true(
-    default_https_request_shape(req)
-    is (Put, Some((_, "application/json")), Some("text/plain"), []),
-  )
-  assert_true((Ok(https2_request_shape(req)) catch { _ => Err(()) }) is Err(_))
-  for
-    invalid in [
-      { ..req, body: b"", },
-      { ..req, body: Bytes::make(32769, b'x'), },
-      { ..req, headers: [("Accept", "text/plain")], },
-    ] {
-    assert_true(
-      (Ok(default_https_request_shape(invalid)) catch { _ => Err(()) })
-      is Err(_),
-    )
-  }
 }

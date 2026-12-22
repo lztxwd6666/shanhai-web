@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Default direct negotiated HTTPS accepts bounded buffered PATCH and
+  bodyless DELETE, verified through a real Node catalog update/read/delete
+  workflow on HTTP/2 and HTTP/1.1 without widening proxy or one-shot scope.
+
 - An opt-in matched HTTPS loopback probe records serial HTTP/1.1 and HTTP/2
   request completion times in eight alternating pairs on one server process.
 

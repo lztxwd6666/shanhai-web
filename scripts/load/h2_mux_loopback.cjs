@@ -19,6 +19,7 @@ let calendarSession;
 let receiptPosts = 0;
 let receiptGets = 0;
 const replacements = new Map();
+const editableCatalog = new Map(['/catalog-edit/9', '/catalog-edit/10'].map(path => [path, { title: 'Original', edition: 2 }]));
 let draftSource;
 let draftDestinationCount = 0;
 let savedSession;
@@ -265,6 +266,40 @@ server.on('stream', (stream, headers, flags) => {
         }
       }
       stream.respond({ ':status': 400 }, { endStream: true });
+    });
+    return;
+  }
+  if (path === '/catalog-edit/9' || path === '/catalog-edit/10') {
+    const parts = [];
+    stream.on('data', chunk => parts.push(chunk));
+    stream.on('end', () => {
+      finish();
+      const saved = editableCatalog.get(path);
+      const body = Buffer.concat(parts);
+      const response = (status, value) => {
+        stream.respond({
+          ':status': status, 'x-fixture-session': String(stream.session.__id),
+          'x-fixture-stream': String(stream.id),
+        });
+        stream.end(value);
+      };
+      if (method === 'GET' && body.length === 0) {
+        return response(saved ? 200 : 404, saved ? JSON.stringify(saved) : '');
+      }
+      const patch = Buffer.from('{"title":"Revised"}');
+      if (method === 'PATCH' && saved && body.equals(patch) &&
+          headers['content-type'] === 'application/json' &&
+          headers['content-length'] === String(patch.length)) {
+        saved.title = 'Revised';
+        return response(200, JSON.stringify(saved));
+      }
+      if (method === 'DELETE' && saved && body.length === 0 &&
+          (flags & NGHTTP2_FLAG_END_STREAM) && headers.accept === 'text/plain' &&
+          headers['content-type'] === undefined && headers['content-length'] === undefined) {
+        editableCatalog.delete(path);
+        return response(204);
+      }
+      return response(400, 'unexpected edit request');
     });
     return;
   }

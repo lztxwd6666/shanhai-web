@@ -338,7 +338,7 @@ async fn[T] http2_read_once(
         max_body_bytes,
         replenish_response_credit,
         decoded_limit_hit,
-        if verb is (Post | Put) {
+        if verb is (Post | Put | Patch) {
           Some(body.length())
         } else {
           None

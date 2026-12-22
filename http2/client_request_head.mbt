@@ -1,6 +1,6 @@
 ///|
-/// Encode a bodyless GET, HEAD, or OPTIONS, or a buffered POST or PUT request head.
-/// POST and PUT require one Content-Length exactly matching its buffered body.
+/// Encode a bodyless GET, HEAD, OPTIONS, or DELETE, or a buffered POST, PUT, or PATCH request head.
+/// POST, PUT and PATCH require one Content-Length exactly matching its buffered body.
 /// A nonempty upload body must be sent separately in DATA frames.
 /// Supply the parsed origin scheme and authority explicitly. Request targets
 /// must be origin-form; Host is represented by the supplied :authority.
@@ -16,15 +16,18 @@ pub fn encode_client_request_head(
   }
   let verb = request.verb()
   let body_length = request.body().length()
-  let has_upload = verb is (@http.Post | @http.Put)
+  let has_upload = verb is (@http.Post | @http.Put | @http.Patch)
   if has_upload {
     guard request.headers().get_all("content-length") is [length] &&
       length == body_length.to_string() else {
-      raise Malformed("POST or PUT requires matching Content-Length")
+      raise Malformed("POST, PUT or PATCH requires matching Content-Length")
     }
   } else {
-    guard verb is (@http.Get | @http.Head | @http.Options) && body_length == 0 else {
-      raise Malformed("expected GET, HEAD, OPTIONS or buffered POST or PUT")
+    guard verb is (@http.Get | @http.Head | @http.Options | @http.Delete) &&
+      body_length == 0 else {
+      raise Malformed(
+        "expected bodyless GET, HEAD, OPTIONS, DELETE or buffered POST, PUT, PATCH",
+      )
     }
   }
   let target = request.target()
