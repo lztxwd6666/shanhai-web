@@ -541,6 +541,37 @@ server.on('stream', (stream, headers, flags) => {
     text(stream, 'head only');
     return;
   }
+  if (path === '/theme-save-and-view' || path === '/theme-catalog-after-save') {
+    const session = stream.session;
+    const parts = [];
+    stream.on('data', chunk => parts.push(chunk));
+    stream.on('end', () => {
+      finish();
+      const body = Buffer.concat(parts);
+      if (path === '/theme-save-and-view' && method === 'POST' && stream.id === 3 &&
+          headers.cookie === 'theme=light' && headers['content-type'] === 'application/json' &&
+          body.equals(Buffer.from('{"theme":"dark"}'))) {
+        session.__themeSaveStream = stream.id;
+        stream.respond({
+          ':status': 303, location: '/theme-catalog-after-save',
+          'set-cookie': 'theme=dark; Path=/',
+        });
+        stream.end();
+      } else if (path === '/theme-catalog-after-save' && method === 'GET' && stream.id === 5 &&
+                 session.__themeSaveStream === 3 && headers.cookie === 'theme=dark' &&
+                 headers['content-type'] === undefined && body.length === 0) {
+        stream.respond({
+          ':status': 200, 'x-fixture-session': String(session.__id),
+          'x-fixture-stream': String(stream.id), 'x-save-stream': String(session.__themeSaveStream),
+        });
+        stream.end('dark catalog after save');
+      } else {
+        stream.respond({ ':status': 400 });
+        stream.end('unexpected preference redirect request');
+      }
+    });
+    return;
+  }
   if (path === '/theme-preference' || path === '/theme-catalog') {
     const parts = [];
     stream.on('data', chunk => parts.push(chunk));

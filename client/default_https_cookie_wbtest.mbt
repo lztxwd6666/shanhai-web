@@ -77,3 +77,43 @@ async test "default preference cookie on negotiated HTTP/1.1" {
     )
   }
 }
+
+///|
+async test "default preference cookie updates before following a pooled HTTP/2 303" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_HEAD_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  let initial = mux_get(client, origin + "/theme-preference")
+  assert_eq(initial.status, 200)
+  assert_eq(initial.body, b"preference saved")
+  assert_true(initial.header("x-fixture-session") is Some(_))
+  assert_eq(initial.header("x-fixture-stream"), Some("1"))
+  let saved = client.send(
+    Request::new(verb="POST", url=origin + "/theme-save-and-view")
+    .header("Content-Type", "application/json")
+    .body(b"{\"theme\":\"dark\"}"),
+  )
+  assert_eq(saved.status, 200)
+  assert_eq(saved.url, origin + "/theme-catalog-after-save")
+  assert_eq(saved.body, b"dark catalog after save")
+  assert_eq(saved.header("x-save-stream"), Some("3"))
+  assert_eq(saved.header("x-fixture-stream"), Some("5"))
+  assert_eq(
+    saved.header("x-fixture-session"),
+    initial.header("x-fixture-session"),
+  )
+  let later = mux_get(client, origin + "/theme-catalog")
+  assert_eq(later.status, 200)
+  assert_eq(later.body, b"dark catalog")
+  assert_eq(later.header("x-fixture-stream"), Some("7"))
+  assert_eq(
+    later.header("x-fixture-session"),
+    initial.header("x-fixture-session"),
+  )
+  println(
+    "verified updated preference on the first HTTP/2 redirect hop and later GET",
+  )
+}

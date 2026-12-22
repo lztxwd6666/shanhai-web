@@ -76,6 +76,11 @@ existing cookie eligibility boundary.
 python3 -B scripts/load/client_default_loopback.py --filter 'default preference cookie*'
 ```
 
+The same loopback check includes a preference POST returning 303 with an
+updated cookie. The redirect target sees a bodyless GET with the new
+preference on the same verified HTTP/2 session, and a subsequent GET sees it
+too. The independent peer checks the method, upload bytes and stream IDs.
+
 When the peer negotiates HTTP/1.1, the default client sends on that same
 verified connection and reuses it when the response permits. The focused
 loopback example verifies two GETs over exactly one TLS handshake:
