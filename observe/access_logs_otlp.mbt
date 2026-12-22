@@ -95,40 +95,18 @@ async fn post_bounded_access_logs(
   config : ExporterConfig,
   payload : Bytes,
 ) -> (Int32, Bytes) raise ExportError {
-  let headers = Map([])
-  for pair in config.headers {
-    headers[@net.CaseInsensitiveString(pair.0)] = pair.1
-  }
-  headers[@net.CaseInsensitiveString("Content-Type")] = "application/json"
-  headers[@net.CaseInsensitiveString("Content-Length")] = payload
-    .length()
-    .to_string()
   @async.with_timeout(5000, async fn() {
-    let client = @net.Client::Client()
-    defer client.close()
-    let conn = client.request_stream(
-      Post,
-      config.endpoint,
-      extra_headers=headers,
+    let (status, acknowledgment) = post_bounded_otlp_response(
+      config,
+      payload,
+      own_headers=true,
     )
-    defer conn.close()
-    conn.write(payload[:])
-    let response = conn.end_request()
-    if response.code < 200 || response.code >= 300 {
+    guard acknowledgment is Some(bytes) else {
       raise ExportError::Transport(
-        "collector answered " + response.code.to_string(),
+        "access log acknowledgment exceeds 4096 bytes",
       )
     }
-    let bytes : FixedArray[Byte] = FixedArray::make(4097, b'\x00')
-    let mut used = 0
-    while used < bytes.length() {
-      let n = conn.read_into(bytes.mut_view(start=used))
-      if n == 0 {
-        return (response.code, Bytes::from_array(bytes)[:used].to_owned())
-      }
-      used += n
-    }
-    raise ExportError::Transport("access log acknowledgment exceeds 4096 bytes")
+    (status, bytes)
   }) catch {
     ExportError::_ as error => raise error
     _ => raise ExportError::Transport("access log export did not finish")

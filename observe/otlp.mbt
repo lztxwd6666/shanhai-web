@@ -328,6 +328,62 @@ async fn post_otlp_response(
 }
 
 ///|
+/// An oversized acknowledgment is unusable, but HTTP success may already
+/// mean the record was stored. Never read or retry the rest of that response.
+async fn post_bounded_otlp_response(
+  config : ExporterConfig,
+  payload : Bytes,
+  own_headers~ : Bool = false,
+) -> (Int32, Bytes?) raise ExportError {
+  let headers = Map([])
+  headers[@net.CaseInsensitiveString("Content-Type")] = "application/json"
+  headers[@net.CaseInsensitiveString("Content-Length")] = payload
+    .length()
+    .to_string()
+  for pair in config.headers {
+    let key = @net.CaseInsensitiveString(pair.0)
+    let framing = key == @net.CaseInsensitiveString("Content-Type") ||
+      key == @net.CaseInsensitiveString("Content-Length")
+    if !own_headers || !framing {
+      headers[key] = pair.1
+    }
+  }
+  let client = @net.Client::Client()
+  defer client.close()
+  let conn = client.request_stream(Post, config.endpoint, extra_headers=headers) catch {
+    _ => raise ExportError::Transport("cannot reach collector")
+  }
+  defer conn.close()
+  let response = try {
+    conn.write(payload[:])
+    conn.end_request()
+  } catch {
+    _ =>
+      raise ExportError::Transport("collector did not return an acknowledgment")
+  }
+  if response.code < 200 || response.code >= 300 {
+    raise ExportError::Transport(
+      "collector answered " + response.code.to_string(),
+    )
+  }
+  let bytes : FixedArray[Byte] = FixedArray::make(4097, b'\x00')
+  let mut used = 0
+  while used < bytes.length() {
+    let n = conn.read_into(bytes.mut_view(start=used)) catch {
+      _ =>
+        raise ExportError::Transport(
+          "collector acknowledgment could not be read",
+        )
+    }
+    if n == 0 {
+      return (response.code, Some(Bytes::from_array(bytes)[:used].to_owned()))
+    }
+    used += n
+  }
+  (response.code, None)
+}
+
+///|
 /// Post one body using the legacy status-only contract.
 async fn post_otlp(
   config : ExporterConfig,

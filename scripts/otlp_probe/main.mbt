@@ -9,6 +9,7 @@
 /// OTLP JSON shape with a real HTTP round trip. Setting neither variable is an
 /// error; setting one exports only that signal.
 async fn main {
+  let reports = @env.get_env_var("SHANHAI_OTLP_REPORTS") is Some("1")
   let metrics_endpoint = @env.get_env_var("SHANHAI_OTLP_ENDPOINT")
   let traces_endpoint = @env.get_env_var("SHANHAI_OTLP_TRACES_ENDPOINT")
   if metrics_endpoint is None && traces_endpoint is None {
@@ -35,7 +36,16 @@ async fn main {
         endpoint~,
         service_name="shanhai-probe",
       )
-      @observe.export_metrics(registry, config~) catch {
+      try {
+        if reports {
+          guard @observe.export_metrics_report(registry, config~) is Accepted else {
+            @env.exit(1)
+          }
+          println("metrics acknowledgment: accepted")
+        } else {
+          @observe.export_metrics(registry, config~)
+        }
+      } catch {
         err => {
           report(err)
           return
@@ -95,7 +105,16 @@ async fn main {
         endpoint~,
         service_name="shanhai-probe",
       )
-      @observe.export_spans([root, child], config~) catch {
+      try {
+        if reports {
+          guard @observe.export_spans_report([root, child], config~) is Accepted else {
+            @env.exit(1)
+          }
+          println("traces acknowledgment: accepted")
+        } else {
+          @observe.export_spans([root, child], config~)
+        }
+      } catch {
         err => {
           report(err)
           return

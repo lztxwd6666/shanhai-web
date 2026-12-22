@@ -14,7 +14,7 @@ received body against the OTLP JSON shape:
 
 Both signals must arrive and validate before the script succeeds.
 """
-import http.server, json, os, re, subprocess, sys, threading
+import argparse, http.server, json, os, re, subprocess, sys, threading
 
 SIGNALS = {"/v1/metrics": "metrics", "/v1/traces": "traces"}
 received = {name: [] for name in SIGNALS.values()}
@@ -24,6 +24,8 @@ HEX16 = re.compile(r"[0-9a-f]{16}")
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
+    reports = False
+
     def do_POST(self):
         name = SIGNALS.get(self.path)
         if name is None:
@@ -35,8 +37,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         received[name].append((self.headers.get("Content-Type"), body))
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(b"{}")
+        if self.reports:
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            self.wfile.write(b"1\r\n{\r\n1\r\n}\r\n0\r\n\r\n")
+        else:
+            self.end_headers()
+            self.wfile.write(b"{}")
 
     def log_message(self, *_):
         pass
@@ -165,6 +172,12 @@ def describe(name):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reports", action="store_true", help="require Accepted from both report APIs")
+    args = parser.parse_args()
+    Handler.reports = args.reports
+    if args.reports:
+        Handler.protocol_version = "HTTP/1.1"
     server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -172,6 +185,7 @@ def main():
 
     env = dict(
         os.environ,
+        SHANHAI_OTLP_REPORTS="1" if args.reports else "0",
         SHANHAI_OTLP_ENDPOINT=f"http://127.0.0.1:{port}/v1/metrics",
         SHANHAI_OTLP_TRACES_ENDPOINT=f"http://127.0.0.1:{port}/v1/traces",
     )
@@ -186,12 +200,19 @@ def main():
         print(proc.stderr.decode(), file=sys.stderr)
         print("probe failed", file=sys.stderr)
         return 1
+    if args.reports and set(proc.stdout.splitlines()) != {
+        b"metrics acknowledgment: accepted", b"traces acknowledgment: accepted",
+    }:
+        print("probe did not report both accepted acknowledgments", file=sys.stderr)
+        return 1
     missing = [name for name in ("metrics", "traces") if not received[name]]
     if missing:
         print(f"collector received no {', '.join(missing)}", file=sys.stderr)
         return 1
 
     failures = []
+    if args.reports and any(len(batch) != 1 for batch in received.values()):
+        failures.append("expected exactly one POST for each report signal")
     metric_errors = validate_metrics(describe("metrics"))
     if metric_errors:
         failures.extend(f"metrics: {e}" for e in metric_errors)

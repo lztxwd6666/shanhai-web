@@ -128,8 +128,10 @@ percentiles. Prometheus rendering and trace export are unaffected.
 
 Use `export_metrics_report` to distinguish full acceptance, partial acceptance
 (including warnings with zero rejected data points), and an unrecognized
-acknowledgment. It uses the same transport as `export_metrics`, which continues
-to report HTTP status only.
+acknowledgment. It reads at most 4096 bytes of acknowledgment
+body (plus one byte to detect overflow). A larger HTTP-success body is
+`UnrecognizedAcknowledgment`; no second request is sent. The legacy
+`export_metrics` still reports HTTP status only.
 
 An empty successful 200 or 204 body is accepted for compatibility. For HTTP 200
 JSON, `{}` or a default `partialSuccess` object (zero or omitted count, empty or
@@ -140,7 +142,14 @@ a recognized `partialSuccess` object are ignored, but unknown fields inside
 that object are not recognized. Other 2xx statuses, unexpected
 acknowledgment shapes, and invalid JSON return
 `UnrecognizedAcknowledgment`: the collector may already have written data.
-Do not retry a partial or unrecognized acknowledgment.
+Do not retry a partial or unrecognized acknowledgment. To verify accepted
+metrics and traces reports against an owned Python collector returning
+chunked JSON:
+
+```sh
+moon build scripts/otlp_probe --target native --release --target-dir _build/otlp_probe --frozen --deny-warn
+python3 -B scripts/load/otlp_check.py --reports
+```
 
 ## Tracing
 

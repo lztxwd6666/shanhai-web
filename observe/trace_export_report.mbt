@@ -23,8 +23,12 @@ pub async fn export_spans_report(
     return NoSpans
   }
   let body = encode_otlp_traces(spans, service_name=config.service_name)
-  let (status, acknowledgment) = post_otlp_response(config, body)
-  classify_trace_acknowledgment(status, acknowledgment.binary())
+  let (status, acknowledgment) = post_bounded_otlp_response(
+    config,
+    @utf8.encode(body),
+  )
+  guard acknowledgment is Some(bytes) else { return UnrecognizedAcknowledgment }
+  classify_trace_acknowledgment(status, bytes)
 }
 
 ///|

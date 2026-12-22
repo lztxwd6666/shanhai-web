@@ -245,6 +245,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Bound collector acknowledgment bodies for OTLP metrics and trace report
+  APIs. Oversized HTTP-success acknowledgments report unknown acceptance; no
+  retry is sent. Legacy status-only exporters are unchanged.
+
 - A bare nested array validation kind emits the required unconstrained
   OpenAPI array items schema, verified through actual catalog creation/readback.
 

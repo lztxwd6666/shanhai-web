@@ -18,8 +18,12 @@ pub async fn export_metrics_report(
   config~ : ExporterConfig,
 ) -> MetricsExportOutcome raise ExportError {
   let body = metrics_export_payload(registry, config, now_unix_nano())
-  let (status, acknowledgment) = post_otlp_response(config, body)
-  classify_metrics_acknowledgment(status, acknowledgment.binary())
+  let (status, acknowledgment) = post_bounded_otlp_response(
+    config,
+    @utf8.encode(body),
+  )
+  guard acknowledgment is Some(bytes) else { return UnrecognizedAcknowledgment }
+  classify_metrics_acknowledgment(status, bytes)
 }
 
 ///|
