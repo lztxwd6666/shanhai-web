@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Unified root JSON rule extraction supports array, scalar and object
+  contracts with the existing object API and central error handling.
+
 - A native disk CSV example independently verifies multipart byte ranges and
   a complete streamed file on a reused HTTP/1.1 connection.
 

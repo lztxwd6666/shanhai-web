@@ -200,6 +200,12 @@ labeled `text/plain` gets a documented 415. These entries declare a
 `text/plain` string response; the verifier checks the actual media type and
 message against that schema. The policy belongs to the handlers; emitting a JSON
 `requestBody` does not enforce it at runtime.
+The live batch handler passes its complete root array rule directly to
+`req.validate_json_rule` and uses that same rule to generate its media
+schema. The object write handlers use `req.validate_json` (the compatible
+object wrapper). The checker's `--root-contract-only` mode verifies ordinary
+object and array writes, the served contract and exact persisted readback;
+combine it with `--standard` for the independent OpenAPI validator.
 
 All three JSON write routes document and exercise 400 for an empty body sent as
 `application/json`. The 400 response also declares a `text/plain` string,

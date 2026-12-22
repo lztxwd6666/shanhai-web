@@ -1,5 +1,5 @@
 ///|
-/// A decoded JSON body failed a shared `JsonObjectContract`.
+/// A decoded JSON body failed a shared JSON contract.
 #derive(Debug, Eq)
 pub suberror JsonValidationError {
   Failed(Array[@validation.Violation])
@@ -7,12 +7,26 @@ pub suberror JsonValidationError {
 
 ///|
 /// Opt-in one-step JSON request validation with a shared object contract.
+/// Delegates to validate_json_rule with the same object semantics and defaults.
+pub fn Request::validate_json(
+  self : Request,
+  contract : @validation.JsonObjectContract,
+  require_content_type~ : Bool = false,
+) -> @json.Json raise {
+  self.validate_json_rule(
+    @validation.JsonFieldRule::Object(contract),
+    require_content_type~,
+  )
+}
+
+///|
+/// Validate the root JSON value using a shared object, array or scalar rule.
 ///
 /// When `require_content_type` is true, the `Content-Type` header must be
 /// `application/json` (case-insensitive, parameters ignored) before the body
 /// is decoded; otherwise the request is rejected with `415`. A body over the
 /// route's effective JSON limit is `413`; invalid UTF-8 or JSON syntax is `400`.
-/// A cleanly decoded object that violates the contract raises
+/// A cleanly decoded value that violates the contract raises
 /// `JsonValidationError::Failed`; `Service::call_or_error` maps that to the
 /// versioned `422` envelope from `errors_to_json` without extra handler code.
 ///
@@ -20,9 +34,9 @@ pub suberror JsonValidationError {
 /// the decoded JSON value on success. Numeric bounds still use Double.
 /// It performs no global
 /// registration or handler reflection.
-pub fn Request::validate_json(
+pub fn Request::validate_json_rule(
   self : Request,
-  contract : @validation.JsonObjectContract,
+  rule : @validation.JsonFieldRule,
   require_content_type~ : Bool = false,
 ) -> @json.Json raise {
   if require_content_type {
@@ -41,7 +55,7 @@ pub fn Request::validate_json(
     }
   }
   let value = self.checked_json_value(preserve_number_repr=true)
-  let errors = contract.validate(value)
+  let errors = rule.validate([], value)
   if !errors.is_empty() {
     raise JsonValidationError::Failed(errors)
   }

@@ -148,10 +148,12 @@ async fn main {
       ),
     ]),
   )
-  let batch_rule = @validation.JsonArrayRule::new(
-    min=1,
-    max=4,
-    items=@validation.JsonFieldRule::Object(contract),
+  let batch_rule = @validation.JsonFieldRule::Array(
+    @validation.JsonArrayRule::new(
+      min=1,
+      max=4,
+      items=@validation.JsonFieldRule::Object(contract),
+    ),
   )
   let catalog_items : Map[String, Json] = Map([("oak", { "title": "Oak" })])
   let next_item = Ref(1)
@@ -206,15 +208,10 @@ async fn main {
       })
     })
     .try_post("/catalog/batch/import", req => {
-      guard catalog_has_json_media(req) else {
-        return @web.Response::text("Expected application/json").status(415)
-      }
-      let body = req.json_value_with_number_repr()
-      let issues = batch_rule.validate([], body)
-      if !issues.is_empty() {
-        return @web.Response::json(@validation.errors_to_json(issues)).status(
-          422,
-        )
+      let body = req.validate_json_rule(batch_rule, require_content_type=true) catch {
+        @web.HttpError::Status(code=415, ..) =>
+          return @web.Response::text("Expected application/json").status(415)
+        error => raise error
       }
       guard body is @json.Array(items) else {
         abort("expected validated array")
@@ -323,7 +320,7 @@ fn catalog_document(
   lookup_query : @validation.JsonObjectContract,
   actor_contract : @validation.JsonObjectContract,
   patch_query : @validation.JsonObjectContract,
-  batch_rule : @validation.JsonArrayRule,
+  batch_rule : @validation.JsonFieldRule,
 ) -> Json raise {
   let write_statuses : (Int32, String) -> Array[@openapi.ResponseDescription] = (
     code : Int32,
@@ -607,20 +604,15 @@ fn catalog_write(
   guard catalog_has_json_media(req) else {
     return @web.Response::text("Expected application/json").status(415)
   }
-  let body = req.json_value_with_number_repr()
-  let issues = contract.validate(body)
-  if issues.is_empty() {
-    let output = match record {
-      Some(write) => write(body)
-      None => body
-    }
-    let response = @web.Response::json(output).status(status)
-    match location {
-      Some(path) => response.header("Location", path)
-      None => response
-    }
-  } else {
-    @web.Response::json(@validation.errors_to_json(issues)).status(422)
+  let body = req.validate_json(contract)
+  let output = match record {
+    Some(write) => write(body)
+    None => body
+  }
+  let response = @web.Response::json(output).status(status)
+  match location {
+    Some(path) => response.header("Location", path)
+    None => response
   }
 }
 

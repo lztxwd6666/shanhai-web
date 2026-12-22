@@ -125,6 +125,12 @@ types and return `415` when the header is missing or the type is wrong.
 `@web.extract` for `@web.Json[T]` shares the same UTF-8, JSON, shape, and
 decoder rules as `Request::json()`; it does not add a separate limit.
 
+For shared validation, `Request::validate_json_rule(rule)` accepts a
+root `@validation.JsonFieldRule` (object, array or scalar) with the existing
+JSON limit and optional media check. `Request::validate_json(contract)`
+remains the object-compatible entry point. Both use the same typed
+contract failure and application error formatting.
+
 Every `App` and `RouteGroup` registration accepts `json_limit=` alongside
 `body_limit=`. The default remains 2 MiB; an explicit value must be between 1
 and 2147483647, and the effective cap is `min(json_limit, body_limit)` whenever

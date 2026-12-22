@@ -105,7 +105,50 @@ def check_created_item(port, location, schema, expected):
         conn.close()
 
 
-def check(binary, schema_path, *, standard=False):
+def check_root_contracts(port, document):
+    paths = document["paths"]
+    create = paths["/catalog"]["post"]
+    batch = paths["/catalog/batch/import"]["post"]
+    collection = paths["/catalog"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    lookup = paths["/catalog/{item}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    first = {"title": "Pine", "priority": 1}
+    group = [{"title": "Cedar", "priority": 5}, {"title": "Beech", "priority": 2}]
+    for route, operation, body in (("/catalog", create, first),
+                                   ("/catalog/batch/import", batch, group)):
+        request = operation["requestBody"]["content"]["application/json"]["schema"]
+        Draft4Validator(request).validate(body)
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("POST", route, body=json.dumps(body),
+                         headers={"Content-Type": "Application/JSON; charset=utf-8"})
+            with conn.getresponse() as reply:
+                assert reply.status == 201, (route, reply.status)
+                media = reply.getheader("Content-Type").split(";", 1)[0]
+                payload = reply.read(4096)
+                if route == "/catalog":
+                    assert media == "application/json"
+                    decoded = json.loads(payload)
+                    assert decoded == first
+                    assert reply.getheader("Location") == "/catalog/item-1"
+                else:
+                    assert media == "text/plain"
+                    decoded = payload.decode()
+                    assert decoded == "Created 2 items"
+                response_schema = operation["responses"]["201"]["content"][media]["schema"]
+                Draft4Validator(response_schema).validate(decoded)
+        finally:
+            conn.close()
+    check_created_item(port, "/catalog/item-1", lookup, {"item": "item-1", **first})
+    check_collection(port, collection, [
+        {"item": "item-1", **first},
+        {"item": "item-2", **group[0]},
+        {"item": "item-3", **group[1]},
+        {"item": "oak", "title": "Oak"},
+    ])
+    print("Shared JSON object and array root contracts verified over HTTP with exact readback")
+
+
+def check(binary, schema_path, *, standard=False, root_contract_only=False):
     binary = str(Path(binary).resolve())
     emitted = subprocess.check_output([binary], timeout=5)
     document = json.loads(emitted)
@@ -140,7 +183,8 @@ def check(binary, schema_path, *, standard=False):
             assert served == emitted.removesuffix(b"\n"), "served document differs from stdout"
         finally:
             conn.close()
-        check_document_not_modified(port, tag)
+        if not root_contract_only:
+            check_document_not_modified(port, tag)
         assert "/openapi.json" not in document["paths"]
         if standard:
             validator = Path(__file__).resolve().parents[3] / "scripts/ci/openapi_validate.py"
@@ -148,6 +192,9 @@ def check(binary, schema_path, *, standard=False):
                 [sys.executable, "-B", str(validator), "-"],
                 input=served, check=True, timeout=15,
             )
+        if root_contract_only:
+            check_root_contracts(port, document)
+            return
         paths = document["paths"]
         check_allowed_methods(port, "/catalog", paths["/catalog"])
         check_allowed_methods(port, "/catalog/oak", paths["/catalog/{item}"])
@@ -776,5 +823,7 @@ if __name__ == "__main__":
         "--standard", action="store_true",
         help="also validate the live HTTP document with openapi-spec-validator==0.7.1",
     )
+    parser.add_argument("--root-contract-only", action="store_true",
+                        help="verify ordinary object and array writes and their persisted readback")
     args = parser.parse_args()
-    check(args.binary, args.schema_path, standard=args.standard)
+    check(args.binary, args.schema_path, standard=args.standard, root_contract_only=args.root_contract_only)

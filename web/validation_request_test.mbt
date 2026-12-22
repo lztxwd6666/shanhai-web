@@ -179,3 +179,47 @@ async test "Request::validate_json checks exact decimal integrality" {
   )
   assert_eq(reply.inner().status().code, 422)
 }
+
+///|
+async test "shared JSON root rule validates an array and returns decoded values" {
+  let rule = @validation.JsonFieldRule::Array(
+    @validation.JsonArrayRule::new(
+      min=1,
+      max=2,
+      items=@validation.JsonFieldRule::Object(validation_contract()),
+    ),
+  )
+  let app = @web.App::new().try_post(
+    "/items",
+    req => {
+      let body = req.validate_json_rule(rule, require_content_type=true)
+      guard body is @json.Array(items) else { fail("expected array") }
+      assert_eq(items.length(), 2)
+      @web.Response::text("accepted")
+    },
+    json_limit=128L,
+  )
+  let good = app.handle(
+    validation_request(
+      Some("Application/JSON; charset=utf-8"),
+      b"[{\"title\":\"one\",\"priority\":20e-1},{\"title\":\"two\",\"priority\":5}]",
+    ),
+  )
+  assert_eq(good.inner().status().code, 200)
+  assert_eq(good.inner().body().bytes_of(), b"accepted")
+}
+
+///|
+async test "shared JSON root rule also validates a scalar" {
+  let rule = @validation.JsonFieldRule::String(
+    @validation.JsonStringRule::new(min=1, max=8),
+  )
+  let app = @web.App::new().try_post("/items", req => {
+    let value = req.validate_json_rule(rule)
+    guard value is @json.String(text) else { fail("expected string") }
+    @web.Response::text(text)
+  })
+  let reply = app.handle(validation_request(None, b"\"Caf\\u00e9\""))
+  assert_eq(reply.inner().status().code, 200)
+  assert_eq(reply.inner().body().bytes_of(), @utf8.encode("Café"))
+}

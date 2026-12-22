@@ -59,7 +59,9 @@ build on.
   per-backend cleanup differences are fixed in the
   [behavior matrix](../integrations/README.mbt.md#request-transaction-handler-behavior-matrix).
 - **OpenAPI:** explicit named-route metadata only; handler reflection and
-  automatic inference are out of scope.
+  automatic inference are out of scope. Root rule request validation
+  (`Request::validate_json_rule`) and the compatible object wrapper both use
+  explicit shared validation, not inferred contracts.
 - **WebSocket client:** the `ws` client surface is frozen for 1.x as
   caller-owned, lower-level primitives (opening request/response validation,
   one-shot opening exchange, complete uncompressed text frame decode, masked

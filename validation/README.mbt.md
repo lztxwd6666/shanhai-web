@@ -156,7 +156,12 @@ limit, returns the decoded `@json.Json`, or raises a typed
 `Response::json(errors_to_json(errors)).status(422)`. Syntax/UTF-8 failures
 stay `400`, an over-limit body stays `413`, and an explicit
 `require_content_type=true` rejects a missing/wrong media type with `415`
-before decoding. No global state or handler reflection is involved.
+before decoding. For a root array, object or scalar use
+`Request::validate_json_rule(rule, require_content_type~=false)` with the
+existing `JsonFieldRule`. The object-specific method delegates to the same
+path; both retain number spellings for exact integer checks. When rendering
+OpenAPI, `rule.schema()` has the same existing supported schema limits.
+No global state or handler reflection is involved.
 
 Text is not part of the record. An application that wants a sentence next to
 a code passes a translator closure; returning `None` leaves the envelope
