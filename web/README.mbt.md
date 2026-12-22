@@ -113,6 +113,9 @@ Reading the length does not run the producer, including on a HEAD request.
 `Request::json()` decodes the body without checking `Content-Type`. Invalid
 UTF-8, malformed JSON, or a value that does not fit the requested type becomes
 `400`; a body over the decoder's default 2 MiB limit becomes `413`.
+Quoted disposition parameters in `Request::multipart()` preserve semicolons
+in display filenames; the extractor does not choose storage keys.
+
 `Request::form()` and `Request::multipart()` check their respective media
 types and return `415` when the header is missing or the type is wrong.
 

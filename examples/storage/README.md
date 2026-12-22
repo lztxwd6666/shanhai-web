@@ -24,6 +24,7 @@ to local disk and needs no storage server.
 |---|---|---|
 | `PUT` | `/files/{key}` | stores up to 8 MiB; `204` on success, `413` above the limit, `400` on a bad key |
 | `GET` | `/files/{key}` | returns the bytes, `404` when absent |
+| `POST` | `/upload-preview` | accepts one multipart file in a 64 KiB body and returns its field, display filename and byte count without saving it |
 
 The example buffers the upload and sets `body_limit` on the `PUT` route.
 The server rejects an oversized request before the storage handler runs, so
@@ -45,7 +46,15 @@ HTTP/1.1 400 Bad Request
 The last check matters: a key that tries to climb out of the root is rejected,
 not resolved. The stored file is plain `hello.txt` under the root.
 
-`scripts/load/storage_example.py` runs the same sequence automatically.
+The independent `scripts/load/storage_example.py` checks the PUT/GET sequence
+and sends a valid multipart file named `notes; December.txt`. It verifies the
+exact filename and byte count in the JSON preview and confirms that no file
+was created for the preview.
+
+```sh
+moon build examples/storage --target native --release --target-dir _build/storage_example
+python3 -B scripts/load/storage_example.py
+```
 
 Run the directory setup, round-trip, and upload limit tests with
 `moon test examples/storage --target native`.

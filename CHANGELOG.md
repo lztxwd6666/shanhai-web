@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The storage example includes a bounded metadata-only multipart preview
+  with independent HTTP verification of a quoted semicolon filename.
+
 - Default direct negotiated HTTPS accepts bounded nonempty PUT uploads;
   the independent Node peer verifies receipt and exact readback on h2 and h1
   without widening proxy or explicit one-shot admission.
@@ -95,6 +98,9 @@ All notable changes to Shanhai are recorded here. The format follows
   an up-to-date cursor, then checks that the same connection still serves GETs.
 
 ### Fixed
+
+- Multipart Content-Disposition parameter splitting preserves semicolons
+  inside quoted field names and display filenames.
 
 - Tasks `dev` accepts workspace formatting with both generated members intact.
 

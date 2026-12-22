@@ -66,7 +66,9 @@ goes back out with `to_set_cookie`.
 `Form::parse` decodes `application/x-www-form-urlencoded` (a query string in a
 body, so it reuses the query decoder). `parse` decodes a buffered
 `multipart/form-data` body with mandatory limits: number of parts, bytes per
-part, and total bytes.
+part, and total bytes. Quoted Content-Disposition field names and display
+filenames preserve embedded semicolons, such as `notes; December.txt`. The
+filename remains client-supplied metadata, not a storage key.
 
 ## Framing
 

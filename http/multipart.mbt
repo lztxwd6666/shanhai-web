@@ -168,6 +168,29 @@ pub fn parse(
 }
 
 ///|
+/// Split disposition parameters on semicolons outside quoted strings.
+/// Keep value decoding and multipart framing separate from this scan.
+fn disposition_params(value : String) -> Array[StringView] {
+  let params = []
+  let mut start = 0
+  let mut quoted = false
+  let mut escaped = false
+  for i in 0..<value.length() {
+    let c = value.unsafe_get(i)
+    if escaped {
+      escaped = false
+    } else if quoted && c == 92 {
+      escaped = true
+    } else if c == 34 {
+      quoted = !quoted
+    } else if !quoted && c == 59 {
+      params.push(value[start:i])
+      start = i + 1
+    }
+  }
+  params.push(value[start:])
+  params
+}
 
 ///|
 /// Build a `Part` from its header block and payload. Exposed so a streaming
@@ -191,7 +214,7 @@ pub fn parse_part(
     // Trim runs of leading spaces, which the grammar allows.
     let value = raw_line[colon + 1:].trim_start().to_owned()
     if ascii_eq_ignore_case(key, "content-disposition") {
-      for param in value.split(";") {
+      for param in disposition_params(value) {
         let text = param.trim()
         match text.find("=") {
           None => ()
@@ -337,4 +360,15 @@ test "part_named finds a field" {
   }
   assert_eq(part_named(parts, "a").map(fn(p) { p.data }), Some(b"1"))
   assert_true(part_named(parts, "missing") is None)
+}
+
+///|
+test "multipart preserves a semicolon in a quoted display filename" {
+  let body = b"--X\r\nContent-Disposition: form-data; name=\"upload\"; filename=\"notes; December.txt\"\r\nContent-Type: text/plain\r\n\r\nmeeting notes\r\n--X--\r\n"
+  let parts = parse(body, "multipart/form-data; boundary=X")
+  assert_eq(parts.length(), 1)
+  assert_eq(parts[0].name, "upload")
+  assert_eq(parts[0].filename, Some("notes; December.txt"))
+  assert_eq(parts[0].content_type, Some("text/plain"))
+  assert_eq(parts[0].data, b"meeting notes")
 }

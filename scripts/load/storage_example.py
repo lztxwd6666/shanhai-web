@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Exercise examples/storage: PUT then GET through the route factory.
+"""Exercise storage PUT/GET and a nonpersisting multipart metadata preview.
 
 Uses a temporary storage directory that is removed afterwards, so the working
 tree stays clean.
 """
-import os, shutil, socket, subprocess, sys, tempfile, time
+import json, os, shutil, socket, subprocess, sys, tempfile, time
 
 BIN = "_build/storage_example/native/release/build/examples/storage/storage.exe"
 
@@ -45,7 +45,21 @@ def main():
         r = conn.getresponse(); r.read()
         if r.status != 404:
             raise SystemExit(f"absent GET {r.status}")
-        print("storage example: ok")
+        document = b"meeting notes"
+        multipart = (
+            b'--X\r\nContent-Disposition: form-data; name="upload"; filename="notes; December.txt"\r\n'
+            b'Content-Type: text/plain\r\n\r\n' + document + b'\r\n--X--\r\n'
+        )
+        conn.request("POST", "/upload-preview", body=multipart,
+                     headers={"Content-Type": "multipart/form-data; boundary=X"})
+        r = conn.getresponse(); body = r.read()
+        assert r.status == 200, (r.status, body)
+        assert json.loads(body) == {
+            "field": "upload", "filename": "notes; December.txt", "bytes": len(document),
+        }, body
+        assert sorted(os.listdir(tmp)) == ["hello.txt"], os.listdir(tmp)
+        conn.close()
+        print("storage example: PUT/GET, exact multipart preview and no new stored file verified")
     finally:
         server.kill()
         server.wait(timeout=5)

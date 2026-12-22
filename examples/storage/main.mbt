@@ -74,6 +74,18 @@ fn routes(store : &@objstore.Storage) -> @web.App {
       app
     }
   }
+  // Preview one upload without treating its display filename as a storage key.
+  let app = app.route(
+    @http.Method::Post,
+    "/upload-preview",
+    req => preview_upload(req),
+    body_limit=65536L,
+  ) catch {
+    err => {
+      eprintln("preview route registration failed: \{err}")
+      app
+    }
+  }
   // GET /files/{key} returns it, 404 when absent.
   app.get("/files/{key}", req => {
     let key = match req.param("key") {
@@ -90,4 +102,32 @@ fn routes(store : &@objstore.Storage) -> @web.App {
   }) catch {
     _ => app
   }
+}
+
+///|
+#derive(ToJson)
+priv struct UploadPreview {
+  field : String
+  filename : String
+  bytes : Int32
+}
+
+///|
+fn preview_upload(req : @web.Request) -> @web.Response raise {
+  let parts = req.multipart(
+    limits=@http.MultipartLimits::new(
+      parts=1,
+      part_bytes=65536,
+      total_bytes=65536L,
+    ),
+  )
+  guard parts is [part] && part.filename is Some(filename) else {
+    return @web.Response::text("expected one file").status(400)
+  }
+  let preview : UploadPreview = {
+    field: part.name,
+    filename,
+    bytes: part.data.length(),
+  }
+  @web.Response::json(preview)
 }
