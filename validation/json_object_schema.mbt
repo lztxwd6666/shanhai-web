@@ -36,6 +36,7 @@ fn json_schema_for_field(
 fn render_json_object_schema(
   fields : ArrayView[JsonField],
   field_schema : (JsonField) -> @json.Json raise JsonObjectSchemaError,
+  closed~ : Bool = false,
 ) -> @json.Json raise JsonObjectSchemaError {
   let properties : Map[String, @json.Json] = Map([])
   let required : Array[@json.Json] = []
@@ -54,6 +55,9 @@ fn render_json_object_schema(
   }
   if !required.is_empty() {
     schema["required"] = @json.Json::array(required)
+  }
+  if closed {
+    schema["additionalProperties"] = @json.to_json(false)
   }
   @json.Json::object(schema)
 }

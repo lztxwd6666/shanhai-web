@@ -268,9 +268,14 @@ each operation's emitted schema. The HEAD 404 still declares no content. PATCH c
 the body. PATCH updates the supplied title, note, state, priority or tags in
 memory and returns the full record. A note-only update keeps the title, and
 a title-only update keeps the note. All PATCH fields are optional in the
-request schema; the successful
-response still requires a title. An empty object is a no-op, unrelated keys
-are ignored, and explicit null is not a deletion. The verifier checks that
+request schema; the successful response still requires a title. An empty
+PATCH object is a no-op, and explicit null is not a deletion.
+POST, PUT and PATCH use closed object contracts to reject misspelled or
+undeclared property names rather than silently discarding them. The emitted
+request schemas declare `additionalProperties: false`; the independent live
+verifier sends an ordinary `titel` typo to all three write routes, checks
+the documented 422 `unknown_property` at `/titel`, and verifies unchanged
+collection state. The verifier checks that
 a rejected note leaves the record unchanged. This is a fixture-specific
 partial update, not JSON Merge Patch. The independent live verifier checks
 that a typed PATCH applies state, integer priority and tags, and a subsequent

@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- `JsonObjectContract::closed` shares unknown-property rejection and
+  `additionalProperties: false` schema rendering, retaining the open default.
+  The live catalog confirms a misspelled write field returns 422 without mutation.
+
 - Default multiplexed HTTPS requests with a valid bounded jar Cookie can
   reuse their HTTP/2 session; independent light/dark preference workflow
   verifies per-request jar updates without widening streaming upload scope.

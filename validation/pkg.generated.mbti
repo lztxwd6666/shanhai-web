@@ -139,6 +139,7 @@ pub(all) struct JsonObjectArrayProperty {
 pub struct JsonObjectContract {
   // private fields
 }
+pub fn JsonObjectContract::closed(Self) -> Self
 pub fn JsonObjectContract::new(ArrayView[JsonField], lengths? : Map[String, JsonStringLength], rules? : Map[String, JsonFieldRule]) -> Self raise
 pub fn JsonObjectContract::schema(Self) -> @json.Json raise JsonObjectSchemaError
 pub fn JsonObjectContract::validate(Self, @json.Json) -> Array[Violation]

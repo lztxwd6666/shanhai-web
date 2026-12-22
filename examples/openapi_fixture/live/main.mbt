@@ -37,7 +37,7 @@ async fn main {
     ],
     lengths=note_lengths,
     rules=catalog_rules,
-  )
+  ).closed()
   let patch_contract = @validation.JsonObjectContract::new(
     [
       { name: "title", kind: String, required: false, },
@@ -48,7 +48,7 @@ async fn main {
     ],
     lengths=note_lengths,
     rules=catalog_rules,
-  )
+  ).closed()
   let locale : @validation.JsonField = {
     name: "locale",
     kind: String,

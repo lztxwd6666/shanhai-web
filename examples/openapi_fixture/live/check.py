@@ -254,6 +254,30 @@ def check(binary, schema_path, *, standard=False):
             if verb == "POST":
                 check_collection(port, list_schema, [cedar, oak])
         check_collection(port, list_schema, [cedar, {"item": "oak", **patch_body}])
+        # A normal misspelling must not silently discard a requested change.
+        for verb, path, template, payload in (
+            ("PATCH", "/catalog/oak", "/catalog/{item}", {"titel": "Misspelled"}),
+            ("PUT", "/catalog/oak", "/catalog/{item}", {"title": "Maple", "titel": "Misspelled"}),
+            ("POST", "/catalog", "/catalog", {"title": "Maple", "titel": "Misspelled"}),
+        ):
+            operation = document["paths"][template][verb.lower()]
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            try:
+                conn.request(verb, path, body=json.dumps(payload),
+                             headers={"Content-Type": "application/json"})
+                with conn.getresponse() as reply:
+                    assert reply.status == 422, (verb, reply.status)
+                    rejected = json.loads(reply.read())
+                specific = operation["responses"]["422"]["content"]["application/json"]["schema"]
+                Draft4Validator(specific).validate(rejected)
+                assert rejected["errors"] == [{"path": "/titel", "code": "unknown_property", "args": {}}]
+                schema = operation["requestBody"]["content"]["application/json"]["schema"]
+                assert schema["additionalProperties"] is False
+                errors = list(Draft4Validator(schema).iter_errors(payload))
+                assert [error.validator for error in errors] == ["additionalProperties"]
+            finally:
+                conn.close()
+        check_collection(port, list_schema, [cedar, {"item": "oak", **patch_body}])
         lookup = document["paths"]["/catalog/{item}"]["get"]
         post_201 = document["paths"]["/catalog"]["post"]["responses"]["201"]
         location = post_201["headers"]["Location"]

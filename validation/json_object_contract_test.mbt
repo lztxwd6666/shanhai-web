@@ -52,3 +52,62 @@ test "object contract rejects length metadata on unknown and nonstring propertie
     assert_eq(rejected, Some(name))
   }
 }
+
+///|
+test "closed object rejects undeclared fields and describes the same policy" {
+  let open_contract = JsonObjectContract::new([
+    { name: "title", kind: String, required: false, },
+  ])
+  let contract = open_contract.closed()
+  let payload : @json.Json = { "titel": "Ash", "title": "Oak", "edition": 2 }
+  assert_eq(open_contract.validate(payload), [])
+  assert_eq(open_contract.schema(), {
+    "type": "object",
+    "properties": { "title": { "type": "string" } },
+  })
+  assert_eq(
+    contract
+    .validate(payload)
+    .map(issue => (issue.path, issue.code, issue.args)),
+    [
+      (["edition"], "unknown_property", Map([])),
+      (["titel"], "unknown_property", Map([])),
+    ],
+  )
+  assert_eq(contract.validate({ "title": "Oak" }), [])
+  assert_eq(contract.validate({}), [])
+  assert_eq(contract.schema(), {
+    "type": "object",
+    "properties": { "title": { "type": "string" } },
+    "additionalProperties": false,
+  })
+}
+
+///|
+test "nested closed object uses the containing property path and schema" {
+  let child = JsonObjectContract::new([
+    { name: "title", kind: String, required: true, },
+  ]).closed()
+  let parent = JsonObjectContract::new(
+    [{ name: "book", kind: Object, required: true, }],
+    rules=Map([("book", JsonFieldRule::Object(child))]),
+  )
+  assert_eq(
+    parent
+    .validate({ "book": { "title": "Oak", "titel": "Ash" } })
+    .map(issue => (issue.path, issue.code)),
+    [(["book", "titel"], "unknown_property")],
+  )
+  assert_eq(parent.schema(), {
+    "type": "object",
+    "properties": {
+      "book": {
+        "type": "object",
+        "properties": { "title": { "type": "string" } },
+        "required": ["title"],
+        "additionalProperties": false,
+      },
+    },
+    "required": ["book"],
+  })
+}

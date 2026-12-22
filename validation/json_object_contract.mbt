@@ -4,6 +4,7 @@ pub struct JsonObjectContract {
   priv fields : Array[JsonField]
   priv lengths : Map[String, JsonStringLength]
   priv rules : Map[String, JsonFieldRule]
+  priv reject_unknown : Bool
 }
 
 ///|
@@ -67,7 +68,22 @@ pub fn JsonObjectContract::new(
       raise JsonObjectRuleError::KindMismatch(name~, expected=kind.wire_name())
     }
   }
-  { fields: fields.to_owned(), lengths: lengths.copy(), rules: rules.copy(), }
+  {
+    fields: fields.to_owned(),
+    lengths: lengths.copy(),
+    rules: rules.copy(),
+    reject_unknown: false,
+  }
+}
+
+///|
+/// Return a closed version of the contract. Undeclared properties produce
+/// an `unknown_property` violation and the same schema declares
+/// `additionalProperties: false`. The original contract remains open.
+pub fn JsonObjectContract::closed(
+  self : JsonObjectContract,
+) -> JsonObjectContract {
+  { ..self, reject_unknown: true, }
 }
 
 ///|
@@ -114,7 +130,31 @@ pub fn JsonObjectContract::validate(
       issues.push(issue)
     }
   }
+  if self.reject_unknown {
+    for issue in self.unknown_issues(properties) {
+      issues.push(issue)
+    }
+  }
   issues
+}
+
+///|
+fn JsonObjectContract::unknown_issues(
+  self : JsonObjectContract,
+  properties : Map[String, @json.Json],
+) -> Array[Violation] {
+  let declared : Map[String, Bool] = Map([])
+  for field in self.fields {
+    declared[field.name] = true
+  }
+  let extras = []
+  for name, _ in properties {
+    if !declared.contains(name) {
+      extras.push(name)
+    }
+  }
+  extras.sort_by((left, right) => left.lexical_compare(right))
+  extras.map(name => { path: [name], code: "unknown_property", args: Map([]), })
 }
 
 ///|
@@ -122,14 +162,18 @@ pub fn JsonObjectContract::validate(
 pub fn JsonObjectContract::schema(
   self : JsonObjectContract,
 ) -> @json.Json raise JsonObjectSchemaError {
-  render_json_object_schema(self.fields[:], field => {
-    match self.rules.get(field.name) {
-      Some(rule) => rule.schema()
-      None =>
-        match self.lengths.get(field.name) {
-          Some(bounds) => bounds.schema()
-          None => json_schema_for_field(field)
-        }
-    }
-  })
+  render_json_object_schema(
+    self.fields[:],
+    field => {
+      match self.rules.get(field.name) {
+        Some(rule) => rule.schema()
+        None =>
+          match self.lengths.get(field.name) {
+            Some(bounds) => bounds.schema()
+            None => json_schema_for_field(field)
+          }
+      }
+    },
+    closed=self.reject_unknown,
+  )
 }

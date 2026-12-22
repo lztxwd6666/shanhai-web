@@ -115,7 +115,9 @@ adds `type` with `expected` and `actual` kind names (`null`, `boolean`, `number`
 `string`, `array`, or `object`), never the input value. For exact integer
 arguments, `int_range` uses JSON numbers from -2^53 through 2^53 (inclusive)
 and decimal strings outside those bounds. Use `int64_arg(value)` in a custom
-rule to follow the same convention without rounding.
+rule to follow the same convention without rounding. Closed object contracts
+add the `unknown_property` code at the undeclared property's JSON Pointer,
+with empty `args` and without echoing its value.
 
 ## Shared field rules and request validation
 
@@ -134,6 +136,12 @@ Double integrality check. This is not arbitrary-precision range validation.
 `JsonFieldRule::Array(JsonArrayRule::new(min?, max?, items?))` covers
 `minItems`/`maxItems` and recursive item rules (`JsonFieldRule::Kind(kind)` for
 a plain element kind); `JsonFieldRule::Object(contract)` nests a full contract.
+Objects are open by default. Use `contract.closed()` to obtain a closed
+version with the same declared fields and constraints; it rejects undeclared
+properties and emits `additionalProperties: false` from the same contract.
+Known field violations keep declaration order, followed by undeclared
+properties in lexical order. Nested objects are closed only when their
+own contracts are closed. The original open contract is unchanged.
 Invalid declarations return typed errors (`JsonStringRuleError`,
 `JsonNumberRuleError`, `JsonArrayRuleError`, and `JsonObjectRuleError` for
 unknown/mismatched/duplicate assignments) rather than producing an unusable
