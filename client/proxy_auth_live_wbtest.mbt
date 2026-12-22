@@ -135,3 +135,27 @@ async test "authenticated CONNECT carries default conditional GET over verified 
     assert_eq(response.header("x-fixture-tunnel"), Some("yes"))
   }
 }
+
+///|
+async test "authenticated CONNECT follows a same-origin HTTP/2 redirect on a fresh tunnel" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_H2") is Some(origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy_url) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new()
+    .tls_root(ca)
+    .https_connect_proxy(HttpForwardProxy::parse(proxy_url))
+    .timeout_ms(5000)
+    .proxy_auth("ada", "s3:cret")
+  defer client.close()
+  let result = client.send(
+    Request::new(verb="GET", url=origin + "/redirect-start"),
+  )
+  assert_eq(result.status, 200)
+  assert_eq(result.url, origin + "/redirect-receipt")
+  assert_eq(result.body, b"receipt on fresh tunnel")
+  assert_eq(result.header("x-origin-alpn"), Some("h2"))
+  assert_eq(result.header("x-origin-proxy-auth"), Some("absent"))
+  assert_eq(result.header("x-fixture-connects"), Some("2"))
+}

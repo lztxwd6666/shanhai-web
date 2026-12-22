@@ -589,10 +589,13 @@ again, use the client without this configuration.
 
 The independent HTTP/2-only fixture verifies a bounded `If-None-Match` GET
 through an authenticated CONNECT tunnel: the origin observes h2 and no proxy
-credentials, and the final 304 has no body. Reproduce it locally:
+credentials, and the final 304 has no body. A separate same-origin GET
+redirect verifies that both hops arrive through distinct authenticated CONNECT
+tunnels with fresh HTTP/2 streams, and checks the exact final URL and body.
+Reproduce them locally:
 
 ```sh
-python3 -B scripts/load/client_default_loopback.py --filter 'authenticated CONNECT carries*'
+python3 -B scripts/load/client_default_loopback.py --filter 'authenticated CONNECT*'
 ```
 
 ### Configure plain HTTP forwarding on the default Client

@@ -17,12 +17,38 @@ const httpsServer = https.createServer({
   res.writeHead(200, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(body) });
   res.end(body);
 });
-const tunnelPorts = new Set();
+const tunnelPorts = new Map();
+let acceptedH2Tunnels = 0;
+let redirectStart;
 const h2Server = http2.createSecureServer({
   key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath),
   allowHTTP1: false,
 });
 h2Server.on('stream', (stream, headers) => {
+  const path = headers[':path'];
+  if (path === '/redirect-start' || path === '/redirect-receipt') {
+    const tunnel = tunnelPorts.get(stream.session.socket.remotePort);
+    const normal = tunnel !== undefined && headers[':method'] === 'GET' &&
+      !headers['proxy-authorization'] && stream.id === 1;
+    if (path === '/redirect-start' && normal) {
+      redirectStart = { tunnel, session: stream.session };
+      stream.respond({ ':status': 302, location: '/redirect-receipt' }, { endStream: true });
+      return;
+    }
+    const receipt = path === '/redirect-receipt' && normal && redirectStart &&
+      tunnel === redirectStart.tunnel + 1 && stream.session !== redirectStart.session;
+    redirectStart = undefined;
+    const body = receipt ? 'receipt on fresh tunnel' : 'unexpected redirect exchange';
+    stream.respond({
+      ':status': receipt ? 200 : 400,
+      'content-length': String(Buffer.byteLength(body)),
+      'x-origin-alpn': stream.session.alpnProtocol,
+      'x-origin-proxy-auth': headers['proxy-authorization'] ? 'seen' : 'absent',
+      'x-fixture-connects': receipt ? '2' : '0',
+    });
+    stream.end(body);
+    return;
+  }
   const tag = '"tunnel-v1"';
   const matched = headers['if-none-match'] === tag;
   const body = 'h2 secure';
@@ -72,7 +98,7 @@ const proxy = net.createServer((client) => {
       const upstream = net.connect(port, '127.0.0.1', () => {
         if (h2) {
           const upstreamPort = upstream.localPort;
-          tunnelPorts.add(upstreamPort);
+          tunnelPorts.set(upstreamPort, ++acceptedH2Tunnels);
           upstream.once('close', () => tunnelPorts.delete(upstreamPort));
         }
         client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
