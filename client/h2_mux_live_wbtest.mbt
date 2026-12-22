@@ -787,6 +787,27 @@ async test "default HTTPS 303 turns one buffered POST into a bodyless HTTP/2 GET
 }
 
 ///|
+async test "default HTTPS 307 preserves the buffered POST over HTTP/2" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(4000)
+  defer client.close()
+  let response = client.send(
+    Request::new(verb="POST", url=url + "/submit-draft")
+    .header("Content-Type", "application/json")
+    .header("Accept", "text/plain")
+    .body(b"{\"title\":\"Maple\"}"),
+  )
+  assert_eq(response.status, 201)
+  assert_eq(response.url, url + "/drafts/42")
+  assert_eq(response.body, b"draft 42: exact POST on both streams")
+  assert_eq(response.header("x-original-stream"), Some("1"))
+  assert_eq(response.header("x-fixture-stream"), Some("3"))
+}
+
+///|
 async test "default HTTP/2 POST receives bodyless 204 and reuses the session" {
   guard @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(url) &&
     @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {

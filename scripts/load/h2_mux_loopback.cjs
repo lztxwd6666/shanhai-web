@@ -18,6 +18,8 @@ let goawayOnce = 0;
 let calendarSession;
 let receiptPosts = 0;
 let receiptGets = 0;
+let draftSource;
+let draftDestinationCount = 0;
 let savedSession;
 let savePosts = 0;
 let earlyUpload;
@@ -226,6 +228,42 @@ server.on('stream', (stream, headers, flags) => {
       }
       stream.respond({ ':status': 400 });
       stream.end();
+    });
+    return;
+  }
+  if (path === '/submit-draft' || path === '/drafts/42') {
+    const expected = Buffer.from('{"title":"Maple"}');
+    let size = 0;
+    const pieces = [];
+    stream.on('data', chunk => {
+      size += chunk.length;
+      if (size <= expected.length) pieces.push(chunk);
+    });
+    stream.on('end', () => {
+      finish();
+      const valid = method === 'POST' && size === expected.length &&
+        headers['content-length'] === String(expected.length) &&
+        headers['content-type'] === 'application/json' &&
+        headers.accept === 'text/plain' && Buffer.concat(pieces).equals(expected);
+      if (valid && path === '/submit-draft' && !draftSource) {
+        draftSource = { session: stream.session.__id, stream: stream.id };
+        stream.respond({ ':status': 307, location: '/drafts/42' }, { endStream: true });
+        return;
+      }
+      if (path === '/drafts/42') {
+        draftDestinationCount++;
+        if (valid && draftDestinationCount === 1 && draftSource &&
+            stream.session.__id === draftSource.session && stream.id === draftSource.stream + 2) {
+          stream.respond({
+            ':status': 201, 'content-type': 'text/plain',
+            'x-original-stream': String(draftSource.stream),
+            'x-fixture-stream': String(stream.id),
+          });
+          stream.end('draft 42: exact POST on both streams');
+          return;
+        }
+      }
+      stream.respond({ ':status': 400 }, { endStream: true });
     });
     return;
   }

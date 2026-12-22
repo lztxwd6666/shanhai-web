@@ -95,6 +95,16 @@ the POST body:
 python3 -B scripts/load/client_default_loopback.py --filter 'default HTTPS 303*'
 ```
 
+For a same-origin 307, the default client preserves the buffered POST instead.
+The same Node fixture checks the method, exact JSON bytes, Content-Type,
+Content-Length, and Accept on both HTTP/2 streams of one verified TLS
+session, then returns 201 from the redirect target. This is a response-directed
+follow-up, not an automatic transport retry.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default HTTPS 307*'
+```
+
 Without a redirect, a buffered POST can succeed with an empty 204. The
 same client can then fetch the receipt on its existing HTTP/2 session.
 
