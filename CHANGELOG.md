@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- `Client::consume_sse_batches` coordinates finite SSE responses with a total
+  deadline, response cap and explicit checkpoint confirmation, without
+  inventing a cursor or automatically retrying an incomplete response.
+
 - An independent Node h2c SSE replay check verifies the observed cursor,
   clean stream completion and subsequent request on one HTTP/2 session.
 

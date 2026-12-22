@@ -68,6 +68,40 @@ class Peer(BaseHTTPRequestHandler):
             self.wfile.write(b"0\r\n\r\n")
             self.observe_close()
             self.server.seen.append("resumed chunked body completed before peer EOF")
+        elif self.path == "/batch-series":
+            cursor = self.headers.get("Last-Event-ID")
+            assert cursor in (None, "checkpoint-1"), cursor
+            body = (b"id: checkpoint-1\ndata: first batch\n\n" if cursor is None
+                    else b"id: checkpoint-2\ndata: second batch\n\n")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            self.observe_close()
+            self.server.seen.append("batch first" if cursor is None else "batch resumed")
+        elif self.path == "/batch-no-progress":
+            assert self.headers.get_all("Last-Event-ID") == ["saved"]
+            body = b"data: data only\n\n"
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            self.observe_close()
+            self.server.seen.append("batch no progress")
+        elif self.path == "/batch-decline":
+            assert "Last-Event-ID" not in self.headers
+            body = b"id: declined-next\ndata: requires confirmation\n\n"
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            self.observe_close()
+            self.server.seen.append("batch declined")
+        elif self.path == "/batch-stop":
+            assert "Last-Event-ID" not in self.headers
+            body = b"id: stop-next\ndata: last requested batch\n\n"
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            self.observe_close()
+            self.server.seen.append("batch confirmed stop")
         else:
             raise AssertionError(self.path)
 
@@ -95,9 +129,9 @@ def main():
 
             def serve():
                 deadline = time.monotonic() + 25
-                while len(peer.seen) < 5 and time.monotonic() < deadline:
+                while len(peer.seen) < 10 and time.monotonic() < deadline:
                     peer.handle_request()
-                assert len(peer.seen) == 5, peer.seen
+                assert len(peer.seen) == 10, peer.seen
 
             future = workers.submit(serve)
             ca = str(fixture / "ca.pem")
@@ -115,15 +149,18 @@ def main():
             resumed = subprocess.check_output([*example, cursor], cwd=ROOT, text=True, timeout=20)
             assert resumed == "inherited\nresumed TLS batch\ncursor: after-next\n", resumed
             future.result(timeout=15)
-            assert names == ["localhost"] * 5, names
-            assert peer.seen == [
+            assert names == ["localhost"] * 10, names
+            assert [event for event in peer.seen if event.startswith("batch ")] == [
+                "batch first", "batch resumed", "batch no progress", "batch declined", "batch confirmed stop",
+            ], peer.seen
+            assert [event for event in peer.seen if not event.startswith("batch ")] == [
                 "stopped before TLS/HTTP EOF",
                 "fixed length completed before peer EOF",
                 "resumed chunked body completed before peer EOF",
                 "fixed length completed before peer EOF",
                 "resumed chunked body completed before peer EOF",
             ], peer.seen
-    print("verified HTTPS SSE: SNI, early delivery, exact fixed/chunked completion and explicit CLI cursor resume")
+    print("verified HTTPS SSE: SNI, early delivery, exact fixed/chunked completion, CLI resume and confirmed batches/no progress/decline/confirmed stop")
 
 
 if __name__ == "__main__":

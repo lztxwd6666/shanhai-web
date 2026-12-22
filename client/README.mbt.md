@@ -338,6 +338,29 @@ ordinary CLI invocations using a temporary trusted CA.
 python3 -B client/interop/sse_tls_smoke.py
 ```
 
+### Caller-confirmed finite batches
+
+For an endpoint that defines an exclusive resume checkpoint, use
+`Client::consume_sse_batches` with `max_responses` (1–64), a positive
+`total_timeout_ms`, per-response `max_bytes`, the normal event callback, and
+`confirm_checkpoint`. Returning `ConfirmAndContinue` or `ConfirmAndStop`
+says the application knows this fresh nonempty ID covers all accepted
+events; persist it in that callback. The former requests another response
+if the bound permits, the latter stops with the confirmed cursor. The
+coordinator also offers the final allowed response's checkpoint for
+confirmation. `DeclineCheckpoint` stops without advancing.
+
+The result gives the response count, last supplied or confirmed cursor, and
+a `SseBatchEnd` reason (response limit, no progress, declined checkpoint, confirmed stop,
+consumer stop, or byte limit). Inherited/unchanged, empty, missing or
+unrepresentable IDs never trigger another request. A transport error or
+deadline raises ClientError, never retries; the application retains any
+already persisted checkpoints. This is a caller-controlled finite-batch
+sequence, not general reconnect/backoff or exactly-once delivery, and does
+not change the one-response API or its 200-only framing rules. The same
+HTTPS fixture verifies two exclusive batches and exact cursor confirmation,
+a data-only no-progress response, a declined checkpoint and a confirmed stop.
+
 ### Frozen plaintext entry
 
 `Client::consume_sse_once` sends an unpooled GET directly to a trusted

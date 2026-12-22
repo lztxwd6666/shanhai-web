@@ -106,6 +106,7 @@ pub struct Client {
 }
 pub fn Client::close(Self) -> Unit
 pub async fn Client::consume_sse(Self, String, max_bytes~ : Int32, last_event_id? : String, on_event~ : async (@sse.ReceivedEvent) -> Bool) -> (@sse.ClientEventEnd, String?) raise ClientError
+pub async fn Client::consume_sse_batches(Self, String, max_bytes~ : Int32, max_responses~ : Int32, total_timeout_ms~ : Int32, last_event_id? : String, on_event~ : async (@sse.ReceivedEvent) -> Bool, confirm_checkpoint~ : async (String) -> SseCheckpointDecision) -> SseBatchResult raise ClientError
 pub async fn Client::consume_sse_once(Self, String, max_bytes~ : Int32, last_event_id? : String, on_event~ : async (@sse.ReceivedEvent) -> Bool) -> (@sse.ClientEventEnd, String?) raise ClientError
 pub fn Client::http_forward_proxy(Self, HttpForwardProxy) -> Self
 pub fn Client::https_connect_proxy(Self, HttpForwardProxy) -> Self
@@ -190,6 +191,29 @@ pub(all) struct Response {
 }
 pub fn Response::header(Self, String) -> String?
 pub fn Response::text(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SseBatchEnd {
+  ResponseLimit
+  NoProgress
+  CheckpointDeclined
+  ConfirmedStop
+  ConsumerStopped
+  ByteLimit
+}
+
+pub(all) struct SseBatchResult {
+  responses : Int32
+  cursor : String?
+  reason : SseBatchEnd
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SseCheckpointDecision {
+  ConfirmAndContinue
+  ConfirmAndStop
+  DeclineCheckpoint
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Url {

@@ -64,3 +64,9 @@ closure. It also runs two actual example invocations. Run from the checkout root
 ```sh
 python3 -B client/interop/sse_tls_smoke.py
 ```
+
+The same HTTPS fixture also exercises `Client::consume_sse_batches`: two
+server-defined exclusive checkpoints, an inherited data-only response that
+ends without another request, a fresh checkpoint the caller declines, and a confirmed checkpoint where
+the caller chooses to stop.
+No generic exactly-once or automatic reconnect claim is made.
