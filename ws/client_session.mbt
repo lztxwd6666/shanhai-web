@@ -59,7 +59,7 @@ pub async fn ClientSession::connect(
     timeout_ms,
     () => dial_ws_plain(host, port, timeout_ms),
     compressed=false,
-  )
+  ).0
 }
 
 ///|
@@ -80,7 +80,7 @@ pub async fn ClientSession::connect_tls(
     timeout_ms,
     () => dial_ws_tls(host, port, timeout_ms, ca_file),
     compressed=false,
-  )
+  ).0
 }
 
 ///|
@@ -111,7 +111,7 @@ pub async fn ClientSession::connect_deflate(
       }
     },
     compressed=true,
-  )
+  ).0
 }
 
 ///|
@@ -150,8 +150,48 @@ pub async fn ClientSession::connect_protocol(
       }
     },
     compressed~,
-    protocol~,
+    protocols=[protocol],
+  ).0
+}
+
+///|
+/// Open one direct verified TLS session offering 1–8 distinct application
+/// subprotocols. The peer must select an offered token; return it with the
+/// owned session. No compression, redirect, downgrade or redial.
+pub async fn ClientSession::connect_tls_protocols(
+  host : StringView,
+  protocols~ : Array[String],
+  port~ : UInt16,
+  target~ : StringView = "/",
+  timeout_ms~ : Int32 = 5000,
+  ca_file? : String,
+) -> (ClientSession, String) raise ClientSessionError {
+  guard protocols.length() >= 1 && protocols.length() <= 8 else {
+    raise InvalidEndpoint
+  }
+  let offers = []
+  for token in protocols {
+    guard token.length() <= 256 &&
+      @http.is_token(token) &&
+      !offers.contains(token) else {
+      raise InvalidEndpoint
+    }
+    offers.push(token)
+  }
+  let (session, selection) = open_client_session(
+    host,
+    port,
+    target,
+    timeout_ms,
+    () => dial_ws_tls(host, port, timeout_ms, ca_file),
+    compressed=false,
+    protocols=offers,
   )
+  guard selection is Some(selected) else {
+    session.abort()
+    raise Opening(Handshake(UnofferedSubprotocol))
+  }
+  (session, selected)
 }
 
 ///|
@@ -198,8 +238,8 @@ async fn open_client_session(
   timeout_ms : Int32,
   dial : async () -> (&@server.Transport, (async () -> Unit)?),
   compressed~ : Bool,
-  protocol? : String,
-) -> ClientSession raise ClientSessionError {
+  protocols~ : Array[String] = [],
+) -> (ClientSession, String?) raise ClientSessionError {
   guard timeout_ms > 0 else { raise InvalidDeadline }
   guard port != 0 &&
     !host.contains(":") &&
@@ -216,33 +256,36 @@ async fn open_client_session(
     async fn() {
       let (transport, finish_tls) = dial()
       owned = Some(transport)
-      let opening = exchange_opening_mode(
+      let (opening, selected) = exchange_opening_mode(
         authority,
         target,
         bytes => transport.write_all(bytes[:]),
         limit => transport.read_some(max_len=limit),
         timeout_ms,
         compressed~,
-        protocol?,
+        protocols~,
       ) catch {
         ClientOpeningExchangeError::Timeout => raise ClientSessionError::Timeout
         err => raise ClientSessionError::Opening(err)
       }
-      {
-        transport,
-        timeout_ms,
-        finish_tls,
-        compressed,
-        pending: opening.unread,
-        closed: false,
-        busy: false,
-        inbox: [],
-        inbox_bytes: 0,
-        fragment: @buffer.Buffer(),
-        fragment_kind: None,
-        fragment_compressed: false,
-        fragment_frames: 0,
-      }
+      (
+        {
+          transport,
+          timeout_ms,
+          finish_tls,
+          compressed,
+          pending: opening.unread,
+          closed: false,
+          busy: false,
+          inbox: [],
+          inbox_bytes: 0,
+          fragment: @buffer.Buffer(),
+          fragment_kind: None,
+          fragment_compressed: false,
+          fragment_frames: 0,
+        },
+        selected,
+      )
     },
     error=ClientSessionError::Timeout,
   ) catch {

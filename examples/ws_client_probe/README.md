@@ -52,3 +52,7 @@ both direct WS and custom-CA verified WSS (including original DNS SNI).
 
 The subprotocol case also runs with required stateless compression on both
 WS and WSS, checking the two reset flags and actual compressed text frames.
+
+The independent TLS peer also verifies a rolling upgrade: the client offers
+`catalog.v2, catalog.v1`, the peer selects `catalog.v1`, and one verified
+connection carries the v1 catalog exchange and normal close.

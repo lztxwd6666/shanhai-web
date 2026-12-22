@@ -230,7 +230,9 @@ async def check_owned_ping(executable):
     print("owned Ping: FIFO messages and fragmented message preserved across Pong")
 
 
-async def check_owned_protocol(executable, ca_file=None, compressed=False):
+async def check_owned_protocol(executable, ca_file=None, compressed=False, multi=False):
+    protocol = "catalog.v1" if multi else "catalog.v2"
+    offers = "catalog.v2, catalog.v1" if multi else protocol
     context = None
     names = []
     incoming, outgoing, selected = [], [], []
@@ -244,10 +246,10 @@ async def check_owned_protocol(executable, ca_file=None, compressed=False):
 
     async def peer(connection):
         try:
-            assert connection.subprotocol == "catalog.v2"
-            assert connection.request.headers["Sec-WebSocket-Protocol"] == "catalog.v2"
+            assert connection.subprotocol == protocol
+            assert connection.request.headers["Sec-WebSocket-Protocol"] == offers
             assert await connection.recv() == "list books" * count
-            await connection.send("catalog.v2: 2 books" * count)
+            await connection.send(f"{protocol}: 2 books" * count)
             await connection.wait_closed()
             assert connection.close_code == 1000
         except Exception as exc:
@@ -255,11 +257,13 @@ async def check_owned_protocol(executable, ca_file=None, compressed=False):
         else:
             result.set_result(None)
 
-    async with serve(peer, "127.0.0.1", 0, subprotocols=["catalog.v2"],
+    async with serve(peer, "127.0.0.1", 0, subprotocols=[protocol],
                      compression=None, extensions=extensions, ping_interval=None, close_timeout=1, ssl=context) as listener:
         port = listener.sockets[0].getsockname()[1]
         mode = "owned-protocol-deflate" if compressed else "owned-protocol"
         args = [mode] if ca_file is None else [mode + "-tls", str(ca_file)]
+        if multi:
+            args = ["owned-multi-tls", str(ca_file)]
         child = await asyncio.create_subprocess_exec(executable, str(port), *args)
         try:
             async with asyncio.timeout(6):
@@ -284,7 +288,7 @@ async def check_owned_protocol(executable, ca_file=None, compressed=False):
                 await child.wait()
             if result.done() and not result.cancelled():
                 result.exception()
-    print(f"owned {'wss' if ca_file else 'ws'} session: required catalog.v2 selected, exact reply and close verified")
+    print(f"owned {'wss' if ca_file else 'ws'} session: selected {protocol}, exact reply and close verified")
 
 
 async def main(executable):
@@ -301,6 +305,7 @@ async def main(executable):
         make_fixtures(directory)
         await check_owned_protocol(executable, ca_file=directory / "ca.pem")
         await check_owned_protocol(executable, ca_file=directory / "ca.pem", compressed=True)
+        await check_owned_protocol(executable, ca_file=directory / "ca.pem", multi=True)
         await check_session(executable, peer_closes=False, ca_file=directory / "ca.pem")
         await check_session(executable, peer_closes=True, ca_file=directory / "ca.pem")
         await check_session(executable, peer_closes=True, ca_file=directory / "ca.pem", compressed=True)

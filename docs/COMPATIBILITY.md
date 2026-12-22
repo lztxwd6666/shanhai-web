@@ -297,8 +297,10 @@ the one-response APIs remain 200-only.
   binary exchange with incoming and bounded outgoing fragmentation, Ping/Pong and normal close.
   The frozen helper signatures and limits above are unchanged. The WSS path has a local custom-CA HTTP/1 interoperability proof, not a
   general TLS provider matrix. A separate experimental owned connect_deflate mode requires both no-context
-  flags; other compression modes, proxy, reconnect and simultaneous operations
-  are not promised.
+  flags. The experimental TLS-only `connect_tls_protocols` offers one to eight
+  distinct subprotocol tokens and returns the selected token on a single
+  verified connection, without compression or redial. Other compression
+  modes, proxy, reconnect and simultaneous operations are not promised.
 
 ### Live certificate reload
 

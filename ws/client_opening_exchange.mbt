@@ -42,7 +42,7 @@ pub async fn exchange_client_opening(
     read,
     timeout_ms,
     compressed=false,
-  )
+  ).0
 }
 
 ///|
@@ -53,17 +53,17 @@ async fn exchange_opening_mode(
   read : async (Int32) -> Bytes?,
   timeout_ms : Int32,
   compressed~ : Bool,
-  protocol? : String,
-) -> ClientOpeningExchange raise ClientOpeningExchangeError {
+  protocols~ : Array[String] = [],
+) -> (ClientOpeningExchange, String?) raise ClientOpeningExchangeError {
   guard timeout_ms > 0 else { raise InvalidDeadline }
-  let opening = build_opening_mode(authority, target, compressed~, protocol?) catch {
+  let opening = build_opening_mode(authority, target, compressed~, protocols~) catch {
     err => raise Build(err)
   }
   @async.with_timeout(
     timeout_ms,
     async fn() {
       write(opening.wire)
-      receive_client_opening(opening.key, read, compressed~, protocol?)
+      receive_client_opening(opening.key, read, compressed~, protocols~)
     },
     error=ClientOpeningExchangeError::Timeout,
   ) catch {
@@ -77,8 +77,8 @@ async fn receive_client_opening(
   key : String,
   read : async (Int32) -> Bytes?,
   compressed~ : Bool,
-  protocol? : String,
-) -> ClientOpeningExchange {
+  protocols~ : Array[String],
+) -> (ClientOpeningExchange, String?) {
   let pending = @buffer.Buffer()
   for ;; {
     let bytes = pending.to_bytes()
@@ -86,19 +86,15 @@ async fn receive_client_opening(
       err => raise ClientOpeningExchangeError::Parse(err)
     }
     if response is Complete(head, used) {
-      let offered = match protocol {
-        Some(name) => [name]
-        None => []
-      }
-      let selected = validate_opening_mode(head, key, offered, compressed~) catch {
+      let selected = validate_opening_mode(head, key, protocols, compressed~) catch {
         err => raise ClientOpeningExchangeError::Handshake(err)
       }
-      guard selected == protocol else {
+      guard protocols.is_empty() || selected is Some(_) else {
         raise ClientOpeningExchangeError::Handshake(
           ClientHandshakeError::UnofferedSubprotocol,
         )
       }
-      return { head, unread: bytes[used:].to_owned(), }
+      return ({ head, unread: bytes[used:].to_owned(), }, selected)
     }
     let remaining = @http.default_limits.head - pending.length()
     guard remaining > 0 else { raise ClientOpeningExchangeError::HeadLimit }

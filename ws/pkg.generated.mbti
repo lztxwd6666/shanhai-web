@@ -154,6 +154,7 @@ pub async fn ClientSession::connect(StringView, port? : UInt16, target? : String
 pub async fn ClientSession::connect_deflate(StringView, port~ : UInt16, secure~ : Bool, target? : StringView, timeout_ms? : Int32, ca_file? : String) -> Self raise ClientSessionError
 pub async fn ClientSession::connect_protocol(StringView, protocol~ : String, port~ : UInt16, secure~ : Bool, target? : StringView, timeout_ms? : Int32, ca_file? : String, compressed? : Bool) -> Self raise ClientSessionError
 pub async fn ClientSession::connect_tls(StringView, port? : UInt16, target? : StringView, timeout_ms? : Int32, ca_file? : String) -> Self raise ClientSessionError
+pub async fn ClientSession::connect_tls_protocols(StringView, protocols~ : Array[String], port~ : UInt16, target? : StringView, timeout_ms? : Int32, ca_file? : String) -> (Self, String) raise ClientSessionError
 pub async fn ClientSession::ping(Self) -> Bool raise ClientSessionError
 pub async fn ClientSession::recv(Self) -> Message? raise ClientSessionError
 pub async fn ClientSession::send_binary(Self, Bytes) -> Unit raise ClientSessionError

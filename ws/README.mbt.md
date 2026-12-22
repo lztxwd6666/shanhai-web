@@ -112,6 +112,13 @@ Pass `compressed=true` to require stateless permessage-deflate with both
 no-context-takeover flags in addition to that token. The default is uncompressed. Use verified TLS for endpoints outside trusted
 plaintext environments.
 
+For a rolling upgrade, `ClientSession::connect_tls_protocols` opens one
+verified direct WSS connection, offering one to eight distinct HTTP tokens
+(up to 256 bytes each). It returns the owned session and the selected token;
+the peer must select one of the offers. This constructor does not negotiate
+compression or redial. Use the returned token to choose the application
+message format.
+
 For verified direct WSS, use
 `ClientSession::connect_tls("localhost", port=8443, target="/chat", ca_file="ca.pem")`.
 Omit `ca_file` for system trust. This uses the existing native async TLS

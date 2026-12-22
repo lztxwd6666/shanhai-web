@@ -173,6 +173,22 @@ async fn owned_protocol(
 }
 
 ///|
+async fn owned_multi(port : UInt16, ca_file : String) -> Unit {
+  let (session, selected) = @ws.ClientSession::connect_tls_protocols(
+    "localhost",
+    port~,
+    ca_file~,
+    protocols=["catalog.v2", "catalog.v1"],
+  )
+  defer session.abort()
+  assert_eq(selected, "catalog.v1")
+  session.send_text("list books")
+  guard session.recv() is Some(reply) else { fail("expected catalog reply") }
+  assert_eq(reply.text(), Some("catalog.v1: 2 books"))
+  session.close()
+}
+
+///|
 async fn main {
   let args = @env.args()
   let mode = if args.length() >= 3 { args[2] } else { "" }
@@ -202,7 +218,8 @@ async fn main {
         (
           tls_owned ||
           mode == "owned-protocol-tls" ||
-          mode == "owned-protocol-deflate-tls"
+          mode == "owned-protocol-deflate-tls" ||
+          mode == "owned-multi-tls"
         )
       )
     ) &&
@@ -210,6 +227,10 @@ async fn main {
     port > 0 &&
     port <= 65535 else {
     fail("expected a loopback port and optional peer-close mode")
+  }
+  if mode == "owned-multi-tls" {
+    owned_multi(port.to_uint16(), args[3])
+    return
   }
   if mode == "owned-protocol" || mode == "owned-protocol-deflate" {
     owned_protocol(port.to_uint16(), None, mode == "owned-protocol-deflate")

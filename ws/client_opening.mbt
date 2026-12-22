@@ -31,7 +31,7 @@ fn build_opening_mode(
   authority : StringView,
   target : StringView,
   compressed~ : Bool,
-  protocol? : String,
+  protocols~ : Array[String] = [],
 ) -> ClientOpening raise ClientOpeningError {
   guard @http.normalize_host(authority) is Some(_) else {
     raise InvalidAuthority
@@ -45,8 +45,8 @@ fn build_opening_mode(
     ("Sec-WebSocket-Key", key),
     ("Sec-WebSocket-Version", "13"),
   ])
-  if protocol is Some(name) {
-    headers.add("Sec-WebSocket-Protocol", name)
+  if !protocols.is_empty() {
+    headers.add("Sec-WebSocket-Protocol", protocols.join(", "))
   }
   if compressed {
     headers.add(

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The owned WebSocket client can offer multiple bounded subprotocols on one
+  verified TLS connection and returns the selected token.
+
 - Conditional bound aggregate counts preserve the input for other measures;
   a disposable SQLite jobs report independently verifies totals and empty input.
 
