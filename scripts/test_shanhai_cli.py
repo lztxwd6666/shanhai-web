@@ -50,6 +50,7 @@ class ShanhaiCliTests(unittest.TestCase):
         migration = self.front("migrate", "--help")
         self.assertEqual(migration.returncode, 0, migration.stderr)
         self.assertIn("--step VERSION NAME SQL_FILE", migration.stdout)
+        self.assertIn("--plan FILE", migration.stdout)
         self.assertIn("--review-copy NEW_FILE", migration.stdout)
         self.assertIn("--apply-copy NEW_FILE", migration.stdout)
         self.assertIn("--approve-review SHA256", migration.stdout)

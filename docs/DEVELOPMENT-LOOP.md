@@ -381,6 +381,27 @@ python3 scripts/shanhai.py migrate --sqlite ./release-copy.sqlite3 \
   --step 5 "Create work log" ./migrations/005-work-log.sql
 ```
 
+Alternatively, save the same complete list in `migrations/plan.json`:
+
+```json
+{"schema_version":1,"steps":[["2","Create notes","002-notes.sql"],["5","Create work log","005-work-log.sql"]]}
+```
+
+Run this instead of the repeated flags:
+
+```sh
+python3 scripts/shanhai.py migrate --sqlite ./release-copy.sqlite3 \
+  --plan ./migrations/plan.json
+```
+
+The UTF-8 JSON
+file must be a regular file (no final symlink), at most 64 KiB. Each SQL_FILE
+is a sibling filename relative to the manifest, not the working directory.
+The usual step validation, SQL size limits and exact checksums still apply,
+and `--plan` cannot be combined with `--step`. The captured SQL and step
+descriptions form the same plan for review and copy-only application;
+the existing explicit review digest is still required.
+
 If version 2 was applied with the matching SQL and version 5 is pending, the
 result is:
 

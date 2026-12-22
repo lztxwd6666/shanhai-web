@@ -96,6 +96,37 @@ class MigrationPreviewTests(unittest.TestCase):
                 with self.assertRaisesRegex(migrate.PreviewError, diagnostic):
                     migrate.read_plan([self.step])
 
+    def test_manifest_reuses_step_validation(self):
+        plan = self.root / "plan.json"
+        plan.write_text(json.dumps({
+            "schema_version": 1, "steps": [["2", "Create notes", self.sql.name]],
+        }), encoding="utf-8")
+        self.assertEqual(migrate.read_plan(migrate.read_manifest(plan)),
+                         migrate.read_plan([self.step]))
+        with self.assertRaises(SystemExit):
+            self.parser.parse_args(["--sqlite", "not-opened.sqlite3", "--plan", str(plan),
+                                    "--step", *self.step])
+
+    def test_manifest_refuses_invalid_shape_before_sql_or_database(self):
+        plan = self.root / "plan.json"
+        for document in (
+            {"schema_version": 2, "steps": []},
+            {"schema_version": True, "steps": [["2", "Notes", self.sql.name]]},
+            {"schema_version": 1, "steps": []},
+            {"schema_version": 1, "steps": [[2, "Notes", self.sql.name]]},
+            {"schema_version": 1, "steps": [["2", "Notes", ""]]},
+            {"schema_version": 1, "steps": [["2", "Notes", "../notes.sql"]]},
+        ):
+            plan.write_text(json.dumps(document), encoding="utf-8")
+            with self.subTest(document=document), self.assertRaises(migrate.PreviewError):
+                migrate.read_manifest(plan)
+        plan.write_bytes(b'{"schema_version":1,"schema_version":1,"steps":[]}')
+        with self.assertRaisesRegex(migrate.PreviewError, "duplicate"):
+            migrate.read_manifest(plan)
+        plan.write_bytes(b" " * (migrate.MAX_MANIFEST_BYTES + 1))
+        with self.assertRaisesRegex(migrate.PreviewError, "64 KiB"):
+            migrate.read_manifest(plan)
+
     def test_uses_a_private_snapshot_and_data_plan_not_the_original_paths(self):
         database = self.root / "release copy.sqlite3"
         conn = sqlite3.connect(database)

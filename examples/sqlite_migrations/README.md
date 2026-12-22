@@ -51,6 +51,15 @@ inherits that working directory for both review and apply.
 The helper receives only disposable paths in this test. It runs trusted SQL
 and is not a SQL sandbox or a production migration workflow.
 
+## Reuse a versioned migration manifest
+
+`python3 -B examples/sqlite_migrations/verify_plan.py` seeds a disposable
+SQLite ledger, compares explicit flags with a relative manifest from a
+different working directory, checks identical preview and review JSON, then
+applies the same digest to a new copy. Python checks the persisted row and
+both SQL checksums, leaving the source unchanged. This uses the same
+copy-only approval contract, not in-place migration.
+
 ## Rehearse reversing a column rename on a new copy
 
 A reviewed copy can rehearse one caller-declared column rename and remove the

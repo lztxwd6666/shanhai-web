@@ -24,6 +24,7 @@ MAX_STEPS = 64
 MAX_NAME_BYTES = 128
 MAX_SQL_BYTES = 256 * 1024
 MAX_PLAN_SQL_BYTES = 1024 * 1024
+MAX_MANIFEST_BYTES = 64 * 1024
 
 
 class PreviewError(ValueError):
@@ -77,6 +78,52 @@ def read_plan(arguments: list[list[str]]) -> list[dict[str, str]]:
     return steps
 
 
+def manifest_object(pairs: list[tuple[str, object]]) -> dict:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise PreviewError("migration plan contains duplicate object keys")
+    return result
+
+
+def read_manifest(path: Path) -> list[list[str]]:
+    """Capture a versioned list of sibling SQL filenames, not executable code."""
+    with open_regular(path) as (stream, before):
+        if before.st_size > MAX_MANIFEST_BYTES:
+            raise PreviewError("migration plan exceeds 64 KiB")
+        content = stream.read(MAX_MANIFEST_BYTES + 1)
+        if len(content) > MAX_MANIFEST_BYTES:
+            raise PreviewError("migration plan exceeds 64 KiB")
+        if len(content) != before.st_size or stamp(before) != stamp(os.fstat(stream.fileno())):
+            raise PreviewError("migration plan changed while reading")
+    try:
+        document = json.loads(content.decode("utf-8"), object_pairs_hook=manifest_object)
+    except PreviewError:
+        raise
+    except (UnicodeError, ValueError, RecursionError) as error:
+        raise PreviewError("migration plan must be valid UTF-8 JSON") from error
+    if (not isinstance(document, dict) or set(document) != {"schema_version", "steps"}
+            or type(document["schema_version"]) is not int or document["schema_version"] != 1
+            or not isinstance(document["steps"], list)):
+        raise PreviewError("migration plan requires schema_version 1 and a steps array")
+    if not 1 <= len(document["steps"]) <= MAX_STEPS:
+        raise PreviewError("provide between 1 and 64 migration steps")
+    arguments = []
+    for step in document["steps"]:
+        if (not isinstance(step, list) or len(step) != 3
+                or not all(isinstance(value, str) for value in step)):
+            raise PreviewError("migration plan steps must be [VERSION, NAME, SQL_FILE] strings")
+        version, name, filename = step
+        if (not filename or filename in (".", "..") or "/" in filename
+                or "\\" in filename or "\x00" in filename):
+            raise PreviewError("migration plan SQL_FILE must be a sibling filename")
+        try:
+            filename.encode("utf-8")
+        except UnicodeError as error:
+            raise PreviewError("migration plan SQL_FILE must be valid UTF-8") from error
+        arguments.append([version, name, str(path.parent / filename)])
+    return arguments
+
+
 def native_preview(
     snapshot: Path, plan: Path, target: Path, *, allow_empty_schema: bool = False,
 ) -> bytes:
@@ -101,11 +148,15 @@ def native_preview(
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--sqlite", required=True, type=Path, help="existing local SQLite snapshot")
-    parser.add_argument(
-        "--step", action="append", nargs=3, required=True,
+    plan_input = parser.add_mutually_exclusive_group(required=True)
+    plan_input.add_argument(
+        "--step", action="append", nargs=3,
         metavar=("VERSION", "NAME", "SQL_FILE"), help="explicit migration step; repeat for the full plan",
     )
 
+    plan_input.add_argument(
+        "--plan", type=Path, metavar="FILE", help="versioned JSON list of migration steps",
+    )
     copy_mode = parser.add_mutually_exclusive_group()
     copy_mode.add_argument(
         "--review-copy", type=Path, metavar="NEW_FILE", help="review an explicit new disposable destination",
@@ -241,7 +292,7 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     verify_flags(parser, args)
     status = 0
     try:
-        steps = read_plan(args.step)
+        steps = read_plan(read_manifest(args.plan) if args.plan is not None else args.step)
         with tempfile.TemporaryDirectory(prefix="shanhai-migrate-") as temporary:
             root = Path(temporary)
             snapshot = root / "database.sqlite3"
