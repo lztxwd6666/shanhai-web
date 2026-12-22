@@ -31,10 +31,10 @@ build on.
 | `server` | medium | The driver works; timeouts and graceful drain are settled, but the API may still move. |
 | `server/tls` | medium | Hand-rolled OpenSSL binding; Linux OpenSSL 3.x is verified, supports TLS 1.2/1.3, ALPN, mTLS, SNI, and live `Context::reload`; the `Conn` API may still evolve within 1.x. |
 | `files`, `middleware`, `observe` | medium | Feature-complete for Phase 1; extension points will be added. |
-| `sse` | medium | Server event framing/streaming is settled; `Client::consume_sse_once` is a direct plain HTTP/1.1 one-shot boundary. |
-| `ws` | medium | Server framing/handshake/compression are settled; client helpers are lower-level complete-frame/opening primitives, not a session API. |
+| `sse` | medium | Server event framing/streaming is settled; `Client::consume_sse_once` is a direct plain HTTP/1.1 one-response boundary, with additive `Client::consume_sse` for verified HTTPS and `Client::consume_sse_batches` for caller-confirmed finite batches. |
+| `ws` | medium | Server framing/handshake/compression are settled; the frozen client helpers remain lower-level primitives, with an additive experimental owned `ClientSession` for plaintext/WSS, fragmentation, Ping/Pong, subprotocols and stateless compression. |
 | `db` | medium | SQLite (`dlopen`), PostgreSQL (wire protocol v3), and MySQL/MariaDB (`dlopen`'d `libmariadb`); the `Value` model is stable. |
-| `client` | medium | Default Client uses pooled HTTP/1.1 and multiplexed verified HTTPS/2 for eligible requests, with streaming HTTP/2 upload and Basic proxy auth; explicit one-shot entry points remain documented boundaries. |
+| `client` | medium | Default Client uses pooled HTTP/1.1 and multiplexed verified HTTPS/2 for eligible requests, with bounded conditional/method shapes, jar-cookie reuse, SSE entries, streaming HTTP/2 upload and Basic proxy auth; explicit one-shot entry points remain documented boundaries. |
 | `db/postgres`, `db/mysql`, `redis`, `cache`, `storage`, `template`, `quic`, `http2` | medium | Shipped and tested; extension points and protocol edge cases will add API. `db/mysql` typed tables include the shared `@db.Filter` helpers; `update_get`/`delete_get`/`insert_get_atomic` and the migration execution runner are explicitly unsupported in 1.x (see [DATABASE.md](DATABASE.md#typed-table-capability-matrix)). |
 | `i18n`, `resource` | medium | Shipped and tested; extension points will add API. |
 | `openapi` | medium | Explicit named-operation documents and fragments; no automatic route or handler inference. |
@@ -62,13 +62,16 @@ build on.
   automatic inference are out of scope. Root rule request validation
   (`Request::validate_json_rule`) and the compatible object wrapper both use
   explicit shared validation, not inferred contracts.
-- **WebSocket client:** the `ws` client surface is frozen for 1.x as
+- **WebSocket client:** the `ws` client helper surface is frozen for 1.x as
   caller-owned, lower-level primitives (opening request/response validation,
   one-shot opening exchange, complete uncompressed text frame decode, masked
-  text encode, and control frames). A reusable client session, TLS client
-  integration, reconnection/cancellation, fragmentation assembly, and
-  permessage-deflate negotiation are not promised in 1.x; use the primitives
-  directly or an external WebSocket client library.
+  text encode, and control frames). An additive experimental native
+  `ws.ClientSession` provides owned plaintext/WSS sessions, incoming and
+  bounded outgoing fragmentation, Ping/Pong, ordered subprotocol offers and
+  opt-in stateless permessage-deflate; it is outside the 1.x stability
+  promise. Reconnection/cancellation, proxies, other compression modes and
+  concurrent operations are not promised; use the frozen primitives directly
+  or an external WebSocket client library for those cases.
 - **Routing:** arbitrary regex path constraints, HTTP/3 listener routing, and
   wildcard host selection are 1.x non-goals. The closed linear-time classes
   `{id:\d+}`/`{name:\w+}` and exact-host selection are the shipped surface.
@@ -251,7 +254,9 @@ fixture verifies this with an owned localhost peer and explicit fixture trust;
 the one-response APIs remain 200-only.
 
 - **Default multiplexed HTTPS/2.** Eligible direct verified requests share one
-  HTTP/2 session per origin and trust key. Concurrent streams honor peer
+  HTTP/2 session per origin and trust key; a valid bounded jar `Cookie` (at
+  most 4096 UTF-8 bytes) participates per dispatch without the pooled session
+  owning cookies. Concurrent streams honor peer
   `SETTINGS_MAX_CONCURRENT_STREAMS`, `SETTINGS_INITIAL_WINDOW_SIZE`,
   `WINDOW_UPDATE`/flow credit, and `SETTINGS_MAX_FRAME_SIZE`; PING is answered,
   GOAWAY drains and is replaced on reuse (idle reuse probes before dispatch),
@@ -271,7 +276,10 @@ the one-response APIs remain 200-only.
   origin requests; invalid input is rejected, 407 yields a diagnostic
   `ClientError::Connect`, and there is no direct fallback or credential
   logging. Forward plain HTTP and CONNECT tunnels are both verified against an
-  independent Node.js proxy fixture with wrong and correct credentials.
+  independent Node.js proxy fixture with wrong and correct credentials. The
+  configured CONNECT path admits eligible verified HTTPS GET, HEAD and
+  nonempty buffered POST/PUT; other methods, plain HTTP and out-of-shape
+  requests fail before dialing.
 - **One-shot HTTPS/2, forward proxy, and SSE APIs.** `send_https2`,
   `send_https2_once`, `send_https2_follow_same_origin`, `http2_get_once*`,
   `HttpForwardProxy::exchange_once*`, and `Client::consume_sse_once` are explicit

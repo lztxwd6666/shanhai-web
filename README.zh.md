@@ -25,8 +25,8 @@
 | 数据与存储 | SQLite、PostgreSQL、MySQL/MariaDB、Redis、LRU/Redis 缓存、本地与 S3 兼容对象存储 |
 | Native 目标 | Linux；系统库通过 `dlopen` 加载（OpenSSL、SQLite、`libmariadb`、`libquiche`、zlib） |
 | Wasm 包 | `http`、`http2`、`router`、`util`、`files`、`sse`、`template`、`validation`、`web`、`testkit`、`i18n`、`resource`、`openapi` |
-| 规模（1.3.0） | 69 个包 · 约 6 万行非测试 MoonBit 代码 · 1,666 个 `pub` 符号 |
-| 测试 | 2,504 个 native 测试 · 1,024 个 wasm 测试 · 620 个测试文件 · 17 个包受 80% 绝对覆盖率门禁约束 |
+| 规模（当前检出） | 77 个包 · 约 6.5 万行非测试 MoonBit 代码 · 约 1.7k 个 `pub` 声明 |
+| 测试 | 2,597 个 native 测试 · 1,054 个 wasm 测试 · 640 个测试文件 · 17 个包受 80% 绝对覆盖率门禁约束 |
 | 分发 | 源码 tag / checkout · Apache-2.0 · 不发布到 mooncakes |
 
 ## 核心特点
@@ -45,15 +45,19 @@ HTTP/2 对照 curl/nghttp2 与 hyper-h2；WebSocket 对照 Python `websockets`�
 
 ### 一套类型化数据层，边界写明白
 
-SQLite、PostgreSQL 与 MySQL/MariaDB 共享类型化表声明、CRUD 语义、事务处理器与 schema 代码生成。共享的 `@db.Filter` 构建器用于组合 SELECT/UPDATE/DELETE 谓词，三个后端的类型化表都提供 `list_filter`/`count_filter`/`update_filter`/`delete_filter`。MySQL 另外提供类型化绑定、二进制列解码，以及共用渲染器的 live codegen。PostgreSQL 实现 v3 线协议（SCRAM-SHA-256、扩展查询、TLS）。某个后端在 1.x 做不到的事——MySQL 的 `update_get`/`delete_get`/`insert_get_atomic`，或迁移执行 runner——文档写明边界，API 不提供，而不是假装支持。Redis、LRU/Redis 缓存和本地/S3 兼容存储（SigV4、分片上传、预签名 URL）与 SQL 驱动并列。
+SQLite、PostgreSQL 与 MySQL/MariaDB 共享类型化表声明、CRUD 语义、事务处理器与 schema 代码生成。共享的 `@db.Filter` 构建器用于组合 SELECT/UPDATE/DELETE 谓词，三个后端的类型化表都提供 `list_filter`/`count_filter`/`update_filter`/`delete_filter`。共享查询构建器还支持聚合内条件计数、带过滤的别名 `LEFT JOIN` 以及组合两个投影的 `UNION ALL`。SQLite 另外提供生成的双整数复合主键模型与 savepoint 内的显式提交/回滚决策。MySQL 另外提供类型化绑定、二进制列解码，以及共用渲染器的 live codegen。PostgreSQL 实现 v3 线协议（SCRAM-SHA-256、扩展查询、TLS）。某个后端在 1.x 做不到的事——MySQL 的 `update_get`/`delete_get`/`insert_get_atomic`，或迁移执行 runner——文档写明边界，API 不提供，而不是假装支持。Redis、LRU/Redis 缓存和本地/S3 兼容存储（SigV4、分片上传、预签名 URL）与 SQL 驱动并列。
 
 ### 运维与安全内置
 
-服务端带请求头、请求体与空闲超时，限制请求体大小与头部数量/字节数，并为 HTTP/1.x、HTTP/2 `GOAWAY` 和 WebSocket close 1001 提供优雅排空；HTTP/3 在关闭时释放 UDP 端口。可观测性包括 JSON 访问日志、Prometheus 指标、延迟直方图、W3C `traceparent` span，以及指标和链路的 OTLP/HTTP 导出。中间件覆盖安全响应头（需显式 `security_headers()`）、CORS、gzip、签名会话与服务端会话、CSRF、Bearer 与 HS256 JWT 认证、令牌桶与 Redis 固定窗口限流、i18n。
+服务端带请求头、请求体与空闲超时，限制请求体大小与头部数量/字节数，并为 HTTP/1.x、HTTP/2 `GOAWAY` 和 WebSocket close 1001 提供优雅排空；HTTP/3 在关闭时释放 UDP 端口。可观测性包括 JSON 访问日志、Prometheus 指标、延迟直方图、W3C `traceparent` span，以及指标、链路和有界访问日志的 OTLP/HTTP 导出。中间件覆盖安全响应头（需显式 `security_headers()`）、CORS、gzip、签名会话与服务端会话、CSRF、Bearer 与 HS256 JWT 认证、令牌桶与 Redis 固定窗口限流、i18n。
 
 ### 默认客户端支持 HTTP/2 多路复用，一次性 API 保持显式
 
-`Client::send` 上符合条件的已验证 HTTPS 请求按 origin 与信任配置共享一条 HTTP/2 连接：流并发与窗口限制、流控额度、PING、GOAWAY 排空、RST_STREAM、trailer、取消重置、空闲探测与连接池清理。`send_h2_upload` 以流控背压流式发送请求体，并能在 producer 挂起时提前返回完整的最终响应；`proxy_auth` 只对代理请求发送 Basic 凭据。`consume_sse_once`、`send_https2_once`、`http2_get_once*` 与正向代理 `exchange_once*` 仍是显式的、调用方自有的边界。
+`Client::send` 上符合条件的已验证 HTTPS 请求按 origin 与信任配置共享一条 HTTP/2 连接：流并发与窗口限制、流控额度、PING、GOAWAY 排空、RST_STREAM、trailer、取消重置、空闲探测与连接池清理。其有界默认形态包括条件 GET/HEAD、范围请求（含强 ETag 的 `If-Range`）、缓冲 `PATCH`/`PUT`、无 body `DELETE`、零字节 `POST` 以及按请求生效的 jar Cookie。`send_h2_upload` 以流控背压流式发送请求体，并能在 producer 挂起时提前返回完整的最终响应；`proxy_auth` 只对代理请求发送 Basic 凭据。`consume_sse` 在冻结的纯 HTTP/1.1 `consume_sse_once` 响应边界之外增加已验证 HTTPS，`consume_sse_batches` 协调调用方确认的有限批次。显式的 `send_https2_once`、`http2_get_once*` 与正向代理 `exchange_once*` 仍由调用方自有。
+
+### WebSocket 与 SSE 提供自持有的客户端路径
+
+冻结的底层 `ws` helper 保持不变。新增的实验性 `ws.ClientSession` 自持一条受信任的明文或已验证 WSS 连接，重组接收分片、发送有界分片的文本/二进制消息、在 Ping/Pong 期间保留待发消息、提供有序子协议协商，并可显式要求无状态 `permessage-deflate`。SSE 客户端覆盖单个 HTTP 或已验证 HTTPS 响应（`consume_sse_once` / `consume_sse`）以及显式有限批次协调（`consume_sse_batches`），不自动重连。
 
 ## 快速开始
 
@@ -164,12 +168,12 @@ app
 | 领域 | 提供的能力 | 从这里读起 |
 |---|---|---|
 | 路由 | 静态、`{param}`、`{path:*}` 以及闭类约束 `{id:\d+}` / `{name:\w+}`；静态优先的确定性优先级；405 + `Allow`；自动 OPTIONS；命名路由与反向 URL；可选的末尾斜杠重定向；精确 host 虚拟主机 | [Router](router/README.mbt.md) · [Web API](web/README.mbt.md) · [规范路径](docs/ROUTING-CANONICALIZATION.md) |
-| 请求与校验 | 处理器 `async (Request) -> Response`（可抛出错误）；路径/查询/表单/multipart/JSON 提取器；带版本化 422 信封的共享 JSON 校验契约；显式的 OpenAPI 3.0.3 命名路由元数据 | [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
-| 中间件 | 安全响应头、访问日志（文本/JSON）、CORS、gzip、签名会话与服务端会话、CSRF、Bearer 与 HS256 JWT 认证、策略组合、令牌桶与 Redis 固定窗口限流、i18n、请求 ID、指标、链路追踪 | [Middleware](middleware/README.mbt.md) · [认证](docs/AUTHENTICATION.md) |
+| 请求与校验 | 处理器 `async (Request) -> Response`（可抛出错误）；路径/查询/表单/multipart/JSON 提取器；带版本化 422 信封的共享 JSON 与 URL 编码表单校验契约（含 closed 对象与根规则）；显式的 OpenAPI 3.0.3 命名路由元数据，支持 schema components、media、响应头与路由覆盖审计 | [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
+| 中间件 | 安全响应头、访问日志（文本/JSON/OTLP）、CORS、gzip、签名会话与服务端会话、CSRF、Bearer 与 HS256 JWT 认证、策略组合、令牌桶与 Redis 固定窗口限流、i18n、请求 ID、指标、链路追踪、ETag 重验证 | [Middleware](middleware/README.mbt.md) · [认证](docs/AUTHENTICATION.md) |
 | 文件、模板、i18n | 带 ETag、条件请求与范围请求的静态文件，超过 1 MiB 自动流式发送，目录穿越防护；编译进二进制的资源包；转义安全的编程式模板；BCP 47 语言协商 | [Files](files/README.mbt.md) · [Resource](resource/README.mbt.md) · [Template](template/README.mbt.md) · [i18n](i18n/README.mbt.md) |
-| 数据与存储 | SQLite、PostgreSQL、MySQL/MariaDB 的类型化表、共享过滤、事务、schema 代码生成与迁移工具（SQLite/PostgreSQL 有执行 runner，三后端均可只读 preview）；Redis RESP；LRU/Redis 缓存；本地与 S3 兼容存储 | [数据库指南](docs/DATABASE.md) · [Storage](storage/README.mbt.md) |
-| 可观测性 | Prometheus 文本指标、延迟直方图、结构化日志、W3C traceparent span、OTLP/HTTP 指标与链路导出 | [Observability](observe/README.mbt.md) · [性能](docs/PERFORMANCE.md) |
-| 客户端 | 连接池 HTTP/1.1；多路复用的已验证 HTTPS/2；流式上传；Basic 代理认证；一次性 SSE 与 HTTP/2 API；WebSocket 客户端底层原语 | [HTTP 客户端](client/README.mbt.md) · [客户端边界](docs/COMPATIBILITY.md#client-transport-boundaries) |
+| 数据与存储 | SQLite、PostgreSQL、MySQL/MariaDB 的类型化表、共享过滤、条件聚合、带过滤的别名 join、`UNION ALL` 组合、SQLite 复合主键模型、savepoint 决策、事务、schema 代码生成与迁移工具（SQLite/PostgreSQL 有执行 runner，三后端均可只读 preview）；Redis RESP；LRU/Redis 缓存；本地与 S3 兼容存储 | [数据库指南](docs/DATABASE.md) · [Storage](storage/README.mbt.md) |
+| 可观测性 | Prometheus 文本指标、延迟直方图、结构化日志、W3C traceparent span、指标、链路与有界访问日志的 OTLP/HTTP 导出 | [Observability](observe/README.mbt.md) · [性能](docs/PERFORMANCE.md) |
+| 客户端 | 连接池 HTTP/1.1；多路复用的已验证 HTTPS/2；有界条件请求、范围请求及各方法请求；流式上传；Basic 代理认证；单响应与有限批次 SSE；WebSocket 底层原语与实验性自持有会话 | [HTTP 客户端](client/README.mbt.md) · [客户端边界](docs/COMPATIBILITY.md#client-transport-boundaries) |
 | 运维 | 超时、按路由的请求体上限、请求头与消息大小限制、优雅关闭、`SO_REUSEPORT` 多进程、环境变量配置、TLS 证书热重载 | [Server](server/README.mbt.md) · [生产就绪清单](docs/PRODUCTION-READINESS.md) |
 
 ## 测试
@@ -207,7 +211,7 @@ moon test --target wasm
 python3 scripts/load/tasks_smoke.py
 ```
 
-除单元测试外，CI 还运行独立实现互操作（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 与代理 fixture）、字节级编解码与截断测试、确定性解析器 fuzz 测试、DoS 冒烟测试、覆盖 17 个包的 80% 绝对覆盖率门禁与逐包回归基线、基于相对倍率的性能门禁、发布 dry-run 与契约门禁。1.3.0 的测试数为 2,504 个 native、1,024 个 wasm。
+除单元测试外，CI 还运行独立实现互操作（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 与代理 fixture）、字节级编解码与截断测试、确定性解析器 fuzz 测试、DoS 冒烟测试、覆盖 17 个包的 80% 绝对覆盖率门禁与逐包回归基线、基于相对倍率的性能门禁、发布 dry-run 与契约门禁。当前检出的测试数为 2,597 个 native、1,054 个 wasm。
 
 ## 示例
 
@@ -216,15 +220,19 @@ python3 scripts/load/tasks_smoke.py
 | [Hello](examples/hello) | 文本、JSON 与路径参数 |
 | [Tasks](examples/tasks/README.md) | 生成的 JSON CRUD 后端，带 SQLite 与健康检查 |
 | [Demo notes](examples/demo-notes/README.md) | 会话登录、HTML 列表、JSON 详情与路由组 |
-| [Middleware](examples/middleware) | 日志、CORS、压缩、会话与指标 |
-| [WebSocket](examples/websocket) | 带 `permessage-deflate` 的回显服务器 |
-| [SSE client](examples/sse_client) | 纯 HTTP/1.1 上的一次性 SSE 消费 |
+| [Catalog view](examples/catalog_view) | 服务端渲染的目录搜索、对比表单、尾斜杠重定向与条件 HTML/文本预览 |
+| [Middleware](examples/middleware) | 日志、CORS、压缩、会话、指标与 ETag 重验证 |
+| [WebSocket](examples/websocket) · [WS client probe](examples/ws_client_probe) | 带 `permessage-deflate` 的回显服务器；WS/WSS 上的底层客户端 helper 与 `ClientSession`，含子协议和压缩 |
+| [SSE client](examples/sse_client) | 纯 HTTP 与已验证 HTTPS 上的单响应 SSE，以及调用方确认的有限批次 |
 | [HTTPS](examples/https) · [Virtual hosts](examples/vhost) | 使用 PEM 文件的 TLS；按域名选择证书与路由组 |
-| [HTTP/2](examples/h2) · [HTTP/3](examples/h3) | 明文 HTTP/2 与基于 QUIC 的 HTTP/3 |
-| [MySQL table](examples/mysql_table) | 面向 MySQL/MariaDB 的类型化 CRUD 与事务 |
-| [Storage](examples/storage) | 通过 `Storage` trait 访问对象存储 |
+| [HTTP/2](examples/h2) · [HTTP/3](examples/h3) · [ALPN client](examples/alpn_client) | 明文 HTTP/2、基于 QUIC 的 HTTP/3，以及默认客户端的 HTTPS GET/POST |
+| [MySQL table](examples/mysql_table) · [MySQL bytes](examples/mysql_bytes) · [MySQL transactions](examples/mysql_transaction) | 面向 MySQL/MariaDB 的类型化 CRUD、二进制列解码与请求事务 |
+| [SQLite reports](examples/sqlite_job_counts) | 条件计数、带过滤的别名 `LEFT JOIN`、`UNION ALL` 报表与事务化库存写入 |
+| [SQLite migrations](examples/sqlite_migrations) · [SQLite model](examples/sqlite_model) | 迁移预览/回退与生成的类型化模型 |
+| [Storage](examples/storage) | 通过 `Storage` trait 访问对象存储，含有界 multipart 预览 |
 | [Resource demo](examples/resource_demo) | 编译进二进制的资源 |
-| [OpenAPI fixture](examples/openapi_fixture) | 命名路由 OpenAPI 文档与实时校验检查 |
+| [OTLP access logs](examples/otlp_access_logs) | 导出带匹配 server span 的有界访问日志批次 |
+| [OpenAPI fixture](examples/openapi_fixture) | 命名路由 OpenAPI 文档、实时校验、multipart 上传与集合工作流 |
 
 ## 运行与部署
 
@@ -258,15 +266,16 @@ TLS、SQLite、MariaDB、QUIC 与 zlib 的本地库在运行时通过 `dlopen` �
 - Linux 是唯一受支持的 native 操作系统；部分库包可在 Wasm 上编译与运行，socket 服务端不在其中。
 - 路由显式注册。MoonBit 没有用户自定义属性宏；OpenAPI 文档来自显式的命名路由元数据，而不是处理器反射。
 - 内置认证到 Basic、Bearer 与 HS256 `jwt_hs256` 为止；JWKS/RS256、OIDC discovery 与 OAuth2 流程交给应用 verifier 或外部网关。
-- MySQL 的 `update_get`、`delete_get`、`insert_get_atomic` 与迁移执行 runner 在 1.x 不支持；in-place CLI 迁移、通用 down migration 与零停机 dev runner 是 1.x 非目标。SQLite 支持 preview、freshness 检查与经审阅的 new-copy 演练。
-- WebSocket 客户端只提供调用方自有的底层原语，不是可复用会话；SSE 客户端是纯 HTTP/1.1 的一次性边界。没有 actor 系统、后台任务队列、gRPC/WebTransport、HTTP/3 客户端，也没有 SQL Server/Oracle 驱动。
+- MySQL 的 `update_get`、`delete_get`、`insert_get_atomic` 与迁移执行 runner 在 1.x 不支持；in-place CLI 迁移、通用 down migration 与零停机 dev runner 是 1.x 非目标。SQLite 支持 preview、freshness 检查与经审阅的 new-copy 演练，包括一次结构化反向重命名或反向删除索引。
+- 冻结的 WebSocket 客户端 helper 仍是调用方自有的底层原语；实验性的 `ws.ClientSession` 另外提供自持有的明文/WSS 会话、有界分片、Ping/Pong、子协议协商与无状态 permessage-deflate，但不属于 1.x 稳定性承诺。`consume_sse` 在冻结的纯 HTTP/1.1 `consume_sse_once` 边界之外增加已验证 HTTPS，`consume_sse_batches` 协调调用方确认的有限批次，二者都不自动重连或使用代理。没有 actor 系统、后台任务队列、gRPC/WebTransport、HTTP/3 客户端，也没有 SQL Server/Oracle 驱动。
 
 ## 文档与参与贡献
 
-其他入口：
+先从[文档索引](docs/README.md)开始，再按任务阅读：
 
-- [架构](docs/ARCHITECTURE.md) · [协议细节](docs/PROTOCOL.md) · [兼容性](docs/COMPATIBILITY.md) · [生产就绪](docs/PRODUCTION-READINESS.md) · [性能](docs/PERFORMANCE.md)
-- [路线图](docs/ROADMAP.md) · [变更日志](CHANGELOG.md) · [安全策略](SECURITY.md) · [编辑器与智能体技能](skills)
+- 构建与测试：[测试](docs/TESTING.md) · [提取器](docs/EXTRACTORS.md) · [数据库](docs/DATABASE.md) · [OpenAPI](openapi/README.mbt.md) · [认证](docs/AUTHENTICATION.md) · [安全矩阵](docs/SECURITY-MATRIX.md)
+- 开发与部署：[开发循环](docs/DEVELOPMENT-LOOP.md) · [生产就绪](docs/PRODUCTION-READINESS.md) · [Linux 服务](docs/DEPLOY-LINUX.md) · [容器](docs/DEPLOY-CONTAINER.md) · [发布](docs/RELEASING.md)
+- 参考资料：[架构](docs/ARCHITECTURE.md) · [协议细节](docs/PROTOCOL.md) · [兼容性](docs/COMPATIBILITY.md) · [性能](docs/PERFORMANCE.md) · [路线图](docs/ROADMAP.md) · [变更日志](CHANGELOG.md) · [安全策略](SECURITY.md) · [编辑器与智能体技能](skills)
 
 提交改动前先读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [CONVENTIONS.md](CONVENTIONS.md)。MoonBit 依赖面保持在标准库。应用测试使用 [TestKit](docs/TESTING.md)，线协议和真实后端使用单独的集成测试。
 

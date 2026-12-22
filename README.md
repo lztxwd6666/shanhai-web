@@ -25,8 +25,8 @@ Two conventions run through the code. Wire formats are plain functions over byte
 | Data and storage | SQLite, PostgreSQL, MySQL/MariaDB, Redis, LRU/Redis cache, local and S3-compatible object storage |
 | Native target | Linux; system libraries are loaded with `dlopen` (OpenSSL, SQLite, `libmariadb`, `libquiche`, zlib) |
 | Wasm packages | `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, `resource`, `openapi` |
-| Size (1.3.0) | 69 packages · ~60k non-test MoonBit lines · 1,666 `pub` symbols |
-| Tests | 2,504 native · 1,024 wasm · 620 test files · 17 packages under the 80% absolute coverage gate |
+| Size (current checkout) | 77 packages · ~65k non-test MoonBit lines · ~1.7k `pub` declarations |
+| Tests | 2,597 native · 1,054 wasm · 640 test files · 17 packages under the 80% absolute coverage gate |
 | Distribution | Source tag / checkout · Apache-2.0 · not published to mooncakes |
 
 ## Core traits
@@ -45,15 +45,19 @@ HTTP/2 runs against curl/nghttp2 and hyper-h2; WebSocket against Python `websock
 
 ### One typed data layer, with explicit limits
 
-SQLite, PostgreSQL and MySQL/MariaDB share typed table declarations, CRUD semantics, transaction handlers and schema codegen. The shared `@db.Filter` builder composes SELECT/UPDATE/DELETE predicates, and all three typed table layers expose `list_filter`/`count_filter`/`update_filter`/`delete_filter`. MySQL adds typed bindings, binary column decoding and live codegen through the shared renderer. PostgreSQL speaks wire protocol v3 with SCRAM-SHA-256, extended queries and TLS. Where a backend cannot do something in 1.x — MySQL `update_get`/`delete_get`/`insert_get_atomic`, or a migration execution runner — the boundary is documented and the API is not provided, rather than emulated. Redis, an LRU/Redis cache and local/S3-compatible storage (SigV4, multipart uploads, presigned URLs) sit alongside the SQL drivers.
+SQLite, PostgreSQL and MySQL/MariaDB share typed table declarations, CRUD semantics, transaction handlers and schema codegen. The shared `@db.Filter` builder composes SELECT/UPDATE/DELETE predicates, and all three typed table layers expose `list_filter`/`count_filter`/`update_filter`/`delete_filter`. Shared query builders add conditional aggregate counts, filtered aliased `LEFT JOIN`s and composed `UNION ALL` projections. SQLite adds generated two-integer composite-key models and explicit commit/rollback decisions inside savepoints. MySQL adds typed bindings, binary column decoding and live codegen through the shared renderer. PostgreSQL speaks wire protocol v3 with SCRAM-SHA-256, extended queries and TLS. Where a backend cannot do something in 1.x — MySQL `update_get`/`delete_get`/`insert_get_atomic`, or a migration execution runner — the boundary is documented and the API is not provided, rather than emulated. Redis, an LRU/Redis cache and local/S3-compatible storage (SigV4, multipart uploads, presigned URLs) sit alongside the SQL drivers.
 
 ### Operations and security are built in
 
-The server carries head, body and idle deadlines, caps on body size and header count/bytes, and graceful drain for HTTP/1.x, HTTP/2 `GOAWAY` and WebSocket close 1001; HTTP/3 releases its UDP socket on shutdown. Observability includes JSON access logs, Prometheus metrics, latency histograms, W3C `traceparent` spans, and OTLP/HTTP export for metrics and traces. Middleware ships for security headers (opt-in `security_headers()`), CORS, gzip, signed and server-side sessions, CSRF, Bearer and HS256 JWT auth, token-bucket and Redis fixed-window rate limits, and i18n.
+The server carries head, body and idle deadlines, caps on body size and header count/bytes, and graceful drain for HTTP/1.x, HTTP/2 `GOAWAY` and WebSocket close 1001; HTTP/3 releases its UDP socket on shutdown. Observability includes JSON access logs, Prometheus metrics, latency histograms, W3C `traceparent` spans, and OTLP/HTTP export for metrics, traces and bounded access logs. Middleware ships for security headers (opt-in `security_headers()`), CORS, gzip, signed and server-side sessions, CSRF, Bearer and HS256 JWT auth, token-bucket and Redis fixed-window rate limits, and i18n.
 
 ### The default client multiplexes HTTP/2, while one-shot APIs stay explicit
 
-Eligible verified HTTPS requests on `Client::send` share one HTTP/2 connection per origin and trust: stream and window limits, flow-control credit, PING, GOAWAY drain, RST_STREAM, trailers, cancellation reset, idle probing and pool cleanup. `send_h2_upload` streams request bodies with flow-control backpressure and returns an early final response without waiting for a suspended producer; `proxy_auth` sends Basic credentials only to proxy requests. `consume_sse_once`, `send_https2_once`, `http2_get_once*` and forward-proxy `exchange_once*` remain explicit caller-owned boundaries.
+Eligible verified HTTPS requests on `Client::send` share one HTTP/2 connection per origin and trust: stream and window limits, flow-control credit, PING, GOAWAY drain, RST_STREAM, trailers, cancellation reset, idle probing and pool cleanup. Its bounded default shapes include conditional GET/HEAD, ranges (including strong-tag `If-Range`), buffered `PATCH`/`PUT`, bodyless `DELETE`, zero-byte `POST`, and per-dispatch jar cookies. `send_h2_upload` streams request bodies with flow-control backpressure and returns an early final response without waiting for a suspended producer; `proxy_auth` sends Basic credentials only to proxy requests. `consume_sse` adds verified HTTPS to the frozen plain HTTP/1.1 `consume_sse_once` response boundary, and `consume_sse_batches` coordinates caller-confirmed finite batches. The explicit `send_https2_once`, `http2_get_once*` and forward-proxy `exchange_once*` entries remain caller-owned boundaries.
+
+### WebSocket and SSE have owned client paths
+
+The frozen lower-level `ws` helpers stay unchanged. An additive experimental `ws.ClientSession` owns a trusted plaintext or verified WSS connection, reassembles incoming fragments, sends bounded fragmented text/binary messages, preserves pending messages during Ping/Pong, offers ordered subprotocols, and can require stateless `permessage-deflate`. SSE clients cover a single HTTP or verified HTTPS response (`consume_sse_once` / `consume_sse`) and explicit finite batch coordination (`consume_sse_batches`) without automatic reconnection.
 
 ## Quick start
 
@@ -183,12 +187,12 @@ request lifecycle.
 | Area | What ships | Start here |
 |---|---|---|
 | Routing | Static, `{param}`, `{path:*}`, and closed `{id:\d+}` / `{name:\w+}` segments; static-first precedence; 405 with `Allow`; automatic OPTIONS; named routes and reverse URLs; opt-in trailing-slash redirects; exact-host virtual hosts | [Router](router/README.mbt.md) · [Web API](web/README.mbt.md) · [Canonical paths](docs/ROUTING-CANONICALIZATION.md) |
-| Requests and validation | Handler `async (Request) -> Response` (may raise); typed path/query/form/multipart/JSON extractors; shared JSON validation contracts with a versioned 422 envelope; explicit OpenAPI 3.0.3 named-route metadata | [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
-| Middleware | Security headers, access logs (text/JSON), CORS, gzip, signed and server-side sessions, CSRF, Bearer and HS256 JWT auth, policy composition, token-bucket and Redis fixed-window rate limits, i18n, request IDs, metrics, tracing | [Middleware](middleware/README.mbt.md) · [Authentication](docs/AUTHENTICATION.md) |
+| Requests and validation | Handler `async (Request) -> Response` (may raise); typed path/query/form/multipart/JSON extractors; shared JSON and URL-encoded form validation contracts (including closed objects and root rules) with a versioned 422 envelope; explicit OpenAPI 3.0.3 named-route metadata with schema components, media, response headers and a route-coverage audit | [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
+| Middleware | Security headers, access logs (text/JSON/OTLP), CORS, gzip, signed and server-side sessions, CSRF, Bearer and HS256 JWT auth, policy composition, token-bucket and Redis fixed-window rate limits, i18n, request IDs, metrics, tracing, ETag revalidation | [Middleware](middleware/README.mbt.md) · [Authentication](docs/AUTHENTICATION.md) |
 | Files, templates, i18n | Static files with ETag, conditional and range requests, streaming above 1 MiB, traversal guard; compiled resource packs; escape-safe programmatic templates; BCP 47 negotiation | [Files](files/README.mbt.md) · [Resources](resource/README.mbt.md) · [Templates](template/README.mbt.md) · [i18n](i18n/README.mbt.md) |
-| Data and storage | SQLite, PostgreSQL, MySQL/MariaDB with typed tables, shared filters, transactions, schema codegen and migration tools (SQLite and PostgreSQL runners; read-only preview on all three); Redis RESP; LRU/Redis cache; local and S3-compatible storage | [Database guide](docs/DATABASE.md) · [Storage](storage/README.mbt.md) |
-| Observability | Prometheus text exposition, latency histograms, structured logs, W3C traceparent spans, OTLP/HTTP metrics and traces | [Observability](observe/README.mbt.md) · [Performance](docs/PERFORMANCE.md) |
-| Client | Pooled HTTP/1.1; multiplexed verified HTTPS/2; streaming upload; Basic proxy auth; one-shot SSE and HTTP/2 APIs; WebSocket client primitives | [HTTP client](client/README.mbt.md) · [Client boundaries](docs/COMPATIBILITY.md#client-transport-boundaries) |
+| Data and storage | SQLite, PostgreSQL, MySQL/MariaDB with typed tables, shared filters, conditional aggregates, filtered aliased joins, `UNION ALL` composition, composite-key SQLite models, savepoint decisions, transactions, schema codegen and migration tools (SQLite and PostgreSQL runners; read-only preview on all three); Redis RESP; LRU/Redis cache; local and S3-compatible storage | [Database guide](docs/DATABASE.md) · [Storage](storage/README.mbt.md) |
+| Observability | Prometheus text exposition, latency histograms, structured logs, W3C traceparent spans, OTLP/HTTP metrics, traces and bounded access logs | [Observability](observe/README.mbt.md) · [Performance](docs/PERFORMANCE.md) |
+| Client | Pooled HTTP/1.1; multiplexed verified HTTPS/2; bounded conditional, range, POST/PUT/PATCH/DELETE requests; streaming upload; Basic proxy auth; one-response and finite-batch SSE; WebSocket primitives and experimental owned sessions | [HTTP client](client/README.mbt.md) · [Client boundaries](docs/COMPATIBILITY.md#client-transport-boundaries) |
 | Operations | Timeouts, per-route body caps, header and message limits, graceful shutdown, `SO_REUSEPORT` workers, environment configuration, TLS live reload | [Server](server/README.mbt.md) · [Production checklist](docs/PRODUCTION-READINESS.md) |
 
 ## Testing
@@ -233,7 +237,7 @@ Beyond unit tests, CI runs independent-client interop (curl, hyper-h2, Python
 truncation tests, deterministic parser fuzz tests, the DoS smoke test, an 80%
 absolute coverage gate over 17 packages with per-package regression baselines,
 the ratio-based performance gate, release dry-run, and contract gates.
-At 1.3.0 the suite has 2,504 native tests and 1,024 wasm tests.
+At the current checkout the suite has 2,597 native tests and 1,054 wasm tests.
 
 ## Examples
 
@@ -242,15 +246,19 @@ At 1.3.0 the suite has 2,504 native tests and 1,024 wasm tests.
 | [Hello](examples/hello) | Text, JSON, and a path parameter |
 | [Tasks](examples/tasks/README.md) | Generated JSON CRUD backend with SQLite and health probes |
 | [Demo notes](examples/demo-notes/README.md) | Session login, HTML list, JSON detail, and a route group |
-| [Middleware](examples/middleware) | Logging, CORS, compression, sessions, and metrics |
-| [WebSocket](examples/websocket) | Echo server with `permessage-deflate` |
-| [SSE client](examples/sse_client) | One-shot SSE consumption over plain HTTP/1.1 |
+| [Catalog view](examples/catalog_view) | Server-rendered catalog search, comparison form, trailing-slash redirects, and conditional HTML/plain previews |
+| [Middleware](examples/middleware) | Logging, CORS, compression, sessions, metrics, and ETag revalidation |
+| [WebSocket](examples/websocket) · [WS client probe](examples/ws_client_probe) | Echo server with `permessage-deflate`; owned client helpers and `ClientSession` over WS/WSS, subprotocols and compression |
+| [SSE client](examples/sse_client) | One-response SSE over plain HTTP and verified HTTPS, plus caller-confirmed finite batches |
 | [HTTPS](examples/https) · [Virtual hosts](examples/vhost) | TLS with PEM files; per-host certificates and route groups |
-| [HTTP/2](examples/h2) · [HTTP/3](examples/h3) | Cleartext HTTP/2 and HTTP/3 over QUIC, respectively |
-| [MySQL table](examples/mysql_table) | Typed CRUD and transactions against MySQL/MariaDB |
-| [Storage](examples/storage) | Object storage behind the `Storage` trait |
+| [HTTP/2](examples/h2) · [HTTP/3](examples/h3) · [ALPN client](examples/alpn_client) | Cleartext HTTP/2, HTTP/3 over QUIC, and HTTPS GET/POST with the default client |
+| [MySQL table](examples/mysql_table) · [MySQL bytes](examples/mysql_bytes) · [MySQL transactions](examples/mysql_transaction) | Typed CRUD, binary column decoding and request transactions against MySQL/MariaDB |
+| [SQLite reports](examples/sqlite_job_counts) | Conditional counts, filtered aliased `LEFT JOIN`, `UNION ALL` reports and transactional inventory writes |
+| [SQLite migrations](examples/sqlite_migrations) · [SQLite model](examples/sqlite_model) | Migration preview/reversal and generated typed models |
+| [Storage](examples/storage) | Object storage behind the `Storage` trait, including bounded multipart previews |
 | [Resource demo](examples/resource_demo) | Assets embedded in the binary |
-| [OpenAPI fixture](examples/openapi_fixture) | Named-route OpenAPI document and live validation checks |
+| [OTLP access logs](examples/otlp_access_logs) | Bounded access-log batch exported with its matching server span |
+| [OpenAPI fixture](examples/openapi_fixture) | Named-route OpenAPI document, live validation, multipart uploads and collection workflows |
 
 ## Run and deploy
 
@@ -298,15 +306,16 @@ The boundaries are deliberate and documented in
 - Linux is the only supported native OS. Selected Wasm library packages compile and run under Wasm; the socket server does not.
 - Routes are registered explicitly. MoonBit has no user-defined attribute macros, and OpenAPI documents come from explicit named-route metadata rather than handler reflection.
 - Built-in auth stops at Basic, Bearer and HS256 `jwt_hs256`. JWKS/RS256, OIDC discovery and OAuth2 flows belong to an application verifier or an external gateway.
-- MySQL `update_get`, `delete_get`, `insert_get_atomic` and the migration execution runner are unsupported in 1.x. In-place CLI migration apply, general down migrations and a zero-downtime dev runner are 1.x non-goals; SQLite supports preview, freshness checks and reviewed new-copy rehearsal.
-- The WebSocket client is a set of caller-owned primitives, not a reusable session; the SSE client is a one-shot plain HTTP/1.1 boundary. There is no actor system, background job queue, gRPC/WebTransport, HTTP/3 client, or SQL Server/Oracle driver.
+- MySQL `update_get`, `delete_get`, `insert_get_atomic` and the migration execution runner are unsupported in 1.x. In-place CLI migration apply, general down migrations and a zero-downtime dev runner are 1.x non-goals; SQLite supports preview, freshness checks and reviewed new-copy rehearsal, including one structured reverse rename or reverse index.
+- The frozen WebSocket client helpers remain caller-owned primitives; the experimental `ws.ClientSession` adds owned plaintext/WSS sessions, bounded fragmentation, Ping/Pong, subprotocol offers and stateless permessage-deflate without a 1.x stability promise. `consume_sse` adds verified HTTPS to the frozen plain HTTP/1.1 `consume_sse_once` boundary, and `consume_sse_batches` coordinates caller-confirmed finite batches without automatic reconnection or proxies. There is no actor system, background job queue, gRPC/WebTransport, HTTP/3 client, or SQL Server/Oracle driver.
 
 ## Documentation and contributing
 
-Other entry points:
+Start with the [documentation index](docs/README.md), then follow the guide for your task:
 
-- [Architecture](docs/ARCHITECTURE.md) · [Protocol details](docs/PROTOCOL.md) · [Compatibility](docs/COMPATIBILITY.md) · [Production readiness](docs/PRODUCTION-READINESS.md) · [Performance](docs/PERFORMANCE.md)
-- [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Editor and agent skills](skills)
+- Build and test: [Testing](docs/TESTING.md) · [Extractors](docs/EXTRACTORS.md) · [Database](docs/DATABASE.md) · [OpenAPI](openapi/README.mbt.md) · [Authentication](docs/AUTHENTICATION.md) · [Security matrix](docs/SECURITY-MATRIX.md)
+- Develop and deploy: [Development loop](docs/DEVELOPMENT-LOOP.md) · [Production readiness](docs/PRODUCTION-READINESS.md) · [Linux service](docs/DEPLOY-LINUX.md) · [Container](docs/DEPLOY-CONTAINER.md) · [Releasing](docs/RELEASING.md)
+- Reference: [Architecture](docs/ARCHITECTURE.md) · [Protocol details](docs/PROTOCOL.md) · [Compatibility](docs/COMPATIBILITY.md) · [Performance](docs/PERFORMANCE.md) · [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Editor and agent skills](skills)
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CONVENTIONS.md](CONVENTIONS.md) before
 sending a change. The MoonBit dependency surface stays at the standard library.

@@ -25,8 +25,8 @@ Shanhai（山海）は MoonBit で書かれた native 優先の Web フレーム
 | データとストレージ | SQLite、PostgreSQL、MySQL/MariaDB、Redis、LRU/Redis キャッシュ、ローカルおよび S3 互換オブジェクトストレージ |
 | Native ターゲット | Linux。システムライブラリは `dlopen` で読み込み（OpenSSL、SQLite、`libmariadb`、`libquiche`、zlib） |
 | Wasm パッケージ | `http`、`http2`、`router`、`util`、`files`、`sse`、`template`、`validation`、`web`、`testkit`、`i18n`、`resource`、`openapi` |
-| 規模（1.3.0） | 69 パッケージ · 非テスト MoonBit コード約 6 万行 · 1,666 個の `pub` シンボル |
-| テスト | native 2,504 · wasm 1,024 · テストファイル 620 · 17 パッケージが 80% 絶対カバレッジゲート対象 |
+| 規模（現在のチェックアウト） | 77 パッケージ · 非テスト MoonBit コード約 6.5 万行 · 約 1.7k 個の `pub` 宣言 |
+| テスト | native 2,597 · wasm 1,054 · テストファイル 640 · 17 パッケージが 80% 絶対カバレッジゲート対象 |
 | 配布 | ソース tag / checkout · Apache-2.0 · mooncakes には公開しない |
 
 ## コア特性
@@ -45,15 +45,19 @@ HTTP/2 は curl/nghttp2 と hyper-h2、WebSocket は Python の `websockets`、H
 
 ### 型付きデータ層と、はっきりした境界
 
-SQLite、PostgreSQL、MySQL/MariaDB は型付きテーブル宣言、CRUD の意味論、トランザクションハンドラー、スキーマコード生成を共有します。共通の `@db.Filter` ビルダーで SELECT/UPDATE/DELETE の述語を組み立てられ、3 バックエンドの型付きテーブルはすべて `list_filter`/`count_filter`/`update_filter`/`delete_filter` を備えます。MySQL はさらに型付きバインディング、バイナリ列デコード、共通レンダラーによる live codegen を提供します。PostgreSQL は v3 ワイヤプロトコル（SCRAM-SHA-256、拡張クエリ、TLS）を実装します。バックエンドが 1.x で対応できないこと——MySQL の `update_get`/`delete_get`/`insert_get_atomic`、マイグレーション実行 runner——は境界をドキュメントに書き、擬似的な API は用意しません。Redis、LRU/Redis キャッシュ、ローカル/S3 互換ストレージ（SigV4、マルチパート、署名付き URL）が SQL ドライバーと並びます。
+SQLite、PostgreSQL、MySQL/MariaDB は型付きテーブル宣言、CRUD の意味論、トランザクションハンドラー、スキーマコード生成を共有します。共通の `@db.Filter` ビルダーで SELECT/UPDATE/DELETE の述語を組み立てられ、3 バックエンドの型付きテーブルはすべて `list_filter`/`count_filter`/`update_filter`/`delete_filter` を備えます。共通クエリビルダーは条件付き集計カウント、フィルター付きエイリアス `LEFT JOIN`、2 つの射影を組み合わせる `UNION ALL` にも対応します。SQLite は生成された 2 整数複合キーモデルと、セーブポイント内での明示的なコミット/ロールバック判断も提供します。MySQL はさらに型付きバインディング、バイナリ列デコード、共通レンダラーによる live codegen を提供します。PostgreSQL は v3 ワイヤプロトコル（SCRAM-SHA-256、拡張クエリ、TLS）を実装します。バックエンドが 1.x で対応できないこと——MySQL の `update_get`/`delete_get`/`insert_get_atomic`、マイグレーション実行 runner——は境界をドキュメントに書き、擬似的な API は用意しません。Redis、LRU/Redis キャッシュ、ローカル/S3 互換ストレージ（SigV4、マルチパート、署名付き URL）が SQL ドライバーと並びます。
 
 ### 運用とセキュリティを標準装備
 
-サーバーはヘッダー・ボディ・アイドルの各デッドライン、ボディサイズとヘッダー数/バイト数の上限、HTTP/1.x・HTTP/2 `GOAWAY`・WebSocket close 1001 のグレースフルドレインを備え、HTTP/3 はシャットダウン時に UDP ソケットを解放します。可観測性は JSON アクセスログ、Prometheus メトリクス、レイテンシヒストグラム、W3C `traceparent` span、メトリクスとトレースの OTLP/HTTP エクスポートを含みます。ミドルウェアはセキュリティヘッダー（明示的な `security_headers()`）、CORS、gzip、署名付きセッションとサーバーサイドセッション、CSRF、Bearer と HS256 JWT 認証、トークンバケットと Redis 固定ウィンドウのレート制限、i18n を提供します。
+サーバーはヘッダー・ボディ・アイドルの各デッドライン、ボディサイズとヘッダー数/バイト数の上限、HTTP/1.x・HTTP/2 `GOAWAY`・WebSocket close 1001 のグレースフルドレインを備え、HTTP/3 はシャットダウン時に UDP ソケットを解放します。可観測性は JSON アクセスログ、Prometheus メトリクス、レイテンシヒストグラム、W3C `traceparent` span、メトリクス・トレース・有界アクセスログの OTLP/HTTP エクスポートを含みます。ミドルウェアはセキュリティヘッダー（明示的な `security_headers()`）、CORS、gzip、署名付きセッションとサーバーサイドセッション、CSRF、Bearer と HS256 JWT 認証、トークンバケットと Redis 固定ウィンドウのレート制限、i18n を提供します。
 
 ### デフォルトクライアントは HTTP/2 を多重化し、ワンショット API は明示的なまま
 
-`Client::send` 上の条件を満たす検証済み HTTPS リクエストは、origin と信頼設定ごとに 1 本の HTTP/2 接続を共有します。ストリームとウィンドウの上限、フロー制御クレジット、PING、GOAWAY ドレイン、RST_STREAM、trailer、キャンセル時のリセット、アイドルプローブ、プールの後始末に対応します。`send_h2_upload` はフロー制御のバックプレッシャー付きでリクエストボディをストリーム送信し、一時停止した producer を待たずに最終レスポンスを早く返せます。`proxy_auth` はプロキシリクエストにだけ Basic 認証情報を付けます。`consume_sse_once`、`send_https2_once`、`http2_get_once*`、フォワードプロキシの `exchange_once*` は、呼び出し側が所有する明示的な境界のままです。
+`Client::send` 上の条件を満たす検証済み HTTPS リクエストは、origin と信頼設定ごとに 1 本の HTTP/2 接続を共有します。ストリームとウィンドウの上限、フロー制御クレジット、PING、GOAWAY ドレイン、RST_STREAM、trailer、キャンセル時のリセット、アイドルプローブ、プールの後始末に対応します。有界なデフォルト形状には条件付き GET/HEAD、レンジ（強い ETag の `If-Range` を含む）、バッファ付き `PATCH`/`PUT`、ボディなし `DELETE`、0 バイト `POST`、リクエストごとの jar Cookie が含まれます。`send_h2_upload` はフロー制御のバックプレッシャー付きでリクエストボディをストリーム送信し、一時停止した producer を待たずに最終レスポンスを早く返せます。`proxy_auth` はプロキシリクエストにだけ Basic 認証情報を付けます。`consume_sse` は凍結されたプレーン HTTP/1.1 の `consume_sse_once` 応答境界に検証済み HTTPS を追加し、`consume_sse_batches` は呼び出し側が確認する有限バッチを調整します。明示的な `send_https2_once`、`http2_get_once*`、フォワードプロキシの `exchange_once*` は呼び出し側が所有する境界のままです。
+
+### WebSocket と SSE に所有型のクライアント経路を用意
+
+凍結された低水準 `ws` ヘルパーは変わりません。追加の実験的 `ws.ClientSession` は、信頼されたプレーン接続または検証済み WSS 接続を所有し、受信フラグメントを組み立て、有界のフラグメント付きテキスト/バイナリを送信し、Ping/Pong 中も待機メッセージを保持し、順序付きサブプロトコルを提示し、ステートレス `permessage-deflate` を明示的に要求できます。SSE クライアントは単一の HTTP または検証済み HTTPS 応答（`consume_sse_once` / `consume_sse`）と、明示的な有限バッチ調整（`consume_sse_batches`）を扱い、自動再接続は行いません。
 
 ## クイックスタート
 
@@ -164,12 +168,12 @@ app
 | 領域 | 提供する機能 | 参照先 |
 |---|---|---|
 | ルーティング | 静的、`{param}`、`{path:*}`、閉じた `{id:\d+}` / `{name:\w+}` セグメント。静的優先の決定的な優先順位、`Allow` 付き 405、自動 OPTIONS、名前付きルートと逆引き URL、任意の末尾スラッシュリダイレクト、完全一致ホストの仮想ホスト | [Router](router/README.mbt.md) · [Web API](web/README.mbt.md) · [正規化パス](docs/ROUTING-CANONICALIZATION.md) |
-| リクエストと検証 | ハンドラー `async (Request) -> Response`（エラー送出可）、型付きパス/クエリ/フォーム/multipart/JSON エクストラクター、バージョン付き 422 エンベロープの共有 JSON 検証契約、明示的な OpenAPI 3.0.3 名前付きルートメタデータ | [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
-| ミドルウェア | セキュリティヘッダー、アクセスログ（テキスト/JSON）、CORS、gzip、署名付きセッションとサーバーサイドセッション、CSRF、Bearer と HS256 JWT 認証、ポリシー合成、トークンバケットと Redis 固定ウィンドウのレート制限、i18n、リクエスト ID、メトリクス、トレーシング | [Middleware](middleware/README.mbt.md) · [Authentication](docs/AUTHENTICATION.md) |
+| リクエストと検証 | ハンドラー `async (Request) -> Response`（エラー送出可）、型付きパス/クエリ/フォーム/multipart/JSON エクストラクター、バージョン付き 422 エンベロープの共有 JSON・URL エンコードフォーム検証契約（closed オブジェクトとルートルールを含む）、明示的な OpenAPI 3.0.3 名前付きルートメタデータ（スキーマコンポーネント、media、レスポンスヘッダー、ルートカバレッジ監査に対応） | [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
+| ミドルウェア | セキュリティヘッダー、アクセスログ（テキスト/JSON/OTLP）、CORS、gzip、署名付きセッションとサーバーサイドセッション、CSRF、Bearer と HS256 JWT 認証、ポリシー合成、トークンバケットと Redis 固定ウィンドウのレート制限、i18n、リクエスト ID、メトリクス、トレーシング、ETag 再検証 | [Middleware](middleware/README.mbt.md) · [Authentication](docs/AUTHENTICATION.md) |
 | ファイル・テンプレート・i18n | ETag、条件付きリクエスト、レンジリクエスト、1 MiB 超のストリーミング、ディレクトリトラバーサル防御付きの静的ファイル。バイナリに埋め込むリソースパック。エスケープ安全なプログラム的テンプレート。BCP 47 の言語ネゴシエーション | [Files](files/README.mbt.md) · [Resource](resource/README.mbt.md) · [Template](template/README.mbt.md) · [i18n](i18n/README.mbt.md) |
-| データとストレージ | SQLite、PostgreSQL、MySQL/MariaDB の型付きテーブル、共通フィルター、トランザクション、スキーマコード生成とマイグレーションツール（実行 runner は SQLite/PostgreSQL、3 バックエンドとも読み取り専用プレビュー）。Redis RESP、LRU/Redis キャッシュ、ローカルと S3 互換ストレージ | [データベースガイド](docs/DATABASE.md) · [Storage](storage/README.mbt.md) |
-| 可観測性 | Prometheus テキストメトリクス、レイテンシヒストグラム、構造化ログ、W3C traceparent span、OTLP/HTTP のメトリクスとトレース | [Observability](observe/README.mbt.md) · [パフォーマンス](docs/PERFORMANCE.md) |
-| クライアント | プール付き HTTP/1.1、多重化された検証済み HTTPS/2、ストリーミングアップロード、Basic プロキシ認証、ワンショットの SSE と HTTP/2 API、WebSocket クライアント原語 | [HTTP クライアント](client/README.mbt.md) · [クライアント境界](docs/COMPATIBILITY.md#client-transport-boundaries) |
+| データとストレージ | SQLite、PostgreSQL、MySQL/MariaDB の型付きテーブル、共通フィルター、条件付き集計、フィルター付きエイリアス join、`UNION ALL` の合成、SQLite 複合キーモデル、セーブポイント判断、トランザクション、スキーマコード生成とマイグレーションツール（実行 runner は SQLite/PostgreSQL、3 バックエンドとも読み取り専用プレビュー）。Redis RESP、LRU/Redis キャッシュ、ローカルと S3 互換ストレージ | [データベースガイド](docs/DATABASE.md) · [Storage](storage/README.mbt.md) |
+| 可観測性 | Prometheus テキストメトリクス、レイテンシヒストグラム、構造化ログ、W3C traceparent span、メトリクス・トレース・有界アクセスログの OTLP/HTTP エクスポート | [Observability](observe/README.mbt.md) · [パフォーマンス](docs/PERFORMANCE.md) |
+| クライアント | プール付き HTTP/1.1、多重化された検証済み HTTPS/2、有界な条件付き・レンジ・各メソッドのリクエスト、ストリーミングアップロード、Basic プロキシ認証、単一応答と有限バッチの SSE、WebSocket 原語と実験的な所有型セッション | [HTTP クライアント](client/README.mbt.md) · [クライアント境界](docs/COMPATIBILITY.md#client-transport-boundaries) |
 | 運用 | タイムアウト、ルートごとのボディ上限、ヘッダーとメッセージの上限、グレースフルシャットダウン、`SO_REUSEPORT` ワーカー、環境変数設定、TLS 証明書のライブリロード | [Server](server/README.mbt.md) · [本番向けチェックリスト](docs/PRODUCTION-READINESS.md) |
 
 ## テスト
@@ -207,7 +211,7 @@ moon test --target wasm
 python3 scripts/load/tasks_smoke.py
 ```
 
-単体テストのほかに、CI は独立実装との相互運用（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 とプロキシ fixture）、バイト単位のコーデックと切り詰めテスト、決定的なパーサー fuzz テスト、DoS スモークテスト、17 パッケージを対象にした 80% 絶対カバレッジゲートとパッケージ別回帰ベースライン、比率ベースの性能ゲート、リリース dry-run、契約ゲートを実行します。1.3.0 時点のテスト数は native 2,504、wasm 1,024 です。
+単体テストのほかに、CI は独立実装との相互運用（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 とプロキシ fixture）、バイト単位のコーデックと切り詰めテスト、決定的なパーサー fuzz テスト、DoS スモークテスト、17 パッケージを対象にした 80% 絶対カバレッジゲートとパッケージ別回帰ベースライン、比率ベースの性能ゲート、リリース dry-run、契約ゲートを実行します。現在のチェックアウトのテスト数は native 2,597、wasm 1,054 です。
 
 ## サンプル
 
@@ -216,15 +220,19 @@ python3 scripts/load/tasks_smoke.py
 | [Hello](examples/hello) | テキスト、JSON、パスパラメーター |
 | [Tasks](examples/tasks/README.md) | SQLite とヘルスチェックを備えた生成 JSON CRUD バックエンド |
 | [Demo notes](examples/demo-notes/README.md) | セッションログイン、HTML 一覧、JSON 詳細、ルートグループ |
-| [Middleware](examples/middleware) | ログ、CORS、圧縮、セッション、メトリクス |
-| [WebSocket](examples/websocket) | `permessage-deflate` 付きエコーサーバー |
-| [SSE client](examples/sse_client) | プレーン HTTP/1.1 でのワンショット SSE 消費 |
+| [Catalog view](examples/catalog_view) | サーバー描画のカタログ検索、比較フォーム、末尾スラッシュリダイレクト、条件付き HTML/テキストプレビュー |
+| [Middleware](examples/middleware) | ログ、CORS、圧縮、セッション、メトリクス、ETag 再検証 |
+| [WebSocket](examples/websocket) · [WS client probe](examples/ws_client_probe) | `permessage-deflate` 付きエコーサーバー。WS/WSS 上の所有型クライアントヘルパーと `ClientSession`（サブプロトコル・圧縮を含む） |
+| [SSE client](examples/sse_client) | プレーン HTTP と検証済み HTTPS での単一応答 SSE、および呼び出し側が確認する有限バッチ |
 | [HTTPS](examples/https) · [Virtual hosts](examples/vhost) | PEM ファイルによる TLS、ホスト別証明書とルートグループ |
-| [HTTP/2](examples/h2) · [HTTP/3](examples/h3) | 平文 HTTP/2 と QUIC 上の HTTP/3 |
-| [MySQL table](examples/mysql_table) | MySQL/MariaDB 向けの型付き CRUD とトランザクション |
-| [Storage](examples/storage) | `Storage` trait 越しのオブジェクトストレージ |
+| [HTTP/2](examples/h2) · [HTTP/3](examples/h3) · [ALPN client](examples/alpn_client) | 平文 HTTP/2、QUIC 上の HTTP/3、デフォルトクライアントによる HTTPS GET/POST |
+| [MySQL table](examples/mysql_table) · [MySQL bytes](examples/mysql_bytes) · [MySQL transactions](examples/mysql_transaction) | MySQL/MariaDB 向けの型付き CRUD、バイナリ列デコード、リクエストトランザクション |
+| [SQLite reports](examples/sqlite_job_counts) | 条件付きカウント、フィルター付きエイリアス `LEFT JOIN`、`UNION ALL` レポート、トランザクション化された在庫更新 |
+| [SQLite migrations](examples/sqlite_migrations) · [SQLite model](examples/sqlite_model) | マイグレーションのプレビュー/巻き戻しと生成された型付きモデル |
+| [Storage](examples/storage) | `Storage` trait 越しのオブジェクトストレージ（有界な multipart プレビューを含む） |
 | [Resource demo](examples/resource_demo) | バイナリに埋め込まれたアセット |
-| [OpenAPI fixture](examples/openapi_fixture) | 名前付きルートの OpenAPI ドキュメントとライブ検証 |
+| [OTLP access logs](examples/otlp_access_logs) | 対応する server span とともにエクスポートする有界アクセスログバッチ |
+| [OpenAPI fixture](examples/openapi_fixture) | 名前付きルートの OpenAPI ドキュメント、ライブ検証、multipart アップロード、コレクション操作 |
 
 ## 実行とデプロイ
 
@@ -260,15 +268,16 @@ TLS、SQLite、MariaDB、QUIC、zlib のネイティブライブラリはビル�
 - native でサポートする OS は Linux だけです。一部のライブラリパッケージは Wasm でコンパイル・実行できますが、ソケットサーバーは含みません。
 - ルートは明示的に登録します。MoonBit にはユーザー定義の属性マクロがないため、OpenAPI ドキュメントはハンドラーのリフレクションではなく、明示的な名前付きルートメタデータから作ります。
 - 組み込み認証は Basic、Bearer、HS256 の `jwt_hs256` までです。JWKS/RS256、OIDC discovery、OAuth2 のフローはアプリケーションの verifier か外部ゲートウェイに任せます。
-- MySQL の `update_get`、`delete_get`、`insert_get_atomic`、マイグレーション実行 runner は 1.x では未対応です。in-place CLI マイグレーション、汎用 down migration、ゼロダウンタイムの dev runner は 1.x の非目標です。SQLite は preview、freshness チェック、レビュー付きの new-copy リハーサルに対応します。
-- WebSocket クライアントは呼び出し側が所有する原語の集合で、再利用可能なセッションではありません。SSE クライアントはプレーン HTTP/1.1 のワンショット境界です。actor システム、バックグラウンドジョブキュー、gRPC/WebTransport、HTTP/3 クライアント、SQL Server/Oracle ドライバーはありません。
+- MySQL の `update_get`、`delete_get`、`insert_get_atomic`、マイグレーション実行 runner は 1.x では未対応です。in-place CLI マイグレーション、汎用 down migration、ゼロダウンタイムの dev runner は 1.x の非目標です。SQLite は preview、freshness チェック、レビュー付きの new-copy リハーサルに対応し、1 回の構造化された逆リネームまたは逆インデックス削除も含みます。
+- 凍結された WebSocket クライアントヘルパーは呼び出し側が所有する原語のままです。実験的な `ws.ClientSession` は所有型のプレーン/WSS セッション、有界フラグメント、Ping/Pong、サブプロトコル提示、ステートレス permessage-deflate を追加しますが、1.x の安定性保証には含まれません。`consume_sse` は凍結されたプレーン HTTP/1.1 の `consume_sse_once` 境界に検証済み HTTPS を追加し、`consume_sse_batches` は呼び出し側が確認する有限バッチを調整します。どちらも自動再接続やプロキシは行いません。actor システム、バックグラウンドジョブキュー、gRPC/WebTransport、HTTP/3 クライアント、SQL Server/Oracle ドライバーはありません。
 
 ## ドキュメントとコントリビュート
 
-その他の入口:
+まず[ドキュメント索引](docs/README.md)から始め、目的に合わせて以下を参照してください:
 
-- [アーキテクチャ](docs/ARCHITECTURE.md) · [プロトコル詳細](docs/PROTOCOL.md) · [互換性](docs/COMPATIBILITY.md) · [本番向けチェックリスト](docs/PRODUCTION-READINESS.md) · [パフォーマンス](docs/PERFORMANCE.md)
-- [ロードマップ](docs/ROADMAP.md) · [変更履歴](CHANGELOG.md) · [セキュリティポリシー](SECURITY.md) · [エディターとエージェント向けスキル](skills)
+- 構築とテスト: [テスト](docs/TESTING.md) · [Extractors](docs/EXTRACTORS.md) · [データベース](docs/DATABASE.md) · [OpenAPI](openapi/README.mbt.md) · [認証](docs/AUTHENTICATION.md) · [セキュリティ行列](docs/SECURITY-MATRIX.md)
+- 開発とデプロイ: [開発ループ](docs/DEVELOPMENT-LOOP.md) · [本番向けチェックリスト](docs/PRODUCTION-READINESS.md) · [Linux サービス](docs/DEPLOY-LINUX.md) · [コンテナー](docs/DEPLOY-CONTAINER.md) · [リリース](docs/RELEASING.md)
+- リファレンス: [アーキテクチャ](docs/ARCHITECTURE.md) · [プロトコル詳細](docs/PROTOCOL.md) · [互換性](docs/COMPATIBILITY.md) · [パフォーマンス](docs/PERFORMANCE.md) · [ロードマップ](docs/ROADMAP.md) · [変更履歴](CHANGELOG.md) · [セキュリティポリシー](SECURITY.md) · [エディターとエージェント向けスキル](skills)
 
 変更を送る前に [CONTRIBUTING.md](CONTRIBUTING.md) と [CONVENTIONS.md](CONVENTIONS.md) を読んでください。MoonBit の依存は標準ライブラリに留めます。アプリケーションのテストには [TestKit](docs/TESTING.md) を使い、ワイヤプロトコルや実サービスは別の統合テストで確認します。
 

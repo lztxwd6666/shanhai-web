@@ -25,24 +25,24 @@ server ──> web ──> http ──> util
   │         ├──> router
   │         └──> util
   ├──> server/tls
+  ├──> http2, quic
   │
+  ├──> client ──> http, http2, sse, util, server/tls
   ├──> files ──> http, web, util
   ├──> resource ──> files, http, web, util
-  ├──> ws    ──> http, web, util, util/deflate
+  ├──> ws    ──> http, web, server, util, util/deflate
   ├──> sse   ──> http, web
   ├──> middleware ──> http, web, util, cache
   ├──> i18n     ──> http, web, util
-  └──> observe ──> web, util
+  └──> observe ──> http, web, util
 ```
 
 `http` depends only on `util`, the shared base. `web` depends on `http`,
 `router`, `util`. `server` is the only package that opens a listening socket,
-and it depends on `web` (to call handlers) and `server/tls` (to wrap sockets).
-The outbound clients (`redis`, `db/postgres`) open their own connections; they
-are not on the serving path.
-
-Extras depend on `web`, never on `server`, so a handler is a handler whether it
-is served by TCP, TLS, or a test harness.
+and it depends on `web` (to call handlers), `http2`, `quic`, and `server/tls`
+(to wrap sockets). The outbound `client` and `ws` packages also depend on
+`server` for the shared verified TLS transport helper; `redis` and `db/*` open
+their own connections and are not on the serving path.
 
 ## The request lifecycle
 
@@ -159,8 +159,10 @@ a value.
   `insert`/`update`/`delete` with validated identifiers and bound values. That
   is typed CRUD over the query builder, not an ORM — no lazy loading, no
   identity map, no relation graph.
-- **OpenAPI generation.** Route metadata is available through `App::routes()`,
-  but a document generator is not part of the framework.
+- **Automatic OpenAPI inference.** Explicit OpenAPI 3.0.3 document builders
+  ship for named routes (including schema components, media declarations,
+  response headers and a route-coverage audit), but the framework never
+  reflects handler signatures or infers schemas; metadata stays explicit.
 
 HTTP/2 and HTTP/3 are **not** missing: `http2/` (HPACK, framing, flow control)
 and `quic/` (a `libquiche` binding) ship, and `server/` dispatches all three
