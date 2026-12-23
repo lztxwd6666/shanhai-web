@@ -355,6 +355,24 @@ two concrete protocol implementations inside libcurl and the listener.
 They do not isolate protocol overhead, rank deployments, estimate tail
 latency, or measure throughput or capacity.
 
+## Valid HTTP response-head interoperability
+
+```sh
+moon build scripts/response_head_probe --target native --frozen --deny-warn
+python3 -B scripts/check_response_heads.py \
+  _build/native/debug/build/scripts/response_head_probe/response_head_probe.exe
+```
+
+The offline checker compares six ordinary HTTP/1.x heads against Python
+`http.client.HTTPResponse` reading from memory. It checks numeric version
+and status, every header in order after normalizing field-name case and
+surrounding space or tab, and the exact byte boundary after the empty
+line. Repeated Link and Set-Cookie fields stay separate. The corpus also
+covers Location, ETag, Content-Range and a blank custom field. Reason
+phrases are deliberately outside the comparison because Shanhai does not
+retain them. Any body bytes only check the head boundary; this is not a
+body framing or network test.
+
 ## Valid HPACK header-block interoperability
 
 ```sh
