@@ -63,3 +63,31 @@ async test "consume_sse_once locks its direct plain HTTP/1.1 one-shot boundary" 
   }
   assert_true(bad_budget)
 }
+
+///|
+test "SSE bearer precondition rejects plain HTTP and malformed tokens locally" {
+  assert_eq(
+    sse_bearer_value("https", Some("ordinary.test_1=")),
+    Some("Bearer ordinary.test_1="),
+  )
+  assert_eq(sse_bearer_value("http", None), None)
+  let rejected_plain = try {
+    ignore(sse_bearer_value("http", Some("fixture")))
+    false
+  } catch {
+    ClientError::Io(message) =>
+      message == "SSE bearer authentication requires verified HTTPS"
+    _ => false
+  }
+  assert_true(rejected_plain)
+  for invalid in ["", "token with spaces", "a=b", "="] {
+    let rejected = try {
+      ignore(sse_bearer_value("https", Some(invalid)))
+      false
+    } catch {
+      ClientError::Io(message) => message == "invalid SSE bearer token"
+      _ => false
+    }
+    assert_true(rejected)
+  }
+}

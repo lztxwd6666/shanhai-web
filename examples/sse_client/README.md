@@ -70,3 +70,24 @@ server-defined exclusive checkpoints, an inherited data-only response that
 ends without another request, a fresh checkpoint the caller declines, and a confirmed checkpoint where
 the caller chooses to stop.
 No generic exactly-once or automatic reconnect claim is made.
+
+## Authenticated HTTPS with an explicit resume
+
+The unified SSE method accepts an optional bearer_token for a single direct
+verified HTTPS exchange. The token is not stored in the client or copied
+into the returned cursor. The CLI accepts SHANHAI_SSE_BEARER from its
+environment when using --tls-ca. Do not put a real credential on the
+command line, in logs or in a fixture.
+
+Build the native example and run the independent Node HTTPS check with
+OpenSSL CLI available:
+
+```sh
+moon build examples/sse_client --target native --frozen --deny-warn
+python3 -B client/interop/sse_bearer_smoke.py _build/native/debug/build/examples/sse_client/sse_client.exe
+```
+
+The checker uses a synthetic token and disposable CA. The peer verifies
+one authorization field on each call and the exact printed cursor on the
+second call to the same URL. The client does not forward credentials to
+redirects or proxies, downgrade to HTTP, or reconnect on its own.

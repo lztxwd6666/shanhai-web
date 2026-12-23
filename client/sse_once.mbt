@@ -31,14 +31,23 @@ pub async fn Client::consume_sse_once(
 /// resume cursor. HTTPS uses system or explicit PEM trust and a DNS hostname.
 /// No proxy, cookies, redirects, pooling, automatic reconnect, or downgrade.
 /// The original plain-only consume_sse_once entry keeps its existing scope.
+/// An explicit bearer token is sent only on this one direct verified HTTPS
+/// exchange. The caller supplies it again for a resume; it is not stored.
 pub async fn Client::consume_sse(
   self : Client,
   url : String,
   max_bytes~ : Int32,
   last_event_id? : String,
+  bearer_token? : String,
   on_event~ : async (@sse.ReceivedEvent) -> Bool,
 ) -> (@sse.ClientEventEnd, String?) raise ClientError {
-  self.consume_sse_exchange(url, max_bytes, last_event_id, on_event)
+  self.consume_sse_exchange(
+    url,
+    max_bytes,
+    last_event_id,
+    on_event,
+    bearer_token?,
+  )
 }
 
 ///|
@@ -49,9 +58,11 @@ async fn Client::consume_sse_exchange(
   last_event_id : String?,
   on_event : async (@sse.ReceivedEvent) -> Bool,
   server_stopped? : Ref[Bool],
+  bearer_token? : String,
 ) -> (@sse.ClientEventEnd, String?) raise ClientError {
   self.check_sse_limits(max_bytes)
   let endpoint = Url::parse(url)
+  let authorization = sse_bearer_value(endpoint.scheme, bearer_token)
   if endpoint.scheme == "http" {
     let endpoint = sse_endpoint(url)
     let request = sse_request(endpoint, last_event_id)
@@ -80,7 +91,7 @@ async fn Client::consume_sse_exchange(
     @tls.CustomPemFile(path) if !path.is_empty() => Some(path)
     _ => raise Io("SSE HTTPS requires verified TLS")
   }
-  let request = sse_request(endpoint, last_event_id)
+  let request = sse_request(endpoint, last_event_id, authorization?)
   self.consume_sse_on(
     request,
     max_bytes,
@@ -189,7 +200,50 @@ fn check_sse_authority(
 }
 
 ///|
-fn sse_request(endpoint : Url, cursor : String?) -> Bytes raise ClientError {
+fn sse_bearer_value(
+  scheme : String,
+  token : String?,
+) -> String? raise ClientError {
+  guard token is Some(token) else { return None }
+  guard scheme == "https" else {
+    raise Io("SSE bearer authentication requires verified HTTPS")
+  }
+  guard !token.is_empty() && token.length() <= 4096 else {
+    raise Io("invalid SSE bearer token")
+  }
+  let mut has_value = false
+  let mut padding = false
+  for c in token.iter() {
+    if c == '=' {
+      padding = true
+    } else {
+      guard !padding &&
+        (
+          (c >= 'A' && c <= 'Z') ||
+          (c >= 'a' && c <= 'z') ||
+          (c >= '0' && c <= '9') ||
+          c == '-' ||
+          c == '.' ||
+          c == '_' ||
+          c == '~' ||
+          c == '+' ||
+          c == '/'
+        ) else {
+        raise Io("invalid SSE bearer token")
+      }
+      has_value = true
+    }
+  }
+  guard has_value else { raise Io("invalid SSE bearer token") }
+  Some("Bearer " + token)
+}
+
+///|
+fn sse_request(
+  endpoint : Url,
+  cursor : String?,
+  authorization? : String,
+) -> Bytes raise ClientError {
   let target = if endpoint.query.is_empty() {
     endpoint.path
   } else {
@@ -205,6 +259,9 @@ fn sse_request(endpoint : Url, cursor : String?) -> Bytes raise ClientError {
   headers.add("Accept", "text/event-stream")
   headers.add("Accept-Encoding", "identity")
   headers.add("Connection", "close")
+  if authorization is Some(value) {
+    headers.add("Authorization", value)
+  }
   if cursor is Some(value) && !value.is_empty() {
     guard @http.valid_field_value(value) else { raise Io("invalid SSE cursor") }
     // HTTP removes SP and HTAB at field edges; preserve opaque cursor identity.

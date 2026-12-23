@@ -26,6 +26,7 @@ async fn main {
     origin + "/finite",
     max_bytes=8192,
     last_event_id?,
+    bearer_token?=@env.get_env_var("SHANHAI_SSE_BEARER"),
     on_event=event => {
       println(event.data)
       true

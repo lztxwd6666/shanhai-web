@@ -423,6 +423,15 @@ is checked before dialing. Unverified trust and configured proxies are not
 supported; no plaintext fallback, cookie handling, redirect, retry,
 connection reuse or automatic reconnect is attempted.
 
+An explicit bearer_token on Client::consume_sse adds one Authorization
+field to that single direct, verified HTTPS exchange. The token must use
+the bearer ASCII alphabet (letters, digits, -._~+/ and optional trailing
+= padding), at most 4096 characters. Plain HTTP and unverified TLS are
+not permitted for this option. The Client does not store the token; pass it
+again explicitly for a resume. The plain-only and multi-response batch
+entries do not accept credentials. No proxying, redirect forwarding,
+fallback or automatic reconnect is added.
+
 Finite chunked or Content-Length bodies complete at their HTTP framing,
 not socket EOF. The local connection is released without a separate TLS
 shutdown handshake so the caller can receive a committed cursor even while

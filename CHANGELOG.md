@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Accept an explicit bearer token for a single verified HTTPS SSE exchange,
+  with exact same-URL resume verified against an independent Node peer.
+
 - Generate a minimal local-workspace HTTP service with `shanhai.py new --starter minimal`.
 
 - Let an eligible completed direct HTTPS/1.1 unknown-length upload leave its
