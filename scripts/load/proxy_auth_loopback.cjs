@@ -1,3 +1,4 @@
+const poolBarrier = require("./h1_pool_barrier.cjs")();
 const http = require('http');
 const https = require('https');
 const http2 = require('http2');
@@ -7,6 +8,7 @@ const [keyPath, certPath, configPath, user, pass] = process.argv.slice(2);
 const expected = 'Basic ' + Buffer.from(`${user}:${pass}`).toString('base64');
 const originBody = (name, req) => `${name}|seen=${req.headers['proxy-authorization'] ? 'yes' : 'no'}`;
 const httpServer = http.createServer((req, res) => {
+  if (poolBarrier(req, res)) return;
   res.writeHead(200, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(originBody('forward-ok', req)) });
   res.end(originBody('forward-ok', req));
 });

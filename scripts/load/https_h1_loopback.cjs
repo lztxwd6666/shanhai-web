@@ -1,3 +1,4 @@
+const poolBarrier = require("./h1_pool_barrier.cjs")();
 const fs = require('node:fs');
 const https = require('node:https');
 
@@ -12,6 +13,7 @@ const server = https.createServer({
   ALPNProtocols: alpnMode === 'no-alpn' ? [] : ['http/1.1'],
 }, (req, res) => {
   requests++;
+  if (poolBarrier(req, res)) return;
   if (req.url === '/dated-catalog') {
     const modified = 'Tue, 15 Dec 2026 10:00:00 GMT';
     const older = 'Mon, 14 Dec 2026 10:00:00 GMT';

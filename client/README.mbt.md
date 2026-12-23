@@ -54,6 +54,10 @@ A response over `max_body_bytes` raises `ClientError::BodyTooLarge`; a request
 that exceeds the deadline raises `ClientError::Timeout`. Both are final — neither
 is retried.
 
+Closing a Client clears its idle pool. An HTTP/1.1 request already in flight
+may finish normally, but its connection cannot refill the closed pool. A later
+explicit request can create a fresh connection.
+
 ## Default HTTP/2 multiplexing, streaming upload, and proxy auth
 
 For eligible direct `https` requests (verified system or custom PEM trust,

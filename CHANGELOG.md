@@ -290,6 +290,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Finishing an in-flight plain or negotiated HTTPS HTTP/1.1 request after
+  `Client::close()` no longer repopulates the idle pool.
+
 - `JsonFieldRule::Integer` now enforces and documents integer values even
   when the supplied number rule omits `integer=true`. Use `Number` when
   fractional values are intended.

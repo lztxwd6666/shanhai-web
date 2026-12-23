@@ -1373,3 +1373,37 @@ async test "default client clears a theme cookie on Max-Age zero" {
     assert_eq(defaults.header(marker), Some(session))
   }
 }
+
+///|
+async test "closing client prevents in-flight HTTP1 response from refilling pool" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_HTTP") is Some(plain) &&
+    @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(secure) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  for url in [plain, secure] {
+    let client = Client::new().tls_root(ca).timeout_ms(5000)
+    let control = Client::new().tls_root(ca).timeout_ms(5000)
+    defer client.close()
+    defer control.close()
+    @async.with_task_group(group => {
+      let active = group.spawn(() => mux_get(client, url + "/pool-held"))
+      let ready = mux_get(control, url + "/pool-ready")
+      assert_eq(ready.body, b"request received")
+      client.close()
+      let released = mux_get(control, url + "/pool-release")
+      assert_eq(released.body, b"released")
+      let completed = active.wait()
+      assert_eq(completed.status, 200)
+      assert_eq(completed.body, b"completed before reuse")
+      let next = mux_get(client, url + "/pool-next")
+      assert_eq(next.status, 200)
+      assert_eq(next.body, b"fresh request")
+      guard completed.header("x-fixture-socket") is Some(previous) &&
+        next.header("x-fixture-socket") is Some(current) else {
+        fail("missing fixture socket identity")
+      }
+      assert_true(previous != current, msg=url)
+    })
+  }
+}

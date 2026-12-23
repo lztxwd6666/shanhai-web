@@ -203,6 +203,7 @@ async fn Client::send_negotiated(
             fields.push((@util.to_lower(name), value))
           })
           if reusable &&
+            physical_equal(epoch, self.h2_epoch.val) &&
             self.max_idle_per_host > 0 &&
             self.connect_proxy is None {
             let list = self.negotiated_idle.get_or_init(key, () => [])

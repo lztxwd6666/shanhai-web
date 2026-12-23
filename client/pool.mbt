@@ -524,6 +524,7 @@ async fn Client::send_once(
   } else {
     url.path
   }
+  let epoch = self.h2_epoch.val
   // Only an I/O failure on an idempotent request permits a fresh attempt.
   let attempt = timed_attempt(
     self.timeout_ms,
@@ -545,11 +546,19 @@ async fn Client::send_once(
         conn => self.request_on(conn, request, url, path),
         conn => conn.close(),
       )
-      self.return_connection(origin, fresh_conn, fresh_response)
+      if physical_equal(epoch, self.h2_epoch.val) {
+        self.return_connection(origin, fresh_conn, fresh_response)
+      } else {
+        fresh_conn.close()
+      }
       return fresh_response
     }
   }
-  self.return_connection(origin, attempt.0, attempt.1)
+  if physical_equal(epoch, self.h2_epoch.val) {
+    self.return_connection(origin, attempt.0, attempt.1)
+  } else {
+    attempt.0.close()
+  }
   return attempt.1
 }
 
@@ -773,7 +782,8 @@ pub fn Client::pool_size(self : Client) -> Int32 {
 
 ///|
 /// Close every idle connection, including those shared with option variants.
-/// A request already using a connection may still complete.
+/// An HTTP/1.1 request already using a connection may still complete,
+/// but its connection is not returned to the idle pool.
 /// Call at shutdown.
 pub fn Client::close(self : Client) -> Unit {
   for origin in self.idle.keys() {
