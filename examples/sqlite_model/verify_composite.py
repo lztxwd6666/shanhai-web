@@ -20,6 +20,9 @@ def main():
         with closing(sqlite3.connect(database)) as conn:
             conn.execute("CREATE TABLE order_lines (line_no INTEGER, order_id INTEGER, "
                          "body TEXT NOT NULL DEFAULT 'draft', "
+                         "quantity INTEGER NOT NULL DEFAULT 2, unit_price INTEGER NOT NULL DEFAULT 125, "
+                         "extended_price INTEGER GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL, "
+                         "remaining_budget INTEGER GENERATED ALWAYS AS (1000 - extended_price) VIRTUAL NOT NULL, "
                          "PRIMARY KEY(order_id, line_no)) STRICT, WITHOUT ROWID")
         original = database.read_bytes()
         copy = scratch / "source"
@@ -36,14 +39,14 @@ def main():
         )
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as conn:
             rows = conn.execute(
-                "SELECT order_id, line_no, body FROM order_lines ORDER BY order_id, line_no"
+                "SELECT order_id, line_no, body, quantity, extended_price, remaining_budget FROM order_lines ORDER BY order_id, line_no"
             ).fetchall()
             ranks = conn.execute(
                 "SELECT name, pk FROM pragma_table_xinfo(?) WHERE pk>0 ORDER BY pk",
                 ("order_lines",),
             ).fetchall()
         assert ranks == [("order_id", 1), ("line_no", 2)]
-        assert rows == [(7, 2, "updated"), (8, 1, "other")]
+        assert rows == [(7, 2, "updated", 3, 375, 625), (8, 1, "other", 2, 250, 750)]
         print("SQLite CLI composite export compiled; independent ordered key and CRUD readback passed")
 
 

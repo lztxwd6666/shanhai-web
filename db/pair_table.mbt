@@ -6,6 +6,7 @@ pub struct Int64PairTable[T] {
   priv first_key : String
   priv second_key : String
   priv projection : Array[String]
+  priv writable : Map[String, Unit]
   priv decode : (Row) -> T?
 }
 
@@ -33,7 +34,37 @@ pub fn[T] Int64PairTable::new(
     columns.contains(second_key) else {
     raise DbError::Invalid("invalid two-column key")
   }
-  { table: name, first_key, second_key, projection: columns.copy(), decode, }
+  let writable = Map([])
+  for column in columns {
+    if column != first_key && column != second_key {
+      writable.set(column, ())
+    }
+  }
+  {
+    table: name,
+    first_key,
+    second_key,
+    projection: columns.copy(),
+    writable,
+    decode,
+  }
+}
+
+///|
+/// Restrict assignments to the selected non-key columns without changing
+/// the read projection. The input is copied and keys remain immutable.
+pub fn[T] Int64PairTable::with_writable_columns(
+  self : Int64PairTable[T],
+  columns : Array[String],
+) -> Int64PairTable[T] raise DbError {
+  let writable = Map([])
+  for column in columns {
+    guard self.writable.contains(column) && !writable.contains(column) else {
+      raise DbError::Invalid("invalid writable column: " + column)
+    }
+    writable.set(column, ())
+  }
+  { ..self, writable, }
 }
 
 ///|
@@ -42,9 +73,7 @@ fn[T] Int64PairTable::check_values(
   values : Array[(String, Value)],
 ) -> Unit raise DbError {
   for (column, _) in values {
-    guard column != self.first_key &&
-      column != self.second_key &&
-      self.projection.contains(column) else {
+    guard self.writable.contains(column) else {
       raise DbError::Invalid("undeclared non-key write column: " + column)
     }
   }

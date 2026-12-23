@@ -22,7 +22,8 @@ fn catalog(
 /// STORED and VIRTUAL generated columns are read-only projections. Reject
 /// other hidden columns, unsupported scalar declarations, and projections
 /// that require quoted names. STRICT WITHOUT ROWID tables may have two
-/// ordinary integer primary-key columns. Call on a stable schema;
+/// ordinary integer primary-key columns. Generated non-key projections
+/// are read-only on either shape. Call on a stable schema;
 /// discovery and the generated factory target main, ignoring other schemas.
 pub fn render_table_source(
   conn : @db.Conn,
@@ -149,20 +150,10 @@ fn render_pair(
     @db.row_text(two, "name") is Some(second_key) else {
     raise UnsupportedKey(table)
   }
-  let columns = []
-  for row in rows {
-    guard @db.row_int(row, "hidden") == Some(0L) else {
-      raise UnsupportedColumn(@db.row_text(row, "name").unwrap_or(""))
-    }
-    columns.push(column_spec(row, first_key, false))
-  }
   let qualified = "main." + table
-  let source = @codegen.render_int64_pair_model_source(
-    name,
-    table=qualified,
-    first_key~,
-    second_key~,
-    columns[:],
+  let columns = rows.map(row => column_spec(row, first_key, false))
+  let source = render_pair_model(
+    name, qualified, first_key, second_key, columns, rows,
   )
   let sql = @db.Select::new(qualified)
     .columns(columns.map(column => column.name))
@@ -172,4 +163,41 @@ fn render_pair(
     .to_sql()
   check_projection(conn, table, sql)
   source
+}
+
+///|
+fn render_pair_model(
+  name : @codegen.RowTypeName,
+  table : String,
+  first_key : String,
+  second_key : String,
+  columns : Array[@codegen.ColumnSpec],
+  rows : Array[@db.Row],
+) -> String raise {
+  if rows.all(row => @db.row_int(row, "hidden") == Some(0L)) {
+    return @codegen.render_int64_pair_model_source(
+      name,
+      table~,
+      first_key~,
+      second_key~,
+      columns[:],
+    )
+  }
+  let writable = []
+  for i, row in rows {
+    let column = columns[i].name
+    if column != first_key &&
+      column != second_key &&
+      @db.row_int(row, "hidden") == Some(0L) {
+      writable.push(column)
+    }
+  }
+  @codegen.render_int64_pair_model_source_with_writable_columns(
+    name,
+    table~,
+    first_key~,
+    second_key~,
+    columns[:],
+    writable=writable[:],
+  )
 }

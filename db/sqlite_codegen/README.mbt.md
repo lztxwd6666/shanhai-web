@@ -12,7 +12,7 @@ a proven INTEGER rowid alias or a key explicitly reported as NOT NULL.
 Column order follows the catalog. INT/INTEGER, REAL, TEXT and BLOB
 are supported, including VIRTUAL and STORED generated non-key columns as read-only
 projections, based on [SQLite's column metadata](https://sqlite.org/pragma.html#pragma_table_xinfo).
-ANY, other hidden columns, and composite keys are not supported.
+ANY and other hidden columns are not supported. The composite-key exception is described below.
 Names follow the lowercase ASCII identifier restrictions of
 `@schema_codegen.render_table_model_source`. The SQLite generator prepares
 a read projection without executing it. It refuses tables whose generated
@@ -75,14 +75,15 @@ migration. It compares the regenerated file and verifies that a newly added
 VIRTUAL column is read-only and recomputes after a typed update.
 
 For a STRICT `WITHOUT ROWID` table with exactly two nonnullable ordinary
-`INT` or `INTEGER` primary-key columns and no generated columns, the
+`INT` or `INTEGER` primary-key columns, the
 same CLI emits `RowType::composite_table()` rather than `table_schema()`.
 The factory constructs a SQLite `@db.Int64PairTable`. Supply both
 `Int64` key values in the primary key's declared order, which can
 differ from the projection order. Insert accepts the key separately from
 non-key values, so omitted non-key columns still use SQLite defaults;
 update and delete bind the complete key. Writes return SQLite's change
-count, not a rowid. This does not alter the single-key factory or add
+count, not a rowid. VIRTUAL and STORED non-key fields are decoded but excluded
+from insert and update assignments. This does not alter the single-key factory or add
 PostgreSQL/MySQL support.
 
 Run `python3 -B examples/sqlite_model/verify_composite.py` for a

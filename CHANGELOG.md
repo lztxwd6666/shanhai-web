@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Generate SQLite composite-key models with read-only VIRTUAL and STORED
+  columns, preserving typed writes to ordinary non-key columns.
+
 - Accept an explicit bearer token for a single verified HTTPS SSE exchange,
   with exact same-URL resume verified against an independent Node peer.
 

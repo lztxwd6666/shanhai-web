@@ -212,6 +212,7 @@ pub fn[T] Int64PairTable::find(Self[T], Conn, (Int64, Int64)) -> T? raise DbErro
 pub fn[T] Int64PairTable::insert(Self[T], Conn, (Int64, Int64), Array[(String, Value)]) -> Int64 raise DbError
 pub fn[T] Int64PairTable::new(name~ : String, first_key~ : String, second_key~ : String, columns~ : Array[String], decode~ : (Row) -> T?) -> Self[T] raise DbError
 pub fn[T] Int64PairTable::update(Self[T], Conn, (Int64, Int64), Array[(String, Value)]) -> Int64 raise DbError
+pub fn[T] Int64PairTable::with_writable_columns(Self[T], Array[String]) -> Self[T] raise DbError
 
 pub struct Migration {
   version : Int64

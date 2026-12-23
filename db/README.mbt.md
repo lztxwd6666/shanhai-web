@@ -733,7 +733,11 @@ claim of live PostgreSQL/MySQL parity.
 `Int64PairTable[T]` is a SQLite-only typed descriptor for two ordered
 integer primary-key columns. Use it with a database-enforced composite
 primary key. `find`, `insert`, `update`, and `delete` accept both key
-values; writes return SQLite's change count, not a rowid. The existing
+values; writes return SQLite's change count, not a rowid. By default,
+all projected non-key columns can be assigned. Use `with_writable_columns`
+to derive a descriptor with a smaller assignment set and the same read
+projection. Generated SQLite models use it to exclude computed fields.
+The existing
 `Table[T]` and shared `TableSchema[T]` remain single-key APIs.
 
 

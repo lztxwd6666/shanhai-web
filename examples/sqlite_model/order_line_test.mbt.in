@@ -9,10 +9,36 @@ test "generated composite SQLite table binds both keys through CRUD" {
   assert_eq(lines.insert(conn, (8L, 1L), [("body", @db.Text("other"))]), 1L)
   let before = lines.find(conn, (7L, 2L)).unwrap()
   assert_eq((before.field_order_id, before.field_line_no, before.field_body), (7L, 2L, "draft"))
-  assert_eq(lines.update(conn, (7L, 2L), [("body", @db.Text("updated"))]), 1L)
-  assert_eq(lines.find(conn, (7L, 2L)).unwrap().field_body, "updated")
+  assert_eq((before.field_extended_price, before.field_remaining_budget), (250L, 750L))
+  assert_eq(lines.update(conn, (7L, 2L), [("body", @db.Text("updated")), ("quantity", @db.Integer(3L))]), 1L)
+  let after = lines.find(conn, (7L, 2L)).unwrap()
+  assert_eq((after.field_extended_price, after.field_remaining_budget), (375L, 625L))
   assert_eq(lines.find(conn, (7L, 1L)).unwrap().field_body, "first")
   assert_eq(lines.delete(conn, (7L, 1L)), 1L)
   assert_true(lines.find(conn, (7L, 1L)) is None)
   assert_eq(lines.find(conn, (8L, 1L)).unwrap().field_body, "other")
+}
+
+///|
+test "generated computed columns are not accepted as pair writes" {
+  let path = @env.get_env_var("SHANHAI_SQLITE_MODEL_FIXTURE").unwrap()
+  let conn = @db.Conn::open(path~)
+  defer conn.close()
+  let lines = @sqlite_model.OrderLine::composite_table()
+  let values = [("extended_price", @db.Integer(900L))]
+  let reject_insert = try {
+    ignore(lines.insert(conn, (22L, 1L), values))
+    false
+  } catch {
+    @db.DbError::Invalid("undeclared non-key write column: extended_price") => true
+    e => raise e
+  }
+  let reject_update = try {
+    ignore(lines.update(conn, (22L, 1L), values))
+    false
+  } catch {
+    @db.DbError::Invalid("undeclared non-key write column: extended_price") => true
+    e => raise e
+  }
+  assert_true(reject_insert && reject_update)
 }
