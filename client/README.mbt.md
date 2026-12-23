@@ -257,8 +257,9 @@ bounded Accept and one explicit `Authorization: Bearer <token>` with the same
 bounded grammar as `Client::send`. No other caller headers or cookies are used.
 The bearer goes only to the verified HTTPS origin in this request and is
 never indexed in HTTP/2. The Client does not store it; configured proxy
-credentials apply only to CONNECT. HTTP/1.1
-handles fixed-length and chunked responses, not close-delimited bodies.
+credentials apply only to CONNECT. Verified HTTP/1.1 handles fixed-length
+and chunked responses and can stream a close-delimited body that ends with
+an authenticated TLS close-notify. A plain socket EOF is not completion.
 HTTP/2 checks the payload length before delivering each chunk and at END_STREAM,
 including when terminal trailers end the stream. Trailers
 are consumed for framing but are not returned as metadata. This does not
@@ -271,12 +272,14 @@ cookies. No caller Accept, bearer, or other headers are accepted. Configured
 Basic credentials belong only to the proxy. If you enabled
 `with_scoped_cookies()`, the matching scoped cookies are sent and Set-Cookie
 is applied only after a complete response, never on a proxy 407. The legacy
-jar remains unused. This path does not redirect, retry, or pool.
+jar remains unused. This path does not redirect, retry, or pool and still
+requires a fixed-length or chunked response.
 
 The owned Node fixture sends a 20 KiB report in two pieces. It waits for a
 separate receipt GET after the callback consumes the first 10 KiB, before
 releasing the second. This verifies early delivery over direct fixed and
-chunked H1, direct H2, and configured CONNECT H1/H2, both for a public
+chunked H1, direct H1 with authenticated TLS close, direct H2, and
+configured CONNECT H1/H2, both for a public
 report and for a synthetic bearer-protected report. The separate configured
 forward fixture verifies the same early delivery for fixed and chunked
 responses and a subsequent scoped cookie readback.

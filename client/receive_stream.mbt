@@ -14,7 +14,8 @@ pub(all) struct ResponseStreamHead {
 /// HTTPS accepts optional Accept and a bounded origin bearer, without cookies.
 /// HTTP forwarding accepts no caller headers and uses only an opted-in scoped
 /// cookie jar. No redirects, replay, retry or pooling. H1 accepts fixed-length
-/// or chunked bodies; H2 ends at END_STREAM.
+/// or chunked bodies; verified H1 also accepts close-delimited bodies only
+/// when TLS authenticates the peer's close. H2 ends at END_STREAM.
 pub async fn Client::receive_stream(
   self : Client,
   request : Request,
@@ -176,6 +177,7 @@ async fn receive_verified_h1_stream(
     max_body,
     on_head,
     on_chunk,
+    read_through_tls_close=limit => lease.read(limit, require_close_notify=true),
   )
 }
 
@@ -188,6 +190,7 @@ async fn receive_h1_stream(
   on_chunk : async (BytesView) -> Unit,
   proxy_response~ : Bool = false,
   retain_head? : (@http.ResponseHead) -> Unit,
+  read_through_tls_close? : async (Int32) -> Bytes?,
 ) -> ResponseStreamHead {
   let mut pending = b""[:]
   let mut interim = 0U
@@ -196,7 +199,19 @@ async fn receive_h1_stream(
     if proxy_response && head.status == 407 {
       raise ClientError::Connect("HTTP proxy requires authentication (407)")
     }
-    let plan = h1_stream_response_plan(head, max_body)
+    let plan = h1_stream_response_plan(head, max_body) catch {
+      Decode(Delivery(UnsupportedFraming(@http.CloseDelimited))) as err => {
+        guard read_through_tls_close is Some(read_close) &&
+          head.status != 205 &&
+          !head.headers.contains("transfer-encoding") else {
+          raise err
+        }
+        return consume_h1_tls_close_body(
+          read_close, head, rest, url, max_body, on_head, on_chunk,
+        )
+      }
+      err => raise err
+    }
     if plan is Some(AwaitFinal) {
       guard interim < default_forward_informational_heads else {
         raise HttpForwardExchangeError::Decode(
@@ -247,9 +262,7 @@ async fn consume_h1_stream_final(
   on_chunk : async (BytesView) -> Unit,
   retain_head? : (@http.ResponseHead) -> Unit,
 ) -> ResponseStreamHead {
-  let fields = []
-  head.headers.each((name, value) => fields.push((@util.to_lower(name), value)))
-  let metadata = { status: head.status, headers: fields, url, }
+  let metadata = h1_stream_head_metadata(head, url)
   if retain_head is Some(retain) {
     retain(head)
   }
@@ -279,6 +292,50 @@ async fn consume_h1_stream_final(
       }
     }
     Some(_) => ()
+  }
+  metadata
+}
+
+///|
+fn h1_stream_head_metadata(
+  head : @http.ResponseHead,
+  url : String,
+) -> ResponseStreamHead {
+  let fields = []
+  head.headers.each((name, value) => fields.push((@util.to_lower(name), value)))
+  { status: head.status, headers: fields, url, }
+}
+
+///|
+/// The read callback reports EOF only for TLS close-notify. The one-byte
+/// read at the limit proves completion without delivering a byte over budget.
+async fn consume_h1_tls_close_body(
+  read : async (Int32) -> Bytes?,
+  head : @http.ResponseHead,
+  rest : BytesView,
+  url : String,
+  max_body : Int32,
+  on_head : async (ResponseStreamHead) -> Unit,
+  on_chunk : async (BytesView) -> Unit,
+) -> ResponseStreamHead {
+  guard rest.length() <= max_body else {
+    raise ClientError::BodyTooLarge(max_body.to_int64())
+  }
+  let metadata = h1_stream_head_metadata(head, url)
+  on_head(metadata)
+  let mut offset = 0
+  while offset < rest.length() {
+    let end = (offset + forward_exchange_chunk_limit).min(rest.length())
+    on_chunk(rest[offset:end])
+    offset = end
+  }
+  let mut left = max_body - rest.length()
+  while try_read_forward_chunk(read, left.max(1)) is Some(bytes) {
+    guard bytes.length() <= left else {
+      raise ClientError::BodyTooLarge(max_body.to_int64())
+    }
+    on_chunk(bytes[:])
+    left -= bytes.length()
   }
   metadata
 }

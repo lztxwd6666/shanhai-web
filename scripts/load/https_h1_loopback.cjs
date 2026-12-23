@@ -47,6 +47,7 @@ const server = https.createServer({
     protocol: req.socket.alpnProtocol, sni: req.socket.servername, proxied: false,
   }, (status, body) => res.writeHead(status, { 'Content-Length': Buffer.byteLength(body) }).end(body),
   (fields, first, second, mode) => {
+    if (mode === "tls-close") res.useChunkedEncodingByDefault = false;
     res.writeHead(200, fields);
     res.write(first);
     return () => {

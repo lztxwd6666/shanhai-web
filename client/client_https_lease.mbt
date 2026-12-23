@@ -131,6 +131,7 @@ async fn HttpsClientLease::write(
 async fn HttpsClientLease::read(
   self : HttpsClientLease,
   limit : Int32,
+  require_close_notify~ : Bool = false,
 ) -> Bytes? {
   guard !self.closed else { raise Http2GetOnceError::IoFailed }
   read_verified_client_tls(
@@ -138,6 +139,6 @@ async fn HttpsClientLease::read(
     limit,
     data => self.raw.write_all(data),
     self.read_wire,
-    allow_unnotified_eof=self.protocol is H1,
+    allow_unnotified_eof=self.protocol is H1 && !require_close_notify,
   )
 }

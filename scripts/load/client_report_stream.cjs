@@ -4,7 +4,7 @@ module.exports = function streamedReport() {
   const first = Buffer.alloc(10240, 0x61);
   const second = Buffer.alloc(10240, 0x62);
   return (path, method, headers, peer, reply, start) => {
-    const match = /^\/client-report\/(download|received)\?mode=(fixed|chunked|h2)(&protected=1)?$/.exec(path);
+    const match = /^\/client-report\/(download|received)\?mode=(fixed|chunked|h2|tls-close)(&protected=1)?$/.exec(path);
     if (!match) return false;
     const [, action, mode, protectedReport] = match;
     const key = peer.protocol + ':' + mode + ':' + (peer.forwarded ? 'forward' : protectedReport ? 'protected' : 'public');
@@ -30,7 +30,8 @@ module.exports = function streamedReport() {
     const valid = !state && method === 'GET' && route &&
       headers.authorization === (protectedReport ? 'Bearer fixture.report_42~=' : undefined) &&
       headers['proxy-authorization'] === undefined && headers['content-length'] === undefined &&
-      ((mode === 'h2') === (peer.protocol === 'h2'));
+      ((mode === 'h2') === (peer.protocol === 'h2')) &&
+      (mode !== 'tls-close' || (!peer.forwarded && !peer.proxied && peer.protocol === 'http/1.1'));
     if (!valid) {
       reply(400, 'unexpected report request');
       return true;
@@ -40,8 +41,9 @@ module.exports = function streamedReport() {
       'x-fixture-protocol': peer.protocol,
       'x-fixture-route': peer.forwarded ? 'forward' : peer.proxied ? 'connect' : 'direct',
       ...(peer.forwarded ? { 'set-cookie': 'theme=dark; Path=/client-report' } : {}),
-      ...(mode === 'chunked' ? { 'transfer-encoding': 'chunked' } : { 'content-length': String(first.length + second.length) }),
-      ...(mode === 'fixed' ? {} : { trailer: 'x-report-complete' }),
+      ...(mode === 'tls-close' ? { connection: 'close' } : mode === 'chunked' ?
+        { 'transfer-encoding': 'chunked' } : { 'content-length': String(first.length + second.length) }),
+      ...(mode === 'chunked' || mode === 'h2' ? { trailer: 'x-report-complete' } : {}),
     };
     reports.set(key, { released: false, release: start(fields, first, second, mode) });
     return true;

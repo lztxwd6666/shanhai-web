@@ -22,6 +22,7 @@ async fn verify_streamed_report(protected_report~ : Bool) -> Unit {
     (origin, protocol, mode, tunneled) in [
       (h1_origin, "http/1.1", "fixed", false),
       (h1_origin, "http/1.1", "chunked", false),
+      (h1_origin, "http/1.1", "tls-close", false),
       (h2_origin, "h2", "h2", false),
       (tunneled_h1, "http/1.1", "chunked", true),
       (tunneled_h2, "h2", "h2", true),
@@ -61,6 +62,14 @@ async fn verify_streamed_report(protected_report~ : Bool) -> Unit {
         assert_eq(head.url, url)
         assert_true(head.headers.contains(("content-type", "text/csv")))
         assert_true(head.headers.contains(("x-fixture-protocol", protocol)))
+        if mode == "tls-close" {
+          assert_true(head.headers.contains(("connection", "close")))
+          assert_false(
+            head.headers.any(field => {
+              field.0 == "content-length" || field.0 == "transfer-encoding"
+            }),
+          )
+        }
         let route = if tunneled { "connect" } else { "direct" }
         assert_true(head.headers.contains(("x-fixture-route", route)))
       },

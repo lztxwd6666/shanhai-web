@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Stream close-delimited verified HTTPS/1.1 GET responses only when their
+  end is confirmed by an authenticated TLS close-notify.
+
 - Stream a bounded POST and consume its incremental final report through an
   explicitly configured trusted HTTP forward proxy, without origin headers
   supplied by the caller or origin cookie jar access.
