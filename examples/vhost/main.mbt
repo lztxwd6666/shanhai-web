@@ -57,6 +57,16 @@ async fn main {
   let cert = env_or("VHOST_CERT", "server/tls/test_fixtures/cert.pem")
   let key = env_or("VHOST_KEY", "server/tls/test_fixtures/key.pem")
   let mode = env_or("VHOST_MODE", "default")
+  if mode == "wildcard-proof" {
+    guard config.host == "127.0.0.1" else { @env.exit(1) }
+    serve_wildcard_proof(config, cert, key) catch {
+      _ => {
+        eprintln("cannot start TLS wildcard proof")
+        @env.exit(1)
+      }
+    }
+    return
+  }
   if mode == "context" || mode == "host-router" {
     serve_with_context(
       app,
@@ -70,6 +80,28 @@ async fn main {
       err => eprintln("server error: \{err}")
     }
   }
+}
+
+///|
+/// A single certificate covers the ordinary fixture names. Only HTTP routing
+/// changes between names; this mode has no SNI certificate callback.
+async fn serve_wildcard_proof(
+  config : @server.Config,
+  cert : String,
+  key : String,
+) -> Unit {
+  let ctx = @tls.Context::new(cert, key)
+  defer ctx.close()
+  ctx.enable_h2()
+  let fallback = @web.App::new().try_get("/", _ => {
+    @web.Response::text("default")
+  })
+  let catalog = @web.App::new().try_get("/", _ => @web.Response::text("catalog"))
+  let staff = @web.App::new().try_get("/", _ => @web.Response::text("staff"))
+  let router = @web.HostRouter::new(fallback)
+    .with_wildcard_host("*.catalog.localhost", catalog)
+    .with_host("staff.catalog.localhost", staff)
+  @server.run_host_tls_with_context(router, ctx, config~)
 }
 
 ///|

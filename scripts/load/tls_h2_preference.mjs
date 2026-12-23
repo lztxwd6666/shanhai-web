@@ -2,21 +2,23 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http2 from "node:http2";
+import https from "node:https";
 import tls from "node:tls";
 
-const [port, hostname, caPath, expected] = process.argv.slice(2);
-assert.ok(["localhost", "alt.localhost"].includes(hostname));
+const [port, hostname, caPath, expected, protocol = "h2"] = process.argv.slice(2);
+assert.ok(["localhost", "alt.localhost", "books.catalog.localhost", "staff.catalog.localhost"].includes(hostname));
+assert.ok(["http/1.1", "h2"].includes(protocol));
 const socket = tls.connect({
   host: "127.0.0.1",
   port: Number(port),
   servername: hostname,
   ca: fs.readFileSync(caPath),
   rejectUnauthorized: true,
-  ALPNProtocols: ["http/1.1", "h2"],
+  ALPNProtocols: protocol === "h2" ? ["http/1.1", "h2"] : ["http/1.1"],
 });
 let session;
 const deadline = setTimeout(() => {
-  const error = new Error("verified h2 request timed out");
+  const error = new Error("verified TLS request timed out");
   if (session) session.destroy(error);
   else socket.destroy(error);
 }, 4000);
@@ -27,34 +29,66 @@ try {
     socket.once("secureConnect", resolve);
   });
   assert.equal(socket.authorized, true);
-  assert.equal(socket.alpnProtocol, "h2");
-  session = http2.connect(`https://${hostname}:${port}`, {
-    createConnection: () => socket,
-  });
-  await new Promise((resolve, reject) => {
-    session.once("error", reject);
-    const req = session.request({ ":method": "GET", ":path": "/" });
-    req.once("error", reject);
-    let status;
-    let body = "";
-    req.setEncoding("utf8");
-    req.on("response", (headers) => { status = headers[":status"]; });
-    req.on("data", (chunk) => {
-      body += chunk;
-      if (body.length > 128) req.destroy(new Error("unexpected body size"));
+  assert.equal(socket.alpnProtocol, protocol);
+  if (protocol === "http/1.1") {
+    const agent = new https.Agent();
+    agent.createConnection = () => socket;
+    try {
+      await new Promise((resolve, reject) => {
+        const req = https.get({ hostname, port: Number(port), path: "/", agent }, (res) => {
+          let body = "";
+          res.setEncoding("utf8");
+          res.once("error", reject);
+          res.on("data", (chunk) => {
+            body += chunk;
+            if (body.length > 128) req.destroy(new Error("unexpected body size"));
+          });
+          res.on("end", () => {
+            try {
+              assert.equal(res.httpVersion, "1.1");
+              assert.equal(res.statusCode, 200);
+              assert.equal(body, expected);
+              resolve();
+            } catch (error) {
+              reject(error);
+            }
+          });
+        });
+        req.once("error", reject);
+      });
+      console.log(`${hostname}: verified HTTP/1.1 200 ${expected}`);
+    } finally {
+      agent.destroy();
+    }
+  } else {
+    session = http2.connect(`https://${hostname}:${port}`, {
+      createConnection: () => socket,
     });
-    req.on("end", () => {
-      try {
-        assert.equal(status, 200);
-        assert.equal(body, expected);
-        resolve();
-      } catch (error) {
-        reject(error);
-      }
+    await new Promise((resolve, reject) => {
+      session.once("error", reject);
+      const req = session.request({ ":method": "GET", ":path": "/" });
+      req.once("error", reject);
+      let status;
+      let body = "";
+      req.setEncoding("utf8");
+      req.on("response", (headers) => { status = headers[":status"]; });
+      req.on("data", (chunk) => {
+        body += chunk;
+        if (body.length > 128) req.destroy(new Error("unexpected body size"));
+      });
+      req.on("end", () => {
+        try {
+          assert.equal(status, 200);
+          assert.equal(body, expected);
+          resolve();
+        } catch (error) {
+          reject(error);
+        }
+      });
+      req.end();
     });
-    req.end();
-  });
-  console.log(`${hostname}: verified h2 200 after offering http/1.1 first`);
+    console.log(`${hostname}: verified h2 200 ${expected} after offering http/1.1 first`);
+  }
 } finally {
   clearTimeout(deadline);
   if (session) session.destroy();

@@ -348,6 +348,34 @@ def check_shutdown():
     return failures
 
 
+def check_wildcard_matrix():
+    from client_default_loopback import make_fixtures
+
+    peer = Path(__file__).with_name("tls_h2_preference.mjs")
+    with tempfile.TemporaryDirectory(prefix="shanhai-tls-wildcard-") as folder:
+        work = Path(folder)
+        make_fixtures(work, alt_localhost=True)
+        port = free_port()
+        server = start(port, "wildcard-proof", VHOST_CERT=str(work / "server.pem"),
+                       VHOST_KEY=str(work / "server.key"))
+        try:
+            for name, app in (("books.catalog.localhost", "catalog"),
+                              ("staff.catalog.localhost", "staff")):
+                for protocol in ("http/1.1", "h2"):
+                    subprocess.run(
+                        ["node", str(peer), str(port), name, str(work / "ca.pem"), app, protocol],
+                        check=True, timeout=7,
+                    )
+        finally:
+            server.terminate()
+            try:
+                server.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait(timeout=4)
+                raise RuntimeError("owned TLS wildcard listener did not stop")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
@@ -364,7 +392,12 @@ def main():
         "--h2-preference", action="store_true",
         help="verify both SNI chains and h2 selection with a Node HTTP/1.1-first offer",
     )
+    modes.add_argument("--wildcard-matrix", action="store_true",
+                       help="verify wildcard and exact precedence across owned HTTPS/1.1 and HTTPS/2")
     args = parser.parse_args()
+    if args.wildcard_matrix:
+        check_wildcard_matrix()
+        return
     default = not any((args.chains_only, args.chains_with_h2, args.host_router_matrix,
                        args.h2_preference))
     failures = []

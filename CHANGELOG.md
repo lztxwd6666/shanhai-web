@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Verify one-label HostRouter wildcard and exact precedence over authenticated
+  HTTPS/1.1 and HTTPS/2 using an independent client.
+
 - Stream unknown-length verified HTTPS uploads through configured authenticated
   CONNECT over negotiated H1 or H2, without replay.
 

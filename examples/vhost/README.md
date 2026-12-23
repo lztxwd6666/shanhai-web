@@ -83,11 +83,21 @@ python3 -B scripts/load/tls_sni_smoke.py --host-router-matrix
 These certificates are shared test fixtures for the local demonstration
 only. Use your own certificates and a trusted chain when deploying.
 
+## Verify wildcard precedence over HTTPS
+
+With the same native release build, run
+`python3 -B scripts/load/tls_sni_smoke.py --wildcard-matrix` using Node.
+A single temporary certificate explicitly covers `books.catalog.localhost`
+and `staff.catalog.localhost`. The trusted peer checks both names over
+HTTP/1.1 and HTTP/2: books selects the wildcard catalogue app, and staff
+selects its exact app. This verifies HTTP routing, not certificate selection
+by SNI or wildcard certificate issuance.
+
 ## Settings
 
 | Variable | Meaning |
 |---|---|
-| `VHOST_MODE` | `context`: two certificates and one app. `host-router`: two certificates and separate apps. `default` or unset: one certificate |
+| `VHOST_MODE` | `context`: two certificates and one app. `host-router`: two certificates and separate apps. `default` or unset: one certificate. `wildcard-proof`: one certificate and separate wildcard/exact apps on IPv4 loopback |
 | `VHOST_PORT` | bind port (default `8443`; use the same port in the curl commands) |
 | `VHOST_HOST` | bind address (default `127.0.0.1`) |
 | `VHOST_CERT` / `VHOST_KEY` | the default certificate and key |
