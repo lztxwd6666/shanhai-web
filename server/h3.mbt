@@ -89,21 +89,30 @@ async fn run_h3_selecting_app(
   ) catch {
     _ => raise StartError("cannot bind UDP \{config.host}:\{config.port}")
   }
-  // Every return path releases the UDP port, including the drain deadline's
-  // process exit: once cancelled, this server is gone.
   defer server.close()
-  // The drain deadline of the server dimension applies to the HTTP/3 loop too.
-  // If a QUIC operation blocks, it is the only bound left.
   with_drain_deadline(config, async fn() {
-    @async.with_task_group(group => {
-      h3_serve_loop(
-        select_app,
-        server,
-        qconfig,
-        config.max_connections,
-        group,
-        config.request_observer,
-      )
+    let draining = @ref.Ref(false)
+    @async.with_task_group(outer => {
+      let owner = outer.spawn(no_wait=true, () => {
+        @async.protect_from_cancel(() => {
+          @async.with_task_group(group => {
+            h3_serve_loop(
+              select_app,
+              server,
+              qconfig,
+              config.max_connections,
+              group,
+              config.request_observer,
+              draining,
+            )
+          })
+        })
+      })
+      let completed = @async.handle_cancellation(() => owner.wait())
+      if completed is None {
+        draining.val = true
+        @async.protect_from_cancel(() => owner.wait())
+      }
     }) catch {
       _ => ()
     }
@@ -123,6 +132,7 @@ async fn h3_serve_loop(
   max_connections : Int32,
   group : @async.TaskGroup,
   observer : @web.RequestObserver?,
+  draining : @ref.Ref[Bool],
 ) -> Unit {
   // One owner per connection. An Initial retransmission also needs the
   // original destination ID, but its alias must not run a second timer.
@@ -138,6 +148,12 @@ async fn h3_serve_loop(
   let body_scratch = Bytes::from_array(FixedArray::make(16384, b'\x00'))
   let mut received = 0
   for ;; {
+    if draining.val {
+      h3_progress_drain(active, initials)
+      if active.is_empty() {
+        return
+      }
+    }
     let (packet, peer) = server.recv_raw() catch {
       _ => {
         @async.sleep(5)
@@ -146,7 +162,7 @@ async fn h3_serve_loop(
     }
     if packet.length() == 0 || received >= 32 {
       // Run timers and yield even if another connection keeps UDP busy.
-      h3_tick(select_app, group, active, initials, body_scratch)
+      h3_tick(select_app, group, active, initials, body_scratch, draining.val)
       received = 0
       if packet.length() == 0 {
         let _ = @async.with_timeout_opt(5, () => wake_owner.wait())
@@ -176,6 +192,9 @@ async fn h3_serve_loop(
         match initials.get(initial_key) {
           Some(c) => c
           None => {
+            if draining.val {
+              continue
+            }
             if active.length() >= max_connections {
               continue
             }
@@ -201,6 +220,10 @@ async fn h3_serve_loop(
               outbound: Map([]),
               wake_owner,
               read_repoll: false,
+              last_admitted: -4L,
+              goaway_complete: false,
+              quiet_since: None,
+              quiet_sweeps: 0,
               server,
               out: Bytes::from_array(FixedArray::make(2048, b'\x00')),
               peer,
@@ -228,7 +251,7 @@ async fn h3_serve_loop(
       }
     }
     state.read_repoll = false
-    serve_ready(select_app, state, group, body_scratch)
+    serve_ready(select_app, state, group, body_scratch, draining.val)
     state.advance_reads(body_scratch)
     state.advance_writes(retry=rc >= 0)
     state.flush()
@@ -266,6 +289,7 @@ fn h3_tick(
   active : Map[String, H3Connection],
   initials : Map[String, H3Connection],
   body_scratch : Bytes,
+  draining : Bool,
 ) -> Unit {
   let expired = []
   for state in active.values() {
@@ -276,7 +300,7 @@ fn h3_tick(
     }
     if state.read_repoll && !state.conn.is_closed() {
       state.read_repoll = false
-      serve_ready(select_app, state, group, body_scratch)
+      serve_ready(select_app, state, group, body_scratch, draining)
     }
     state.advance_reads(body_scratch)
     state.advance_writes(retry=false)
@@ -298,6 +322,10 @@ priv struct H3Connection {
   outbound : Map[Int64, H3Outbound]
   wake_owner : @async.Cond
   mut read_repoll : Bool
+  mut last_admitted : Int64
+  mut goaway_complete : Bool
+  mut quiet_since : @bench.Timestamp?
+  mut quiet_sweeps : Int32
   server : @quic.UdpServer
   out : Bytes
   mut peer : Bytes
@@ -423,18 +451,28 @@ fn serve_ready(
   state : H3Connection,
   group : @async.TaskGroup,
   body_scratch : Bytes,
+  draining : Bool,
 ) -> Unit {
   for ;; {
     let event = state.conn.next_event() catch { _ => return }
     match event {
       None => break
-      Some(@quic.Event::Headers(stream_id~, headers~)) =>
+      Some(@quic.Event::Headers(stream_id~, headers~)) => {
         // Keep admission through receive termination and the response worker.
         // A trailing block cannot start a new request even if it arrives
         // after the receive and response records were retired.
-        if !state.pending.contains(stream_id) &&
+        let admits = !draining ||
+          (state.drain_cutoff() is Some(cutoff) && stream_id < cutoff)
+        if admits &&
+          !state.pending.contains(stream_id) &&
           !state.workers.contains(stream_id) &&
           headers.any(pair => pair.0 == ":method") {
+          if !draining {
+            state.last_admitted = state.last_admitted.max(stream_id)
+          }
+          // A late admitted request starts a new quiet period after completion.
+          state.quiet_since = None
+          state.quiet_sweeps = 0
           let pending = PendingRequest::new(select_app, headers)
           pending.admit_stream(state.wake_owner)
           state.pending[stream_id] = pending
@@ -442,6 +480,7 @@ fn serve_ready(
             start_h3_worker(state, group, stream_id, pending)
           }
         }
+      }
       Some(@quic.Event::Data(stream_id~)) => {
         // Drain all available bytes before waiting for the next Data event.
         let pending = state.pending.get(stream_id)

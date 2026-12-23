@@ -12,6 +12,7 @@ import {
   "moonbitlang/core/async",
   "lztxwd6666/shanhai-web/quic",
   "moonbitlang/core/env",
+  "moonbitlang/core/async/fs",
 }
 
 pkgtype(kind: "executable")

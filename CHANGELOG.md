@@ -13,6 +13,9 @@ All notable changes to Shanhai are recorded here. The format follows
 - Verify the bounded form_stream developer extractor over HTTP/3, with and
   without a declared content length.
 
+- Drain already admitted HTTP/3 exchanges on normal shutdown under the server
+  deadline; when supported, GOAWAY preserves previously opened lower streams.
+
 - Opt into a private host-only Client cookie jar with scoped paths and
   monotonic Max-Age expiry; the default mutable cookie maps are unchanged.
 

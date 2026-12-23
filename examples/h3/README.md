@@ -208,3 +208,17 @@ request declares its exact `Content-Length`; the other omits it. Both return
 the same ordered titles and numeric item count. The handler uses
 `Request::form_stream(limit=512L)` to decode the complete bounded form, not
 an incremental or zero-copy field parser.
+
+### Verify graceful HTTP/3 shutdown
+
+After the native release build, run
+`python3 -B scripts/load/h3_graceful_drain.py` with aioquic 1.9.3 and
+`SHANHAI_QUICHE_LIB` set to a provider exposing HTTP/3 GOAWAY. The checker
+opens two ordinary request stream IDs on one authenticated connection. It
+sends stream 4's HEADERS first, waits for dispatch, and sends SIGTERM to the
+owned process. After the client parses exclusive GOAWAY cutoff 8, it
+delivers the already opened stream 0's HEADERS, then releases both report
+handlers. Both return the exact 200 body and FIN. The checker closes the
+peer normally and checks the process exits and releases its UDP port. It
+does not allocate another request stream after shutdown starts or measure
+packet loss or deadline behavior.

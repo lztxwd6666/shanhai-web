@@ -94,6 +94,16 @@ one-label DNS wildcards, then the default app applies. This is application routi
 certificate selection by SNI or an authorization policy. The configured
 certificate must already cover the names used by clients.
 
+On normal shutdown, HTTP/3 stops admitting new connections and freezes the
+exclusive request-stream cutoff at one stream ID past the highest admitted
+request. Newly delivered headers on already opened lower stream IDs can
+still be admitted; no higher stream can move the cutoff. The UDP owner
+continues under the configured shutdown deadline and sends GOAWAY when the
+provider exposes it.
+After admitted work ends, it keeps processing transport events until the peer
+closes or a short post-send grace expires. That grace is not a delivery or
+acknowledgement guarantee; the deadline can still end unfinished work.
+
 ## Request head
 
 - Request line: `METHOD SP request-target SP HTTP-version CRLF`.

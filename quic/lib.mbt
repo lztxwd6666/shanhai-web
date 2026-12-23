@@ -167,6 +167,46 @@ pub fn Conn::is_closed(self : Conn) -> Bool {
 }
 
 ///|
+/// Whether the connection is in QUIC's peer-close draining state.
+pub fn Conn::is_draining(self : Conn) -> Bool {
+  !self.closed && sh_quic_conn_is_draining(self.handle) == 1
+}
+
+///|
+/// Queue an HTTP/3 GOAWAY with an exclusive request-stream cutoff.
+/// Returns false while the provider's control stream is blocked.
+pub fn Conn::try_send_goaway(
+  self : Conn,
+  cutoff : Int64,
+) -> Bool raise QuicError {
+  guard !self.closed && self.h3 != 0L else {
+    raise QuicError::Protocol("HTTP/3 not active")
+  }
+  let rc = sh_h3_send_goaway(
+    self.h3,
+    self.handle,
+    cutoff.reinterpret_as_uint64(),
+  )
+  if rc == -13 {
+    return false
+  }
+  if rc < 0 {
+    raise QuicError::Protocol("cannot send HTTP/3 GOAWAY")
+  }
+  true
+}
+
+///|
+extern "C" fn sh_quic_conn_is_draining(conn : Int64) -> Int32 = "sh_quic_conn_is_draining"
+
+///|
+extern "C" fn sh_h3_send_goaway(
+  h3 : Int64,
+  conn : Int64,
+  cutoff : UInt64,
+) -> Int32 = "sh_h3_send_goaway"
+
+///|
 pub fn Conn::is_timed_out(self : Conn) -> Bool {
   !self.closed && sh_quic_conn_is_timed_out(self.handle) == 1
 }

@@ -380,6 +380,21 @@ int sh_quic_conn_is_established(int64_t conn) {
   return p_conn_is_established((quiche_conn *)(intptr_t)conn) ? 1 : 0;
 }
 
+int sh_quic_conn_is_draining(int64_t conn) {
+  if (load_lib() != SH_OK || !conn) return 0;
+  bool (*is_draining)(const quiche_conn *) = dlsym(lib, "quiche_conn_is_draining");
+  return is_draining && is_draining((const quiche_conn *)(intptr_t)conn);
+}
+
+int sh_h3_send_goaway(int64_t h3, int64_t conn, uint64_t cutoff) {
+  if (load_lib() != SH_OK) return INT32_MIN;
+  int (*send_goaway)(quiche_h3_conn *, quiche_conn *, uint64_t) =
+    dlsym(lib, "quiche_h3_send_goaway");
+  if (!send_goaway) return INT32_MIN;
+  return send_goaway((quiche_h3_conn *)(intptr_t)h3,
+                     (quiche_conn *)(intptr_t)conn, cutoff);
+}
+
 int sh_quic_conn_is_closed(int64_t conn) {
   return p_conn_is_closed((quiche_conn *)(intptr_t)conn) ? 1 : 0;
 }

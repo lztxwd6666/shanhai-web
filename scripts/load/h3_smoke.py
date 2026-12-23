@@ -118,8 +118,8 @@ async def paced_get(client):
 async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_only=False,
                       form_only=False, attachment_only=False, paced_only=False,
                       upload_barrier=None, upload_receipt_observer=None, multipart_barrier=None,
-                      streamed_comparison_only=False,
-                      server_name=SERVER_NAME, host_label=None):
+                      streamed_comparison_only=False, server_name=SERVER_NAME,
+                      host_label=None, drain_release=None):
     # Keep the explicit skip path usable even without the optional client.
     from aioquic.asyncio import connect
     from aioquic.asyncio.protocol import QuicConnectionProtocol
@@ -155,8 +155,9 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
                             self.stopped_before_fin.add(item.stream_id)
                     self.events[item.stream_id].put_nowait(item)
 
-        def request(self, path, *, method=b"GET", fields=(), data=None, trailers=()):
-            sid = self._quic.get_next_available_stream_id()
+        def request(self, path, *, method=b"GET", fields=(), data=None, trailers=(),
+                    stream_id=None):
+            sid = self._quic.get_next_available_stream_id() if stream_id is None else stream_id
             self.events[sid] = asyncio.Queue()
             headers = [
                 (b":method", method),
@@ -291,6 +292,24 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
         idle_timeout=5,
     )
     async with connect(HOST, port, configuration=cfg, create_protocol=Client) as client:
+        if drain_release is not None:
+            lower = client._quic.get_next_available_stream_id()
+            # Reserve an ordinary local bidirectional stream without sending
+            # its HTTP headers yet. The higher request opens both QUIC IDs.
+            client._quic.send_stream_data(lower, b"", end_stream=False)
+            higher = client.request("/_fixture/drain")
+            if (lower, higher) != (0, 4):
+                raise ValueError("unexpected ordinary H3 request stream allocation")
+            await drain_release(
+                client.http, higher, lambda: client.request("/_fixture/drain", stream_id=lower)
+            )
+            for sid in (higher, lower):
+                _, report = await client.read(sid)
+                if report != b"catalog report complete":
+                    raise ValueError("admitted report did not return the exact response")
+            if sorted(client.finished) != [lower, higher]:
+                raise ValueError("both admitted reports must finish exactly once")
+            return
         if host_label is not None:
             _, catalog = await client.read(client.request("/catalog"))
             _, receipt = await client.read(client.request("/catalog", method=b"POST", data=b"Oak"))

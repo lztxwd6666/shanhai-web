@@ -106,6 +106,18 @@ async fn main {
   } else {
     app
   }
+  let app = if @env.get_env_var("SHANHAI_H3_DRAIN_RELEASE") is Some(release) {
+    guard config.host == "127.0.0.1" else { @env.exit(1) }
+    app.try_get("/_fixture/drain", _ => {
+      eprintln("HTTP/3 report handler dispatched")
+      while !@fs.exists(release) {
+        @async.sleep(10)
+      }
+      @web.Response::text("catalog report complete")
+    })
+  } else {
+    app
+  }
   if @env.get_env_var("SHANHAI_H3_HOST_PROOF") is Some("1") {
     guard config.host == "127.0.0.1" else { @env.exit(1) }
     let router = @web.HostRouter::new(host_proof_app("main"))
