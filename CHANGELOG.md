@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Optionally require an exact desired SQLite catalog before publishing a
+  reviewed forward migration copy, with the target bound to the review.
+
 - Preview a SQLite STRICT `NOT NULL` integer column with a literal Int64
   default, then rehearse it through the existing reviewed-copy workflow.
 

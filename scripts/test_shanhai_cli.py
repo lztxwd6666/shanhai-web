@@ -14,7 +14,7 @@ SCRIPTS = Path(__file__).resolve().parent
 HANDLERS = (
     "shanhai.py", "check_tasks.py", "dev.py", "dev_inputs.py", "dev_process.py", "generate.py",
     "generate_handler.py", "schema_diff.py",
-    "migrate.py", "migration_copy.py", "moon_env.py", "new.py", "sqlite_snapshot.py", "workspace_plan.py",
+    "migrate.py", "migration_copy.py", "migration_schema.py", "moon_env.py", "new.py", "sqlite_snapshot.py", "workspace_plan.py",
 )
 
 
@@ -104,6 +104,7 @@ class ShanhaiCliTests(unittest.TestCase):
         self.assertIn("--review-copy NEW_FILE", migration.stdout)
         self.assertIn("--apply-copy NEW_FILE", migration.stdout)
         self.assertIn("--approve-review SHA256", migration.stdout)
+        self.assertIn("--expect-schema SQLITE_FILE", migration.stdout)
         self.assertIn("--exit-code-on-pending", migration.stdout)
         development = self.front("dev", "--help")
         self.assertEqual(development.returncode, 0, development.stderr)

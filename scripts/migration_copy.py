@@ -34,25 +34,34 @@ def check_destination(source: Path, destination: Path) -> None:
     require_no_sidecars(destination)
 
 
+def snapshot_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as captured:
+        for block in iter(lambda: captured.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def review_digest(
     source: Path, destination: Path, snapshot: Path, steps: list[dict[str, str]],
-    reversal: dict[str, str] | None = None,
+    reversal: dict[str, str] | None = None, *,
+    expected_schema: tuple[Path, Path] | None = None,
 ) -> str:
-    snapshot_hash = hashlib.sha256()
-    with snapshot.open("rb") as captured:
-        for block in iter(lambda: captured.read(1024 * 1024), b""):
-            snapshot_hash.update(block)
     binding = {
         "contract": "shanhai.sqlite-migration-copy.v1",
         "source": str(source),
         "destination": str(destination),
-        "snapshot_sha256": snapshot_hash.hexdigest(),
+        "snapshot_sha256": snapshot_sha256(snapshot),
         "steps": sorted(steps, key=lambda step: int(step["version"])),
     }
     if reversal is not None:
         binding["contract"] = ("shanhai.sqlite-index-rehearsal.v1" if reversal.get("kind") == "index"
                                else "shanhai.sqlite-rename-rehearsal.v1")
         binding["reversal"] = reversal
+    if expected_schema is not None:
+        name, captured = expected_schema
+        binding["contract"] = "shanhai.sqlite-migration-copy-with-schema.v1"
+        binding["expected_schema"] = {"path": str(name), "snapshot_sha256": snapshot_sha256(captured)}
     encoded = json.dumps(binding, sort_keys=True, separators=(",", ":")).encode("ascii")
     return hashlib.sha256(encoded).hexdigest()
 

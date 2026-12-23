@@ -15,6 +15,7 @@ import sys
 import tempfile
 
 import migration_copy
+import migration_schema
 from moon_env import moon_environment
 from new import ROOT
 from sqlite_snapshot import SnapshotError, copy_snapshot, open_regular, stamp
@@ -177,6 +178,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--reverse-index", nargs=4, metavar=("VERSION", "TABLE", "INDEX", "COLUMN"),
         help="rehearse removing one ordinary index created by the latest verified step on a new copy",
     )
+    parser.add_argument(
+        "--expect-schema", type=Path, metavar="SQLITE_FILE",
+        help="require an exact desired schema before publishing a forward copy",
+    )
     parser.add_argument("--approve-review", metavar="SHA256", help="required checksum from --review-copy")
 
 
@@ -185,6 +190,11 @@ def verify_flags(parser: argparse.ArgumentParser, args: argparse.Namespace) -> N
         parser.error("--reverse-rename requires --review-copy or --apply-copy")
     if args.reverse_index is not None and args.review_copy is None and args.apply_copy is None:
         parser.error("--reverse-index requires --review-copy or --apply-copy")
+    if args.expect_schema is not None and (
+        (args.review_copy is None and args.apply_copy is None)
+        or args.reverse_rename is not None or args.reverse_index is not None
+    ):
+        parser.error("--expect-schema requires forward --review-copy or --apply-copy")
     digest = args.approve_review
     if args.apply_copy is None:
         if digest is not None:
@@ -334,7 +344,18 @@ def copy_report(
     reversal = read_reversal(args.reverse_rename) if args.reverse_rename is not None else None
     if args.reverse_index is not None:
         reversal = read_index_reversal(args.reverse_index)
-    digest = migration_copy.review_digest(source, destination, snapshot, steps, reversal)
+    expected = expected_stamp = expected_capture = expected_catalog = None
+    if args.expect_schema is not None:
+        expected = migration_copy.named_path(args.expect_schema)
+        migration_copy.check_destination(expected, destination)
+        expected_stamp = stamp(expected.lstat())
+        expected_capture = root / "expected.sqlite3"
+        copy_snapshot(expected, expected_capture)
+        expected_catalog = migration_schema.read_catalog(expected_capture)
+    digest = migration_copy.review_digest(
+        source, destination, snapshot, steps, reversal,
+        expected_schema=(expected, expected_capture) if expected is not None else None,
+    )
     if args.reverse_index is not None:
         result = index_reversal_report(
             args, root, source, destination, snapshot, original, digest, reversal, steps,
@@ -353,9 +374,18 @@ def copy_report(
         if digest != args.approve_review:
             raise migration_copy.CopyError("review no longer matches; run --review-copy again")
         result = migration_copy.apply_working_copy(root)
+        if expected is not None:
+            if migration_schema.read_catalog(snapshot) != expected_catalog:
+                raise migration_copy.CopyError("rehearsed schema does not match the expected snapshot")
+            migration_copy.check_source(expected, expected_stamp)
+            result["schema_matches"] = True
         migration_copy.check_source(source, original)
         migration_copy.publish_copy(snapshot, source, destination)
         result.update(destination=str(destination), review_sha256=digest)
+    if expected is not None:
+        if args.apply_copy is None:
+            migration_copy.check_source(expected, expected_stamp)
+        result["expected_schema"] = str(expected)
     return (json.dumps(result, ensure_ascii=True, separators=(",", ":")) + "\n").encode("ascii")
 
 

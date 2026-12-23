@@ -745,6 +745,23 @@ the existing `migrate --review-copy` and digest-gated `--apply-copy` flow.
 `python3 -B examples/sqlite_migrations/verify_schema_diff.py` runs the full
 workflow on disposable files.
 
+## Check a reviewed forward copy against a desired schema
+
+Add `--expect-schema desired.sqlite3` to both forward `--review-copy` and
+`--apply-copy` commands. Use a trusted, quiescent rollback-journal SQLite
+snapshot. The review digest binds its exact path and bytes; review alone
+does not run the migration or certify a match. Apply compares the private
+result's exact main catalog (object type, name, owning table and SQL,
+including the migration ledger declaration) before publishing the new file.
+The result reports `schema_matches: true` only when the check passes.
+
+The comparison ignores root pages and row data, and does not normalize SQL
+or prove semantic equivalence. Both the desired snapshot and the migrated
+copy are bounded to 64 MiB, 256 objects and 64 KiB per declaration. Neither
+source snapshot is modified. This is forward-only and does not change
+the existing reverse-rename or reverse-index operations. Verify with
+`python3 -B examples/sqlite_migrations/verify_expected_schema.py`.
+
 ## Compare several explicit modules
 
 For an app and a sibling checkout, save one baseline per module with `inputs`.
