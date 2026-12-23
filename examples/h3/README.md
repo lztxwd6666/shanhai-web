@@ -220,6 +220,21 @@ Libquiche 0.30.1 supplies the optional additional-headers API and the
 HEADERS more-frames hint used for uploads without a declared length. The
 listener does not require these APIs at startup.
 
+### Verify the combined HTTPS and HTTP/3 listener
+
+The Alt-Svc checker uses `server.run_https_with_h3` with port 0; it waits
+for the selected port after both sockets bind. An independent curl process
+learns Alt-Svc over verified HTTPS/2, and a fresh process uses that cache to
+reach the same URL over HTTP/3 without an HTTP/3 flag.
+
+After the same release build, run
+`python3 -B scripts/load/https_h3_drain.py` with Node, aioquic 1.9.3, and
+`SHANHAI_QUICHE_LIB` set. Node and aioquic each dispatch one authenticated
+report on the shared port. The fixture sends SIGTERM, observes both GOAWAYs,
+then releases the reports. Both exact 200 responses finish; the draining H2
+response no longer advertises the coordinator's Alt-Svc. The peer sessions
+close normally and both sockets are available after bounded listener exit.
+
 ### Verify graceful HTTP/3 shutdown
 
 After the native release build, run

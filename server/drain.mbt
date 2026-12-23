@@ -29,24 +29,38 @@ async fn watch_drain(
     Some(_) => return
     None => ()
   }
-  @async.protect_from_cancel(async fn() {
-    let start = @bench.monotonic_clock_start()
-    poll_drain(
+  @async.protect_from_cancel(() => {
+    enforce_drain_budget(
+      @bench.monotonic_clock_start(),
       timeout_ms,
       done,
       on_timeout,
-      () => {
-        let elapsed_us = @bench.monotonic_clock_end(start)
-        // The native clock can report NaN if a reading fails.
-        if elapsed_us.is_nan() {
-          -1L
-        } else {
-          (elapsed_us / 1000.0).to_int64()
-        }
-      },
-      @async.sleep,
     )
   })
+}
+
+///|
+/// Apply one hard budget starting at the supplied shutdown transition.
+async fn enforce_drain_budget(
+  start : @bench.Timestamp,
+  timeout_ms : Int32,
+  done : @ref.Ref[Bool],
+  on_timeout : () -> Unit,
+) -> Unit {
+  poll_drain(
+    timeout_ms,
+    done,
+    on_timeout,
+    () => {
+      let elapsed_us = @bench.monotonic_clock_end(start)
+      if elapsed_us.is_nan() {
+        -1L
+      } else {
+        (elapsed_us / 1000.0).to_int64()
+      }
+    },
+    @async.sleep,
+  )
 }
 
 ///|

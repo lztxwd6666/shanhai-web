@@ -679,6 +679,17 @@ pub async fn run_tls(
   key_path : String,
   config~ : Config,
 ) -> Unit {
+  let ctx = prepare_owned_tls(cert_path, key_path, config)
+  defer ctx.close()
+  run_tls_with_context(app, ctx, config~)
+}
+
+///|
+fn prepare_owned_tls(
+  cert_path : String,
+  key_path : String,
+  config : Config,
+) -> @tls.Context raise StartError {
   let ctx = @tls.Context::new(cert_path, key_path) catch {
     @tls.TlsError::BadCredentials(msg) =>
       raise StartError("bad TLS credentials: \{msg}")
@@ -686,9 +697,6 @@ pub async fn run_tls(
       raise StartError(tls_load_start_message(@tls.load_status()))
     _ => raise StartError("cannot initialise TLS")
   }
-  // Only this entry point owns the context. The caller-supplied variant
-  // below deliberately leaves its context open for its owner.
-  defer ctx.close()
   if config.http2 {
     // A host OpenSSL too old for ALPN can still serve HTTP/1.1. Degrading is
     // the right answer; refusing to start is not.
@@ -696,7 +704,7 @@ pub async fn run_tls(
       _ => ()
     }
   }
-  run_tls_with_context(app, ctx, config~)
+  ctx
 }
 
 ///|
@@ -760,14 +768,25 @@ async fn run_tls_selecting_app(
 ) -> Unit raise StartError {
   let server = bind_listener(config)
   with_drain_deadline(config, async fn() {
-    serve_connections(server, config, tcp => {
-      tls_accept_loop(ctx, select_app, config, tcp)
-    }) catch {
+    serve_bound_tls(select_app, ctx, config, server) catch {
       _ => ()
     }
   }) catch {
     _ => ()
   }
+}
+
+///|
+async fn serve_bound_tls(
+  select_app : (@web.Request) -> @web.App,
+  ctx : @tls.Context,
+  config : Config,
+  server : @socket.TcpServer,
+  on_admission_closed? : () -> Unit,
+) -> Unit {
+  serve_connections(server, config, on_admission_closed?, tcp => {
+    tls_accept_loop(ctx, select_app, config, tcp)
+  })
 }
 
 ///|

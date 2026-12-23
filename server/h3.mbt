@@ -63,49 +63,18 @@ async fn run_h3_selecting_app(
   config : Config,
 ) -> Unit {
   check_listener_limits(config)
-  if !@quic.available() {
-    raise StartError(
-      "HTTP/3 requires libquiche (set SHANHAI_QUICHE_LIB or install it)",
-    )
-  }
+  require_h3_provider()
   validate()
-  let qconfig = @quic.Config::new(
-    cert_path~,
-    key_path~,
-    idle_ms=config.idle_timeout_ms,
-  ) catch {
-    err =>
-      match err {
-        @quic.QuicError::Config(m) => raise StartError("QUIC config: " + m)
-        @quic.QuicError::Unavailable =>
-          raise StartError("libquiche unavailable")
-        _ => raise StartError("cannot create QUIC config")
-      }
-  }
+  let qconfig = prepare_h3_config(cert_path, key_path, config)
   defer qconfig.close()
-  let server = @quic.UdpServer::bind(
-    host=config.host,
-    port=config.port.to_int(),
-  ) catch {
-    _ => raise StartError("cannot bind UDP \{config.host}:\{config.port}")
-  }
+  let server = bind_h3_listener(config.host, config.port)
   defer server.close()
   with_drain_deadline(config, async fn() {
     let draining = @ref.Ref(false)
     @async.with_task_group(outer => {
       let owner = outer.spawn(no_wait=true, () => {
         @async.protect_from_cancel(() => {
-          @async.with_task_group(group => {
-            h3_serve_loop(
-              select_app,
-              server,
-              qconfig,
-              config.max_connections,
-              group,
-              config.request_observer,
-              draining,
-            )
-          })
+          serve_bound_h3(select_app, server, qconfig, config, draining)
         })
       })
       let completed = @async.handle_cancellation(() => owner.wait())
@@ -119,6 +88,69 @@ async fn run_h3_selecting_app(
   }) catch {
     _ => ()
   }
+}
+
+///|
+fn require_h3_provider() -> Unit raise StartError {
+  if !@quic.available() {
+    raise StartError(
+      "HTTP/3 requires libquiche (set SHANHAI_QUICHE_LIB or install it)",
+    )
+  }
+}
+
+///|
+fn prepare_h3_config(
+  cert_path : String,
+  key_path : String,
+  config : Config,
+) -> @quic.Config raise StartError {
+  let qconfig = @quic.Config::new(
+    cert_path~,
+    key_path~,
+    idle_ms=config.idle_timeout_ms,
+  ) catch {
+    err =>
+      match err {
+        @quic.QuicError::Config(m) => raise StartError("QUIC config: " + m)
+        @quic.QuicError::Unavailable =>
+          raise StartError("libquiche unavailable")
+        _ => raise StartError("cannot create QUIC config")
+      }
+  }
+  qconfig
+}
+
+///|
+fn bind_h3_listener(
+  host : String,
+  port : Int32,
+) -> @quic.UdpServer raise StartError {
+  let server = @quic.UdpServer::bind(host~, port~) catch {
+    _ => raise StartError("cannot bind UDP \{host}:\{port}")
+  }
+  server
+}
+
+///|
+async fn serve_bound_h3(
+  select_app : (@web.Request) -> @web.App,
+  server : @quic.UdpServer,
+  qconfig : @quic.Config,
+  config : Config,
+  draining : @ref.Ref[Bool],
+) -> Unit {
+  @async.with_task_group(group => {
+    h3_serve_loop(
+      select_app,
+      server,
+      qconfig,
+      config.max_connections,
+      group,
+      config.request_observer,
+      draining,
+    )
+  })
 }
 
 ///|

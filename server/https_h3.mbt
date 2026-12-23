@@ -1,0 +1,169 @@
+///|
+/// Serve one application and certificate over HTTPS TCP and HTTP/3 UDP on
+/// one numeric IPv4 address and port. Port 0 uses the TCP-selected port for
+/// both. Neither transport serves requests until both are prepared and
+/// bound; the TLS app advertises the owned HTTP/3 alternative while ready.
+///
+/// The optional callback receives the actual port once both owners start.
+/// Each listener retains its own connection limit. Both stop under the same
+/// configured shutdown deadline. This entry point has no TLS-only fallback.
+pub async fn run_https_with_h3(
+  app : @web.App,
+  cert_path : String,
+  key_path : String,
+  config~ : Config,
+  on_ready~ : (Int32) -> Unit = _ => (),
+) -> Unit {
+  check_listener_limits(config)
+  let addr = @socket.Addr::parse("\{config.host}:\{config.port}") catch {
+    _ => raise StartError("combined HTTPS/HTTP3 requires numeric IPv4")
+  }
+  guard addr.ip is @socket.Ipv4(_) && !config.reuse_port else {
+    raise StartError(
+      "combined HTTPS/HTTP3 requires numeric IPv4 without reuse_port",
+    )
+  }
+  require_valid_routes(app)
+  require_h3_provider()
+  let tls = prepare_owned_tls(cert_path, key_path, config)
+  defer tls.close()
+  let quic = prepare_h3_config(cert_path, key_path, config)
+  defer quic.close()
+  let tcp = bind_listener(config)
+  // The TCP accept owner closes admission when it stops. This idempotent
+  // owner-side cleanup also covers cancellation before that task starts.
+  defer tcp.close()
+  let port = tcp.local_addr().port.to_int()
+  let udp = bind_h3_listener(config.host, port)
+  defer udp.close()
+  guard udp.port() == port && port > 0 else {
+    raise StartError("combined HTTPS/HTTP3 listener ports do not agree")
+  }
+  serve_https_h3_pair(app, tls, tcp, quic, udp, config, port, on_ready)
+}
+
+///|
+async fn serve_https_h3_pair(
+  app : @web.App,
+  tls : @tls.Context,
+  tcp : @socket.TcpServer,
+  quic : @quic.Config,
+  udp : @quic.UdpServer,
+  config : Config,
+  port : Int32,
+  on_ready : (Int32) -> Unit,
+) -> Unit {
+  let draining = @ref.Ref(false)
+  let ready = @ref.Ref(false)
+  let tcp_started = @ref.Ref(false)
+  let tcp_task : @ref.Ref[@async.Task[Unit]?] = @ref.Ref(None)
+  let shutdown_changed = @async.Cond()
+  let done = @ref.Ref(false)
+  let stop_started : @ref.Ref[@bench.Timestamp?] = @ref.Ref(None)
+  let begin_stop = () => {
+    if !draining.val {
+      ready.val = false
+      draining.val = true
+      stop_started.val = Some(@bench.monotonic_clock_start())
+      shutdown_changed.broadcast()
+    }
+  }
+  let stop = () => {
+    begin_stop()
+    if tcp_started.val && tcp_task.val is Some(task) {
+      task.cancel()
+    }
+  }
+  let advertise = @web.Layer::new("owned_http3_alternative", (req, next) => {
+    let response = next.call_or_error(req)
+    if ready.val && response.inner().headers().get("alt-svc") is None {
+      response.header("Alt-Svc", "h3=\":\{port}\"; ma=60")
+    } else {
+      response
+    }
+  })
+  let tcp_app = app.wrap(advertise)
+  @async.with_task_group(outer => {
+    if config.shutdown_timeout_ms > 0 {
+      outer.spawn_bg(no_wait=true, () => {
+        @async.protect_from_cancel(() => {
+          while !draining.val && !done.val {
+            shutdown_changed.wait()
+          }
+          if !done.val && stop_started.val is Some(start) {
+            enforce_drain_budget(start, config.shutdown_timeout_ms, done, () => {
+              @env.exit(1)
+            })
+          }
+        })
+      })
+    }
+    defer {
+      done.val = true
+      shutdown_changed.broadcast()
+    }
+    let pair = outer.spawn(no_wait=true, () => {
+      @async.protect_from_cancel(() => {
+        @async.with_task_group(group => {
+          if draining.val {
+            return
+          }
+          let stopped = @async.Cond::Cond()
+          let workers = @ref.Ref(2)
+          let started = @ref.Ref(0)
+          let mark_started = () => {
+            started.val += 1
+            if started.val == 2 && !draining.val {
+              ready.val = true
+              on_ready(port)
+            }
+          }
+          let mark_stopped = () => {
+            begin_stop()
+            workers.val -= 1
+            stopped.broadcast()
+          }
+          tcp_task.val = Some(
+            group.spawn(allow_failure=true, () => {
+              defer mark_stopped()
+              if draining.val {
+                return
+              }
+              tcp_started.val = true
+              mark_started()
+              // Notification runs in the TCP owner. Do not cancel it here:
+              // the listener is already closed and its handlers are draining.
+              serve_bound_tls(
+                _ => tcp_app,
+                tls,
+                config,
+                tcp,
+                on_admission_closed=begin_stop,
+              )
+            }),
+          )
+          group.spawn_bg(allow_failure=true, () => {
+            defer {
+              mark_stopped()
+              stop()
+            }
+            if draining.val {
+              return
+            }
+            mark_started()
+            serve_bound_h3(_ => app, udp, quic, config, draining)
+          })
+          while workers.val > 0 {
+            stopped.wait()
+          }
+        })
+      })
+    })
+    if @async.handle_cancellation(() => pair.wait()) is None {
+      stop()
+      @async.protect_from_cancel(() => pair.wait())
+    }
+  }) catch {
+    _ => ()
+  }
+}

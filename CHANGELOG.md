@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Serve HTTPS and HTTP/3 on one opt-in managed origin, including a shared
+  OS-selected port and coordinated graceful shutdown.
+
 - Allow one explicit bearer credential on a verified WebSocket opening,
   independently checked through a normal WSS catalog exchange and close.
 

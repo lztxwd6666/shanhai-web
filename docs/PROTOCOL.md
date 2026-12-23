@@ -115,6 +115,22 @@ After admitted work ends, it keeps processing transport events until the peer
 closes or a short post-send grace expires. That grace is not a delivery or
 acknowledgement guarantee; the deadline can still end unfinished work.
 
+### One HTTPS origin on TCP and QUIC
+
+`server.run_https_with_h3` is opt-in and requires numeric IPv4, one
+certificate and key for both providers, and no reuse-port mode. It prepares
+both providers and binds TCP and UDP before serving either. With port 0, UDP
+binds to the actual TCP port, reported by the optional readiness callback.
+The listener adds same-origin Alt-Svc to TLS responses only while both
+owners are ready and leaves an application-supplied header alone. Startup
+failure does not launch a TCP-only service. Connection limits apply per
+listener, not as a combined quota.
+
+On shutdown, the pair stops advertising first, closes TCP admission and
+drains admitted QUIC work under one configured deadline. The same deadline
+starts if either serving owner exits first. This is not a provider
+availability, retry, or delivery guarantee.
+
 ## Request head
 
 - Request line: `METHOD SP request-target SP HTTP-version CRLF`.

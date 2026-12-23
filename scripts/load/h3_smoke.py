@@ -119,7 +119,8 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
                       form_only=False, attachment_only=False, paced_only=False,
                       upload_barrier=None, upload_receipt_observer=None, multipart_barrier=None,
                       streamed_comparison_only=False, server_name=SERVER_NAME,
-                      host_label=None, drain_release=None, expect_continue_only=False):
+                      host_label=None, drain_release=None, expect_continue_only=False,
+                      paired_drain_release=None):
     # Keep the explicit skip path usable even without the optional client.
     from aioquic.asyncio import connect
     from aioquic.asyncio.protocol import QuicConnectionProtocol
@@ -292,6 +293,13 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
         idle_timeout=5,
     )
     async with connect(HOST, port, configuration=cfg, create_protocol=Client) as client:
+        if paired_drain_release is not None:
+            sid = client.request("/_fixture/drain")
+            await paired_drain_release(client.http, sid)
+            _, report = await client.read(sid)
+            if report != b"catalog report complete" or client.finished != [sid]:
+                raise ValueError("combined listener did not finish its admitted HTTP/3 report")
+            return
         if drain_release is not None:
             lower = client._quic.get_next_available_stream_id()
             # Reserve an ordinary local bidirectional stream without sending

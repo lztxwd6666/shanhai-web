@@ -16,6 +16,7 @@ async fn serve_connections(
   server : @socket.TcpServer,
   config : Config,
   handle : async (@socket.Tcp) -> Unit,
+  on_admission_closed? : () -> Unit,
 ) -> Unit {
   // `serve_forever` also accepts a listener supplied by the caller. It
   // therefore needs this guard even though our own bind validates first.
@@ -47,6 +48,11 @@ async fn serve_connections(
     // waiting for the accepted connections — that ordering is the point.
     ignore(outcome)
     server.close()
+    // A paired supervisor must clear readiness and begin peer drain now,
+    // not after the connection group finishes joining accepted handlers.
+    if on_admission_closed is Some(notify) {
+      notify()
+    }
   })
 }
 

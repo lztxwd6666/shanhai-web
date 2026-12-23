@@ -26,6 +26,8 @@ pub async fn run_host_h3(@web.HostRouter, String, String, config~ : Config) -> U
 
 pub async fn run_host_tls_with_context(@web.HostRouter, @tls.Context, config~ : Config) -> Unit raise StartError
 
+pub async fn run_https_with_h3(@web.App, String, String, config~ : Config, on_ready? : (Int32) -> Unit) -> Unit
+
 pub async fn run_tls(@web.App, String, String, config~ : Config) -> Unit
 
 pub async fn run_tls_with_context(@web.App, @tls.Context, config~ : Config) -> Unit

@@ -2,54 +2,39 @@
 """Learn HTTP/3 via Alt-Svc on an owned, verified HTTPS origin."""
 import os
 from pathlib import Path
-import socket
+import select
 import subprocess
 import tempfile
-import time
 
 from h3_restart_certificate import prepare
 from h3_smoke import HOST, SERVER_NAME
 
 
-def shared_port():
-    for _ in range(8):
-        with socket.socket() as tcp, socket.socket(type=socket.SOCK_DGRAM) as udp:
-            tcp.bind((HOST, 0))
-            port = tcp.getsockname()[1]
-            try:
-                udp.bind((HOST, port))
-            except OSError:
-                continue
-            return port
-    raise RuntimeError("no owned TCP/UDP loopback port was available")
-
 
 def verify(binary, work, library):
     prepare(work)
-    port = shared_port()
     env = {key: value for key, value in os.environ.items() if not key.startswith("SHANHAI_")}
-    env.update(SHANHAI_HOST=HOST, SHANHAI_PORT=str(port),
+    env.update(SHANHAI_HOST=HOST,
                SHANHAI_QUICHE_LIB=str(library), SHANHAI_H3_DISCOVERY_DEMO="1")
     cache, headers, body = (work / name for name in ("alt-svc", "headers", "response"))
-    command = [
-        "curl", "-q", "--silent", "--show-error", "--http2",
-        "--noproxy", "*", "--resolve", f"{SERVER_NAME}:{port}:{HOST}",
-        "--cacert", str(work / "ca.pem"), "--max-time", "4",
-        "--alt-svc", str(cache), "--dump-header", str(headers),
-        "--output", str(body), "--write-out", "%{http_version} %{response_code}",
-        f"https://{SERVER_NAME}:{port}/",
-    ]
-    with subprocess.Popen([binary], cwd=work, env=env, stdout=subprocess.DEVNULL) as server:
+    with subprocess.Popen([binary], cwd=work, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as server:
         try:
-            deadline = time.monotonic() + 4
-            while True:
-                if server.poll() is not None or time.monotonic() >= deadline:
-                    raise RuntimeError("the example did not start on owned loopback")
-                try:
-                    with socket.create_connection((HOST, port), timeout=0.2):
-                        break
-                except ConnectionRefusedError:
-                    time.sleep(0.025)
+            if not select.select([server.stderr], [], [], 4)[0]:
+                raise RuntimeError("combined listener did not become ready")
+            key, _, actual = server.stderr.readline().strip().partition(b"=")
+            if key != b"combined HTTPS/H3 ready port" or not actual.isdigit():
+                raise ValueError("missing combined listener readiness")
+            port = int(actual)
+            if not 0 < port <= 65535:
+                raise ValueError("invalid actual port")
+            command = [
+                "curl", "-q", "--silent", "--show-error", "--http2",
+                "--noproxy", "*", "--resolve", f"{SERVER_NAME}:{port}:{HOST}",
+                "--cacert", str(work / "ca.pem"), "--max-time", "4",
+                "--alt-svc", str(cache), "--dump-header", str(headers),
+                "--output", str(body), "--write-out", "%{http_version} %{response_code}",
+                f"https://{SERVER_NAME}:{port}/",
+            ]
             first = subprocess.run(command, check=True, capture_output=True, timeout=5)
             assert first.stdout == b"2 200" and body.read_bytes() == b"hello from the same origin"
             expected = f'h3=":{port}"; ma=60'.encode()
@@ -69,7 +54,7 @@ def verify(binary, work, library):
                 except subprocess.TimeoutExpired:
                     server.kill()
                     server.wait(timeout=2)
-    print("verified same-origin Alt-Svc discovery: HTTPS/2 → HTTP/3 with exact body")
+    print("verified port=0 same-origin Alt-Svc discovery: HTTPS/2 → HTTP/3 with exact body")
 
 
 if __name__ == "__main__":

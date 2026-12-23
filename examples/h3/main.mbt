@@ -89,8 +89,13 @@ async fn main {
     "/assets/{path:*}",
     @resource.pack_handler(assets, prefix="/assets"),
   )
+  let discovery_demo = @env.get_env_var("SHANHAI_H3_DISCOVERY_DEMO")
+    is Some("1")
   let config = @server.Config::from_env(
-    base=@server.Config::new(host="127.0.0.1", port=8085),
+    base=@server.Config::new(
+      host="127.0.0.1",
+      port=if discovery_demo { 0 } else { 8085 },
+    ),
   ) catch {
     err => {
       eprintln("bad configuration: \{err.to_string()}")
@@ -134,7 +139,7 @@ async fn main {
     )
     return
   }
-  if @env.get_env_var("SHANHAI_H3_DISCOVERY_DEMO") is Some("1") {
+  if discovery_demo {
     run_discovery_demo(config) catch {
       _ => {
         eprintln("HTTP/3 discovery demo could not serve both transports")
@@ -173,17 +178,24 @@ async fn run_discovery_demo(config : @server.Config) -> Unit {
   let app = @web.App::new().try_get("/", _ => {
     @web.Response::text("hello from the same origin")
   })
-  let advertise = @web.Layer::new("advertise_h3", (req, next) => {
-    next.call_or_error(req).header("Alt-Svc", "h3=\":\{config.port}\"; ma=60")
-  })
-  let cert = "server/tls/test_fixtures/cert.pem"
-  let key = "server/tls/test_fixtures/key.pem"
-  @async.with_task_group(group => {
-    group.spawn_bg(no_wait=true, () => {
-      @server.run_tls(app.wrap(advertise), cert, key, config~)
+  let app = if @env.get_env_var("SHANHAI_H3_DRAIN_RELEASE") is Some(release) {
+    app.try_get("/_fixture/drain", req => {
+      eprintln("combined report dispatched \{req.wire_protocol().text()}")
+      while !@fs.exists(release) {
+        @async.sleep(10)
+      }
+      @web.Response::text("catalog report complete")
     })
-    @server.run_h3(app, cert, key, config~)
-  })
+  } else {
+    app
+  }
+  @server.run_https_with_h3(
+    app,
+    "server/tls/test_fixtures/cert.pem",
+    "server/tls/test_fixtures/key.pem",
+    config~,
+    on_ready=port => eprintln("combined HTTPS/H3 ready port=\{port}"),
+  )
 }
 
 ///|
