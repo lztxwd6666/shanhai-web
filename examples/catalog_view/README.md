@@ -91,3 +91,12 @@ and boolean with `Request::query_typed`. The handler separately bounds
 `limit` to 1–20 and returns a JSON receipt with a number and a boolean,
 not strings. After building, pass `--typed-query-only` to the checker to
 verify the exact receipt with an independent owned HTTP client.
+
+## Quote a reservation from typed form fields
+
+POST URL-encoded `quantity=3&gift_wrap=1` to
+`/catalog/reservations/quote`. The handler uses `Request::form_typed`
+to read an integer and boolean before applying a quantity cap and calculating
+a price in cents. The resulting JSON quote has quantity 3, gift-wrap true,
+and total 5650 cents. It does not create a reservation. Use
+`--typed-form-only` with the native checker to verify the exact HTTP body.

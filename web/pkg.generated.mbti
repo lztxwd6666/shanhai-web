@@ -247,6 +247,7 @@ pub fn Request::client_proto(Self) -> String?
 pub fn Request::cookie(Self, StringView) -> String?
 pub fn Request::extensions(Self) -> @util.Extensions
 pub fn Request::form(Self) -> @http.Form raise
+pub fn[T : FromParam] Request::form_typed(Self, String) -> T raise
 pub fn Request::header(Self, StringView) -> String?
 pub fn Request::host(Self) -> String?
 pub fn Request::inner(Self) -> @http.Request

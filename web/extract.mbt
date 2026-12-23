@@ -395,15 +395,54 @@ pub fn[T : FromParam] Request::query_typed(
   self : Request,
   name : String,
 ) -> T raise {
-  let raw = match self.query().get_all(name) {
+  required_typed_parameter(self.query().get_all(name), "query", name)
+}
+
+///|
+/// Parse one required URL-encoded form field using the same `FromParam`
+/// rules as typed path and query fields. Media/decoding errors use `form()`.
+pub fn[T : FromParam] Request::form_typed(
+  self : Request,
+  name : String,
+) -> T raise {
+  required_typed_parameter(self.form().get_all(name), "form", name)
+}
+
+///|
+fn[T : FromParam] required_typed_parameter(
+  values : Array[String],
+  source : String,
+  name : String,
+) -> T raise {
+  let raw = match values {
     [value] => value
-    [] => raise HttpError::BadRequest("missing query parameter: " + name)
-    _ => raise HttpError::BadRequest("repeated query parameter: " + name)
+    [] =>
+      raise HttpError::BadRequest("missing " + source + " parameter: " + name)
+    _ =>
+      raise HttpError::BadRequest("repeated " + source + " parameter: " + name)
   }
   match FromParam::from_param(raw) {
     Some(value) => value
-    None => raise HttpError::BadRequest("bad query parameter: " + name)
+    None => raise HttpError::BadRequest("bad " + source + " parameter: " + name)
   }
+}
+
+///|
+test "required typed form reuses numeric and boolean conversion" {
+  let headers = @http.Headers::new()
+  headers.add("Content-Type", "application/x-www-form-urlencoded")
+  let inner = @http.Request::new(
+    verb=Post,
+    target="/reservations",
+    version=Http11,
+    headers~,
+    body=b"quantity=3&gift_wrap=1",
+  )
+  let req = Request::new(inner, [])
+  let quantity : Int32 = req.form_typed("quantity")
+  let gift_wrap : Bool = req.form_typed("gift_wrap")
+  assert_eq(quantity, 3)
+  assert_true(gift_wrap)
 }
 
 ///|

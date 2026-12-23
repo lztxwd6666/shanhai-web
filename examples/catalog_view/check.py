@@ -310,7 +310,7 @@ def check_suggestions(server, port):
     print("Catalog suggestion verified: stable validation in English/French and ordinary form receipt")
 
 
-def check_typed_query(server, port):
+def check_typed_query(server, port, *, form=False):
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
     assert server.poll() is None and owns_socket(server.pid, port, "0A")
     try:
@@ -321,18 +321,29 @@ def check_typed_query(server, port):
             if server.poll() is not None or time.monotonic() >= deadline:
                 raise RuntimeError("catalog worker did not accept the owned connection")
             time.sleep(0.025)
-        conn.request("GET", "/catalog/selection?limit=12&available=true")
+        if form:
+            body = urlencode({"quantity": "3", "gift_wrap": "1"})
+            conn.request("POST", "/catalog/reservations/quote", body,
+                         headers={"Content-Type": "application/x-www-form-urlencoded"})
+        else:
+            conn.request("GET", "/catalog/selection?limit=12&available=true")
         with conn.getresponse() as reply:
             assert reply.status == 200 and reply.version == 11
             assert reply.getheader("Content-Type") == "application/json"
             raw = reply.read(256)
-            assert raw == b'{"limit":12,"available":true}'
+            expected = (b'{"quantity":3,"gift_wrap":true,"total_cents":5650}' if form
+                        else b'{"limit":12,"available":true}')
+            assert raw == expected
     finally:
         conn.close()
-    print("Typed catalog selection verified: integer limit and boolean availability")
+    if form:
+        print("Typed reservation quote verified: quantity, gift-wrap and total")
+    else:
+        print("Typed catalog selection verified: integer limit and boolean availability")
 
 
-def main(binary, *, search_only=False, compare_only=False, revalidate_only=False, suggestions_only=False, typed_query_only=False):
+def main(binary, *, search_only=False, compare_only=False, revalidate_only=False, suggestions_only=False, typed_query_only=False,
+         typed_form_only=False):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -340,14 +351,14 @@ def main(binary, *, search_only=False, compare_only=False, revalidate_only=False
     env.update(SHANHAI_HOST="127.0.0.1", SHANHAI_PORT=str(port))
     with subprocess.Popen([str(Path(binary).resolve(strict=True))], env=env) as server:
         try:
-            if suggestions_only or typed_query_only:
+            if suggestions_only or typed_query_only or typed_form_only:
                 deadline = time.monotonic() + 3
                 while not owns_socket(server.pid, port, "0A"):
                     if server.poll() is not None or time.monotonic() >= deadline:
                         raise RuntimeError("catalog worker did not open its owned listener")
                     time.sleep(0.025)
-                if typed_query_only:
-                    check_typed_query(server, port)
+                if typed_query_only or typed_form_only:
+                    check_typed_query(server, port, form=typed_form_only)
                 else:
                     check_suggestions(server, port)
                 return
@@ -400,7 +411,9 @@ if __name__ == "__main__":
                       help="verify the localized catalog suggestion form")
     mode.add_argument("--typed-query-only", action="store_true",
                       help="verify the required typed catalog selection query")
+    mode.add_argument("--typed-form-only", action="store_true",
+                      help="verify the typed reservation quote form")
     args = parser.parse_args()
     main(args.binary, search_only=args.search_only, compare_only=args.compare_only,
          revalidate_only=args.revalidate_only, suggestions_only=args.suggestions_only,
-         typed_query_only=args.typed_query_only)
+         typed_query_only=args.typed_query_only, typed_form_only=args.typed_form_only)

@@ -497,3 +497,11 @@ choosing a value or default. Booleans use the existing `FromParam` spellings:
 limit) remain separate. For an optional or intentionally repeated field,
 use `req.query()` and the existing `Query` accessors. `query_int` and
 `query_or` keep their existing convenience behavior.
+
+`Request::form_typed` uses the same conversion and one-value rule for a
+required URL-encoded field. It preserves the media-type and decoding checks
+of `Request::form`; a missing, repeated or unparseable field is 400.
+Repeated form fields remain accessible with `req.form().get_all(...)`.
+The existing `validate_form` contract still validates string or string-array
+fields without coercion. Use typed extraction only where the handler
+explicitly requests the target type.

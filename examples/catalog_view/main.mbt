@@ -6,6 +6,14 @@ struct CatalogSelection {
 }
 
 ///|
+#derive(@json.ToJson)
+struct ReservationQuote {
+  quantity : Int32
+  gift_wrap : Bool
+  total_cents : Int32
+}
+
+///|
 fn literal(markup : String) -> @template.Template {
   @template.Template::new([@template.Piece::Text(markup)])
 }
@@ -238,6 +246,20 @@ fn catalog_app() -> @web.App raise {
       let receipt : CatalogSelection = { limit, available, }
       @web.Response::json(receipt)
     })
+    .try_post(
+      "/catalog/reservations/quote",
+      req => {
+        let quantity : Int32 = req.form_typed("quantity")
+        let gift_wrap : Bool = req.form_typed("gift_wrap")
+        guard quantity >= 1 && quantity <= 20 else {
+          raise @web.HttpError::BadRequest("quantity must be between 1 and 20")
+        }
+        let total_cents = quantity * 1800 + (if gift_wrap { 250 } else { 0 })
+        let quote : ReservationQuote = { quantity, gift_wrap, total_cents, }
+        @web.Response::json(quote)
+      },
+      body_limit=256L,
+    )
     .try_get("/catalog/summary", req => {
       let edition = req.query().get("edition").unwrap_or("current")
       @web.Response::text("Catalog edition: " + edition)

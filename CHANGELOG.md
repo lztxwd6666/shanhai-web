@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Add required single-field Request::form_typed with existing media checks
+  and shared FromParam conversions.
+
 - Add explicit one-label DNS wildcard HostRouter selection with exact-host
   precedence and independently verified HTTP/3 application routing.
 
