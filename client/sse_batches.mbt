@@ -45,7 +45,7 @@ pub(all) struct SseBatchResult {
 /// clear the saved cursor and return true. A confirmed reset always stops
 /// with ConfirmedStop and no cursor. False declines and retains the cursor.
 /// Without this callback, an empty ID remains NoProgress.
-/// A bodyless HTTP/1.1 204 counts as a response and stops with NoProgress
+/// A bodyless HTTP 204 counts as a response and stops with NoProgress
 /// and the last confirmed cursor, without opening another response.
 /// This is not exactly-once delivery: the application owns that checkpoint
 /// contract and durable state. No retries after faults, redirects, or

@@ -100,3 +100,27 @@ two requests to the same URL, one bearer field on each, and the exact
 confirmed cursor on the second; there is no third request. This is normal
 finite batching, not retrying a partial or failed response, and the example
 does not persist checkpoints.
+
+To verify the same API against a verified **HTTP/2-only** TLS peer, use
+`--h2-batches` instead:
+
+```sh
+python3 -B client/interop/sse_bearer_smoke.py _build/native/debug/build/examples/sse_client/sse_client.exe --h2-batches
+```
+
+Node accepts only `h2`, checks localhost SNI, one exact synthetic bearer
+field per stream, no initial cursor, and the exact caller-confirmed cursor
+on the second request to the same URL. It splits each event across DATA
+writes and ends each response with END_STREAM, without a Content-Length.
+The example prints both receipts and the final confirmed cursor; the peer
+sees no third request. The original `--batches` runs the HTTP/1.1 regression.
+
+Use `--h2-terminal` to check a server-directed stop. The same Node peer
+sends one finite event and then replies to the resume GET with a 204 whose
+HEADERS carry END_STREAM, without DATA or Content-Length. The client
+reports `NoProgress`, keeps the confirmed `next` cursor, and opens no
+third request.
+
+```sh
+python3 -B client/interop/sse_bearer_smoke.py _build/native/debug/build/examples/sse_client/sse_client.exe --h2-terminal
+```

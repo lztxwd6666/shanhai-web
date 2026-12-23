@@ -270,11 +270,13 @@ multiplexing, streaming upload, proxy authentication, and one-shot API scope.
 
 ### Client transport boundaries
 
-The bounded SSE batch client accepts a bodyless HTTP/1.1 204 as a terminal
+The bounded SSE batch client accepts a bodyless 204 as a terminal
 response. It retains the last confirmed cursor and stops with `NoProgress`
 without reconnecting. The independent Python TLS
-fixture verifies this with an owned localhost peer and explicit fixture trust;
-the one-response APIs remain 200-only.
+HTTP/1.1 fixture and the independent Node HTTP/2-only fixture verify this
+with owned localhost peers and explicit fixture trust. The H2 response ends
+in HEADERS without Content-Length or DATA. The one-response APIs remain
+200-only.
 
 - **Default multiplexed HTTPS/2.** Eligible direct verified requests share one
   HTTP/2 session per origin and trust key; a valid bounded jar `Cookie` (at
@@ -311,7 +313,8 @@ the one-response APIs remain 200-only.
   chunked or fixed-length response: HTTPS, configured proxies, redirects,
   cookies, automatic reconnect/backoff, and connection reuse are rejected or undocumented and
   locked by `client/sse_once_wbtest.mbt`. The separate additive
-  `Client::consume_sse` entry also supports direct verified HTTPS/1 with
+  `Client::consume_sse` entry also supports direct verified HTTPS, negotiating
+  HTTP/2 or HTTP/1.1 on one connection with
   original DNS/SNI and system or custom roots, preserving the one-response
   cursor/framing semantics. It does not add proxies, cookie handling,
   reconnect, or plaintext fallback; the frozen plaintext entry is unchanged.

@@ -529,14 +529,16 @@ Use `Client::consume_sse` for a direct trusted HTTP or verified HTTPS SSE
 response. It accepts the same callback, byte budget and optional last-event
 ID as the existing `consume_sse_once` method; HTTP delegates to the frozen
 plain entry. HTTPS uses the Client's system roots or explicit PEM trust,
-verifies the original DNS hostname with SNI, and uses the outbound TLS
-HTTP/1 transport without ALPN negotiation. The original input's authority
-is checked before dialing. Unverified trust and configured proxies are not
+verifies the original DNS hostname with SNI, and negotiates HTTP/2 or
+HTTP/1.1 on one fresh connection. An HTTPS peer that omits ALPN is served
+as HTTP/1.1 on that same connection. The original input's authority is
+checked before dialing. Unverified trust and configured proxies are not
 supported; no plaintext fallback, cookie handling, redirect, retry,
 connection reuse or automatic reconnect is attempted.
 
 An explicit bearer_token on Client::consume_sse adds one Authorization
-field to that single direct, verified HTTPS exchange. The token must use
+field to that single direct, verified HTTPS exchange (never indexed over
+HTTP/2). The token must use
 the bearer ASCII alphabet (letters, digits, -._~+/ and optional trailing
 = padding), at most 4096 characters. Plain HTTP and unverified TLS are
 not permitted for this option. The Client does not store the token; pass it
@@ -546,8 +548,9 @@ uses the same guard and the same original URL for each confirmed request
 in that bounded call. It does not add proxying, redirect forwarding,
 fallback or automatic reconnect.
 
-Finite chunked or Content-Length bodies complete at their HTTP framing,
-not socket EOF. The local connection is released without a separate TLS
+Finite HTTP/1.1 chunked or Content-Length bodies and HTTP/2 bodies complete
+at their HTTP framing (END_STREAM for HTTP/2), not socket EOF. HTTP/2
+resume cursors are limited to 8 KiB encoded as UTF-8. The local connection is released without a separate TLS
 shutdown handshake so the caller can receive a committed cursor even while
 the peer keeps TCP open. Early callback stop releases the stream and returns
 no cursor. The independent local TLS fixture proves early delivery, fixed
@@ -576,7 +579,7 @@ and return `true`; the coordinator returns `ConfirmedStop` with no cursor.
 Returning `false` keeps the prior cursor and returns `CheckpointDeclined`.
 A reset never starts another request automatically.
 
-A bodyless HTTP/1.1 204 is terminal for `consume_sse_batches`: it counts as a
+A bodyless 204 is terminal for `consume_sse_batches`: it counts as a
 response and returns `NoProgress` with the last confirmed cursor, without
 delivering an event, confirming a checkpoint, or reconnecting. The result does not distinguish a terminal 204 from a
 completed 200 with no fresh checkpoint; stop the bounded sequence on

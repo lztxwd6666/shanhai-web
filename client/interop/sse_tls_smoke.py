@@ -36,7 +36,7 @@ class Peer(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.close_connection = True
-        assert self.connection.selected_alpn_protocol() is None
+        assert self.connection.selected_alpn_protocol() == "http/1.1"
         assert self.headers["Host"] == f"localhost:{self.server.server_port}"
         assert self.headers["Accept"] == "text/event-stream"
         assert self.headers["Accept-Encoding"] == "identity"

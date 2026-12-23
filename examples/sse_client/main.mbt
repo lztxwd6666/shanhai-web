@@ -1,7 +1,9 @@
 ///|
 async fn main {
   let args = @env.args()
-  let batches = args.length() == 4 && args[1] == "--tls-batches-ca"
+  let terminal = args.length() == 4 && args[1] == "--tls-terminal-ca"
+  let batches = terminal ||
+    (args.length() == 4 && args[1] == "--tls-batches-ca")
   let tls = args.length() >= 4 && (args[1] == "--tls-ca" || batches)
   let port_index = if tls { 3 } else { 1 }
   guard (args.length() == port_index + 1 || args.length() == port_index + 2) &&
@@ -44,9 +46,15 @@ async fn main {
       },
     )
     assert_eq(result.responses, 2)
-    assert_true(result.reason is @client.ConfirmedStop)
     guard result.cursor is Some(id) else { fail("expected a confirmed cursor") }
-    println("confirmed stop: " + id)
+    if terminal {
+      assert_true(result.reason is @client.NoProgress)
+      assert_eq(id, "next")
+      println("no progress: " + id)
+    } else {
+      assert_true(result.reason is @client.ConfirmedStop)
+      println("confirmed stop: " + id)
+    }
     return
   }
   let (reason, cursor) = client.consume_sse(

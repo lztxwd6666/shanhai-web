@@ -27,8 +27,8 @@ pub async fn Client::consume_sse_once(
 
 ///|
 /// Consume one bounded event stream from direct HTTP or verified HTTPS.
-/// Uses HTTP/1.1, the configured deadline and body cap, and caller-owned
-/// resume cursor. HTTPS uses system or explicit PEM trust and a DNS hostname.
+/// Uses the configured deadline and body cap, and caller-owned resume cursor.
+/// HTTPS negotiates HTTP/2 or HTTP/1.1 with system or explicit PEM trust.
 /// No proxy, cookies, redirects, pooling, automatic reconnect, or downgrade.
 /// The original plain-only consume_sse_once entry keeps its existing scope.
 /// An explicit bearer token is sent only on this one direct verified HTTPS
@@ -91,29 +91,51 @@ async fn Client::consume_sse_exchange(
     @tls.CustomPemFile(path) if !path.is_empty() => Some(path)
     _ => raise Io("SSE HTTPS requires verified TLS")
   }
-  let request = sse_request(endpoint, last_event_id, authorization?)
-  self.consume_sse_on(
-    request,
-    max_bytes,
-    last_event_id,
-    on_event,
-    () => {
-      let transport : &@server.Transport = @server.VerifiedClientTlsTransport::connect(
-        endpoint.host,
-        port=endpoint.port.to_uint16(),
-        timeout_ms=self.timeout_ms,
-        ca_file?,
-      ) catch {
-        @server.VerifiedClientTlsError::Timeout => raise ClientError::Timeout
-        _ =>
-          raise ClientError::Connect(
-            "cannot connect to verified HTTPS SSE endpoint",
+  let target = sse_request_target(endpoint)
+  check_sse_resume_cursor(last_event_id)
+  let max_body = sse_max_body(self)
+  @async.with_timeout(
+    self.timeout_ms,
+    async fn() {
+      let lease = dial_verified_sse(
+        endpoint,
+        self.timeout_ms,
+        ca_file.unwrap_or(""),
+      )
+      match lease.protocol {
+        H1 => {
+          defer lease.close()
+          lease.write(
+            sse_request_head(endpoint, target, last_event_id, authorization?),
           )
+          consume_sse_h1_body(
+            limit => lease.read(limit),
+            max_body,
+            max_bytes,
+            last_event_id,
+            on_event,
+            server_stopped?,
+          )
+        }
+        H2 => {
+          let session = H2MuxSession::open(lease)
+          defer session.abort_session(MuxClosed)
+          session.consume_sse_h2(
+            endpoint,
+            max_body,
+            max_bytes,
+            last_event_id,
+            authorization,
+            on_event,
+            server_stopped?,
+          )
+        }
       }
-      transport
     },
-    server_stopped?,
-  )
+    error=ClientError::Timeout,
+  ) catch {
+    err => raise_sse_exchange_error(err)
+  }
 }
 
 ///|
@@ -145,34 +167,88 @@ async fn Client::consume_sse_on(
       let channel = dial()
       defer channel.close()
       channel.write_all(request)
-      let read = async fn(limit) { channel.read_some(max_len=limit) }
-      guard sse_response_prefix(read, allow_stop=server_stopped is Some(_))
-        is Some((framing, rest)) else {
-        if server_stopped is Some(flag) {
-          flag.val = true
-        }
-        return (@sse.EndOfInput, None)
-      }
-      let body_read = sse_body_reader(
-        read,
-        framing,
-        rest,
-        self.max_body_bytes.min(2147483647L).to_int(),
-      )
-      @sse.consume_client_events_with_cursor(
-        read=body_read,
-        on_event~,
-        max_bytes~,
-        initial_id=last_event_id.unwrap_or(""),
+      consume_sse_h1_body(
+        limit => channel.read_some(max_len=limit),
+        sse_max_body(self),
+        max_bytes,
+        last_event_id,
+        on_event,
+        server_stopped?,
       )
     },
     error=ClientError::Timeout,
   ) catch {
+    err => raise_sse_exchange_error(err)
+  }
+}
+
+///|
+fn sse_max_body(client : Client) -> Int32 {
+  client.max_body_bytes.min(2147483647L).to_int()
+}
+
+///|
+async fn raise_sse_exchange_error(
+  err : Error,
+) -> (@sse.ClientEventEnd, String?) raise ClientError {
+  if @async.is_being_cancelled() {
+    @async.pause()
+  }
+  match err {
     ClientError::_ as err => raise err
+    H2MuxError::MuxIssue(issue) => raise issue.client_error()
     HttpForwardExchangeError::Decode(Delivery(BodyLimitExceeded(limit~, ..))) =>
       raise BodyTooLarge(limit)
     _ => raise Io("SSE exchange failed")
   }
+}
+
+///|
+async fn dial_verified_sse(
+  endpoint : Url,
+  timeout_ms : Int32,
+  ca_file : String,
+) -> HttpsClientLease raise ClientError {
+  try {
+    let raw = @server.TcpTransport::connect_host(
+      endpoint.host,
+      port=endpoint.port.to_uint16(),
+      timeout_ms~,
+    )
+    HttpsClientLease::open_direct(raw, endpoint.host, ca_file)
+  } catch {
+    @server.TcpConnectError::Timeout => raise Timeout
+    _ => {
+      if @async.is_being_cancelled() {
+        @async.pause()
+      }
+      raise Connect("cannot connect to verified HTTPS SSE endpoint")
+    }
+  }
+}
+
+///|
+async fn consume_sse_h1_body(
+  read : async (Int32) -> Bytes?,
+  max_body : Int32,
+  max_bytes : Int32,
+  last_event_id : String?,
+  on_event : async (@sse.ReceivedEvent) -> Bool,
+  server_stopped? : Ref[Bool],
+) -> (@sse.ClientEventEnd, String?) {
+  guard sse_response_prefix(read, allow_stop=server_stopped is Some(_))
+    is Some((framing, rest)) else {
+    if server_stopped is Some(flag) {
+      flag.val = true
+    }
+    return (@sse.EndOfInput, None)
+  }
+  @sse.consume_client_events_with_cursor(
+    read=sse_body_reader(read, framing, rest, max_body),
+    on_event~,
+    max_bytes~,
+    initial_id=last_event_id.unwrap_or(""),
+  )
 }
 
 ///|
@@ -247,11 +323,14 @@ fn valid_client_bearer_token(token : StringView) -> Bool {
 }
 
 ///|
-fn sse_request(
-  endpoint : Url,
-  cursor : String?,
-  authorization? : String,
-) -> Bytes raise ClientError {
+fn sse_request(endpoint : Url, cursor : String?) -> Bytes raise ClientError {
+  let target = sse_request_target(endpoint)
+  check_sse_resume_cursor(cursor)
+  sse_request_head(endpoint, target, cursor)
+}
+
+///|
+fn sse_request_target(endpoint : Url) -> String raise ClientError {
   let target = if endpoint.query.is_empty() {
     endpoint.path
   } else {
@@ -262,14 +341,11 @@ fn sse_request(
       raise BadUrl("SSE target must use visible ASCII")
     }
   }
-  let headers = @http.Headers::new()
-  headers.add("Host", endpoint.authority)
-  headers.add("Accept", "text/event-stream")
-  headers.add("Accept-Encoding", "identity")
-  headers.add("Connection", "close")
-  if authorization is Some(value) {
-    headers.add("Authorization", value)
-  }
+  target
+}
+
+///|
+fn check_sse_resume_cursor(cursor : String?) -> Unit raise ClientError {
   if cursor is Some(value) && !value.is_empty() {
     guard @http.valid_field_value(value) else { raise Io("invalid SSE cursor") }
     // HTTP removes SP and HTAB at field edges; preserve opaque cursor identity.
@@ -279,6 +355,25 @@ fn sse_request(
       !value.has_suffix("\t") else {
       raise Io("SSE cursor has leading or trailing HTTP whitespace")
     }
+  }
+}
+
+///|
+fn sse_request_head(
+  endpoint : Url,
+  target : String,
+  cursor : String?,
+  authorization? : String,
+) -> Bytes {
+  let headers = @http.Headers::new()
+  headers.add("Host", endpoint.authority)
+  headers.add("Accept", "text/event-stream")
+  headers.add("Accept-Encoding", "identity")
+  headers.add("Connection", "close")
+  if authorization is Some(value) {
+    headers.add("Authorization", value)
+  }
+  if cursor is Some(value) && !value.is_empty() {
     headers.add("Last-Event-ID", value)
   }
   let head = @buffer.Buffer()
@@ -340,22 +435,27 @@ async fn sse_response_prefix(
     guard head.status == 200 && head.version is @http.Http11 else {
       raise ClientError::Io("expected HTTP/1.1 200 for SSE")
     }
-    guard head.headers.get_all("content-type") is [media] else {
-      raise ClientError::Io("expected one SSE Content-Type")
-    }
-    let essence = media[:media.find(";").unwrap_or(media.length())].trim()
-    guard @util.eq_ignore_case(essence, "text/event-stream") else {
-      raise ClientError::Io("expected text/event-stream")
-    }
-    guard head.headers.get_all("content-encoding") is [] ||
-      (
-        head.headers.get_all("content-encoding") is [coding] &&
-        @util.eq_ignore_case(coding.trim(), "identity")
-      ) else {
-      raise ClientError::Io("unsupported SSE content encoding")
-    }
+    check_sse_media(head.headers)
     let framing = @http.framing_of(head.headers, is_request=false)
     return Some((framing, rest))
+  }
+}
+
+///|
+fn check_sse_media(headers : @http.Headers) -> Unit raise ClientError {
+  guard headers.get_all("content-type") is [media] else {
+    raise ClientError::Io("expected one SSE Content-Type")
+  }
+  let essence = media[:media.find(";").unwrap_or(media.length())].trim()
+  guard @util.eq_ignore_case(essence, "text/event-stream") else {
+    raise ClientError::Io("expected text/event-stream")
+  }
+  guard headers.get_all("content-encoding") is [] ||
+    (
+      headers.get_all("content-encoding") is [coding] &&
+      @util.eq_ignore_case(coding.trim(), "identity")
+    ) else {
+    raise ClientError::Io("unsupported SSE content encoding")
   }
 }
 
