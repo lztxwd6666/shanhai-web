@@ -96,7 +96,8 @@ pub fn named_contract_media_document(
 /// status as OpenAPI Header Objects. `bodyless_operations` explicitly selects
 /// POST, PUT or PATCH operations with no request body metadata. No runtime
 /// behavior is inferred. Optional schema components are emitted under
-/// components.schemas for explicit local references.
+/// components.schemas for explicit local references. Response links may
+/// target another selected operation by its operation ID.
 pub fn named_route_document(
   app : @web.App,
   declarations : ArrayView[NamedRouteContract],
@@ -104,6 +105,8 @@ pub fn named_route_document(
   bodyless_operations~ : Set[String] = Set([]),
   schema_components~ : Map[String, @json.Json] = Map([]),
   response_headers~ : Map[String, Map[Int32, Map[String, @json.Json]]] = Map([]),
+  response_links~ : Map[String, Map[Int32, Map[String, NamedResponseLink]]] = Map([],
+  ),
   response_contracts~ : Map[String, Map[Int32, @validation.JsonObjectContract]] = Map([],
   ),
   query_contracts~ : Map[String, @validation.JsonObjectContract] = Map([]),
@@ -208,6 +211,9 @@ pub fn named_route_document(
       if response_headers.get(name) is Some(headers) {
         attach_named_response_headers(name, operation, headers)
       }
+      if response_links.get(name) is Some(links) {
+        attach_named_response_links(name, operation, links)
+      }
       insert_dynamic_operation(
         paths,
         shapes,
@@ -217,6 +223,7 @@ pub fn named_route_document(
       )
       names.insert(name)
     }
+    validate_named_response_links(names, response_links)
     for name in bodyless_operations {
       guard names.contains(name) else {
         raise NamedOperationError::UnknownRouteName(name)

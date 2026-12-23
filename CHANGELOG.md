@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Declare checked local OpenAPI response links between named operations; the
+  live catalog follows its DELETE response link to the refreshed collection.
+
 - Verify the generated Tasks release through its file-credential launcher:
   configuration preflight, SQLite persistence, and authenticated restart
   on owned loopback without installing a systemd service.

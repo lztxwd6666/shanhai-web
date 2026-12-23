@@ -225,7 +225,7 @@ def check_root_contracts(port, document):
     print("Shared JSON object, array and URL-encoded form contracts verified over HTTP with exact readback")
 
 
-def check(binary, schema_path, *, standard=False, root_contract_only=False, bodyless_only=False):
+def check(binary, schema_path, *, standard=False, root_contract_only=False, bodyless_only=False, links_only=False):
     binary = str(Path(binary).resolve())
     emitted = subprocess.check_output([binary], timeout=5)
     document = json.loads(emitted)
@@ -260,7 +260,7 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False, body
             assert served == emitted.removesuffix(b"\n"), "served document differs from stdout"
         finally:
             conn.close()
-        if not (root_contract_only or bodyless_only):
+        if not (root_contract_only or bodyless_only or links_only):
             check_document_not_modified(port, tag)
         assert "/openapi.json" not in document["paths"]
         if standard:
@@ -269,6 +269,9 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False, body
                 [sys.executable, "-B", str(validator), "-"],
                 input=served, check=True, timeout=15,
             )
+        if links_only:
+            check_response_link(port, document["paths"])
+            return
         if bodyless_only:
             check_bodyless_action(port, document["paths"])
             return
@@ -903,6 +906,25 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False, body
             process.wait()
 
 
+def check_response_link(port, paths):
+    response = paths["/catalog/{item}"]["delete"]["responses"]["204"]
+    assert "content" not in response
+    link = response["links"]["listRemainingItems"]
+    assert link["operationId"] == "listItems"
+    (path, verb, operation), = [
+        (target, method, operation)
+        for target, methods in paths.items()
+        for method, operation in methods.items()
+        if isinstance(operation, dict) and operation.get("operationId") == link["operationId"]
+    ]
+    assert (path, verb) == ("/catalog", "get")
+    schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
+    check_collection(port, schema, [{"item": "oak", "title": "Oak"}], target=path)
+    check_delete(port, "/catalog/oak")
+    check_collection(port, schema, [], target=path)
+    print("OpenAPI response link resolved to the live refreshed collection after DELETE")
+
+
 def check_bodyless_action(port, paths):
     operation = paths["/catalog/{item}/capitalize"]["post"]
     assert operation["operationId"] == "capitalizeItem"
@@ -993,5 +1015,6 @@ if __name__ == "__main__":
     parser.add_argument("--root-contract-only", action="store_true",
                         help="verify ordinary object and array writes and their persisted readback")
     parser.add_argument("--bodyless-only", action="store_true", help="verify one bodyless command and readback")
+    parser.add_argument("--links-only", action="store_true", help="verify one live response link and readback")
     args = parser.parse_args()
-    check(args.binary, args.schema_path, standard=args.standard, root_contract_only=args.root_contract_only, bodyless_only=args.bodyless_only)
+    check(args.binary, args.schema_path, standard=args.standard, root_contract_only=args.root_contract_only, bodyless_only=args.bodyless_only, links_only=args.links_only)

@@ -619,6 +619,25 @@ fn catalog_document(
         },
       ),
     ]),
+    response_links=Map([
+      (
+        "deleteItem",
+        Map([
+          (
+            204,
+            Map([
+              (
+                "listRemainingItems",
+                {
+                  operation_id: "listItems",
+                  description: Some("Read the catalog after deletion"),
+                },
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    ]),
     response_headers=Map([
       (
         "uploadAttachment",
@@ -676,7 +695,6 @@ fn catalog_document(
     title="Live catalog",
     version="1",
   )
-  declare_delete_link(document)
   declare_validation_errors(document)
   document
 }
@@ -780,26 +798,6 @@ fn declare_validation_errors(document : Json) -> Unit raise {
     }
     rejected.set("content", content)
   }
-}
-
-///|
-/// Let clients refresh the collection after the bodyless DELETE.
-fn declare_delete_link(document : Json) -> Unit {
-  guard document is @json.Object(envelope) &&
-    envelope.get("paths") is Some(@json.Object(paths)) &&
-    paths.get("/catalog/{item}") is Some(@json.Object(item)) &&
-    item.get("delete") is Some(@json.Object(operation)) &&
-    operation.get("responses") is Some(@json.Object(responses)) &&
-    responses.get("204") is Some(@json.Object(removed)) &&
-    !removed.contains("links") else {
-    abort("expected DELETE /catalog/{item} 204 without links")
-  }
-  removed.set("links", {
-    "listRemainingItems": {
-      "operationId": "listItems",
-      "description": "Read the catalog after deletion",
-    },
-  })
 }
 
 ///|

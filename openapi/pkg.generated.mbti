@@ -40,7 +40,7 @@ pub fn named_operation_document(@web.App, ArrayView[NamedDocumentEntry], title~ 
 
 pub fn named_operation_document_with_contracts(@web.App, ArrayView[NamedDocumentEntry], ArrayView[NamedContractOperation], title~ : String, version~ : String) -> @json.Json raise
 
-pub fn named_route_document(@web.App, ArrayView[NamedRouteContract], media? : Map[String, NamedOperationMedia], bodyless_operations? : @set.Set[String], schema_components? : Map[String, @json.Json], response_headers? : Map[String, Map[Int32, Map[String, @json.Json]]], response_contracts? : Map[String, Map[Int32, @validation.JsonObjectContract]], query_contracts? : Map[String, @validation.JsonObjectContract], query_fields? : Map[String, Array[@validation.JsonField]], header_contracts? : Map[String, @validation.JsonObjectContract], header_fields? : Map[String, Array[@validation.JsonField]], title~ : String, version~ : String) -> @json.Json raise
+pub fn named_route_document(@web.App, ArrayView[NamedRouteContract], media? : Map[String, NamedOperationMedia], bodyless_operations? : @set.Set[String], schema_components? : Map[String, @json.Json], response_headers? : Map[String, Map[Int32, Map[String, @json.Json]]], response_links? : Map[String, Map[Int32, Map[String, NamedResponseLink]]], response_contracts? : Map[String, Map[Int32, @validation.JsonObjectContract]], query_contracts? : Map[String, @validation.JsonObjectContract], query_fields? : Map[String, Array[@validation.JsonField]], header_contracts? : Map[String, @validation.JsonObjectContract], header_fields? : Map[String, Array[@validation.JsonField]], title~ : String, version~ : String) -> @json.Json raise
 
 pub fn named_static_operation_document(@web.App, ArrayView[NamedStaticOperation], title~ : String, version~ : String) -> @json.Json raise
 
@@ -116,6 +116,11 @@ pub suberror NamedResponseHeaderError {
   InvalidHeaderObject(String)
 }
 
+pub suberror NamedResponseLinkError {
+  BlankName
+  UnknownTarget(String)
+}
+
 pub suberror NamedRouteContractError {
   UnexpectedBody(String)
   MissingBody(String)
@@ -179,6 +184,11 @@ pub(all) struct NamedJsonOperation {
 pub(all) struct NamedOperationMedia {
   request : (Map[String, @json.Json], Bool)?
   responses : Map[Int32, Map[String, @json.Json]]
+}
+
+pub(all) struct NamedResponseLink {
+  operation_id : String
+  description : String?
 }
 
 pub(all) struct NamedRouteContract {

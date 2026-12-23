@@ -385,3 +385,8 @@ The live list operation also accepts a repeated title filter, for example
 `GET /catalog?title=Oak&title=Pine`. Its shared array rule declares one to
 three strings using OpenAPI form/explode query serialization, and the
 independent checker verifies only the selected items are returned.
+
+
+The catalog DELETE declares a response link to the collection with the
+canonical builder. Run the live checker with `--links-only` to verify the
+bodyless 204 and follow the document's link to the updated collection.

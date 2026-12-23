@@ -146,3 +146,13 @@ Existing calls to `named_contract_routes_document` and
 `named_contract_media_document` keep their signatures and behavior. When adding
 response headers, use `named_route_document` and pass any existing media map
 as the labeled `media~` argument.
+
+
+## Linking to a selected operation
+
+Pass `response_links` to `named_route_document`, keyed by selected
+operation ID, declared response status, and link name. Each
+`NamedResponseLink` names another selected local operation and can carry a
+description. The builder checks both operation IDs and the exact response
+status, including bodyless responses. It does not derive parameters, add
+runtime expressions, send a second request, or generate a Location header.
