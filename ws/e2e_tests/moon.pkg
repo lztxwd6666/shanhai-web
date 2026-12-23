@@ -9,7 +9,7 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/ref",
-  "shanhai/shanhai/server",
-  "shanhai/shanhai/web",
-  "shanhai/shanhai/ws",
+  "lztxwd6666/shanhai-web/server",
+  "lztxwd6666/shanhai-web/web",
+  "lztxwd6666/shanhai-web/ws",
 } for "test"

@@ -41,7 +41,7 @@ REQUIRED_FILES = (
 REQUIRED_RELEASING_SECTIONS = (
     "## Cadence",
     "## Release checklist",
-    "## Distribution under the no-mooncakes decision",
+    "## Distribution",
 )
 IGNORED_DIRS = {
     ".git", "_build", ".mooncakes", ".claude", "target", "__pycache__",

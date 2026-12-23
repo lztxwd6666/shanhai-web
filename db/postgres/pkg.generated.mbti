@@ -1,14 +1,14 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "shanhai/shanhai/db/postgres"
+package "lztxwd6666/shanhai-web/db/postgres"
 
 import {
+  "lztxwd6666/shanhai-web/db",
+  "lztxwd6666/shanhai-web/db/schema_codegen",
+  "lztxwd6666/shanhai-web/validation",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/async/tls",
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
-  "shanhai/shanhai/db",
-  "shanhai/shanhai/db/schema_codegen",
-  "shanhai/shanhai/validation",
 }
 
 // Values

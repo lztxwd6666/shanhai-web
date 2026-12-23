@@ -93,7 +93,7 @@ class CheckTasksTests(unittest.TestCase):
     def test_dependency_plan_reports_local_override_without_rewriting_app(self):
         manifest = self.app / "moon.mod"
         original = manifest.read_text(encoding="utf-8")
-        prefix = '"shanhai/shanhai@'
+        prefix = '"lztxwd6666/shanhai-web@'
         version = original.split(prefix, 1)[1].split('"', 1)[0]
         changed = original.replace(prefix + version, prefix + "1.99.8")
         manifest.write_text(changed, encoding="utf-8")
@@ -101,7 +101,7 @@ class CheckTasksTests(unittest.TestCase):
         result = self.tool("shanhai.py", "tasks-check", self.app, "--dependency-plan", env=no_moon)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["dependency_plan"], {
-            "module": "shanhai/shanhai",
+            "module": "lztxwd6666/shanhai-web",
             "declared_version": "1.99.8",
             "checkout_version": version,
             "versions_match": False,
@@ -120,13 +120,13 @@ class CheckTasksTests(unittest.TestCase):
     def test_dependency_plan_requires_one_active_starter_import(self):
         manifest = self.app / "moon.mod"
         original = manifest.read_text(encoding="utf-8")
-        declaration = next(line for line in original.splitlines() if '"shanhai/shanhai@' in line)
+        declaration = next(line for line in original.splitlines() if '"lztxwd6666/shanhai-web@' in line)
         for edited, diagnostic in (
             (original.replace(declaration, "  // " + declaration.strip()),
-             "add one shanhai/shanhai@version import"),
+             "add one lztxwd6666/shanhai-web@version import"),
             (original.replace(declaration, declaration + "\n" + declaration),
-             "add one shanhai/shanhai@version import"),
-            (original.replace(declaration, '  "shanhai/shanhai@not-a-version",'),
+             "add one lztxwd6666/shanhai-web@version import"),
+            (original.replace(declaration, '  "lztxwd6666/shanhai-web@not-a-version",'),
              "literal release version"),
         ):
             with self.subTest(diagnostic=diagnostic, edited=edited):

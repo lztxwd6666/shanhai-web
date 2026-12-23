@@ -5,6 +5,6 @@ pkgtype(kind: "executable")
 import {
   "moonbitlang/core/env",
   "moonbitlang/core/string",
-  "shanhai/shanhai/client",
-  "shanhai/shanhai/sse",
+  "lztxwd6666/shanhai-web/client",
+  "lztxwd6666/shanhai-web/sse",
 }

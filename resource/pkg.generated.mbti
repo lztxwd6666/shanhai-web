@@ -1,8 +1,8 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "shanhai/shanhai/resource"
+package "lztxwd6666/shanhai-web/resource"
 
 import {
-  "shanhai/shanhai/web",
+  "lztxwd6666/shanhai-web/web",
 }
 
 // Values

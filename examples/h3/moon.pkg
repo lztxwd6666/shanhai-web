@@ -3,14 +3,14 @@ warnings = "-test_unqualified_package"
 supported_targets = "-all+native"
 
 import {
-  "shanhai/shanhai/server",
-  "shanhai/shanhai/http",
+  "lztxwd6666/shanhai-web/server",
+  "lztxwd6666/shanhai-web/http",
   "moonbitlang/core/encoding/utf8",
-  "shanhai/shanhai/web",
-  "shanhai/shanhai/sse",
-  "shanhai/shanhai/resource",
+  "lztxwd6666/shanhai-web/web",
+  "lztxwd6666/shanhai-web/sse",
+  "lztxwd6666/shanhai-web/resource",
   "moonbitlang/core/async",
-  "shanhai/shanhai/quic",
+  "lztxwd6666/shanhai-web/quic",
   "moonbitlang/core/env",
 }
 

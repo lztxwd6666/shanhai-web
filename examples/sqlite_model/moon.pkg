@@ -1,7 +1,7 @@
 supported_targets = "-all+native"
 
 import {
-  "shanhai/shanhai/db",
+  "lztxwd6666/shanhai-web/db",
 }
 
 import {

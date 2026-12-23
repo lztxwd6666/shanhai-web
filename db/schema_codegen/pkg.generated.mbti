@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "shanhai/shanhai/db/schema_codegen"
+package "lztxwd6666/shanhai-web/db/schema_codegen"
 
 // Values
 pub fn render_int64_pair_model_source(RowTypeName, table~ : String, first_key~ : String, second_key~ : String, ArrayView[ColumnSpec]) -> String raise

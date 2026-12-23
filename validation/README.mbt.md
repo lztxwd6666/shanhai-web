@@ -1,7 +1,7 @@
 ///|
 # shanhai/validation
 
-Import `shanhai/shanhai/validation` to check a decoded request body with
+Import `lztxwd6666/shanhai-web/validation` to check a decoded request body with
 pure functions.
 
 - **`Violation`** — one rejection: the `path` of the offending value (unescaped

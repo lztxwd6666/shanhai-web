@@ -152,7 +152,7 @@ def main():
         future = workers.submit(serve)
         env = {**os.environ, "SHANHAI_SSE_TEST_ORIGIN": f"http://127.0.0.1:{peer.server_port}"}
         subprocess.run(
-            ["moon", "test", "--package", "shanhai/shanhai/client", "--target", "native", "--frozen",
+            ["moon", "test", "--package", "lztxwd6666/shanhai-web/client", "--target", "native", "--frozen",
              "--deny-warn", "--file", "sse_once_live_wbtest.mbt"],
             cwd=root,
             env=env,

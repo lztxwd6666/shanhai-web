@@ -1,7 +1,9 @@
 # Compatibility and versioning
 
-Shanhai is at 1.3. This file says what that promise covers, so users can decide
-whether to depend on it and what a release costs them. Security defaults and
+Shanhai is at 1.4 on the source line; the mooncakes.io release is 0.4.0 because
+the registry currently rejects major versions above 0. This file says what the
+1.x promise covers, so users can decide whether to depend on it and what a
+release costs them. Security defaults and
 their pinned negative tests are summarized in
 [SECURITY-MATRIX.md](SECURITY-MATRIX.md).
 
@@ -82,9 +84,10 @@ build on.
   down migrations, and a zero-downtime dev runner are 1.x non-goals. SQLite
   copy rehearsal keeps explicit review and approval, and `dev` stays a
   foreground rebuild/restart loop.
-- **Distribution:** source checkout/tag only; the module is not published to
-  mooncakes. Release dry-run and contract gates are local/CI scripts
-  and never create tags, push, or publish.
+- **Distribution:** published on mooncakes.io as `lztxwd6666/shanhai-web`,
+  with tagged source checkouts also supported. Release dry-run, contract
+  gates, and local package checks never create tags, push, or publish;
+  `moon publish` is an explicit maintainer action.
 
 ## Behavior changes in 1.x
 

@@ -8,6 +8,6 @@ import {
   "moonbitlang/core/buffer",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
-  "shanhai/shanhai/util",
-  "shanhai/shanhai/ws",
+  "lztxwd6666/shanhai-web/util",
+  "lztxwd6666/shanhai-web/ws",
 }

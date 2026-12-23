@@ -631,7 +631,7 @@ include later AFTER-trigger changes. The decoder should only decode.
 
 ### Opt-in write validation
 
-Use the pure rules from `shanhai/shanhai/validation` to check supplied
+Use the pure rules from `lztxwd6666/shanhai-web/validation` to check supplied
 fields before an `insert_get`-style write. For example:
 
 ```moonbit nocheck

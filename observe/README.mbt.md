@@ -2,7 +2,7 @@
 
 Metrics and tracing for a Shanhai service.
 
-Import `shanhai/shanhai/observe` and `shanhai/shanhai/web` in your native app.
+Import `lztxwd6666/shanhai-web/observe` and `lztxwd6666/shanhai-web/web` in your native app.
 Keep the app returned by `with_metrics`: both `wrap` and `try_get` return
 a new app. Make a request to an existing route, then fetch `/metrics` to
 see the recorded request.

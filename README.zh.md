@@ -4,14 +4,14 @@
 
 **面向 [MoonBit](https://www.moonbitlang.com/) 的 Web 框架：HTTP/1.0 到 HTTP/3、WebSocket、SSE、TLS、SQL、Redis、S3 兼容存储与 HTTP 客户端都在同一个仓库里，MoonBit 依赖只有 `moonbitlang/core`。**
 
-[![version](https://img.shields.io/badge/version-1.3.0-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.4.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm-lightgrey)](docs/COMPATIBILITY.md)
 [![CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml/badge.svg)](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)
 
 [English](README.md) · **简体中文** · [日本語](README.ja.md)
 
-山海是一个用 MoonBit 编写的 native-first Web 框架。路由、中间件、TLS、协议驱动、SQL 与 Redis 客户端、对象存储、可观测性和 HTTP 客户端都在 `shanhai/shanhai` 中，标准库之外不引入第三方 MoonBit 包。
+山海是一个用 MoonBit 编写的 native-first Web 框架。路由、中间件、TLS、协议驱动、SQL 与 Redis 客户端、对象存储、可观测性和 HTTP 客户端都在 `lztxwd6666/shanhai-web` 中，标准库之外不引入第三方 MoonBit 包。
 
 代码里有两条一以贯之的原则。线协议编解码是对字节数组的普通函数，同一份解析器同时用于 TCP、TLS、进程内测试和脚本化传输；文档写出的能力尽量可验证——编解码测试断言具体字节，协议行为对照独立实现检查，覆盖率、性能和发布检查都放在 CI 里。
 
@@ -25,9 +25,9 @@
 | 数据与存储 | SQLite、PostgreSQL、MySQL/MariaDB、Redis、LRU/Redis 缓存、本地与 S3 兼容对象存储 |
 | Native 目标 | Linux；系统库通过 `dlopen` 加载（OpenSSL、SQLite、`libmariadb`、`libquiche`、zlib） |
 | Wasm 包 | `http`、`http2`、`router`、`util`、`files`、`sse`、`template`、`validation`、`web`、`testkit`、`i18n`、`resource`、`openapi` |
-| 规模（当前检出） | 77 个包 · 约 6.5 万行非测试 MoonBit 代码 · 约 1.7k 个 `pub` 声明 |
-| 测试 | 2,597 个 native 测试 · 1,054 个 wasm 测试 · 640 个测试文件 · 17 个包受 80% 绝对覆盖率门禁约束 |
-| 分发 | 源码 tag / checkout · Apache-2.0 · 不发布到 mooncakes |
+| 规模（当前检出） | 81 个包 · 约 6.6 万行非测试 MoonBit 代码 · 约 1.7k 个 `pub` 声明 |
+| 测试 | 2,608 个 native 测试 · 1,058 个 wasm 测试 · 644 个测试文件 · 17 个包受 80% 绝对覆盖率门禁约束 |
+| 分发 | mooncakes.io `lztxwd6666/shanhai-web` · 源码 tag / checkout · Apache-2.0 |
 
 ## 核心特点
 
@@ -105,7 +105,23 @@ TASKS_TOKEN="$(cat .local-token)" SHANHAI_HOST=127.0.0.1 SHANHAI_PORT=8080 \
 
 ### 在现有项目中使用
 
-可以参照生成的 `moon.mod` 依赖声明。在 `moon.work` 中同时列出你的应用和 Shanhai 源码 checkout。对兄弟目录布局，最小服务生成器写入：
+从 mooncakes.io 安装已发布模块：
+
+```sh
+moon add lztxwd6666/shanhai-web
+```
+
+也可以直接在 `moon.mod` 中添加依赖：
+
+```text
+import {
+  "lztxwd6666/shanhai-web@0.4.0",
+}
+```
+
+包导入路径为 `lztxwd6666/shanhai-web/...`，例如 `lztxwd6666/shanhai-web/web`。`moon add` 会从注册表选择当前发布版本；上面的显式版本与当前检出对应。
+
+如果基于本地源码 checkout 开发，在 `moon.work` 中同时列出你的应用和 Shanhai 源码 checkout。对兄弟目录布局，最小服务生成器写入：
 
 ```text
 members = [".", "../shanhai-web"]
@@ -153,7 +169,7 @@ app
 .wrap(@observe.metrics(registry))
 ```
 
-这里的 `@mw` 是 `shanhai/shanhai/middleware`，`registry` 是一个 `@observe.Registry`。中间件清单、提取器和错误映射见
+这里的 `@mw` 是 `lztxwd6666/shanhai-web/middleware`，`registry` 是一个 `@observe.Registry`。中间件清单、提取器和错误映射见
 [web/README.mbt.md](web/README.mbt.md)、[docs/EXTRACTORS.md](docs/EXTRACTORS.md) 与
 [docs/PROTOCOL.md](docs/PROTOCOL.md)。
 
@@ -168,10 +184,10 @@ app
 | 领域 | 提供的能力 | 从这里读起 |
 |---|---|---|
 | 路由 | 静态、`{param}`、`{path:*}` 以及闭类约束 `{id:\d+}` / `{name:\w+}`；静态优先的确定性优先级；405 + `Allow`；自动 OPTIONS；命名路由与反向 URL；可选的末尾斜杠重定向；精确 host 虚拟主机 | [Router](router/README.mbt.md) · [Web API](web/README.mbt.md) · [规范路径](docs/ROUTING-CANONICALIZATION.md) |
-| 请求与校验 | 处理器 `async (Request) -> Response`（可抛出错误）；路径/查询/表单/multipart/JSON 提取器；带版本化 422 信封的共享 JSON 与 URL 编码表单校验契约（含 closed 对象与根规则）；显式的 OpenAPI 3.0.3 命名路由元数据，支持 schema components、media、响应头与路由覆盖审计 | [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
+| 请求与校验 | 处理器 `async (Request) -> Response`（可抛出错误）；路径/查询/表单/multipart/JSON 提取器；带版本化 422 信封的共享 JSON 与 URL 编码表单校验契约（含 closed 对象与根规则）；显式的 OpenAPI 3.0.3 命名路由元数据，支持 schema components、media、响应头、响应链接与路由覆盖审计 | [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
 | 中间件 | 安全响应头、访问日志（文本/JSON/OTLP）、CORS、gzip、签名会话与服务端会话、CSRF、Bearer 与 HS256 JWT 认证、策略组合、令牌桶与 Redis 固定窗口限流、i18n、请求 ID、指标、链路追踪、ETag 重验证 | [Middleware](middleware/README.mbt.md) · [认证](docs/AUTHENTICATION.md) |
 | 文件、模板、i18n | 带 ETag、条件请求与范围请求的静态文件，超过 1 MiB 自动流式发送，目录穿越防护；编译进二进制的资源包；转义安全的编程式模板；BCP 47 语言协商 | [Files](files/README.mbt.md) · [Resource](resource/README.mbt.md) · [Template](template/README.mbt.md) · [i18n](i18n/README.mbt.md) |
-| 数据与存储 | SQLite、PostgreSQL、MySQL/MariaDB 的类型化表、共享过滤、条件聚合、带过滤的别名 join、`UNION ALL` 组合、SQLite 复合主键模型、savepoint 决策、事务、schema 代码生成与迁移工具（SQLite/PostgreSQL 有执行 runner，三后端均可只读 preview）；Redis RESP；LRU/Redis 缓存；本地与 S3 兼容存储 | [数据库指南](docs/DATABASE.md) · [Storage](storage/README.mbt.md) |
+| 数据与存储 | SQLite、PostgreSQL、MySQL/MariaDB 的类型化表、共享过滤、条件聚合、带过滤的别名 join、`UNION ALL` 组合、SQLite 复合主键模型、只读视图解码器、savepoint 决策、事务、schema 代码生成与迁移工具（SQLite/PostgreSQL 有执行 runner，三后端均可只读 preview）；Redis RESP；LRU/Redis 缓存；本地与 S3 兼容存储 | [数据库指南](docs/DATABASE.md) · [Storage](storage/README.mbt.md) |
 | 可观测性 | Prometheus 文本指标、延迟直方图、结构化日志、W3C traceparent span、指标、链路与有界访问日志的 OTLP/HTTP 导出 | [Observability](observe/README.mbt.md) · [性能](docs/PERFORMANCE.md) |
 | 客户端 | 连接池 HTTP/1.1；多路复用的已验证 HTTPS/2；有界条件请求、范围请求及各方法请求；流式上传；Basic 代理认证；单响应与有限批次 SSE；WebSocket 底层原语与实验性自持有会话 | [HTTP 客户端](client/README.mbt.md) · [客户端边界](docs/COMPATIBILITY.md#client-transport-boundaries) |
 | 运维 | 超时、按路由的请求体上限、请求头与消息大小限制、优雅关闭、`SO_REUSEPORT` 多进程、环境变量配置、TLS 证书热重载 | [Server](server/README.mbt.md) · [生产就绪清单](docs/PRODUCTION-READINESS.md) |
@@ -211,7 +227,7 @@ moon test --target wasm
 python3 scripts/load/tasks_smoke.py
 ```
 
-除单元测试外，CI 还运行独立实现互操作（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 与代理 fixture）、字节级编解码与截断测试、确定性解析器 fuzz 测试、DoS 冒烟测试、覆盖 17 个包的 80% 绝对覆盖率门禁与逐包回归基线、基于相对倍率的性能门禁、发布 dry-run 与契约门禁。当前检出的测试数为 2,597 个 native、1,054 个 wasm。
+除单元测试外，CI 还运行独立实现互操作（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 与代理 fixture）、字节级编解码与截断测试、确定性解析器 fuzz 测试、DoS 冒烟测试、覆盖 17 个包的 80% 绝对覆盖率门禁与逐包回归基线、基于相对倍率的性能门禁、发布 dry-run 与契约门禁。当前检出的测试数为 2,608 个 native、1,058 个 wasm。
 
 ## 示例
 
@@ -262,7 +278,7 @@ TLS、SQLite、MariaDB、QUIC 与 zlib 的本地库在运行时通过 `dlopen` �
 
 这些边界是有意为之，并记录在 [COMPATIBILITY.md](docs/COMPATIBILITY.md) 中：
 
-- 只通过源码 tag 或 checkout 分发，不发布到 mooncakes。
+- 分发渠道包括 mooncakes.io 上的 `lztxwd6666/shanhai-web`，以及源码 tag 或 checkout。
 - Linux 是唯一受支持的 native 操作系统；部分库包可在 Wasm 上编译与运行，socket 服务端不在其中。
 - 路由显式注册。MoonBit 没有用户自定义属性宏；OpenAPI 文档来自显式的命名路由元数据，而不是处理器反射。
 - 内置认证到 Basic、Bearer 与 HS256 `jwt_hs256` 为止；JWKS/RS256、OIDC discovery 与 OAuth2 流程交给应用 verifier 或外部网关。

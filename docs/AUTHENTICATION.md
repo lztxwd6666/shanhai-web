@@ -10,8 +10,8 @@ flow, token issuer, or cookie session.
 
 ## Scope authentication and policy to the report routes
 
-Import `shanhai/shanhai/web`, `shanhai/shanhai/middleware` as `@mw`, and
-`shanhai/shanhai/template`. Supply a verifier which returns a stable account ID
+Import `lztxwd6666/shanhai-web/web`, `lztxwd6666/shanhai-web/middleware` as `@mw`, and
+`lztxwd6666/shanhai-web/template`. Supply a verifier which returns a stable account ID
 only for accepted credentials. Give it a timeout; when the verifier cannot
 make a decision, have it return `Unavailable` rather than accepting the
 request or mislabeling an outage as bad credentials. `has_role` checks

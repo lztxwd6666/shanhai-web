@@ -1,9 +1,9 @@
 supported_targets = "-all+native"
 
 import {
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/router",
-  "shanhai/shanhai/web",
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/router",
+  "lztxwd6666/shanhai-web/web",
   "moonbitlang/core/bench",
 }
 

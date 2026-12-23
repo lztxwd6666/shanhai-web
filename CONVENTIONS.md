@@ -7,7 +7,7 @@ hundreds of commits by many contributors.
 ## 1. One package = one concern, directory-named
 
 - MoonBit identifies a package by its directory name. `router/` is package
-  `shanhai/shanhai/router`; there are no file-type folders.
+  `lztxwd6666/shanhai-web/router`; there are no file-type folders.
 - Files stay small: target 200–400 lines, hard cap 800. A file past the cap
   splits by responsibility (`parse.mbt`, `match.mbt`, `error.mbt`).
 - Packages target 1,200 lines and cap at 3,000. A package past the cap splits

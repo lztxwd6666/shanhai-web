@@ -249,7 +249,7 @@ a large integer.
 This cross-field rule rejects a requested quota over the allowed limit.
 The resulting JSON keeps the limit as a number and the large request as an
 exact decimal string. Run the example in a test file in a package that
-imports `shanhai/shanhai/validation`.
+imports `lztxwd6666/shanhai-web/validation`.
 
 ```moonbit
 ///|

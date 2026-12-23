@@ -4,17 +4,17 @@ supported_targets = "-all+native"
 
 import {
   "moonbitlang/core/env",
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/i18n",
-  "shanhai/shanhai/server",
-  "shanhai/shanhai/template",
-  "shanhai/shanhai/validation",
-  "shanhai/shanhai/web",
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/i18n",
+  "lztxwd6666/shanhai-web/server",
+  "lztxwd6666/shanhai-web/template",
+  "lztxwd6666/shanhai-web/validation",
+  "lztxwd6666/shanhai-web/web",
 }
 
 pkgtype(kind: "executable")
 
 import {
   "moonbitlang/core/async",
-  "shanhai/shanhai/testkit",
+  "lztxwd6666/shanhai-web/testkit",
 } for "wbtest"

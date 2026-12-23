@@ -4,10 +4,10 @@ supported_targets = "+native+wasm"
 
 import {
   "moonbitlang/core/encoding/utf8",
-  "shanhai/shanhai/files",
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/util",
-  "shanhai/shanhai/web",
+  "lztxwd6666/shanhai-web/files",
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/util",
+  "lztxwd6666/shanhai-web/web",
 }
 
 import {

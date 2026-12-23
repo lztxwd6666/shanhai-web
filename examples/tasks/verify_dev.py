@@ -282,12 +282,12 @@ def run_template_import(process, log, helper, port, temporary, first_body, *, wi
     manifest = helper.parents[2] / "moon.mod"
     routes = helper.with_name("routes.mbt")
     original_manifest = manifest.read_bytes()
-    anchor = b'  "shanhai/shanhai/server",\n  "shanhai/shanhai/validation",\n'
+    anchor = b'  "lztxwd6666/shanhai-web/server",\n  "lztxwd6666/shanhai-web/validation",\n'
     original = package.read_bytes()
     assert original.count(anchor) == 1
-    additions = b'  "shanhai/shanhai/template",\n'
+    additions = b'  "lztxwd6666/shanhai-web/template",\n'
     if with_sse:
-        additions = b'  "shanhai/shanhai/sse",\n' + additions
+        additions = b'  "lztxwd6666/shanhai-web/sse",\n' + additions
     server, validation = anchor.splitlines(keepends=True)
     updated = original.replace(anchor, server + additions + validation, 1)
     offset = len(log.read_text(encoding="utf-8"))

@@ -10,3 +10,7 @@ _build/
 examples/
 skills/
 server/tls/test_fixtures/
+
+# Local Python cache and bytecode
+__pycache__/
+*.pyc

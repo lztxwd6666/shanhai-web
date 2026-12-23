@@ -2,7 +2,7 @@ supported_targets = "-all+native"
 
 import {
   "moonbitlang/core/async",
-  "shanhai/shanhai/client",
-  "shanhai/shanhai/http2",
-  "shanhai/shanhai/server",
+  "lztxwd6666/shanhai-web/client",
+  "lztxwd6666/shanhai-web/http2",
+  "lztxwd6666/shanhai-web/server",
 }

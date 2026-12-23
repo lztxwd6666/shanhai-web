@@ -10,10 +10,10 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/async/tls",
-  "shanhai/shanhai/db",
-  "shanhai/shanhai/db/schema_codegen" @codegen,
-  "shanhai/shanhai/util",
-  "shanhai/shanhai/validation",
+  "lztxwd6666/shanhai-web/db",
+  "lztxwd6666/shanhai-web/db/schema_codegen" @codegen,
+  "lztxwd6666/shanhai-web/util",
+  "lztxwd6666/shanhai-web/validation",
 }
 
 import {

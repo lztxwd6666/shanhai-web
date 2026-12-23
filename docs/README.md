@@ -5,6 +5,19 @@ repository. Start with the path that matches your task; the root
 [README](../README.md) has the project overview, quick start and compatibility
 summary.
 
+## Install
+
+The module is published on mooncakes.io as `lztxwd6666/shanhai-web`. From an
+existing MoonBit project:
+
+```sh
+moon add lztxwd6666/shanhai-web
+```
+
+Import packages under `lztxwd6666/shanhai-web/...`; a tagged source checkout
+and `moon.work` workspace remain available for local development. See
+[Use Shanhai in an existing project](../README.md#use-shanhai-in-an-existing-project).
+
 ## I am new to Shanhai
 
 1. [Root README](../README.md) — what ships, quick start and 1.x boundaries.

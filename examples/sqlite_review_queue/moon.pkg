@@ -4,6 +4,6 @@ pkgtype(kind: "executable")
 
 import {
   "moonbitlang/core/env",
-  "shanhai/shanhai/db",
-  "shanhai/shanhai/validation",
+  "lztxwd6666/shanhai-web/db",
+  "lztxwd6666/shanhai-web/validation",
 }

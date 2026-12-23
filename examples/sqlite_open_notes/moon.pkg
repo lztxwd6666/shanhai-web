@@ -4,5 +4,5 @@ pkgtype(kind: "executable")
 
 import {
   "moonbitlang/core/env",
-  "shanhai/shanhai/db",
+  "lztxwd6666/shanhai-web/db",
 }

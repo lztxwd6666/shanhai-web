@@ -6,5 +6,5 @@ import {
   "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/buffer",
-  "shanhai/shanhai/util",
+  "lztxwd6666/shanhai-web/util",
 }

@@ -7,8 +7,8 @@ import {
   "moonbitlang/core/async/process",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/env",
-  "shanhai/shanhai/db",
-  "shanhai/shanhai/integrations",
-  "shanhai/shanhai/server",
-  "shanhai/shanhai/web",
+  "lztxwd6666/shanhai-web/db",
+  "lztxwd6666/shanhai-web/integrations",
+  "lztxwd6666/shanhai-web/server",
+  "lztxwd6666/shanhai-web/web",
 }

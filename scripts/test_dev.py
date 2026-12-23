@@ -55,9 +55,9 @@ class DevInputTests(unittest.TestCase):
     def test_staging_retains_canonical_first_party_import_variants(self):
         package = self.package / "moon.pkg"
         starter = package.read_bytes()
-        anchor = b'  "shanhai/shanhai/validation",\n'
-        sse = b'  "shanhai/shanhai/sse",\n'
-        template = b'  "shanhai/shanhai/template",\n'
+        anchor = b'  "lztxwd6666/shanhai-web/validation",\n'
+        sse = b'  "lztxwd6666/shanhai-web/sse",\n'
+        template = b'  "lztxwd6666/shanhai-web/template",\n'
         expected = tuple(
             starter.replace(anchor, additions + anchor, 1)
             for additions in (b"", sse, template, sse + template)

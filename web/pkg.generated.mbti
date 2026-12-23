@@ -1,14 +1,14 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "shanhai/shanhai/web"
+package "lztxwd6666/shanhai-web/web"
 
 import {
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/router",
+  "lztxwd6666/shanhai-web/util",
+  "lztxwd6666/shanhai-web/validation",
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/router",
-  "shanhai/shanhai/util",
-  "shanhai/shanhai/validation",
 }
 
 // Values

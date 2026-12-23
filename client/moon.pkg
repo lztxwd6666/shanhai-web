@@ -10,20 +10,20 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/http" @net,
   "moonbitlang/core/async/tls",
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/http2",
-  "shanhai/shanhai/sse",
-  "shanhai/shanhai/util",
-  "shanhai/shanhai/server",
-  "shanhai/shanhai/server/tls" @provider,
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/http2",
+  "lztxwd6666/shanhai-web/sse",
+  "lztxwd6666/shanhai-web/util",
+  "lztxwd6666/shanhai-web/server",
+  "lztxwd6666/shanhai-web/server/tls" @provider,
 }
 
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/env",
-  "shanhai/shanhai/web",
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/server",
+  "lztxwd6666/shanhai-web/web",
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/server",
 } for "test"
 
 import {

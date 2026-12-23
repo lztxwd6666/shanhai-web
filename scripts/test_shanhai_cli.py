@@ -189,7 +189,7 @@ class ShanhaiCliTests(unittest.TestCase):
         version = self.front("version")
         self.assertEqual(version.returncode, 0, version.stderr)
         checkout = json.loads(version.stdout)
-        self.assertEqual(checkout["module"], "shanhai/shanhai")
+        self.assertEqual(checkout["module"], "lztxwd6666/shanhai-web")
         self.assertIn("version", checkout)
         app = self.parent / "my-api"
         generated = self.tool("new.py", app)
@@ -204,7 +204,7 @@ class ShanhaiCliTests(unittest.TestCase):
         for name in HANDLERS:
             shutil.copyfile(SCRIPTS / name, shadow / name)
         manifest = checkout / "moon.mod"
-        manifest.write_text('name = "shanhai/shanhai"\nversion = "1.2.3-rc.1+local"\n', encoding="utf-8")
+        manifest.write_text('name = "lztxwd6666/shanhai-web"\nversion = "1.2.3-rc.1+local"\n', encoding="utf-8")
 
         def invoke(script, *args):
             return subprocess.run(

@@ -1,10 +1,7 @@
 // Shanhai (山海) — a web framework for MoonBit.
-//
-// The module name follows the mooncakes.io convention <publisher>/<module>.
-// Replace `shanhai` with your own mooncakes username before publishing.
-name = "shanhai/shanhai"
+name = "lztxwd6666/shanhai-web"
 
-version = "1.3.0"
+version = "0.4.0"
 
 readme = "README.md"
 

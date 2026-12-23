@@ -5,14 +5,14 @@ pkgtype(kind: "executable")
 import {
   "moonbitlang/core/env",
   "moonbitlang/core/json",
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/openapi",
-  "shanhai/shanhai/validation",
-  "shanhai/shanhai/web",
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/openapi",
+  "lztxwd6666/shanhai-web/validation",
+  "lztxwd6666/shanhai-web/web",
 }
 
 import {
   "moonbitlang/core/async",
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/testkit",
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/testkit",
 } for "wbtest"

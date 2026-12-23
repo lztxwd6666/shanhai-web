@@ -231,8 +231,8 @@ imports accepted by `dev` are the exact first-party lines below, either independ
 this order, between the server and validation imports in `cmd/main/moon.pkg`:
 
 ```text
-  "shanhai/shanhai/sse",
-  "shanhai/shanhai/template",
+  "lztxwd6666/shanhai-web/sse",
+  "lztxwd6666/shanhai-web/template",
 ```
 
 For a small app-owned business logic package, use `--with-domain` when
@@ -368,7 +368,7 @@ the same snapshot and formatting rules.
 
 To save the same output, add `--output ./note.mbt`. The destination must be
 new; the command publishes the complete source without replacing any file.
-The generated program uses the `shanhai/shanhai/db` package as `@db`.
+The generated program uses the `lztxwd6666/shanhai-web/db` package as `@db`.
 
 Check an existing generated file instead of printing or exporting a model:
 

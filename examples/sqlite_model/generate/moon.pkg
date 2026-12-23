@@ -3,9 +3,9 @@ supported_targets = "-all+native"
 import {
   "moonbitlang/core/env",
   "moonbitlang/core/json",
-  "shanhai/shanhai/db",
-  "shanhai/shanhai/db/schema_codegen" @codegen,
-  "shanhai/shanhai/db/sqlite_codegen",
+  "lztxwd6666/shanhai-web/db",
+  "lztxwd6666/shanhai-web/db/schema_codegen" @codegen,
+  "lztxwd6666/shanhai-web/db/sqlite_codegen",
 }
 
 pkgtype(kind: "executable")

@@ -4,14 +4,14 @@
 
 **A web framework for [MoonBit](https://www.moonbitlang.com/) — HTTP/1.0 through HTTP/3, WebSocket, SSE, TLS, SQL, Redis, S3-compatible storage, and an HTTP client, in one repository and built only on `moonbitlang/core`.**
 
-[![Module version](https://img.shields.io/badge/version-1.3.0-blue)](CHANGELOG.md)
+[![Module version](https://img.shields.io/badge/version-0.4.0-blue)](CHANGELOG.md)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![Target compatibility](https://img.shields.io/badge/native%20%7C%20selected%20wasm-packages-lightgrey)](docs/COMPATIBILITY.md)
 [![CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml/badge.svg)](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)
 
 **English** · [简体中文](README.zh.md) · [日本語](README.ja.md)
 
-Shanhai (山海, "mountain and sea") is a native-first web framework written in MoonBit. The router, middleware, TLS, protocol drivers, SQL and Redis clients, object storage, observability and the HTTP client live in `shanhai/shanhai`; nothing beyond `moonbitlang/core` is imported from outside the repository.
+Shanhai (山海, "mountain and sea") is a native-first web framework written in MoonBit. The router, middleware, TLS, protocol drivers, SQL and Redis clients, object storage, observability and the HTTP client live in `lztxwd6666/shanhai-web`; nothing beyond `moonbitlang/core` is imported from outside the repository.
 
 Two conventions run through the code. Wire formats are plain functions over bytes, so the same parser serves TCP, TLS, in-process tests and scripted transports. And the documented surface is meant to be checkable: codec tests assert bytes, protocol behavior is compared against independent clients, and coverage, performance and release checks run in CI.
 
@@ -25,9 +25,9 @@ Two conventions run through the code. Wire formats are plain functions over byte
 | Data and storage | SQLite, PostgreSQL, MySQL/MariaDB, Redis, LRU/Redis cache, local and S3-compatible object storage |
 | Native target | Linux; system libraries are loaded with `dlopen` (OpenSSL, SQLite, `libmariadb`, `libquiche`, zlib) |
 | Wasm packages | `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, `resource`, `openapi` |
-| Size (current checkout) | 77 packages · ~65k non-test MoonBit lines · ~1.7k `pub` declarations |
-| Tests | 2,597 native · 1,054 wasm · 640 test files · 17 packages under the 80% absolute coverage gate |
-| Distribution | Source tag / checkout · Apache-2.0 · not published to mooncakes |
+| Size (current checkout) | 81 packages · ~66k non-test MoonBit lines · ~1.7k `pub` declarations |
+| Tests | 2,608 native · 1,058 wasm · 644 test files · 17 packages under the 80% absolute coverage gate |
+| Distribution | mooncakes.io `lztxwd6666/shanhai-web` · source tag / checkout · Apache-2.0 |
 
 ## Core traits
 
@@ -112,9 +112,27 @@ for deployment.
 
 ### Use Shanhai in an existing project
 
-Use the generated `moon.mod` dependency declaration as a reference. In
-`moon.work`, list both your app and the Shanhai source checkout. For sibling
-directories, the minimal starter writes:
+Install the published module from mooncakes.io:
+
+```sh
+moon add lztxwd6666/shanhai-web
+```
+
+Or add the same dependency directly to `moon.mod`:
+
+```text
+import {
+  "lztxwd6666/shanhai-web@0.4.0",
+}
+```
+
+Packages are imported under `lztxwd6666/shanhai-web/...`, for example
+`lztxwd6666/shanhai-web/web`. The `moon add` command selects the current
+release from the registry; the explicit version above matches this checkout.
+
+For local development against a source checkout, list both your app and the
+Shanhai checkout in `moon.work`. For sibling directories, the minimal starter
+writes:
 
 ```text
 members = [".", "../shanhai-web"]
@@ -169,7 +187,7 @@ app
 .wrap(@observe.metrics(registry))
 ```
 
-Here `@mw` is `shanhai/shanhai/middleware` and `registry` is an
+Here `@mw` is `lztxwd6666/shanhai-web/middleware` and `registry` is an
 `@observe.Registry`. The middleware list, extractors, and error mapping are
 described in [web/README.mbt.md](web/README.mbt.md),
 [docs/EXTRACTORS.md](docs/EXTRACTORS.md), and
@@ -187,10 +205,10 @@ request lifecycle.
 | Area | What ships | Start here |
 |---|---|---|
 | Routing | Static, `{param}`, `{path:*}`, and closed `{id:\d+}` / `{name:\w+}` segments; static-first precedence; 405 with `Allow`; automatic OPTIONS; named routes and reverse URLs; opt-in trailing-slash redirects; exact-host virtual hosts | [Router](router/README.mbt.md) · [Web API](web/README.mbt.md) · [Canonical paths](docs/ROUTING-CANONICALIZATION.md) |
-| Requests and validation | Handler `async (Request) -> Response` (may raise); typed path/query/form/multipart/JSON extractors; shared JSON and URL-encoded form validation contracts (including closed objects and root rules) with a versioned 422 envelope; explicit OpenAPI 3.0.3 named-route metadata with schema components, media, response headers and a route-coverage audit | [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
+| Requests and validation | Handler `async (Request) -> Response` (may raise); typed path/query/form/multipart/JSON extractors; shared JSON and URL-encoded form validation contracts (including closed objects and root rules) with a versioned 422 envelope; explicit OpenAPI 3.0.3 named-route metadata with schema components, media, response headers, response links and a route-coverage audit | [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
 | Middleware | Security headers, access logs (text/JSON/OTLP), CORS, gzip, signed and server-side sessions, CSRF, Bearer and HS256 JWT auth, policy composition, token-bucket and Redis fixed-window rate limits, i18n, request IDs, metrics, tracing, ETag revalidation | [Middleware](middleware/README.mbt.md) · [Authentication](docs/AUTHENTICATION.md) |
 | Files, templates, i18n | Static files with ETag, conditional and range requests, streaming above 1 MiB, traversal guard; compiled resource packs; escape-safe programmatic templates; BCP 47 negotiation | [Files](files/README.mbt.md) · [Resources](resource/README.mbt.md) · [Templates](template/README.mbt.md) · [i18n](i18n/README.mbt.md) |
-| Data and storage | SQLite, PostgreSQL, MySQL/MariaDB with typed tables, shared filters, conditional aggregates, filtered aliased joins, `UNION ALL` composition, composite-key SQLite models, savepoint decisions, transactions, schema codegen and migration tools (SQLite and PostgreSQL runners; read-only preview on all three); Redis RESP; LRU/Redis cache; local and S3-compatible storage | [Database guide](docs/DATABASE.md) · [Storage](storage/README.mbt.md) |
+| Data and storage | SQLite, PostgreSQL, MySQL/MariaDB with typed tables, shared filters, conditional aggregates, filtered aliased joins, `UNION ALL` composition, composite-key SQLite models, read-only view decoders, savepoint decisions, transactions, schema codegen and migration tools (SQLite and PostgreSQL runners; read-only preview on all three); Redis RESP; LRU/Redis cache; local and S3-compatible storage | [Database guide](docs/DATABASE.md) · [Storage](storage/README.mbt.md) |
 | Observability | Prometheus text exposition, latency histograms, structured logs, W3C traceparent spans, OTLP/HTTP metrics, traces and bounded access logs | [Observability](observe/README.mbt.md) · [Performance](docs/PERFORMANCE.md) |
 | Client | Pooled HTTP/1.1; multiplexed verified HTTPS/2; bounded conditional, range, POST/PUT/PATCH/DELETE requests; streaming upload; Basic proxy auth; one-response and finite-batch SSE; WebSocket primitives and experimental owned sessions | [HTTP client](client/README.mbt.md) · [Client boundaries](docs/COMPATIBILITY.md#client-transport-boundaries) |
 | Operations | Timeouts, per-route body caps, header and message limits, graceful shutdown, `SO_REUSEPORT` workers, environment configuration, TLS live reload | [Server](server/README.mbt.md) · [Production checklist](docs/PRODUCTION-READINESS.md) |
@@ -237,7 +255,7 @@ Beyond unit tests, CI runs independent-client interop (curl, hyper-h2, Python
 truncation tests, deterministic parser fuzz tests, the DoS smoke test, an 80%
 absolute coverage gate over 17 packages with per-package regression baselines,
 the ratio-based performance gate, release dry-run, and contract gates.
-At the current checkout the suite has 2,597 native tests and 1,054 wasm tests.
+At the current checkout the suite has 2,608 native tests and 1,058 wasm tests.
 
 ## Examples
 
@@ -302,7 +320,7 @@ their workload and environment, not a deployment capacity guarantee.
 The boundaries are deliberate and documented in
 [COMPATIBILITY.md](docs/COMPATIBILITY.md):
 
-- Distribution is by source tag or checkout; the module is not published to mooncakes.
+- Distribution is available from mooncakes.io as `lztxwd6666/shanhai-web` and from source tags or checkouts.
 - Linux is the only supported native OS. Selected Wasm library packages compile and run under Wasm; the socket server does not.
 - Routes are registered explicitly. MoonBit has no user-defined attribute macros, and OpenAPI documents come from explicit named-route metadata rather than handler reflection.
 - Built-in auth stops at Basic, Bearer and HS256 `jwt_hs256`. JWKS/RS256, OIDC discovery and OAuth2 flows belong to an application verifier or an external gateway.

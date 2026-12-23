@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "shanhai/shanhai/storage"
+package "lztxwd6666/shanhai-web/storage"
 
 import {
   "moonbitlang/core/async/http",

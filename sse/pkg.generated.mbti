@@ -1,12 +1,12 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "shanhai/shanhai/sse"
+package "lztxwd6666/shanhai-web/sse"
 
 import {
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/web",
   "moonbitlang/core/async",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/web",
 }
 
 // Values

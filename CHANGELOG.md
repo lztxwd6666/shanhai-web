@@ -3,9 +3,13 @@
 All notable changes to Shanhai are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow SemVer.
 
-## Unreleased
+## 0.4.0 — 2026-12-23
 
 ### Added
+
+- Published to mooncakes.io as `lztxwd6666/shanhai-web` at `0.4.0` (the
+  registry currently rejects major versions above 0); consumers can depend on
+  the registry module while source tags and checkouts remain available.
 
 - Native loopback shutdown rehearsal verifies SIGTERM closes an idle HTTP/1.1
   connection while an accepted request finishes before the process exits.

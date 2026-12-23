@@ -1,9 +1,9 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "shanhai/shanhai/db/sqlite_codegen"
+package "lztxwd6666/shanhai-web/db/sqlite_codegen"
 
 import {
-  "shanhai/shanhai/db",
-  "shanhai/shanhai/db/schema_codegen",
+  "lztxwd6666/shanhai-web/db",
+  "lztxwd6666/shanhai-web/db/schema_codegen",
 }
 
 // Values

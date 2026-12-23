@@ -5,7 +5,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
-  "shanhai/shanhai/db",
+  "lztxwd6666/shanhai-web/db",
 }
 
 pkgtype(kind: "executable")

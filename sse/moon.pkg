@@ -7,8 +7,8 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/async",
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/web",
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/web",
 }
 
 import {

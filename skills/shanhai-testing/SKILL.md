@@ -11,7 +11,7 @@ description: Testing patterns for Shanhai: byte-exact codec tests, truncated-inp
 moon test  --target native
 moon test  --target native --release
 moon check --target native --deny-warn
-moon coverage analyze -p shanhai/shanhai/<package> -- -f caret
+moon coverage analyze -p lztxwd6666/shanhai-web/<package> -- -f caret
 ```
 
 ## What to test, by layer

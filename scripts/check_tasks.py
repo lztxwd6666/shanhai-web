@@ -97,9 +97,9 @@ def declared_dependency(lines: list[str]) -> str:
     if in_imports:
         raise ScanError(unsupported)
     if len(versions) != 1:
-        raise ScanError("add one shanhai/shanhai@version import to app moon.mod")
+        raise ScanError("add one lztxwd6666/shanhai-web@version import to app moon.mod")
     if not is_release_version(versions[0]):
-        raise ScanError("app moon.mod needs a literal release version for shanhai/shanhai")
+        raise ScanError("app moon.mod needs a literal release version for lztxwd6666/shanhai-web")
     return versions[0]
 
 

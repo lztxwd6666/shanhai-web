@@ -1,9 +1,9 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "shanhai/shanhai/files"
+package "lztxwd6666/shanhai-web/files"
 
 import {
+  "lztxwd6666/shanhai-web/web",
   "moonbitlang/core/debug",
-  "shanhai/shanhai/web",
 }
 
 // Values

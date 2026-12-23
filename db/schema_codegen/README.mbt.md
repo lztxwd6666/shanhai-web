@@ -13,7 +13,7 @@ record names in one package. Callers must ensure those names are unique.
 
 For a record plus a native row decoder, use `render_row_model_source` with
 the same checked name and declarations. The destination package imports
-`shanhai/shanhai/db` as `@db`. The generated decoder uses exact scalar tags
+`lztxwd6666/shanhai-web/db` as `@db`. The generated decoder uses exact scalar tags
 and unique labels, so a required NULL, missing or duplicate label, or a
 different value tag rejects the row. A nullable label accepts SQL NULL.
 

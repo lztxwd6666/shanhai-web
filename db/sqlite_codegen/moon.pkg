@@ -1,6 +1,6 @@
 supported_targets = "-all+native"
 
 import {
-  "shanhai/shanhai/db",
-  "shanhai/shanhai/db/schema_codegen" @codegen,
+  "lztxwd6666/shanhai-web/db",
+  "lztxwd6666/shanhai-web/db/schema_codegen" @codegen,
 }

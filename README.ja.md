@@ -4,14 +4,14 @@
 
 **MoonBit のための Web フレームワーク。HTTP/1.0 から HTTP/3、WebSocket、SSE、TLS、SQL、Redis、S3 互換ストレージ、HTTP クライアントまでを 1 つのリポジトリに収め、MoonBit の依存は `moonbitlang/core` だけです。**
 
-[![version](https://img.shields.io/badge/version-1.3.0-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.4.0-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![targets](https://img.shields.io/badge/targets-native%20%7C%20wasm-lightgrey)](docs/COMPATIBILITY.md)
 [![CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml/badge.svg)](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)
 
 [English](README.md) · [简体中文](README.zh.md) · **日本語**
 
-Shanhai（山海）は MoonBit で書かれた native 優先の Web フレームワークです。ルーター、ミドルウェア、TLS、プロトコルドライバー、SQL と Redis のクライアント、オブジェクトストレージ、可観測性、HTTP クライアントは `shanhai/shanhai` にあり、`moonbitlang/core` 以外の MoonBit パッケージは使っていません。
+Shanhai（山海）は MoonBit で書かれた native 優先の Web フレームワークです。ルーター、ミドルウェア、TLS、プロトコルドライバー、SQL と Redis のクライアント、オブジェクトストレージ、可観測性、HTTP クライアントは `lztxwd6666/shanhai-web` にあり、`moonbitlang/core` 以外の MoonBit パッケージは使っていません。
 
 コードには一貫した方針が二つあります。ワイヤフォーマットのコーデックはバイト配列に対する通常の関数で、TCP・TLS・プロセス内テスト・スクリプト化トランスポートで同じパーサーを使います。そして、ドキュメントに書かれた機能は検証可能であること。コーデックのテストは具体的なバイトを検証し、プロトコルの振る舞いは独立した実装と突き合わせ、カバレッジ・性能・リリースのチェックは CI で実行します。
 
@@ -25,9 +25,9 @@ Shanhai（山海）は MoonBit で書かれた native 優先の Web フレーム
 | データとストレージ | SQLite、PostgreSQL、MySQL/MariaDB、Redis、LRU/Redis キャッシュ、ローカルおよび S3 互換オブジェクトストレージ |
 | Native ターゲット | Linux。システムライブラリは `dlopen` で読み込み（OpenSSL、SQLite、`libmariadb`、`libquiche`、zlib） |
 | Wasm パッケージ | `http`、`http2`、`router`、`util`、`files`、`sse`、`template`、`validation`、`web`、`testkit`、`i18n`、`resource`、`openapi` |
-| 規模（現在のチェックアウト） | 77 パッケージ · 非テスト MoonBit コード約 6.5 万行 · 約 1.7k 個の `pub` 宣言 |
-| テスト | native 2,597 · wasm 1,054 · テストファイル 640 · 17 パッケージが 80% 絶対カバレッジゲート対象 |
-| 配布 | ソース tag / checkout · Apache-2.0 · mooncakes には公開しない |
+| 規模（現在のチェックアウト） | 81 パッケージ · 非テスト MoonBit コード約 6.6 万行 · 約 1.7k 個の `pub` 宣言 |
+| テスト | native 2,608 · wasm 1,058 · テストファイル 644 · 17 パッケージが 80% 絶対カバレッジゲート対象 |
+| 配布 | mooncakes.io `lztxwd6666/shanhai-web` · ソース tag / checkout · Apache-2.0 |
 
 ## コア特性
 
@@ -105,7 +105,23 @@ TASKS_TOKEN="$(cat .local-token)" SHANHAI_HOST=127.0.0.1 SHANHAI_PORT=8080 \
 
 ### 既存プロジェクトで使う
 
-生成された `moon.mod` の依存宣言を参考にしてください。`moon.work` に自分のアプリと Shanhai のソース checkout の両方を列挙します。兄弟ディレクトリの構成では、最小サービスの生成器は次のように書きます:
+mooncakes.io から公開モジュールをインストールします:
+
+```sh
+moon add lztxwd6666/shanhai-web
+```
+
+`moon.mod` に同じ依存を直接追加することもできます:
+
+```text
+import {
+  "lztxwd6666/shanhai-web@0.4.0",
+}
+```
+
+パッケージは `lztxwd6666/shanhai-web/...` の下からインポートします（例: `lztxwd6666/shanhai-web/web`）。`moon add` はレジストリから現在のリリースを選びます。上の明示バージョンはこのチェックアウトに対応しています。
+
+ローカルのソース checkout に対して開発する場合は、`moon.work` に自分のアプリと Shanhai のソース checkout の両方を列挙します。兄弟ディレクトリの構成では、最小サービスの生成器は次のように書きます:
 
 ```text
 members = [".", "../shanhai-web"]
@@ -153,7 +169,7 @@ app
 .wrap(@observe.metrics(registry))
 ```
 
-ここで `@mw` は `shanhai/shanhai/middleware`、`registry` は `@observe.Registry` です。ミドルウェア一覧、エクストラクター、エラー変換は
+ここで `@mw` は `lztxwd6666/shanhai-web/middleware`、`registry` は `@observe.Registry` です。ミドルウェア一覧、エクストラクター、エラー変換は
 [web/README.mbt.md](web/README.mbt.md)、[docs/EXTRACTORS.md](docs/EXTRACTORS.md)、
 [docs/PROTOCOL.md](docs/PROTOCOL.md) に説明があります。
 
@@ -168,10 +184,10 @@ app
 | 領域 | 提供する機能 | 参照先 |
 |---|---|---|
 | ルーティング | 静的、`{param}`、`{path:*}`、閉じた `{id:\d+}` / `{name:\w+}` セグメント。静的優先の決定的な優先順位、`Allow` 付き 405、自動 OPTIONS、名前付きルートと逆引き URL、任意の末尾スラッシュリダイレクト、完全一致ホストの仮想ホスト | [Router](router/README.mbt.md) · [Web API](web/README.mbt.md) · [正規化パス](docs/ROUTING-CANONICALIZATION.md) |
-| リクエストと検証 | ハンドラー `async (Request) -> Response`（エラー送出可）、型付きパス/クエリ/フォーム/multipart/JSON エクストラクター、バージョン付き 422 エンベロープの共有 JSON・URL エンコードフォーム検証契約（closed オブジェクトとルートルールを含む）、明示的な OpenAPI 3.0.3 名前付きルートメタデータ（スキーマコンポーネント、media、レスポンスヘッダー、ルートカバレッジ監査に対応） | [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
+| リクエストと検証 | ハンドラー `async (Request) -> Response`（エラー送出可）、型付きパス/クエリ/フォーム/multipart/JSON エクストラクター、バージョン付き 422 エンベロープの共有 JSON・URL エンコードフォーム検証契約（closed オブジェクトとルートルールを含む）、明示的な OpenAPI 3.0.3 名前付きルートメタデータ（スキーマコンポーネント、media、レスポンスヘッダー、レスポンスリンク、ルートカバレッジ監査に対応） | [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
 | ミドルウェア | セキュリティヘッダー、アクセスログ（テキスト/JSON/OTLP）、CORS、gzip、署名付きセッションとサーバーサイドセッション、CSRF、Bearer と HS256 JWT 認証、ポリシー合成、トークンバケットと Redis 固定ウィンドウのレート制限、i18n、リクエスト ID、メトリクス、トレーシング、ETag 再検証 | [Middleware](middleware/README.mbt.md) · [Authentication](docs/AUTHENTICATION.md) |
 | ファイル・テンプレート・i18n | ETag、条件付きリクエスト、レンジリクエスト、1 MiB 超のストリーミング、ディレクトリトラバーサル防御付きの静的ファイル。バイナリに埋め込むリソースパック。エスケープ安全なプログラム的テンプレート。BCP 47 の言語ネゴシエーション | [Files](files/README.mbt.md) · [Resource](resource/README.mbt.md) · [Template](template/README.mbt.md) · [i18n](i18n/README.mbt.md) |
-| データとストレージ | SQLite、PostgreSQL、MySQL/MariaDB の型付きテーブル、共通フィルター、条件付き集計、フィルター付きエイリアス join、`UNION ALL` の合成、SQLite 複合キーモデル、セーブポイント判断、トランザクション、スキーマコード生成とマイグレーションツール（実行 runner は SQLite/PostgreSQL、3 バックエンドとも読み取り専用プレビュー）。Redis RESP、LRU/Redis キャッシュ、ローカルと S3 互換ストレージ | [データベースガイド](docs/DATABASE.md) · [Storage](storage/README.mbt.md) |
+| データとストレージ | SQLite、PostgreSQL、MySQL/MariaDB の型付きテーブル、共通フィルター、条件付き集計、フィルター付きエイリアス join、`UNION ALL` の合成、SQLite 複合キーモデル、読み取り専用ビューデコーダー、セーブポイント判断、トランザクション、スキーマコード生成とマイグレーションツール（実行 runner は SQLite/PostgreSQL、3 バックエンドとも読み取り専用プレビュー）。Redis RESP、LRU/Redis キャッシュ、ローカルと S3 互換ストレージ | [データベースガイド](docs/DATABASE.md) · [Storage](storage/README.mbt.md) |
 | 可観測性 | Prometheus テキストメトリクス、レイテンシヒストグラム、構造化ログ、W3C traceparent span、メトリクス・トレース・有界アクセスログの OTLP/HTTP エクスポート | [Observability](observe/README.mbt.md) · [パフォーマンス](docs/PERFORMANCE.md) |
 | クライアント | プール付き HTTP/1.1、多重化された検証済み HTTPS/2、有界な条件付き・レンジ・各メソッドのリクエスト、ストリーミングアップロード、Basic プロキシ認証、単一応答と有限バッチの SSE、WebSocket 原語と実験的な所有型セッション | [HTTP クライアント](client/README.mbt.md) · [クライアント境界](docs/COMPATIBILITY.md#client-transport-boundaries) |
 | 運用 | タイムアウト、ルートごとのボディ上限、ヘッダーとメッセージの上限、グレースフルシャットダウン、`SO_REUSEPORT` ワーカー、環境変数設定、TLS 証明書のライブリロード | [Server](server/README.mbt.md) · [本番向けチェックリスト](docs/PRODUCTION-READINESS.md) |
@@ -211,7 +227,7 @@ moon test --target wasm
 python3 scripts/load/tasks_smoke.py
 ```
 
-単体テストのほかに、CI は独立実装との相互運用（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 とプロキシ fixture）、バイト単位のコーデックと切り詰めテスト、決定的なパーサー fuzz テスト、DoS スモークテスト、17 パッケージを対象にした 80% 絶対カバレッジゲートとパッケージ別回帰ベースライン、比率ベースの性能ゲート、リリース dry-run、契約ゲートを実行します。現在のチェックアウトのテスト数は native 2,597、wasm 1,054 です。
+単体テストのほかに、CI は独立実装との相互運用（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 とプロキシ fixture）、バイト単位のコーデックと切り詰めテスト、決定的なパーサー fuzz テスト、DoS スモークテスト、17 パッケージを対象にした 80% 絶対カバレッジゲートとパッケージ別回帰ベースライン、比率ベースの性能ゲート、リリース dry-run、契約ゲートを実行します。現在のチェックアウトのテスト数は native 2,608、wasm 1,058 です。
 
 ## サンプル
 
@@ -264,7 +280,7 @@ TLS、SQLite、MariaDB、QUIC、zlib のネイティブライブラリはビル�
 
 境界は意図的に決めてあり、[COMPATIBILITY.md](docs/COMPATIBILITY.md) に記録しています:
 
-- 配布はソース tag または checkout のみで、mooncakes には公開しません。
+- 配布は mooncakes.io の `lztxwd6666/shanhai-web`、およびソース tag または checkout で行います。
 - native でサポートする OS は Linux だけです。一部のライブラリパッケージは Wasm でコンパイル・実行できますが、ソケットサーバーは含みません。
 - ルートは明示的に登録します。MoonBit にはユーザー定義の属性マクロがないため、OpenAPI ドキュメントはハンドラーのリフレクションではなく、明示的な名前付きルートメタデータから作ります。
 - 組み込み認証は Basic、Bearer、HS256 の `jwt_hs256` までです。JWKS/RS256、OIDC discovery、OAuth2 のフローはアプリケーションの verifier か外部ゲートウェイに任せます。

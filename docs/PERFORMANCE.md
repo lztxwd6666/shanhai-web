@@ -468,8 +468,8 @@ not a general SSE client.
 
 ```sh
 python3 scripts/check_sse_chunk_fixture.py
-moon test --package shanhai/shanhai/sse --file chunk_boundaries_test.mbt --target native --frozen --deny-warn -j 1
-moon test --package shanhai/shanhai/sse --file chunk_boundaries_test.mbt --target wasm --frozen --deny-warn -j 1
+moon test --package lztxwd6666/shanhai-web/sse --file chunk_boundaries_test.mbt --target native --frozen --deny-warn -j 1
+moon test --package lztxwd6666/shanhai-web/sse --file chunk_boundaries_test.mbt --target wasm --frozen --deny-warn -j 1
 ```
 
 The existing native SSE example independently serves the same catalog event
@@ -504,6 +504,6 @@ general multipart conformance, fuzz coverage or throughput.
 ```sh
 python3 -B scripts/check_multipart_fixture.py
 moon run server/multipart_interop --target native --frozen --deny-warn
-moon test --package shanhai/shanhai/testkit --file multipart_partitions_test.mbt --target native --frozen --deny-warn -j 1
-moon test --package shanhai/shanhai/testkit --file multipart_partitions_test.mbt --target wasm --frozen --deny-warn -j 1
+moon test --package lztxwd6666/shanhai-web/testkit --file multipart_partitions_test.mbt --target native --frozen --deny-warn -j 1
+moon test --package lztxwd6666/shanhai-web/testkit --file multipart_partitions_test.mbt --target wasm --frozen --deny-warn -j 1
 ```

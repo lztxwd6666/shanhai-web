@@ -72,10 +72,10 @@ line numbers are approximate and names are the stable anchor.
 ## Re-running the evidence
 
 ```sh
-moon test --target native -p shanhai/shanhai/middleware
-moon test --target native -p shanhai/shanhai/web
-moon test --target native -p shanhai/shanhai/util
-moon test --target native -p shanhai/shanhai/server
+moon test --target native -p lztxwd6666/shanhai-web/middleware
+moon test --target native -p lztxwd6666/shanhai-web/web
+moon test --target native -p lztxwd6666/shanhai-web/util
+moon test --target native -p lztxwd6666/shanhai-web/server
 ```
 
 The full release/CI gates (`moon check --target native --deny-warn`,

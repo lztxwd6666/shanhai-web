@@ -4,17 +4,17 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
-  "shanhai/shanhai/db",
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/middleware" @mw,
-  "shanhai/shanhai/server",
-  "shanhai/shanhai/validation",
-  "shanhai/shanhai/web",
+  "lztxwd6666/shanhai-web/db",
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/middleware" @mw,
+  "lztxwd6666/shanhai-web/server",
+  "lztxwd6666/shanhai-web/validation",
+  "lztxwd6666/shanhai-web/web",
 }
 
 pkgtype(kind: "executable")
 
 import {
   "moonbitlang/core/async",
-  "shanhai/shanhai/testkit",
+  "lztxwd6666/shanhai-web/testkit",
 } for "wbtest"

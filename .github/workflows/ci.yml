@@ -235,7 +235,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libmariadb3
       - name: SQLite, PostgreSQL, and MariaDB tests
-        run: moon test --package shanhai/shanhai/db --package shanhai/shanhai/db/postgres --package shanhai/shanhai/db/mysql
+        run: moon test --package lztxwd6666/shanhai-web/db --package lztxwd6666/shanhai-web/db/postgres --package lztxwd6666/shanhai-web/db/mysql
       - name: Generated source compile and format loop
         # Renders live PostgreSQL/MySQL codegen output into a temporary
         # package, checks it with moon check --target native --deny-warn, and

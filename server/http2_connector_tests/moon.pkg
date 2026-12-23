@@ -5,8 +5,8 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/buffer",
-  "shanhai/shanhai/client",
-  "shanhai/shanhai/http2",
-  "shanhai/shanhai/integrations/http2_cleartext",
-  "shanhai/shanhai/server",
+  "lztxwd6666/shanhai-web/client",
+  "lztxwd6666/shanhai-web/http2",
+  "lztxwd6666/shanhai-web/integrations/http2_cleartext",
+  "lztxwd6666/shanhai-web/server",
 } for "test"

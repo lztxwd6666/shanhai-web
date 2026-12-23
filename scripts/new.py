@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "tasks"
 APP_FILES = ("moon.pkg", "main.mbt", "routes.mbt", "store.mbt", "tasks_wbtest.mbt")
 CHECKOUT_MANIFEST_LIMIT = 64 * 1024
-SHANHAI_MODULE = "shanhai/shanhai"
+SHANHAI_MODULE = "lztxwd6666/shanhai-web"
 _DECLARATION = re.compile(r"[ \t]*(name|version)[ \t]*=[ \t]*(.*)")
 _LITERAL = re.compile(r'"([^"\\]+)"[ \t]*(?://.*)?')
 _NUMBER = r"(?:0|[1-9][0-9]*)"

@@ -20,11 +20,11 @@ def write(path: Path, text: str) -> None:
 
 
 def make_repo(root: Path, *, moon_version: str = VERSION, script_version: str = VERSION) -> None:
-    write(root / "moon.mod", f'name = "shanhai/shanhai"\nversion = "{moon_version}"\n')
+    write(root / "moon.mod", f'name = "lztxwd6666/shanhai-web"\nversion = "{moon_version}"\n')
     write(
         root / "scripts" / "shanhai.py",
         "import json\n"
-        f"print(json.dumps({{'module': 'shanhai/shanhai', 'version': {script_version!r}}}))\n",
+        f"print(json.dumps({{'module': 'lztxwd6666/shanhai-web', 'version': {script_version!r}}}))\n",
     )
     write(root / "README.md", "# Shanhai\n")
     write(root / "LICENSE", "Apache-2.0\n")
@@ -35,7 +35,7 @@ def make_repo(root: Path, *, moon_version: str = VERSION, script_version: str = 
     write(
         root / "docs" / "RELEASING.md",
         "# Releasing Shanhai\n\n## Cadence\n\nText.\n\n## Release checklist\n\n1. Do it.\n\n"
-        "## Distribution under the no-mooncakes decision\n\nText.\n",
+        "## Distribution\n\nText.\n",
     )
     write(root / "docs" / "COMPATIBILITY.md", "# Compatibility\n")
     write(root / "docs" / "PRODUCTION-READINESS.md", "# Production readiness\n")

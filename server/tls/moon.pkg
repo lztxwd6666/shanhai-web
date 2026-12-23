@@ -1,7 +1,7 @@
 import {
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/utf8",
-  "shanhai/shanhai/http",
+  "lztxwd6666/shanhai-web/http",
 }
 
 supported_targets = "-all+native"

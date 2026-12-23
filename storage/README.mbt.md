@@ -66,7 +66,7 @@ Two compatibility details that decide whether it works at all:
 
 To finish a two-part upload, start it with `S3::create_multipart`, upload
 both numbered parts, then complete it. `MultipartUpload` is a type in the
-`shanhai/shanhai/storage` package, not nested under `S3`.
+`lztxwd6666/shanhai-web/storage` package, not nested under `S3`.
 
 ```mbt check
 ///|
@@ -145,7 +145,7 @@ objects. The tests only touch unique keys under `shanhai-live-test/`. Export
 `SHANHAI_S3_TEST_SECRET_KEY` in the process environment, then run:
 
 ```sh
-moon test --package shanhai/shanhai/storage --target native
+moon test --package lztxwd6666/shanhai-web/storage --target native
 ```
 
 With an explicit endpoint, missing settings or a failed request fail the suite

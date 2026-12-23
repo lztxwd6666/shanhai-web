@@ -56,8 +56,8 @@ async fn main {
 
 ```moonbit
 import {
-  "shanhai/shanhai/server",
-  "shanhai/shanhai/web",
+  "lztxwd6666/shanhai-web/server",
+  "lztxwd6666/shanhai-web/web",
 }
 pkgtype(kind: "executable")
 ```

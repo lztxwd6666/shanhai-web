@@ -1,10 +1,10 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "shanhai/shanhai/db"
+package "lztxwd6666/shanhai-web/db"
 
 import {
+  "lztxwd6666/shanhai-web/validation",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
-  "shanhai/shanhai/validation",
 }
 
 // Values

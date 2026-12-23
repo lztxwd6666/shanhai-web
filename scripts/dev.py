@@ -91,13 +91,13 @@ def generated_module(data: bytes) -> str:
 def generated_package_variants(starter: bytes) -> tuple[bytes, ...]:
     # Only these two reviewed first-party lines may be inserted, in order.
     # Keep every other starter byte fixed; never parse arbitrary configuration.
-    server = b'  "shanhai/shanhai/server",\n'
-    validation = b'  "shanhai/shanhai/validation",\n'
+    server = b'  "lztxwd6666/shanhai-web/server",\n'
+    validation = b'  "lztxwd6666/shanhai-web/validation",\n'
     anchor = server + validation
     if starter.count(anchor) != 1:
         return (starter,)
-    sse = b'  "shanhai/shanhai/sse",\n'
-    template = b'  "shanhai/shanhai/template",\n'
+    sse = b'  "lztxwd6666/shanhai-web/sse",\n'
+    template = b'  "lztxwd6666/shanhai-web/template",\n'
     return (starter,) + tuple(
         starter.replace(anchor, server + extra + validation, 1)
         for extra in (sse, template, sse + template)

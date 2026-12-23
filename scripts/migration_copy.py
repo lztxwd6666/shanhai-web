@@ -84,7 +84,7 @@ def executable(build_output: bytes, target: Path) -> Path:
             Path(record["path"]).resolve(strict=True)
             for record in records if isinstance(record, dict)
             and record.get("$message_type") == "artifact"
-            and record.get("package") == "shanhai/shanhai/" + PACKAGE
+            and record.get("package") == "lztxwd6666/shanhai-web/" + PACKAGE
             and record.get("target_backend") == "native"
         ]
     except (KeyError, TypeError, ValueError) as error:

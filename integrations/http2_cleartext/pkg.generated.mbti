@@ -1,11 +1,11 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "shanhai/shanhai/integrations/http2_cleartext"
+package "lztxwd6666/shanhai-web/integrations/http2_cleartext"
 
 import {
+  "lztxwd6666/shanhai-web/client",
+  "lztxwd6666/shanhai-web/http2",
+  "lztxwd6666/shanhai-web/server",
   "moonbitlang/core/debug",
-  "shanhai/shanhai/client",
-  "shanhai/shanhai/http2",
-  "shanhai/shanhai/server",
 }
 
 // Values

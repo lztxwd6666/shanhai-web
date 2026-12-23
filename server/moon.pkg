@@ -13,16 +13,16 @@ import {
   "moonbitlang/core/int64",
   "moonbitlang/core/ref",
   "moonbitlang/core/string",
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/http2",
-  "shanhai/shanhai/quic",
-  "shanhai/shanhai/web",
-  "shanhai/shanhai/util",
-  "shanhai/shanhai/server/tls",
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/http2",
+  "lztxwd6666/shanhai-web/quic",
+  "lztxwd6666/shanhai-web/web",
+  "lztxwd6666/shanhai-web/util",
+  "lztxwd6666/shanhai-web/server/tls",
 }
 
 import {
   "moonbitlang/core/buffer",
-  "shanhai/shanhai/middleware",
-  "shanhai/shanhai/observe",
+  "lztxwd6666/shanhai-web/middleware",
+  "lztxwd6666/shanhai-web/observe",
 } for "test"

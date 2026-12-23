@@ -1,6 +1,6 @@
 ///|
 /// Preview a record and a native @db.RowDecoder implementation. The output
-/// package must import shanhai/shanhai/db as @db. Each declared label must
+/// package must import lztxwd6666/shanhai-web/db as @db. Each declared label must
 /// occur exactly once and its Value tag must match the declared scalar kind.
 /// Nullable declarations accept SQL NULL, not a missing column. Additional
 /// labels are ignored. No database access or file writes occur.

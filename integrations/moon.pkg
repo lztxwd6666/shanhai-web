@@ -5,20 +5,20 @@ supported_targets = "-all+native"
 // `web` must not import `db` and `db` must not import `web`: the layer graph is
 // one-directional. Anything that needs to know both lives here.
 import {
-  "shanhai/shanhai/db",
-  "shanhai/shanhai/db/mysql",
-  "shanhai/shanhai/db/postgres",
-  "shanhai/shanhai/web",
+  "lztxwd6666/shanhai-web/db",
+  "lztxwd6666/shanhai-web/db/mysql",
+  "lztxwd6666/shanhai-web/db/postgres",
+  "lztxwd6666/shanhai-web/web",
 }
 
 import {
   "moonbitlang/core/async",
-  "shanhai/shanhai/http",
+  "lztxwd6666/shanhai-web/http",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
 } for "test"
 
 import {
   "moonbitlang/core/async",
-  "shanhai/shanhai/http",
+  "lztxwd6666/shanhai-web/http",
 } for "wbtest"

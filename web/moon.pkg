@@ -10,8 +10,8 @@ import {
   "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/encoding/percent",
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/router",
-  "shanhai/shanhai/util",
-  "shanhai/shanhai/validation",
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/router",
+  "lztxwd6666/shanhai-web/util",
+  "lztxwd6666/shanhai-web/validation",
 }

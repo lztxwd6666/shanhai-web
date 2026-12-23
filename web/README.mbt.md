@@ -182,8 +182,8 @@ rules inspect the original decimal value, not a rounded Double. Bounds are
 still evaluated as Double.
 
 If your JSON endpoint requires `application/json`, check the media type in
-the handler before decoding. With `shanhai/shanhai/web` and
-`shanhai/shanhai/http` imported, this example compares only the part before
+the handler before decoding. With `lztxwd6666/shanhai-web/web` and
+`lztxwd6666/shanhai-web/http` imported, this example compares only the part before
 the first semicolon, ignoring case. `Application/JSON; charset=utf-8` passes.
 The check does not validate parameters or accept other JSON media types.
 

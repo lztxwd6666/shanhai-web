@@ -9,8 +9,8 @@ import {
   "moonbitlang/core/async/os_error",
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/utf8",
-  "shanhai/shanhai/http" @web,
-  "shanhai/shanhai/util",
+  "lztxwd6666/shanhai-web/http" @web,
+  "lztxwd6666/shanhai-web/util",
 }
 
 import {

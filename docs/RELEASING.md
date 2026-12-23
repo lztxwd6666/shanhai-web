@@ -2,9 +2,11 @@
 
 Shanhai follows the version policy in [COMPATIBILITY.md](COMPATIBILITY.md) and
 records every user-visible change in `CHANGELOG.md` (Keep a Changelog, SemVer).
-The module is **not published to mooncakes**; consumers use the repository's
-tagged source or add the checkout to their `moon.work` workspace as described in
-the README.
+The module is published on mooncakes.io as `lztxwd6666/shanhai-web`; tagged
+source checkouts remain supported for applications that use `moon.work` or
+vendor the framework. mooncakes currently rejects published versions with a
+major number above 0, so the registry release uses `0.4.0` while the repository
+also retains its historical `1.x` source tags.
 
 ## Cadence
 
@@ -31,14 +33,20 @@ the README.
    example the README version badge). Keep the repository URL and licence
    metadata accurate.
 4. Commit as `release: vX.Y.Z`, create an annotated tag with the same version,
-   and push the commit and tag to `origin`. Never rewrite published tags.
+   and push the commit and tag to `origin`. Never rewrite published tags or
+   reuse a version already published to mooncakes.io.
 5. From a fresh clone of the tag, verify `moon check --target native
-   --deny-warn` and the documented examples still work. Confirm the archive
-   includes `README.md`, `LICENSE`, required docs/assets, and the changelog.
-6. Write release notes from the changelog section, linking the tag and any
+   --deny-warn` and the documented examples still work. Confirm `moon package
+   --list` includes `README.md`, `LICENSE`, required docs/assets, and the
+   changelog, and excludes local caches and test certificates.
+6. Sign in with `moon login`, then run `moon publish --dry-run` and
+   `moon publish` from the clean tag checkout. Confirm
+   `moon view lztxwd6666/shanhai-web --versions` lists the release and smoke-test
+   a fresh project that depends on the registry module. Use `moon deprecate`
+   rather than deleting a bad release.
+7. Write release notes from the changelog section, linking the tag and any
    known limitations from [COMPATIBILITY.md](COMPATIBILITY.md) and
-   [PRODUCTION-READINESS.md](PRODUCTION-READINESS.md). State that the release
-   is source-checkout based, since mooncakes is not used.
+   [PRODUCTION-READINESS.md](PRODUCTION-READINESS.md).
 
 ## Local dry-run checks
 
@@ -47,6 +55,8 @@ Run these before cutting a release; none creates a tag, pushes, or publishes:
 ```sh
 python3 -m unittest discover -s scripts/ci -p release_check_test.py
 python3 -B scripts/ci/release_check.py
+moon package --list
+moon publish --dry-run   # needs a saved mooncakes login; validates without publishing
 ```
 
 `release_check.py` verifies that `moon.mod` and `scripts/shanhai.py version`
@@ -58,11 +68,13 @@ location), and a source archive can be built in a private temporary directory
 that is removed before exit. The CI `check` job runs its test suite and the
 dry-run.
 
-## Distribution under the no-mooncakes decision
+## Distribution
 
-- Publish the signed Git tag and source archive as the release artifact; users
-  pin a tag in their workspace (`moon.work` members) or vendor the released
-  tree.
+- The primary registry artifact is the mooncakes.io module
+  `lztxwd6666/shanhai-web`; packages are imported as
+  `lztxwd6666/shanhai-web/<package>`.
+- Signed Git tags and source archives remain available; users can pin a tag in
+  their workspace (`moon.work` members) or vendor the released tree.
 - Document any required system libraries (SQLite, PostgreSQL, MariaDB,
   OpenSSL, zlib, libquiche) and the verified combinations from
   `COMPATIBILITY.md`; do not claim a version range that CI has not exercised.

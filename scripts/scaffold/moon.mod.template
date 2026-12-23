@@ -3,7 +3,7 @@ name = "{{NAME}}"
 version = "0.1.0"
 
 import {
-  "shanhai/shanhai@{{VERSION}}",
+  "lztxwd6666/shanhai-web@{{VERSION}}",
 }
 
 preferred_target = "native"

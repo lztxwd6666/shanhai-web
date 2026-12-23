@@ -26,7 +26,7 @@ case $module_name in
   */*) valid=yes ;;
   *) valid=no ;;
 esac
-if [ "$valid" = no ] || [ "$module_name" = "shanhai/shanhai" ]; then
+if [ "$valid" = no ] || [ "$module_name" = "lztxwd6666/shanhai-web" ]; then
   echo "error: expected a distinct module name such as my/service" >&2
   exit 2
 fi

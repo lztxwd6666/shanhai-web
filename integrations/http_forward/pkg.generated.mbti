@@ -1,9 +1,9 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "shanhai/shanhai/integrations/http_forward"
+package "lztxwd6666/shanhai-web/integrations/http_forward"
 
 import {
-  "shanhai/shanhai/client",
-  "shanhai/shanhai/server",
+  "lztxwd6666/shanhai-web/client",
+  "lztxwd6666/shanhai-web/server",
 }
 
 // Values

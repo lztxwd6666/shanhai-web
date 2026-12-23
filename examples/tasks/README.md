@@ -23,8 +23,8 @@ the dependency version in its private staged manifest, not the original
 generated project. Reproduce that workflow with
 `python3 -B examples/tasks/verify_dev_upgrade.py`. This is not a starter
 migration or dependency upgrade command.
-The generated package may add the exact lines `"shanhai/shanhai/sse",` and
-`"shanhai/shanhai/template",` between the server and validation imports,
+The generated package may add the exact lines `"lztxwd6666/shanhai-web/sse",` and
+`"lztxwd6666/shanhai-web/template",` between the server and validation imports,
 either independently or together in that order. Run
 `python3 -B examples/tasks/verify_dev.py --combined-imports-only` to verify
 escaped HTML and a finite SSE response after reload with the same row and

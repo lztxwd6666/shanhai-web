@@ -15,9 +15,9 @@ supported_targets = "-all+native"
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/json",
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/testkit",
-  "shanhai/shanhai/web",
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/testkit",
+  "lztxwd6666/shanhai-web/web",
 } for "test"
 ```
 

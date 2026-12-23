@@ -3,9 +3,9 @@ warnings = "-test_unqualified_package"
 supported_targets = "-all+native"
 
 import {
-  "shanhai/shanhai/server",
-  "shanhai/shanhai/web",
-  "shanhai/shanhai/ws",
+  "lztxwd6666/shanhai-web/server",
+  "lztxwd6666/shanhai-web/web",
+  "lztxwd6666/shanhai-web/ws",
   "moonbitlang/core/encoding/utf8",
 }
 

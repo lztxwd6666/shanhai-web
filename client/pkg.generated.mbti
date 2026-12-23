@@ -1,12 +1,12 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "shanhai/shanhai/client"
+package "lztxwd6666/shanhai-web/client"
 
 import {
+  "lztxwd6666/shanhai-web/http2",
+  "lztxwd6666/shanhai-web/sse",
   "moonbitlang/core/async/tls",
   "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
-  "shanhai/shanhai/http2",
-  "shanhai/shanhai/sse",
 }
 
 // Values
@@ -26,7 +26,7 @@ pub async fn http2_head_once(Url, write~ : async (Bytes) -> Unit, read~ : async 
 
 pub async fn http2_post_once(Url, Bytes, content_type~ : String, write~ : async (Bytes) -> Unit, read~ : async (Int32) -> Bytes?, max_body_bytes~ : Int32, timeout_ms~ : Int32) -> @http2.ClientBufferedResponseWithTrailers raise Http2GetOnceError
 
-pub fn plan_http_forward_response(HttpForwardReadMethod, @shanhai/shanhai/http.ResponseHead, max_body_bytes~ : Int64) -> HttpForwardResponsePlan raise HttpForwardResponseError
+pub fn plan_http_forward_response(HttpForwardReadMethod, @lztxwd6666/shanhai-web/http.ResponseHead, max_body_bytes~ : Int64) -> HttpForwardResponsePlan raise HttpForwardResponseError
 
 // Errors
 #derive(@debug.Debug)
@@ -78,7 +78,7 @@ pub(all) suberror HttpForwardExchangeError {
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror HttpForwardResponseDecodeError {
-  DecodeHead(@shanhai/shanhai/http.ParseError)
+  DecodeHead(@lztxwd6666/shanhai-web/http.ParseError)
   Delivery(HttpForwardResponseError)
   InformationalLimit(UInt32)
 }
@@ -88,7 +88,7 @@ pub(all) suberror HttpForwardResponseError {
   InvalidBodyLimit(Int64)
   UnsupportedUpgrade
   InvalidFraming
-  UnsupportedFraming(@shanhai/shanhai/http.Framing)
+  UnsupportedFraming(@lztxwd6666/shanhai-web/http.Framing)
   BodyLimitExceeded(limit~ : Int64, declared~ : Int64)
 }
 
@@ -136,7 +136,7 @@ pub struct Http2RedirectResult {
 }
 
 pub struct HttpForwardExchangeResult {
-  head : @shanhai/shanhai/http.ResponseHead
+  head : @lztxwd6666/shanhai-web/http.ResponseHead
   body : Bytes
   unread : Bytes
 }
@@ -164,7 +164,7 @@ pub(all) enum HttpForwardResponsePlan {
 
 pub(all) enum HttpForwardResponsePrefix {
   Incomplete
-  Complete(@shanhai/shanhai/http.ResponseHead, BytesView, Int32)
+  Complete(@lztxwd6666/shanhai-web/http.ResponseHead, BytesView, Int32)
 }
 
 pub(all) struct HttpForwardRoute {

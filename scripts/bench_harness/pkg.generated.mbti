@@ -1,8 +1,8 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "shanhai/shanhai/scripts/bench_harness"
+package "lztxwd6666/shanhai-web/scripts/bench_harness"
 
 import {
-  "shanhai/shanhai/router",
+  "lztxwd6666/shanhai-web/router",
 }
 
 // Values

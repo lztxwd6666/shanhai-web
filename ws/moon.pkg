@@ -7,11 +7,11 @@ import {
   "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/async",
-  "shanhai/shanhai/http",
-  "shanhai/shanhai/server",
-  "shanhai/shanhai/web",
-  "shanhai/shanhai/util",
-  "shanhai/shanhai/util/deflate",
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/server",
+  "lztxwd6666/shanhai-web/web",
+  "lztxwd6666/shanhai-web/util",
+  "lztxwd6666/shanhai-web/util/deflate",
 }
 
 import {

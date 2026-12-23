@@ -172,7 +172,7 @@ def main():
             env = {**os.environ, "SHANHAI_SSE_TLS_ORIGIN": f"https://localhost:{peer.server_port}",
                    "SHANHAI_SSE_TLS_CA": ca}
             subprocess.run(
-                ["moon", "test", "--package", "shanhai/shanhai/client", "--target", "native",
+                ["moon", "test", "--package", "lztxwd6666/shanhai-web/client", "--target", "native",
                  "--frozen", "--deny-warn", "--file", "sse_tls_live_wbtest.mbt"],
                 cwd=ROOT, env=env, check=True, timeout=20,
             )

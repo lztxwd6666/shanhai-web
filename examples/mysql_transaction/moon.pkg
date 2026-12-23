@@ -3,11 +3,11 @@ supported_targets = "-all+native"
 import {
   "moonbitlang/core/env",
   "moonbitlang/core/string",
-  "shanhai/shanhai/db",
-  "shanhai/shanhai/db/mysql",
-  "shanhai/shanhai/integrations",
-  "shanhai/shanhai/server",
-  "shanhai/shanhai/web",
+  "lztxwd6666/shanhai-web/db",
+  "lztxwd6666/shanhai-web/db/mysql",
+  "lztxwd6666/shanhai-web/integrations",
+  "lztxwd6666/shanhai-web/server",
+  "lztxwd6666/shanhai-web/web",
 }
 
 pkgtype(kind: "executable")

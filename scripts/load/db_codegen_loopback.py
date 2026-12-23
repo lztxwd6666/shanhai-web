@@ -31,7 +31,7 @@ TARGETS = (
 PACKAGE_CONFIG = (
     'supported_targets = "-all+native"\n\n'
     "import {\n"
-    '  "shanhai/shanhai/db",\n'
+    '  "lztxwd6666/shanhai-web/db",\n'
     "}\n"
 )
 

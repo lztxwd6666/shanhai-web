@@ -4,8 +4,8 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/env",
-  "shanhai/shanhai/server",
-  "shanhai/shanhai/web",
+  "lztxwd6666/shanhai-web/server",
+  "lztxwd6666/shanhai-web/web",
 }
 
 pkgtype(kind: "executable")

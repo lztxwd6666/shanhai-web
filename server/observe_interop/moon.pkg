@@ -6,10 +6,10 @@ import {
   "moonbitlang/core/async/socket",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
-  "shanhai/shanhai/server",
-  "shanhai/shanhai/middleware" @mw,
-  "shanhai/shanhai/observe",
-  "shanhai/shanhai/web",
+  "lztxwd6666/shanhai-web/server",
+  "lztxwd6666/shanhai-web/middleware" @mw,
+  "lztxwd6666/shanhai-web/observe",
+  "lztxwd6666/shanhai-web/web",
 }
 
 pkgtype(kind: "executable")
