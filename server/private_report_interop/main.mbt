@@ -75,6 +75,10 @@ let verifier : String =
 
 ///|
 async fn main {
+  if @env.get_env_var("SHANHAI_REPORT_JWT_PROOF") is Some("1") {
+    serve_jwt_report()
+    return
+  }
   guard @mw.TokenBucketStore::new(max_entries=2, capacity=2UL, interval=10UL)
     is Some(store) else {
     abort("invalid fixture store")

@@ -4,6 +4,8 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/process",
   "moonbitlang/core/async/socket",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
   "lztxwd6666/shanhai-web/server",
   "lztxwd6666/shanhai-web/middleware" @mw,
   "lztxwd6666/shanhai-web/template",

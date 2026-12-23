@@ -99,6 +99,25 @@ out of scope for 1.x built-ins and remain outside this helper; use an
 application-owned verifier such as `bearer_async` or an external identity
 gateway instead.
 
+### Verify HS256 and a role policy together over HTTPS
+
+Run the independent loopback fixture with Python 3 and OpenSSL available:
+
+```sh
+moon build server/private_report_interop --target native --frozen --deny-warn
+python3 -B scripts/load/private_report_jwt.py \
+  _build/native/debug/build/server/private_report_interop/private_report_interop.exe
+```
+
+The runner generates a temporary `localhost` certificate and CA, and uses
+Python's standard library to sign an HS256 JWT with a one-run synthetic
+secret. A client verifies the CA and hostname over HTTPS/1.1 and gets the
+exact escaped report and `Cache-Control: no-store`. The app uses the verified
+`sub` as its account ID and resolves the report role locally, without taking a
+role from the token. The fixed claim clock, test identity and signing secret
+are fixture configuration, not a production issuer, OIDC client, or login
+flow.
+
 ## Require more than one policy
 
 If report access requires both a membership check and an asynchronous
