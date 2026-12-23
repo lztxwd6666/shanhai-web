@@ -7,6 +7,8 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Validate SQLite SET fields before a typed update with grouped eligibility.
+
 - Validate decoded request queries with shared object contracts, preserving
   repeated string arrays and the standard validation response envelope.
 

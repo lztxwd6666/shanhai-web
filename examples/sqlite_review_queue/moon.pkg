@@ -1,0 +1,9 @@
+supported_targets = "-all+native"
+
+pkgtype(kind: "executable")
+
+import {
+  "moonbitlang/core/env",
+  "shanhai/shanhai/db",
+  "shanhai/shanhai/validation",
+}

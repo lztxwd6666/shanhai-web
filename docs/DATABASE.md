@@ -446,6 +446,13 @@ list of violations yields `Err(violations)` without executing SQL. An empty
 list accepts the snapshot and returns `Ok(decoded_row)`. Structural,
 database and decoding errors remain driver errors, not violations.
 
+SQLite `Table::update_filter_validated` combines SET-field validation with
+a grouped `Filter`. The filter and assignment are rendered before calling
+the validator, which sees only the SET fields; violations return without
+running an update. The [review queue example](../examples/sqlite_review_queue/README.md)
+checks team membership and grouped eligibility with an independent SQLite
+readback.
+
 **Opt-in update validation.** `update_where_validated` requires a nonempty
 predicate list and validates the statement before calling your rule. The
 callback sees a copy of SET assignments only. `row.get` returns `None` for

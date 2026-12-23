@@ -558,7 +558,7 @@ triggers. These low-level builders still affect every row without a filter.
 allowed assignments for `insert`, `insert_many`, `insert_many_strict`,
 `insert_get`, `insert_get_atomic`, `insert_validated`, `upsert`, `update`,
 `update_get`, `update_many`, `update_where`, `update_where_validated` and
-`update_filter`.
+`update_filter` and `update_filter_validated`.
 Use the exact declared spelling. Even an explicitly assigned key must appear
 in `columns`; `id_column` alone only enables key-based operations. With
 `columns=[]`, reads still select `*` but no assignments are allowed and
@@ -658,6 +658,10 @@ values or the stored row. A missing field is unchanged; `Some(Null)` means
 set it to SQL NULL. A nonempty list of violations prevents the write.
 On success, `Ok(count)` reports affected rows, including zero for a stale
 optimistic lock. An empty predicate list is invalid even with a validator.
+
+For grouped eligibility, use `update_filter_validated(conn, changes, filter, validate~)`.
+It has the same SET-only validation and freezes the bound SQL before the
+validator runs. See the [review queue example](../examples/sqlite_review_queue/README.md).
 
 A table descriptor uses bare names for its columns and key. A qualified
 name can still appear in a filter or identify the table itself (`main.users`).

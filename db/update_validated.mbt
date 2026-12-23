@@ -9,8 +9,40 @@ pub fn[T] Table::update_where_validated(
   predicates : Array[Predicate],
   validate~ : (Row) -> Array[@validation.Violation],
 ) -> Result[Int64, Array[@validation.Violation]] raise DbError {
-  // Freeze SET and WHERE before the callback can edit the source arrays.
-  let sql = self.render_update_where(values, predicates)
+  validate_update(
+    conn,
+    values,
+    self.render_update_where(values, predicates),
+    validate,
+  )
+}
+
+///|
+/// Validate only SET assignments, and update rows matching a grouped filter.
+/// Structural validation and SQL rendering happen before the validator;
+/// violations return Err with no database I/O.
+pub fn[T] Table::update_filter_validated(
+  self : Table[T],
+  conn : Conn,
+  values : Array[(String, Value)],
+  filter : Filter,
+  validate~ : (Row) -> Array[@validation.Violation],
+) -> Result[Int64, Array[@validation.Violation]] raise DbError {
+  validate_update(
+    conn,
+    values,
+    self.render_update_where(values, [], filter~),
+    validate,
+  )
+}
+
+///|
+fn validate_update(
+  conn : Conn,
+  values : Array[(String, Value)],
+  sql : Sql,
+  validate : (Row) -> Array[@validation.Violation],
+) -> Result[Int64, Array[@validation.Violation]] raise DbError {
   let row = Row::new(values.map(entry => entry.0), values.map(entry => entry.1))
   let errors = validate(row)
   if !errors.is_empty() {
