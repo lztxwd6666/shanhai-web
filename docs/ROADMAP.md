@@ -119,6 +119,14 @@ builds on the previous one's transport and connection management.
 
 ### HTTP/3 (QUIC): what is Shanhai's and what is the transport's
 
+The managed TCP/QUIC pair also supports one `HostRouter`. The
+[combined host fixture](../examples/h3/README.md#verify-combined-host-routing)
+verifies default, exact, and one-label wildcard routing on HTTPS/1.1,
+HTTPS/2, and HTTP/3, plus routed H2/H3 responses completing during the
+shared drain. It uses one configured certificate, not host-specific SNI
+certificate selection.
+
+
 The [owned Alt-Svc discovery fixture](../examples/h3/README.md#verify-http3-discovery-from-https)
 verifies an independent curl learning HTTP/3 over a normal verified HTTPS/2
 GET and reading the same URL over QUIC. It does not enable discovery in

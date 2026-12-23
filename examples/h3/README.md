@@ -231,9 +231,23 @@ After the same release build, run
 `python3 -B scripts/load/https_h3_drain.py` with Node, aioquic 1.9.3, and
 `SHANHAI_QUICHE_LIB` set. Node and aioquic each dispatch one authenticated
 report on the shared port. The fixture sends SIGTERM, observes both GOAWAYs,
-then releases the reports. Both exact 200 responses finish; the draining H2
-response no longer advertises the coordinator's Alt-Svc. The peer sessions
+then releases the reports. Both exact 200 responses finish; the H2 report
+produced after drain begins has no automatically added Alt-Svc. The peer sessions
 close normally and both sockets are available after bounded listener exit.
+
+### Verify combined host routing
+
+With the same release build and provider configuration, run
+`python3 -B scripts/load/https_h3_drain.py --hosts`. The example uses
+`server.run_host_https_with_h3` with one disposable trusted certificate
+covering the four fixture names. Independent Node HTTPS/1.1 and HTTP/2
+clients and aioquic HTTP/3 observe the same default, alternate, wildcard,
+and exact-over-wildcard application choices on one actual port. The TCP
+responses advertise that port except where the selected app explicitly
+sets `Alt-Svc: clear`; HTTP/3 does not add an advertisement. Then an
+admitted exact-host H2 report and wildcard H3 report each complete after
+their GOAWAY, with different exact response bodies and both sockets freed
+after bounded exit.
 
 ### Verify graceful HTTP/3 shutdown
 

@@ -5,10 +5,10 @@ import fs from "node:fs";
 import http2 from "node:http2";
 import tls from "node:tls";
 
-const [port, ca] = process.argv.slice(2);
-const session = http2.connect(`https://localhost:${port}`, {
+const [port, ca, name = "localhost", report = "catalog report complete"] = process.argv.slice(2);
+const session = http2.connect(`https://${name}:${port}`, {
   createConnection: () => tls.connect({
-    host: "127.0.0.1", port: Number(port), servername: "localhost",
+    host: "127.0.0.1", port: Number(port), servername: name,
     ca: fs.readFileSync(ca), rejectUnauthorized: true, ALPNProtocols: ["h2"],
   }),
 });
@@ -30,7 +30,7 @@ try {
   assert.equal(code, http2.constants.NGHTTP2_NO_ERROR);
   assert.equal(last, req.id);
   console.log("verified combined H2 GOAWAY");
-  assert.equal(await result, "catalog report complete");
+  assert.equal(await result, report);
   assert.equal(headers[":status"], 200);
   assert.equal(headers["alt-svc"], undefined, "the draining listener must stop advertising");
   session.close();

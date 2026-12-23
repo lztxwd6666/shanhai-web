@@ -121,13 +121,26 @@ acknowledgement guarantee; the deadline can still end unfinished work.
 certificate and key for both providers, and no reuse-port mode. It prepares
 both providers and binds TCP and UDP before serving either. With port 0, UDP
 binds to the actual TCP port, reported by the optional readiness callback.
-The listener adds same-origin Alt-Svc to TLS responses only while both
-owners are ready and leaves an application-supplied header alone. Startup
-failure does not launch a TCP-only service. Connection limits apply per
-listener, not as a combined quota.
+At response-decoration time, the listener adds same-origin Alt-Svc to TLS
+responses only if both owners are ready. It leaves an application-supplied
+header alone. Startup failure does not launch a TCP-only service.
+Connection limits apply per listener, not as a combined quota.
 
-On shutdown, the pair stops advertising first, closes TCP admission and
-drains admitted QUIC work under one configured deadline. The same deadline
+`server.run_host_https_with_h3` applies the same listener lifecycle to
+an existing `web.HostRouter`. Both listeners select the application from
+the parsed HTTP host or authority once, before route lookup. Exact names
+win over registered one-label wildcard patterns, and the registry's
+default and route-miss behavior are unchanged. The TCP drivers add the
+pair's Alt-Svc after dispatch only when the selected application has not
+supplied its own value; HTTP/3 gets no automatically added Alt-Svc. Supply
+one certificate covering the intended host names. HTTP routing does not
+configure SNI, select a certificate or change client authentication.
+
+On shutdown, the pair disables new automatic advertisements before draining.
+A response already decorated while ready can still carry that header, and
+clients can retain an earlier advertisement until its cache lifetime expires.
+Application-supplied headers are not removed. The pair closes TCP admission
+and drains admitted QUIC work under one configured deadline. The same deadline
 starts if either serving owner exits first. This is not a provider
 availability, retry, or delivery guarantee.
 

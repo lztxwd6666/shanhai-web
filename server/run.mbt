@@ -560,6 +560,7 @@ async fn serve_connection_with_app(
   select_app : (@web.Request) -> @web.App,
   conn : Connection,
   config : Config,
+  decorate_response? : (@web.Response) -> @web.Response,
 ) -> Unit {
   let mut first = true
   for ;; {
@@ -680,6 +681,10 @@ async fn serve_connection_with_app(
         let response = prepare_trailer_response(
           response, verb, trailer_unavailable,
         )
+        let response = match decorate_response {
+          Some(decorate) => decorate(response)
+          None => response
+        }
         let status = response.inner().status().code
         let step = match config.response_write_observer {
           Some(observer) =>
@@ -877,9 +882,10 @@ async fn serve_bound_tls(
   config : Config,
   server : @socket.TcpServer,
   on_admission_closed? : () -> Unit,
+  decorate_response? : (@web.Response) -> @web.Response,
 ) -> Unit {
   serve_connections(server, config, on_admission_closed?, tcp => {
-    tls_accept_loop(ctx, select_app, config, tcp)
+    tls_accept_loop(ctx, select_app, config, tcp, decorate_response?)
   })
 }
 
@@ -895,6 +901,7 @@ async fn tls_accept_loop(
   select_app : (@web.Request) -> @web.App,
   config : Config,
   tcp : @socket.Tcp,
+  decorate_response? : (@web.Response) -> @web.Response,
 ) -> Unit {
   let plain = TcpTransport::new(tcp)
   let socket : &Transport = plain
@@ -924,7 +931,13 @@ async fn tls_accept_loop(
   defer (@async.protect_from_cancel(async fn() { tls.close_gracefully() }) catch {
     _ => ()
   })
-  serve_tls_transport(select_app, tls_ref, config, tls.alpn_selected())
+  serve_tls_transport(
+    select_app,
+    tls_ref,
+    config,
+    tls.alpn_selected(),
+    decorate_response?,
+  )
 }
 
 ///|
@@ -934,6 +947,7 @@ async fn serve_tls_transport(
   transport : &Transport,
   config : Config,
   alpn : String?,
+  decorate_response? : (@web.Response) -> @web.Response,
 ) -> Unit {
   // Dispatch on the negotiated protocol. `h2` is a binary framing layer
   // entirely unlike HTTP/1.x, so it gets its own driver rather than a branch
@@ -946,12 +960,13 @@ async fn serve_tls_transport(
       idle_timeout_ms=config.idle_timeout_ms,
       request_observer?=config.request_observer,
       response_write_observer?=config.response_write_observer,
+      decorate_response?,
     ) catch {
       _ => ()
     }
   } else {
     let conn = Connection::new(transport)
-    serve_connection_with_app(select_app, conn, config) catch {
+    serve_connection_with_app(select_app, conn, config, decorate_response?) catch {
       _ => ()
     }
   }

@@ -14,6 +14,56 @@ pub async fn run_https_with_h3(
   config~ : Config,
   on_ready~ : (Int32) -> Unit = _ => (),
 ) -> Unit {
+  run_https_h3_selecting(
+    _ => app,
+    () => require_valid_routes(app),
+    cert_path,
+    key_path,
+    config,
+    on_ready,
+    single_app=app,
+  )
+}
+
+///|
+/// Serve host-specific applications through the managed HTTPS and HTTP/3
+/// pair. Both transports use the same existing HostRouter selection on the
+/// request's parsed host or authority. Supply one certificate that covers
+/// the intended host names; routing does not change TLS SNI, certificate
+/// selection or client authentication. See run_https_with_h3 for readiness,
+/// the shared port and coordinated shutdown.
+pub async fn run_host_https_with_h3(
+  router : @web.HostRouter,
+  cert_path : String,
+  key_path : String,
+  config~ : Config,
+  on_ready~ : (Int32) -> Unit = _ => (),
+) -> Unit {
+  run_https_h3_selecting(
+    req => router.app_for(req),
+    () => {
+      router.check() catch {
+        @web.HttpError::Internal(message) => raise StartError(message)
+        _ => raise StartError("invalid host routes")
+      }
+    },
+    cert_path,
+    key_path,
+    config,
+    on_ready,
+  )
+}
+
+///|
+async fn run_https_h3_selecting(
+  select_app : (@web.Request) -> @web.App,
+  validate : () -> Unit raise,
+  cert_path : String,
+  key_path : String,
+  config : Config,
+  on_ready : (Int32) -> Unit,
+  single_app? : @web.App,
+) -> Unit {
   check_listener_limits(config)
   let addr = @socket.Addr::parse("\{config.host}:\{config.port}") catch {
     _ => raise StartError("combined HTTPS/HTTP3 requires numeric IPv4")
@@ -23,7 +73,7 @@ pub async fn run_https_with_h3(
       "combined HTTPS/HTTP3 requires numeric IPv4 without reuse_port",
     )
   }
-  require_valid_routes(app)
+  validate()
   require_h3_provider()
   let tls = prepare_owned_tls(cert_path, key_path, config)
   defer tls.close()
@@ -39,12 +89,22 @@ pub async fn run_https_with_h3(
   guard udp.port() == port && port > 0 else {
     raise StartError("combined HTTPS/HTTP3 listener ports do not agree")
   }
-  serve_https_h3_pair(app, tls, tcp, quic, udp, config, port, on_ready)
+  serve_https_h3_pair(
+    select_app,
+    tls,
+    tcp,
+    quic,
+    udp,
+    config,
+    port,
+    on_ready,
+    single_app?,
+  )
 }
 
 ///|
 async fn serve_https_h3_pair(
-  app : @web.App,
+  select_app : (@web.Request) -> @web.App,
   tls : @tls.Context,
   tcp : @socket.TcpServer,
   quic : @quic.Config,
@@ -52,6 +112,7 @@ async fn serve_https_h3_pair(
   config : Config,
   port : Int32,
   on_ready : (Int32) -> Unit,
+  single_app? : @web.App,
 ) -> Unit {
   let draining = @ref.Ref(false)
   let ready = @ref.Ref(false)
@@ -74,15 +135,27 @@ async fn serve_https_h3_pair(
       task.cancel()
     }
   }
-  let advertise = @web.Layer::new("owned_http3_alternative", (req, next) => {
-    let response = next.call_or_error(req)
+  let advertise = (response : @web.Response) => {
     if ready.val && response.inner().headers().get("alt-svc") is None {
       response.header("Alt-Svc", "h3=\":\{port}\"; ma=60")
     } else {
       response
     }
-  })
-  let tcp_app = app.wrap(advertise)
+  }
+  // Keep the existing app-wide layer order for the one-App entry point.
+  // Host mode instead decorates the selected TCP response after dispatch:
+  // no per-request App copies, duplicate host selection or re-run guards.
+  let (select_tcp, tcp_response) = match single_app {
+    Some(app) => {
+      let tcp_app = app.wrap(
+        @web.Layer::new("owned_http3_alternative", (req, next) => {
+          advertise(next.call_or_error(req))
+        }),
+      )
+      ((_ : @web.Request) => tcp_app, None)
+    }
+    None => (select_app, Some(advertise))
+  }
   @async.with_task_group(outer => {
     if config.shutdown_timeout_ms > 0 {
       outer.spawn_bg(no_wait=true, () => {
@@ -134,11 +207,12 @@ async fn serve_https_h3_pair(
               // Notification runs in the TCP owner. Do not cancel it here:
               // the listener is already closed and its handlers are draining.
               serve_bound_tls(
-                _ => tcp_app,
+                select_tcp,
                 tls,
                 config,
                 tcp,
                 on_admission_closed=begin_stop,
+                decorate_response?=tcp_response,
               )
             }),
           )
@@ -151,7 +225,7 @@ async fn serve_https_h3_pair(
               return
             }
             mark_started()
-            serve_bound_h3(_ => app, udp, quic, config, draining)
+            serve_bound_h3(select_app, udp, quic, config, draining)
           })
           while workers.val > 0 {
             stopped.wait()

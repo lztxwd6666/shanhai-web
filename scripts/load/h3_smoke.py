@@ -120,7 +120,8 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
                       upload_barrier=None, upload_receipt_observer=None, multipart_barrier=None,
                       streamed_comparison_only=False, server_name=SERVER_NAME,
                       host_label=None, drain_release=None, expect_continue_only=False,
-                      paired_drain_release=None):
+                      paired_drain_release=None, paired_drain_report=b"catalog report complete",
+                      checked_host_alt_svc=None):
     # Keep the explicit skip path usable even without the optional client.
     from aioquic.asyncio import connect
     from aioquic.asyncio.protocol import QuicConnectionProtocol
@@ -296,8 +297,8 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
         if paired_drain_release is not None:
             sid = client.request("/_fixture/drain")
             await paired_drain_release(client.http, sid)
-            _, report = await client.read(sid)
-            if report != b"catalog report complete" or client.finished != [sid]:
+            head, report = await client.read(sid)
+            if report != paired_drain_report or client.finished != [sid] or b"alt-svc" in dict(head):
                 raise ValueError("combined listener did not finish its admitted HTTP/3 report")
             return
         if drain_release is not None:
@@ -326,6 +327,10 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
             if any(dict(fields).get(b"x-wire-protocol") != b"HTTP/3"
                    for fields in (catalog_headers, receipt_headers)):
                 raise ValueError(f"{server_name}: application did not observe HTTP/3")
+            if checked_host_alt_svc is not None:
+                catalog_alt_svc = [value for name, value in catalog_headers if name == b"alt-svc"]
+                if catalog_alt_svc != checked_host_alt_svc or b"alt-svc" in dict(receipt_headers):
+                    raise ValueError(f"{server_name}: unexpected H3 alternative service")
             print(f"verified {server_name} H3 buffered GET and streaming POST: {host_label!r}")
             return
         if expect_continue_only:

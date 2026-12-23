@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Serve a HostRouter over one managed HTTPS and HTTP/3 port with shared
+  readiness, same-origin Alt-Svc, and coordinated shutdown.
+
 - Run and reload the generated minimal HTTP starter with `dev --starter minimal`
   on loopback, without Tasks credentials or SQLite state.
 

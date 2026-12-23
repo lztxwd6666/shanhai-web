@@ -125,12 +125,9 @@ async fn main {
   }
   if @env.get_env_var("SHANHAI_H3_HOST_PROOF") is Some("1") {
     guard config.host == "127.0.0.1" else { @env.exit(1) }
-    let router = @web.HostRouter::new(host_proof_app("main"))
-      .with_host("alt.localhost", host_proof_app("alternate"))
-      .with_wildcard_host("*.catalog.localhost", host_proof_app("catalog"))
-      .with_host("staff.catalog.localhost", host_proof_app("staff")) catch {
-        _ => @env.exit(1)
-      }
+    let router = fixture_host_router(label => host_proof_app(label)) catch {
+      _ => @env.exit(1)
+    }
     @server.run_host_h3(
       router,
       "server/tls/test_fixtures/cert.pem",
@@ -174,6 +171,33 @@ async fn main {
 async fn run_discovery_demo(config : @server.Config) -> Unit {
   guard config.host == "127.0.0.1" else {
     raise Failure("discovery demo requires IPv4 loopback")
+  }
+  if @env.get_env_var("SHANHAI_H3_COMBINED_HOSTS") is Some("1") {
+    let release = @env.get_env_var("SHANHAI_H3_DRAIN_RELEASE")
+    let router = fixture_host_router(label => {
+      let app = host_proof_app(label, clear_alt_svc=label == "alternate")
+      match release {
+        Some(release) =>
+          app.try_get("/_fixture/drain", req => {
+            eprintln(
+              "combined report dispatched \{req.wire_protocol().text()} \{label}",
+            )
+            while !@fs.exists(release) {
+              @async.sleep(10)
+            }
+            @web.Response::text(label + " report complete")
+          })
+        None => app
+      }
+    })
+    @server.run_host_https_with_h3(
+      router,
+      "server/tls/test_fixtures/cert.pem",
+      "server/tls/test_fixtures/key.pem",
+      config~,
+      on_ready=port => eprintln("combined HTTPS/H3 ready port=\{port}"),
+    )
+    return
   }
   let app = @web.App::new().try_get("/", _ => {
     @web.Response::text("hello from the same origin")
@@ -427,13 +451,28 @@ fn with_upload_proof(app : @web.App) -> @web.App {
 }
 
 ///|
-fn host_proof_app(label : String) -> @web.App {
+fn fixture_host_router(
+  make_app : (String) -> @web.App,
+) -> @web.HostRouter raise @web.HostRouteError {
+  @web.HostRouter::new(make_app("main"))
+  .with_host("alt.localhost", make_app("alternate"))
+  .with_wildcard_host("*.catalog.localhost", make_app("catalog"))
+  .with_host("staff.catalog.localhost", make_app("staff"))
+}
+
+///|
+fn host_proof_app(label : String, clear_alt_svc~ : Bool = false) -> @web.App {
   @web.App::new()
   .try_get("/catalog", req => {
-    @web.Response::text(label).header(
+    let response = @web.Response::text(label).header(
       "X-Wire-Protocol",
       req.wire_protocol().text(),
     )
+    if clear_alt_svc {
+      response.header("Alt-Svc", "clear")
+    } else {
+      response
+    }
   })
   .try_post(
     "/catalog",

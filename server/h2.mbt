@@ -54,6 +54,7 @@ async fn serve_h2_with_app(
   idle_timeout_ms~ : Int32,
   request_observer? : @web.RequestObserver,
   response_write_observer? : (@web.WireProtocol, Int32, String?) -> Unit raise,
+  decorate_response? : (@web.Response) -> @web.Response,
 ) -> Unit {
   let conn = @http2.Http2Conn::new()
   if prefix.length() > 0 {
@@ -82,6 +83,7 @@ async fn serve_h2_with_app(
       highest_dispatched: 0,
       request_observer,
       response_write_observer,
+      decorate_response,
     }
     // Cancellation is a shutdown request: stop reading, then (below) send
     // GOAWAY and let the group drain the streams that were already
