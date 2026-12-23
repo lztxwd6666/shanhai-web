@@ -402,12 +402,18 @@ The method uses one private verified HTTPS connection over negotiated H1 or H2,
 direct or through explicitly configured HTTPS CONNECT. It verifies the original
 HTTPS origin; configured proxy Basic is sent to the proxy only. An early final response stops the producer before
 response callbacks; bytes already sent cannot be recalled. It does not
-provide duplex callbacks, origin credentials, cookies, HTTP forward proxying,
+provide duplex callbacks, cookies, HTTP forward proxying,
 direct fallback from CONNECT, redirects,
 automatic retries, replay or pooling. H1 response bodies must be fixed or
 chunked; H2 finishes at END_STREAM. Trailers are consumed for framing,
 not returned. Existing `send_stream` still buffers its response, and
 `receive_stream` remains GET-only.
+
+For a protected report, set one explicit `Authorization: Bearer <token>`
+header on the request. It uses the same bounded grammar as verified buffered
+HTTPS (1–4096 ASCII token characters, padding only at the end). The origin
+Bearer is sent only after TLS verification and is never indexed on HTTP/2.
+The client does not save it or send it to the CONNECT proxy.
 
 The independent Node peer observes the first six bytes of the POST before
 releasing the second six, then waits for the application to consume the

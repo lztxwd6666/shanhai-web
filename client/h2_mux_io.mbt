@@ -302,6 +302,7 @@ fn encode_mux_upload_head(
   accept : String?,
   cookie? : String,
   verb~ : @http.Method = @http.Post,
+  authorization? : String,
 ) -> Bytes raise H2MuxError {
   let target = if origin.query.is_empty() {
     origin.path
@@ -336,6 +337,12 @@ fn encode_mux_upload_head(
       raise H2MuxError::MuxIssue(MuxProtocol("invalid upload cookie"))
     }
     fields.push(@http2.Field::{ name: "cookie", value, })
+  }
+  if authorization is Some(value) {
+    guard valid_client_bearer_authorization(value) else {
+      raise H2MuxError::MuxIssue(MuxProtocol("invalid upload authorization"))
+    }
+    fields.push(@http2.Field::{ name: "authorization", value, })
   }
   match content_length {
     Some(length) => {

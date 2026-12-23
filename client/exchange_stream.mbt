@@ -2,10 +2,11 @@
 /// Send a bounded known-length POST and consume its final response without
 /// buffering it, over one private verified HTTPS connection, direct or through
 /// configured CONNECT. The request has
-/// an empty buffered body and at most one Accept; supply Content-Type and
+/// an empty buffered body, at most one Accept and one explicit Bearer
+/// Authorization for the verified origin; supply Content-Type and
 /// Content-Length separately. The producer stops after the exact length or an
 /// earlier final response; it is joined before any response callback.
-/// No origin credentials, cookies, redirects, retries, replay or pool.
+/// No credential storage, cookies, redirects, retries, replay or pool.
 /// This is a sequential handoff, not a duplex API.
 pub async fn Client::exchange_stream(
   self : Client,
@@ -34,7 +35,7 @@ pub async fn Client::exchange_stream(
     ) else {
     raise Io("unsupported verified HTTPS streaming POST exchange")
   }
-  let accept = h2_upload_accept(request)
+  let (accept, authorization) = exchange_stream_headers(request)
   let max_body = self.max_body_bytes.to_int()
   @async.with_timeout(
     self.timeout_ms,
@@ -67,6 +68,7 @@ pub async fn Client::exchange_stream(
             Some(content_length),
             accept,
             None,
+            authorization?,
           )
           with_h1_raw_lanes_and_producer(raw, lease.read_wire, pull, (
             lanes,
@@ -114,6 +116,7 @@ pub async fn Client::exchange_stream(
             accept,
             max_body,
             pull_response=true,
+            authorization?,
           )
           defer session.leave_stream(stream.id)
           @async.with_task_group(group => {
@@ -138,5 +141,60 @@ pub async fn Client::exchange_stream(
       }
       raise Io("verified HTTPS streaming POST exchange failed")
     }
+  }
+}
+
+///|
+fn exchange_stream_headers(
+  request : Request,
+) -> (String?, String?) raise ClientError {
+  let mut accept = None
+  let mut authorization = None
+  for (name, value) in request.headers {
+    if @util.eq_ignore_case(name, "accept") &&
+      accept is None &&
+      https2_valid_accept(value) {
+      accept = Some(value)
+    } else if @util.eq_ignore_case(name, "authorization") &&
+      authorization is None &&
+      valid_client_bearer_authorization(value) {
+      authorization = Some(value)
+    } else {
+      raise Io(
+        "streaming POST exchange accepts only one Accept and one bearer Authorization",
+      )
+    }
+  }
+  (accept, authorization)
+}
+
+///|
+test "streaming POST exchange local header admission remains bounded" {
+  let request = Request::new(verb="POST", url="https://localhost/report")
+  let accepted = request
+    .header("Accept", "text/csv")
+    .header("Authorization", "bEaReR report.v1+/=")
+  assert_eq(
+    exchange_stream_headers(accepted),
+    (Some("text/csv"), Some("bEaReR report.v1+/=")),
+  )
+  assert_eq(exchange_stream_headers(request), (None, None))
+  for
+    headers in [
+      [("Authorization", "Basic report")],
+      [("Authorization", "Bearer " + "x".repeat(4097))],
+      [("Authorization", "Bearer report"), ("authorization", "Bearer another")],
+      [("X-Request-Id", "report-1")],
+      [("Cookie", "theme=light")],
+    ] {
+    let rejected = { ..request, headers, }
+    let rejected = try {
+      ignore(exchange_stream_headers(rejected))
+      false
+    } catch {
+      ClientError::Io(_) => true
+      _ => false
+    }
+    assert_true(rejected)
   }
 }

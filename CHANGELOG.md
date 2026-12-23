@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Stream a protected POST report over direct or CONNECT verified HTTPS with
+  one explicit bounded origin Bearer, never indexed on HTTP/2.
+
 - Preview one nullable SQLite STRICT column addition from two read-only
   snapshots, for explicit versioning and reviewed-copy rehearsal.
 

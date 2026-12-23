@@ -1,5 +1,11 @@
 // A streamed report request followed by a finite report on the same exchange.
 module.exports = function exchangeReport() {
+  const open = exchangeReportRoute('/exchange-report', undefined);
+  const protectedReport = exchangeReportRoute('/exchange-report-protected', 'Bearer report.v1+/=');
+  return (...args) => open(...args) || protectedReport(...args);
+};
+
+function exchangeReportRoute(endpoint, bearer) {
   let requests = 0;
   let firstSeen = false;
   let firstControl;
@@ -8,14 +14,16 @@ module.exports = function exchangeReport() {
   const first = Buffer.alloc(10240, 0x61);
   const second = Buffer.alloc(10240, 0x62);
   return (path, method, headers, input, peer, reply, start) => {
-    if (path === '/exchange-report/first') {
-      if (method !== 'GET' || firstControl) reply(400, 'unexpected input receipt');
+    if (path === endpoint + '/first') {
+      if (method !== 'GET' || headers.authorization !== undefined ||
+          headers['proxy-authorization'] !== undefined || firstControl) reply(400, 'unexpected input receipt');
       else if (firstSeen) reply(200, 'first request piece received');
       else firstControl = reply;
       return true;
     }
-    if (path === '/exchange-report/release') {
-      if (method !== 'GET' || !release || released) reply(400, 'unexpected report receipt');
+    if (path === endpoint + '/release') {
+      if (method !== 'GET' || headers.authorization !== undefined ||
+          headers['proxy-authorization'] !== undefined || !release || released) reply(400, 'unexpected report receipt');
       else {
         released = true;
         reply(200, 'first response piece received');
@@ -23,7 +31,7 @@ module.exports = function exchangeReport() {
       }
       return true;
     }
-    if (path !== '/exchange-report') return false;
+    if (path !== endpoint) return false;
     requests++;
     let body = '';
     input.on('data', bytes => {
@@ -41,7 +49,7 @@ module.exports = function exchangeReport() {
           peer.sni !== 'localhost' || (peer.proxied && peer.tunnel === undefined) || body !== 'first second' ||
           headers['content-length'] !== '12' || headers['transfer-encoding'] !== undefined ||
           headers['content-type'] !== 'text/plain' || headers.accept !== 'text/csv' ||
-          headers.authorization !== undefined || headers['proxy-authorization'] !== undefined ||
+          headers.authorization !== bearer || headers['proxy-authorization'] !== undefined ||
           headers.cookie !== undefined) {
         reply(400, 'unexpected streamed report exchange');
         return;
@@ -49,6 +57,7 @@ module.exports = function exchangeReport() {
       release = start({
         'content-type': 'text/csv',
         'x-fixture-protocol': peer.protocol,
+        ...(bearer ? { 'x-fixture-protected': 'yes' } : {}),
         ...(peer.proxied ? { 'x-fixture-tunnel': 'yes' } : {}),
         'x-fixture-request-count': String(requests),
         trailer: 'x-report-complete',
@@ -58,4 +67,4 @@ module.exports = function exchangeReport() {
     });
     return true;
   };
-};
+}

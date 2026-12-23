@@ -404,6 +404,7 @@ fn h1_upload_head(
   cookie : String?,
   forward? : (HttpForwardRoute, String?),
   persistent~ : Bool = false,
+  authorization? : String,
 ) -> Bytes raise ClientError {
   let head = @buffer.Buffer()
   let origin_target = if url.query.is_empty() {
@@ -432,6 +433,16 @@ fn h1_upload_head(
   }
   if cookie is Some(value) {
     fields.add("Cookie", value)
+  }
+  if authorization is Some(value) {
+    guard forward is None &&
+      url.scheme == "https" &&
+      valid_client_bearer_authorization(value) else {
+      raise ClientError::Io(
+        "streaming POST authorization requires verified HTTPS",
+      )
+    }
+    fields.add("Authorization", value)
   }
   if proxy_authorization is Some(value) {
     guard !value.is_empty() &&

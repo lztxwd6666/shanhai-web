@@ -438,10 +438,7 @@ fn default_https_request_shape(
       }
       id = Some(value)
     } else if @util.eq_ignore_case(name, "authorization") {
-      guard bearer is None &&
-        value.length() > 7 &&
-        @util.eq_ignore_case(value[:7], "Bearer ") &&
-        valid_client_bearer_token(value[7:]) else {
+      guard bearer is None && valid_client_bearer_authorization(value) else {
         raise Io(
           "default negotiated HTTPS accepts one bounded bearer Authorization",
         )
@@ -462,6 +459,13 @@ fn default_https_request_shape(
     fields.push(("authorization", value))
   }
   (verb, upload, accept, fields)
+}
+
+///|
+fn valid_client_bearer_authorization(value : String) -> Bool {
+  value.length() > 7 &&
+  @util.eq_ignore_case(value[:7], "Bearer ") &&
+  valid_client_bearer_token(value[7:])
 }
 
 ///|

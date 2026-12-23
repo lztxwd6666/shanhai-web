@@ -6,7 +6,20 @@ async test "verified streaming POST exchange owns both phases of a finite report
     return
   }
   for (origin, protocol) in [(h1_origin, "http/1.1"), (h2_origin, "h2")] {
-    check_streaming_report_exchange(origin, protocol, ca, None)
+    check_streaming_report_exchange(
+      origin,
+      protocol,
+      ca,
+      None,
+      protected_report=false,
+    )
+    check_streaming_report_exchange(
+      origin,
+      protocol,
+      ca,
+      None,
+      protected_report=true,
+    )
   }
 }
 
@@ -19,7 +32,20 @@ async test "verified streaming POST exchange through authenticated CONNECT" {
     return
   }
   for (origin, protocol) in [(h1_origin, "http/1.1"), (h2_origin, "h2")] {
-    check_streaming_report_exchange(origin, protocol, ca, Some(proxy))
+    check_streaming_report_exchange(
+      origin,
+      protocol,
+      ca,
+      Some(proxy),
+      protected_report=false,
+    )
+    check_streaming_report_exchange(
+      origin,
+      protocol,
+      ca,
+      Some(proxy),
+      protected_report=true,
+    )
   }
 }
 
@@ -29,6 +55,7 @@ async fn check_streaming_report_exchange(
   protocol : String,
   ca : String,
   proxy : String?,
+  protected_report~ : Bool,
 ) -> Unit {
   let base = Client::new().tls_root(ca).timeout_ms(5000).max_body_bytes(20480L)
   let control_base = Client::new().tls_root(ca).timeout_ms(4000)
@@ -47,13 +74,24 @@ async fn check_streaming_report_exchange(
   let tunneled = proxy is Some(_)
   defer client.close()
   defer control.close()
-  let url = origin + "/exchange-report"
+  let url = origin +
+    (if protected_report {
+      "/exchange-report-protected"
+    } else {
+      "/exchange-report"
+    })
+  let request = Request::new(verb="POST", url~).header("Accept", "text/csv")
+  let request = if protected_report {
+    request.header("Authorization", "Bearer report.v1+/=")
+  } else {
+    request
+  }
   let body = @buffer.Buffer()
   let mut heads = 0
   let mut produced = 0
   let mut released = false
   let received = client.exchange_stream(
-    Request::new(verb="POST", url~).header("Accept", "text/csv"),
+    request,
     content_type="text/plain",
     content_length=12L,
     next_chunk=() => {
@@ -77,6 +115,9 @@ async fn check_streaming_report_exchange(
       assert_true(head.headers.contains(("content-type", "text/csv")))
       assert_true(head.headers.contains(("x-fixture-protocol", protocol)))
       assert_true(head.headers.contains(("x-fixture-request-count", "1")))
+      if protected_report {
+        assert_true(head.headers.contains(("x-fixture-protected", "yes")))
+      }
       if tunneled {
         assert_true(head.headers.contains(("x-fixture-tunnel", "yes")))
       }
@@ -112,6 +153,7 @@ async fn check_streaming_report_exchange(
       "direct streaming report exchange "
     }) +
     protocol +
+    (if protected_report { " protected" } else { " public" }) +
     ": one POST, early upload and response, exact 20 KiB",
   )
 }

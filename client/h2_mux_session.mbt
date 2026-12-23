@@ -327,6 +327,7 @@ async fn H2MuxSession::start_upload_stream(
   cookie? : String,
   verb~ : @http.Method = @http.Post,
   pull_response~ : Bool = false,
+  authorization? : String,
 ) -> H2MuxStream raise H2MuxError {
   self.wait_slot()
   let id = self.allocate_stream_id()
@@ -338,6 +339,7 @@ async fn H2MuxSession::start_upload_stream(
     accept,
     cookie?,
     verb~,
+    authorization?,
   )
   let stream : H2MuxStream = {
     id,
