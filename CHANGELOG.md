@@ -30,6 +30,9 @@ All notable changes to Shanhai are recorded here. The format follows
 - Add a separate instrumented provider-backed HTTP/3 root exchange with
   independent trusted aioquic receipt and normal driver drain.
 
+- Measure a separate provider-backed streamed HTTP/3 form POST, verifying
+  exact UTF-8 extraction and JSON receipt without Content-Length.
+
 - Include an owned WebSocket Ping, FIFO and fragmented-message live test
   in the native coverage harness with independent Python loopback proof.
 

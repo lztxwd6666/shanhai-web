@@ -4,10 +4,53 @@ async test "provider-backed authenticated HTTP3 root coverage" {
   guard @env.get_env_var("SHANHAI_H3_COVERAGE_CERT_DIR") is Some(dir) else {
     return
   }
-  require_h3_provider()
   let app = @web.App::new().try_get("/", _ => {
     @web.Response::text("hello over h3")
   })
+  h3_provider_coverage_exchange(
+    dir,
+    app,
+    "root",
+    ("completed", "GET", "/", 200),
+  )
+}
+
+///|
+async test "provider-backed authenticated HTTP3 streamed form coverage" {
+  guard @env.get_env_var("SHANHAI_H3_COVERAGE_CERT_DIR") is Some(dir) else {
+    return
+  }
+  let app = @web.App::new().try_post(
+    "/catalog/streamed-comparison",
+    req => {
+      assert_true(req.body_stream() is Some(_))
+      let titles = req.form_stream(limit=512L).get_all("item")
+      assert_eq(titles, ["Café & Tea", "Field Notes"])
+      let receipt : Json = {
+        "titles": Json::array(titles.map(Json::string)),
+        "count": Json::number(titles.length().to_double()),
+      }
+      @web.Response::json(receipt)
+    },
+    streaming=true,
+    body_limit=512L,
+  )
+  h3_provider_coverage_exchange(
+    dir,
+    app,
+    "streamed-comparison",
+    ("completed", "POST", "/catalog/streamed-comparison", 200),
+  )
+}
+
+///|
+async fn h3_provider_coverage_exchange(
+  dir : String,
+  app : @web.App,
+  scenario : String,
+  expected : (String, String, String, Int32),
+) -> Unit {
+  require_h3_provider()
   let outcomes : Array[(String, String, String, Int32)] = []
   let config = Config::new(host="127.0.0.1", port=0)
     .max_connections(1)
@@ -30,7 +73,8 @@ async test "provider-backed authenticated HTTP3 root coverage" {
     #|from pathlib import Path
     #|sys.path.insert(0, "scripts/load")
     #|from h3_smoke import check_http3
-    #|asyncio.run(asyncio.wait_for(check_http3(int(sys.argv[1]), Path(sys.argv[2]), root_only=True), 8))
+    #|streamed = sys.argv[3] == "streamed-comparison"
+    #|asyncio.run(asyncio.wait_for(check_http3(int(sys.argv[1]), Path(sys.argv[2]), root_only=not streamed, streamed_comparison_one=streamed), 8))
   @async.with_timeout(12_000, () => {
     @async.with_task_group(group => {
       let owner = group.spawn(no_wait=true, () => {
@@ -38,13 +82,13 @@ async test "provider-backed authenticated HTTP3 root coverage" {
       })
       let result = @process.run(
         "python3",
-        ["-B", "-c", peer, udp.port().to_string(), dir + "/ca.pem"],
+        ["-B", "-c", peer, udp.port().to_string(), dir + "/ca.pem", scenario],
         cancel_handler=@process.hard_cancel(),
       )
       draining.val = true
       owner.wait()
       assert_eq(result.exit_code, 0)
-      assert_eq(outcomes, [("completed", "GET", "/", 200)])
+      assert_eq(outcomes, [expected])
     })
   })
 }

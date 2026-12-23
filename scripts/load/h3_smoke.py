@@ -118,7 +118,7 @@ async def paced_get(client):
 async def check_http3(port, ca_file, *, root_only=False, get_only=False, sse_only=False, assets_only=False,
                       form_only=False, attachment_only=False, paced_only=False,
                       upload_barrier=None, upload_receipt_observer=None, multipart_barrier=None,
-                      streamed_comparison_only=False, server_name=SERVER_NAME,
+                      streamed_comparison_only=False, streamed_comparison_one=False, server_name=SERVER_NAME,
                       host_label=None, drain_release=None, expect_continue_only=False,
                       paired_drain_release=None, paired_drain_report=b"catalog report complete",
                       checked_host_alt_svc=None):
@@ -362,10 +362,11 @@ async def check_http3(port, ca_file, *, root_only=False, get_only=False, sse_onl
                 }:
                     raise ValueError("unexpected final streamed comparison receipt")
             return
-        if streamed_comparison_only:
+        if streamed_comparison_only or streamed_comparison_one:
             prefix, suffix = b"item=Caf%C", b"3%A9+%26+Tea&item=Field+Notes"
             expected = b'{"titles":["Caf\xc3\xa9 & Tea","Field Notes"],"count":2}'
-            for length in (len(prefix) + len(suffix), None):
+            lengths = (None,) if streamed_comparison_one else (len(prefix) + len(suffix), None)
+            for length in lengths:
                 sid = client.start_upload_proof(b"/catalog/streamed-comparison", prefix, length)
                 client.http.send_data(sid, suffix, end_stream=True)
                 client.transmit()
@@ -373,6 +374,8 @@ async def check_http3(port, ca_file, *, root_only=False, get_only=False, sse_onl
                 media = dict(headers).get(b"content-type")
                 if media != b"application/json" or receipt != expected:
                     raise ValueError("streamed HTTP/3 form did not return the exact typed comparison")
+            if streamed_comparison_one:
+                print("h3 streamed comparison POST: exact UTF-8 receipt without Content-Length")
             return
         if upload_barrier is not None:
             encoded = b"title=Caf%C3%A9"

@@ -723,7 +723,7 @@ sys.path.insert(0, "scripts/load")
 from h3_smoke import make_fixtures
 make_fixtures(Path(os.environ["SHANHAI_H3_COVERAGE_CERT_DIR"]))
 PY
-moon test server/h3_provider_coverage_wbtest.mbt --target native --enable-coverage --frozen --deny-warn
+moon test server/h3_provider_coverage_wbtest.mbt --filter "provider-backed authenticated HTTP3 root coverage" --target native --enable-coverage --frozen --deny-warn
 moon coverage report -f full_summary > h3-provider-coverage.txt
 ```
 
@@ -749,3 +749,41 @@ direct-source rows:
 | `server/h3_response.mbt` | 70/117 |
 
 This is one positive exchange, not coverage for all QUIC or H3 branches.
+
+### Separate streamed form POST witness
+
+With the same provider and trust setup, a second focused test receives two
+ordinary DATA writes containing a repeated UTF-8 URL-encoded field without
+a Content-Length header. The handler uses `form_stream`, checks the two
+decoded titles in order, and returns an exact JSON receipt. The independent
+peer requires 200, JSON media type and exact bytes; the server observer
+requires exactly one completed POST and the driver drains normally.
+
+In another fresh disposable checkout, follow the certificate/provider setup
+above but select the streamed case instead:
+
+```sh
+moon test server/h3_provider_coverage_wbtest.mbt --filter "provider-backed authenticated HTTP3 streamed form coverage" --target native --enable-coverage --frozen --deny-warn
+moon coverage report -f full_summary > h3-provider-streamed-comparison.txt
+```
+
+Observed 2026-12-23 on source base `5139d2c` with this test and the
+same toolchain/provider versions, the independent receipt and native test
+passed 1/1 and the separate report reconciled to 1118/11678:
+
+| Source | Covered/total points |
+|---|---:|
+| `quic/lib.mbt` | 106/208 |
+| `quic/udp.mbt` | 36/73 |
+| `server/h3.mbt` | 197/344 |
+| `server/h3_drain.mbt` | 2/35 |
+| `server/h3_inbound.mbt` | 54/95 |
+| `server/h3_continue.mbt` | 11/47 |
+| `server/h3_outbound.mbt` | 35/52 |
+| `server/h3_response.mbt` | 70/117 |
+
+The independent GET regression also passed 1/1 in its own clean trace
+(911/11678 overall), with the same selected source-point counts as the
+root-exchange table. Do not
+sum the overlapping reports, or infer transport packet boundaries or
+latency from the application DATA writes.
