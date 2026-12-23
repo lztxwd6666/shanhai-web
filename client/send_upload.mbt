@@ -1,6 +1,7 @@
 ///|
 /// Stream a POST, PUT, or PATCH of known nonnegative Content-Length.
-/// Direct http:// uses cleartext HTTP/1.1; use it only on a trusted network.
+/// Explicit http:// uses cleartext HTTP/1.1, directly or via a configured
+/// HTTP forward proxy; use it only on a trusted network.
 /// HTTPS always verifies the origin.
 /// For HTTPS, ALPN selects HTTP/1.1 or HTTP/2 before the first producer call. The Request must have an empty buffered body and may carry
 /// one bounded Accept field. A zero length never invokes the producer. Supply nonempty chunks of at most 16 KiB; no EOF
@@ -13,7 +14,8 @@
 /// fallback; proxy credentials are sent only in CONNECT. Eligible direct
 /// HTTP/2 uploads can temporarily own an idle pooled session; other requests
 /// cannot borrow it during upload. H1 and CONNECT connections are retired.
-/// No plain forwarding proxy, redirects, or retries are used; the producer is never
+/// Forward-proxied connections also retire, with no direct fallback.
+/// No redirects or retries are used; the producer is never
 /// replayed. When the response head is decoded, further pulls stop and a
 /// pending producer is cooperatively cancelled. An ordered TLS write retry
 /// can delay response observation; submitted bytes may still reach the peer.
@@ -35,7 +37,6 @@ pub async fn Client::send_upload(
     (if url.query.is_empty() { 0 } else { 1 + url.query.length() })
   let endpoint_ok = if url.scheme == "http" {
     self.connect_proxy is None &&
-    self.forward_proxy is None &&
     self.timeout_ms > 0 &&
     self.max_body_bytes >= 0L &&
     self.max_body_bytes <= 2147483647L &&
@@ -87,12 +88,26 @@ pub async fn Client::send_upload(
         Some(bytes)
       }
       if url.scheme == "http" {
-        let raw = connect_plain_upload(url, timeout_ms)
-        defer @server.Transport::close(raw)
+        let route = match self.forward_proxy {
+          Some(proxy) => Some(proxy.plan(url.to_string()))
+          None => None
+        }
         let cookie = self.upload_cookie(url)
         let head = h1_upload_head(
-          url, verb, content_type, content_length, accept, cookie,
+          url,
+          verb,
+          content_type,
+          content_length,
+          accept,
+          cookie,
+          forward?=route.map(route => (route, self.proxy_auth)),
         )
+        let raw = match route {
+          Some(proxy_route) =>
+            connect_http_forward_tcp(proxy_route.proxy_authority, timeout_ms)
+          None => connect_plain_upload(url, timeout_ms)
+        }
+        defer @server.Transport::close(raw)
         let result = with_h1_raw_lanes(
           raw,
           limit => @server.Transport::read_some(raw, max_len=limit),
@@ -103,6 +118,9 @@ pub async fn Client::send_upload(
             )
           },
         )
+        if route is Some(_) && result.head.status == 407 {
+          raise ClientError::Connect("HTTP proxy requires authentication (407)")
+        }
         return h1_upload_response(url, result)
       }
       if self.mux_transport_ok(url, allow_jar=true) {
@@ -244,15 +262,20 @@ fn h1_upload_head(
   content_length : Int64,
   accept : String?,
   cookie : String?,
-) -> Bytes {
+  forward? : (HttpForwardRoute, String?),
+) -> Bytes raise ClientError {
   let head = @buffer.Buffer()
-  let target = if url.query.is_empty() {
+  let origin_target = if url.query.is_empty() {
     url.path
   } else {
     url.path + "?" + url.query
   }
+  let (host, target, proxy_authorization) = match forward {
+    Some((route, auth)) => (route.host, route.target, auth)
+    None => (url.authority, origin_target, None)
+  }
   let fields = @http.Headers::from_array([
-    ("Host", url.authority),
+    ("Host", host),
     ("Content-Length", content_length.to_string()),
     ("Content-Type", content_type),
     ("Connection", "close"),
@@ -264,8 +287,27 @@ fn h1_upload_head(
   if cookie is Some(value) {
     fields.add("Cookie", value)
   }
+  if proxy_authorization is Some(value) {
+    guard !value.is_empty() &&
+      value.length() <= 1024 &&
+      @http.valid_field_value(value) else {
+      raise ClientError::BadUrl("invalid proxy authorization value")
+    }
+    fields.add("Proxy-Authorization", value)
+  }
+  let limits = @http.default_limits
+  guard forward is None ||
+    verb.text().length() + target.length() + " HTTP/1.1".length() + 1 <=
+    limits.line else {
+    raise ClientError::BadUrl("HTTP upload target exceeds the wire line limit")
+  }
   @http.encode_request_head(head, verb, target, @http.Http11, fields)
-  head.to_bytes()
+  let bytes = head.to_bytes()
+  guard forward is None ||
+    (bytes.length() <= limits.head && bytes.length() <= 16384) else {
+    raise ClientError::BadUrl("HTTP upload head exceeds the wire limit")
+  }
+  bytes
 }
 
 ///|

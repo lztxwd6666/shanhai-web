@@ -38,11 +38,46 @@ function collectTunnelUpload(protocol, input, headers, method, tunnel, sni, repl
 }
 let plainUploadFirst = false;
 let plainUploadWaiter;
+const forwardedUploadPorts = new Set();
+let forwardedUploadFirst = false;
+let forwardedUploadWaiter;
 const httpServer = http.createServer((req, res) => {
   if (req.url === '/tunnel-upload-ready-h1' || req.url === '/tunnel-upload-ready-h2') {
     const protocol = req.url.endsWith('h1') ? 'http/1.1' : 'h2';
     if (uploadSeen.has(protocol)) uploadReply(res, 'first chunk received');
     else uploadReady.set(protocol, res);
+    return;
+  }
+  if (req.url === '/forward-upload-ready') {
+    if (forwardedUploadFirst) uploadReply(res, 'first forwarded chunk received');
+    else forwardedUploadWaiter = res;
+    return;
+  }
+  if (req.url === '/forward-upload?batch=7') {
+    let body = '';
+    req.on('data', chunk => {
+      body += chunk.toString();
+      if (!forwardedUploadFirst && body === 'first ') {
+        forwardedUploadFirst = true;
+        if (forwardedUploadWaiter) uploadReply(forwardedUploadWaiter, 'first forwarded chunk received');
+      }
+    });
+    req.on('end', () => {
+      const valid = forwardedUploadFirst && req.method === 'PUT' &&
+        forwardedUploadPorts.has(req.socket.remotePort) &&
+        req.headers.host === `127.0.0.1:${httpServer.address().port}` &&
+        req.headers['proxy-authorization'] === undefined &&
+        req.headers['content-length'] === '12' && req.headers['transfer-encoding'] === undefined &&
+        req.headers['content-type'] === 'application/octet-stream' &&
+        req.headers.accept === 'text/plain' && req.headers.cookie === 'theme=light' &&
+        body === 'first second';
+      const receipt = valid ? 'verified forwarded streaming receipt' : 'unexpected forwarded upload';
+      res.writeHead(valid ? 201 : 400, {
+        'Content-Length': Buffer.byteLength(receipt),
+        ...(valid ? { 'Set-Cookie': 'theme=dark; Path=/' } : {}),
+      });
+      res.end(receipt);
+    });
     return;
   }
   if (req.url === '/plain-upload-jar') {
@@ -301,6 +336,27 @@ const proxy = net.createServer((client) => {
       });
       upstream.on('error', () => client.destroy());
       client.on('error', () => upstream.destroy());
+      return;
+    }
+    const uploadAuthority = `127.0.0.1:${httpServer.address().port}`;
+    if (req.method === 'PUT' && req.version === 'HTTP/1.1' &&
+        req.target === `http://${uploadAuthority}/forward-upload?batch=7` &&
+        req.headers.host === uploadAuthority) {
+      client.pause();
+      const upstream = net.connect(httpServer.address().port, '127.0.0.1', () => {
+        const port = upstream.localPort;
+        forwardedUploadPorts.add(port);
+        upstream.once('close', () => forwardedUploadPorts.delete(port));
+        const forwarded = Object.entries(req.headers)
+          .filter(([key]) => key !== 'proxy-authorization' && key !== 'proxy-connection')
+          .map(([key, value]) => `${key}: ${value}`);
+        upstream.write(['PUT /forward-upload?batch=7 HTTP/1.1', ...forwarded, '', ''].join('\r\n'));
+        if (req.rest.length) upstream.write(req.rest);
+        upstream.pipe(client);
+        client.pipe(upstream);
+      });
+      upstream.on('error', () => client.destroy());
+      client.on('close', () => upstream.destroy());
       return;
     }
     if (req.method === 'GET' || req.method === 'HEAD') {

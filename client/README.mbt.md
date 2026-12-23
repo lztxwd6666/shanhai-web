@@ -274,8 +274,9 @@ python3 -B scripts/load/client_default_loopback.py --filter 'default localized*'
 ### Stream a known-length HTTP upload
 
 `Client::send_upload(request, content_type~, content_length~, next_chunk~)`
-streams a POST, PUT, or PATCH. An explicit `http://` URL uses direct cleartext
-HTTP/1.1; use it only on a trusted network. HTTPS verifies the origin and
+streams a POST, PUT, or PATCH. An explicit `http://` URL uses cleartext
+HTTP/1.1, directly or through a configured forward proxy. Use these paths
+only on a trusted network with a trusted proxy. HTTPS verifies the origin and
 supports an explicitly configured CONNECT proxy. Pass a Request with an empty buffered
 body, at most one bounded Accept field, and an exact nonnegative
 Content-Length. A zero-length upload sends `Content-Length: 0` and does not
@@ -295,11 +296,11 @@ idle pooled session. Other requests, including a GET made by the producer
 using the same Client, cannot borrow that busy session. If a replacement
 session is pooled while the upload runs, the upload retires its own session
 instead of displacing the replacement. Otherwise a still-usable session can
-return to the same pool epoch. Both plain and TLS H1 connections, and all CONNECT connections, are retired.
-CONNECT uses the configured
-proxy authentication, while TLS still verifies the destination hostname.
-There is no direct fallback. Plain HTTP
-forward proxies, automatic redirects, and retries are not supported.
+return to the same pool epoch. Plain and TLS H1 connections, forwarded uploads, and CONNECT tunnels are
+retired. A forward proxy receives the absolute-form HTTP target; CONNECT
+carries the destination authority and TLS then verifies the origin. Proxy
+authentication is sent only on the proxy-facing request. There is no direct
+fallback, automatic redirect, or retry.
 The producer is never replayed, including for PUT. The H2-only API below remains POST-only.
 
 ```sh

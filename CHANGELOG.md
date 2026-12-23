@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Stream known-length cleartext HTTP uploads through the configured forward
+  proxy without direct fallback or producer replay.
+
 - Read bounded S3 ListObjectsV2 pages with explicit continuation tokens while
   retaining first-page behavior on the generic Storage trait.
 
