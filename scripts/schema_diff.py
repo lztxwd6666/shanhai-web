@@ -1,0 +1,108 @@
+"""Preview one nullable SQLite STRICT column addition, never apply it."""
+
+import argparse
+from contextlib import closing
+from pathlib import Path
+import re
+import tempfile
+
+from migration_copy import CopyError, check_source, named_path
+from sqlite_snapshot import SnapshotError, copy_snapshot, stamp
+
+MAX_OBJECTS = 256
+MAX_COLUMNS = 128
+MAX_DDL = 64 * 1024
+KINDS = {"INT", "INTEGER", "REAL", "TEXT", "BLOB"}
+
+
+class DiffError(ValueError):
+    """The snapshots do not show one supported additive change."""
+
+
+def bare_name(name: str) -> bool:
+    return (re.fullmatch(r"[a-z][a-z0-9_]{0,62}", name) is not None
+            and not name.startswith("sqlite_"))
+
+
+def inspect(snapshot: Path, table: str):
+    import sqlite3
+
+    with closing(sqlite3.connect(snapshot.as_uri() + "?mode=ro", uri=True)) as db:
+        flags = db.execute(
+            "SELECT wr, strict FROM pragma_table_list WHERE schema='main' AND name=? AND type='table'",
+            (table,),
+        ).fetchone()
+        if flags is None or flags[1] != 1:
+            raise DiffError("select one ordinary STRICT table in both snapshots")
+        objects = db.execute(
+            "SELECT type, name, tbl_name, CASE WHEN length(CAST(sql AS BLOB)) <= ? THEN sql END, "
+            "sql IS NULL OR length(CAST(sql AS BLOB)) <= ? "
+            "FROM main.sqlite_schema ORDER BY type, name, tbl_name LIMIT ?",
+            (MAX_DDL, MAX_DDL, MAX_OBJECTS + 1),
+        ).fetchall()
+        if len(objects) > MAX_OBJECTS or not all(row[4] for row in objects):
+            raise DiffError("SQLite schema exceeds the preview limits")
+        selected = [row[3] for row in objects if row[:3] == ("table", table, table)]
+        if len(selected) != 1 or selected[0] is None:
+            raise DiffError("selected table needs an ordinary catalog declaration")
+        others = [row[:4] for row in objects if row[:3] != ("table", table, table)]
+        columns = db.execute(
+            'SELECT cid, name, type, "notnull", dflt_value, pk, hidden '
+            "FROM pragma_table_xinfo(?, 'main') ORDER BY cid LIMIT ?",
+            (table, MAX_COLUMNS + 1),
+        ).fetchall()
+        if not 0 < len(columns) <= MAX_COLUMNS:
+            raise DiffError("SQLite column count exceeds the preview limits")
+        return flags, others, selected[0], columns
+
+
+def preview(source: Path, target: Path, table: str) -> str:
+    base_flags, base_objects, base_ddl, base_columns = inspect(source, table)
+    next_flags, next_objects, next_ddl, next_columns = inspect(target, table)
+    if (base_flags != next_flags or base_objects != next_objects
+            or next_columns[:-1] != base_columns):
+        raise DiffError("only one appended column is supported; other schema must match exactly")
+    position, column, kind, required, default, key, hidden = next_columns[-1]
+    if (position != len(base_columns) or not bare_name(column) or kind not in KINDS
+            or required or default is not None or key or hidden):
+        raise DiffError("new column must be an ordinary nullable bare-name scalar without a default")
+    # SQLite inserts this exact fragment into sqlite_schema. Compare the whole
+    # remaining declaration, not merely table_xinfo (which omits constraints).
+    addition = f", {column} {kind}"
+    if len(next_ddl) != len(base_ddl) + len(addition) or not any(left + right == base_ddl for left, right in (
+        (next_ddl[:match.start()], next_ddl[match.end():])
+        for match in re.finditer(re.escape(addition), next_ddl)
+    )):
+        raise DiffError("table declaration must differ by the exact SQLite ALTER addition")
+    return f'ALTER TABLE main."{table}" ADD COLUMN {column} {kind};'
+
+
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--from", dest="source", type=Path, required=True, help="baseline SQLite snapshot")
+    parser.add_argument("--to", dest="target", type=Path, required=True, help="desired SQLite snapshot")
+    parser.add_argument("--table", required=True, help="one ordinary bare lowercase STRICT table")
+
+
+def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if not bare_name(args.table) or args.table == "schema_migrations":
+        parser.error("--table must name one ordinary bare lowercase application table")
+    try:
+        import sqlite3
+    except ImportError:
+        parser.exit(1, "schema-diff: Python SQLite support is required\n")
+    if sqlite3.sqlite_version_info < (3, 37, 0):
+        parser.exit(1, "schema-diff: Python SQLite 3.37 or newer is required\n")
+    try:
+        sources = [named_path(args.source), named_path(args.target)]
+        stamps = [stamp(path.lstat()) for path in sources]
+        with tempfile.TemporaryDirectory(prefix="shanhai-schema-diff-") as temporary:
+            copies = [Path(temporary) / name for name in ("from.sqlite3", "to.sqlite3")]
+            for original, copy in zip(sources, copies, strict=True):
+                copy_snapshot(original, copy)
+            sql = preview(*copies, args.table)
+            for original, initial in zip(sources, stamps, strict=True):
+                check_source(original, initial)
+    except (OSError, CopyError, SnapshotError, DiffError, sqlite3.Error) as error:
+        parser.exit(1, f"schema-diff: {error}\n")
+    print(sql)
+    return 0

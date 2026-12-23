@@ -13,7 +13,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent
 HANDLERS = (
     "shanhai.py", "check_tasks.py", "dev.py", "dev_inputs.py", "dev_process.py", "generate.py",
-    "generate_handler.py",
+    "generate_handler.py", "schema_diff.py",
     "migrate.py", "migration_copy.py", "moon_env.py", "new.py", "sqlite_snapshot.py", "workspace_plan.py",
 )
 
@@ -78,7 +78,7 @@ class ShanhaiCliTests(unittest.TestCase):
     def test_help_lists_project_generation_and_check_options(self):
         top = self.front("--help")
         self.assertEqual(top.returncode, 0, top.stderr)
-        self.assertIn("{new,generate,generate-handler,migrate,dev,inputs,tasks-check,workspace-plan,version}", top.stdout)
+        self.assertIn("{new,generate,generate-handler,schema-diff,migrate,dev,inputs,tasks-check,workspace-plan,version}", top.stdout)
         starter = self.front("new", "--help")
         self.assertEqual(starter.returncode, 0, starter.stderr)
         self.assertIn("destination", starter.stdout)
@@ -92,6 +92,11 @@ class ShanhaiCliTests(unittest.TestCase):
         self.assertIn("--name NAME", handler.stdout)
         self.assertIn("--output OUTPUT", handler.stdout)
         self.assertNotIn("--sqlite", handler.stdout)
+        difference = self.front("schema-diff", "--help")
+        self.assertEqual(difference.returncode, 0, difference.stderr)
+        for flag in ("--from", "--to", "--table"):
+            self.assertIn(flag, difference.stdout)
+        self.assertNotIn("--apply", difference.stdout)
         migration = self.front("migrate", "--help")
         self.assertEqual(migration.returncode, 0, migration.stderr)
         self.assertIn("--step VERSION NAME SQL_FILE", migration.stdout)

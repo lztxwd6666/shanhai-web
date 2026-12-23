@@ -19,6 +19,7 @@ import generate
 import generate_handler
 import migrate
 import new
+import schema_diff
 import workspace_plan
 
 
@@ -54,6 +55,13 @@ def main() -> int:
     )
     generate_handler.add_arguments(handler_generation)
     handler_generation.set_defaults(handler=generate_handler.report, command_parser=handler_generation)
+
+    schema = commands.add_parser(
+        "schema-diff", help="preview one additive nullable SQLite column",
+        description=schema_diff.__doc__, allow_abbrev=False,
+    )
+    schema_diff.add_arguments(schema)
+    schema.set_defaults(handler=schema_diff.report, command_parser=schema)
 
     migration = commands.add_parser(
         "migrate", help="preview SQLite migrations or apply to a reviewed new copy",

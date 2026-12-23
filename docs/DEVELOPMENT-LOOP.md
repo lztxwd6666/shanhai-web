@@ -715,6 +715,32 @@ latest verified ledger row on the copy, verifies integrity, and makes the
 step pending for forward replay. It does not accept arbitrary DOWN files.
 See the [disposable index workflow](../examples/sqlite_migrations/README.md#rehearse-removing-one-latest-ordinary-index).
 
+## Preview one additive SQLite schema change
+
+Compare two explicit trusted, quiescent rollback-journal snapshots with
+Python SQLite 3.37 or newer:
+
+```sh
+python3 scripts/shanhai.py schema-diff --from before.sqlite3 \
+  --to desired.sqlite3 --table products
+```
+
+This prints one proposed `ALTER TABLE ... ADD COLUMN` statement when a
+main-schema STRICT table gains one ordinary nullable `INT`, `INTEGER`,
+`REAL`, `TEXT` or `BLOB` column without a default. Use bare lowercase names.
+The target declaration must match SQLite's exact addition and all other
+catalog objects must match byte-for-byte; this is not general schema
+equivalence, data comparison, or a migration executor. Compare snapshots
+that differ only by the intended ALTER; unrelated formatting is not
+normalized. The command does not edit snapshots, save SQL, or update a ledger.
+It accepts two files up to 64 MiB each, up to 256 catalog objects, 128 columns
+on the chosen table, and 64 KiB per catalog SQL declaration.
+
+Review and save the suggestion as a new explicit migration step, then use
+the existing `migrate --review-copy` and digest-gated `--apply-copy` flow.
+`python3 -B examples/sqlite_migrations/verify_schema_diff.py` runs the full
+workflow on disposable files.
+
 ## Compare several explicit modules
 
 For an app and a sibling checkout, save one baseline per module with `inputs`.

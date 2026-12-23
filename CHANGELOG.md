@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Preview one nullable SQLite STRICT column addition from two read-only
+  snapshots, for explicit versioning and reviewed-copy rehearsal.
+
 - Run the same bounded streaming POST and incremental report exchange through
   configured HTTPS CONNECT, with original-origin TLS verification and proxy-only
   Basic credentials on negotiated HTTP/1.1 and HTTP/2.
