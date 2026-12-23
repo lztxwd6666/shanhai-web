@@ -318,11 +318,17 @@ async fn H2MuxSession::start_upload_stream(
   next_chunk : async () -> Bytes?,
   accept : String?,
   max_body_bytes : Int32,
+  cookie? : String,
 ) -> H2MuxStream raise H2MuxError {
   self.wait_slot()
   let id = self.allocate_stream_id()
   let head_bytes = encode_mux_upload_head(
-    origin, id, content_type, content_length, accept,
+    origin,
+    id,
+    content_type,
+    content_length,
+    accept,
+    cookie?,
   )
   let stream : H2MuxStream = {
     id,
@@ -616,10 +622,17 @@ async fn H2MuxSession::exchange_upload(
   next_chunk : async () -> Bytes?,
   accept : String?,
   max_body_bytes : Int32,
+  cookie? : String,
 ) -> Response raise ClientError {
   try {
     let stream = self.start_upload_stream(
-      origin, content_type, content_length, next_chunk, accept, max_body_bytes,
+      origin,
+      content_type,
+      content_length,
+      next_chunk,
+      accept,
+      max_body_bytes,
+      cookie?,
     )
     let result = Ref(None)
     @async.with_task_group(group => {

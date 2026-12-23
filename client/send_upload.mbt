@@ -1,0 +1,148 @@
+///|
+/// Stream a direct POST of known positive Content-Length over verified HTTPS.
+/// ALPN selects HTTP/1.1 or HTTP/2 on one new connection before the first
+/// producer call. The Request must have an empty buffered body and may carry
+/// one bounded Accept field. Supply nonempty chunks of at most 16 KiB; no EOF
+/// pull is made after the declared length. The cooperative Client deadline covers the
+/// whole exchange. HTTP/1.1 accepts fixed-length, chunked, bodyless, and
+/// close-delimited replies.
+/// Completed responses update the ordinary host cookie jar.
+///
+/// The connection is retired after the exchange. This method does not use
+/// proxies, connection pools, redirects, or retries; the producer is never
+/// replayed. When the response head is decoded, further pulls stop and a
+/// pending producer is cooperatively cancelled. An ordered TLS write retry
+/// can delay response observation; submitted bytes may still reach the peer.
+pub async fn Client::send_upload(
+  self : Client,
+  request : Request,
+  content_type~ : String,
+  content_length~ : Int64,
+  next_chunk~ : async () -> Bytes?,
+) -> Response raise ClientError {
+  let url = Url::parse(request.url)
+  let target_bytes = url.path.length() +
+    (if url.query.is_empty() { 0 } else { 1 + url.query.length() })
+  guard target_bytes <= 8192 &&
+    url.authority.length() <= 1024 &&
+    request.verb == "POST" &&
+    request.body.is_empty() &&
+    self.mux_transport_ok(url, allow_jar=true, require_idle=false) &&
+    content_length > 0L &&
+    h2_upload_valid_content_type(content_type) else {
+    raise ClientError::Io("invalid negotiated upload request")
+  }
+  let accept = h2_upload_accept(request)
+  let ca_file = match self.tls_trust {
+    @tls.CustomPemFile(path) => path
+    _ => ""
+  }
+  let timeout_ms = self.timeout_ms
+  let max_body_bytes = self.max_body_bytes.to_int()
+  let cookie = self.cookie_header(url.host, url.scheme)
+  let response = @async.with_timeout(
+    timeout_ms,
+    () => {
+      let raw = @server.TcpTransport::connect_host(
+        url.host,
+        port=url.port.to_uint16(),
+        timeout_ms~,
+      )
+      let lease = HttpsClientLease::open(raw, url.host, ca_file)
+      let mut handed_off = false
+      defer (if !handed_off { lease.close() })
+      let mut remaining = content_length
+      let pull = async fn() {
+        if remaining == 0L {
+          return None
+        }
+        guard next_chunk() is Some(bytes) &&
+          !bytes.is_empty() &&
+          bytes.length() <= 16384 &&
+          bytes.length().to_int64() <= remaining else {
+          raise ClientError::Io("upload producer returned an invalid chunk")
+        }
+        remaining -= bytes.length().to_int64()
+        Some(bytes)
+      }
+      match lease.protocol {
+        H2 => {
+          let session = H2MuxSession::open(lease)
+          handed_off = true
+          defer session.abort_session(MuxClosed)
+          session.exchange_upload(
+            url,
+            content_type,
+            Some(content_length),
+            pull,
+            accept,
+            max_body_bytes,
+            cookie?,
+          )
+        }
+        H1 => {
+          let head = @buffer.Buffer()
+          let target = if url.query.is_empty() {
+            url.path
+          } else {
+            url.path + "?" + url.query
+          }
+          let fields = @http.Headers::from_array([
+            ("Host", url.authority),
+            ("Content-Length", content_length.to_string()),
+            ("Content-Type", content_type),
+            ("Connection", "close"),
+            ("Accept-Encoding", "identity"),
+          ])
+          if accept is Some(value) {
+            fields.add("Accept", value)
+          }
+          if cookie is Some(value) {
+            fields.add("Cookie", value)
+          }
+          @http.encode_request_head(head, Post, target, @http.Http11, fields)
+          let result = with_h1_raw_lanes(raw, pull, (lanes, stop_producer) => {
+            h1_pump_drive(
+              lease.handle,
+              lanes,
+              head.to_bytes(),
+              content_length,
+              max_body_bytes,
+              stop_producer,
+            )
+          })
+          let headers = []
+          result.head.headers.each((name, value) => {
+            headers.push((@util.to_lower(name), value))
+          })
+          {
+            status: result.head.status,
+            body: result.body,
+            headers,
+            url: url.to_string(),
+          }
+        }
+      }
+    },
+    error=ClientError::Timeout,
+  ) catch {
+    ClientError::_ as error => raise error
+    HttpForwardResponseError::BodyLimitExceeded(limit~, ..)
+    | HttpForwardExchangeError::Decode(Delivery(BodyLimitExceeded(limit~, ..))) =>
+      raise ClientError::BodyTooLarge(limit)
+    HttpForwardExchangeError::EofBodyLimit(limit) =>
+      raise ClientError::BodyTooLarge(limit.to_int64())
+    _ => {
+      if @async.is_being_cancelled() {
+        @async.pause()
+      }
+      raise ClientError::Io("negotiated upload failed")
+    }
+  }
+  for (name, value) in response.headers {
+    if @util.eq_ignore_case(name, "set-cookie") {
+      self.store_cookie(url.host, value)
+    }
+  }
+  response
+}

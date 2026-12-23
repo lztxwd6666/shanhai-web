@@ -39,6 +39,8 @@ if (controlPath) {
     fs.writeFileSync(controlPath, String(control.address().port), 'utf8');
   });
 }
+let pumpH2Seen = false;
+let pumpH2Waiter;
 let nextSession = 1;
 let sessions = 0;
 let active = 0;
@@ -94,6 +96,53 @@ server.on('stream', (stream, headers, flags) => {
       'x-fixture-session': String(stream.session.__id),
     });
     stream.end('startup receipt');
+    return;
+  }
+  if (path === '/pump-jar?mode=h2') {
+    finish();
+    const initial = headers.cookie === undefined;
+    const dark = headers.cookie === 'theme=dark';
+    const body = initial ? 'light preference saved' : dark ? 'dark preference retained' : 'unexpected preference';
+    stream.respond({
+      ':status': initial || dark ? 200 : 400,
+      'content-length': String(Buffer.byteLength(body)),
+      ...(initial ? { 'set-cookie': 'theme=light; Path=/' } : {}),
+    });
+    stream.end(body);
+    return;
+  }
+  if (path === '/pump-first-chunk?mode=h2') {
+    finish();
+    if (pumpH2Seen) text(stream, 'first chunk received');
+    else pumpH2Waiter = stream;
+    return;
+  }
+  if (path === '/pump-receipt?mode=h2') {
+    let body = '';
+    stream.on('data', chunk => {
+      body += chunk.toString();
+      if (!pumpH2Seen && body === 'first ') {
+        pumpH2Seen = true;
+        if (pumpH2Waiter) text(pumpH2Waiter, 'first chunk received');
+      }
+    });
+    stream.on('end', () => {
+      finish();
+      const valid = pumpH2Seen && method === 'POST' && stream.id === 1 &&
+        headers['content-length'] === '12' &&
+        headers['content-type'] === 'application/octet-stream' &&
+        headers.cookie === 'theme=light' && headers.accept === 'text/plain' &&
+        headers['accept-encoding'] === 'identity' &&
+        body === 'first second' && stream.session.alpnProtocol === 'h2';
+      const receipt = valid ? 'verified streaming receipt' : 'unexpected upload';
+      stream.respond({
+        ':status': valid ? 201 : 400,
+        'content-length': String(Buffer.byteLength(receipt)),
+        'x-fixture-protocol': stream.session.alpnProtocol,
+        ...(valid ? { 'set-cookie': 'theme=dark; Path=/' } : {}),
+      });
+      stream.end(receipt);
+    });
     return;
   }
   if (path === '/reset') {

@@ -297,6 +297,7 @@ fn encode_mux_upload_head(
   content_type : String,
   content_length : Int64?,
   accept : String?,
+  cookie? : String,
 ) -> Bytes raise H2MuxError {
   let target = if origin.query.is_empty() {
     origin.path
@@ -325,6 +326,12 @@ fn encode_mux_upload_head(
   ]
   if accept is Some(value) {
     fields.push(@http2.Field::{ name: "accept", value, })
+  }
+  if cookie is Some(value) {
+    guard mux_cookie_eligible(cookie) else {
+      raise H2MuxError::MuxIssue(MuxProtocol("invalid upload cookie"))
+    }
+    fields.push(@http2.Field::{ name: "cookie", value, })
   }
   match content_length {
     Some(length) => {

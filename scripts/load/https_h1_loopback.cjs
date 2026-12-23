@@ -7,12 +7,86 @@ let handshakes = 0;
 let requests = 0;
 let replacement;
 let editableCatalog = { title: 'Original', edition: 2 };
+const pumpSeen = new Set();
+const pumpWaiters = new Map();
 const server = https.createServer({
   key: fs.readFileSync(keyPath),
   cert: fs.readFileSync(certPath),
   ALPNProtocols: alpnMode === 'no-alpn' ? [] : ['http/1.1'],
 }, (req, res) => {
   requests++;
+  if (req.url.startsWith('/pump-')) {
+    const target = new URL(req.url, 'https://localhost');
+    const mode = target.searchParams.get('mode');
+    if (!['fixed', 'chunked', 'empty', 'eof'].includes(mode)) {
+      res.writeHead(404).end();
+      return;
+    }
+    if (target.pathname === '/pump-jar') {
+      const initial = req.headers.cookie === undefined;
+      const dark = req.headers.cookie === 'theme=dark';
+      const body = initial ? 'light preference saved' : dark ? 'dark preference retained' : 'unexpected preference';
+      res.writeHead(initial || dark ? 200 : 400, {
+        'Content-Length': Buffer.byteLength(body),
+        ...(initial ? { 'Set-Cookie': 'theme=light; Path=/' } : {}),
+      });
+      res.end(body);
+      return;
+    }
+    if (target.pathname === '/pump-first-chunk') {
+      if (pumpSeen.has(mode)) res.end('first chunk received');
+      else pumpWaiters.set(mode, res);
+      return;
+    }
+    if (target.pathname === '/pump-receipt') {
+      let body = '';
+      req.setEncoding('utf8');
+      req.on('data', chunk => {
+        body += chunk;
+        if (!pumpSeen.has(mode) && body === 'first ') {
+          pumpSeen.add(mode);
+          const waiter = pumpWaiters.get(mode);
+          if (waiter) {
+            pumpWaiters.delete(mode);
+            waiter.end('first chunk received');
+          }
+        }
+      });
+      req.on('end', () => {
+        const valid = pumpSeen.has(mode) && req.method === 'POST' &&
+          req.headers['content-length'] === '12' &&
+          req.headers['content-type'] === 'application/octet-stream' &&
+          req.headers.cookie === 'theme=light' && req.headers.accept === 'text/plain' &&
+          req.headers['accept-encoding'] === 'identity' &&
+          body === 'first second' && req.socket.alpnProtocol === 'http/1.1';
+        if (!valid) {
+          res.writeHead(400, { 'Content-Length': '0' }).end();
+          return;
+        }
+        res.setHeader('Set-Cookie', 'theme=dark; Path=/');
+        if (mode === 'empty') {
+          res.writeHead(204).end();
+        } else if (mode === 'eof') {
+          res.useChunkedEncodingByDefault = false;
+          res.writeHead(201, { Connection: 'close' });
+          res.write('verified ');
+          setImmediate(() => res.end('streaming receipt'));
+        } else if (mode === 'chunked') {
+          res.writeHead(201, { 'Transfer-Encoding': 'chunked', Trailer: 'X-Receipt' });
+          res.write('verified ');
+          setImmediate(() => {
+            res.addTrailers({ 'X-Receipt': 'complete' });
+            res.end('streaming receipt');
+          });
+        } else {
+          const receipt = 'verified streaming receipt';
+          res.writeHead(201, { 'Content-Length': Buffer.byteLength(receipt) });
+          res.end(receipt);
+        }
+      });
+      return;
+    }
+  }
   if (poolBarrier(req, res)) return;
   if (req.url === '/dated-catalog') {
     const modified = 'Tue, 15 Dec 2026 10:00:00 GMT';

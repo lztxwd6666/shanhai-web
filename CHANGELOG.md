@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Add `Client::send_upload` for direct verified, known-length HTTPS POSTs,
+  choosing HTTP/1.1 or HTTP/2 before starting the producer without replay.
+
 - Verify the README local sibling-workspace dependency recipe with a real
   offline native consumer.
 

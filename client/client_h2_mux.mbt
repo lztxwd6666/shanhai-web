@@ -12,6 +12,7 @@ fn Client::mux_transport_ok(
   self : Client,
   url : Url,
   allow_jar~ : Bool = false,
+  require_idle~ : Bool = true,
 ) -> Bool {
   let trust = match self.mux_trust_key() {
     Some(key) => key
@@ -27,7 +28,7 @@ fn Client::mux_transport_ok(
     self.timeout_ms <= 0 ||
     self.max_body_bytes < 0L ||
     self.max_body_bytes > 2147483647L ||
-    self.max_idle_per_host <= 0 ||
+    (require_idle && self.max_idle_per_host <= 0) ||
     verified_client_available(custom_root, 1) != 1 ||
     !mux_cookie_eligible(cookie) ||
     (!allow_jar && cookie is Some(_)) ||
@@ -269,6 +270,29 @@ async fn Client::send_h2_mux(
 }
 
 ///|
+fn h2_upload_valid_content_type(content_type : String) -> Bool {
+  !content_type.is_empty() &&
+  content_type.length() <= 256 &&
+  @http.valid_field_value(content_type) &&
+  @http.trim_field_ows(content_type).length() == content_type.length()
+}
+
+///|
+fn h2_upload_accept(request : Request) -> String? raise ClientError {
+  let mut accept = None
+  for (name, value) in request.headers {
+    if @util.eq_ignore_case(name, "accept") &&
+      accept is None &&
+      https2_valid_accept(value) {
+      accept = Some(value)
+    } else {
+      raise Io("streaming upload allows only one optional Accept header")
+    }
+  }
+  accept
+}
+
+///|
 /// Stream a POST request body into one multiplexed verified HTTPS/2 stream.
 /// `next_chunk` is called when flow credit allows sending more DATA, or to
 /// confirm EOF once the declared `content_length` has been sent.
@@ -290,10 +314,7 @@ pub async fn Client::send_h2_upload(
   guard self.mux_transport_ok(url) else {
     raise Io("streaming upload requires direct verified HTTPS HTTP/2")
   }
-  guard !content_type.is_empty() &&
-    content_type.length() <= 256 &&
-    @http.valid_field_value(content_type) &&
-    @http.trim_field_ows(content_type).length() == content_type.length() else {
+  guard h2_upload_valid_content_type(content_type) else {
     raise Io("streaming upload requires a valid Content-Type")
   }
   match content_length {
@@ -303,16 +324,7 @@ pub async fn Client::send_h2_upload(
       }
     None => ()
   }
-  let mut accept = None
-  for (name, value) in request.headers {
-    if @util.eq_ignore_case(name, "accept") &&
-      accept is None &&
-      https2_valid_accept(value) {
-      accept = Some(value)
-    } else {
-      raise Io("streaming upload allows only one optional Accept header")
-    }
-  }
+  let accept = h2_upload_accept(request)
   let trust = self.mux_trust_key().unwrap_or("system")
   let key = origin_of(url) + "|" + trust
   let max_body = self.max_body_bytes.min(2147483647L).to_int()

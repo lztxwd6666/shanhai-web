@@ -271,6 +271,29 @@ one-shot APIs are unchanged.
 python3 -B scripts/load/client_default_loopback.py --filter 'default localized*'
 ```
 
+### Stream a known-length HTTPS upload
+
+`Client::send_upload(request, content_type~, content_length~, next_chunk~)`
+streams a direct verified HTTPS POST. Pass a Request with an empty buffered
+body, at most one bounded Accept field, and a positive exact Content-Length.
+The producer yields nonempty chunks up to 16 KiB. ALPN selects HTTP/1.1 or
+HTTP/2 before it is called; it is not pulled again after that length is sent.
+HTTP/1.1 replies can be fixed-length, chunked, bodyless, or close-delimited.
+
+The Client's cooperative deadline covers the whole exchange, including
+producer calls. It uses the existing host cookie jar and updates it from
+complete responses. When a final response head is decoded, further pulls stop
+and a pending producer is cooperatively cancelled. An ordered TLS write
+retry can delay that observation, and already submitted bytes can still
+reach the peer. If a TLS write cannot make progress, the deadline bounds the
+exchange. The connection is always retired. There is
+no proxying, pooling, automatic redirect, or retry, and the producer is never
+replayed. The H2-only API below retains its existing behavior.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'Client send_upload streams*'
+```
+
 `Client::send_h2_upload` streams a POST body with backpressure: the caller's
 `next_chunk` callback is invoked when connection and stream credit permit more
 DATA, or to confirm EOF after the declared length has been sent. The final
