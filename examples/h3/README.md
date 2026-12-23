@@ -147,3 +147,10 @@ trusted temporary CA and verified localhost name on all three requests,
 and checks the exact server method, path, and status outcomes. The receipt
 uses query parameters, not stored submissions; do not put private data in
 these URLs.
+
+
+When run with `--verified-sse-only`, the smoke also requests
+`/grouped-response`. Two application tasks write short, distinct lines to
+one response sink; the independent authenticated peer verifies that the two
+complete lines arrive once each, in either order, with the declared length.
+This is a normal correctness check, not a timing or throughput measurement.

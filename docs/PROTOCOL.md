@@ -67,8 +67,10 @@ interoperability evidence for the deployment.
 
 Libquiche supplies QUIC, TLS and QPACK. Shanhai translates request metadata,
 applies the route's bounded body policy, and dispatches response producers
-independently of the UDP loop. Flow-controlled writes retain the unsent bytes
-until that stream can progress. The live test checks an ordinary GET completing
+independently of the UDP loop. Each response worker submits one write at a
+time to the loop, which owns native provider calls and flushes accepted writes.
+Grouped calls to a single body sink are serialized without promising their
+order. Flow-controlled writes retain unsent bytes until the stream can progress. The live test checks an ordinary GET completing
 between two SSE events on the same connection, an SSE reconnect, and a buffered
 upload under a small flow window. See [RFC 9114 §§4 and 6](https://www.rfc-editor.org/rfc/rfc9114.html).
 

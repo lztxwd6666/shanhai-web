@@ -34,6 +34,11 @@ All notable changes to Shanhai are recorded here. The format follows
 - Demonstrate a bookmarkable HTTP/3 comparison receipt: one form POST,
   bodyless 303 redirect, and repeated ordered read-only GETs.
 
+### Changed
+
+- The HTTP/3 UDP loop owns native response writes. A response sink serializes
+  grouped writes without changing the buffered request upload boundary.
+
 ## 0.4.0 — 2026-12-23
 
 ### Added

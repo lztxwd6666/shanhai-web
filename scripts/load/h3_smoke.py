@@ -300,6 +300,11 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
             return
         if sse_only:
             await check_sse_replay(client)
+            headers, body = await client.read(client.request("/grouped-response"))
+            if (dict(headers).get(b"content-length") != b"11"
+                    or body not in (b"apple\npear\n", b"pear\napple\n")):
+                raise ValueError("grouped response did not deliver each complete write")
+            print("h3 grouped response: both complete writes and exact declared length")
             return
         verify("/", *await client.read(client.request("/")))
         await check_preferences(client)
@@ -506,6 +511,8 @@ def run_smoke(binary, work, *, get_only, sse_only, assets_only, curl_head_only,
         required = ["h3 outcome completed HEAD /assets/guide.txt 200"]
     else:
         required = []
+    if sse_only:
+        required.append("h3 outcome completed GET /grouped-response 200")
     check_assets = not curl_head_only and not get_only and not sse_only
     full_asset = "h3 outcome completed GET /assets/guide.txt 200"
     if check_assets:

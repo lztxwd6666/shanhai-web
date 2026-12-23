@@ -56,25 +56,16 @@ fn h3_response_head(
 ///|
 /// Stream-local writes preserve the unsent suffix while the shared UDP loop
 /// receives credit and ACKs (RFC 9000 §4, quiche h3::Connection::send_body).
-async fn H3Connection::write_chunk(
-  self : H3Connection,
-  stream_id : Int64,
-  data : Bytes,
-) -> Unit {
+async fn H3Outbound::write_chunk(self : H3Outbound, data : Bytes) -> Unit {
   let mut offset = 0
   while offset < data.length() {
     // Bound copies into the FFI even when the peer grants only a small window.
     let stop = offset + (data.length() - offset).min(16384)
-    let accepted = self.conn.try_send_body(
-      stream_id,
-      data[offset:stop],
-      fin=false,
-    )
-    self.flush()
-    match accepted {
-      Some(n) if n > 0 => offset = offset + n
-      _ => self.progress.wait()
+    let accepted = self.submit(Body(data[offset:stop], false))
+    guard accepted > 0 else {
+      raise Failure("HTTP/3 response made no progress")
     }
+    offset = offset + accepted
   }
 }
 
@@ -135,8 +126,8 @@ fn record_h3_completion(
 ///|
 async fn write_h3_response(
   app : @web.App,
-  state : H3Connection,
-  stream_id : Int64,
+  out : H3Outbound,
+  observer : @web.RequestObserver?,
   pending : PendingRequest,
 ) -> Unit {
   let (outcome_verb, outcome_path, route_pattern, outcome_kind) = pending.outcome_meta()
@@ -149,14 +140,10 @@ async fn write_h3_response(
   } else {
     payload.length() > 0
   }
-  while !state.conn.try_send_response(stream_id, headers, fin=!has_body) {
-    state.flush()
-    state.progress.wait()
-  }
-  state.flush()
+  ignore(out.submit(Head(headers, !has_body)))
   if !has_body {
     record_h3_completion(
-      state.observer,
+      observer,
       pending.started,
       outcome_verb,
       outcome_path,
@@ -169,8 +156,8 @@ async fn write_h3_response(
   match response.take_stream() {
     Some(produce) => {
       let sink : H3Sink = {
-        state,
-        stream_id,
+        out,
+        lock: @async.Mutex(),
         expected: response.stream_length(),
         written: 0L,
         failed: false,
@@ -181,15 +168,11 @@ async fn write_h3_response(
         raise Failure("incomplete HTTP/3 stream")
       }
     }
-    None => state.write_chunk(stream_id, payload)
+    None => out.write_chunk(payload)
   }
-  while state.conn.try_send_body(stream_id, b"", fin=true) is None {
-    state.flush()
-    state.progress.wait()
-  }
-  state.flush()
+  ignore(out.submit(Body(b""[:], true)))
   record_h3_completion(
-    state.observer,
+    observer,
     pending.started,
     outcome_verb,
     outcome_path,
@@ -201,8 +184,8 @@ async fn write_h3_response(
 
 ///|
 struct H3Sink {
-  state : H3Connection
-  stream_id : Int64
+  out : H3Outbound
+  lock : @async.Mutex
   expected : Int64?
   mut written : Int64
   mut failed : Bool
@@ -211,6 +194,8 @@ struct H3Sink {
 
 ///|
 pub impl @web.BodySink for H3Sink with fn write(self, data) {
+  self.lock.acquire()
+  defer self.lock.release()
   if self.ended || data.length() == 0 {
     return
   }
@@ -221,11 +206,13 @@ pub impl @web.BodySink for H3Sink with fn write(self, data) {
   errdefer {
     self.failed = true
   }
-  self.state.write_chunk(self.stream_id, data)
+  self.out.write_chunk(data)
   self.written = self.written + data.length().to_int64()
 }
 
 ///|
 pub impl @web.BodySink for H3Sink with fn end(self) {
+  self.lock.acquire()
+  defer self.lock.release()
   self.ended = true
 }

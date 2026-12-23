@@ -51,6 +51,20 @@ async fn main {
     body_limit=4096L,
   )
   let app = with_demo_comparison_receipt(app)
+  let app = app.try_get("/grouped-response", _ => {
+    @web.Response::stream(
+      async fn(sink) {
+        @async.with_task_group(group => {
+          let apple = group.spawn(() => sink.write(b"apple\n"))
+          let pear = group.spawn(() => sink.write(b"pear\n"))
+          apple.wait()
+          pear.wait()
+        })
+        sink.end()
+      },
+      length=11L,
+    ).header("Content-Type", "text/plain")
+  })
   let assets = @resource.Pack::new([
     @resource.Entry::new("guide.txt", "text/plain", b"Shanhai HTTP/3 asset\n"),
   ])

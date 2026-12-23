@@ -94,6 +94,7 @@ async fn h3_serve_loop(
       state.conn.close()
     }
   })
+  let wake_owner = @async.Cond::Cond()
   let mut received = 0
   for ;; {
     let (packet, peer) = server.recv_raw() catch {
@@ -107,7 +108,7 @@ async fn h3_serve_loop(
       h3_tick(active, initials)
       received = 0
       if packet.length() == 0 {
-        @async.sleep(5)
+        let _ = @async.with_timeout_opt(5, () => wake_owner.wait())
         continue
       }
       @async.pause()
@@ -156,7 +157,8 @@ async fn h3_serve_loop(
               conn,
               pending: Map([]),
               workers: Map([]),
-              progress: @async.Cond::Cond(),
+              outbound: Map([]),
+              wake_owner,
               server,
               out: Bytes::from_array(FixedArray::make(2048, b'\x00')),
               peer,
@@ -174,7 +176,6 @@ async fn h3_serve_loop(
     let rc = state.conn.feed_raw(packet, server, peer)
     if rc >= 0 {
       state.peer = peer
-      state.progress.broadcast()
     }
     if state.conn.is_established() && !state.conn.h3_ready() {
       state.conn.enable_h3() catch {
@@ -185,6 +186,7 @@ async fn h3_serve_loop(
       }
     }
     serve_ready(app, state, group)
+    state.advance_writes(retry=rc >= 0)
     state.flush()
   }
 }
@@ -199,6 +201,9 @@ fn h3_release(
 ) -> Unit {
   active.remove(state.server_key)
   initials.remove(state.initial_key)
+  for out in state.outbound.values() {
+    out.close()
+  }
   for task in state.workers.values() {
     task.cancel()
   }
@@ -214,9 +219,10 @@ fn h3_tick(
   for state in active.values() {
     if state.conn.timeout_nanos() is Some(0L) {
       state.conn.on_timeout()
-      state.progress.broadcast()
+      state.advance_writes(retry=true)
       state.flush()
     }
+    state.advance_writes(retry=false)
     if state.conn.is_closed() {
       expired.push(state)
     }
@@ -232,7 +238,8 @@ priv struct H3Connection {
   conn : @quic.Conn
   pending : Map[Int64, PendingRequest]
   workers : Map[Int64, @async.Task[Unit]]
-  progress : @async.Cond
+  outbound : Map[Int64, H3Outbound]
+  wake_owner : @async.Cond
   server : @quic.UdpServer
   out : Bytes
   mut peer : Bytes
@@ -374,22 +381,28 @@ fn serve_ready(
       Some(@quic.Event::Finished(stream_id~)) =>
         if state.pending.get(stream_id) is Some(p) {
           state.pending.remove(stream_id)
+          let out = H3Outbound::new(state.wake_owner)
+          state.outbound[stream_id] = out
           state.workers[stream_id] = group.spawn(
             no_wait=true,
             allow_failure=true,
             () => {
-              defer state.workers.remove(stream_id)
-              write_h3_response(app, state, stream_id, p) catch {
-                _ => {
-                  state.conn.cancel_response(stream_id)
-                  state.flush()
-                }
+              defer {
+                state.outbound.remove(stream_id)
+                state.workers.remove(stream_id)
+              }
+              write_h3_response(app, out, state.observer, p) catch {
+                _ => if !out.closed { ignore(out.submit(Abandon)) }
               }
             },
           )
         }
       Some(@quic.Event::Reset(stream_id~)) => {
         state.pending.remove(stream_id)
+        if state.outbound.get(stream_id) is Some(out) {
+          out.close()
+          state.conn.cancel_response(stream_id)
+        }
         if state.workers.get(stream_id) is Some(task) {
           task.cancel()
         }
