@@ -23,9 +23,13 @@ async fn mux_text(client : Client, url : String) -> String raise ClientError {
 
 ///|
 async test "default client multiplexes verified HTTP/2 streams" {
-  guard @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(url) &&
+  guard @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(_) &&
     @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
     return
+  }
+  let url = match @env.get_env_var("SHANHAI_H2_MUX_COUNTERS_URL") {
+    Some(url) => url
+    None => fail("missing dedicated counter peer")
   }
   let client = Client::new()
     .tls_root(ca)
@@ -397,9 +401,13 @@ async test "known empty upload ends at zero HTTP/2 stream credit" {
 
 ///|
 async test "HTTPS HTTP/1.1 fallback retains the negotiated connection" {
-  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(url) &&
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(_) &&
     @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
     return
+  }
+  let url = match @env.get_env_var("SHANHAI_HTTPS_H1_COUNTERS_URL") {
+    Some(url) => url
+    None => fail("missing dedicated counter peer")
   }
   let client = Client::new().tls_root(ca).timeout_ms(10000)
   defer client.close()

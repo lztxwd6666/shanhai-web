@@ -10,6 +10,9 @@ All notable changes to Shanhai are recorded here. The format follows
 - Isolate the two live HTTP/2 startup test scenarios so neither consumes the
   other’s one-shot Node fixture gate.
 
+- Give the live HTTP/1.1 reuse and HTTP/2 multiplexing counter checks
+  dedicated Node listeners to avoid unrelated request counts.
+
 - Honor a singleton If-None-Match wildcard for opted-in buffered freshness
   even when the selected representation has no ETag.
 

@@ -167,6 +167,10 @@ def main() -> int:
                 processes.append(peer)
                 return wait_for_json(config, peer, name)["origin"]
 
+            # These tests assert listener-wide counters. Other tests must not
+            # contribute requests or handshakes to their dedicated peers.
+            counter_mux_port = start_mux("mux-counters")
+            counter_h1_origin = start_h1("https-h1-counters")
             h1_origin = start_h1("https-h1")
             chunked_origin = start_h1("https-h1-chunked")
             conditional_head_origin = start_h1("https-h1-conditional-head")
@@ -187,6 +191,8 @@ def main() -> int:
                 if not k.startswith(("SHANHAI_H2_MUX_", "SHANHAI_PROXY_AUTH_", "SHANHAI_HTTPS_H1_"))
             }
             env.update(
+                SHANHAI_H2_MUX_COUNTERS_URL=f"https://localhost:{counter_mux_port}",
+                SHANHAI_HTTPS_H1_COUNTERS_URL=counter_h1_origin,
                 SHANHAI_HTTPS_H1_URL=h1_origin,
                 SHANHAI_HTTPS_H1_CHUNKED_URL=chunked_origin,
                 SHANHAI_HTTPS_H1_CONDITIONAL_HEAD_URL=conditional_head_origin,

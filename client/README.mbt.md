@@ -109,7 +109,9 @@ too. The independent peer checks the method, upload bytes and stream IDs.
 
 When the peer negotiates HTTP/1.1, the default client sends on that same
 verified connection and reuses it when the response permits. The focused
-loopback example verifies two GETs over exactly one TLS handshake:
+loopback example verifies two GETs over exactly one TLS handshake. The
+HTTP/1.1 connection-count and HTTP/2 multiplexing-count tests use dedicated
+Node listeners so unrelated tests cannot contribute to their counters:
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'HTTPS HTTP/1.1 fallback retains*'
