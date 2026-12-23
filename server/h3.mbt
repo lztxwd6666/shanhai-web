@@ -536,8 +536,8 @@ fn to_web_request(
 }
 
 ///|
-/// Dispatch the already resolved route. Only admitted known-length streaming
-/// requests use a Payload; upgrades are not supported by this driver.
+/// Dispatch the already resolved route. Only admitted streaming requests
+/// use a Payload; upgrades are not supported by this driver.
 async fn PendingRequest::dispatch(
   self : PendingRequest,
   app : @web.App,

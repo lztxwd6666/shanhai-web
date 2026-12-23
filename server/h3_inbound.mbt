@@ -1,6 +1,6 @@
 ///|
 priv struct H3Inbound {
-  expected : Int64
+  expected : Int64?
   limit : Int64
   wake_owner : @async.Cond
   changed : @async.Cond
@@ -18,7 +18,7 @@ priv struct H3Inbound {
 
 ///|
 fn H3Inbound::new(
-  expected : Int64,
+  expected : Int64?,
   limit : Int64,
   wake_owner : @async.Cond,
 ) -> H3Inbound {
@@ -46,13 +46,16 @@ fn PendingRequest::admit_stream(
   wake_owner : @async.Cond,
 ) -> Unit {
   guard self.route is Some((req, route)) && route.is_streaming() else { return }
-  guard req.inner().headers().get_all("content-length") is [raw] &&
-    !raw.is_empty() else {
-    return
+  guard self.cap >= 0L else { return }
+  let length = match req.inner().headers().get_all("content-length") {
+    [] => None
+    [raw] if !raw.is_empty() && raw.iter().all(ch => '0' <= ch && ch <= '9') => {
+      let n = @string.parse_int64(raw) catch { _ => return }
+      guard n <= self.cap else { return }
+      Some(n)
+    }
+    _ => return
   }
-  guard raw.iter().all(ch => '0' <= ch && ch <= '9') else { return }
-  let length = @string.parse_int64(raw) catch { _ => return }
-  guard length <= self.cap else { return }
   self.inbound = Some(H3Inbound::new(length, self.cap, wake_owner))
 }
 
@@ -134,9 +137,9 @@ fn H3Connection::advance_reads(self : H3Connection, scratch : Bytes) -> Unit {
       continue
     }
     if input.data_ready {
-      let declared_left = input.expected - input.received
       let cap_left = input.limit - input.received
-      let left = declared_left.min(cap_left)
+      let declared_left = input.expected.map(length => length - input.received)
+      let left = cap_left.min(declared_left.unwrap_or(cap_left))
       let want = if left == 0L {
         1
       } else {
@@ -163,7 +166,7 @@ fn H3Connection::advance_reads(self : H3Connection, scratch : Bytes) -> Unit {
               },
             ),
           )
-        } else if n > declared_left {
+        } else if declared_left is Some(left) && n > left {
           input.fail(
             @http.BodyError::BadLength("HTTP/3 body exceeds declared length"),
           )
@@ -178,7 +181,7 @@ fn H3Connection::advance_reads(self : H3Connection, scratch : Bytes) -> Unit {
       input.data_ready = false
     }
     if input.finished {
-      if input.received == input.expected {
+      if input.expected.unwrap_or(input.received) == input.received {
         input.eof = true
         input.result = Some(Ok(None))
       } else {

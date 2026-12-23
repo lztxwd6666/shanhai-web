@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- HTTP/3 streaming routes support uploads without Content-Length; reads remain
+  route-bounded and complete only after the stream's Finished event.
+
 - Stream known-length cleartext HTTP uploads through the configured forward
   proxy without direct fallback or producer replay.
 

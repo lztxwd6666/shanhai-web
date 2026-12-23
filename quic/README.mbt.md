@@ -77,9 +77,9 @@ A failed producer resets only its response stream instead of sending a
 successful FIN ([RFC 9114 §8.1](https://www.rfc-editor.org/rfc/rfc9114#section-8.1)).
 
 Ordinary routes buffer request bodies up to the matched limit. A streaming
-route with one valid Content-Length within that limit can read through a
-single outstanding demand to the UDP loop. A provider Done is not EOF: the
-driver waits for Finished and checks the declared count. If the handler has
+route with no Content-Length or one valid length within that limit can read
+through a single outstanding demand to the UDP loop. A provider Done is not
+EOF: the driver waits for Finished and checks the declared count if present. If the handler has
 already made its decision, the loop can stop only the request direction and
 leave its response running. Request trailers are ignored, not reinterpreted
 as new requests ([RFC 9114 §4.1](https://www.rfc-editor.org/rfc/rfc9114#section-4.1)).

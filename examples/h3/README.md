@@ -164,7 +164,9 @@ aioquic client and `SHANHAI_QUICHE_LIB` set. The fixture enables a local proof
 route, sends only the first six bytes of a known-length form, and waits for
 the handler's fixed observation before sending the remaining bytes and a
 normal trailer block with FIN.
-It checks the exact UTF-8 JSON receipt and the completed HTTP/3 POST outcome.
+The check repeats without Content-Length, using the last DATA frame with FIN
+instead of trailers. Both forms must return the exact UTF-8 JSON receipt and
+one completed HTTP/3 POST outcome.
 A second form sends an explicit skip-import decision first. The standard peer
 automatically stops sending the optional title when the server stops the
 request direction. It still gets the complete success receipt, then verifies a

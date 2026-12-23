@@ -36,8 +36,11 @@ async def run(binary, work, library):
         raise ValueError(f"did not observe {expected!r}")
 
     async def scenario():
-        await check_http3(port, work / "ca.pem", upload_barrier=lambda: require_line(PREFIX_MARK))
-        await require_line(OUTCOME)
+        await check_http3(
+            port, work / "ca.pem",
+            upload_barrier=lambda: require_line(PREFIX_MARK),
+            upload_receipt_observer=lambda: require_line(OUTCOME),
+        )
 
     try:
         await asyncio.wait_for(scenario(), timeout=8)
@@ -53,7 +56,7 @@ async def run(binary, work, library):
     observed.extend((await server.stderr.read(16384)).splitlines())
     observations = [line for line in observed if line.startswith((b"h3 outcome ", b"h3 upload proof "))]
     if observations != [
-        PREFIX_MARK, OUTCOME,
+        PREFIX_MARK, OUTCOME, PREFIX_MARK, OUTCOME,
         b"h3 outcome completed POST /catalog/import-decision 200",
         b"h3 outcome completed GET / 200",
     ]:
@@ -68,7 +71,7 @@ def main():
         work = Path(tmp) / "fixture"
         prepare(work)
         asyncio.run(run(binary, work, library))
-    print("verified pre-FIN read, natural request stop, complete skip receipt, and same-session GET")
+    print("verified pre-FIN reads with and without Content-Length, natural request stop, and same-session GET")
 
 
 if __name__ == "__main__":

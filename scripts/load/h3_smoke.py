@@ -116,7 +116,8 @@ async def paced_get(client):
 
 
 async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_only=False,
-                      form_only=False, attachment_only=False, paced_only=False, upload_barrier=None):
+                      form_only=False, attachment_only=False, paced_only=False,
+                      upload_barrier=None, upload_receipt_observer=None):
     # Keep the explicit skip path usable even without the optional client.
     from aioquic.asyncio import connect
     from aioquic.asyncio.protocol import QuicConnectionProtocol
@@ -175,13 +176,15 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
         def start_upload_proof(self, path, prefix, length):
             sid = self._quic.get_next_available_stream_id()
             self.events[sid] = asyncio.Queue()
-            self.http.send_headers(sid, [
+            headers = [
                 (b":method", b"POST"), (b":scheme", b"https"),
                 (b":authority", f"{SERVER_NAME}:{port}".encode()),
                 (b":path", path),
                 (b"content-type", b"application/x-www-form-urlencoded"),
-                (b"content-length", str(length).encode()),
-            ], end_stream=False)
+            ]
+            if length is not None:
+                headers.append((b"content-length", str(length).encode()))
+            self.http.send_headers(sid, headers, end_stream=False)
             self.http.send_data(sid, prefix, end_stream=False)
             self.transmit()
             return sid
@@ -287,15 +290,19 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
     async with connect(HOST, port, configuration=cfg, create_protocol=Client) as client:
         if upload_barrier is not None:
             encoded = b"title=Caf%C3%A9"
-            sid = client.start_upload_proof(b"/catalog/upload-proof", b"title=", len(encoded))
-            await upload_barrier()
-            client.http.send_data(sid, encoded[len(b"title="):], end_stream=False)
-            client.http.send_headers(sid, [(b"x-import-source", b"catalog")], end_stream=True)
-            client.transmit()
-            headers, receipt = await client.read(sid)
-            media = dict(headers).get(b"content-type", b"").split(b";", 1)[0]
-            if media != b"application/json" or json.loads(receipt) != {"title": "Café"}:
-                raise ValueError("streamed upload did not return the exact receipt")
+            for declared in (len(encoded), None):
+                sid = client.start_upload_proof(b"/catalog/upload-proof", b"title=", declared)
+                await upload_barrier()
+                client.http.send_data(sid, encoded[len(b"title="):], end_stream=declared is None)
+                if declared is not None:
+                    client.http.send_headers(sid, [(b"x-import-source", b"catalog")], end_stream=True)
+                client.transmit()
+                headers, receipt = await client.read(sid)
+                media = dict(headers).get(b"content-type", b"").split(b";", 1)[0]
+                if media != b"application/json" or json.loads(receipt) != {"title": "Café"}:
+                    raise ValueError("streamed upload did not return the exact receipt")
+                if upload_receipt_observer is not None:
+                    await upload_receipt_observer()
             decision = b"decision=skip&"
             sid = client.start_upload_proof(
                 b"/catalog/import-decision", decision, len(decision + encoded)
