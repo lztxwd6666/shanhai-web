@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Explicit sampled counter increments can carry one bounded OTLP exemplar
+  per series, linking the measurement to the active trace and span.
+
 - Independent verification of an explicit server WebSocket close after the
   final application receipt, including the peer’s normal close reply.
 

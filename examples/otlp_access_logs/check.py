@@ -12,7 +12,7 @@ def main():
 
     class Collector(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
-            assert self.path in ("/v1/logs", "/v1/traces") and self.path not in signals
+            assert self.path in ("/v1/logs", "/v1/traces", "/v1/metrics") and self.path not in signals
             assert self.headers["Content-Type"] == "application/json"
             length = int(self.headers["Content-Length"])
             assert 0 < length < 4096
@@ -58,7 +58,22 @@ def main():
     assert attrs == {"http.route": {"stringValue": "/report/{id}"},
                      "http.request.method": {"stringValue": "GET"},
                      "http.response.status_code": {"intValue": "200"}}
-    print("collector acknowledged one bounded access log matching the server span")
+    metrics_resource, = signals["/v1/metrics"]["resourceMetrics"]
+    metrics_scope, = metrics_resource["scopeMetrics"]
+    assert metrics_resource["resource"] == resources["resource"]
+    assert metrics_scope["scope"] == scope["scope"]
+    points = {m["name"]: m["sum"]["dataPoints"][0] for m in metrics_scope["metrics"]}
+    assert set(points) == {"reports_received_total", "reports_ready_total"}
+    assert points["reports_received_total"]["asInt"] == "1"
+    assert "exemplars" not in points["reports_received_total"]
+    ready = points["reports_ready_total"]
+    assert ready["asInt"] == "1"
+    sample, = ready["exemplars"]
+    assert set(sample) == {"asInt", "timeUnixNano", "traceId", "spanId"}
+    assert sample["asInt"] == "1"
+    assert int(ready["startTimeUnixNano"]) <= int(sample["timeUnixNano"]) <= int(ready["timeUnixNano"])
+    assert (sample["traceId"], sample["spanId"]) == (span["traceId"], span["spanId"])
+    print("collector acknowledged a bounded access log, server span, and matching counter exemplar")
 
 
 if __name__ == "__main__":

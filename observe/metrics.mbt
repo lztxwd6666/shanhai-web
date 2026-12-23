@@ -25,6 +25,7 @@ pub struct Counter {
   name : String
   labels : String
   mut value : UInt64
+  mut exemplar : (Trace, Int64)?
 }
 
 ///|
@@ -75,13 +76,29 @@ pub fn Registry::inc(
   name : String,
   labels~ : String = "",
 ) -> Unit {
-  for c in self.counters {
-    if c.name == name && c.labels == labels {
-      c.value = c.value + 1UL
-      return
-    }
+  self.add(name, 1UL, labels~)
+}
+
+///|
+/// Increment by one and opt into trace correlation for this series.
+/// Keep only the latest sampled, valid trace/span pair and measurement time.
+/// Unsampled or invalid contexts are ordinary increments. Prometheus output
+/// is unchanged; OTLP exporters can include the retained exemplar.
+pub fn Registry::inc_with_exemplar(
+  self : Registry,
+  name : String,
+  trace : Trace,
+  labels~ : String = "",
+) -> Unit {
+  let exemplar = if trace.sampled &&
+    trace.trace_id.length() == 32 &&
+    trace.span_id.length() == 16 &&
+    Trace::parse(trace.to_header()) is Some(valid) {
+    Some((valid, now_unix_nano()))
+  } else {
+    None
   }
-  self.counters.push({ name, labels, value: 1UL, })
+  self.add_counter(name, 1UL, labels, exemplar)
 }
 
 ///|
@@ -91,13 +108,27 @@ pub fn Registry::add(
   delta : UInt64,
   labels~ : String = "",
 ) -> Unit {
+  self.add_counter(name, delta, labels, None)
+}
+
+///|
+fn Registry::add_counter(
+  self : Registry,
+  name : String,
+  delta : UInt64,
+  labels : String,
+  exemplar : (Trace, Int64)?,
+) -> Unit {
   for c in self.counters {
     if c.name == name && c.labels == labels {
       c.value = c.value + delta
+      if exemplar is Some(_) {
+        c.exemplar = exemplar
+      }
       return
     }
   }
-  self.counters.push({ name, labels, value: delta, })
+  self.counters.push({ name, labels, value: delta, exemplar, })
 }
 
 ///|

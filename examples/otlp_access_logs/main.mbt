@@ -19,8 +19,17 @@ async fn main {
   let endpoint = "http://127.0.0.1:\{args[1]}"
   let logs = @observe.AccessLogBuffer::new(capacity=1)
   let spans = @observe.SpanBuffer::new(capacity=1)
+  let metrics = @observe.Registry::new()
   let app = @web.App::new()
-    .try_get("/report/{id}", _ => @web.Response::text("report ready"))
+    .try_get("/report/{id}", req => {
+      metrics.inc("reports_received_total")
+      if @observe.Trace::of_request(req) is Some(trace) {
+        metrics.inc_with_exemplar("reports_ready_total", trace)
+      } else {
+        metrics.inc("reports_ready_total")
+      }
+      @web.Response::text("report ready")
+    })
     .wrap(@observe.tracing(spans))
     .wrap(@observe.access_logs(logs))
   let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
@@ -40,6 +49,13 @@ async fn main {
       assert_eq(result.exit_code, 0)
       let config = @observe.ExporterConfig::new(endpoint=endpoint + "/v1/logs")
       assert_true(@observe.export_access_logs(logs, config~) is Accepted)
+      assert_true(
+        @observe.export_metrics_report(
+          metrics,
+          config=@observe.ExporterConfig::new(endpoint=endpoint + "/v1/metrics"),
+        )
+        is Accepted,
+      )
       assert_true(@observe.export_access_logs(logs, config~) is NoLogs)
       assert_true(
         @observe.export_spans_report(

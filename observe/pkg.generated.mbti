@@ -65,6 +65,7 @@ pub struct Counter {
   name : String
   labels : String
   mut value : UInt64
+  mut exemplar : (Trace, Int64)?
 }
 
 pub(all) struct ExporterConfig {
@@ -109,6 +110,8 @@ pub fn Registry::gauge_value(Self, String, labels? : String) -> Int64
 pub fn Registry::histogram(Self, String, labels? : String) -> Array[UInt64]?
 pub fn Registry::histogram_snapshot(Self, String, labels? : String) -> Histogram?
 pub fn Registry::inc(Self, String, labels? : String) -> Unit
+
+pub fn Registry::inc_with_exemplar(Self, String, Trace, labels? : String) -> Unit
 pub fn Registry::new() -> Self
 pub fn Registry::observe(Self, String, Int64, labels? : String, bounds? : Array[Int64]) -> Unit
 pub fn Registry::render_prometheus(Self) -> String

@@ -1,8 +1,9 @@
 # Bounded OTLP access logs
 
 This native example issues one local HTTP GET, captures the registered route's
-dispatch record, and exports the log and its server span to an independent
-loopback collector.
+dispatch record, and exports the log, server span and two counters to an independent
+loopback collector. One counter explicitly exemplifies its increment with
+the current server span; the ordinary counter has no exemplar.
 
 From the repository root:
 
@@ -12,7 +13,8 @@ python3 -B examples/otlp_access_logs/check.py _build/native/debug/build/examples
 ```
 
 The checker verifies the exact log attribute allowlist, resource and scope,
-matching trace and span IDs, and both successful collector acknowledgments.
+matching trace and span IDs across all three signals, the metric sample and
+timestamp, and all three successful collector acknowledgments.
 The log contains the registered pattern rather than the concrete path. It
 does not contain request bodies, headers, or response data. This is a local
 interop fixture, not a general collector or deployment configuration.

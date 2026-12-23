@@ -135,7 +135,7 @@ fn encode_otlp_payload(
   }
   let metrics = []
   collect_metric_families(metrics, "sum", registry.counters, c => c.name, c => {
-    sum_point(c.labels, c.value, start, now_unix_nano)
+    sum_point(c, start, now_unix_nano)
   })
   collect_metric_families(metrics, "gauge", registry.gauges, g => g.name, g => {
     gauge_point(g.labels, g.value, now_unix_nano)
@@ -209,11 +209,11 @@ fn[T] collect_metric_families(
 ///|
 /// One cumulative sum data point.
 fn sum_point(
-  labels : String,
-  value : UInt64,
+  counter : Counter,
   start_unix_nano : Int64,
   now_unix_nano : Int64,
 ) -> @json.Json {
+  let value = counter.value
   // NumberDataPoint.asInt is signed. Keep its exact decimal encoding when
   // possible; wider unsigned totals can only travel as rounded doubles.
   let value_field = if value <= 9223372036854775807UL {
@@ -221,14 +221,28 @@ fn sum_point(
   } else {
     ("asDouble", @json.Json::number(value.to_double()))
   }
-  @json.Json::object(
-    Map([
-      ("attributes", attribute_set(labels)),
-      ("startTimeUnixNano", @json.Json::string(start_unix_nano.to_string())),
-      ("timeUnixNano", @json.Json::string(now_unix_nano.to_string())),
-      value_field,
-    ]),
-  )
+  let fields = Map([
+    ("attributes", attribute_set(counter.labels)),
+    ("startTimeUnixNano", @json.Json::string(start_unix_nano.to_string())),
+    ("timeUnixNano", @json.Json::string(now_unix_nano.to_string())),
+    value_field,
+  ])
+  if counter.exemplar is Some((trace, sample_time)) &&
+    sample_time >= start_unix_nano &&
+    sample_time <= now_unix_nano &&
+    sample_time > 0L {
+    fields["exemplars"] = @json.Json::array([
+      @json.Json::object(
+        Map([
+          ("asInt", @json.Json::string("1")),
+          ("timeUnixNano", @json.Json::string(sample_time.to_string())),
+          ("traceId", @json.Json::string(trace.trace_id)),
+          ("spanId", @json.Json::string(trace.span_id)),
+        ]),
+      ),
+    ])
+  }
+  @json.Json::object(fields)
 }
 
 ///|
@@ -548,4 +562,25 @@ test "OTLP metrics carry the instrumentation scope beside their series" {
     ),
     msg=body,
   )
+}
+
+///|
+test "a counter exemplar keeps the latest sampled input, not the total" {
+  let r = Registry::new()
+  let trace = Trace::{
+    trace_id: "0123456789abcdef0123456789abcdef",
+    span_id: "0123456789abcdef",
+    sampled: true,
+  }
+  let newer = { ..trace, span_id: "0123456789abcdea", }
+  r.inc_with_exemplar("reports", trace)
+  r.inc_with_exemplar("reports", newer)
+  r.inc_with_exemplar("reports", { ..trace, sampled: false, })
+  r.inc("reports")
+  let body = encode_otlp(r, service_name="test", now_unix_nano=now_unix_nano())
+  assert_true(body.contains("\"asInt\":\"4\""))
+  assert_true(body.contains("\"asInt\":\"1\""))
+  assert_true(body.contains("\"spanId\":\"0123456789abcdea\""))
+  assert_false(body.contains("\"spanId\":\"0123456789abcdef\""))
+  assert_false(r.render_prometheus().contains(newer.span_id))
 }

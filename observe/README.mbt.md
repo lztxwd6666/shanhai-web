@@ -48,6 +48,17 @@ async test "mount the metrics layer and scrape endpoint together" {
 - OTLP exports counters exactly as `asInt` through the signed 64-bit maximum.
   Larger totals use `asDouble` and may round; the registry and Prometheus text
   still retain the original unsigned value.
+- `Registry::inc_with_exemplar(name, trace, labels~)` explicitly links one
+  increment to a valid, sampled active trace. Pass the current application
+  span context, e.g. `Trace::of_request(req)` inside tracing middleware.
+  OTLP exports at most the latest sampled increment per existing counter
+  series with its measurement time and trace/span IDs; it never copies
+  request baggage or adds a metric label. The exemplar value is the input
+  increment (1), not the cumulative total. Plain and unsampled increments
+  still update the total without replacing the exemplar. Prometheus text,
+  default instrumentation and trace propagation are unchanged. This is a
+  last-sample policy, not a reservoir, new series limit, export drain, or
+  guarantee the referenced span was accepted by the collector.
 - Counters (`UInt64`), gauges (`Int64`), and latency histograms with verbatim
   labels. Supply escaped label values and use a distinct metric name for each
   type. Customize histogram bounds by passing `bounds=` on first use of each
