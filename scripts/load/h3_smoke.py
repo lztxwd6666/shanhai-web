@@ -115,7 +115,7 @@ async def paced_get(client):
     }
 
 
-async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_only=False,
+async def check_http3(port, ca_file, *, root_only=False, get_only=False, sse_only=False, assets_only=False,
                       form_only=False, attachment_only=False, paced_only=False,
                       upload_barrier=None, upload_receipt_observer=None, multipart_barrier=None,
                       streamed_comparison_only=False, server_name=SERVER_NAME,
@@ -460,6 +460,8 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
             print("h3 grouped response: both complete writes and exact declared length")
             return
         verify("/", *await client.read(client.request("/")))
+        if root_only:
+            return
         await check_preferences(client)
         # Percent-escape hex case does not change the decoded UTF-8 ID.
         for path in USER_ID_PATHS:

@@ -27,6 +27,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Add a separate instrumented provider-backed HTTP/3 root exchange with
+  independent trusted aioquic receipt and normal driver drain.
+
 - Include an owned WebSocket Ping, FIFO and fragmented-message live test
   in the native coverage harness with independent Python loopback proof.
 

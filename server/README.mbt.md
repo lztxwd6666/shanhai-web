@@ -166,3 +166,6 @@ fixed protocol labels and status classes. Do not sum the two series or
 interpret their ratio as peer delivery. The
 [owned TLS report fixture](../examples/h3/README.md#verify-streamed-response-trailers)
 checks both observations independently of the received body and trailers.
+
+For the separate instrumented provider-backed HTTP/3 root exchange, see
+[the positive coverage witness and reproduction command](../docs/PERFORMANCE.md#separate-provider-backed-http3-coverage-witness).

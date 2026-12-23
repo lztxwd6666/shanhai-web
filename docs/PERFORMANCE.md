@@ -691,3 +691,61 @@ then on Shanhai's serialized values. It checks names, values and explicit
 paths, plus Domain, raw Expires text, decimal Max-Age, Secure, HttpOnly and
 canonical SameSite where present. This compares header metadata only, not
 browser behavior, storage, request routing, or expiry at runtime.
+
+## Separate provider-backed HTTP/3 coverage witness
+
+A focused, instrumented native test performs one ordinary verified HTTP/3 GET on an
+owned IPv4 loopback socket. The test binds the ephemeral UDP listener once,
+uses the same bound H3 driver as `run_h3`, and waits for its normal drain.
+The independent aioquic peer verifies the trusted localhost certificate,
+exact HTTP/3 status 200 and body `hello over h3`; the server observer sees
+exactly one completed GET. This is not a startup-wrapper test, throughput
+benchmark, or native libquiche coverage measurement.
+
+In a **fresh disposable checkout** (not one containing a broad coverage
+report), use the existing libquiche 0.30.1 and Python aioquic 1.9.3
+test dependencies, with `SHANHAI_QUICHE_LIB` pointing to that library and
+`python3` resolving to the environment containing aioquic. No provider
+install is performed by the test.
+
+```sh
+export SHANHAI_H3_COVERAGE_CERT_DIR="$(mktemp -d)"
+trap 'rm -rf "$SHANHAI_H3_COVERAGE_CERT_DIR"' EXIT
+python3 -B - <<'PY'
+import ctypes, os, sys
+from importlib.metadata import version
+from pathlib import Path
+lib = ctypes.CDLL(os.environ["SHANHAI_QUICHE_LIB"])
+lib.quiche_version.restype = ctypes.c_char_p
+assert lib.quiche_version() == b"0.30.1"
+assert version("aioquic") == "1.9.3"
+sys.path.insert(0, "scripts/load")
+from h3_smoke import make_fixtures
+make_fixtures(Path(os.environ["SHANHAI_H3_COVERAGE_CERT_DIR"]))
+PY
+moon test server/h3_provider_coverage_wbtest.mbt --target native --enable-coverage --frozen --deny-warn
+moon coverage report -f full_summary > h3-provider-coverage.txt
+```
+
+Require the successful independent peer receipt and the actual 1/1 native
+test. Missing opt-in environment leaves this test dormant in generic suites;
+that does not count as provider verification. Keep this report separate from
+the broad native coverage gates; a different run exercises different code.
+
+Observed 2026-12-23 on source base `36668b4` with this test, Moon 0.1.20261207, moonc rc2+ca74ebe6d, Python
+3.12.16, aioquic 1.9.3 and libquiche 0.30.1, the focused test passed
+and its fresh report reconciled to 913/11678 instrumented points. Selected
+direct-source rows:
+
+| Source | Covered/total points |
+|---|---:|
+| `quic/lib.mbt` | 91/208 |
+| `quic/udp.mbt` | 36/73 |
+| `server/h3.mbt` | 188/344 |
+| `server/h3_drain.mbt` | 2/35 |
+| `server/h3_inbound.mbt` | 7/95 |
+| `server/h3_continue.mbt` | 7/47 |
+| `server/h3_outbound.mbt` | 35/52 |
+| `server/h3_response.mbt` | 70/117 |
+
+This is one positive exchange, not coverage for all QUIC or H3 branches.
