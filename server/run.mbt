@@ -778,7 +778,7 @@ pub async fn run_tls(
   key_path : String,
   config~ : Config,
 ) -> Unit {
-  let ctx = prepare_owned_tls(cert_path, key_path, config)
+  let (ctx, _) = prepare_owned_tls(cert_path, key_path, config)
   defer ctx.close()
   run_tls_with_context(app, ctx, config~)
 }
@@ -788,7 +788,7 @@ fn prepare_owned_tls(
   cert_path : String,
   key_path : String,
   config : Config,
-) -> @tls.Context raise StartError {
+) -> (@tls.Context, Bool) raise StartError {
   let ctx = @tls.Context::new(cert_path, key_path) catch {
     @tls.TlsError::BadCredentials(msg) =>
       raise StartError("bad TLS credentials: \{msg}")
@@ -796,14 +796,19 @@ fn prepare_owned_tls(
       raise StartError(tls_load_start_message(@tls.load_status()))
     _ => raise StartError("cannot initialise TLS")
   }
-  if config.http2 {
-    // A host OpenSSL too old for ALPN can still serve HTTP/1.1. Degrading is
-    // the right answer; refusing to start is not.
-    ctx.enable_h2() catch {
-      _ => ()
+  // A host OpenSSL too old for ALPN can still serve HTTP/1.1. Preserve
+  // that startup policy, but let managed preflight report the actual result.
+  let h2_configured = if config.http2 {
+    try {
+      ctx.enable_h2()
+      true
+    } catch {
+      _ => false
     }
+  } else {
+    false
   }
-  ctx
+  (ctx, h2_configured)
 }
 
 ///|

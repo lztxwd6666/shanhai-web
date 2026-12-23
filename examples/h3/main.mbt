@@ -5,7 +5,9 @@
 /// `libquiche.so`). Without it the process exits with a clear error rather than
 /// silently serving only HTTP/1.x.
 async fn main {
-  if @env.get_env_var("SHANHAI_QUIC_DEBUG") is Some(_) {
+  let args = @env.args()
+  let check_config = args.length() == 2 && args[1] == "--check-config"
+  if !check_config && @env.get_env_var("SHANHAI_QUIC_DEBUG") is Some(_) {
     @quic.enable_debug_logging()
   }
   let app = @web.App::new()
@@ -89,8 +91,8 @@ async fn main {
     "/assets/{path:*}",
     @resource.pack_handler(assets, prefix="/assets"),
   )
-  let discovery_demo = @env.get_env_var("SHANHAI_H3_DISCOVERY_DEMO")
-    is Some("1")
+  let discovery_demo = check_config ||
+    @env.get_env_var("SHANHAI_H3_DISCOVERY_DEMO") is Some("1")
   let config = @server.Config::from_env(
     base=@server.Config::new(
       host="127.0.0.1",
@@ -98,7 +100,11 @@ async fn main {
     ),
   ) catch {
     err => {
-      eprintln("bad configuration: \{err.to_string()}")
+      if check_config {
+        eprintln("combined HTTPS/H3 configuration is invalid")
+      } else {
+        eprintln("bad configuration: \{err.to_string()}")
+      }
       @env.exit(1)
     }
   }
@@ -123,7 +129,7 @@ async fn main {
   } else {
     app
   }
-  if @env.get_env_var("SHANHAI_H3_HOST_PROOF") is Some("1") {
+  if !check_config && @env.get_env_var("SHANHAI_H3_HOST_PROOF") is Some("1") {
     guard config.host == "127.0.0.1" else { @env.exit(1) }
     let router = fixture_host_router(label => host_proof_app(label)) catch {
       _ => @env.exit(1)
@@ -137,9 +143,13 @@ async fn main {
     return
   }
   if discovery_demo {
-    run_discovery_demo(config) catch {
+    run_discovery_demo(config, check_config) catch {
       _ => {
-        eprintln("HTTP/3 discovery demo could not serve both transports")
+        if check_config {
+          eprintln("combined HTTPS/H3 configuration could not be prepared")
+        } else {
+          eprintln("HTTP/3 discovery demo could not serve both transports")
+        }
         @env.exit(1)
       }
     }
@@ -168,10 +178,15 @@ async fn main {
 
 ///|
 /// Demonstrate one origin over both transports in the owned local fixture.
-async fn run_discovery_demo(config : @server.Config) -> Unit {
+async fn run_discovery_demo(
+  config : @server.Config,
+  check_config : Bool,
+) -> Unit {
   guard config.host == "127.0.0.1" else {
     raise Failure("discovery demo requires IPv4 loopback")
   }
+  let cert_path = "server/tls/test_fixtures/cert.pem"
+  let key_path = "server/tls/test_fixtures/key.pem"
   if @env.get_env_var("SHANHAI_H3_COMBINED_HOSTS") is Some("1") {
     let release = @env.get_env_var("SHANHAI_H3_DRAIN_RELEASE")
     let router = fixture_host_router(label => {
@@ -190,13 +205,14 @@ async fn run_discovery_demo(config : @server.Config) -> Unit {
         None => app
       }
     })
-    @server.run_host_https_with_h3(
-      router,
-      "server/tls/test_fixtures/cert.pem",
-      "server/tls/test_fixtures/key.pem",
-      config~,
-      on_ready=port => eprintln("combined HTTPS/H3 ready port=\{port}"),
-    )
+    if check_config {
+      let info = @server.check_https_h3(cert_path, key_path, config~, router~)
+      print_combined_preflight(info)
+      return
+    }
+    @server.run_host_https_with_h3(router, cert_path, key_path, config~, on_ready=port => {
+      eprintln("combined HTTPS/H3 ready port=\{port}")
+    })
     return
   }
   let app = @web.App::new().try_get("/", _ => {
@@ -245,13 +261,23 @@ async fn run_discovery_demo(config : @server.Config) -> Unit {
   } else {
     config
   }
-  @server.run_https_with_h3(
-    app,
-    "server/tls/test_fixtures/cert.pem",
-    "server/tls/test_fixtures/key.pem",
-    config~,
-    on_ready=port => eprintln("combined HTTPS/H3 ready port=\{port}"),
-  )
+  if check_config {
+    let info = @server.check_https_h3(cert_path, key_path, config~, app~)
+    print_combined_preflight(info)
+    return
+  }
+  @server.run_https_with_h3(app, cert_path, key_path, config~, on_ready=port => {
+    eprintln("combined HTTPS/H3 ready port=\{port}")
+  })
+}
+
+///|
+fn print_combined_preflight(info : @server.HttpsH3Preflight) -> Unit {
+  println("combined HTTPS/H3 prepared (no listeners)")
+  println("openssl=\{info.openssl_version}")
+  println("libquiche=\{info.libquiche_version}")
+  println("h2_requested=\{info.h2_requested}")
+  println("h2_configured=\{info.h2_configured}")
 }
 
 ///|

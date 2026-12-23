@@ -41,12 +41,7 @@ pub async fn run_host_https_with_h3(
 ) -> Unit {
   run_https_h3_selecting(
     req => router.app_for(req),
-    () => {
-      router.check() catch {
-        @web.HttpError::Internal(message) => raise StartError(message)
-        _ => raise StartError("invalid host routes")
-      }
-    },
+    () => check_https_h3_router(router),
     cert_path,
     key_path,
     config,
@@ -55,15 +50,89 @@ pub async fn run_host_https_with_h3(
 }
 
 ///|
-async fn run_https_h3_selecting(
-  select_app : (@web.Request) -> @web.App,
-  validate : () -> Unit raise,
+fn check_https_h3_router(router : @web.HostRouter) -> Unit raise StartError {
+  router.check() catch {
+    @web.HttpError::Internal(message) => raise StartError(message)
+    _ => raise StartError("invalid host routes")
+  }
+}
+
+///|
+/// Installed provider versions reported by a bind-free managed preflight.
+/// Unsupported version introspection is reported as "unknown". HTTP/2
+/// configuration is separate from negotiation in a verified handshake.
+pub struct HttpsH3Preflight {
+  openssl_version : String
+  libquiche_version : String
+  h2_requested : Bool
+  h2_configured : Bool
+}
+
+///|
+/// Prepare and close the same TCP TLS and QUIC contexts used by the managed
+/// listeners. Pass exactly one of app or router, plus their normal config
+/// and certificate/key. This validates preparation, not socket binding,
+/// readiness, or a handshake. Provider versions do not imply a support range.
+pub fn check_https_h3(
+  cert_path : String,
+  key_path : String,
+  config~ : Config,
+  app? : @web.App,
+  router? : @web.HostRouter,
+) -> HttpsH3Preflight raise StartError {
+  let validate = match (app, router) {
+    (Some(app), None) => () => require_valid_routes(app)
+    (None, Some(router)) => () => check_https_h3_router(router)
+    _ =>
+      raise StartError(
+        "combined HTTPS/HTTP3 preflight requires one app or host router",
+      )
+  }
+  let (tls, quic, h2_configured) = prepare_https_h3(
+    validate, cert_path, key_path, config,
+  )
+  defer tls.close()
+  defer quic.close()
+  {
+    openssl_version: safe_provider_version(
+      @tls.library_version().unwrap_or("unknown"),
+    ),
+    libquiche_version: safe_provider_version(@quic.version()),
+    h2_requested: config.http2,
+    h2_configured,
+  }
+}
+
+///|
+/// Version strings are diagnostic text only; omit unsafe or unbounded
+/// strings rather than echo paths or control characters in startup reports.
+fn safe_provider_version(version : String) -> String {
+  guard version.length() > 0 &&
+    version.length() <= 80 &&
+    version
+    .iter()
+    .all(ch => {
+      (ch >= 'A' && ch <= 'Z') ||
+      (ch >= 'a' && ch <= 'z') ||
+      (ch >= '0' && ch <= '9') ||
+      ch == ' ' ||
+      ch == '.' ||
+      ch == '+' ||
+      ch == '-' ||
+      ch == '_'
+    }) else {
+    return "unknown"
+  }
+  version
+}
+
+///|
+fn prepare_https_h3(
+  validate : () -> Unit raise StartError,
   cert_path : String,
   key_path : String,
   config : Config,
-  on_ready : (Int32) -> Unit,
-  single_app? : @web.App,
-) -> Unit {
+) -> (@tls.Context, @quic.Config, Bool) raise StartError {
   check_listener_limits(config)
   let addr = @socket.Addr::parse("\{config.host}:\{config.port}") catch {
     _ => raise StartError("combined HTTPS/HTTP3 requires numeric IPv4")
@@ -75,9 +144,24 @@ async fn run_https_h3_selecting(
   }
   validate()
   require_h3_provider()
-  let tls = prepare_owned_tls(cert_path, key_path, config)
-  defer tls.close()
+  let (tls, h2_configured) = prepare_owned_tls(cert_path, key_path, config)
+  errdefer tls.close()
   let quic = prepare_h3_config(cert_path, key_path, config)
+  (tls, quic, h2_configured)
+}
+
+///|
+async fn run_https_h3_selecting(
+  select_app : (@web.Request) -> @web.App,
+  validate : () -> Unit raise StartError,
+  cert_path : String,
+  key_path : String,
+  config : Config,
+  on_ready : (Int32) -> Unit,
+  single_app? : @web.App,
+) -> Unit {
+  let (tls, quic, _) = prepare_https_h3(validate, cert_path, key_path, config)
+  defer tls.close()
   defer quic.close()
   let tcp = bind_listener(config)
   // The TCP accept owner closes admission when it stops. This idempotent

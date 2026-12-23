@@ -10,6 +10,8 @@ import {
 }
 
 // Values
+pub fn check_https_h3(String, String, config~ : Config, app? : @web.App, router? : @web.HostRouter) -> HttpsH3Preflight raise StartError
+
 pub let default_body_limit : Int64
 
 pub fn is_h2_preface(Bytes) -> Bool
@@ -160,6 +162,13 @@ pub impl @web.BodySink for H3Sink
 pub(all) enum HeadOutcome {
   Ready(@http.Request)
   Closed
+}
+
+pub struct HttpsH3Preflight {
+  openssl_version : String
+  libquiche_version : String
+  h2_requested : Bool
+  h2_configured : Bool
 }
 
 pub struct RawSink {

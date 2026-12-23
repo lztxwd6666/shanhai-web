@@ -136,6 +136,14 @@ supplied its own value; HTTP/3 gets no automatically added Alt-Svc. Supply
 one certificate covering the intended host names. HTTP routing does not
 configure SNI, select a certificate or change client authentication.
 
+`server.check_https_h3(cert, key, config~, app~)` (or `router~`) is a
+bind-free preflight for the same preparation path. It validates routes and
+the listener configuration, prepares and closes both native contexts, and
+returns the loaded OpenSSL and libquiche version strings and whether HTTP/2
+was requested and configured. This does not verify that either port can bind
+or that a peer handshake will negotiate a protocol. It does not change
+fallback policy or establish a supported provider version range.
+
 On shutdown, the pair disables new automatic advertisements before draining.
 A response already decorated while ready can still carry that header, and
 clients can retain an earlier advertisement until its cache lifetime expires.

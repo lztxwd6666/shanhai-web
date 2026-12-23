@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Preflight the managed HTTPS/HTTP3 pair without binding, reporting its
+  loaded provider versions and actual HTTP/2 context configuration.
+
 - Preview or exclusively export a parameterized GET handler registrar for the
   generated minimal starter, with explicit registration and foreground reload.
 

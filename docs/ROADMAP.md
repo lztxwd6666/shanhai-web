@@ -119,6 +119,11 @@ builds on the previous one's transport and connection management.
 
 ### HTTP/3 (QUIC): what is Shanhai's and what is the transport's
 
+A [bind-free managed preflight](../examples/h3/README.md#check-the-managed-pair-without-binding)
+checks shared TCP/QUIC preparation and reports the loaded versions and H2
+configuration. It is not a listener readiness or provider-matrix claim.
+
+
 The managed TCP/QUIC pair also supports one `HostRouter`. The
 [combined host fixture](../examples/h3/README.md#verify-combined-host-routing)
 verifies default, exact, and one-label wildcard routing on HTTPS/1.1,

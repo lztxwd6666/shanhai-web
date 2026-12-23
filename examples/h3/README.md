@@ -249,6 +249,21 @@ admitted exact-host H2 report and wildcard H3 report each complete after
 their GOAWAY, with different exact response bodies and both sockets freed
 after bounded exit.
 
+### Check the managed pair without binding
+
+Use the same combined example executable and settings, with
+`--check-config`. This prepares both native contexts and closes them before
+returning. Output shows the actual provider versions when discoverable and
+whether HTTP/2 was requested and configured. The check opens no TCP or UDP
+listener, reports no readiness, and does not try a client handshake.
+
+From the repository root, after the native release build, run
+`python3 -B scripts/load/https_h3_preflight.py` with Node, aioquic, and
+`SHANHAI_QUICHE_LIB` set. The script reserves one disposable TCP/UDP port
+pair while checking the host-routed configuration. After it releases both
+reservations, it starts the same binary and configuration and verifies a
+trusted HTTPS/2 and HTTP/3 exchange.
+
 ### Verify graceful HTTP/3 shutdown
 
 After the native release build, run
