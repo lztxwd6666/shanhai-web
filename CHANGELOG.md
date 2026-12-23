@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Demonstrate SQLite revision-checked note edits with typed HTTP commands,
+  matching strong validators, and independent SQLite readback.
+
 - Stream known-length HTTPS uploads through the configured CONNECT proxy
   over negotiated HTTP/1.1 or HTTP/2 without producer replay.
 
