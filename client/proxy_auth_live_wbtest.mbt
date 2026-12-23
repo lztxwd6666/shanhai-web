@@ -664,3 +664,39 @@ async test "default verified bearer authorizes a same-origin 303 receipt" {
     )
   }
 }
+
+///|
+async test "default buffered forward POST follows 303 to a fresh proxied receipt GET" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_HTTP") is Some(origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy_url) else {
+    return
+  }
+  let proxy = HttpForwardProxy::parse(proxy_url)
+  let client = Client::new()
+    .with_scoped_cookies()
+    .http_forward_proxy(proxy)
+    .proxy_auth("ada", "s3:cret")
+    .timeout_ms(5000)
+  defer client.close()
+  let initial = client.send(
+    Request::new(verb="GET", url=origin + "/buffered-forward/start"),
+  )
+  assert_eq(initial.status, 200)
+  assert_eq(initial.body, b"preference started")
+  let request = Request::new(
+      verb="POST",
+      url=origin + "/buffered-forward/drafts?mode=receipt",
+    )
+    .header("Content-Type", "application/json")
+    .body(b"{\"title\":\"Oak\"}")
+  let received = client.send(request)
+  assert_eq(received.status, 200)
+  assert_eq(received.url, origin + "/buffered-forward/receipt")
+  assert_eq(received.body, b"buffered receipt: one POST, one GET")
+  assert_eq(received.header("x-proxy-auth-seen"), Some("yes"))
+  assert_eq(received.header("x-fixture-proxy-receipt"), Some("fresh"))
+  assert_eq(client.pool_size(), 0)
+  println(
+    "buffered HTTP forward: one POST, one receipt GET on a fresh proxy connection",
+  )
+}

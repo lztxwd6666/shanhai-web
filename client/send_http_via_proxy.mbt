@@ -17,20 +17,56 @@ pub async fn Client::send_http_via_proxy(
 }
 
 ///|
-/// Default send alone supplies its explicitly opted-in scoped origin.
+/// Validated fixed-length POST metadata for the private default path.
+priv struct BufferedForwardPost {
+  url : Url
+  content_type : String
+  length : Int64
+}
+
+///|
+fn buffered_forward_post(
+  request : Request,
+  url : Url,
+) -> BufferedForwardPost raise ClientError {
+  guard request.verb == "POST" &&
+    !request.body.is_empty() &&
+    request.body.length() <= 32768 &&
+    request.headers is [(name, content_type)] &&
+    @util.eq_ignore_case(name, "content-type") &&
+    h2_upload_valid_content_type(content_type) else {
+    raise Io(
+      "HTTP proxy buffered POST requires one Content-Type and 1–32768 body bytes",
+    )
+  }
+  { url, content_type, length: request.body.length().to_int64(), }
+}
+
+///|
+/// Default send alone supplies its opted-in scoped origin or a buffered POST.
 async fn Client::send_forward(
   self : Client,
   request : Request,
   proxy~ : HttpForwardProxy,
   scoped_origin? : Url,
+  buffered_url? : Url,
 ) -> Response raise ClientError {
-  guard request.headers.is_empty() && request.body.is_empty() else {
-    raise Io("HTTP proxy requests must be headerless and bodyless")
+  let post = match buffered_url {
+    Some(url) => Some(buffered_forward_post(request, url))
+    None => None
   }
-  let read_verb : HttpForwardReadMethod = match request.verb {
-    "GET" => Get
-    "HEAD" => Head
-    _ => raise Io("HTTP proxy requests require GET or HEAD")
+  // The response reader's method only distinguishes HEAD's body semantics.
+  let read_verb : HttpForwardReadMethod = if post is Some(_) {
+    Get
+  } else {
+    guard request.headers.is_empty() && request.body.is_empty() else {
+      raise Io("HTTP proxy requests must be headerless and bodyless")
+    }
+    match request.verb {
+      "GET" => Get
+      "HEAD" => Head
+      _ => raise Io("HTTP proxy requests require GET or HEAD")
+    }
   }
   guard self.timeout_ms > 0 && self.max_body_bytes >= 0L else {
     raise Io("unsupported HTTP proxy exchange limits")
@@ -64,6 +100,9 @@ async fn Client::send_forward(
         @async.pause()
       }
       channel.write_all(bytes)
+      if post is Some(_) {
+        channel.write_all(request.body[:])
+      }
     },
     read=async fn(limit) {
       match owned {
@@ -77,6 +116,7 @@ async fn Client::send_forward(
     allow_eof_body=false,
     allow_chunked_body=true,
     proxy_authorization?=self.proxy_auth,
+    buffered_post?=post,
     origin_cookie?=scoped_origin.bind(url => self.request_cookie_header(url)),
   ) catch {
     HttpForwardExchangeError::Request(err) => raise err

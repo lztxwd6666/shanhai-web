@@ -102,25 +102,46 @@ async fn HttpForwardProxy::exchange_forward(
   allow_chunked_body~ : Bool = false,
   proxy_authorization? : String,
   origin_cookie? : String,
+  buffered_post? : BufferedForwardPost,
 ) -> HttpForwardExchangeResult raise HttpForwardExchangeError {
   guard timeout_ms > 0 else { raise InvalidTimeout(timeout_ms) }
   guard max_body_bytes >= 0 else {
     raise Decode(Delivery(InvalidBodyLimit(max_body_bytes.to_int64())))
   }
-  let request = @buffer.Buffer()
-  let route = self.write_head_with_auth(
-    request,
-    read_verb,
-    destination,
-    proxy_authorization,
-    origin_cookie?,
-  ) catch {
+  let (route, head) = try {
+    match buffered_post {
+      Some(post) => {
+        let route = self.plan(destination)
+        let head = h1_upload_head(
+          post.url,
+          @http.Post,
+          post.content_type,
+          Some(post.length),
+          None,
+          origin_cookie,
+          forward=(route, proxy_authorization),
+        )
+        (route, head)
+      }
+      None => {
+        let request = @buffer.Buffer()
+        let route = self.write_head_with_auth(
+          request,
+          read_verb,
+          destination,
+          proxy_authorization,
+          origin_cookie?,
+        )
+        (route, request.to_bytes())
+      }
+    }
+  } catch {
     err => raise Request(err)
   }
   @async.with_timeout(
     timeout_ms,
     async fn() {
-      write(route, request.to_bytes()) catch {
+      write(route, head[:]) catch {
         _ => raise CallbackFailed
       }
       receive_forward_response(

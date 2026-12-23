@@ -250,10 +250,8 @@ pub async fn Client::send(
         "configured HTTPS CONNECT does not follow cross-origin redirects",
       )
     }
-    if self.forward_proxy is Some(_) && !same_origin(url, next) {
-      raise ClientError::BadRedirect(
-        "configured HTTP forwarding does not follow cross-origin redirects",
-      )
+    if self.forward_proxy is Some(_) {
+      check_forward_redirect(same_origin(url, next), current.verb, status)
     }
     // RFC 9110 §15.4: 303 always becomes GET; 301/302 become GET for a
     // non-GET (historic browser behavior, now specified); 307/308 preserve.
@@ -282,6 +280,25 @@ pub async fn Client::send(
     }
     current = { verb, url: next_url, headers, body, }
     url = next
+  }
+}
+
+///|
+/// A trusted forward proxy does not gain authority to replay a buffered POST.
+fn check_forward_redirect(
+  same : Bool,
+  verb : String,
+  status : Int32,
+) -> Unit raise ClientError {
+  guard same else {
+    raise ClientError::BadRedirect(
+      "configured HTTP forwarding does not follow cross-origin redirects",
+    )
+  }
+  if verb == "POST" && (status == 307 || status == 308) {
+    raise ClientError::BadRedirect(
+      "configured HTTP forwarding does not replay buffered POST bodies",
+    )
   }
 }
 
@@ -510,6 +527,7 @@ async fn Client::send_once(
         request,
         proxy~,
         scoped_origin?=self.scoped_cookies.map(_ => url),
+        buffered_url?=if request.verb == "POST" { Some(url) } else { None },
       ),
       false,
     )

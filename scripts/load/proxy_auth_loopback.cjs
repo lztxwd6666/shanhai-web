@@ -47,7 +47,54 @@ const plainUploadWaiter = new Map();
 const forwardedUploadPorts = new Set();
 const forwardedUploadFirst = new Set();
 const forwardedUploadWaiter = new Map();
+let bufferedForwardPosts = 0;
+let bufferedForwardGets = 0;
+let bufferedForwardProxyPeer;
 const httpServer = http.createServer((req, res) => {
+  if (req.url.startsWith('/buffered-forward/')) {
+    const originOnly = req.headers.host === `127.0.0.1:${httpServer.address().port}` &&
+      req.headers['proxy-authorization'] === undefined && req.headers.authorization === undefined;
+    if (originOnly && req.url === '/buffered-forward/start' && req.method === 'GET') {
+      res.writeHead(200, {
+        'Set-Cookie': 'theme=light; Path=/buffered-forward',
+        'Content-Length': '18',
+      }).end('preference started');
+      return;
+    }
+    let body = '';
+    req.on('data', part => { body += part.toString(); });
+    req.on('end', () => {
+      if (req.url === '/buffered-forward/drafts?mode=receipt') {
+        bufferedForwardPosts++;
+        if (originOnly && bufferedForwardPosts === 1 && req.method === 'POST' &&
+            forwardedUploadPorts.has(req.socket.remotePort) && body === '{"title":"Oak"}' &&
+            req.headers['content-type'] === 'application/json' &&
+            req.headers['content-length'] === '15' &&
+            req.headers['transfer-encoding'] === undefined && req.headers.accept === undefined &&
+            req.headers.cookie === 'theme=light') {
+          res.writeHead(303, {
+            Location: '/buffered-forward/receipt',
+            'Set-Cookie': 'theme=dark; Path=/buffered-forward',
+            'Content-Length': '0',
+          }).end();
+          return;
+        }
+      }
+      if (req.url === '/buffered-forward/receipt') {
+        bufferedForwardGets++;
+        if (originOnly && bufferedForwardPosts === 1 && bufferedForwardGets === 1 &&
+            req.method === 'GET' && body.length === 0 && req.headers.cookie === 'theme=dark' &&
+            req.headers['content-type'] === undefined && req.headers['content-length'] === undefined &&
+            req.headers.accept === undefined) {
+          uploadReply(res, 'buffered receipt: one POST, one GET');
+          return;
+        }
+      }
+      res.writeHead(400, { 'Content-Length': '0' }).end();
+    });
+    return;
+  }
+
   if (req.url.startsWith('/scoped-forward/')) {
     const normal = req.headers.host === `127.0.0.1:${httpServer.address().port}` &&
       req.headers['proxy-authorization'] === undefined;
@@ -472,8 +519,12 @@ const proxy = net.createServer((client) => {
     const uploadAuthority = `127.0.0.1:${httpServer.address().port}`;
     const uploadTarget = ['/forward-upload?batch=7', '/forward-upload-unknown?batch=7', '/scoped-forward/catalog/upload?batch=7']
       .find(path => req.target === `http://${uploadAuthority}${path}`);
-    if (req.method === 'PUT' && req.version === 'HTTP/1.1' && uploadTarget &&
-        req.headers.host === uploadAuthority) {
+    const bufferedPath = '/buffered-forward/drafts?mode=receipt';
+    const buffered = req.method === 'POST' && req.target === `http://${uploadAuthority}${bufferedPath}`;
+    if ((buffered || (req.method === 'PUT' && uploadTarget)) &&
+        req.version === 'HTTP/1.1' && req.headers.host === uploadAuthority) {
+      if (buffered) bufferedForwardProxyPeer = client;
+      const path = buffered ? bufferedPath : uploadTarget;
       client.pause();
       const upstream = net.connect(httpServer.address().port, '127.0.0.1', () => {
         const port = upstream.localPort;
@@ -482,7 +533,7 @@ const proxy = net.createServer((client) => {
         const forwarded = Object.entries(req.headers)
           .filter(([key]) => key !== 'proxy-authorization' && key !== 'proxy-connection')
           .map(([key, value]) => `${key}: ${value}`);
-        upstream.write([`PUT ${uploadTarget} HTTP/1.1`, ...forwarded, '', ''].join('\r\n'));
+        upstream.write([`${req.method} ${path} HTTP/1.1`, ...forwarded, '', ''].join('\r\n'));
         if (req.rest.length) upstream.write(req.rest);
         upstream.pipe(client);
         client.pipe(upstream);
@@ -504,6 +555,14 @@ const proxy = net.createServer((client) => {
         client.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
         return;
       }
+      const bufferedReceipt = u.pathname === '/buffered-forward/receipt';
+      if (u.pathname.startsWith('/buffered-forward/') &&
+          (req.target !== `http://${uploadAuthority}${u.pathname}${u.search}` ||
+           req.headers.host !== uploadAuthority ||
+           (bufferedReceipt && (!bufferedForwardProxyPeer || bufferedForwardProxyPeer === client)))) {
+        client.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+        return;
+      }
       const outHeaders = {};
       for (const [k, v] of Object.entries(req.headers)) {
         if (k === 'proxy-authorization' || k === 'proxy-connection') continue;
@@ -520,6 +579,7 @@ const proxy = net.createServer((client) => {
             if (Array.isArray(v)) for (const x of v) lines.push(`${k}: ${x}`); else lines.push(`${k}: ${v}`);
           }
           lines.push('X-Proxy-Auth-Seen: yes');
+          if (bufferedReceipt) lines.push('X-Fixture-Proxy-Receipt: fresh');
           lines.push('Connection: close');
           const head = lines.join('\r\n') + '\r\n\r\n';
           client.end(req.method === 'HEAD' ? head : Buffer.concat([Buffer.from(head), body]));

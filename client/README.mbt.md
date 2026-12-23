@@ -886,6 +886,14 @@ responses and uses the configured timeout per hop. `send` follows only
 same-origin redirects, using a fresh proxy connection per hop. Caller
 headers and request bodies remain unsupported by this GET/HEAD path.
 
+Default `Client::send` also accepts a nonempty buffered POST up to 32 KiB
+with exactly one valid Content-Type and no other caller headers. A same-origin
+303 can return a bodyless GET receipt on a fresh proxy connection; 301/302
+keep the existing body-discarding rewrite. A 307 or 308 with a redirect target
+raises `BadRedirect` rather than resending the POST. There is no automatic
+transport retry. The explicit `send_http_via_proxy` and callback helpers
+remain GET/HEAD-only.
+
 If you explicitly enable `with_scoped_cookies()`, default `Client::send`
 selects matching origin cookies on each hop and applies Set-Cookie from the
 origin response. This lets an ordinary GET read back a preference set by a

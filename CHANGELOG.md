@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Support a bounded buffered POST and same-origin receipt GET through the
+  configured trusted HTTP forward proxy, without automatic body replay.
+
 - Accept explicit bearer authentication in bounded verified HTTPS SSE
   checkpoint batches; a confirmed stop sends no additional request.
 

@@ -15,7 +15,12 @@ async test "configured forward Client validates before I/O" {
     ] {
     let result = Ok(client.send(request)) catch { err => Err(err) }
     assert_true(
-      result is Err(Io("HTTP proxy requests require GET or HEAD")) ||
+      result
+      is Err(
+        Io(
+          "HTTP proxy buffered POST requires one Content-Type and 1–32768 body bytes",
+        ),
+      ) ||
       result is Err(Io("HTTP proxy requests must be headerless and bodyless")),
     )
   }
@@ -74,4 +79,53 @@ async test "configured forward Client independent HTTP proxy" {
   }
   assert_true(closed is Err(Io(_)))
   assert_eq(client.pool_size(), 0)
+}
+
+///|
+test "configured forward buffered POST admits only one bounded Content-Type" {
+  let post = Request::new(verb="POST", url="http://catalog.test/drafts")
+    .header("Content-Type", "application/json")
+    .body(b"{}")
+  let url = Url::parse(post.url)
+  assert_eq(buffered_forward_post(post, url).length, 2L)
+  assert_eq(
+    buffered_forward_post(post.body(Bytes::make(32768, b'x')), url).length,
+    32768L,
+  )
+  for
+    rejected in [
+      post.body(b""),
+      post.body(Bytes::make(32769, b'x')),
+      post.header("Accept", "text/plain"),
+      post.header("Content-Type", "text/plain"),
+      post.header("Authorization", "Bearer fixture"),
+      post.header("Cookie", "theme=light"),
+    ] {
+    assert_true(
+      (Ok(buffered_forward_post(rejected, url)) catch { _ => Err(()) })
+      is Err(_),
+    )
+  }
+}
+
+///|
+test "configured forward buffered POST cannot follow a body-preserving redirect" {
+  check_forward_redirect(true, "POST", 303)
+  check_forward_redirect(true, "POST", 301)
+  check_forward_redirect(true, "POST", 302)
+  check_forward_redirect(true, "GET", 307)
+  check_forward_redirect(true, "HEAD", 308)
+  for status in [307, 308] {
+    let blocked = Ok(check_forward_redirect(true, "POST", status)) catch {
+      err => Err(err)
+    }
+    assert_true(
+      blocked
+      is Err(
+        BadRedirect(
+          "configured HTTP forwarding does not replay buffered POST bodies",
+        ),
+      ),
+    )
+  }
 }
