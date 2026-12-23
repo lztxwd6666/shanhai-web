@@ -927,10 +927,12 @@ limits. A buffered upload requires one valid Content-Type and
 at most 32 KiB; the same bytes are written with Content-Length on HTTP/1.1.
 A direct empty POST sends Content-Length: 0 and needs no Content-Type;
 if one is supplied it is validated as before. Direct negotiated HTTP/2
-buffered uploads also use flow control when `max_idle_per_host` is zero:
-the client completes one exchange on its private connection and retires it.
-The other sequential paths and explicit one-shot helpers still require an
-upload to fit the peer's initial stream credit. These requests may have one
+buffered uploads also use flow control when `max_idle_per_host` is zero.
+Configured CONNECT uses the same flow-control owner for a buffered upload
+on its verified tunnel. In both cases the client completes one exchange on
+a private connection without pooling it. The remaining sequential paths and
+explicit one-shot helpers require uploads to fit the peer's initial stream
+credit. These requests may have one
 bounded Accept header; the Client still supplies
 Accept-Encoding and applicable cookie-jar entries. Other custom request
 headers, unsupported body shapes, other methods, plain HTTP, non-DNS origins,
@@ -971,12 +973,18 @@ See the [runnable example](../examples/alpn_client/README.md).
 
 Call `client.https_connect_proxy(HttpForwardProxy::parse(...))`, then use
 `Client::send`. It accepts the same bounded verified HTTPS request shapes as
-direct negotiation: GET, HEAD, headerless OPTIONS, bodyless DELETE, empty
-POST, and buffered POST, PUT or PATCH (up to 32 KiB with Content-Type). Plain
+direct negotiation: GET, HEAD, bodyless OPTIONS with supported request
+metadata, bodyless DELETE, empty POST, and buffered POST, PUT or PATCH
+(up to 32 KiB with Content-Type). Plain
 HTTP, non-DNS destinations, unverified trust, and unsupported request shapes
 fail rather than connecting directly. Cross-origin redirects fail;
 same-origin redirects open a new tunnel, preserving the normal redirect
-method rules.
+method rules. A buffered HTTP/2 upload uses origin flow control on that
+tunnel; it does not require the entire body to fit the opening window.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default CONNECT HTTP2 buffered write*'
+```
 
 The CONNECT request targets the origin authority. With
 `Client::proxy_auth(user, password)`, Basic credentials are sent only to the

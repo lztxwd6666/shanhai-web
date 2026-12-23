@@ -315,8 +315,11 @@ in HEADERS without Content-Length or DATA. The one-response APIs remain
   logging. Forward plain HTTP and CONNECT tunnels are both verified against an
   independent Node.js proxy fixture with wrong and correct credentials. The
   configured CONNECT path for buffered `Client::send` admits eligible
-  verified HTTPS GET, HEAD, headerless OPTIONS, bodyless DELETE, empty POST,
-  and bounded POST/PUT/PATCH with Content-Type. Direct-only metadata remains
+  verified HTTPS GET, HEAD, bodyless OPTIONS with supported request metadata,
+  bodyless DELETE, empty POST, and bounded POST/PUT/PATCH with Content-Type.
+  Buffered HTTP/2 uploads use the origin's flow control inside one verified
+  tunnel rather than requiring the entire body to fit the initial window.
+  Direct-only metadata remains
   excluded; plain HTTP and out-of-shape requests fail before dialing. The
   explicit streaming upload paths above have their own CONNECT contracts.
 - **One-shot HTTPS/2, forward proxy, and SSE APIs.** `send_https2`,

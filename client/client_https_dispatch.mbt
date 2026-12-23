@@ -215,8 +215,7 @@ async fn Client::send_negotiated(
           }
         }
         H2 => {
-          if self.max_idle_per_host == 0 &&
-            self.connect_proxy is None &&
+          if (self.max_idle_per_host == 0 || self.connect_proxy is Some(_)) &&
             upload is Some((body, _)) &&
             !body.is_empty() {
             owned = None

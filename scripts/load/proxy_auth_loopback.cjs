@@ -404,11 +404,12 @@ const httpsServer = https.createServer({
 });
 const tunnelPorts = new Map();
 let acceptedTunnels = 0;
+let connectFlowReports = 0;
 let redirectStart;
 let bufferedSave;
 const h2Server = http2.createSecureServer({
   key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath),
-  allowHTTP1: false,
+  allowHTTP1: false, settings: { initialWindowSize: 4096 },
 });
 let nextH2OriginSession = 0;
 h2Server.on('session', session => {
@@ -476,6 +477,34 @@ h2Server.on('stream', (stream, headers) => {
         }, { endStream: status === 204 });
         if (status !== 204) stream.end(body);
       });
+    return;
+  }
+  if (path === '/tunnel-flow-report') {
+    const socket = stream.session.socket;
+    const tunnel = tunnelPorts.get(socket.remotePort);
+    const expected = Buffer.from('{"report":"' + 'r'.repeat(8179) + '"}');
+    const parts = [];
+    stream.on('data', chunk => parts.push(chunk));
+    stream.on('end', () => {
+      const count = ++connectFlowReports;
+      const window = stream.session.localSettings.initialWindowSize;
+      const valid = count === 1 && tunnel !== undefined && window === 4096 &&
+        socket.servername === 'localhost' && stream.session.alpnProtocol === 'h2' &&
+        headers[':method'] === 'POST' &&
+        headers[':authority'] === `localhost:${h2Server.address().port}` &&
+        headers['content-length'] === String(expected.length) &&
+        headers['content-type'] === 'application/json' && headers.accept === 'text/plain' &&
+        headers['proxy-authorization'] === undefined && headers.authorization === undefined &&
+        Buffer.concat(parts).equals(expected);
+      stream.respond({
+        ':status': valid ? 201 : 400,
+        'x-fixture-report-count': String(count),
+        'x-fixture-tunnel': String(tunnel),
+        'x-fixture-initial-window': String(window),
+        'x-fixture-accepted-tunnels': String(acceptedTunnels),
+      });
+      stream.end(valid ? 'accepted exact CONNECT 8192-byte report' : 'unexpected tunneled report');
+    });
     return;
   }
   if (path === '/tunnel-put') {
