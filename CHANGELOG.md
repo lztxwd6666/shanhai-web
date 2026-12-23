@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Read bounded S3 ListObjectsV2 pages with explicit continuation tokens while
+  retaining first-page behavior on the generic Storage trait.
+
 - Stream known-length uploads over explicit direct cleartext HTTP/1.1,
   without proxying, retry, or automatic replay.
 

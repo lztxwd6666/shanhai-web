@@ -47,7 +47,21 @@ S3 listing prefixes are decoded object key strings, not pre-encoded URL text.
 S3 listings decode predefined and numeric XML character references once in
 ordinary scalar key text, so a key can be reused in later storage operations.
 This is not a general XML parser: it does not handle CDATA, DTDs, or custom
-entities, request URL-encoded responses, or fetch additional pages.
+entities or request URL-encoded responses. The generic `Storage::list` still
+returns only the first page.
+
+### Explicit S3 pages
+
+`S3::list_page(prefix, now~)` returns an `S3ListPage` with ordered `keys`
+and optional `next_token`. Pass the token unchanged as
+`continuation_token=` with the same caller-selected prefix and bucket.
+Tokens are opaque; do not use one as an object key or pre-encode it.
+The caller decides how many pages to request. Each call reads one page with
+at most 1000 keys, a 16 MiB XML body, a 1024-byte prefix and an 8192-byte
+decoded continuation token.
+
+See the [owned loopback example](../examples/s3_page/README.md)
+and the [ListObjectsV2 API](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html).
 
 ## SigV4
 

@@ -609,7 +609,10 @@ pub fn xml_tag(xml : String, tag : String) -> String? {
 
 ///|
 /// Every `<Key>…</Key>` in a `ListObjectsV2` response, in document order.
-fn xml_keys(xml : String) -> Array[String] raise StorageError {
+fn xml_keys(
+  xml : String,
+  max_keys? : Int32,
+) -> Array[String] raise StorageError {
   let out = []
   let open = "<Key>"
   let close = "</Key>"
@@ -618,6 +621,9 @@ fn xml_keys(xml : String) -> Array[String] raise StorageError {
     let start = match rest.find(open) {
       Some(i) => i + open.length()
       None => break
+    }
+    if max_keys is Some(maximum) && out.length() >= maximum {
+      raise StorageError::Refused("ListObjectsV2: too many keys in page")
     }
     let after = rest[start:]
     guard after.find(close) is Some(end) &&
@@ -636,8 +642,7 @@ fn xml_keys(xml : String) -> Array[String] raise StorageError {
 /// A handler that takes a `&Storage` does not know whether the object lives on
 /// local disk or in MinIO; the route factory decides. Listings use
 /// `ListObjectsV2` with `prefix=` and one page of up to 1000 keys, which is the
-/// common case; a caller that needs every page can page with the S3 API
-/// directly.
+/// common case; use S3::list_page for explicit continuation.
 pub impl Storage for S3 with fn put(self, key, data) {
   S3::put(self, key, data, now=@util.now_amz())
 }

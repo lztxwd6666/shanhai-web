@@ -286,6 +286,7 @@ which covers AWS S3, MinIO, Cloudflare R2, Backblaze B2, and the rest.
 | 8d | Multipart upload | **done** — `create_multipart`/`upload_part`/`complete`/`abort`, part-number ordering, ETags carried verbatim. Verified against MinIO (including the 5 MiB rule and out-of-order parts) |
 | 8e | Presigned GET/PUT URLs | **done** — `presign_get`/`presign_put` sign the query string. Verified against MinIO: a presigned GET and PUT of a real object both succeed with no `Authorization` header |
 | 8f | Storage as a dependency | **done** — `impl Storage for S3` (put/get/delete/list via `ListObjectsV2`) and `examples/storage` wiring a `&Storage` through a route factory, with independent multipart display-name preview preserving quoted semicolons without storing the upload |
+| 8g | Explicit S3 listing pages | Bounded ListObjectsV2 page API with opaque continuation; [independent local peer](../examples/s3_page/README.md) verifies two pages and exact object readback. Generic Storage listing remains first-page only. |
 
 **Compatibility notes (these decide whether it actually works):**
 
