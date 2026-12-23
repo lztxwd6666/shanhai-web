@@ -155,6 +155,21 @@ with a matching Pong before the last fragment, binary echo, and outgoing
 ~70 KiB UTF-8 documents and exact two-frame 128 KiB binary attachments on
 both plaintext and verified TLS. Both normal close directions are checked.
 
+### Authorize a verified opening
+
+The existing `ClientSession::connect_tls` accepts an explicit
+`bearer_token` for a single direct WSS Upgrade. It is validated before
+dialing and sent only after the peer's TLS certificate is verified.
+The token is limited to 4096 ASCII bearer characters (letters, digits,
+`-._~+/`, and optional trailing `=` padding); invalid input raises
+`InvalidEndpoint` without echoing the token.
+
+The session does not store the credential. It is not accepted by the
+plaintext, compressed, or subprotocol factories, and is never sent to a
+proxy, forwarded through redirects or replayed on reconnect. These
+restrictions refer only to this per-opening credential, not application
+messages.
+
 ### Read the peer's Close
 
 After a normal `recv()` returns `None` or `close()` completes, call

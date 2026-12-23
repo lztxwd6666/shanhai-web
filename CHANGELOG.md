@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Allow one explicit bearer credential on a verified WebSocket opening,
+  independently checked through a normal WSS catalog exchange and close.
+
 - Validate bounded streamed URL-encoded forms against the same shared object
   contracts as buffered forms.
 

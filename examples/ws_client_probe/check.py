@@ -1,6 +1,7 @@
 """Verify the fixed MoonBit probe against an installed Python websockets peer."""
 
 import asyncio
+import os
 from pathlib import Path
 import ssl
 import sys
@@ -319,8 +320,65 @@ async def close_metadata_only(executable):
         await check_session(executable, peer_closes=True, ca_file=directory / "ca.pem")
 
 
+async def authenticated_only(executable):
+    token = "owned-wss-fixture.v1_~+/="
+    complete = asyncio.get_running_loop().create_future()
+    with tempfile.TemporaryDirectory(prefix="shanhai-wss-authenticated-") as work:
+        directory = Path(work)
+        make_fixtures(directory)
+        ca_file = directory / "ca.pem"
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(directory / "server.pem", directory / "server.key")
+        names, upgrades = [], []
+        context.set_servername_callback(lambda _, name, __: names.append(name))
+
+        async def opening(_connection, request):
+            assert request.path == "/catalog"
+            assert request.headers.get_all("Authorization") == ["Bearer " + token], (
+                "expected one exact synthetic authorization field"
+            )
+            upgrades.append(request.path)
+
+        async def peer(connection):
+            try:
+                assert connection.transport.get_extra_info("ssl_object") is not None
+                assert await connection.recv() == "list books"
+                await connection.send("catalog: 2 books")
+                await connection.wait_closed()
+                assert (connection.close_code, connection.close_reason) == (1000, "")
+                complete.set_result(None)
+            except Exception as error:
+                if not complete.done():
+                    complete.set_exception(error)
+                raise
+
+        async with serve(peer, "127.0.0.1", 0, ssl=context, process_request=opening,
+                         compression=None, ping_interval=None, close_timeout=1) as listener:
+            port = listener.sockets[0].getsockname()[1]
+            child = await asyncio.create_subprocess_exec(
+                executable, str(port), "owned-auth-tls", str(ca_file),
+                env={"PATH": os.defpath, "SHANHAI_WS_BEARER": token},
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            )
+            try:
+                async with asyncio.timeout(6):
+                    stdout, stderr = await child.communicate()
+                    assert child.returncode == 0 and not stdout and not stderr
+                    await complete
+                assert names == ["localhost"] and upgrades == ["/catalog"]
+            finally:
+                if child.returncode is None:
+                    child.kill()
+                    await child.wait()
+                if complete.done() and not complete.cancelled():
+                    complete.exception()
+    print("Verified one authenticated WSS upgrade, exact catalog reply and normal close")
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[2] == "--peer-close-only":
         asyncio.run(close_metadata_only(sys.argv[1]))
+    elif len(sys.argv) == 3 and sys.argv[2] == "--authenticated-only":
+        asyncio.run(authenticated_only(sys.argv[1]))
     else:
         asyncio.run(main(sys.argv[1]))

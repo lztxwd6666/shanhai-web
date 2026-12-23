@@ -54,9 +54,16 @@ async fn exchange_opening_mode(
   timeout_ms : Int32,
   compressed~ : Bool,
   protocols~ : Array[String] = [],
+  authorization? : String,
 ) -> (ClientOpeningExchange, String?) raise ClientOpeningExchangeError {
   guard timeout_ms > 0 else { raise InvalidDeadline }
-  let opening = build_opening_mode(authority, target, compressed~, protocols~) catch {
+  let opening = build_opening_mode(
+    authority,
+    target,
+    compressed~,
+    protocols~,
+    authorization?,
+  ) catch {
     err => raise Build(err)
   }
   @async.with_timeout(

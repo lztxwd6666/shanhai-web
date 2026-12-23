@@ -140,6 +140,30 @@ async fn owned_session(
 }
 
 ///|
+async fn owned_authenticated(port : UInt16, ca_file : String) -> Unit {
+  guard @env.get_env_var("SHANHAI_WS_BEARER") is Some(token) else {
+    fail("expected a configured fixture bearer token")
+  }
+  let session = @ws.ClientSession::connect_tls(
+    "localhost",
+    port~,
+    target="/catalog",
+    timeout_ms=2000,
+    ca_file~,
+    bearer_token=token,
+  )
+  defer session.abort()
+  session.send_text("list books")
+  guard session.recv() is Some(receipt) else { fail("missing catalog receipt") }
+  assert_eq(receipt.text(), Some("catalog: 2 books"))
+  session.close()
+  guard session.peer_close() is Some(close) else {
+    fail("missing normal peer close")
+  }
+  assert_eq(close.code, Some(1000))
+}
+
+///|
 async fn owned_ping(port : UInt16) -> Unit {
   let session = @ws.ClientSession::connect("127.0.0.1", port~, timeout_ms=2000)
   defer session.abort()
@@ -232,7 +256,8 @@ async fn main {
           tls_owned ||
           mode == "owned-protocol-tls" ||
           mode == "owned-protocol-deflate-tls" ||
-          mode == "owned-multi-tls"
+          mode == "owned-multi-tls" ||
+          mode == "owned-auth-tls"
         )
       )
     ) &&
@@ -240,6 +265,10 @@ async fn main {
     port > 0 &&
     port <= 65535 else {
     fail("expected a loopback port and optional peer-close mode")
+  }
+  if mode == "owned-auth-tls" {
+    owned_authenticated(port.to_uint16(), args[3])
+    return
   }
   if mode == "owned-multi-tls" {
     owned_multi(port.to_uint16(), args[3])

@@ -62,3 +62,10 @@ The owned session also reads the validated Close code and reason through
 `peer_close()`. Use `--peer-close-only` after the executable path in the
 checker above to verify code 1000 and the exact UTF-8 reason
 `catalog complete: 書架` over both WS and verified WSS.
+
+
+Run the checker with `--authenticated-only` after the executable path
+to verify a single direct WSS connection with a synthetic bearer token.
+An independent Python peer checks the authorization field before Upgrade,
+then confirms the exact catalog reply and normal Close on the same verified
+socket. The fixture does not take a real credential.

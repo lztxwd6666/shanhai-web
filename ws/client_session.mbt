@@ -75,13 +75,23 @@ pub async fn ClientSession::connect(
 /// Open a direct verified WebSocket session over TLS (wss://) to a DNS
 /// hostname, using system roots or an explicit PEM trust file. No ALPN
 /// offer, unverified option, proxy, redirect or plaintext fallback.
+/// An explicit bearer token is validated before dialing, then sent only
+/// in this verified TLS opening. Invalid token input raises InvalidEndpoint.
 pub async fn ClientSession::connect_tls(
   host : StringView,
   port~ : UInt16 = 443,
   target~ : StringView = "/",
   timeout_ms~ : Int32 = 5000,
   ca_file? : String,
+  bearer_token? : String,
 ) -> ClientSession raise ClientSessionError {
+  let authorization = match bearer_token {
+    None => None
+    Some(token) => {
+      guard ws_bearer_value(token) is Some(value) else { raise InvalidEndpoint }
+      Some(value)
+    }
+  }
   open_client_session(
     host,
     port,
@@ -89,6 +99,7 @@ pub async fn ClientSession::connect_tls(
     timeout_ms,
     () => dial_ws_tls(host, port, timeout_ms, ca_file),
     compressed=false,
+    authorization?,
   ).0
 }
 
@@ -204,6 +215,47 @@ pub async fn ClientSession::connect_tls_protocols(
 }
 
 ///|
+fn ws_bearer_value(token : String) -> String? {
+  guard !token.is_empty() && token.length() <= 4096 else { return None }
+  let mut has_value = false
+  let mut padding = false
+  for c in token.iter() {
+    if c == '=' {
+      padding = true
+    } else {
+      guard !padding &&
+        (
+          (c >= 'A' && c <= 'Z') ||
+          (c >= 'a' && c <= 'z') ||
+          (c >= '0' && c <= '9') ||
+          c == '-' ||
+          c == '.' ||
+          c == '_' ||
+          c == '~' ||
+          c == '+' ||
+          c == '/'
+        ) else {
+        return None
+      }
+      has_value = true
+    }
+  }
+  guard has_value else { return None }
+  Some("Bearer " + token)
+}
+
+///|
+test "WSS bearer input is bounded and uses the explicit ASCII alphabet" {
+  assert_eq(ws_bearer_value("fixture.v1_~+/="), Some("Bearer fixture.v1_~+/="))
+  assert_eq(ws_bearer_value(""), None)
+  assert_eq(ws_bearer_value("a b"), None)
+  assert_eq(ws_bearer_value("a=b"), None)
+  assert_eq(ws_bearer_value("="), None)
+  assert_eq(ws_bearer_value("é"), None)
+  assert_eq(ws_bearer_value("a".repeat(4097)), None)
+}
+
+///|
 async fn dial_ws_plain(
   host : StringView,
   port : UInt16,
@@ -248,6 +300,7 @@ async fn open_client_session(
   dial : async () -> (&@server.Transport, (async () -> Unit)?),
   compressed~ : Bool,
   protocols~ : Array[String] = [],
+  authorization? : String,
 ) -> (ClientSession, String?) raise ClientSessionError {
   guard timeout_ms > 0 else { raise InvalidDeadline }
   guard port != 0 &&
@@ -273,6 +326,7 @@ async fn open_client_session(
         timeout_ms,
         compressed~,
         protocols~,
+        authorization?,
       ) catch {
         ClientOpeningExchangeError::Timeout => raise ClientSessionError::Timeout
         err => raise ClientSessionError::Opening(err)
