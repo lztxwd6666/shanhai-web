@@ -6,7 +6,7 @@ let peer : String =
   #|assert host == "127.0.0.1"
   #|conn = http.client.HTTPConnection(host, int(port), timeout=2)
   #|try:
-  #|    conn.request("GET", "/report/7?view=brief", headers={"traceparent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"})
+  #|    conn.request("GET", "/report/7?view=brief", headers={"traceparent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-" + sys.argv[2]})
   #|    response = conn.getresponse()
   #|    assert (response.version, response.status, response.read(32)) == (11, 200, b"report ready")
   #|finally:
@@ -50,7 +50,12 @@ async fn get_report(
 ///|
 async fn main {
   let args = @env.args()
-  guard args.length() == 2 else { fail("expected owned collector port") }
+  let sampled = match args.length() {
+    2 => true
+    3 if args[2] == "--unsampled" => false
+    _ => fail("expected owned collector port and optional --unsampled")
+  }
+  let sampling_flag = if sampled { "01" } else { "00" }
   let endpoint = "http://127.0.0.1:\{args[1]}"
   let logs = @observe.AccessLogBuffer::new(capacity=1)
   let spans = @observe.SpanBuffer::new(capacity=2)
@@ -89,7 +94,7 @@ async fn main {
       )
       let result = @process.run(
         "python3",
-        ["-I", "-B", "-c", peer, address],
+        ["-I", "-B", "-c", peer, address, sampling_flag],
         cancel_handler=@process.hard_cancel(),
       )
       assert_eq(result.exit_code, 0)
@@ -103,13 +108,15 @@ async fn main {
         is Accepted,
       )
       assert_true(@observe.export_access_logs(logs, config~) is NoLogs)
-      assert_true(
-        @observe.export_spans_report(
-          spans.drain(),
-          config=@observe.ExporterConfig::new(endpoint=endpoint + "/v1/traces"),
-        )
-        is Accepted,
+      let trace_export = @observe.export_spans_report(
+        spans.drain(),
+        config=@observe.ExporterConfig::new(endpoint=endpoint + "/v1/traces"),
       )
+      if sampled {
+        assert_true(trace_export is Accepted)
+      } else {
+        assert_true(trace_export is NoSpans)
+      }
     })
   })
 }

@@ -1,6 +1,6 @@
 # Bounded OTLP access logs
 
-This native example issues one local HTTP GET, captures the registered route's
+Each run of this native example issues one local HTTP GET and captures the registered route's
 dispatch record, and exports the log, server span, two counters and two render-duration histograms to an independent
 loopback collector. One counter explicitly exemplifies its increment with
 the current server span. The linked histogram samples a measured render
@@ -22,9 +22,14 @@ moon build examples/otlp_access_logs --target native --frozen --deny-warn
 python3 -B examples/otlp_access_logs/check.py _build/native/debug/build/examples/otlp_access_logs/otlp_access_logs.exe
 ```
 
-The checker verifies the exact log attribute allowlist, resource and scope,
+The checker uses separate sampled and unsampled runs with fresh buffers. In
+the sampled run it verifies the exact log attribute allowlist, resource and scope,
 matching trace and span IDs across all three signals, the metric sample and
-timestamp, and all three successful collector acknowledgments.
+timestamp, and all three successful collector acknowledgments. The unsampled run uses
+the same report route and instrument calls. Its access log retains the trace ID
+and a local server span ID with flags zero, and the downstream child
+`traceparent` ends in `-00`. Both counters and histograms still record one
+measurement each, but emit no exemplar. No trace batch is posted.
 The log contains the registered pattern rather than the concrete path. It
 does not contain request bodies, headers, or response data. This is a local
 interop fixture, not a general collector or deployment configuration.

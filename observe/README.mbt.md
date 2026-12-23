@@ -335,6 +335,9 @@ moon build examples/otlp_access_logs --target native --frozen --deny-warn
 python3 -B examples/otlp_access_logs/check.py _build/native/debug/build/examples/otlp_access_logs/otlp_access_logs.exe
 ```
 
-The owned fixture correlates one ordinary independently issued HTTP GET
-with its OTLP log and trace at a Python loopback collector. It does not
-establish general collector conformance.
+The owned Python loopback collector correlates a sampled HTTP GET with its
+OTLP log, trace and metric exemplars. A separate unsampled GET keeps a local
+span ID and flags zero in the log and propagates `-00` on its downstream
+child context; metrics still record observations without exemplars and the
+collector receives no trace request. This does not establish general
+collector conformance.

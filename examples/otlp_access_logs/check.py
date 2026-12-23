@@ -1,4 +1,4 @@
-"""Verify one allowed OTLP access record against an independently received span."""
+"""Verify sampled and unsampled report telemetry at an independent collector."""
 import http.server
 import json
 import re
@@ -7,7 +7,7 @@ import sys
 import threading
 
 
-def main():
+def collect(binary, *, sampled):
     signals = {}
     downstream = []
 
@@ -39,35 +39,30 @@ def main():
         worker = threading.Thread(target=collector.serve_forever)
         worker.start()
         try:
-            subprocess.run([sys.argv[1], str(collector.server_port)], check=True, timeout=12)
+            extra = [] if sampled else ["--unsampled"]
+            subprocess.run([binary, str(collector.server_port), *extra], check=True, timeout=12)
         finally:
             collector.shutdown()
             worker.join(2)
 
+    return signals, downstream
+
+
+def check_common(signals, *, sampled):
+    expected_signals = {"/v1/logs", "/v1/metrics"}
+    if sampled:
+        expected_signals.add("/v1/traces")
+    assert set(signals) == expected_signals
     resources, = signals["/v1/logs"]["resourceLogs"]
     scope, = resources["scopeLogs"]
     log, = scope["logRecords"]
-    trace_resource, = signals["/v1/traces"]["resourceSpans"]
-    span_scope, = trace_resource["scopeSpans"]
-    by_kind = {span["kind"]: span for span in span_scope["spans"]}
-    assert len(span_scope["spans"]) == 2
-    assert set(by_kind) == {2, 3}
-    span, child = by_kind[2], by_kind[3]
-    assert child["name"] == "report.origin"
-    assert child["traceId"] == span["traceId"] and child["parentSpanId"] == span["spanId"]
-    assert child["spanId"] != span["spanId"]
-    assert downstream == [[f'00-{span["traceId"]}-{child["spanId"]}-01']]
-    assert scope["scope"] == span_scope["scope"]
-    assert resources["resource"] == trace_resource["resource"]
     assert set(log) == {"timeUnixNano", "body", "attributes", "traceId", "spanId", "flags"}
     assert log["body"] == {"stringValue": "HTTP request dispatched"}
-    assert int(log["timeUnixNano"]) > 0 and log["flags"] == 1
+    assert int(log["timeUnixNano"]) > 0 and log["flags"] == int(sampled)
     assert re.fullmatch("[0-9a-f]{32}", log["traceId"])
     assert re.fullmatch("[0-9a-f]{16}", log["spanId"])
-    assert (log["traceId"], log["spanId"]) == (span["traceId"], span["spanId"])
     assert log["traceId"] == "0123456789abcdef0123456789abcdef"
-    assert span["parentSpanId"] == "0123456789abcdef"
-    assert log["spanId"] != span["parentSpanId"]
+    assert log["spanId"] not in ("0000000000000000", "0123456789abcdef")
     attrs = {entry["key"]: entry["value"] for entry in log["attributes"]}
     assert len(log["attributes"]) == 4
     assert int(attrs.pop("shanhai.dispatch.duration_ms")["intValue"]) >= 0
@@ -84,11 +79,6 @@ def main():
     assert "exemplars" not in points["reports_received_total"]
     ready = points["reports_ready_total"]
     assert ready["asInt"] == "1"
-    sample, = ready["exemplars"]
-    assert set(sample) == {"asInt", "timeUnixNano", "traceId", "spanId"}
-    assert sample["asInt"] == "1"
-    assert int(ready["startTimeUnixNano"]) <= int(sample["timeUnixNano"]) <= int(ready["timeUnixNano"])
-    assert (sample["traceId"], sample["spanId"]) == (span["traceId"], span["spanId"])
     histograms = {m["name"]: m["histogram"]["dataPoints"][0]
                   for m in metrics_scope["metrics"] if "histogram" in m}
     ordinary, linked = (histograms[name] for name in ("report_render_ms", "report_render_sampled_ms"))
@@ -96,12 +86,54 @@ def main():
     assert ordinary["sum"] == linked["sum"] >= 0
     assert ordinary["bucketCounts"] == linked["bucketCounts"]
     assert "exemplars" not in ordinary
+    return resources, scope, log, ready, ordinary, linked
+
+
+def check_sampled(signals, downstream):
+    resources, scope, log, ready, ordinary, linked = check_common(signals, sampled=True)
+    trace_resource, = signals["/v1/traces"]["resourceSpans"]
+    span_scope, = trace_resource["scopeSpans"]
+    by_kind = {span["kind"]: span for span in span_scope["spans"]}
+    assert len(span_scope["spans"]) == 2
+    assert set(by_kind) == {2, 3}
+    span, child = by_kind[2], by_kind[3]
+    assert child["name"] == "report.origin"
+    assert child["traceId"] == span["traceId"] and child["parentSpanId"] == span["spanId"]
+    assert child["spanId"] != span["spanId"]
+    assert downstream == [[f'00-{span["traceId"]}-{child["spanId"]}-01']]
+    assert scope["scope"] == span_scope["scope"]
+    assert resources["resource"] == trace_resource["resource"]
+    assert (log["traceId"], log["spanId"]) == (span["traceId"], span["spanId"])
+    assert span["parentSpanId"] == "0123456789abcdef"
+    sample, = ready["exemplars"]
+    assert set(sample) == {"asInt", "timeUnixNano", "traceId", "spanId"}
+    assert sample["asInt"] == "1"
+    assert int(ready["startTimeUnixNano"]) <= int(sample["timeUnixNano"]) <= int(ready["timeUnixNano"])
+    assert (sample["traceId"], sample["spanId"]) == (span["traceId"], span["spanId"])
     latency, = linked["exemplars"]
     assert set(latency) == {"asInt", "timeUnixNano", "traceId", "spanId"}
     assert int(latency["asInt"]) == ordinary["sum"]
     assert int(linked["startTimeUnixNano"]) <= int(latency["timeUnixNano"]) <= int(linked["timeUnixNano"])
     assert (latency["traceId"], latency["spanId"]) == (span["traceId"], span["spanId"])
-    print("collector acknowledged the outbound child span, server span, and matching access log and metric exemplars")
+    print("collector acknowledged sampled child and server spans with matching access log and exemplars")
+
+
+def check_unsampled(signals, downstream):
+    _, _, log, ready, _, linked = check_common(signals, sampled=False)
+    assert "exemplars" not in ready and "exemplars" not in linked
+    [headers] = downstream
+    [value] = headers
+    match = re.fullmatch(r"00-([0-9a-f]{32})-([0-9a-f]{16})-00", value)
+    assert match is not None, value
+    trace, child = match.groups()
+    assert trace == log["traceId"]
+    assert child not in ("0000000000000000", "0123456789abcdef", log["spanId"])
+    print("collector received unsampled access log and metric totals, but no trace request or exemplar")
+
+
+def main():
+    check_sampled(*collect(sys.argv[1], sampled=True))
+    check_unsampled(*collect(sys.argv[1], sampled=False))
 
 
 if __name__ == "__main__":
