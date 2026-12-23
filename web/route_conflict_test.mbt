@@ -263,3 +263,25 @@ test "a servable table passes check" {
   let app = rc_get(app, "/files/{path:*}", "files")
   assert_eq(rc_error(app), "")
 }
+
+///|
+test "check detects a word constraint covering a later decimal route" {
+  let word = "/items/{slug:\\w+}"
+  let decimal = "/items/{id:\\d+}"
+  let app = rc_get(rc_get(App::new(), word, "word"), decimal, "decimal")
+  assert_eq(
+    rc_error(app),
+    "unreachable route registrations: GET " +
+    decimal +
+    " is unreachable: " +
+    word +
+    " (registered earlier, no guards) matches every request it would",
+  )
+  assert_eq(
+    rc_error(rc_get(rc_get(App::new(), decimal, "decimal"), word, "word")),
+    "",
+  )
+  let view : &Guard = HeaderGuard::new("X-View")
+  let app = App::new().get(word, _ => Response::text("word"), guards=[view])
+  assert_eq(rc_error(rc_get(app, decimal, "decimal")), "")
+}

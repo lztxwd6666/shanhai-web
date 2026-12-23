@@ -31,6 +31,7 @@ fn card(label : String) -> @template.Template {
 fn with_browse(app : @web.App) -> @web.App raise {
   let path = "/catalog/shelves/{section}/{item:*}"
   let detail = "/catalog/items/{id:\\d+}"
+  let edition = "/catalog/items/{slug:\\w+}"
   let app = app
     .try_get(path, req => {
       let section = req.param("section").unwrap_or("")
@@ -47,6 +48,15 @@ fn with_browse(app : @web.App) -> @web.App raise {
       @web.Response::html(page.render())
     })
     .name_route("catalog_item", @http.Get, detail)
+    .try_get(edition, req => {
+      let page = @template.Template::new([
+        @template.Piece::Text("<main><h1>Catalog edition "),
+        @template.Piece::Value(req.param("slug").unwrap_or("")),
+        @template.Piece::Text("</h1></main>"),
+      ])
+      @web.Response::html(page.render())
+    })
+    .name_route("catalog_edition", @http.Get, edition)
     .try_get("/catalog/items/new", _ => {
       @web.Response::html("<main><h1>New catalog item</h1></main>")
     })
@@ -55,13 +65,19 @@ fn with_browse(app : @web.App) -> @web.App raise {
     params=Map([("section", "new books")]),
     tail=["été", "Volume 1"],
   )
-  let item_href = app.url_for("catalog_item", params=Map([("id", "42")]))
+  let item_href = app.url_for("catalog_item", params=Map([("id", "0042")]))
+  let edition_href = app.url_for(
+    "catalog_edition",
+    params=Map([("slug", "oak_2")]),
+  )
   let page = @template.Template::new([
     @template.Piece::Text("<main><a href=\""),
     @template.Piece::Value(href),
     @template.Piece::Text("\">Browse featured volume</a> <a href=\""),
     @template.Piece::Value(item_href),
-    @template.Piece::Text("\">View catalog item 42</a></main>"),
+    @template.Piece::Text("\">View catalog item 0042</a> <a href=\""),
+    @template.Piece::Value(edition_href),
+    @template.Piece::Text("\">View catalog edition oak_2</a></main>"),
   ])
   app.try_get("/catalog/browse", _ => @web.Response::html(page.render()))
 }

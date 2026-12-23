@@ -497,6 +497,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Detect when an earlier unguarded word route shadows a later decimal route
+  at startup; route matching order is unchanged.
+
 - Newly gzip-encoded 200 responses no longer advertise byte ranges for
   the identity representation. Identity and pre-encoded responses are unchanged.
 

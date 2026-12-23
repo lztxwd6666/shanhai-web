@@ -15,7 +15,10 @@ The framework layer. This is the package applications import.
   logs and schema tooling.
 - `App::check` / `App::invalid_patterns` — the startup check that rejects an
   unreachable or shadowed registration before the server binds, so a typo in a
-  route pattern fails at boot rather than at the first request.
+  route pattern fails at boot rather than at the first request. For routes
+  with otherwise matching shape and precedence, an earlier unguarded word
+  constraint covers a later decimal constraint. Register the decimal
+  route first to give both reachable paths; matching order is unchanged.
 - `App::group` / `RouteGroup` — a path prefix, middleware, and guards shared by
   the routes registered through it.
 

@@ -45,11 +45,12 @@ The link on `/catalog/browse` uses the named catch-all route for shelf items.
 Pass decoded path segments to `url_for_with_tail`, not an already-escaped
 path. The independent client follows the HTML link and checks the decoded
 section `new books` and item tail `été/Volume 1` at the destination.
-The same page links to `/catalog/items/42` through the named
-`/catalog/items/{id:\\d+}` route (MoonBit string spelling). The detail view
-renders the captured ID. The literal sibling `/catalog/items/new` serves its
-own page, not a detail view. The verifier follows the generated numeric link
-and independently checks the literal page.
+The same page links to `/catalog/items/0042` and `/catalog/items/oak_2`
+through the named decimal and word routes. They share a prefix, so the
+decimal route is registered first: the word class also accepts digits.
+The checker follows both reversed links and verifies the distinct views
+and exact captures, including the decimal ID's leading zeros. The literal
+sibling `/catalog/items/new` still serves its own page.
 
 The preview tags its HTML and plain-text representations separately. Its
 loopback verifier observes one full HTML GET, matching conditional GET and

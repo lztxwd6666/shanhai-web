@@ -152,7 +152,8 @@ def check_browse_link(port):
             parser.close()
         assert parser.hrefs == [
             "/catalog/shelves/new%20books/%C3%A9t%C3%A9/Volume%201",
-            "/catalog/items/42",
+            "/catalog/items/0042",
+            "/catalog/items/oak_2",
         ], parser.hrefs
         conn.request("GET", parser.hrefs[0])
         with conn.getresponse() as reply:
@@ -160,7 +161,8 @@ def check_browse_link(port):
             assert reply.getheader("Content-Type") == "text/plain; charset=utf-8"
             assert reply.read(1024).decode() == "Shelf: new books; Item: été/Volume 1"
         for path, expected in (
-            (parser.hrefs[1], b"<main><h1>Catalog item 42</h1></main>"),
+            (parser.hrefs[1], b"<main><h1>Catalog item 0042</h1></main>"),
+            (parser.hrefs[2], b"<main><h1>Catalog edition oak_2</h1></main>"),
             ("/catalog/items/new", b"<main><h1>New catalog item</h1></main>"),
         ):
             conn.request("GET", path)
@@ -417,7 +419,7 @@ def main(binary, *, search_only=False, compare_only=False, revalidate_only=False
             check(port, "image/png", 406, "text/plain", b"not acceptable")
             check_redirect(port)
             check_browse_link(port)
-            print("Catalog preview: verified HTML default, weighted text and 406 with Vary: Accept; GET/HEAD redirect preserves query; generated shelf and numeric detail links followed; literal new-item page verified")
+            print("Catalog preview: verified HTML default, weighted text and 406 with Vary: Accept; GET/HEAD redirect preserves query; generated shelf, numeric detail and word edition links followed; literal new-item page verified")
         finally:
             server.terminate()
             try:

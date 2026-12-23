@@ -13,8 +13,9 @@ priv struct ShadowedRoute {
 ///|
 /// Whether `outer` accepts every segment `inner` accepts.
 ///
-/// Deliberately conservative: a dynamic segment covers only another dynamic
-/// segment, and a static literal covers only the identical literal. A
+/// A dynamic segment covers other single-segment captures, and a static
+/// literal covers only the identical literal. The ASCII word class includes
+/// every decimal digit accepted by the digits class. A
 /// catch-all is never compared segment by segment; `segments_cover` handles it
 /// as a whole. A rule that is too eager here would turn a reachable route into
 /// a startup error, which is worse than missing a shadow.
@@ -26,7 +27,12 @@ fn segment_covers(outer : @router.Segment, inner : @router.Segment) -> Bool {
     (
       @router.Segment::Constrained(_, restriction),
       @router.Segment::Constrained(_, other),
-    ) => restriction == other
+    ) =>
+      restriction == other ||
+      (
+        restriction == @router.Constraint::Word &&
+        other == @router.Constraint::Digits
+      )
     _ => false
   }
 }
