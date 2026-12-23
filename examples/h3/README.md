@@ -189,3 +189,22 @@ the selected app for a buffered GET and a streaming POST. In particular,
 the exact `staff.catalog.localhost` application takes precedence for staff.
 This is application routing on one UDP listener, not SNI certificate
 selection, certificate wildcard issuance, or authorization.
+
+### Verify a streamed URL-encoded form
+
+With the same local libquiche and aioquic dependencies used by the other
+HTTP/3 checks, build the example and run the focused verifier:
+
+```sh
+moon build examples/h3 --target native --release --frozen --deny-warn \
+  --target-dir _build/h3_example
+SHANHAI_QUICHE_LIB=/path/to/libquiche.so python3 -B scripts/load/h3_streamed_form.py
+```
+
+The independent aioquic client authenticates the disposable loopback server
+and sends two ordinary comparison forms. Each sends two HTTP/3 DATA frames
+split inside a UTF-8 percent escape, with FIN on the second frame. One
+request declares its exact `Content-Length`; the other omits it. Both return
+the same ordered titles and numeric item count. The handler uses
+`Request::form_stream(limit=512L)` to decode the complete bounded form, not
+an incremental or zero-copy field parser.

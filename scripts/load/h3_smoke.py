@@ -118,6 +118,7 @@ async def paced_get(client):
 async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_only=False,
                       form_only=False, attachment_only=False, paced_only=False,
                       upload_barrier=None, upload_receipt_observer=None, multipart_barrier=None,
+                      streamed_comparison_only=False,
                       server_name=SERVER_NAME, host_label=None):
     # Keep the explicit skip path usable even without the optional client.
     from aioquic.asyncio import connect
@@ -296,6 +297,18 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
             if catalog != host_label or receipt != host_label + b":Oak":
                 raise ValueError(f"{server_name}: the selected app did not serve both routes")
             print(f"verified {server_name} H3 buffered GET and streaming POST: {host_label!r}")
+            return
+        if streamed_comparison_only:
+            prefix, suffix = b"item=Caf%C", b"3%A9+%26+Tea&item=Field+Notes"
+            expected = b'{"titles":["Caf\xc3\xa9 & Tea","Field Notes"],"count":2}'
+            for length in (len(prefix) + len(suffix), None):
+                sid = client.start_upload_proof(b"/catalog/streamed-comparison", prefix, length)
+                client.http.send_data(sid, suffix, end_stream=True)
+                client.transmit()
+                headers, receipt = await client.read(sid)
+                media = dict(headers).get(b"content-type")
+                if media != b"application/json" or receipt != expected:
+                    raise ValueError("streamed HTTP/3 form did not return the exact typed comparison")
             return
         if upload_barrier is not None:
             encoded = b"title=Caf%C3%A9"

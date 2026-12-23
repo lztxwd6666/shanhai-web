@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Verify the bounded form_stream developer extractor over HTTP/3, with and
+  without a declared content length.
+
 - Opt into a private host-only Client cookie jar with scoped paths and
   monotonic Max-Age expiry; the default mutable cookie maps are unchanged.
 

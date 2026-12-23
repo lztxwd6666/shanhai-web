@@ -46,6 +46,23 @@ async fn main {
     body_limit=1024L,
   )
   let app = app.try_post(
+    "/catalog/streamed-comparison",
+    req => {
+      guard req.body_stream() is Some(_) else {
+        raise @web.HttpError::Internal("expected HTTP/3 form payload")
+      }
+      let items = req.form_stream(limit=512L).get_all("item")
+      require_comparison_titles(items)
+      let receipt : Json = {
+        "titles": Json::array(items.map(Json::string)),
+        "count": Json::number(items.length().to_double()),
+      }
+      @web.Response::json(receipt)
+    },
+    streaming=true,
+    body_limit=512L,
+  )
+  let app = app.try_post(
     "/catalog/attachment-preview",
     req => preview_attachment(req),
     body_limit=4096L,
