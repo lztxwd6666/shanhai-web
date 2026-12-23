@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Document explicit Boolean query fields on canonical named GET operations
+  without changing shared query-contract extraction.
+
 - Accept an explicit bounded bearer Authorization header on the default
   verified negotiated HTTPS client, including configured CONNECT.
 

@@ -439,3 +439,63 @@ test "canonical bodyless command documents a capture and a 204 without content" 
   )
   assert_eq(@validation.json_at(path + ["operationId"], doc), Some("publish"))
 }
+
+///|
+test "aggregated query supports an explicit Boolean beside a shared string contract" {
+  let app = @web.App::new()
+    .try_get("/catalog/{item}", _ => @web.Response::text("catalog"))
+    .name_route("lookup", @http.Get, "/catalog/{item}")
+  let locale : @validation.JsonField = {
+    name: "locale",
+    kind: String,
+    required: true,
+  }
+  let contract = @validation.JsonObjectContract::new(
+    [locale],
+    lengths=Map([("locale", @validation.JsonStringLength::new(min=1))]),
+  )
+  let declarations : Array[@openapi.NamedRouteContract] = [
+    {
+      name: "lookup",
+      body: None,
+      responses: [{ status: 200, description: "Item", }],
+    },
+  ]
+  let contracts = Map([("lookup", contract)])
+  let doc = @openapi.named_contract_routes_document(
+    app,
+    declarations[:],
+    query_contracts=contracts,
+    query_fields=Map([
+      ("lookup", [{ name: "include_note", kind: Boolean, required: false, }]),
+    ]),
+    title="Catalog",
+    version="1",
+  )
+  let expected : Json = {
+    "name": "locale",
+    "in": "query",
+    "required": true,
+    "schema": { "type": "string", "minLength": 1 },
+  }
+  assert_eq(
+    @validation.json_at(
+      ["paths", "/catalog/{item}", "get", "parameters", "2"],
+      doc,
+    ),
+    Some(expected),
+  )
+  let boolean : Json = {
+    "name": "include_note",
+    "in": "query",
+    "required": false,
+    "schema": { "type": "boolean" },
+  }
+  assert_eq(
+    @validation.json_at(
+      ["paths", "/catalog/{item}", "get", "parameters", "1"],
+      doc,
+    ),
+    Some(boolean),
+  )
+}

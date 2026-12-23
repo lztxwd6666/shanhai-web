@@ -200,7 +200,11 @@ pub fn named_route_document(
         guard verb == "GET" else {
           raise NamedPathsError::UnsupportedMethod(verb)
         }
-        attach_query_parameters(operation, fields[:])
+        attach_query_parameters(
+          operation,
+          fields[:],
+          allow_explicit_boolean=true,
+        )
       }
       if header_contracts.get(name) is Some(contract) {
         let fields = header_fields.get(name).unwrap_or([])

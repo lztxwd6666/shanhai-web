@@ -168,7 +168,9 @@ The live named item lookup keeps its default JSON object and also offers
 the exact title as `text/plain`. Its generated 200 response contains both
 media schemas: the JSON schema comes from the validated object contract,
 while the string schema is declared explicitly. Both responses set
-`Vary: Accept`.
+`Vary: Accept`. An optional typed `include_note` Boolean coexists with the
+shared required string `locale` query contract: `true` retains the note,
+`false` omits it from JSON, and omitting the flag keeps the original response.
 
 ```sh
 moon build examples/openapi_fixture/live --target native --frozen --deny-warn

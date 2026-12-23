@@ -26,14 +26,18 @@ validation or infer response metadata. See the
 [live catalog example](../examples/openapi_fixture/README.md).
 
 Pass `query_fields` keyed by selected GET operation ID to document explicit
-string query parameters, including on templated paths. Path captures and
+string or Boolean query parameters, including on templated paths. For
+example, declare an optional Boolean field for `?include_note=true` or
+`?include_note=false`; the handler can decode it with `Request::query_typed`. Path captures and
 query parameters coexist. The caller still decodes the query and chooses
 how repeated values are handled. Use `query_contracts` instead to carry string property constraints such as
 length or enum from a `JsonObjectContract` into the parameter schemas.
 An explicit array rule with string items emits `style: form` and
 `explode: true`, so callers can send repeated names such as
 `?title=Oak&title=Pine`. Use `Request::validate_query(contract)` to decode and validate the same
-contract at runtime without reconstructing a JSON object in the handler. Plain `query_fields` and header contracts remain string-only.
+contract at runtime without reconstructing a JSON object in the handler. Shared query contracts still project only strings and arrays of strings;
+header contracts remain string-only. Explicit Boolean declarations may
+coexist with disjoint shared query properties without changing their decoding.
 Unlike the GET-only `query_fields`, query contracts work on any supported
 named operation, including writes that also document a JSON request body.
 Object-level rules for unknown keys are not represented in the parameter list.

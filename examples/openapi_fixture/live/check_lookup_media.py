@@ -61,6 +61,14 @@ def check(port):
     accepted_post = check_capabilities(port, paths)
     lookup = paths["/catalog/{item}"]["get"]
     assert lookup["operationId"] == "lookup"
+    queries = {parameter["name"]: parameter for parameter in lookup["parameters"]
+               if parameter["in"] == "query"}
+    assert queries == {
+        "include_note": {"name": "include_note", "in": "query", "required": False,
+                         "schema": {"type": "boolean"}},
+        "locale": {"name": "locale", "in": "query", "required": True,
+                   "schema": {"type": "string", "minLength": 1}},
+    }
     success = lookup["responses"]["200"]
     assert success["description"] == "Lookup"
     content = success["content"]
@@ -84,6 +92,11 @@ def check(port):
     assert headers.get_all("Content-Type") == ["application/json"]
     item = json.loads(body)
     assert item == {"item": location.rsplit("/", 1)[1], "locale": "fr", "title": title, "note": "ok"}
+
+    for value, expected in (("true", item), ("false", {k: v for k, v in item.items() if k != "note"})):
+        status, headers, body = exchange(port, "GET", f"{target}&include_note={value}")
+        assert status == 200 and headers.get_all("Content-Type") == ["application/json"]
+        assert json.loads(body) == expected
 
     status, headers, body = exchange(
         port, "GET", target,
@@ -119,7 +132,7 @@ def main(binary):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=3)
-    print("Catalog capabilities match the served OPTIONS document; advertised JSON creates the item read back in both representations")
+    print("Catalog checks passed: served OPTIONS and media schemas, exact negotiated representations, and Boolean true/false/omitted lookup")
 
 
 if __name__ == "__main__":

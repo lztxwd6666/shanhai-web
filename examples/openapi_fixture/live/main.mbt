@@ -217,6 +217,12 @@ async fn main {
           ("locale", @json.Json::string(value)),
         ])
         copy_catalog_fields(entry, body)
+        if !req.query().get_all("include_note").is_empty() {
+          let include_note : Bool = req.query_typed("include_note")
+          if !include_note {
+            body.remove("note")
+          }
+        }
         if actor is Some(value) {
           body.set("actor", @json.Json::string(value))
         }
@@ -688,6 +694,9 @@ fn catalog_document(
       ("lookup", Map([(200, lookup_contract)])),
       ("update", Map([(200, contract)])),
       ("replaceItem", Map([(200, contract)])),
+    ]),
+    query_fields=Map([
+      ("lookup", [{ name: "include_note", kind: Boolean, required: false, }]),
     ]),
     query_contracts=Map([
       ("lookup", lookup_query),

@@ -37,6 +37,7 @@ pub fn named_get_query_paths(
 fn attach_query_parameters(
   operation : Map[String, @json.Json],
   fields : ArrayView[@validation.JsonField],
+  allow_explicit_boolean~ : Bool = false,
   schemas~ : Map[String, @json.Json] = Map([]),
 ) -> Unit raise NamedQueryError {
   let parameters = match operation.get("parameters") {
@@ -49,10 +50,20 @@ fn attach_query_parameters(
     guard !names.contains(field.name) else {
       raise DuplicateParameter(field.name)
     }
-    let schema = schemas.get(field.name).unwrap_or({ "type": "string" })
+    let contract_schema = schemas.get(field.name)
+    let boolean = allow_explicit_boolean &&
+      field.kind is @validation.JsonKind::Boolean &&
+      contract_schema is None
+    let schema = contract_schema.unwrap_or(
+      if boolean {
+        { "type": "boolean" }
+      } else {
+        { "type": "string" }
+      },
+    )
     let repeated = field.kind is @validation.JsonKind::Array &&
       is_string_array_parameter(schema)
-    guard field.kind is @validation.JsonKind::String || repeated else {
+    guard field.kind is @validation.JsonKind::String || boolean || repeated else {
       raise UnsupportedKind(field.name)
     }
     names.insert(field.name)
@@ -85,7 +96,12 @@ fn attach_query_contract(
     name => raise NamedQueryError::UnsupportedKind(name),
     allow_query_arrays=true,
   )
-  attach_query_parameters(operation, fields[:], schemas=properties)
+  attach_query_parameters(
+    operation,
+    fields[:],
+    schemas=properties,
+    allow_explicit_boolean=true,
+  )
 }
 
 ///|
