@@ -38,7 +38,7 @@ module.exports = function exchangeReport() {
     });
     input.on('end', () => {
       if (requests !== 1 || !firstSeen || method !== 'POST' ||
-          peer.sni !== 'localhost' || body !== 'first second' ||
+          peer.sni !== 'localhost' || (peer.proxied && peer.tunnel === undefined) || body !== 'first second' ||
           headers['content-length'] !== '12' || headers['transfer-encoding'] !== undefined ||
           headers['content-type'] !== 'text/plain' || headers.accept !== 'text/csv' ||
           headers.authorization !== undefined || headers['proxy-authorization'] !== undefined ||
@@ -49,6 +49,7 @@ module.exports = function exchangeReport() {
       release = start({
         'content-type': 'text/csv',
         'x-fixture-protocol': peer.protocol,
+        ...(peer.proxied ? { 'x-fixture-tunnel': 'yes' } : {}),
         'x-fixture-request-count': String(requests),
         trailer: 'x-report-complete',
         ...(peer.protocol === 'h2' ? { 'content-length': String(first.length + second.length) } :

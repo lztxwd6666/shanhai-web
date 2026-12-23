@@ -1,10 +1,11 @@
 ///|
 /// Send a bounded known-length POST and consume its final response without
-/// buffering it, over one private verified HTTPS connection. The request has
+/// buffering it, over one private verified HTTPS connection, direct or through
+/// configured CONNECT. The request has
 /// an empty buffered body and at most one Accept; supply Content-Type and
 /// Content-Length separately. The producer stops after the exact length or an
 /// earlier final response; it is joined before any response callback.
-/// No origin credentials, cookies, proxies, redirects, retries, replay or pool.
+/// No origin credentials, cookies, redirects, retries, replay or pool.
 /// This is a sequential handoff, not a duplex API.
 pub async fn Client::exchange_stream(
   self : Client,
@@ -25,7 +26,12 @@ pub async fn Client::exchange_stream(
     h2_upload_valid_content_type(content_type) &&
     target_length + "POST  HTTP/1.1".length() <= @http.default_limits.line &&
     url.authority.length() <= 1024 &&
-    self.mux_transport_ok(url, require_idle=false, validate_jar=false) else {
+    self.mux_transport_ok(
+      url,
+      allow_connect=true,
+      require_idle=false,
+      validate_jar=false,
+    ) else {
     raise Io("unsupported verified HTTPS streaming POST exchange")
   }
   let accept = h2_upload_accept(request)
@@ -33,7 +39,7 @@ pub async fn Client::exchange_stream(
   @async.with_timeout(
     self.timeout_ms,
     () => {
-      let lease = self.open_response_stream_lease(url)
+      let (lease, raw) = self.open_response_stream_tcp_lease(url)
       let mut handed_off = false
       defer (if !handed_off { lease.close() })
       let mut remaining = content_length
@@ -54,11 +60,6 @@ pub async fn Client::exchange_stream(
       }
       match lease.protocol {
         H1 => {
-          guard lease.direct_tcp is Some(raw) else {
-            raise ClientError::Io(
-              "streaming POST requires a direct HTTPS lease",
-            )
-          }
           let wire = h1_upload_head(
             url,
             @http.Post,

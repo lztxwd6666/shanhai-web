@@ -99,27 +99,39 @@ async fn Client::open_response_stream_lease(
   self : Client,
   url : Url,
 ) -> HttpsClientLease raise ClientError {
+  let (lease, _) = self.open_response_stream_tcp_lease(url)
+  lease
+}
+
+///|
+async fn Client::open_response_stream_tcp_lease(
+  self : Client,
+  url : Url,
+) -> (HttpsClientLease, @server.TcpTransport) raise ClientError {
   let ca = match self.tls_trust {
     @tls.CustomPemFile(file) => file
     _ => ""
   }
   try {
     match self.connect_proxy {
-      Some(proxy) =>
-        HttpsClientLease::open(
-          connect_http_forward_peer(proxy.authority, self.timeout_ms),
+      Some(proxy) => {
+        let raw = connect_http_forward_tcp(proxy.authority, self.timeout_ms)
+        let lease = HttpsClientLease::open(
+          raw,
           url.host,
           ca,
           tunnel=url,
           proxy_authorization?=self.proxy_auth,
         )
+        (lease, raw)
+      }
       None => {
         let raw = @server.TcpTransport::connect_host(
           url.host,
           port=url.port.to_uint16(),
           timeout_ms=self.timeout_ms,
         )
-        HttpsClientLease::open_direct(raw, url.host, ca)
+        (HttpsClientLease::open_direct(raw, url.host, ca), raw)
       }
     }
   } catch {

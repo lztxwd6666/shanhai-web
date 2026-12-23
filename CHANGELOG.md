@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Run the same bounded streaming POST and incremental report exchange through
+  configured HTTPS CONNECT, with original-origin TLS verification and proxy-only
+  Basic credentials on negotiated HTTP/1.1 and HTTP/2.
+
 - Generate a runnable TestKit test for the unified minimal starter's real routes
   without adding runtime imports or opening a listener.
 

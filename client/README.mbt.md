@@ -398,10 +398,12 @@ of at most 16 KiB and is not called again after the declared length. The
 final head callback runs before response chunks of at most 8 KiB. Response
 limits and the cooperative timeout also apply to user callbacks.
 
-The method supports one private direct verified HTTPS connection over
-negotiated H1 or H2. An early final response stops the producer before
+The method uses one private verified HTTPS connection over negotiated H1 or H2,
+direct or through explicitly configured HTTPS CONNECT. It verifies the original
+HTTPS origin; configured proxy Basic is sent to the proxy only. An early final response stops the producer before
 response callbacks; bytes already sent cannot be recalled. It does not
-provide duplex callbacks, origin credentials, cookies, proxying, redirects,
+provide duplex callbacks, origin credentials, cookies, HTTP forward proxying,
+direct fallback from CONNECT, redirects,
 automatic retries, replay or pooling. H1 response bodies must be fixed or
 chunked; H2 finishes at END_STREAM. Trailers are consumed for framing,
 not returned. Existing `send_stream` still buffers its response, and
@@ -410,7 +412,8 @@ not returned. Existing `send_stream` still buffers its response, and
 The independent Node peer observes the first six bytes of the POST before
 releasing the second six, then waits for the application to consume the
 first 10 KiB of a 20 KiB report before sending the rest and its terminal
-trailers.
+trailers, on direct H1/H2 and through an independent authenticated CONNECT
+proxy on H1/H2.
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'verified streaming POST exchange*'
