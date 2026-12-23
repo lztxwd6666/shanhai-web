@@ -109,6 +109,8 @@ The native coverage harness includes a fixed independent standard-library
 Python loopback peer for FIFO text, a fragment spanning Pong, and normal
 Close 1000. Run only that instrumented case with
 `python3 -B scripts/load/client_default_loopback.py --ws-owned-ping-only`.
+The same independent harness has a separate binary round-trip and peer-initiated
+Unicode Close 1000 scenario: `python3 -B scripts/load/client_default_loopback.py --ws-owned-binary-only`.
 The separate Python websockets interoperability probe remains available.
 
 For an endpoint that requires an application subprotocol, use

@@ -83,26 +83,30 @@ def wait_for_json(path: Path, process: subprocess.Popen[bytes], label: str) -> d
     raise SystemExit(f"{label} did not write {path.name} within 10 seconds")
 
 
-def start_owned_ping(work: Path, processes: list[subprocess.Popen[bytes]]):
-    ready = work / "ws-owned-ping.json"
+def start_owned_ws(work: Path, processes: list[subprocess.Popen[bytes]], mode: str):
+    ready = work / f"ws-owned-{mode}.json"
     peer = subprocess.Popen(
-        [sys.executable, "-B", str(ROOT / "scripts/load/ws_owned_ping_peer.py"), str(ready)],
+        [sys.executable, "-B", str(ROOT / "scripts/load/ws_owned_ping_peer.py"), str(ready), mode],
         cwd=ROOT,
     )
     processes.append(peer)
-    port = wait_for_json(ready, peer, "owned WS Ping")["port"]
+    port = wait_for_json(ready, peer, f"owned WS {mode}")["port"]
     return peer, str(port)
 
 
-def verify_owned_ping() -> int:
-    with tempfile.TemporaryDirectory(prefix="shanhai-ws-ping-") as temporary:
+def verify_owned_ws(mode: str) -> int:
+    key, test_filter = {
+        "ping": ("SHANHAI_WS_OWNED_PING_PORT", "live owned WS Ping*"),
+        "binary-close": ("SHANHAI_WS_OWNED_BINARY_PORT", "live owned WS binary*"),
+    }[mode]
+    with tempfile.TemporaryDirectory(prefix="shanhai-owned-ws-") as temporary:
         processes = []
         try:
-            peer, port = start_owned_ping(Path(temporary), processes)
+            peer, port = start_owned_ws(Path(temporary), processes, mode)
             result = subprocess.run(
                 ["moon", "test", "ws", "--target", "native", "--frozen", "--deny-warn",
-                 "--enable-coverage", "--filter", "live owned WS Ping*"],
-                cwd=ROOT, env=dict(os.environ, SHANHAI_WS_OWNED_PING_PORT=port),
+                 "--enable-coverage", "--filter", test_filter],
+                cwd=ROOT, env=dict(os.environ, **{key: port}),
                 check=False,
             )
             if result.returncode:
@@ -133,15 +137,19 @@ def main() -> int:
     )
     selected.add_argument("--ws-owned-ping-only", action="store_true",
                           help="run only the instrumented owned WebSocket Ping test")
+    selected.add_argument("--ws-owned-binary-only", action="store_true",
+                          help="run only the instrumented owned WebSocket binary test")
     args = parser.parse_args()
     test_filter = "early upload:*" if args.early_upload_only else args.filter
-    if (test_filter is not None or args.ws_owned_ping_only) and args.coverage:
+    if (test_filter is not None or args.ws_owned_ping_only or args.ws_owned_binary_only) and args.coverage:
         parser.error("filtered fixture runs cannot generate a complete coverage report")
     if shutil.which("moon") is None:
         print("client_default_loopback: moon is required", file=sys.stderr)
         return 2
     if args.ws_owned_ping_only:
-        return verify_owned_ping()
+        return verify_owned_ws("ping")
+    if args.ws_owned_binary_only:
+        return verify_owned_ws("binary-close")
     if shutil.which("node") is None:
         print("client_default_loopback: node is required", file=sys.stderr)
         return 2
@@ -268,13 +276,16 @@ def main() -> int:
                 )
             if run_coverage(["moon", "coverage", "clean"]).returncode:
                 return 1
-            ws_peer, env["SHANHAI_WS_OWNED_PING_PORT"] = start_owned_ping(work, processes)
+            ws_peer, env["SHANHAI_WS_OWNED_PING_PORT"] = start_owned_ws(work, processes, "ping")
+            binary_peer, env["SHANHAI_WS_OWNED_BINARY_PORT"] = start_owned_ws(work, processes, "binary-close")
             if run_coverage([
                 "moon", "test", "--target", "native", "--enable-coverage",
             ]).returncode:
                 return 1
             if ws_peer.wait(timeout=6) != 0:
                 raise SystemExit("owned WS Ping peer did not verify normal close")
+            if binary_peer.wait(timeout=6) != 0:
+                raise SystemExit("owned WS binary peer did not verify normal close")
             # `moon coverage analyze` runs the whole test suite again. Reading
             # the report from the trace the single `--enable-coverage` run
             # produced avoids executing stateful loopback fixtures twice and

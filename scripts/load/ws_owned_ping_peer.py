@@ -1,4 +1,4 @@
-"""Fixed normal WebSocket peer for the instrumented owned Ping test.
+"""Fixed normal WebSocket peer for instrumented owned-session tests.
 
 Only the expected small, valid session is handled; this is not a general server.
 """
@@ -10,7 +10,7 @@ import socket
 import sys
 
 
-def serve(ready: Path) -> None:
+def serve(ready: Path, mode: str) -> None:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
@@ -49,6 +49,14 @@ def serve(ready: Path) -> None:
             def frame(first: int, payload: bytes) -> bytes:
                 return bytes([first, len(payload)]) + payload
 
+            if mode == "binary-close":
+                assert receive(2) == b"\x00\xffbooks"
+                close = b"\x03\xe8" + "書架".encode("utf-8")
+                peer.sendall(frame(0x82, b"\x01\xffbooks") + frame(0x88, close))
+                assert receive(8) == close
+                print("owned WS binary peer: exact payloads and echoed Unicode Close 1000", flush=True)
+                return
+            assert mode == "ping"
             assert receive(1) == b"start"
             peer.sendall(b"".join(frame(first, payload) for first, payload in [
                 (0x81, b"armed"), (0x81, b"queued first"),
@@ -66,4 +74,4 @@ def serve(ready: Path) -> None:
 
 
 if __name__ == "__main__":
-    serve(Path(sys.argv[1]))
+    serve(Path(sys.argv[1]), sys.argv[2] if len(sys.argv) == 3 else "ping")
