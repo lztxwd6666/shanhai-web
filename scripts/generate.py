@@ -33,12 +33,12 @@ def local_path(path: Path) -> Path:
     return path.parent.resolve(strict=True) / path.name
 
 
-def render_sqlite(snapshot: Path, table: str, name: str, target: Path) -> bytes:
+def render_sqlite(snapshot: Path, table: str, name: str, target: Path, *, view: bool = False) -> bytes:
     environment = moon_environment()
     try:
         result = subprocess.run(
             ["moon", "run", GENERATOR, "--target", "native", "--frozen", "--deny-warn",
-             "--target-dir", str(target), "--", str(snapshot), table, name],
+             "--target-dir", str(target), "--", str(snapshot), table, name, *(["view"] if view else [])],
             cwd=ROOT, capture_output=True, timeout=45, env=environment,
         )
     except subprocess.TimeoutExpired as error:
@@ -69,12 +69,13 @@ def format_source(source: bytes, *, env: dict[str, str] | None = None) -> bytes:
     return result.stdout
 
 
-def model_source(database: Path, table: str, name: str) -> bytes:
+def model_source(database: Path, table: str, name: str, *, view: bool = False) -> bytes:
     with tempfile.TemporaryDirectory(prefix="shanhai-generate-") as temporary:
         snapshot = Path(temporary) / "schema.sqlite3"
         before = stamp(database.lstat())
         copy_snapshot(database, snapshot)
-        rendered = render_sqlite(snapshot, table, name, Path(temporary) / "target")
+        rendered = render_sqlite(snapshot, table, name, Path(temporary) / "target",
+                                 **({"view": True} if view else {}))
         if stamp(database.lstat()) != before:
             raise SnapshotError("SQLite input changed while rendering; use a stable snapshot")
         require_no_sidecars(database)
@@ -104,9 +105,9 @@ def comparable_model(database: Path, path: Path):
             raise GenerateError("model file changed during comparison; try again")
 
 
-def check_model(database: Path, path: Path, table: str, name: str) -> bool:
+def check_model(database: Path, path: Path, table: str, name: str, *, view: bool = False) -> bool:
     with comparable_model(database, path) as (current, before):
-        generated = model_source(database, table, name)
+        generated = model_source(database, table, name, **({"view": True} if view else {}))
         return same_bytes(current, before.st_size, generated)
 
 
@@ -136,13 +137,13 @@ def unified_model_diff(existing: bytes, generated: bytes) -> bytes:
                     for line in records)
 
 
-def diff_model(database: Path, path: Path, table: str, name: str) -> bytes:
+def diff_model(database: Path, path: Path, table: str, name: str, *, view: bool = False) -> bytes:
     before_source = stamp(database.lstat())
     with comparable_model(database, path) as (current, before):
         if before.st_size > DIFF_MAX_BYTES:
             raise GenerateError("--diff requires models up to 256 KiB and 1024 lines each; use --check")
         existing = current.read(DIFF_MAX_BYTES + 1)
-        generated = model_source(database, table, name)
+        generated = model_source(database, table, name, **({"view": True} if view else {}))
         difference = unified_model_diff(existing, generated)
         if stamp(database.lstat()) != before_source:
             raise SnapshotError("SQLite input changed during comparison; use a stable snapshot")
@@ -163,7 +164,9 @@ def publish(output: Path, source: bytes) -> None:
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--sqlite", required=True, type=Path, help="existing local SQLite snapshot")
-    parser.add_argument("--table", required=True, help="one STRICT table in the main schema")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--table", help="one STRICT table in the main schema")
+    source.add_argument("--view", help="one main-schema view; emit only a read-only model")
     parser.add_argument("--name", required=True, help="MoonBit row type name, e.g. Note")
     destination = parser.add_mutually_exclusive_group()
     destination.add_argument("--output", type=Path, metavar="FILE", help="write a new file instead of stdout")
@@ -174,15 +177,17 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     try:
         database = local_path(args.sqlite)
+        relation = args.view if args.view is not None else args.table
+        mode = {"view": True} if args.view is not None else {}
         if args.diff is not None:
-            difference = diff_model(database, local_path(args.diff), args.table, args.name)
+            difference = diff_model(database, local_path(args.diff), relation, args.name, **mode)
             if difference:
                 sys.stdout.buffer.write(difference)
                 return MODEL_DIFFERS
             return 0
         if args.check is not None:
             existing = local_path(args.check)
-            if not check_model(database, existing, args.table, args.name):
+            if not check_model(database, existing, relation, args.name, **mode):
                 parser.exit(MODEL_DIFFERS, f"generate: model differs from the current SQLite source: {existing}\n")
             return 0
         output = None if args.output is None else local_path(args.output)
@@ -191,7 +196,7 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
                 raise GenerateError(f"refusing to overwrite {output}")
             if output in sidecar_paths(database):
                 raise GenerateError("output cannot be a SQLite sidecar path")
-        source = model_source(database, args.table, args.name)
+        source = model_source(database, relation, args.name, **mode)
         if output is None:
             sys.stdout.buffer.write(source)
         else:

@@ -1,0 +1,21 @@
+///|
+test "CLI-exported view decoder reads nullable SQLite rows" {
+  let path = @env.get_env_var("SHANHAI_SQLITE_MODEL_FIXTURE").unwrap()
+  let conn = @db.Conn::open_read_only(path~)
+  defer conn.close()
+  let sql = @db.Select::new("main.catalog")
+    .columns(["product_id", "label", "amount", "payload"])
+    .where_ge("product_id", @db.Integer(1L))
+    .order_by("product_id", @db.Asc)
+    .to_sql()
+  let stmt = conn.prepare(sql.text)
+  defer stmt.finalize()
+  let rows : Array[@sqlite_model.CatalogView] = stmt.all_typed(sql.params)
+  assert_eq(rows.map(row => (
+    row.field_product_id, row.field_label, row.field_amount, row.field_payload,
+  )), [
+    (Some(1L), Some("Oak"), Some(2.5), Some(b"\x00\xff")),
+    (Some(2L), None, Some(0.0), Some(b"")),
+    (Some(3L), Some("Ash"), None, None),
+  ])
+}

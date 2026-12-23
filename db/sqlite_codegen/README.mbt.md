@@ -88,3 +88,17 @@ PostgreSQL/MySQL support.
 Run `python3 -B examples/sqlite_model/verify_composite.py` for a
 disposable `order_lines` schema with shared-key siblings, actual CLI
 export and compiled typed CRUD, and independent SQLite readback.
+
+## Read models for views
+
+`render_view_source` and CLI `generate --view NAME` emit only a row type
+and its exact decoder for a named main-schema view. They do not create an
+insert/update/delete factory or infer a key. Use ordinary bare lowercase
+projection names and SQLite catalog types INT/INTEGER, REAL, TEXT or BLOB.
+Where SQLite cannot report a supported type, the exporter refuses instead
+of guessing. All fields are nullable because the view catalog does not
+prove which rows can contain NULL. Query the generated decoder through
+`Statement::all_typed` against the explicitly named view.
+
+Run `python3 -B examples/sqlite_model/verify_view.py` for an actual CLI export
+and independent SQLite readback, including NULL vs empty blob.

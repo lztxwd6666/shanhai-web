@@ -360,6 +360,12 @@ explicit MoonBit type name. The default prints source so you can review it:
 python3 scripts/shanhai.py generate --sqlite ./notes-copy.sqlite3 --table notes --name Note
 ```
 
+Use `--view catalog --name CatalogRow` instead of `--table` for a read-only
+row decoder from a main-schema SQLite view. The exporter uses only supported
+types reported by SQLite, treats all view result fields as nullable,
+and emits no writable table factory. Preview, export, check and diff use
+the same snapshot and formatting rules.
+
 To save the same output, add `--output ./note.mbt`. The destination must be
 new; the command publishes the complete source without replacing any file.
 The generated program uses the `shanhai/shanhai/db` package as `@db`.

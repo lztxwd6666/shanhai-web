@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Export read-only typed row decoders for SQLite views with supported
+  catalog types, without inferring keys or writes.
+
 - The OTLP report example now verifies explicit client-child span propagation
   to an independent HTTP peer and correlation with the exported server span.
 

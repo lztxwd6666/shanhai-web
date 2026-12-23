@@ -9,6 +9,8 @@ import {
 // Values
 pub fn render_table_source(@db.Conn, @schema_codegen.RowTypeName, table~ : String) -> String raise
 
+pub fn render_view_source(@db.Conn, @schema_codegen.RowTypeName, view~ : String) -> String raise
+
 // Errors
 pub suberror IntrospectionError {
   UnsupportedTable(String)

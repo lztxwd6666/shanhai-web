@@ -1,19 +1,33 @@
 ///|
-fn table_model(conn : @db.Conn, table : String, name : String) -> String raise {
+fn table_model(
+  conn : @db.Conn,
+  table : String,
+  name : String,
+  view~ : Bool = false,
+) -> String raise {
   guard @codegen.RowTypeName::parse(name) is Some(row_name) else {
     raise Failure(
       "row type name must start with uppercase ASCII and contain only ASCII letters or digits",
     )
   }
   conn.exec("PRAGMA query_only = ON")
-  @sqlite_codegen.render_table_source(conn, row_name, table~)
+  if view {
+    @sqlite_codegen.render_view_source(conn, row_name, view=table)
+  } else {
+    @sqlite_codegen.render_table_source(conn, row_name, table~)
+  }
 }
 
 ///|
-fn file_model(path : String, table : String, name : String) -> String raise {
+fn file_model(
+  path : String,
+  table : String,
+  name : String,
+  view~ : Bool = false,
+) -> String raise {
   let conn = @db.Conn::open_read_only(path~)
   defer conn.close()
-  table_model(conn, table, name)
+  table_model(conn, table, name, view~)
 }
 
 ///|
@@ -54,16 +68,26 @@ fn model_diagnostic(error : Error) -> String {
 
 ///|
 fn main {
+  let args = @env.args()
   try {
-    let source = match @env.args() {
+    let source = match args {
       [_] => example_model()
       [_, path, table, name] => file_model(path, table, name)
+      [_, path, view, name, "view"] => file_model(path, view, name, view=true)
       _ => raise Failure("usage: generate [SQLITE_FILE TABLE ROW_TYPE]")
     }
     println(source)
   } catch {
     error => {
-      eprintln("SQLite model: " + model_diagnostic(error))
+      let diagnostic = match (args, error) {
+        (
+          [_, _, _, _, "view"],
+          @sqlite_codegen.IntrospectionError::UnsupportedTable(view),
+        ) =>
+          "UnsupportedView: \{@json.Json::string(view).stringify()}; choose an ordinary main-schema view and bare lowercase output names"
+        _ => model_diagnostic(error)
+      }
+      eprintln("SQLite model: " + diagnostic)
       @env.exit(1)
     }
   }
