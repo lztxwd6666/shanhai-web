@@ -374,8 +374,29 @@ def check_streamed_form(server, port):
     print("HTTP/1.1 streamed form validates the UTF-8 title and ordered repeated tags")
 
 
+def check_streamed_html(port):
+    def fetch(path, *, chunked):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            connection.request("GET", path)
+            with connection.getresponse() as reply:
+                assert (reply.version, reply.status) == (11, 200)
+                assert reply.getheader("Content-Type") == "text/html; charset=utf-8"
+                assert reply.chunked is chunked
+                return reply.read(4096)
+        finally:
+            connection.close()
+
+    expected = (
+        "<main><h1>Catalog</h1><article>Café &amp; Tea</article><hr>"
+        "<article>Field Notes</article><footer>Catalog demo</footer></main>"
+    ).encode()
+    assert fetch("/catalog/stream", chunked=True) == fetch("/catalog", chunked=False) == expected
+    print("Catalog streamed HTML: byte-for-byte parity with the buffered escaped UTF-8 page")
+
+
 def main(binary, *, search_only=False, compare_only=False, revalidate_only=False, suggestions_only=False, typed_query_only=False,
-         typed_form_only=False, streamed_form_only=False):
+         typed_form_only=False, streamed_form_only=False, streamed_html_only=False):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -397,6 +418,9 @@ def main(binary, *, search_only=False, compare_only=False, revalidate_only=False
                     check_suggestions(server, port)
                 return
             ready(server, port)
+            if streamed_html_only:
+                check_streamed_html(port)
+                return
             if compare_only:
                 check_comparison(port)
                 return
@@ -411,6 +435,7 @@ def main(binary, *, search_only=False, compare_only=False, revalidate_only=False
             if search_only:
                 return
             check_comparison(port)
+            check_streamed_html(port)
             check_suggestions(server, port)
             check(port, None, 200, "text/html", html)
             check_revalidation(port, html)
@@ -449,8 +474,10 @@ if __name__ == "__main__":
                       help="verify the typed reservation quote form")
     mode.add_argument("--streamed-form-only", action="store_true",
                       help="verify a normal two-chunk URL-encoded preview")
+    mode.add_argument("--streamed-html-only", action="store_true",
+                      help="verify streamed HTML and exact buffered UTF-8 parity")
     args = parser.parse_args()
     main(args.binary, search_only=args.search_only, compare_only=args.compare_only,
          revalidate_only=args.revalidate_only, suggestions_only=args.suggestions_only,
          typed_query_only=args.typed_query_only, typed_form_only=args.typed_form_only,
-         streamed_form_only=args.streamed_form_only)
+         streamed_form_only=args.streamed_form_only, streamed_html_only=args.streamed_html_only)

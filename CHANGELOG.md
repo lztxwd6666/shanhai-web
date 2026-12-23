@@ -15,6 +15,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Stream rendered template pieces as escaped UTF-8 without buffering the
+  complete rendered page.
+
 - Allow an explicit verified WSS bearer on the existing multi-subprotocol
   option for protected rolling upgrades.
 

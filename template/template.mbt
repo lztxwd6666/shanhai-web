@@ -92,14 +92,18 @@ pub fn Template::render(self : Template) -> String {
 fn Template::render_bytes(self : Template) -> Bytes {
   let out = @buffer.Buffer()
   for piece in self.pieces {
-    match piece {
-      Text(t) => out.write_string_utf8(t)
-      Value(v) => out.write_string_utf8(escape_html(v))
-      ValueIn(ctx, v) => out.write_string_utf8(escape(ctx, v))
-      Trusted(t) => out.write_string_utf8(t)
-    }
+    out.write_string_utf8(render_piece(piece))
   }
   out.to_bytes()
+}
+
+///|
+fn render_piece(piece : Piece) -> String {
+  match piece {
+    Text(t) | Trusted(t) => t
+    Value(v) => escape_html(v)
+    ValueIn(ctx, v) => escape(ctx, v)
+  }
 }
 
 ///|
@@ -154,7 +158,33 @@ test "ValueIn uses its context and Value stays Html" {
 /// Render the same escaped HTML as render, encoded as UTF-8 bytes.
 /// Use this for byte caches or response bodies that do not need a String.
 pub fn Template::render_utf8(self : Template) -> Bytes {
-  let bytes = self.render_bytes()
+  normalize_rendered_utf8(self.render_bytes())
+}
+
+///|
+/// Snapshot the ordered piece descriptors, then lazily render one UTF-8 chunk
+/// per nonempty piece. For well-formed Unicode, joining the chunks yields the
+/// same bytes as render_utf8 without allocating the whole rendered output.
+/// Ill-formed UTF-16 is normalized per piece here, rather than after
+/// concatenation. A chunk may be as large as its escaped piece.
+pub fn Template::render_chunks(self : Template) -> Iter[Bytes] {
+  self.pieces
+  .copy()
+  .iter()
+  .filter_map(piece => {
+    let text = render_piece(piece)
+    if text.is_empty() {
+      None
+    } else {
+      let out = @buffer.Buffer()
+      out.write_string_utf8(text)
+      Some(normalize_rendered_utf8(out.to_bytes()))
+    }
+  })
+}
+
+///|
+fn normalize_rendered_utf8(bytes : Bytes) -> Bytes {
   // Buffer::write_string_utf8 may emit an unpaired UTF-16 surrogate as
   // ED A0..BF 80..BF. Normalize that exceptional case via the existing
   // lossy decoder, so bytes and String output agree even then.

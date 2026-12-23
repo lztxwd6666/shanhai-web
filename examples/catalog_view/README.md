@@ -111,3 +111,20 @@ before returning a preview receipt, without saving a suggestion.
 Use `--streamed-form-only` with the native checker to send three ordinary
 HTTP/1.1 chunks that split UTF-8 percent escapes and verify the exact title
 `Café & Tea` and ordered tags `書架`, `Café`.
+
+
+### Verify streamed HTML
+
+`GET /catalog/stream` renders the same layout as `GET /catalog` through
+`Response::stream`, using `Template::render_chunks()` instead of first building
+a whole-page output buffer. Verify the HTTP/1.1 chunked response, exact escaped
+UTF-8, and byte-for-byte parity with the buffered route:
+
+```sh
+moon build examples/catalog_view --target native --frozen --deny-warn
+python3 -B examples/catalog_view/check.py \
+  _build/native/debug/build/examples/catalog_view/catalog_view.exe --streamed-html-only
+```
+
+The example has finite, small pieces; the check does not measure memory or
+latency, and the API does not bound an individual piece.

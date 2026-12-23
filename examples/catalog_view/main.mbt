@@ -247,6 +247,14 @@ fn catalog_app() -> @web.App raise {
   let app = @web.App::new()
     .with_trailing_slash_redirect()
     .try_get("/catalog", _ => @web.Response::html(index.render()))
+    .try_get("/catalog/stream", _ => {
+      @web.Response::stream(async fn(sink) {
+        let chunks = index.render_chunks()
+        while chunks.next() is Some(chunk) {
+          @web.BodySink::write(sink, chunk)
+        }
+      }).header("Content-Type", "text/html; charset=utf-8")
+    })
     .try_get("/catalog/specials", _ => @web.Response::html(specials.render()))
     .try_get("/catalog/search", req => {
       let query = req.query().get("q").unwrap_or("")

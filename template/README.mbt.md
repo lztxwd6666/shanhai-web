@@ -58,6 +58,34 @@ async fn welcome_page(cache : @cache.Lru) -> @web.Response {
 Use a key that identifies the rendered variant. If the page varies by locale,
 include the locale in the key; do not share personalized HTML under a public key.
 
+### Stream a rendered page
+
+Use `render_chunks()` when a handler wants UTF-8 output without allocating one
+buffer for the entire rendered page. It lazily yields one byte chunk for each
+nonempty rendered piece, in order, using the same escaping as `render_utf8()`:
+
+```moonbit nocheck
+///|
+fn stream_page(page : Template) -> @web.Response {
+  @web.Response::stream(async fn(sink) {
+    let chunks = page.render_chunks()
+    while chunks.next() is Some(chunk) {
+      @web.BodySink::write(sink, chunk)
+    }
+  }).header("Content-Type", "text/html; charset=utf-8")
+}
+```
+
+Each iterator snapshots the piece descriptors, so later changes to the source
+template's array do not change an in-progress rendering. It does not copy or
+encode the whole rendered page up front. Each escaped piece is buffered as a
+whole, so a large piece can yield a large chunk; this is not an independent
+memory cap. For well-formed Unicode, joining the chunks yields the same bytes
+as `render_utf8()`. Ill-formed UTF-16 is normalized lossily per chunk here,
+rather than after concatenation. Keep using `render_utf8()` if you need the
+complete bytes before responding. The [catalog loopback check](../examples/catalog_view/README.md#verify-streamed-html)
+compares the streamed layout byte-for-byte with the buffered page.
+
 ## Contexts
 
 `Piece::Value` is correct for HTML text and quoted attribute values
