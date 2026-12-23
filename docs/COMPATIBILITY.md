@@ -292,19 +292,33 @@ in HEADERS without Content-Length or DATA. The one-response APIs remain
   attempt. `scripts/load/client_default_loopback.py` runs these scenarios plus
   flow-controlled large responses and uploads against an independent Node.js
   HTTP/2 server.
-- **Streaming upload.** `Client::send_h2_upload` pulls chunks only when flow
-  control permits, holding at most one caller chunk; optional `content_length`
-  is verified at end; timeout/cancellation resets the stream. Direct verified
-  HTTPS/2 only; no proxy, redirect, or retry.
+- **Buffered upload without idle pooling.** Eligible direct negotiated
+  HTTPS/2 buffered uploads use peer flow credit even with
+  `max_idle_per_host: 0`; one private exchange retires instead of entering the
+  pool. Explicit one-shot helpers retain their initial-window restriction.
+- **Streaming upload.** `Client::send_h2_upload` is the explicit direct
+  verified HTTPS/2-only upload path; flow credit bounds producer pulls.
+  `Client::send_upload` accepts a known length and `Client::send_stream`
+  also accepts an omitted length for supported POST/PUT/PATCH shapes over
+  negotiated verified HTTPS (direct or configured CONNECT) or explicitly
+  trusted-network HTTP. These APIs buffer the response, do not retry, redirect
+  or replay the producer; connection retention is limited to the documented
+  eligible direct paths. `Client::exchange_stream` provides a bounded
+  known-length POST followed by streamed final response on one private
+  connection, including configured CONNECT or explicit trusted HTTP forward
+  proxy, without pool or replay. See the [client guide](../client/README.mbt.md)
+  for the per-method header, cookie and transport restrictions.
 - **Proxy authentication.** `Client::proxy_auth(username, password)` adds HTTP
   Basic `Proxy-Authorization` only to CONNECT or forward-proxy requests, never
   origin requests; invalid input is rejected, 407 yields a diagnostic
   `ClientError::Connect`, and there is no direct fallback or credential
   logging. Forward plain HTTP and CONNECT tunnels are both verified against an
   independent Node.js proxy fixture with wrong and correct credentials. The
-  configured CONNECT path admits eligible verified HTTPS GET, HEAD and
-  nonempty buffered POST/PUT; other methods, plain HTTP and out-of-shape
-  requests fail before dialing.
+  configured CONNECT path for buffered `Client::send` admits eligible
+  verified HTTPS GET, HEAD, headerless OPTIONS, bodyless DELETE, empty POST,
+  and bounded POST/PUT/PATCH with Content-Type. Direct-only metadata remains
+  excluded; plain HTTP and out-of-shape requests fail before dialing. The
+  explicit streaming upload paths above have their own CONNECT contracts.
 - **One-shot HTTPS/2, forward proxy, and SSE APIs.** `send_https2`,
   `send_https2_once`, `send_https2_follow_same_origin`, `http2_get_once*`,
   `HttpForwardProxy::exchange_once*`, and `Client::consume_sse_once` are explicit

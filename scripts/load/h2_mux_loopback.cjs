@@ -14,6 +14,7 @@ const cert = fs.readFileSync(certPath);
 let heldStartup;
 let startupReady;
 let startupSeen = false;
+let privateFlowReports = 0;
 const startupContext = controlPath ? require('node:tls').createSecureContext({ key, cert }) : undefined;
 const server = http2.createSecureServer({
   key, cert,
@@ -175,6 +176,27 @@ server.on('stream', (stream, headers, flags) => {
       'x-fixture-session': String(stream.session.__id),
     });
     stream.end('startup receipt');
+    return;
+  }
+  if (path === '/private-flow-report') {
+    const expected = Buffer.from('{"report":"' + 'r'.repeat(8179) + '"}');
+    const parts = [];
+    stream.on('data', chunk => parts.push(chunk));
+    stream.on('end', () => {
+      finish();
+      const body = Buffer.concat(parts);
+      const count = privateFlowReports += 1;
+      const valid = count === 1 && method === 'POST' && stream.session.alpnProtocol === 'h2' &&
+        headers['content-length'] === String(expected.length) &&
+        headers['content-type'] === 'application/json' && headers.accept === 'text/plain' &&
+        headers.cookie === 'theme=light' && body.equals(expected);
+      stream.respond({
+        ':status': valid ? 201 : 400,
+        'x-fixture-report-count': String(count),
+        ...(valid ? { 'set-cookie': 'theme=dark' } : {}),
+      });
+      stream.end(valid ? 'accepted exact 8192-byte report' : 'unexpected report');
+    });
     return;
   }
   if (path === '/zero-upload-receipt') {

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Use HTTP/2 flow control for direct verified default buffered uploads even
+  when idle connection pooling is disabled.
+
 - Keep verified HTTP/2 connection startup and idle checks from blocking
   an unrelated origin's pooled requests on the same client.
 

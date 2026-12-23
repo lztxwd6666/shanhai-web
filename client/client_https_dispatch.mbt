@@ -215,6 +215,22 @@ async fn Client::send_negotiated(
           }
         }
         H2 => {
+          if self.max_idle_per_host == 0 &&
+            self.connect_proxy is None &&
+            upload is Some((body, _)) &&
+            !body.is_empty() {
+            owned = None
+            return exchange_private_h2_buffered_write(
+              lease,
+              url,
+              verb,
+              upload,
+              accept,
+              cookie,
+              get_fields,
+              self.max_body_bytes.to_int(),
+            )
+          }
           let session = if h2_eligible {
             if lease.h2_session is None {
               lease.h2_session = Some(H2Sequential::new())
@@ -317,6 +333,42 @@ async fn Client::send_negotiated(
     if @util.eq_ignore_case(name, "set-cookie") {
       self.receive_cookie(url, value)
     }
+  }
+  response
+}
+
+///|
+/// Use the ordinary H2 flow-control owner for one exchange, without
+/// publishing the lease, changing the deadline, or retrying the write.
+async fn exchange_private_h2_buffered_write(
+  lease : HttpsClientLease,
+  url : Url,
+  verb : @http.Method,
+  upload : (Bytes, String)?,
+  accept : String?,
+  cookie : String?,
+  fields : Array[(String, String)],
+  max_body : Int32,
+) -> Response raise ClientError {
+  let session = H2MuxSession::open(lease) catch {
+    MuxIssue(issue) => raise issue.client_error()
+    MuxFrame(_) => raise Io("HTTPS HTTP/2 startup failed")
+  }
+  defer session.abort_session(MuxClosed)
+  let fields = fields.copy()
+  if cookie is Some(value) {
+    fields.push(("cookie", value))
+  }
+  let response = session.exchange(
+    url,
+    verb,
+    upload,
+    accept,
+    max_body,
+    get_fields=fields,
+  )
+  if @async.is_being_cancelled() {
+    @async.pause()
   }
   response
 }

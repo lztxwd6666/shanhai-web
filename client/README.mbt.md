@@ -926,10 +926,12 @@ bodyless direct DELETE to a DNS hostname with verified TLS and supported
 limits. A buffered upload requires one valid Content-Type and
 at most 32 KiB; the same bytes are written with Content-Length on HTTP/1.1.
 A direct empty POST sends Content-Length: 0 and needs no Content-Type;
-if one is supplied it is validated as before. HTTP/2
-requires the entire upload to fit the initial stream credit before it
-sends a request head on the sequential path; the multiplexed path uses
-flow control. These requests may have one bounded Accept header; the Client still supplies
+if one is supplied it is validated as before. Direct negotiated HTTP/2
+buffered uploads also use flow control when `max_idle_per_host` is zero:
+the client completes one exchange on its private connection and retires it.
+The other sequential paths and explicit one-shot helpers still require an
+upload to fit the peer's initial stream credit. These requests may have one
+bounded Accept header; the Client still supplies
 Accept-Encoding and applicable cookie-jar entries. Other custom request
 headers, unsupported body shapes, other methods, plain HTTP, non-DNS origins,
 unsupported provider/options, and requests with an existing legacy H1 idle
