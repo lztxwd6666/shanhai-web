@@ -311,19 +311,37 @@ pub(all) enum Event {
 ///|
 /// Poll the next HTTP/3 event, or `None` when there is none.
 pub fn Conn::next_event(self : Conn) -> Event? raise QuicError {
+  self.poll_event(false).map(pair => pair.0)
+}
+
+///|
+/// Poll an event and the provider's optional HEADERS more-frames indication.
+/// The hint is not proof of DATA or a byte count; other events have no hint.
+pub fn Conn::next_event_with_header_hint(
+  self : Conn,
+) -> (Event, Bool?)? raise QuicError {
+  self.poll_event(true)
+}
+
+///|
+fn Conn::poll_event(
+  self : Conn,
+  want_hint : Bool,
+) -> (Event, Bool?)? raise QuicError {
   if self.h3 == 0L {
     return None
   }
   let stream_out = FixedArray::make(1, 0UL)
   let headers_out = Bytes::from_array(FixedArray::make(65536, b'\x00'))
-  let out_len = FixedArray::make(1, 0)
+  let state = FixedArray::make(2, 0)
   let kind = sh_h3_poll(
     self.h3,
     self.handle,
     stream_out,
     headers_out,
     headers_out.length(),
-    out_len,
+    state,
+    want_hint,
   )
   if kind < 0 {
     if kind == -1 {
@@ -334,7 +352,7 @@ pub fn Conn::next_event(self : Conn) -> Event? raise QuicError {
   let stream_id = stream_out[0].reinterpret_as_int64()
   let event = match kind {
     0 => {
-      let headers = parse_flat_headers(headers_out[:out_len[0]])
+      let headers = parse_flat_headers(headers_out[:state[0]])
       Event::Headers(stream_id~, headers~)
     }
     1 => Event::Data(stream_id~)
@@ -342,7 +360,12 @@ pub fn Conn::next_event(self : Conn) -> Event? raise QuicError {
     4 => Event::Reset(stream_id~)
     _ => Event::Goaway(stream_id~)
   }
-  Some(event)
+  let hint = match state[1] {
+    0 => Some(false)
+    1 => Some(true)
+    _ => None
+  }
+  Some((event, hint))
 }
 
 ///|
@@ -712,14 +735,15 @@ extern "C" fn sh_h3_new(conn : Int64) -> Int64 = "sh_h3_new"
 extern "C" fn sh_h3_free(h3 : Int64) -> Unit = "sh_h3_free"
 
 ///|
-#borrow(out, stream_id, out_len)
+#borrow(out, stream_id, state)
 extern "C" fn sh_h3_poll(
   h3 : Int64,
   conn : Int64,
   stream_id : FixedArray[UInt64],
   out : Bytes,
   cap : Int32,
-  out_len : FixedArray[Int32],
+  state : FixedArray[Int32],
+  want_hint : Bool,
 ) -> Int32 = "sh_h3_poll"
 
 ///|

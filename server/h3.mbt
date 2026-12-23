@@ -459,10 +459,18 @@ fn serve_ready(
   draining : Bool,
 ) -> Unit {
   for ;; {
-    let event = state.conn.next_event() catch { _ => return }
+    let next = try {
+      if state.supports_continue {
+        state.conn.next_event_with_header_hint()
+      } else {
+        state.conn.next_event().map(event => (event, None))
+      }
+    } catch {
+      _ => return
+    }
+    guard next is Some((event, more_frames)) else { break }
     match event {
-      None => break
-      Some(@quic.Event::Headers(stream_id~, headers~)) => {
+      @quic.Event::Headers(stream_id~, headers~) => {
         // Keep admission through receive termination and the response worker.
         // A trailing block cannot start a new request even if it arrives
         // after the receive and response records were retired.
@@ -481,7 +489,7 @@ fn serve_ready(
           let pending = PendingRequest::new(select_app, headers)
           pending.admit_stream(state.wake_owner)
           state.pending[stream_id] = pending
-          if state.supports_continue && pending.wants_continue() {
+          if state.supports_continue && pending.wants_continue(more_frames) {
             state.continues[stream_id] = ContinueQueued
           }
           if pending.inbound is Some(_) {
@@ -489,7 +497,7 @@ fn serve_ready(
           }
         }
       }
-      Some(@quic.Event::Data(stream_id~)) => {
+      @quic.Event::Data(stream_id~) => {
         // Drain all available bytes before waiting for the next Data event.
         let pending = state.pending.get(stream_id)
         if pending is Some({ inbound: Some(input), .. }) {
@@ -509,7 +517,7 @@ fn serve_ready(
           }
         }
       }
-      Some(@quic.Event::Finished(stream_id~)) => {
+      @quic.Event::Finished(stream_id~) => {
         // An already complete request no longer needs permission to send
         // DATA. Keep any interim head the provider already accepted.
         if state.continues.get(stream_id)
@@ -526,7 +534,7 @@ fn serve_ready(
           }
         }
       }
-      Some(@quic.Event::Reset(stream_id~)) => {
+      @quic.Event::Reset(stream_id~) => {
         if state.pending.get(stream_id) is Some({ inbound: Some(input), .. }) {
           // A peer should reset just its request sender in response to our
           // acknowledged STOP_SENDING. The response direction still belongs
@@ -546,7 +554,7 @@ fn serve_ready(
           task.cancel()
         }
       }
-      Some(@quic.Event::Goaway(_)) => return
+      @quic.Event::Goaway(_) => return
     }
   }
 }

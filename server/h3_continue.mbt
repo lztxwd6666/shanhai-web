@@ -6,24 +6,31 @@ priv enum H3Continue {
 }
 
 ///|
-/// Only a resolved normal upload with one positive declared length under the
-/// matched route's cap can get an interim head in this driver slice.
-fn PendingRequest::wants_continue(self : PendingRequest) -> Bool {
+/// A recognized upload may request an interim head when its declared length
+/// fits the cap, or when a bounded streaming request is still open and leaves
+/// the length unspecified.
+fn PendingRequest::wants_continue(
+  self : PendingRequest,
+  more_frames : Bool?,
+) -> Bool {
   guard self.route is Some((_, req, matched)) &&
     matched.route_pattern() is Some(_) &&
-    req.verb() is (@http.Post | @http.Put | @http.Patch) else {
+    req.verb() is (@http.Post | @http.Put | @http.Patch) &&
+    more_frames != Some(false) else {
     return false
   }
   let headers = req.inner().headers()
-  guard headers.get_all("expect") is [_] &&
-    @http.expect_of(headers) is Continue &&
-    headers.get_all("content-length") is [raw] &&
-    !raw.is_empty() &&
-    raw.iter().all(ch => '0' <= ch && ch <= '9') else {
+  guard headers.get_all("expect") is [_] && @http.expect_of(headers) is Continue else {
     return false
   }
-  let length = @string.parse_int64(raw) catch { _ => return false }
-  length > 0L && length <= self.cap
+  match headers.get_all("content-length") {
+    [] => more_frames == Some(true) && self.inbound is Some(_) && self.cap > 0L
+    [raw] if !raw.is_empty() && raw.iter().all(ch => '0' <= ch && ch <= '9') => {
+      let length = @string.parse_int64(raw) catch { _ => return false }
+      length > 0L && length <= self.cap
+    }
+    _ => false
+  }
 }
 
 ///|

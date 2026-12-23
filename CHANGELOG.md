@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Let admitted bounded HTTP/3 streaming uploads without Content-Length wait
+  for 100 Continue when the provider reports an open request.
+
 - Apply the opt-in scoped cookie jar to default GET/HEAD through a configured
   HTTP forward proxy, including same-origin redirects and upload readback.
 

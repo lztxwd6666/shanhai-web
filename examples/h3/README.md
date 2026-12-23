@@ -213,12 +213,12 @@ an incremental or zero-copy field parser.
 
 With the same build, run
 `python3 -B scripts/load/h3_streamed_form.py --expect-continue`. The trusted
-aioquic peer sends a known-length form head, waits for a separate 100, and
-only then sends DATA and FIN. It does this for both the streamed comparison
-and the buffered echo, and checks the exact final 200 receipts. The check
-used libquiche 0.30.1; the optional
-`quiche_h3_send_additional_headers` symbol is required for this exchange,
-not to start the default listener.
+aioquic peer sends an upload head, waits for a separate 100, and only then
+sends DATA and FIN. It checks a streamed form with and without Content-Length
+and a buffered echo with a declared length, requiring the exact final 200s.
+Libquiche 0.30.1 supplies the optional additional-headers API and the
+HEADERS more-frames hint used for uploads without a declared length. The
+listener does not require these APIs at startup.
 
 ### Verify graceful HTTP/3 shutdown
 

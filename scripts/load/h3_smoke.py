@@ -322,17 +322,16 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
             return
         if expect_continue_only:
             form = urlencode([("item", "Café"), ("item", "Oak")]).encode("ascii")
-            for path, content_type, payload in [
-                ("/catalog/streamed-comparison", b"application/x-www-form-urlencoded", form),
-                ("/echo", b"application/octet-stream", b"catalog attachment"),
+            for path, content_type, payload, declare_length in [
+                ("/catalog/streamed-comparison", b"application/x-www-form-urlencoded", form, True),
+                ("/catalog/streamed-comparison", b"application/x-www-form-urlencoded", form, False),
+                ("/echo", b"application/octet-stream", b"catalog attachment", True),
             ]:
+                fields = [(b"content-type", content_type), (b"expect", b"100-continue")]
+                if declare_length:
+                    fields.append((b"content-length", str(len(payload)).encode()))
                 sid = client.request(
-                    path, method=b"POST", fields=[
-                        (b"content-type", content_type),
-                        (b"content-length", str(len(payload)).encode()),
-                        (b"expect", b"100-continue"),
-                    ],
-                    defer_body=True,
+                    path, method=b"POST", fields=fields, defer_body=True,
                 )
                 interim = await client.events[sid].get()
                 if (not isinstance(interim, HeadersReceived) or interim.stream_ended

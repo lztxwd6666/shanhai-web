@@ -54,6 +54,7 @@ pub fn Conn::is_draining(Self) -> Bool
 pub fn Conn::is_established(Self) -> Bool
 pub fn Conn::is_timed_out(Self) -> Bool
 pub fn Conn::next_event(Self) -> Event? raise QuicError
+pub fn Conn::next_event_with_header_hint(Self) -> (Event, Bool?)? raise QuicError
 pub fn Conn::on_timeout(Self) -> Unit
 pub fn Conn::read_body(Self, Int64) -> Bytes?
 pub fn Conn::read_body_bounded(Self, Int64, Bytes, max_len~ : Int32) -> Bytes? raise QuicError

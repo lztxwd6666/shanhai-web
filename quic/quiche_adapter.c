@@ -527,22 +527,28 @@ static int collect_header(uint8_t *name, size_t name_len, uint8_t *value, size_t
 /* Poll one HTTP/3 event.
  * Returns the event type (>= 0), -1 when there is no event, or a negative
  * quiche error. For a HEADERS event, the headers are written to `out` as a flat
- * `name\0value\0...` buffer and `*out_len` receives its length; `*stream_id`
- * receives the stream. For DATA/FINISHED/RESET, only `*stream_id` is set. */
+ * `name\0value\0...` buffer and state[0] receives its length. state[1] is the optional more-frames
+ * hint: -1 unavailable, 0 no more frames, 1 more frames. */
 int sh_h3_poll(int64_t h3, int64_t quic_conn, uint64_t *stream_id,
-               uint8_t *out, int32_t cap, int32_t *out_len) {
+               uint8_t *out, int32_t cap, int32_t *state, int32_t want_hint) {
   if (load_lib() != SH_OK) return -1;
   quiche_h3_event *ev = 0;
   int64_t id = p_h3_conn_poll((quiche_h3_conn *)(intptr_t)h3, (quiche_conn *)(intptr_t)quic_conn, &ev);
   if (id < 0) return (int)id;
   *stream_id = (uint64_t)id;
   int kind = p_h3_event_type(ev);
-  *out_len = 0;
+  state[0] = 0;
+  state[1] = -1;
   if (kind == H3_EVENT_HEADERS) {
     header_sink sink = { out, cap, 0, 0 };
     p_h3_event_for_each_header(ev, collect_header, &sink);
     if (sink.overflow) { p_h3_event_free(ev); return -2; }
-    *out_len = sink.used;
+    state[0] = sink.used;
+    if (want_hint) {
+      bool (*has_more_frames)(quiche_h3_event *) =
+        dlsym(lib, "quiche_h3_event_headers_has_more_frames");
+      if (has_more_frames) state[1] = has_more_frames(ev) ? 1 : 0;
+    }
   }
   p_h3_event_free(ev);
   return kind;

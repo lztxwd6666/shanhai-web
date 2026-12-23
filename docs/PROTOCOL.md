@@ -90,9 +90,12 @@ to the application.
 For a resolved POST, PUT, or PATCH with one `Expect: 100-continue` and a
 positive declared length within its route cap, a provider with
 `quiche_h3_send_additional_headers` can send a separate 100 before the body.
-The owner queues the final non-trailer HEADERS only after that interim
-head. Providers without the optional symbol retain their previous startup
-and request behavior. This does not implement general H3 expectations or
+An admitted streaming upload without Content-Length can also get 100 if
+the provider reports more frames may follow its request HEADERS. That hint
+is not a byte count: the route cap and transport FIN still govern the body.
+The owner queues the final non-trailer HEADERS only after the interim head.
+The additional-headers and more-frames symbols are optional at startup; an
+older provider does not gain a new startup requirement. This does not implement general H3 expectations or
 arbitrary informational responses.
 
 With `server.run_host_h3`, the listener uses the normalized request authority
