@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Verify a SQLite application view and audit trigger across a reviewed
+  copy rename, reversal, and forward replay.
+
 - Rehearse restoring a closed Tasks SQLite backup into separate launcher state,
   with exact persisted readback and proof that new writes leave the original
   database unchanged.

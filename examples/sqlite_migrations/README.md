@@ -136,3 +136,13 @@ Run `python3 -B examples/sqlite_migrations/verify_index_reversal.py` for the
 independent disposable SQLite workflow: real forward index creation, stale
 approval refusal, reviewed inverse, exact unchanged data and input bytes,
 then forward replay restoring the index and original checksum.
+
+
+For a normal application dependency check, run
+`python3 -B examples/sqlite_migrations/verify_rename_dependencies.py`.
+It checks a stable catalog view and an insert-audit trigger across an
+approved forward rename, a reviewed reversal, and forward replay, all on
+disposable copies. Python verifies the ledger and existing rows, then
+uses private in-memory checks to exercise the view and trigger with a
+new bound insert. This is a fixture for supported SQLite behavior, not
+an assertion that every dependency can be rewritten.
