@@ -422,27 +422,44 @@ test "held idle H2 reuse age is bounded and clock rollback expires it" {
 fn default_https_request_shape(
   request : Request,
 ) -> (@http.Method, (Bytes, String)?, String?, Array[(String, String)]) raise ClientError {
-  if !request.headers.any(pair => @util.eq_ignore_case(pair.0, "x-request-id")) {
-    return default_https_shape_without_request_id(request)
+  if !request.headers.any(pair => {
+      @util.eq_ignore_case(pair.0, "x-request-id") ||
+      @util.eq_ignore_case(pair.0, "authorization")
+    }) {
+    return default_https_shape_without_metadata(request)
   }
   let headers = []
   let mut id = None
+  let mut bearer = None
   for (name, value) in request.headers {
     if @util.eq_ignore_case(name, "x-request-id") {
       guard id is None && default_https_valid_request_id(value) else {
         raise Io("default negotiated HTTPS accepts one bounded X-Request-Id")
       }
       id = Some(value)
+    } else if @util.eq_ignore_case(name, "authorization") {
+      guard bearer is None &&
+        value.length() > 7 &&
+        @util.eq_ignore_case(value[:7], "Bearer ") &&
+        valid_client_bearer_token(value[7:]) else {
+        raise Io(
+          "default negotiated HTTPS accepts one bounded bearer Authorization",
+        )
+      }
+      bearer = Some(value)
     } else {
       headers.push((name, value))
     }
   }
-  let (verb, upload, accept, fields) = default_https_shape_without_request_id({
+  let (verb, upload, accept, fields) = default_https_shape_without_metadata({
     ..request,
     headers,
   })
   if id is Some(value) {
     fields.push(("x-request-id", value))
+  }
+  if bearer is Some(value) {
+    fields.push(("authorization", value))
   }
   (verb, upload, accept, fields)
 }
@@ -465,7 +482,7 @@ fn default_https_valid_request_id(id : String) -> Bool {
 }
 
 ///|
-fn default_https_shape_without_request_id(
+fn default_https_shape_without_metadata(
   request : Request,
 ) -> (@http.Method, (Bytes, String)?, String?, Array[(String, String)]) raise ClientError {
   if request.verb == "OPTIONS" {
@@ -837,4 +854,32 @@ test "default negotiated request ID leaves the existing shape and explicit path 
       is Err(_),
     )
   }
+}
+
+///|
+test "default negotiated bearer admission is bounded and separate from proxy credentials" {
+  let get = Request::new(verb="GET", url="https://catalog.test/books")
+  let bearer = get.header("aUtHoRiZaTiOn", "Bearer fixture.origin_42~==")
+  assert_true(
+    default_https_request_shape(bearer)
+    is (Get, None, None, [("authorization", _)]),
+  )
+  assert_true(
+    (Ok(https2_request_shape(bearer)) catch { _ => Err(()) }) is Err(_),
+  )
+  for
+    rejected in [
+      bearer.header("authorization", "Bearer another"),
+      get.header("Authorization", "Basic Zml4dHVyZQ=="),
+      get.header("Authorization", "Bearer "),
+      get.header("Authorization", "Bearer fixture token"),
+      bearer.header("Proxy-Authorization", "Basic Zml4dHVyZQ=="),
+    ] {
+    assert_true(
+      (Ok(default_https_request_shape(rejected)) catch { _ => Err(()) })
+      is Err(_),
+    )
+  }
+  assert_true(valid_client_bearer_token("x".repeat(4096)[:]))
+  assert_false(valid_client_bearer_token("x".repeat(4097)[:]))
 }

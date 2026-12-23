@@ -152,6 +152,18 @@ unchanged. The owned Node fixture verifies exact ID and one POST followed
 by a bodyless 303 receipt GET on one direct H2 session or two authenticated
 CONNECT tunnels over negotiated H1/H2.
 
+The default verified HTTPS client accepts one explicit
+`Authorization: Bearer <token>` on its bounded request shapes, including
+through configured HTTPS CONNECT. The token must use the bearer ASCII
+alphabet with optional trailing `=` padding, at most 4096 characters.
+Pass it with `Request::header`; the Client does not keep a credential
+setting. HTTP/2 encodes the field as never-indexed. A same-origin redirect
+can retain the header; cross-origin redirects strip it. A written request
+with bearer authorization is not automatically retried on the negotiated
+path. Proxy credentials remain separate and apply only to CONNECT. Plain
+forwarding, legacy HTTP/1.1, streaming and explicit one-shot helpers
+retain their existing behavior.
+
 For an action with no uploaded representation, such as starting an export,
 use `Client::send(Request::new(verb="POST", url=...))`. The default direct
 negotiated path sends an empty body with Content-Length: 0, without inventing

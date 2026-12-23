@@ -241,7 +241,9 @@ async fn Client::send_h2_mux(
   } else {
     self.max_body_bytes.min(2147483647L).to_int()
   }
-  let idempotent = request.verb == "GET" || request.verb == "HEAD"
+  // A written bearer request is not replayed automatically, even for GET/HEAD.
+  let idempotent = (request.verb == "GET" || request.verb == "HEAD") &&
+    !get_fields.any(pair => pair.0 == "authorization")
   let epoch = self.h2_epoch.val
   let mut attempt = 0
   for ;; {

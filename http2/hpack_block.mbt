@@ -193,6 +193,13 @@ fn decode_literal(
 pub fn encode_fields(fields : Array[Field]) -> Bytes {
   let out = @buffer.Buffer()
   for field in fields {
+    if field.name == "authorization" &&
+      static_name_index(field.name) is Some(index) {
+      // Tell intermediaries to keep the credential out of dynamic tables too.
+      encode_int(out, index, 4, 0x10)
+      encode_string(out, @utf8.encode(field.value))
+      continue
+    }
     match static_pair_index(field.name, field.value) {
       Some(index) => encode_int(out, index, 7, 0x80)
       None =>
@@ -255,6 +262,17 @@ test "rfc 7541 c.3.2 second request reuses the dynamic entry" {
   assert_eq(fields[3].value, "www.example.com")
   assert_eq(fields[4].name, "cache-control")
   assert_eq(fields[4].value, "no-cache")
+}
+
+///|
+test "authorization uses a never-indexed literal" {
+  let value = "Bearer fixture"
+  let block = encode_fields([Field::{ name: "authorization", value, }])
+  assert_eq(block[0].to_int() & 0xF0, 0x10)
+  let decoded = Decoder::new().decode(block)
+  assert_eq(decoded.length(), 1)
+  assert_eq(decoded[0].name, "authorization")
+  assert_eq(decoded[0].value, value)
 }
 
 ///|

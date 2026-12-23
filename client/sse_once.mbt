@@ -208,8 +208,17 @@ fn sse_bearer_value(
   guard scheme == "https" else {
     raise Io("SSE bearer authentication requires verified HTTPS")
   }
-  guard !token.is_empty() && token.length() <= 4096 else {
+  guard valid_client_bearer_token(token[:]) else {
     raise Io("invalid SSE bearer token")
+  }
+  Some("Bearer " + token)
+}
+
+///|
+/// Match the bounded bearer ASCII alphabet, with padding only at the end.
+fn valid_client_bearer_token(token : StringView) -> Bool {
+  if token.is_empty() || token.length() > 4096 {
+    return false
   }
   let mut has_value = false
   let mut padding = false
@@ -229,13 +238,12 @@ fn sse_bearer_value(
           c == '+' ||
           c == '/'
         ) else {
-        raise Io("invalid SSE bearer token")
+        return false
       }
       has_value = true
     }
   }
-  guard has_value else { raise Io("invalid SSE bearer token") }
-  Some("Bearer " + token)
+  has_value
 }
 
 ///|

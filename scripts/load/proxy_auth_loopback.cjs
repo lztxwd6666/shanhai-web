@@ -444,6 +444,10 @@ const proxy = net.createServer((client) => {
       return;
     }
     if (req.method === 'CONNECT') {
+      if (req.headers.authorization !== undefined) {
+        client.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+        return;
+      }
       const idx = req.target.lastIndexOf(':');
       const host = req.target.slice(0, idx);
       const port = Number(req.target.slice(idx + 1));

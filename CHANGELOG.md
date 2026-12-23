@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Accept an explicit bounded bearer Authorization header on the default
+  verified negotiated HTTPS client, including configured CONNECT.
+
 - Stream required completion trailers over willing HTTP/1.1, HTTP/2 and
   capable HTTP/3 without changing the existing body sink interface.
 
