@@ -232,6 +232,7 @@ async fn owned_multi(port : UInt16, ca_file : String) -> Unit {
     port~,
     ca_file~,
     protocols=["catalog.v2", "catalog.v1"],
+    bearer_token?=@env.get_env_var("SHANHAI_WS_BEARER"),
   )
   defer session.abort()
   assert_eq(selected, "catalog.v1")

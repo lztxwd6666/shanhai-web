@@ -117,7 +117,10 @@ verified direct WSS connection, offering one to eight distinct HTTP tokens
 (up to 256 bytes each). It returns the owned session and the selected token;
 the peer must select one of the offers. This constructor does not negotiate
 compression or redial. Use the returned token to choose the application
-message format.
+message format. A protected rolling upgrade can provide an explicit
+`bearer_token` to this same factory. It uses the same verified-opening
+bearer grammar as `connect_tls` and does not store the token or forward it
+beyond the opening request.
 
 For verified direct WSS, use
 `ClientSession::connect_tls("localhost", port=8443, target="/chat", ca_file="ca.pem")`.

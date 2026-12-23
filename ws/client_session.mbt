@@ -176,7 +176,8 @@ pub async fn ClientSession::connect_protocol(
 ///|
 /// Open one direct verified TLS session offering 1–8 distinct application
 /// subprotocols. The peer must select an offered token; return it with the
-/// owned session. No compression, redirect, downgrade or redial.
+/// owned session. An explicit bearer is sent only on this verified opening.
+/// No compression, redirect, downgrade or redial.
 pub async fn ClientSession::connect_tls_protocols(
   host : StringView,
   protocols~ : Array[String],
@@ -184,6 +185,7 @@ pub async fn ClientSession::connect_tls_protocols(
   target~ : StringView = "/",
   timeout_ms~ : Int32 = 5000,
   ca_file? : String,
+  bearer_token? : String,
 ) -> (ClientSession, String) raise ClientSessionError {
   guard protocols.length() >= 1 && protocols.length() <= 8 else {
     raise InvalidEndpoint
@@ -197,6 +199,7 @@ pub async fn ClientSession::connect_tls_protocols(
     }
     offers.push(token)
   }
+  let authorization = client_opening_bearer(true, bearer_token)
   let (session, selection) = open_client_session(
     host,
     port,
@@ -205,6 +208,7 @@ pub async fn ClientSession::connect_tls_protocols(
     () => dial_ws_tls(host, port, timeout_ms, ca_file),
     compressed=false,
     protocols=offers,
+    authorization?,
   )
   guard selection is Some(selected) else {
     session.abort()

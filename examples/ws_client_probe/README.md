@@ -58,6 +58,13 @@ The independent TLS peer also verifies a rolling upgrade: the client offers
 connection carries the v1 catalog exchange and normal close.
 
 
+Use `--authenticated-multi-only` to check the protected rolling-upgrade
+variant. One verified WSS opening sends exactly one synthetic bearer field
+and the ordered `catalog.v2, catalog.v1` offers. The independent Python peer
+selects v1, verifies the catalog exchange and normal Close, and sees no
+compression offer. The same check also exercises the unauthenticated
+multi-offer opening.
+
 The owned session also reads the validated Close code and reason through
 `peer_close()`. Use `--peer-close-only` after the executable path in the
 checker above to verify code 1000 and the exact UTF-8 reason

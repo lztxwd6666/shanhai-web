@@ -233,7 +233,7 @@ async def check_owned_ping(executable):
 
 async def check_owned_protocol(executable, ca_file=None, compressed=False, multi=False,
                                authenticated=False):
-    assert not authenticated or (ca_file is not None and compressed and not multi)
+    assert not authenticated or (ca_file is not None and (compressed != multi))
     token = "owned-wss-protocol.v2_~+/="
     openings = []
     protocol = "catalog.v1" if multi else "catalog.v2"
@@ -259,7 +259,9 @@ async def check_owned_protocol(executable, ca_file=None, compressed=False, multi
     async def peer(connection):
         try:
             assert connection.subprotocol == protocol
-            assert connection.request.headers["Sec-WebSocket-Protocol"] == offers
+            assert connection.request.headers.get_all("Sec-WebSocket-Protocol") == [offers]
+            if multi:
+                assert connection.request.headers.get_all("Sec-WebSocket-Extensions") == []
             assert await connection.recv() == "list books" * count
             await connection.send(f"{protocol}: 2 books" * count)
             await connection.wait_closed()
@@ -277,7 +279,7 @@ async def check_owned_protocol(executable, ca_file=None, compressed=False, multi
         args = [mode] if ca_file is None else [mode + "-tls", str(ca_file)]
         if multi:
             args = ["owned-multi-tls", str(ca_file)]
-        if authenticated:
+        if authenticated and not multi:
             args = ["owned-auth-protocol-tls", str(ca_file)]
         env = {"PATH": os.defpath}
         if authenticated:
@@ -412,6 +414,15 @@ async def authenticated_protocol_only(executable):
                                    authenticated=True)
 
 
+async def authenticated_multi_only(executable):
+    with tempfile.TemporaryDirectory(prefix="shanhai-wss-multi-authenticated-") as work:
+        directory = Path(work)
+        make_fixtures(directory)
+        ca_file = directory / "ca.pem"
+        await check_owned_protocol(executable, ca_file=ca_file, multi=True)
+        await check_owned_protocol(executable, ca_file=ca_file, multi=True, authenticated=True)
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[2] == "--peer-close-only":
         asyncio.run(close_metadata_only(sys.argv[1]))
@@ -419,6 +430,8 @@ if __name__ == "__main__":
         asyncio.run(authenticated_only(sys.argv[1], application_close=True))
     elif len(sys.argv) == 3 and sys.argv[2] == "--authenticated-only":
         asyncio.run(authenticated_only(sys.argv[1]))
+    elif len(sys.argv) == 3 and sys.argv[2] == "--authenticated-multi-only":
+        asyncio.run(authenticated_multi_only(sys.argv[1]))
     elif len(sys.argv) == 3 and sys.argv[2] == "--authenticated-protocol-only":
         asyncio.run(authenticated_protocol_only(sys.argv[1]))
     else:
