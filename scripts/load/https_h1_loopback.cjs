@@ -13,6 +13,7 @@ let retiringUploadSocket;
 let editableCatalog = { title: 'Original', edition: 2 };
 const pumpSeen = new Set();
 const pumpWaiters = new Map();
+let warmUnknownUploads = 0;
 const server = https.createServer({
   key: fs.readFileSync(keyPath),
   cert: fs.readFileSync(certPath),
@@ -55,7 +56,7 @@ const server = https.createServer({
   if (req.url.startsWith('/pump-')) {
     const target = new URL(req.url, 'https://localhost');
     const mode = target.searchParams.get('mode');
-    if (!['fixed', 'chunked', 'empty', 'eof', 'reuse', 'idle-retire'].includes(mode)) {
+    if (!['fixed', 'chunked', 'empty', 'eof', 'reuse', 'idle-retire', 'warm-unknown'].includes(mode)) {
       res.writeHead(404).end();
       return;
     }
@@ -77,6 +78,7 @@ const server = https.createServer({
       res.writeHead(initial || dark ? 200 : 400, {
         'Content-Length': Buffer.byteLength(body),
         'X-Fixture-Socket': String(req.socket.remotePort),
+        ...(mode === 'warm-unknown' ? { 'X-Fixture-Upload-Count': String(warmUnknownUploads) } : {}),
         ...(initial ? { 'Set-Cookie': 'theme=light; Path=/' } : {}),
       });
       res.end(body);
@@ -88,6 +90,7 @@ const server = https.createServer({
       return;
     }
     if (target.pathname === '/pump-receipt') {
+      if (mode === 'warm-unknown') warmUnknownUploads++;
       let body = '';
       req.setEncoding('utf8');
       req.on('data', chunk => {
@@ -103,7 +106,9 @@ const server = https.createServer({
       });
       req.on('end', () => {
         const valid = pumpSeen.has(mode) && req.method === 'POST' &&
-          req.headers['content-length'] === '12' &&
+          (mode === 'warm-unknown'
+            ? req.headers['content-length'] === undefined && req.headers['transfer-encoding'] === 'chunked'
+            : req.headers['content-length'] === '12') &&
           req.headers['content-type'] === 'application/octet-stream' &&
           req.headers.cookie === 'theme=light' && req.headers.accept === 'text/plain' &&
           req.headers['accept-encoding'] === 'identity' &&

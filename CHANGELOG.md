@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Let direct HTTPS/1.1 unknown-length uploads reuse an eligible idle
+  connection without replaying the producer.
+
 - Expose the serving HTTP protocol as typed request metadata without changing
   the existing HTTP/1 message-representation version.
 

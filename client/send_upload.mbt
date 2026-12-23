@@ -39,7 +39,8 @@ pub async fn Client::send_upload(
 /// CONNECT) and trusted-network HTTP (direct or with a forward proxy) are
 /// supported. HTTP/1.1 uses chunked framing; HTTP/2 ends on producer EOF
 /// without a Content-Length.
-/// A clean, completed direct HTTPS HTTP/1.1 connection may enter the pool.
+/// Direct HTTPS HTTP/1.1 may exclusively borrow a clean idle connection
+/// and return it after a complete exchange.
 /// Other unknown-length connections retire after the exchange.
 /// Chunks must be nonempty and at most 16 KiB. No redirect, retry, or replay.
 pub async fn Client::send_stream(
@@ -167,8 +168,7 @@ pub async fn Client::send_stream(
         }
         return h1_upload_response(url, result)
       }
-      if content_length is Some(_) &&
-        url.scheme == "https" &&
+      if url.scheme == "https" &&
         self.connect_proxy is None &&
         self.max_idle_per_host > 0 &&
         physical_equal(epoch, self.h2_epoch.val) {

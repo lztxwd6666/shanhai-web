@@ -325,6 +325,73 @@ async test "Client send_upload streams on one direct HTTPS HTTP1 socket with GET
 }
 
 ///|
+async test "Client send_stream streams on an idle verified HTTPS HTTP1 socket" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  let control = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  defer control.close()
+  let jar = origin + "/pump-jar?mode=warm-unknown"
+  let seed = client.send(Request::new(verb="GET", url=jar))
+  assert_eq(seed.status, 200)
+  assert_eq(seed.body, b"light preference saved")
+  guard seed.header("x-fixture-socket") is Some(socket) else {
+    fail("missing seed socket")
+  }
+  let mut pulls = 0
+  let receipt = client.send_stream(
+    Request::new(verb="POST", url=origin + "/pump-receipt?mode=warm-unknown").header(
+      "Accept", "text/plain",
+    ),
+    content_type="application/octet-stream",
+    next_chunk=() => {
+      pulls += 1
+      match pulls {
+        1 => Some(b"first ")
+        2 => {
+          let ready = control.send(
+            Request::new(
+              verb="GET",
+              url=origin + "/pump-first-chunk?mode=warm-unknown",
+            ),
+          )
+          assert_eq(ready.status, 200)
+          assert_eq(ready.body, b"first chunk received")
+          Some(b"second")
+        }
+        3 => None
+        _ => fail("producer pulled after EOF")
+      }
+    },
+  )
+  assert_eq(pulls, 3)
+  assert_eq(receipt.status, 201)
+  assert_eq(receipt.body, b"verified streaming receipt")
+  assert_eq(receipt.header("x-fixture-socket"), Some(socket))
+  let pooled = client.pool_size()
+  assert_true(pooled == 0 || pooled == 1)
+  let readback = client.send(Request::new(verb="GET", url=jar))
+  assert_eq(readback.status, 200)
+  assert_eq(readback.body, b"dark preference retained")
+  assert_eq(readback.header("x-fixture-upload-count"), Some("1"))
+  guard readback.header("x-fixture-socket") is Some(readback_socket) else {
+    fail("missing readback socket")
+  }
+  if pooled == 1 {
+    assert_eq(readback_socket, socket)
+    println("warm unknown HTTPS upload http/1.1: GET, POST, GET on one socket")
+  } else {
+    assert_true(socket != readback_socket)
+    println(
+      "warm unknown HTTPS upload http/1.1: seed and upload shared; readback fresh",
+    )
+  }
+}
+
+///|
 async test "Client send_upload streams on a fresh HTTPS HTTP1 socket after ordinary idle close" {
   guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(origin) &&
     @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
