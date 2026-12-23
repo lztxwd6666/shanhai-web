@@ -7,9 +7,13 @@ client 80 2554
 db 80 1774
 # Hosted 5edef12 full_summary: db/mysql 623/744.
 db/mysql 80 744
+# Hosted c4a6c864 full_summary: db/postgres 1364/1537.
+db/postgres 80 1537
 db/schema_codegen 80 90
 db/sqlite_codegen 80 39
 http 80 1593
+# Hosted c4a6c864 full_summary: http2 893/1082.
+http2 80 1082
 i18n 80 250
 middleware 80 970
 observe 80 679
