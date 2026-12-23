@@ -333,6 +333,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- An HTTP/2 session still starting at client pool close can finish its own
+  request without joining the reopened pool.
+
 - The catalog comparison form redirects to a repeatable GET result so a
   browser refresh does not resubmit the POST.
 

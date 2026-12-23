@@ -111,13 +111,14 @@ def main() -> int:
         make_fixtures(work)
         processes: list[subprocess.Popen[bytes]] = []
         try:
-            def start_mux(name: str, window: int = 4096) -> int:
+            def start_mux(name: str, window: int = 4096, control_file: Path | None = None) -> int:
                 port_file = work / f"{name}.port"
                 process = subprocess.Popen(
                     [
                         "node", str(ROOT / "scripts/load/h2_mux_loopback.cjs"),
                         str(work / "server.key"), str(work / "server.pem"),
                         str(port_file), str(window),
+                        *([str(control_file)] if control_file else []),
                     ],
                     cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 )
@@ -139,6 +140,14 @@ def main() -> int:
             early_port = start_mux("mux-early")
             solo_port = start_mux("mux-early-solo")
             zero_port = start_mux("mux-zero-window", 0)
+            startup_control_file = work / "mux-startup-control.port"
+            startup_port = start_mux("mux-startup", control_file=startup_control_file)
+            deadline = time.monotonic() + 10
+            while not startup_control_file.exists() or not startup_control_file.stat().st_size:
+                if time.monotonic() >= deadline:
+                    raise SystemExit("mux startup control did not publish its port")
+                time.sleep(0.05)
+            startup_control_port = int(startup_control_file.read_text(encoding="utf-8"))
             def start_h1(name: str, alpn_mode: str = "explicit") -> str:
                 config = work / f"{name}.json"
                 peer = subprocess.Popen(
@@ -173,6 +182,8 @@ def main() -> int:
                 SHANHAI_HTTPS_H1_CHUNKED_URL=chunked_origin,
                 SHANHAI_HTTPS_H1_CONDITIONAL_HEAD_URL=conditional_head_origin,
                 SHANHAI_HTTPS_H1_NO_ALPN_URL=no_alpn_origin,
+                SHANHAI_H2_MUX_STARTUP_URL=f"https://localhost:{startup_port}",
+                SHANHAI_H2_MUX_STARTUP_CONTROL=f"http://127.0.0.1:{startup_control_port}",
                 SHANHAI_H2_MUX_URL=f"https://localhost:{mux_port}",
                 SHANHAI_H2_MUX_HEAD_URL=f"https://localhost:{head_port}",
                 SHANHAI_H2_MUX_EARLY_URL=f"https://localhost:{early_port}",

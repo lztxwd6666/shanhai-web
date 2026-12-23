@@ -158,6 +158,8 @@ async fn H2MuxSession::open(
   lease : HttpsClientLease,
 ) -> H2MuxSession raise H2MuxError {
   let session = H2MuxSession::new(lease)
+  let mut handed_off = false
+  defer (if !handed_off { session.abort_session(MuxClosed) })
   try {
     session.write_bytes(@http2.client_start_bytes())
     while !session.got_initial_settings {
@@ -170,6 +172,7 @@ async fn H2MuxSession::open(
         raise H2MuxError::MuxIssue(session.close_issue())
       }
     }
+    handed_off = true
     session
   } catch {
     MuxIssue(issue) => {

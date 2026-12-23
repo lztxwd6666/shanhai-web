@@ -79,7 +79,8 @@ fn h2_mux_fresh(opened : Int64, now : Int64) -> Bool {
 
 ///|
 priv enum MuxNegotiation {
-  ReadyH2(H2MuxSession)
+  // A false pool flag transfers exclusive retirement to the caller.
+  ReadyH2(H2MuxSession, Bool)
   FallbackH1(HttpsClientLease)
 }
 
@@ -88,6 +89,7 @@ async fn Client::mux_session_for(
   self : Client,
   url : Url,
   key : String,
+  epoch : Ref[Bool],
 ) -> MuxNegotiation raise ClientError {
   let ca = match self.tls_trust {
     @tls.CustomPemFile(path) => path
@@ -96,11 +98,16 @@ async fn Client::mux_session_for(
   self.h2_mux_lock.acquire()
   defer self.h2_mux_lock.release()
   let now = @async.now()
-  match self.h2_mux.get(key) {
+  match
+    (if physical_equal(epoch, self.h2_epoch.val) {
+      self.h2_mux.get(key)
+    } else {
+      None
+    }) {
     Some(entry) =>
       if entry.session.usable() && h2_mux_fresh(entry.opened_at, now) {
         if entry.session.active_streams > 0 {
-          return ReadyH2(entry.session)
+          return ReadyH2(entry.session, true)
         }
         let live = @async.with_timeout(
           (self.timeout_ms / 4).max(1).min(250),
@@ -110,13 +117,17 @@ async fn Client::mux_session_for(
           _ => false
         }
         if live && entry.session.usable() {
-          return ReadyH2(entry.session)
+          return ReadyH2(entry.session, true)
         }
         entry.session.abort_session(MuxClosed)
-        self.h2_mux.remove(key)
+        if physical_equal(epoch, self.h2_epoch.val) {
+          self.h2_mux.remove(key)
+        }
       } else {
         entry.session.abort_session(MuxClosed)
-        self.h2_mux.remove(key)
+        if physical_equal(epoch, self.h2_epoch.val) {
+          self.h2_mux.remove(key)
+        }
       }
     None => ()
   }
@@ -139,8 +150,11 @@ async fn Client::mux_session_for(
     MuxIssue(issue) => raise issue.client_error()
     MuxFrame(_) => raise ClientError::Io("HTTPS HTTP/2 startup failed")
   }
-  self.h2_mux[key] = { opened_at: now, session, }
-  ReadyH2(session)
+  let pooled = physical_equal(epoch, self.h2_epoch.val)
+  if pooled {
+    self.h2_mux[key] = { opened_at: now, session, }
+  }
+  ReadyH2(session, pooled)
 }
 
 ///|
@@ -177,16 +191,29 @@ async fn Client::send_h2_mux(
     self.max_body_bytes.min(2147483647L).to_int()
   }
   let idempotent = request.verb == "GET" || request.verb == "HEAD"
+  let epoch = self.h2_epoch.val
   let mut attempt = 0
   for ;; {
     attempt += 1
+    let mut borrowed = None
     let outcome = @async.with_timeout(
       self.timeout_ms,
       () => {
-        match self.mux_session_for(url, key) {
+        match self.mux_session_for(url, key, epoch) {
           FallbackH1(lease) =>
-            Ok(self.send_negotiated(request, url, initial_lease=lease))
-          ReadyH2(session) => {
+            Ok(
+              self.send_negotiated(
+                request,
+                url,
+                initial_lease=lease,
+                pool_epoch=epoch,
+              ),
+            )
+          ReadyH2(session, pooled) => {
+            defer (if !pooled { session.abort_session(MuxClosed) })
+            if pooled {
+              borrowed = Some(session)
+            }
             // Assemble a fresh field list for each dispatch, not for the
             // session. Use the existing host/scheme jar and stateless encoder.
             let cookie = self.cookie_header(url.host, url.scheme)
@@ -224,8 +251,15 @@ async fn Client::send_h2_mux(
     match outcome {
       Ok(response) => return response
       Err(error) => {
-        if idempotent && attempt == 1 && mux_retryable_error(error) {
-          self.remove_mux_session(key)
+        if idempotent &&
+          attempt == 1 &&
+          physical_equal(epoch, self.h2_epoch.val) &&
+          mux_retryable_error(error) {
+          if borrowed is Some(previous) &&
+            self.h2_mux.get(key) is Some(entry) &&
+            physical_equal(previous, entry.session) {
+            self.remove_mux_session(key)
+          }
           continue
         }
         raise error
@@ -282,18 +316,21 @@ pub async fn Client::send_h2_upload(
   let trust = self.mux_trust_key().unwrap_or("system")
   let key = origin_of(url) + "|" + trust
   let max_body = self.max_body_bytes.min(2147483647L).to_int()
+  let epoch = self.h2_epoch.val
   let response = @async.with_timeout(
     self.timeout_ms,
     () => {
-      match self.mux_session_for(url, key) {
+      match self.mux_session_for(url, key, epoch) {
         FallbackH1(lease) => {
           lease.close()
           raise ClientError::Io("streaming upload requires HTTP/2 ALPN")
         }
-        ReadyH2(session) =>
+        ReadyH2(session, pooled) => {
+          defer (if !pooled { session.abort_session(MuxClosed) })
           session.exchange_upload(
             url, content_type, content_length, next_chunk, accept, max_body,
           )
+        }
       }
     },
     error=ClientError::Timeout,

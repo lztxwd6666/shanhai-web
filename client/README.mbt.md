@@ -56,7 +56,9 @@ is retried.
 
 Closing a Client clears its idle pool. An HTTP/1.1 request already in flight
 may finish normally, but its connection cannot refill the closed pool. A later
-explicit request can create a fresh connection.
+explicit request can create a fresh connection. An HTTP/2 startup already in
+progress at close can finish its initiating request on an unshared session;
+that session is retired instead of entering the pool.
 
 ## Default HTTP/2 multiplexing, streaming upload, and proxy auth
 

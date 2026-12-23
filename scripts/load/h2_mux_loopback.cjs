@@ -1,12 +1,44 @@
 const http2 = require('http2');
 const fs = require('fs');
 const { NGHTTP2_CANCEL, NGHTTP2_FLAG_END_STREAM } = http2.constants;
-const [keyPath, certPath, portPath, initialWindow = '4096'] = process.argv.slice(2);
+const [keyPath, certPath, portPath, initialWindow = '4096', controlPath] = process.argv.slice(2);
+const key = fs.readFileSync(keyPath);
+const cert = fs.readFileSync(certPath);
+let heldStartup;
+let startupReady;
+let startupSeen = false;
+const startupContext = controlPath ? require('node:tls').createSecureContext({ key, cert }) : undefined;
 const server = http2.createSecureServer({
-  key: fs.readFileSync(keyPath),
-  cert: fs.readFileSync(certPath),
+  key, cert,
   settings: { maxConcurrentStreams: 2, initialWindowSize: Number(initialWindow) },
+  ...(controlPath ? { SNICallback(name, done) {
+    if (startupSeen || name !== 'localhost') {
+      done(null, startupContext);
+      return;
+    }
+    startupSeen = true;
+    heldStartup = () => done(null, startupContext);
+    if (startupReady) startupReady.end('startup observed');
+  } } : {}),
 });
+if (controlPath) {
+  const control = require('node:http').createServer((req, res) => {
+    if (req.url === '/startup-ready') {
+      if (heldStartup) res.end('startup observed');
+      else startupReady = res;
+    } else if (req.url === '/startup-release' && heldStartup) {
+      const release = heldStartup;
+      heldStartup = undefined;
+      release();
+      res.end('startup released');
+    } else {
+      res.writeHead(404).end();
+    }
+  });
+  control.listen(0, '127.0.0.1', () => {
+    fs.writeFileSync(controlPath, String(control.address().port), 'utf8');
+  });
+}
 let nextSession = 1;
 let sessions = 0;
 let active = 0;
@@ -55,6 +87,15 @@ server.on('stream', (stream, headers, flags) => {
   const finish = () => { if (!done) { done = true; active--; } };
   stream.on('close', finish);
   stream.on('error', finish);
+  if (controlPath && path === '/startup-receipt') {
+    finish();
+    stream.respond({
+      ':status': 200,
+      'x-fixture-session': String(stream.session.__id),
+    });
+    stream.end('startup receipt');
+    return;
+  }
   if (path === '/reset') {
     stream.close(NGHTTP2_CANCEL);
     return;

@@ -65,6 +65,7 @@ async fn Client::send_negotiated(
   url : Url,
   allow_idle~ : Bool = true,
   initial_lease? : HttpsClientLease,
+  pool_epoch? : Ref[Bool],
 ) -> Response raise ClientError {
   let mut owned = initial_lease
   defer (if owned is Some(lease) { lease.close() })
@@ -83,7 +84,7 @@ async fn Client::send_negotiated(
     self.max_idle_per_host > 0 &&
     (verb is @http.Get || verb is @http.Head) &&
     cookie is None
-  let epoch = self.h2_epoch.val
+  let epoch = pool_epoch.unwrap_or(self.h2_epoch.val)
   let mut used_idle = false
   let attempted_write = Ref(false)
   let response = @async.with_timeout(

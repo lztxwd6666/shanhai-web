@@ -1407,3 +1407,39 @@ async test "closing client prevents in-flight HTTP1 response from refilling pool
     })
   }
 }
+
+///|
+async test "closing client during HTTP2 startup retires the initiating session" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_STARTUP_URL") is Some(url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_STARTUP_CONTROL") is Some(control_url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  let control = Client::new().timeout_ms(5000)
+  defer client.close()
+  defer control.close()
+  @async.with_task_group(group => {
+    let active = group.spawn(() => mux_get(client, url + "/startup-receipt"))
+    let ready = mux_get(control, control_url + "/startup-ready")
+    assert_eq(ready.body, b"startup observed")
+    client.close()
+    let released = mux_get(control, control_url + "/startup-release")
+    assert_eq(released.body, b"startup released")
+    let first = active.wait()
+    assert_true(client.h2_mux.is_empty())
+    let second = mux_get(client, url + "/startup-receipt")
+    let third = mux_get(client, url + "/startup-receipt")
+    for response in [first, second, third] {
+      assert_eq(response.status, 200)
+      assert_eq(response.body, b"startup receipt")
+    }
+    guard first.header("x-fixture-session") is Some(old_session) &&
+      second.header("x-fixture-session") is Some(new_session) else {
+      fail("missing negotiated HTTP/2 session identity")
+    }
+    assert_true(old_session != new_session)
+    assert_eq(client.h2_mux.length(), 1)
+    assert_eq(third.header("x-fixture-session"), Some(new_session))
+  })
+}
