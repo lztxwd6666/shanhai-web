@@ -36,11 +36,54 @@ function collectTunnelUpload(protocol, input, headers, method, tunnel, sni, repl
     reply(valid ? 201 : 400, valid ? 'verified tunnel upload' : 'unexpected tunnel upload');
   });
 }
+let plainUploadFirst = false;
+let plainUploadWaiter;
 const httpServer = http.createServer((req, res) => {
   if (req.url === '/tunnel-upload-ready-h1' || req.url === '/tunnel-upload-ready-h2') {
     const protocol = req.url.endsWith('h1') ? 'http/1.1' : 'h2';
     if (uploadSeen.has(protocol)) uploadReply(res, 'first chunk received');
     else uploadReady.set(protocol, res);
+    return;
+  }
+  if (req.url === '/plain-upload-jar') {
+    const initial = req.headers.cookie === undefined;
+    const dark = req.headers.cookie === 'theme=dark';
+    const body = initial ? 'light preference saved' : dark ? 'dark preference retained' : 'unexpected preference';
+    res.writeHead(initial || dark ? 200 : 400, {
+      'Content-Length': Buffer.byteLength(body),
+      ...(initial ? { 'Set-Cookie': 'theme=light; Path=/' } : {}),
+    });
+    res.end(body);
+    return;
+  }
+  if (req.url === '/plain-upload-ready') {
+    if (plainUploadFirst) uploadReply(res, 'first plain chunk received');
+    else plainUploadWaiter = res;
+    return;
+  }
+  if (req.url === '/plain-upload-receipt') {
+    let body = '';
+    req.on('data', chunk => {
+      body += chunk.toString();
+      if (!plainUploadFirst && body === 'first ') {
+        plainUploadFirst = true;
+        if (plainUploadWaiter) uploadReply(plainUploadWaiter, 'first plain chunk received');
+      }
+    });
+    req.on('end', () => {
+      const valid = plainUploadFirst && req.method === 'PUT' && !req.socket.encrypted &&
+        req.httpVersion === '1.1' && req.headers['content-length'] === '12' &&
+        req.headers['transfer-encoding'] === undefined &&
+        req.headers.cookie === 'theme=light' && req.headers['proxy-authorization'] === undefined &&
+        req.headers['content-type'] === 'application/octet-stream' && req.headers.accept === 'text/plain' &&
+        body === 'first second';
+      const receipt = valid ? 'verified plain streaming receipt' : 'unexpected upload';
+      res.writeHead(valid ? 201 : 400, {
+        'Content-Length': Buffer.byteLength(receipt),
+        ...(valid ? { 'Set-Cookie': 'theme=dark; Path=/' } : {}),
+      });
+      res.end(receipt);
+    });
     return;
   }
   if (poolBarrier(req, res)) return;

@@ -41,7 +41,7 @@ fn H1PendingTlsWrite::step(
 
 ///|
 priv enum H1RawEvent {
-  H1Ciphertext(Bytes)
+  H1WireBytes(Bytes)
   H1WireEof
   H1WireAcknowledged
   H1ProducerChunk(Bytes?)
@@ -93,7 +93,7 @@ fn H1RawLanes::offer(self : H1RawLanes, bytes : Bytes) -> Bool raise {
 }
 
 ///|
-/// Only grant another read once the previous bytes were fed to the BIO.
+/// Only grant another read once the previous wire bytes were consumed by the owner.
 fn H1RawLanes::request_read(self : H1RawLanes) -> Bool raise {
   if self.read_pending || self.read_ended || !self.read_credit.try_put(()) {
     return false
@@ -144,7 +144,7 @@ async fn H1RawLanes::producer_loop(
 async fn H1RawLanes::next(self : H1RawLanes) -> H1RawEvent {
   let event = self.events.get()
   match event {
-    H1Ciphertext(_) => self.read_pending = false
+    H1WireBytes(_) => self.read_pending = false
     H1WireEof => {
       self.read_pending = false
       self.read_ended = true
@@ -179,7 +179,7 @@ async fn H1RawLanes::read_loop(
     self.read_credit.get()
     // The lease reader first consumes CONNECT/handshake read-ahead.
     match read_wire(16384) {
-      Some(bytes) => self.events.put(H1Ciphertext(bytes))
+      Some(bytes) => self.events.put(H1WireBytes(bytes))
       None => {
         self.events.put(H1WireEof)
         return

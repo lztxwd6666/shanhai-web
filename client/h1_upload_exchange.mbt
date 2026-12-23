@@ -82,7 +82,7 @@ async fn h1_pump_drive(
     }
 
     match lanes.next() {
-      H1Ciphertext(bytes) => {
+      H1WireBytes(bytes) => {
         guard !bytes.is_empty() &&
           verified_h2_feed(handle, bytes, 0, bytes.length()) == bytes.length() else {
           raise Http2GetOnceError::IoFailed
@@ -167,7 +167,7 @@ async fn h1_pump_response_read(
       ignore(lanes.request_read())
     }
     match lanes.next() {
-      H1Ciphertext(chunk) => {
+      H1WireBytes(chunk) => {
         guard !chunk.is_empty() &&
           verified_h2_feed(handle, chunk, 0, chunk.length()) == chunk.length() else {
           raise Http2GetOnceError::IoFailed
@@ -189,6 +189,16 @@ async fn h1_pump_finish_body(
   max_body_bytes : Int32,
 ) -> HttpForwardExchangeResult {
   let read = limit => h1_pump_response_read(handle, lanes, limit)
+  h1_upload_finish_body(read, head, already, max_body_bytes)
+}
+
+///|
+async fn h1_upload_finish_body(
+  read : async (Int32) -> Bytes?,
+  head : @http.ResponseHead,
+  already : Bytes,
+  max_body_bytes : Int32,
+) -> HttpForwardExchangeResult {
   let plan = plan_http_forward_response(
     Get,
     head,

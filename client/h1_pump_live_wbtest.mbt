@@ -233,3 +233,44 @@ async test "Client send_upload streams PUT then PATCH with verified readback" {
     }
   }
 }
+
+///|
+async test "Client send_upload streams cleartext HTTP1 PUT then reads back a cookie" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_HTTP") is Some(origin) else {
+    return
+  }
+  let client = Client::new().timeout_ms(5000)
+  defer client.close()
+  let jar = origin + "/plain-upload-jar"
+  let initial = client.send(Request::new(verb="GET", url=jar))
+  assert_eq(initial.status, 200)
+  assert_eq(initial.body, b"light preference saved")
+  let mut pulls = 0
+  let receipt = client.send_upload(
+    Request::new(verb="PUT", url=origin + "/plain-upload-receipt").header(
+      "Accept", "text/plain",
+    ),
+    content_type="application/octet-stream",
+    content_length=12L,
+    next_chunk=() => {
+      pulls += 1
+      if pulls == 1 {
+        Some(b"first ")
+      } else {
+        assert_eq(pulls, 2)
+        let ready = client.send(
+          Request::new(verb="GET", url=origin + "/plain-upload-ready"),
+        )
+        assert_eq(ready.status, 200)
+        assert_eq(ready.body, b"first plain chunk received")
+        Some(b"second")
+      }
+    },
+  )
+  assert_eq(pulls, 2)
+  assert_eq(receipt.status, 201)
+  assert_eq(receipt.body, b"verified plain streaming receipt")
+  let readback = client.send(Request::new(verb="GET", url=jar))
+  assert_eq(readback.status, 200)
+  assert_eq(readback.body, b"dark preference retained")
+}

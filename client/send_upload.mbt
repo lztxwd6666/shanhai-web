@@ -1,7 +1,8 @@
 ///|
-/// Stream a POST, PUT, or PATCH of known nonnegative Content-Length over verified HTTPS.
-/// ALPN selects HTTP/1.1 or HTTP/2 on one new connection before the first
-/// producer call. The Request must have an empty buffered body and may carry
+/// Stream a POST, PUT, or PATCH of known nonnegative Content-Length.
+/// Direct http:// uses cleartext HTTP/1.1; use it only on a trusted network.
+/// HTTPS always verifies the origin.
+/// For HTTPS, ALPN selects HTTP/1.1 or HTTP/2 before the first producer call. The Request must have an empty buffered body and may carry
 /// one bounded Accept field. A zero length never invokes the producer. Supply nonempty chunks of at most 16 KiB; no EOF
 /// pull is made after the declared length. The cooperative Client deadline covers the
 /// whole exchange. HTTP/1.1 accepts fixed-length, chunked, bodyless, and
@@ -32,15 +33,30 @@ pub async fn Client::send_upload(
   }
   let target_bytes = url.path.length() +
     (if url.query.is_empty() { 0 } else { 1 + url.query.length() })
-  guard target_bytes <= 8192 &&
-    url.authority.length() <= 1024 &&
-    request.body.is_empty() &&
+  let endpoint_ok = if url.scheme == "http" {
+    self.connect_proxy is None &&
+    self.forward_proxy is None &&
+    self.timeout_ms > 0 &&
+    self.max_body_bytes >= 0L &&
+    self.max_body_bytes <= 2147483647L &&
+    url.port > 0 &&
+    url.port <= 65535 &&
+    @http.normalize_host(url.authority) is Some(_) &&
+    url.path.has_prefix("/") &&
+    (url.path + url.query).iter().all(c => c >= '!' && c <= '~') &&
+    mux_cookie_eligible(self.cookie_header(url.host, url.scheme))
+  } else {
     self.mux_transport_ok(
       url,
       allow_jar=true,
       allow_connect=true,
       require_idle=false,
-    ) &&
+    )
+  }
+  guard target_bytes <= 8192 &&
+    url.authority.length() <= 1024 &&
+    request.body.is_empty() &&
+    endpoint_ok &&
     content_length >= 0L &&
     h2_upload_valid_content_type(content_type) else {
     raise ClientError::Io("invalid negotiated upload request")
@@ -69,6 +85,25 @@ pub async fn Client::send_upload(
         }
         remaining -= bytes.length().to_int64()
         Some(bytes)
+      }
+      if url.scheme == "http" {
+        let raw = connect_plain_upload(url, timeout_ms)
+        defer @server.Transport::close(raw)
+        let cookie = self.upload_cookie(url)
+        let head = h1_upload_head(
+          url, verb, content_type, content_length, accept, cookie,
+        )
+        let result = with_h1_raw_lanes(
+          raw,
+          limit => @server.Transport::read_some(raw, max_len=limit),
+          pull,
+          (lanes, stop_producer) => {
+            h1_plain_upload_drive(
+              lanes, head, content_length, max_body_bytes, stop_producer,
+            )
+          },
+        )
+        return h1_upload_response(url, result)
       }
       if self.mux_transport_ok(url, allow_jar=true) {
         let key = origin_of(url) +
@@ -149,26 +184,9 @@ pub async fn Client::send_upload(
           )
         }
         H1 => {
-          let head = @buffer.Buffer()
-          let target = if url.query.is_empty() {
-            url.path
-          } else {
-            url.path + "?" + url.query
-          }
-          let fields = @http.Headers::from_array([
-            ("Host", url.authority),
-            ("Content-Length", content_length.to_string()),
-            ("Content-Type", content_type),
-            ("Connection", "close"),
-            ("Accept-Encoding", "identity"),
-          ])
-          if accept is Some(value) {
-            fields.add("Accept", value)
-          }
-          if cookie is Some(value) {
-            fields.add("Cookie", value)
-          }
-          @http.encode_request_head(head, verb, target, @http.Http11, fields)
+          let head = h1_upload_head(
+            url, verb, content_type, content_length, accept, cookie,
+          )
           let result = with_h1_raw_lanes(raw, lease.read_wire, pull, (
             lanes,
             stop_producer,
@@ -176,22 +194,13 @@ pub async fn Client::send_upload(
             h1_pump_drive(
               lease.handle,
               lanes,
-              head.to_bytes(),
+              head,
               content_length,
               max_body_bytes,
               stop_producer,
             )
           })
-          let headers = []
-          result.head.headers.each((name, value) => {
-            headers.push((@util.to_lower(name), value))
-          })
-          {
-            status: result.head.status,
-            body: result.body,
-            headers,
-            url: url.to_string(),
-          }
+          h1_upload_response(url, result)
         }
       }
     },
@@ -225,4 +234,53 @@ fn Client::upload_cookie(self : Client, url : Url) -> String? raise ClientError 
     raise ClientError::Io("stored cookie exceeds the negotiated request shape")
   }
   cookie
+}
+
+///|
+fn h1_upload_head(
+  url : Url,
+  verb : @http.Method,
+  content_type : String,
+  content_length : Int64,
+  accept : String?,
+  cookie : String?,
+) -> Bytes {
+  let head = @buffer.Buffer()
+  let target = if url.query.is_empty() {
+    url.path
+  } else {
+    url.path + "?" + url.query
+  }
+  let fields = @http.Headers::from_array([
+    ("Host", url.authority),
+    ("Content-Length", content_length.to_string()),
+    ("Content-Type", content_type),
+    ("Connection", "close"),
+    ("Accept-Encoding", "identity"),
+  ])
+  if accept is Some(value) {
+    fields.add("Accept", value)
+  }
+  if cookie is Some(value) {
+    fields.add("Cookie", value)
+  }
+  @http.encode_request_head(head, verb, target, @http.Http11, fields)
+  head.to_bytes()
+}
+
+///|
+fn h1_upload_response(
+  url : Url,
+  result : HttpForwardExchangeResult,
+) -> Response {
+  let headers = []
+  result.head.headers.each((name, value) => {
+    headers.push((@util.to_lower(name), value))
+  })
+  {
+    status: result.head.status,
+    body: result.body,
+    headers,
+    url: url.to_string(),
+  }
 }

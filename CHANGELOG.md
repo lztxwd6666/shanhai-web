@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Stream known-length uploads over explicit direct cleartext HTTP/1.1,
+  without proxying, retry, or automatic replay.
+
 - Stream known-length PUT and PATCH through `Client::send_upload` without
   replay, retaining the POST-only scope of `Client::send_h2_upload`.
 
