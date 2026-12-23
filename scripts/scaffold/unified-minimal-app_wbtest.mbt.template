@@ -1,0 +1,10 @@
+///|
+async test "generated minimal routes return the greeting and user" {
+  let app = minimal_app()
+  let home = @testkit.TestRequest::new(@http.Get, "/").send(app)
+  assert_eq(home.status(), 200)
+  assert_eq(home.text(), "hello from {{NAME}}")
+  let user = @testkit.TestRequest::new(@http.Get, "/users/7").send(app)
+  assert_eq(user.status(), 200)
+  assert_eq(user.text(), "{\"id\":\"7\",\"greeting\":\"welcome\"}")
+}

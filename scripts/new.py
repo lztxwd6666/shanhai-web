@@ -13,7 +13,20 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "tasks"
-MINIMAL_FILES = ("moon.mod", "moon.pkg", "main.mbt", "README.md")
+MINIMAL_FILES = {
+    "moon.mod": "moon.mod.template",
+    "moon.pkg": "moon.pkg.template",
+    "main.mbt": "unified-minimal-main.mbt.template",
+    "app_wbtest.mbt": "unified-minimal-app_wbtest.mbt.template",
+    "README.md": "README.md.template",
+}
+MINIMAL_TEST_IMPORTS = """
+import {
+  "moonbitlang/core/async",
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/testkit",
+} for "wbtest"
+"""
 APP_FILES = ("moon.pkg", "main.mbt", "routes.mbt", "store.mbt", "tasks_wbtest.mbt")
 CHECKOUT_MANIFEST_LIMIT = 64 * 1024
 SHANHAI_MODULE = "lztxwd6666/shanhai-web"
@@ -116,12 +129,16 @@ def prepare_starter(stage: Path, target: Path, version: str) -> None:
 def prepare_minimal(stage: Path, target: Path, version: str) -> None:
     """Render the existing minimal service, without invoking the compiler."""
     module = f"local/{target.name}"
-    for name in MINIMAL_FILES:
-        template = (ROOT / "scripts" / "scaffold" / f"{name}.template").read_text(encoding="utf-8")
+    for name, filename in MINIMAL_FILES.items():
+        template = (ROOT / "scripts" / "scaffold" / filename).read_text(encoding="utf-8")
         rendered = template.replace("{{NAME}}", module).replace("{{VERSION}}", version)
+        if name == "moon.pkg":
+            rendered += MINIMAL_TEST_IMPORTS
         if name == "README.md":
             rendered = rendered.replace("scripts/new-project.sh", "scripts/shanhai.py new --starter minimal")
             rendered += (
+                "\nRun the generated in-process route test with `moon test . --target native --frozen`.\n"
+                "It uses TestKit without starting a listener.\n"
                 "\nFor foreground reload from this project root, use your paired checkout:\n\n"
                 "```bash\n"
                 "python3 ../shanhai-web/scripts/shanhai.py dev . --starter minimal --port 8080\n"
@@ -160,7 +177,7 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if target.exists() or target.is_symlink():
         parser.error(f"refusing to overwrite {target}")
     required = (
-        [ROOT / "scripts" / "scaffold" / f"{name}.template" for name in MINIMAL_FILES]
+        [ROOT / "scripts" / "scaffold" / filename for filename in MINIMAL_FILES.values()]
         if starter == "minimal" else [EXAMPLE / name for name in (*APP_FILES, "README.md")]
     )
     for source in required:
@@ -190,6 +207,7 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
 
     print(f"cd {shlex.quote(str(target))}")
     if starter == "minimal":
+        print("moon test . --target native --frozen")
         print("moon run . --target native --frozen")
         print("# Or run the foreground development loop from any directory:")
         print(shlex.join([

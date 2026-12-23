@@ -43,7 +43,7 @@ class ShanhaiCliTests(unittest.TestCase):
         self.assertEqual(generated.returncode, 0, generated.stderr)
         self.assertEqual(
             {entry.name for entry in target.iterdir()},
-            {"moon.mod", "moon.pkg", "main.mbt", "moon.work", "README.md", ".gitignore"},
+            {"moon.mod", "moon.pkg", "main.mbt", "app_wbtest.mbt", "moon.work", "README.md", ".gitignore"},
         )
         self.assertIn('name = "local/my-service"', (target / "moon.mod").read_text())
         members = json.loads((target / "moon.work").read_text().split("=", 1)[1])

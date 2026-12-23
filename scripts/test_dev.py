@@ -25,6 +25,24 @@ class DevInputTests(unittest.TestCase):
         new.prepare_starter(self.project, self.project, self.version)
         self.package = self.project / "cmd/main"
 
+    def test_minimal_dev_stages_legacy_and_test_enabled_package_without_tests(self):
+        minimal = self.root / "service"
+        minimal.mkdir()
+        new.prepare_minimal(minimal, minimal, self.version)
+        manifest = minimal / "moon.pkg"
+        with_tests = manifest.read_bytes()
+        without_tests = (new.ROOT / "scripts/scaffold/moon.pkg.template").read_bytes()
+        self.assertNotEqual(with_tests, without_tests)
+        for index, package in enumerate((with_tests, without_tests)):
+            manifest.write_bytes(package)
+            picked = dev.watched(minimal, minimal=True)
+            self.assertNotIn("app_wbtest.mbt", [stamp.path for stamp in picked])
+            staged = self.root / f"stage-{index}"
+            self.assertEqual(dev.stage_minimal(minimal, staged, picked), "local/service")
+            self.assertEqual((staged / "moon.pkg").read_bytes(), without_tests)
+            self.assertFalse((staged / "app_wbtest.mbt").exists())
+            self.assertEqual(manifest.read_bytes(), package)
+
     def test_tracks_direct_sources_but_not_tests_or_unrelated_files(self):
         initial = dev.watched(self.project)
         (self.package / "tasks_wbtest.mbt").write_text("// tests only\n", encoding="utf-8")

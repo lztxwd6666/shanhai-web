@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Generate a runnable TestKit test for the unified minimal starter's real routes
+  without adding runtime imports or opening a listener.
+
 - Stream a bounded known-length POST and then consume its final response
   incrementally over one private direct verified HTTPS connection.
 

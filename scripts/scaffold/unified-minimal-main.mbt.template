@@ -1,0 +1,26 @@
+///|
+/// Routes for {{NAME}}, shared by the listener and in-process tests.
+fn minimal_app() -> @web.App {
+  @web.App::new()
+  .try_get("/", _ => @web.Response::text("hello from {{NAME}}"))
+  .try_get("/users/{id}", req => {
+    @web.Response::json({
+      "id": req.param("id").unwrap_or(""),
+      "greeting": "welcome",
+    })
+  })
+}
+
+///|
+async fn main {
+  let app = minimal_app()
+  try {
+    let config = @server.Config::from_env(base=@server.Config::new())
+    @server.run_with(app, config~)
+  } catch {
+    err => {
+      eprintln("server error: " + err.to_string())
+      @env.exit(1)
+    }
+  }
+}

@@ -42,10 +42,26 @@ def register_catalog(project):
     return output.name
 
 
+def verify_generated_test(project, target):
+    result = subprocess.run(
+        ["moon", "test", ".", "--target", "native", "--frozen", "--deny-warn", "--target-dir", str(target)],
+        cwd=project, capture_output=True, text=True, timeout=50,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Total tests: 1, passed: 1, failed: 0." in result.stdout
+    print("verified actual generated TestKit route test (1/1)")
+
+
+
 def check(profile, scratch, *, generated_handler=False):
     project = scratch / ("service-" + profile)
     subprocess.run([*CLI, "new", str(project), "--starter", profile], check=True,
                    capture_output=True, timeout=10)
+    if profile == "minimal":
+        assert "moon test . --target native --frozen" in (project / "README.md").read_text()
+        # Moon build artifacts stay outside the generated workspace.
+        with tempfile.TemporaryDirectory(dir=scratch) as build:
+            verify_generated_test(project, Path(build))
     handler = register_catalog(project) if generated_handler else None
     before = file_snapshot(project)
     if profile == "minimal":
