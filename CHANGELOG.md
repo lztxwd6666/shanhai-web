@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Verify the generated Tasks release through its file-credential launcher:
+  configuration preflight, SQLite persistence, and authenticated restart
+  on owned loopback without installing a systemd service.
+
 - Share repeated string query filters between OpenAPI form/explode parameter
   schemas and application validation; the live catalog verifies selection.
 

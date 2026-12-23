@@ -77,6 +77,21 @@ traffic. A unit that systemd reports as running may still be starting or
 unable to read the database. Review diagnostics with
 `sudo journalctl -u shanhai-tasks.service`.
 
+## Rehearse the launcher locally
+
+From the framework checkout on Linux, with Moon, Python and SQLite available:
+
+```sh
+python3 -B examples/tasks/verify_packaged_launcher.py
+```
+
+This builds a disposable generated release and runs the actual launcher with
+private fixture credential and state directories. It checks that
+`--check-config` creates no database, writes one authenticated task on owned
+IPv4 loopback, independently reads that row from SQLite, and retrieves it
+after restarting the launcher. No service is installed and systemd is not
+invoked; this does not verify host unit behavior.
+
 ## State and shutdown
 
 - `DynamicUser` runs the application without a persistent login account.
