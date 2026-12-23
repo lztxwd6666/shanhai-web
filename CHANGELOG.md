@@ -30,6 +30,9 @@ All notable changes to Shanhai are recorded here. The format follows
 - Exercise native SQLite code generation of ordinary and computed-column
   composite-key models with explicit projection and key ordering.
 
+- Cover SQLite view code generation with exact nullable decoder source and
+  no writable table factory.
+
 - Allow application-owned atomic token costs on the in-process authenticated
   identity limiter while preserving one-token defaults.
 

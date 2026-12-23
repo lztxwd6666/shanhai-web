@@ -105,3 +105,5 @@ prove which rows can contain NULL. Query the generated decoder through
 
 Run `python3 -B examples/sqlite_model/verify_view.py` for an actual CLI export
 and independent SQLite readback, including NULL vs empty blob.
+The native package regression also checks exact emitted nullable fields
+and confirms that no writable factory is generated.
