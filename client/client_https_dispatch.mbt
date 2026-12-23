@@ -4,7 +4,7 @@ fn Client::negotiated_eligible(
   request : Request,
   url : Url,
 ) -> Bool {
-  let jar_cookie = self.cookie_header(url.host, url.scheme).unwrap_or("")
+  let jar_cookie = self.request_cookie_header(url).unwrap_or("")
   if url.scheme != "https" ||
     url.port < 1 ||
     url.port > 65535 ||
@@ -75,7 +75,7 @@ async fn Client::send_negotiated(
   }
   let key = (origin_of(url), ca)
   let (verb, upload, accept, get_fields) = default_https_request_shape(request)
-  let cookie = self.cookie_header(url.host, url.scheme)
+  let cookie = self.request_cookie_header(url)
   // A custom root file can change independently of
   // the Client options, so do not cache such a verified HTTP/2 lease.
   let h2_eligible = self.timeout_ms >= 3000 &&
@@ -291,7 +291,7 @@ async fn Client::send_negotiated(
             !response.head.fields.any(f => {
               @util.eq_ignore_case(f.name, "set-cookie")
             }) &&
-            self.cookie_header(url.host, url.scheme) is None &&
+            self.request_cookie_header(url) is None &&
             self.h2_idle.length() < h2_idle_limit &&
             self.h2_idle.get(key.0) is None &&
             self.idle_count_for_origin(key.0) < self.max_idle_per_host {
@@ -323,7 +323,7 @@ async fn Client::send_negotiated(
   }
   for (name, value) in response.headers {
     if @util.eq_ignore_case(name, "set-cookie") {
-      self.store_cookie(url.host, value)
+      self.receive_cookie(url, value)
     }
   }
   response

@@ -1,3 +1,4 @@
+const scopedCookie = require("./scoped_cookie_fixture.cjs");
 const poolBarrier = require("./h1_pool_barrier.cjs")();
 const http = require('http');
 const https = require('https');
@@ -46,6 +47,11 @@ const forwardedUploadPorts = new Set();
 let forwardedUploadFirst = false;
 let forwardedUploadWaiter;
 const httpServer = http.createServer((req, res) => {
+  if (scopedCookie(req.url, req.headers, (text, fields) => {
+    res.writeHead(200, { 'content-length': Buffer.byteLength(text), ...fields });
+    res.end(text);
+  })) return;
+
   const uploadReadyPath = /^\/tunnel-upload-ready-(h1|h2)(-unknown)?$/.exec(req.url);
   if (uploadReadyPath) {
     const mode = (uploadReadyPath[1] === 'h1' ? 'http/1.1' : 'h2') + (uploadReadyPath[2] ?? '');

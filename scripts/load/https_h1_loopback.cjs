@@ -1,3 +1,4 @@
+const scopedCookie = require("./scoped_cookie_fixture.cjs");
 const coldUpload = require("./cold_upload_fixture.cjs")();
 const streamEdit = require("./stream_edit_fixture.cjs")();
 const poolBarrier = require("./h1_pool_barrier.cjs")();
@@ -18,6 +19,10 @@ const server = https.createServer({
   ALPNProtocols: alpnMode === 'no-alpn' ? [] : ['http/1.1'],
 }, (req, res) => {
   requests++;
+  if (scopedCookie(req.url, req.headers, (text, fields) => {
+    res.writeHead(200, { 'content-length': Buffer.byteLength(text), ...fields });
+    res.end(text);
+  })) return;
   if (coldUpload(req.url, req.method, req.headers, req, String(req.socket.remotePort), req.socket.alpnProtocol, (status, body, headers = {}) => {
     res.writeHead(status, { 'Content-Length': Buffer.byteLength(body), ...headers });
     res.end(body);

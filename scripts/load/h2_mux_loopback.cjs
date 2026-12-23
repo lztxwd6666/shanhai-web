@@ -1,3 +1,4 @@
+const scopedCookie = require("./scoped_cookie_fixture.cjs");
 const coldUpload = require("./cold_upload_fixture.cjs")();
 const streamEdit = require("./stream_edit_fixture.cjs")();
 const http2 = require('http2');
@@ -97,6 +98,10 @@ server.on('stream', (stream, headers, flags) => {
   const finish = () => { if (!done) { done = true; active--; } };
   stream.on('close', finish);
   stream.on('error', finish);
+  if (scopedCookie(path, headers, (text, fields) => {
+    stream.respond({ ':status': 200, 'content-length': String(Buffer.byteLength(text)), ...fields });
+    stream.end(text);
+  })) return;
   if (coldUpload(path, method, headers, stream, String(stream.session.__id), stream.session.alpnProtocol, (status, body, fields = {}) => {
     finish();
     stream.respond({

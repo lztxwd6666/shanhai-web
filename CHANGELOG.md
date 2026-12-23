@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Opt into a private host-only Client cookie jar with scoped paths and
+  monotonic Max-Age expiry; the default mutable cookie maps are unchanged.
+
 - Stream unknown-length uploads over explicit direct trusted-network HTTP/1.1
   using bounded chunked request framing.
 

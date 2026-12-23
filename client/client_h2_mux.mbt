@@ -20,7 +20,7 @@ fn Client::mux_transport_ok(
     None => return false
   }
   let custom_root = if trust == "system" { 0 } else { 1 }
-  let cookie = self.cookie_header(url.host, url.scheme)
+  let cookie = self.request_cookie_header(url)
   if url.scheme != "https" ||
     url.port < 1 ||
     url.port > 65535 ||
@@ -271,7 +271,7 @@ async fn Client::send_h2_mux(
             }
             // Assemble a fresh field list for each dispatch, not for the
             // session. Use the existing host/scheme jar and stateless encoder.
-            let cookie = self.cookie_header(url.host, url.scheme)
+            let cookie = self.request_cookie_header(url)
             guard mux_cookie_eligible(cookie) else {
               raise ClientError::Io(
                 "stored cookie exceeds the negotiated request shape",
@@ -291,7 +291,7 @@ async fn Client::send_h2_mux(
             )
             for (name, value) in response.headers {
               if @util.eq_ignore_case(name, "set-cookie") {
-                self.store_cookie(url.host, value)
+                self.receive_cookie(url, value)
               }
             }
             Ok(response)
@@ -410,7 +410,7 @@ pub async fn Client::send_h2_upload(
   }
   for (name, value) in response.headers {
     if @util.eq_ignore_case(name, "set-cookie") {
-      self.store_cookie(url.host, value)
+      self.receive_cookie(url, value)
     }
   }
   response

@@ -76,7 +76,7 @@ pub async fn Client::send_stream(
     @http.normalize_host(url.authority) is Some(_) &&
     url.path.has_prefix("/") &&
     (url.path + url.query).iter().all(c => c >= '!' && c <= '~') &&
-    mux_cookie_eligible(self.cookie_header(url.host, url.scheme))
+    mux_cookie_eligible(self.request_cookie_header(url))
   } else {
     self.mux_transport_ok(
       url,
@@ -369,7 +369,7 @@ pub async fn Client::send_stream(
   }
   for (name, value) in response.headers {
     if @util.eq_ignore_case(name, "set-cookie") {
-      self.store_cookie(url.host, value)
+      self.receive_cookie(url, value)
     }
   }
   response
@@ -377,7 +377,7 @@ pub async fn Client::send_stream(
 
 ///|
 fn Client::upload_cookie(self : Client, url : Url) -> String? raise ClientError {
-  let cookie = self.cookie_header(url.host, url.scheme)
+  let cookie = self.request_cookie_header(url)
   guard mux_cookie_eligible(cookie) else {
     raise ClientError::Io("stored cookie exceeds the negotiated request shape")
   }

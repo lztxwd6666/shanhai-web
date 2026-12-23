@@ -125,6 +125,7 @@ pub async fn Client::send_upload(Self, Request, content_type~ : String, content_
 pub fn Client::timeout_ms(Self, Int32) -> Self
 pub fn Client::tls_no_verify(Self) -> Self
 pub fn Client::tls_root(Self, String) -> Self
+pub fn Client::with_scoped_cookies(Self) -> Self
 
 pub(all) enum Http2ReceiveWindow {
   DefaultWindow
@@ -193,6 +194,8 @@ pub(all) struct Response {
 }
 pub fn Response::header(Self, String) -> String?
 pub fn Response::text(Self) -> String
+
+type ScopedCookieJar
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SseBatchEnd {

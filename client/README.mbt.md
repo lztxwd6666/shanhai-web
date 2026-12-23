@@ -909,3 +909,37 @@ Reproduce a relative redirect over loopback TLS with
 `python3 -B server/tls_client_interop/memory_bio_smoke.py --shanhai --redirect get`
 or use `--redirect head` for a bodyless 303 follow-up. Add `--origin`
 to resolve and pin the first connection instead of supplying a numeric peer.
+
+
+## Opt into host-only scoped cookies
+
+`Client::new().with_scoped_cookies()` starts a fresh private automatic jar.
+Client option variants copied from that result share the jar. The default
+Client keeps its legacy behavior: the public `cookies` and `secure_cookies`
+maps retain their previous behavior and callers may still edit them. They
+are not imported, consulted or updated in scoped mode.
+
+Scoped cookies match only the host that supplied them and a slash-delimited
+request path. An absent Path uses the response request's directory. Longer
+paths are serialized first; same-name entries at different paths can coexist.
+`Max-Age` counts whole seconds from receipt on a monotonic clock; zero and
+negative values remove only that host/name/path. Secure cookies are only
+accepted and sent over HTTPS. Cookies marked Domain or with only Expires are
+not accepted. Use canonical response attributes such as
+`Path=/catalog; Max-Age=60`, without spaces around the attribute's `=`.
+The standard HTTP transport may parse Set-Cookie before the jar sees it;
+the jar normalizes path whitespace that is still available, but cannot
+recover a Max-Age value the transport already discarded. Noncanonical
+attribute formatting is not guaranteed to behave identically across
+transports. This is an in-memory service client, not browser or public
+suffix behavior; it does not add cookies to exchanges that previously did
+not consult a jar. Storage is capped at 256 entries and headers at 4096
+bytes; existing entries can still be updated once the jar is full.
+
+The independent Node fixture verifies default-path and explicit-path
+preferences, ordering, expiry and legacy map compatibility over plain HTTP,
+verified HTTPS/1.1 and verified HTTP/2:
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'scoped cookie jar selects*'
+```

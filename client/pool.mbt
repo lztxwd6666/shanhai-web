@@ -27,6 +27,7 @@ pub struct Client {
   priv negotiated_idle : Map[(String, String), Array[HttpsClientLease]]
   priv h2_mux : Map[String, H2MuxPoolEntry]
   priv h2_mux_lock : @async.Mutex
+  priv scoped_cookies : ScopedCookieJar?
   /// The most idle connections kept per origin.
   max_idle_per_host : Int32
   /// Cookies keyed by host name.
@@ -59,6 +60,7 @@ pub fn Client::new() -> Client {
     negotiated_idle: Map([]),
     h2_mux: Map([]),
     h2_mux_lock: @async.Mutex::Mutex(),
+    scoped_cookies: None,
     max_idle_per_host: 4,
     cookies: Map([]),
     secure_cookies: Map([]),
@@ -620,7 +622,7 @@ async fn Client::request_on(
     let (k, v) = pair
     headers[@net.CaseInsensitiveString(k)] = v
   }
-  match self.cookie_header(url.host, url.scheme) {
+  match self.request_cookie_header(url) {
     Some(cookie) => headers[@net.CaseInsensitiveString("Cookie")] = cookie
     None => ()
   }
@@ -668,8 +670,9 @@ async fn Client::request_on(
   for pair in header.headers {
     let (k, v) = pair
     out_headers.push((@util.to_lower(k.to_string()), v))
-    if @util.eq_ignore_case(k.to_string(), "set-cookie") {
-      self.store_cookie(url.host, v)
+    if @util.eq_ignore_case(k.to_string(), "set-cookie") &&
+      (self.scoped_cookies is None || header.cookies.is_empty()) {
+      self.receive_cookie(url, v)
     }
   }
   // The transport parses `Set-Cookie` into structured values; take them from
@@ -678,7 +681,20 @@ async fn Client::request_on(
   for cookie in header.cookies {
     let name = cookie.name
     let value = cookie.value
-    self.store_cookie(url.host, name + "=" + value)
+    match self.scoped_cookies {
+      None => self.store_cookie(url.host, name + "=" + value)
+      Some(jar) =>
+        jar.record(
+          url,
+          name,
+          value,
+          cookie.path,
+          cookie.max_age,
+          cookie.domain,
+          cookie.expires_raw,
+          cookie.secure,
+        )
+    }
   }
   (
     conn,
