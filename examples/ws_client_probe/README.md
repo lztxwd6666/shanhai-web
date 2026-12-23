@@ -69,3 +69,11 @@ to verify a single direct WSS connection with a synthetic bearer token.
 An independent Python peer checks the authorization field before Upgrade,
 then confirms the exact catalog reply and normal Close on the same verified
 socket. The fixture does not take a real credential.
+
+
+Use `--authenticated-protocol-only` to verify a gateway-style opening
+that requires a synthetic bearer token and `catalog.v2` together with
+stateless compression. The independent WSS peer checks authorization before
+Upgrade, both no-context flags and compressed frames in each direction,
+then an exact catalog exchange and normal close. The focused check also
+runs the corresponding unauthenticated WS and compressed WSS cases.

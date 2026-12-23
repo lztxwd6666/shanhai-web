@@ -185,6 +185,7 @@ async fn owned_protocol(
   port : UInt16,
   ca_file : String?,
   compressed : Bool,
+  bearer_token? : String,
 ) -> Unit {
   let session = @ws.ClientSession::connect_protocol(
     if ca_file is Some(_) {
@@ -193,6 +194,7 @@ async fn owned_protocol(
       "127.0.0.1"
     },
     protocol="catalog.v2",
+    bearer_token?,
     port~,
     secure=ca_file is Some(_),
     timeout_ms=2000,
@@ -257,7 +259,8 @@ async fn main {
           mode == "owned-protocol-tls" ||
           mode == "owned-protocol-deflate-tls" ||
           mode == "owned-multi-tls" ||
-          mode == "owned-auth-tls"
+          mode == "owned-auth-tls" ||
+          mode == "owned-auth-protocol-tls"
         )
       )
     ) &&
@@ -265,6 +268,13 @@ async fn main {
     port > 0 &&
     port <= 65535 else {
     fail("expected a loopback port and optional peer-close mode")
+  }
+  if mode == "owned-auth-protocol-tls" {
+    guard @env.get_env_var("SHANHAI_WS_BEARER") is Some(token) else {
+      fail("expected a configured fixture bearer token")
+    }
+    owned_protocol(port.to_uint16(), Some(args[3]), true, bearer_token=token)
+    return
   }
   if mode == "owned-auth-tls" {
     owned_authenticated(port.to_uint16(), args[3])

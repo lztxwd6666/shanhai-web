@@ -85,13 +85,7 @@ pub async fn ClientSession::connect_tls(
   ca_file? : String,
   bearer_token? : String,
 ) -> ClientSession raise ClientSessionError {
-  let authorization = match bearer_token {
-    None => None
-    Some(token) => {
-      guard ws_bearer_value(token) is Some(value) else { raise InvalidEndpoint }
-      Some(value)
-    }
-  }
+  let authorization = client_opening_bearer(true, bearer_token)
   open_client_session(
     host,
     port,
@@ -139,6 +133,7 @@ pub async fn ClientSession::connect_deflate(
 /// subprotocol. Use secure=true for verified TLS or secure=false for a
 /// trusted plaintext peer. Set compressed=true to require stateless
 /// permessage-deflate with both no-context-takeover flags as well.
+/// A bearer credential requires verified TLS and is only sent on this opening.
 pub async fn ClientSession::connect_protocol(
   host : StringView,
   protocol~ : String,
@@ -147,6 +142,7 @@ pub async fn ClientSession::connect_protocol(
   target~ : StringView = "/",
   timeout_ms~ : Int32 = 5000,
   ca_file? : String,
+  bearer_token? : String,
   compressed~ : Bool = false,
 ) -> ClientSession raise ClientSessionError {
   guard @http.is_token(protocol) &&
@@ -154,6 +150,7 @@ pub async fn ClientSession::connect_protocol(
     (secure || ca_file is None) else {
     raise InvalidEndpoint
   }
+  let authorization = client_opening_bearer(secure, bearer_token)
   guard !compressed || @deflate.available() else {
     raise CompressionUnavailable
   }
@@ -171,6 +168,7 @@ pub async fn ClientSession::connect_protocol(
     },
     compressed~,
     protocols=[protocol],
+    authorization?,
   ).0
 }
 
@@ -212,6 +210,35 @@ pub async fn ClientSession::connect_tls_protocols(
     raise Opening(Handshake(UnofferedSubprotocol))
   }
   (session, selected)
+}
+
+///|
+fn client_opening_bearer(
+  secure : Bool,
+  token : String?,
+) -> String? raise ClientSessionError {
+  guard token is Some(token) else { return None }
+  guard secure && ws_bearer_value(token) is Some(value) else {
+    raise InvalidEndpoint
+  }
+  Some(value)
+}
+
+///|
+test "protocol opening bearer precondition requires verified mode" {
+  assert_eq(client_opening_bearer(false, None), None)
+  assert_eq(
+    client_opening_bearer(true, Some("fixture")),
+    Some("Bearer fixture"),
+  )
+  let refused = try {
+    ignore(client_opening_bearer(false, Some("fixture")))
+    false
+  } catch {
+    InvalidEndpoint => true
+    _ => false
+  }
+  assert_true(refused)
 }
 
 ///|

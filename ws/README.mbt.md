@@ -164,11 +164,16 @@ The token is limited to 4096 ASCII bearer characters (letters, digits,
 `-._~+/`, and optional trailing `=` padding); invalid input raises
 `InvalidEndpoint` without echoing the token.
 
-The session does not store the credential. It is not accepted by the
-plaintext, compressed, or subprotocol factories, and is never sent to a
-proxy, forwarded through redirects or replayed on reconnect. These
-restrictions refer only to this per-opening credential, not application
-messages.
+The same option is available on `connect_protocol` with `secure=true`,
+including when `compressed=true`. This allows a gateway to require
+authorization, an application subprotocol, and stateless compression on
+one opening. Supplying a bearer token with `secure=false` is rejected
+before dialing. The standalone compression, multiple-offer, and raw
+opening helpers have not changed.
+
+The session does not store the credential, send it to a proxy, forward it
+through redirects or replay it on reconnect. These restrictions refer only
+to this per-opening credential, not application messages.
 
 ### Read the peer's Close
 

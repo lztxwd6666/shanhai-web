@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Allow explicit bearer authentication on a verified WebSocket opening
+  with a required subprotocol and optional stateless compression.
+
 - Stream bounded verified HTTPS GET responses through sequential application
   callbacks over direct HTTP/1.1, HTTP/2, or configured CONNECT.
 
