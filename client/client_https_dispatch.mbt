@@ -126,37 +126,39 @@ async fn Client::send_negotiated(
       }
       let lease = match cached {
         Some(lease) => lease
-        None => {
-          let raw : &@server.Transport = match self.connect_proxy {
-            Some(proxy) =>
-              connect_http_forward_peer(proxy.authority, self.timeout_ms)
-            None =>
-              @server.TcpTransport::connect_host(
-                url.host,
-                port=url.port.to_uint16(),
-                timeout_ms=self.timeout_ms,
-              ) catch {
-                @server.TcpConnectError::Timeout => raise ClientError::Timeout
-                _ =>
-                  raise ClientError::Connect("cannot connect to HTTPS origin")
+        None =>
+          try {
+            match self.connect_proxy {
+              Some(proxy) => {
+                let raw = connect_http_forward_peer(
+                  proxy.authority,
+                  self.timeout_ms,
+                )
+                HttpsClientLease::open(
+                  raw,
+                  url.host,
+                  ca,
+                  tunnel=url,
+                  proxy_authorization?=self.proxy_auth,
+                )
               }
-          }
-          let tunnel = if self.connect_proxy is Some(_) {
-            Some(url)
-          } else {
-            None
-          }
-          HttpsClientLease::open(
-            raw,
-            url.host,
-            ca,
-            tunnel?,
-            proxy_authorization?=self.proxy_auth,
-          ) catch {
+              None => {
+                let raw = @server.TcpTransport::connect_host(
+                  url.host,
+                  port=url.port.to_uint16(),
+                  timeout_ms=self.timeout_ms,
+                ) catch {
+                  @server.TcpConnectError::Timeout => raise ClientError::Timeout
+                  _ =>
+                    raise ClientError::Connect("cannot connect to HTTPS origin")
+                }
+                HttpsClientLease::open_direct(raw, url.host, ca)
+              }
+            }
+          } catch {
             ClientError::_ as err => raise err
             _ => raise ClientError::Connect("HTTPS TLS negotiation failed")
           }
-        }
       }
       owned = Some(lease)
       if @async.is_being_cancelled() {

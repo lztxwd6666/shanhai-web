@@ -296,8 +296,14 @@ idle pooled session. Other requests, including a GET made by the producer
 using the same Client, cannot borrow that busy session. If a replacement
 session is pooled while the upload runs, the upload retires its own session
 instead of displacing the replacement. Otherwise a still-usable session can
-return to the same pool epoch. Plain and TLS H1 connections, forwarded uploads, and CONNECT tunnels are
-retired. A forward proxy receives the absolute-form HTTP target; CONNECT
+return to the same pool epoch. On Linux, direct HTTPS/H1 can borrow an
+existing negotiated idle lease after a non-consuming check finds no queued
+socket data or EOF. If the check is unavailable, the upload takes the
+dedicated path. It cannot predict a later peer close. The upload
+returns it only after request bytes are acknowledged, the complete response
+permits persistence, and the joined workers and TLS input leave no buffered
+bytes. A newer pooled lease or changed pool epoch prevents return. Plain
+HTTP uploads, CONNECT tunnels, and close-delimited responses still retire. A forward proxy receives the absolute-form HTTP target; CONNECT
 carries the destination authority and TLS then verifies the origin. Proxy
 authentication is sent only on the proxy-facing request. There is no direct
 fallback, automatic redirect, or retry.

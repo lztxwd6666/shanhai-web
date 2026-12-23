@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Reuse clean direct HTTPS/1.1 idle upload leases on Linux, and use a fresh
+  connection before streaming if an ordinary idle close is already queued.
+
 - Verify a complete HTTP/3 multipart title is read before the client sends
   its attachment, with exact file metadata and bytes in the receipt.
 

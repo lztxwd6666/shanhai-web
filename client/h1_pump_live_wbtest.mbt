@@ -274,3 +274,124 @@ async test "Client send_upload streams cleartext HTTP1 PUT then reads back a coo
   assert_eq(readback.status, 200)
   assert_eq(readback.body, b"dark preference retained")
 }
+
+///|
+async test "Client send_upload streams on one direct HTTPS HTTP1 socket with GET readback" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  let control = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  defer control.close()
+  let jar = origin + "/pump-jar?mode=reuse"
+  let seed = client.send(Request::new(verb="GET", url=jar))
+  assert_eq(seed.status, 200)
+  assert_eq(seed.body, b"light preference saved")
+  guard seed.header("x-fixture-socket") is Some(socket) else {
+    fail("missing seed socket")
+  }
+  let mut pulls = 0
+  let receipt = client.send_upload(
+    Request::new(verb="POST", url=origin + "/pump-receipt?mode=reuse").header(
+      "Accept", "text/plain",
+    ),
+    content_type="application/octet-stream",
+    content_length=12L,
+    next_chunk=() => {
+      pulls += 1
+      if pulls == 1 {
+        Some(b"first ")
+      } else {
+        assert_eq(pulls, 2)
+        let ready = control.send(
+          Request::new(verb="GET", url=origin + "/pump-first-chunk?mode=reuse"),
+        )
+        assert_eq(ready.status, 200)
+        assert_eq(ready.body, b"first chunk received")
+        Some(b"second")
+      }
+    },
+  )
+  assert_eq(pulls, 2)
+  assert_eq(receipt.status, 201)
+  assert_eq(receipt.body, b"verified streaming receipt")
+  assert_eq(receipt.header("x-fixture-socket"), Some(socket))
+  let readback = client.send(Request::new(verb="GET", url=jar))
+  assert_eq(readback.status, 200)
+  assert_eq(readback.body, b"dark preference retained")
+  assert_eq(readback.header("x-fixture-socket"), Some(socket))
+}
+
+///|
+async test "Client send_upload streams on a fresh HTTPS HTTP1 socket after ordinary idle close" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  let control = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  defer control.close()
+  let jar = origin + "/pump-jar?mode=idle-retire"
+  let seed = client.send(Request::new(verb="GET", url=jar))
+  assert_eq(seed.status, 200)
+  assert_eq(seed.body, b"light preference saved")
+  guard seed.header("x-fixture-socket") is Some(old_socket) &&
+    client.negotiated_idle.get((origin_of(Url::parse(origin)), ca))
+    is Some([lease]) else {
+    fail("missing idle fixture socket")
+  }
+  assert_eq(lease.direct_h1_socket_state(), 1)
+  let closed = control.send(
+    Request::new(verb="GET", url=origin + "/pump-retire-idle?mode=idle-retire"),
+  )
+  assert_eq(closed.body, b"idle connection closed normally")
+  // Observe the ordinary peer close reaching this socket without pulling
+  // bytes out of the TLS stream or imposing a fixed timing assertion.
+  @async.with_timeout(
+    2000,
+    () => {
+      while lease.direct_h1_socket_state() == 1 {
+        @async.sleep(1)
+      }
+    },
+    error=ClientError::Timeout,
+  )
+  assert_eq(lease.direct_h1_socket_state(), 0)
+  let mut pulls = 0
+  let receipt = client.send_upload(
+    Request::new(verb="POST", url=origin + "/pump-receipt?mode=idle-retire").header(
+      "Accept", "text/plain",
+    ),
+    content_type="application/octet-stream",
+    content_length=12L,
+    next_chunk=() => {
+      pulls += 1
+      if pulls == 1 {
+        Some(b"first ")
+      } else {
+        assert_eq(pulls, 2)
+        let ready = control.send(
+          Request::new(
+            verb="GET",
+            url=origin + "/pump-first-chunk?mode=idle-retire",
+          ),
+        )
+        assert_eq(ready.body, b"first chunk received")
+        Some(b"second")
+      }
+    },
+  )
+  assert_eq(pulls, 2)
+  assert_eq(receipt.status, 201)
+  assert_eq(receipt.body, b"verified streaming receipt")
+  guard receipt.header("x-fixture-socket") is Some(new_socket) else {
+    fail("missing upload fixture socket")
+  }
+  assert_true(new_socket != old_socket)
+  let readback = client.send(Request::new(verb="GET", url=jar))
+  assert_eq(readback.status, 200)
+  assert_eq(readback.body, b"dark preference retained")
+}

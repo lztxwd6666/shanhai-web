@@ -31,6 +31,7 @@ impl @server.Transport for MuxFuzzTransport with fn close(self) {
 ///|
 fn muxf_session() -> H2MuxSession {
   let lease : HttpsClientLease = {
+    direct_tcp: None,
     raw: MuxFuzzTransport::{ output: @buffer.Buffer(), closed: false, },
     handle: 0L,
     read_wire: async fn(_limit) {

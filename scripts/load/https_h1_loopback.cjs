@@ -7,6 +7,7 @@ const [keyPath, certPath, configPath, alpnMode] = process.argv.slice(2);
 let handshakes = 0;
 let requests = 0;
 let replacement;
+let retiringUploadSocket;
 let editableCatalog = { title: 'Original', edition: 2 };
 const pumpSeen = new Set();
 const pumpWaiters = new Map();
@@ -43,16 +44,28 @@ const server = https.createServer({
   if (req.url.startsWith('/pump-')) {
     const target = new URL(req.url, 'https://localhost');
     const mode = target.searchParams.get('mode');
-    if (!['fixed', 'chunked', 'empty', 'eof'].includes(mode)) {
+    if (!['fixed', 'chunked', 'empty', 'eof', 'reuse', 'idle-retire'].includes(mode)) {
       res.writeHead(404).end();
+      return;
+    }
+    if (target.pathname === '/pump-retire-idle' && mode === 'idle-retire' && retiringUploadSocket) {
+      const retiring = retiringUploadSocket;
+      retiringUploadSocket = undefined;
+      retiring.end(() => {
+        const body = 'idle connection closed normally';
+        res.writeHead(200, { 'Content-Length': Buffer.byteLength(body) });
+        res.end(body);
+      });
       return;
     }
     if (target.pathname === '/pump-jar') {
       const initial = req.headers.cookie === undefined;
+      if (initial && mode === 'idle-retire') retiringUploadSocket = req.socket;
       const dark = req.headers.cookie === 'theme=dark';
       const body = initial ? 'light preference saved' : dark ? 'dark preference retained' : 'unexpected preference';
       res.writeHead(initial || dark ? 200 : 400, {
         'Content-Length': Buffer.byteLength(body),
+        'X-Fixture-Socket': String(req.socket.remotePort),
         ...(initial ? { 'Set-Cookie': 'theme=light; Path=/' } : {}),
       });
       res.end(body);
@@ -105,7 +118,7 @@ const server = https.createServer({
           });
         } else {
           const receipt = 'verified streaming receipt';
-          res.writeHead(201, { 'Content-Length': Buffer.byteLength(receipt) });
+          res.writeHead(201, { 'Content-Length': Buffer.byteLength(receipt), 'X-Fixture-Socket': String(req.socket.remotePort) });
           res.end(receipt);
         }
       });

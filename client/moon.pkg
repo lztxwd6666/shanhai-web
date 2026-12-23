@@ -8,6 +8,7 @@ import {
   "moonbitlang/core/string",
   "moonbitlang/core/buffer",
   "moonbitlang/core/async",
+  "moonbitlang/core/async/types" @async_types,
   "moonbitlang/core/async/http" @net,
   "moonbitlang/core/async/tls",
   "lztxwd6666/shanhai-web/http",

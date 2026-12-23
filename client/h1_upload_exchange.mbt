@@ -1,4 +1,13 @@
 ///|
+/// Snapshot made by the sole TLS owner after the complete response.
+/// A future pool handoff must also join all workers and check the lease.
+priv struct H1UploadCompletion {
+  response : HttpForwardExchangeResult
+  request_fully_acked : Bool
+  raw_lanes_idle : Bool
+}
+
+///|
 async fn h1_pump_drive(
   handle : Int64,
   lanes : H1RawLanes,
@@ -6,7 +15,7 @@ async fn h1_pump_drive(
   content_length : Int64,
   max_body_bytes : Int32,
   stop_producer : () -> Unit,
-) -> HttpForwardExchangeResult {
+) -> H1UploadCompletion {
   let parser = H1PumpResponseHead::new()
   let mut remaining = content_length
   let mut pending : H1PendingTlsWrite? = Some({ bytes: head_wire, offset: 0, })
@@ -44,9 +53,19 @@ async fn h1_pump_drive(
             stop_producer()
             // No TLS write retry can be pending here. Discard any unsent
             // plaintext and never ask the producer for another chunk.
-            return h1_pump_finish_body(
+            let response = h1_pump_finish_body(
               handle, lanes, head, already, max_body_bytes,
             )
+            return {
+              response,
+              request_fully_acked: remaining == 0L &&
+              pending is None &&
+              !lanes.outbound_pending &&
+              verified_h2_pending(handle) == 0,
+              raw_lanes_idle: !lanes.read_pending &&
+              !lanes.read_ended &&
+              !lanes.outbound_pending,
+            }
           }
           continue
         }

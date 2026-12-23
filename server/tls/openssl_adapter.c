@@ -15,6 +15,11 @@
  * Copyright 2026 Shanhai contributors. Apache-2.0.
  */
 
+#if defined(__linux__)
+#include <errno.h>
+#include <sys/socket.h>
+#endif
+
 #include <stdint.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -686,6 +691,37 @@ int shanhai_tls_pending(int64_t ssl) {
   BIO *wbio = p_SSL_get_wbio((SSL *)(intptr_t)ssl);
   if (!wbio) return 0;
   return (int)p_BIO_ctrl(wbio, SSL_CTRL_PENDING, 0, 0);
+}
+
+/* For an owned idle socket only: observe queued ciphertext or EOF without
+ * removing bytes. A quiet result cannot predict a future peer close. */
+#if defined(_WIN32)
+int shanhai_h1_socket_quiet(void *fd) {
+#else
+int shanhai_h1_socket_quiet(int fd) {
+#endif
+#if defined(__linux__)
+  unsigned char one;
+  ssize_t n = recv(fd, &one, 1, MSG_PEEK | MSG_DONTWAIT);
+  if (n >= 0) return 0;
+  if (errno == EAGAIN || errno == EWOULDBLOCK) return 1;
+  return -1;
+#else
+  (void)fd;
+  return -1;
+#endif
+}
+
+/* A conservative snapshot of buffered input, not an active liveness probe.
+ * If this provider cannot answer, the caller must not reuse the lease. */
+int shanhai_tls_read_quiescent(int64_t ssl) {
+  if (!ssl || !libssl) return 0;
+  int (*has_pending)(const SSL *) = dlsym(libssl, "SSL_has_pending");
+  if (!has_pending) return 0;
+  SSL *conn = (SSL *)(intptr_t)ssl;
+  BIO *rbio = p_SSL_get_rbio(conn);
+  return rbio && p_BIO_ctrl(rbio, SSL_CTRL_PENDING, 0, 0) == 0 &&
+         has_pending(conn) == 0;
 }
 
 /* Handshake: returns SH_OK (done), SH_WANT_READ/WRITE, or SH_ERROR. */

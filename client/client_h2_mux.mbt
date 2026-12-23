@@ -137,7 +137,7 @@ async fn Client::mux_session_for(
       }
     None => ()
   }
-  let raw : &@server.Transport = @server.TcpTransport::connect_host(
+  let raw = @server.TcpTransport::connect_host(
     url.host,
     port=url.port.to_uint16(),
     timeout_ms=self.timeout_ms,
@@ -145,7 +145,7 @@ async fn Client::mux_session_for(
     @server.TcpConnectError::Timeout => raise ClientError::Timeout
     _ => raise ClientError::Connect("cannot connect to HTTPS origin")
   }
-  let lease = HttpsClientLease::open(raw, url.host, ca) catch {
+  let lease = HttpsClientLease::open_direct(raw, url.host, ca) catch {
     ClientError::_ as error => raise error
     _ => raise ClientError::Connect("HTTPS TLS negotiation failed")
   }

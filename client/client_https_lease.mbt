@@ -3,6 +3,8 @@
 /// either with one borrower or the idle pool, never both.
 priv struct HttpsClientLease {
   raw : &@server.Transport
+  // Concrete transport retained only for direct leases.
+  direct_tcp : @server.TcpTransport?
   handle : Int64
   read_wire : async (Int32) -> Bytes?
   protocol : VerifiedClientProtocol
@@ -18,6 +20,7 @@ async fn HttpsClientLease::open(
   ca_file : String,
   tunnel? : Url,
   proxy_authorization? : String,
+  direct_tcp? : @server.TcpTransport,
 ) -> HttpsClientLease {
   let mut handed_off = false
   defer (if !handed_off { raw.close() })
@@ -46,6 +49,7 @@ async fn HttpsClientLease::open(
   handed_off = true
   {
     raw,
+    direct_tcp,
     handle,
     read_wire,
     protocol,
@@ -53,6 +57,41 @@ async fn HttpsClientLease::open(
     h2_session: None,
     opened_at: @async.now(),
   }
+}
+
+///|
+/// Retain the concrete transport without a second owner or dial.
+async fn HttpsClientLease::open_direct(
+  raw : @server.TcpTransport,
+  hostname : String,
+  ca_file : String,
+) -> HttpsClientLease {
+  HttpsClientLease::open(raw, hostname, ca_file, direct_tcp=raw)
+}
+
+///|
+#borrow(fd)
+extern "C" fn verified_h1_socket_quiet(fd : @async_types.Fd) -> Int32 = "shanhai_h1_socket_quiet"
+
+///|
+/// Observe already-queued data/FIN without consuming bytes or yielding.
+/// Returns 1 for quiet, 0 for queued data/EOF, and -1 when unavailable.
+fn HttpsClientLease::direct_h1_socket_state(self : HttpsClientLease) -> Int32 {
+  if !self.closed && self.direct_tcp is Some(tcp) {
+    verified_h1_socket_quiet(tcp.tcp.fd())
+  } else {
+    -1
+  }
+}
+
+///|
+/// Inspect only already-buffered input; do not start or leave an SSL read.
+fn HttpsClientLease::direct_h1_read_quiescent(self : HttpsClientLease) -> Bool {
+  !self.closed &&
+  self.protocol is H1 &&
+  self.direct_tcp is Some(tcp) &&
+  tcp.pending.is_empty() &&
+  verified_h1_read_quiescent(self.handle) == 1
 }
 
 ///|

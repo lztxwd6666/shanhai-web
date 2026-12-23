@@ -13,7 +13,9 @@
 /// An explicitly configured HTTPS CONNECT proxy is used without direct
 /// fallback; proxy credentials are sent only in CONNECT. Eligible direct
 /// HTTP/2 uploads can temporarily own an idle pooled session; other requests
-/// cannot borrow it during upload. H1 and CONNECT connections are retired.
+/// cannot borrow it during upload. Direct HTTPS/H1 may reuse an idle direct
+/// lease only when the full request is acknowledged and the response leaves
+/// a persistent, clean connection. Plain HTTP and CONNECT remain unpooled.
 /// Forward-proxied connections also retire, with no direct fallback.
 /// No redirects or retries are used; the producer is never
 /// replayed. When the response head is decoded, further pulls stop and a
@@ -123,6 +125,44 @@ pub async fn Client::send_upload(
         }
         return h1_upload_response(url, result)
       }
+      if url.scheme == "https" &&
+        self.connect_proxy is None &&
+        self.max_idle_per_host > 0 &&
+        physical_equal(epoch, self.h2_epoch.val) {
+        let key = (origin_of(url), ca_file)
+        if self.checkout_h1_upload(key) is Some((lease, raw)) {
+          let mut returned = false
+          defer (if !returned { lease.close() })
+          let cookie = self.upload_cookie(url)
+          let head = h1_upload_head(
+            url,
+            verb,
+            content_type,
+            content_length,
+            accept,
+            cookie,
+            persistent=true,
+          )
+          let completion = with_h1_raw_lanes(raw, lease.read_wire, pull, (
+            lanes,
+            stop_producer,
+          ) => {
+            h1_pump_drive(
+              lease.handle,
+              lanes,
+              head,
+              content_length,
+              max_body_bytes,
+              stop_producer,
+            )
+          })
+          if @async.is_being_cancelled() {
+            @async.pause()
+          }
+          returned = self.return_h1_upload(key, epoch, lease, verb, completion)
+          return h1_upload_response(url, completion.response)
+        }
+      }
       if self.mux_transport_ok(url, allow_jar=true) {
         let key = origin_of(url) +
           "|" +
@@ -175,13 +215,17 @@ pub async fn Client::send_upload(
             None,
           )
       }
-      let lease = HttpsClientLease::open(
-        raw,
-        url.host,
-        ca_file,
-        tunnel?,
-        proxy_authorization?,
-      )
+      let lease = if tunnel is Some(destination) {
+        HttpsClientLease::open(
+          raw,
+          url.host,
+          ca_file,
+          tunnel=destination,
+          proxy_authorization?,
+        )
+      } else {
+        HttpsClientLease::open_direct(raw, url.host, ca_file)
+      }
       let mut handed_off = false
       defer (if !handed_off { lease.close() })
       let cookie = self.upload_cookie(url)
@@ -216,7 +260,7 @@ pub async fn Client::send_upload(
               content_length,
               max_body_bytes,
               stop_producer,
-            )
+            ).response
           })
           h1_upload_response(url, result)
         }
@@ -263,6 +307,7 @@ fn h1_upload_head(
   accept : String?,
   cookie : String?,
   forward? : (HttpForwardRoute, String?),
+  persistent~ : Bool = false,
 ) -> Bytes raise ClientError {
   let head = @buffer.Buffer()
   let origin_target = if url.query.is_empty() {
@@ -278,9 +323,11 @@ fn h1_upload_head(
     ("Host", host),
     ("Content-Length", content_length.to_string()),
     ("Content-Type", content_type),
-    ("Connection", "close"),
     ("Accept-Encoding", "identity"),
   ])
+  if !persistent {
+    fields.add("Connection", "close")
+  }
   if accept is Some(value) {
     fields.add("Accept", value)
   }
@@ -325,4 +372,60 @@ fn h1_upload_response(
     headers,
     url: url.to_string(),
   }
+}
+
+///|
+/// Move only an already-idle concrete direct lease to the upload owner.
+/// No await separates the eligibility check and removal.
+fn Client::checkout_h1_upload(
+  self : Client,
+  key : (String, String),
+) -> (HttpsClientLease, @server.TcpTransport)? {
+  guard self.negotiated_idle.get(key) is Some(leases) && !leases.is_empty() else {
+    return None
+  }
+  let lease = leases[leases.length() - 1]
+  guard lease.direct_tcp is Some(raw) &&
+    lease.direct_h1_read_quiescent() &&
+    verified_h2_pending(lease.handle) == 0 else {
+    return None
+  }
+  match lease.direct_h1_socket_state() {
+    1 => ()
+    0 => {
+      ignore(leases.pop())
+      lease.close()
+      return None
+    }
+    _ => return None
+  }
+  ignore(leases.pop())
+  Some((lease, raw))
+}
+
+///|
+/// Only called after the task group has joined the raw workers. Do not wait
+/// for a pool slot and never replace a lease acquired in the meantime.
+fn Client::return_h1_upload(
+  self : Client,
+  key : (String, String),
+  epoch : Ref[Bool],
+  lease : HttpsClientLease,
+  verb : @http.Method,
+  completion : H1UploadCompletion,
+) -> Bool {
+  guard physical_equal(epoch, self.h2_epoch.val) &&
+    completion.request_fully_acked &&
+    completion.raw_lanes_idle &&
+    https_client_h1_persistent(verb, completion.response) &&
+    lease.direct_h1_read_quiescent() &&
+    lease.direct_h1_socket_state() == 1 &&
+    verified_h2_pending(lease.handle) == 0 &&
+    self.idle_count_for_origin(key.0) < self.max_idle_per_host else {
+    return false
+  }
+  let leases = self.negotiated_idle.get_or_init(key, () => [])
+  guard leases.is_empty() else { return false }
+  leases.push(lease)
+  true
 }

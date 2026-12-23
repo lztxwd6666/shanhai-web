@@ -36,6 +36,9 @@ extern "C" fn verified_h2_shutdown(handle : Int64) -> Int32 = "shanhai_tls_shutd
 extern "C" fn verified_h2_pending(handle : Int64) -> Int32 = "shanhai_tls_pending"
 
 ///|
+extern "C" fn verified_h1_read_quiescent(handle : Int64) -> Int32 = "shanhai_tls_read_quiescent"
+
+///|
 #borrow(buf)
 extern "C" fn verified_h2_drain(
   handle : Int64,
