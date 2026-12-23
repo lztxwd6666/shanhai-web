@@ -659,3 +659,20 @@ moon run server/multipart_interop --target native --frozen --deny-warn
 moon test --package lztxwd6666/shanhai-web/testkit --file multipart_partitions_test.mbt --target native --frozen --deny-warn -j 1
 moon test --package lztxwd6666/shanhai-web/testkit --file multipart_partitions_test.mbt --target wasm --frozen --deny-warn -j 1
 ```
+
+## Valid HTTP chunked-body interoperability
+
+```sh
+moon build scripts/chunked_body_probe --target native --frozen --deny-warn
+python3 -B scripts/check_chunked_bodies.py \
+  _build/native/debug/build/scripts/chunked_body_probe/chunked_body_probe.exe
+```
+
+The offline checker compares five complete, ordinary chunked HTTP/1.1
+bodies with Python's `http.client.HTTPResponse` reading from memory.
+The corpus includes an empty body, multiple UTF-8 chunks, uppercase hex
+sizes, a normal chunk extension, and a declared trailer. The comparison
+checks exact decoded text bytes and the consumed boundary after the
+terminal section. An ordinary following response head stays unread; this
+does not exercise a connection or pipelining, interpret extensions or
+trailer values, or measure partial reads or performance.
