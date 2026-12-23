@@ -273,6 +273,88 @@ and maximum 168.226 ms. Executable SHA-256:
 `39d2e974c12c012c24d03924fc6283b99e7195d63c1ce704aa3871284b474421`.
 This single small observation does not establish tail latency or capacity.
 
+## Matched paced HTTPS/2 and HTTP/3 loopback observation
+
+```sh
+moon build examples/h3 --target native --release --frozen --deny-warn -j 1 --target-dir _build/h3_example
+SHANHAI_QUICHE_LIB=/absolute/path/to/libquiche.so \
+  python3 -B scripts/load/h23_paired_latency.py
+```
+
+This optional local observation needs a C compiler, pkg-config, and a
+system libcurl built with HTTP/2 and HTTP/3. They are probe tools, not
+Shanhai dependencies. The current script waits for the managed HTTPS/H3
+listener to report its bound port. One libcurl process uses two handles,
+one per protocol, with the same loopback origin, temporary CA and
+certificate. Both require certificate and hostname verification and check HTTP 200, the negotiated HTTP version, and the exact same body.
+Each handle warms once, then eight serial pairs alternate which protocol
+goes first. The probe waits at least 50 ms from the previous outgoing
+request-header callback using a monotonic clock, checks the actual gap,
+and verifies zero new connections and the same handle-local connection
+ID on every timed transfer. The timer covers the header-send callback to
+complete response, not connection setup or warm-up.
+
+### Historical legacy dual-listener observation
+
+This run used the old example: separate TLS/TCP and H3/UDP listeners
+owned by one process, with the same application payload, port and certificate.
+It did not use the new managed combined listener.
+
+Reference: source `87625ac`, 2026-12-23T09:14:04Z, Linux 6.18.64
+x86_64, Moon 0.1.20261207 frozen native release, libcurl 8.14.1 /
+OpenSSL 3.5.10, nghttp2 1.64.0, nghttp3 1.8.0. The measured minimum
+request-header start gap was 50.303887 ms. Each handle's local connection ID
+was 0. Executable SHA-256:
+`a102c5e213a6e6447b0406f0f6cfdcaaaf0747f50ea6e04beaa00108cc6280a8`.
+The temporary leaf SHA-256 was `c3ccd2897924bfba4bfe12b34e32b8bc61b5bc3c0e35e19cbc00fd51d34ba47c`;
+the libquiche SHA-256 was `4373e55815edea461c85665fe018b1f1aed2a9951203c259372ee479e7ac0d0d`.
+
+| Pair | First | H2 completion (ns) | H3 completion (ns) |
+|---:|:---|---:|---:|
+| 1 | H2 | 401257 | 20038634 |
+| 2 | H3 | 268607 | 17734325 |
+| 3 | H2 | 395795 | 18868150 |
+| 4 | H3 | 441181 | 19943958 |
+| 5 | H2 | 353512 | 21303917 |
+| 6 | H3 | 1120766 | 19264685 |
+| 7 | H2 | 921150 | 21661461 |
+| 8 | H3 | 517503 | 19662807 |
+
+An earlier curl CLI attempt was excluded: its transfer rate left a
+44.063 ms actual request-header gap, below the 50 ms requirement.
+The paired observations used a different pacing mechanism, not a rerun
+of that CLI launch.
+
+### Managed combined-listener observation
+
+Reference: source `268f856`, 2026-12-23T09:16:22Z, same OS,
+Moon and libcurl versions above. This run used the published managed
+listener and its bound-port readiness notification. The measured minimum
+header-send gap was 50.344316 ms. The local connection ID stayed 0
+for each handle. Executable SHA-256:
+`a19e8f2ea8af3cfa2339f519755c6407e25f9836705867ab9cacfd07bcbb7075`.
+The temporary leaf SHA-256 was
+`a55801968b222e5bdfae41caecbc2737dbe823953bd374b9394b9e7ee7419a6c`;
+the libquiche binary was unchanged.
+
+| Pair | First | H2 completion (ns) | H3 completion (ns) |
+|---:|:---|---:|---:|
+| 1 | H2 | 2930198 | 17362052 |
+| 2 | H3 | 307244 | 36156529 |
+| 3 | H2 | 510123 | 23231066 |
+| 4 | H3 | 750654 | 22585792 |
+| 5 | H2 | 536533 | 20971218 |
+| 6 | H3 | 7857792 | 20621611 |
+| 7 | H2 | 764459 | 19772186 |
+| 8 | H3 | 304480 | 23425163 |
+
+The current script prints all raw gaps and completion times.
+
+Each observation describes only its fixture, local environment, and the
+two concrete protocol implementations inside libcurl and the listener.
+They do not isolate protocol overhead, rank deployments, estimate tail
+latency, or measure throughput or capacity.
+
 ## HTTP/2 SSE cursor replay
 
 ```sh
