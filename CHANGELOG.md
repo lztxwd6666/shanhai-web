@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Return an eligible fresh direct HTTPS/2 session to the idle pool after an
+  unknown-length upload writes END_STREAM and completes the response.
+
 - Combine a shared OpenAPI JSON response contract and disjoint explicit media
   schemas for the same named operation and status, without overwriting media.
 

@@ -332,8 +332,11 @@ uploads use one private connection and never replay the producer. On Linux, a
 direct verified HTTPS/H1 upload can take exclusive ownership of an already
 idle clean connection or open a fresh one. It can return the connection only
 after the terminal chunk is acknowledged, the response is fully drained, and
-the existing clean-lease checks pass. Other unknown-length connections
-retire. CONNECT retains original-origin TLS verification, sends proxy credentials only in
+the existing clean-lease checks pass. A fresh direct HTTPS/H2 session can
+enter the pool after writing END_STREAM, completing the response, and
+joining the producer, if the session is quiescent. Unknown-length uploads
+do not borrow H2 sessions; cleartext and proxy connections retire. CONNECT
+retains original-origin TLS verification, sends proxy credentials only in
 CONNECT, and never falls back to a direct connection. Explicit cleartext
 HTTP/1.1 also supports unknown length using chunked framing, direct or
 through a configured HTTP forward proxy. Use it only

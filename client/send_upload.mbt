@@ -41,7 +41,8 @@ pub async fn Client::send_upload(
 /// without a Content-Length.
 /// Direct HTTPS HTTP/1.1 may exclusively borrow a clean idle connection
 /// and return it after a complete exchange.
-/// Other unknown-length connections retire after the exchange.
+/// A completed fresh direct HTTPS/2 session may return to the pool; unknown
+/// uploads do not borrow HTTP/2 sessions.
 /// Chunks must be nonempty and at most 16 KiB. No redirect, retry, or replay.
 pub async fn Client::send_stream(
   self : Client,
@@ -297,10 +298,7 @@ pub async fn Client::send_stream(
           if @async.is_being_cancelled() {
             @async.pause()
           }
-          if content_length is Some(_) &&
-            may_return &&
-            fully_written.val &&
-            session.cold_upload_quiescent() {
+          if may_return && fully_written.val && session.cold_upload_quiescent() {
             let key = origin_of(url) +
               "|" +
               self.mux_trust_key().unwrap_or("system")

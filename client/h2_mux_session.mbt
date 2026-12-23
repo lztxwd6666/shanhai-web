@@ -560,7 +560,9 @@ async fn H2MuxSession::drive_stream(
       if fully_written is Some(flag) {
         flag.val = finished.complete &&
           finished.upload_done &&
-          finished.content_length == Some(finished.upload_total) &&
+          finished.content_length.map_or(true, expected => {
+            expected == finished.upload_total
+          }) &&
           finished.pending_chunk.is_empty()
       }
       {
