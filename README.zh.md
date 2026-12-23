@@ -121,7 +121,7 @@ import {
 
 包导入路径为 `lztxwd6666/shanhai-web/...`，例如 `lztxwd6666/shanhai-web/web`。`moon add` 会从注册表选择当前发布版本；上面的显式版本与当前检出对应。
 
-如果基于本地源码 checkout 开发，在 `moon.work` 中同时列出你的应用和 Shanhai 源码 checkout。对兄弟目录布局，最小服务生成器写入：
+如果基于本地源码 checkout 开发，在 `moon.work` 中同时列出你的应用和 Shanhai 源码 checkout，并保留上面的 `moon.mod` 依赖声明。工作区成员指定本地源码，但不会替你的应用声明依赖。对兄弟目录布局，最小服务生成器写入：
 
 ```text
 members = [".", "../shanhai-web"]

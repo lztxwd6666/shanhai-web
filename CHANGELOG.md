@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Verify the README local sibling-workspace dependency recipe with a real
+  offline native consumer.
+
 - Document and rehearse the 0.4 module namespace migration of an existing
   generated Tasks application, preserving its edits and persisted row.
 

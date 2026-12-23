@@ -413,6 +413,8 @@ sequences them.
 
 If you are building a package that depends on Shanhai:
 
-- Depend on a minor range (`1`), not an exact version.
+- For mooncakes.io, use the published module and registry version in your
+  dependency manifest (for example, `lztxwd6666/shanhai-web@0.4.0`). The
+  source-line version is not a registry dependency selector.
 - Treat `web` as moving; pin exactly if you need stability.
 - The `http` types are the safest public contract to build on.

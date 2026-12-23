@@ -131,8 +131,9 @@ Packages are imported under `lztxwd6666/shanhai-web/...`, for example
 release from the registry; the explicit version above matches this checkout.
 
 For local development against a source checkout, list both your app and the
-Shanhai checkout in `moon.work`. For sibling directories, the minimal starter
-writes:
+Shanhai checkout in `moon.work`. Keep the `moon.mod` dependency shown above:
+workspace membership selects the local source but does not declare a dependency
+for your app. For sibling directories, the minimal starter writes:
 
 ```text
 members = [".", "../shanhai-web"]
@@ -143,6 +144,9 @@ together, or update the checkout member if it moves. The generator uses Moon's
 absolute member for non-sibling layouts and checkout names that need escaping.
 See the [hello package manifest](examples/hello/moon.pkg) for the imports and
 native executable declaration.
+
+Verify this local recipe offline from a Git checkout with
+`python3 -B scripts/check_local_consumer.py`.
 
 ## Build a service
 
