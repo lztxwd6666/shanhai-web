@@ -181,6 +181,49 @@ function putReceipt(protocol, tunnel, method, headers, body) {
   }
   return null;
 }
+const tunnelCatalog = new Map();
+function catalogTunnel(protocol, input, headers, method, tunnel, sni, authority, reply) {
+  const chunks = [];
+  input.on('data', part => chunks.push(part));
+  input.on('end', () => {
+    const body = Buffer.concat(chunks);
+    const existing = tunnelCatalog.get(protocol);
+    const next = !existing || tunnel > existing.tunnel;
+    const fields = { 'x-fixture-tunnel': String(tunnel), 'x-origin-alpn': protocol };
+    if (tunnel === undefined || !next || sni !== 'localhost' ||
+        authority !== `localhost:${protocol === 'h2' ? h2Server.address().port : httpsServer.address().port}` ||
+        headers['proxy-authorization'] !== undefined || headers['transfer-encoding'] !== undefined) {
+      reply(400, 'unexpected tunnel catalog exchange', fields);
+      return;
+    }
+    if (method === 'OPTIONS' && !existing && body.length === 0 && headers['content-length'] === undefined) {
+      tunnelCatalog.set(protocol, { step: 'ready', tunnel });
+      reply(204, '', { ...fields, allow: 'GET, OPTIONS, POST, PATCH, DELETE' });
+    } else if (method === 'POST' && existing?.step === 'ready' && body.length === 0 &&
+               headers['content-length'] === '0' && headers['content-type'] === undefined) {
+      tunnelCatalog.set(protocol, { step: 'created', tunnel });
+      reply(201, 'created catalog draft', fields);
+    } else if (method === 'PATCH' && existing?.step === 'created' &&
+               headers['content-type'] === 'application/json' &&
+               headers['content-length'] === String(body.length) &&
+               body.equals(Buffer.from('{"title":"Revised"}'))) {
+      tunnelCatalog.set(protocol, { step: 'patched', tunnel });
+      reply(200, '{"title":"Revised","edition":2}', fields);
+    } else if (method === 'GET' && existing?.step === 'patched' && body.length === 0) {
+      tunnelCatalog.set(protocol, { step: 'read', tunnel });
+      reply(200, '{"title":"Revised","edition":2}', fields);
+    } else if (method === 'DELETE' && existing?.step === 'read' && body.length === 0 &&
+               headers['content-length'] === undefined && headers.accept === 'text/plain') {
+      tunnelCatalog.set(protocol, { step: 'deleted', tunnel });
+      reply(204, '', fields);
+    } else if (method === 'GET' && existing?.step === 'deleted' && body.length === 0) {
+      tunnelCatalog.set(protocol, { step: 'absent', tunnel });
+      reply(404, '', fields);
+    } else {
+      reply(400, 'unexpected catalog state or request', fields);
+    }
+  });
+}
 const httpsServer = https.createServer({
   key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath),
   ALPNProtocols: ['http/1.1'],
@@ -193,6 +236,18 @@ const httpsServer = https.createServer({
           'Content-Length': Buffer.byteLength(body),
           'X-Fixture-Tunnel': status === 201 ? 'yes' : 'no',
           'X-Origin-ALPN': req.socket.alpnProtocol,
+        });
+        res.end(body);
+      });
+    return;
+  }
+  if (req.url === '/tunnel-catalog') {
+    const tunnel = tunnelPorts.get(req.socket.remotePort);
+    catalogTunnel(req.socket.alpnProtocol, req, req.headers, req.method, tunnel,
+      req.socket.servername, req.headers.host, (status, body, fields) => {
+        res.writeHead(status, {
+          ...(status === 204 ? {} : { 'Content-Length': Buffer.byteLength(body) }),
+          ...fields,
         });
         res.end(body);
       });
@@ -243,6 +298,20 @@ h2Server.on('stream', (stream, headers) => {
           'x-origin-alpn': protocol,
         });
         stream.end(body);
+      });
+    return;
+  }
+  if (path === '/tunnel-catalog') {
+    const socket = stream.session.socket;
+    const tunnel = tunnelPorts.get(socket.remotePort);
+    catalogTunnel(stream.session.alpnProtocol, stream, headers, headers[':method'], tunnel,
+      socket.servername, headers[':authority'], (status, body, fields) => {
+        stream.respond({
+          ':status': status,
+          ...(status === 204 ? {} : { 'content-length': Buffer.byteLength(body) }),
+          ...fields,
+        }, { endStream: status === 204 });
+        if (status !== 204) stream.end(body);
       });
     return;
   }

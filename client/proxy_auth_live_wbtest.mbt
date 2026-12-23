@@ -265,6 +265,66 @@ async test "authenticated CONNECT buffered PUT updates and reads back on both tr
 }
 
 ///|
+async test "authenticated CONNECT default methods complete a catalog lifecycle" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_H2") is Some(h2_origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_HTTPS") is Some(h1_origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy_url) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new()
+    .tls_root(ca)
+    .https_connect_proxy(HttpForwardProxy::parse(proxy_url))
+    .timeout_ms(5000)
+    .proxy_auth("ada", "s3:cret")
+  defer client.close()
+  for (origin, protocol) in [(h1_origin, "http/1.1"), (h2_origin, "h2")] {
+    let url = origin + "/tunnel-catalog"
+    let revised = b"{\"title\":\"Revised\",\"edition\":2}"
+    let cases = [
+      (Request::new(verb="OPTIONS", url~), 204, b""),
+      (Request::new(verb="POST", url~), 201, b"created catalog draft"),
+      (
+        Request::new(verb="PATCH", url~)
+        .header("Content-Type", "application/json")
+        .body(b"{\"title\":\"Revised\"}"),
+        200,
+        revised,
+      ),
+      (Request::new(verb="GET", url~), 200, revised),
+      (
+        Request::new(verb="DELETE", url~).header("Accept", "text/plain"),
+        204,
+        b"",
+      ),
+      (Request::new(verb="GET", url~), 404, b""),
+    ]
+    let tunnels : Array[String] = []
+    for (request, status, body) in cases {
+      let response = client.send(request)
+      assert_eq(response.status, status)
+      assert_eq(response.body, body)
+      assert_eq(response.header("x-origin-alpn"), Some(protocol))
+      if request.verb == "OPTIONS" {
+        assert_eq(
+          response.header("allow"),
+          Some("GET, OPTIONS, POST, PATCH, DELETE"),
+        )
+      }
+      guard response.header("x-fixture-tunnel") is Some(tunnel) else {
+        fail("catalog response lacked a tunnel witness")
+      }
+      assert_false(tunnels.contains(tunnel))
+      tunnels.push(tunnel)
+    }
+    assert_eq(client.pool_size(), 0)
+    println(
+      "CONNECT catalog " + protocol + ": five methods over six distinct tunnels",
+    )
+  }
+}
+
+///|
 async test "Client send_upload streams through authenticated CONNECT on h1 and h2" {
   guard @env.get_env_var("SHANHAI_PROXY_AUTH_HTTP") is Some(control_origin) &&
     @env.get_env_var("SHANHAI_PROXY_AUTH_HTTPS") is Some(h1_origin) &&

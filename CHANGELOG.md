@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Support the existing bounded OPTIONS, empty POST, PATCH and DELETE shapes
+  on the default verified HTTPS CONNECT path.
+
 - Let admitted bounded HTTP/3 streaming uploads without Content-Length wait
   for 100 Continue when the provider reports an open request.
 

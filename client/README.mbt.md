@@ -801,11 +801,11 @@ See the [runnable example](../examples/alpn_client/README.md).
 ### Configure HTTP CONNECT on the default Client
 
 Call `client.https_connect_proxy(HttpForwardProxy::parse(...))`, then use
-`Client::send`. This configuration supports eligible verified HTTPS GET, HEAD, and nonempty
-buffered POST or PUT (up to 32 KiB with Content-Type), with the same optional Accept
-field as direct negotiation. Plain HTTP, non-DNS destinations, unverified
-trust, and unsupported request
-shapes fail rather than connecting directly. Cross-origin redirects fail;
+`Client::send`. It accepts the same bounded verified HTTPS request shapes as
+direct negotiation: GET, HEAD, headerless OPTIONS, bodyless DELETE, empty
+POST, and buffered POST, PUT or PATCH (up to 32 KiB with Content-Type). Plain
+HTTP, non-DNS destinations, unverified trust, and unsupported request shapes
+fail rather than connecting directly. Cross-origin redirects fail;
 same-origin redirects open a new tunnel, preserving the normal redirect
 method rules.
 
@@ -813,8 +813,9 @@ The CONNECT request targets the origin authority. With
 `Client::proxy_auth(user, password)`, Basic credentials are sent only to the
 proxy. TLS verification, SNI, application headers and applicable jar cookies
 belong to the origin inside the tunnel. There is no automatic discovery,
-tunnel pooling, upload streaming, or direct fallback after a tunnel, TLS or
-request failure. A POST transport failure is never retried. To send directly
+tunnel pooling or direct fallback after a tunnel, TLS or request failure.
+A tunnel request is not automatically retried. The `send_upload` and `send_stream` methods
+described above can also use configured CONNECT. To send directly
 again, use the client without this configuration.
 
 The independent HTTP/2-only fixture verifies a bounded `If-None-Match` GET
@@ -828,8 +829,10 @@ The peer confirms two distinct authenticated tunnels and HTTPS HTTP/2
 sessions. A separate check warms a direct HTTP/2 session, sends one GET
 through a CONNECT-configured variant, then verifies the original client
 reuses its direct session. The peer reports a different session for the
-tunnel and verifies the next stream on the original direct session. Reproduce these checks
-locally:
+tunnel and verifies the next stream on the original direct session. A second fixture verifies an OPTIONS capability check, empty POST, exact
+PATCH, GET readback, DELETE and confirmation GET on six distinct authenticated
+tunnels per protocol, for both negotiated HTTP/1.1 and HTTP/2. Reproduce these
+checks locally:
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'authenticated CONNECT*'

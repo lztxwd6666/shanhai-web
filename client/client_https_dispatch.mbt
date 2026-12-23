@@ -29,19 +29,6 @@ fn Client::negotiated_eligible(
     ) ||
     !url.path.has_prefix("/") ||
     !(url.path + url.query).iter().all(c => c >= '!' && c <= '~') ||
-    (
-      request.verb == "POST" &&
-      request.body.is_empty() &&
-      self.connect_proxy is Some(_)
-    ) ||
-    (
-      (
-        request.verb == "OPTIONS" ||
-        request.verb == "PATCH" ||
-        request.verb == "DELETE"
-      ) &&
-      self.connect_proxy is Some(_)
-    ) ||
     !url.host
     .iter()
     .all(c => {
@@ -376,10 +363,10 @@ async test "configured CONNECT fails unsupported requests instead of going direc
   for
     request in [
       Request::new(verb="GET", url="http://localhost/catalog"),
-      Request::new(verb="PATCH", url="https://localhost/catalog")
-      .header("Content-Type", "application/json")
-      .body(b"{}"),
-      Request::new(verb="DELETE", url="https://localhost/catalog"),
+      Request::new(verb="PATCH", url="https://localhost/catalog").header(
+        "Content-Type", "application/json",
+      ),
+      Request::new(verb="DELETE", url="https://localhost/catalog").body(b"{}"),
       Request::new(verb="GET", url="https://localhost/catalog").header(
         "X-Example", "catalog",
       ),
@@ -443,7 +430,7 @@ fn default_https_request_shape(
   }
   if request.verb == "PUT" || request.verb == "PATCH" {
     // Reuse the bounded upload shape without widening explicit one-shot
-    // POST admission. Retain the original method on the default direct path.
+    // POST admission. Retain the original method on the negotiated path.
     guard !request.body.is_empty() else {
       raise Io("default negotiated PUT or PATCH requires a buffered body")
     }
@@ -776,5 +763,10 @@ test "default empty POST shape frames zero bytes without inferring a media type"
   let client = Client::new().https_connect_proxy(
     HttpForwardProxy::parse("http://127.0.0.1:1"),
   )
-  assert_false(client.negotiated_eligible(empty, Url::parse(empty.url)))
+  let direct = Client::new()
+  let url = Url::parse(empty.url)
+  assert_eq(
+    client.negotiated_eligible(empty, url),
+    direct.negotiated_eligible(empty, url),
+  )
 }
