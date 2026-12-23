@@ -145,6 +145,20 @@ moon test testkit/query_fixture_test.mbt --target wasm --frozen --deny-warn
 This checks query handling through the app. It does not test network I/O
 or establish that a full service can be deployed on Wasm.
 
+To verify that a separate project can consume the published namespace
+from local source, run this command from a Git checkout:
+
+```sh
+python3 -B scripts/check_local_consumer.py --wasm
+```
+
+The check builds and runs a separate sibling-workspace consumer with
+`moon run --target wasm --frozen --deny-warn`. It imports the HTTP,
+router, and validation packages under `lztxwd6666/shanhai-web`, splits the
+HTTP target, matches an order route, and validates the captured integer ID.
+The executable must print `orders/42`. This does not install the registry
+artifact, run a web server, or make any claim about `wasm-gc`.
+
 ## Database providers
 
 The native database tests use the system SQLite shared library, PostgreSQL 16,

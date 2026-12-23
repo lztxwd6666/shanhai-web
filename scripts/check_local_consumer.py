@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run the README's local sibling-workspace dependency recipe without a registry."""
+import argparse
 from pathlib import Path
 import re
 import subprocess
@@ -9,7 +10,31 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
+WASM_MAIN = """fn main {
+  let (path, query) = @http.split_target("/orders/42?view=brief")
+  guard query == Some("view=brief") else { abort("query lost") }
+  let route = @router.Pattern::compile("/orders/{id}") catch {
+    _ => abort("fixture route did not compile")
+  }
+  guard route.match_path(path) is Some([("id", value)]) else {
+    abort("order route did not match")
+  }
+  let order_id = @string.parse_int64(value) catch {
+    _ => abort("fixture ID was not an integer")
+  }
+  guard @validation.int_range(["id"], order_id, min=1L, max=100L) is None else {
+    abort("fixture ID failed validation")
+  }
+  println("orders/" + order_id.to_string())
+}
+"""
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--wasm", action="store_true", help="run the pure-package consumer on Wasm")
+    args = parser.parse_args()
+    target = "wasm" if args.wasm else "native"
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     section = readme.split("### Use Shanhai in an existing project\n", 1)[1].split("\n## ", 1)[0]
     blocks = re.findall(r"```text\n(.*?)\n```", section, flags=re.S)
@@ -27,23 +52,39 @@ def main():
         app.mkdir()
         (app / "moon.mod").write_text(f'name = "local/consumer"\nversion = "0.1.0"\n{import_block}\n')
         (app / "moon.work").write_text(workspace + "\n")
+        if args.wasm:
+            imports = ["moonbitlang/core/string"] + [
+                f"{module}/{name}" for name in ("http", "router", "validation")
+            ]
+            main = WASM_MAIN
+            expected = "orders/42"
+        else:
+            imports = [f"{module}/web"]
+            main = (
+                'fn main {\n'
+                '  let app = @web.App::new().try_get("/", _ => @web.Response::text("hello"))\n'
+                '  println(app.routes().length())\n'
+                '}\n'
+            )
+            expected = "1"
         (app / "moon.pkg").write_text(
-            f'supported_targets = "-all+native"\npkgtype(kind: "executable")\n'
-            f'import {{ "{module}/web", }}\n'
+            f'supported_targets = "-all+{target}"\npkgtype(kind: "executable")\n'
+            + "import {\n"
+            + "".join(f'  "{path}",\n' for path in imports)
+            + "}\n"
         )
-        (app / "main.mbt").write_text(
-            'fn main {\n'
-            '  let app = @web.App::new().try_get("/", _ => @web.Response::text("hello"))\n'
-            '  println(app.routes().length())\n'
-            '}\n'
-        )
+        (app / "main.mbt").write_text(main)
         result = subprocess.run(
-            ["moon", "run", ".", "--target", "native", "--frozen", "--deny-warn"],
+            ["moon", "run", ".", "--target", target, "--frozen", "--deny-warn"],
             cwd=app, stdout=subprocess.PIPE, text=True, check=True, timeout=90,
         )
-        if result.stdout.strip() != "1":
-            raise RuntimeError(f"expected one registered route, got {result.stdout!r}")
-    print("README local consumer built and registered one route")
+        if result.stdout.strip() != expected:
+            raise RuntimeError(f"expected {expected!r}, got {result.stdout!r}")
+    if args.wasm:
+        print("README local Wasm consumer split the HTTP target, matched the route, and validated orders/42")
+    else:
+        print("README local consumer built and registered one route")
+
 
 
 if __name__ == "__main__":

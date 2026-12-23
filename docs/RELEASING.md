@@ -76,6 +76,11 @@ native adapters, exact bytes for the required entries, and exclusion of the
 configured fixture and checkout-only paths. This does not publish, install
 from the registry, or verify provider runtime behavior.
 
+For a separate execution check of the supported Wasm target, run the
+[offline sibling-workspace consumer](COMPATIBILITY.md#platform-support).
+It verifies a pure-package application, not registry installation or
+server deployment.
+
 ## Distribution
 
 - The primary registry artifact is the mooncakes.io module

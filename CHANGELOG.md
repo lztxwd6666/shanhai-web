@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Verify a separate offline consumer on the supported Wasm target, importing
+  the published HTTP, router and validation module paths.
+
 - Add a required single-field Request::query_typed extractor that reuses
   FromParam conversions without changing repeated or optional accessors.
 
