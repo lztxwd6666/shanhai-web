@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Preview a SQLite STRICT `NOT NULL` integer column with a literal Int64
+  default, then rehearse it through the existing reviewed-copy workflow.
+
 - Stream close-delimited verified HTTPS/1.1 GET responses only when their
   end is confirmed by an authenticated TLS close-notify.
 

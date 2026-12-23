@@ -727,7 +727,11 @@ python3 scripts/shanhai.py schema-diff --from before.sqlite3 \
 
 This prints one proposed `ALTER TABLE ... ADD COLUMN` statement when a
 main-schema STRICT table gains one ordinary nullable `INT`, `INTEGER`,
-`REAL`, `TEXT` or `BLOB` column without a default. Use bare lowercase names.
+`REAL`, `TEXT` or `BLOB` column without a default. It also supports one `INT` or `INTEGER NOT NULL DEFAULT`
+column with a canonical signed 64-bit decimal integer literal, such as
+`attempts INTEGER NOT NULL DEFAULT 0`. Existing rows and subsequent inserts
+that omit the column read that default. Expressions and other default
+types are not supported. Use bare lowercase names.
 The target declaration must match SQLite's exact addition and all other
 catalog objects must match byte-for-byte; this is not general schema
 equivalence, data comparison, or a migration executor. Compare snapshots

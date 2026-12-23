@@ -1,4 +1,4 @@
-"""Preview one nullable SQLite STRICT column addition, never apply it."""
+"""Preview one supported SQLite STRICT column addition, never apply it."""
 
 import argparse
 from contextlib import closing
@@ -56,6 +56,18 @@ def inspect(snapshot: Path, table: str):
         return flags, others, selected[0], columns
 
 
+def column_declaration(column: str, kind: str, required: int, default: str | None) -> str:
+    if not required and default is None:
+        return f"{column} {kind}"
+    if (required == 1 and kind in {"INT", "INTEGER"} and default is not None
+            and len(default) <= 20 and re.fullmatch(r"0|-?[1-9][0-9]*", default)
+            and -(2**63) <= int(default) < 2**63):
+        return f"{column} {kind} NOT NULL DEFAULT {default}"
+    raise DiffError(
+        "new column must be nullable without a default, or NOT NULL INT/INTEGER with a literal Int64 default"
+    )
+
+
 def preview(source: Path, target: Path, table: str) -> str:
     base_flags, base_objects, base_ddl, base_columns = inspect(source, table)
     next_flags, next_objects, next_ddl, next_columns = inspect(target, table)
@@ -64,17 +76,18 @@ def preview(source: Path, target: Path, table: str) -> str:
         raise DiffError("only one appended column is supported; other schema must match exactly")
     position, column, kind, required, default, key, hidden = next_columns[-1]
     if (position != len(base_columns) or not bare_name(column) or kind not in KINDS
-            or required or default is not None or key or hidden):
-        raise DiffError("new column must be an ordinary nullable bare-name scalar without a default")
+            or key or hidden):
+        raise DiffError("new column must be an ordinary bare-name scalar")
+    declaration = column_declaration(column, kind, required, default)
     # SQLite inserts this exact fragment into sqlite_schema. Compare the whole
     # remaining declaration, not merely table_xinfo (which omits constraints).
-    addition = f", {column} {kind}"
+    addition = ", " + declaration
     if len(next_ddl) != len(base_ddl) + len(addition) or not any(left + right == base_ddl for left, right in (
         (next_ddl[:match.start()], next_ddl[match.end():])
         for match in re.finditer(re.escape(addition), next_ddl)
     )):
         raise DiffError("table declaration must differ by the exact SQLite ALTER addition")
-    return f'ALTER TABLE main."{table}" ADD COLUMN {column} {kind};'
+    return f'ALTER TABLE main."{table}" ADD COLUMN {declaration};'
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:

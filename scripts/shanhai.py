@@ -57,7 +57,7 @@ def main() -> int:
     handler_generation.set_defaults(handler=generate_handler.report, command_parser=handler_generation)
 
     schema = commands.add_parser(
-        "schema-diff", help="preview one additive nullable SQLite column",
+        "schema-diff", help="preview one supported additive SQLite column",
         description=schema_diff.__doc__, allow_abbrev=False,
     )
     schema_diff.add_arguments(schema)

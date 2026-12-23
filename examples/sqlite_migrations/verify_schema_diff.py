@@ -12,7 +12,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = b"CREATE TABLE products (id INTEGER PRIMARY KEY, title TEXT NOT NULL) STRICT;\n"
-ADD = b'ALTER TABLE main."products" ADD COLUMN subtitle TEXT;\n'
+NULLABLE = b'ALTER TABLE main."products" ADD COLUMN subtitle TEXT;\n'
+REQUIRED = b'ALTER TABLE main."products" ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;\n'
 
 
 def query(db, sql):
@@ -26,7 +27,7 @@ def run(work, *args):
     )
 
 
-def snapshots(work):
+def snapshots(work, expected_sql):
     baseline = work / "base.sqlite3"
     target = work / "target.sqlite3"
     with closing(sqlite3.connect(baseline)) as db, db:
@@ -39,52 +40,55 @@ def snapshots(work):
                    (hashlib.sha256(BASE).hexdigest(),))
     shutil.copyfile(baseline, target)
     with closing(sqlite3.connect(target)) as db, db:
-        db.execute("ALTER TABLE products ADD COLUMN subtitle TEXT")
+        db.execute(expected_sql.decode("ascii"))
     return baseline, target
 
 
-def verify_db(destination, target):
+def verify_db(destination, target, expected_sql):
+    initial, updated = (0, 3) if expected_sql == REQUIRED else (None, "winter")
     schema = "SELECT type, name, sql FROM sqlite_schema ORDER BY type, name"
     with closing(sqlite3.connect(target.as_uri() + "?mode=ro", uri=True)) as desired:
         expected = query(desired, schema)
     with closing(sqlite3.connect(destination)) as db, db:
         assert query(db, schema) == expected
-        assert query(db, "SELECT * FROM products ORDER BY id") == [(7, "tea", None), (8, "coffee", None)]
+        assert query(db, "SELECT * FROM products ORDER BY id") == [(7, "tea", initial), (8, "coffee", initial)]
         assert query(db, "SELECT version,checksum FROM schema_migrations ORDER BY version") == [
-            (2, hashlib.sha256(BASE).hexdigest()), (5, hashlib.sha256(ADD).hexdigest()),
+            (2, hashlib.sha256(BASE).hexdigest()), (5, hashlib.sha256(expected_sql).hexdigest()),
         ]
-        db.execute("INSERT INTO products VALUES(9, 'cocoa', 'winter')")
+        db.execute("INSERT INTO products(id,title) VALUES(9, 'cocoa')")
+        db.execute("INSERT INTO products VALUES(10, 'soda', ?)", (updated,))
     with closing(sqlite3.connect(destination.as_uri() + "?mode=ro", uri=True)) as db:
         assert query(db, "SELECT * FROM products ORDER BY id") == [
-            (7, "tea", None), (8, "coffee", None), (9, "cocoa", "winter"),
+            (7, "tea", initial), (8, "coffee", initial), (9, "cocoa", initial), (10, "soda", updated),
         ]
 
 
-def main():
+def verify_preview(expected_sql, label):
     with tempfile.TemporaryDirectory(prefix="shanhai-schema-diff-proof-") as temporary:
         work = Path(temporary)
-        baseline, target = snapshots(work)
+        baseline, target = snapshots(work, expected_sql)
         original = baseline.read_bytes(), target.read_bytes()
         observed = run(work, "schema-diff", "--from", baseline.name, "--to", target.name, "--table", "products")
-        assert observed == ADD
+        assert observed == expected_sql
         (work / "002.sql").write_bytes(BASE)
         (work / "005.sql").write_bytes(observed)
         (work / "plan.json").write_text(json.dumps({
-            "schema_version": 1, "steps": [["2", "Create products", "002.sql"], ["5", "Add subtitle", "005.sql"]],
+            "schema_version": 1, "steps": [["2", "Create products", "002.sql"], ["5", label, "005.sql"]],
         }), encoding="utf-8")
         destination = work / "reviewed.sqlite3"
         command = ("migrate", "--sqlite", baseline.name, "--plan", "plan.json")
         review = json.loads(run(work, *command, "--review-copy", destination.name))
-        pending = [{"version": "5", "name": "Add subtitle"}]
+        pending = [{"version": "5", "name": label}]
         assert review["pending"] == pending and not destination.exists()
         result = json.loads(run(work, *command, "--apply-copy", destination.name,
                                 "--approve-review", review["review_sha256"]))
         assert result["applied"] == pending
-        verify_db(destination, target)
+        verify_db(destination, target, expected_sql)
         assert original == (baseline.read_bytes(), target.read_bytes())
         assert not list(work.glob("*.sqlite3-*"))
-        print("verified SQLite schema diff, reviewed versioned copy, and exact independent readback")
+        print(f"verified SQLite schema diff and reviewed copy: {label}")
 
 
 if __name__ == "__main__":
-    main()
+    verify_preview(NULLABLE, "Add subtitle")
+    verify_preview(REQUIRED, "Add attempts with an integer default")
