@@ -111,7 +111,7 @@ pub fn validate(req : @web.Request) -> String raise UpgradeError {
 /// When `deflate` is given, the response accepts `permessage-deflate` and the
 /// caller must construct the `Conn` with the matching compression setting.
 pub fn upgrade_response(
-  req : @web.Request,
+  _req : @web.Request,
   key : String,
   deflate? : PerMessageDeflate,
 ) -> @web.Response {
@@ -123,14 +123,6 @@ pub fn upgrade_response(
     Some(config) =>
       response.header("Sec-WebSocket-Extensions", accept_header(config))
     None => response
-  }
-  match req.header("sec-websocket-protocol") {
-    Some(proto) =>
-      // Echo the first offered subprotocol only if the application asked for it;
-      // the framework does not choose, so this is left to the caller. Here we
-      // simply do not echo, which is valid.
-      ignore(proto)
-    None => ()
   }
   response
 }

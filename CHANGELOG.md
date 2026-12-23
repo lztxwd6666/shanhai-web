@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- WebSocket handlers can opt into server-preferred application subprotocol
+  selection, verified by an independent client exchange and normal close.
+
 - Declare checked local OpenAPI response links between named operations; the
   live catalog follows its DELETE response link to the refreshed collection.
 

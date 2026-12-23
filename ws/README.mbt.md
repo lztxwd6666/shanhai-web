@@ -205,3 +205,25 @@ not promised by this package in 1.x. The
 [loopback probe](../examples/ws_client_probe/README.md) demonstrates verified opening,
 Ping/Pong, and normal Close in both directions using these primitives.
 `ws/client_boundary_test.mbt` locks the complete-frame, extension-free limits.
+
+### Select an application subprotocol on the server
+
+After `validate(req)`, call
+`accept_with_protocols(req, key, supported=["catalog.v1"], on_open)`.
+The caller's ordered list defines server preference. Selection is case-sensitive
+and emits only one token from the client's offers. The callback receives the
+selected token, or `None` when there is no overlap; the handshake still
+succeeds in that case and omits the protocol header. Use `accept` to leave
+subprotocol negotiation disabled. The optional `deflate` argument behaves as
+it does for `accept`.
+
+Run the independent plaintext loopback example with Python's `websockets` 16.0
+already available:
+
+```sh
+moon run server/ws_protocol_interop --target native --frozen --deny-warn
+```
+
+The peer offers `catalog.v2, catalog.v1`. It checks that the Shanhai server
+selects only `catalog.v1`, uses that protocol for an exact stock exchange, and
+closes normally with code 1000.

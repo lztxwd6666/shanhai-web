@@ -33,7 +33,59 @@ pub fn accept(
   deflate? : PerMessageDeflate,
   on_open : async (Conn) -> Unit,
 ) -> @web.Response {
+  accept_response(upgrade_response(req, key, deflate?), deflate, on_open)
+}
+
+///|
+/// Upgrade using the first server-preferred token present in the client's offers.
+///
+/// Matching is case-sensitive across all Sec-WebSocket-Protocol fields.
+/// Only HTTP tokens in `supported` are eligible. With no match, the handshake
+/// omits the protocol header and the callback receives `None`. Use `accept`
+/// for an endpoint that does not negotiate any application subprotocol.
+/// As with `accept`, validate the incoming request before passing its key.
+pub fn accept_with_protocols(
+  req : @web.Request,
+  key : String,
+  supported~ : Array[String],
+  deflate? : PerMessageDeflate,
+  on_open : async (Conn, String?) -> Unit,
+) -> @web.Response {
+  let offers = req.inner().headers().get_all("sec-websocket-protocol")
+  let selected = select_server_protocol(supported, offers)
   let response = upgrade_response(req, key, deflate?)
+  let response = match selected {
+    Some(token) => response.header("Sec-WebSocket-Protocol", token)
+    None => response
+  }
+  accept_response(response, deflate, async fn(conn) { on_open(conn, selected) })
+}
+
+///|
+fn select_server_protocol(
+  supported : Array[String],
+  offers : Array[String],
+) -> String? {
+  for candidate in supported {
+    if @http.is_token(candidate) {
+      for field in offers {
+        for offered in @http.split_list(field) {
+          if offered == candidate {
+            return Some(candidate)
+          }
+        }
+      }
+    }
+  }
+  None
+}
+
+///|
+fn accept_response(
+  response : @web.Response,
+  deflate : PerMessageDeflate?,
+  on_open : async (Conn) -> Unit,
+) -> @web.Response {
   response.upgrade(async fn(sink, read) {
     // The upgrade gives a `BodySink` for writes and a raw reader for bytes.
     // `Conn` wants a `(Int32) -> Bytes?` read and a `Bytes -> Unit` write.

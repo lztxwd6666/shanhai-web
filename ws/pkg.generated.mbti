@@ -17,6 +17,8 @@ pub fn accept_header(PerMessageDeflate) -> String
 
 pub fn accept_key(StringView) -> String
 
+pub fn accept_with_protocols(@web.Request, String, supported~ : Array[String], deflate? : PerMessageDeflate, async (Conn, String?) -> Unit) -> @web.Response
+
 pub fn build_client_opening(authority~ : StringView, target~ : StringView) -> ClientOpening raise ClientOpeningError
 
 pub fn compress_message(BytesView, config~ : PerMessageDeflate) -> Bytes?
