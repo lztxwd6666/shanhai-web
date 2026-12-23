@@ -6,6 +6,15 @@ loopback collector. One counter explicitly exemplifies its increment with
 the current server span. The linked histogram samples a measured render
 duration; an ordinary counter and companion histogram have no exemplars.
 
+The report route fetches its reply from a fixed loopback peer using the
+ordinary Shanhai Client. The application starts a client span under the
+inbound server span and sends only that child context in the outgoing
+`traceparent`. The independent peer sees the exact child ID, and the
+collector verifies both exported span IDs and their parent relationship.
+The log and metric exemplars still link to the server span. This is an
+explicit instrumentation recipe, not automatic outbound propagation,
+baggage forwarding, or a third-party tracing SDK.
+
 From the repository root:
 
 ```sh

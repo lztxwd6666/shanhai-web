@@ -9,8 +9,17 @@ import threading
 
 def main():
     signals = {}
+    downstream = []
 
     class Collector(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            assert self.path == "/report-source"
+            downstream.append(self.headers.get_all("traceparent", []))
+            self.send_response(200)
+            self.send_header("Content-Length", "12")
+            self.end_headers()
+            self.wfile.write(b"report ready")
+
         def do_POST(self):
             assert self.path in ("/v1/logs", "/v1/traces", "/v1/metrics") and self.path not in signals
             assert self.headers["Content-Type"] == "application/json"
@@ -40,7 +49,14 @@ def main():
     log, = scope["logRecords"]
     trace_resource, = signals["/v1/traces"]["resourceSpans"]
     span_scope, = trace_resource["scopeSpans"]
-    span, = span_scope["spans"]
+    by_kind = {span["kind"]: span for span in span_scope["spans"]}
+    assert len(span_scope["spans"]) == 2
+    assert set(by_kind) == {2, 3}
+    span, child = by_kind[2], by_kind[3]
+    assert child["name"] == "report.origin"
+    assert child["traceId"] == span["traceId"] and child["parentSpanId"] == span["spanId"]
+    assert child["spanId"] != span["spanId"]
+    assert downstream == [[f'00-{span["traceId"]}-{child["spanId"]}-01']]
     assert scope["scope"] == span_scope["scope"]
     assert resources["resource"] == trace_resource["resource"]
     assert set(log) == {"timeUnixNano", "body", "attributes", "traceId", "spanId", "flags"}
@@ -85,7 +101,7 @@ def main():
     assert int(latency["asInt"]) == ordinary["sum"]
     assert int(linked["startTimeUnixNano"]) <= int(latency["timeUnixNano"]) <= int(linked["timeUnixNano"])
     assert (latency["traceId"], latency["spanId"]) == (span["traceId"], span["spanId"])
-    print("collector acknowledged a bounded access log, server span, and matching counter and histogram exemplars")
+    print("collector acknowledged the outbound child span, server span, and matching access log and metric exemplars")
 
 
 if __name__ == "__main__":

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The OTLP report example now verifies explicit client-child span propagation
+  to an independent HTTP peer and correlation with the exported server span.
+
 - Add a localized catalog suggestion form example with invariant validation
   fields, English/French feedback, and an independently checked receipt.
 

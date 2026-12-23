@@ -13,17 +13,55 @@ let peer : String =
   #|    conn.close()
 
 ///|
+/// Propagate only the app-owned outbound span to the fixed downstream peer.
+async fn get_report(
+  req : @web.Request,
+  downstream : String,
+  client : @client.Client,
+  spans : @observe.SpanBuffer,
+) -> String {
+  let request = @client.Request::new(verb="GET", url=downstream)
+  let child = @observe.Trace::of_request(req).bind(parent => {
+    @observe.Span::start(
+      "report.origin",
+      parent~,
+      kind=@observe.SpanKind::Client,
+    )
+  })
+  let request = match child {
+    Some(span) => {
+      let context : @observe.Trace = {
+        trace_id: span.trace_id,
+        span_id: span.span_id,
+        sampled: span.sampled,
+      }
+      request.header("traceparent", context.to_header())
+    }
+    None => request
+  }
+  let result = client.send(request)
+  if child is Some(span) && span.sampled {
+    spans.push(span.finish())
+  }
+  assert_eq(result.status, 200)
+  result.text()
+}
+
+///|
 async fn main {
   let args = @env.args()
   guard args.length() == 2 else { fail("expected owned collector port") }
   let endpoint = "http://127.0.0.1:\{args[1]}"
   let logs = @observe.AccessLogBuffer::new(capacity=1)
-  let spans = @observe.SpanBuffer::new(capacity=1)
+  let spans = @observe.SpanBuffer::new(capacity=2)
+  let client = @client.Client::new()
+  defer client.close()
   let metrics = @observe.Registry::new()
   let app = @web.App::new()
     .try_get("/report/{id}", req => {
+      let text = get_report(req, endpoint + "/report-source", client, spans)
       let started = @util.now_millis()
-      let response = @web.Response::text("report ready")
+      let response = @web.Response::text(text)
       let elapsed = (@util.now_millis() - started).max(0L)
       metrics.observe("report_render_ms", elapsed)
       metrics.inc("reports_received_total")
