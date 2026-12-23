@@ -245,15 +245,22 @@ def check_comparison(port):
         conn.request("POST", form.form[0], body=urlencode(selected),
                      headers={"Content-Type": "application/x-www-form-urlencoded"})
         with conn.getresponse() as reply:
-            assert reply.status == 200
-            assert reply.getheader("Content-Type") == "text/html; charset=utf-8"
-            assert reply.read(4096).decode() == (
-                "<main><h1>Compare catalog titles</h1><article>Field Notes</article><hr>"
-                "<article>Café &amp; Tea</article><footer>Catalog demo</footer></main>"
-            )
+            assert (reply.version, reply.status, reply.read(16)) == (11, 303, b"")
+            target = reply.getheader("Location")
+            assert target == "/catalog/compare?item=Field%20Notes&item=Caf%C3%A9%20%26%20Tea"
+        expected = (
+            "<main><h1>Compare catalog titles</h1><article>Field Notes</article><hr>"
+            "<article>Café &amp; Tea</article><footer>Catalog demo</footer></main>"
+        )
+        for _ in range(2):
+            conn.request("GET", target)
+            with conn.getresponse() as reply:
+                assert (reply.version, reply.status) == (11, 200)
+                assert reply.getheader("Content-Type") == "text/html; charset=utf-8"
+                assert reply.read(4096).decode() == expected
     finally:
         conn.close()
-    print("Catalog comparison: repeated form fields, decoded UTF-8 and submitted order verified")
+    print("Catalog comparison: 303 redirect and repeatable GET preserve submitted order")
 
 
 def main(binary, *, search_only=False, compare_only=False, revalidate_only=False):

@@ -327,6 +327,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The catalog comparison form redirects to a repeatable GET result so a
+  browser refresh does not resubmit the POST.
+
 - Finishing an in-flight plain or negotiated HTTPS HTTP/1.1 request after
   `Client::close()` no longer repopulates the idle pool.
 

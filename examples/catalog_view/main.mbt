@@ -132,26 +132,40 @@ fn comparison_page(
 }
 
 ///|
+fn validate_comparison(
+  items : Array[String],
+  titles : Array[String],
+) -> Unit raise {
+  guard items.length() == 2 && items.all(title => titles.contains(title)) else {
+    raise @web.HttpError::BadRequest("choose two catalog titles")
+  }
+}
+
+///|
 fn with_comparison(
   app : @web.App,
   layout : @template.TemplateLayout,
   titles : Array[String],
 ) -> @web.App {
   app
-  .try_get("/catalog/compare", _ => {
-    comparison_page(layout, comparison_form(titles))
+  .try_get("/catalog/compare", req => {
+    let items = req.query().get_all("item")
+    if items.is_empty() {
+      return comparison_page(layout, comparison_form(titles))
+    }
+    validate_comparison(items, titles)
+    comparison_page(
+      layout,
+      @template.Template::join(items.map(card), separator=literal("<hr>")),
+    )
   })
   .try_post(
     "/catalog/compare",
     req => {
       let items = req.form().get_all("item")
-      guard items.length() == 2 && items.all(title => titles.contains(title)) else {
-        raise @web.HttpError::BadRequest("choose two catalog titles")
-      }
-      comparison_page(
-        layout,
-        @template.Template::join(items.map(card), separator=literal("<hr>")),
-      )
+      validate_comparison(items, titles)
+      let query = @http.Query::from_pairs(items.map(item => ("item", item)))
+      @web.Response::see_other("/catalog/compare?" + query.to_string())
     },
     body_limit=1024L,
   )

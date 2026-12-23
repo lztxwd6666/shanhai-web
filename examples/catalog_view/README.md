@@ -26,14 +26,14 @@ the checker below. It checks a normal UTF-8 form query for `Café & Tea`,
 the resulting escaped card and decoded input value, as well as the all-title
 and empty-result pages.
 
-Open `/catalog/compare` for a normal POST form with two named `item`
-selectors. The handler uses `req.form().get_all("item")`, requires two known
-titles, and renders the existing escaped cards in the submitted order. The
-route's body cap is 1024 bytes. This comparison is read-only; it doesn't
-persist a change or demonstrate a login or CSRF flow. The independent
-`--compare-only` check reads the actual form's decoded choices, encodes
-a normal URL-encoded submission in reverse catalog order, and verifies the
-exact returned HTML.
+Open `/catalog/compare` for a URL-encoded form with two `item` selectors.
+The POST validates two known titles and redirects with `303 See Other` to a
+GET result URL that preserves both values and their order. The result can be
+bookmarked or refreshed without resubmitting the POST. The 1024-byte form
+limit still applies. This comparison is read-only and has no login or
+CSRF flow. The independent `--compare-only` check submits the actual form
+in reverse catalog order, follows the relative Location, and repeats the GET
+to verify the same escaped HTML.
 
 The sample also opts into `App::with_trailing_slash_redirect()`. For example,
 `GET /catalog/summary/?edition=summer%20guide` returns 308 with the relative

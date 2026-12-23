@@ -178,6 +178,9 @@ the common case: a page assembled from literal markup and values.
 
 ## Runnable catalog example
 
+The comparison form demonstrates POST–redirect–GET: the user can refresh or
+bookmark the escaped result without submitting the form again.
+
 Run `SHANHAI_HOST=127.0.0.1 moon run examples/catalog_view --target native`
 and open `http://127.0.0.1:8080/catalog` and `/catalog/specials`.
 Both pages reuse one layout, one escaped card, and the same footer. The first

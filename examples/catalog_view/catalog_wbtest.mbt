@@ -45,11 +45,20 @@ async test "catalog search composes the result list and redisplays its query" {
 }
 
 ///|
-async test "catalog comparison preserves submitted form order" {
+async test "catalog comparison redirects to a repeatable GET in submitted order" {
   let app = catalog_app()
   let response = @testkit.TestRequest::new(@http.Post, "/catalog/compare")
     .with_form([("item", "Field Notes"), ("item", "Café & Tea")])
     .send(app)
+  assert_eq(response.status, 303)
+  assert_eq(response.text(), "")
+  guard response.header("location") is Some(target) else {
+    fail("expected a result URL")
+  }
+  assert_eq(
+    target, "/catalog/compare?item=Field%20Notes&item=Caf%C3%A9%20%26%20Tea",
+  )
+  let response = @testkit.TestRequest::new(@http.Get, target).send(app)
   assert_eq(response.status, 200)
   assert_eq(response.header("content-type"), Some("text/html; charset=utf-8"))
   assert_eq(
