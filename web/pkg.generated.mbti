@@ -185,6 +185,7 @@ pub fn HostRouter::check(Self) -> Unit raise HttpError
 pub async fn HostRouter::handle(Self, Request) -> Response
 pub fn HostRouter::new(App) -> Self
 pub fn HostRouter::with_host(Self, String, App) -> Self raise HostRouteError
+pub fn HostRouter::with_wildcard_host(Self, String, App) -> Self raise HostRouteError
 
 pub(all) struct Json[T](T)
 pub fn[T] Json::value(Self[T]) -> T

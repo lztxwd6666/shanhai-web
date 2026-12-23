@@ -48,3 +48,37 @@ test "host router rejects duplicate normalized registrations" {
   }
   assert_true(rejected)
 }
+
+///|
+async test "one-label wildcard selects catalog unless an exact app exists" {
+  let fallback = App::new().try_get("/", _ => Response::text("default"))
+  let catalog = App::new().try_get("/", _ => Response::text("catalog"))
+  let staff = App::new().try_get("/", _ => Response::text("staff"))
+  let initial = HostRouter::new(fallback)
+  let router = initial
+    .with_wildcard_host("*.Catalog.Example.", catalog)
+    .with_host("staff.catalog.example", staff)
+  router.check()
+  for
+    (registry, host, expected) in [
+      (router, "BOOKS.catalog.example.:8443", b"catalog"),
+      (router, "staff.catalog.example", b"staff"),
+      (router, "catalog.example", b"default"),
+      (router, "east.books.catalog.example", b"default"),
+      (initial, "books.catalog.example", b"default"),
+    ] {
+    let headers = @http.Headers::new()
+    headers.set("Host", host)
+    let req = Request::new(
+      @http.Request::new(
+        verb=Get,
+        target="/",
+        version=Http11,
+        headers~,
+        body=b"",
+      ),
+      [],
+    )
+    assert_eq(registry.handle(req).inner().body().bytes_of(), expected)
+  }
+}

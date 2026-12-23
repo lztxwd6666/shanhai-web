@@ -368,6 +368,17 @@ registration order. A deployment that needs a different certificate per host
 registers the certificates with `tls.Context::add_host` and starts the server
 with `server.run_tls_with_context`.
 
+For separate applications, use `HostRouter::new(default_app)`, then `with_host`
+for an exact host or `with_wildcard_host("*.example.test", app)` for one
+ASCII DNS label. Exact matches win, then the one-label wildcard, then the
+default app. The wildcard suffix has at least two labels, no port, and a
+final label containing an ASCII letter; the normalized hostname is at most
+253 characters. The apex and deeper descendants do not match. Once selected,
+an app never falls back on a route miss. Existing host-aware listeners share
+this selection; HTTP/3 is independently verified with one certificate
+covering the actual names. The registry does not select a TLS certificate
+or provide authentication.
+
 ## Negotiate explicit response representations
 
 `representations` builds one route handler from an ordered list of

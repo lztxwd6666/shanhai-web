@@ -178,12 +178,14 @@ normal GET on the same connection. These are ordinary loopback checks, not
 claims about other upload shapes, failure behavior, or throughput.
 
 
-### Verify exact-host application routing
+### Verify exact-host and wildcard application routing
 
 After the native release build, run
 `python3 -B scripts/load/h3_host_routes.py` with aioquic and
-`SHANHAI_QUICHE_LIB` set. One disposable certificate covers `localhost` and
-`alt.localhost`. The peer verifies each name with that certificate on its own
-connection, then checks distinct results from the two apps for a buffered GET
-and a streaming POST. The two names share one UDP listener and certificate;
-this does not test certificate selection by SNI or wildcard hosts.
+`SHANHAI_QUICHE_LIB` set. One disposable certificate lists each DNS name
+explicitly. The peer verifies each name on its own connection and checks
+the selected app for a buffered GET and a streaming POST. In particular,
+`books.catalog.localhost` selects the `*.catalog.localhost` application, but
+the exact `staff.catalog.localhost` application takes precedence for staff.
+This is application routing on one UDP listener, not SNI certificate
+selection, certificate wildcard issuance, or authorization.

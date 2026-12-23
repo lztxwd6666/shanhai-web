@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Add explicit one-label DNS wildcard HostRouter selection with exact-host
+  precedence and independently verified HTTP/3 application routing.
+
 - Add `Client::send_stream` for direct verified HTTPS uploads of unknown
   length, while retaining the existing required-length method signature.
 

@@ -88,8 +88,9 @@ path. Protocol upgrades are unsupported. Request trailers are not exposed
 to the application.
 
 With `server.run_host_h3`, the listener uses the normalized request authority
-to select one exact-host application before resolving its route, for both
-buffered and streamed requests. This is application routing, not
+to select one application before resolving its route, for both buffered and
+streamed requests. Exact hosts take precedence over explicitly registered
+one-label DNS wildcards, then the default app applies. This is application routing, not
 certificate selection by SNI or an authorization policy. The configured
 certificate must already cover the names used by clients.
 

@@ -74,9 +74,13 @@ build on.
   promise. Reconnection/cancellation, proxies, other compression modes and
   concurrent operations are not promised; use the frozen primitives directly
   or an external WebSocket client library for those cases.
-- **Routing:** arbitrary regex path constraints and wildcard host selection
-  are non-goals. The closed linear-time classes `{id:\d+}`/`{name:\w+}` and
-  opt-in exact-host selection are shipped. HTTP/3 exact-host application
+- **Routing:** arbitrary regex path constraints and broader host wildcards are
+  non-goals. Explicit `*.example.test` host registrations match one DNS label
+  after exact-host lookup and before the default app. The pattern suffix
+  must contain at least two ASCII DNS labels, no port, and a final label
+  containing an ASCII letter; the normalized host is at most 253 characters.
+  The closed linear-time classes `{id:\d+}`/`{name:\w+}` and
+  opt-in exact-host selection are shipped. HTTP/3 host application
   routing uses one configured certificate; certificate selection by SNI is
   not part of that listener.
 - **TLS providers:** verified scope is frozen to Linux OpenSSL 3.x on the

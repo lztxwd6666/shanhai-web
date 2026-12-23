@@ -52,7 +52,7 @@ def make_fixtures(work: Path, *, alt_localhost=False) -> None:
         cwd=work,
     )
     (work / "server.ext").write_text(
-        ("subjectAltName=DNS:localhost,DNS:alt.localhost\n" if alt_localhost
+        ("subjectAltName=DNS:localhost,DNS:alt.localhost,DNS:books.catalog.localhost,DNS:staff.catalog.localhost\n" if alt_localhost
          else "subjectAltName=DNS:localhost\n") +
         "basicConstraints=critical,CA:FALSE\n"
         "keyUsage=critical,digitalSignature,keyEncipherment\n"

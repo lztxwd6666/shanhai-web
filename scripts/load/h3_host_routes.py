@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify two trusted names route to separate apps on one owned H3 listener."""
+"""Verify distinct trusted names route to separate apps on one owned H3 listener."""
 
 import asyncio
 import os
@@ -12,7 +12,10 @@ from h3_smoke import HOST, check_http3, free_udp_port
 
 
 async def visit(port, ca):
-    for name, label in (("localhost", b"main"), ("alt.localhost", b"alternate")):
+    for name, label in (
+        ("localhost", b"main"), ("alt.localhost", b"alternate"),
+        ("books.catalog.localhost", b"catalog"), ("staff.catalog.localhost", b"staff"),
+    ):
         await check_http3(port, ca, server_name=name, host_label=label)
 
 

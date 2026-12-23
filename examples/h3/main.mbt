@@ -91,12 +91,12 @@ async fn main {
   }
   if @env.get_env_var("SHANHAI_H3_HOST_PROOF") is Some("1") {
     guard config.host == "127.0.0.1" else { @env.exit(1) }
-    let router = @web.HostRouter::new(host_proof_app("main")).with_host(
-      "alt.localhost",
-      host_proof_app("alternate"),
-    ) catch {
-      _ => @env.exit(1)
-    }
+    let router = @web.HostRouter::new(host_proof_app("main"))
+      .with_host("alt.localhost", host_proof_app("alternate"))
+      .with_wildcard_host("*.catalog.localhost", host_proof_app("catalog"))
+      .with_host("staff.catalog.localhost", host_proof_app("staff")) catch {
+        _ => @env.exit(1)
+      }
     @server.run_host_h3(
       router,
       "server/tls/test_fixtures/cert.pem",
