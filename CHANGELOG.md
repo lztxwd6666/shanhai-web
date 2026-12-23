@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Run and reload the generated minimal HTTP starter with `dev --starter minimal`
+  on loopback, without Tasks credentials or SQLite state.
+
 - Validate one bounded JSON document from a streaming route using the same
   shared root rule, media policy and error envelope as buffered validation.
 

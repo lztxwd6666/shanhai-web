@@ -55,7 +55,7 @@ def main() -> int:
     migration.set_defaults(handler=migrate.report, command_parser=migration)
 
     development = commands.add_parser(
-        "dev", help="watch a trusted Tasks starter on IPv4 loopback", description=dev.__doc__,
+        "dev", help="watch a trusted generated starter on IPv4 loopback", description=dev.__doc__,
     )
     dev.add_arguments(development)
     development.set_defaults(handler=dev.report, command_parser=development)

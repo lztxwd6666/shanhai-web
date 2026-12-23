@@ -1,4 +1,4 @@
-"""Bounded process and owned IPv4 listener checks for the Tasks dev loop."""
+"""Bounded process and owned IPv4 listener checks for the foreground dev loop."""
 
 import json
 import os
@@ -50,20 +50,21 @@ def stop_child(child: subprocess.Popen) -> None:
         child.wait(timeout=2)
 
 
-def build_executable(report: bytes, target: Path, module: str) -> Path:
+def build_executable(report: bytes, target: Path, module: str, *, package: str = "cmd/main") -> Path:
+    expected = module if package == "." else f"{module}/{package}"
     try:
         artifacts = [json.loads(line) for line in report.splitlines()]
         paths = [
             Path(item["path"]).resolve(strict=True)
             for item in artifacts if isinstance(item, dict)
             and item.get("$message_type") == "artifact"
-            and item.get("package") == module + "/cmd/main"
+            and item.get("package") == expected
             and item.get("target_backend") == "native"
         ]
     except (TypeError, KeyError, ValueError) as error:
-        raise DevError("Moon did not report a valid native Tasks executable") from error
+        raise DevError("Moon did not report a valid native executable") from error
     if len(paths) != 1 or not paths[0].is_relative_to(target.resolve()) or not paths[0].is_file():
-        raise DevError("Moon did not report exactly one private native Tasks executable")
+        raise DevError("Moon did not report exactly one private native executable")
     return paths[0]
 
 
@@ -114,14 +115,14 @@ def build_environment() -> dict[str, str]:
 
 def build(
     staged: Path, target: Path, module: str, control: Control, *,
-    project: Path, inputs: frozenset[str],
+    project: Path, inputs: frozenset[str], package: str = "cmd/main",
 ) -> Path:
     environment = build_environment()
     moon = shutil.which("moon", path=environment["PATH"])
     if moon is None:
         raise DevError("Moon CLI not found on PATH; check moon --version")
     command = [
-        moon, "build", "cmd/main", "--target", "native", "--frozen", "--deny-warn",
+        moon, "build", package, "--target", "native", "--frozen", "--deny-warn",
         "--output-json", "--diagnostic-limit", "12", "--target-dir", str(target),
     ]
     temporary = target.parent / "temp"
@@ -151,7 +152,7 @@ def build(
                 raise DevError(detail or f"Moon build exited {proc.returncode}")
             if len(report) > 64 * 1024:
                 raise DevError("Moon exceeded the 64 KiB executable report limit")
-            return build_executable(report, target, module)
+            return build_executable(report, target, module, package=package)
         finally:
             stop_child(proc)
 
@@ -194,13 +195,13 @@ def check_port(port: int) -> None:
             raise DevError(f"cannot bind 127.0.0.1:{port}: {error.strerror}") from error
 
 
-def await_listener(child: subprocess.Popen, port: int, control: Control) -> None:
+def await_listener(child: subprocess.Popen, port: int, control: Control, *, label: str = "Tasks") -> None:
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         control.check()
         if child.poll() is not None:
-            raise DevError(f"Tasks process exited before listening (status {child.returncode})")
+            raise DevError(f"{label} process exited before listening (status {child.returncode})")
         if owns_socket(child.pid, port, "0A"):
             return
         time.sleep(0.05)
-    raise DevError("Tasks did not own the requested IPv4 loopback listener within 5 seconds")
+    raise DevError(f"{label} did not own the requested IPv4 loopback listener within 5 seconds")

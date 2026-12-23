@@ -121,6 +121,13 @@ def prepare_minimal(stage: Path, target: Path, version: str) -> None:
         rendered = template.replace("{{NAME}}", module).replace("{{VERSION}}", version)
         if name == "README.md":
             rendered = rendered.replace("scripts/new-project.sh", "scripts/shanhai.py new --starter minimal")
+            rendered += (
+                "\nFor foreground reload from this project root, use your paired checkout:\n\n"
+                "```bash\n"
+                "python3 ../shanhai-web/scripts/shanhai.py dev . --starter minimal --port 8080\n"
+                "```\n\n"
+                "Replace `../shanhai-web` with the paired checkout path if it differs.\n"
+            )
         (stage / name).write_text(rendered, encoding="utf-8")
     (stage / "moon.work").write_text(tasks_workspace_manifest(target), encoding="utf-8")
     (stage / ".gitignore").write_text("_build/\n.mooncakes/\n", encoding="utf-8")
@@ -184,6 +191,11 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     print(f"cd {shlex.quote(str(target))}")
     if starter == "minimal":
         print("moon run . --target native --frozen")
+        print("# Or run the foreground development loop from any directory:")
+        print(shlex.join([
+            "python3", str(ROOT / "scripts/shanhai.py"), "dev", str(target),
+            "--starter", "minimal", "--port", "8080",
+        ]))
         return 0
     print("moon test cmd/main --target native")
     run = 'TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native'

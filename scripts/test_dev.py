@@ -179,7 +179,7 @@ class DevInputTests(unittest.TestCase):
         try:
             os.chdir(self.project)
             parser = argparse.ArgumentParser()
-            args = argparse.Namespace(project=Path("."), port=8081, with_domain=False)
+            args = argparse.Namespace(project=Path("."), port=8081, with_domain=False, starter="tasks")
             with patch.object(dev, "check_port") as port, patch.object(dev, "Foreground") as runner:
                 self.assertEqual(dev.report(parser, args), 0)
             port.assert_called_once_with(8081)

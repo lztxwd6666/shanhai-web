@@ -1,4 +1,4 @@
-"""Build and restart one trusted generated Tasks service in the Linux foreground."""
+"""Build and restart one trusted generated service in the Linux foreground."""
 
 import argparse
 from contextlib import ExitStack
@@ -34,7 +34,16 @@ REQUIRED = {
 }
 
 
-def watched(project: Path, *, with_domain: bool = False) -> tuple[InputStamp, ...]:
+def watched(project: Path, *, with_domain: bool = False, minimal: bool = False) -> tuple[InputStamp, ...]:
+    if minimal:
+        current = snapshot(project, entry_limit=512, depth_limit=0, descend_into=frozenset())
+        required = {"moon.mod", "moon.work", "moon.pkg", "main.mbt"}
+        picked = tuple(item for item in current if item.path in required or item.path.endswith(".mbt"))
+        missing = required - {item.path for item in picked}
+        if missing:
+            raise DevError("missing generated minimal inputs: " + ", ".join(sorted(missing)))
+        check_source_limit(picked, "minimal")
+        return picked
     packages = {PACKAGE, DOMAIN} if with_domain else {PACKAGE}
     required = REQUIRED | {f"{DOMAIN}/moon.pkg"} if with_domain else REQUIRED
     current = snapshot(
@@ -46,9 +55,13 @@ def watched(project: Path, *, with_domain: bool = False) -> tuple[InputStamp, ..
     missing = required - {item.path for item in picked}
     if missing:
         raise DevError("missing generated Tasks inputs: " + ", ".join(sorted(missing)))
-    if len(picked) > 64 or sum(item.size for item in picked) > SOURCE_LIMIT:
-        raise DevError("Tasks development input limit is 64 files and 2 MiB")
+    check_source_limit(picked, "Tasks")
     return picked
+
+
+def check_source_limit(picked: tuple[InputStamp, ...], profile: str) -> None:
+    if len(picked) > 64 or sum(item.size for item in picked) > SOURCE_LIMIT:
+        raise DevError(f"{profile} development input limit is 64 files and 2 MiB")
 
 
 def same_stamp(before: InputStamp, info: os.stat_result) -> bool:
@@ -74,7 +87,7 @@ def captured(directory: int, name: str, expected: InputStamp) -> bytes:
         os.close(fd)
 
 
-def generated_module(data: bytes) -> str:
+def generated_module(data: bytes, *, profile: str = "Tasks") -> str:
     declaration = re.match(rb'name = "local/([a-z][a-z0-9_-]*)"\n', data)
     dependency = re.search(
         rb'^  "' + re.escape(SHANHAI_MODULE.encode("ascii")) + rb'@([0-9A-Za-z.+-]+)",$',
@@ -85,7 +98,7 @@ def generated_module(data: bytes) -> str:
         recorded = dependency[1].decode("ascii")
         if is_release_version(recorded) and data == tasks_manifest(name, recorded).encode("utf-8"):
             return "local/" + name
-    raise DevError("dev requires unchanged generated Tasks input: moon.mod")
+    raise DevError(f"dev requires unchanged generated {profile} input: moon.mod")
 
 
 def generated_package_variants(starter: bytes) -> tuple[bytes, ...]:
@@ -164,6 +177,35 @@ def stage_sources(
     return module
 
 
+def stage_minimal(project: Path, destination: Path, inputs: tuple[InputStamp, ...]) -> str:
+    version = checkout_metadata(ROOT)["version"]
+    expected_package = (ROOT / "scripts/scaffold/moon.pkg.template").read_bytes()
+    destination.mkdir()
+    with ExitStack() as stack:
+        root = os.open(project, DIRECTORY_FLAGS)
+        stack.callback(os.close, root)
+        items = {entry.path: entry for entry in inputs}
+        module = generated_module(captured(root, "moon.mod", items["moon.mod"]), profile="minimal")
+        for name, stamp in items.items():
+            if name == "moon.mod":
+                data = tasks_manifest(module.removeprefix("local/"), version).encode("utf-8")
+            else:
+                data = captured(root, name, stamp)
+            if name == "moon.pkg" and data != expected_package:
+                raise DevError("dev requires unchanged generated minimal input: moon.pkg")
+            if name == "moon.work":
+                try:
+                    members = parse_members(data)
+                except ScanError as error:
+                    raise DevError(f"dev requires generated moon.work members: {error}") from error
+                if members != tasks_workspace_members(project):
+                    raise DevError("dev requires unchanged generated minimal input: moon.work members")
+                data = tasks_workspace_manifest(destination).encode("utf-8")
+            (destination / name).write_bytes(data)
+    return module
+
+
+
 def log(message: str) -> None:
     print(f"dev: {message}", file=sys.stderr, flush=True)
 
@@ -173,26 +215,28 @@ class BuildSuperseded(DevError):
 
 
 class Foreground:
-    def __init__(self, project: Path, scratch: Path, port: int, control: Control, *, with_domain: bool = False):
+    def __init__(self, project: Path, scratch: Path, port: int, control: Control, *, with_domain: bool = False, minimal: bool = False):
         self.project = project
         self.scratch = scratch
         self.port = port
         self.control = control
         self.with_domain = with_domain
+        self.minimal = minimal
         self.child = None
         self.started_once = False
+        self.settings = {
+            "SHANHAI_HOST": "127.0.0.1",
+            "SHANHAI_PORT": str(port),
+            "SHANHAI_SHUTDOWN_TIMEOUT_MS": "1500",
+        }
+        if minimal:
+            return
         secret = secrets.token_hex(32)
         token = scratch / "token"
         fd = os.open(token, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="ascii") as file:
             file.write(secret + "\n")
-        self.settings = {
-            "SHANHAI_HOST": "127.0.0.1",
-            "SHANHAI_PORT": str(port),
-            "SHANHAI_SHUTDOWN_TIMEOUT_MS": "1500",
-            "TASKS_DB": str(scratch / "tasks.sqlite3"),
-            "TASKS_TOKEN": secret,
-        }
+        self.settings.update(TASKS_DB=str(scratch / "tasks.sqlite3"), TASKS_TOKEN=secret)
         log(f"disposable development token file: {token}")
 
     def close(self) -> None:
@@ -205,17 +249,27 @@ class Foreground:
             return "keeping last good server"
         return "waiting for the next saved revision"
 
+    def snapshot_inputs(self) -> tuple[InputStamp, ...]:
+        if self.minimal:
+            return watched(self.project, minimal=True)
+        return watched(self.project, with_domain=self.with_domain)
+
     def rebuild(self, inputs: tuple[InputStamp, ...]) -> None:
         with tempfile.TemporaryDirectory(prefix="build-", dir=self.scratch) as private:
             area = Path(private)
             staged = area / "project"
             try:
-                module = stage_sources(self.project, staged, inputs, with_domain=self.with_domain)
+                options = {}
+                if self.minimal:
+                    module = stage_minimal(self.project, staged, inputs)
+                    options["package"] = "."
+                else:
+                    module = stage_sources(self.project, staged, inputs, with_domain=self.with_domain)
                 executable = build(
                     staged, area / "target", module, self.control,
-                    project=self.project, inputs=frozenset(entry.path for entry in inputs),
+                    project=self.project, inputs=frozenset(entry.path for entry in inputs), **options,
                 )
-                current = watched(self.project, with_domain=self.with_domain)
+                current = self.snapshot_inputs()
             except (CheckoutMetadataError, DevError, OSError, ScanError) as error:
                 if not self.started_once:
                     raise
@@ -235,7 +289,10 @@ class Foreground:
                     [str(executable)], cwd=self.scratch, env=self.settings,
                     stdin=subprocess.DEVNULL, start_new_session=True,
                 )
-                await_listener(self.child, self.port, self.control)
+                if self.minimal:
+                    await_listener(self.child, self.port, self.control, label="minimal service")
+                else:
+                    await_listener(self.child, self.port, self.control)
             except (DevError, OSError) as error:
                 candidate = f"pid {self.child.pid}: " if self.child is not None else ""
                 self.close()
@@ -247,16 +304,16 @@ class Foreground:
             log(f"listening on http://127.0.0.1:{self.port} (pid {self.child.pid})")
 
     def start(self) -> tuple[InputStamp, ...]:
-        inputs = watched(self.project, with_domain=self.with_domain)
+        inputs = self.snapshot_inputs()
         try:
             self.rebuild(inputs)
         except BuildSuperseded:
             self.control.check()
             log("initial build superseded by an edit; checking for a stable revision")
-            inputs = watched(self.project, with_domain=self.with_domain)
+            inputs = self.snapshot_inputs()
             time.sleep(WATCH_INTERVAL)
             self.control.check()
-            if watched(self.project, with_domain=self.with_domain) != inputs:
+            if self.snapshot_inputs() != inputs:
                 raise DevError("inputs still changing during startup; try again after saving")
             self.rebuild(inputs)
         return inputs
@@ -271,11 +328,12 @@ class Foreground:
                 self.child = None
                 # A ready worker has exited. Preserve the session's scratch
                 # database and token; only a new stable source stamp rebuilds.
-                log(f"Tasks process exited (status {status}); {self.waiting_state()}")
+                label = "minimal service" if self.minimal else "Tasks"
+                log(f"{label} process exited (status {status}); {self.waiting_state()}")
             time.sleep(WATCH_INTERVAL)
             self.control.check()
             try:
-                observed = watched(self.project, with_domain=self.with_domain)
+                observed = self.snapshot_inputs()
             except (ScanError, DevError) as error:
                 if str(error) != scan_failure:
                     scan_failure = str(error)
@@ -291,28 +349,33 @@ class Foreground:
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "project", type=Path, help="trusted generated Tasks project (use . from its root)",
+        "project", type=Path, help="trusted generated project (use . from its root)",
     )
     parser.add_argument("--port", type=int, required=True, help="explicit IPv4 loopback port (1024–65535)")
+    parser.add_argument("--starter", choices=("tasks", "minimal"), default="tasks", help="generated starter profile (default: tasks)")
     parser.add_argument("--with-domain", action="store_true", help="watch the fixed app-owned domain package")
 
 
 def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if not 1024 <= args.port <= 65535:
         parser.error("--port must be in 1024..65535")
+    minimal = args.starter == "minimal"
+    if minimal and args.with_domain:
+        parser.error("--with-domain requires the Tasks starter")
+    label = "minimal" if minimal else "Tasks"
     control = Control()
     signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
     original = {signum: signal.signal(signum, control.signal) for signum in signals}
     try:
         project = Path.cwd() if args.project == Path(".") else args.project
         if project.is_symlink() or not re.fullmatch(r"[a-z][a-z0-9_-]*", project.name):
-            raise DevError("choose an ordinary generated Tasks project directory")
+            raise DevError(f"choose an ordinary generated {label} project directory")
         project = project.parent.resolve(strict=True) / project.name
         if project == ROOT or ROOT in project.parents:
-            raise DevError("choose a generated Tasks project outside the checkout")
+            raise DevError(f"choose a generated {label} project outside the checkout")
         check_port(args.port)
         with tempfile.TemporaryDirectory(prefix="shanhai-dev-") as private:
-            worker = Foreground(project, Path(private), args.port, control, with_domain=args.with_domain)
+            worker = Foreground(project, Path(private), args.port, control, with_domain=args.with_domain, minimal=minimal)
             try:
                 worker.run()
             finally:
