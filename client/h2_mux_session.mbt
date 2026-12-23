@@ -374,12 +374,25 @@ fn H2MuxSession::leave_stream(self : H2MuxSession, id : Int32) -> Unit {
 }
 
 ///|
+fn h2_upload_can_pull(
+  credit : Int32,
+  content_length : Int64?,
+  uploaded : Int64,
+  unknown_lookahead : Bool,
+) -> Bool {
+  credit > 0 ||
+  content_length == Some(uploaded) ||
+  (unknown_lookahead && content_length is None)
+}
+
+///|
 async fn H2MuxSession::drive_stream(
   self : H2MuxSession,
   origin : Url,
   stream : H2MuxStream,
   group? : @async.TaskGroup,
   fully_written? : Ref[Bool],
+  unknown_lookahead~ : Bool = false,
 ) -> Response raise H2MuxError {
   let id = stream.id
   let stream = stream
@@ -438,8 +451,15 @@ async fn H2MuxSession::drive_stream(
           }
         } else {
           let credit = self.send_credit(current)
-          // At the declared length we only need EOF; empty END_STREAM uses no credit.
-          if credit > 0 || current.content_length == Some(current.upload_total) {
+          // Empty END_STREAM takes no credit. Only negotiated unknown-length
+          // uploads may look ahead at zero credit, and only with no pending
+          // chunk. A returned chunk stays in the existing pending slot.
+          if h2_upload_can_pull(
+              credit,
+              current.content_length,
+              current.upload_total,
+              unknown_lookahead,
+            ) {
             guard group is Some(group) else {
               raise H2MuxError::MuxIssue(
                 MuxProtocol("missing upload task group"),
@@ -637,6 +657,7 @@ async fn H2MuxSession::exchange_upload(
   cookie? : String,
   verb~ : @http.Method = @http.Post,
   fully_written? : Ref[Bool],
+  unknown_lookahead~ : Bool = false,
 ) -> Response raise ClientError {
   try {
     let stream = self.start_upload_stream(
@@ -652,7 +673,13 @@ async fn H2MuxSession::exchange_upload(
     let result = Ref(None)
     @async.with_task_group(group => {
       result.val = Some(
-        self.drive_stream(origin, stream, group~, fully_written?),
+        self.drive_stream(
+          origin,
+          stream,
+          group~,
+          fully_written?,
+          unknown_lookahead~,
+        ),
       )
     })
     guard result.val is Some(response) else {

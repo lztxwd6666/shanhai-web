@@ -1,11 +1,13 @@
 // A fresh streaming request followed by an ordinary same-cookie readback.
 module.exports = function coldUploadFixture() {
-  let hasFirst = false;
-  let waiter;
-  return (path, method, headers, input, socket, reply) => {
-    if (path === '/cold-upload-ready') {
-      if (hasFirst) reply(200, 'first cold upload chunk received');
-      else waiter = reply;
+  const firstSeen = new Set();
+  const waiters = new Map();
+  return (path, method, headers, input, socket, protocol, reply) => {
+    const mode = path.startsWith('/unknown-upload') ? 'unknown' : 'cold';
+    if (path === '/cold-upload-ready' || path === '/unknown-upload-ready') {
+      const body = `first ${mode} upload chunk received`;
+      if (firstSeen.has(mode)) reply(200, body);
+      else waiters.set(mode, reply);
       return true;
     }
     if (path === '/cold-upload-readback') {
@@ -15,22 +17,30 @@ module.exports = function coldUploadFixture() {
       });
       return true;
     }
-    if (path !== '/cold-upload') return false;
+    if (path !== '/cold-upload' && path !== '/unknown-upload') return false;
     let body = '';
     input.on('data', bytes => {
       body += bytes.toString();
-      if (!hasFirst && body === 'first ') {
-        hasFirst = true;
-        if (waiter) waiter(200, 'first cold upload chunk received');
+      if (!firstSeen.has(mode) && body === 'first ') {
+        firstSeen.add(mode);
+        const waiter = waiters.get(mode);
+        if (waiter) {
+          waiters.delete(mode);
+          waiter(200, `first ${mode} upload chunk received`);
+        }
       }
     });
     input.on('end', () => {
-      const ok = method === 'POST' && body === 'first second' &&
-        headers['content-length'] === '12' &&
+      const lengthOK = mode === 'cold' ? headers['content-length'] === '12' :
+        headers['content-length'] === undefined &&
+        (protocol === 'http/1.1' ? headers['transfer-encoding'] === 'chunked' :
+          protocol === 'h2' && headers['transfer-encoding'] === undefined);
+      const ok = method === 'POST' && body === 'first second' && lengthOK &&
         headers['content-type'] === 'application/octet-stream' &&
-        headers.cookie === undefined && hasFirst;
-      reply(ok ? 201 : 400, ok ? 'verified cold upload receipt' : 'unexpected upload', {
+        headers.cookie === undefined && firstSeen.has(mode);
+      reply(ok ? 201 : 400, ok ? `verified ${mode} upload receipt` : 'unexpected upload', {
         'x-fixture-socket': socket,
+        'x-fixture-protocol': protocol,
         ...(ok ? { 'set-cookie': 'theme=dark; Path=/' } : {}),
       });
     });

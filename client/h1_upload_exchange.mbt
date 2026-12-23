@@ -12,12 +12,13 @@ async fn h1_pump_drive(
   handle : Int64,
   lanes : H1RawLanes,
   head_wire : Bytes,
-  content_length : Int64,
+  content_length : Int64?,
   max_body_bytes : Int32,
   stop_producer : () -> Unit,
 ) -> H1UploadCompletion {
   let parser = H1PumpResponseHead::new()
   let mut remaining = content_length
+  let mut terminal_queued = false
   let mut pending : H1PendingTlsWrite? = Some({ bytes: head_wire, offset: 0, })
   let mut write_needs_input = false
   let mut write_retry = false
@@ -58,7 +59,7 @@ async fn h1_pump_drive(
             )
             return {
               response,
-              request_fully_acked: remaining == 0L &&
+              request_fully_acked: (remaining == Some(0L) || terminal_queued) &&
               pending is None &&
               !lanes.outbound_pending &&
               verified_h2_pending(handle) == 0,
@@ -93,7 +94,7 @@ async fn h1_pump_drive(
       }
       continue
     }
-    if pending is None && drained && remaining > 0L {
+    if pending is None && drained && remaining != Some(0L) && !terminal_queued {
       ignore(lanes.request_chunk())
     }
     if !read_ready || write_needs_input {
@@ -111,19 +112,37 @@ async fn h1_pump_drive(
       }
       H1WireEof => raise Http2GetOnceError::IoFailed
       H1WireAcknowledged => ()
-      H1ProducerChunk(chunk) =>
+      H1ProducerChunk(chunk) => {
+        guard pending is None else { raise Http2GetOnceError::IoFailed }
         match chunk {
           Some(bytes) => {
-            guard pending is None && bytes.length().to_int64() <= remaining else {
-              raise Http2GetOnceError::IoFailed
+            let wire = match remaining {
+              Some(left) => {
+                guard bytes.length().to_int64() <= left else {
+                  raise Http2GetOnceError::IoFailed
+                }
+                remaining = Some(left - bytes.length().to_int64())
+                bytes
+              }
+              None => {
+                let encoded = @buffer.Buffer()
+                @http.encode_chunk(encoded, bytes[:])
+                encoded.to_bytes()
+              }
             }
-            remaining -= bytes.length().to_int64()
-            pending = Some({ bytes, offset: 0, })
+            pending = Some({ bytes: wire, offset: 0, })
           }
           None => {
-            guard remaining == 0L else { raise Http2GetOnceError::IoFailed }
+            guard remaining is None && !terminal_queued else {
+              raise Http2GetOnceError::IoFailed
+            }
+            let encoded = @buffer.Buffer()
+            @http.encode_last_chunk(encoded)
+            terminal_queued = true
+            pending = Some({ bytes: encoded.to_bytes(), offset: 0, })
           }
         }
+      }
     }
   }
 }

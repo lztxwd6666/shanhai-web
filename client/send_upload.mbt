@@ -30,7 +30,33 @@ pub async fn Client::send_upload(
   content_length~ : Int64,
   next_chunk~ : async () -> Bytes?,
 ) -> Response raise ClientError {
+  self.send_stream(request, content_type~, content_length~, next_chunk~)
+}
+
+///|
+/// Stream a POST, PUT, or PATCH. A supplied Content-Length uses the same
+/// rules as send_upload. Without a length, only direct verified HTTPS is
+/// supported: HTTP/1.1 uses chunked framing and HTTP/2 ends on producer EOF
+/// without a Content-Length. Unknown-length connections are not pooled.
+/// Chunks must be nonempty and at most 16 KiB. No redirect, retry, or replay.
+pub async fn Client::send_stream(
+  self : Client,
+  request : Request,
+  content_type~ : String,
+  content_length? : Int64,
+  next_chunk~ : async () -> Bytes?,
+) -> Response raise ClientError {
   let url = Url::parse(request.url)
+  guard content_length is Some(_) ||
+    (
+      url.scheme == "https" &&
+      self.connect_proxy is None &&
+      self.forward_proxy is None
+    ) else {
+    raise ClientError::Io(
+      "unknown-length streaming requires direct verified HTTPS",
+    )
+  }
   let verb = match request.verb {
     "POST" => @http.Post
     "PUT" => @http.Put
@@ -62,7 +88,7 @@ pub async fn Client::send_upload(
     url.authority.length() <= 1024 &&
     request.body.is_empty() &&
     endpoint_ok &&
-    content_length >= 0L &&
+    content_length.unwrap_or(0L) >= 0L &&
     h2_upload_valid_content_type(content_type) else {
     raise ClientError::Io("invalid negotiated upload request")
   }
@@ -79,19 +105,38 @@ pub async fn Client::send_upload(
     () => {
       let mut remaining = content_length
       let pull = async fn() {
-        if remaining == 0L {
+        if remaining == Some(0L) {
           return None
         }
-        guard next_chunk() is Some(bytes) &&
-          !bytes.is_empty() &&
-          bytes.length() <= 16384 &&
-          bytes.length().to_int64() <= remaining else {
-          raise ClientError::Io("upload producer returned an invalid chunk")
+        match next_chunk() {
+          Some(bytes) => {
+            guard !bytes.is_empty() && bytes.length() <= 16384 else {
+              raise ClientError::Io("upload producer returned an invalid chunk")
+            }
+            if remaining is Some(left) {
+              guard bytes.length().to_int64() <= left else {
+                raise ClientError::Io(
+                  "upload producer exceeded the declared length",
+                )
+              }
+              remaining = Some(left - bytes.length().to_int64())
+            }
+            Some(bytes)
+          }
+          None => {
+            guard remaining is None else {
+              raise ClientError::Io(
+                "upload producer ended before the declared length",
+              )
+            }
+            None
+          }
         }
-        remaining -= bytes.length().to_int64()
-        Some(bytes)
       }
       if url.scheme == "http" {
+        guard content_length is Some(length) else {
+          raise ClientError::Io("plain HTTP upload requires a length")
+        }
         let route = match self.forward_proxy {
           Some(proxy) => Some(proxy.plan(url.to_string()))
           None => None
@@ -118,7 +163,7 @@ pub async fn Client::send_upload(
           pull,
           (lanes, stop_producer) => {
             h1_plain_upload_drive(
-              lanes, head, content_length, max_body_bytes, stop_producer,
+              lanes, head, length, max_body_bytes, stop_producer,
             )
           },
         )
@@ -127,7 +172,8 @@ pub async fn Client::send_upload(
         }
         return h1_upload_response(url, result)
       }
-      if url.scheme == "https" &&
+      if content_length is Some(_) &&
+        url.scheme == "https" &&
         self.connect_proxy is None &&
         self.max_idle_per_host > 0 &&
         physical_equal(epoch, self.h2_epoch.val) {
@@ -165,7 +211,7 @@ pub async fn Client::send_upload(
           return h1_upload_response(url, completion.response)
         }
       }
-      if self.mux_transport_ok(url, allow_jar=true) {
+      if content_length is Some(_) && self.mux_transport_ok(url, allow_jar=true) {
         let key = origin_of(url) +
           "|" +
           self.mux_trust_key().unwrap_or("system")
@@ -187,7 +233,7 @@ pub async fn Client::send_upload(
             let response = entry.session.exchange_upload(
               url,
               content_type,
-              Some(content_length),
+              content_length,
               pull,
               accept,
               max_body_bytes,
@@ -231,7 +277,8 @@ pub async fn Client::send_upload(
       let mut handed_off = false
       defer (if !handed_off { lease.close() })
       let cookie = self.upload_cookie(url)
-      let may_return = tunnel is None &&
+      let may_return = content_length is Some(_) &&
+        tunnel is None &&
         self.mux_transport_ok(url, allow_jar=true) &&
         physical_equal(epoch, self.h2_epoch.val)
       match lease.protocol {
@@ -244,13 +291,14 @@ pub async fn Client::send_upload(
           let receipt = session.exchange_upload(
             url,
             content_type,
-            Some(content_length),
+            content_length,
             pull,
             accept,
             max_body_bytes,
             cookie?,
             verb~,
             fully_written~,
+            unknown_lookahead=content_length is None,
           )
           if @async.is_being_cancelled() {
             @async.pause()
@@ -343,7 +391,7 @@ fn h1_upload_head(
   url : Url,
   verb : @http.Method,
   content_type : String,
-  content_length : Int64,
+  content_length : Int64?,
   accept : String?,
   cookie : String?,
   forward? : (HttpForwardRoute, String?),
@@ -361,10 +409,13 @@ fn h1_upload_head(
   }
   let fields = @http.Headers::from_array([
     ("Host", host),
-    ("Content-Length", content_length.to_string()),
     ("Content-Type", content_type),
     ("Accept-Encoding", "identity"),
   ])
+  match content_length {
+    Some(length) => fields.add("Content-Length", length.to_string())
+    None => fields.add("Transfer-Encoding", "chunked")
+  }
   if !persistent {
     fields.add("Connection", "close")
   }

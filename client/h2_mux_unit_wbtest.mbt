@@ -565,3 +565,12 @@ test "mux response length checks compare declared length and reject conflicts" {
     ),
   )
 }
+
+///|
+test "unknown upload may inspect EOF after using exact stream credit" {
+  let exhausted = 12 - 12
+  assert_true(h2_upload_can_pull(exhausted, None, 12L, true))
+  assert_false(h2_upload_can_pull(exhausted, None, 12L, false))
+  assert_true(h2_upload_can_pull(exhausted, Some(12L), 12L, false))
+  assert_false(h2_upload_can_pull(exhausted, Some(13L), 12L, true))
+}

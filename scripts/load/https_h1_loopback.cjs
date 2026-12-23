@@ -18,7 +18,7 @@ const server = https.createServer({
   ALPNProtocols: alpnMode === 'no-alpn' ? [] : ['http/1.1'],
 }, (req, res) => {
   requests++;
-  if (coldUpload(req.url, req.method, req.headers, req, String(req.socket.remotePort), (status, body, headers = {}) => {
+  if (coldUpload(req.url, req.method, req.headers, req, String(req.socket.remotePort), req.socket.alpnProtocol, (status, body, headers = {}) => {
     res.writeHead(status, { 'Content-Length': Buffer.byteLength(body), ...headers });
     res.end(body);
   })) return;

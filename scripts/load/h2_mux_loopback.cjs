@@ -97,9 +97,16 @@ server.on('stream', (stream, headers, flags) => {
   const finish = () => { if (!done) { done = true; active--; } };
   stream.on('close', finish);
   stream.on('error', finish);
-  if (coldUpload(path, method, headers, stream, String(stream.session.__id), (status, body, fields = {}) => {
+  if (coldUpload(path, method, headers, stream, String(stream.session.__id), stream.session.alpnProtocol, (status, body, fields = {}) => {
     finish();
-    stream.respond({ ':status': status, 'content-length': String(Buffer.byteLength(body)), ...fields });
+    stream.respond({
+      ':status': status,
+      'content-length': String(Buffer.byteLength(body)),
+      ...fields,
+      ...(path === '/unknown-upload' ? {
+        'x-fixture-initial-window': String(stream.session.localSettings.initialWindowSize),
+      } : {}),
+    });
     stream.end(body);
   })) return;
 

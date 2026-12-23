@@ -138,6 +138,7 @@ def main() -> int:
                 raise SystemExit(f"{name} fixture did not publish its port")
 
             mux_port = start_mux("mux")
+            unknown_upload_port = start_mux("mux-unknown-upload", window=12)
             head_port = start_mux("mux-head")
             upload_one_slot_port = start_mux("mux-upload-one-slot", concurrent_streams=1)
             early_port = start_mux("mux-early")
@@ -187,6 +188,7 @@ def main() -> int:
                 SHANHAI_HTTPS_H1_NO_ALPN_URL=no_alpn_origin,
                 SHANHAI_H2_MUX_STARTUP_URL=f"https://localhost:{startup_port}",
                 SHANHAI_H2_MUX_STARTUP_CONTROL=f"http://127.0.0.1:{startup_control_port}",
+                SHANHAI_H2_MUX_UNKNOWN_UPLOAD_URL=f"https://localhost:{unknown_upload_port}",
                 SHANHAI_H2_MUX_URL=f"https://localhost:{mux_port}",
                 SHANHAI_H2_MUX_UPLOAD_ONE_SLOT_URL=f"https://localhost:{upload_one_slot_port}",
                 SHANHAI_H2_MUX_HEAD_URL=f"https://localhost:{head_port}",

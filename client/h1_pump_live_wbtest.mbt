@@ -444,3 +444,47 @@ async test "Client send_upload streams on a cold HTTPS lease then reuses it" {
     assert_eq(readback.header("x-fixture-socket"), Some(socket))
   }
 }
+
+///|
+async test "Client send_stream streams through producer EOF without declaring a length" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(h1_origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_UNKNOWN_UPLOAD_URL") is Some(h2_origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let control = Client::new().tls_root(ca).timeout_ms(5000)
+  defer control.close()
+  for (origin, protocol) in [(h1_origin, "http/1.1"), (h2_origin, "h2")] {
+    let client = Client::new().tls_root(ca).timeout_ms(5000)
+    defer client.close()
+    let mut pulls = 0
+    let receipt = client.send_stream(
+      Request::new(verb="POST", url=origin + "/unknown-upload"),
+      content_type="application/octet-stream",
+      next_chunk=() => {
+        pulls += 1
+        match pulls {
+          1 => Some(b"first ")
+          2 => {
+            let ready = control.send(
+              Request::new(verb="GET", url=origin + "/unknown-upload-ready"),
+            )
+            assert_eq(ready.status, 200)
+            assert_eq(ready.body, b"first unknown upload chunk received")
+            Some(b"second")
+          }
+          3 => None
+          _ => fail("producer pulled after EOF")
+        }
+      },
+    )
+    assert_eq(pulls, 3)
+    assert_eq(receipt.status, 201)
+    assert_eq(receipt.body, b"verified unknown upload receipt")
+    assert_eq(receipt.header("x-fixture-protocol"), Some(protocol))
+    if protocol == "h2" {
+      assert_eq(receipt.header("x-fixture-initial-window"), Some("12"))
+    }
+    assert_eq(client.pool_size(), 0)
+  }
+}

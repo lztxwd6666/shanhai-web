@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Add `Client::send_stream` for direct verified HTTPS uploads of unknown
+  length, while retaining the existing required-length method signature.
+
 - Add opt-in HTTP/3 exact-host application routing with independently verified
   buffered and streaming requests on two certificate-covered names.
 
