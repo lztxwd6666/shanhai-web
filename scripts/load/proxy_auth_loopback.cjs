@@ -7,7 +7,42 @@ const fs = require('fs');
 const [keyPath, certPath, configPath, user, pass] = process.argv.slice(2);
 const expected = 'Basic ' + Buffer.from(`${user}:${pass}`).toString('base64');
 const originBody = (name, req) => `${name}|seen=${req.headers['proxy-authorization'] ? 'yes' : 'no'}`;
+const uploadSeen = new Set();
+const uploadReady = new Map();
+function uploadReply(res, text) {
+  res.writeHead(200, { 'Content-Length': Buffer.byteLength(text) });
+  res.end(text);
+}
+function collectTunnelUpload(protocol, input, headers, method, tunnel, sni, reply) {
+  let text = '';
+  input.on('data', chunk => {
+    text += chunk.toString();
+    if (!uploadSeen.has(protocol) && text === 'first ') {
+      uploadSeen.add(protocol);
+      const waiter = uploadReady.get(protocol);
+      if (waiter) {
+        uploadReady.delete(protocol);
+        uploadReply(waiter, 'first chunk received');
+      }
+    }
+  });
+  input.on('end', () => {
+    const valid = tunnel !== undefined && sni === 'localhost' && method === 'POST' &&
+      headers['proxy-authorization'] === undefined &&
+      headers['content-length'] === '12' &&
+      headers['content-type'] === 'application/octet-stream' &&
+      headers.accept === 'text/plain' && uploadSeen.has(protocol) &&
+      text === 'first second';
+    reply(valid ? 201 : 400, valid ? 'verified tunnel upload' : 'unexpected tunnel upload');
+  });
+}
 const httpServer = http.createServer((req, res) => {
+  if (req.url === '/tunnel-upload-ready-h1' || req.url === '/tunnel-upload-ready-h2') {
+    const protocol = req.url.endsWith('h1') ? 'http/1.1' : 'h2';
+    if (uploadSeen.has(protocol)) uploadReply(res, 'first chunk received');
+    else uploadReady.set(protocol, res);
+    return;
+  }
   if (poolBarrier(req, res)) return;
   res.writeHead(200, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(originBody('forward-ok', req)) });
   res.end(originBody('forward-ok', req));
@@ -28,7 +63,21 @@ function putReceipt(protocol, tunnel, method, headers, body) {
 }
 const httpsServer = https.createServer({
   key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath),
+  ALPNProtocols: ['http/1.1'],
 }, (req, res) => {
+  if (req.url === '/tunnel-upload') {
+    const tunnel = tunnelPorts.get(req.socket.remotePort);
+    collectTunnelUpload(req.socket.alpnProtocol, req, req.headers, req.method, tunnel,
+      req.socket.servername, (status, body) => {
+        res.writeHead(status, {
+          'Content-Length': Buffer.byteLength(body),
+          'X-Fixture-Tunnel': status === 201 ? 'yes' : 'no',
+          'X-Origin-ALPN': req.socket.alpnProtocol,
+        });
+        res.end(body);
+      });
+    return;
+  }
   if (req.url === '/tunnel-put') {
     const tunnel = tunnelPorts.get(req.socket.remotePort);
     const parts = [];
@@ -61,6 +110,22 @@ h2Server.on('session', session => {
 });
 h2Server.on('stream', (stream, headers) => {
   const path = headers[':path'];
+  if (path === '/tunnel-upload') {
+    const socket = stream.session.socket;
+    const protocol = stream.session.alpnProtocol;
+    const tunnel = tunnelPorts.get(socket.remotePort);
+    collectTunnelUpload(protocol, stream, headers, headers[':method'], tunnel,
+      socket.servername, (status, body) => {
+        stream.respond({
+          ':status': status,
+          'content-length': String(Buffer.byteLength(body)),
+          'x-fixture-tunnel': status === 201 ? 'yes' : 'no',
+          'x-origin-alpn': protocol,
+        });
+        stream.end(body);
+      });
+    return;
+  }
   if (path === '/tunnel-put') {
     const tunnel = tunnelPorts.get(stream.session.socket.remotePort);
     const parts = [];

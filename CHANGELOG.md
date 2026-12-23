@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Stream known-length HTTPS uploads through the configured CONNECT proxy
+  over negotiated HTTP/1.1 or HTTP/2 without producer replay.
+
 - Add `Client::send_upload` for direct verified, known-length HTTPS POSTs,
   choosing HTTP/1.1 or HTTP/2 before starting the producer without replay.
 

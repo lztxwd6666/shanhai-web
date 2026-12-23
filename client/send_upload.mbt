@@ -1,5 +1,5 @@
 ///|
-/// Stream a direct POST of known positive Content-Length over verified HTTPS.
+/// Stream a POST of known positive Content-Length over verified HTTPS.
 /// ALPN selects HTTP/1.1 or HTTP/2 on one new connection before the first
 /// producer call. The Request must have an empty buffered body and may carry
 /// one bounded Accept field. Supply nonempty chunks of at most 16 KiB; no EOF
@@ -8,8 +8,10 @@
 /// close-delimited replies.
 /// Completed responses update the ordinary host cookie jar.
 ///
-/// The connection is retired after the exchange. This method does not use
-/// proxies, connection pools, redirects, or retries; the producer is never
+/// An explicitly configured HTTPS CONNECT proxy is used without direct
+/// fallback; proxy credentials are sent only in CONNECT. The connection is
+/// retired after the exchange. No plain forwarding proxy, pooling,
+/// redirects, or retries are used; the producer is never
 /// replayed. When the response head is decoded, further pulls stop and a
 /// pending producer is cooperatively cancelled. An ordered TLS write retry
 /// can delay response observation; submitted bytes may still reach the peer.
@@ -27,7 +29,12 @@ pub async fn Client::send_upload(
     url.authority.length() <= 1024 &&
     request.verb == "POST" &&
     request.body.is_empty() &&
-    self.mux_transport_ok(url, allow_jar=true, require_idle=false) &&
+    self.mux_transport_ok(
+      url,
+      allow_jar=true,
+      allow_connect=true,
+      require_idle=false,
+    ) &&
     content_length > 0L &&
     h2_upload_valid_content_type(content_type) else {
     raise ClientError::Io("invalid negotiated upload request")
@@ -43,12 +50,31 @@ pub async fn Client::send_upload(
   let response = @async.with_timeout(
     timeout_ms,
     () => {
-      let raw = @server.TcpTransport::connect_host(
+      let (raw, tunnel, proxy_authorization) = match self.connect_proxy {
+        Some(proxy) =>
+          (
+            connect_http_forward_tcp(proxy.authority, timeout_ms),
+            Some(url),
+            self.proxy_auth,
+          )
+        None =>
+          (
+            @server.TcpTransport::connect_host(
+              url.host,
+              port=url.port.to_uint16(),
+              timeout_ms~,
+            ),
+            None,
+            None,
+          )
+      }
+      let lease = HttpsClientLease::open(
+        raw,
         url.host,
-        port=url.port.to_uint16(),
-        timeout_ms~,
+        ca_file,
+        tunnel?,
+        proxy_authorization?,
       )
-      let lease = HttpsClientLease::open(raw, url.host, ca_file)
       let mut handed_off = false
       defer (if !handed_off { lease.close() })
       let mut remaining = content_length
@@ -101,7 +127,10 @@ pub async fn Client::send_upload(
             fields.add("Cookie", value)
           }
           @http.encode_request_head(head, Post, target, @http.Http11, fields)
-          let result = with_h1_raw_lanes(raw, pull, (lanes, stop_producer) => {
+          let result = with_h1_raw_lanes(raw, lease.read_wire, pull, (
+            lanes,
+            stop_producer,
+          ) => {
             h1_pump_drive(
               lease.handle,
               lanes,

@@ -93,6 +93,14 @@ async fn connect_http_forward_peer(
   authority : String,
   timeout_ms : Int32,
 ) -> &@server.Transport raise ClientError {
+  connect_http_forward_tcp(authority, timeout_ms)
+}
+
+///|
+async fn connect_http_forward_tcp(
+  authority : String,
+  timeout_ms : Int32,
+) -> @server.TcpTransport raise ClientError {
   let endpoint = Url::parse("http://" + authority)
   let tcp = try {
     if endpoint.host.has_prefix("[") {

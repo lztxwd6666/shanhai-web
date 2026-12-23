@@ -120,7 +120,8 @@ async fn H2MuxSession::fill_plain(self : H2MuxSession) -> Unit raise H2MuxError 
 async fn H2MuxSession::read_wire_chunk(
   self : H2MuxSession,
 ) -> Bytes? raise H2MuxError {
-  self.lease.raw.read_some(max_len=16384) catch {
+  // Keep any bytes already acquired by the CONNECT/handshake owner.
+  (self.lease.read_wire)(16384) catch {
     _ => {
       if @async.is_being_cancelled() {
         @async.pause()

@@ -12,6 +12,7 @@ fn Client::mux_transport_ok(
   self : Client,
   url : Url,
   allow_jar~ : Bool = false,
+  allow_connect~ : Bool = false,
   require_idle~ : Bool = true,
 ) -> Bool {
   let trust = match self.mux_trust_key() {
@@ -23,7 +24,7 @@ fn Client::mux_transport_ok(
   if url.scheme != "https" ||
     url.port < 1 ||
     url.port > 65535 ||
-    self.connect_proxy is Some(_) ||
+    (!allow_connect && self.connect_proxy is Some(_)) ||
     self.forward_proxy is Some(_) ||
     self.timeout_ms <= 0 ||
     self.max_body_bytes < 0L ||

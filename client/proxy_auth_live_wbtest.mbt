@@ -263,3 +263,58 @@ async test "authenticated CONNECT buffered PUT updates and reads back on both tr
     )
   }
 }
+
+///|
+async test "Client send_upload streams through authenticated CONNECT on h1 and h2" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_HTTP") is Some(control_origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_HTTPS") is Some(h1_origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_H2") is Some(h2_origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy_url) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_CA") is Some(ca) else {
+    return
+  }
+  let control = Client::new().timeout_ms(5000)
+  defer control.close()
+  let client = Client::new()
+    .tls_root(ca)
+    .https_connect_proxy(HttpForwardProxy::parse(proxy_url))
+    .timeout_ms(5000)
+    .proxy_auth("ada", "s3:cret")
+  defer client.close()
+  for
+    (origin, suffix, protocol) in [
+      (h1_origin, "h1", "http/1.1"),
+      (h2_origin, "h2", "h2"),
+    ] {
+    let mut pulls = 0
+    let receipt = client.send_upload(
+      Request::new(verb="POST", url=origin + "/tunnel-upload").header(
+        "Accept", "text/plain",
+      ),
+      content_type="application/octet-stream",
+      content_length=12L,
+      next_chunk=() => {
+        pulls += 1
+        if pulls == 1 {
+          Some(b"first ")
+        } else {
+          assert_eq(pulls, 2)
+          let ready = control.send(
+            Request::new(
+              verb="GET",
+              url=control_origin + "/tunnel-upload-ready-" + suffix,
+            ),
+          )
+          assert_eq(ready.status, 200)
+          assert_eq(ready.body, b"first chunk received")
+          Some(b"second")
+        }
+      },
+    )
+    assert_eq(pulls, 2)
+    assert_eq(receipt.status, 201)
+    assert_eq(receipt.body, b"verified tunnel upload")
+    assert_eq(receipt.header("x-fixture-tunnel"), Some("yes"))
+    assert_eq(receipt.header("x-origin-alpn"), Some(protocol))
+  }
+}

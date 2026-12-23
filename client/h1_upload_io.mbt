@@ -173,11 +173,12 @@ async fn H1RawLanes::write_loop(
 ///|
 async fn H1RawLanes::read_loop(
   self : H1RawLanes,
-  raw : @server.TcpTransport,
+  read_wire : async (Int32) -> Bytes?,
 ) -> Unit {
   for ;; {
     self.read_credit.get()
-    match @server.Transport::read_some(raw, max_len=16384) {
+    // The lease reader first consumes CONNECT/handshake read-ahead.
+    match read_wire(16384) {
       Some(bytes) => self.events.put(H1Ciphertext(bytes))
       None => {
         self.events.put(H1WireEof)
@@ -193,13 +194,14 @@ async fn H1RawLanes::read_loop(
 /// and must not close it or release TLS inside drive.
 async fn[T] with_h1_raw_lanes(
   raw : @server.TcpTransport,
+  read_wire : async (Int32) -> Bytes?,
   next_chunk : async () -> Bytes?,
   drive : async (H1RawLanes, () -> Unit) -> T,
 ) -> T {
   let lanes = H1RawLanes::new()
   let mut result = None
   @async.with_task_group(group => {
-    group.spawn_bg(no_wait=true, () => lanes.read_loop(raw))
+    group.spawn_bg(no_wait=true, () => lanes.read_loop(read_wire))
     group.spawn_bg(no_wait=true, () => lanes.write_loop(raw))
     let producer = group.spawn(no_wait=true, () => {
       lanes.producer_loop(next_chunk)
