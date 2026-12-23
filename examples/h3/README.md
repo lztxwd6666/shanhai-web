@@ -167,7 +167,11 @@ normal trailer block with FIN.
 The check repeats without Content-Length, using the last DATA frame with FIN
 instead of trailers. Both forms must return the exact UTF-8 JSON receipt and
 one completed HTTP/3 POST outcome.
-A second form sends an explicit skip-import decision first. The standard peer
+The streaming multipart preview releases a complete title part first and
+checks the handler parsed it before sending the attachment bytes and FIN.
+Its response reports the exact UTF-8 title, filename, media type, and bytes
+without storing a file.
+A separate form sends an explicit skip-import decision first. The standard peer
 automatically stops sending the optional title when the server stops the
 request direction. It still gets the complete success receipt, then verifies a
 normal GET on the same connection. These are ordinary loopback checks, not

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Verify a complete HTTP/3 multipart title is read before the client sends
+  its attachment, with exact file metadata and bytes in the receipt.
+
 - Demonstrate one durable SQLite registration receipt for a repeated business
   POST, verified independently over HTTP before and after restart.
 

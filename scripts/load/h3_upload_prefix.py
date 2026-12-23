@@ -11,6 +11,8 @@ from h3_smoke import HOST, check_http3, free_udp_port
 
 PREFIX_MARK = b"h3 upload proof consumed prefix"
 OUTCOME = b"h3 outcome completed POST /catalog/upload-proof 200"
+MULTIPART_MARK = b"h3 upload proof decoded multipart title"
+MULTIPART_OUTCOME = b"h3 outcome completed POST /catalog/streamed-attachment-preview 200"
 
 
 async def run(binary, work, library):
@@ -40,6 +42,9 @@ async def run(binary, work, library):
             port, work / "ca.pem",
             upload_barrier=lambda: require_line(PREFIX_MARK),
             upload_receipt_observer=lambda: require_line(OUTCOME),
+            multipart_barrier=lambda stage: require_line(
+                MULTIPART_MARK if stage == "title" else MULTIPART_OUTCOME
+            ),
         )
 
     try:
@@ -57,6 +62,7 @@ async def run(binary, work, library):
     observations = [line for line in observed if line.startswith((b"h3 outcome ", b"h3 upload proof "))]
     if observations != [
         PREFIX_MARK, OUTCOME, PREFIX_MARK, OUTCOME,
+        MULTIPART_MARK, MULTIPART_OUTCOME,
         b"h3 outcome completed POST /catalog/import-decision 200",
         b"h3 outcome completed GET / 200",
     ]:
@@ -71,7 +77,7 @@ def main():
         work = Path(tmp) / "fixture"
         prepare(work)
         asyncio.run(run(binary, work, library))
-    print("verified pre-FIN reads with and without Content-Length, natural request stop, and same-session GET")
+    print("verified pre-FIN reads with and without Content-Length, decoded multipart title before attachment, natural stop, and same-session GET")
 
 
 if __name__ == "__main__":

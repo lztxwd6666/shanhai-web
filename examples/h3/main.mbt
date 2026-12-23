@@ -184,6 +184,11 @@ fn preview_attachment(req : @web.Request) -> @web.Response raise {
       total_bytes=2048L,
     ),
   )
+  attachment_receipt(parts)
+}
+
+///|
+fn attachment_receipt(parts : Array[@http.Part]) -> @web.Response raise {
   guard parts is [title, attachment] &&
     title.name == "title" &&
     title.filename is None &&
@@ -241,6 +246,38 @@ fn require_comparison_titles(
 
 ///|
 fn with_upload_proof(app : @web.App) -> @web.App {
+  let app = app.try_post(
+    "/catalog/streamed-attachment-preview",
+    async fn(req) {
+      guard req.body_stream() is Some(body) &&
+        req.header("content-type") is Some(content_type) else {
+        raise @web.HttpError::BadRequest("expected streaming multipart form")
+      }
+      let reader = @web.MultipartReader::new(
+        body,
+        content_type,
+        limits=@http.MultipartLimits::new(
+          parts=2,
+          part_bytes=1024,
+          total_bytes=2048L,
+        ),
+      )
+      guard reader.next() is Some(title) && title.name == "title" else {
+        raise @web.HttpError::BadRequest("expected a title first")
+      }
+      eprintln("h3 upload proof decoded multipart title")
+      guard reader.next() is Some(attachment) && reader.next() is None else {
+        raise @web.HttpError::BadRequest("expected one attachment")
+      }
+      // Multipart closes at its final delimiter; finish the transport read too.
+      while body.read() is Some(_) {
+
+      }
+      attachment_receipt([title, attachment])
+    },
+    streaming=true,
+    body_limit=4096L,
+  )
   let app = app.try_post(
     "/catalog/upload-proof",
     async fn(req) {

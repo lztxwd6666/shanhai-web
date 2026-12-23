@@ -117,7 +117,7 @@ async def paced_get(client):
 
 async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_only=False,
                       form_only=False, attachment_only=False, paced_only=False,
-                      upload_barrier=None, upload_receipt_observer=None):
+                      upload_barrier=None, upload_receipt_observer=None, multipart_barrier=None):
     # Keep the explicit skip path usable even without the optional client.
     from aioquic.asyncio import connect
     from aioquic.asyncio.protocol import QuicConnectionProtocol
@@ -173,14 +173,15 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
             self.transmit()
             return sid
 
-        def start_upload_proof(self, path, prefix, length):
+        def start_upload_proof(self, path, prefix, length,
+                               content_type=b"application/x-www-form-urlencoded"):
             sid = self._quic.get_next_available_stream_id()
             self.events[sid] = asyncio.Queue()
             headers = [
                 (b":method", b"POST"), (b":scheme", b"https"),
                 (b":authority", f"{SERVER_NAME}:{port}".encode()),
                 (b":path", path),
-                (b"content-type", b"application/x-www-form-urlencoded"),
+                (b"content-type", content_type),
             ]
             if length is not None:
                 headers.append((b"content-length", str(length).encode()))
@@ -303,6 +304,24 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
                     raise ValueError("streamed upload did not return the exact receipt")
                 if upload_receipt_observer is not None:
                     await upload_receipt_observer()
+            if multipart_barrier is not None:
+                title, filename, payload = "Café supplement", "notes.bin", b"\x00\xffdoc\x7f"
+                content_type, data = make_attachment_form(title, filename, payload)
+                boundary = b"\r\n--shanhai-catalog-attachment\r\n"
+                split = data.index(boundary) + len(boundary)
+                sid = client.start_upload_proof(
+                    b"/catalog/streamed-attachment-preview", data[:split], None, content_type
+                )
+                await multipart_barrier("title")
+                client.http.send_data(sid, data[split:], end_stream=True)
+                client.transmit()
+                headers, receipt = await client.read(sid)
+                media = dict(headers).get(b"content-type", b"").split(b";", 1)[0]
+                expected = {"title": title, "filename": filename,
+                            "content_type": "application/octet-stream", "bytes": list(payload)}
+                if media != b"application/json" or json.loads(receipt) != expected:
+                    raise ValueError("streamed multipart did not preserve the exact metadata and bytes")
+                await multipart_barrier("receipt")
             decision = b"decision=skip&"
             sid = client.start_upload_proof(
                 b"/catalog/import-decision", decision, len(decision + encoded)
