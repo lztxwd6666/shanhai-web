@@ -22,6 +22,10 @@ fn Client::negotiated_eligible(
     1 ||
     self.tls_trust is NoVerification ||
     self.tls_trust is CustomPemFile("") ||
+    (
+      self.connect_proxy is Some(_) &&
+      request.headers.any(pair => @util.eq_ignore_case(pair.0, "traceparent"))
+    ) ||
     !@http.valid_field_value(jar_cookie) ||
     (
       self.connect_proxy is None &&
@@ -424,13 +428,15 @@ fn default_https_request_shape(
 ) -> (@http.Method, (Bytes, String)?, String?, Array[(String, String)]) raise ClientError {
   if !request.headers.any(pair => {
       @util.eq_ignore_case(pair.0, "x-request-id") ||
-      @util.eq_ignore_case(pair.0, "authorization")
+      @util.eq_ignore_case(pair.0, "authorization") ||
+      @util.eq_ignore_case(pair.0, "traceparent")
     }) {
     return default_https_shape_without_metadata(request)
   }
   let headers = []
   let mut id = None
   let mut bearer = None
+  let mut traceparent = None
   for (name, value) in request.headers {
     if @util.eq_ignore_case(name, "x-request-id") {
       guard id is None && default_https_valid_request_id(value) else {
@@ -444,6 +450,15 @@ fn default_https_request_shape(
         )
       }
       bearer = Some(value)
+    } else if @util.eq_ignore_case(name, "traceparent") {
+      guard traceparent is None &&
+        (request.verb == "GET" || request.verb == "HEAD") &&
+        default_https_valid_traceparent(value) else {
+        raise Io(
+          "default negotiated HTTPS accepts one canonical traceparent on GET or HEAD",
+        )
+      }
+      traceparent = Some(value)
     } else {
       headers.push((name, value))
     }
@@ -458,7 +473,29 @@ fn default_https_request_shape(
   if bearer is Some(value) {
     fields.push(("authorization", value))
   }
+  if traceparent is Some(value) {
+    fields.push(("traceparent", value))
+  }
   (verb, upload, accept, fields)
+}
+
+///|
+/// Accept only the canonical version-00 subset emitted by observe.Trace.
+fn default_https_valid_traceparent(value : String) -> Bool {
+  value.length() == 55 &&
+  value.iter().all(c => c >= '!' && c <= '~') &&
+  value.has_prefix("00-") &&
+  value[35:36] == "-" &&
+  value[52:53] == "-" &&
+  (value[53:55] == "00" || value[53:55] == "01") &&
+  traceparent_nonzero_lower_hex(value[3:35]) &&
+  traceparent_nonzero_lower_hex(value[36:52])
+}
+
+///|
+fn traceparent_nonzero_lower_hex(value : StringView) -> Bool {
+  value.iter().all(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) &&
+  value.iter().any(c => c != '0')
 }
 
 ///|
@@ -886,4 +923,21 @@ test "default negotiated bearer admission is bounded and separate from proxy cre
   }
   assert_true(valid_client_bearer_token("x".repeat(4096)[:]))
   assert_false(valid_client_bearer_token("x".repeat(4097)[:]))
+}
+
+///|
+test "default negotiated GET and HEAD carry canonical traceparent" {
+  let origin = "https://catalog.example/report"
+  let sampled = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"
+  let unsampled = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-00"
+  let get = Request::new(verb="GET", url=origin).header("TrAcEpArEnT", sampled)
+  let head = Request::new(verb="HEAD", url=origin).header(
+    "traceparent", unsampled,
+  )
+  let (get_verb, _, _, get_fields) = default_https_request_shape(get)
+  let (head_verb, _, _, head_fields) = default_https_request_shape(head)
+  assert_true(get_verb is @http.Get)
+  assert_true(head_verb is @http.Head)
+  assert_eq(get_fields, [("traceparent", sampled)])
+  assert_eq(head_fields, [("traceparent", unsampled)])
 }

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Carry one explicit canonical traceparent on eligible direct negotiated
+  HTTPS GET and HEAD requests.
+
 - Expose bounded declared custom request trailers separately after buffered
   uploads on HTTP/1.1, HTTP/2 and HTTP/3.
 

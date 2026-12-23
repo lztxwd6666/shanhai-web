@@ -59,12 +59,26 @@ async fn main {
   let endpoint = "http://127.0.0.1:\{args[1]}"
   let logs = @observe.AccessLogBuffer::new(capacity=1)
   let spans = @observe.SpanBuffer::new(capacity=2)
-  let client = @client.Client::new()
+  let (client, downstream) = match
+    @env.get_env_var("SHANHAI_OTLP_HTTPS_PEER_PORT") {
+    Some(port) => {
+      guard !port.is_empty() &&
+        port.iter().all(c => c >= '0' && c <= '9') &&
+        @env.get_env_var("SHANHAI_OTLP_HTTPS_PEER_CA") is Some(root) else {
+        fail("expected verified localhost HTTPS fixture configuration")
+      }
+      (
+        @client.Client::new().tls_root(root),
+        "https://localhost:" + port + "/report-source",
+      )
+    }
+    None => (@client.Client::new(), endpoint + "/report-source")
+  }
   defer client.close()
   let metrics = @observe.Registry::new()
   let app = @web.App::new()
     .try_get("/report/{id}", req => {
-      let text = get_report(req, endpoint + "/report-source", client, spans)
+      let text = get_report(req, downstream, client, spans)
       let started = @util.now_millis()
       let response = @web.Response::text(text)
       let elapsed = (@util.now_millis() - started).max(0L)

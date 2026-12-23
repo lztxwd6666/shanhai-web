@@ -36,3 +36,21 @@ interop fixture, not a general collector or deployment configuration.
 
 See [the access log API](../../observe/README.mbt.md#export-bounded-otlp-access-logs)
 for buffer limits, explicit draining, and acknowledgment semantics.
+
+## Verify explicit trace context over direct HTTPS
+
+With Node.js and OpenSSL available, run the independent HTTP/2-only peer
+using the same native example build:
+
+```sh
+python3 -B examples/otlp_access_logs/check_https.py \
+  _build/native/debug/build/examples/otlp_access_logs/otlp_access_logs.exe
+```
+
+The application sends the canonical child `traceparent` explicitly with
+`Client::send`, verifies the temporary CA and original `localhost` name,
+and follows one same-origin redirect. The independent peer confirms HTTP/2
+and the exact same child header at both routes, and the Python OTLP
+collector matches that child to the exported trace, server access log,
+and server-linked metric exemplars. The recipe does not forward baggage
+or tracestate, and does not add propagation to arbitrary outgoing requests.

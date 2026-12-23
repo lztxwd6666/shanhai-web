@@ -1,13 +1,14 @@
 """Verify sampled and unsampled report telemetry at an independent collector."""
 import http.server
 import json
+from pathlib import Path
 import re
 import subprocess
 import sys
 import threading
 
 
-def collect(binary, *, sampled):
+def collect(binary, *, sampled, https_wire=None):
     signals = {}
     downstream = []
 
@@ -44,6 +45,14 @@ def collect(binary, *, sampled):
         finally:
             collector.shutdown()
             worker.join(2)
+
+    if https_wire is not None:
+        assert downstream == [], downstream
+        wire = json.loads(https_wire.read_text())
+        assert wire["alpn"] == "h2"
+        assert wire["paths"] == ["/report-source", "/report-receipt"]
+        assert len(wire["headers"]) == 2 and wire["headers"][0] == wire["headers"][1]
+        downstream = [wire["headers"][0]]
 
     return signals, downstream
 
@@ -132,6 +141,9 @@ def check_unsampled(signals, downstream):
 
 
 def main():
+    if len(sys.argv) == 3:
+        check_sampled(*collect(sys.argv[1], sampled=True, https_wire=Path(sys.argv[2])))
+        return
     check_sampled(*collect(sys.argv[1], sampled=True))
     check_unsampled(*collect(sys.argv[1], sampled=False))
 

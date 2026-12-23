@@ -270,7 +270,11 @@ pub async fn Client::send(
     let headers = if same_origin(url, next) {
       current.headers
     } else {
-      without_credentials(current.headers, drop_request_id=negotiated)
+      without_credentials(
+        current.headers,
+        drop_request_id=negotiated,
+        drop_traceparent=negotiated,
+      )
     }
     let headers = if verb != current.verb ||
       (!current.body.is_empty() && body.is_empty()) {
@@ -462,6 +466,7 @@ test "redirect body header cleanup preserves response preferences" {
 fn without_credentials(
   headers : Array[(String, String)],
   drop_request_id~ : Bool = false,
+  drop_traceparent~ : Bool = false,
 ) -> Array[(String, String)] {
   let kept = []
   for pair in headers {
@@ -469,7 +474,8 @@ fn without_credentials(
     if !@util.eq_ignore_case(name, "authorization") &&
       !@util.eq_ignore_case(name, "cookie") &&
       !@util.eq_ignore_case(name, "proxy-authorization") &&
-      !(drop_request_id && @util.eq_ignore_case(name, "x-request-id")) {
+      !(drop_request_id && @util.eq_ignore_case(name, "x-request-id")) &&
+      !(drop_traceparent && @util.eq_ignore_case(name, "traceparent")) {
       kept.push(pair)
     }
   }
@@ -1017,10 +1023,15 @@ test "redirect fragment text does not affect scheme or relative path" {
 }
 
 ///|
-test "negotiated cross-origin redirects drop request ID without changing legacy metadata" {
-  let headers = [("X-ReQuEsT-Id", "catalog-ops.42_A"), ("Accept", "text/plain")]
-  assert_eq(without_credentials(headers), headers)
-  assert_eq(without_credentials(headers, drop_request_id=true), [
+test "negotiated cross-origin redirects drop correlation metadata without changing legacy" {
+  let headers = [
+    ("X-ReQuEsT-Id", "catalog-ops.42_A"),
+    ("TrAcEpArEnT", "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"),
     ("Accept", "text/plain"),
-  ])
+  ]
+  assert_eq(without_credentials(headers), headers)
+  assert_eq(
+    without_credentials(headers, drop_request_id=true, drop_traceparent=true),
+    [("Accept", "text/plain")],
+  )
 }
