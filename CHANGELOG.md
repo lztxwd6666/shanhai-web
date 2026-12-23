@@ -39,6 +39,9 @@ All notable changes to Shanhai are recorded here. The format follows
 - Measure two sequential HTTP/3 preference requests on one verified
   connection, preserving separate Set-Cookie and split Cookie fields.
 
+- Reproduce all four provider-backed HTTP/3 witnesses with a single
+  committed-revision runner and independent, reconciled coverage reports.
+
 - Include an owned WebSocket Ping, FIFO and fragmented-message live test
   in the native coverage harness with independent Python loopback proof.
 

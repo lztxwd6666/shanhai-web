@@ -694,6 +694,30 @@ browser behavior, storage, request routing, or expiry at runtime.
 
 ## Separate provider-backed HTTP/3 coverage witness
 
+All four independent witnesses below can be reproduced with one command from
+a committed checkout. It archives the chosen revision separately for each
+scenario, creates private localhost certificates, verifies provider versions
+and exact peer receipts, and keeps the four reports and logs separate.
+It never clears the developer checkout's coverage data.
+
+```sh
+python3 -B scripts/check_h3_provider_coverage.py \
+  --revision HEAD --quiche-lib /absolute/path/to/libquiche.so \
+  --output /absolute/path/to/new-h3-report-directory
+```
+
+Use Python 3.12 with the existing aioquic 1.9.3 test dependency and the
+installed MoonBit toolchain. The output directory must not already exist.
+On success, `manifest.json` records the exact commit/tree, tool/provider
+versions, provider digest, and individual report totals and digests. A
+missing peer receipt, missing or inconsistent trace, non-1/1 test result,
+or wrong provider version fails the command. The manifest is written only
+after all four pass; it is not a merged report or a broad coverage gate.
+
+Observed on exact `cd2dba9` on 2026-12-23, the runner produced four
+independently reconciled reports: root 913/11678, streamed form 1120/11678,
+grouped response 950/11678, and preferences 1013/11678.
+
 A focused, instrumented native test performs one ordinary verified HTTP/3 GET on an
 owned IPv4 loopback socket. The test binds the ephemeral UDP listener once,
 uses the same bound H3 driver as `run_h3`, and waits for its normal drain.
