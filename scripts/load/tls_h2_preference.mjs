@@ -5,7 +5,7 @@ import http2 from "node:http2";
 import https from "node:https";
 import tls from "node:tls";
 
-const [port, hostname, caPath, expected, protocol = "h2"] = process.argv.slice(2);
+const [port, hostname, caPath, expected, protocol = "h2", expectedWire] = process.argv.slice(2);
 assert.ok(["localhost", "alt.localhost", "books.catalog.localhost", "staff.catalog.localhost"].includes(hostname));
 assert.ok(["http/1.1", "h2"].includes(protocol));
 const socket = tls.connect({
@@ -47,6 +47,7 @@ try {
             try {
               assert.equal(res.httpVersion, "1.1");
               assert.equal(res.statusCode, 200);
+              if (expectedWire) assert.equal(res.headers["x-wire-protocol"], expectedWire);
               assert.equal(body, expected);
               resolve();
             } catch (error) {
@@ -69,9 +70,10 @@ try {
       const req = session.request({ ":method": "GET", ":path": "/" });
       req.once("error", reject);
       let status;
+    let wire;
       let body = "";
       req.setEncoding("utf8");
-      req.on("response", (headers) => { status = headers[":status"]; });
+      req.on("response", (headers) => { status = headers[":status"]; wire = headers["x-wire-protocol"]; });
       req.on("data", (chunk) => {
         body += chunk;
         if (body.length > 128) req.destroy(new Error("unexpected body size"));
@@ -79,6 +81,7 @@ try {
       req.on("end", () => {
         try {
           assert.equal(status, 200);
+          if (expectedWire) assert.equal(wire, expectedWire);
           assert.equal(body, expected);
           resolve();
         } catch (error) {

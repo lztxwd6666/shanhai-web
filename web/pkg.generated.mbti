@@ -278,10 +278,12 @@ pub fn Request::validate_json_rule(Self, @validation.JsonFieldRule, require_cont
 pub fn Request::validate_query(Self, @validation.JsonObjectContract) -> @json.Json raise
 pub fn Request::verb(Self) -> @http.Method
 pub fn Request::version(Self) -> @http.Version
+pub fn Request::wire_protocol(Self) -> WireProtocol
 pub fn Request::with_body(Self, Bytes) -> Self
 pub fn Request::with_header(Self, String, String) -> Self
 pub fn Request::with_params(Self, Array[(String, String)]) -> Self
 pub fn Request::with_payload(Self, Payload) -> Self
+pub fn Request::with_wire_protocol(Self, WireProtocol) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct RequestOutcome {
@@ -420,6 +422,15 @@ pub fn Service::is_streaming(Self) -> Bool
 pub fn Service::json_limit(Self) -> Int64?
 pub fn Service::name(Self) -> String
 pub fn Service::new(String, async (Request) -> Response, streaming? : Bool, body_limit? : Int64, json_limit? : Int64) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WireProtocol {
+  Http10
+  Http11
+  Http2
+  Http3
+}
+pub fn WireProtocol::text(Self) -> String
 
 // Type aliases
 pub type ErrorFormatter = (Request, Error) -> Response? raise

@@ -363,7 +363,8 @@ def check_wildcard_matrix():
                               ("staff.catalog.localhost", "staff")):
                 for protocol in ("http/1.1", "h2"):
                     subprocess.run(
-                        ["node", str(peer), str(port), name, str(work / "ca.pem"), app, protocol],
+                         ["node", str(peer), str(port), name, str(work / "ca.pem"), app, protocol,
+                         "HTTP/2" if protocol == "h2" else "HTTP/1.1"],
                         check=True, timeout=7,
                     )
         finally:

@@ -311,10 +311,13 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
                 raise ValueError("both admitted reports must finish exactly once")
             return
         if host_label is not None:
-            _, catalog = await client.read(client.request("/catalog"))
-            _, receipt = await client.read(client.request("/catalog", method=b"POST", data=b"Oak"))
+            catalog_headers, catalog = await client.read(client.request("/catalog"))
+            receipt_headers, receipt = await client.read(client.request("/catalog", method=b"POST", data=b"Oak"))
             if catalog != host_label or receipt != host_label + b":Oak":
                 raise ValueError(f"{server_name}: the selected app did not serve both routes")
+            if any(dict(fields).get(b"x-wire-protocol") != b"HTTP/3"
+                   for fields in (catalog_headers, receipt_headers)):
+                raise ValueError(f"{server_name}: application did not observe HTTP/3")
             print(f"verified {server_name} H3 buffered GET and streaming POST: {host_label!r}")
             return
         if streamed_comparison_only:

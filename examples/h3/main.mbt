@@ -385,14 +385,22 @@ fn with_upload_proof(app : @web.App) -> @web.App {
 ///|
 fn host_proof_app(label : String) -> @web.App {
   @web.App::new()
-  .try_get("/catalog", _ => @web.Response::text(label))
+  .try_get("/catalog", req => {
+    @web.Response::text(label).header(
+      "X-Wire-Protocol",
+      req.wire_protocol().text(),
+    )
+  })
   .try_post(
     "/catalog",
     req => {
       guard req.body_stream() is Some(body) else {
         raise @web.HttpError::Internal("expected streaming upload")
       }
-      @web.Response::text(label + ":" + @utf8.decode(body.read_all(limit=64L)))
+      @web.Response::text(label + ":" + @utf8.decode(body.read_all(limit=64L))).header(
+        "X-Wire-Protocol",
+        req.wire_protocol().text(),
+      )
     },
     streaming=true,
     body_limit=64L,

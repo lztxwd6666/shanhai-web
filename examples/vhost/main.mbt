@@ -96,8 +96,18 @@ async fn serve_wildcard_proof(
   let fallback = @web.App::new().try_get("/", _ => {
     @web.Response::text("default")
   })
-  let catalog = @web.App::new().try_get("/", _ => @web.Response::text("catalog"))
-  let staff = @web.App::new().try_get("/", _ => @web.Response::text("staff"))
+  let catalog = @web.App::new().try_get("/", req => {
+    @web.Response::text("catalog").header(
+      "X-Wire-Protocol",
+      req.wire_protocol().text(),
+    )
+  })
+  let staff = @web.App::new().try_get("/", req => {
+    @web.Response::text("staff").header(
+      "X-Wire-Protocol",
+      req.wire_protocol().text(),
+    )
+  })
   let router = @web.HostRouter::new(fallback)
     .with_wildcard_host("*.catalog.localhost", catalog)
     .with_host("staff.catalog.localhost", staff)

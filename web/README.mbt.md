@@ -513,3 +513,10 @@ uses memory for the complete form; it is not zero-copy or a field-at-a-time
 parser. It consumes the payload once. Buffered requests use the same
 media/decode behavior and limit. The returned `Form` uses the normal
 accessors and can feed existing form validation without new coercion.
+
+
+For diagnostics, `Request::wire_protocol()` reports the protocol on the
+server's own connection (HTTP/1.0, HTTP/1.1, HTTP/2, or HTTP/3). In contrast,
+`Request::version()` keeps reporting the underlying HTTP/1 message
+representation. Forwarded headers and a proxy's prior connection do not
+rewrite the wire protocol; do not use it as authentication.

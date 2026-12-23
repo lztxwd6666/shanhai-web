@@ -98,3 +98,24 @@ async test "with_body preserves request metadata and replaces a stream without m
   assert_true(buffered.body_stream() is None)
   assert_true(req.body_stream() is Some(_))
 }
+
+///|
+test "wire protocol follows the driver through request copies" {
+  let req = Request::new(
+    @http.Request::new(
+      verb=Get,
+      target="/catalog",
+      version=Http10,
+      headers=@http.Headers::new(),
+      body=b"",
+    ),
+    [],
+  )
+  assert_eq(req.wire_protocol(), WireProtocol::Http10)
+  let routed = req
+    .with_wire_protocol(Http3)
+    .with_params([("item", "Oak")])
+    .with_body(b"receipt")
+  assert_eq(routed.wire_protocol().text(), "HTTP/3")
+  assert_eq(routed.version(), @http.Http10)
+}

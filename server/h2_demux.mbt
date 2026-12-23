@@ -62,7 +62,7 @@ async fn H2Reader::head(self : H2Reader, req : @http2.StreamRequest) -> Unit {
       body=b"",
     ),
     [],
-  )
+  ).with_wire_protocol(@web.WireProtocol::Http2)
   if self.transport.peer_addr() is Some(peer) {
     probe.extensions().set(@web.PEER_ADDR_KEY, peer)
   }

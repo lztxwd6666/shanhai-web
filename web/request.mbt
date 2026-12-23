@@ -3,6 +3,7 @@
 /// and accessors that raise a typed `HttpError` when extraction fails.
 pub struct Request {
   priv matched_route_pattern : String?
+  priv wire_protocol : WireProtocol
   /// The wire-level request from `shanhai/http`.
   inner : @http.Request
   /// Route parameters captured by the matched pattern.
@@ -22,6 +23,27 @@ pub struct Request {
   /// `None` marks a target that cannot be canonicalized (a malformed escape, a
   /// dot segment); it is a client error, not a 404.
   canonical_path : CanonicalPath
+}
+
+///|
+/// The transport protocol observed by the serving driver, not a forwarded
+/// scheme, proxy assertion, or authentication signal.
+#derive(Eq, Debug)
+pub(all) enum WireProtocol {
+  Http10
+  Http11
+  Http2
+  Http3
+}
+
+///|
+pub fn WireProtocol::text(self : WireProtocol) -> String {
+  match self {
+    Http10 => "HTTP/1.0"
+    Http11 => "HTTP/1.1"
+    Http2 => "HTTP/2"
+    Http3 => "HTTP/3"
+  }
 }
 
 ///|
@@ -50,6 +72,10 @@ pub fn Request::new(
     json_limit: None,
     canonical_path: canonicalize_path(inner.path()),
     matched_route_pattern: None,
+    wire_protocol: match inner.version() {
+      @http.Http10 => Http10
+      @http.Http11 => Http11
+    },
   }
 }
 
@@ -181,13 +207,27 @@ pub fn Request::header(self : Request, name : StringView) -> String? {
 }
 
 ///|
-/// The HTTP version the request arrived on.
-///
-/// A handler that has to branch on the protocol (a `101` upgrade is only legal
-/// on HTTP/1.1, a `TE` field is hop-by-hop only on 1.x) needs this. It was not
-/// exposed before, so a handler could not tell 1.1 from 2 or 3.
+/// The version of the underlying HTTP/1 message representation. For actual
+/// arrival protocol, including HTTP/2 and HTTP/3, use `wire_protocol()`.
 pub fn Request::version(self : Request) -> @http.Version {
   self.inner.version()
+}
+
+///|
+/// The actual protocol observed by the serving driver. This is connection
+/// metadata, not the protocol of any prior proxy hop.
+pub fn Request::wire_protocol(self : Request) -> WireProtocol {
+  self.wire_protocol
+}
+
+///|
+/// Attach protocol metadata when a driver builds a framework request over
+/// its HTTP/1-shaped message representation, or in an explicit fixture.
+pub fn Request::with_wire_protocol(
+  self : Request,
+  wire_protocol : WireProtocol,
+) -> Request {
+  { ..self, wire_protocol, }
 }
 
 ///|

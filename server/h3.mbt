@@ -612,7 +612,7 @@ fn to_web_request(
         body~,
       ),
       [],
-    ),
+    ).with_wire_protocol(@web.WireProtocol::Http3),
   )
 }
 
