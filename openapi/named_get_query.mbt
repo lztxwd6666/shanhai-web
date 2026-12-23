@@ -49,17 +49,24 @@ fn attach_query_parameters(
     guard !names.contains(field.name) else {
       raise DuplicateParameter(field.name)
     }
-    guard field.kind is @validation.JsonKind::String else {
+    let schema = schemas.get(field.name).unwrap_or({ "type": "string" })
+    let repeated = field.kind is @validation.JsonKind::Array &&
+      is_string_array_parameter(schema)
+    guard field.kind is @validation.JsonKind::String || repeated else {
       raise UnsupportedKind(field.name)
     }
     names.insert(field.name)
-    let item : @json.Json = {
+    let item : Map[String, @json.Json] = {
       "name": @json.Json::string(field.name),
       "in": "query",
       "required": @json.to_json(field.required),
-      "schema": schemas.get(field.name).unwrap_or({ "type": "string" }),
+      "schema": schema,
     }
-    parameters.push(item)
+    if repeated {
+      item["style"] = @json.Json::string("form")
+      item["explode"] = @json.to_json(true)
+    }
+    parameters.push(@json.Json::object(item))
   }
   if !parameters.is_empty() {
     operation["parameters"] = @json.Json::array(parameters)
@@ -72,9 +79,12 @@ fn attach_query_contract(
   declared : ArrayView[@validation.JsonField],
   contract : @validation.JsonObjectContract,
 ) -> Unit raise {
-  let (fields, properties) = string_parameter_contract(contract, declared, name => {
-    raise NamedQueryError::UnsupportedKind(name)
-  })
+  let (fields, properties) = string_parameter_contract(
+    contract,
+    declared,
+    name => raise NamedQueryError::UnsupportedKind(name),
+    allow_query_arrays=true,
+  )
   attach_query_parameters(operation, fields[:], schemas=properties)
 }
 
@@ -83,6 +93,7 @@ fn string_parameter_contract(
   contract : @validation.JsonObjectContract,
   declared : ArrayView[@validation.JsonField],
   unsupported : (String) -> Unit raise,
+  allow_query_arrays~ : Bool = false,
 ) -> (Array[@validation.JsonField], Map[String, @json.Json]) raise {
   guard contract.schema() is @json.Object(schema) &&
     schema.get("properties") is Some(@json.Object(properties)) else {
@@ -98,11 +109,24 @@ fn string_parameter_contract(
   }
   let fields = declared.to_owned()
   for name, property in properties {
-    if !(property is @json.Object(shape) &&
-      shape.get("type") is Some(@json.String("string"))) {
+    let kind : @validation.JsonKind = if property is @json.Object(shape) &&
+      shape.get("type") is Some(@json.String("string")) {
+      String
+    } else if allow_query_arrays && is_string_array_parameter(property) {
+      Array
+    } else {
       unsupported(name)
+      String
     }
-    fields.push({ name, kind: String, required: required.contains(name), })
+    fields.push({ name, kind, required: required.contains(name), })
   }
   (fields, properties)
+}
+
+///|
+fn is_string_array_parameter(schema : @json.Json) -> Bool {
+  schema is @json.Object(shape) &&
+  shape.get("type") is Some(@json.String("array")) &&
+  shape.get("items") is Some(@json.Object(items)) &&
+  items.get("type") is Some(@json.String("string"))
 }

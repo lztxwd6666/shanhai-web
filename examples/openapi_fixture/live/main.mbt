@@ -96,6 +96,21 @@ async fn main {
     [locale],
     lengths=Map([("locale", @validation.JsonStringLength::new(min=1))]),
   )
+  let list_query = @validation.JsonObjectContract::new(
+    [{ name: "title", kind: Array, required: false, }],
+    rules=Map([
+      (
+        "title",
+        @validation.JsonFieldRule::Array(
+          @validation.JsonArrayRule::new(
+            min=1,
+            max=3,
+            items=@validation.JsonFieldRule::Kind(String),
+          ),
+        ),
+      ),
+    ]),
+  )
   let actor_header : @validation.JsonField = {
     name: "X-Catalog-Actor",
     kind: String,
@@ -212,8 +227,20 @@ async fn main {
     })
     .name_route("lookup", @http.Get, "/catal%6Fg/{item}")
   let app = lookup_app
-    .try_get("/catalog", _ => {
-      catalog_list(catalog_items, collection_item_contract)
+    .try_get("/catalog", req => {
+      let titles = req.query().get_all("title")
+      let values : Json = if titles.is_empty() {
+        {}
+      } else {
+        { "title": @json.Json::array(titles.map(@json.Json::string)) }
+      }
+      let issues = list_query.validate(values)
+      guard issues.is_empty() else {
+        return @web.Response::json(@validation.errors_to_json(issues)).status(
+          422,
+        )
+      }
+      catalog_list(catalog_items, collection_item_contract, titles~)
     })
     .name_route("listItems", @http.Get, "/catalog")
     .name_route("catalogIndex", @http.Get, "/catalog")
@@ -326,6 +353,7 @@ async fn main {
   let document = catalog_document(
     app, contract, patch_contract, lookup_contract, collection_item_contract, lookup_query,
     actor_contract, patch_query, batch_rule, form_contract, attachment_metadata,
+    list_query,
   )
   let pack = @resource.Pack::new([
     @resource.Entry::new(
@@ -364,6 +392,7 @@ fn catalog_document(
   batch_rule : @validation.JsonFieldRule,
   form_contract : @validation.JsonObjectContract,
   attachment_metadata : @validation.JsonObjectContract,
+  list_query : @validation.JsonObjectContract,
 ) -> Json raise {
   let write_statuses : (Int32, String) -> Array[@openapi.ResponseDescription] = (
     code : Int32,
@@ -393,7 +422,10 @@ fn catalog_document(
       {
         name: "listItems",
         body: None,
-        responses: [{ status: 200, description: "Items ordered by item ID", }],
+        responses: [
+          { status: 200, description: "Items ordered by item ID", },
+          { status: 422, description: "Title filter validation failed", },
+        ],
       },
       {
         name: "capitalizeItem",
@@ -635,7 +667,11 @@ fn catalog_document(
       ("update", Map([(200, contract)])),
       ("replaceItem", Map([(200, contract)])),
     ]),
-    query_contracts=Map([("lookup", lookup_query), ("update", patch_query)]),
+    query_contracts=Map([
+      ("lookup", lookup_query),
+      ("update", patch_query),
+      ("listItems", list_query),
+    ]),
     header_contracts=Map([("lookup", actor_contract)]),
     title="Live catalog",
     version="1",
@@ -664,6 +700,7 @@ fn copy_catalog_fields(
 fn catalog_list(
   state : Map[String, Json],
   contract : @validation.JsonObjectContract,
+  titles~ : Array[String] = [],
 ) -> @web.Response {
   let keys = state.keys().collect()
   keys.sort_by((left, right) => left.lexical_compare(right))
@@ -673,6 +710,12 @@ fn catalog_list(
       return @web.Response::text("Catalog response did not match its contract").status(
         500,
       )
+    }
+    if !titles.is_empty() {
+      guard entry.get("title") is Some(@json.String(title)) &&
+        titles.contains(title) else {
+        continue
+      }
     }
     let fields = Map([("item", @json.Json::string(key))])
     copy_catalog_fields(entry, fields)
@@ -714,6 +757,7 @@ fn declare_validation_errors(document : Json) -> Unit raise {
   }
   for
     (path, verb) in [
+      ("/catalog", "get"),
       ("/catalog", "post"),
       ("/catalog/batch/import", "post"),
       ("/catalog/form/create", "post"),

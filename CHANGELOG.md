@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Share repeated string query filters between OpenAPI form/explode parameter
+  schemas and application validation; the live catalog verifies selection.
+
 - Dynamic buffered GET and HEAD responses can explicitly opt into Last-Modified
   revalidation with unchanged If-None-Match precedence and retained metadata.
 

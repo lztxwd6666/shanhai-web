@@ -199,6 +199,20 @@ def check_root_contracts(port, document):
         {"item": "item-3", **group[1]},
         {"item": "oak", "title": "Oak"},
     ])
+    filter_fields = paths["/catalog"]["get"]["parameters"]
+    assert len(filter_fields) == 1
+    param, = filter_fields
+    assert (param["name"], param["in"], param["style"], param["explode"], param["required"]) == (
+        "title", "query", "form", True, False,
+    )
+    assert param["schema"] == {"type": "array", "minItems": 1, "maxItems": 3,
+                               "items": {"type": "string"}}
+    titles = ["Oak", "Pine"]
+    Draft4Validator(param["schema"]).validate(titles)
+    check_collection(port, collection, [
+        {"item": "item-1", **first},
+        {"item": "oak", "title": "Oak"},
+    ], target="/catalog?" + urlencode([("title", title) for title in titles]))
     form_items = check_form_creation(port, document)
     check_collection(port, collection, [
         {"item": "item-1", **first},

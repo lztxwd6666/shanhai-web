@@ -379,3 +379,9 @@ The fixture also declares and serves `POST /catalog/{item}/capitalize` as
 an explicit bodyless command. It returns a bodyless 204 after updating the
 stored title; a separate GET confirms the new title. Use `--bodyless-only`
 with the live checker to verify just this contract and readback.
+
+
+The live list operation also accepts a repeated title filter, for example
+`GET /catalog?title=Oak&title=Pine`. Its shared array rule declares one to
+three strings using OpenAPI form/explode query serialization, and the
+independent checker verifies only the selected items are returned.
