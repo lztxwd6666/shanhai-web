@@ -13,15 +13,16 @@ function uploadReply(res, text) {
   res.writeHead(200, { 'Content-Length': Buffer.byteLength(text) });
   res.end(text);
 }
-function collectTunnelUpload(protocol, input, headers, method, tunnel, sni, reply) {
+function collectTunnelUpload(protocol, unknown, input, headers, method, tunnel, sni, reply) {
+  const mode = protocol + (unknown ? "-unknown" : "");
   let text = '';
   input.on('data', chunk => {
     text += chunk.toString();
-    if (!uploadSeen.has(protocol) && text === 'first ') {
-      uploadSeen.add(protocol);
-      const waiter = uploadReady.get(protocol);
+    if (!uploadSeen.has(mode) && text === 'first ') {
+      uploadSeen.add(mode);
+      const waiter = uploadReady.get(mode);
       if (waiter) {
-        uploadReady.delete(protocol);
+        uploadReady.delete(mode);
         uploadReply(waiter, 'first chunk received');
       }
     }
@@ -29,9 +30,12 @@ function collectTunnelUpload(protocol, input, headers, method, tunnel, sni, repl
   input.on('end', () => {
     const valid = tunnel !== undefined && sni === 'localhost' && method === 'POST' &&
       headers['proxy-authorization'] === undefined &&
-      headers['content-length'] === '12' &&
+      (unknown
+        ? headers['content-length'] === undefined &&
+          headers['transfer-encoding'] === (protocol === 'http/1.1' ? 'chunked' : undefined)
+        : headers['content-length'] === '12') &&
       headers['content-type'] === 'application/octet-stream' &&
-      headers.accept === 'text/plain' && uploadSeen.has(protocol) &&
+      headers.accept === 'text/plain' && uploadSeen.has(mode) &&
       text === 'first second';
     reply(valid ? 201 : 400, valid ? 'verified tunnel upload' : 'unexpected tunnel upload');
   });
@@ -42,10 +46,11 @@ const forwardedUploadPorts = new Set();
 let forwardedUploadFirst = false;
 let forwardedUploadWaiter;
 const httpServer = http.createServer((req, res) => {
-  if (req.url === '/tunnel-upload-ready-h1' || req.url === '/tunnel-upload-ready-h2') {
-    const protocol = req.url.endsWith('h1') ? 'http/1.1' : 'h2';
-    if (uploadSeen.has(protocol)) uploadReply(res, 'first chunk received');
-    else uploadReady.set(protocol, res);
+  const uploadReadyPath = /^\/tunnel-upload-ready-(h1|h2)(-unknown)?$/.exec(req.url);
+  if (uploadReadyPath) {
+    const mode = (uploadReadyPath[1] === 'h1' ? 'http/1.1' : 'h2') + (uploadReadyPath[2] ?? '');
+    if (uploadSeen.has(mode)) uploadReply(res, 'first chunk received');
+    else uploadReady.set(mode, res);
     return;
   }
   if (req.url === '/forward-upload-ready') {
@@ -143,9 +148,9 @@ const httpsServer = https.createServer({
   key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath),
   ALPNProtocols: ['http/1.1'],
 }, (req, res) => {
-  if (req.url === '/tunnel-upload') {
+  if (req.url === '/tunnel-upload' || req.url === '/tunnel-upload-unknown') {
     const tunnel = tunnelPorts.get(req.socket.remotePort);
-    collectTunnelUpload(req.socket.alpnProtocol, req, req.headers, req.method, tunnel,
+    collectTunnelUpload(req.socket.alpnProtocol, req.url.endsWith('-unknown'), req, req.headers, req.method, tunnel,
       req.socket.servername, (status, body) => {
         res.writeHead(status, {
           'Content-Length': Buffer.byteLength(body),
@@ -188,11 +193,11 @@ h2Server.on('session', session => {
 });
 h2Server.on('stream', (stream, headers) => {
   const path = headers[':path'];
-  if (path === '/tunnel-upload') {
+  if (path === '/tunnel-upload' || path === '/tunnel-upload-unknown') {
     const socket = stream.session.socket;
     const protocol = stream.session.alpnProtocol;
     const tunnel = tunnelPorts.get(socket.remotePort);
-    collectTunnelUpload(protocol, stream, headers, headers[':method'], tunnel,
+    collectTunnelUpload(protocol, path.endsWith('-unknown'), stream, headers, headers[':method'], tunnel,
       socket.servername, (status, body) => {
         stream.respond({
           ':status': status,

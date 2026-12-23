@@ -35,8 +35,9 @@ pub async fn Client::send_upload(
 
 ///|
 /// Stream a POST, PUT, or PATCH. A supplied Content-Length uses the same
-/// rules as send_upload. Without a length, only direct verified HTTPS is
-/// supported: HTTP/1.1 uses chunked framing and HTTP/2 ends on producer EOF
+/// rules as send_upload. Without a length, verified HTTPS is supported
+/// directly or through configured CONNECT: HTTP/1.1 uses chunked framing
+/// and HTTP/2 ends on producer EOF
 /// without a Content-Length. Unknown-length connections are not pooled.
 /// Chunks must be nonempty and at most 16 KiB. No redirect, retry, or replay.
 pub async fn Client::send_stream(
@@ -48,14 +49,8 @@ pub async fn Client::send_stream(
 ) -> Response raise ClientError {
   let url = Url::parse(request.url)
   guard content_length is Some(_) ||
-    (
-      url.scheme == "https" &&
-      self.connect_proxy is None &&
-      self.forward_proxy is None
-    ) else {
-    raise ClientError::Io(
-      "unknown-length streaming requires direct verified HTTPS",
-    )
+    (url.scheme == "https" && self.forward_proxy is None) else {
+    raise ClientError::Io("unknown-length streaming requires verified HTTPS")
   }
   let verb = match request.verb {
     "POST" => @http.Post

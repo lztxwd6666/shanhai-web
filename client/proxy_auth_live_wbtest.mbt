@@ -320,6 +320,66 @@ async test "Client send_upload streams through authenticated CONNECT on h1 and h
 }
 
 ///|
+async test "Client send_stream streams through authenticated CONNECT to producer EOF" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_HTTP") is Some(control_origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_HTTPS") is Some(h1_origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_H2") is Some(h2_origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy_url) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_CA") is Some(ca) else {
+    return
+  }
+  let control = Client::new().timeout_ms(5000)
+  defer control.close()
+  let client = Client::new()
+    .tls_root(ca)
+    .https_connect_proxy(HttpForwardProxy::parse(proxy_url))
+    .timeout_ms(5000)
+    .proxy_auth("ada", "s3:cret")
+  defer client.close()
+  for
+    (origin, suffix, protocol) in [
+      (h1_origin, "h1", "http/1.1"),
+      (h2_origin, "h2", "h2"),
+    ] {
+    let mut pulls = 0
+    let receipt = client.send_stream(
+      Request::new(verb="POST", url=origin + "/tunnel-upload-unknown").header(
+        "Accept", "text/plain",
+      ),
+      content_type="application/octet-stream",
+      next_chunk=() => {
+        pulls += 1
+        match pulls {
+          1 => Some(b"first ")
+          2 => {
+            let ready = control.send(
+              Request::new(
+                verb="GET",
+                url=control_origin +
+                  "/tunnel-upload-ready-" +
+                  suffix +
+                  "-unknown",
+              ),
+            )
+            assert_eq(ready.status, 200)
+            assert_eq(ready.body, b"first chunk received")
+            Some(b"second")
+          }
+          3 => None
+          _ => fail("producer pulled after EOF")
+        }
+      },
+    )
+    assert_eq(pulls, 3)
+    assert_eq(receipt.status, 201)
+    assert_eq(receipt.body, b"verified tunnel upload")
+    assert_eq(receipt.header("x-fixture-tunnel"), Some("yes"))
+    assert_eq(receipt.header("x-origin-alpn"), Some(protocol))
+    assert_eq(client.pool_size(), 0)
+  }
+}
+
+///|
 async test "Client send_upload streams through an authenticated HTTP forward proxy" {
   guard @env.get_env_var("SHANHAI_PROXY_AUTH_HTTP") is Some(origin) &&
     @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy_url) else {

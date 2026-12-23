@@ -320,16 +320,19 @@ python3 -B scripts/load/client_default_loopback.py --filter 'Client send_upload 
 
 ### Stream an upload whose length is not known
 
-Use `Client::send_stream(request, content_type~, next_chunk~)` for a direct
-verified HTTPS POST, PUT, or PATCH. The same producer supplies nonempty
-chunks up to 16 KiB; return `None` once to finish. H1 uses chunked request
-framing and sends the terminal zero chunk. H2 sends no Content-Length and
+Use `Client::send_stream(request, content_type~, next_chunk~)` for a verified
+HTTPS POST, PUT, or PATCH, direct or through an explicitly configured HTTP
+CONNECT proxy. The same producer supplies nonempty chunks up to 16 KiB;
+return `None` once to finish. H1 uses chunked request framing and sends
+the terminal zero chunk. H2 sends no Content-Length and
 finishes the stream at producer EOF. H2 may ask for one bounded chunk even
 when its send window is exhausted, to distinguish EOF from more data. If it
 gets data, it waits for credit before sending or pulling again. Unknown-length
-uploads use one private
-connection, never replay the producer, and do not support proxies or
-cleartext HTTP. The deadline and origin cookie jar apply as above.
+uploads use one private connection and never replay the producer. CONNECT
+retains original-origin TLS verification, sends proxy credentials only in
+CONNECT, and never falls back to a direct connection. Cleartext HTTP and
+HTTP forward proxies remain unsupported without a length. The deadline and
+origin cookie jar apply as above.
 
 Pass `content_length~` to use the existing known-length behavior, or keep
 calling `Client::send_upload` with its unchanged required length.

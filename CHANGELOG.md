@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Stream unknown-length verified HTTPS uploads through configured authenticated
+  CONNECT over negotiated H1 or H2, without replay.
+
 - Add required single-field Request::form_typed with existing media checks
   and shared FromParam conversions.
 
