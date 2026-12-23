@@ -1,5 +1,5 @@
 ///|
-/// Stream a POST of known nonnegative Content-Length over verified HTTPS.
+/// Stream a POST, PUT, or PATCH of known nonnegative Content-Length over verified HTTPS.
 /// ALPN selects HTTP/1.1 or HTTP/2 on one new connection before the first
 /// producer call. The Request must have an empty buffered body and may carry
 /// one bounded Accept field. A zero length never invokes the producer. Supply nonempty chunks of at most 16 KiB; no EOF
@@ -24,11 +24,16 @@ pub async fn Client::send_upload(
   next_chunk~ : async () -> Bytes?,
 ) -> Response raise ClientError {
   let url = Url::parse(request.url)
+  let verb = match request.verb {
+    "POST" => @http.Post
+    "PUT" => @http.Put
+    "PATCH" => @http.Patch
+    _ => raise ClientError::Io("unsupported negotiated upload method")
+  }
   let target_bytes = url.path.length() +
     (if url.query.is_empty() { 0 } else { 1 + url.query.length() })
   guard target_bytes <= 8192 &&
     url.authority.length() <= 1024 &&
-    request.verb == "POST" &&
     request.body.is_empty() &&
     self.mux_transport_ok(
       url,
@@ -92,6 +97,7 @@ pub async fn Client::send_upload(
               accept,
               max_body_bytes,
               cookie?,
+              verb~,
             )
             returned = self.return_h2_upload(key, epoch, entry)
             return response
@@ -139,6 +145,7 @@ pub async fn Client::send_upload(
             accept,
             max_body_bytes,
             cookie?,
+            verb~,
           )
         }
         H1 => {
@@ -161,7 +168,7 @@ pub async fn Client::send_upload(
           if cookie is Some(value) {
             fields.add("Cookie", value)
           }
-          @http.encode_request_head(head, Post, target, @http.Http11, fields)
+          @http.encode_request_head(head, verb, target, @http.Http11, fields)
           let result = with_h1_raw_lanes(raw, lease.read_wire, pull, (
             lanes,
             stop_producer,

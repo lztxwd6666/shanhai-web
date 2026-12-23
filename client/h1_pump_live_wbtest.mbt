@@ -181,3 +181,55 @@ async test "Client send_upload streams zero bytes without pulling the producer" 
     assert_eq(receipt.header("x-fixture-protocol"), Some(protocol))
   }
 }
+
+///|
+async test "Client send_upload streams PUT then PATCH with verified readback" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(h1_origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(h2_origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  for (origin, protocol) in [(h1_origin, "http/1.1"), (h2_origin, "h2")] {
+    let url = origin + "/stream-edit/7"
+    for
+      (verb, first, second, expected) in [
+        (
+          "PUT", b"{\"title\":", b"\"Oak\",\"stock\":2}", b"{\"title\":\"Oak\",\"stock\":2}",
+        ),
+        ("PATCH", b"{\"stock\":", b"3}", b"{\"title\":\"Oak\",\"stock\":3}"),
+      ] {
+      let mut pulls = 0
+      let receipt = client.send_upload(
+        Request::new(verb~, url~),
+        content_type="application/json",
+        content_length=first.length().to_int64() + second.length().to_int64(),
+        next_chunk=() => {
+          pulls += 1
+          if pulls == 1 {
+            Some(first)
+          } else {
+            assert_eq(pulls, 2)
+            let ready = client.send(
+              Request::new(
+                verb="GET",
+                url=origin + "/stream-edit-ready?verb=" + verb,
+              ),
+            )
+            assert_eq(ready.status, 200)
+            assert_eq(ready.body, b"first edit chunk received")
+            Some(second)
+          }
+        },
+      )
+      assert_eq(pulls, 2)
+      assert_eq(receipt.status, 200)
+      assert_eq(receipt.body, b"edit saved")
+      assert_eq(receipt.header("x-fixture-protocol"), Some(protocol))
+      let item = client.send(Request::new(verb="GET", url~))
+      assert_eq(item.status, 200)
+      assert_eq(item.body, expected)
+    }
+  }
+}

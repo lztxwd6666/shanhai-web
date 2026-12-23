@@ -1,3 +1,4 @@
+const streamEdit = require("./stream_edit_fixture.cjs")();
 const poolBarrier = require("./h1_pool_barrier.cjs")();
 const fs = require('node:fs');
 const https = require('node:https');
@@ -15,6 +16,14 @@ const server = https.createServer({
   ALPNProtocols: alpnMode === 'no-alpn' ? [] : ['http/1.1'],
 }, (req, res) => {
   requests++;
+  if (streamEdit(req.url, req.method, req.headers, req, (status, body) => {
+    res.writeHead(status, {
+      'Content-Length': Buffer.byteLength(body),
+      'X-Fixture-Protocol': req.socket.alpnProtocol,
+    });
+    res.end(body);
+  })) return;
+
   if (req.url === '/zero-upload-receipt') {
     let bytes = 0;
     req.on('data', chunk => bytes += chunk.length);

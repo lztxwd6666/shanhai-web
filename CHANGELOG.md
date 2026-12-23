@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Stream known-length PUT and PATCH through `Client::send_upload` without
+  replay, retaining the POST-only scope of `Client::send_h2_upload`.
+
 - Allow an explicit zero-length HTTPS streaming POST without invoking its
   producer.
 

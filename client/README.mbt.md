@@ -274,7 +274,7 @@ python3 -B scripts/load/client_default_loopback.py --filter 'default localized*'
 ### Stream a known-length HTTPS upload
 
 `Client::send_upload(request, content_type~, content_length~, next_chunk~)`
-streams a verified HTTPS POST, directly or through the Client's configured
+streams a verified HTTPS POST, PUT, or PATCH, directly or through the Client's configured
 HTTPS CONNECT proxy. Pass a Request with an empty buffered
 body, at most one bounded Accept field, and an exact nonnegative
 Content-Length. A zero-length upload sends `Content-Length: 0` and does not
@@ -299,7 +299,7 @@ CONNECT uses the configured
 proxy authentication, while TLS still verifies the destination hostname.
 There is no direct fallback. Plain HTTP
 forward proxies, automatic redirects, and retries are not supported.
-The producer is never replayed. The H2-only API below retains its existing behavior.
+The producer is never replayed, including for PUT. The H2-only API below remains POST-only.
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'Client send_upload streams*'

@@ -322,6 +322,7 @@ async fn H2MuxSession::start_upload_stream(
   accept : String?,
   max_body_bytes : Int32,
   cookie? : String,
+  verb~ : @http.Method = @http.Post,
 ) -> H2MuxStream raise H2MuxError {
   self.wait_slot()
   let id = self.allocate_stream_id()
@@ -332,10 +333,11 @@ async fn H2MuxSession::start_upload_stream(
     content_length,
     accept,
     cookie?,
+    verb~,
   )
   let stream : H2MuxStream = {
     id,
-    verb: @http.Post,
+    verb,
     max_body_bytes,
     head: None,
     body: @buffer.Buffer(),
@@ -626,6 +628,7 @@ async fn H2MuxSession::exchange_upload(
   accept : String?,
   max_body_bytes : Int32,
   cookie? : String,
+  verb~ : @http.Method = @http.Post,
 ) -> Response raise ClientError {
   try {
     let stream = self.start_upload_stream(
@@ -636,6 +639,7 @@ async fn H2MuxSession::exchange_upload(
       accept,
       max_body_bytes,
       cookie?,
+      verb~,
     )
     let result = Ref(None)
     @async.with_task_group(group => {

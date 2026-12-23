@@ -299,6 +299,7 @@ fn encode_mux_upload_head(
   content_length : Int64?,
   accept : String?,
   cookie? : String,
+  verb~ : @http.Method = @http.Post,
 ) -> Bytes raise H2MuxError {
   let target = if origin.query.is_empty() {
     origin.path
@@ -318,7 +319,7 @@ fn encode_mux_upload_head(
     raise H2MuxError::MuxIssue(MuxProtocol("invalid content-type"))
   }
   let fields : Array[@http2.Field] = [
-    @http2.Field::{ name: ":method", value: "POST", },
+    @http2.Field::{ name: ":method", value: verb.text(), },
     @http2.Field::{ name: ":scheme", value: "https", },
     @http2.Field::{ name: ":authority", value: origin.authority, },
     @http2.Field::{ name: ":path", value: target, },

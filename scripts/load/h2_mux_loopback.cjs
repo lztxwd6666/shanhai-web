@@ -1,3 +1,4 @@
+const streamEdit = require("./stream_edit_fixture.cjs")();
 const http2 = require('http2');
 const fs = require('fs');
 const { NGHTTP2_CANCEL, NGHTTP2_FLAG_END_STREAM } = http2.constants;
@@ -95,6 +96,16 @@ server.on('stream', (stream, headers, flags) => {
   const finish = () => { if (!done) { done = true; active--; } };
   stream.on('close', finish);
   stream.on('error', finish);
+  if (streamEdit(path, method, headers, stream, (status, body) => {
+    finish();
+    stream.respond({
+      ':status': status,
+      'content-length': String(Buffer.byteLength(body)),
+      'x-fixture-protocol': stream.session.alpnProtocol,
+    });
+    stream.end(body);
+  })) return;
+
   if (controlPath && path === '/startup-receipt') {
     finish();
     stream.respond({
