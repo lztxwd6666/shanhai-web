@@ -12,6 +12,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Preserve one strong If-Match on direct negotiated verified HTTPS buffered PUT
+  and PATCH, without retrying or replaying that conditional write.
+
 - Consume close-delimited verified HTTPS/1.1 SSE through a TLS close-notify,
   preserving event callbacks, byte limits, and explicit cursor resume.
 

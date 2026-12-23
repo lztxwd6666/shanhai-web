@@ -264,14 +264,20 @@ pub async fn Client::send(
     } else {
       (current.verb, current.body)
     }
+    let conditional = negotiated && conditional_https_write(current)
+    let scoped_headers = conditional_write_redirect_headers(
+      current.headers,
+      conditional,
+      verb,
+    )
     // A redirect that leaves the origin must not carry credentials to the new
     // host: `Authorization` is scoped to the origin it was minted for, and a
     // cookie jar keyed by host would not have attached its cookies anyway.
     let headers = if same_origin(url, next) {
-      current.headers
+      scoped_headers
     } else {
       without_credentials(
-        current.headers,
+        scoped_headers,
         drop_request_id=negotiated,
         drop_traceparent=negotiated,
       )
@@ -285,6 +291,23 @@ pub async fn Client::send(
     current = { verb, url: next_url, headers, body, }
     url = next
   }
+}
+
+///|
+fn conditional_write_redirect_headers(
+  headers : Array[(String, String)],
+  negotiated_conditional : Bool,
+  next_verb : String,
+) -> Array[(String, String)] raise ClientError {
+  if !negotiated_conditional {
+    return headers
+  }
+  guard next_verb == "GET" else {
+    raise BadRedirect(
+      "negotiated conditional HTTPS writes do not replay across redirects",
+    )
+  }
+  headers.filter(pair => !@util.eq_ignore_case(pair.0, "if-match"))
 }
 
 ///|
@@ -1034,4 +1057,18 @@ test "negotiated cross-origin redirects drop correlation metadata without changi
     without_credentials(headers, drop_request_id=true, drop_traceparent=true),
     [("Accept", "text/plain")],
   )
+}
+
+///|
+test "conditional write redirect keeps legacy policy and scopes the precondition" {
+  let headers = [("iF-MaTcH", "\"edition-2\""), ("Accept", "text/plain")]
+  assert_eq(conditional_write_redirect_headers(headers, false, "PUT"), headers)
+  assert_eq(conditional_write_redirect_headers(headers, true, "GET"), [
+    ("Accept", "text/plain"),
+  ])
+  let redirected = Ok(conditional_write_redirect_headers(headers, true, "PUT")) catch {
+    BadRedirect(_) => Err(())
+    err => raise err
+  }
+  assert_true(redirected is Err(_))
 }

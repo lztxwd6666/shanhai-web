@@ -209,6 +209,19 @@ are unchanged.
 python3 -B scripts/load/client_default_loopback.py --filter 'default buffered PUT*'
 ```
 
+For a versioned catalog update over direct verified HTTPS, read the resource's
+strong ETag and set one `If-Match` on the existing bounded buffered PUT or
+PATCH. The update accepts one strong tag (no wildcard or list), the usual
+Content-Type and optional Accept; no other caller headers are added to this
+shape. Negotiated conditional writes are not automatically retried or repeated
+on a body-preserving redirect, even to the same target. When an existing
+redirect rewrites the request to GET, that GET does not carry `If-Match`.
+The configured proxy and legacy request scopes are unchanged.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default conditional catalog writes*'
+```
+
 The same default direct path supports nonempty buffered PATCH and bodyless
 DELETE (optional bounded Accept; no invented representation headers).
 The owned Node fixture reads an existing item, patches its title with exact

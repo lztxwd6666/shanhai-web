@@ -1,3 +1,4 @@
+const conditionalWrite = require("./conditional_write_fixture.cjs")();
 const exchangeReport = require("./client_exchange_report.cjs")();
 const clientReport = require("./client_report_stream.cjs")();
 const requestId = require("./request_id_loopback.cjs")();
@@ -481,6 +482,16 @@ server.on('stream', (stream, headers, flags) => {
     });
     return;
   }
+  if (conditionalWrite(path, method, headers, stream, (status, body, etag) => {
+    finish();
+    stream.respond({
+      ':status': status, 'content-length': Buffer.byteLength(body),
+      'content-type': 'application/json', etag,
+      'x-fixture-connection': String(stream.session.__id),
+      'x-fixture-protocol': stream.session.alpnProtocol,
+    });
+    stream.end(body);
+  })) return;
   if (path === '/catalog-edit/9' || path === '/catalog-edit/10') {
     const parts = [];
     stream.on('data', chunk => parts.push(chunk));

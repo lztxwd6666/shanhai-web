@@ -1,3 +1,4 @@
+const conditionalWrite = require("./conditional_write_fixture.cjs")();
 const exchangeReport = require("./client_exchange_report.cjs")();
 const clientReport = require("./client_report_stream.cjs")();
 const scopedCookie = require("./scoped_cookie_fixture.cjs");
@@ -57,6 +58,13 @@ const server = https.createServer({
     }
     return;
   }
+  if (conditionalWrite(req.url, req.method, req.headers, req, (status, body, etag) => {
+    res.writeHead(status, {
+      'Content-Length': Buffer.byteLength(body), 'Content-Type': 'application/json',
+      'ETag': etag, 'X-Fixture-Connection': String(req.socket.remotePort),
+      'X-Fixture-Protocol': req.socket.alpnProtocol || 'none',
+    }).end(body);
+  })) return;
   if (scopedCookie(req.url, req.headers, (text, fields) => {
     res.writeHead(200, { 'content-length': Buffer.byteLength(text), ...fields });
     res.end(text);

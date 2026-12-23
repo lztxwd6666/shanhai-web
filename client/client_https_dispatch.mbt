@@ -26,6 +26,7 @@ fn Client::negotiated_eligible(
       self.connect_proxy is Some(_) &&
       request.headers.any(pair => @util.eq_ignore_case(pair.0, "traceparent"))
     ) ||
+    (self.connect_proxy is Some(_) && conditional_https_write(request)) ||
     !@http.valid_field_value(jar_cookie) ||
     (
       self.connect_proxy is None &&
@@ -426,6 +427,9 @@ test "held idle H2 reuse age is bounded and clock rollback expires it" {
 fn default_https_request_shape(
   request : Request,
 ) -> (@http.Method, (Bytes, String)?, String?, Array[(String, String)]) raise ClientError {
+  if conditional_https_write(request) {
+    return default_https_conditional_write_shape(request)
+  }
   if !request.headers.any(pair => {
       @util.eq_ignore_case(pair.0, "x-request-id") ||
       @util.eq_ignore_case(pair.0, "authorization") ||
@@ -520,6 +524,40 @@ fn default_https_valid_request_id(id : String) -> Bool {
     c == '_' ||
     c == '.'
   })
+}
+
+///|
+fn conditional_https_write(request : Request) -> Bool {
+  (request.verb == "PUT" || request.verb == "PATCH") &&
+  request.headers.any(pair => @util.eq_ignore_case(pair.0, "if-match"))
+}
+
+///|
+fn default_https_conditional_write_shape(
+  request : Request,
+) -> (@http.Method, (Bytes, String)?, String?, Array[(String, String)]) raise ClientError {
+  let headers = []
+  let mut precondition = None
+  for (name, value) in request.headers {
+    if @util.eq_ignore_case(name, "if-match") {
+      guard precondition is None &&
+        !value.has_prefix("W/") &&
+        default_http_entity_tag(value) else {
+        raise Io("conditional HTTPS update requires one strong If-Match tag")
+      }
+      precondition = Some(value)
+    } else {
+      headers.push((name, value))
+    }
+  }
+  guard precondition is Some(tag) else {
+    raise Io("conditional HTTPS update requires one strong If-Match tag")
+  }
+  let (verb, upload, accept, _) = default_https_shape_without_metadata({
+    ..request,
+    headers,
+  })
+  (verb, upload, accept, [("if-match", tag)])
 }
 
 ///|
@@ -940,4 +978,32 @@ test "default negotiated GET and HEAD carry canonical traceparent" {
   assert_true(head_verb is @http.Head)
   assert_eq(get_fields, [("traceparent", sampled)])
   assert_eq(head_fields, [("traceparent", unsampled)])
+}
+
+///|
+test "default negotiated conditional update requires one strong If-Match" {
+  let put = Request::new(verb="PUT", url="https://localhost/catalog")
+    .header("Content-Type", "application/json")
+    .body(b"{}")
+  let request = put.header("iF-MaTcH", "\"edition-2\"")
+  assert_true(
+    default_https_request_shape(request)
+    is (Put, Some(_), None, [("if-match", "\"edition-2\"")]),
+  )
+  assert_true(
+    default_https_request_shape({ ..request, verb: "PATCH", })
+    is (Patch, Some(_), None, [("if-match", "\"edition-2\"")]),
+  )
+  for
+    unsupported in [
+      put.header("If-Match", "W/\"edition-2\""),
+      request.header("If-Match", "\"edition-3\""),
+      request.header("Authorization", "Bearer fixture"),
+      request.header("X-Request-Id", "catalog"),
+    ] {
+    let shape = Ok(default_https_request_shape(unsupported)) catch {
+      _ => Err(())
+    }
+    assert_true(shape is Err(_))
+  }
 }
