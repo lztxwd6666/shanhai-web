@@ -63,7 +63,9 @@ that session is retired instead of entering the pool.
 HTTP/2 startup and the idle liveness check coordinate requests for the same
 pool key (origin and TLS roots). They do not block requests on another
 origin's existing session. The independent Node fixture checks that a GET
-reuses one warm HTTP/2 session while a distinct origin is still in TLS startup:
+reuses one warm HTTP/2 session while a distinct origin is still in TLS startup.
+The warm-origin and close-during-startup checks each own a separate one-shot
+startup gate, so running them together does not consume a shared fixture:
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default HTTP2 reuses a warm origin*'

@@ -144,14 +144,19 @@ def main() -> int:
             early_port = start_mux("mux-early")
             solo_port = start_mux("mux-early-solo")
             zero_port = start_mux("mux-zero-window", 0)
-            startup_control_file = work / "mux-startup-control.port"
-            startup_port = start_mux("mux-startup", control_file=startup_control_file)
-            deadline = time.monotonic() + 10
-            while not startup_control_file.exists() or not startup_control_file.stat().st_size:
-                if time.monotonic() >= deadline:
-                    raise SystemExit("mux startup control did not publish its port")
-                time.sleep(0.05)
-            startup_control_port = int(startup_control_file.read_text(encoding="utf-8"))
+            def start_mux_with_control(name: str) -> tuple[int, int]:
+                control_file = work / f"{name}-control.port"
+                port = start_mux(name, control_file=control_file)
+                deadline = time.monotonic() + 10
+                while not control_file.exists() or not control_file.stat().st_size:
+                    if time.monotonic() >= deadline:
+                        raise SystemExit(f"{name} startup control did not publish its port")
+                    time.sleep(0.05)
+                return port, int(control_file.read_text(encoding="utf-8"))
+
+            startup_port, startup_control_port = start_mux_with_control("mux-startup")
+            warm_startup_port, warm_startup_control = start_mux_with_control("mux-warm-startup")
+
             def start_h1(name: str, alpn_mode: str = "explicit") -> str:
                 config = work / f"{name}.json"
                 peer = subprocess.Popen(
@@ -188,6 +193,8 @@ def main() -> int:
                 SHANHAI_HTTPS_H1_NO_ALPN_URL=no_alpn_origin,
                 SHANHAI_H2_MUX_STARTUP_URL=f"https://localhost:{startup_port}",
                 SHANHAI_H2_MUX_STARTUP_CONTROL=f"http://127.0.0.1:{startup_control_port}",
+                SHANHAI_H2_MUX_WARM_STARTUP_URL=f"https://localhost:{warm_startup_port}",
+                SHANHAI_H2_MUX_WARM_STARTUP_CONTROL=f"http://127.0.0.1:{warm_startup_control}",
                 SHANHAI_H2_MUX_UNKNOWN_UPLOAD_URL=f"https://localhost:{unknown_upload_port}",
                 SHANHAI_H2_MUX_URL=f"https://localhost:{mux_port}",
                 SHANHAI_H2_MUX_UPLOAD_ONE_SLOT_URL=f"https://localhost:{upload_one_slot_port}",

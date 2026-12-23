@@ -1449,8 +1449,8 @@ async test "closing client during HTTP2 startup retires the initiating session" 
 
 ///|
 async test "default HTTP2 reuses a warm origin during another origin startup" {
-  guard @env.get_env_var("SHANHAI_H2_MUX_STARTUP_URL") is Some(starting) &&
-    @env.get_env_var("SHANHAI_H2_MUX_STARTUP_CONTROL") is Some(control_url) &&
+  guard @env.get_env_var("SHANHAI_H2_MUX_WARM_STARTUP_URL") is Some(starting) &&
+    @env.get_env_var("SHANHAI_H2_MUX_WARM_STARTUP_CONTROL") is Some(control_url) &&
     @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(warm) &&
     @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
     return
