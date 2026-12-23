@@ -40,21 +40,65 @@ pub fn Request::validate_json_rule(
   require_content_type~ : Bool = false,
 ) -> @json.Json raise {
   if require_content_type {
-    match self.header("content-type") {
-      Some(value) => {
-        let media = value.split(";").next().unwrap_or("").trim()
-        guard @http.ascii_eq_ignore_case(media, "application/json") else {
-          raise HttpError::Status(code=415, message="expected application/json")
-        }
-      }
-      None =>
-        raise HttpError::Status(
-          code=415,
-          message="missing content-type for application/json",
-        )
-    }
+    self.require_json_media()
   }
-  let value = self.checked_json_value(preserve_number_repr=true)
+  validate_decoded_json(
+    self.checked_json_value(preserve_number_repr=true),
+    rule,
+  )
+}
+
+///|
+/// Collect a streaming or buffered body under the effective route JSON limit
+/// and validate it with the same shared root rule as validate_json_rule.
+/// This consumes the payload and parses one complete JSON document, retaining
+/// number spellings. It is not an incremental JSON parser.
+pub async fn Request::validate_json_rule_stream(
+  self : Request,
+  rule : @validation.JsonFieldRule,
+  require_content_type~ : Bool = false,
+) -> @json.Json {
+  if require_content_type {
+    self.require_json_media()
+  }
+  let limit = self.json_limit.unwrap_or(default_json_limit)
+  let body = match self.body_stream() {
+    Some(payload) =>
+      payload.read_all(limit~) catch {
+        @http.BodyError::TooLarge(limit~, got~) =>
+          raise HttpError::PayloadTooLarge(limit~, got~)
+        error => raise error
+      }
+    None => self.body()
+  }
+  validate_decoded_json(
+    decode_bounded_json(body, limit~, preserve_number_repr=true),
+    rule,
+  )
+}
+
+///|
+fn Request::require_json_media(self : Request) -> Unit raise {
+  match self.header("content-type") {
+    Some(value) => {
+      let media = value.split(";").next().unwrap_or("").trim()
+      guard @http.ascii_eq_ignore_case(media, "application/json") else {
+        raise HttpError::Status(code=415, message="expected application/json")
+      }
+    }
+    None =>
+      raise HttpError::Status(
+        code=415,
+        message="missing content-type for application/json",
+      )
+  }
+}
+
+///|
+fn validate_decoded_json(
+  value : @json.Json,
+  rule : @validation.JsonFieldRule,
+) -> @json.Json raise {
   let errors = rule.validate([], value)
   if !errors.is_empty() {
     raise JsonValidationError::Failed(errors)
@@ -149,5 +193,32 @@ async test "stream validation projects repeated UTF-8 form values in order" {
     .with_payload(payload)
     .validate_form_stream(contract, limit=64L)
   assert_eq(actual, { "tag": ["Café", "書架"] })
+  assert_true(payload.is_exhausted())
+}
+
+///|
+async test "stream JSON validation preserves split UTF-8 and number lexemes" {
+  let headers = @http.Headers::new()
+  headers.add("Content-Type", "application/json; charset=utf-8")
+  let inner = @http.Request::new(
+    verb=Post,
+    target="/catalog/batch/import",
+    version=Http11,
+    headers~,
+    body=b"",
+  )
+  let chunks = [b"[\"Caf\xc3", b"\xa9\",1.2300e-2]"].iter()
+  let payload = Payload::new(read=_ => chunks.next())
+  let rule = @validation.JsonFieldRule::Array(
+    @validation.JsonArrayRule::new(min=2, max=2),
+  )
+  let actual = Request::new(inner, [])
+    .with_payload(payload)
+    .validate_json_rule_stream(rule, require_content_type=true)
+  guard actual is @json.Array(items) &&
+    items[0] is @json.String("Café") &&
+    items[1] is @json.Number(_, repr=Some("1.2300e-2")) else {
+    fail("expected exact decoded array and original number repr")
+  }
   assert_true(payload.is_exhausted())
 }

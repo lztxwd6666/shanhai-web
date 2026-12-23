@@ -102,8 +102,19 @@ fn Request::checked_json_value(
   self : Request,
   preserve_number_repr~ : Bool,
 ) -> @json.Json raise {
-  let body = self.body()
-  let limit = self.json_limit.unwrap_or(default_json_limit)
+  decode_bounded_json(
+    self.body(),
+    limit=self.json_limit.unwrap_or(default_json_limit),
+    preserve_number_repr~,
+  )
+}
+
+///|
+fn decode_bounded_json(
+  body : Bytes,
+  limit~ : Int64,
+  preserve_number_repr~ : Bool,
+) -> @json.Json raise {
   if body.length().to_int64() > limit {
     raise HttpError::PayloadTooLarge(limit~, got=body.length().to_int64())
   }

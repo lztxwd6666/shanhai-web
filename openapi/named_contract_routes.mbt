@@ -15,14 +15,15 @@ pub suberror NamedRouteContractError {
 }
 
 ///|
-/// Aggregate caller-selected named GET, HEAD, POST, PUT, PATCH and bodyless DELETE routes into a
-/// document. Methods, canonical paths and string path captures come from App
+/// Aggregate caller-selected named GET, HEAD, POST, PUT, PATCH, bodyless
+/// DELETE and explicit OPTIONS routes. Methods, canonical paths and string
+/// path captures come from App
 /// bindings. Body contracts and responses remain explicit. Other methods and
 /// catch-all routes are rejected. Optional response contracts add JSON
 /// object schemas to explicit operation IDs and declared response statuses.
 /// HEAD accepts descriptions only and is emitted only when explicitly named
 /// and selected, never from GET fallback.
-/// Optional query fields declare string parameters on selected GET routes.
+/// Optional query fields declare strings or Booleans on selected GET routes.
 /// Query contracts preserve explicit string property constraints on any
 /// supported operation. Only
 /// individual declared fields are expressed; the caller decodes query input.

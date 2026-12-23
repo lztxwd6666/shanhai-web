@@ -230,8 +230,10 @@ labeled `text/plain` gets a documented 415. These entries declare a
 message against that schema. The policy belongs to the handlers; emitting a JSON
 `requestBody` does not enforce it at runtime.
 The live batch handler passes its complete root array rule directly to
-`req.validate_json_rule` and uses that same rule to generate its media
-schema. The object write handlers use `req.validate_json` (the compatible
+`req.validate_json_rule_stream` and uses that same rule to generate its media
+schema. The standard-library check above verifies fixed-length and chunked
+batch imports with exact receipts and collection readback, including a UTF-8
+character split across chunks. The object write handlers use `req.validate_json` (the compatible
 object wrapper). The checker's `--root-contract-only` mode verifies ordinary
 object and array writes, the served contract and exact persisted readback;
 combine it with `--standard` for the independent OpenAPI validator.

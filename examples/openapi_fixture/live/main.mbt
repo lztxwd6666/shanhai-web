@@ -270,24 +270,31 @@ async fn main {
       @web.Response::json(item).status(201)
     })
     .name_route("createForm", @http.Post, "/catalog/form/create")
-    .try_post("/catalog/batch/import", req => {
-      let body = req.validate_json_rule(batch_rule, require_content_type=true) catch {
-        @web.HttpError::Status(code=415, ..) =>
-          return @web.Response::text("Expected application/json").status(415)
-        error => raise error
-      }
-      guard body is @json.Array(items) else {
-        abort("expected validated array")
-      }
-      for item in items {
-        let id = "item-" + next_item.val.to_string()
-        catalog_items.set(id, item)
-        next_item.val += 1
-      }
-      @web.Response::text("Created " + items.length().to_string() + " items").status(
-        201,
-      )
-    })
+    .try_post(
+      "/catalog/batch/import",
+      req => {
+        let body = req.validate_json_rule_stream(
+          batch_rule,
+          require_content_type=true,
+        ) catch {
+          @web.HttpError::Status(code=415, ..) =>
+            return @web.Response::text("Expected application/json").status(415)
+          error => raise error
+        }
+        guard body is @json.Array(items) else {
+          abort("expected validated array")
+        }
+        for item in items {
+          let id = "item-" + next_item.val.to_string()
+          catalog_items.set(id, item)
+          next_item.val += 1
+        }
+        @web.Response::text("Created " + items.length().to_string() + " items").status(
+          201,
+        )
+      },
+      streaming=true,
+    )
     .name_route("createBatch", @http.Post, "/catalog/batch/import")
     .try_route(@http.Head, "/catalog/{item}", req => {
       let item = req.param("item").unwrap_or("")

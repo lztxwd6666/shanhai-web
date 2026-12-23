@@ -332,9 +332,15 @@ array-bound, and nested schemas; invalid rule configuration raises typed
 errors. For a different root shape, pass a `JsonFieldRule` directly to
 `req.validate_json_rule(rule, require_content_type=true)`. This uses the
 same decoder, media/size checks, number text, and error formatter as the
-object-specific method. The [live catalog](../examples/openapi_fixture/README.md)
-uses one array rule for its batch handler and OpenAPI schema, while the
-original object write path retains its existing method.
+object-specific method.
+
+On a `streaming=true` route, call
+`req.validate_json_rule_stream(rule, require_content_type=true)`. It consumes
+the payload under the same effective route JSON limit, then decodes and
+validates one complete document. It accepts already-buffered requests too;
+it is not an incremental JSON parser. The [live catalog](../examples/openapi_fixture/README.md)
+uses one array rule for its streamed batch handler and OpenAPI schema, while
+the original object write path retains its buffered method.
 
 The framework does not run rules automatically for you: `Route` carries no
 schema metadata, and a global middleware would need global state, which the

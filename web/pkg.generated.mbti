@@ -280,6 +280,7 @@ pub fn Request::validate_form(Self, @validation.JsonObjectContract) -> @json.Jso
 pub async fn Request::validate_form_stream(Self, @validation.JsonObjectContract, limit~ : Int64) -> @json.Json
 pub fn Request::validate_json(Self, @validation.JsonObjectContract, require_content_type? : Bool) -> @json.Json raise
 pub fn Request::validate_json_rule(Self, @validation.JsonFieldRule, require_content_type? : Bool) -> @json.Json raise
+pub async fn Request::validate_json_rule_stream(Self, @validation.JsonFieldRule, require_content_type? : Bool) -> @json.Json
 pub fn Request::validate_query(Self, @validation.JsonObjectContract) -> @json.Json raise
 pub fn Request::verb(Self) -> @http.Method
 pub fn Request::version(Self) -> @http.Version

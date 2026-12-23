@@ -57,7 +57,8 @@ def check_capabilities(port, paths):
 def check(port):
     status, _, document = exchange(port, "GET", "/openapi.json")
     assert status == 200
-    paths = json.loads(document)["paths"]
+    document = json.loads(document)
+    paths = document["paths"]
     accepted_post = check_capabilities(port, paths)
     lookup = paths["/catalog/{item}"]["get"]
     assert lookup["operationId"] == "lookup"
@@ -105,6 +106,49 @@ def check(port):
     assert status == 200 and headers.get_all("Vary") == ["Accept"]
     assert headers.get_all("Content-Type") == ["text/plain; charset=utf-8"]
     assert body == title.encode("utf-8")
+    check_batch(port, document)
+
+
+def check_batch(port, document):
+    target = "/catalog/batch/import"
+    batch = document["paths"][target]["post"]
+    assert batch["operationId"] == "createBatch"
+    request = batch["requestBody"]
+    assert request["required"] is True
+    reference = request["content"]["application/json"]["schema"]["$ref"]
+    assert reference == "#/components/schemas/CatalogImport"
+    assert document["components"]["schemas"]["CatalogImport"]["type"] == "array"
+
+    expected = []
+    for chunked, items in (
+        (False, [{"title": "Birch", "priority": 3}]),
+        (True, [{"title": "Café", "priority": 2}, {"title": "書架"}]),
+    ):
+        raw = json.dumps(items, ensure_ascii=False).encode()
+        headers = {"Content-Type": "application/json"}
+        body = raw
+        if chunked:
+            split = raw.index("é".encode()) + 1
+            headers["Transfer-Encoding"] = "chunked"
+            body = iter([raw[:split], raw[split:]])
+        else:
+            headers["Content-Length"] = str(len(raw))
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        try:
+            connection.request("POST", target, body=body, headers=headers, encode_chunked=chunked)
+            with connection.getresponse() as reply:
+                assert reply.status == 201, reply.status
+                assert reply.getheader("Content-Type").split(";", 1)[0] == "text/plain"
+                assert reply.read() == f"Created {len(items)} items".encode()
+        finally:
+            connection.close()
+        for item in items:
+            expected.append({"item": f"item-{len(expected) + 2}", **item})
+
+    status, _, body = exchange(port, "GET", "/catalog")
+    assert status == 200
+    assert [item for item in json.loads(body) if item.get("title") in
+            {entry["title"] for entry in expected}] == expected
 
 
 def main(binary):
@@ -132,7 +176,7 @@ def main(binary):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=3)
-    print("Catalog checks passed: served OPTIONS and media schemas, exact negotiated representations, and Boolean true/false/omitted lookup")
+    print("Catalog checks passed: served OPTIONS and media schemas, exact negotiated representations, Boolean true/false/omitted lookup, and fixed-length/chunked JSON batch readback")
 
 
 if __name__ == "__main__":

@@ -157,7 +157,10 @@ For shared validation, `Request::validate_json_rule(rule)` accepts a
 root `@validation.JsonFieldRule` (object, array or scalar) with the existing
 JSON limit and optional media check. `Request::validate_json(contract)`
 remains the object-compatible entry point. Both use the same typed
-contract failure and application error formatting.
+contract failure and application error formatting. On `streaming=true`
+routes, use `Request::validate_json_rule_stream(rule)` to consume the payload
+under the same effective cap, then validate one complete JSON document. It
+retains number spellings and does not parse incrementally.
 
 `Request::validate_form(contract)` reuses a shared object contract for
 buffered URL-encoded string fields and explicit arrays of strings. It preserves
