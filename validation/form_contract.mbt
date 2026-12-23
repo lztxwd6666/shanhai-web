@@ -8,7 +8,8 @@ pub suberror FormContractError {
 /// Project decoded URL-encoded form pairs into an object and validate it.
 /// Declared strings must occur at most once. Declared arrays must have a
 /// string item rule and retain every occurrence in submission order, even
-/// when only one value was submitted. No scalar coercion is performed.
+/// when only one value was submitted. Nullable JSON strings are unsupported.
+/// No scalar coercion is performed.
 /// Unknown fields use strings for one occurrence and string arrays for
 /// multiple occurrences; the object contract controls whether to reject them.
 pub fn JsonObjectContract::validate_form_pairs(
@@ -17,6 +18,9 @@ pub fn JsonObjectContract::validate_form_pairs(
 ) -> (@json.Json, Array[Violation]) raise FormContractError {
   let declared : Map[String, Bool] = Map([])
   for field in self.fields {
+    guard !self.nullable_strings.contains(field.name) else {
+      raise UnsupportedField(field.name)
+    }
     match field.kind {
       String => declared[field.name] = false
       Array =>

@@ -4,6 +4,7 @@ pub struct JsonObjectContract {
   priv fields : Array[JsonField]
   priv lengths : Map[String, JsonStringLength]
   priv rules : Map[String, JsonFieldRule]
+  priv nullable_strings : Set[String]
   priv reject_unknown : Bool
 }
 
@@ -38,18 +39,27 @@ fn rule_matches_kind(rule : JsonFieldRule, kind : JsonKind) -> Bool {
 /// Snapshot the fields and optional length/rule assignments. Duplicate or
 /// null-only fields are rejected by the shared schema rules. Length keys must
 /// name declared string properties; rule keys must name declared properties
-/// with a compatible kind and cannot overlap lengths. No rules are inferred
-/// from a handler.
+/// with a compatible kind and cannot overlap lengths. Nullable strings are
+/// declared explicitly: null is a present JSON value, not an omitted field.
+/// No rules are inferred from a handler.
 pub fn JsonObjectContract::new(
   fields : ArrayView[JsonField],
   lengths~ : Map[String, JsonStringLength] = Map([]),
   rules~ : Map[String, JsonFieldRule] = Map([]),
+  nullable_strings~ : ArrayView[String] = [],
 ) -> JsonObjectContract raise {
   ignore(json_object_schema(fields))
   for name, _ in lengths {
     guard fields.iter().any(field => field.name == name && field.kind is String) else {
       raise NotStringProperty(name)
     }
+  }
+  let nullable : Set[String] = Set([])
+  for name in nullable_strings {
+    guard fields.iter().any(field => field.name == name && field.kind is String) else {
+      raise NotStringProperty(name)
+    }
+    nullable.insert(name)
   }
   for name, rule in rules {
     guard !lengths.contains(name) else {
@@ -72,6 +82,7 @@ pub fn JsonObjectContract::new(
     fields: fields.to_owned(),
     lengths: lengths.copy(),
     rules: rules.copy(),
+    nullable_strings: nullable,
     reject_unknown: false,
   }
 }
@@ -101,6 +112,7 @@ pub fn JsonObjectContract::validate(
   let issues = []
   for field in self.fields {
     let issue_list = match properties.get(field.name) {
+      Some(@json.Null) if self.nullable_strings.contains(field.name) => []
       Some(value) =>
         match self.rules.get(field.name) {
           Some(rule) => rule.validate([field.name], value)
@@ -165,7 +177,7 @@ pub fn JsonObjectContract::schema(
   render_json_object_schema(
     self.fields[:],
     field => {
-      match self.rules.get(field.name) {
+      let schema = match self.rules.get(field.name) {
         Some(rule) => rule.schema()
         None =>
           match self.lengths.get(field.name) {
@@ -173,6 +185,16 @@ pub fn JsonObjectContract::schema(
             None => json_schema_for_field(field)
           }
       }
+      if self.nullable_strings.contains(field.name) &&
+        schema is @json.Object(shape) {
+        shape["nullable"] = @json.Json::boolean(true)
+        if shape.get("enum") is Some(@json.Array(allowed)) {
+          let values = allowed.copy()
+          values.push(@json.Json::null())
+          shape["enum"] = @json.Json::array(values)
+        }
+      }
+      schema
     },
     closed=self.reject_unknown,
   )

@@ -385,10 +385,11 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False, body
                     [] if verb == "PATCH" else ["title"]
                 )
                 assert response_schema["required"] == ["title"]
-                for contract_schema in (request_schema, response_schema):
-                    assert contract_schema["properties"]["note"] == {
-                        "type": "string", "minLength": 2, "maxLength": 3,
-                    }
+                note_schema = {"type": "string", "minLength": 2, "maxLength": 3}
+                assert request_schema["properties"]["note"] == (
+                    {**note_schema, "nullable": True} if verb == "PATCH" else note_schema
+                )
+                assert response_schema["properties"]["note"] == note_schema
             if "{item}" in template:
                 captures = [p for p in operation["parameters"] if p["in"] == "path"]
                 assert len(captures) == 1

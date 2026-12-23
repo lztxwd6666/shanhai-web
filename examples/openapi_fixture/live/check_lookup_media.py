@@ -106,7 +106,40 @@ def check(port):
     assert status == 200 and headers.get_all("Vary") == ["Accept"]
     assert headers.get_all("Content-Type") == ["text/plain; charset=utf-8"]
     assert body == title.encode("utf-8")
+    check_nullable_patch(port, paths, location, item)
     check_batch(port, document)
+
+
+def check_nullable_patch(port, paths, location, original):
+    item_path = paths["/catalog/{item}"]
+    patch = item_path["patch"]
+    string_note = {"type": "string", "minLength": 2, "maxLength": 3}
+    request = patch["requestBody"]["content"]["application/json"]["schema"]
+    assert request["properties"]["note"] == {**string_note, "nullable": True}
+    assert "note" not in request.get("required", [])
+    response = patch["responses"]["200"]["content"]["application/json"]["schema"]
+    assert response["properties"]["note"] == string_note
+    for operation in (paths["/catalog"]["post"], item_path["put"]):
+        schema = operation["requestBody"]["content"]["application/json"]["schema"]
+        assert schema["properties"]["note"] == string_note
+
+    patch_headers = {"Content-Type": "application/json"}
+    expected = {k: v for k, v in original.items() if k not in ("item", "locale")}
+    expected["title"] = "Café & Atlas"
+    for payload in ({"title": expected["title"]}, {"note": None}):
+        if "note" in payload:
+            del expected["note"]
+        status, _, body = exchange(port, "PATCH", location, headers=patch_headers,
+                                   body=json.dumps(payload).encode())
+        assert status == 200 and json.loads(body) == expected
+        status, _, body = exchange(port, "GET", location + "?locale=fr")
+        assert status == 200 and json.loads(body) == {
+            "item": original["item"], "locale": "fr", **expected,
+        }
+        status, _, body = exchange(port, "GET", "/catalog")
+        assert status == 200
+        matching = [row for row in json.loads(body) if row["item"] == original["item"]]
+        assert matching == [{"item": original["item"], **expected}]
 
 
 def check_batch(port, document):
@@ -176,7 +209,7 @@ def main(binary):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=3)
-    print("Catalog checks passed: served OPTIONS and media schemas, exact negotiated representations, Boolean true/false/omitted lookup, and fixed-length/chunked JSON batch readback")
+    print("Catalog checks passed: served OPTIONS and media schemas, exact negotiated representations, Boolean true/false/omitted lookup, nullable PATCH preserve/clear, and fixed-length/chunked JSON batch readback")
 
 
 if __name__ == "__main__":

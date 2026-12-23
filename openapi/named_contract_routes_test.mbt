@@ -499,3 +499,41 @@ test "aggregated query supports an explicit Boolean beside a shared string contr
     Some(boolean),
   )
 }
+
+///|
+test "nullable JSON strings do not become query or header parameters" {
+  let app = @web.App::new()
+    .try_get("/catalog", _ => @web.Response::text("catalog"))
+    .name_route("lookup", @http.Get, "/catalog")
+  let declarations : Array[@openapi.NamedRouteContract] = [
+    {
+      name: "lookup",
+      body: None,
+      responses: [{ status: 200, description: "Catalog", }],
+    },
+  ]
+  let contract = @validation.JsonObjectContract::new(
+    [{ name: "note", kind: String, required: false, }],
+    nullable_strings=["note"],
+  )
+  let contracts = Map([("lookup", contract)])
+  for as_query in [true, false] {
+    let name = try
+      @openapi.named_contract_routes_document(
+        app,
+        declarations[:],
+        query_contracts=if as_query { contracts } else { Map([]) },
+        header_contracts=if as_query { Map([]) } else { contracts },
+        title="Catalog",
+        version="1",
+      )
+    catch {
+      @openapi.NamedQueryError::UnsupportedKind(name) if as_query => name
+      @openapi.NamedHeaderError::UnsupportedKind(name) if !as_query => name
+      error => raise error
+    } noraise {
+      _ => "accepted"
+    }
+    assert_eq(name, "note")
+  }
+}

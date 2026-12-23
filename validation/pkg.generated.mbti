@@ -144,7 +144,7 @@ pub struct JsonObjectContract {
   // private fields
 }
 pub fn JsonObjectContract::closed(Self) -> Self
-pub fn JsonObjectContract::new(ArrayView[JsonField], lengths? : Map[String, JsonStringLength], rules? : Map[String, JsonFieldRule]) -> Self raise
+pub fn JsonObjectContract::new(ArrayView[JsonField], lengths? : Map[String, JsonStringLength], rules? : Map[String, JsonFieldRule], nullable_strings? : ArrayView[String]) -> Self raise
 pub fn JsonObjectContract::schema(Self) -> @json.Json raise JsonObjectSchemaError
 pub fn JsonObjectContract::validate(Self, @json.Json) -> Array[Violation]
 pub fn JsonObjectContract::validate_form_pairs(Self, ArrayView[(String, String)]) -> (@json.Json, Array[Violation]) raise FormContractError

@@ -126,7 +126,8 @@ fn string_parameter_contract(
   let fields = declared.to_owned()
   for name, property in properties {
     let kind : @validation.JsonKind = if property is @json.Object(shape) &&
-      shape.get("type") is Some(@json.String("string")) {
+      shape.get("type") is Some(@json.String("string")) &&
+      !(shape.get("nullable") is Some(@json.True)) {
       String
     } else if allow_query_arrays && is_string_array_parameter(property) {
       Array

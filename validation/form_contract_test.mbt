@@ -69,3 +69,17 @@ test "form projection explicitly rejects unsupported declarations" {
     assert_eq(outcome, name)
   }
 }
+
+///|
+test "nullable JSON string contracts do not coerce form text to null" {
+  let contract = JsonObjectContract::new(
+    [{ name: "note", kind: String, required: false, }],
+    nullable_strings=["note"],
+  )
+  let name = try contract.validate_form_pairs([("note", "null")]) catch {
+    FormContractError::UnsupportedField(name) => name
+  } noraise {
+    _ => "accepted"
+  }
+  assert_eq(name, "note")
+}

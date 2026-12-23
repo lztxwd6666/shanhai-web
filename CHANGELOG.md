@@ -12,6 +12,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Let shared JSON object contracts explicitly declare nullable string
+  properties while preserving required-field and string-rule semantics.
+
 - Preserve one strong If-Match on direct negotiated verified HTTPS buffered PUT
   and PATCH, without retrying or replaying that conditional write.
 

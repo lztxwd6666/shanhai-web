@@ -40,7 +40,7 @@ header contracts remain string-only. Explicit Boolean declarations may
 coexist with disjoint shared query properties without changing their decoding.
 Unlike the GET-only `query_fields`, query contracts work on any supported
 named operation, including writes that also document a JSON request body.
-Object-level rules for unknown keys are not represented in the parameter list.
+Object-level rules for unknown keys are not represented in the parameter list. Nullable string declarations are supported in JSON schemas, not projected into query or header parameters.
 A name may not be declared in both sources for one operation. The live
 catalog shares one nonempty `locale` contract between docs and the handler.
 

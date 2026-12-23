@@ -140,6 +140,15 @@ Double integrality check. This is not arbitrary-precision range validation.
 a plain element kind); `JsonFieldRule::Kind(Array)` explicitly emits
 `type: array, items: {}` for unconstrained nested arrays, matching the runtime.
 `JsonFieldRule::Object(contract)` nests a full contract.
+Use `JsonObjectContract::new(fields, nullable_strings=["note"])` to let
+selected declared strings accept an explicit JSON `null`. Required fields
+still have to be present; optional fields may be omitted. Present strings
+still follow their length and enum rules, and the returned JSON retains an
+explicit null so the handler can distinguish it from omission. The schema
+uses OpenAPI 3.0 `nullable: true` alongside `type: string`; when a string
+enum exists, it adds null to that enum. This is JSON body metadata, not
+form/query/header null coercion or automatic update semantics.
+
 Objects are open by default. Use `contract.closed()` to obtain a closed
 version with the same declared fields and constraints; it rejects undeclared
 properties and emits `additionalProperties: false` from the same contract.

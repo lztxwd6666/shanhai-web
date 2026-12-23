@@ -306,7 +306,13 @@ the body. PATCH updates the supplied title, note, state, priority or tags in
 memory and returns the full record. A note-only update keeps the title, and
 a title-only update keeps the note. All PATCH fields are optional in the
 request schema; the successful response still requires a title. An empty
-PATCH object is a no-op, and explicit null is not a deletion.
+PATCH object is a no-op. The optional note alone is nullable on this PATCH:
+omitting it leaves the note unchanged, a string replaces it, and explicit
+`"note": null` clears it. The request schema advertises `nullable: true`
+alongside the same string length limits. POST, PUT and response contracts
+still use non-nullable strings. The standard-library catalog checker
+above verifies the served schema and both item and collection readback
+after omission and clearing. No general JSON Merge Patch behavior is implied.
 POST, PUT and PATCH use closed object contracts to reject misspelled or
 undeclared property names rather than silently discarding them. The emitted
 request schemas declare `additionalProperties: false`; the independent live

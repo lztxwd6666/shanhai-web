@@ -85,6 +85,7 @@ async fn main {
       { name: "contributors", kind: Array, required: false, },
     ],
     lengths=note_lengths,
+    nullable_strings=["note"],
     rules=catalog_rules,
   ).closed()
   let locale : @validation.JsonField = {
@@ -854,6 +855,9 @@ fn apply_catalog_patch(stored : Map[String, Json], patch : Json) -> Json {
   let updated = stored.copy()
   if patch is @json.Object(fields) {
     copy_catalog_fields(fields, updated)
+    if fields.get("note") is Some(@json.Null) {
+      updated.remove("note")
+    }
   }
   @json.Json::object(updated)
 }

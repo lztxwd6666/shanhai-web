@@ -111,3 +111,40 @@ test "nested closed object uses the containing property path and schema" {
     "required": ["book"],
   })
 }
+
+///|
+test "nullable string properties distinguish explicit null and required presence" {
+  let contract = JsonObjectContract::new(
+    [
+      { name: "note", kind: String, required: false, },
+      { name: "state", kind: String, required: true, },
+    ],
+    lengths=Map([("note", JsonStringLength::new(min=2, max=3))]),
+    rules=Map([
+      ("state", JsonFieldRule::String(JsonStringRule::new(one_of=["ready"]))),
+    ]),
+    nullable_strings=["note", "state"],
+  ).closed()
+  assert_eq(contract.validate({ "state": null }), [])
+  assert_eq(contract.validate({ "state": "ready", "note": null }), [])
+  assert_eq(contract.validate({ "state": "ready", "note": "ok" }), [])
+  assert_eq(
+    contract.validate({ "note": null }).map(issue => (issue.path, issue.code)),
+    [(["state"], "missing")],
+  )
+  let expected : @json.Json = {
+    "type": "object",
+    "properties": {
+      "note": {
+        "type": "string",
+        "nullable": true,
+        "minLength": 2,
+        "maxLength": 3,
+      },
+      "state": { "type": "string", "nullable": true, "enum": ["ready", null] },
+    },
+    "required": ["state"],
+    "additionalProperties": false,
+  }
+  assert_eq(contract.schema(), expected)
+}
