@@ -374,6 +374,23 @@ decodes Shanhai's stateless encoder output to the exact same field lists.
 The check is about decoded fields, not identical compression bytes,
 throughput, or handling of invalid traffic. Verified with nghttp2 1.64.0.
 
+## Valid WebSocket frame interoperability
+
+```sh
+moon build scripts/ws_frame_probe --target native --frozen --deny-warn
+python3 -B scripts/check_ws_frames.py \
+  _build/native/debug/build/scripts/ws_frame_probe/ws_frame_probe.exe
+```
+
+This optional offline checker uses the independent Python `websockets`
+package (verified with 16.0), not a Shanhai runtime dependency. Six ordinary
+frames include masked client text split inside a UTF-8 character, a Ping
+between fragments, the matching unmasked Pong, an unmasked binary payload,
+and a normal close with a UTF-8 reason. Both directions verify exact decoded
+frame fields and complete consumption, then check the rejoined text and
+close code/reason. Wire mask values are not compared. This is a frame
+codec check, not a connection state-machine or load test.
+
 ## HTTP/2 SSE cursor replay
 
 ```sh
