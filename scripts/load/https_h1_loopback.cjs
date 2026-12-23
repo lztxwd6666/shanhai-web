@@ -16,12 +16,47 @@ let editableCatalog = { title: 'Original', edition: 2 };
 const pumpSeen = new Set();
 const pumpWaiters = new Map();
 let warmUnknownUploads = 0;
+let releaseSseClose;
+let sseCloseRequests = 0;
 const server = https.createServer({
   key: fs.readFileSync(keyPath),
   cert: fs.readFileSync(certPath),
   ALPNProtocols: alpnMode === 'no-alpn' ? [] : ['http/1.1'],
 }, (req, res) => {
   requests++;
+  if (req.url === '/sse-close-observed') {
+    const release = releaseSseClose;
+    if (req.method !== 'GET' || !release) {
+      res.writeHead(400, { 'Content-Length': '0' }).end();
+      return;
+    }
+    releaseSseClose = undefined;
+    const receipt = 'first SSE event observed';
+    res.writeHead(200, { 'Content-Length': Buffer.byteLength(receipt) }).end(receipt);
+    release();
+    return;
+  }
+  if (req.url === '/sse-close') {
+    const previous = req.headers['last-event-id'];
+    if (req.method !== 'GET' || req.socket.alpnProtocol !== 'http/1.1' ||
+        req.socket.servername !== 'localhost' || req.headers.accept !== 'text/event-stream' ||
+        !((sseCloseRequests === 0 && previous === undefined) ||
+          (sseCloseRequests === 1 && previous === 'edition-2'))) {
+      res.writeHead(400, { 'Content-Length': '0' }).end();
+      return;
+    }
+    sseCloseRequests++;
+    res.useChunkedEncodingByDefault = false;
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'close' });
+    if (previous) {
+      res.write('id: edition-3\ndata: resumed');
+      res.end(' report\n\n');
+    } else {
+      releaseSseClose = () => res.end('id: edition-2\ndata: second report\n\n');
+      res.write('id: edition-1\ndata: first report\n\n');
+    }
+    return;
+  }
   if (scopedCookie(req.url, req.headers, (text, fields) => {
     res.writeHead(200, { 'content-length': Buffer.byteLength(text), ...fields });
     res.end(text);

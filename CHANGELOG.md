@@ -12,6 +12,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Consume close-delimited verified HTTPS/1.1 SSE through a TLS close-notify,
+  preserving event callbacks, byte limits, and explicit cursor resume.
+
 - Optionally require an exact desired SQLite catalog before publishing a
   reviewed forward migration copy, with the target bound to the review.
 

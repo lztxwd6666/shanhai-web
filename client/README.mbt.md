@@ -568,6 +568,16 @@ checked before dialing. Unverified trust and configured proxies are not
 supported; no plaintext fallback, cookie handling, redirect, retry,
 connection reuse or automatic reconnect is attempted.
 
+Verified HTTPS/1.1 also accepts a close-delimited event stream with no transfer
+coding. Natural `EndOfInput` requires an authenticated TLS close-notify, not
+a bare socket EOF. Consumer stop and the caller's byte limit still end
+consumption without waiting for the peer to close. The direct Node fixture
+checks early event delivery, exact cursor commit, and an explicit resume:
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'verified HTTPS SSE accepts a close-delimited*'
+```
+
 An explicit bearer_token on Client::consume_sse adds one Authorization
 field to that single direct, verified HTTPS exchange (never indexed over
 HTTP/2). The token must use

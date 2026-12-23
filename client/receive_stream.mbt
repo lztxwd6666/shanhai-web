@@ -307,8 +307,6 @@ fn h1_stream_head_metadata(
 }
 
 ///|
-/// The read callback reports EOF only for TLS close-notify. The one-byte
-/// read at the limit proves completion without delivering a byte over budget.
 async fn consume_h1_tls_close_body(
   read : async (Int32) -> Bytes?,
   head : @http.ResponseHead,
@@ -318,26 +316,47 @@ async fn consume_h1_tls_close_body(
   on_head : async (ResponseStreamHead) -> Unit,
   on_chunk : async (BytesView) -> Unit,
 ) -> ResponseStreamHead {
+  let pull = h1_tls_close_body_reader(read, rest, max_body)
+  let metadata = h1_stream_head_metadata(head, url)
+  on_head(metadata)
+  while pull(forward_exchange_chunk_limit) is Some(bytes) {
+    on_chunk(bytes[:])
+  }
+  metadata
+}
+
+///|
+/// The read callback reports EOF only for TLS close-notify. The one-byte
+/// read at the limit proves completion without delivering a byte over budget.
+fn h1_tls_close_body_reader(
+  read : async (Int32) -> Bytes?,
+  rest : BytesView,
+  max_body : Int32,
+) -> (async (Int32) -> Bytes?) raise ClientError {
   guard rest.length() <= max_body else {
     raise ClientError::BodyTooLarge(max_body.to_int64())
   }
-  let metadata = h1_stream_head_metadata(head, url)
-  on_head(metadata)
-  let mut offset = 0
-  while offset < rest.length() {
-    let end = (offset + forward_exchange_chunk_limit).min(rest.length())
-    on_chunk(rest[offset:end])
-    offset = end
-  }
-  let mut left = max_body - rest.length()
-  while try_read_forward_chunk(read, left.max(1)) is Some(bytes) {
+  let mut pending = rest
+  let mut left = max_body
+  async fn(limit) {
+    let want = limit.min(forward_exchange_chunk_limit)
+    let bytes = if !pending.is_empty() {
+      let count = want.min(pending.length())
+      let prefix = pending[:count].to_owned()
+      pending = pending[count:]
+      prefix
+    } else {
+      guard try_read_forward_chunk(read, want.min(left.max(1))) is Some(bytes) else {
+        return None
+      }
+      bytes
+    }
     guard bytes.length() <= left else {
       raise ClientError::BodyTooLarge(max_body.to_int64())
     }
-    on_chunk(bytes[:])
     left -= bytes.length()
+    Some(bytes)
   }
-  metadata
 }
 
 ///|

@@ -228,3 +228,55 @@ async test "verified SSE batches stop on an explicit bodyless 204" {
   assert_eq(events.val, 1)
   assert_eq(checkpoints.val, 1)
 }
+
+///|
+async test "verified HTTPS SSE accepts a close-delimited report with authenticated TLS EOF" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  let control = Client::new().tls_root(ca).timeout_ms(4000)
+  defer client.close()
+  defer control.close()
+  let events : Array[(String, String)] = []
+  let url = origin + "/sse-close"
+  let (end, cursor) = client.consume_sse(url, max_bytes=8192, on_event=event => {
+    events.push((event.id, event.data))
+    if events.length() == 1 {
+      assert_eq(events, [("edition-1", "first report")])
+      let receipt = control.send(
+        Request::new(verb="GET", url=origin + "/sse-close-observed"),
+      )
+      assert_eq(receipt.status, 200)
+      assert_eq(receipt.body, b"first SSE event observed")
+    }
+    true
+  })
+  assert_true(end is @sse.EndOfInput)
+  assert_eq(cursor, Some("edition-2"))
+  assert_eq(events, [
+    ("edition-1", "first report"),
+    ("edition-2", "second report"),
+  ])
+  let (resumed, resumed_cursor) = client.consume_sse(
+    url,
+    max_bytes=8192,
+    last_event_id?=cursor,
+    on_event=event => {
+      events.push((event.id, event.data))
+      true
+    },
+  )
+  assert_true(resumed is @sse.EndOfInput)
+  assert_eq(resumed_cursor, Some("edition-3"))
+  assert_eq(events, [
+    ("edition-1", "first report"),
+    ("edition-2", "second report"),
+    ("edition-3", "resumed report"),
+  ])
+  assert_eq(client.pool_size(), 0)
+  println(
+    "verified HTTPS/1.1 SSE: early event, authenticated TLS close, exact cursor resume",
+  )
+}

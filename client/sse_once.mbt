@@ -115,6 +115,9 @@ async fn Client::consume_sse_exchange(
             last_event_id,
             on_event,
             server_stopped?,
+            read_through_tls_close=limit => {
+              lease.read(limit, require_close_notify=true)
+            },
           )
         }
         H2 => {
@@ -235,8 +238,13 @@ async fn consume_sse_h1_body(
   last_event_id : String?,
   on_event : async (@sse.ReceivedEvent) -> Bool,
   server_stopped? : Ref[Bool],
+  read_through_tls_close? : async (Int32) -> Bytes?,
 ) -> (@sse.ClientEventEnd, String?) {
-  guard sse_response_prefix(read, allow_stop=server_stopped is Some(_))
+  guard sse_response_prefix(
+      read,
+      allow_stop=server_stopped is Some(_),
+      allow_tls_close=read_through_tls_close is Some(_),
+    )
     is Some((framing, rest)) else {
     if server_stopped is Some(flag) {
       flag.val = true
@@ -244,7 +252,7 @@ async fn consume_sse_h1_body(
     return (@sse.EndOfInput, None)
   }
   @sse.consume_client_events_with_cursor(
-    read=sse_body_reader(read, framing, rest, max_body),
+    read=sse_body_reader(read, framing, rest, max_body, read_through_tls_close?),
     on_event~,
     max_bytes~,
     initial_id=last_event_id.unwrap_or(""),
@@ -411,6 +419,7 @@ async fn dial_sse(
 async fn sse_response_prefix(
   read : async (Int32) -> Bytes?,
   allow_stop~ : Bool,
+  allow_tls_close~ : Bool = false,
 ) -> (@http.Framing, BytesView)? {
   let mut pending = b""[:]
   let mut interim = 0U
@@ -437,6 +446,11 @@ async fn sse_response_prefix(
     }
     check_sse_media(head.headers)
     let framing = @http.framing_of(head.headers, is_request=false)
+    if allow_tls_close &&
+      framing is @http.CloseDelimited &&
+      head.headers.contains("transfer-encoding") {
+      raise ClientError::Io("expected chunked or fixed-length SSE framing")
+    }
     return Some((framing, rest))
   }
 }
@@ -465,6 +479,7 @@ fn sse_body_reader(
   framing : @http.Framing,
   rest : BytesView,
   max_body : Int32,
+  read_through_tls_close? : async (Int32) -> Bytes?,
 ) -> (async (Int32) -> Bytes?) raise ClientError {
   match framing {
     @http.Chunked => {
@@ -495,6 +510,8 @@ fn sse_body_reader(
         Some(part)
       }
     }
+    @http.CloseDelimited if read_through_tls_close is Some(read_close) =>
+      h1_tls_close_body_reader(read_close, rest, max_body)
     _ => raise Io("expected chunked or fixed-length SSE framing")
   }
 }
