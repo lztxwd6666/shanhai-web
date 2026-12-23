@@ -287,10 +287,16 @@ complete responses. When a final response head is decoded, further pulls stop
 and a pending producer is cooperatively cancelled. An ordered TLS write
 retry can delay that observation, and already submitted bytes can still
 reach the peer. If a TLS write cannot make progress, the deadline bounds the
-exchange. The connection is always retired. CONNECT uses the configured
+exchange. An eligible direct H2 upload may take exclusive ownership of an
+idle pooled session. Other requests, including a GET made by the producer
+using the same Client, cannot borrow that busy session. If a replacement
+session is pooled while the upload runs, the upload retires its own session
+instead of displacing the replacement. Otherwise a still-usable session can
+return to the same pool epoch. H1 and CONNECT connections are retired.
+CONNECT uses the configured
 proxy authentication, while TLS still verifies the destination hostname.
 There is no direct fallback. Plain HTTP
-forward proxies, pooling, automatic redirects, and retries are not supported.
+forward proxies, automatic redirects, and retries are not supported.
 The producer is never replayed. The H2-only API below retains its existing behavior.
 
 ```sh

@@ -108,7 +108,8 @@ async fn Client::mux_session_for(
     }) {
     Some(entry) =>
       if entry.session.usable() && h2_mux_fresh(entry.opened_at, now) {
-        if entry.session.active_streams > 0 {
+        if entry.session.active_streams > 0 || entry.session.pool_borrowers > 0 {
+          entry.session.pool_borrowers += 1
           return ReadyH2(entry.session, true)
         }
         let live = @async.with_timeout(
@@ -118,7 +119,10 @@ async fn Client::mux_session_for(
         ) catch {
           _ => false
         }
-        if live && entry.session.usable() {
+        if live &&
+          entry.session.usable() &&
+          physical_equal(epoch, self.h2_epoch.val) {
+          entry.session.pool_borrowers += 1
           return ReadyH2(entry.session, true)
         }
         entry.session.abort_session(MuxClosed)
@@ -154,9 +158,54 @@ async fn Client::mux_session_for(
   }
   let pooled = physical_equal(epoch, self.h2_epoch.val)
   if pooled {
+    session.pool_borrowers += 1
     self.h2_mux[key] = { opened_at: now, session, }
   }
   ReadyH2(session, pooled)
+}
+
+///|
+/// Detach one truly idle session; do not wait for any caller or acquire a
+/// second connection here. A producer may recursively use this same Client.
+fn Client::checkout_h2_upload(
+  self : Client,
+  key : String,
+  epoch : Ref[Bool],
+) -> H2MuxPoolEntry? {
+  guard self.h2_mux_lock.try_acquire() else { return None }
+  defer self.h2_mux_lock.release()
+  guard physical_equal(epoch, self.h2_epoch.val) &&
+    self.h2_mux.get(key) is Some(entry) &&
+    entry.session.usable() &&
+    entry.session.pool_borrowers == 0 &&
+    entry.session.active_streams == 0 &&
+    h2_mux_fresh(entry.opened_at, @async.now()) else {
+    return None
+  }
+  self.h2_mux.remove(key)
+  Some(entry)
+}
+
+///|
+/// Do not block a finished upload on pool insertion or disturb a replacement.
+fn Client::return_h2_upload(
+  self : Client,
+  key : String,
+  epoch : Ref[Bool],
+  entry : H2MuxPoolEntry,
+) -> Bool {
+  guard self.h2_mux_lock.try_acquire() else { return false }
+  defer self.h2_mux_lock.release()
+  guard physical_equal(epoch, self.h2_epoch.val) &&
+    !self.h2_mux.contains(key) &&
+    entry.session.usable() &&
+    entry.session.pool_borrowers == 0 &&
+    entry.session.active_streams == 0 &&
+    h2_mux_fresh(entry.opened_at, @async.now()) else {
+    return false
+  }
+  self.h2_mux[key] = entry
+  true
 }
 
 ///|
@@ -212,7 +261,11 @@ async fn Client::send_h2_mux(
               ),
             )
           ReadyH2(session, pooled) => {
-            defer (if !pooled { session.abort_session(MuxClosed) })
+            defer (if pooled {
+              session.pool_borrowers -= 1
+            } else {
+              session.abort_session(MuxClosed)
+            })
             if pooled {
               borrowed = Some(session)
             }
@@ -339,7 +392,11 @@ pub async fn Client::send_h2_upload(
           raise ClientError::Io("streaming upload requires HTTP/2 ALPN")
         }
         ReadyH2(session, pooled) => {
-          defer (if !pooled { session.abort_session(MuxClosed) })
+          defer (if pooled {
+            session.pool_borrowers -= 1
+          } else {
+            session.abort_session(MuxClosed)
+          })
           session.exchange_upload(
             url, content_type, content_length, next_chunk, accept, max_body,
           )

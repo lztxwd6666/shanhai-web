@@ -10,7 +10,7 @@ let startupSeen = false;
 const startupContext = controlPath ? require('node:tls').createSecureContext({ key, cert }) : undefined;
 const server = http2.createSecureServer({
   key, cert,
-  settings: { maxConcurrentStreams: 2, initialWindowSize: Number(initialWindow) },
+  settings: { maxConcurrentStreams: Number(process.env.SHANHAI_FIXTURE_MAX_STREAMS || 2), initialWindowSize: Number(initialWindow) },
   ...(controlPath ? { SNICallback(name, done) {
     if (startupSeen || name !== 'localhost') {
       done(null, startupContext);
@@ -40,6 +40,8 @@ if (controlPath) {
   });
 }
 let pumpH2Seen = false;
+let pumpH2SeedSession;
+let pumpH2NestedSession;
 let pumpH2Waiter;
 let nextSession = 1;
 let sessions = 0;
@@ -80,6 +82,10 @@ function text(stream, body) {
     stream.end(body);
   } catch (_) {}
 }
+function uploadFirstSeen(stream) {
+  stream.respond({ ':status': 200, 'x-fixture-session': String(stream.session.__id) });
+  stream.end('first chunk received');
+}
 server.on('stream', (stream, headers, flags) => {
   const method = headers[':method'];
   const path = headers[':path'] || '/';
@@ -98,37 +104,43 @@ server.on('stream', (stream, headers, flags) => {
     stream.end('startup receipt');
     return;
   }
-  if (path === '/pump-jar?mode=h2') {
+  if (path === '/pump-jar?mode=h2' || path === '/pump-jar?mode=h2-nested') {
     finish();
     const initial = headers.cookie === undefined;
+    if (initial) pumpH2SeedSession = stream.session.__id;
     const dark = headers.cookie === 'theme=dark';
     const body = initial ? 'light preference saved' : dark ? 'dark preference retained' : 'unexpected preference';
     stream.respond({
       ':status': initial || dark ? 200 : 400,
       'content-length': String(Buffer.byteLength(body)),
+      'x-fixture-session': String(stream.session.__id),
       ...(initial ? { 'set-cookie': 'theme=light; Path=/' } : {}),
     });
     stream.end(body);
     return;
   }
-  if (path === '/pump-first-chunk?mode=h2') {
+  if (path === '/pump-first-chunk?mode=h2' || path === '/pump-first-chunk?mode=h2-nested') {
     finish();
-    if (pumpH2Seen) text(stream, 'first chunk received');
+    if (path.endsWith('h2-nested')) pumpH2NestedSession = stream.session.__id;
+    if (pumpH2Seen) uploadFirstSeen(stream);
     else pumpH2Waiter = stream;
     return;
   }
-  if (path === '/pump-receipt?mode=h2') {
+  if (path === '/pump-receipt?mode=h2' || path === '/pump-receipt?mode=h2-nested') {
     let body = '';
     stream.on('data', chunk => {
       body += chunk.toString();
       if (!pumpH2Seen && body === 'first ') {
         pumpH2Seen = true;
-        if (pumpH2Waiter) text(pumpH2Waiter, 'first chunk received');
+        if (pumpH2Waiter) uploadFirstSeen(pumpH2Waiter);
       }
     });
     stream.on('end', () => {
       finish();
-      const valid = pumpH2Seen && method === 'POST' && stream.id === 1 &&
+      const valid = pumpH2Seen && method === 'POST' &&
+        stream.session.__id === pumpH2SeedSession &&
+        (!path.endsWith('h2-nested') || (pumpH2NestedSession !== undefined &&
+          pumpH2NestedSession !== pumpH2SeedSession)) &&
         headers['content-length'] === '12' &&
         headers['content-type'] === 'application/octet-stream' &&
         headers.cookie === 'theme=light' && headers.accept === 'text/plain' &&
@@ -139,6 +151,7 @@ server.on('stream', (stream, headers, flags) => {
         ':status': valid ? 201 : 400,
         'content-length': String(Buffer.byteLength(receipt)),
         'x-fixture-protocol': stream.session.alpnProtocol,
+        'x-fixture-session': String(stream.session.__id),
         ...(valid ? { 'set-cookie': 'theme=dark; Path=/' } : {}),
       });
       stream.end(receipt);

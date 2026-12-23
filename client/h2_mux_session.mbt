@@ -10,6 +10,8 @@ priv struct H2MuxSession {
   upload_pulls : Map[Int32, () -> Unit]
   mut next_stream : Int32
   mut active_streams : Int32
+  // Includes the handoff interval before a borrower allocates a stream.
+  mut pool_borrowers : Int32
   mut peer : @http2.ClientPeerSettings
   mut conn_send_window : Int64
   mut closed : Bool
@@ -35,6 +37,7 @@ fn H2MuxSession::new(lease : HttpsClientLease) -> H2MuxSession {
     upload_pulls: Map([]),
     next_stream: 1,
     active_streams: 0,
+    pool_borrowers: 0,
     peer: @http2.ClientPeerSettings::new(),
     conn_send_window: 65535L,
     closed: false,

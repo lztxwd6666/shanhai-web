@@ -64,6 +64,11 @@ async test "Client send_upload streams two chunks before a normal TLS receipt" {
     }
     if mode == "h2" {
       assert_eq(response.header("x-fixture-protocol"), Some("h2"))
+      guard initial.header("x-fixture-session") is Some(session) else {
+        fail("missing H2 checkout session")
+      }
+      assert_eq(response.header("x-fixture-session"), Some(session))
+      assert_eq(readback.header("x-fixture-session"), Some(session))
     }
   }
 }
@@ -93,5 +98,59 @@ async test "Client send_upload retains the strict HTTP2 upload EOF contract" {
   assert_eq(response.status, 200)
   assert_eq(response.body, b"12|102|100")
   assert_eq(pulls, 3)
+  assert_eq(client.pool_size(), 1)
+}
+
+///|
+async test "Client send_upload streams on idle checkout with a same-client nested GET" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_UPLOAD_ONE_SLOT_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  let jar = origin + "/pump-jar?mode=h2-nested"
+  let seed = client.send(Request::new(verb="GET", url=jar))
+  assert_eq(seed.status, 200)
+  assert_eq(seed.body, b"light preference saved")
+  guard seed.header("x-fixture-session") is Some(seed_session) else {
+    fail("missing initial session")
+  }
+  let mut replacement = None
+  let mut pulls = 0
+  let receipt = client.send_upload(
+    Request::new(verb="POST", url=origin + "/pump-receipt?mode=h2-nested").header(
+      "Accept", "text/plain",
+    ),
+    content_type="application/octet-stream",
+    content_length=12L,
+    next_chunk=() => {
+      pulls += 1
+      if pulls == 1 {
+        Some(b"first ")
+      } else {
+        assert_eq(pulls, 2)
+        let ready = client.send(
+          Request::new(
+            verb="GET",
+            url=origin + "/pump-first-chunk?mode=h2-nested",
+          ),
+        )
+        assert_eq(ready.status, 200)
+        assert_eq(ready.body, b"first chunk received")
+        replacement = ready.header("x-fixture-session")
+        assert_true(replacement is Some(_) && replacement != Some(seed_session))
+        Some(b"second")
+      }
+    },
+  )
+  assert_eq(pulls, 2)
+  assert_eq(receipt.status, 201)
+  assert_eq(receipt.body, b"verified streaming receipt")
+  assert_eq(receipt.header("x-fixture-session"), Some(seed_session))
+  let readback = client.send(Request::new(verb="GET", url=jar))
+  assert_eq(readback.status, 200)
+  assert_eq(readback.body, b"dark preference retained")
+  assert_eq(readback.header("x-fixture-session"), replacement)
   assert_eq(client.pool_size(), 1)
 }

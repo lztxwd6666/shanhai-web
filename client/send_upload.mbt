@@ -9,9 +9,10 @@
 /// Completed responses update the ordinary host cookie jar.
 ///
 /// An explicitly configured HTTPS CONNECT proxy is used without direct
-/// fallback; proxy credentials are sent only in CONNECT. The connection is
-/// retired after the exchange. No plain forwarding proxy, pooling,
-/// redirects, or retries are used; the producer is never
+/// fallback; proxy credentials are sent only in CONNECT. Eligible direct
+/// HTTP/2 uploads can temporarily own an idle pooled session; other requests
+/// cannot borrow it during upload. H1 and CONNECT connections are retired.
+/// No plain forwarding proxy, redirects, or retries are used; the producer is never
 /// replayed. When the response head is decoded, further pulls stop and a
 /// pending producer is cooperatively cancelled. An ordered TLS write retry
 /// can delay response observation; submitted bytes may still reach the peer.
@@ -46,10 +47,57 @@ pub async fn Client::send_upload(
   }
   let timeout_ms = self.timeout_ms
   let max_body_bytes = self.max_body_bytes.to_int()
-  let cookie = self.cookie_header(url.host, url.scheme)
+  let epoch = self.h2_epoch.val
   let response = @async.with_timeout(
     timeout_ms,
     () => {
+      let mut remaining = content_length
+      let pull = async fn() {
+        if remaining == 0L {
+          return None
+        }
+        guard next_chunk() is Some(bytes) &&
+          !bytes.is_empty() &&
+          bytes.length() <= 16384 &&
+          bytes.length().to_int64() <= remaining else {
+          raise ClientError::Io("upload producer returned an invalid chunk")
+        }
+        remaining -= bytes.length().to_int64()
+        Some(bytes)
+      }
+      if self.mux_transport_ok(url, allow_jar=true) {
+        let key = origin_of(url) +
+          "|" +
+          self.mux_trust_key().unwrap_or("system")
+        if self.checkout_h2_upload(key, epoch) is Some(entry) {
+          let mut returned = false
+          defer (if !returned { entry.session.abort_session(MuxClosed) })
+          let live = @async.with_timeout(
+            (timeout_ms / 4).max(1).min(250),
+            () => entry.session.probe(),
+            error=ClientError::Timeout,
+          ) catch {
+            _ => false
+          }
+          if @async.is_being_cancelled() {
+            @async.pause()
+          }
+          if live && entry.session.usable() {
+            let cookie = self.upload_cookie(url)
+            let response = entry.session.exchange_upload(
+              url,
+              content_type,
+              Some(content_length),
+              pull,
+              accept,
+              max_body_bytes,
+              cookie?,
+            )
+            returned = self.return_h2_upload(key, epoch, entry)
+            return response
+          }
+        }
+      }
       let (raw, tunnel, proxy_authorization) = match self.connect_proxy {
         Some(proxy) =>
           (
@@ -77,20 +125,7 @@ pub async fn Client::send_upload(
       )
       let mut handed_off = false
       defer (if !handed_off { lease.close() })
-      let mut remaining = content_length
-      let pull = async fn() {
-        if remaining == 0L {
-          return None
-        }
-        guard next_chunk() is Some(bytes) &&
-          !bytes.is_empty() &&
-          bytes.length() <= 16384 &&
-          bytes.length().to_int64() <= remaining else {
-          raise ClientError::Io("upload producer returned an invalid chunk")
-        }
-        remaining -= bytes.length().to_int64()
-        Some(bytes)
-      }
+      let cookie = self.upload_cookie(url)
       match lease.protocol {
         H2 => {
           let session = H2MuxSession::open(lease)
@@ -174,4 +209,13 @@ pub async fn Client::send_upload(
     }
   }
   response
+}
+
+///|
+fn Client::upload_cookie(self : Client, url : Url) -> String? raise ClientError {
+  let cookie = self.cookie_header(url.host, url.scheme)
+  guard mux_cookie_eligible(cookie) else {
+    raise ClientError::Io("stored cookie exceeds the negotiated request shape")
+  }
+  cookie
 }

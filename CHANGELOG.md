@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Reuse an exclusively checked-out idle HTTP/2 session for direct
+  streaming uploads without blocking same-client producer requests.
+
 - Demonstrate SQLite revision-checked note edits with typed HTTP commands,
   matching strong validators, and independent SQLite readback.
 

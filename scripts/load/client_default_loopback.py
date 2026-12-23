@@ -111,7 +111,7 @@ def main() -> int:
         make_fixtures(work)
         processes: list[subprocess.Popen[bytes]] = []
         try:
-            def start_mux(name: str, window: int = 4096, control_file: Path | None = None) -> int:
+            def start_mux(name: str, window: int = 4096, control_file: Path | None = None, concurrent_streams: int = 2) -> int:
                 port_file = work / f"{name}.port"
                 process = subprocess.Popen(
                     [
@@ -120,6 +120,7 @@ def main() -> int:
                         str(port_file), str(window),
                         *([str(control_file)] if control_file else []),
                     ],
+                    env={**os.environ, "SHANHAI_FIXTURE_MAX_STREAMS": str(concurrent_streams)},
                     cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 )
                 processes.append(process)
@@ -137,6 +138,7 @@ def main() -> int:
 
             mux_port = start_mux("mux")
             head_port = start_mux("mux-head")
+            upload_one_slot_port = start_mux("mux-upload-one-slot", concurrent_streams=1)
             early_port = start_mux("mux-early")
             solo_port = start_mux("mux-early-solo")
             zero_port = start_mux("mux-zero-window", 0)
@@ -185,6 +187,7 @@ def main() -> int:
                 SHANHAI_H2_MUX_STARTUP_URL=f"https://localhost:{startup_port}",
                 SHANHAI_H2_MUX_STARTUP_CONTROL=f"http://127.0.0.1:{startup_control_port}",
                 SHANHAI_H2_MUX_URL=f"https://localhost:{mux_port}",
+                SHANHAI_H2_MUX_UPLOAD_ONE_SLOT_URL=f"https://localhost:{upload_one_slot_port}",
                 SHANHAI_H2_MUX_HEAD_URL=f"https://localhost:{head_port}",
                 SHANHAI_H2_MUX_EARLY_URL=f"https://localhost:{early_port}",
                 SHANHAI_H2_MUX_SOLO_URL=f"https://localhost:{solo_port}",
