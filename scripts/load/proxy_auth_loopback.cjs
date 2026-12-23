@@ -1,5 +1,6 @@
 const exchangeReport = require("./client_exchange_report.cjs");
 const exchangeReportH1 = exchangeReport();
+const exchangeReportForward = exchangeReport();
 const exchangeReportH2 = exchangeReport();
 const clientReport = require("./client_report_stream.cjs")();
 const requestId = require("./request_id_loopback.cjs")();
@@ -55,6 +56,20 @@ let bufferedForwardPosts = 0;
 let bufferedForwardGets = 0;
 let bufferedForwardProxyPeer;
 const httpServer = http.createServer((req, res) => {
+  if (exchangeReportForward(req.url, req.method, req.headers, req, {
+    protocol: 'http/1.1', forwarded: true,
+    authority: `127.0.0.1:${httpServer.address().port}`,
+    routed: forwardedUploadPorts.has(req.socket.remotePort),
+  }, (status, body) => res.writeHead(status, { 'Content-Length': Buffer.byteLength(body) }).end(body),
+  (fields, first, second) => {
+    res.writeHead(200, fields);
+    res.write(first);
+    return () => {
+      res.addTrailers({ 'X-Report-Complete': 'yes' });
+      res.end(second);
+    };
+  })) return;
+
   if (req.url === '/client-report/seed' || req.url === '/client-report/preference') {
     const valid = req.method === 'GET' &&
       req.headers.host === `127.0.0.1:${httpServer.address().port}` &&
@@ -608,10 +623,16 @@ const proxy = net.createServer((client) => {
     const buffered = req.method === 'POST' && req.target === `http://${uploadAuthority}${bufferedPath}`;
     const reportPath = ['/client-report/download?mode=fixed', '/client-report/download?mode=chunked']
       .find(path => req.target === `http://${uploadAuthority}${path}`);
-    if ((buffered || (req.method === 'PUT' && uploadTarget) || (req.method === 'GET' && reportPath)) &&
+    const forwardExchangePath = '/exchange-report-forward?batch=7';
+    const forwardExchange = req.method === 'POST' &&
+      req.target === `http://${uploadAuthority}${forwardExchangePath}` &&
+      req.headers['content-length'] === '12' &&
+      req.headers['content-type'] === 'text/plain';
+    if ((forwardExchange || buffered || (req.method === 'PUT' && uploadTarget) || (req.method === 'GET' && reportPath)) &&
         req.version === 'HTTP/1.1' && req.headers.host === uploadAuthority) {
       if (buffered) bufferedForwardProxyPeer = client;
-      const path = buffered ? bufferedPath : (reportPath ?? uploadTarget);
+      const path = forwardExchange ? forwardExchangePath :
+        buffered ? bufferedPath : (reportPath ?? uploadTarget);
       client.pause();
       const upstream = net.connect(httpServer.address().port, '127.0.0.1', () => {
         const port = upstream.localPort;

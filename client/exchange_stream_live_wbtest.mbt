@@ -50,16 +50,48 @@ async test "verified streaming POST exchange through authenticated CONNECT" {
 }
 
 ///|
+async test "trusted HTTP forward streaming POST exchange owns both phases" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_HTTP") is Some(origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy) else {
+    return
+  }
+  check_streaming_report_exchange(
+    origin,
+    "http/1.1",
+    "",
+    Some(proxy),
+    protected_report=false,
+    forward=true,
+  )
+}
+
+///|
 async fn check_streaming_report_exchange(
   origin : String,
   protocol : String,
   ca : String,
   proxy : String?,
   protected_report~ : Bool,
+  forward~ : Bool = false,
 ) -> Unit {
-  let base = Client::new().tls_root(ca).timeout_ms(5000).max_body_bytes(20480L)
-  let control_base = Client::new().tls_root(ca).timeout_ms(4000)
+  let base = Client::new().timeout_ms(5000).max_body_bytes(20480L)
+  let control_base = Client::new().timeout_ms(4000)
+  let base = if forward { base } else { base.tls_root(ca) }
+  let control_base = if forward {
+    control_base
+  } else {
+    control_base.tls_root(ca)
+  }
   let (client, control) = match proxy {
+    Some(proxy) if forward =>
+      (
+        base
+        .http_forward_proxy(HttpForwardProxy::parse(proxy))
+        .proxy_auth("ada", "s3:cret"),
+        control_base
+        .http_forward_proxy(HttpForwardProxy::parse(proxy))
+        .proxy_auth("ada", "s3:cret"),
+      )
     Some(proxy) =>
       (
         base
@@ -71,16 +103,24 @@ async fn check_streaming_report_exchange(
       )
     None => (base, control_base)
   }
-  let tunneled = proxy is Some(_)
+  let tunneled = !forward && proxy is Some(_)
   defer client.close()
   defer control.close()
-  let url = origin +
-    (if protected_report {
+  let endpoint = origin +
+    (if forward {
+      "/exchange-report-forward"
+    } else if protected_report {
       "/exchange-report-protected"
     } else {
       "/exchange-report"
     })
-  let request = Request::new(verb="POST", url~).header("Accept", "text/csv")
+  let url = if forward { endpoint + "?batch=7" } else { endpoint }
+  let request = Request::new(verb="POST", url~)
+  let request = if forward {
+    request
+  } else {
+    request.header("Accept", "text/csv")
+  }
   let request = if protected_report {
     request.header("Authorization", "Bearer report.v1+/=")
   } else {
@@ -99,7 +139,9 @@ async fn check_streaming_report_exchange(
       match produced {
         1 => Some(b"first ")
         2 => {
-          let first = control.send(Request::new(verb="GET", url=url + "/first"))
+          let first = control.send(
+            Request::new(verb="GET", url=endpoint + "/first"),
+          )
           assert_eq(first.status, 200)
           assert_eq(first.body, b"first request piece received")
           Some(b"second")
@@ -118,6 +160,9 @@ async fn check_streaming_report_exchange(
       if protected_report {
         assert_true(head.headers.contains(("x-fixture-protected", "yes")))
       }
+      if forward {
+        assert_true(head.headers.contains(("x-fixture-forwarded", "yes")))
+      }
       if tunneled {
         assert_true(head.headers.contains(("x-fixture-tunnel", "yes")))
       }
@@ -129,7 +174,7 @@ async fn check_streaming_report_exchange(
       if !released && body.length() >= 10240 {
         assert_eq(body.to_bytes(), Bytes::make(10240, b'a'))
         let receipt = control.send(
-          Request::new(verb="GET", url=url + "/release"),
+          Request::new(verb="GET", url=endpoint + "/release"),
         )
         assert_eq(receipt.status, 200)
         assert_eq(receipt.body, b"first response piece received")
@@ -147,7 +192,9 @@ async fn check_streaming_report_exchange(
   )
   assert_eq(client.pool_size(), 0)
   println(
-    (if tunneled {
+    (if forward {
+      "trusted forward streaming report exchange "
+    } else if tunneled {
       "CONNECT streaming report exchange "
     } else {
       "direct streaming report exchange "

@@ -34,6 +34,21 @@ async fn h1_plain_upload_drive(
   max_body_bytes : Int32,
   stop_producer : () -> Unit,
 ) -> HttpForwardExchangeResult {
+  h1_plain_upload_with_final(lanes, head, content_length, stop_producer, (
+    read,
+    response_head,
+    already,
+  ) => h1_upload_finish_body(read, response_head, already, max_body_bytes))
+}
+
+///|
+async fn[T] h1_plain_upload_with_final(
+  lanes : H1RawLanes,
+  head : Bytes,
+  content_length : Int64?,
+  stop_producer : () -> Unit,
+  finish : async (async (Int32) -> Bytes?, @http.ResponseHead, Bytes) -> T,
+) -> T {
   let parser = H1PumpResponseHead::new()
   let mut remaining = content_length
   let mut chunk_tail = b""
@@ -102,9 +117,7 @@ async fn h1_plain_upload_drive(
               }
             }
           }
-          return h1_upload_finish_body(
-            read, response_head, already, max_body_bytes,
-          )
+          return finish(read, response_head, already)
         } else {
           ignore(lanes.request_read())
         }

@@ -2,10 +2,11 @@
 module.exports = function exchangeReport() {
   const open = exchangeReportRoute('/exchange-report', undefined);
   const protectedReport = exchangeReportRoute('/exchange-report-protected', 'Bearer report.v1+/=');
-  return (...args) => open(...args) || protectedReport(...args);
+  const forwarded = exchangeReportRoute('/exchange-report-forward', undefined, true);
+  return (...args) => open(...args) || protectedReport(...args) || forwarded(...args);
 };
 
-function exchangeReportRoute(endpoint, bearer) {
+function exchangeReportRoute(endpoint, bearer, forward = false) {
   let requests = 0;
   let firstSeen = false;
   let firstControl;
@@ -31,7 +32,7 @@ function exchangeReportRoute(endpoint, bearer) {
       }
       return true;
     }
-    if (path !== endpoint) return false;
+    if (path !== (forward ? endpoint + '?batch=7' : endpoint)) return false;
     requests++;
     let body = '';
     input.on('data', bytes => {
@@ -46,9 +47,12 @@ function exchangeReportRoute(endpoint, bearer) {
     });
     input.on('end', () => {
       if (requests !== 1 || !firstSeen || method !== 'POST' ||
-          peer.sni !== 'localhost' || (peer.proxied && peer.tunnel === undefined) || body !== 'first second' ||
+          (forward
+            ? !peer.forwarded || !peer.routed || headers.host !== peer.authority
+            : peer.sni !== 'localhost' || (peer.proxied && peer.tunnel === undefined)) ||
+          body !== 'first second' ||
           headers['content-length'] !== '12' || headers['transfer-encoding'] !== undefined ||
-          headers['content-type'] !== 'text/plain' || headers.accept !== 'text/csv' ||
+          headers['content-type'] !== 'text/plain' || headers.accept !== (forward ? undefined : 'text/csv') ||
           headers.authorization !== bearer || headers['proxy-authorization'] !== undefined ||
           headers.cookie !== undefined) {
         reply(400, 'unexpected streamed report exchange');
@@ -57,6 +61,7 @@ function exchangeReportRoute(endpoint, bearer) {
       release = start({
         'content-type': 'text/csv',
         'x-fixture-protocol': peer.protocol,
+        ...(forward ? { 'x-fixture-forwarded': 'yes' } : {}),
         ...(bearer ? { 'x-fixture-protected': 'yes' } : {}),
         ...(peer.proxied ? { 'x-fixture-tunnel': 'yes' } : {}),
         'x-fixture-request-count': String(requests),

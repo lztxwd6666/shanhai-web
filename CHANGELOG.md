@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Stream a bounded POST and consume its incremental final report through an
+  explicitly configured trusted HTTP forward proxy, without origin headers
+  supplied by the caller or origin cookie jar access.
+
 - Carry one explicit canonical traceparent on eligible direct negotiated
   HTTPS GET and HEAD requests.
 

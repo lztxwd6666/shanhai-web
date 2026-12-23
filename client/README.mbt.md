@@ -413,7 +413,7 @@ The method uses one private verified HTTPS connection over negotiated H1 or H2,
 direct or through explicitly configured HTTPS CONNECT. It verifies the original
 HTTPS origin; configured proxy Basic is sent to the proxy only. An early final response stops the producer before
 response callbacks; bytes already sent cannot be recalled. It does not
-provide duplex callbacks, cookies, HTTP forward proxying,
+provide duplex callbacks or cookies,
 direct fallback from CONNECT, redirects,
 automatic retries, replay or pooling. H1 response bodies must be fixed or
 chunked; H2 finishes at END_STREAM. Trailers are consumed for framing,
@@ -426,6 +426,15 @@ HTTPS (1–4096 ASCII token characters, padding only at the end). The origin
 Bearer is sent only after TLS verification and is never indexed on HTTP/2.
 The client does not save it or send it to the CONNECT proxy.
 
+On a trusted network, an explicitly configured HTTP forward proxy also
+supports this exchange for an `http://` URL. The request must have no
+caller headers (including Accept, Authorization and Cookie). The client
+sends the absolute target, Host and declared body length, with configured
+Basic credentials addressed only to the proxy. It neither reads nor updates
+the origin cookie jar. This path uses one private HTTP/1.1 connection; an
+already queued write may complete after a final response, but no new producer
+pulls start. It does not fall back to a direct connection.
+
 The independent Node peer observes the first six bytes of the POST before
 releasing the second six, then waits for the application to consume the
 first 10 KiB of a 20 KiB report before sending the rest and its terminal
@@ -433,7 +442,7 @@ trailers, on direct H1/H2 and through an independent authenticated CONNECT
 proxy on H1/H2.
 
 ```sh
-python3 -B scripts/load/client_default_loopback.py --filter 'verified streaming POST exchange*'
+python3 -B scripts/load/client_default_loopback.py --filter '*streaming POST exchange*'
 ```
 
 ### Stream an upload whose length is not known

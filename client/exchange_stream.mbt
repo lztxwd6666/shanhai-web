@@ -1,9 +1,11 @@
 ///|
 /// Send a bounded known-length POST and consume its final response without
 /// buffering it, over one private verified HTTPS connection, direct or through
-/// configured CONNECT. The request has
+/// configured CONNECT, or an explicitly configured trusted HTTP forward proxy.
+/// The request has
 /// an empty buffered body, at most one Accept and one explicit Bearer
-/// Authorization for the verified origin; supply Content-Type and
+/// Authorization for the verified origin. Plain forward requests cannot carry
+/// caller headers. Supply Content-Type and
 /// Content-Length separately. The producer stops after the exact length or an
 /// earlier final response; it is joined before any response callback.
 /// No credential storage, cookies, redirects, retries, replay or pool.
@@ -20,6 +22,11 @@ pub async fn Client::exchange_stream(
   let url = Url::parse(request.url)
   let target_length = url.path.length() +
     (if url.query.is_empty() { 0 } else { 1 + url.query.length() })
+  let forward = if url.scheme == "http" && self.connect_proxy is None {
+    self.forward_proxy
+  } else {
+    None
+  }
   guard request.verb == "POST" &&
     request.body.is_empty() &&
     content_length > 0L &&
@@ -27,22 +34,27 @@ pub async fn Client::exchange_stream(
     h2_upload_valid_content_type(content_type) &&
     target_length + "POST  HTTP/1.1".length() <= @http.default_limits.line &&
     url.authority.length() <= 1024 &&
-    self.mux_transport_ok(
-      url,
-      allow_connect=true,
-      require_idle=false,
-      validate_jar=false,
+    (
+      forward is Some(_) ||
+      self.mux_transport_ok(
+        url,
+        allow_connect=true,
+        require_idle=false,
+        validate_jar=false,
+      )
     ) else {
     raise Io("unsupported verified HTTPS streaming POST exchange")
   }
-  let (accept, authorization) = exchange_stream_headers(request)
+  let (accept, authorization) = if forward is Some(_) {
+    check_forward_exchange_stream(request, self.timeout_ms, self.max_body_bytes)
+    (None, None)
+  } else {
+    exchange_stream_headers(request)
+  }
   let max_body = self.max_body_bytes.to_int()
   @async.with_timeout(
     self.timeout_ms,
     () => {
-      let (lease, raw) = self.open_response_stream_tcp_lease(url)
-      let mut handed_off = false
-      defer (if !handed_off { lease.close() })
       let mut remaining = content_length
       let pull = async fn() {
         if remaining == 0L {
@@ -59,6 +71,14 @@ pub async fn Client::exchange_stream(
         remaining -= bytes.length().to_int64()
         Some(bytes)
       }
+      if forward is Some(proxy) {
+        return self.exchange_forward_stream(
+          url, proxy, content_type, content_length, pull, max_body, on_head, on_chunk,
+        )
+      }
+      let (lease, raw) = self.open_response_stream_tcp_lease(url)
+      let mut handed_off = false
+      defer (if !handed_off { lease.close() })
       match lease.protocol {
         H1 => {
           let wire = h1_upload_head(
@@ -139,7 +159,13 @@ pub async fn Client::exchange_stream(
       if @async.is_being_cancelled() {
         @async.pause()
       }
-      raise Io("verified HTTPS streaming POST exchange failed")
+      raise Io(
+        if forward is Some(_) {
+          "HTTP forward streaming POST exchange failed"
+        } else {
+          "verified HTTPS streaming POST exchange failed"
+        },
+      )
     }
   }
 }
