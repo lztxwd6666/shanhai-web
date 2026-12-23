@@ -96,8 +96,12 @@ or declares a response such as `text/plain`. Pass one
 entry, the optional `request` tuple contains the media-to-schema map and
 the body-required flag; set the route declaration's object `body` to
 `None` when supplying media this way. `responses` maps declared statuses
-to media-to-schema maps without replacing statuses, descriptions, or
-content already supplied through `response_contracts`.
+to media-to-schema maps without replacing statuses or descriptions.
+A shared `response_contracts` JSON object and a separate media type can
+describe the same status (for example, `application/json` and
+`text/plain` at 200). Re-declaring the same media entry still raises
+`ResponseContentAlreadyDeclared`: type tokens compare case-insensitively,
+while parameter text retains its original spelling and case.
 
 Each media value is a caller-supplied OpenAPI 3.0 Schema Object or
 Reference Object. The builder checks declaration placement, not full

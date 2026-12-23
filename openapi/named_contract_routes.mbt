@@ -266,10 +266,15 @@ pub fn named_route_document(
         response_media[name] = value.responses
       }
     }
-    attach_mixed_content(paths, response_media, (status, schemas) => {
-      require_response_content_status(status)
-      render_operation_media(schemas)
-    })
+    attach_mixed_content(
+      paths,
+      response_media,
+      (status, schemas) => {
+        require_response_content_status(status)
+        render_operation_media(schemas)
+      },
+      merge_disjoint=true,
+    )
     @json.Json::object(paths)
   })
 }

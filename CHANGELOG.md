@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Combine a shared OpenAPI JSON response contract and disjoint explicit media
+  schemas for the same named operation and status, without overwriting media.
+
 - Let direct HTTPS/1.1 unknown-length uploads reuse an eligible idle
   connection without replaying the producer.
 

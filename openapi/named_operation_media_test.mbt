@@ -62,6 +62,10 @@ test "named media is limited to declared operations and statuses without replaci
     .name_route("list", @http.Get, "/items")
     .name_route("head", @http.Head, "/items")
   let plain : Map[String, Json] = Map([("text/plain", { "type": "string" })])
+  // The second declaration really overlaps; text/plain is disjoint.
+  let same_json : Map[String, Json] = Map([
+    ("APPLICATION/JSON", { "type": "object" }),
+  ])
   let object = @validation.JsonObjectContract::new([])
   let cases : Array[
     (String, Int32, String, @openapi.NamedOperationMedia, String),
@@ -84,7 +88,7 @@ test "named media is limited to declared operations and statuses without replaci
       "list",
       200,
       "list",
-      { request: None, responses: Map([(200, plain)]), },
+      { request: None, responses: Map([(200, same_json)]), },
       "duplicate",
     ),
     (
@@ -144,4 +148,47 @@ test "named media is limited to declared operations and statuses without replaci
     }
     assert_eq(outcome, expect)
   }
+}
+
+///|
+test "named media composes disjoint text with the shared JSON object contract" {
+  let app = @web.App::new()
+    .try_get("/items", _ => @web.Response::text("Items"))
+    .name_route("list", @http.Get, "/items")
+  let contract = @validation.JsonObjectContract::new([
+    { name: "title", kind: String, required: true, },
+  ]).closed()
+  let plain : Json = { "type": "string" }
+  let document = @openapi.named_route_document(
+    app,
+    [
+      {
+        name: "list",
+        body: None,
+        responses: [{ status: 200, description: "Items", }],
+      },
+    ],
+    media=Map([
+      (
+        "list",
+        {
+          request: None,
+          responses: Map([(200, Map([("text/plain", plain)]))]),
+        },
+      ),
+    ]),
+    response_contracts=Map([("list", Map([(200, contract)]))]),
+    title="Items",
+    version="1",
+  )
+  assert_eq(
+    @validation.json_at(
+      ["paths", "/items", "get", "responses", "200", "content"],
+      document,
+    ),
+    Some({
+      "application/json": { "schema": contract.schema() },
+      "text/plain": { "schema": plain },
+    }),
+  )
 }

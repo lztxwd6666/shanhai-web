@@ -22,6 +22,7 @@ fn[T] attach_mixed_content(
   paths : Map[String, @json.Json],
   declarations : Map[String, Map[Int32, T]],
   render : (Int32, T) -> @json.Json raise,
+  merge_disjoint~ : Bool = false,
 ) -> Unit raise {
   guard !declarations.is_empty() else { return }
   let responses_by_operation : Map[String, Map[String, @json.Json]] = Map([])
@@ -46,13 +47,49 @@ fn[T] attach_mixed_content(
           status~,
         )
       }
-      guard !response.contains("content") else {
-        raise NamedMixedResponseError::ResponseContentAlreadyDeclared(
-          operation~,
-          status~,
-        )
+      if response.get("content") is Some(existing) {
+        guard merge_disjoint && existing is @json.Object(old) else {
+          raise NamedMixedResponseError::ResponseContentAlreadyDeclared(
+            operation~,
+            status~,
+          )
+        }
+        guard render(status, descriptor) is @json.Object(additional) else {
+          raise NamedMixedResponseError::ResponseContentAlreadyDeclared(
+            operation~,
+            status~,
+          )
+        }
+        let combined = old.copy()
+        for media, schema in additional {
+          guard !combined
+            .keys()
+            .any(previous => same_response_media(previous, media)) else {
+            raise NamedMixedResponseError::ResponseContentAlreadyDeclared(
+              operation~,
+              status~,
+            )
+          }
+          combined[media] = schema
+        }
+        response["content"] = @json.Json::object(combined)
+      } else {
+        response["content"] = render(status, descriptor)
       }
-      response["content"] = render(status, descriptor)
     }
+  }
+}
+
+///|
+/// Media type tokens are case-insensitive. Parameter text is left as declared
+/// rather than folding potentially case-sensitive values or rewriting keys.
+fn same_response_media(left : StringView, right : StringView) -> Bool {
+  let left = left.trim()
+  let right = right.trim()
+  match (left.split_once(";"), right.split_once(";")) {
+    (None, None) => @http.ascii_eq_ignore_case(left, right)
+    (Some((lt, lp)), Some((rt, rp))) =>
+      @http.ascii_eq_ignore_case(lt.trim(), rt.trim()) && lp.trim() == rp.trim()
+    _ => false
   }
 }

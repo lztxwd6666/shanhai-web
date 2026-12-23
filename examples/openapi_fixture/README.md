@@ -153,6 +153,24 @@ checked-in documents and verifies that regenerating them matches byte for byte.
 Header parameters with reserved names, duplicates, non-token names, or
 non-string kinds are rejected with explicit errors instead of being omitted.
 
+### Verify a shared JSON item contract and a plain-text variant
+
+The live named item lookup keeps its default JSON object and also offers
+the exact title as `text/plain`. Its generated 200 response contains both
+media schemas: the JSON schema comes from the validated object contract,
+while the string schema is declared explicitly. Both responses set
+`Vary: Accept`.
+
+```sh
+moon build examples/openapi_fixture/live --target native --frozen --deny-warn
+python3 -B examples/openapi_fixture/live/check_lookup_media.py \
+  _build/native/debug/build/examples/openapi_fixture/live/live.exe
+```
+
+This Python standard-library checker reads the served document, creates a
+catalog record, and verifies both representations. It checks the affected
+fields, not full OpenAPI conformance.
+
 ### Verify against a live loopback service
 
 The native-only [live fixture](live/main.mbt) builds one app for both document

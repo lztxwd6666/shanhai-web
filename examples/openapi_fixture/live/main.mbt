@@ -220,7 +220,11 @@ async fn main {
         if actor is Some(value) {
           body.set("actor", @json.Json::string(value))
         }
-        catalog_reply(@json.Json::object(body), lookup_contract, 200)
+        catalog_lookup_representation(
+          req,
+          @json.Json::object(body),
+          lookup_contract,
+        )
       } else {
         @web.Response::json(@validation.errors_to_json(issues)).status(422)
       }
@@ -478,6 +482,7 @@ fn catalog_document(
         body: None,
         responses: [
           { status: 200, description: "Lookup", },
+          { status: 406, description: "No acceptable item representation", },
           { status: 404, description: "Item not found", },
           { status: 422, description: "Validation failed", },
         ],
@@ -590,7 +595,13 @@ fn catalog_document(
         "create",
         { request: None, responses: Map([(400, plain), (415, plain)]), },
       ),
-      ("lookup", { request: None, responses: Map([(404, plain)]), }),
+      (
+        "lookup",
+        {
+          request: None,
+          responses: Map([(200, plain), (404, plain), (406, plain)]),
+        },
+      ),
       ("deleteItem", { request: None, responses: Map([(404, plain)]), }),
       (
         "update",
