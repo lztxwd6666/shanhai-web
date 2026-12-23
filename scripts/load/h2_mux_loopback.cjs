@@ -104,6 +104,24 @@ server.on('stream', (stream, headers, flags) => {
     stream.end('startup receipt');
     return;
   }
+  if (path === '/zero-upload-receipt') {
+    let bytes = 0;
+    stream.on('data', chunk => bytes += chunk.length);
+    stream.on('end', () => {
+      finish();
+      const valid = method === 'POST' && headers['content-length'] === '0' &&
+        headers['transfer-encoding'] === undefined && bytes === 0 &&
+        stream.session.alpnProtocol === 'h2';
+      const receipt = valid ? 'empty upload accepted' : 'unexpected upload';
+      stream.respond({
+        ':status': valid ? 202 : 400,
+        'content-length': String(Buffer.byteLength(receipt)),
+        'x-fixture-protocol': stream.session.alpnProtocol,
+      });
+      stream.end(receipt);
+    });
+    return;
+  }
   if (path === '/pump-jar?mode=h2' || path === '/pump-jar?mode=h2-nested') {
     finish();
     const initial = headers.cookie === undefined;

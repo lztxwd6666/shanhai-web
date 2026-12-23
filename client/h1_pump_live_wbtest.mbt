@@ -154,3 +154,30 @@ async test "Client send_upload streams on idle checkout with a same-client neste
   assert_eq(readback.header("x-fixture-session"), replacement)
   assert_eq(client.pool_size(), 1)
 }
+
+///|
+async test "Client send_upload streams zero bytes without pulling the producer" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(h1_origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(h2_origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  defer client.close()
+  for (origin, protocol) in [(h1_origin, "http/1.1"), (h2_origin, "h2")] {
+    let mut pulls = 0
+    let receipt = client.send_upload(
+      Request::new(verb="POST", url=origin + "/zero-upload-receipt"),
+      content_type="application/octet-stream",
+      content_length=0L,
+      next_chunk=() => {
+        pulls += 1
+        None
+      },
+    )
+    assert_eq(pulls, 0)
+    assert_eq(receipt.status, 202)
+    assert_eq(receipt.body, b"empty upload accepted")
+    assert_eq(receipt.header("x-fixture-protocol"), Some(protocol))
+  }
+}

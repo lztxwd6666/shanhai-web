@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Allow an explicit zero-length HTTPS streaming POST without invoking its
+  producer.
+
 - Verify the actual offline Moon registry ZIP, including its required
   metadata, README assets, native adapters and checkout-only exclusions.
 

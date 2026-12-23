@@ -1,8 +1,8 @@
 ///|
-/// Stream a POST of known positive Content-Length over verified HTTPS.
+/// Stream a POST of known nonnegative Content-Length over verified HTTPS.
 /// ALPN selects HTTP/1.1 or HTTP/2 on one new connection before the first
 /// producer call. The Request must have an empty buffered body and may carry
-/// one bounded Accept field. Supply nonempty chunks of at most 16 KiB; no EOF
+/// one bounded Accept field. A zero length never invokes the producer. Supply nonempty chunks of at most 16 KiB; no EOF
 /// pull is made after the declared length. The cooperative Client deadline covers the
 /// whole exchange. HTTP/1.1 accepts fixed-length, chunked, bodyless, and
 /// close-delimited replies.
@@ -36,7 +36,7 @@ pub async fn Client::send_upload(
       allow_connect=true,
       require_idle=false,
     ) &&
-    content_length > 0L &&
+    content_length >= 0L &&
     h2_upload_valid_content_type(content_type) else {
     raise ClientError::Io("invalid negotiated upload request")
   }

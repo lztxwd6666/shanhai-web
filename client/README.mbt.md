@@ -276,7 +276,9 @@ python3 -B scripts/load/client_default_loopback.py --filter 'default localized*'
 `Client::send_upload(request, content_type~, content_length~, next_chunk~)`
 streams a verified HTTPS POST, directly or through the Client's configured
 HTTPS CONNECT proxy. Pass a Request with an empty buffered
-body, at most one bounded Accept field, and a positive exact Content-Length.
+body, at most one bounded Accept field, and an exact nonnegative
+Content-Length. A zero-length upload sends `Content-Length: 0` and does not
+invoke the producer.
 The producer yields nonempty chunks up to 16 KiB. ALPN selects HTTP/1.1 or
 HTTP/2 before it is called; it is not pulled again after that length is sent.
 HTTP/1.1 replies can be fixed-length, chunked, bodyless, or close-delimited.

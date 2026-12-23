@@ -15,6 +15,22 @@ const server = https.createServer({
   ALPNProtocols: alpnMode === 'no-alpn' ? [] : ['http/1.1'],
 }, (req, res) => {
   requests++;
+  if (req.url === '/zero-upload-receipt') {
+    let bytes = 0;
+    req.on('data', chunk => bytes += chunk.length);
+    req.on('end', () => {
+      const valid = req.method === 'POST' && req.headers['content-length'] === '0' &&
+        req.headers['transfer-encoding'] === undefined && bytes === 0 &&
+        req.socket.alpnProtocol === 'http/1.1';
+      const receipt = valid ? 'empty upload accepted' : 'unexpected upload';
+      res.writeHead(valid ? 202 : 400, {
+        'Content-Length': Buffer.byteLength(receipt),
+        'X-Fixture-Protocol': req.socket.alpnProtocol,
+      });
+      res.end(receipt);
+    });
+    return;
+  }
   if (req.url.startsWith('/pump-')) {
     const target = new URL(req.url, 'https://localhost');
     const mode = target.searchParams.get('mode');
