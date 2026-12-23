@@ -355,6 +355,25 @@ two concrete protocol implementations inside libcurl and the listener.
 They do not isolate protocol overhead, rank deployments, estimate tail
 latency, or measure throughput or capacity.
 
+## Valid HPACK header-block interoperability
+
+```sh
+moon build scripts/hpack_probe --target native --frozen --deny-warn
+python3 -B scripts/check_hpack_positive.py \
+  _build/native/debug/build/scripts/hpack_probe/hpack_probe.exe
+```
+
+This optional offline check uses a C compiler, pkg-config and installed
+libnghttp2 headers/library; they are not framework dependencies. Four small,
+ordinary request header blocks include a repeated request, repeated metadata
+names, and subsequent paths on the same origin. A persistent nghttp2 deflater
+and a persistent Shanhai decoder compare every ordered field. The check
+confirms a normal indexed reference to the preceding dynamic authority using
+nghttp2's table API. Conversely, an independent persistent nghttp2 inflater
+decodes Shanhai's stateless encoder output to the exact same field lists.
+The check is about decoded fields, not identical compression bytes,
+throughput, or handling of invalid traffic. Verified with nghttp2 1.64.0.
+
 ## HTTP/2 SSE cursor replay
 
 ```sh

@@ -1,0 +1,9 @@
+supported_targets = "-all+native"
+
+pkgtype(kind: "executable")
+
+import {
+  "lztxwd6666/shanhai-web/http2",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
