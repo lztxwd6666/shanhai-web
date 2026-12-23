@@ -100,9 +100,26 @@ docker run --detach --pull=never --name shanhai-tasks \
   --mount "type=bind,src=$STATE_DIR,dst=/var/lib/shanhai-tasks" \
   --mount "type=bind,src=$TOKEN_FILE,dst=/run/credentials/tasks-token,readonly" \
   shanhai-tasks:local
-curl --fail --silent --show-error --noproxy 127.0.0.1 \
-  --retry 8 --retry-connrefused --retry-delay 1 --retry-max-time 10 --max-time 2 \
-  http://127.0.0.1:8080/readyz
+```
+
+Check readiness using the status and body returned by Tasks:
+
+```sh
+(
+  set -eu
+  body=$(mktemp)
+  trap 'rm -f -- "$body"' 0
+  trap 'exit 1' HUP INT TERM
+  status=$(curl --disable --fail --silent --show-error --noproxy 127.0.0.1 \
+    --retry 8 --retry-connrefused --retry-delay 1 --retry-max-time 10 --max-time 2 \
+    --output "$body" --write-out '%{http_code}' http://127.0.0.1:8080/readyz)
+  if [ "$status" = 200 ] && printf '%s' ready | cmp -s "$body" -; then
+    printf '%s\n' ready
+  else
+    printf '%s\n' 'Tasks readiness check expected HTTP 200 with body ready' >&2
+    exit 1
+  fi
+)
 ```
 
 The [launcher](deploy/shanhai-tasks-start.sh) reads the credential before
@@ -112,8 +129,9 @@ configuration. Do not dump the application's environment.
 
 ## Verify before rollout
 
-- Wait for `ready` from `/readyz` before routing proxy traffic. Test a write
-  in the rollout environment and confirm it survives container replacement
+- Wait for the readiness check to succeed (HTTP 200 with body `ready`) before
+  routing proxy traffic. Test a write in the rollout environment and confirm
+  it survives container replacement
   with the same state mount. Use a SQLite-aware backup and test a restore.
 - Remove the container from traffic before stopping it. The 40-second stop
   timeout exceeds the 30-second application drain limit. Check this behavior

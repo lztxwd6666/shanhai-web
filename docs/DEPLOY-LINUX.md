@@ -67,14 +67,31 @@ the database or bind a listener, and does not replace the readiness check.
 sudo systemd-analyze verify /etc/systemd/system/shanhai-tasks.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now shanhai-tasks.service
-curl --fail --silent --show-error --noproxy 127.0.0.1 \
-  --retry 8 --retry-connrefused --retry-delay 1 --retry-max-time 10 --max-time 2 \
-  http://127.0.0.1:8080/readyz
 ```
 
-The readiness check must return `ready` before the reverse proxy sends
-traffic. A unit that systemd reports as running may still be starting or
-unable to read the database. Review diagnostics with
+Check readiness using the status and body returned by Tasks:
+
+```sh
+(
+  set -eu
+  body=$(mktemp)
+  trap 'rm -f -- "$body"' 0
+  trap 'exit 1' HUP INT TERM
+  status=$(curl --disable --fail --silent --show-error --noproxy 127.0.0.1 \
+    --retry 8 --retry-connrefused --retry-delay 1 --retry-max-time 10 --max-time 2 \
+    --output "$body" --write-out '%{http_code}' http://127.0.0.1:8080/readyz)
+  if [ "$status" = 200 ] && printf '%s' ready | cmp -s "$body" -; then
+    printf '%s\n' ready
+  else
+    printf '%s\n' 'Tasks readiness check expected HTTP 200 with body ready' >&2
+    exit 1
+  fi
+)
+```
+
+The check succeeds only for HTTP 200 with body `ready`. Wait for it to
+succeed before the reverse proxy sends traffic. A unit that systemd reports
+as running may still be starting or unable to read the database. Review diagnostics with
 `sudo journalctl -u shanhai-tasks.service`.
 
 ## Rehearse the launcher locally
