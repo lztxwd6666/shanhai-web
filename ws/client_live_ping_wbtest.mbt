@@ -47,3 +47,35 @@ async test "live owned WS binary receipt and peer Close metadata" {
   assert_eq(close.code, Some(1000))
   assert_eq(close.reason, "書架")
 }
+
+///|
+async test "live owned authenticated WSS selects the offered catalog protocol" {
+  guard @env.get_env_var("SHANHAI_WS_OWNED_AUTH_TLS_PORT") is Some(value) else {
+    return
+  }
+  guard @env.get_env_var("SHANHAI_WS_OWNED_AUTH_TLS_CA") is Some(ca_file) else {
+    fail("missing owned WSS CA")
+  }
+  let port = @string.parse_int(value)
+  guard port > 0 && port <= 65535 else { fail("invalid owned WSS port") }
+  let (session, selected) = ClientSession::connect_tls_protocols(
+    "localhost",
+    protocols=["catalog.v1", "catalog.v2"],
+    port=port.to_uint16(),
+    timeout_ms=3000,
+    ca_file~,
+    bearer_token="fixture-catalog",
+  )
+  defer session.abort()
+  assert_eq(selected, "catalog.v2")
+  session.send_text("catalog")
+  guard session.recv() is Some(receipt) else {
+    fail("expected catalog receipt")
+  }
+  assert_eq(receipt.opcode, Text)
+  assert_eq(receipt.payload, b"catalog ready")
+  session.close_with(code=1000, reason="done")
+  guard session.peer_close() is Some(close) else { fail("expected close echo") }
+  assert_eq(close.code, Some(1000))
+  assert_eq(close.reason, "done")
+}

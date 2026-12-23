@@ -3,23 +3,35 @@
 Only the expected small, valid session is handled; this is not a general server.
 """
 import base64
+from contextlib import nullcontext
 import hashlib
 import json
 from pathlib import Path
 import socket
+import ssl
 import sys
 
 
 def serve(ready: Path, mode: str) -> None:
+    context = None
+    if mode == "auth-wss":
+        ca = ready.parent / "ws-auth-ca"
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(ca / "server.pem", ca / "server.key")
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
         temporary = ready.with_suffix(".tmp")
         temporary.write_text(json.dumps({"port": listener.getsockname()[1]}))
         temporary.replace(ready)
-        peer, _ = listener.accept()
-        with peer, peer.makefile("rb") as stream:
-            peer.settimeout(4)
+        raw, _ = listener.accept()
+        raw.settimeout(4)
+        with (
+            raw,
+            (context.wrap_socket(raw, server_side=True) if context is not None
+             else nullcontext(raw)) as peer,
+            peer.makefile("rb") as stream,
+        ):
             assert stream.readline(4096) == b"GET / HTTP/1.1\r\n"
             fields = {}
             for _ in range(16):
@@ -33,9 +45,14 @@ def serve(ready: Path, mode: str) -> None:
             accept = base64.b64encode(hashlib.sha1(
                 fields[b"sec-websocket-key"] + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
             ).digest())
+            selection = b""
+            if mode == "auth-wss":
+                assert fields[b"authorization"] == b"Bearer fixture-catalog"
+                assert fields[b"sec-websocket-protocol"] == b"catalog.v1, catalog.v2"
+                selection = b"Sec-WebSocket-Protocol: catalog.v2\r\n"
             peer.sendall(
                 b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
-                b"Connection: Upgrade\r\nSec-WebSocket-Accept: " + accept + b"\r\n\r\n"
+                b"Connection: Upgrade\r\nSec-WebSocket-Accept: " + accept + b"\r\n" + selection + b"\r\n"
             )
 
             def receive(opcode: int) -> bytes:
@@ -49,6 +66,15 @@ def serve(ready: Path, mode: str) -> None:
             def frame(first: int, payload: bytes) -> bytes:
                 return bytes([first, len(payload)]) + payload
 
+            if mode == "auth-wss":
+                assert receive(1) == b"catalog"
+                peer.sendall(frame(0x81, b"catalog ready"))
+                close = receive(8)
+                assert close == b"\x03\xe8done"
+                peer.sendall(frame(0x88, close))
+                peer.unwrap().close()
+                print("owned WSS: exact bearer and ordered offers, selected receipt and TLS close", flush=True)
+                return
             if mode == "binary-close":
                 assert receive(2) == b"\x00\xffbooks"
                 close = b"\x03\xe8" + "書架".encode("utf-8")
