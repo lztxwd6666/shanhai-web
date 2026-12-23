@@ -302,7 +302,7 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False, body
         check_allowed_methods(port, "/catalog", paths["/catalog"])
         check_allowed_methods(port, "/catalog/oak", paths["/catalog/{item}"])
         operations = paths["/catalog"]
-        assert set(operations) == {"get", "post"}
+        assert set(operations) == {"get", "post", "options"}
         collection = operations["get"]
         assert collection["operationId"] == "listItems" and "requestBody" not in collection
         list_schema = collection["responses"]["200"]["content"]["application/json"]["schema"]

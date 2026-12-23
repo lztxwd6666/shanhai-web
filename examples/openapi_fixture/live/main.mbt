@@ -245,6 +245,8 @@ async fn main {
     })
     .name_route("listItems", @http.Get, "/catalog")
     .name_route("catalogIndex", @http.Get, "/catalog")
+    .try_route(@http.Options, "/catalog", _ => catalog_capabilities())
+    .name_route("catalogCapabilities", @http.Options, "/catalog")
     .try_post("/catalog", req => {
       let item = "item-" + next_item.val.to_string()
       let location = lookup_app.url_for("lookup", params=Map([("item", item)]))
@@ -411,6 +413,7 @@ fn catalog_document(
   let document = @openapi.named_route_document(
     app,
     [
+      catalog_capabilities_contract(),
       {
         name: "listItems",
         body: None,
@@ -638,6 +641,7 @@ fn catalog_document(
       ),
     ]),
     response_headers=Map([
+      ("catalogCapabilities", Map([(204, catalog_capabilities_headers())])),
       (
         "uploadAttachment",
         Map([

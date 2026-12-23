@@ -1,4 +1,4 @@
-"""Compare the served catalog item contract to both negotiated representations."""
+"""Check served catalog capabilities and both negotiated item representations."""
 
 import http.client
 import json
@@ -20,10 +20,46 @@ def exchange(port, method, path, *, headers=None, body=None):
         connection.close()
 
 
+def check_capabilities(port, paths):
+    collection = paths["/catalog"]
+    operation = collection["options"]
+    assert operation["operationId"] == "catalogCapabilities"
+    assert "requestBody" not in operation
+    assert "options" not in paths["/catalog/{item}"]  # implicit only
+    declared = operation["responses"]["204"]
+    assert "content" not in declared
+    expected = {
+        "allow": "GET, HEAD, POST, OPTIONS",
+        "accept-post": "application/json",
+    }
+    assert declared["headers"] == {
+        name: {"schema": {"type": "string", "enum": [value]}}
+        for name, value in (("Allow", expected["allow"]), ("Accept-Post", expected["accept-post"]))
+    }
+    with socket.create_connection(("127.0.0.1", port), timeout=3) as connection:
+        connection.sendall(
+            b"OPTIONS /catalog HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        )
+        with connection.makefile("rb") as raw:
+            wire = raw.read(4096)
+    head, separator, body = wire.partition(b"\r\n\r\n")
+    assert separator and not body
+    status, *fields = head.split(b"\r\n")
+    assert status.split()[1] == b"204"
+    for key, value in expected.items():
+        matching = [field.partition(b":")[2].strip().decode("ascii") for field in fields
+                    if field.partition(b":")[0].decode("ascii").lower() == key]
+        assert matching == [value], matching
+    assert expected["accept-post"] in collection["post"]["requestBody"]["content"]
+    return expected["accept-post"]
+
+
 def check(port):
     status, _, document = exchange(port, "GET", "/openapi.json")
     assert status == 200
-    lookup = json.loads(document)["paths"]["/catalog/{item}"]["get"]
+    paths = json.loads(document)["paths"]
+    accepted_post = check_capabilities(port, paths)
+    lookup = paths["/catalog/{item}"]["get"]
     assert lookup["operationId"] == "lookup"
     success = lookup["responses"]["200"]
     assert success["description"] == "Lookup"
@@ -38,7 +74,7 @@ def check(port):
 
     title = 'Café "Special"'
     status, headers, _ = exchange(port, "POST", "/catalog",
-                                  headers={"Content-Type": "application/json"},
+                                  headers={"Content-Type": accepted_post},
                                   body=json.dumps({"title": title, "note": "ok"}).encode())
     assert status == 201
     location = headers["Location"]
@@ -83,7 +119,7 @@ def main(binary):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=3)
-    print("Catalog lookup: served shared JSON and plain-text schemas match both live responses")
+    print("Catalog capabilities match the served OPTIONS document; advertised JSON creates the item read back in both representations")
 
 
 if __name__ == "__main__":

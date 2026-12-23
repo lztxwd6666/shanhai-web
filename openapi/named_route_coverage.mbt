@@ -105,7 +105,8 @@ pub fn audit_named_route_document(
 
 ///|
 fn contract_audit_path(verb : String, source : String) -> String? {
-  guard verb is ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE") else {
+  guard verb
+    is ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS") else {
     return None
   }
   try {

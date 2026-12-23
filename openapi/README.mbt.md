@@ -1,8 +1,8 @@
 # OpenAPI for named App routes
 
 `named_route_document` is the default aggregate builder. It selects named App routes and assembles
-canonical paths and methods into an OpenAPI 3.0.3 document. GET, HEAD, POST, PUT, PATCH and bodyless
-DELETE are supported with static and single-segment captures. Capture schemas
+canonical paths and methods into an OpenAPI 3.0.3 document. GET, HEAD, POST, PUT, PATCH, bodyless DELETE, and explicitly named
+OPTIONS are supported with static and single-segment captures. Capture schemas
 are required strings with a minimum length of one for ordinary captures;
 constrained capture patterns already require one or more characters. Catch-alls and other methods are not supported.
 
@@ -17,7 +17,10 @@ Supply response descriptions explicitly, and a `JsonObjectContract` and
 body-presence flag for each POST, PUT or PATCH. Optionally pass
 `response_contracts` keyed by operation ID and an explicitly declared status
 to describe an `application/json` object response. HEAD requires an explicit named registration and has
-no request or response body, and no generated fallback. The same contract can
+no request or response body, and no generated fallback. A named OPTIONS
+operation also takes no request-body declaration, but can declare response
+headers. A 204 OPTIONS response cannot declare response content. This does
+not document synthesized OPTIONS or change CORS handling. The same contract can
 validate JSON in application code; emitting a document does not install
 validation or infer response metadata. See the
 [live catalog example](../examples/openapi_fixture/README.md).

@@ -2,12 +2,10 @@
 test "contract route aggregation rejects unsupported methods and missing body metadata" {
   let app = @web.App::new()
     .try_post("/catalog/{item}", _ => @web.Response::text("item"))
-    .try_route(@http.Options, "/catalog/{item}", _ => {
-      @web.Response::no_content()
-    })
+    .try_route(@http.Trace, "/catalog/{item}", _ => @web.Response::no_content())
     .name_route("create", @http.Post, "/catalog/{item}")
-    .name_route("options", @http.Options, "/catalog/{item}")
-  for (name, expected) in [("create", "missing body"), ("options", "OPTIONS")] {
+    .name_route("trace", @http.Trace, "/catalog/{item}")
+  for (name, expected) in [("create", "missing body"), ("trace", "TRACE")] {
     let result = try
       @openapi.named_contract_routes_document(
         app,

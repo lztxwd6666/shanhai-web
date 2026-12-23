@@ -151,7 +151,7 @@ pub fn named_route_document(
         }
       }
       let operation = match verb {
-        "GET" | "HEAD" | "DELETE" => {
+        "GET" | "HEAD" | "DELETE" | "OPTIONS" => {
           if verb == "HEAD" &&
             response_contracts.get(name) is Some(contracts) &&
             !contracts.is_empty() {

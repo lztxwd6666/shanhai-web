@@ -153,6 +153,15 @@ checked-in documents and verifies that regenerating them matches byte for byte.
 Header parameters with reserved names, duplicates, non-token names, or
 non-string kinds are rejected with explicit errors instead of being omitted.
 
+### Verify explicit catalog capabilities
+
+The live catalog explicitly registers and documents `OPTIONS /catalog`.
+The served operation has no request body and declares a bodyless 204 with
+exact `Allow` and `Accept-Post` headers. The standard-library checker below
+reads the actual OPTIONS response, submits JSON using the advertised media
+type, then reads the created record back. Implicit OPTIONS at item paths
+is not emitted as a document operation.
+
 ### Verify a shared JSON item contract and a plain-text variant
 
 The live named item lookup keeps its default JSON object and also offers

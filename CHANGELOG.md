@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Document and audit explicitly named OPTIONS operations, including bodyless
+  capability responses, without inferring router-generated OPTIONS.
+
 - Serve HTTPS and HTTP/3 on one opt-in managed origin, including a shared
   OS-selected port and coordinated graceful shutdown.
 

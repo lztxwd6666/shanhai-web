@@ -7,7 +7,7 @@ test "named coverage audits registered routes rather than route aliases" {
     .try_get("/openapi.json", _ => @web.Response::text("Document"))
     .try_get("/updates", _ => @web.Response::text("Updates"))
     .name_route("updates", @http.Get, "/updates")
-    .try_route(@http.Options, "/manual", _ => @web.Response::no_content())
+    .try_route(@http.Trace, "/manual", _ => @web.Response::no_content())
   let doc = @openapi.named_contract_routes_document(
     app,
     [
@@ -40,7 +40,7 @@ test "named coverage audits registered routes rather than route aliases" {
   assert_true(
     report.contains(
       @openapi.NamedRouteCoverage::UnsupportedRoute(
-        verb="OPTIONS",
+        verb="TRACE",
         pattern="/manual",
       ),
     ),
