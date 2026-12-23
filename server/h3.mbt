@@ -145,6 +145,7 @@ async fn h3_serve_loop(
     }
   })
   let wake_owner = @async.Cond::Cond()
+  let supports_continue = @quic.supports_h3_additional_headers()
   let body_scratch = Bytes::from_array(FixedArray::make(16384, b'\x00'))
   let mut received = 0
   for ;; {
@@ -218,6 +219,8 @@ async fn h3_serve_loop(
               pending: Map([]),
               workers: Map([]),
               outbound: Map([]),
+              continues: Map([]),
+              supports_continue,
               wake_owner,
               read_repoll: false,
               last_admitted: -4L,
@@ -320,6 +323,8 @@ priv struct H3Connection {
   pending : Map[Int64, PendingRequest]
   workers : Map[Int64, @async.Task[Unit]]
   outbound : Map[Int64, H3Outbound]
+  continues : Map[Int64, H3Continue]
+  supports_continue : Bool
   wake_owner : @async.Cond
   mut read_repoll : Bool
   mut last_admitted : Int64
@@ -476,6 +481,9 @@ fn serve_ready(
           let pending = PendingRequest::new(select_app, headers)
           pending.admit_stream(state.wake_owner)
           state.pending[stream_id] = pending
+          if state.supports_continue && pending.wants_continue() {
+            state.continues[stream_id] = ContinueQueued
+          }
           if pending.inbound is Some(_) {
             start_h3_worker(state, group, stream_id, pending)
           }
@@ -501,7 +509,14 @@ fn serve_ready(
           }
         }
       }
-      Some(@quic.Event::Finished(stream_id~)) =>
+      Some(@quic.Event::Finished(stream_id~)) => {
+        // An already complete request no longer needs permission to send
+        // DATA. Keep any interim head the provider already accepted.
+        if state.continues.get(stream_id)
+          is Some(ContinueQueued | ContinueBlocked) {
+          state.continues.remove(stream_id)
+        }
+
         if state.pending.get(stream_id) is Some(p) {
           if p.inbound is Some(input) {
             input.finished = true
@@ -510,6 +525,7 @@ fn serve_ready(
             start_h3_worker(state, group, stream_id, p)
           }
         }
+      }
       Some(@quic.Event::Reset(stream_id~)) => {
         if state.pending.get(stream_id) is Some({ inbound: Some(input), .. }) {
           // A peer should reset just its request sender in response to our
@@ -521,6 +537,7 @@ fn serve_ready(
           input.close()
         }
         state.pending.remove(stream_id)
+        state.continues.remove(stream_id)
         if state.outbound.get(stream_id) is Some(out) {
           out.close()
           state.conn.cancel_response(stream_id)
@@ -546,6 +563,7 @@ fn start_h3_worker(
   state.workers[stream_id] = group.spawn(no_wait=true, allow_failure=true, () => {
     defer {
       state.pending.remove(stream_id)
+      state.continues.remove(stream_id)
       state.outbound.remove(stream_id)
       state.workers.remove(stream_id)
     }

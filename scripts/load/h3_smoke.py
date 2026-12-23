@@ -119,7 +119,7 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
                       form_only=False, attachment_only=False, paced_only=False,
                       upload_barrier=None, upload_receipt_observer=None, multipart_barrier=None,
                       streamed_comparison_only=False, server_name=SERVER_NAME,
-                      host_label=None, drain_release=None):
+                      host_label=None, drain_release=None, expect_continue_only=False):
     # Keep the explicit skip path usable even without the optional client.
     from aioquic.asyncio import connect
     from aioquic.asyncio.protocol import QuicConnectionProtocol
@@ -156,7 +156,7 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
                     self.events[item.stream_id].put_nowait(item)
 
         def request(self, path, *, method=b"GET", fields=(), data=None, trailers=(),
-                    stream_id=None):
+                    stream_id=None, defer_body=False):
             sid = self._quic.get_next_available_stream_id() if stream_id is None else stream_id
             self.events[sid] = asyncio.Queue()
             headers = [
@@ -168,7 +168,7 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
             ]
             if data is not None:
                 headers.append((b"content-length", str(len(data)).encode()))
-            self.http.send_headers(sid, headers, end_stream=data is None and not trailers)
+            self.http.send_headers(sid, headers, end_stream=data is None and not trailers and not defer_body)
             if data is not None:
                 self.http.send_data(sid, data, end_stream=not trailers)
             if trailers:
@@ -319,6 +319,36 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
                    for fields in (catalog_headers, receipt_headers)):
                 raise ValueError(f"{server_name}: application did not observe HTTP/3")
             print(f"verified {server_name} H3 buffered GET and streaming POST: {host_label!r}")
+            return
+        if expect_continue_only:
+            form = urlencode([("item", "Café"), ("item", "Oak")]).encode("ascii")
+            for path, content_type, payload in [
+                ("/catalog/streamed-comparison", b"application/x-www-form-urlencoded", form),
+                ("/echo", b"application/octet-stream", b"catalog attachment"),
+            ]:
+                sid = client.request(
+                    path, method=b"POST", fields=[
+                        (b"content-type", content_type),
+                        (b"content-length", str(len(payload)).encode()),
+                        (b"expect", b"100-continue"),
+                    ],
+                    defer_body=True,
+                )
+                interim = await client.events[sid].get()
+                if (not isinstance(interim, HeadersReceived) or interim.stream_ended
+                        or [v for k, v in interim.headers if k == b":status"] != [b"100"]):
+                    raise ValueError(f"{path}: expected separate 100 before sending DATA")
+                client.http.send_data(sid, payload, end_stream=True)
+                client.transmit()
+                headers, body = await client.read(sid)
+                media = dict(headers).get(b"content-type", b"").split(b";", 1)[0]
+                if path == "/echo":
+                    if media != b"application/octet-stream" or body != payload:
+                        raise ValueError("unexpected final buffered echo receipt")
+                elif media != b"application/json" or json.loads(body) != {
+                    "titles": ["Café", "Oak"], "count": 2,
+                }:
+                    raise ValueError("unexpected final streamed comparison receipt")
             return
         if streamed_comparison_only:
             prefix, suffix = b"item=Caf%C", b"3%A9+%26+Tea&item=Field+Notes"

@@ -548,9 +548,14 @@ int sh_h3_poll(int64_t h3, int64_t quic_conn, uint64_t *stream_id,
   return kind;
 }
 
+/* Optional ABI: do not make it a prerequisite for existing H3 listeners. */
+int sh_h3_supports_additional_headers(void) {
+  return load_lib() == SH_OK && dlsym(lib, "quiche_h3_send_additional_headers") != NULL;
+}
+
 /* Send a response. Headers are the same flat `name\0value\0...` form. */
 int sh_h3_send_response(int64_t h3, int64_t quic_conn, uint64_t stream_id,
-                        uint8_t *headers, int32_t headers_len, int fin) {
+                        uint8_t *headers, int32_t headers_len, int fin, int additional) {
   if (load_lib() != SH_OK) return -1;
   /* Count headers first, then build a stack array of pointers into the buffer.
    * A response has a small fixed maximum (the H3 driver caps it). */
@@ -571,6 +576,15 @@ int sh_h3_send_response(int64_t h3, int64_t quic_conn, uint64_t stream_id,
     items[count].value = headers + value_start;
     items[count].value_len = (size_t)value_len;
     count++;
+  }
+  if (additional) {
+    int (*send_additional)(quiche_h3_conn *, quiche_conn *, uint64_t,
+                           quiche_h3_header *, size_t, bool, bool) =
+      dlsym(lib, "quiche_h3_send_additional_headers");
+    if (!send_additional) return INT32_MIN;
+    return send_additional((quiche_h3_conn *)(intptr_t)h3,
+                           (quiche_conn *)(intptr_t)quic_conn,
+                           stream_id, items, (size_t)count, false, fin != 0);
   }
   return p_h3_send_response((quiche_h3_conn *)(intptr_t)h3, (quiche_conn *)(intptr_t)quic_conn,
                             stream_id, items, (size_t)count, fin ? 1 : 0);

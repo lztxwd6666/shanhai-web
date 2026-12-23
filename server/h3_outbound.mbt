@@ -61,12 +61,16 @@ async fn H3Outbound::submit(self : H3Outbound, command : H3Write) -> Int32 {
 ///|
 fn H3Connection::advance_writes(self : H3Connection, retry~ : Bool) -> Unit {
   guard !self.conn.is_closed() else { return }
-  let mut wrote = false
+  let mut wrote = self.advance_continue(retry)
   for stream, out in self.outbound {
     guard !out.closed &&
       out.reply is None &&
       (retry || !out.blocked) &&
-      out.command is Some(command) else {
+      out.command is Some(command) &&
+      (
+        command is Abandon ||
+        !(self.continues.get(stream) is Some(ContinueQueued | ContinueBlocked))
+      ) else {
       continue
     }
     let n = self.attempt_write(stream, command) catch {
@@ -97,12 +101,18 @@ fn H3Connection::attempt_write(
   command : H3Write,
 ) -> Int32? raise @quic.QuicError {
   match command {
-    Head(headers, fin) =>
-      if self.conn.try_send_response(stream, headers, fin~) {
+    Head(headers, fin) => {
+      let sent = if self.continues.get(stream) is Some(ContinueSent) {
+        self.conn.try_send_final_response(stream, headers, fin~)
+      } else {
+        self.conn.try_send_response(stream, headers, fin~)
+      }
+      if sent {
         Some(0)
       } else {
         None
       }
+    }
     Body(data, fin) =>
       match self.conn.try_send_body(stream, data, fin~) {
         Some(0) if data.length() > 0 => None

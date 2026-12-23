@@ -209,6 +209,17 @@ the same ordered titles and numeric item count. The handler uses
 `Request::form_stream(limit=512L)` to decode the complete bounded form, not
 an incremental or zero-copy field parser.
 
+### Verify an upload waiting for HTTP/3 100 Continue
+
+With the same build, run
+`python3 -B scripts/load/h3_streamed_form.py --expect-continue`. The trusted
+aioquic peer sends a known-length form head, waits for a separate 100, and
+only then sends DATA and FIN. It does this for both the streamed comparison
+and the buffered echo, and checks the exact final 200 receipts. The check
+used libquiche 0.30.1; the optional
+`quiche_h3_send_additional_headers` symbol is required for this exchange,
+not to start the default listener.
+
 ### Verify graceful HTTP/3 shutdown
 
 After the native release build, run

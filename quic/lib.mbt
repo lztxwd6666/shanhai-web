@@ -418,6 +418,34 @@ pub fn Conn::try_send_response(
   headers : Array[(String, String)],
   fin~ : Bool,
 ) -> Bool raise QuicError {
+  self.try_send_header_section(stream_id, headers, fin, false)
+}
+
+///|
+/// Whether the loaded provider offers non-trailer additional header sections.
+pub fn supports_h3_additional_headers() -> Bool {
+  sh_h3_supports_additional_headers() != 0
+}
+
+///|
+/// Submit the final (non-trailer) HEADERS after an initial informational head.
+pub fn Conn::try_send_final_response(
+  self : Conn,
+  stream_id : Int64,
+  headers : Array[(String, String)],
+  fin~ : Bool,
+) -> Bool raise QuicError {
+  self.try_send_header_section(stream_id, headers, fin, true)
+}
+
+///|
+fn Conn::try_send_header_section(
+  self : Conn,
+  stream_id : Int64,
+  headers : Array[(String, String)],
+  fin : Bool,
+  additional : Bool,
+) -> Bool raise QuicError {
   guard self.h3 != 0L else { raise QuicError::Protocol("HTTP/3 not active") }
   let flat = flatten_headers(headers)
   let rc = sh_h3_send_response(
@@ -427,6 +455,7 @@ pub fn Conn::try_send_response(
     flat,
     flat.length(),
     fin,
+    additional,
   )
   if rc == -13 {
     return false
@@ -694,6 +723,9 @@ extern "C" fn sh_h3_poll(
 ) -> Int32 = "sh_h3_poll"
 
 ///|
+extern "C" fn sh_h3_supports_additional_headers() -> Int32 = "sh_h3_supports_additional_headers"
+
+///|
 #borrow(headers)
 extern "C" fn sh_h3_send_response(
   h3 : Int64,
@@ -702,6 +734,7 @@ extern "C" fn sh_h3_send_response(
   headers : Bytes,
   headers_len : Int32,
   fin : Bool,
+  additional : Bool,
 ) -> Int32 = "sh_h3_send_response"
 
 ///|

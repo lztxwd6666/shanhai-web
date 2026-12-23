@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Send HTTP/3 100 Continue for admitted, bounded known-length uploads when
+  the loaded libquiche supports separate final HEADERS.
+
 - Return an eligible fresh direct HTTPS/2 session to the idle pool after an
   unknown-length upload writes END_STREAM and completes the response.
 

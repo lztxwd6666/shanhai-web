@@ -87,6 +87,14 @@ Invalid or repeated length declarations are not admitted on the streaming
 path. Protocol upgrades are unsupported. Request trailers are not exposed
 to the application.
 
+For a resolved POST, PUT, or PATCH with one `Expect: 100-continue` and a
+positive declared length within its route cap, a provider with
+`quiche_h3_send_additional_headers` can send a separate 100 before the body.
+The owner queues the final non-trailer HEADERS only after that interim
+head. Providers without the optional symbol retain their previous startup
+and request behavior. This does not implement general H3 expectations or
+arbitrary informational responses.
+
 With `server.run_host_h3`, the listener uses the normalized request authority
 to select one application before resolving its route, for both buffered and
 streamed requests. Exact hosts take precedence over explicitly registered
