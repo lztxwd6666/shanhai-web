@@ -358,16 +358,18 @@ def check_streamed_form(server, port):
         conn.putheader("Transfer-Encoding", "chunked")
         conn.putheader("Connection", "close")
         conn.endheaders()
-        for part in (b"title=Caf%C", b"3%A9+%26+Tea"):
+        for part in (b"title=Caf%C", b"3%A9+%26+Tea&tag=%E6%9B", b"%B8%E6%9E%B6&tag=Caf%C3%A9"):
             conn.send(f"{len(part):x}\r\n".encode("ascii") + part + b"\r\n")
         conn.send(b"0\r\n\r\n")
         with conn.getresponse() as reply:
             assert reply.version == 11 and reply.status == 200
             assert reply.getheader("Content-Type") == "application/json"
-            assert json.loads(reply.read(256)) == {"status": "previewed", "title": "Café & Tea"}
+            assert json.loads(reply.read(256)) == {
+                "status": "previewed", "title": "Café & Tea", "tags": ["書架", "Café"],
+            }
     finally:
         conn.close()
-    print("Two HTTP chunks decoded into the complete UTF-8 catalog form preview")
+    print("HTTP/1.1 streamed form validates the UTF-8 title and ordered repeated tags")
 
 
 def main(binary, *, search_only=False, compare_only=False, revalidate_only=False, suggestions_only=False, typed_query_only=False,

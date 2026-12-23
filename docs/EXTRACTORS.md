@@ -368,6 +368,14 @@ bad value. See [ROADMAP.md](ROADMAP.md) Phase 2e.
 
 ## Validate a URL-encoded form
 
+Use `Request::validate_form(contract)` for an already buffered body. On a
+streaming route, call `req.validate_form_stream(contract, limit=512L)`
+from the async handler instead. It consumes one
+bounded form payload and applies exactly the same property rules and
+versioned validation envelope. Keep the route's `body_limit` in place;
+the method's input limit is an additional bound. Neither API coerces
+form scalars or arrays.
+
 `req.validate_form(contract)` decodes a normal URL-encoded form and validates
 its object with the same `JsonObjectContract` used for an OpenAPI form schema.
 Declare a `String` property for a single field or an `Array` with an explicit

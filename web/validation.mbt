@@ -63,7 +63,8 @@ pub fn Request::validate_json_rule(
 }
 
 ///|
-/// Parse and validate a URL-encoded form with the shared object contract.
+/// Parse and validate a buffered URL-encoded form with the shared object contract.
+/// Streaming routes should call validate_form_stream instead.
 /// Media and decoding errors follow Request::form. Contract violations use
 /// the same versioned 422 envelope as JSON validation. Unsupported field
 /// declarations raise a FormContractError rather than coercing values.
@@ -71,7 +72,27 @@ pub fn Request::validate_form(
   self : Request,
   contract : @validation.JsonObjectContract,
 ) -> @json.Json raise {
-  let pairs = self.form().fields()
+  validate_decoded_form(self.form(), contract)
+}
+
+///|
+/// Read at most limit bytes from a streaming or buffered URL-encoded form
+/// and validate the same string/string-array contract as validate_form.
+/// Stream consumption, media errors, decoding and limits follow form_stream.
+pub async fn Request::validate_form_stream(
+  self : Request,
+  contract : @validation.JsonObjectContract,
+  limit~ : Int64,
+) -> @json.Json {
+  validate_decoded_form(self.form_stream(limit~), contract)
+}
+
+///|
+fn validate_decoded_form(
+  form : @http.Form,
+  contract : @validation.JsonObjectContract,
+) -> @json.Json raise {
+  let pairs = form.fields()
   let (body, issues) = contract.validate_form_pairs(pairs[:])
   if !issues.is_empty() {
     raise JsonValidationError::Failed(issues)
@@ -94,4 +115,39 @@ pub fn Request::validate_query(
     raise JsonValidationError::Failed(issues)
   }
   values
+}
+
+///|
+async test "stream validation projects repeated UTF-8 form values in order" {
+  let headers = @http.Headers::new()
+  headers.add("Content-Type", "application/x-www-form-urlencoded")
+  let inner = @http.Request::new(
+    verb=Post,
+    target="/preview",
+    version=Http11,
+    headers~,
+    body=b"",
+  )
+  let chunks = [b"tag=Caf%C", b"3%A9&tag=%E6%9B%B8%E6%9E%B6"].iter()
+  let payload = Payload::new(read=_ => chunks.next())
+  let contract = @validation.JsonObjectContract::new(
+    [{ name: "tag", kind: Array, required: true, }],
+    rules=Map([
+      (
+        "tag",
+        @validation.JsonFieldRule::Array(
+          @validation.JsonArrayRule::new(
+            min=2,
+            max=2,
+            items=@validation.JsonFieldRule::Kind(String),
+          ),
+        ),
+      ),
+    ]),
+  )
+  let actual = Request::new(inner, [])
+    .with_payload(payload)
+    .validate_form_stream(contract, limit=64L)
+  assert_eq(actual, { "tag": ["Café", "書架"] })
+  assert_true(payload.is_exhausted())
 }

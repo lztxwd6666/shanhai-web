@@ -104,7 +104,9 @@ and total 5650 cents. It does not create a reservation. Use
 ## Preview a streamed form
 
 The bounded streaming route `POST /catalog/suggestions/preview` collects
-one complete URL-encoded form and validates its title before returning a
-preview receipt. It does not save a suggestion. Use `--streamed-form-only`
-with the native checker to send two ordinary HTTP/1.1 chunks that split a
-UTF-8 percent escape and verify that the returned title is `Café & Tea`.
+one complete URL-encoded form with `req.validate_form_stream`. It validates
+the title and preserves optional repeated `tag` fields in submission order
+before returning a preview receipt, without saving a suggestion.
+Use `--streamed-form-only` with the native checker to send three ordinary
+HTTP/1.1 chunks that split UTF-8 percent escapes and verify the exact title
+`Café & Tea` and ordered tags `書架`, `Café`.

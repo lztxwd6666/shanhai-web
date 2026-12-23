@@ -157,7 +157,7 @@ remains the object-compatible entry point. Both use the same typed
 contract failure and application error formatting.
 
 `Request::validate_form(contract)` reuses a shared object contract for
-URL-encoded string fields and explicit arrays of strings. It preserves
+buffered URL-encoded string fields and explicit arrays of strings. It preserves
 repeated array values, rejects duplicate declared scalar fields, and uses
 the same 422 envelope. See [form validation](../docs/EXTRACTORS.md#validate-a-url-encoded-form).
 
@@ -512,7 +512,9 @@ limit appropriate to the form and keep the route body limit in place. This
 uses memory for the complete form; it is not zero-copy or a field-at-a-time
 parser. It consumes the payload once. Buffered requests use the same
 media/decode behavior and limit. The returned `Form` uses the normal
-accessors and can feed existing form validation without new coercion.
+accessors. Use `Request::validate_form_stream(contract, limit~)` to consume
+the same bounded payload and apply the shared form contract in one step,
+with the same versioned 422 envelope and no coercion.
 
 
 For diagnostics, `Request::wire_protocol()` reports the protocol on the

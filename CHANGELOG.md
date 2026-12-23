@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Validate bounded streamed URL-encoded forms against the same shared object
+  contracts as buffered forms.
+
 - Support the existing bounded OPTIONS, empty POST, PATCH and DELETE shapes
   on the default verified HTTPS CONNECT path.
 
