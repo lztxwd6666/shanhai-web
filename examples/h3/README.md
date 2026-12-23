@@ -133,3 +133,17 @@ with a different temporary CA and its localhost leaf each time. Each fresh
 GET verifies the CA and name, observes the exact expected leaf, and returns
 the expected HTTP/3 body. This does not test hot reload or connection
 continuity across restart.
+
+### Verify a bookmarkable comparison receipt
+
+After the same release build, run
+`python3 -B scripts/load/h3_comparison_receipt.py` with HTTP/3-enabled curl
+and `SHANHAI_QUICHE_LIB` set. A single form POST to
+`/catalog/comparison-receipt` returns an empty 303 with a local result URL.
+The checker reads the Location, verifies both ordered titles (including UTF-8
+and punctuation), and makes two explicit GET requests to that URL. Both
+return the same JSON without replaying the form. It requires HTTP/3 with a
+trusted temporary CA and verified localhost name on all three requests,
+and checks the exact server method, path, and status outcomes. The receipt
+uses query parameters, not stored submissions; do not put private data in
+these URLs.

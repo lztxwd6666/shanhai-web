@@ -3,6 +3,13 @@
 All notable changes to Shanhai are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow SemVer.
 
+## Unreleased
+
+### Added
+
+- Demonstrate a bookmarkable HTTP/3 comparison receipt: one form POST,
+  bodyless 303 redirect, and repeated ordered read-only GETs.
+
 ## 0.4.0 — 2026-12-23
 
 ### Added

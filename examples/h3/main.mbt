@@ -40,9 +40,7 @@ async fn main {
     "/catalog/compare",
     req => {
       let items = req.form().get_all("item")
-      guard items.length() == 2 && items.all(item => !item.is_empty()) else {
-        raise @web.HttpError::BadRequest("choose two catalog titles")
-      }
+      require_comparison_titles(items)
       @web.Response::json({ "titles": Json::array(items.map(Json::string)) })
     },
     body_limit=1024L,
@@ -52,6 +50,7 @@ async fn main {
     req => preview_attachment(req),
     body_limit=4096L,
   )
+  let app = with_demo_comparison_receipt(app)
   let assets = @resource.Pack::new([
     @resource.Entry::new("guide.txt", "text/plain", b"Shanhai HTTP/3 asset\n"),
   ])
@@ -183,4 +182,36 @@ fn preview_attachment(req : @web.Request) -> @web.Response raise {
     "content_type": Json::string(content_type),
     "bytes": Json::array(bytes),
   })
+}
+
+///|
+/// The form sends readers to a bookmarkable, read-only comparison receipt.
+fn with_demo_comparison_receipt(app : @web.App) -> @web.App {
+  app
+  .try_post(
+    "/catalog/comparison-receipt",
+    req => {
+      let items = req.form().get_all("item")
+      require_comparison_titles(items)
+      let query = @http.Query::from_pairs(items.map(item => ("item", item)))
+      @web.Response::see_other(
+        "/catalog/comparison-receipt?" + query.to_string(),
+      )
+    },
+    body_limit=1024L,
+  )
+  .try_get("/catalog/comparison-receipt", req => {
+    let items = req.query().get_all("item")
+    require_comparison_titles(items)
+    @web.Response::json({ "titles": Json::array(items.map(Json::string)) })
+  })
+}
+
+///|
+fn require_comparison_titles(
+  items : Array[String],
+) -> Unit raise @web.HttpError {
+  guard items.length() == 2 && items.all(item => !item.is_empty()) else {
+    raise @web.HttpError::BadRequest("choose two catalog titles")
+  }
 }
