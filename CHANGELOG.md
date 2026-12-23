@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Document and rehearse the 0.4 module namespace migration of an existing
+  generated Tasks application, preserving its edits and persisted row.
+
 - Demonstrate a bookmarkable HTTP/3 comparison receipt: one form POST,
   bodyless 303 redirect, and repeated ordered read-only GETs.
 

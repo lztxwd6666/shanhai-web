@@ -196,6 +196,48 @@ module and version as JSON. This is the same metadata the Tasks generator uses
 for its framework dependency. It reads the checkout's `moon.mod`, not the
 installed toolchain, Git history, or the published registry.
 
+## Move an existing generated Tasks project to 0.4
+
+Shanhai 0.4 publishes under `lztxwd6666/shanhai-web`, not
+`shanhai/shanhai`. The foreground runner does not rewrite an existing
+project across module names. Work in a copy first and make a separate
+SQLite-aware backup of any data you want to keep; do not run this rehearsal
+against your application database.
+
+1. Keep your project's own `name` in `moon.mod`. Replace only its Shanhai
+   dependency with `"lztxwd6666/shanhai-web@0.4.0",`.
+2. In `cmd/main/moon.pkg`, change each Shanhai package import from
+   `shanhai/shanhai/<package>` to `lztxwd6666/shanhai-web/<package>`,
+   including the `testkit` import inside the white-box test block. Keep
+   package suffixes, aliases, and the rest of the manifest. If you have
+   app-owned packages, check their imports separately.
+3. Set the second member of `moon.work` to the relative path to the new
+   Shanhai source checkout, leaving `"."` as the first member. If the
+   checkout stayed at the same path, no workspace change is needed.
+4. From the new checkout run `python3 -B scripts/shanhai.py tasks-check
+   /path/to/copied-app --dependency-plan`. From the copied app run
+   `moon build cmd/main --target native --frozen --deny-warn`, then check
+   startup and ordinary reads/writes on a disposable SQLite database.
+
+These are dependency path edits, not a replacement of your routes, model
+or migration files. If a customized project is outside the starter shape,
+use the normal Moon commands; this migration does not expand what `dev`
+accepts.
+
+To reproduce the native handoff, export an existing local copy of old
+commit `501e66973fbf6e3a6e21306cf19c4dadb8ec3990` to a separate directory,
+then run from the new checkout:
+
+```sh
+python3 -B examples/tasks/verify_namespace_upgrade.py /path/to/old-source-export
+```
+
+The fixture generates and builds with the old checkout, saves one task
+over owned IPv4 loopback, changes only the three manifests listed above,
+then builds with the new checkout. It retrieves and updates the same task,
+independently verifies SQLite, and checks that the local application edit
+and other MoonBit source bytes survived. It does not contact the registry.
+
 ## Run the foreground Tasks development loop
 
 On Linux with Moon, SQLite and procfs available, use a trusted project

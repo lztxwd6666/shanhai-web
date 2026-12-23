@@ -4,6 +4,10 @@ A small native MoonBit backend using only public Shanhai packages and the
 system SQLite library. You need the stable MoonBit toolchain, a C compiler
 and `libsqlite3`. No database server or Mooncakes download is required.
 
+Existing projects generated before the 0.4 module rename can follow the
+[manual migration and local rehearsal](../../docs/DEVELOPMENT-LOOP.md#move-an-existing-generated-tasks-project-to-04).
+Fresh projects use the new module identity automatically.
+
 ## Foreground edit and rebuild
 
 For a project scaffolded with `shanhai.py new`, copy the final `dev` command
