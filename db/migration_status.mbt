@@ -40,7 +40,7 @@ pub fn migration_status(
 ///|
 fn read_migration_ledger(conn : Conn) -> Array[Row] raise DbError {
   let stmt = conn.prepare(
-    "SELECT version, name, checksum FROM schema_migrations ORDER BY version",
+    "SELECT version, name, checksum FROM main.schema_migrations ORDER BY version",
   )
   defer stmt.finalize()
   stmt.all([])

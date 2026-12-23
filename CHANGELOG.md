@@ -476,6 +476,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Keep the SQLite migration ledger in the main database when a TEMP table
+  has the same name.
+
 - An HTTP/2 session still starting at client pool close can finish its own
   request without joining the reopened pool.
 

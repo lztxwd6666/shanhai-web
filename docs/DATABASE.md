@@ -579,7 +579,8 @@ single-key typed tables and one-shot query results are unchanged.
 
 `@db.run` sorts by version, rejects duplicate supplied versions before
 touching the database, and applies each step in its own transaction.
-`schema_migrations` records `version`, `name`, `checksum` (SHA-256 of the
+SQLite uses `main.schema_migrations` regardless of TEMP scratch tables. The
+`schema_migrations` ledger records `version`, `name`, `checksum` (SHA-256 of the
 SQL), and `applied_at`. Editing an applied migration is a `Modified` error;
 a pre-checksum table is upgraded and backfilled. When a checked version
 has multiple ledger records, the SQLite runner raises

@@ -93,11 +93,11 @@ pub fn run(
   // decide an old table needs ALTER TABLE before either one writes.
   conn.transaction(fn(c) -> Unit raise {
     c.exec(
-      "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL DEFAULT '', applied_at INTEGER NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS main.schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL DEFAULT '', applied_at INTEGER NOT NULL)",
     )
     if !has_checksum_column(c) {
       c.exec(
-        "ALTER TABLE schema_migrations ADD COLUMN checksum TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE main.schema_migrations ADD COLUMN checksum TEXT NOT NULL DEFAULT ''",
       )
     }
   }) catch {
@@ -136,7 +136,7 @@ fn apply_migration(
     }
     c.exec(migration.sql)
     let insert = c.prepare(
-      "INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)",
+      "INSERT INTO main.schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)",
     )
     defer insert.finalize()
     insert.execute([
@@ -166,7 +166,7 @@ fn backfill_checksum(
   checksum : String,
 ) -> Unit raise DbError {
   let stmt = conn.prepare(
-    "UPDATE schema_migrations SET checksum = ? WHERE version = ?",
+    "UPDATE main.schema_migrations SET checksum = ? WHERE version = ?",
   )
   defer stmt.finalize()
   stmt.execute([Text(checksum), Integer(version)])
@@ -185,7 +185,7 @@ pub fn checksum_of(sql : String) -> String {
 ///|
 /// Whether a legacy migration ledger needs an in-place upgrade.
 fn has_checksum_column(conn : Conn) -> Bool raise DbError {
-  let stmt = conn.prepare("PRAGMA table_info(schema_migrations)")
+  let stmt = conn.prepare("PRAGMA main.table_info(schema_migrations)")
   defer stmt.finalize()
   while stmt.step() is StepResult::Row {
     if stmt.column_value(1).as_text() is Some(name) &&
@@ -201,7 +201,7 @@ fn has_checksum_column(conn : Conn) -> Bool raise DbError {
 /// legacy ledger without a unique constraint cannot hide conflicting rows.
 fn recorded_checksum(conn : Conn, version : Int64) -> String? raise DbError {
   let stmt = conn.prepare(
-    "SELECT checksum FROM schema_migrations WHERE version = ? LIMIT 2",
+    "SELECT checksum FROM main.schema_migrations WHERE version = ? LIMIT 2",
   )
   defer stmt.finalize()
   match stmt.all([Integer(version)]) {
