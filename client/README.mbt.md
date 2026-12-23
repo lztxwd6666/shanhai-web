@@ -253,14 +253,26 @@ including when terminal trailers end the stream. Trailers
 are consumed for framing but are not returned as metadata. This does not
 change buffered `Client::send` or request uploads.
 
+The same method can stream a headerless, bodyless GET through an explicitly
+configured trusted HTTP forward proxy. The origin URL must be plain HTTP.
+Use it only on a trusted network; the proxy can see the report and origin
+cookies. No caller Accept, bearer, or other headers are accepted. Configured
+Basic credentials belong only to the proxy. If you enabled
+`with_scoped_cookies()`, the matching scoped cookies are sent and Set-Cookie
+is applied only after a complete response, never on a proxy 407. The legacy
+jar remains unused. This path does not redirect, retry, or pool.
+
 The owned Node fixture sends a 20 KiB report in two pieces. It waits for a
 separate receipt GET after the callback consumes the first 10 KiB, before
 releasing the second. This verifies early delivery over direct fixed and
 chunked H1, direct H2, and configured CONNECT H1/H2, both for a public
-report and for a synthetic bearer-protected report.
+report and for a synthetic bearer-protected report. The separate configured
+forward fixture verifies the same early delivery for fixed and chunked
+responses and a subsequent scoped cookie readback.
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default verified HTTPS response stream*'
+python3 -B scripts/load/client_default_loopback.py --filter 'configured HTTP forward response stream*'
 ```
 
 For a single byte-range download, use

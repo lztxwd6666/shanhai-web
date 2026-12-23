@@ -103,3 +103,74 @@ async fn verify_streamed_report(protected_report~ : Bool) -> Unit {
     )
   }
 }
+
+///|
+async test "configured HTTP forward response stream reads a report before peer completion" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_HTTP") is Some(origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy_url) else {
+    return
+  }
+  for mode in ["fixed", "chunked"] {
+    let client = Client::new()
+      .http_forward_proxy(HttpForwardProxy::parse(proxy_url))
+      .with_scoped_cookies()
+      .proxy_auth("ada", "s3:cret")
+      .timeout_ms(5000)
+      .max_body_bytes(20480L)
+    defer client.close()
+    let control = client.timeout_ms(4000)
+    let initial = client.send(
+      Request::new(verb="GET", url=origin + "/client-report/seed"),
+    )
+    assert_eq(initial.body, b"report preference seeded")
+    assert_eq(initial.header("x-proxy-auth-seen"), Some("yes"))
+    let url = origin + "/client-report/download?mode=" + mode
+    let body = @buffer.Buffer()
+    let mut heads = 0
+    let mut released = false
+    let received = client.receive_stream(
+      Request::new(verb="GET", url~),
+      on_head=head => {
+        heads += 1
+        assert_eq(head.status, 200)
+        assert_eq(head.url, url)
+        assert_true(head.headers.contains(("x-fixture-route", "forward")))
+      },
+      on_chunk=part => {
+        assert_eq(heads, 1)
+        assert_true(part.length() > 0 && part.length() <= 8192)
+        body.write_bytesview(part)
+        if !released && body.length() >= 10240 {
+          assert_eq(body.to_bytes(), Bytes::make(10240, b'a'))
+          let receipt = control.send(
+            Request::new(
+              verb="GET",
+              url=origin + "/client-report/received?mode=" + mode,
+            ),
+          )
+          assert_eq(receipt.status, 200)
+          assert_eq(receipt.body, b"first report piece received")
+          assert_eq(receipt.header("x-proxy-auth-seen"), Some("yes"))
+          released = true
+        }
+      },
+    )
+    assert_eq(received.status, 200)
+    assert_eq(heads, 1)
+    assert_true(released)
+    assert_eq(
+      body.to_bytes(),
+      Bytes::make(10240, b'a') + Bytes::make(10240, b'b'),
+    )
+    let preference = client.send(
+      Request::new(verb="GET", url=origin + "/client-report/preference"),
+    )
+    assert_eq(preference.body, b"theme=dark")
+    assert_eq(client.pool_size(), 0)
+    println(
+      "configured HTTP forward report " +
+      mode +
+      ": early delivery and exact 20 KiB",
+    )
+  }
+}

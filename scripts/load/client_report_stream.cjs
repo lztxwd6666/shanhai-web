@@ -7,11 +7,12 @@ module.exports = function streamedReport() {
     const match = /^\/client-report\/(download|received)\?mode=(fixed|chunked|h2)(&protected=1)?$/.exec(path);
     if (!match) return false;
     const [, action, mode, protectedReport] = match;
-    const key = peer.protocol + ':' + mode + ':' + (protectedReport ? 'protected' : 'public');
+    const key = peer.protocol + ':' + mode + ':' + (peer.forwarded ? 'forward' : protectedReport ? 'protected' : 'public');
     const state = reports.get(key);
     if (action === 'received') {
       if (method === 'GET' && state && !state.released && headers.authorization === undefined &&
-          headers['proxy-authorization'] === undefined) {
+          headers['proxy-authorization'] === undefined &&
+          (!peer.forwarded || headers.cookie === 'theme=light')) {
         state.released = true;
         reply(200, 'first report piece received');
         state.release();
@@ -20,12 +21,15 @@ module.exports = function streamedReport() {
       }
       return true;
     }
-    const valid = !state && method === 'GET' && peer.sni === 'localhost' &&
-      (!peer.proxied || peer.tunnel !== undefined) &&
-      headers.accept === 'text/csv' && headers['accept-encoding'] === 'identity' &&
+    const route = peer.forwarded
+      ? peer.routed && !protectedReport && headers.host === peer.authority &&
+        headers.accept === undefined && headers.cookie === 'theme=light'
+      : peer.sni === 'localhost' && (!peer.proxied || peer.tunnel !== undefined) &&
+        headers.accept === 'text/csv' && headers['accept-encoding'] === 'identity' &&
+        headers.cookie === undefined;
+    const valid = !state && method === 'GET' && route &&
       headers.authorization === (protectedReport ? 'Bearer fixture.report_42~=' : undefined) &&
-      headers['proxy-authorization'] === undefined &&
-      headers.cookie === undefined && headers['content-length'] === undefined &&
+      headers['proxy-authorization'] === undefined && headers['content-length'] === undefined &&
       ((mode === 'h2') === (peer.protocol === 'h2'));
     if (!valid) {
       reply(400, 'unexpected report request');
@@ -34,7 +38,8 @@ module.exports = function streamedReport() {
     const fields = {
       'content-type': 'text/csv',
       'x-fixture-protocol': peer.protocol,
-      'x-fixture-route': peer.proxied ? 'connect' : 'direct',
+      'x-fixture-route': peer.forwarded ? 'forward' : peer.proxied ? 'connect' : 'direct',
+      ...(peer.forwarded ? { 'set-cookie': 'theme=dark; Path=/client-report' } : {}),
       ...(mode === 'chunked' ? { 'transfer-encoding': 'chunked' } : { 'content-length': String(first.length + second.length) }),
       ...(mode === 'fixed' ? {} : { trailer: 'x-report-complete' }),
     };

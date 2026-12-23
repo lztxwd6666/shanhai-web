@@ -52,6 +52,39 @@ let bufferedForwardPosts = 0;
 let bufferedForwardGets = 0;
 let bufferedForwardProxyPeer;
 const httpServer = http.createServer((req, res) => {
+  if (req.url === '/client-report/seed' || req.url === '/client-report/preference') {
+    const valid = req.method === 'GET' &&
+      req.headers.host === `127.0.0.1:${httpServer.address().port}` &&
+      req.headers.authorization === undefined && req.headers['proxy-authorization'] === undefined;
+    if (!valid) {
+      res.writeHead(400, { 'Content-Length': '0' }).end();
+      return;
+    }
+    if (req.url.endsWith('/seed')) {
+      const body = 'report preference seeded';
+      res.writeHead(200, {
+        'Content-Length': Buffer.byteLength(body),
+        'Set-Cookie': 'theme=light; Path=/client-report',
+      }).end(body);
+    } else {
+      uploadReply(res, req.headers.cookie || '(none)');
+    }
+    return;
+  }
+  if (clientReport(req.url, req.method, req.headers, {
+    protocol: 'http/1.1', forwarded: true,
+    authority: `127.0.0.1:${httpServer.address().port}`,
+    routed: forwardedUploadPorts.has(req.socket.remotePort),
+  }, (status, body) => res.writeHead(status, { 'Content-Length': Buffer.byteLength(body) }).end(body),
+  (fields, first, second, mode) => {
+    res.writeHead(200, fields);
+    res.write(first);
+    return () => {
+      if (mode === 'chunked') res.addTrailers({ 'X-Report-Complete': 'yes' });
+      res.end(second);
+    };
+  })) return;
+
   if (req.url.startsWith('/buffered-forward/')) {
     const originOnly = req.headers.host === `127.0.0.1:${httpServer.address().port}` &&
       req.headers['proxy-authorization'] === undefined && req.headers.authorization === undefined;
@@ -546,10 +579,12 @@ const proxy = net.createServer((client) => {
       .find(path => req.target === `http://${uploadAuthority}${path}`);
     const bufferedPath = '/buffered-forward/drafts?mode=receipt';
     const buffered = req.method === 'POST' && req.target === `http://${uploadAuthority}${bufferedPath}`;
-    if ((buffered || (req.method === 'PUT' && uploadTarget)) &&
+    const reportPath = ['/client-report/download?mode=fixed', '/client-report/download?mode=chunked']
+      .find(path => req.target === `http://${uploadAuthority}${path}`);
+    if ((buffered || (req.method === 'PUT' && uploadTarget) || (req.method === 'GET' && reportPath)) &&
         req.version === 'HTTP/1.1' && req.headers.host === uploadAuthority) {
       if (buffered) bufferedForwardProxyPeer = client;
-      const path = buffered ? bufferedPath : uploadTarget;
+      const path = buffered ? bufferedPath : (reportPath ?? uploadTarget);
       client.pause();
       const upstream = net.connect(httpServer.address().port, '127.0.0.1', () => {
         const port = upstream.localPort;

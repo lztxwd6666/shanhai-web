@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Stream headerless GET responses through an explicit trusted HTTP forward
+  proxy, with opt-in scoped cookies applied only after complete framing.
+
 - Preflight the managed HTTPS/HTTP3 pair without binding, reporting its
   loaded provider versions and actual HTTP/2 context configuration.
 

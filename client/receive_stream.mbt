@@ -8,12 +8,13 @@ pub(all) struct ResponseStreamHead {
 }
 
 ///|
-/// Consume one bounded GET response over direct verified HTTPS or configured
-/// HTTPS CONNECT. The final head is delivered before any nonempty body
-/// chunks of at most 8 KiB; callbacks run sequentially inside the deadline.
-/// Optional Accept and one bounded bearer for the verified origin; no cookies,
-/// redirects, replay, retry, or pooling. HTTP/1.1 accepts fixed-length or chunked
-/// bodies; HTTP/2 ends at END_STREAM.
+/// Consume one bounded GET over verified HTTPS (direct or configured CONNECT)
+/// or an explicitly configured trusted HTTP forward proxy. The final head
+/// precedes nonempty chunks of at most 8 KiB within one deadline.
+/// HTTPS accepts optional Accept and a bounded origin bearer, without cookies.
+/// HTTP forwarding accepts no caller headers and uses only an opted-in scoped
+/// cookie jar. No redirects, replay, retry or pooling. H1 accepts fixed-length
+/// or chunked bodies; H2 ends at END_STREAM.
 pub async fn Client::receive_stream(
   self : Client,
   request : Request,
@@ -21,6 +22,9 @@ pub async fn Client::receive_stream(
   on_chunk~ : async (BytesView) -> Unit,
 ) -> ResponseStreamHead raise ClientError {
   let url = Url::parse(request.url)
+  if self.forward_proxy is Some(proxy) {
+    return self.receive_forward_stream(request, url, proxy, on_head, on_chunk)
+  }
   let target_length = url.path.length() +
     (if url.query.is_empty() { 0 } else { 1 + url.query.length() })
   guard target_length + "GET  HTTP/1.1".length() <= @http.default_limits.line &&
@@ -154,11 +158,32 @@ async fn receive_verified_h1_stream(
   let encoded = @buffer.Buffer()
   @http.encode_request_head(encoded, @http.Get, target, @http.Http11, headers)
   lease.write(encoded.to_bytes())
-  let read = limit => lease.read(limit)
+  receive_h1_stream(
+    limit => lease.read(limit),
+    url.to_string(),
+    max_body,
+    on_head,
+    on_chunk,
+  )
+}
+
+///|
+async fn receive_h1_stream(
+  read : async (Int32) -> Bytes?,
+  url : String,
+  max_body : Int32,
+  on_head : async (ResponseStreamHead) -> Unit,
+  on_chunk : async (BytesView) -> Unit,
+  proxy_response~ : Bool = false,
+  retain_head? : (@http.ResponseHead) -> Unit,
+) -> ResponseStreamHead {
   let mut pending = b""[:]
   let mut interim = 0U
   for ;; {
     let (head, rest) = receive_forward_head(read, pending)
+    if proxy_response && head.status == 407 {
+      raise ClientError::Connect("HTTP proxy requires authentication (407)")
+    }
     let plan = Some(
       plan_http_forward_response(Get, head, max_body_bytes=max_body.to_int64()),
     ) catch {
@@ -180,10 +205,9 @@ async fn receive_verified_h1_stream(
     head.headers.each((name, value) => {
       fields.push((@util.to_lower(name), value))
     })
-    let metadata = {
-      status: head.status,
-      headers: fields,
-      url: url.to_string(),
+    let metadata = { status: head.status, headers: fields, url, }
+    if retain_head is Some(retain) {
+      retain(head)
     }
     on_head(metadata)
     match plan {
