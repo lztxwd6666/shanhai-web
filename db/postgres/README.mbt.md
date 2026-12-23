@@ -186,7 +186,7 @@ PEM, host-name checked).
 | Cleartext password | supported |
 | MD5 | supported (legacy) |
 | SCRAM-SHA-256 | supported, verified against a live PostgreSQL 16 |
-| SCRAM-SHA-256-PLUS (channel binding) | not implemented |
+| SCRAM-SHA-256-PLUS (channel binding) | opt-in with `VerifyFull` on standalone and pooled connections |
 
 ## Typed tables
 
