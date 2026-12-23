@@ -1,9 +1,10 @@
 # Bounded OTLP access logs
 
 This native example issues one local HTTP GET, captures the registered route's
-dispatch record, and exports the log, server span and two counters to an independent
+dispatch record, and exports the log, server span, two counters and two render-duration histograms to an independent
 loopback collector. One counter explicitly exemplifies its increment with
-the current server span; the ordinary counter has no exemplar.
+the current server span. The linked histogram samples a measured render
+duration; an ordinary counter and companion histogram have no exemplars.
 
 From the repository root:
 

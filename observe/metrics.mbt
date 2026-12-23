@@ -46,6 +46,7 @@ pub struct Histogram {
   counts : Array[UInt64]
   mut total : UInt64
   mut sum : Int64
+  mut exemplar : (Trace, Int64, Int64)?
 }
 
 ///|
@@ -90,7 +91,12 @@ pub fn Registry::inc_with_exemplar(
   trace : Trace,
   labels~ : String = "",
 ) -> Unit {
-  let exemplar = if trace.sampled &&
+  self.add_counter(name, 1UL, labels, sampled_exemplar(trace))
+}
+
+///|
+fn sampled_exemplar(trace : Trace) -> (Trace, Int64)? {
+  if trace.sampled &&
     trace.trace_id.length() == 32 &&
     trace.span_id.length() == 16 &&
     Trace::parse(trace.to_header()) is Some(valid) {
@@ -98,7 +104,6 @@ pub fn Registry::inc_with_exemplar(
   } else {
     None
   }
-  self.add_counter(name, 1UL, labels, exemplar)
 }
 
 ///|
@@ -206,9 +211,40 @@ pub fn Registry::observe(
   labels~ : String = "",
   bounds~ : Array[Int64] = default_latency_buckets,
 ) -> Unit {
+  self.observe_histogram(name, value, labels, bounds, None)
+}
+
+///|
+/// Record a histogram observation and optionally retain it as the latest
+/// sampled OTLP exemplar. Values use the same Int64 units and bucket
+/// semantics as observe; plain and unsampled observations preserve the sample.
+pub fn Registry::observe_with_exemplar(
+  self : Registry,
+  name : String,
+  value : Int64,
+  trace : Trace,
+  labels~ : String = "",
+  bounds~ : Array[Int64] = default_latency_buckets,
+) -> Unit {
+  let sample = sampled_exemplar(trace).map(pair => (pair.0, pair.1, value))
+  self.observe_histogram(name, value, labels, bounds, sample)
+}
+
+///|
+fn Registry::observe_histogram(
+  self : Registry,
+  name : String,
+  value : Int64,
+  labels : String,
+  bounds : Array[Int64],
+  exemplar : (Trace, Int64, Int64)?,
+) -> Unit {
   for h in self.histograms {
     if h.name == name && h.labels == labels {
       h.record(value)
+      if exemplar is Some(_) {
+        h.exemplar = exemplar
+      }
       return
     }
   }
@@ -224,6 +260,7 @@ pub fn Registry::observe(
     counts: Array::make(sorted.length() + 1, 0UL),
     total: 0UL,
     sum: 0L,
+    exemplar,
   }
   h.record(value)
   self.histograms.push(h)
@@ -267,7 +304,12 @@ pub fn Registry::histogram_snapshot(
 ) -> Histogram? {
   self
   .find_histogram(name, labels)
-  .map(h => { ..h, bounds: h.bounds.copy(), counts: h.counts.copy(), })
+  .map(h => {
+    ..h,
+    bounds: h.bounds.copy(),
+    counts: h.counts.copy(),
+    exemplar: None,
+  })
 }
 
 ///|

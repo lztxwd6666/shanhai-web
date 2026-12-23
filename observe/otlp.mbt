@@ -227,22 +227,35 @@ fn sum_point(
     ("timeUnixNano", @json.Json::string(now_unix_nano.to_string())),
     value_field,
   ])
-  if counter.exemplar is Some((trace, sample_time)) &&
-    sample_time >= start_unix_nano &&
-    sample_time <= now_unix_nano &&
-    sample_time > 0L {
+  if counter.exemplar is Some((trace, time)) {
+    set_integer_exemplar(
+      fields, trace, time, 1L, start_unix_nano, now_unix_nano,
+    )
+  }
+  @json.Json::object(fields)
+}
+
+///|
+fn set_integer_exemplar(
+  fields : Map[String, @json.Json],
+  trace : Trace,
+  time : Int64,
+  value : Int64,
+  start : Int64,
+  end : Int64,
+) -> Unit {
+  if time > 0L && time >= start && time <= end {
     fields["exemplars"] = @json.Json::array([
       @json.Json::object(
         Map([
-          ("asInt", @json.Json::string("1")),
-          ("timeUnixNano", @json.Json::string(sample_time.to_string())),
+          ("asInt", @json.Json::string(value.to_string())),
+          ("timeUnixNano", @json.Json::string(time.to_string())),
           ("traceId", @json.Json::string(trace.trace_id)),
           ("spanId", @json.Json::string(trace.span_id)),
         ]),
       ),
     ])
   }
-  @json.Json::object(fields)
 }
 
 ///|
@@ -276,6 +289,11 @@ fn histogram_point(
     ("count", @json.Json::string(h.total.to_string())),
     ("sum", @json.Json::number(h.sum.to_double())),
   ])
+  if h.exemplar is Some((trace, time, value)) {
+    set_integer_exemplar(
+      fields, trace, time, value, start_unix_nano, now_unix_nano,
+    )
+  }
   // A distribution-free OTLP point omits both arrays.
   if max_points is Some(limit) && h.bounds.length() > limit {
     return @json.Json::object(fields)
@@ -583,4 +601,23 @@ test "a counter exemplar keeps the latest sampled input, not the total" {
   assert_true(body.contains("\"spanId\":\"0123456789abcdea\""))
   assert_false(body.contains("\"spanId\":\"0123456789abcdef\""))
   assert_false(r.render_prometheus().contains(newer.span_id))
+}
+
+///|
+test "histogram exemplar retains the latest measurement, not aggregate sum" {
+  let r = Registry::new()
+  let trace = Trace::{
+    trace_id: "0123456789abcdef0123456789abcdef",
+    span_id: "0123456789abcdef",
+    sampled: true,
+  }
+  r.observe_with_exemplar("work_ms", 4L, trace)
+  r.observe_with_exemplar("work_ms", 12L, trace)
+  r.observe_with_exemplar("work_ms", 7L, { ..trace, sampled: false, })
+  r.observe("work_ms", 3L)
+  let body = encode_otlp(r, service_name="test", now_unix_nano=now_unix_nano())
+  assert_true(body.contains("\"count\":\"4\""))
+  assert_true(body.contains("\"asInt\":\"12\""))
+  assert_false(body.contains("\"asInt\":\"26\""))
+  assert_false(r.render_prometheus().contains(trace.span_id))
 }

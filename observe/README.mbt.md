@@ -59,6 +59,12 @@ async test "mount the metrics layer and scrape endpoint together" {
   default instrumentation and trace propagation are unchanged. This is a
   last-sample policy, not a reservoir, new series limit, export drain, or
   guarantee the referenced span was accepted by the collector.
+- `Registry::observe_with_exemplar(name, value, trace, labels~, bounds~)`
+  analogously records an ordinary histogram observation while optionally
+  retaining its sampled trace and measurement time. The OTLP exemplar uses
+  the exact integer observation, not a bucket boundary, sum, or average.
+  It is a single latest sample per existing series, not per bucket;
+  Prometheus and histogram snapshots do not expose trace context.
 - Counters (`UInt64`), gauges (`Int64`), and latency histograms with verbatim
   labels. Supply escaped label values and use a distinct metric name for each
   type. Customize histogram bounds by passing `bounds=` on first use of each

@@ -10,4 +10,5 @@ import {
   "shanhai/shanhai/observe",
   "shanhai/shanhai/server",
   "shanhai/shanhai/web",
+  "shanhai/shanhai/util",
 }

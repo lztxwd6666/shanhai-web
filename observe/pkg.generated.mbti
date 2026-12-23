@@ -89,6 +89,7 @@ pub struct Histogram {
   counts : Array[UInt64]
   mut total : UInt64
   mut sum : Int64
+  mut exemplar : (Trace, Int64, Int64)?
 }
 
 pub(all) enum MetricsExportOutcome {
@@ -114,6 +115,8 @@ pub fn Registry::inc(Self, String, labels? : String) -> Unit
 pub fn Registry::inc_with_exemplar(Self, String, Trace, labels? : String) -> Unit
 pub fn Registry::new() -> Self
 pub fn Registry::observe(Self, String, Int64, labels? : String, bounds? : Array[Int64]) -> Unit
+
+pub fn Registry::observe_with_exemplar(Self, String, Int64, Trace, labels? : String, bounds? : Array[Int64]) -> Unit
 pub fn Registry::render_prometheus(Self) -> String
 pub fn Registry::set(Self, String, Int64, labels? : String) -> Unit
 

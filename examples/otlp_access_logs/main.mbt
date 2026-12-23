@@ -22,13 +22,21 @@ async fn main {
   let metrics = @observe.Registry::new()
   let app = @web.App::new()
     .try_get("/report/{id}", req => {
+      let started = @util.now_millis()
+      let response = @web.Response::text("report ready")
+      let elapsed = (@util.now_millis() - started).max(0L)
+      metrics.observe("report_render_ms", elapsed)
       metrics.inc("reports_received_total")
       if @observe.Trace::of_request(req) is Some(trace) {
         metrics.inc_with_exemplar("reports_ready_total", trace)
+        metrics.observe_with_exemplar(
+          "report_render_sampled_ms", elapsed, trace,
+        )
       } else {
         metrics.inc("reports_ready_total")
+        metrics.observe("report_render_sampled_ms", elapsed)
       }
-      @web.Response::text("report ready")
+      response
     })
     .wrap(@observe.tracing(spans))
     .wrap(@observe.access_logs(logs))

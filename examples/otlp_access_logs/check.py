@@ -62,7 +62,7 @@ def main():
     metrics_scope, = metrics_resource["scopeMetrics"]
     assert metrics_resource["resource"] == resources["resource"]
     assert metrics_scope["scope"] == scope["scope"]
-    points = {m["name"]: m["sum"]["dataPoints"][0] for m in metrics_scope["metrics"]}
+    points = {m["name"]: m["sum"]["dataPoints"][0] for m in metrics_scope["metrics"] if "sum" in m}
     assert set(points) == {"reports_received_total", "reports_ready_total"}
     assert points["reports_received_total"]["asInt"] == "1"
     assert "exemplars" not in points["reports_received_total"]
@@ -73,7 +73,19 @@ def main():
     assert sample["asInt"] == "1"
     assert int(ready["startTimeUnixNano"]) <= int(sample["timeUnixNano"]) <= int(ready["timeUnixNano"])
     assert (sample["traceId"], sample["spanId"]) == (span["traceId"], span["spanId"])
-    print("collector acknowledged a bounded access log, server span, and matching counter exemplar")
+    histograms = {m["name"]: m["histogram"]["dataPoints"][0]
+                  for m in metrics_scope["metrics"] if "histogram" in m}
+    ordinary, linked = (histograms[name] for name in ("report_render_ms", "report_render_sampled_ms"))
+    assert ordinary["count"] == linked["count"] == "1"
+    assert ordinary["sum"] == linked["sum"] >= 0
+    assert ordinary["bucketCounts"] == linked["bucketCounts"]
+    assert "exemplars" not in ordinary
+    latency, = linked["exemplars"]
+    assert set(latency) == {"asInt", "timeUnixNano", "traceId", "spanId"}
+    assert int(latency["asInt"]) == ordinary["sum"]
+    assert int(linked["startTimeUnixNano"]) <= int(latency["timeUnixNano"]) <= int(linked["timeUnixNano"])
+    assert (latency["traceId"], latency["spanId"]) == (span["traceId"], span["spanId"])
+    print("collector acknowledged a bounded access log, server span, and matching counter and histogram exemplars")
 
 
 if __name__ == "__main__":
