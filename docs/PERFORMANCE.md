@@ -676,3 +676,18 @@ checks exact decoded text bytes and the consumed boundary after the
 terminal section. An ordinary following response head stays unread; this
 does not exercise a connection or pipelining, interpret extensions or
 trailer values, or measure partial reads or performance.
+
+## Valid Set-Cookie interoperability
+
+```sh
+moon build scripts/set_cookie_probe --target native --frozen --deny-warn
+python3 -B scripts/check_set_cookies.py \
+  _build/native/debug/build/scripts/set_cookie_probe/set_cookie_probe.exe
+```
+
+The offline checker compares five ordinary preference cookies against
+Python's `http.cookies.SimpleCookie`, first on the original field values and
+then on Shanhai's serialized values. It checks names, values and explicit
+paths, plus Domain, raw Expires text, decimal Max-Age, Secure, HttpOnly and
+canonical SameSite where present. This compares header metadata only, not
+browser behavior, storage, request routing, or expiry at runtime.
