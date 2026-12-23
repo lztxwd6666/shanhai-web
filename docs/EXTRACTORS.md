@@ -389,3 +389,22 @@ a string array. Closed contracts reject them. Missing properties and
 constraint violations use the versioned 422 envelope shared with JSON
 validation. Existing form media-type and decoding behavior is unchanged.
 See the [live catalog form](../examples/openapi_fixture/README.md).
+
+## Verify ordered query and form pairs
+
+Query and URL-encoded form decoders both retain repeated names in input
+order. To check the full pair lists independently of application validation,
+run the native fixture and Python standard-library checker:
+
+```sh
+moon build scripts/form_pairs_probe --target native --frozen --deny-warn
+python3 -B scripts/check_form_pairs.py \
+  _build/native/debug/build/scripts/form_pairs_probe/form_pairs_probe.exe
+```
+
+The checker uses eight valid rows containing interleaved repeats, blank
+values, UTF-8 and literal delimiters. It compares both decoded pair lists
+against Python's `urllib.parse.parse_qsl`, then parses Shanhai's encoded
+query back in Python and checks the same list. The check compares decoded
+values, not equivalent wire spellings such as `+` and `%20`. It uses no
+listener and makes no performance or malformed-input claims.
