@@ -787,3 +787,41 @@ The independent GET regression also passed 1/1 in its own clean trace
 root-exchange table. Do not
 sum the overlapping reports, or infer transport packet boundaries or
 latency from the application DATA writes.
+
+### Separate grouped streaming response witness
+
+A third focused test registers the ordinary grouped-response route: two
+application tasks write complete text records to one length-declared response
+sink and both finish before `end()`. The independent aioquic peer requires
+200, text/plain, declared length 11 and the exact two records in either
+order. The server observer confirms exactly one completed GET, and the
+provider drains normally.
+
+Use the same provider/certificate setup in a fresh disposable checkout and
+select only this case:
+
+```sh
+moon test server/h3_provider_coverage_wbtest.mbt --filter "provider-backed authenticated HTTP3 grouped response coverage" --target native --enable-coverage --frozen --deny-warn
+moon coverage report -f full_summary > h3-provider-grouped-response.txt
+```
+
+Observed 2026-12-23 on source base `a80a726` with this test and the
+same toolchain/provider versions, the test and independent receipt passed
+1/1. The fresh separate report reconciled to 950/11678:
+
+| Source | Covered/total points |
+|---|---:|
+| `quic/lib.mbt` | 91/208 |
+| `quic/udp.mbt` | 36/73 |
+| `server/h3.mbt` | 188/344 |
+| `server/h3_drain.mbt` | 2/35 |
+| `server/h3_inbound.mbt` | 7/95 |
+| `server/h3_continue.mbt` | 7/47 |
+| `server/h3_outbound.mbt` | 35/52 |
+| `server/h3_response.mbt` | 85/117 |
+
+The root GET and streamed form POST independently passed their existing
+focused tests after this fixture refactor. The grouped result demonstrates
+complete application-level writes and response completion, not wire-packet
+boundaries, a fixed task order, throughput, or coverage for the full HTTP/3
+implementation.

@@ -44,6 +44,33 @@ async test "provider-backed authenticated HTTP3 streamed form coverage" {
 }
 
 ///|
+async test "provider-backed authenticated HTTP3 grouped response coverage" {
+  guard @env.get_env_var("SHANHAI_H3_COVERAGE_CERT_DIR") is Some(dir) else {
+    return
+  }
+  let app = @web.App::new().try_get("/grouped-response", _ => {
+    @web.Response::stream(
+      async fn(sink) {
+        @async.with_task_group(group => {
+          let apple = group.spawn(() => sink.write(b"apple\n"))
+          let pear = group.spawn(() => sink.write(b"pear\n"))
+          apple.wait()
+          pear.wait()
+        })
+        sink.end()
+      },
+      length=11L,
+    ).header("Content-Type", "text/plain")
+  })
+  h3_provider_coverage_exchange(
+    dir,
+    app,
+    "grouped-response",
+    ("completed", "GET", "/grouped-response", 200),
+  )
+}
+
+///|
 async fn h3_provider_coverage_exchange(
   dir : String,
   app : @web.App,
@@ -73,8 +100,9 @@ async fn h3_provider_coverage_exchange(
     #|from pathlib import Path
     #|sys.path.insert(0, "scripts/load")
     #|from h3_smoke import check_http3
-    #|streamed = sys.argv[3] == "streamed-comparison"
-    #|asyncio.run(asyncio.wait_for(check_http3(int(sys.argv[1]), Path(sys.argv[2]), root_only=not streamed, streamed_comparison_one=streamed), 8))
+    #|mode = sys.argv[3]
+    #|assert mode in ("root", "streamed-comparison", "grouped-response")
+    #|asyncio.run(asyncio.wait_for(check_http3(int(sys.argv[1]), Path(sys.argv[2]), root_only=mode=="root", streamed_comparison_one=mode=="streamed-comparison", grouped_response_only=mode=="grouped-response"), 8))
   @async.with_timeout(12_000, () => {
     @async.with_task_group(group => {
       let owner = group.spawn(no_wait=true, () => {

@@ -115,7 +115,7 @@ async def paced_get(client):
     }
 
 
-async def check_http3(port, ca_file, *, root_only=False, get_only=False, sse_only=False, assets_only=False,
+async def check_http3(port, ca_file, *, root_only=False, grouped_response_only=False, get_only=False, sse_only=False, assets_only=False,
                       form_only=False, attachment_only=False, paced_only=False,
                       upload_barrier=None, upload_receipt_observer=None, multipart_barrier=None,
                       streamed_comparison_only=False, streamed_comparison_one=False, server_name=SERVER_NAME,
@@ -230,6 +230,16 @@ async def check_http3(port, ca_file, *, root_only=False, get_only=False, sse_onl
             raise ValueError("caught-up SSE response was not empty")
         verify("/", *await client.read(client.request("/")))
         print("h3 SSE replay, caught-up 204 and subsequent GET: ok")
+
+    async def check_grouped_response(client):
+        sid = client.request("/grouped-response")
+        headers, body = await client.read(sid)
+        media = dict(headers).get(b"content-type", b"").split(b";", 1)[0].strip().lower()
+        if (dict(headers).get(b"content-length") != b"11"
+                or media != b"text/plain"
+                or body not in (b"apple\npear\n", b"pear\napple\n")):
+            raise ValueError("grouped response did not deliver each complete write")
+        print("h3 grouped response: both complete writes and exact declared length")
 
     async def check_preferences(client):
         headers, body = await client.read(client.request("/preferences/defaults"))
@@ -454,13 +464,12 @@ async def check_http3(port, ca_file, *, root_only=False, get_only=False, sse_onl
         if assets_only:
             await check_asset(client)
             return
+        if grouped_response_only:
+            await check_grouped_response(client)
+            return
         if sse_only:
             await check_sse_replay(client)
-            headers, body = await client.read(client.request("/grouped-response"))
-            if (dict(headers).get(b"content-length") != b"11"
-                    or body not in (b"apple\npear\n", b"pear\napple\n")):
-                raise ValueError("grouped response did not deliver each complete write")
-            print("h3 grouped response: both complete writes and exact declared length")
+            await check_grouped_response(client)
             return
         verify("/", *await client.read(client.request("/")))
         if root_only:

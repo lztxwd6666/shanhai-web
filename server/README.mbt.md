@@ -167,5 +167,5 @@ interpret their ratio as peer delivery. The
 [owned TLS report fixture](../examples/h3/README.md#verify-streamed-response-trailers)
 checks both observations independently of the received body and trailers.
 
-For separate instrumented provider-backed HTTP/3 root and streamed form exchanges, see
+For separate instrumented provider-backed HTTP/3 root, streamed form and grouped response exchanges, see
 [the positive coverage witness and reproduction command](../docs/PERFORMANCE.md#separate-provider-backed-http3-coverage-witness).
