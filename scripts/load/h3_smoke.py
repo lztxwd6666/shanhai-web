@@ -115,7 +115,7 @@ async def paced_get(client):
     }
 
 
-async def check_http3(port, ca_file, *, root_only=False, grouped_response_only=False, get_only=False, sse_only=False, assets_only=False,
+async def check_http3(port, ca_file, *, root_only=False, grouped_response_only=False, preferences_only=False, get_only=False, sse_only=False, assets_only=False,
                       form_only=False, attachment_only=False, paced_only=False,
                       upload_barrier=None, upload_receipt_observer=None, multipart_barrier=None,
                       streamed_comparison_only=False, streamed_comparison_one=False, server_name=SERVER_NAME,
@@ -242,7 +242,8 @@ async def check_http3(port, ca_file, *, root_only=False, grouped_response_only=F
         print("h3 grouped response: both complete writes and exact declared length")
 
     async def check_preferences(client):
-        headers, body = await client.read(client.request("/preferences/defaults"))
+        first = client.request("/preferences/defaults")
+        headers, body = await client.read(first)
         cookies = [value for name, value in headers if name == b"set-cookie"]
         if body != b"preferences initialized" or cookies != [
             b"lang=zh; Path=/preferences", b"theme=dark; Path=/preferences",
@@ -250,10 +251,13 @@ async def check_http3(port, ca_file, *, root_only=False, grouped_response_only=F
             raise ValueError("preference cookies must be separate response fields")
         # Send only the ordinary preference pairs, split across two Cookie fields.
         fields = [(b"cookie", value.split(b";", 1)[0]) for value in cookies]
-        headers, body = await client.read(client.request("/preferences", fields=fields))
+        second = client.request("/preferences", fields=fields)
+        headers, body = await client.read(second)
         if body != b"lang=zh; theme=dark":
             raise ValueError("application did not receive both preference cookies")
-        print("h3 preference cookies: separate Set-Cookie and split Cookie fields verified")
+        if second != first + 4 or client.finished[-2:] != [first, second]:
+            raise ValueError("expected two completed sequential streams on the same connection")
+        print("h3 preference cookies: separate Set-Cookie and split Cookie fields verified on two sequential streams")
 
     async def check_asset(client):
         path = "/assets/guide.txt"
@@ -463,6 +467,9 @@ async def check_http3(port, ca_file, *, root_only=False, grouped_response_only=F
             return
         if assets_only:
             await check_asset(client)
+            return
+        if preferences_only:
+            await check_preferences(client)
             return
         if grouped_response_only:
             await check_grouped_response(client)

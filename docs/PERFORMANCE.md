@@ -825,3 +825,40 @@ focused tests after this fixture refactor. The grouped result demonstrates
 complete application-level writes and response completion, not wire-packet
 boundaries, a fixed task order, throughput, or coverage for the full HTTP/3
 implementation.
+
+### Separate sequential preference-cookie witness
+
+One authenticated connection performs two ordinary sequential GET requests
+on successive client-initiated streams. The first returns two separate
+path-scoped Set-Cookie fields and an exact initialization receipt. After
+the first stream completes, the independent peer sends the two ordinary
+name-value pairs as separate Cookie fields on the second stream. The
+application reads both and returns the exact combined receipt. Both
+responses must complete with 200 and the server observer must record the
+two ordered completions before the driver drains. This is not automatic
+browser cookie storage or a parallel request claim.
+
+Use the same provider/certificate setup in a fresh disposable checkout:
+
+```sh
+moon test server/h3_provider_coverage_wbtest.mbt --filter "provider-backed authenticated HTTP3 preferences coverage" --target native --enable-coverage --frozen --deny-warn
+moon coverage report -f full_summary > h3-provider-preferences.txt
+```
+
+Observed 2026-12-23 on source base `ab31d5b` with this test and the
+same versions, both peer receipts and the instrumented native test passed
+1/1. The fresh separate report reconciled to 1013/11678:
+
+| Source | Covered/total points |
+|---|---:|
+| `quic/lib.mbt` | 91/208 |
+| `quic/udp.mbt` | 36/73 |
+| `server/h3.mbt` | 197/344 |
+| `server/h3_drain.mbt` | 2/35 |
+| `server/h3_inbound.mbt` | 7/95 |
+| `server/h3_continue.mbt` | 7/47 |
+| `server/h3_outbound.mbt` | 35/52 |
+| `server/h3_response.mbt` | 72/117 |
+
+The three earlier independent focused cases each passed 1/1 after this
+fixture change. Their point counts are not added to this report.

@@ -7,12 +7,9 @@ async test "provider-backed authenticated HTTP3 root coverage" {
   let app = @web.App::new().try_get("/", _ => {
     @web.Response::text("hello over h3")
   })
-  h3_provider_coverage_exchange(
-    dir,
-    app,
-    "root",
+  h3_provider_coverage_exchange(dir, app, "root", [
     ("completed", "GET", "/", 200),
-  )
+  ])
 }
 
 ///|
@@ -35,12 +32,9 @@ async test "provider-backed authenticated HTTP3 streamed form coverage" {
     streaming=true,
     body_limit=512L,
   )
-  h3_provider_coverage_exchange(
-    dir,
-    app,
-    "streamed-comparison",
+  h3_provider_coverage_exchange(dir, app, "streamed-comparison", [
     ("completed", "POST", "/catalog/streamed-comparison", 200),
-  )
+  ])
 }
 
 ///|
@@ -62,12 +56,31 @@ async test "provider-backed authenticated HTTP3 grouped response coverage" {
       length=11L,
     ).header("Content-Type", "text/plain")
   })
-  h3_provider_coverage_exchange(
-    dir,
-    app,
-    "grouped-response",
+  h3_provider_coverage_exchange(dir, app, "grouped-response", [
     ("completed", "GET", "/grouped-response", 200),
-  )
+  ])
+}
+
+///|
+async test "provider-backed authenticated HTTP3 preferences coverage" {
+  guard @env.get_env_var("SHANHAI_H3_COVERAGE_CERT_DIR") is Some(dir) else {
+    return
+  }
+  let app = @web.App::new()
+    .try_get("/preferences/defaults", _ => {
+      @web.Response::text("preferences initialized")
+      .set_cookie("lang=zh; Path=/preferences")
+      .set_cookie("theme=dark; Path=/preferences")
+    })
+    .try_get("/preferences", req => {
+      let lang = req.cookie("lang").unwrap_or("unset")
+      let theme = req.cookie("theme").unwrap_or("unset")
+      @web.Response::text("lang=\{lang}; theme=\{theme}")
+    })
+  h3_provider_coverage_exchange(dir, app, "preferences", [
+    ("completed", "GET", "/preferences/defaults", 200),
+    ("completed", "GET", "/preferences", 200),
+  ])
 }
 
 ///|
@@ -75,7 +88,7 @@ async fn h3_provider_coverage_exchange(
   dir : String,
   app : @web.App,
   scenario : String,
-  expected : (String, String, String, Int32),
+  expected : Array[(String, String, String, Int32)],
 ) -> Unit {
   require_h3_provider()
   let outcomes : Array[(String, String, String, Int32)] = []
@@ -101,8 +114,8 @@ async fn h3_provider_coverage_exchange(
     #|sys.path.insert(0, "scripts/load")
     #|from h3_smoke import check_http3
     #|mode = sys.argv[3]
-    #|assert mode in ("root", "streamed-comparison", "grouped-response")
-    #|asyncio.run(asyncio.wait_for(check_http3(int(sys.argv[1]), Path(sys.argv[2]), root_only=mode=="root", streamed_comparison_one=mode=="streamed-comparison", grouped_response_only=mode=="grouped-response"), 8))
+    #|assert mode in ("root", "streamed-comparison", "grouped-response", "preferences")
+    #|asyncio.run(asyncio.wait_for(check_http3(int(sys.argv[1]), Path(sys.argv[2]), root_only=mode=="root", streamed_comparison_one=mode=="streamed-comparison", grouped_response_only=mode=="grouped-response", preferences_only=mode=="preferences"), 8))
   @async.with_timeout(12_000, () => {
     @async.with_task_group(group => {
       let owner = group.spawn(no_wait=true, () => {
@@ -116,7 +129,7 @@ async fn h3_provider_coverage_exchange(
       draining.val = true
       owner.wait()
       assert_eq(result.exit_code, 0)
-      assert_eq(outcomes, [expected])
+      assert_eq(outcomes, expected)
     })
   })
 }

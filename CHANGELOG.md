@@ -36,6 +36,9 @@ All notable changes to Shanhai are recorded here. The format follows
 - Measure provider-backed grouped streaming responses, requiring both
   complete records, exact declared length and normal completion.
 
+- Measure two sequential HTTP/3 preference requests on one verified
+  connection, preserving separate Set-Cookie and split Cookie fields.
+
 - Include an owned WebSocket Ping, FIFO and fragmented-message live test
   in the native coverage harness with independent Python loopback proof.
 
