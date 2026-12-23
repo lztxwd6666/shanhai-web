@@ -56,7 +56,7 @@ remains a library target where a package declares it. See the
 | SSE | event framing and streaming writer | done; [Node 24 EventSource automatic replay and terminal 204 verified](../sse/README.mbt.md#verify-automatic-eventsource-reconnect-and-stop) on owned HTTP/1.1 loopback |
 | Sessions | signed cookies, constant-time verification | done |
 | CORS | preflight, origin policy, credentials; [independent loopback preflight and GET](../examples/middleware/README.md#verify-the-cors-exchange) | done |
-| Compression | gzip negotiation with q-values, with [independent identity/gzip wire checks](../examples/middleware/README.md#repeatable-wire-check) | done |
+| Compression | gzip negotiation with q-values, with [independent identity/gzip wire checks](../examples/middleware/README.md#repeatable-wire-check), including identity-only range advertisement for a newly gzip-encoded response | done |
 | Observability | metrics registry + Prometheus text, access log | done |
 | TLS | own OpenSSL binding via memory BIOs, HTTPS e2e verified; Linux OpenSSL 3.x supported with live reload per [COMPATIBILITY.md](COMPATIBILITY.md) | done |
 | Tests | 1,985 tests on a clean native run (1,160 at the 1.1 snapshot, 787 at the original 1.0 snapshot), scripted-transport driver tests | done |

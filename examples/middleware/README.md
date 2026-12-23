@@ -84,3 +84,8 @@ or fetch metrics without requesting compression:
 curl -i -H 'Origin: https://example.com' http://127.0.0.1:8081/
 curl -fsS http://127.0.0.1:8081/metrics
 ```
+
+The same check fetches a buffered embedded document with identity and gzip
+encoding. Identity advertises byte ranges and handles an ordinary prefix
+request with 206 and exact `Content-Range`; the newly encoded gzip 200 does
+not advertise the identity document's range offsets.

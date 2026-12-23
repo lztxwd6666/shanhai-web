@@ -258,3 +258,9 @@ runs when `SHANHAI_REDIS_PORT` points at a disposable Redis server, or at
 Those live tests cover allow then reject in one fixed window, the per-key TTL
 and reset after expiry, distinct key and identity counters, and a real Redis
 error reply (a wrong-type key) under both `Reject` and `Allow`.
+
+
+The gzip layer omits `Accept-Ranges` from a 200 it newly compresses.
+[Byte offsets refer to the encoded representation](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.1.2),
+not the original body. Identity and pre-encoded responses, and existing
+206/Content-Range responses, retain their original range metadata.

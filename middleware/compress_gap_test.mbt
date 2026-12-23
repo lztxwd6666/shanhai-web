@@ -76,3 +76,21 @@ async test "no-transform disables compression" {
   assert_eq(out.inner().headers().get("content-encoding"), None)
   assert_eq(out.inner().body().bytes_of().length(), 2000)
 }
+
+///|
+async test "gzip transformation does not advertise identity byte ranges" {
+  let response = @web.Response::text(big_text()).header(
+    "Accept-Ranges", "bytes",
+  )
+  let gzip = run_compress(response).inner()
+  assert_eq(gzip.headers().get("Content-Encoding"), Some("gzip"))
+  assert_eq(gzip.headers().get("Accept-Ranges"), None)
+  let identity = compress()
+  let passthrough = (identity.func)(
+    comp_req([("Accept-Encoding", "identity")]),
+    @web.Service::new("identity", _ => response),
+  )
+  assert_eq(passthrough.inner().headers().get("Accept-Ranges"), Some("bytes"))
+  let preencoded = run_compress(response.header("Content-Encoding", "br")).inner()
+  assert_eq(preencoded.headers().get("Accept-Ranges"), Some("bytes"))
+}

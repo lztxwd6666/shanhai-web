@@ -60,6 +60,34 @@ def check(port, coding):
         conn.close()
 
 
+def check_ranges(port):
+    target = "/assets/guide.txt"
+    expected = b"Shanhai guide: collect and read.\n" * 32
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        conn.request("GET", target, headers={"Accept-Encoding": "identity"})
+        with conn.getresponse() as reply:
+            assert reply.status == 200
+            assert reply.getheader("Content-Encoding") is None
+            assert reply.getheader("Accept-Ranges") == "bytes"
+            assert reply.read() == expected
+        conn.request("GET", target, headers={"Accept-Encoding": "gzip"})
+        with conn.getresponse() as reply:
+            assert reply.status == 200
+            assert reply.getheader("Content-Encoding") == "gzip"
+            assert reply.getheader("Accept-Ranges") is None
+            assert gzip.decompress(reply.read()) == expected
+        conn.request("GET", target, headers={"Accept-Encoding": "identity", "Range": "bytes=0-4"})
+        with conn.getresponse() as reply:
+            assert reply.status == 206
+            assert reply.getheader("Content-Encoding") is None
+            assert reply.getheader("Accept-Ranges") == "bytes"
+            assert reply.getheader("Content-Range") == f"bytes 0-4/{len(expected)}"
+            assert reply.read() == expected[:5]
+    finally:
+        conn.close()
+
+
 def check_cors(port, *, preflight):
     origin = "https://catalog.example"
     exchanges = (
@@ -171,6 +199,7 @@ def main():
         else:
             wait_for_first_request(server, lambda: check(port, "identity"))
             check(port, "gzip")
+            check_ranges(port)
     finally:
         server.terminate()
         try:
@@ -183,7 +212,7 @@ def main():
     elif args.cors:
         print("middleware demo: verified CORS preflight and both catalog GETs")
     else:
-        print("middleware demo: verified identity and gzip bodies, framing, Vary, and ETag")
+        print("middleware demo: verified identity and gzip bodies, framing, Vary, ETag, and identity byte ranges")
 
 
 if __name__ == "__main__":

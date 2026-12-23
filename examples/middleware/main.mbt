@@ -19,6 +19,17 @@ async fn main {
       return
     }
   }
+  let documents = @resource.Pack::new([
+    @resource.Entry::new(
+      "guide.txt",
+      "text/plain",
+      @utf8.encode("Shanhai guide: collect and read.\n".repeat(32)),
+    ),
+  ])
+  let app = app.try_get(
+    "/assets/{name:*}",
+    @resource.pack_handler(documents, prefix="/assets"),
+  )
   let registry = @observe.Registry::new()
   let app = app.get("/metrics", _req => {
     @web.Response::bytes(@utf8.encode(registry.render_prometheus())).header(

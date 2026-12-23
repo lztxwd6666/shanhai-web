@@ -485,6 +485,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Newly gzip-encoded 200 responses no longer advertise byte ranges for
+  the identity representation. Identity and pre-encoded responses are unchanged.
+
 - Keep the SQLite migration ledger in the main database when a TEMP table
   has the same name.
 

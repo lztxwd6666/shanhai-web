@@ -114,6 +114,11 @@ pub fn compress(
         @http.ascii_eq_ignore_case(name, "Transfer-Encoding") {
         return
       }
+      // Ranges are offsets in the selected representation (RFC 9110 §14.1.2).
+      // A newly encoded full response cannot advertise the handler's identity ranges.
+      if status.code == 200 && @http.ascii_eq_ignore_case(name, "Accept-Ranges") {
+        return
+      }
       // An encoded representation cannot reuse the original strong ETag
       // (RFC 9110 §8.8.3.3). Preserve weak comparison for revalidation.
       if @http.ascii_eq_ignore_case(name, "ETag") &&
