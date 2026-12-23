@@ -1,0 +1,84 @@
+///|
+async test "default verified HTTPS response stream delivers a report before peer completion" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(h1_origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(h2_origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_HTTPS") is Some(tunneled_h1) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_H2") is Some(tunneled_h2) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy_url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  for
+    (origin, protocol, mode, tunneled) in [
+      (h1_origin, "http/1.1", "fixed", false),
+      (h1_origin, "http/1.1", "chunked", false),
+      (h2_origin, "h2", "h2", false),
+      (tunneled_h1, "http/1.1", "chunked", true),
+      (tunneled_h2, "h2", "h2", true),
+    ] {
+    let base = Client::new()
+      .tls_root(ca)
+      .timeout_ms(5000)
+      .max_body_bytes(20480L)
+    let control_base = Client::new().tls_root(ca).timeout_ms(5000)
+    let (client, control) = if tunneled {
+      let proxy = HttpForwardProxy::parse(proxy_url)
+      (
+        base.https_connect_proxy(proxy).proxy_auth("ada", "s3:cret"),
+        control_base.https_connect_proxy(proxy).proxy_auth("ada", "s3:cret"),
+      )
+    } else {
+      (base, control_base)
+    }
+    defer client.close()
+    defer control.close()
+    let url = origin + "/client-report/download?mode=" + mode
+    let body = @buffer.Buffer()
+    let mut heads = 0
+    let mut released = false
+    let received = client.receive_stream(
+      Request::new(verb="GET", url~).header("Accept", "text/csv"),
+      on_head=head => {
+        heads += 1
+        assert_eq(head.status, 200)
+        assert_eq(head.url, url)
+        assert_true(head.headers.contains(("content-type", "text/csv")))
+        assert_true(head.headers.contains(("x-fixture-protocol", protocol)))
+        let route = if tunneled { "connect" } else { "direct" }
+        assert_true(head.headers.contains(("x-fixture-route", route)))
+      },
+      on_chunk=part => {
+        assert_eq(heads, 1)
+        assert_true(part.length() > 0 && part.length() <= 8192)
+        body.write_bytesview(part)
+        if !released && body.length() >= 10240 {
+          assert_eq(body.to_bytes(), Bytes::make(10240, b'a'))
+          let receipt = control.send(
+            Request::new(
+              verb="GET",
+              url=origin + "/client-report/received?mode=" + mode,
+            ),
+          )
+          assert_eq(receipt.status, 200)
+          assert_eq(receipt.body, b"first report piece received")
+          released = true
+        }
+      },
+    )
+    assert_eq(received.status, 200)
+    assert_eq(heads, 1)
+    assert_true(released)
+    assert_eq(
+      body.to_bytes(),
+      Bytes::make(10240, b'a') + Bytes::make(10240, b'b'),
+    )
+    assert_eq(client.pool_size(), 0)
+    println(
+      "verified report " +
+      protocol +
+      " " +
+      mode +
+      (if tunneled { " CONNECT" } else { " direct" }),
+    )
+  }
+}

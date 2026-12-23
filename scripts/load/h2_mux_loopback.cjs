@@ -1,3 +1,4 @@
+const clientReport = require("./client_report_stream.cjs")();
 const requestId = require("./request_id_loopback.cjs")();
 const scopedCookie = require("./scoped_cookie_fixture.cjs");
 const coldUpload = require("./cold_upload_fixture.cjs")();
@@ -121,6 +122,22 @@ server.on('stream', (stream, headers, flags) => {
     finish();
     stream.respond({ ':status': status, 'content-length': Buffer.byteLength(body), ...fields });
     stream.end(body);
+  })) return;
+
+  if (clientReport(path, method, headers, {
+    protocol: stream.session.alpnProtocol, sni: stream.session.socket.servername, proxied: false,
+  }, (status, body) => {
+    finish();
+    stream.respond({ ':status': status, 'content-length': Buffer.byteLength(body) });
+    stream.end(body);
+  }, (fields, first, second) => {
+    stream.respond({ ':status': 200, ...fields }, { waitForTrailers: true });
+    stream.on('wantTrailers', () => {
+      finish();
+      stream.sendTrailers({ 'x-report-complete': 'yes' });
+    });
+    stream.write(first);
+    return () => stream.end(second);
   })) return;
 
   if (streamEdit(path, method, headers, stream, (status, body) => {

@@ -480,6 +480,8 @@ fn mux_unit_stream(verb : @http.Method, body_len : Int32) -> H2MuxStream {
     head: None,
     body: @buffer.Buffer(),
     body_len,
+    pull_response: false,
+    delivery: None,
     complete: false,
     failure: None,
     send_window: 65535L,

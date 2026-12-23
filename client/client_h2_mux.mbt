@@ -14,13 +14,14 @@ fn Client::mux_transport_ok(
   allow_jar~ : Bool = false,
   allow_connect~ : Bool = false,
   require_idle~ : Bool = true,
+  validate_jar~ : Bool = true,
 ) -> Bool {
   let trust = match self.mux_trust_key() {
     Some(key) => key
     None => return false
   }
   let custom_root = if trust == "system" { 0 } else { 1 }
-  let cookie = self.request_cookie_header(url)
+  let cookie = if validate_jar { self.request_cookie_header(url) } else { None }
   if url.scheme != "https" ||
     url.port < 1 ||
     url.port > 65535 ||

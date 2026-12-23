@@ -1,3 +1,4 @@
+const clientReport = require("./client_report_stream.cjs")();
 const scopedCookie = require("./scoped_cookie_fixture.cjs");
 const coldUpload = require("./cold_upload_fixture.cjs")();
 const streamEdit = require("./stream_edit_fixture.cjs")();
@@ -27,6 +28,18 @@ const server = https.createServer({
   if (coldUpload(req.url, req.method, req.headers, req, String(req.socket.remotePort), req.socket.alpnProtocol, (status, body, headers = {}) => {
     res.writeHead(status, { 'Content-Length': Buffer.byteLength(body), ...headers });
     res.end(body);
+  })) return;
+
+  if (clientReport(req.url, req.method, req.headers, {
+    protocol: req.socket.alpnProtocol, sni: req.socket.servername, proxied: false,
+  }, (status, body) => res.writeHead(status, { 'Content-Length': Buffer.byteLength(body) }).end(body),
+  (fields, first, second, mode) => {
+    res.writeHead(200, fields);
+    res.write(first);
+    return () => {
+      if (mode === 'chunked') res.addTrailers({ 'X-Report-Complete': 'yes' });
+      res.end(second);
+    };
   })) return;
 
   if (streamEdit(req.url, req.method, req.headers, req, (status, body) => {

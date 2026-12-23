@@ -1,3 +1,4 @@
+const clientReport = require("./client_report_stream.cjs")();
 const requestId = require("./request_id_loopback.cjs")();
 const scopedCookie = require("./scoped_cookie_fixture.cjs");
 const poolBarrier = require("./h1_pool_barrier.cjs")();
@@ -289,6 +290,18 @@ const httpsServer = https.createServer({
       });
     return;
   }
+  if (clientReport(req.url, req.method, req.headers, {
+    protocol: req.socket.alpnProtocol, sni: req.socket.servername, proxied: true,
+    tunnel: tunnelPorts.get(req.socket.remotePort),
+  }, (status, body) => res.writeHead(status, { 'Content-Length': Buffer.byteLength(body) }).end(body),
+  (fields, first, second, mode) => {
+    res.writeHead(200, fields);
+    res.write(first);
+    return () => {
+      if (mode === 'chunked') res.addTrailers({ 'X-Report-Complete': 'yes' });
+      res.end(second);
+    };
+  })) return;
   if (requestId(req.url, req.method, req.headers, req, {
     protocol: req.socket.alpnProtocol, sni: req.socket.servername,
     tunnel: tunnelPorts.get(req.socket.remotePort), session: req.socket, proxied: true,
@@ -356,6 +369,18 @@ h2Server.on('stream', (stream, headers) => {
       });
     return;
   }
+  if (clientReport(path, headers[':method'], headers, {
+    protocol: stream.session.alpnProtocol, sni: stream.session.socket.servername, proxied: true,
+    tunnel: tunnelPorts.get(stream.session.socket.remotePort),
+  }, (status, body) => {
+    stream.respond({ ':status': status, 'content-length': Buffer.byteLength(body) });
+    stream.end(body);
+  }, (fields, first, second) => {
+    stream.respond({ ':status': 200, ...fields }, { waitForTrailers: true });
+    stream.on('wantTrailers', () => stream.sendTrailers({ 'x-report-complete': 'yes' }));
+    stream.write(first);
+    return () => stream.end(second);
+  })) return;
   if (requestId(path, headers[':method'], headers, stream, {
     protocol: stream.session.alpnProtocol, sni: stream.session.socket.servername,
     tunnel: tunnelPorts.get(stream.session.socket.remotePort), session: stream.session,

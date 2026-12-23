@@ -114,6 +114,7 @@ pub fn Client::max_body_bytes(Self, Int64) -> Self
 pub fn Client::new() -> Self
 pub fn Client::pool_size(Self) -> Int32
 pub fn Client::proxy_auth(Self, String, String) -> Self raise ClientError
+pub async fn Client::receive_stream(Self, Request, on_head? : async (ResponseStreamHead) -> Unit, on_chunk~ : async (BytesView) -> Unit) -> ResponseStreamHead raise ClientError
 pub async fn Client::send(Self, Request) -> Response raise ClientError
 pub async fn Client::send_h2_upload(Self, Request, content_type~ : String, content_length? : Int64, next_chunk~ : async () -> Bytes?) -> Response raise ClientError
 pub async fn Client::send_http_via_proxy(Self, Request, proxy~ : HttpForwardProxy) -> Response raise ClientError
@@ -194,6 +195,12 @@ pub(all) struct Response {
 }
 pub fn Response::header(Self, String) -> String?
 pub fn Response::text(Self) -> String
+
+pub(all) struct ResponseStreamHead {
+  status : Int32
+  headers : Array[(String, String)]
+  url : String
+}
 
 type ScopedCookieJar
 

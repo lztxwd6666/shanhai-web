@@ -228,6 +228,37 @@ explicit one-shot helpers.
 python3 -B scripts/load/client_default_loopback.py --filter 'default OPTIONS discovery*'
 ```
 
+### Consume a response without buffering its body
+
+Use `Client::receive_stream(request, on_head~, on_chunk~)` for an ordinary
+verified HTTPS GET, direct or through configured CONNECT. The optional
+`on_head` sees the final status, headers and URL in a `ResponseStreamHead`
+before any body callback, and the method returns that metadata after full
+completion. `on_chunk` receives nonempty slices of at most 8 KiB, in order;
+the client waits for the callback before delivering more. The existing
+`max_body_bytes` and cooperative `timeout_ms` cover the exchange, including
+callbacks. The returned bytes are the response payload after HTTP framing,
+not decompressed content.
+
+The client owns one connection and does not pool, retry, replay, follow
+redirects or fall back to a different connection. A valid optional Accept is
+the only caller header accepted; no origin authentication or cookies are sent
+or collected. Configured proxy credentials apply only to CONNECT. HTTP/1.1
+handles fixed-length and chunked responses, not close-delimited bodies.
+HTTP/2 checks the payload length before delivering each chunk and at END_STREAM,
+including when terminal trailers end the stream. Trailers
+are consumed for framing but are not returned as metadata. This does not
+change buffered `Client::send` or request uploads.
+
+The owned Node fixture sends a 20 KiB report in two pieces. It waits for a
+separate receipt GET after the callback consumes the first 10 KiB, before
+releasing the second. This verifies early delivery over direct fixed and
+chunked H1, direct H2, and configured CONNECT H1/H2.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default verified HTTPS response stream*'
+```
+
 For a single byte-range download, use
 `Request::header("Range", "bytes=2-4")` on a bodyless GET. The default
 negotiated HTTPS path forwards one closed range with ordered decimal

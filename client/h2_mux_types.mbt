@@ -36,6 +36,8 @@ priv struct H2MuxStream {
   mut head : @http2.ClientResponseHead?
   body : @buffer.Buffer
   mut body_len : Int32
+  pull_response : Bool
+  mut delivery : (Bytes, Int32)?
   mut complete : Bool
   mut failure : H2MuxIssue?
   mut send_window : Int64

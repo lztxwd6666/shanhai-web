@@ -84,6 +84,8 @@ fn muxf_stream(id : Int32, verb : @http.Method) -> H2MuxStream {
     head: None,
     body: @buffer.Buffer(),
     body_len: 0,
+    pull_response: false,
+    delivery: None,
     complete: false,
     failure: None,
     send_window: 65535L,

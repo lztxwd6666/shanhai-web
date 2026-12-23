@@ -234,6 +234,7 @@ async fn H2MuxSession::start_stream(
   accept : String?,
   max_body_bytes : Int32,
   get_fields~ : Array[(String, String)] = [],
+  pull_response~ : Bool = false,
 ) -> H2MuxStream raise H2MuxError {
   self.wait_slot()
   let id = self.allocate_stream_id()
@@ -260,6 +261,8 @@ async fn H2MuxSession::start_stream(
     head: None,
     body: @buffer.Buffer(),
     body_len: 0,
+    pull_response,
+    delivery: None,
     complete: false,
     failure: None,
     send_window: self.peer.initial_window_size.to_int64(),
@@ -342,6 +345,8 @@ async fn H2MuxSession::start_upload_stream(
     head: None,
     body: @buffer.Buffer(),
     body_len: 0,
+    pull_response: false,
+    delivery: None,
     complete: false,
     failure: None,
     send_window: self.peer.initial_window_size.to_int64(),
@@ -957,6 +962,7 @@ async fn H2MuxSession::accept_data_frame(
   }
   let id = data.stream_id
   let mut reset = false
+  let mut defer_credit = false
   match self.streams.get(id) {
     None => ()
     Some(stream) =>
@@ -971,7 +977,19 @@ async fn H2MuxSession::accept_data_frame(
           reset = true
           self.streams[id] = stream
         } else {
-          stream.body.write_bytesview(data.body)
+          if stream.pull_response {
+            // A private response reader drains this single slot outside the
+            // frame lock before pumping another frame or granting credit.
+            guard stream.delivery is None else {
+              raise self.protocol_fail(
+                "response frame delivery slot is occupied",
+              )
+            }
+            stream.delivery = Some((data.body, data.flow_control_bytes))
+            defer_credit = true
+          } else {
+            stream.body.write_bytesview(data.body)
+          }
           stream.body_len += data.body.length()
           if data.end_stream {
             stream.complete = true
@@ -984,7 +1002,7 @@ async fn H2MuxSession::accept_data_frame(
       }
   }
   let flow = data.flow_control_bytes
-  if flow > 0 {
+  if flow > 0 && !defer_credit {
     let out = @buffer.Buffer()
     out.write_bytesview(@http2.window_update_frame(0, flow))
     if self.streams.get(id) is Some(stream) &&
