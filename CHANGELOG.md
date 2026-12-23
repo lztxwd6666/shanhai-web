@@ -7,6 +7,8 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Generate a minimal local-workspace HTTP service with `shanhai.py new --starter minimal`.
+
 - Let an eligible completed direct HTTPS/1.1 unknown-length upload leave its
   clean connection in the idle pool for the next ordinary request.
 

@@ -35,7 +35,7 @@ def main() -> int:
     commands = parser.add_subparsers(required=True)
 
     starter = commands.add_parser(
-        "new", help="create a Tasks backend in a new directory", description=new.__doc__,
+        "new", help="create a Tasks API or minimal HTTP service in a new directory", description=new.__doc__,
     )
     new.add_arguments(starter)
     starter.set_defaults(handler=new.report, command_parser=starter)

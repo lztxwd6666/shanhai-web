@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "tasks"
+MINIMAL_FILES = ("moon.mod", "moon.pkg", "main.mbt", "README.md")
 APP_FILES = ("moon.pkg", "main.mbt", "routes.mbt", "store.mbt", "tasks_wbtest.mbt")
 CHECKOUT_MANIFEST_LIMIT = 64 * 1024
 SHANHAI_MODULE = "lztxwd6666/shanhai-web"
@@ -112,11 +113,30 @@ def prepare_starter(stage: Path, target: Path, version: str) -> None:
         token.write(secrets.token_hex(32) + "\n")
 
 
+def prepare_minimal(stage: Path, target: Path, version: str) -> None:
+    """Render the existing minimal service, without invoking the compiler."""
+    module = f"local/{target.name}"
+    for name in MINIMAL_FILES:
+        template = (ROOT / "scripts" / "scaffold" / f"{name}.template").read_text(encoding="utf-8")
+        rendered = template.replace("{{NAME}}", module).replace("{{VERSION}}", version)
+        if name == "README.md":
+            rendered = rendered.replace("scripts/new-project.sh", "scripts/shanhai.py new --starter minimal")
+        (stage / name).write_text(rendered, encoding="utf-8")
+    (stage / "moon.work").write_text(tasks_workspace_manifest(target), encoding="utf-8")
+    (stage / ".gitignore").write_text("_build/\n.mooncakes/\n", encoding="utf-8")
+
+
 def add_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--starter", choices=("tasks", "minimal"), default="tasks",
+        help="starter to generate (default: tasks)",
+    )
     parser.add_argument("destination", type=Path, help="new directory, e.g. ../my-api")
 
 
 def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    starter = args.starter
+    starter_label = "Tasks" if starter == "tasks" else "minimal"
     target = args.destination.parent.resolve() / args.destination.name
     if not re.fullmatch(r"[a-z][a-z0-9_-]*", target.name):
         parser.error("use a lowercase project name, e.g. my-api")
@@ -129,19 +149,24 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     try:
         version = checkout_metadata(ROOT)["version"]
     except CheckoutMetadataError as error:
-        parser.exit(1, f"could not prepare Tasks starter: {error}\n")
+        parser.exit(1, f"could not prepare {starter_label} starter: {error}\n")
     if target.exists() or target.is_symlink():
         parser.error(f"refusing to overwrite {target}")
-    for name in (*APP_FILES, "README.md"):
-        if not (EXAMPLE / name).is_file():
+    required = (
+        [ROOT / "scripts" / "scaffold" / f"{name}.template" for name in MINIMAL_FILES]
+        if starter == "minimal" else [EXAMPLE / name for name in (*APP_FILES, "README.md")]
+    )
+    for source in required:
+        if not source.is_file():
             parser.error(
-                f"missing examples/tasks/{name}; run from a full Shanhai source checkout"
+                f"missing {source.relative_to(ROOT)}; run from a full Shanhai source checkout"
             )
+    prepare = prepare_minimal if starter == "minimal" else prepare_starter
     reserved = False
     try:
-        with tempfile.TemporaryDirectory(prefix=".shanhai-tasks-", dir=target.parent) as staging:
+        with tempfile.TemporaryDirectory(prefix=f".shanhai-{starter}-", dir=target.parent) as staging:
             stage = Path(staging)
-            prepare_starter(stage, target, version)
+            prepare(stage, target, version)
             # Reserve the name only after all source and generated files are
             # ready. The second check is atomic with competing creators.
             try:
@@ -154,9 +179,12 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     except OSError as error:
         if reserved:
             parser.exit(1, f"could not finish publishing {target}; check it before retrying: {error}\n")
-        parser.exit(1, f"could not prepare Tasks starter; no project files published: {error}\n")
+        parser.exit(1, f"could not prepare {starter_label} starter; no project files published: {error}\n")
 
     print(f"cd {shlex.quote(str(target))}")
+    if starter == "minimal":
+        print("moon run . --target native --frozen")
+        return 0
     print("moon test cmd/main --target native")
     run = 'TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native'
     print(run + " -- --check-config")

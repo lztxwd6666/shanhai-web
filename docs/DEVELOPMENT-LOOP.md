@@ -688,3 +688,19 @@ partial report. `tasks-check --plan-against` still uses build-only baselines.
 This command does not read `moon.work` to find members, infer dependencies,
 update snapshots, or start a build. Only the explicitly listed modules are
 covered.
+
+
+## Start with a minimal HTTP service
+
+From a full Shanhai checkout, generate a dependency-light service without
+invoking Moon or consulting a registry:
+
+```sh
+python3 -B scripts/shanhai.py new --starter minimal ../my-service
+cd ../my-service
+moon run . --target native --frozen
+```
+
+The new directory uses the local checkout as a workspace member and includes
+a text homepage and a JSON `/users/{id}` route. The generator refuses existing
+destinations. Omit `--starter minimal` for the Tasks API with SQLite.

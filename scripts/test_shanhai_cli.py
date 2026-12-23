@@ -35,6 +35,25 @@ class ShanhaiCliTests(unittest.TestCase):
     def front(self, *args):
         return self.tool("shanhai.py", *args)
 
+    def test_minimal_starter_works_without_moon_and_preserves_existing_destination(self):
+        target = self.parent / "my-service"
+        args = ("new", "--starter", "minimal", str(target))
+        generated = self.tool("shanhai.py", *args, env={**os.environ, "PATH": ""})
+        self.assertEqual(generated.returncode, 0, generated.stderr)
+        self.assertEqual(
+            {entry.name for entry in target.iterdir()},
+            {"moon.mod", "moon.pkg", "main.mbt", "moon.work", "README.md", ".gitignore"},
+        )
+        self.assertIn('name = "local/my-service"', (target / "moon.mod").read_text())
+        members = json.loads((target / "moon.work").read_text().split("=", 1)[1])
+        self.assertEqual((target / members[1]).resolve(), SCRIPTS.parent)
+        deployed = target / "main.mbt"
+        source = deployed.read_bytes()
+        refused = self.front(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("refusing to overwrite", refused.stderr)
+        self.assertEqual(deployed.read_bytes(), source)
+
     def test_help_lists_project_generation_and_check_options(self):
         top = self.front("--help")
         self.assertEqual(top.returncode, 0, top.stderr)
