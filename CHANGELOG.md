@@ -497,6 +497,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Accept an explicitly empty Content-Length: 0 response on the default
+  multiplexed HTTP/2 client, including a bodyless 303 receipt redirect.
+
 - Detect when an earlier unguarded word route shadows a later decimal route
   at startup; route matching order is unchanged.
 

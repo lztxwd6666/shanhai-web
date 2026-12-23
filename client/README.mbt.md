@@ -123,9 +123,9 @@ python3 -B scripts/load/client_default_loopback.py --filter 'HTTPS HTTP/1.1 fall
 
 If a redirect rewrites a request to a bodyless GET, the default client drops
 headers that described the old body, such as `Content-Type`. The loopback
-fixture verifies one buffered POST followed by a bodyless HTTP/2 GET after a
-same-origin 303, keeping `Accept` and returning the receipt without replaying
-the POST body:
+fixture verifies one buffered POST followed by a bodyless HTTP/2 GET on the
+same session after a same-origin 303 with Content-Length: 0, keeping `Accept`
+and returning the receipt without replaying the POST body:
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default HTTPS 303*'

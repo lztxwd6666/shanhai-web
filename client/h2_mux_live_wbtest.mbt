@@ -768,7 +768,7 @@ async test "default conditional GET reaches sequential verified HTTP/2" {
 }
 
 ///|
-async test "default HTTPS 303 turns one buffered POST into a bodyless HTTP/2 GET" {
+async test "default HTTPS 303 with zero Content-Length turns POST into a bodyless HTTP/2 GET" {
   guard @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(url) &&
     @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
     return
@@ -784,6 +784,9 @@ async test "default HTTPS 303 turns one buffered POST into a bodyless HTTP/2 GET
   assert_eq(response.status, 200)
   assert_eq(response.url, url + "/receipts/7")
   assert_eq(response.body, b"receipt 7: one POST, one GET")
+  assert_eq(response.header("x-original-stream"), Some("1"))
+  assert_eq(response.header("x-fixture-stream"), Some("3"))
+  println("HTTP/2 303 Content-Length: 0: one POST, one GET, same session")
 }
 
 ///|

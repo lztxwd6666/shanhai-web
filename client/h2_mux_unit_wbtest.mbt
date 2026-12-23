@@ -513,6 +513,17 @@ fn mux_unit_response_head(
 }
 
 ///|
+test "mux treats explicit zero response length as an exact empty body" {
+  let zero = @http2.Field::{ name: "content-length", value: "0", }
+  assert_false(
+    response_length_error(
+      mux_unit_stream(@http.Post, 0),
+      mux_unit_response_head(303, fields=[zero]),
+    ),
+  )
+}
+
+///|
 test "mux response length checks compare declared length and reject conflicts" {
   let length_field = @http2.Field::{ name: "content-length", value: "5", }
   assert_false(

@@ -287,6 +287,8 @@ fn response_length_error(
   }
   match framing {
     @http.Framing::Length(expected) => stream.body_len.to_int64() != expected
+    // With a validated Content-Length field, None denotes an explicit zero.
+    @http.Framing::None => stream.body_len != 0
     _ => true
   }
 }

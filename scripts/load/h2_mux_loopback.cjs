@@ -54,6 +54,7 @@ let goawayOnce = 0;
 let calendarSession;
 let receiptPosts = 0;
 let receiptGets = 0;
+let receiptSubmit;
 const replacements = new Map();
 const editableCatalog = new Map(['/catalog-edit/9', '/catalog-edit/10'].map(path => [path, { title: 'Original', edition: 2 }]));
 let draftSource;
@@ -375,7 +376,8 @@ server.on('stream', (stream, headers, flags) => {
             size === 15 && headers['content-length'] === '15' &&
             headers['content-type'] === 'application/json' &&
             headers.accept === 'text/plain' && receiptPosts === 1) {
-          stream.respond({ ':status': 303, location: '/receipts/7' });
+          receiptSubmit = { session: stream.session, id: stream.id };
+          stream.respond({ ':status': 303, location: '/receipts/7', 'content-length': '0' });
           stream.end();
           return;
         }
@@ -383,8 +385,14 @@ server.on('stream', (stream, headers, flags) => {
         receiptGets++;
         if (method === 'GET' && size === 0 && headers['content-type'] === undefined &&
             headers['content-length'] === undefined && headers.accept === 'text/plain' &&
-            receiptPosts === 1 && receiptGets === 1) {
-          text(stream, 'receipt 7: one POST, one GET');
+            receiptPosts === 1 && receiptGets === 1 && receiptSubmit &&
+            stream.session === receiptSubmit.session && stream.id > receiptSubmit.id) {
+          stream.respond({
+            ':status': 200, 'content-type': 'text/plain',
+            'x-fixture-stream': String(stream.id),
+            'x-original-stream': String(receiptSubmit.id),
+          });
+          stream.end('receipt 7: one POST, one GET');
           return;
         }
       }
