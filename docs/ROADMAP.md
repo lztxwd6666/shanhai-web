@@ -119,6 +119,11 @@ builds on the previous one's transport and connection management.
 
 ### HTTP/3 (QUIC): what is Shanhai's and what is the transport's
 
+The [managed certificate rotation fixture](../examples/h3/README.md#verify-managed-certificate-rotation)
+verifies exact certificate generations and old and fresh requests over HTTPS/2
+and HTTP/3 on the same port, using one caller-supplied pair per generation.
+
+
 A [bind-free managed preflight](../examples/h3/README.md#check-the-managed-pair-without-binding)
 checks shared TCP/QUIC preparation and reports the loaded versions and H2
 configuration. It is not a listener readiness or provider-matrix claim.

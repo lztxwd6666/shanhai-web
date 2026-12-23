@@ -888,9 +888,16 @@ async fn serve_bound_tls(
   server : @socket.TcpServer,
   on_admission_closed? : () -> Unit,
   decorate_response? : (@web.Response) -> @web.Response,
+  certificate_reload? : HttpsH3CertificateReload,
 ) -> Unit {
   serve_connections(server, config, on_admission_closed?, tcp => {
-    tls_accept_loop(ctx, select_app, config, tcp, decorate_response?)
+    let generation = pin_managed_certificate(certificate_reload)
+    defer release_managed_certificate(generation)
+    let selected = match generation {
+      Some(value) => value.tls
+      None => ctx
+    }
+    tls_accept_loop(selected, select_app, config, tcp, decorate_response?)
   })
 }
 

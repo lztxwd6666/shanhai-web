@@ -7,12 +7,14 @@
 /// The optional callback receives the actual port once both owners start.
 /// Each listener retains its own connection limit. Both stop under the same
 /// configured shutdown deadline. This entry point has no TLS-only fallback.
+/// Optional on_reload_ready supplies a live certificate replacement handle.
 pub async fn run_https_with_h3(
   app : @web.App,
   cert_path : String,
   key_path : String,
   config~ : Config,
   on_ready~ : (Int32) -> Unit = _ => (),
+  on_reload_ready? : (HttpsH3CertificateReload) -> Unit,
 ) -> Unit {
   run_https_h3_selecting(
     _ => app,
@@ -21,6 +23,7 @@ pub async fn run_https_with_h3(
     key_path,
     config,
     on_ready,
+    on_reload_ready?,
     single_app=app,
   )
 }
@@ -38,6 +41,7 @@ pub async fn run_host_https_with_h3(
   key_path : String,
   config~ : Config,
   on_ready~ : (Int32) -> Unit = _ => (),
+  on_reload_ready? : (HttpsH3CertificateReload) -> Unit,
 ) -> Unit {
   run_https_h3_selecting(
     req => router.app_for(req),
@@ -46,6 +50,7 @@ pub async fn run_host_https_with_h3(
     key_path,
     config,
     on_ready,
+    on_reload_ready?,
   )
 }
 
@@ -159,10 +164,23 @@ async fn run_https_h3_selecting(
   config : Config,
   on_ready : (Int32) -> Unit,
   single_app? : @web.App,
+  on_reload_ready? : (HttpsH3CertificateReload) -> Unit,
 ) -> Unit {
-  let (tls, quic, _) = prepare_https_h3(validate, cert_path, key_path, config)
-  defer tls.close()
-  defer quic.close()
+  let (tls, quic, h2_configured) = prepare_https_h3(
+    validate, cert_path, key_path, config,
+  )
+  let reload = match on_reload_ready {
+    Some(_) =>
+      Some(HttpsH3CertificateReload::new(config, h2_configured, tls, quic))
+    None => None
+  }
+  defer (match reload {
+    Some(handle) => handle.close()
+    None => {
+      quic.close()
+      tls.close()
+    }
+  })
   let tcp = bind_listener(config)
   // The TCP accept owner closes admission when it stops. This idempotent
   // owner-side cleanup also covers cancellation before that task starts.
@@ -183,6 +201,8 @@ async fn run_https_h3_selecting(
     port,
     on_ready,
     single_app?,
+    reload?,
+    on_reload_ready?,
   )
 }
 
@@ -197,6 +217,8 @@ async fn serve_https_h3_pair(
   port : Int32,
   on_ready : (Int32) -> Unit,
   single_app? : @web.App,
+  reload? : HttpsH3CertificateReload,
+  on_reload_ready? : (HttpsH3CertificateReload) -> Unit,
 ) -> Unit {
   let draining = @ref.Ref(false)
   let ready = @ref.Ref(false)
@@ -207,6 +229,9 @@ async fn serve_https_h3_pair(
   let stop_started : @ref.Ref[@bench.Timestamp?] = @ref.Ref(None)
   let begin_stop = () => {
     if !draining.val {
+      if reload is Some(handle) {
+        handle.enabled = false
+      }
       ready.val = false
       draining.val = true
       stop_started.val = Some(@bench.monotonic_clock_start())
@@ -273,6 +298,10 @@ async fn serve_https_h3_pair(
             if started.val == 2 && !draining.val {
               ready.val = true
               on_ready(port)
+              if reload is Some(handle) && on_reload_ready is Some(notify) {
+                handle.enabled = true
+                notify(handle)
+              }
             }
           }
           let mark_stopped = () => {
@@ -297,6 +326,7 @@ async fn serve_https_h3_pair(
                 tcp,
                 on_admission_closed=begin_stop,
                 decorate_response?=tcp_response,
+                certificate_reload?=reload,
               )
             }),
           )
@@ -309,7 +339,14 @@ async fn serve_https_h3_pair(
               return
             }
             mark_started()
-            serve_bound_h3(select_app, udp, quic, config, draining)
+            serve_bound_h3(
+              select_app,
+              udp,
+              quic,
+              config,
+              draining,
+              certificate_reload?=reload,
+            )
           })
           while workers.val > 0 {
             stopped.wait()

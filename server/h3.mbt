@@ -139,6 +139,7 @@ async fn serve_bound_h3(
   qconfig : @quic.Config,
   config : Config,
   draining : @ref.Ref[Bool],
+  certificate_reload? : HttpsH3CertificateReload,
 ) -> Unit {
   @async.with_task_group(group => {
     h3_serve_loop(
@@ -150,6 +151,7 @@ async fn serve_bound_h3(
       config.request_observer,
       draining,
       response_write_observer?=config.response_write_observer,
+      certificate_reload?,
     )
   })
 }
@@ -167,6 +169,7 @@ async fn h3_serve_loop(
   observer : @web.RequestObserver?,
   draining : @ref.Ref[Bool],
   response_write_observer? : (@web.WireProtocol, Int32, String?) -> Unit raise,
+  certificate_reload? : HttpsH3CertificateReload,
 ) -> Unit {
   // One owner per connection. An Initial retransmission also needs the
   // original destination ID, but its alias must not run a second timer.
@@ -175,7 +178,7 @@ async fn h3_serve_loop(
   // Do not release native handles before every response worker has exited.
   group.add_defer(() => {
     for state in active.values() {
-      state.conn.close()
+      state.close_native()
     }
   })
   let wake_owner = @async.Cond::Cond()
@@ -239,17 +242,26 @@ async fn h3_serve_loop(
               continue
             }
             // No Retry was issued, so quiche must not advertise a Retry ID.
+            let generation = pin_managed_certificate(certificate_reload)
+            let config = match generation {
+              Some(value) => value.quic
+              None => qconfig
+            }
             let conn = @quic.Conn::accept_raw(
-              qconfig,
+              config,
               scid~,
               odcid=b"",
               server,
               peer,
             ) catch {
-              _ => continue
+              _ => {
+                release_managed_certificate(generation)
+                continue
+              }
             }
             let fresh : H3Connection = {
               conn,
+              generation,
               pending: Map([]),
               workers: Map([]),
               outbound: Map([]),
@@ -317,7 +329,15 @@ fn h3_release(
   for task in state.workers.values() {
     task.cancel()
   }
-  state.conn.close()
+  state.close_native()
+}
+
+///|
+fn H3Connection::close_native(self : H3Connection) -> Unit {
+  self.conn.close()
+  let generation = self.generation
+  self.generation = None
+  release_managed_certificate(generation)
 }
 
 ///|
@@ -355,6 +375,7 @@ fn h3_tick(
 /// A QUIC connection plus the requests whose bodies are still arriving.
 priv struct H3Connection {
   conn : @quic.Conn
+  mut generation : ManagedCertificateGeneration?
   pending : Map[Int64, PendingRequest]
   workers : Map[Int64, @async.Task[Unit]]
   outbound : Map[Int64, H3Outbound]

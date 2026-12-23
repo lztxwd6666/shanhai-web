@@ -144,6 +144,18 @@ was requested and configured. This does not verify that either port can bind
 or that a peer handshake will negotiate a protocol. It does not change
 fallback policy or establish a supported provider version range.
 
+Both managed entry points can supply `on_reload_ready` to receive a live
+`HttpsH3CertificateReload` handle. Its `replace(cert, key)` prepares both
+contexts from caller-owned immutable PEM paths before publishing one
+replacement. It keeps effective HTTP/2 configuration unchanged and does
+not change SNI or client authentication. Each TCP handshake or new QUIC
+connection selects one generation; established and already selected
+connections keep their negotiated state even if a handshake finishes later.
+Previous contexts close after their last native connection is freed. A
+further replacement must wait until that previous generation is no longer
+in use. Shutdown disables replacement. The publication is not a claim
+about packet arrival order or peer acknowledgment.
+
 On shutdown, the pair disables new automatic advertisements before draining.
 A response already decorated while ready can still carry that header, and
 clients can retain an earlier advertisement until its cache lifetime expires.

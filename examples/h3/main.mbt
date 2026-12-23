@@ -266,8 +266,41 @@ async fn run_discovery_demo(
     print_combined_preflight(info)
     return
   }
+  if @env.get_env_var("SHANHAI_H3_ROTATE_PROOF") is Some("1") {
+    run_certificate_rotation_proof(app, config, cert_path, key_path)
+    return
+  }
   @server.run_https_with_h3(app, cert_path, key_path, config~, on_ready=port => {
     eprintln("combined HTTPS/H3 ready port=\{port}")
+  })
+}
+
+///|
+/// A private, loopback-only fixture trigger, not a network management endpoint.
+async fn run_certificate_rotation_proof(
+  app : @web.App,
+  config : @server.Config,
+  cert_path : String,
+  key_path : String,
+) -> Unit {
+  let mut live : @server.HttpsH3CertificateReload? = None
+  @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, () => {
+      while live is None || !@fs.exists("replace-fixture-pair") {
+        @async.sleep(10)
+      }
+      guard live is Some(reload) else { return }
+      reload.replace("replacement.pem", "replacement.key")
+      eprintln("combined replacement published")
+    })
+    @server.run_https_with_h3(
+      app,
+      cert_path,
+      key_path,
+      config~,
+      on_ready=port => eprintln("combined HTTPS/H3 ready port=\{port}"),
+      on_reload_ready=handle => live = Some(handle),
+    )
   })
 }
 

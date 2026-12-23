@@ -26,11 +26,11 @@ pub async fn run_h3(@web.App, String, String, config~ : Config) -> Unit
 
 pub async fn run_host_h3(@web.HostRouter, String, String, config~ : Config) -> Unit
 
-pub async fn run_host_https_with_h3(@web.HostRouter, String, String, config~ : Config, on_ready? : (Int32) -> Unit) -> Unit
+pub async fn run_host_https_with_h3(@web.HostRouter, String, String, config~ : Config, on_ready? : (Int32) -> Unit, on_reload_ready? : (HttpsH3CertificateReload) -> Unit) -> Unit
 
 pub async fn run_host_tls_with_context(@web.HostRouter, @tls.Context, config~ : Config) -> Unit raise StartError
 
-pub async fn run_https_with_h3(@web.App, String, String, config~ : Config, on_ready? : (Int32) -> Unit) -> Unit
+pub async fn run_https_with_h3(@web.App, String, String, config~ : Config, on_ready? : (Int32) -> Unit, on_reload_ready? : (HttpsH3CertificateReload) -> Unit) -> Unit
 
 pub async fn run_tls(@web.App, String, String, config~ : Config) -> Unit
 
@@ -163,6 +163,11 @@ pub(all) enum HeadOutcome {
   Ready(@http.Request)
   Closed
 }
+
+pub struct HttpsH3CertificateReload {
+  // private fields
+}
+pub fn HttpsH3CertificateReload::replace(Self, String, String) -> Unit raise StartError
 
 pub struct HttpsH3Preflight {
   openssl_version : String

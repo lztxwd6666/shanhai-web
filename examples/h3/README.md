@@ -264,6 +264,18 @@ pair while checking the host-routed configuration. After it releases both
 reservations, it starts the same binary and configuration and verifies a
 trusted HTTPS/2 and HTTP/3 exchange.
 
+### Verify managed certificate rotation
+
+After the same release build, run `python3 -B scripts/load/https_h3_rotate.py`
+with Node, aioquic, and `SHANHAI_QUICHE_LIB`. On one owned IPv4 port, Node
+and aioquic verify certificate A and each complete a request. The fixture
+publishes a second immutable PEM pair for the same DNS name and CA. Fresh
+HTTPS/2 and HTTP/3 sessions verify and match the exact certificate B DER;
+both retained sessions still have A and complete a second request without
+reconnecting. The peers close normally and both transports release the port
+after bounded shutdown. The private fixture trigger is a local marker,
+not an HTTP management route.
+
 ### Verify graceful HTTP/3 shutdown
 
 After the native release build, run
