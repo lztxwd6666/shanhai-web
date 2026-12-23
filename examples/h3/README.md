@@ -248,3 +248,16 @@ handlers. Both return the exact 200 body and FIN. The checker closes the
 peer normally and checks the process exits and releases its UDP port. It
 does not allocate another request stream after shutdown starts or measure
 packet loss or deadline behavior.
+
+### Verify streamed response trailers
+
+On an owned IPv4 loopback, build the native example with
+`moon build examples/h3 --target native --release --target-dir _build/h3_example --frozen --deny-warn`.
+With `SHANHAI_QUICHE_LIB` pointing to a provider with the additional-headers
+entry point and an environment with Node.js and aioquic, run
+`python3 -B scripts/load/response_trailers.py` from the repository root.
+The script runs the paired listener on a disposable port and verifies one
+`GET /report` per transport with a checked fixture CA: both body rows
+arrive before the terminal `x-report-rows: 2` field, which is not part of
+the initial head. Node uses HTTPS/1.1 chunked trailers and HTTP/2 trailing
+HEADERS; aioquic checks HTTP/3 trailing HEADERS with FIN.

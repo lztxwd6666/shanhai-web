@@ -305,6 +305,12 @@ pub async fn Connection::write_response(
   version : @http.Version,
   verb : @http.Method,
 ) -> Unit {
+  // This convenience receives no request TE: do not drop required metadata.
+  let response = prepare_trailer_response(
+    response,
+    verb,
+    Some(if version is @http.Http11 { 406 } else { 501 }),
+  )
   ignore(self.write_for_driver(response, version, verb))
 }
 
@@ -377,6 +383,26 @@ async fn Connection::write_for_driver(
     None =>
       if version is @http.Http11 {
         let sink = ChunkedSink::new(self.transport)
+        if response.trailers() is Some(trailers) {
+          let writer = TrailerSink::new(sink)
+          guard stream_completed(produce, writer) &&
+            writer.seal() &&
+            !sink.failed else {
+            self.transport.close()
+            return ServeStep::Abandoned
+          }
+          let fields = trailers.finish()
+          let tail = @buffer.Buffer()
+          tail.write_string_utf8("0\r\n")
+          for field in fields {
+            tail.write_string_utf8(field.0 + ": " + field.1 + "\r\n")
+          }
+          tail.write_string_utf8("\r\n")
+          @async.protect_from_cancel(() => {
+            self.transport.write_all(tail.to_bytes())
+          })
+          return ServeStep::Written
+        }
         guard stream_completed(produce, sink) && !sink.failed else {
           self.transport.close()
           return ServeStep::Abandoned

@@ -251,6 +251,7 @@ fn H2Reader::dispatch(
       app.handle_resolved(request, matched)
     })
     guard self.conn.has_stream(id) else { return }
+    let response = prepare_trailer_response(response, request.verb(), None)
     let status = response.inner().status().code
     self.respond(id, request.verb(), response)
     self.record_outcome(

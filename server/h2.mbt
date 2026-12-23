@@ -464,6 +464,48 @@ async fn H2Reader::respond(
       window_cond,
       declared=response.stream_length(),
     )
+    if response.trailers() is Some(trailers) &&
+      response.take_stream() is Some(produce) {
+      let writer = TrailerSink::new(sink)
+      if stream_completed(produce, writer) &&
+        writer.seal() &&
+        !sink.failed &&
+        !sink.ended &&
+        conn.has_stream(id) {
+        let fields = trailers.finish() catch {
+          _ => {
+            lock_write(
+              write_lock,
+              transport,
+              @http2.rst_stream_frame(id, @http2.error_internal()),
+            )
+            conn.finish_stream(id)
+            return
+          }
+        }
+        @async.protect_from_cancel(() => {
+          lock_write(
+            write_lock,
+            transport,
+            @http2.encode_trailers(
+              id,
+              fields.map(field => @http2.Field::{
+                name: field.0,
+                value: field.1,
+              }),
+            ),
+          )
+        })
+      } else if conn.has_stream(id) {
+        lock_write(
+          write_lock,
+          transport,
+          @http2.rst_stream_frame(id, @http2.error_internal()),
+        )
+      }
+      conn.finish_stream(id)
+      return
+    }
     let mut producer_failed = false
     let produced = match response.take_stream() {
       Some(produce) =>

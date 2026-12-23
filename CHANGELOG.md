@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Stream required completion trailers over willing HTTP/1.1, HTTP/2 and
+  capable HTTP/3 without changing the existing body sink interface.
+
 - Carry one bounded request ID through default negotiated HTTPS and
   same-origin redirects, without forwarding it across origins.
 

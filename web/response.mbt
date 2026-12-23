@@ -16,6 +16,7 @@ pub struct Response {
   ///
   /// This is the producer's declaration, not the size of an in-memory body.
   stream_length : Int64?
+  trailers : ResponseTrailers?
   /// A connection takeover after the head is written: the handler that answers
   /// `101 Switching Protocols` (WebSocket) or `200` + `CONNECT` receives the
   /// raw byte stream and owns it until it returns.
@@ -27,7 +28,14 @@ pub struct Response {
 
 ///|
 pub fn Response::wrap(inner : @http.Response) -> Response {
-  { inner, cookies: [], stream: None, stream_length: None, upgrade: None, }
+  {
+    inner,
+    cookies: [],
+    stream: None,
+    stream_length: None,
+    trailers: None,
+    upgrade: None,
+  }
 }
 
 ///|
@@ -268,6 +276,7 @@ pub fn Response::stream(
     cookies: [],
     stream: Some(producer),
     stream_length: length,
+    trailers: None,
     upgrade: None,
   }
 }

@@ -301,3 +301,9 @@ test "connection-specific headers are stripped from the response" {
   }
   assert_true(saw_keep)
 }
+
+///|
+/// Encode final trailing fields, with no status pseudo-field and END_STREAM.
+pub fn encode_trailers(stream_id : Int32, fields : Array[Field]) -> Bytes {
+  encode_field_block(stream_id, fields, end_stream=true)
+}

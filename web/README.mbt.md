@@ -525,3 +525,8 @@ server's own connection (HTTP/1.0, HTTP/1.1, HTTP/2, or HTTP/3). In contrast,
 `Request::version()` keeps reporting the underlying HTTP/1 message
 representation. Forwarded headers and a proxy's prior connection do not
 rewrite the wire protocol; do not use it as authentication.
+
+`Response::stream_with_trailers` supplies required completion-only custom
+`x-` metadata on unknown-length responses. The existing `BodySink` is unchanged;
+see [protocol support and limitations](../docs/PROTOCOL.md#streamed-response-trailers)
+for willingness, optional HTTP/3 provider support and unsupported transports.

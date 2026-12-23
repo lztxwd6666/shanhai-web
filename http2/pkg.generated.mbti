@@ -46,6 +46,8 @@ pub fn encode_settings(Array[Setting]) -> Bytes
 
 pub fn encode_string(@buffer.Buffer, BytesView) -> Unit
 
+pub fn encode_trailers(Int32, Array[Field]) -> Bytes
+
 pub fn error_cancel() -> Int32
 
 pub fn error_compression() -> Int32

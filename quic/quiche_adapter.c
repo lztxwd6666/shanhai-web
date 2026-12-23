@@ -590,7 +590,7 @@ int sh_h3_send_response(int64_t h3, int64_t quic_conn, uint64_t stream_id,
     if (!send_additional) return INT32_MIN;
     return send_additional((quiche_h3_conn *)(intptr_t)h3,
                            (quiche_conn *)(intptr_t)quic_conn,
-                           stream_id, items, (size_t)count, false, fin != 0);
+                           stream_id, items, (size_t)count, additional == 2, fin != 0);
   }
   return p_h3_send_response((quiche_h3_conn *)(intptr_t)h3, (quiche_conn *)(intptr_t)quic_conn,
                             stream_id, items, (size_t)count, fin ? 1 : 0);

@@ -178,6 +178,23 @@ async fn run_discovery_demo(config : @server.Config) -> Unit {
   let app = @web.App::new().try_get("/", _ => {
     @web.Response::text("hello from the same origin")
   })
+  let app = app.try_get("/report", req => {
+    let mut rows = 0
+    @web.Response::stream_with_trailers(
+      async fn(sink) {
+        sink.write(b"catalog: available\n")
+        rows += 1
+        sink.write(b"archive: available\n")
+        rows += 1
+        sink.end()
+      },
+      names=["x-report-rows"],
+      complete=() => {
+        eprintln("report trailers completed \{req.wire_protocol().text()}")
+        [("x-report-rows", rows.to_string())]
+      },
+    ).header("content-type", "text/plain; charset=utf-8")
+  })
   let app = if @env.get_env_var("SHANHAI_H3_DRAIN_RELEASE") is Some(release) {
     app.try_get("/_fixture/drain", req => {
       eprintln("combined report dispatched \{req.wire_protocol().text()}")

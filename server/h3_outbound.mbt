@@ -2,6 +2,7 @@
 priv enum H3Write {
   Head(Array[(String, String)], Bool)
   Body(BytesView, Bool)
+  Trailers(Array[(String, String)])
   Abandon
 }
 
@@ -11,6 +12,7 @@ priv enum H3Write {
 priv struct H3Outbound {
   wake_owner : @async.Cond
   ready : @async.Cond
+  supports_trailers : Bool
   mut command : H3Write?
   mut reply : Result[Int32, Error]?
   mut blocked : Bool
@@ -18,10 +20,14 @@ priv struct H3Outbound {
 }
 
 ///|
-fn H3Outbound::new(wake_owner : @async.Cond) -> H3Outbound {
+fn H3Outbound::new(
+  wake_owner : @async.Cond,
+  supports_trailers : Bool,
+) -> H3Outbound {
   {
     wake_owner,
     ready: @async.Cond::Cond(),
+    supports_trailers,
     command: None,
     reply: None,
     blocked: false,
@@ -117,6 +123,12 @@ fn H3Connection::attempt_write(
       match self.conn.try_send_body(stream, data, fin~) {
         Some(0) if data.length() > 0 => None
         count => count
+      }
+    Trailers(fields) =>
+      if self.conn.try_send_trailers(stream, fields) {
+        Some(0)
+      } else {
+        None
       }
     Abandon => {
       self.conn.cancel_response(stream)

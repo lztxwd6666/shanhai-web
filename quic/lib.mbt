@@ -441,11 +441,11 @@ pub fn Conn::try_send_response(
   headers : Array[(String, String)],
   fin~ : Bool,
 ) -> Bool raise QuicError {
-  self.try_send_header_section(stream_id, headers, fin, false)
+  self.try_send_header_section(stream_id, headers, fin, 0)
 }
 
 ///|
-/// Whether the loaded provider offers non-trailer additional header sections.
+/// Whether the loaded provider offers additional header sections.
 pub fn supports_h3_additional_headers() -> Bool {
   sh_h3_supports_additional_headers() != 0
 }
@@ -458,7 +458,18 @@ pub fn Conn::try_send_final_response(
   headers : Array[(String, String)],
   fin~ : Bool,
 ) -> Bool raise QuicError {
-  self.try_send_header_section(stream_id, headers, fin, true)
+  self.try_send_header_section(stream_id, headers, fin, 1)
+}
+
+///|
+/// Submit the final trailer field section after DATA. Return false on
+/// StreamBlocked; a retry must submit the whole field section.
+pub fn Conn::try_send_trailers(
+  self : Conn,
+  stream_id : Int64,
+  fields : Array[(String, String)],
+) -> Bool raise QuicError {
+  self.try_send_header_section(stream_id, fields, true, 2)
 }
 
 ///|
@@ -467,7 +478,7 @@ fn Conn::try_send_header_section(
   stream_id : Int64,
   headers : Array[(String, String)],
   fin : Bool,
-  additional : Bool,
+  additional : Int32,
 ) -> Bool raise QuicError {
   guard self.h3 != 0L else { raise QuicError::Protocol("HTTP/3 not active") }
   let flat = flatten_headers(headers)
@@ -758,7 +769,7 @@ extern "C" fn sh_h3_send_response(
   headers : Bytes,
   headers_len : Int32,
   fin : Bool,
-  additional : Bool,
+  additional : Int32,
 ) -> Int32 = "sh_h3_send_response"
 
 ///|

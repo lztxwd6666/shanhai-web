@@ -592,6 +592,17 @@ async fn serve_connection_with_app(
         return
       }
       Done(response) => {
+        let trailer_unavailable = if version != @http.Http11 {
+          Some(501)
+        } else if response.trailers() is Some(_) &&
+          !request_accepts_trailers(request) {
+          Some(406)
+        } else {
+          None
+        }
+        let response = prepare_trailer_response(
+          response, verb, trailer_unavailable,
+        )
         let status = response.inner().status().code
         let step = write_step(conn, response, version, verb)
         notify_request_outcome(

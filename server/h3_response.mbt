@@ -131,6 +131,15 @@ async fn write_h3_response(
 ) -> Unit {
   let (outcome_verb, outcome_path, route_pattern, outcome_kind) = pending.outcome_meta()
   let (verb, response) = pending.dispatch()
+  let response = prepare_trailer_response(
+    response,
+    verb,
+    if out.supports_trailers {
+      None
+    } else {
+      Some(501)
+    },
+  )
   let status = response.inner().status().code
   let (headers, _) = h3_response_head(response)
   let payload = response.inner().wire_body(verb)
@@ -162,14 +171,25 @@ async fn write_h3_response(
         failed: false,
         ended: false,
       }
-      produce(sink)
+      if response.trailers() is Some(trailers) {
+        let writer = TrailerSink::new(sink)
+        produce(writer)
+        guard writer.seal() && !sink.failed else {
+          raise Failure("incomplete HTTP/3 stream")
+        }
+        ignore(out.submit(Trailers(trailers.finish())))
+      } else {
+        produce(sink)
+      }
       if sink.failed || (sink.expected is Some(n) && n != sink.written) {
         raise Failure("incomplete HTTP/3 stream")
       }
     }
     None => out.write_chunk(payload)
   }
-  ignore(out.submit(Body(b""[:], true)))
+  if response.trailers() is None {
+    ignore(out.submit(Body(b""[:], true)))
+  }
   record_h3_completion(
     observer,
     pending.started,

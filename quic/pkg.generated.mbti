@@ -67,6 +67,7 @@ pub fn Conn::try_send_body(Self, Int64, BytesView, fin~ : Bool) -> Int32? raise 
 pub fn Conn::try_send_final_response(Self, Int64, Array[(String, String)], fin~ : Bool) -> Bool raise QuicError
 pub fn Conn::try_send_goaway(Self, Int64) -> Bool raise QuicError
 pub fn Conn::try_send_response(Self, Int64, Array[(String, String)], fin~ : Bool) -> Bool raise QuicError
+pub fn Conn::try_send_trailers(Self, Int64, Array[(String, String)]) -> Bool raise QuicError
 
 pub(all) enum Event {
   Headers(stream_id~ : Int64, headers~ : Array[(String, String)])

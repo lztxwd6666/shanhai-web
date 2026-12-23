@@ -277,6 +277,9 @@ pub async fn TestRequest::send(
     }
     let bytes = if self.verb is @http.Head || !status.allows_body() {
       b""
+    } else if res.trailers() is Some(_) {
+      // The in-process capture is not a wire transport with trailer support.
+      raise Failure("TestKit does not capture required response trailers")
     } else if res.take_stream() is Some(produce) {
       let sink = Capture::{
         buffer: @buffer.Buffer(),

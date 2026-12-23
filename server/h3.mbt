@@ -598,7 +598,7 @@ fn start_h3_worker(
   stream_id : Int64,
   pending : PendingRequest,
 ) -> Unit {
-  let out = H3Outbound::new(state.wake_owner)
+  let out = H3Outbound::new(state.wake_owner, state.supports_continue)
   state.outbound[stream_id] = out
   state.workers[stream_id] = group.spawn(no_wait=true, allow_failure=true, () => {
     defer {

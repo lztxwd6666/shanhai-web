@@ -285,3 +285,35 @@ The independent Node HTTP client sends only the request headers to an owned
 loopback listener. It sends the multipart attachment only after the client's
 `continue` event, and checks the final 200 and exact receipt. The server
 checks both decoded parts, including the exact UTF-8 field and file bytes.
+
+### Streamed response trailers
+
+`Response::stream_with_trailers` declares required completion-only custom
+`x-` fields for an unknown-length response. Supply one to eight names (at
+most 64 ASCII characters each) and a synchronous completion callback with
+exactly one printable ASCII value per name (at most 256 bytes each, no edge
+spaces). Names are case-insensitive and emitted in declaration order. Use
+this for optional-to-the-business-logic metadata such as actual report row
+counts, not framing, auth, routing, cache or representation policy. The
+trailer section itself is required to complete this opt-in response.
+
+The existing `BodySink` interface is unchanged. In this mode, `end()` only
+seals DATA; after the producer returns successfully and its writes complete,
+the driver invokes the completion callback once and sends the trailing
+fields. A failed producer/write or invalid completion never earns the
+successful terminator. For a HEAD or a bodyless status, neither callback
+runs and no trailers are declared. Takeover responses cannot use trailers.
+TestKit's in-process body capture does not model this wire feature.
+
+- HTTP/1.1 requires `TE: trailers` and uses a chunked terminal trailer
+  section; without willingness the server sends a separate 406 before
+  starting the producer. HTTP/1.0 returns 501 for a trailer-bearing body.
+- HTTP/2 sends a final HEADERS block with END_STREAM and no status field.
+- HTTP/3 sends trailer HEADERS with FIN through the UDP owner. It requires
+  the optional libquiche `quiche_h3_send_additional_headers` entry point;
+  on providers without it the server sends 501 before starting the producer.
+  This capability is not required to start the listener or serve an ordinary
+  response.
+
+The [dual-transport example](../examples/h3/README.md#verify-streamed-response-trailers)
+checks one report independently over HTTPS/1.1, HTTPS/2 and HTTP/3.
