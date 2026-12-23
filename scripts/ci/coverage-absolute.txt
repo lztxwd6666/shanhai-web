@@ -5,6 +5,8 @@
 # remove points, review and adjust the affected floor.
 client 80 2554
 db 80 1774
+# Hosted 5edef12 full_summary: db/mysql 623/744.
+db/mysql 80 744
 db/schema_codegen 80 90
 db/sqlite_codegen 80 39
 http 80 1593
