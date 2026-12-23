@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Apply the opt-in scoped cookie jar to default GET/HEAD through a configured
+  HTTP forward proxy, including same-origin redirects and upload readback.
+
 - Expose validated peer Close code and reason on owned WebSocket sessions,
   with independent normal WS and WSS verification.
 

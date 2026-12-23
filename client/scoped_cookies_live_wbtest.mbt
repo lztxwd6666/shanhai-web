@@ -56,3 +56,65 @@ async test "scoped cookie jar selects and expires ordinary catalog preferences" 
     }
   })
 }
+
+///|
+async test "scoped forward proxy preserves redirect and streaming cookie continuity" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_HTTP") is Some(origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy_url) else {
+    return
+  }
+  let proxy = HttpForwardProxy::parse(proxy_url)
+  let control = Client::new().timeout_ms(5000)
+  defer control.close()
+  let legacy = Client::new()
+    .http_forward_proxy(proxy)
+    .proxy_auth("ada", "s3:cret")
+    .timeout_ms(5000)
+  defer legacy.close()
+  let client = legacy.with_scoped_cookies()
+  defer client.close()
+  let request = path => {
+    Request::new(verb="GET", url=origin + "/scoped-forward/" + path)
+  }
+  let start = request("catalog/start")
+  let readback = request("catalog/readback")
+  let initial = client.send(start)
+  assert_eq(initial.status, 200)
+  assert_eq(initial.url, readback.url)
+  assert_eq(initial.header("x-proxy-auth-seen"), Some("yes"))
+  assert_eq(initial.body, b"theme=light")
+  assert_eq(legacy.send(start).body, b"(none)")
+  assert_eq(client.send_http_via_proxy(readback, proxy~).body, b"(none)")
+  assert_eq(client.send(request("other")).body, b"(none)")
+  let mut pulls = 0
+  let receipt = client.send_stream(
+    Request::new(
+      verb="PUT",
+      url=origin + "/scoped-forward/catalog/upload?batch=7",
+    ).header("Accept", "text/plain"),
+    content_type="application/octet-stream",
+    next_chunk=() => {
+      pulls += 1
+      match pulls {
+        1 => Some(b"first ")
+        2 => {
+          let ready = control.send(request("upload-ready"))
+          assert_eq(ready.status, 200)
+          assert_eq(ready.body, b"first forwarded chunk received")
+          Some(b"second")
+        }
+        3 => None
+        _ => fail("producer pulled after EOF")
+      }
+    },
+  )
+  assert_eq(pulls, 3)
+  assert_eq(receipt.status, 201)
+  assert_eq(receipt.body, b"verified forwarded streaming receipt")
+  let updated = client.send(readback)
+  assert_eq(updated.status, 200)
+  assert_eq(updated.header("x-proxy-auth-seen"), Some("yes"))
+  assert_eq(updated.body, b"theme=dark")
+  assert_eq(client.send(request("other")).body, b"(none)")
+  assert_eq(legacy.send(readback).body, b"(none)")
+}

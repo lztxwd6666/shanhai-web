@@ -13,6 +13,17 @@ pub async fn Client::send_http_via_proxy(
   request : Request,
   proxy~ : HttpForwardProxy,
 ) -> Response raise ClientError {
+  self.send_forward(request, proxy~)
+}
+
+///|
+/// Default send alone supplies its explicitly opted-in scoped origin.
+async fn Client::send_forward(
+  self : Client,
+  request : Request,
+  proxy~ : HttpForwardProxy,
+  scoped_origin? : Url,
+) -> Response raise ClientError {
   guard request.headers.is_empty() && request.body.is_empty() else {
     raise Io("HTTP proxy requests must be headerless and bodyless")
   }
@@ -66,6 +77,7 @@ pub async fn Client::send_http_via_proxy(
     allow_eof_body=false,
     allow_chunked_body=true,
     proxy_authorization?=self.proxy_auth,
+    origin_cookie?=scoped_origin.bind(url => self.request_cookie_header(url)),
   ) catch {
     HttpForwardExchangeError::Request(err) => raise err
     HttpForwardExchangeError::Timeout => raise Timeout
@@ -79,7 +91,12 @@ pub async fn Client::send_http_via_proxy(
     raise Connect("HTTP proxy requires authentication (407)")
   }
   let headers = []
-  result.head.headers.each((name, value) => headers.push((name, value)))
+  result.head.headers.each((name, value) => {
+    if scoped_origin is Some(url) && @util.eq_ignore_case(name, "set-cookie") {
+      self.receive_cookie(url, value)
+    }
+    headers.push((name, value))
+  })
   {
     status: result.head.status,
     headers,

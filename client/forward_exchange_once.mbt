@@ -101,6 +101,7 @@ async fn HttpForwardProxy::exchange_forward(
   allow_eof_body~ : Bool,
   allow_chunked_body~ : Bool = false,
   proxy_authorization? : String,
+  origin_cookie? : String,
 ) -> HttpForwardExchangeResult raise HttpForwardExchangeError {
   guard timeout_ms > 0 else { raise InvalidTimeout(timeout_ms) }
   guard max_body_bytes >= 0 else {
@@ -108,7 +109,11 @@ async fn HttpForwardProxy::exchange_forward(
   }
   let request = @buffer.Buffer()
   let route = self.write_head_with_auth(
-    request, read_verb, destination, proxy_authorization,
+    request,
+    read_verb,
+    destination,
+    proxy_authorization,
+    origin_cookie?,
   ) catch {
     err => raise Request(err)
   }

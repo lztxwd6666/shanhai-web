@@ -109,10 +109,10 @@ pub fn Client::proxy_auth(
 }
 
 ///|
-/// Configure a trusted unauthenticated plain HTTP forward proxy for headerless,
-/// bodyless GET/HEAD sent with `send`. Replaces any CONNECT configuration.
+/// Configure a trusted plain HTTP forward proxy for GET/HEAD sent with
+/// `send`, without caller headers or a body. Replaces CONNECT configuration.
 /// Only same-origin redirects are followed, with a fresh connection per hop.
-/// No cookies, authentication, retries, pooling, or direct fallback.
+/// The scoped cookie jar and proxy auth are opt-in. No retry, pool or fallback.
 pub fn Client::http_forward_proxy(
   self : Client,
   proxy : HttpForwardProxy,
@@ -502,7 +502,11 @@ async fn Client::send_once(
   full_url : String,
 ) -> Response raise ClientError {
   if self.forward_proxy is Some(proxy) {
-    return self.send_http_via_proxy(request, proxy~)
+    return self.send_forward(
+      request,
+      proxy~,
+      scoped_origin?=self.scoped_cookies.map(_ => url),
+    )
   }
   if self.mux_eligible(request, url) {
     let ca = match self.tls_trust {

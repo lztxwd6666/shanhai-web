@@ -47,6 +47,27 @@ const forwardedUploadPorts = new Set();
 const forwardedUploadFirst = new Set();
 const forwardedUploadWaiter = new Map();
 const httpServer = http.createServer((req, res) => {
+  if (req.url.startsWith('/scoped-forward/')) {
+    const normal = req.headers.host === `127.0.0.1:${httpServer.address().port}` &&
+      req.headers['proxy-authorization'] === undefined;
+    if (!normal) {
+      res.writeHead(400, { 'Content-Length': '0' }).end();
+      return;
+    }
+    if (req.url === '/scoped-forward/catalog/start' && req.method === 'GET') {
+      res.writeHead(302, {
+        Location: '/scoped-forward/catalog/readback',
+        'Set-Cookie': 'theme=light; Path=/scoped-forward/catalog',
+        'Content-Length': '0',
+      }).end();
+      return;
+    }
+    if (req.method === 'GET' && ['/scoped-forward/catalog/readback', '/scoped-forward/other'].includes(req.url)) {
+      uploadReply(res, req.headers.cookie || '(none)');
+      return;
+    }
+  }
+
   if (scopedCookie(req.url, req.headers, (text, fields) => {
     res.writeHead(200, { 'content-length': Buffer.byteLength(text), ...fields });
     res.end(text);
@@ -59,29 +80,30 @@ const httpServer = http.createServer((req, res) => {
     else uploadReady.set(mode, res);
     return;
   }
-  if (req.url === '/forward-upload-ready' || req.url === '/forward-upload-ready-unknown') {
-    const unknown = req.url.endsWith('-unknown');
-    if (forwardedUploadFirst.has(unknown)) uploadReply(res, 'first forwarded chunk received');
-    else forwardedUploadWaiter.set(unknown, res);
+  if (['/forward-upload-ready', '/forward-upload-ready-unknown', '/scoped-forward/upload-ready'].includes(req.url)) {
+    const mode = req.url.startsWith('/scoped-forward/') ? 'scoped' : req.url.endsWith('-unknown') ? 'unknown' : 'known';
+    if (forwardedUploadFirst.has(mode)) uploadReply(res, 'first forwarded chunk received');
+    else forwardedUploadWaiter.set(mode, res);
     return;
   }
-  if (req.url === '/forward-upload?batch=7' || req.url === '/forward-upload-unknown?batch=7') {
-    const unknown = req.url.startsWith('/forward-upload-unknown');
+  if (['/forward-upload?batch=7', '/forward-upload-unknown?batch=7', '/scoped-forward/catalog/upload?batch=7'].includes(req.url)) {
+    const scoped = req.url.startsWith('/scoped-forward/');
+    const mode = scoped ? 'scoped' : req.url.startsWith('/forward-upload-unknown') ? 'unknown' : 'known';
     let body = '';
     req.on('data', chunk => {
       body += chunk.toString();
-      if (!forwardedUploadFirst.has(unknown) && body === 'first ') {
-        forwardedUploadFirst.add(unknown);
-        const waiter = forwardedUploadWaiter.get(unknown);
+      if (!forwardedUploadFirst.has(mode) && body === 'first ') {
+        forwardedUploadFirst.add(mode);
+        const waiter = forwardedUploadWaiter.get(mode);
         if (waiter) uploadReply(waiter, 'first forwarded chunk received');
       }
     });
     req.on('end', () => {
-      const valid = forwardedUploadFirst.has(unknown) && req.method === 'PUT' &&
+      const valid = forwardedUploadFirst.has(mode) && req.method === 'PUT' &&
         forwardedUploadPorts.has(req.socket.remotePort) &&
         req.headers.host === `127.0.0.1:${httpServer.address().port}` &&
         req.headers['proxy-authorization'] === undefined &&
-        (unknown
+        (mode !== 'known'
           ? req.headers['content-length'] === undefined && req.headers['transfer-encoding'] === 'chunked'
           : req.headers['content-length'] === '12' && req.headers['transfer-encoding'] === undefined) &&
         req.headers['content-type'] === 'application/octet-stream' &&
@@ -90,7 +112,7 @@ const httpServer = http.createServer((req, res) => {
       const receipt = valid ? 'verified forwarded streaming receipt' : 'unexpected forwarded upload';
       res.writeHead(valid ? 201 : 400, {
         'Content-Length': Buffer.byteLength(receipt),
-        ...(valid ? { 'Set-Cookie': 'theme=dark; Path=/' } : {}),
+        ...(valid ? { 'Set-Cookie': scoped ? 'theme=dark; Path=/scoped-forward/catalog' : 'theme=dark; Path=/' } : {}),
       });
       res.end(receipt);
     });
@@ -359,7 +381,7 @@ const proxy = net.createServer((client) => {
       return;
     }
     const uploadAuthority = `127.0.0.1:${httpServer.address().port}`;
-    const uploadTarget = ['/forward-upload?batch=7', '/forward-upload-unknown?batch=7']
+    const uploadTarget = ['/forward-upload?batch=7', '/forward-upload-unknown?batch=7', '/scoped-forward/catalog/upload?batch=7']
       .find(path => req.target === `http://${uploadAuthority}${path}`);
     if (req.method === 'PUT' && req.version === 'HTTP/1.1' && uploadTarget &&
         req.headers.host === uploadAuthority) {
@@ -385,6 +407,12 @@ const proxy = net.createServer((client) => {
       try { u = new URL(req.target); } catch (_) { client.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); return; }
       if (u.origin !== `http://127.0.0.1:${httpServer.address().port}`) {
         client.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        return;
+      }
+      if (u.pathname.startsWith('/scoped-forward/') &&
+          (req.target !== `http://${uploadAuthority}${u.pathname}${u.search}` ||
+           req.headers.host !== uploadAuthority)) {
+        client.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
         return;
       }
       const outHeaders = {};

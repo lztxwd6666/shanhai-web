@@ -855,11 +855,20 @@ This configuration sends only headerless, bodyless GET/HEAD to plain HTTP
 origins. The client dials the proxy and writes the origin's absolute-form URL
 (without its fragment) and Host. It supports bounded fixed-length and chunked
 responses and uses the configured timeout per hop. `send` follows only
-same-origin redirects, using a fresh proxy connection per hop. Headers and
-bodies on requests are rejected, and the cookie jar is not used or updated.
+same-origin redirects, using a fresh proxy connection per hop. Caller
+headers and request bodies remain unsupported by this GET/HEAD path.
 
-There is no proxy authentication, automatic discovery, pooling, streaming,
-retry, or direct fallback. The last explicit proxy configuration replaces
+If you explicitly enable `with_scoped_cookies()`, default `Client::send`
+selects matching origin cookies on each hop and applies Set-Cookie from the
+origin response. This lets an ordinary GET read back a preference set by a
+streamed upload through the same proxy. Without the opt-in, default
+forwarded GET/HEAD remains cookie-free; `send_http_via_proxy` always remains
+cookie-free. A cleartext proxy can see origin request and response data, so
+use it only on a trusted network. `proxy_auth` sends credentials only to
+the configured proxy; a 407 does not update the jar.
+
+There is no automatic proxy discovery, pooling, retry, or direct fallback
+in this GET/HEAD path. The last explicit proxy configuration replaces
 the previous one: `http_forward_proxy` selects plain HTTP forwarding and
 `https_connect_proxy` selects HTTPS CONNECT. Clients without either
 configuration retain direct behavior. See the
