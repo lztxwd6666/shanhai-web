@@ -271,6 +271,7 @@ pub fn Request::require_header(Self, StringView) -> String raise
 pub fn Request::validate_form(Self, @validation.JsonObjectContract) -> @json.Json raise
 pub fn Request::validate_json(Self, @validation.JsonObjectContract, require_content_type? : Bool) -> @json.Json raise
 pub fn Request::validate_json_rule(Self, @validation.JsonFieldRule, require_content_type? : Bool) -> @json.Json raise
+pub fn Request::validate_query(Self, @validation.JsonObjectContract) -> @json.Json raise
 pub fn Request::verb(Self) -> @http.Method
 pub fn Request::version(Self) -> @http.Version
 pub fn Request::with_body(Self, Bytes) -> Self
@@ -337,7 +338,6 @@ pub fn Response::redirect(String) -> Self
 pub fn Response::remove_header(Self, StringView) -> Self
 pub fn Response::replace_header(Self, String, String) -> Self
 pub fn Response::revalidate_etag(Self, Request) -> Self
-
 pub fn Response::revalidate_freshness(Self, Request) -> Self
 pub fn Response::see_other(String) -> Self
 pub fn Response::set_cookie(Self, String) -> Self

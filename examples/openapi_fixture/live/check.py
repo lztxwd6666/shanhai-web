@@ -199,6 +199,24 @@ def check_root_contracts(port, document):
         {"item": "item-3", **group[1]},
         {"item": "oak", "title": "Oak"},
     ])
+    preview_operation = paths["/catalog/{item}"]["patch"]
+    mode = next(p for p in preview_operation["parameters"] if p["name"] == "mode")
+    Draft4Validator(mode["schema"]).validate("validate")
+    preview = {"title": "Preview only"}
+    Draft4Validator(preview_operation["requestBody"]["content"]["application/json"]["schema"]).validate(preview)
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        conn.request("PATCH", created_location + "?mode=validate", body=json.dumps(preview),
+                     headers={"Content-Type": "application/json"})
+        with conn.getresponse() as reply:
+            assert (reply.version, reply.status) == (11, 200)
+            proposed = json.loads(reply.read(4096))
+        assert proposed == {**first, **preview}
+        Draft4Validator(preview_operation["responses"]["200"]["content"]["application/json"]["schema"]).validate(proposed)
+    finally:
+        conn.close()
+    check_created_item(port, created_location, lookup, {"item": "item-1", **first})
+    print("Shared query contract verified preview without persisted mutation")
     filter_fields = paths["/catalog"]["get"]["parameters"]
     assert len(filter_fields) == 1
     param, = filter_fields

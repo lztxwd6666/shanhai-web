@@ -453,3 +453,15 @@ async test "a named reverse path follows normal route priority" {
   }
 }
 ```
+
+
+## Shared query validation
+
+`Request::validate_query(contract)` decodes a URL query and validates its
+strings and repeated string arrays with a `JsonObjectContract`. It needs
+no request body or media type, does not coerce scalar values, and preserves
+array order even for one value. Query parsing uses the normal request
+decoder; contract violations use the standard versioned 422 envelope.
+Unknown names follow the contract's open or closed policy. As with forms,
+unsupported field kinds report a `FormContractError` rather than coercing.
+The same contract can be passed to the named-route OpenAPI builder.

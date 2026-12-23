@@ -78,3 +78,20 @@ pub fn Request::validate_form(
   }
   body
 }
+
+///|
+/// Decode and validate the query using the same string/string-array rules as
+/// URL-encoded forms, without requiring a body or Content-Type. Repeated array
+/// values keep their order; scalar values are not coerced. Query decoding
+/// errors follow Request::query, and violations use the versioned 422 envelope.
+pub fn Request::validate_query(
+  self : Request,
+  contract : @validation.JsonObjectContract,
+) -> @json.Json raise {
+  let pairs = self.query().pairs()
+  let (values, issues) = contract.validate_form_pairs(pairs[:])
+  if !issues.is_empty() {
+    raise JsonValidationError::Failed(issues)
+  }
+  values
+}

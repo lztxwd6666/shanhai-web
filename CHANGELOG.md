@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Validate decoded request queries with shared object contracts, preserving
+  repeated string arrays and the standard validation response envelope.
+
 - Explicit sampled counter increments can carry one bounded OTLP exemplar
   per series, linking the measurement to the active trace and span.
 

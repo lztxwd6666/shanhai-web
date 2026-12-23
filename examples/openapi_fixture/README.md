@@ -390,3 +390,9 @@ independent checker verifies only the selected items are returned.
 The catalog DELETE declares a response link to the collection with the
 canonical builder. Run the live checker with `--links-only` to verify the
 bodyless 204 and follow the document's link to the updated collection.
+
+
+The list filter and PATCH preview call `Request::validate_query` with
+the declared query contracts. The live checker verifies both repeated
+selection and a prospective PATCH result that leaves the stored item
+unchanged.

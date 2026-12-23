@@ -228,17 +228,14 @@ async fn main {
     .name_route("lookup", @http.Get, "/catal%6Fg/{item}")
   let app = lookup_app
     .try_get("/catalog", req => {
-      let titles = req.query().get_all("title")
-      let values : Json = if titles.is_empty() {
-        {}
-      } else {
-        { "title": @json.Json::array(titles.map(@json.Json::string)) }
-      }
-      let issues = list_query.validate(values)
-      guard issues.is_empty() else {
-        return @web.Response::json(@validation.errors_to_json(issues)).status(
-          422,
-        )
+      let values = req.validate_query(list_query)
+      let titles : Array[String] = []
+      if @validation.json_at(["title"], values) is Some(@json.Array(items)) {
+        for item in items {
+          if item is @json.String(title) {
+            titles.push(title)
+          }
+        }
       }
       catalog_list(catalog_items, collection_item_contract, titles~)
     })
@@ -302,17 +299,8 @@ async fn main {
       guard catalog_items.get(item) is Some(@json.Object(stored)) else {
         return @web.Response::text("Item not found").status(404)
       }
-      let mode = req.query().get("mode")
-      let query : Json = match mode {
-        Some(value) => { "mode": value }
-        None => {}
-      }
-      let issues = patch_query.validate(query)
-      if !issues.is_empty() {
-        return @web.Response::json(@validation.errors_to_json(issues)).status(
-          422,
-        )
-      }
+      let query = req.validate_query(patch_query)
+      let mode = @validation.json_at(["mode"], query)
       catalog_write(req, patch_contract, 200, record=body => {
         let updated = apply_catalog_patch(stored, body)
         if mode is None {

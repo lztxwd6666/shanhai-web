@@ -29,8 +29,8 @@ how repeated values are handled. Use `query_contracts` instead to carry string p
 length or enum from a `JsonObjectContract` into the parameter schemas.
 An explicit array rule with string items emits `style: form` and
 `explode: true`, so callers can send repeated names such as
-`?title=Oak&title=Pine`. Decode with `Query::get_all` and validate with the
-same contract. Plain `query_fields` and header contracts remain string-only.
+`?title=Oak&title=Pine`. Use `Request::validate_query(contract)` to decode and validate the same
+contract at runtime without reconstructing a JSON object in the handler. Plain `query_fields` and header contracts remain string-only.
 Unlike the GET-only `query_fields`, query contracts work on any supported
 named operation, including writes that also document a JSON request body.
 Object-level rules for unknown keys are not represented in the parameter list.
