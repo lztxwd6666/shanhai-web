@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Verify HTTP/3 discovery from a verified HTTPS/2 origin using curl and a
+  temporary Alt-Svc cache.
+
 - Export read-only typed row decoders for SQLite views with supported
   catalog types, without inferring keys or writes.
 

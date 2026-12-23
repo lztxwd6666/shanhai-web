@@ -118,6 +118,11 @@ builds on the previous one's transport and connection management.
 
 ### HTTP/3 (QUIC): what is Shanhai's and what is the transport's
 
+The [owned Alt-Svc discovery fixture](../examples/h3/README.md#verify-http3-discovery-from-https)
+verifies an independent curl learning HTTP/3 over a normal verified HTTPS/2
+GET and reading the same URL over QUIC. It does not enable discovery in
+the general server or widen provider support.
+
 QUIC is a full transport — TLS 1.3 carried inside QUIC, packet number spaces,
 loss detection and recovery, congestion control, connection migration — and none
 of it exists in `moonbitlang/core`. Reimplementing it would be a protocol stack

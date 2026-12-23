@@ -67,6 +67,15 @@ async fn main {
       @env.exit(1)
     }
   }
+  if @env.get_env_var("SHANHAI_H3_DISCOVERY_DEMO") is Some("1") {
+    run_discovery_demo(config) catch {
+      _ => {
+        eprintln("HTTP/3 discovery demo could not serve both transports")
+        @env.exit(1)
+      }
+    }
+    return
+  }
   let config = config.request_observer(outcome => {
     eprintln(
       "h3 outcome \{outcome.outcome.label()} \{outcome.verb} \{outcome.path} \{outcome.status}",
@@ -86,6 +95,28 @@ async fn main {
       @env.exit(1)
     }
   }
+}
+
+///|
+/// Demonstrate one origin over both transports in the owned local fixture.
+async fn run_discovery_demo(config : @server.Config) -> Unit {
+  guard config.host == "127.0.0.1" else {
+    raise Failure("discovery demo requires IPv4 loopback")
+  }
+  let app = @web.App::new().try_get("/", _ => {
+    @web.Response::text("hello from the same origin")
+  })
+  let advertise = @web.Layer::new("advertise_h3", (req, next) => {
+    next.call_or_error(req).header("Alt-Svc", "h3=\":\{config.port}\"; ma=60")
+  })
+  let cert = "server/tls/test_fixtures/cert.pem"
+  let key = "server/tls/test_fixtures/key.pem"
+  @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, () => {
+      @server.run_tls(app.wrap(advertise), cert, key, config~)
+    })
+    @server.run_h3(app, cert, key, config~)
+  })
 }
 
 ///|

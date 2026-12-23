@@ -41,6 +41,23 @@ After event 2, a reconnect with `Last-Event-ID: 2` gets a bodyless 204, which
 tells [EventSource](https://html.spec.whatwg.org/multipage/server-sent-events.html)
 to stop reconnecting. This is specific to the demo's fixed two-event history.
 
+## Verify HTTP/3 discovery from HTTPS
+
+With an existing libquiche and an HTTP/3-enabled curl, run:
+
+```sh
+moon build examples/h3 --target native --release --target-dir _build/h3_example --frozen --deny-warn
+SHANHAI_QUICHE_LIB=/path/to/libquiche.so python3 -B scripts/load/h3_alt_svc.py
+```
+
+The script enables the example's loopback-only `SHANHAI_H3_DISCOVERY_DEMO=1`
+mode, serving one origin on TCP and UDP at the same ephemeral port. Curl
+verifies the fixture CA and hostname, learns `Alt-Svc` on a normal HTTPS/2
+GET, then uses that temporary cache to fetch the same URL over HTTP/3.
+Both responses must match exactly. The normal H3-only example is unchanged.
+This does not configure production discovery, establish fallback behavior,
+or widen the supported provider range.
+
 ## Verify
 
 `curl` needs an HTTP/3-enabled build (`curl --version` lists `HTTP3` under
