@@ -100,3 +100,11 @@ to read an integer and boolean before applying a quantity cap and calculating
 a price in cents. The resulting JSON quote has quantity 3, gift-wrap true,
 and total 5650 cents. It does not create a reservation. Use
 `--typed-form-only` with the native checker to verify the exact HTTP body.
+
+## Preview a streamed form
+
+The bounded streaming route `POST /catalog/suggestions/preview` collects
+one complete URL-encoded form and validates its title before returning a
+preview receipt. It does not save a suggestion. Use `--streamed-form-only`
+with the native checker to send two ordinary HTTP/1.1 chunks that split a
+UTF-8 percent escape and verify that the returned title is `Café & Tea`.

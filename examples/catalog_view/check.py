@@ -342,8 +342,36 @@ def check_typed_query(server, port, *, form=False):
         print("Typed catalog selection verified: integer limit and boolean availability")
 
 
+def check_streamed_form(server, port):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    assert server.poll() is None and owns_socket(server.pid, port, "0A")
+    try:
+        conn.connect()
+        peer = conn.sock.getsockname()[1]
+        deadline = time.monotonic() + 1
+        while not owns_socket(server.pid, port, "01", peer=peer):
+            if server.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError("catalog worker did not accept the owned connection")
+            time.sleep(0.025)
+        conn.putrequest("POST", "/catalog/suggestions/preview")
+        conn.putheader("Content-Type", "application/x-www-form-urlencoded")
+        conn.putheader("Transfer-Encoding", "chunked")
+        conn.putheader("Connection", "close")
+        conn.endheaders()
+        for part in (b"title=Caf%C", b"3%A9+%26+Tea"):
+            conn.send(f"{len(part):x}\r\n".encode("ascii") + part + b"\r\n")
+        conn.send(b"0\r\n\r\n")
+        with conn.getresponse() as reply:
+            assert reply.version == 11 and reply.status == 200
+            assert reply.getheader("Content-Type") == "application/json"
+            assert json.loads(reply.read(256)) == {"status": "previewed", "title": "Café & Tea"}
+    finally:
+        conn.close()
+    print("Two HTTP chunks decoded into the complete UTF-8 catalog form preview")
+
+
 def main(binary, *, search_only=False, compare_only=False, revalidate_only=False, suggestions_only=False, typed_query_only=False,
-         typed_form_only=False):
+         typed_form_only=False, streamed_form_only=False):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -351,13 +379,15 @@ def main(binary, *, search_only=False, compare_only=False, revalidate_only=False
     env.update(SHANHAI_HOST="127.0.0.1", SHANHAI_PORT=str(port))
     with subprocess.Popen([str(Path(binary).resolve(strict=True))], env=env) as server:
         try:
-            if suggestions_only or typed_query_only or typed_form_only:
+            if suggestions_only or typed_query_only or typed_form_only or streamed_form_only:
                 deadline = time.monotonic() + 3
                 while not owns_socket(server.pid, port, "0A"):
                     if server.poll() is not None or time.monotonic() >= deadline:
                         raise RuntimeError("catalog worker did not open its owned listener")
                     time.sleep(0.025)
-                if typed_query_only or typed_form_only:
+                if streamed_form_only:
+                    check_streamed_form(server, port)
+                elif typed_query_only or typed_form_only:
                     check_typed_query(server, port, form=typed_form_only)
                 else:
                     check_suggestions(server, port)
@@ -413,7 +443,10 @@ if __name__ == "__main__":
                       help="verify the required typed catalog selection query")
     mode.add_argument("--typed-form-only", action="store_true",
                       help="verify the typed reservation quote form")
+    mode.add_argument("--streamed-form-only", action="store_true",
+                      help="verify a normal two-chunk URL-encoded preview")
     args = parser.parse_args()
     main(args.binary, search_only=args.search_only, compare_only=args.compare_only,
          revalidate_only=args.revalidate_only, suggestions_only=args.suggestions_only,
-         typed_query_only=args.typed_query_only, typed_form_only=args.typed_form_only)
+         typed_query_only=args.typed_query_only, typed_form_only=args.typed_form_only,
+         streamed_form_only=args.streamed_form_only)

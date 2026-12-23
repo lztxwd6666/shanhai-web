@@ -147,11 +147,7 @@ pub fn Request::multipart(
 }
 
 ///|
-/// Parse an `application/x-www-form-urlencoded` body.
-///
-/// The content type is checked, not assumed: a JSON client that hits a form
-/// route gets a 415 rather than a confusing empty form.
-pub fn Request::form(self : Request) -> @http.Form raise {
+fn Request::require_form_media(self : Request) -> Unit raise {
   match self.header("content-type") {
     Some(ct) =>
       if !@http.ascii_eq_ignore_case(
@@ -169,7 +165,10 @@ pub fn Request::form(self : Request) -> @http.Form raise {
         message="missing content-type for form body",
       )
   }
-  let raw = self.body()
+}
+
+///|
+fn decode_form(raw : Bytes) -> @http.Form raise {
   let parsed = @http.Form::parse(raw) catch {
     @http.UriError::BadEscape(_) =>
       raise HttpError::BadRequest("malformed form escape")
@@ -177,6 +176,50 @@ pub fn Request::form(self : Request) -> @http.Form raise {
       raise HttpError::BadRequest("form body is not valid UTF-8")
   }
   parsed
+}
+
+///|
+/// Parse an `application/x-www-form-urlencoded` body already buffered by
+/// the server. For a streaming route use `form_stream`.
+pub fn Request::form(self : Request) -> @http.Form raise {
+  self.require_form_media()
+  decode_form(self.body())
+}
+
+///|
+/// Collect at most `limit` body bytes for a URL-encoded form before decoding.
+/// This consumes the request payload on streaming routes and also accepts a
+/// buffered body, with the same media and decoding checks as `form`.
+pub async fn Request::form_stream(self : Request, limit~ : Int64) -> @http.Form {
+  self.require_form_media()
+  let raw = match self.body_stream() {
+    Some(payload) => payload.read_all(limit~)
+    None => self.body()
+  }
+  if raw.length().to_int64() > limit {
+    raise HttpError::PayloadTooLarge(limit~, got=raw.length().to_int64())
+  }
+  decode_form(raw)
+}
+
+///|
+async test "streamed form consumes a complete bounded payload" {
+  let headers = @http.Headers::new()
+  headers.add("Content-Type", "application/x-www-form-urlencoded")
+  let inner = @http.Request::new(
+    verb=Post,
+    target="/suggestions/preview",
+    version=Http11,
+    headers~,
+    body=b"",
+  )
+  let pieces = [b"title=Caf%C", b"3%A9+%26+Tea"].iter()
+  let payload = Payload::new(read=_ => pieces.next())
+  let form = Request::new(inner, [])
+    .with_payload(payload)
+    .form_stream(limit=64L)
+  assert_eq(form.get("title"), Some("Café & Tea"))
+  assert_true(payload.is_exhausted())
 }
 
 ///|

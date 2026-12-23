@@ -26,5 +26,21 @@ fn with_suggestions(app : @web.App) -> @web.App raise {
     },
     body_limit=1024L,
   )
+  .try_post(
+    "/preview",
+    req => {
+      let form = req.form_stream(limit=512L)
+      let title = form.get("title").unwrap_or("").trim().to_owned()
+      if @validation.string_length(["title"], title, min=1, max=120)
+        is Some(error) {
+        return @web.Response::json(@validation.errors_to_json([error])).status(
+          422,
+        )
+      }
+      @web.Response::json({ "status": "previewed", "title": title })
+    },
+    body_limit=512L,
+    streaming=true,
+  )
   .done()
 }

@@ -505,3 +505,11 @@ Repeated form fields remain accessible with `req.form().get_all(...)`.
 The existing `validate_form` contract still validates string or string-array
 fields without coercion. Use typed extraction only where the handler
 explicitly requests the target type.
+
+`async Request::form_stream(limit~)` reads a complete URL-encoded form from a
+streaming route's `Payload` before decoding it. Set an explicit positive
+limit appropriate to the form and keep the route body limit in place. This
+uses memory for the complete form; it is not zero-copy or a field-at-a-time
+parser. It consumes the payload once. Buffered requests use the same
+media/decode behavior and limit. The returned `Form` uses the normal
+accessors and can feed existing form validation without new coercion.

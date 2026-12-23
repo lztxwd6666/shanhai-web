@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Parse complete bounded URL-encoded forms from streamed request payloads,
+  verified with an independent two-chunk HTTP/1.1 preview.
+
 - Verify one-label HostRouter wildcard and exact precedence over authenticated
   HTTPS/1.1 and HTTPS/2 using an independent client.
 
