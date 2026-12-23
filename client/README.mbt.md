@@ -241,9 +241,12 @@ callbacks. The returned bytes are the response payload after HTTP framing,
 not decompressed content.
 
 The client owns one connection and does not pool, retry, replay, follow
-redirects or fall back to a different connection. A valid optional Accept is
-the only caller header accepted; no origin authentication or cookies are sent
-or collected. Configured proxy credentials apply only to CONNECT. HTTP/1.1
+redirects or fall back to a different connection. It accepts an optional
+bounded Accept and one explicit `Authorization: Bearer <token>` with the same
+bounded grammar as `Client::send`. No other caller headers or cookies are used.
+The bearer goes only to the verified HTTPS origin in this request and is
+never indexed in HTTP/2. The Client does not store it; configured proxy
+credentials apply only to CONNECT. HTTP/1.1
 handles fixed-length and chunked responses, not close-delimited bodies.
 HTTP/2 checks the payload length before delivering each chunk and at END_STREAM,
 including when terminal trailers end the stream. Trailers
@@ -253,7 +256,8 @@ change buffered `Client::send` or request uploads.
 The owned Node fixture sends a 20 KiB report in two pieces. It waits for a
 separate receipt GET after the callback consumes the first 10 KiB, before
 releasing the second. This verifies early delivery over direct fixed and
-chunked H1, direct H2, and configured CONNECT H1/H2.
+chunked H1, direct H2, and configured CONNECT H1/H2, both for a public
+report and for a synthetic bearer-protected report.
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default verified HTTPS response stream*'

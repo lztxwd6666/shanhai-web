@@ -11,8 +11,9 @@ pub(all) struct ResponseStreamHead {
 /// Consume one bounded GET response over direct verified HTTPS or configured
 /// HTTPS CONNECT. The final head is delivered before any nonempty body
 /// chunks of at most 8 KiB; callbacks run sequentially inside the deadline.
-/// No redirect, replay, retry, pooling or origin credentials. HTTP/1.1 only
-/// accepts fixed-length or chunked bodies; HTTP/2 ends at END_STREAM.
+/// Optional Accept and one bounded bearer for the verified origin; no cookies,
+/// redirects, replay, retry, or pooling. HTTP/1.1 accepts fixed-length or chunked
+/// bodies; HTTP/2 ends at END_STREAM.
 pub async fn Client::receive_stream(
   self : Client,
   request : Request,
@@ -22,9 +23,7 @@ pub async fn Client::receive_stream(
   let url = Url::parse(request.url)
   let target_length = url.path.length() +
     (if url.query.is_empty() { 0 } else { 1 + url.query.length() })
-  guard request.verb == "GET" &&
-    request.body.is_empty() &&
-    target_length + "GET  HTTP/1.1".length() <= @http.default_limits.line &&
+  guard target_length + "GET  HTTP/1.1".length() <= @http.default_limits.line &&
     url.authority.length() <= 1024 &&
     self.mux_transport_ok(
       url,
@@ -34,7 +33,7 @@ pub async fn Client::receive_stream(
     ) else {
     raise Io("unsupported verified HTTPS response stream request")
   }
-  let (_, _, accept) = https2_request_shape(request)
+  let (accept, authorization) = response_stream_metadata(request)
   let max_body = self.max_body_bytes.to_int()
   @async.with_timeout(
     self.timeout_ms,
@@ -45,13 +44,15 @@ pub async fn Client::receive_stream(
       match lease.protocol {
         H1 =>
           receive_verified_h1_stream(
-            lease, url, accept, max_body, on_head, on_chunk,
+            lease, url, accept, authorization, max_body, on_head, on_chunk,
           )
         H2 => {
           handed_off = true
           let session = H2MuxSession::open(lease)
           defer session.abort_session(MuxClosed)
-          session.receive_h2_stream(url, accept, max_body, on_head, on_chunk)
+          session.receive_h2_stream(
+            url, accept, authorization, max_body, on_head, on_chunk,
+          )
         }
       }
     },
@@ -67,6 +68,25 @@ pub async fn Client::receive_stream(
       }
       raise Io("verified HTTPS response stream failed")
     }
+  }
+}
+
+///|
+/// Reuse negotiated bearer validation but do not widen the streaming header set.
+fn response_stream_metadata(
+  request : Request,
+) -> (String?, String?) raise ClientError {
+  guard request.verb == "GET" && request.body.is_empty() else {
+    raise Io("verified HTTPS response streams require a bodyless GET")
+  }
+  let (_, _, accept, fields) = default_https_request_shape(request)
+  match fields {
+    [] => (accept, None)
+    [("authorization", value)] => (accept, Some(value))
+    _ =>
+      raise Io(
+        "verified HTTPS response streams accept only Accept and one bearer header",
+      )
   }
 }
 
@@ -110,6 +130,7 @@ async fn receive_verified_h1_stream(
   lease : HttpsClientLease,
   url : Url,
   accept : String?,
+  authorization : String?,
   max_body : Int32,
   on_head : async (ResponseStreamHead) -> Unit,
   on_chunk : async (BytesView) -> Unit,
@@ -121,6 +142,9 @@ async fn receive_verified_h1_stream(
   ])
   if accept is Some(value) {
     headers.add("Accept", value)
+  }
+  if authorization is Some(value) {
+    headers.add("Authorization", value)
   }
   let target = if url.query.is_empty() {
     url.path
@@ -189,5 +213,33 @@ async fn receive_verified_h1_stream(
       Some(_) => ()
     }
     return metadata
+  }
+}
+
+///|
+test "verified response stream bearer admission keeps the narrow GET shape" {
+  let request = Request::new(verb="GET", url="https://catalog.test/report")
+  let token = "Bearer fixture.report_42~="
+  let protected_report = request.header("aUtHoRiZaTiOn", token)
+  assert_eq(response_stream_metadata(request), (None, None))
+  assert_eq(
+    response_stream_metadata(protected_report.header("Accept", "text/csv")),
+    (Some("text/csv"), Some(token)),
+  )
+  for
+    unsupported in [
+      protected_report.header("Authorization", token),
+      request.header("Authorization", "Basic Zml4dHVyZQ=="),
+      protected_report.header("X-Request-Id", "report.42"),
+      protected_report.header("Range", "bytes=0-31"),
+      protected_report.header("Cookie", "theme=light"),
+      protected_report.header("X-Other", "report"),
+      protected_report.body(b"report"),
+      { ..protected_report, verb: "POST", },
+    ] {
+    assert_true(
+      (Ok(response_stream_metadata(unsupported)) catch { _ => Err(()) })
+      is Err(_),
+    )
   }
 }

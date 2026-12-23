@@ -1,5 +1,15 @@
 ///|
 async test "default verified HTTPS response stream delivers a report before peer completion" {
+  verify_streamed_report(protected_report=false)
+}
+
+///|
+async test "default verified HTTPS response stream delivers a protected bearer report" {
+  verify_streamed_report(protected_report=true)
+}
+
+///|
+async fn verify_streamed_report(protected_report~ : Bool) -> Unit {
   guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(h1_origin) &&
     @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(h2_origin) &&
     @env.get_env_var("SHANHAI_PROXY_AUTH_HTTPS") is Some(tunneled_h1) &&
@@ -32,12 +42,19 @@ async test "default verified HTTPS response stream delivers a report before peer
     }
     defer client.close()
     defer control.close()
-    let url = origin + "/client-report/download?mode=" + mode
+    let suffix = if protected_report { "&protected=1" } else { "" }
+    let url = origin + "/client-report/download?mode=" + mode + suffix
+    let get = Request::new(verb="GET", url~).header("Accept", "text/csv")
+    let request = if protected_report {
+      get.header("aUtHoRiZaTiOn", "Bearer fixture.report_42~=")
+    } else {
+      get
+    }
     let body = @buffer.Buffer()
     let mut heads = 0
     let mut released = false
     let received = client.receive_stream(
-      Request::new(verb="GET", url~).header("Accept", "text/csv"),
+      request,
       on_head=head => {
         heads += 1
         assert_eq(head.status, 200)
@@ -56,7 +73,7 @@ async test "default verified HTTPS response stream delivers a report before peer
           let receipt = control.send(
             Request::new(
               verb="GET",
-              url=origin + "/client-report/received?mode=" + mode,
+              url=origin + "/client-report/received?mode=" + mode + suffix,
             ),
           )
           assert_eq(receipt.status, 200)
@@ -74,7 +91,11 @@ async test "default verified HTTPS response stream delivers a report before peer
     )
     assert_eq(client.pool_size(), 0)
     println(
-      "verified report " +
+      (if protected_report {
+        "verified protected report "
+      } else {
+        "verified report "
+      }) +
       protocol +
       " " +
       mode +

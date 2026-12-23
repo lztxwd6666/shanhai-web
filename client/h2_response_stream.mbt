@@ -5,6 +5,7 @@ async fn H2MuxSession::receive_h2_stream(
   self : H2MuxSession,
   url : Url,
   accept : String?,
+  authorization : String?,
   max_body : Int32,
   on_head : async (ResponseStreamHead) -> Unit,
   on_chunk : async (BytesView) -> Unit,
@@ -15,6 +16,10 @@ async fn H2MuxSession::receive_h2_stream(
     None,
     accept,
     max_body,
+    get_fields=match authorization {
+      Some(value) => [("authorization", value)]
+      None => []
+    },
     pull_response=true,
   )
   defer self.leave_stream(stream.id)

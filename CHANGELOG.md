@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Accept one explicit bounded bearer header for verified HTTPS response
+  streaming, without retaining origin credentials or following redirects.
+
 - Allow explicit bearer authentication on a verified WebSocket opening
   with a required subprotocol and optional stateless compression.
 

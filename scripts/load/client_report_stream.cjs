@@ -4,13 +4,14 @@ module.exports = function streamedReport() {
   const first = Buffer.alloc(10240, 0x61);
   const second = Buffer.alloc(10240, 0x62);
   return (path, method, headers, peer, reply, start) => {
-    const match = /^\/client-report\/(download|received)\?mode=(fixed|chunked|h2)$/.exec(path);
+    const match = /^\/client-report\/(download|received)\?mode=(fixed|chunked|h2)(&protected=1)?$/.exec(path);
     if (!match) return false;
-    const [, action, mode] = match;
-    const key = peer.protocol + ':' + mode;
+    const [, action, mode, protectedReport] = match;
+    const key = peer.protocol + ':' + mode + ':' + (protectedReport ? 'protected' : 'public');
     const state = reports.get(key);
     if (action === 'received') {
-      if (method === 'GET' && state && !state.released) {
+      if (method === 'GET' && state && !state.released && headers.authorization === undefined &&
+          headers['proxy-authorization'] === undefined) {
         state.released = true;
         reply(200, 'first report piece received');
         state.release();
@@ -22,7 +23,8 @@ module.exports = function streamedReport() {
     const valid = !state && method === 'GET' && peer.sni === 'localhost' &&
       (!peer.proxied || peer.tunnel !== undefined) &&
       headers.accept === 'text/csv' && headers['accept-encoding'] === 'identity' &&
-      headers.authorization === undefined && headers['proxy-authorization'] === undefined &&
+      headers.authorization === (protectedReport ? 'Bearer fixture.report_42~=' : undefined) &&
+      headers['proxy-authorization'] === undefined &&
       headers.cookie === undefined && headers['content-length'] === undefined &&
       ((mode === 'h2') === (peer.protocol === 'h2'));
     if (!valid) {
