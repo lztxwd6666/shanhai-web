@@ -89,6 +89,8 @@ PostgreSQL/MySQL support.
 Run `python3 -B examples/sqlite_model/verify_composite.py` for a
 disposable `order_lines` schema with shared-key siblings, actual CLI
 export and compiled typed CRUD, and independent SQLite readback.
+The native package test also exercises both ordinary and computed-column
+composite models, keeping primary-key rank distinct from projection order.
 
 ## Read models for views
 

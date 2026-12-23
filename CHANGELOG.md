@@ -27,6 +27,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Exercise native SQLite code generation of ordinary and computed-column
+  composite-key models with explicit projection and key ordering.
+
 - Allow application-owned atomic token costs on the in-process authenticated
   identity limiter while preserving one-token defaults.
 

@@ -18,7 +18,7 @@ that teams can audit and reproduce.
 | Signal | Current state |
 |---|---|
 | Protocol surface | HTTP/1.0, 1.1, 2 (h2c and ALPN), 3 over QUIC, WebSocket (`permessage-deflate`, ordered subprotocols, experimental owned client), SSE (server plus plain/HTTPS one-response and finite-batch clients) |
-| Data and services | SQLite (composite pair keys with read-only generated fields, savepoint decisions), PostgreSQL (extended protocol, SCRAM, TLS), MySQL/MariaDB, Redis, cache, migrations, S3-compatible storage; shared conditional aggregates, filtered aliased joins and `UNION ALL` query composition |
+| Data and services | SQLite (composite pair keys with read-only generated fields and tested key rank, savepoint decisions), PostgreSQL (extended protocol, SCRAM, TLS), MySQL/MariaDB, Redis, cache, migrations, S3-compatible storage; shared conditional aggregates, filtered aliased joins and `UNION ALL` query composition |
 | Production tooling | Graceful shutdown, timeouts, body/header caps, structured logs, Prometheus/OTLP metrics, traces and bounded access logs, explicit named-route OpenAPI documents with coverage audit, TestKit |
 | Platform policy | Linux is the only supported native OS; selected packages target Wasm ([COMPATIBILITY.md](COMPATIBILITY.md)) |
 | Verified HTTP/3 | Hosted Ubuntu 24.04 run with libquiche 0.30.1 + aioquic 1.9.3 decoding real responses ([COMPATIBILITY.md](COMPATIBILITY.md#native-tls-and-quic-providers)) |
