@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Dynamic buffered GET and HEAD responses can explicitly opt into Last-Modified
+  revalidation with unchanged If-None-Match precedence and retained metadata.
+
 - Independent loopback proof that localized identity and gzip responses retain
   both cache variation dimensions and exact selected-language bytes.
 

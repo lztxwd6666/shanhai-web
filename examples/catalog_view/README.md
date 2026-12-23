@@ -55,6 +55,9 @@ The preview tags its HTML and plain-text representations separately. Its
 loopback verifier observes one full HTML GET, matching conditional GET and
 HEAD with 304 and no body bytes, then the unchanged full GET. The handler
 sets the tag and explicitly opts into revalidation; no cache is created.
+The HTML preview also sets a fixed edition timestamp: the independent checker
+verifies conditional GET and HEAD with equal, later and earlier dates, and a
+non-matching ETag overriding an otherwise matching date.
 
 From the checkout root, build and verify against an independent Python
 HTTP client. The verifier starts the example on IPv4 loopback and stops it

@@ -185,9 +185,9 @@ fn catalog_app() -> @web.App raise {
     (
       "text/html",
       _ => {
-        @web.Response::html(index.render()).header(
-          "ETag", "\"catalog-html-v1\"",
-        )
+        @web.Response::html(index.render())
+        .header("ETag", "\"catalog-html-v1\"")
+        .header("Last-Modified", "Sat, 19 Dec 2026 12:00:00 GMT")
       },
     ),
     (
@@ -207,7 +207,7 @@ fn catalog_app() -> @web.App raise {
       let query = req.query().get("q").unwrap_or("")
       search_page(layout, titles, query)
     })
-    .try_get("/catalog/preview", req => preview(req).revalidate_etag(req))
+    .try_get("/catalog/preview", req => preview(req).revalidate_freshness(req))
     .try_get("/catalog/summary", req => {
       let edition = req.query().get("edition").unwrap_or("current")
       @web.Response::text("Catalog edition: " + edition)

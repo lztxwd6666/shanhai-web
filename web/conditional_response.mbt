@@ -4,12 +4,7 @@
 /// not evaluate other preconditions, ranges, or streamed responses; requests
 /// with If-Match or If-Unmodified-Since are left for the handler to evaluate.
 pub fn Response::revalidate_etag(self : Response, req : Request) -> Response {
-  guard (req.verb() is @http.Get || req.verb() is @http.Head) &&
-    self.inner.status().code == 200 &&
-    self.stream is None &&
-    self.upgrade is None &&
-    req.header("if-match") is None &&
-    req.header("if-unmodified-since") is None &&
+  guard self.can_revalidate(req) &&
     self.inner.headers().get_all("etag") is [current] &&
     etag_opaque(current[:]) is Some(entity) &&
     etag_condition_matches(
@@ -18,6 +13,46 @@ pub fn Response::revalidate_etag(self : Response, req : Request) -> Response {
     ) else {
     return self
   }
+  self.not_modified()
+}
+
+///|
+/// Revalidate a selected, buffered 200 GET/HEAD response without generating
+/// validators or changing cache policy. If-None-Match, when supplied, takes
+/// precedence and uses revalidate_etag. Otherwise a single If-Modified-Since
+/// and a single Last-Modified are compared at HTTP-date (seconds) precision.
+/// Other preconditions and range processing remain caller-owned.
+pub fn Response::revalidate_freshness(
+  self : Response,
+  req : Request,
+) -> Response {
+  let request_headers = req.inner().headers()
+  if request_headers.contains("if-none-match") {
+    return self.revalidate_etag(req)
+  }
+  guard self.can_revalidate(req) &&
+    request_headers.get_all("if-modified-since") is [since] &&
+    self.inner.headers().get_all("last-modified") is [modified] &&
+    @http.parse_http_date(@http.trim_field_ows(since)) is Some(since_s) &&
+    @http.parse_http_date(@http.trim_field_ows(modified)) is Some(modified_s) &&
+    modified_s <= since_s else {
+    return self
+  }
+  self.not_modified()
+}
+
+///|
+fn Response::can_revalidate(self : Response, req : Request) -> Bool {
+  (req.verb() is @http.Get || req.verb() is @http.Head) &&
+  self.inner.status().code == 200 &&
+  self.stream is None &&
+  self.upgrade is None &&
+  req.header("if-match") is None &&
+  req.header("if-unmodified-since") is None
+}
+
+///|
+fn Response::not_modified(self : Response) -> Response {
   let headers = self.inner.headers().copy()
   for name in ["content-length", "transfer-encoding", "trailer"] {
     ignore(headers.remove(name))
@@ -106,4 +141,38 @@ test "handler-owned revalidation retains cache metadata and original response" {
   )
   assert_eq(result.inner().headers().get("Vary"), Some("Accept"))
   assert_eq(original.inner().body().bytes_of(), b"preview")
+}
+
+///|
+test "date freshness checks seconds and defers to an entity tag" {
+  let last = "Sat, 19 Dec 2026 12:00:00 GMT"
+  let response = Response::text("catalog")
+    .header("Last-Modified", last)
+    .header("ETag", "\"edition-current\"")
+  for
+    (date, entity, status) in [
+      (last, None, 304),
+      ("Sat, 19 Dec 2026 11:59:59 GMT", None, 200),
+      (last, Some("\"edition-old\""), 200),
+      ("Sat, 19 Dec 2026 11:59:59 GMT", Some("W/\"edition-current\""), 304),
+    ] {
+    let headers = @http.Headers::new()
+    headers.add("If-Modified-Since", date)
+    if entity is Some(tag) {
+      headers.add("If-None-Match", tag)
+    }
+    let req = Request::new(
+      @http.Request::new(
+        verb=@http.Head,
+        target="/catalog",
+        version=@http.Http11,
+        headers~,
+        body=b"",
+      ),
+      [],
+    )
+    let output = response.revalidate_freshness(req)
+    assert_eq(output.inner().status().code, status)
+    assert_eq(output.inner().headers().get("last-modified"), Some(last))
+  }
 }

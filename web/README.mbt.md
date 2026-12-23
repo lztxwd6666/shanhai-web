@@ -120,7 +120,17 @@ different tag for each distinct representation. This is not automatic
 caching or general precondition evaluation: non-200, non-GET/HEAD, streamed,
 upgrade, If-Match, and If-Unmodified-Since cases are left untouched.
 
-See [RFC 9110 §13.1.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.2)
+Use `response.revalidate_freshness(request)` to opt into date revalidation
+as well. Any `If-None-Match` field takes precedence and uses the same ETag
+behavior. Otherwise, one valid `If-Modified-Since` and one valid
+handler-owned `Last-Modified` are compared at whole-second precision; a
+response at or before the supplied date returns a 304, retaining both
+validators when present. Missing, invalid, or repeated date fields do not
+change the response. No timestamps are generated; choose the validators
+after selecting the representation.
+
+See [RFC 9110 §13.1.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.3)
+and [RFC 9110 §13.1.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.2)
 and the [catalog loopback example](../examples/catalog_view/README.md).
 
 ## Body decoding and Content-Type

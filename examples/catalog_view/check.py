@@ -36,11 +36,12 @@ def check(port, accept, status, media_type, expected):
 
 
 def check_revalidation(port, original):
-    def exchange(method, tag=None, accept=None):
+    def exchange(method, tag=None, accept=None, since=None):
         request = (
             f"{method} /catalog/preview HTTP/1.1\r\n"
             "Host: localhost\r\nConnection: close\r\n"
             + (f"If-None-Match: {tag}\r\n" if tag is not None else "")
+            + (f"If-Modified-Since: {since}\r\n" if since is not None else "")
             + (f"Accept: {accept}\r\n" if accept is not None else "")
             + "\r\n"
         ).encode("ascii")
@@ -72,6 +73,20 @@ def check_revalidation(port, original):
     status, plain, body = exchange("GET", tag, "text/plain")
     assert status == b"200" and plain[b"etag"] != fields[b"etag"]
     assert body == "Catalog: Café & Tea, Field Notes".encode()
+    modified = "Sat, 19 Dec 2026 12:00:00 GMT"
+    assert fields[b"last-modified"] == modified.encode()
+    for method in ("GET", "HEAD"):
+        for since in (modified, "Sat, 19 Dec 2026 12:00:01 GMT"):
+            status, metadata, body = exchange(method, since=since)
+            assert status == b"304" and body == b""
+            assert metadata[b"last-modified"] == modified.encode()
+            assert metadata[b"etag"] == fields[b"etag"]
+            assert metadata[b"vary"].lower() == b"accept"
+            assert b"content-length" not in metadata and b"transfer-encoding" not in metadata
+        status, metadata, body = exchange(method, since="Sat, 19 Dec 2026 11:59:59 GMT")
+        assert status == b"200" and body == (original if method == "GET" else b"")
+        status, metadata, body = exchange(method, '"previous-edition"', since=modified)
+        assert status == b"200" and body == (original if method == "GET" else b"")
     print("Catalog preview: conditional GET and HEAD preserve metadata without body")
 
 
