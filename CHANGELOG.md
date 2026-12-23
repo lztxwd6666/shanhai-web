@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Add a localized catalog suggestion form example with invariant validation
+  fields, English/French feedback, and an independently checked receipt.
+
 - Explicit histogram observations can retain their latest sampled trace and
   exact measured value for OTLP correlation without changing Prometheus.
 

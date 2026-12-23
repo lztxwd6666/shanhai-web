@@ -226,7 +226,7 @@ fn catalog_app() -> @web.App raise {
       let edition = req.query().get("edition").unwrap_or("current")
       @web.Response::text("Catalog edition: " + edition)
     })
-  with_browse(with_comparison(app, layout, titles))
+  with_suggestions(with_browse(with_comparison(app, layout, titles)))
 }
 
 ///|

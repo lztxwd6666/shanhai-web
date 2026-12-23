@@ -67,3 +67,18 @@ after the requests.
 moon build examples/catalog_view --target native --frozen --deny-warn
 python3 -B examples/catalog_view/check.py _build/native/debug/build/examples/catalog_view/catalog_view.exe
 ```
+
+
+## Localized suggestion form
+
+POST a URL-encoded `title` field to `/catalog/suggestions/submit`. An empty
+title returns 422: the validation schema version, `/title` path, `length`
+code and length arguments stay the same, while only the human-readable
+message changes between English and French. A normal nonempty title returns
+a JSON receipt with the trimmed title; this demo does not store suggestions.
+The scoped language layer sets `Content-Language` and `Vary: Accept-Language`.
+
+After building the native example, run
+`python3 -B examples/catalog_view/check.py PATH_TO_CATALOG_VIEW_EXE --suggestions-only`
+to check the two error messages and a successful UTF-8 submission with an
+independent client on the owned IPv4 loopback worker.

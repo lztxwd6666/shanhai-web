@@ -2,12 +2,18 @@
 from html.parser import HTMLParser
 import argparse
 import http.client
+import json
 import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import time
 from urllib.parse import urlencode
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from dev_process import owns_socket
 
 
 def ready(server, port):
@@ -263,7 +269,48 @@ def check_comparison(port):
     print("Catalog comparison: 303 redirect and repeatable GET preserve submitted order")
 
 
-def main(binary, *, search_only=False, compare_only=False, revalidate_only=False):
+def check_suggestions(server, port):
+    def submit(language, title, status):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        assert server.poll() is None and owns_socket(server.pid, port, "0A")
+        try:
+            conn.connect()
+            peer = conn.sock.getsockname()[1]
+            deadline = time.monotonic() + 1
+            while not owns_socket(server.pid, port, "01", peer=peer):
+                if server.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError("catalog worker did not accept the owned connection")
+                time.sleep(0.025)
+            conn.request("POST", "/catalog/suggestions/submit", urlencode({"title": title}),
+                         headers={"Accept-Language": language,
+                                  "Content-Type": "application/x-www-form-urlencoded"})
+            with conn.getresponse() as reply:
+                assert reply.status == status
+                assert reply.getheader("Content-Type") == "application/json"
+                assert reply.getheader("Content-Language") == language
+                assert reply.getheader("Vary").lower() == "accept-language"
+                data = reply.read(2049)
+                assert len(data) <= 2048
+                return json.loads(data)
+        finally:
+            conn.close()
+
+    for language, message in (
+        ("en", "Enter a title between 1 and 120 characters."),
+        ("fr", "Saisissez un titre de 1 à 120 caractères."),
+    ):
+        assert submit(language, "", 422) == {
+            "schema_version": 1,
+            "errors": [{"path": "/title", "code": "length",
+                        "args": {"min": 1, "max": 120}, "message": message}],
+        }
+    assert submit("fr", "  Café & Tea  ", 200) == {
+        "status": "received", "title": "Café & Tea",
+    }
+    print("Catalog suggestion verified: stable validation in English/French and ordinary form receipt")
+
+
+def main(binary, *, search_only=False, compare_only=False, revalidate_only=False, suggestions_only=False):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -271,6 +318,14 @@ def main(binary, *, search_only=False, compare_only=False, revalidate_only=False
     env.update(SHANHAI_HOST="127.0.0.1", SHANHAI_PORT=str(port))
     with subprocess.Popen([str(Path(binary).resolve(strict=True))], env=env) as server:
         try:
+            if suggestions_only:
+                deadline = time.monotonic() + 3
+                while not owns_socket(server.pid, port, "0A"):
+                    if server.poll() is not None or time.monotonic() >= deadline:
+                        raise RuntimeError("catalog worker did not open its owned listener")
+                    time.sleep(0.025)
+                check_suggestions(server, port)
+                return
             ready(server, port)
             if compare_only:
                 check_comparison(port)
@@ -286,6 +341,7 @@ def main(binary, *, search_only=False, compare_only=False, revalidate_only=False
             if search_only:
                 return
             check_comparison(port)
+            check_suggestions(server, port)
             check(port, None, 200, "text/html", html)
             check_revalidation(port, html)
             check(port, "text/html;q=0.2, text/plain;q=0.9", 200, "text/plain",
@@ -315,6 +371,8 @@ if __name__ == "__main__":
                       help="verify the ordinary URL-encoded comparison form")
     mode.add_argument("--revalidate-only", action="store_true",
                       help="verify ordinary conditional GET/HEAD of the preview")
+    mode.add_argument("--suggestions-only", action="store_true",
+                      help="verify the localized catalog suggestion form")
     args = parser.parse_args()
     main(args.binary, search_only=args.search_only, compare_only=args.compare_only,
-         revalidate_only=args.revalidate_only)
+         revalidate_only=args.revalidate_only, suggestions_only=args.suggestions_only)
