@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Rehearse restoring a closed Tasks SQLite backup into separate launcher state,
+  with exact persisted readback and proof that new writes leave the original
+  database unchanged.
+
 - WebSocket handlers can opt into server-preferred application subprotocol
   selection, verified by an independent client exchange and normal close.
 

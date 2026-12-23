@@ -89,7 +89,10 @@ This builds a disposable generated release and runs the actual launcher with
 private fixture credential and state directories. It checks that
 `--check-config` creates no database, writes one authenticated task on owned
 IPv4 loopback, independently reads that row from SQLite, and retrieves it
-after restarting the launcher. No service is installed and systemd is not
+after restarting the launcher. It also restores a SQLite backup into a separate
+state directory while the original is stopped, starts with a fresh fixture
+credential, and proves that a new write modifies only the restored database.
+This is not a failover or a live backup test. No service is installed and systemd is not
 invoked; this does not verify host unit behavior.
 
 ## State and shutdown

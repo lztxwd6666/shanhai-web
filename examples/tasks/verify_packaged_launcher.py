@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 sys.dont_write_bytecode = True
 from verify_dev import ROOT, check_task, create_task, development_command, owned_request
+from verify_strict_copy import snapshot
 from dev_process import owns_socket
 
 LAUNCHER = ROOT / "docs/deploy/shanhai-tasks-start.sh"
@@ -53,6 +54,46 @@ def serving(command, cwd, environment, log):
         )
 
 
+def provision_fixture_token(directory):
+    token = secrets.token_hex(32)
+    fd = os.open(directory / "tasks-token", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as output:
+        output.write(token + "\n")
+    return token
+
+
+def read_tasks(database):
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as conn:
+        return conn.execute("SELECT id,title,done FROM tasks ORDER BY id").fetchall()
+
+
+def task_row(task):
+    return int(task["id"]), task["title"], int(task["done"])
+
+
+def verify_restore(root, command, runtime, environment, original, location, created):
+    before = original.read_bytes()
+    restored_state = root / "restored state"
+    restored_credentials = root / "restored credentials"
+    for folder in (restored_state, restored_credentials):
+        folder.mkdir(mode=0o700)
+    restored = restored_state / original.name
+    snapshot(original, restored)
+    assert read_tasks(restored) == [task_row(created)]
+    token = provision_fixture_token(restored_credentials)
+    restored_env = {**environment, "STATE_DIRECTORY": str(restored_state),
+                    "CREDENTIALS_DIRECTORY": str(restored_credentials)}
+    log = root / "restore.log"
+    with serving(command, runtime, restored_env, log) as peer:
+        check_task(*peer, token, location, created)
+        new_location, new_task = create_task(*peer, token)
+        assert int(new_task["id"]) > int(created["id"])
+        check_task(*peer, token, new_location, new_task)
+    assert read_tasks(restored) == [task_row(created), task_row(new_task)]
+    assert read_tasks(original) == [task_row(created)] and original.read_bytes() == before
+    assert token.encode("ascii") not in log.read_bytes()
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="shanhai-packaged-launcher-") as directory:
         root = Path(directory)
@@ -70,11 +111,7 @@ def main():
         runtime = root / "separate runtime"
         for folder in (credentials, state, runtime):
             folder.mkdir(mode=0o700)
-        token = secrets.token_hex(32)
-        credential = credentials / "tasks-token"
-        fd = os.open(credential, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="ascii") as output:
-            output.write(token + "\n")
+        token = provision_fixture_token(credentials)
         environment = {
             "PATH": os.defpath, "CREDENTIALS_DIRECTORY": str(credentials),
             "STATE_DIRECTORY": str(state), "SHANHAI_HOST": "127.0.0.1",
@@ -93,16 +130,14 @@ def main():
             check_task(*peer, token, location, created)
         database = state / "tasks.sqlite3"
         assert database.is_file() and not list(runtime.iterdir())
-        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as conn:
-            assert conn.execute("SELECT id,title,done FROM tasks").fetchall() == [
-                (int(created["id"]), created["title"], int(created["done"])),
-            ]
+        assert read_tasks(database) == [task_row(created)]
         second_log = root / "second.log"
         with serving(command, runtime, environment, second_log) as peer:
             check_task(*peer, token, location, created)
+        verify_restore(root, command, runtime, environment, database, location, created)
         assert not list(runtime.iterdir())
         assert all(token.encode("ascii") not in log.read_bytes() for log in (first_log, second_log))
-    print("Generated release launcher preflight, persistent state, and authenticated restart verified")
+    print("Generated release launcher preflight, persistent state, authenticated restart, and separate SQLite restore verified")
 
 
 if __name__ == "__main__":
