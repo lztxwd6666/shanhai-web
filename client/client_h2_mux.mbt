@@ -88,6 +88,39 @@ priv enum MuxNegotiation {
 }
 
 ///|
+/// Reserve admission for one pool key, not for unrelated origins. Count
+/// waiters as well as the owner so cancellation cannot split the gate.
+priv struct H2MuxAdmission {
+  lock : @async.Mutex
+  mut users : Int32
+}
+
+///|
+fn Client::reserve_h2_mux_admission(
+  self : Client,
+  key : String,
+) -> H2MuxAdmission {
+  let admission = self.h2_mux_admissions.get_or_init(key, () => {
+    lock: @async.Mutex::Mutex(),
+    users: 0,
+  })
+  admission.users += 1
+  admission
+}
+
+///|
+fn Client::release_h2_mux_admission(
+  self : Client,
+  key : String,
+  admission : H2MuxAdmission,
+) -> Unit {
+  admission.users -= 1
+  if admission.users == 0 {
+    self.h2_mux_admissions.remove(key)
+  }
+}
+
+///|
 async fn Client::mux_session_for(
   self : Client,
   url : Url,
@@ -98,8 +131,10 @@ async fn Client::mux_session_for(
     @tls.CustomPemFile(path) => path
     _ => ""
   }
-  self.h2_mux_lock.acquire()
-  defer self.h2_mux_lock.release()
+  let admission = self.reserve_h2_mux_admission(key)
+  defer self.release_h2_mux_admission(key, admission)
+  admission.lock.acquire()
+  defer admission.lock.release()
   let now = @async.now()
   match
     (if physical_equal(epoch, self.h2_epoch.val) {
@@ -173,9 +208,8 @@ fn Client::checkout_h2_upload(
   key : String,
   epoch : Ref[Bool],
 ) -> H2MuxPoolEntry? {
-  guard self.h2_mux_lock.try_acquire() else { return None }
-  defer self.h2_mux_lock.release()
-  guard physical_equal(epoch, self.h2_epoch.val) &&
+  guard !self.h2_mux_admissions.contains(key) &&
+    physical_equal(epoch, self.h2_epoch.val) &&
     self.h2_mux.get(key) is Some(entry) &&
     entry.session.usable() &&
     entry.session.pool_borrowers == 0 &&
@@ -195,9 +229,8 @@ fn Client::return_h2_upload(
   epoch : Ref[Bool],
   entry : H2MuxPoolEntry,
 ) -> Bool {
-  guard self.h2_mux_lock.try_acquire() else { return false }
-  defer self.h2_mux_lock.release()
-  guard physical_equal(epoch, self.h2_epoch.val) &&
+  guard !self.h2_mux_admissions.contains(key) &&
+    physical_equal(epoch, self.h2_epoch.val) &&
     !self.h2_mux.contains(key) &&
     entry.session.usable() &&
     entry.session.pool_borrowers == 0 &&
@@ -417,4 +450,27 @@ pub async fn Client::send_h2_upload(
     }
   }
   response
+}
+
+///|
+test "HTTP2 admission reservations isolate keys and retain waiters" {
+  let client = Client::new()
+  let catalog_key = "https://catalog.test|system"
+  let reports_key = "https://reports.test|system"
+  let catalog = client.reserve_h2_mux_admission(catalog_key)
+  let waiter = client.reserve_h2_mux_admission(catalog_key)
+  let reports = client.reserve_h2_mux_admission(reports_key)
+  assert_true(catalog.lock.try_acquire())
+  assert_false(waiter.lock.try_acquire())
+  assert_true(reports.lock.try_acquire())
+  reports.lock.release()
+  client.release_h2_mux_admission(reports_key, reports)
+  assert_false(client.h2_mux_admissions.contains(reports_key))
+  catalog.lock.release()
+  client.release_h2_mux_admission(catalog_key, catalog)
+  assert_true(client.h2_mux_admissions.contains(catalog_key))
+  assert_true(waiter.lock.try_acquire())
+  waiter.lock.release()
+  client.release_h2_mux_admission(catalog_key, waiter)
+  assert_true(client.h2_mux_admissions.is_empty())
 }

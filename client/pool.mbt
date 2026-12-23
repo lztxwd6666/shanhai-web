@@ -26,7 +26,7 @@ pub struct Client {
   priv h2_idle : Map[String, (Ref[Bool], Int64, HttpsClientLease)]
   priv negotiated_idle : Map[(String, String), Array[HttpsClientLease]]
   priv h2_mux : Map[String, H2MuxPoolEntry]
-  priv h2_mux_lock : @async.Mutex
+  priv h2_mux_admissions : Map[String, H2MuxAdmission]
   priv scoped_cookies : ScopedCookieJar?
   /// The most idle connections kept per origin.
   max_idle_per_host : Int32
@@ -59,7 +59,7 @@ pub fn Client::new() -> Client {
     h2_idle: Map([]),
     negotiated_idle: Map([]),
     h2_mux: Map([]),
-    h2_mux_lock: @async.Mutex::Mutex(),
+    h2_mux_admissions: Map([]),
     scoped_cookies: None,
     max_idle_per_host: 4,
     cookies: Map([]),

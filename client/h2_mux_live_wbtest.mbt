@@ -1446,3 +1446,48 @@ async test "closing client during HTTP2 startup retires the initiating session" 
     assert_eq(third.header("x-fixture-session"), Some(new_session))
   })
 }
+
+///|
+async test "default HTTP2 reuses a warm origin during another origin startup" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_STARTUP_URL") is Some(starting) &&
+    @env.get_env_var("SHANHAI_H2_MUX_STARTUP_CONTROL") is Some(control_url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(warm) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  assert_true(starting != warm)
+  let client = Client::new().tls_root(ca).timeout_ms(5000)
+  let control = Client::new().timeout_ms(5000)
+  defer client.close()
+  defer control.close()
+  let first = mux_get(client, warm + "/sections")
+  assert_eq(first.status, 200)
+  assert_eq(first.body, b"books")
+  guard first.header("x-fixture-session") is Some(session) else {
+    fail("missing warmed HTTP/2 session identity")
+  }
+  @async.with_task_group(group => {
+    let active = group.spawn(() => {
+      mux_get(client, starting + "/startup-receipt")
+    })
+    let ready = mux_get(control, control_url + "/startup-ready")
+    assert_eq(ready.body, b"startup observed")
+    let same = mux_get(client, warm + "/sections")
+    let released = mux_get(control, control_url + "/startup-release")
+    assert_eq(released.body, b"startup released")
+    let started = active.wait()
+    assert_eq(started.status, 200)
+    assert_eq(started.body, b"startup receipt")
+    assert_eq(same.status, 200)
+    assert_eq(same.body, b"books")
+    assert_eq(same.header("x-fixture-session"), Some(session))
+    assert_true(
+      first.header("x-fixture-stream") != same.header("x-fixture-stream"),
+    )
+    assert_eq(client.h2_mux.length(), 2)
+    assert_true(client.h2_mux_admissions.is_empty())
+  })
+  println(
+    "warm HTTP/2 origin reused its same session during another origin's TLS startup",
+  )
+}

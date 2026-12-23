@@ -5,6 +5,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- Keep verified HTTP/2 connection startup and idle checks from blocking
+  an unrelated origin's pooled requests on the same client.
+
 ### Added
 
 - Optionally require an exact desired SQLite catalog before publishing a

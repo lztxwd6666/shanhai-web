@@ -60,6 +60,15 @@ explicit request can create a fresh connection. An HTTP/2 startup already in
 progress at close can finish its initiating request on an unshared session;
 that session is retired instead of entering the pool.
 
+HTTP/2 startup and the idle liveness check coordinate requests for the same
+pool key (origin and TLS roots). They do not block requests on another
+origin's existing session. The independent Node fixture checks that a GET
+reuses one warm HTTP/2 session while a distinct origin is still in TLS startup:
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default HTTP2 reuses a warm origin*'
+```
+
 ## Default HTTP/2 multiplexing, streaming upload, and proxy auth
 
 For eligible direct `https` requests (verified system or custom PEM trust,
