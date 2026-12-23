@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Let an eligible completed direct HTTPS/1.1 unknown-length upload leave its
+  clean connection in the idle pool for the next ordinary request.
+
 - Stream unknown-length trusted-network HTTP uploads through the configured
   forward proxy with bounded chunked framing and no replay.
 

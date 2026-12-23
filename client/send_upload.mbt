@@ -39,7 +39,8 @@ pub async fn Client::send_upload(
 /// CONNECT) and trusted-network HTTP (direct or with a forward proxy) are
 /// supported. HTTP/1.1 uses chunked framing; HTTP/2 ends on producer EOF
 /// without a Content-Length.
-/// Unknown-length connections are not pooled.
+/// A clean, completed direct HTTPS HTTP/1.1 connection may enter the pool.
+/// Other unknown-length connections retire after the exchange.
 /// Chunks must be nonempty and at most 16 KiB. No redirect, retry, or replay.
 pub async fn Client::send_stream(
   self : Client,
@@ -271,8 +272,7 @@ pub async fn Client::send_stream(
       let mut handed_off = false
       defer (if !handed_off { lease.close() })
       let cookie = self.upload_cookie(url)
-      let may_return = content_length is Some(_) &&
-        tunnel is None &&
+      let may_return = tunnel is None &&
         self.mux_transport_ok(url, allow_jar=true) &&
         physical_equal(epoch, self.h2_epoch.val)
       match lease.protocol {
@@ -297,7 +297,10 @@ pub async fn Client::send_stream(
           if @async.is_being_cancelled() {
             @async.pause()
           }
-          if may_return && fully_written.val && session.cold_upload_quiescent() {
+          if content_length is Some(_) &&
+            may_return &&
+            fully_written.val &&
+            session.cold_upload_quiescent() {
             let key = origin_of(url) +
               "|" +
               self.mux_trust_key().unwrap_or("system")

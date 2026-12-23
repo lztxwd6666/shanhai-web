@@ -504,7 +504,29 @@ async test "Client send_stream streams through producer EOF without declaring a 
     assert_eq(receipt.header("x-fixture-protocol"), Some(protocol))
     if protocol == "h2" {
       assert_eq(receipt.header("x-fixture-initial-window"), Some("12"))
+      assert_eq(client.pool_size(), 0)
+    } else {
+      let pooled = client.pool_size()
+      assert_true(pooled == 0 || pooled == 1)
+      guard receipt.header("x-fixture-socket") is Some(socket) else {
+        fail("missing unknown upload socket")
+      }
+      let readback = client.send(
+        Request::new(verb="GET", url=origin + "/unknown-upload-readback"),
+      )
+      assert_eq(readback.status, 200)
+      assert_eq(readback.body, b"cold upload cookie retained")
+      assert_eq(readback.header("x-fixture-upload-count"), Some("1"))
+      guard readback.header("x-fixture-socket") is Some(readback_socket) else {
+        fail("missing unknown readback socket")
+      }
+      if pooled == 1 {
+        assert_eq(readback_socket, socket)
+        println("unknown HTTPS upload http/1.1: same socket")
+      } else {
+        assert_true(readback_socket != socket)
+        println("unknown HTTPS upload http/1.1: retired, fresh readback socket")
+      }
     }
-    assert_eq(client.pool_size(), 0)
   }
 }

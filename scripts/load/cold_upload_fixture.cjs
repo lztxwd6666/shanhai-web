@@ -2,7 +2,7 @@
 module.exports = function coldUploadFixture() {
   const firstSeen = new Set();
   const waiters = new Map();
-  let coldUploadCount = 0;
+  const uploadsByMode = new Map();
   return (path, method, headers, input, socket, protocol, reply) => {
     const mode = path.startsWith('/unknown-upload') ? 'unknown' : 'cold';
     if (path === '/cold-upload-ready' || path === '/unknown-upload-ready') {
@@ -11,16 +11,16 @@ module.exports = function coldUploadFixture() {
       else waiters.set(mode, reply);
       return true;
     }
-    if (path === '/cold-upload-readback') {
+    if (path === '/cold-upload-readback' || path === '/unknown-upload-readback') {
       const ok = method === 'GET' && headers.cookie === 'theme=dark';
       reply(ok ? 200 : 400, ok ? 'cold upload cookie retained' : 'unexpected cookie', {
         'x-fixture-socket': socket,
-        'x-fixture-upload-count': String(coldUploadCount),
+        'x-fixture-upload-count': String(uploadsByMode.get(mode) ?? 0),
       });
       return true;
     }
     if (path !== '/cold-upload' && path !== '/unknown-upload') return false;
-    if (mode === 'cold') coldUploadCount++;
+    uploadsByMode.set(mode, (uploadsByMode.get(mode) ?? 0) + 1);
     let body = '';
     input.on('data', bytes => {
       body += bytes.toString();

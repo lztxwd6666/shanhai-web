@@ -328,10 +328,15 @@ the terminal zero chunk. H2 sends no Content-Length and
 finishes the stream at producer EOF. H2 may ask for one bounded chunk even
 when its send window is exhausted, to distinguish EOF from more data. If it
 gets data, it waits for credit before sending or pulling again. Unknown-length
-uploads use one private connection and never replay the producer. CONNECT
+uploads use one private connection and never replay the producer. On Linux, a
+completed direct verified HTTPS/H1 exchange can return that connection to the
+idle pool only after the terminal chunk is acknowledged, the response is fully
+drained, and the existing clean-lease checks pass. Other unknown-length
+connections retire. CONNECT
 retains original-origin TLS verification, sends proxy credentials only in
-CONNECT, and never falls back to a direct connection. Explicit cleartext HTTP/1.1 also supports unknown length using chunked
-framing, direct or through a configured HTTP forward proxy. Use it only
+CONNECT, and never falls back to a direct connection. Explicit cleartext
+HTTP/1.1 also supports unknown length using chunked framing, direct or
+through a configured HTTP forward proxy. Use it only
 on a trusted network. The client uses absolute-form and sends configured
 proxy credentials only to that proxy; it never falls back to direct. The
 deadline and origin cookie jar apply as above.
