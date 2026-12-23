@@ -108,3 +108,18 @@ aliases, or change `LanguageTag::parse` and HTTP negotiation.
   example a malformed request line) carry no `Vary` or `Content-Language`.
   Neither do the framework's own 413/500 bodies: install the layer and set
   `Content-Language` in the handler if a body must be translated.
+
+## Verify localization with response compression
+
+From the checkout root, with Python 3 available:
+
+```sh
+moon run server/localized_interop --target native --frozen --deny-warn
+```
+
+The owned HTTP/1.1 loopback fixture composes the i18n and compression layers
+on one route. An independent Python client verifies an English identity
+response and a Chinese gzip response selected by weighted language ranges.
+It checks both `Vary` dimensions on both representations, the corresponding
+`Content-Language`, and exact UTF-8 bytes after independent decompression.
+This verifies the origin's cache metadata, not a downstream cache.

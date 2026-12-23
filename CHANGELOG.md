@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Independent loopback proof that localized identity and gzip responses retain
+  both cache variation dimensions and exact selected-language bytes.
+
 - Independent HTTP/1.1 multipart check that waits for an actual 100 Continue
   before sending attachment bytes and verifies the final receipt.
 
