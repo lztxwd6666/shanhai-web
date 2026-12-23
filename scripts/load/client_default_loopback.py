@@ -83,6 +83,42 @@ def wait_for_json(path: Path, process: subprocess.Popen[bytes], label: str) -> d
     raise SystemExit(f"{label} did not write {path.name} within 10 seconds")
 
 
+def start_owned_ping(work: Path, processes: list[subprocess.Popen[bytes]]):
+    ready = work / "ws-owned-ping.json"
+    peer = subprocess.Popen(
+        [sys.executable, "-B", str(ROOT / "scripts/load/ws_owned_ping_peer.py"), str(ready)],
+        cwd=ROOT,
+    )
+    processes.append(peer)
+    port = wait_for_json(ready, peer, "owned WS Ping")["port"]
+    return peer, str(port)
+
+
+def verify_owned_ping() -> int:
+    with tempfile.TemporaryDirectory(prefix="shanhai-ws-ping-") as temporary:
+        processes = []
+        try:
+            peer, port = start_owned_ping(Path(temporary), processes)
+            result = subprocess.run(
+                ["moon", "test", "ws", "--target", "native", "--frozen", "--deny-warn",
+                 "--enable-coverage", "--filter", "live owned WS Ping*"],
+                cwd=ROOT, env=dict(os.environ, SHANHAI_WS_OWNED_PING_PORT=port),
+                check=False,
+            )
+            if result.returncode:
+                return result.returncode
+            return peer.wait(timeout=6)
+        finally:
+            for process in processes:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -95,15 +131,19 @@ def main() -> int:
         "--early-upload-only", action="store_true",
         help="run only the two live early HTTP/2 upload response tests",
     )
+    selected.add_argument("--ws-owned-ping-only", action="store_true",
+                          help="run only the instrumented owned WebSocket Ping test")
     args = parser.parse_args()
     test_filter = "early upload:*" if args.early_upload_only else args.filter
-    if test_filter is not None and args.coverage:
+    if (test_filter is not None or args.ws_owned_ping_only) and args.coverage:
         parser.error("filtered fixture runs cannot generate a complete coverage report")
-    if shutil.which("node") is None:
-        print("client_default_loopback: node is required", file=sys.stderr)
-        return 2
     if shutil.which("moon") is None:
         print("client_default_loopback: moon is required", file=sys.stderr)
+        return 2
+    if args.ws_owned_ping_only:
+        return verify_owned_ping()
+    if shutil.which("node") is None:
+        print("client_default_loopback: node is required", file=sys.stderr)
         return 2
     node_version = subprocess.check_output(["node", "--version"], text=True).strip()
     print(f"fixture runtime: Node.js {node_version}")
@@ -228,10 +268,13 @@ def main() -> int:
                 )
             if run_coverage(["moon", "coverage", "clean"]).returncode:
                 return 1
+            ws_peer, env["SHANHAI_WS_OWNED_PING_PORT"] = start_owned_ping(work, processes)
             if run_coverage([
                 "moon", "test", "--target", "native", "--enable-coverage",
             ]).returncode:
                 return 1
+            if ws_peer.wait(timeout=6) != 0:
+                raise SystemExit("owned WS Ping peer did not verify normal close")
             # `moon coverage analyze` runs the whole test suite again. Reading
             # the report from the trace the single `--enable-coverage` run
             # produced avoids executing stateful loopback fixtures twice and

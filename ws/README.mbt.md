@@ -105,6 +105,12 @@ closes normally before answering, `ping()` returns `false` and already
 queued messages remain readable. Once drained, a further receive reports
 `Disconnected`; explicit abort discards queued messages.
 
+The native coverage harness includes a fixed independent standard-library
+Python loopback peer for FIFO text, a fragment spanning Pong, and normal
+Close 1000. Run only that instrumented case with
+`python3 -B scripts/load/client_default_loopback.py --ws-owned-ping-only`.
+The separate Python websockets interoperability probe remains available.
+
 For an endpoint that requires an application subprotocol, use
 `ClientSession::connect_protocol(host, protocol="catalog.v2", port=..., secure=...)`.
 The peer must select that exact token before the session can send messages.

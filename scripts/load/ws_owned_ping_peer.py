@@ -1,0 +1,69 @@
+"""Fixed normal WebSocket peer for the instrumented owned Ping test.
+
+Only the expected small, valid session is handled; this is not a general server.
+"""
+import base64
+import hashlib
+import json
+from pathlib import Path
+import socket
+import sys
+
+
+def serve(ready: Path) -> None:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        temporary = ready.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"port": listener.getsockname()[1]}))
+        temporary.replace(ready)
+        peer, _ = listener.accept()
+        with peer, peer.makefile("rb") as stream:
+            peer.settimeout(4)
+            assert stream.readline(4096) == b"GET / HTTP/1.1\r\n"
+            fields = {}
+            for _ in range(16):
+                line = stream.readline(4096)
+                if line == b"\r\n":
+                    break
+                key, value = line.split(b":", 1)
+                fields[key.lower()] = value.strip()
+            else:
+                raise AssertionError("expected end of WS opening request")
+            accept = base64.b64encode(hashlib.sha1(
+                fields[b"sec-websocket-key"] + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+            ).digest())
+            peer.sendall(
+                b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                b"Connection: Upgrade\r\nSec-WebSocket-Accept: " + accept + b"\r\n\r\n"
+            )
+
+            def receive(opcode: int) -> bytes:
+                first, size = stream.read(2)
+                assert first == (0x80 | opcode) and 0x80 <= size <= 0x90
+                size &= 0x7f
+                mask, payload = stream.read(4), stream.read(size)
+                assert len(mask) == 4 and len(payload) == size
+                return bytes(value ^ mask[index % 4] for index, value in enumerate(payload))
+
+            def frame(first: int, payload: bytes) -> bytes:
+                return bytes([first, len(payload)]) + payload
+
+            assert receive(1) == b"start"
+            peer.sendall(b"".join(frame(first, payload) for first, payload in [
+                (0x81, b"armed"), (0x81, b"queued first"),
+                (0x81, b"queued second"), (0x01, b"green "),
+            ]))
+            ping = receive(9)
+            assert len(ping) == 8
+            peer.sendall(frame(0x8a, ping))
+            assert receive(1) == b"finish"
+            peer.sendall(frame(0x80, b"tea"))
+            close = receive(8)
+            assert close == b"\x03\xe8"
+            peer.sendall(frame(0x88, close))
+    print("owned WS Ping peer: exact FIFO/fragment sequence, echoed Pong and Close 1000", flush=True)
+
+
+if __name__ == "__main__":
+    serve(Path(sys.argv[1]))

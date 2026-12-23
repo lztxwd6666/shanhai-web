@@ -18,3 +18,8 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/ref",
 } for "test"
+
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+} for "wbtest"

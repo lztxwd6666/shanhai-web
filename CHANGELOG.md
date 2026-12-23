@@ -27,6 +27,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Include an owned WebSocket Ping, FIFO and fragmented-message live test
+  in the native coverage harness with independent Python loopback proof.
+
 - Exercise native SQLite code generation of ordinary and computed-column
   composite-key models with explicit projection and key ordering.
 
