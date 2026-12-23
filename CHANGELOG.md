@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Demonstrate one durable SQLite registration receipt for a repeated business
+  POST, verified independently over HTTP before and after restart.
+
 - HTTP/3 streaming routes support uploads without Content-Length; reads remain
   route-bounded and complete only after the stream's Finished event.
 
