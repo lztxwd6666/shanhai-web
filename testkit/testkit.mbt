@@ -245,6 +245,37 @@ pub async fn TestRequest::send(
   timeout_ms~ : Int32 = 5000,
   max_response_bytes~ : Int32 = 1048576,
 ) -> TestResponse {
+  self.send_with_dispatch(
+    req => app.handle(req),
+    timeout_ms~,
+    max_response_bytes~,
+  )
+}
+
+///|
+/// Dispatch an in-process request through the supplied HostRouter, using the
+/// explicitly supplied Host header. Timeout and capture limits match send.
+/// This does not exercise TLS SNI, socket routing or wire behavior.
+pub async fn TestRequest::send_host(
+  self : TestRequest,
+  router : @web.HostRouter,
+  timeout_ms~ : Int32 = 5000,
+  max_response_bytes~ : Int32 = 1048576,
+) -> TestResponse {
+  self.send_with_dispatch(
+    req => router.handle(req),
+    timeout_ms~,
+    max_response_bytes~,
+  )
+}
+
+///|
+async fn TestRequest::send_with_dispatch(
+  self : TestRequest,
+  dispatch : async (@web.Request) -> @web.Response,
+  timeout_ms~ : Int32,
+  max_response_bytes~ : Int32,
+) -> TestResponse {
   if timeout_ms <= 0 || max_response_bytes < 0 {
     raise TestError::InvalidLimits
   }
@@ -261,7 +292,7 @@ pub async fn TestRequest::send(
       Some(chunks) => request.with_payload(fixture_payload(chunks))
       None => request
     }
-    let res = app.handle(request)
+    let res = dispatch(request)
     propagate_cancellation()
     if res.take_upgrade() is Some(_) {
       raise TestError::UnsupportedUpgrade

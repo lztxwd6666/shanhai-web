@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Run TestKit request fixtures through the actual HostRouter without opening
+  a socket, using the existing response capture and deadline.
+
 - Serve a HostRouter over one managed HTTPS and HTTP/3 port with shared
   readiness, same-origin Alt-Svc, and coordinated shutdown.
 

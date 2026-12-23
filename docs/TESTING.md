@@ -94,6 +94,27 @@ async test "a catalog filter keeps plus signs and repeated categories" {
 }
 ```
 
+## Test virtual-host routing
+
+To verify which app handles a request, pass the real router to
+`TestRequest::send_host(router)` and set the `Host` header explicitly.
+This goes through normal app selection and middleware with the same capture
+and timeout limits as `send(app)`. For example, if staff have a separate
+catalog app with a middleware marker:
+
+```moonbit
+let response = @testkit.TestRequest::new(@http.Get, "/catalog")
+  .with_header("Host", "staff.catalog.localhost")
+  .send_host(router)
+assert_eq(response.status(), 203)
+assert_eq(response.text(), "staff")
+assert_eq(response.header("x-catalog-tenant"), Some("staff"))
+```
+
+This tests HTTP app selection, not TLS certificate or SNI selection. Use the
+[verified vhost example](../examples/vhost/README.md#verify-wildcard-precedence-over-https)
+for an independent HTTPS wire check.
+
 ## Test the wire separately
 
 The in-process driver builds an HTTP/1.1 request object and sends it directly

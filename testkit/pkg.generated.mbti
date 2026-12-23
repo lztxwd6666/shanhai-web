@@ -34,6 +34,7 @@ pub struct TestRequest {
 }
 pub fn TestRequest::new(@http.Method, String) -> Self
 pub async fn TestRequest::send(Self, @web.App, timeout_ms? : Int32, max_response_bytes? : Int32) -> TestResponse
+pub async fn TestRequest::send_host(Self, @web.HostRouter, timeout_ms? : Int32, max_response_bytes? : Int32) -> TestResponse
 pub fn TestRequest::with_body(Self, Bytes) -> Self
 pub fn TestRequest::with_body_chunks(Self, ArrayView[Bytes]) -> Self
 pub fn TestRequest::with_form(Self, ArrayView[(String, String)]) -> Self
