@@ -456,9 +456,11 @@ field to that single direct, verified HTTPS exchange. The token must use
 the bearer ASCII alphabet (letters, digits, -._~+/ and optional trailing
 = padding), at most 4096 characters. Plain HTTP and unverified TLS are
 not permitted for this option. The Client does not store the token; pass it
-again explicitly for a resume. The plain-only and multi-response batch
-entries do not accept credentials. No proxying, redirect forwarding,
-fallback or automatic reconnect is added.
+again explicitly for a separate call. The plain-only entry does not accept
+credentials. An explicit bearer_token on Client::consume_sse_batches
+uses the same guard and the same original URL for each confirmed request
+in that bounded call. It does not add proxying, redirect forwarding,
+fallback or automatic reconnect.
 
 Finite chunked or Content-Length bodies complete at their HTTP framing,
 not socket EOF. The local connection is released without a separate TLS

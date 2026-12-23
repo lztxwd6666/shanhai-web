@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Accept explicit bearer authentication in bounded verified HTTPS SSE
+  checkpoint batches; a confirmed stop sends no additional request.
+
 - Document explicit Boolean query fields on canonical named GET operations
   without changing shared query-contract extraction.
 

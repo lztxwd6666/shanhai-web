@@ -1,7 +1,8 @@
 ///|
 async fn main {
   let args = @env.args()
-  let tls = args.length() >= 4 && args[1] == "--tls-ca"
+  let batches = args.length() == 4 && args[1] == "--tls-batches-ca"
+  let tls = args.length() >= 4 && (args[1] == "--tls-ca" || batches)
   let port_index = if tls { 3 } else { 1 }
   guard (args.length() == port_index + 1 || args.length() == port_index + 2) &&
     @string.parse_int(args[port_index]) is port &&
@@ -21,6 +22,32 @@ async fn main {
     "https://localhost:\{port}"
   } else {
     "http://127.0.0.1:\{port}"
+  }
+  if batches {
+    let result = client.consume_sse_batches(
+      origin + "/finite",
+      max_bytes=8192,
+      max_responses=3,
+      total_timeout_ms=5000,
+      bearer_token?=@env.get_env_var("SHANHAI_SSE_BEARER"),
+      on_event=event => {
+        println(event.data)
+        true
+      },
+      confirm_checkpoint=id => {
+        println("checkpoint: " + id)
+        if id == "next" {
+          @client.ConfirmAndContinue
+        } else {
+          @client.ConfirmAndStop
+        }
+      },
+    )
+    assert_eq(result.responses, 2)
+    assert_true(result.reason is @client.ConfirmedStop)
+    guard result.cursor is Some(id) else { fail("expected a confirmed cursor") }
+    println("confirmed stop: " + id)
+    return
   }
   let (reason, cursor) = client.consume_sse(
     origin + "/finite",

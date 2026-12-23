@@ -106,7 +106,7 @@ pub struct Client {
 }
 pub fn Client::close(Self) -> Unit
 pub async fn Client::consume_sse(Self, String, max_bytes~ : Int32, last_event_id? : String, bearer_token? : String, on_event~ : async (@sse.ReceivedEvent) -> Bool) -> (@sse.ClientEventEnd, String?) raise ClientError
-pub async fn Client::consume_sse_batches(Self, String, max_bytes~ : Int32, max_responses~ : Int32, total_timeout_ms~ : Int32, last_event_id? : String, on_event~ : async (@sse.ReceivedEvent) -> Bool, confirm_checkpoint~ : async (String) -> SseCheckpointDecision, confirm_reset? : async () -> Bool) -> SseBatchResult raise ClientError
+pub async fn Client::consume_sse_batches(Self, String, max_bytes~ : Int32, max_responses~ : Int32, total_timeout_ms~ : Int32, last_event_id? : String, bearer_token? : String, on_event~ : async (@sse.ReceivedEvent) -> Bool, confirm_checkpoint~ : async (String) -> SseCheckpointDecision, confirm_reset? : async () -> Bool) -> SseBatchResult raise ClientError
 pub async fn Client::consume_sse_once(Self, String, max_bytes~ : Int32, last_event_id? : String, on_event~ : async (@sse.ReceivedEvent) -> Bool) -> (@sse.ClientEventEnd, String?) raise ClientError
 pub fn Client::http_forward_proxy(Self, HttpForwardProxy) -> Self
 pub fn Client::https_connect_proxy(Self, HttpForwardProxy) -> Self

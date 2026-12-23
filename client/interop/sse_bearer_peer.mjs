@@ -6,7 +6,8 @@ import { createServer } from "node:https";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-const [binary, directory] = process.argv.slice(2);
+const [binary, directory, mode] = process.argv.slice(2);
+const batches = mode === "--batches";
 const token = "owned-sse-fixture.v1_~+/=";
 const run = promisify(execFile);
 const observations = [];
@@ -43,20 +44,28 @@ const peer = createServer({
 peer.listen(0, "127.0.0.1");
 await once(peer, "listening");
 try {
-  const args = ["--tls-ca", join(directory, "ca.pem"), String(peer.address().port)];
+  const args = [batches ? "--tls-batches-ca" : "--tls-ca", join(directory, "ca.pem"), String(peer.address().port)];
   const options = {
     env: { PATH: process.env.PATH, SHANHAI_SSE_BEARER: token },
     timeout: 5000,
   };
-  const first = await run(binary, args, options);
-  assert.equal(first.stderr, "");
-  assert.equal(first.stdout, "authenticated first\ncursor: next\n");
-  const cursor = first.stdout.trimEnd().split("\n").at(-1).slice("cursor: ".length);
-  const resumed = await run(binary, [...args, cursor], options);
-  assert.equal(resumed.stderr, "");
-  assert.equal(resumed.stdout, "authenticated resume\ncursor: final\n");
+  if (batches) {
+    const batch = await run(binary, args, options);
+    assert.equal(batch.stderr, "");
+    assert.equal(batch.stdout,
+      "authenticated first\ncheckpoint: next\nauthenticated resume\ncheckpoint: final\nconfirmed stop: final\n");
+  } else {
+    const first = await run(binary, args, options);
+    assert.equal(first.stderr, "");
+    assert.equal(first.stdout, "authenticated first\ncursor: next\n");
+    const cursor = first.stdout.trimEnd().split("\n").at(-1).slice("cursor: ".length);
+    const resumed = await run(binary, [...args, cursor], options);
+    assert.equal(resumed.stderr, "");
+    assert.equal(resumed.stdout, "authenticated resume\ncursor: final\n");
+  }
   assert.deepEqual(observations, ["/finite", "/finite"]);
-  console.log("Verified HTTPS SSE bearer authorization and exact same-URL cursor resume");
+  console.log(batches ? "Verified two authenticated HTTPS SSE batches and confirmed stop" :
+    "Verified HTTPS SSE bearer authorization and exact same-URL cursor resume");
 } catch (error) {
   throw failure ?? error;
 } finally {

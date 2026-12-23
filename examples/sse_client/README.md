@@ -91,3 +91,12 @@ The checker uses a synthetic token and disposable CA. The peer verifies
 one authorization field on each call and the exact printed cursor on the
 second call to the same URL. The client does not forward credentials to
 redirects or proxies, downgrade to HTTP, or reconnect on its own.
+
+
+Pass `--batches` to the independent checker to run one bounded authenticated
+call. The example uses `--tls-batches-ca <ca.pem> <port>`, confirms the
+first checkpoint and stops after confirming the second. The peer verifies
+two requests to the same URL, one bearer field on each, and the exact
+confirmed cursor on the second; there is no third request. This is normal
+finite batching, not retrying a partial or failed response, and the example
+does not persist checkpoints.

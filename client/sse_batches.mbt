@@ -52,6 +52,8 @@ pub(all) struct SseBatchResult {
 /// reconnects from a partial response. The total deadline includes callbacks;
 /// max_bytes is per response. A transport/callback error raises ClientError,
 /// and previously confirmed checkpoints should already have been persisted.
+/// An explicit bearer token requires verified direct HTTPS and applies only
+/// to requests in this bounded call, all on the original URL.
 pub async fn Client::consume_sse_batches(
   self : Client,
   url : String,
@@ -59,6 +61,7 @@ pub async fn Client::consume_sse_batches(
   max_responses~ : Int32,
   total_timeout_ms~ : Int32,
   last_event_id? : String,
+  bearer_token? : String,
   on_event~ : async (@sse.ReceivedEvent) -> Bool,
   confirm_checkpoint~ : async (String) -> SseCheckpointDecision,
   confirm_reset? : async () -> Bool,
@@ -80,6 +83,7 @@ pub async fn Client::consume_sse_batches(
           cursor,
           on_event,
           server_stopped~,
+          bearer_token?,
         )
         if server_stopped.val {
           return { responses, cursor, reason: NoProgress, }
