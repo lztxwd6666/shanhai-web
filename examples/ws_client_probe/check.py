@@ -343,7 +343,7 @@ async def close_metadata_only(executable):
         await check_session(executable, peer_closes=True, ca_file=directory / "ca.pem")
 
 
-async def authenticated_only(executable):
+async def authenticated_only(executable, *, application_close=False):
     token = "owned-wss-fixture.v1_~+/="
     complete = asyncio.get_running_loop().create_future()
     with tempfile.TemporaryDirectory(prefix="shanhai-wss-authenticated-") as work:
@@ -368,7 +368,8 @@ async def authenticated_only(executable):
                 assert await connection.recv() == "list books"
                 await connection.send("catalog: 2 books")
                 await connection.wait_closed()
-                assert (connection.close_code, connection.close_reason) == (1000, "")
+                expected_close = (4001, "catalog complete: 書架") if application_close else (1000, "")
+                assert (connection.close_code, connection.close_reason) == expected_close
                 complete.set_result(None)
             except Exception as error:
                 if not complete.done():
@@ -378,8 +379,9 @@ async def authenticated_only(executable):
         async with serve(peer, "127.0.0.1", 0, ssl=context, process_request=opening,
                          compression=None, ping_interval=None, close_timeout=1) as listener:
             port = listener.sockets[0].getsockname()[1]
+            mode = "owned-app-close-tls" if application_close else "owned-auth-tls"
             child = await asyncio.create_subprocess_exec(
-                executable, str(port), "owned-auth-tls", str(ca_file),
+                executable, str(port), mode, str(ca_file),
                 env={"PATH": os.defpath, "SHANHAI_WS_BEARER": token},
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             )
@@ -395,7 +397,8 @@ async def authenticated_only(executable):
                     await child.wait()
                 if complete.done() and not complete.cancelled():
                     complete.exception()
-    print("Verified one authenticated WSS upgrade, exact catalog reply and normal close")
+    print("Verified one authenticated WSS upgrade, exact catalog reply and " +
+          ("client application Close 4001 with exact reason" if application_close else "normal Close 1000"))
 
 
 async def authenticated_protocol_only(executable):
@@ -412,6 +415,8 @@ async def authenticated_protocol_only(executable):
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[2] == "--peer-close-only":
         asyncio.run(close_metadata_only(sys.argv[1]))
+    elif len(sys.argv) == 3 and sys.argv[2] == "--application-close-only":
+        asyncio.run(authenticated_only(sys.argv[1], application_close=True))
     elif len(sys.argv) == 3 and sys.argv[2] == "--authenticated-only":
         asyncio.run(authenticated_only(sys.argv[1]))
     elif len(sys.argv) == 3 and sys.argv[2] == "--authenticated-protocol-only":

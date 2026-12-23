@@ -77,3 +77,17 @@ stateless compression. The independent WSS peer checks authorization before
 Upgrade, both no-context flags and compressed frames in each direction,
 then an exact catalog exchange and normal close. The focused check also
 runs the corresponding unauthenticated WS and compressed WSS cases.
+
+### Verify client-initiated application Close over WSS
+
+After the native example build above, run:
+
+```sh
+python3 -B examples/ws_client_probe/check.py _build/native/debug/build/examples/ws_client_probe/ws_client_probe.exe --application-close-only
+```
+
+After a catalog request and receipt on one verified localhost WSS connection,
+the independent Python peer sees client Close code 4001, the exact UTF-8
+reason `catalog complete: 書架`, and completes the handshake. The example
+reads back the peer's exact echo. The original `--authenticated-only` mode
+still checks default code 1000 with no reason.

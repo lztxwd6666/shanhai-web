@@ -12,6 +12,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Allow an owned WebSocket client to close with a bounded application code and
+  UTF-8 reason, while preserving the default normal 1000 handshake.
+
 - Let shared JSON object contracts explicitly declare nullable string
   properties while preserving required-field and string-rule semantics.
 

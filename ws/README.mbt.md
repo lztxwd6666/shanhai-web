@@ -175,9 +175,21 @@ The session does not store the credential, send it to a proxy, forward it
 through redirects or replay it on reconnect. These restrictions refer only
 to this per-opening credential, not application messages.
 
+### Send an application Close
+
+`session.close()` sends code 1000 with no reason. When the client and peer
+agree on an application completion signal, use
+`session.close_with(code=4001, reason="catalog complete: 書架")`.
+It accepts 1000, 1001 or an application code in 3000–4999 and up to 123 UTF-8
+bytes of reason. Invalid input raises `InvalidClose` before writing a frame
+or closing the live session. The operation uses the same masking, deadline
+and closing handshake as `close()`. The peer may send a different reply:
+`session.peer_close()` is the exact validated peer payload, not a copy of the
+local arguments.
+
 ### Read the peer's Close
 
-After a normal `recv()` returns `None` or `close()` completes, call
+After a normal `recv()` returns `None` or `close()` / `close_with()` completes, call
 `session.peer_close()` to read the last validated peer Close. It contains
 an optional numeric code and an exact UTF-8 reason. A valid empty Close
 returns an observation with no code and an empty reason; no observed Close

@@ -45,6 +45,7 @@ pub(all) suberror ClientSessionError {
   UnexpectedFrame
   MessageLimit
   InvalidText
+  InvalidClose
   CompressionUnavailable
   CompressionFailed
   IoFailed
@@ -736,33 +737,6 @@ pub async fn ClientSession::recv(
     return Some(message)
   }
   self.operation(() => self.read_message())
-}
-
-///|
-/// Send normal Close 1000 and wait for the peer's Close within the deadline.
-/// A verified TLS session also shuts down TLS before freeing the connection.
-/// A session already closed by the peer or aborted is left alone.
-pub async fn ClientSession::close(
-  self : ClientSession,
-) -> Unit raise ClientSessionError {
-  if self.closed {
-    return
-  }
-  self.operation(async fn() {
-    self.write_frame(Close, b"\x03\xe8")
-    for _ in 0..<client_frame_limit {
-      let frame = self.read_frame()
-      match frame.opcode {
-        Close => {
-          self.accept_close(frame.payload, echo=false)
-          return
-        }
-        Ping => self.write_frame(Pong, frame.payload)
-        _ => () // Discard pending application data during normal close.
-      }
-    }
-    raise ClientSessionError::MessageLimit
-  })
 }
 
 ///|

@@ -140,7 +140,11 @@ async fn owned_session(
 }
 
 ///|
-async fn owned_authenticated(port : UInt16, ca_file : String) -> Unit {
+async fn owned_authenticated(
+  port : UInt16,
+  ca_file : String,
+  application_close~ : Bool = false,
+) -> Unit {
   guard @env.get_env_var("SHANHAI_WS_BEARER") is Some(token) else {
     fail("expected a configured fixture bearer token")
   }
@@ -156,11 +160,21 @@ async fn owned_authenticated(port : UInt16, ca_file : String) -> Unit {
   session.send_text("list books")
   guard session.recv() is Some(receipt) else { fail("missing catalog receipt") }
   assert_eq(receipt.text(), Some("catalog: 2 books"))
-  session.close()
+  if application_close {
+    session.close_with(code=4001, reason="catalog complete: 書架")
+  } else {
+    session.close()
+  }
   guard session.peer_close() is Some(close) else {
     fail("missing normal peer close")
   }
-  assert_eq(close.code, Some(1000))
+  if application_close {
+    assert_eq(close.code, Some(4001))
+    assert_eq(close.reason, "catalog complete: 書架")
+  } else {
+    assert_eq(close.code, Some(1000))
+    assert_eq(close.reason, "")
+  }
 }
 
 ///|
@@ -260,6 +274,7 @@ async fn main {
           mode == "owned-protocol-deflate-tls" ||
           mode == "owned-multi-tls" ||
           mode == "owned-auth-tls" ||
+          mode == "owned-app-close-tls" ||
           mode == "owned-auth-protocol-tls"
         )
       )
@@ -276,8 +291,12 @@ async fn main {
     owned_protocol(port.to_uint16(), Some(args[3]), true, bearer_token=token)
     return
   }
-  if mode == "owned-auth-tls" {
-    owned_authenticated(port.to_uint16(), args[3])
+  if mode == "owned-auth-tls" || mode == "owned-app-close-tls" {
+    owned_authenticated(
+      port.to_uint16(),
+      args[3],
+      application_close=mode == "owned-app-close-tls",
+    )
     return
   }
   if mode == "owned-multi-tls" {
