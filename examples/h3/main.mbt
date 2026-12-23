@@ -218,6 +218,21 @@ async fn run_discovery_demo(
   let app = @web.App::new().try_get("/", _ => {
     @web.Response::text("hello from the same origin")
   })
+  let app = app.try_post(
+    "/report-completion",
+    req => {
+      let rows = match req.completed_trailers() {
+        Some([("x-report-rows", rows)]) => rows
+        _ => "absent"
+      }
+      let initial = req.header("x-report-rows").unwrap_or("absent")
+      let body = @utf8.decode(req.body())
+      @web.Response::text(
+        body + "trailers=" + rows + "\ninitial=" + initial + "\n",
+      )
+    },
+    body_limit=64L,
+  )
   let app = app.try_get("/report", req => {
     let mut rows = 0
     @web.Response::stream_with_trailers(

@@ -130,6 +130,12 @@ async fn H2Reader::head(self : H2Reader, req : @http2.StreamRequest) -> Unit {
     return
   }
   let incoming : H2Incoming = {
+    trailer_names: if matched.is_streaming() {
+      None
+    } else {
+      requested_trailer_names(headers)
+    },
+    completion_fields: None,
     app,
     probe,
     matched,
@@ -151,6 +157,22 @@ async fn H2Reader::head(self : H2Reader, req : @http2.StreamRequest) -> Unit {
       probe.with_payload(incoming.payload()),
       matched,
       started,
+    )
+  }
+}
+
+///|
+fn H2Reader::capture_trailers(
+  self : H2Reader,
+  stream : Int32,
+  fields : Array[@http2.Field],
+) -> Unit {
+  if self.pending.get(stream) is Some(incoming) &&
+    incoming.trailer_names is Some(names) &&
+    fields.length() == names.length() {
+    incoming.completion_fields = collect_request_trailers(
+      names,
+      fields.map(field => (field.name, field.value)),
     )
   }
 }
@@ -198,13 +220,17 @@ async fn H2Reader::data(
   if incoming.matched.is_streaming() {
     incoming.ready.signal()
   } else if end {
-    self.dispatch(
-      id,
-      incoming.app,
-      incoming.probe.with_body(incoming.buffer.to_bytes()),
-      incoming.matched,
-      incoming.started,
-    )
+    let buffered = incoming.probe.with_body(incoming.buffer.to_bytes())
+    let request = if incoming.completion_fields is Some(fields) &&
+      request_trailer_length_matches(
+        buffered.inner().headers(),
+        incoming.received,
+      ) {
+      buffered.with_completed_trailers(fields)
+    } else {
+      buffered
+    }
+    self.dispatch(id, incoming.app, request, incoming.matched, incoming.started)
   }
 }
 

@@ -85,6 +85,7 @@ async fn serve_h2_with_app(
       response_write_observer,
       decorate_response,
     }
+    let collect_trailers = (id, fields) => reader.capture_trailers(id, fields)
     // Cancellation is a shutdown request: stop reading, then (below) send
     // GOAWAY and let the group drain the streams that were already
     // dispatched. Only the read loop is wrapped, not the task group.
@@ -96,7 +97,7 @@ async fn serve_h2_with_app(
         // reading: otherwise a partial frame at the end of a read makes the
         // driver spin at 100% CPU. A consumed byte is the progress signal.
         let buffered_before = conn.buffered()
-        let event = conn.next() catch {
+        let event = conn.next_with_trailers(on_trailers=collect_trailers) catch {
           @http2.Http2Error::Connection(code, _msg) => {
             // A connection error ends the connection with GOAWAY; the peer needs
             // the code to know why, and the last stream id tells it what was

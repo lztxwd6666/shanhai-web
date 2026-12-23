@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Expose bounded declared custom request trailers separately after buffered
+  uploads on HTTP/1.1, HTTP/2 and HTTP/3.
+
 - Negotiate HTTP/2 or HTTP/1.1 for direct verified HTTPS SSE consumption,
   preserving caller-confirmed cursor resume and optional per-call bearer auth.
 

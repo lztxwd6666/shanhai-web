@@ -476,9 +476,19 @@ async fn dispatch_request(
     let deadline = @async.now() + config.body_timeout_ms.to_int64()
     probe.with_payload(conn.body_payload(framing, body_cap, Some(deadline)))
   } else {
+    let mut trailers = None
+    let on_terminal = if version is @http.Http11 &&
+      framing is @http.Framing::Chunked &&
+      requested_trailer_names(request.headers()) is Some(names) {
+      Some(raw => trailers = collect_h1_request_trailers(names, raw))
+    } else {
+      None
+    }
     let body = @async.with_timeout(
       config.body_timeout_ms,
-      async fn() { read_request_body_with(request, framing, conn, body_cap) },
+      async fn() {
+        read_request_body_with(framing, conn, body_cap, on_terminal?)
+      },
       error=TimeoutSentinel,
     ) catch {
       TimeoutSentinel => {
@@ -497,7 +507,11 @@ async fn dispatch_request(
         return (Early(ParseError, 400), route_pattern)
       }
     }
-    probe.with_body(body)
+    let buffered = probe.with_body(body)
+    match trailers {
+      Some(fields) => buffered.with_completed_trailers(fields)
+      None => buffered
+    }
   }
   // Reuse the resolution done above; resolving again would run guards twice.
   let response = app.handle_resolved(web_req, matched)
@@ -728,15 +742,15 @@ async fn serve_connection_with_app(
 ///|
 /// Read the body once the framing is already known.
 async fn read_request_body_with(
-  _request : @http.Request,
   framing : @http.Framing,
   conn : Connection,
   cap : Int64,
+  on_terminal? : (BytesView) -> Unit,
 ) -> Bytes {
   match framing {
     @http.Framing::None => b""
     @http.Framing::Length(n) => conn.read_body(n, limit=cap)
-    @http.Framing::Chunked => conn.read_chunked(limit=cap)
+    @http.Framing::Chunked => conn.read_buffered_chunked(cap, on_terminal?)
     @http.Framing::CloseDelimited =>
       raise @http.BodyError::ConflictingFraming(
         "requests cannot be close-delimited",

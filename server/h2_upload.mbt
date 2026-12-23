@@ -3,6 +3,8 @@
 /// A streaming route can empty it between DATA frames; a buffered route
 /// receives one snapshot after END_STREAM.
 priv struct H2Incoming {
+  trailer_names : Array[String]?
+  mut completion_fields : Array[(String, String)]?
   app : @web.App
   probe : @web.Request
   matched : @web.Resolved

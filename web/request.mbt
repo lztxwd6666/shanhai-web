@@ -4,6 +4,7 @@
 pub struct Request {
   priv matched_route_pattern : String?
   priv wire_protocol : WireProtocol
+  priv request_trailer_fields : Array[(String, String)]?
   /// The wire-level request from `shanhai/http`.
   inner : @http.Request
   /// Route parameters captured by the matched pattern.
@@ -69,6 +70,7 @@ pub fn Request::new(
     params,
     extensions: @util.Extensions::new(),
     payload: None,
+    request_trailer_fields: None,
     json_limit: None,
     canonical_path: canonicalize_path(inner.path()),
     matched_route_pattern: None,
@@ -99,7 +101,7 @@ pub fn Request::with_body(self : Request, body : Bytes) -> Request {
 ///|
 /// Attach a streamed body. The server calls this instead of buffering.
 pub fn Request::with_payload(self : Request, payload : Payload) -> Request {
-  { ..self, payload: Some(payload), }
+  { ..self, payload: Some(payload), request_trailer_fields: None, }
 }
 
 ///|

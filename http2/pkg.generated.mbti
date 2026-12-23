@@ -307,6 +307,7 @@ pub fn Http2Conn::mark_closed(Self) -> Unit
 pub fn Http2Conn::max_frame_size(Self) -> Int32
 pub fn Http2Conn::new() -> Self
 pub fn Http2Conn::next(Self) -> Event? raise Http2Error
+pub fn Http2Conn::next_with_trailers(Self, on_trailers? : (Int32, Array[Field]) -> Unit) -> Event? raise Http2Error
 pub fn Http2Conn::send_credit(Self, Int32) -> Int32
 pub fn Http2Conn::send_response(Self, Int32, Int32, Array[Field], Bytes) -> Bytes
 pub fn Http2Conn::take_settings_to_ack(Self) -> Bool

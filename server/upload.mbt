@@ -19,6 +19,7 @@ fn Connection::body_payload(
   framing : @http.Framing,
   limit : Int64,
   deadline : Int64?,
+  on_terminal? : (BytesView) -> Unit,
 ) -> @web.Payload {
   let remaining = match framing {
     @http.Framing::Length(n) => Some(n)
@@ -54,7 +55,7 @@ fn Connection::body_payload(
           self.consume(2)
           needs_crlf = false
         }
-        let (size, used) = self.next_chunk_prefix(deadline)
+        let (size, used) = self.next_chunk_prefix(deadline, on_terminal?)
         metadata = metadata + used.to_int64() + (if size > 0 { 2L } else { 0L })
         guard metadata <= metadata_limit else {
           raise @http.BodyError::TooLarge(limit=metadata_limit, got=metadata)
@@ -122,9 +123,11 @@ async fn Connection::require_chunk_bytes(
 async fn Connection::next_chunk_prefix(
   self : Connection,
   deadline : Int64?,
+  on_terminal? : (BytesView) -> Unit,
 ) -> (Int32, Int32) {
   for ;; {
-    match @http.parse_chunk_prefix(self.available()) {
+    match
+      @http.parse_chunk_prefix_with_terminal(self.available(), on_terminal?) {
       Some(prefix) => return prefix
       None => self.require_chunk_bytes(deadline)
     }
@@ -138,6 +141,17 @@ pub async fn Connection::read_chunked(
   self : Connection,
   limit~ : Int64 = default_body_limit,
 ) -> Bytes {
+  self.read_buffered_chunked(limit)
+}
+
+///|
+async fn Connection::read_buffered_chunked(
+  self : Connection,
+  limit : Int64,
+  on_terminal? : (BytesView) -> Unit,
+) -> Bytes {
   let cap = if limit < max_buffered_body { limit } else { max_buffered_body }
-  self.stream_body(@http.Framing::Chunked, limit=cap).read_all(limit=cap)
+  self
+  .body_payload(@http.Framing::Chunked, cap, None, on_terminal?)
+  .read_all(limit=cap)
 }

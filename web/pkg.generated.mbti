@@ -248,6 +248,7 @@ pub fn Request::canonical_path_result(Self) -> CanonicalPath
 pub fn Request::client_addr(Self) -> String?
 pub fn Request::client_host(Self) -> String?
 pub fn Request::client_proto(Self) -> String?
+pub fn Request::completed_trailers(Self) -> Array[(String, String)]?
 pub fn Request::cookie(Self, StringView) -> String?
 pub fn Request::extensions(Self) -> @util.Extensions
 pub fn Request::form(Self) -> @http.Form raise
@@ -286,6 +287,7 @@ pub fn Request::verb(Self) -> @http.Method
 pub fn Request::version(Self) -> @http.Version
 pub fn Request::wire_protocol(Self) -> WireProtocol
 pub fn Request::with_body(Self, Bytes) -> Self
+pub fn Request::with_completed_trailers(Self, Array[(String, String)]) -> Self
 pub fn Request::with_header(Self, String, String) -> Self
 pub fn Request::with_params(Self, Array[(String, String)]) -> Self
 pub fn Request::with_payload(Self, Payload) -> Self

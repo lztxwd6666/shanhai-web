@@ -327,6 +327,17 @@ pub fn Http2Conn::finish_stream(self : Http2Conn, stream_id : Int32) -> Unit {
 /// The client preface is checked first: a connection whose first bytes are not
 /// the HTTP/2 preface is not HTTP/2 at all, and is a connection error.
 pub fn Http2Conn::next(self : Http2Conn) -> Event? raise Http2Error {
+  self.next_with_trailers()
+}
+
+///|
+/// Pull the same event as next; report a validated terminal field block as
+/// a separate callback before returning its existing empty terminal DATA
+/// event. The HPACK decoder and stream transitions are unchanged.
+pub fn Http2Conn::next_with_trailers(
+  self : Http2Conn,
+  on_trailers? : (Int32, Array[Field]) -> Unit,
+) -> Event? raise Http2Error {
   for ;; {
     // A frame may be consumed without producing an application event (SETTINGS,
     // PING ACK). Keep parsing frames already buffered instead of returning
@@ -383,7 +394,7 @@ pub fn Http2Conn::next(self : Http2Conn) -> Event? raise Http2Error {
           raise Connection(error_protocol(), "CONTINUATION without HEADERS")
         }
         self.discard_prefix(used)
-        let event = self.handle(frame)
+        let event = self.handle(frame, on_trailers?)
         if frame.header.kind is FrameType::Settings &&
           (frame.header.flags & flag_ack()) == 0 {
           // A SETTINGS frame must be acknowledged promptly; a client waits for
@@ -415,11 +426,12 @@ fn Http2Conn::discard_prefix(self : Http2Conn, n : Int32) -> Unit {
 fn Http2Conn::handle(
   self : Http2Conn,
   frame : Frame,
+  on_trailers? : (Int32, Array[Field]) -> Unit,
 ) -> Event? raise Http2Error {
   match frame.header.kind {
     FrameType::Data => self.on_data(frame)
-    FrameType::Headers => self.on_headers(frame)
-    FrameType::Continuation => self.on_continuation(frame)
+    FrameType::Headers => self.on_headers(frame, on_trailers?)
+    FrameType::Continuation => self.on_continuation(frame, on_trailers?)
     FrameType::Settings => self.on_settings(frame)
     FrameType::Priority => None
     // PRIORITY_UPDATE and other extensions are ignored when they are not known.
@@ -573,6 +585,7 @@ fn payload_after_padding(frame : Frame) -> Bytes raise FrameError {
 fn Http2Conn::on_headers(
   self : Http2Conn,
   frame : Frame,
+  on_trailers? : (Int32, Array[Field]) -> Unit,
 ) -> Event? raise Http2Error {
   let stream_id = frame.header.stream_id
   // RFC 9113 §5.1.1: a stream id with the high bit set, or 0, can never be a
@@ -605,7 +618,7 @@ fn Http2Conn::on_headers(
     _ => raise Connection(error_protocol(), "bad HEADERS padding")
   }
   if (frame.header.flags & flag_end_headers()) != 0 {
-    self.decode_headers(stream_id, frame.header.flags, fragment)
+    self.decode_headers(stream_id, frame.header.flags, fragment, on_trailers?)
   } else {
     let block = @buffer.Buffer()
     block.write_bytesview(fragment)
@@ -634,6 +647,7 @@ fn payload_fragment(frame : Frame) -> Bytes raise FrameError {
 fn Http2Conn::on_continuation(
   self : Http2Conn,
   frame : Frame,
+  on_trailers? : (Int32, Array[Field]) -> Unit,
 ) -> Event? raise Http2Error {
   let cont = match self.continuation {
     Some(c) => c
@@ -651,7 +665,7 @@ fn Http2Conn::on_continuation(
     let flags = cont.flags
     let stream_id = cont.stream_id
     self.continuation = None
-    self.decode_headers(stream_id, flags, block)
+    self.decode_headers(stream_id, flags, block, on_trailers?)
   } else {
     None
   }
@@ -666,6 +680,7 @@ fn Http2Conn::decode_headers(
   stream_id : Int32,
   flags : Int32,
   block : Bytes,
+  on_trailers? : (Int32, Array[Field]) -> Unit,
 ) -> Event? raise Http2Error {
   guard block.length() <= max_header_block else {
     raise Connection(error_compression(), "header block too large")
@@ -687,6 +702,9 @@ fn Http2Conn::decode_headers(
       self.streams.remove(stream_id)
     } else {
       self.streams[stream_id] = stream
+    }
+    if on_trailers is Some(report) {
+      report(stream_id, fields)
     }
     return Some(Event::Data(stream_id~, data=b"", end=true))
   }

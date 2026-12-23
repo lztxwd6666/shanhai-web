@@ -151,6 +151,17 @@ let max_chunk_line_bytes : Int32 = 8192
 /// empty line. `None` means more metadata is needed; consume nothing yet.
 /// Buffered and streaming readers use the same syntax and metadata limits.
 pub fn parse_chunk_prefix(buf : BytesView) -> (Int32, Int32)? raise BodyError {
+  parse_chunk_prefix_with_terminal(buf)
+}
+
+///|
+/// Like parse_chunk_prefix; on a complete zero chunk, observe the bounded
+/// raw terminal field section before the caller advances the buffer. The
+/// view excludes the zero size line and the final empty line.
+pub fn parse_chunk_prefix_with_terminal(
+  buf : BytesView,
+  on_terminal? : (BytesView) -> Unit,
+) -> (Int32, Int32)? raise BodyError {
   let line_end = match find_crlf(buf, 0) {
     Some(j) => j
     None => {
@@ -195,6 +206,9 @@ pub fn parse_chunk_prefix(buf : BytesView) -> (Int32, Int32)? raise BodyError {
       raise BadChunkSize("trailer section too long")
     }
     if end == pos {
+      if on_terminal is Some(report) {
+        report(buf[start:end])
+      }
       return Some((0, end + 2))
     }
     pos = end + 2

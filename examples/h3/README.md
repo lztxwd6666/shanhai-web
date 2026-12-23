@@ -290,6 +290,16 @@ peer normally and checks the process exits and releases its UDP port. It
 does not allocate another request stream after shutdown starts or measure
 packet loss or deadline behavior.
 
+### Verify buffered request trailers
+
+After the same native release build, run `python3 -B scripts/load/request_trailers.py`
+with Node, aioquic, and `SHANHAI_QUICHE_LIB` set. On the owned combined
+listener, Node sends a chunked HTTPS/1.1 request and an HTTPS/2 request with
+terminal HEADERS; aioquic sends DATA then trailing HEADERS with FIN.
+The report handler echoes the exact buffered rows and reads the declared
+`x-report-rows: 2` only through the completion snapshot, never through
+the initial request headers.
+
 ### Verify streamed response trailers
 
 On an owned IPv4 loopback, build the native example with

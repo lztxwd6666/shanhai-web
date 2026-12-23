@@ -54,7 +54,8 @@ interoperability evidence for the deployment.
   body length. Normal buffered and streaming responses reserve shared
   connection and stream credit under the write lock.
 - Trailers can close an existing request and advance the HPACK table. They
-  currently are not exposed as application header fields.
+  never become initial header fields. Buffered routes may read the declared
+  completion snapshot described below.
 - One frame reader keeps bounded state per active request. A later buffered
   request can complete while an earlier upload is still open. Routes that
   opt into streaming can consume HTTP/2 DATA before END_STREAM. The current
@@ -84,8 +85,8 @@ each read, not the provider's flow window.
 The handler owns the input before it returns a response. If it returns early,
 the UDP loop stops the request direction without interrupting the response.
 Invalid or repeated length declarations are not admitted on the streaming
-path. Protocol upgrades are unsupported. Request trailers are not exposed
-to the application.
+path. Protocol upgrades are unsupported. Request trailers are exposed only
+in the bounded buffered snapshot, not on a streamed payload.
 
 For a resolved POST, PUT, or PATCH with one `Expect: 100-continue` and a
 positive declared length within its route cap, a provider with
@@ -318,6 +319,29 @@ The independent Node HTTP client sends only the request headers to an owned
 loopback listener. It sends the multipart attachment only after the client's
 `continue` event, and checks the final 200 and exact receipt. The server
 checks both decoded parts, including the exact UTF-8 field and file bytes.
+
+### Buffered request completion trailers
+
+A buffered upload on HTTP/1.1, HTTP/2, or HTTP/3 can declare bounded custom
+completion metadata in its initial `Trailer` field. After the full body
+and actual protocol terminator, `Request::completed_trailers()` exposes a
+separate snapshot in declaration order. Use one to eight distinct
+case-insensitive `x-` names of at most 64 ASCII characters each, and send
+exactly one value per name (at most 256 printable ASCII characters).
+HTTP/1.1 uses chunked framing; HTTP/2 uses terminal request HEADERS;
+HTTP/3 waits for the provider's Finished event.
+
+Undeclared or unsupported snapshots are unavailable and the legacy
+request processing rules still apply. The snapshot never changes the
+initial headers, routing, body framing, or authentication. It is for
+non-authoritative completion metadata such as a sender's report row count,
+not auth, cache, or representation policy. Streamed and synthetic requests
+do not get automatically collected trailers. The bounds apply to wire
+collection; a synthetic fixture that uses the explicit attachment hook is
+responsible for the values it supplies.
+
+Check the [owned report fixture](../examples/h3/README.md#verify-buffered-request-trailers)
+for independently sent trailer sections on all three transports.
 
 ### Streamed response trailers
 

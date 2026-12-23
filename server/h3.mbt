@@ -399,6 +399,9 @@ priv struct H3Connection {
 ///|
 /// A request whose body is still arriving.
 priv struct PendingRequest {
+  trailer_names : Array[String]?
+  mut completion_fields : Array[(String, String)]?
+  mut got_trailers : Bool
   /// Resolve guards once, before reading the first body chunk.
   route : (@web.App, @web.Request, @web.Resolved)?
   body : @buffer.Buffer
@@ -485,6 +488,13 @@ fn PendingRequest::new(
     None => default_body_limit
   }
   {
+    trailer_names: match route {
+      Some((_, request, matched)) if !matched.is_streaming() =>
+        requested_trailer_names(request.inner().headers())
+      _ => None
+    },
+    completion_fields: None,
+    got_trailers: false,
     route,
     body: @buffer.Buffer(),
     inbound: None,
@@ -552,6 +562,16 @@ fn serve_ready(
           if pending.inbound is Some(_) {
             start_h3_worker(state, group, stream_id, pending)
           }
+        } else if state.pending.get(stream_id) is Some(pending) &&
+          pending.trailer_names is Some(names) {
+          // A trailer block is not a new request or a completion notification.
+          // Only the actual provider Finished event dispatches this buffer.
+          pending.completion_fields = if pending.got_trailers {
+            None
+          } else {
+            collect_request_trailers(names, headers)
+          }
+          pending.got_trailers = true
         }
       }
       @quic.Event::Data(stream_id~) => {
@@ -728,7 +748,18 @@ async fn PendingRequest::dispatch(
     input.finish_handler()
     response
   } else {
-    app.handle_resolved(req.with_body(self.body.to_bytes()), matched)
+    let body = self.body.to_bytes()
+    let buffered = req.with_body(body)
+    let request = if self.completion_fields is Some(fields) &&
+      request_trailer_length_matches(
+        buffered.inner().headers(),
+        body.length().to_int64(),
+      ) {
+      buffered.with_completed_trailers(fields)
+    } else {
+      buffered
+    }
+    app.handle_resolved(request, matched)
   }
   if response.take_upgrade() is Some(_) {
     return (verb, @web.Response::new(501))

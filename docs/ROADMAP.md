@@ -119,6 +119,11 @@ builds on the previous one's transport and connection management.
 
 ### HTTP/3 (QUIC): what is Shanhai's and what is the transport's
 
+[Buffered request completion trailers](PROTOCOL.md#buffered-request-completion-trailers)
+provide explicit custom metadata separately from the initial headers on
+HTTPS/1.1, HTTPS/2 and HTTP/3. Request streaming does not expose trailers.
+
+
 The [managed certificate rotation fixture](../examples/h3/README.md#verify-managed-certificate-rotation)
 verifies exact certificate generations and old and fresh requests over HTTPS/2
 and HTTP/3 on the same port, using one caller-supplied pair per generation.
