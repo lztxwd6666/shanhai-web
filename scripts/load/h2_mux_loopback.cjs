@@ -1,3 +1,4 @@
+const requestId = require("./request_id_loopback.cjs")();
 const scopedCookie = require("./scoped_cookie_fixture.cjs");
 const coldUpload = require("./cold_upload_fixture.cjs")();
 const streamEdit = require("./stream_edit_fixture.cjs")();
@@ -110,6 +111,15 @@ server.on('stream', (stream, headers, flags) => {
         'x-fixture-initial-window': String(stream.session.localSettings.initialWindowSize),
       } : {}),
     });
+    stream.end(body);
+  })) return;
+
+  if (requestId(path, method, headers, stream, {
+    protocol: stream.session.alpnProtocol, sni: stream.session.socket.servername,
+    session: stream.session.__id, streamId: stream.id, proxied: false,
+  }, (status, body, fields) => {
+    finish();
+    stream.respond({ ':status': status, 'content-length': Buffer.byteLength(body), ...fields });
     stream.end(body);
   })) return;
 

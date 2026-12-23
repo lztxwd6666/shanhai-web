@@ -1,3 +1,4 @@
+const requestId = require("./request_id_loopback.cjs")();
 const scopedCookie = require("./scoped_cookie_fixture.cjs");
 const poolBarrier = require("./h1_pool_barrier.cjs")();
 const http = require('http');
@@ -241,6 +242,13 @@ const httpsServer = https.createServer({
       });
     return;
   }
+  if (requestId(req.url, req.method, req.headers, req, {
+    protocol: req.socket.alpnProtocol, sni: req.socket.servername,
+    tunnel: tunnelPorts.get(req.socket.remotePort), session: req.socket, proxied: true,
+  }, (status, body, fields) => {
+    res.writeHead(status, { 'Content-Length': Buffer.byteLength(body), ...fields });
+    res.end(body);
+  })) return;
   if (req.url === '/tunnel-catalog') {
     const tunnel = tunnelPorts.get(req.socket.remotePort);
     catalogTunnel(req.socket.alpnProtocol, req, req.headers, req.method, tunnel,
@@ -301,6 +309,14 @@ h2Server.on('stream', (stream, headers) => {
       });
     return;
   }
+  if (requestId(path, headers[':method'], headers, stream, {
+    protocol: stream.session.alpnProtocol, sni: stream.session.socket.servername,
+    tunnel: tunnelPorts.get(stream.session.socket.remotePort), session: stream.session,
+    streamId: stream.id, proxied: true,
+  }, (status, body, fields) => {
+    stream.respond({ ':status': status, 'content-length': Buffer.byteLength(body), ...fields });
+    stream.end(body);
+  })) return;
   if (path === '/tunnel-catalog') {
     const socket = stream.session.socket;
     const tunnel = tunnelPorts.get(socket.remotePort);

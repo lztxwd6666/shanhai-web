@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Carry one bounded request ID through default negotiated HTTPS and
+  same-origin redirects, without forwarding it across origins.
+
 - Document and audit explicitly named OPTIONS operations, including bodyless
   capability responses, without inferring router-generated OPTIONS.
 

@@ -212,7 +212,7 @@ pub async fn Client::send(
   let mut url = Url::parse(current.url)
   let mut hops = 0
   for ;; {
-    let response = self.send_once(current, url, url.to_string())
+    let (response, negotiated) = self.send_once(current, url, url.to_string())
     let status = response.status
     let location = match response.header("location") {
       Some(v) => v
@@ -272,7 +272,7 @@ pub async fn Client::send(
     let headers = if same_origin(url, next) {
       current.headers
     } else {
-      without_credentials(current.headers)
+      without_credentials(current.headers, drop_request_id=negotiated)
     }
     let headers = if verb != current.verb ||
       (!current.body.is_empty() && body.is_empty()) {
@@ -444,13 +444,15 @@ test "redirect body header cleanup preserves response preferences" {
 /// case-insensitively, as the wire treats them.
 fn without_credentials(
   headers : Array[(String, String)],
+  drop_request_id~ : Bool = false,
 ) -> Array[(String, String)] {
   let kept = []
   for pair in headers {
     let (name, _) = pair
     if !@util.eq_ignore_case(name, "authorization") &&
       !@util.eq_ignore_case(name, "cookie") &&
-      !@util.eq_ignore_case(name, "proxy-authorization") {
+      !@util.eq_ignore_case(name, "proxy-authorization") &&
+      !(drop_request_id && @util.eq_ignore_case(name, "x-request-id")) {
       kept.push(pair)
     }
   }
@@ -495,17 +497,21 @@ fn Url::to_string(self : Url) -> String {
 
 ///|
 /// One request on a pooled or fresh connection, with cookie handling.
+/// Return whether this hop used negotiated HTTPS for redirect field scope.
 async fn Client::send_once(
   self : Client,
   request : Request,
   url : Url,
   full_url : String,
-) -> Response raise ClientError {
+) -> (Response, Bool) raise ClientError {
   if self.forward_proxy is Some(proxy) {
-    return self.send_forward(
-      request,
-      proxy~,
-      scoped_origin?=self.scoped_cookies.map(_ => url),
+    return (
+      self.send_forward(
+        request,
+        proxy~,
+        scoped_origin?=self.scoped_cookies.map(_ => url),
+      ),
+      false,
     )
   }
   if self.mux_eligible(request, url) {
@@ -514,12 +520,12 @@ async fn Client::send_once(
       _ => ""
     }
     if self.negotiated_idle.get((origin_of(url), ca)).unwrap_or([]).length() > 0 {
-      return self.send_negotiated(request, url)
+      return (self.send_negotiated(request, url), true)
     }
-    return self.send_h2_mux(request, url)
+    return (self.send_h2_mux(request, url), true)
   }
   if self.negotiated_eligible(request, url) {
-    return self.send_negotiated(request, url)
+    return (self.send_negotiated(request, url), true)
   }
   if self.connect_proxy is Some(_) {
     raise Io("request is outside the configured HTTPS CONNECT scope")
@@ -557,7 +563,7 @@ async fn Client::send_once(
       } else {
         fresh_conn.close()
       }
-      return fresh_response
+      return (fresh_response, false)
     }
   }
   if physical_equal(epoch, self.h2_epoch.val) {
@@ -565,7 +571,7 @@ async fn Client::send_once(
   } else {
     attempt.0.close()
   }
-  return attempt.1
+  return (attempt.1, false)
 }
 
 ///|
@@ -990,4 +996,13 @@ test "redirect fragment text does not affect scheme or relative path" {
     resolve_redirect(base, "https://manual.test/help#overview"),
     "https://manual.test/help",
   )
+}
+
+///|
+test "negotiated cross-origin redirects drop request ID without changing legacy metadata" {
+  let headers = [("X-ReQuEsT-Id", "catalog-ops.42_A"), ("Accept", "text/plain")]
+  assert_eq(without_credentials(headers), headers)
+  assert_eq(without_credentials(headers, drop_request_id=true), [
+    ("Accept", "text/plain"),
+  ])
 }

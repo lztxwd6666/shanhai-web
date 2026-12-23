@@ -141,6 +141,17 @@ follow-up, not an automatic transport retry.
 python3 -B scripts/load/client_default_loopback.py --filter 'default HTTPS 307*'
 ```
 
+For request correlation on the default negotiated HTTPS path, supply one
+`X-Request-Id` via `Request::header`. It must be 1–128 ASCII letters, digits,
+periods, underscores, or hyphens, matching the request-id middleware's
+accepted format. Use an opaque identifier, not a secret or authentication
+token. A same-origin redirect keeps it; a redirect across origins drops it
+when the prior request used negotiated HTTPS. The legacy HTTP/1.1 header
+path, public explicit helpers, and plain forward-proxy admission are
+unchanged. The owned Node fixture verifies exact ID and one POST followed
+by a bodyless 303 receipt GET on one direct H2 session or two authenticated
+CONNECT tunnels over negotiated H1/H2.
+
 For an action with no uploaded representation, such as starting an export,
 use `Client::send(Request::new(verb="POST", url=...))`. The default direct
 negotiated path sends an empty body with Content-Length: 0, without inventing

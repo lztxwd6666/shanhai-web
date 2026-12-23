@@ -580,3 +580,45 @@ async test "Client send_stream streams plain HTTP through producer EOF" {
   assert_eq(readback.status, 200)
   assert_eq(readback.body, b"dark preference retained")
 }
+
+///|
+async test "default request correlation survives a same-origin 303 receipt" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_H2") is Some(tunnel_h2) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_HTTPS") is Some(tunnel_h1) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy_url) &&
+    @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(direct_h2) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_CA") is Some(ca) else {
+    return
+  }
+  let direct = Client::new().tls_root(ca).timeout_ms(5000)
+  defer direct.close()
+  let tunnel = direct
+    .https_connect_proxy(HttpForwardProxy::parse(proxy_url))
+    .proxy_auth("ada", "s3:cret")
+  defer tunnel.close()
+  for
+    (client, origin, protocol, route) in [
+      (tunnel, tunnel_h2, "h2", "two tunnels"),
+      (tunnel, tunnel_h1, "http/1.1", "two tunnels"),
+      (direct, direct_h2, "h2", "same session"),
+    ] {
+    let id = "catalog-ops.42_A"
+    let received = client.send(
+      Request::new(verb="POST", url=origin + "/correlation-submit")
+      .header("x-ReQuEsT-Id", id)
+      .header("Accept", "text/plain")
+      .header("Content-Type", "application/json")
+      .body(b"{\"title\":\"Oak\"}"),
+    ) catch {
+      ClientError::Io(message) => fail(protocol + " " + route + ": " + message)
+      err => raise err
+    }
+    assert_eq(received.status, 200)
+    assert_eq(received.url, origin + "/correlation-receipt")
+    assert_eq(received.body, b"correlated receipt: one POST, one GET")
+    assert_eq(received.header("x-request-id"), Some(id))
+    assert_eq(received.header("x-fixture-protocol"), Some(protocol))
+    assert_eq(received.header("x-fixture-route"), Some(route))
+    println("request correlation " + protocol + ": POST then GET over " + route)
+  }
+}

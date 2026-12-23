@@ -422,6 +422,52 @@ test "held idle H2 reuse age is bounded and clock rollback expires it" {
 fn default_https_request_shape(
   request : Request,
 ) -> (@http.Method, (Bytes, String)?, String?, Array[(String, String)]) raise ClientError {
+  if !request.headers.any(pair => @util.eq_ignore_case(pair.0, "x-request-id")) {
+    return default_https_shape_without_request_id(request)
+  }
+  let headers = []
+  let mut id = None
+  for (name, value) in request.headers {
+    if @util.eq_ignore_case(name, "x-request-id") {
+      guard id is None && default_https_valid_request_id(value) else {
+        raise Io("default negotiated HTTPS accepts one bounded X-Request-Id")
+      }
+      id = Some(value)
+    } else {
+      headers.push((name, value))
+    }
+  }
+  let (verb, upload, accept, fields) = default_https_shape_without_request_id({
+    ..request,
+    headers,
+  })
+  if id is Some(value) {
+    fields.push(("x-request-id", value))
+  }
+  (verb, upload, accept, fields)
+}
+
+///|
+/// Match middleware.request_id's bounded caller-id grammar.
+fn default_https_valid_request_id(id : String) -> Bool {
+  !id.is_empty() &&
+  id.length() <= 128 &&
+  id
+  .iter()
+  .all(c => {
+    (c >= 'a' && c <= 'z') ||
+    (c >= 'A' && c <= 'Z') ||
+    (c >= '0' && c <= '9') ||
+    c == '-' ||
+    c == '_' ||
+    c == '.'
+  })
+}
+
+///|
+fn default_https_shape_without_request_id(
+  request : Request,
+) -> (@http.Method, (Bytes, String)?, String?, Array[(String, String)]) raise ClientError {
   if request.verb == "OPTIONS" {
     guard request.body.is_empty() && request.headers.is_empty() else {
       raise Io("default negotiated OPTIONS requires no body or caller headers")
@@ -769,4 +815,26 @@ test "default empty POST shape frames zero bytes without inferring a media type"
     client.negotiated_eligible(empty, url),
     direct.negotiated_eligible(empty, url),
   )
+}
+
+///|
+test "default negotiated request ID leaves the existing shape and explicit path bounded" {
+  let get = Request::new(verb="GET", url="https://catalog.test/")
+  let id = get.header("X-Request-Id", "catalog-ops.42_A")
+  assert_true(
+    default_https_request_shape(id) is (Get, None, None, [("x-request-id", _)]),
+  )
+  assert_true((Ok(https2_request_shape(id)) catch { _ => Err(()) }) is Err(_))
+  for
+    rejected in [
+      id.header("x-request-id", "second"),
+      get.header("X-Request-Id", ""),
+      get.header("X-Request-Id", "two words"),
+      id.header("X-Other", "value"),
+    ] {
+    assert_true(
+      (Ok(default_https_request_shape(rejected)) catch { _ => Err(()) })
+      is Err(_),
+    )
+  }
 }
