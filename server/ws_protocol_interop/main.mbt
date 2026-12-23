@@ -3,6 +3,9 @@ let peer : String =
   #|import asyncio
   #|import sys
   #|from websockets.asyncio.client import connect
+  #|from websockets.exceptions import ConnectionClosedOK
+  #|
+  #|server_close = sys.argv[2] == "server-close"
   #|
   #|async def main():
   #|    async with connect(
@@ -13,14 +16,27 @@ let peer : String =
   #|        assert client.response.headers.get_all("Sec-WebSocket-Protocol") == ["catalog.v1"]
   #|        await client.send("stock books")
   #|        assert await client.recv() == "catalog.v1: 2 books"
-  #|        await client.close(code=1000)
+  #|        if server_close:
+  #|            try:
+  #|                await client.recv()
+  #|            except ConnectionClosedOK as closed:
+  #|                assert closed.rcvd_then_sent is True
+  #|                assert closed.rcvd.code == closed.sent.code == 1000
+  #|            else:
+  #|                raise AssertionError("expected server Close after the receipt")
+  #|        else:
+  #|            await client.close(code=1000)
   #|        assert client.close_code == 1000
   #|
   #|asyncio.run(main())
-  #|print("verified server-selected catalog.v1, exact stock exchange and normal close")
+  #|if not server_close:
+  #|    print("verified server-selected catalog.v1, exact stock exchange and normal close")
 
 ///|
 async fn main {
+  let args = @env.args()
+  let server_close = args.length() == 2 && args[1] == "--server-close"
+  let close_reply_received = Ref(false)
   let app = @web.App::new().try_get("/catalog", req => {
     let key = @ws.validate(req) catch {
       _ => return @web.Response::text("upgrade required").status(400)
@@ -33,7 +49,13 @@ async fn main {
       if conn.recv() is Some(message) {
         assert_eq(message.text(), Some("stock books"))
         conn.send_text("catalog.v1: 2 books")
-        ignore(conn.recv())
+        if server_close {
+          conn.close()
+          assert_true(conn.recv() is None)
+          close_reply_received.val = true
+        } else {
+          ignore(conn.recv())
+        }
       }
     })
   })
@@ -48,10 +70,27 @@ async fn main {
       )
       let result = @process.run(
         "python3",
-        ["-I", "-B", "-c", peer, address],
+        [
+          "-I",
+          "-B",
+          "-c",
+          peer,
+          address,
+          if server_close {
+            "server-close"
+          } else {
+            "client-close"
+          },
+        ],
         cancel_handler=@process.hard_cancel(),
       )
       assert_eq(result.exit_code, 0)
+      if server_close {
+        assert_true(close_reply_received.val)
+        println(
+          "verified final receipt, server-initiated Close 1000 and peer close reply",
+        )
+      }
     })
   })
 }

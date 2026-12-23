@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Independent verification of an explicit server WebSocket close after the
+  final application receipt, including the peer’s normal close reply.
+
 - Verify a SQLite application view and audit trigger across a reviewed
   copy rename, reversal, and forward replay.
 

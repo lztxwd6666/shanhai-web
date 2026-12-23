@@ -227,3 +227,15 @@ moon run server/ws_protocol_interop --target native --frozen --deny-warn
 The peer offers `catalog.v2, catalog.v1`. It checks that the Shanhai server
 selects only `catalog.v1`, uses that protocol for an exact stock exchange, and
 closes normally with code 1000.
+
+To verify a server-initiated normal close after the final application message:
+
+```sh
+moon run server/ws_protocol_interop --target native --frozen --deny-warn -- --server-close
+```
+
+The handler sends the receipt, calls `Conn::close()`, then keeps reading with
+`Conn::recv()` until the peer replies. Python verifies the receipt arrived
+before the Close, the server sent the first Close, and both close frames use
+code 1000. This exercises explicit handler-driven closure, not shutdown
+or the default close written when a handler returns.
