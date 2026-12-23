@@ -40,6 +40,7 @@ pub struct Config {
   /// Optional observer for every completed request/response, including
   /// pre-dispatch early responses. `None` keeps observation disabled.
   request_observer : @web.RequestObserver?
+  priv response_write_observer : ((@web.WireProtocol, Int32, String?) -> Unit raise)?
 }
 
 ///|
@@ -60,6 +61,7 @@ pub fn Config::new(
     http2: true,
     shutdown_timeout_ms: 30_000,
     request_observer: None,
+    response_write_observer: None,
   }
 }
 
@@ -119,6 +121,18 @@ pub fn Config::request_observer(
   observer : @web.RequestObserver,
 ) -> Config {
   { ..self, request_observer: Some(observer), }
+}
+
+///|
+/// Observe confirmed local writes of dispatched final responses. Callback
+/// arguments are the wire protocol, actual status and matched route pattern.
+/// The event is not peer delivery or acknowledgment. This is independent of
+/// request_observer; early request rejections are not included here.
+pub fn Config::response_write_observer(
+  self : Config,
+  observer : (@web.WireProtocol, Int32, String?) -> Unit raise,
+) -> Config {
+  { ..self, response_write_observer: Some(observer), }
 }
 
 ///|
@@ -205,6 +219,7 @@ async fn serve_plain_transport(
       prefix,
       idle_timeout_ms=config.idle_timeout_ms,
       request_observer?=config.request_observer,
+      response_write_observer?=config.response_write_observer,
     ) catch {
       _ => ()
     }
@@ -293,7 +308,9 @@ pub impl Transport for TcpTransport with fn peer_addr(self) {
 priv enum ServeStep {
   /// The response is on the wire; the connection may serve another request.
   Written
-  /// The exchange failed, upgraded or requires a close to terminate it.
+  /// Body writes completed; connection teardown delimits an HTTP/1.0 stream.
+  CloseDelimited
+  /// The exchange failed or the connection has been handed off.
   Abandoned
 }
 
@@ -308,10 +325,70 @@ async fn write_step(
   response : @web.Response,
   version : @http.Version,
   verb : @http.Method,
+  on_takeover_head? : () -> Unit,
+  track_close_delimited~ : Bool = false,
 ) -> ServeStep {
-  conn.write_for_driver(response, version, verb) catch {
+  conn.write_for_driver(
+    response,
+    version,
+    verb,
+    on_takeover_head?,
+    track_close_delimited~,
+  ) catch {
     _ => ServeStep::Abandoned
   }
+}
+
+///|
+/// Resolve write metadata only for an installed observer.
+async fn write_observed_h1(
+  conn : Connection,
+  response : @web.Response,
+  version : @http.Version,
+  verb : @http.Method,
+  status : Int32,
+  route_pattern : String?,
+  observer : (@web.WireProtocol, Int32, String?) -> Unit raise,
+) -> ServeStep {
+  let wire : @web.WireProtocol = if version is @http.Http10 {
+    Http10
+  } else {
+    Http11
+  }
+  // Match the HTTP/1 serializer's status normalization.
+  let actual_status = if status >= 100 && status <= 999 { status } else { 500 }
+  let observer = Some(observer)
+  let on_takeover_head = if response.take_upgrade() is Some(_) {
+    Some(() => {
+      notify_response_write(
+        observer,
+        wire,
+        Confirmed,
+        actual_status,
+        route_pattern,
+      )
+    })
+  } else {
+    None
+  }
+  let step = write_step(
+    conn,
+    response,
+    version,
+    verb,
+    on_takeover_head?,
+    track_close_delimited=true,
+  )
+  if actual_status >= 200 && (step is Written || step is CloseDelimited) {
+    notify_response_write(
+      observer,
+      wire,
+      Confirmed,
+      actual_status,
+      route_pattern,
+    )
+  }
+  step
 }
 
 ///|
@@ -604,7 +681,13 @@ async fn serve_connection_with_app(
           response, verb, trailer_unavailable,
         )
         let status = response.inner().status().code
-        let step = write_step(conn, response, version, verb)
+        let step = match config.response_write_observer {
+          Some(observer) =>
+            write_observed_h1(
+              conn, response, version, verb, status, route_pattern, observer,
+            )
+          None => write_step(conn, response, version, verb)
+        }
         notify_request_outcome(
           config,
           request_started,
@@ -622,7 +705,7 @@ async fn serve_connection_with_app(
       }
     }
     match step {
-      ServeStep::Abandoned => return
+      ServeStep::Abandoned | ServeStep::CloseDelimited => return
       ServeStep::Written => ()
     }
     if !keep_alive {
@@ -862,6 +945,7 @@ async fn serve_tls_transport(
       b"",
       idle_timeout_ms=config.idle_timeout_ms,
       request_observer?=config.request_observer,
+      response_write_observer?=config.response_write_observer,
     ) catch {
       _ => ()
     }

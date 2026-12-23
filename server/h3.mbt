@@ -149,6 +149,7 @@ async fn serve_bound_h3(
       group,
       config.request_observer,
       draining,
+      response_write_observer?=config.response_write_observer,
     )
   })
 }
@@ -165,6 +166,7 @@ async fn h3_serve_loop(
   group : @async.TaskGroup,
   observer : @web.RequestObserver?,
   draining : @ref.Ref[Bool],
+  response_write_observer? : (@web.WireProtocol, Int32, String?) -> Unit raise,
 ) -> Unit {
   // One owner per connection. An Initial retransmission also needs the
   // original destination ID, but its alias must not run a second timer.
@@ -265,6 +267,7 @@ async fn h3_serve_loop(
               initial_key,
               server_key,
               observer,
+              response_write_observer,
             }
             active[server_key] = fresh
             initials[initial_key] = fresh
@@ -369,6 +372,7 @@ priv struct H3Connection {
   initial_key : String
   server_key : String
   observer : @web.RequestObserver?
+  response_write_observer : ((@web.WireProtocol, Int32, String?) -> Unit raise)?
 }
 
 ///|
@@ -607,7 +611,12 @@ fn start_h3_worker(
       state.outbound.remove(stream_id)
       state.workers.remove(stream_id)
     }
-    write_h3_response(out, state.observer, pending) catch {
+    write_h3_response(
+      out,
+      state.observer,
+      pending,
+      response_write_observer?=state.response_write_observer,
+    ) catch {
       _ => if !out.closed { ignore(out.submit(Abandon)) }
     }
   })

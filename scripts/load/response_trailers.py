@@ -59,7 +59,8 @@ async def verify_h3(port, ca):
 
 async def verify(binary, work, library):
     env = {k: v for k, v in os.environ.items() if not k.startswith("SHANHAI_")}
-    env.update(SHANHAI_HOST=HOST, SHANHAI_H3_DISCOVERY_DEMO="1", SHANHAI_QUICHE_LIB=str(library))
+    env.update(SHANHAI_HOST=HOST, SHANHAI_H3_DISCOVERY_DEMO="1", SHANHAI_REPORT_WRITE_PROOF="1",
+               SHANHAI_QUICHE_LIB=str(library))
     server = await asyncio.create_subprocess_exec(
         binary, cwd=work, env=env, stderr=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.DEVNULL,
@@ -79,11 +80,15 @@ async def verify(binary, work, library):
         server.terminate()
         await asyncio.wait_for(server.wait(), 5)
         lines = (await server.stderr.read()).splitlines()
-        assert lines == [
-            b"report trailers completed HTTP/1.1",
-            b"report trailers completed HTTP/2",
-            b"report trailers completed HTTP/3",
-        ], lines
+        expected = []
+        for wire in (b"HTTP/1.1", b"HTTP/2", b"HTTP/3"):
+            expected.extend([
+                b"report trailers completed " + wire,
+                b"local report write " + wire + b" 200 /report",
+                b"legacy report completed 200 /report",
+            ])
+        assert lines == expected, lines
+        print("verified one local write and unchanged legacy completed event per transport")
     finally:
         if node is not None and node.returncode is None:
             node.kill()

@@ -12,6 +12,7 @@ priv struct H2Reader {
   pending : Map[Int32, H2Incoming]
   mut highest_dispatched : Int32
   request_observer : @web.RequestObserver?
+  response_write_observer : ((@web.WireProtocol, Int32, String?) -> Unit raise)?
 }
 
 ///|
@@ -253,7 +254,16 @@ fn H2Reader::dispatch(
     guard self.conn.has_stream(id) else { return }
     let response = prepare_trailer_response(response, request.verb(), None)
     let status = response.inner().status().code
-    self.respond(id, request.verb(), response)
+    let written = self.respond(id, request.verb(), response)
+    if self.response_write_observer is Some(_) {
+      notify_response_write(
+        self.response_write_observer,
+        Http2,
+        written,
+        status,
+        route_pattern,
+      )
+    }
     self.record_outcome(
       started,
       outcome_verb,

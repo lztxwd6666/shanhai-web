@@ -53,6 +53,7 @@ async fn serve_h2_with_app(
   prefix : Bytes,
   idle_timeout_ms~ : Int32,
   request_observer? : @web.RequestObserver,
+  response_write_observer? : (@web.WireProtocol, Int32, String?) -> Unit raise,
 ) -> Unit {
   let conn = @http2.Http2Conn::new()
   if prefix.length() > 0 {
@@ -80,6 +81,7 @@ async fn serve_h2_with_app(
       pending: Map([]),
       highest_dispatched: 0,
       request_observer,
+      response_write_observer,
     }
     // Cancellation is a shutdown request: stop reading, then (below) send
     // GOAWAY and let the group drain the streams that were already
@@ -196,14 +198,36 @@ async fn lock_write(
   transport : &Transport,
   frames : Bytes,
 ) -> Unit {
+  ignore(lock_write_checked(lock, transport, frames))
+}
+
+///|
+async fn lock_write_checked(
+  lock : @async.Mutex,
+  transport : &Transport,
+  frames : Bytes,
+  response_conn? : @http2.Http2Conn,
+  response_id~ : Int32 = 0,
+) -> Bool {
   lock.acquire()
   // A cancellation signal is not catchable, so without a `defer` a cancelled
   // write would skip `release` and leak the lock for the connection's
   // lifetime. `acquire`/`release` are cancellation-safe, and the defer runs
   // on the cancellation path too.
   defer lock.release()
+  // Keep legacy writes unchanged, but don't certify a response to a stream
+  // that was already gone when we acquired the lock or disappeared before
+  // the local write returned. Control frames omit this accounting.
+  let live = match response_conn {
+    Some(conn) => conn.has_stream(response_id)
+    None => true
+  }
   transport.write_all(frames) catch {
-    _ => ()
+    _ => return false
+  }
+  match response_conn {
+    Some(conn) => live && conn.has_stream(response_id)
+    None => true
   }
 }
 
@@ -290,6 +314,7 @@ struct H2Sink {
   lock : @async.Mutex
   cond : @async.Cond
   mut ended : Bool
+  mut terminal_written : Bool?
   /// The length the head declared, when the response declared one.
   declared : Int64?
   /// How many body bytes have been written.
@@ -306,6 +331,7 @@ fn H2Sink::new(
   lock : @async.Mutex,
   cond : @async.Cond,
   declared~ : Int64? = None,
+  confirm_terminal~ : Bool = false,
 ) -> H2Sink {
   {
     stream_id,
@@ -314,6 +340,11 @@ fn H2Sink::new(
     lock,
     cond,
     ended: false,
+    terminal_written: if confirm_terminal {
+      Some(false)
+    } else {
+      None
+    },
     declared,
     written: 0,
     failed: false,
@@ -343,11 +374,20 @@ async fn H2Sink::finish(self : H2Sink) -> Unit {
       }
     None => ()
   }
-  lock_write(
-    self.lock,
-    self.transport,
-    @http2.encode_data(self.stream_id, b"", end_stream=true),
-  )
+  let frames = @http2.encode_data(self.stream_id, b"", end_stream=true)
+  if self.terminal_written is Some(_) {
+    self.terminal_written = Some(
+      lock_write_checked(
+        self.lock,
+        self.transport,
+        frames,
+        response_conn=self.conn,
+        response_id=self.stream_id,
+      ),
+    )
+  } else {
+    lock_write(self.lock, self.transport, frames)
+  }
 }
 
 ///|
@@ -402,8 +442,10 @@ async fn H2Reader::respond(
   id : Int32,
   verb : @http.Method,
   response : @web.Response,
-) -> Unit {
+) -> LocalResponseWrite {
   let conn = self.conn
+  let tracking = self.response_write_observer is Some(_)
+  let tracked_conn = if tracking { Some(conn) } else { None }
   let transport = self.transport
   let write_lock = self.lock
   let window_cond = self.windows
@@ -411,8 +453,8 @@ async fn H2Reader::respond(
   // HTTP/2 has no Upgrade dance; a 101 would be invalid.
   match response.take_upgrade() {
     Some(_) => {
-      @async.protect_from_cancel(async fn() {
-        lock_write(
+      let written = @async.protect_from_cancel(async fn() {
+        let wrote = lock_write_checked(
           write_lock,
           transport,
           @http2.encode_response(
@@ -422,10 +464,17 @@ async fn H2Reader::respond(
             @utf8.encode("upgrade is not supported over HTTP/2"),
             max_frame_size=frame_size,
           ),
+          response_conn?=tracked_conn,
+          response_id=id,
         )
         conn.finish_stream(id)
+        wrote
       })
-      return
+      return if tracking && written {
+        ConfirmedH2UpgradeFallback
+      } else {
+        Unconfirmed
+      }
     }
     None => ()
   }
@@ -435,25 +484,29 @@ async fn H2Reader::respond(
     // would return; it must not run the producer, and the
     // stream ends with the head.
     if !should_run_producer(verb, response.inner().status()) {
-      @async.protect_from_cancel(async fn() {
-        lock_write(
+      let written = @async.protect_from_cancel(async fn() {
+        lock_write_checked(
           write_lock,
           transport,
           @http2.encode_headers(id, status, fields, end_stream=true),
+          response_conn?=tracked_conn,
+          response_id=id,
         )
       })
       conn.finish_stream(id)
-      return
+      return LocalResponseWrite::checked(tracking && written)
     }
     // SSE and chunked downloads: head, then one DATA frame per
     // write (flow-controlled by H2Sink), then END_STREAM. The
     // head is produced output, so it is protected; the producer
     // itself runs unshielded so it can observe shutdown.
-    @async.protect_from_cancel(async fn() {
-      lock_write(
+    let head_written = @async.protect_from_cancel(async fn() {
+      lock_write_checked(
         write_lock,
         transport,
         @http2.encode_headers(id, status, fields, end_stream=false),
+        response_conn?=tracked_conn,
+        response_id=id,
       )
     })
     let sink = H2Sink::new(
@@ -463,11 +516,12 @@ async fn H2Reader::respond(
       write_lock,
       window_cond,
       declared=response.stream_length(),
+      confirm_terminal=tracking,
     )
     if response.trailers() is Some(trailers) &&
       response.take_stream() is Some(produce) {
       let writer = TrailerSink::new(sink)
-      if stream_completed(produce, writer) &&
+      let terminal_written = if stream_completed(produce, writer) &&
         writer.seal() &&
         !sink.failed &&
         !sink.ended &&
@@ -480,11 +534,11 @@ async fn H2Reader::respond(
               @http2.rst_stream_frame(id, @http2.error_internal()),
             )
             conn.finish_stream(id)
-            return
+            return Unconfirmed
           }
         }
         @async.protect_from_cancel(() => {
-          lock_write(
+          lock_write_checked(
             write_lock,
             transport,
             @http2.encode_trailers(
@@ -494,17 +548,24 @@ async fn H2Reader::respond(
                 value: field.1,
               }),
             ),
+            response_conn?=tracked_conn,
+            response_id=id,
           )
         })
-      } else if conn.has_stream(id) {
-        lock_write(
-          write_lock,
-          transport,
-          @http2.rst_stream_frame(id, @http2.error_internal()),
-        )
+      } else {
+        if conn.has_stream(id) {
+          lock_write(
+            write_lock,
+            transport,
+            @http2.rst_stream_frame(id, @http2.error_internal()),
+          )
+        }
+        false
       }
       conn.finish_stream(id)
-      return
+      return LocalResponseWrite::checked(
+        tracking && head_written && terminal_written,
+      )
     }
     let mut producer_failed = false
     let produced = match response.take_stream() {
@@ -525,7 +586,7 @@ async fn H2Reader::respond(
         @http2.rst_stream_frame(id, @http2.error_internal()),
       )
       conn.finish_stream(id)
-      return
+      return Unconfirmed
     }
     // END_STREAM only for a producer that ran to completion. A
     // cancelled one is truncated, and the connection close is
@@ -536,12 +597,19 @@ async fn H2Reader::respond(
       None => ()
     }
     conn.finish_stream(id)
+    LocalResponseWrite::checked(
+      tracking &&
+      head_written &&
+      produced is Some(_) &&
+      !producer_failed &&
+      sink.terminal_written is Some(true),
+    )
   } else {
     let body_bytes = response.inner().wire_body(verb)
     // Headers first, without END_STREAM when a body follows.
     // The head is produced output, so it is protected.
-    @async.protect_from_cancel(async fn() {
-      lock_write(
+    let head_written = @async.protect_from_cancel(async fn() {
+      lock_write_checked(
         write_lock,
         transport,
         @http2.encode_headers(
@@ -550,16 +618,20 @@ async fn H2Reader::respond(
           fields,
           end_stream=body_bytes.length() == 0,
         ),
+        response_conn?=tracked_conn,
+        response_id=id,
       )
     })
     if body_bytes.length() > 0 {
       let sink = H2Sink::new(id, conn, transport, write_lock, window_cond)
       if !sink.send(body_bytes, end_stream=true) {
-        return
+        return Unconfirmed
       }
     }
+    let confirmed = tracking && head_written && conn.has_stream(id)
     // Both sides are done: drop the stream so it stops counting
     // against the concurrency limit.
     conn.finish_stream(id)
+    LocalResponseWrite::checked(confirmed)
   }
 }

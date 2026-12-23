@@ -206,6 +206,21 @@ async fn run_discovery_demo(config : @server.Config) -> Unit {
   } else {
     app
   }
+  let config = if @env.get_env_var("SHANHAI_REPORT_WRITE_PROOF") is Some("1") {
+    config
+    .request_observer(outcome => {
+      eprintln(
+        "legacy report \{outcome.outcome.label()} \{outcome.status} \{outcome.path}",
+      )
+    })
+    .response_write_observer((wire, status, pattern) => {
+      eprintln(
+        "local report write \{wire.text()} \{status} \{pattern.unwrap_or("")}",
+      )
+    })
+  } else {
+    config
+  }
   @server.run_https_with_h3(
     app,
     "server/tls/test_fixtures/cert.pem",

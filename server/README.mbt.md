@@ -139,3 +139,30 @@ a claim about the full TLS version matrix. No unverified or plaintext
 fallback mode is exposed. Use `shutdown()` under the caller's deadline for
 normal TLS termination, then `Transport::close`; close alone releases TLS
 before TCP.
+
+### Observe confirmed local response writes
+
+`Config::response_write_observer((protocol, status, route_pattern) => ...)`
+is a separate opt-in from `request_observer`. It reports one locally
+confirmed final write for a dispatched response, with the actual emitted
+HTTP status and optional registered route pattern. It does not report
+pre-dispatch rejections, interim heads, or unconfirmed writes. It never
+carries the raw request target, headers, body, or peer address.
+
+For HTTP/1.x it covers the final response framing or successful
+close-delimited body writes handed off for normal connection teardown. A
+successful takeover reports its HTTP head only, not the takeover bytes.
+For HTTP/2 it covers the checked write of the response and END_STREAM; a
+fallback response reports its emitted 501. For HTTP/3 it reports the UDP
+owner's successful acceptance of the terminal write. None of these is a
+peer acknowledgement or proof of delivery. Callbacks are synchronous,
+and their errors are contained. When disabled, no callback or separate event
+metadata is allocated; drivers still branch on whether the option is set.
+
+The historical request observer and `shanhai_wire_requests_total` behavior
+are unchanged. To count confirmed local writes, record a distinct series
+such as `shanhai_response_local_writes_total` from this callback, using
+fixed protocol labels and status classes. Do not sum the two series or
+interpret their ratio as peer delivery. The
+[owned TLS report fixture](../examples/h3/README.md#verify-streamed-response-trailers)
+checks both observations independently of the received body and trailers.

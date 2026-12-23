@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Add a separate opt-in observer for confirmed local response writes over
+  HTTP/1.x, HTTP/2 and HTTP/3 without changing legacy request observations.
+
 - Support a bounded buffered POST and same-origin receipt GET through the
   configured trusted HTTP forward proxy, without automatic body replay.
 

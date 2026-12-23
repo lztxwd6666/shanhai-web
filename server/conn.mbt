@@ -323,6 +323,8 @@ async fn Connection::write_for_driver(
   response : @web.Response,
   version : @http.Version,
   verb : @http.Method,
+  on_takeover_head? : () -> Unit,
+  track_close_delimited~ : Bool = false,
 ) -> ServeStep {
   let buf = @buffer.Buffer()
   let inner = response.inner()
@@ -358,6 +360,9 @@ async fn Connection::write_for_driver(
   // cannot see a cancellation would ignore shutdown forever.
   match response.take_upgrade() {
     Some(handler) => {
+      if on_takeover_head is Some(notify) {
+        notify()
+      }
       let sink = RawSink::new(self.transport)
       let read = async fn() { self.read_raw_chunk() }
       handler(sink, read)
@@ -411,14 +416,52 @@ async fn Connection::write_for_driver(
       } else {
         // Unknown HTTP/1.0 lengths are close-delimited. Even a successful
         // producer must not be followed by another response on this socket.
-        let sink = RawSink::new(self.transport)
+        if !track_close_delimited {
+          let sink = RawSink::new(self.transport)
+          if !stream_completed(produce, sink) {
+            self.transport.close()
+          }
+          return ServeStep::Abandoned
+        }
+        let sink : CloseDelimitedSink = {
+          transport: self.transport,
+          failed: false,
+        }
         if !stream_completed(produce, sink) {
           self.transport.close()
+          return ServeStep::Abandoned
         }
-        return ServeStep::Abandoned
+        return if sink.failed {
+          ServeStep::Abandoned
+        } else {
+          ServeStep::CloseDelimited
+        }
       }
   }
   ServeStep::Written
+}
+
+///|
+/// Unlike a takeover, a close-delimited response needs to remember a write
+/// failure even when the application catches it while cleaning up.
+priv struct CloseDelimitedSink {
+  transport : &Transport
+  mut failed : Bool
+}
+
+///|
+impl @web.BodySink for CloseDelimitedSink with fn write(self, data) {
+  errdefer {
+    self.failed = true
+  }
+  if data.length() > 0 {
+    self.transport.write_all(data)
+  }
+}
+
+///|
+impl @web.BodySink for CloseDelimitedSink with fn end(_self) {
+
 }
 
 ///|

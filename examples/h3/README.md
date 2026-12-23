@@ -261,3 +261,7 @@ The script runs the paired listener on a disposable port and verifies one
 arrive before the terminal `x-report-rows: 2` field, which is not part of
 the initial head. Node uses HTTPS/1.1 chunked trailers and HTTP/2 trailing
 HEADERS; aioquic checks HTTP/3 trailing HEADERS with FIN.
+
+For each of those three requests the same fixture checks one opt-in local
+write event and one legacy request observation. Those local events are not
+peer acknowledgements; the independent clients separately check delivery.

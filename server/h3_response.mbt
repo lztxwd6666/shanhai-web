@@ -128,6 +128,7 @@ async fn write_h3_response(
   out : H3Outbound,
   observer : @web.RequestObserver?,
   pending : PendingRequest,
+  response_write_observer? : (@web.WireProtocol, Int32, String?) -> Unit raise,
 ) -> Unit {
   let (outcome_verb, outcome_path, route_pattern, outcome_kind) = pending.outcome_meta()
   let (verb, response) = pending.dispatch()
@@ -150,6 +151,15 @@ async fn write_h3_response(
   }
   ignore(out.submit(Head(headers, !has_body)))
   if !has_body {
+    if response_write_observer is Some(_) && outcome_kind is Completed {
+      notify_response_write(
+        response_write_observer,
+        Http3,
+        Confirmed,
+        status,
+        route_pattern,
+      )
+    }
     record_h3_completion(
       observer,
       pending.started,
@@ -189,6 +199,15 @@ async fn write_h3_response(
   }
   if response.trailers() is None {
     ignore(out.submit(Body(b""[:], true)))
+  }
+  if response_write_observer is Some(_) && outcome_kind is Completed {
+    notify_response_write(
+      response_write_observer,
+      Http3,
+      Confirmed,
+      status,
+      route_pattern,
+    )
   }
   record_h3_completion(
     observer,
