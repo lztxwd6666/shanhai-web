@@ -90,6 +90,7 @@ async fn owned_session(
     }
   }
   defer session.abort()
+  assert_true(session.peer_close() is None)
   guard session.recv() is Some(greeting) else { fail("missing greeting") }
   assert_true(greeting.opcode is @ws.Text)
   assert_eq(greeting.text(), Some("welcome"))
@@ -124,6 +125,18 @@ async fn owned_session(
     assert_true(session.recv() is None)
   }
   session.close()
+  guard session.peer_close() is Some(close) else {
+    fail("missing observed normal close")
+  }
+  assert_eq(close.code, Some(1000))
+  assert_eq(
+    close.reason,
+    if peer_closes {
+      "catalog complete: 書架"
+    } else {
+      ""
+    },
+  )
 }
 
 ///|

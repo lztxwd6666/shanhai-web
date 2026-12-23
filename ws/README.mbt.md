@@ -155,6 +155,17 @@ with a matching Pong before the last fragment, binary echo, and outgoing
 ~70 KiB UTF-8 documents and exact two-frame 128 KiB binary attachments on
 both plaintext and verified TLS. Both normal close directions are checked.
 
+### Read the peer's Close
+
+After a normal `recv()` returns `None` or `close()` completes, call
+`session.peer_close()` to read the last validated peer Close. It contains
+an optional numeric code and an exact UTF-8 reason. A valid empty Close
+returns an observation with no code and an empty reason; no observed Close
+returns `None`. A local abort alone does not record a Close. Observed
+metadata remains available after the transport is released and does not
+certify transport or TLS shutdown. The automatic echo and the return
+values of `recv()` and `close()` are unchanged.
+
 ### Prepare an opening request and check the response
 
 Use `build_client_opening` with a host authority and an encoded path and query

@@ -1,4 +1,12 @@
 ///|
+/// Close information observed from the peer after validating the wire payload.
+/// An empty wire payload has no code and an empty reason.
+pub(all) struct ClientPeerClose {
+  code : Int32?
+  reason : String
+}
+
+///|
 /// An owned native WebSocket session. Compression is explicit.
 /// Each operation has a deadline; an application owns one operation at a
 /// time. Abort releases the transport without a close handshake.
@@ -9,6 +17,7 @@ pub struct ClientSession {
   priv compressed : Bool
   priv mut pending : Bytes
   priv mut closed : Bool
+  priv mut observed_close : ClientPeerClose?
   priv mut busy : Bool
   priv inbox : Array[Message]
   priv mut inbox_bytes : Int32
@@ -276,6 +285,7 @@ async fn open_client_session(
           compressed,
           pending: opening.unread,
           closed: false,
+          observed_close: None,
           busy: false,
           inbox: [],
           inbox_bytes: 0,
@@ -297,6 +307,13 @@ async fn open_client_session(
   }
   owned = None
   session
+}
+
+///|
+/// The last valid Close received from the peer, if any. A local abort alone
+/// records nothing. This is receipt metadata, not proof of TLS shutdown.
+pub fn ClientSession::peer_close(self : ClientSession) -> ClientPeerClose? {
+  self.observed_close
 }
 
 ///|
@@ -487,6 +504,17 @@ fn client_message(
 }
 
 ///|
+/// Convert a payload already accepted by close_status; preserve empty payloads.
+fn client_peer_close(value : Bytes) -> ClientPeerClose raise {
+  if value.is_empty() {
+    return { code: None, reason: "", }
+  }
+  let code = (value[0].to_uint().reinterpret_as_int() << 8) |
+    value[1].to_uint().reinterpret_as_int()
+  { code: Some(code), reason: @utf8.decode(value[2:]), }
+}
+
+///|
 async fn ClientSession::accept_close(
   self : ClientSession,
   payload : Bytes,
@@ -495,6 +523,7 @@ async fn ClientSession::accept_close(
   guard close_status(payload) is CloseVerdict::Echo(value) else {
     raise ClientSessionError::UnexpectedFrame
   }
+  self.observed_close = Some(client_peer_close(value))
   if echo {
     self.write_frame(Close, value)
   }
@@ -653,4 +682,14 @@ pub async fn ClientSession::close(
     }
     raise ClientSessionError::MessageLimit
   })
+}
+
+///|
+test "peer close metadata preserves an empty validated payload" {
+  guard close_status(b"") is CloseVerdict::Echo(value) else {
+    fail("empty close should be valid")
+  }
+  let close = client_peer_close(value)
+  assert_eq(close.code, None)
+  assert_eq(close.reason, "")
 }

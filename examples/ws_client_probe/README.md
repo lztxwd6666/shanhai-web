@@ -56,3 +56,9 @@ WS and WSS, checking the two reset flags and actual compressed text frames.
 The independent TLS peer also verifies a rolling upgrade: the client offers
 `catalog.v2, catalog.v1`, the peer selects `catalog.v1`, and one verified
 connection carries the v1 catalog exchange and normal close.
+
+
+The owned session also reads the validated Close code and reason through
+`peer_close()`. Use `--peer-close-only` after the executable path in the
+checker above to verify code 1000 and the exact UTF-8 reason
+`catalog complete: 書架` over both WS and verified WSS.

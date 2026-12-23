@@ -92,7 +92,7 @@ async def check_session(executable, peer_closes, ca_file=None, compressed=False)
     requests = []
     accepted = 0
     result = asyncio.get_running_loop().create_future()
-    expected_reason = "catalog complete" if peer_closes else ""
+    expected_reason = "catalog complete: 書架" if peer_closes else ""
     context = None
     names = []
     incoming, outgoing, selected = [], [], []
@@ -311,5 +311,16 @@ async def main(executable):
         await check_session(executable, peer_closes=True, ca_file=directory / "ca.pem", compressed=True)
 
 
+async def close_metadata_only(executable):
+    await check_session(executable, peer_closes=True)
+    with tempfile.TemporaryDirectory(prefix="shanhai-wss-close-metadata-") as work:
+        directory = Path(work)
+        make_fixtures(directory)
+        await check_session(executable, peer_closes=True, ca_file=directory / "ca.pem")
+
+
 if __name__ == "__main__":
-    asyncio.run(main(sys.argv[1]))
+    if len(sys.argv) == 3 and sys.argv[2] == "--peer-close-only":
+        asyncio.run(close_metadata_only(sys.argv[1]))
+    else:
+        asyncio.run(main(sys.argv[1]))

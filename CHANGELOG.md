@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Expose validated peer Close code and reason on owned WebSocket sessions,
+  with independent normal WS and WSS verification.
+
 - Let direct HTTPS/2 unknown-length uploads exclusively borrow an eligible
   idle session without displacing a nested request’s replacement session.
 
