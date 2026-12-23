@@ -82,3 +82,12 @@ After building the native example, run
 `python3 -B examples/catalog_view/check.py PATH_TO_CATALOG_VIEW_EXE --suggestions-only`
 to check the two error messages and a successful UTF-8 submission with an
 independent client on the owned IPv4 loopback worker.
+
+
+## Require a typed catalog selection
+
+`GET /catalog/selection?limit=12&available=true` reads a required integer
+and boolean with `Request::query_typed`. The handler separately bounds
+`limit` to 1–20 and returns a JSON receipt with a number and a boolean,
+not strings. After building, pass `--typed-query-only` to the checker to
+verify the exact receipt with an independent owned HTTP client.

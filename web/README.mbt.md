@@ -465,3 +465,24 @@ decoder; contract violations use the standard versioned 422 envelope.
 Unknown names follow the contract's open or closed policy. As with forms,
 unsupported field kinds report a `FormContractError` rather than coercing.
 The same contract can be passed to the named-route OpenAPI builder.
+
+
+### Required typed query fields
+
+`Request::query_typed` parses one required, decoded query field using the
+same `FromParam` implementation as path parameters. For example:
+
+```moonbit nocheck
+///|
+let limit : Int32 = req.query_typed("limit")
+
+///|
+let available : Bool = req.query_typed("available")
+```
+
+Missing, repeated and unparseable fields return a 400 instead of silently
+choosing a value or default. Booleans use the existing `FromParam` spellings:
+`true` / `1` and `false` / `0`. Application constraints (such as a positive
+limit) remain separate. For an optional or intentionally repeated field,
+use `req.query()` and the existing `Query` accessors. `query_int` and
+`query_or` keep their existing convenience behavior.

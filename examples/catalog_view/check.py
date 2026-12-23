@@ -310,7 +310,29 @@ def check_suggestions(server, port):
     print("Catalog suggestion verified: stable validation in English/French and ordinary form receipt")
 
 
-def main(binary, *, search_only=False, compare_only=False, revalidate_only=False, suggestions_only=False):
+def check_typed_query(server, port):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    assert server.poll() is None and owns_socket(server.pid, port, "0A")
+    try:
+        conn.connect()
+        peer = conn.sock.getsockname()[1]
+        deadline = time.monotonic() + 1
+        while not owns_socket(server.pid, port, "01", peer=peer):
+            if server.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError("catalog worker did not accept the owned connection")
+            time.sleep(0.025)
+        conn.request("GET", "/catalog/selection?limit=12&available=true")
+        with conn.getresponse() as reply:
+            assert reply.status == 200 and reply.version == 11
+            assert reply.getheader("Content-Type") == "application/json"
+            raw = reply.read(256)
+            assert raw == b'{"limit":12,"available":true}'
+    finally:
+        conn.close()
+    print("Typed catalog selection verified: integer limit and boolean availability")
+
+
+def main(binary, *, search_only=False, compare_only=False, revalidate_only=False, suggestions_only=False, typed_query_only=False):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -318,13 +340,16 @@ def main(binary, *, search_only=False, compare_only=False, revalidate_only=False
     env.update(SHANHAI_HOST="127.0.0.1", SHANHAI_PORT=str(port))
     with subprocess.Popen([str(Path(binary).resolve(strict=True))], env=env) as server:
         try:
-            if suggestions_only:
+            if suggestions_only or typed_query_only:
                 deadline = time.monotonic() + 3
                 while not owns_socket(server.pid, port, "0A"):
                     if server.poll() is not None or time.monotonic() >= deadline:
                         raise RuntimeError("catalog worker did not open its owned listener")
                     time.sleep(0.025)
-                check_suggestions(server, port)
+                if typed_query_only:
+                    check_typed_query(server, port)
+                else:
+                    check_suggestions(server, port)
                 return
             ready(server, port)
             if compare_only:
@@ -373,6 +398,9 @@ if __name__ == "__main__":
                       help="verify ordinary conditional GET/HEAD of the preview")
     mode.add_argument("--suggestions-only", action="store_true",
                       help="verify the localized catalog suggestion form")
+    mode.add_argument("--typed-query-only", action="store_true",
+                      help="verify the required typed catalog selection query")
     args = parser.parse_args()
     main(args.binary, search_only=args.search_only, compare_only=args.compare_only,
-         revalidate_only=args.revalidate_only, suggestions_only=args.suggestions_only)
+         revalidate_only=args.revalidate_only, suggestions_only=args.suggestions_only,
+         typed_query_only=args.typed_query_only)

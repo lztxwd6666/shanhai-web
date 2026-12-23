@@ -388,6 +388,41 @@ pub fn[T : FromParam] Request::param_typed(
 }
 
 ///|
+/// Parse one required query field using the same explicit contract as
+/// `param_typed`. Missing, repeated and unparseable fields return 400.
+/// Deliberately repeated query fields still use `query().get_all`.
+pub fn[T : FromParam] Request::query_typed(
+  self : Request,
+  name : String,
+) -> T raise {
+  let raw = match self.query().get_all(name) {
+    [value] => value
+    [] => raise HttpError::BadRequest("missing query parameter: " + name)
+    _ => raise HttpError::BadRequest("repeated query parameter: " + name)
+  }
+  match FromParam::from_param(raw) {
+    Some(value) => value
+    None => raise HttpError::BadRequest("bad query parameter: " + name)
+  }
+}
+
+///|
+test "required typed query preserves numeric and boolean types" {
+  let inner = @http.Request::new(
+    verb=Get,
+    target="/catalog?limit=12&available=true",
+    version=Http11,
+    headers=@http.Headers::new(),
+    body=b"",
+  )
+  let req = Request::new(inner, [])
+  let limit : Int32 = req.query_typed("limit")
+  let available : Bool = req.query_typed("available")
+  assert_eq(limit, 12)
+  assert_true(available)
+}
+
+///|
 test "typed path parameter parses an id" {
   let h = @http.Headers::new()
   let inner = @http.Request::new(

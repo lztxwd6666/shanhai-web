@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Add a required single-field Request::query_typed extractor that reuses
+  FromParam conversions without changing repeated or optional accessors.
+
 - Reuse clean direct HTTPS/1.1 idle upload leases on Linux, and use a fresh
   connection before streaming if an ordinary idle close is already queued.
 

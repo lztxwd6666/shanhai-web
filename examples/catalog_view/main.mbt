@@ -1,4 +1,11 @@
 ///|
+#derive(@json.ToJson)
+struct CatalogSelection {
+  limit : Int32
+  available : Bool
+}
+
+///|
 fn literal(markup : String) -> @template.Template {
   @template.Template::new([@template.Piece::Text(markup)])
 }
@@ -222,6 +229,15 @@ fn catalog_app() -> @web.App raise {
       search_page(layout, titles, query)
     })
     .try_get("/catalog/preview", req => preview(req).revalidate_freshness(req))
+    .try_get("/catalog/selection", req => {
+      let limit : Int32 = req.query_typed("limit")
+      let available : Bool = req.query_typed("available")
+      guard limit >= 1 && limit <= 20 else {
+        raise @web.HttpError::BadRequest("limit must be between 1 and 20")
+      }
+      let receipt : CatalogSelection = { limit, available, }
+      @web.Response::json(receipt)
+    })
     .try_get("/catalog/summary", req => {
       let edition = req.query().get("edition").unwrap_or("current")
       @web.Response::text("Catalog edition: " + edition)
