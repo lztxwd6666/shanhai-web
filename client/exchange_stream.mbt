@@ -1,0 +1,141 @@
+///|
+/// Send a bounded known-length POST and consume its final response without
+/// buffering it, over one private verified HTTPS connection. The request has
+/// an empty buffered body and at most one Accept; supply Content-Type and
+/// Content-Length separately. The producer stops after the exact length or an
+/// earlier final response; it is joined before any response callback.
+/// No origin credentials, cookies, proxies, redirects, retries, replay or pool.
+/// This is a sequential handoff, not a duplex API.
+pub async fn Client::exchange_stream(
+  self : Client,
+  request : Request,
+  content_type~ : String,
+  content_length~ : Int64,
+  next_chunk~ : async () -> Bytes?,
+  on_head~ : async (ResponseStreamHead) -> Unit = _ => (),
+  on_chunk~ : async (BytesView) -> Unit,
+) -> ResponseStreamHead raise ClientError {
+  let url = Url::parse(request.url)
+  let target_length = url.path.length() +
+    (if url.query.is_empty() { 0 } else { 1 + url.query.length() })
+  guard request.verb == "POST" &&
+    request.body.is_empty() &&
+    content_length > 0L &&
+    content_length <= 32768L &&
+    h2_upload_valid_content_type(content_type) &&
+    target_length + "POST  HTTP/1.1".length() <= @http.default_limits.line &&
+    url.authority.length() <= 1024 &&
+    self.mux_transport_ok(url, require_idle=false, validate_jar=false) else {
+    raise Io("unsupported verified HTTPS streaming POST exchange")
+  }
+  let accept = h2_upload_accept(request)
+  let max_body = self.max_body_bytes.to_int()
+  @async.with_timeout(
+    self.timeout_ms,
+    () => {
+      let lease = self.open_response_stream_lease(url)
+      let mut handed_off = false
+      defer (if !handed_off { lease.close() })
+      let mut remaining = content_length
+      let pull = async fn() {
+        if remaining == 0L {
+          return None
+        }
+        guard next_chunk() is Some(bytes) &&
+          !bytes.is_empty() &&
+          bytes.length() <= 16384 &&
+          bytes.length().to_int64() <= remaining else {
+          raise ClientError::Io(
+            "invalid streaming POST producer chunk or length",
+          )
+        }
+        remaining -= bytes.length().to_int64()
+        Some(bytes)
+      }
+      match lease.protocol {
+        H1 => {
+          guard lease.direct_tcp is Some(raw) else {
+            raise ClientError::Io(
+              "streaming POST requires a direct HTTPS lease",
+            )
+          }
+          let wire = h1_upload_head(
+            url,
+            @http.Post,
+            content_type,
+            Some(content_length),
+            accept,
+            None,
+          )
+          with_h1_raw_lanes_and_producer(raw, lease.read_wire, pull, (
+            lanes,
+            producer,
+          ) => {
+            let (response, _, _) = h1_pump_with_final(
+              lease.handle,
+              lanes,
+              wire,
+              Some(content_length),
+              () => producer.cancel(),
+              (head, already) => {
+                producer.wait() catch {
+                  @async.WaitedTaskAlreadyCancelled => ()
+                  err => raise err
+                }
+                if @async.is_being_cancelled() {
+                  @async.pause()
+                }
+                let plan = h1_stream_response_plan(head, max_body)
+                consume_h1_stream_final(
+                  limit => h1_pump_response_read(lease.handle, lanes, limit),
+                  head,
+                  already[:],
+                  plan,
+                  url.to_string(),
+                  max_body,
+                  on_head,
+                  on_chunk,
+                )
+              },
+            )
+            response
+          })
+        }
+        H2 => {
+          handed_off = true
+          let session = H2MuxSession::open(lease)
+          defer session.abort_session(MuxClosed)
+          let stream = session.start_upload_stream(
+            url,
+            content_type,
+            Some(content_length),
+            pull,
+            accept,
+            max_body,
+            pull_response=true,
+          )
+          defer session.leave_stream(stream.id)
+          @async.with_task_group(group => {
+            session.drive_stream_state(stream, group~, stop_after_upload=true)
+          })
+          if @async.is_being_cancelled() {
+            @async.pause()
+          }
+          session.consume_h2_stream(stream, url, max_body, on_head, on_chunk)
+        }
+      }
+    },
+    error=ClientError::Timeout,
+  ) catch {
+    ClientError::_ as err => raise err
+    H2MuxError::MuxIssue(issue) => raise issue.client_error()
+    HttpForwardExchangeError::Decode(Delivery(BodyLimitExceeded(limit~, ..))) =>
+      raise BodyTooLarge(limit)
+    _ => {
+      if @async.is_being_cancelled() {
+        @async.pause()
+      }
+      raise Io("verified HTTPS streaming POST exchange failed")
+    }
+  }
+}

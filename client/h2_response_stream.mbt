@@ -25,6 +25,18 @@ async fn H2MuxSession::receive_h2_stream(
   defer self.leave_stream(stream.id)
   self.write_bytes(stream.head_bytes)
   stream.head_sent = true
+  self.consume_h2_stream(stream, url, max_body, on_head, on_chunk)
+}
+
+///|
+async fn H2MuxSession::consume_h2_stream(
+  self : H2MuxSession,
+  stream : H2MuxStream,
+  url : Url,
+  max_body : Int32,
+  on_head : async (ResponseStreamHead) -> Unit,
+  on_chunk : async (BytesView) -> Unit,
+) -> ResponseStreamHead {
   let mut metadata = None
   let mut payload_length = None
   for ;; {

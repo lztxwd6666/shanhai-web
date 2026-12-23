@@ -388,6 +388,34 @@ The producer is never replayed, including for PUT. The H2-only API below remains
 python3 -B scripts/load/client_default_loopback.py --filter 'Client send_upload streams*'
 ```
 
+### Stream a POST and its response on one connection
+
+Use `Client::exchange_stream` when a service consumes the request and then
+returns a streamed report. It accepts a bodyless `Request` with method POST
+and one optional bounded Accept, a valid `content_type`, and a known
+`content_length` of 1–32,768 bytes. The producer supplies nonempty chunks
+of at most 16 KiB and is not called again after the declared length. The
+final head callback runs before response chunks of at most 8 KiB. Response
+limits and the cooperative timeout also apply to user callbacks.
+
+The method supports one private direct verified HTTPS connection over
+negotiated H1 or H2. An early final response stops the producer before
+response callbacks; bytes already sent cannot be recalled. It does not
+provide duplex callbacks, origin credentials, cookies, proxying, redirects,
+automatic retries, replay or pooling. H1 response bodies must be fixed or
+chunked; H2 finishes at END_STREAM. Trailers are consumed for framing,
+not returned. Existing `send_stream` still buffers its response, and
+`receive_stream` remains GET-only.
+
+The independent Node peer observes the first six bytes of the POST before
+releasing the second six, then waits for the application to consume the
+first 10 KiB of a 20 KiB report before sending the rest and its terminal
+trailers.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'verified streaming POST exchange*'
+```
+
 ### Stream an upload whose length is not known
 
 Use `Client::send_stream(request, content_type~, next_chunk~)` for a verified

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Stream a bounded known-length POST and then consume its final response
+  incrementally over one private direct verified HTTPS connection.
+
 - Opt in to managed HTTPS/HTTP3 certificate replacement with one published
   generation for new connections and retained contexts for existing peers.
 

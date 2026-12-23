@@ -16,6 +16,29 @@ async fn h1_pump_drive(
   max_body_bytes : Int32,
   stop_producer : () -> Unit,
 ) -> H1UploadCompletion {
+  let (response, request_fully_acked, raw_lanes_idle) = h1_pump_with_final(
+    handle,
+    lanes,
+    head_wire,
+    content_length,
+    stop_producer,
+    (head, already) => {
+      h1_pump_finish_body(handle, lanes, head, already, max_body_bytes)
+    },
+  )
+  { response, request_fully_acked, raw_lanes_idle, }
+}
+
+///|
+/// Keep the single TLS owner through the final-head transition.
+async fn[T] h1_pump_with_final(
+  handle : Int64,
+  lanes : H1RawLanes,
+  head_wire : Bytes,
+  content_length : Int64?,
+  stop_producer : () -> Unit,
+  finish : async (@http.ResponseHead, Bytes) -> T,
+) -> (T, Bool, Bool) {
   let parser = H1PumpResponseHead::new()
   let mut remaining = content_length
   let mut terminal_queued = false
@@ -54,19 +77,17 @@ async fn h1_pump_drive(
             stop_producer()
             // No TLS write retry can be pending here. Discard any unsent
             // plaintext and never ask the producer for another chunk.
-            let response = h1_pump_finish_body(
-              handle, lanes, head, already, max_body_bytes,
-            )
-            return {
+            let response = finish(head, already)
+            return (
               response,
-              request_fully_acked: (remaining == Some(0L) || terminal_queued) &&
+              (remaining == Some(0L) || terminal_queued) &&
               pending is None &&
               !lanes.outbound_pending &&
               verified_h2_pending(handle) == 0,
-              raw_lanes_idle: !lanes.read_pending &&
+              !lanes.read_pending &&
               !lanes.read_ended &&
               !lanes.outbound_pending,
-            }
+            )
           }
           continue
         }

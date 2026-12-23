@@ -108,6 +108,7 @@ pub fn Client::close(Self) -> Unit
 pub async fn Client::consume_sse(Self, String, max_bytes~ : Int32, last_event_id? : String, bearer_token? : String, on_event~ : async (@sse.ReceivedEvent) -> Bool) -> (@sse.ClientEventEnd, String?) raise ClientError
 pub async fn Client::consume_sse_batches(Self, String, max_bytes~ : Int32, max_responses~ : Int32, total_timeout_ms~ : Int32, last_event_id? : String, bearer_token? : String, on_event~ : async (@sse.ReceivedEvent) -> Bool, confirm_checkpoint~ : async (String) -> SseCheckpointDecision, confirm_reset? : async () -> Bool) -> SseBatchResult raise ClientError
 pub async fn Client::consume_sse_once(Self, String, max_bytes~ : Int32, last_event_id? : String, on_event~ : async (@sse.ReceivedEvent) -> Bool) -> (@sse.ClientEventEnd, String?) raise ClientError
+pub async fn Client::exchange_stream(Self, Request, content_type~ : String, content_length~ : Int64, next_chunk~ : async () -> Bytes?, on_head? : async (ResponseStreamHead) -> Unit, on_chunk~ : async (BytesView) -> Unit) -> ResponseStreamHead raise ClientError
 pub fn Client::http_forward_proxy(Self, HttpForwardProxy) -> Self
 pub fn Client::https_connect_proxy(Self, HttpForwardProxy) -> Self
 pub fn Client::max_body_bytes(Self, Int64) -> Self

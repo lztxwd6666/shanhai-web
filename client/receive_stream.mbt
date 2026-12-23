@@ -184,13 +184,7 @@ async fn receive_h1_stream(
     if proxy_response && head.status == 407 {
       raise ClientError::Connect("HTTP proxy requires authentication (407)")
     }
-    let plan = Some(
-      plan_http_forward_response(Get, head, max_body_bytes=max_body.to_int64()),
-    ) catch {
-      HttpForwardResponseError::UnsupportedFraming(@http.Chunked) if head.status !=
-        205 => None
-      err => raise HttpForwardExchangeError::Decode(Delivery(err))
-    }
+    let plan = h1_stream_response_plan(head, max_body)
     if plan is Some(AwaitFinal) {
       guard interim < default_forward_informational_heads else {
         raise HttpForwardExchangeError::Decode(
@@ -201,43 +195,80 @@ async fn receive_h1_stream(
       pending = rest
       continue
     }
-    let fields = []
-    head.headers.each((name, value) => {
-      fields.push((@util.to_lower(name), value))
-    })
-    let metadata = { status: head.status, headers: fields, url, }
-    if retain_head is Some(retain) {
-      retain(head)
-    }
-    on_head(metadata)
-    match plan {
-      Some(FixedLength(n)) => {
-        let mut left = n.to_int()
-        let mut prefix = rest
-        while left > 0 {
-          let want = left.min(forward_exchange_chunk_limit)
-          let part = if prefix.is_empty() {
-            read_forward_chunk(read, want)[:]
-          } else {
-            let take = want.min(prefix.length())
-            let part = prefix[:take]
-            prefix = prefix[take:]
-            part
-          }
-          on_chunk(part)
-          left -= part.length()
-        }
-      }
-      None => {
-        let pull = ForwardChunkPull::new(read, rest, max_body)
-        while pull.next(forward_exchange_chunk_limit) is Some(part) {
-          on_chunk(part)
-        }
-      }
-      Some(_) => ()
-    }
-    return metadata
+    return consume_h1_stream_final(
+      read,
+      head,
+      rest,
+      plan,
+      url,
+      max_body,
+      on_head,
+      on_chunk,
+      retain_head?,
+    )
   }
+}
+
+///|
+fn h1_stream_response_plan(
+  head : @http.ResponseHead,
+  max_body : Int32,
+) -> HttpForwardResponsePlan? raise HttpForwardExchangeError {
+  Some(
+    plan_http_forward_response(Get, head, max_body_bytes=max_body.to_int64()),
+  ) catch {
+    HttpForwardResponseError::UnsupportedFraming(@http.Chunked) if head.status !=
+      205 => None
+    err => raise Decode(Delivery(err))
+  }
+}
+
+///|
+async fn consume_h1_stream_final(
+  read : async (Int32) -> Bytes?,
+  head : @http.ResponseHead,
+  rest : BytesView,
+  plan : HttpForwardResponsePlan?,
+  url : String,
+  max_body : Int32,
+  on_head : async (ResponseStreamHead) -> Unit,
+  on_chunk : async (BytesView) -> Unit,
+  retain_head? : (@http.ResponseHead) -> Unit,
+) -> ResponseStreamHead {
+  let fields = []
+  head.headers.each((name, value) => fields.push((@util.to_lower(name), value)))
+  let metadata = { status: head.status, headers: fields, url, }
+  if retain_head is Some(retain) {
+    retain(head)
+  }
+  on_head(metadata)
+  match plan {
+    Some(FixedLength(n)) => {
+      let mut left = n.to_int()
+      let mut prefix = rest
+      while left > 0 {
+        let want = left.min(forward_exchange_chunk_limit)
+        let part = if prefix.is_empty() {
+          read_forward_chunk(read, want)[:]
+        } else {
+          let take = want.min(prefix.length())
+          let part = prefix[:take]
+          prefix = prefix[take:]
+          part
+        }
+        on_chunk(part)
+        left -= part.length()
+      }
+    }
+    None => {
+      let pull = ForwardChunkPull::new(read, rest, max_body)
+      while pull.next(forward_exchange_chunk_limit) is Some(part) {
+        on_chunk(part)
+      }
+    }
+    Some(_) => ()
+  }
+  metadata
 }
 
 ///|

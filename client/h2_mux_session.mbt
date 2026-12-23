@@ -326,6 +326,7 @@ async fn H2MuxSession::start_upload_stream(
   max_body_bytes : Int32,
   cookie? : String,
   verb~ : @http.Method = @http.Post,
+  pull_response~ : Bool = false,
 ) -> H2MuxStream raise H2MuxError {
   self.wait_slot()
   let id = self.allocate_stream_id()
@@ -345,7 +346,7 @@ async fn H2MuxSession::start_upload_stream(
     head: None,
     body: @buffer.Buffer(),
     body_len: 0,
-    pull_response: false,
+    pull_response,
     delivery: None,
     complete: false,
     failure: None,
@@ -414,6 +415,46 @@ async fn H2MuxSession::drive_stream(
     }
     self.leave_stream(id)
   }
+  self.drive_stream_state(stream, group?, unknown_lookahead~)
+  let finished = match self.streams.get(id) {
+    Some(finished) => finished
+    None => raise H2MuxError::MuxIssue(MuxProtocol("stream disappeared"))
+  }
+  match finished.failure {
+    Some(issue) => raise H2MuxError::MuxIssue(issue)
+    None => {
+      guard finished.head is Some(head) else {
+        raise H2MuxError::MuxIssue(MuxProtocol("missing response head"))
+      }
+      if fully_written is Some(flag) {
+        flag.val = finished.complete &&
+          finished.upload_done &&
+          finished.content_length.map_or(true, expected => {
+            expected == finished.upload_total
+          }) &&
+          finished.pending_chunk.is_empty()
+      }
+      {
+        status: head.status,
+        headers: head.fields.map(field => (field.name, field.value)),
+        body: finished.body.to_bytes(),
+        url: origin.to_string(),
+      }
+    }
+  }
+}
+
+///|
+/// Drive ordinary exchanges to completion, or stop a private upload before
+/// transferring that same live stream to the response consumer.
+async fn H2MuxSession::drive_stream_state(
+  self : H2MuxSession,
+  stream : H2MuxStream,
+  group? : @async.TaskGroup,
+  unknown_lookahead~ : Bool = false,
+  stop_after_upload~ : Bool = false,
+) -> Unit raise H2MuxError {
+  let id = stream.id
   if !stream.head_sent {
     self.write_bytes(stream.head_bytes)
     stream.head_sent = true
@@ -424,7 +465,9 @@ async fn H2MuxSession::drive_stream(
       Some(current) => current
       None => raise H2MuxError::MuxIssue(MuxProtocol("stream disappeared"))
     }
-    if current.complete || current.failure is Some(_) {
+    if current.complete ||
+      current.failure is Some(_) ||
+      (stop_after_upload && (current.upload_done || current.head is Some(_))) {
       break
     }
     if current.upload_stream is Some(producer) {
@@ -549,34 +592,10 @@ async fn H2MuxSession::drive_stream(
       }
     }
     self.pump_one_frame(still_needed=() => {
-      !current.complete && current.failure is None
+      !current.complete &&
+      current.failure is None &&
+      (!stop_after_upload || (!current.upload_done && current.head is None))
     })
-  }
-  let finished = match self.streams.get(id) {
-    Some(finished) => finished
-    None => raise H2MuxError::MuxIssue(MuxProtocol("stream disappeared"))
-  }
-  match finished.failure {
-    Some(issue) => raise H2MuxError::MuxIssue(issue)
-    None => {
-      guard finished.head is Some(head) else {
-        raise H2MuxError::MuxIssue(MuxProtocol("missing response head"))
-      }
-      if fully_written is Some(flag) {
-        flag.val = finished.complete &&
-          finished.upload_done &&
-          finished.content_length.map_or(true, expected => {
-            expected == finished.upload_total
-          }) &&
-          finished.pending_chunk.is_empty()
-      }
-      {
-        status: head.status,
-        headers: head.fields.map(field => (field.name, field.value)),
-        body: finished.body.to_bytes(),
-        url: origin.to_string(),
-      }
-    }
   }
 }
 

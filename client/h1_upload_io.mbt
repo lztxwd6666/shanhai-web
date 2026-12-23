@@ -198,6 +198,18 @@ async fn[T] with_h1_raw_lanes(
   next_chunk : async () -> Bytes?,
   drive : async (H1RawLanes, () -> Unit) -> T,
 ) -> T {
+  with_h1_raw_lanes_and_producer(raw, read_wire, next_chunk, (lanes, producer) => {
+    drive(lanes, () => producer.cancel())
+  })
+}
+
+///|
+async fn[T] with_h1_raw_lanes_and_producer(
+  raw : @server.TcpTransport,
+  read_wire : async (Int32) -> Bytes?,
+  next_chunk : async () -> Bytes?,
+  drive : async (H1RawLanes, @async.Task[Unit]) -> T,
+) -> T {
   let lanes = H1RawLanes::new()
   let mut result = None
   @async.with_task_group(group => {
@@ -206,7 +218,7 @@ async fn[T] with_h1_raw_lanes(
     let producer = group.spawn(no_wait=true, () => {
       lanes.producer_loop(next_chunk)
     })
-    result = Some(drive(lanes, () => producer.cancel()))
+    result = Some(drive(lanes, producer))
   })
   guard result is Some(value) else { raise Http2GetOnceError::IoFailed }
   value
