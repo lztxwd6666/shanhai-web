@@ -26,3 +26,5 @@ testkit 80 119
 util 80 565
 validation 80 283
 web 80 1404
+# Hosted 53e4cee full_summary: ws 764/951.
+ws 80 951
