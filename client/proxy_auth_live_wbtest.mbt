@@ -426,6 +426,58 @@ async test "Client send_upload streams through an authenticated HTTP forward pro
 }
 
 ///|
+async test "Client send_stream streams through an authenticated HTTP forward proxy" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_HTTP") is Some(origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy_url) else {
+    return
+  }
+  let direct = Client::new().timeout_ms(5000)
+  defer direct.close()
+  let client = direct
+    .http_forward_proxy(HttpForwardProxy::parse(proxy_url))
+    .proxy_auth("ada", "s3:cret")
+  defer client.close()
+  let jar = origin + "/plain-upload-jar"
+  let initial = direct.send(Request::new(verb="GET", url=jar))
+  assert_eq(initial.status, 200)
+  assert_eq(initial.body, b"light preference saved")
+  let pool_size = client.pool_size()
+  let mut pulls = 0
+  let receipt = client.send_stream(
+    Request::new(verb="PUT", url=origin + "/forward-upload-unknown?batch=7").header(
+      "Accept", "text/plain",
+    ),
+    content_type="application/octet-stream",
+    next_chunk=() => {
+      pulls += 1
+      match pulls {
+        1 => Some(b"first ")
+        2 => {
+          let ready = direct.send(
+            Request::new(
+              verb="GET",
+              url=origin + "/forward-upload-ready-unknown",
+            ),
+          )
+          assert_eq(ready.status, 200)
+          assert_eq(ready.body, b"first forwarded chunk received")
+          Some(b"second")
+        }
+        3 => None
+        _ => fail("producer pulled after EOF")
+      }
+    },
+  )
+  assert_eq(pulls, 3)
+  assert_eq(receipt.status, 201)
+  assert_eq(receipt.body, b"verified forwarded streaming receipt")
+  assert_eq(client.pool_size(), pool_size)
+  let readback = direct.send(Request::new(verb="GET", url=jar))
+  assert_eq(readback.status, 200)
+  assert_eq(readback.body, b"dark preference retained")
+}
+
+///|
 async test "Client send_stream streams plain HTTP through producer EOF" {
   guard @env.get_env_var("SHANHAI_PROXY_AUTH_HTTP") is Some(origin) else {
     return

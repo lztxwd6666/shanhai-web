@@ -44,8 +44,8 @@ function collectTunnelUpload(protocol, unknown, input, headers, method, tunnel, 
 const plainUploadFirst = new Set();
 const plainUploadWaiter = new Map();
 const forwardedUploadPorts = new Set();
-let forwardedUploadFirst = false;
-let forwardedUploadWaiter;
+const forwardedUploadFirst = new Set();
+const forwardedUploadWaiter = new Map();
 const httpServer = http.createServer((req, res) => {
   if (scopedCookie(req.url, req.headers, (text, fields) => {
     res.writeHead(200, { 'content-length': Buffer.byteLength(text), ...fields });
@@ -59,26 +59,31 @@ const httpServer = http.createServer((req, res) => {
     else uploadReady.set(mode, res);
     return;
   }
-  if (req.url === '/forward-upload-ready') {
-    if (forwardedUploadFirst) uploadReply(res, 'first forwarded chunk received');
-    else forwardedUploadWaiter = res;
+  if (req.url === '/forward-upload-ready' || req.url === '/forward-upload-ready-unknown') {
+    const unknown = req.url.endsWith('-unknown');
+    if (forwardedUploadFirst.has(unknown)) uploadReply(res, 'first forwarded chunk received');
+    else forwardedUploadWaiter.set(unknown, res);
     return;
   }
-  if (req.url === '/forward-upload?batch=7') {
+  if (req.url === '/forward-upload?batch=7' || req.url === '/forward-upload-unknown?batch=7') {
+    const unknown = req.url.startsWith('/forward-upload-unknown');
     let body = '';
     req.on('data', chunk => {
       body += chunk.toString();
-      if (!forwardedUploadFirst && body === 'first ') {
-        forwardedUploadFirst = true;
-        if (forwardedUploadWaiter) uploadReply(forwardedUploadWaiter, 'first forwarded chunk received');
+      if (!forwardedUploadFirst.has(unknown) && body === 'first ') {
+        forwardedUploadFirst.add(unknown);
+        const waiter = forwardedUploadWaiter.get(unknown);
+        if (waiter) uploadReply(waiter, 'first forwarded chunk received');
       }
     });
     req.on('end', () => {
-      const valid = forwardedUploadFirst && req.method === 'PUT' &&
+      const valid = forwardedUploadFirst.has(unknown) && req.method === 'PUT' &&
         forwardedUploadPorts.has(req.socket.remotePort) &&
         req.headers.host === `127.0.0.1:${httpServer.address().port}` &&
         req.headers['proxy-authorization'] === undefined &&
-        req.headers['content-length'] === '12' && req.headers['transfer-encoding'] === undefined &&
+        (unknown
+          ? req.headers['content-length'] === undefined && req.headers['transfer-encoding'] === 'chunked'
+          : req.headers['content-length'] === '12' && req.headers['transfer-encoding'] === undefined) &&
         req.headers['content-type'] === 'application/octet-stream' &&
         req.headers.accept === 'text/plain' && req.headers.cookie === 'theme=light' &&
         body === 'first second';
@@ -354,8 +359,9 @@ const proxy = net.createServer((client) => {
       return;
     }
     const uploadAuthority = `127.0.0.1:${httpServer.address().port}`;
-    if (req.method === 'PUT' && req.version === 'HTTP/1.1' &&
-        req.target === `http://${uploadAuthority}/forward-upload?batch=7` &&
+    const uploadTarget = ['/forward-upload?batch=7', '/forward-upload-unknown?batch=7']
+      .find(path => req.target === `http://${uploadAuthority}${path}`);
+    if (req.method === 'PUT' && req.version === 'HTTP/1.1' && uploadTarget &&
         req.headers.host === uploadAuthority) {
       client.pause();
       const upstream = net.connect(httpServer.address().port, '127.0.0.1', () => {
@@ -365,7 +371,7 @@ const proxy = net.createServer((client) => {
         const forwarded = Object.entries(req.headers)
           .filter(([key]) => key !== 'proxy-authorization' && key !== 'proxy-connection')
           .map(([key, value]) => `${key}: ${value}`);
-        upstream.write(['PUT /forward-upload?batch=7 HTTP/1.1', ...forwarded, '', ''].join('\r\n'));
+        upstream.write([`PUT ${uploadTarget} HTTP/1.1`, ...forwarded, '', ''].join('\r\n'));
         if (req.rest.length) upstream.write(req.rest);
         upstream.pipe(client);
         client.pipe(upstream);

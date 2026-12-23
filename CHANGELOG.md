@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Stream unknown-length trusted-network HTTP uploads through the configured
+  forward proxy with bounded chunked framing and no replay.
+
 - Verify the bounded form_stream developer extractor over HTTP/3, with and
   without a declared content length.
 

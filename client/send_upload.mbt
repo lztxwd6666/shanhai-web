@@ -36,8 +36,9 @@ pub async fn Client::send_upload(
 ///|
 /// Stream a POST, PUT, or PATCH. A supplied Content-Length uses the same
 /// rules as send_upload. Without a length, verified HTTPS (direct or with
-/// CONNECT) and direct trusted-network HTTP are supported. HTTP/1.1 uses
-/// chunked framing; HTTP/2 ends on producer EOF without a Content-Length.
+/// CONNECT) and trusted-network HTTP (direct or with a forward proxy) are
+/// supported. HTTP/1.1 uses chunked framing; HTTP/2 ends on producer EOF
+/// without a Content-Length.
 /// Unknown-length connections are not pooled.
 /// Chunks must be nonempty and at most 16 KiB. No redirect, retry, or replay.
 pub async fn Client::send_stream(
@@ -49,13 +50,8 @@ pub async fn Client::send_stream(
 ) -> Response raise ClientError {
   let url = Url::parse(request.url)
   guard content_length is Some(_) ||
-    (
-      self.forward_proxy is None &&
-      (
-        url.scheme == "https" ||
-        (url.scheme == "http" && self.connect_proxy is None)
-      )
-    ) else {
+    (url.scheme == "https" && self.forward_proxy is None) ||
+    (url.scheme == "http" && self.connect_proxy is None) else {
     raise ClientError::Io("unsupported unknown-length upload transport")
   }
   let verb = match request.verb {
