@@ -13,6 +13,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent
 HANDLERS = (
     "shanhai.py", "check_tasks.py", "dev.py", "dev_inputs.py", "dev_process.py", "generate.py",
+    "generate_handler.py",
     "migrate.py", "migration_copy.py", "moon_env.py", "new.py", "sqlite_snapshot.py", "workspace_plan.py",
 )
 
@@ -54,10 +55,30 @@ class ShanhaiCliTests(unittest.TestCase):
         self.assertIn("refusing to overwrite", refused.stderr)
         self.assertEqual(deployed.read_bytes(), source)
 
+    def test_generate_handler_preview_and_exclusive_export(self):
+        arguments = ("generate-handler", "--name", "catalog")
+        preview = self.front(*arguments)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn('app.try_get("/catalog/{id}"', preview.stdout)
+        self.assertIn("let app = register_catalog(app)", preview.stderr)
+        self.assertEqual(list(self.parent.iterdir()), [])
+        output = self.parent / "catalog.mbt"
+        first = self.front(*arguments, "--output", str(output))
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(first.stdout, "")
+        self.assertEqual(output.read_bytes(), preview.stdout.encode("ascii"))
+        original = b"// local application edit\n"
+        output.write_bytes(original)
+        second = self.front(*arguments, "--output", str(output))
+        self.assertEqual(second.returncode, 1, second.stderr)
+        self.assertIn("refusing to overwrite", second.stderr)
+        self.assertEqual(output.read_bytes(), original)
+        self.assertEqual(list(self.parent.iterdir()), [output])
+
     def test_help_lists_project_generation_and_check_options(self):
         top = self.front("--help")
         self.assertEqual(top.returncode, 0, top.stderr)
-        self.assertIn("{new,generate,migrate,dev,inputs,tasks-check,workspace-plan,version}", top.stdout)
+        self.assertIn("{new,generate,generate-handler,migrate,dev,inputs,tasks-check,workspace-plan,version}", top.stdout)
         starter = self.front("new", "--help")
         self.assertEqual(starter.returncode, 0, starter.stderr)
         self.assertIn("destination", starter.stdout)
@@ -66,6 +87,11 @@ class ShanhaiCliTests(unittest.TestCase):
         self.assertIn("--sqlite", generate.stdout)
         self.assertIn("--output", generate.stdout)
         self.assertIn("--check", generate.stdout)
+        handler = self.front("generate-handler", "--help")
+        self.assertEqual(handler.returncode, 0, handler.stderr)
+        self.assertIn("--name NAME", handler.stdout)
+        self.assertIn("--output OUTPUT", handler.stdout)
+        self.assertNotIn("--sqlite", handler.stdout)
         migration = self.front("migrate", "--help")
         self.assertEqual(migration.returncode, 0, migration.stderr)
         self.assertIn("--step VERSION NAME SQL_FILE", migration.stdout)

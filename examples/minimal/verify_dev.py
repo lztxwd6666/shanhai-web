@@ -25,10 +25,28 @@ def file_snapshot(root):
             for path in root.rglob("*") if path.is_file()}
 
 
-def check(profile, scratch):
+def register_catalog(project):
+    initial = file_snapshot(project)
+    fields = ["generate-handler", "--name", "catalog"]
+    preview = subprocess.run([*CLI, *fields], check=True, capture_output=True, timeout=10)
+    output = project / "catalog.mbt"
+    subprocess.run([*CLI, *fields, "--output", str(output)], check=True, capture_output=True, timeout=10)
+    assert preview.stdout == output.read_bytes()
+    assert file_snapshot(project) == {**initial, output.name: preview.stdout}
+    assert b"let app = register_catalog(app)" in preview.stderr
+    entry = project / "main.mbt"
+    original = entry.read_bytes()
+    anchor = b"  try {\n"
+    assert original.count(anchor) == 1
+    entry.write_bytes(original.replace(anchor, b"  let app = register_catalog(app)\n" + anchor))
+    return output.name
+
+
+def check(profile, scratch, *, generated_handler=False):
     project = scratch / ("service-" + profile)
     subprocess.run([*CLI, "new", str(project), "--starter", profile], check=True,
                    capture_output=True, timeout=10)
+    handler = register_catalog(project) if generated_handler else None
     before = file_snapshot(project)
     if profile == "minimal":
         assert b"dev . --starter minimal --port 8080" in before["README.md"]
@@ -49,12 +67,21 @@ def check(profile, scratch):
             update = b"reloaded owned service"
             status, _, _, body = owned_request(process, first, port, "GET", route)
             assert (status, body) == (200, original)
+            if handler is not None:
+                source, route = handler, "/catalog/7"
+                status, media, _, body = owned_request(process, first, port, "GET", route)
+                assert (status, media, body) == (200, "application/json", b'{"id":"7","resource":"catalog"}')
+                original, update = b"catalog", b"reloaded catalog"
             changed = before[source].replace(b'"' + original + b'"', b'"' + update + b'"', 1)
             assert changed != before[source]
             (project / source).write_bytes(changed)
             second = wait_log(process, log, lambda content: started(content, first), 50)
             status, _, _, body = owned_request(process, second, port, "GET", route)
-            assert (status, body) == (200, update)
+            expected = b'{"id":"7","resource":"reloaded catalog"}' if handler is not None else update
+            assert (status, body) == (200, expected)
+            if handler is not None:
+                status, _, _, body = owned_request(process, second, port, "GET", "/")
+                assert (status, body) == (200, b"hello from local/service-minimal")
             assert not Path(f"/proc/{first}").exists()
             assert file_snapshot(project) == {**before, source: changed}
             session, = scratch.glob("shanhai-dev-*")
@@ -73,12 +100,16 @@ def check(profile, scratch):
     with socket.socket() as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", port))
-    print(f"verified generated {profile} dev reload, exact HTTP and owned cleanup")
+    flow = "minimal handler export and" if generated_handler else profile
+    print(f"verified generated {flow} dev reload, exact HTTP and owned cleanup")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=("minimal", "tasks"), default="minimal")
+    parser.add_argument("--generated-handler", action="store_true")
     args = parser.parse_args()
+    if args.generated_handler and args.profile != "minimal":
+        parser.error("--generated-handler requires the minimal profile")
     with tempfile.TemporaryDirectory(prefix="shanhai-dev-starter-") as directory:
-        check(args.profile, Path(directory))
+        check(args.profile, Path(directory), generated_handler=args.generated_handler)

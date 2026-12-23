@@ -275,6 +275,27 @@ profile described below.
 Run `python3 -B examples/minimal/verify_dev.py` to verify exact HTTP output
 before and after a saved edit and confirm process and port cleanup.
 
+### Add a GET handler to the minimal starter
+
+From the root of a project created by the unified CLI, preview or create a
+registrar for a resource:
+
+```sh
+python3 ../shanhai-web/scripts/shanhai.py generate-handler --name catalog
+python3 ../shanhai-web/scripts/shanhai.py generate-handler --name catalog --output catalog.mbt
+```
+
+The first command prints MoonBit source. The second creates a new file and
+refuses to replace an existing path. Follow the printed instruction to add
+`let app = register_catalog(app)` after the existing route registrations
+and before starting the server in `main.mbt`. Nothing is registered or
+changed in `main.mbt` automatically. The generated GET `/catalog/{id}`
+returns a JSON object with `id` and `resource`; adapt the handler to your app.
+Use the same `dev --starter minimal` command after saving the attachment.
+
+Run `python3 -B examples/minimal/verify_dev.py --generated-handler` for the
+complete preview, export, registration and live reload walkthrough.
+
 ### Tasks watcher
 
 The command binds only IPv4 `127.0.0.1` and runs in the foreground. Edit

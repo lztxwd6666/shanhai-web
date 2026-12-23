@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Preview or exclusively export a parameterized GET handler registrar for the
+  generated minimal starter, with explicit registration and foreground reload.
+
 - Accept one explicit bounded bearer header for verified HTTPS response
   streaming, without retaining origin credentials or following redirects.
 

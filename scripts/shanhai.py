@@ -16,6 +16,7 @@ import check_tasks
 import dev
 import dev_inputs
 import generate
+import generate_handler
 import migrate
 import new
 import workspace_plan
@@ -46,6 +47,13 @@ def main() -> int:
     )
     generate.add_arguments(generation)
     generation.set_defaults(handler=generate.report, command_parser=generation)
+
+    handler_generation = commands.add_parser(
+        "generate-handler", help="preview or create a minimal GET route registrar",
+        description=generate_handler.__doc__, allow_abbrev=False,
+    )
+    generate_handler.add_arguments(handler_generation)
+    handler_generation.set_defaults(handler=generate_handler.report, command_parser=handler_generation)
 
     migration = commands.add_parser(
         "migrate", help="preview SQLite migrations or apply to a reviewed new copy",
