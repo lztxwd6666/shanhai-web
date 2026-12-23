@@ -302,8 +302,13 @@ socket data or EOF. If the check is unavailable, the upload takes the
 dedicated path. It cannot predict a later peer close. The upload
 returns it only after request bytes are acknowledged, the complete response
 permits persistence, and the joined workers and TLS input leave no buffered
-bytes. A newer pooled lease or changed pool epoch prevents return. Plain
-HTTP uploads, CONNECT tunnels, and close-delimited responses still retire. A forward proxy receives the absolute-form HTTP target; CONNECT
+bytes. On Linux, a cold direct HTTPS upload can also leave its newly opened
+H1 or H2 connection in the pool if the full request was sent, the complete
+response leaves no pending bytes, and no other request filled the slot.
+The fresh connection stays private while the producer runs. A newer pooled
+lease or changed pool epoch prevents return. Plain HTTP uploads, CONNECT
+tunnels, and close-delimited responses still retire. A forward proxy
+receives the absolute-form HTTP target; CONNECT
 carries the destination authority and TLS then verifies the origin. Proxy
 authentication is sent only on the proxy-facing request. There is no direct
 fallback, automatic redirect, or retry.

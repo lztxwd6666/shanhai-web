@@ -87,8 +87,12 @@ fn HttpsClientLease::direct_h1_socket_state(self : HttpsClientLease) -> Int32 {
 ///|
 /// Inspect only already-buffered input; do not start or leave an SSL read.
 fn HttpsClientLease::direct_h1_read_quiescent(self : HttpsClientLease) -> Bool {
+  self.protocol is H1 && self.direct_read_quiescent()
+}
+
+///|
+fn HttpsClientLease::direct_read_quiescent(self : HttpsClientLease) -> Bool {
   !self.closed &&
-  self.protocol is H1 &&
   self.direct_tcp is Some(tcp) &&
   tcp.pending.is_empty() &&
   verified_h1_read_quiescent(self.handle) == 1

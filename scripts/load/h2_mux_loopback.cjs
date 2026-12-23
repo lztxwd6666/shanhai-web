@@ -1,3 +1,4 @@
+const coldUpload = require("./cold_upload_fixture.cjs")();
 const streamEdit = require("./stream_edit_fixture.cjs")();
 const http2 = require('http2');
 const fs = require('fs');
@@ -96,6 +97,12 @@ server.on('stream', (stream, headers, flags) => {
   const finish = () => { if (!done) { done = true; active--; } };
   stream.on('close', finish);
   stream.on('error', finish);
+  if (coldUpload(path, method, headers, stream, String(stream.session.__id), (status, body, fields = {}) => {
+    finish();
+    stream.respond({ ':status': status, 'content-length': String(Buffer.byteLength(body)), ...fields });
+    stream.end(body);
+  })) return;
+
   if (streamEdit(path, method, headers, stream, (status, body) => {
     finish();
     stream.respond({

@@ -379,6 +379,7 @@ async fn H2MuxSession::drive_stream(
   origin : Url,
   stream : H2MuxStream,
   group? : @async.TaskGroup,
+  fully_written? : Ref[Bool],
 ) -> Response raise H2MuxError {
   let id = stream.id
   let stream = stream
@@ -536,6 +537,12 @@ async fn H2MuxSession::drive_stream(
       guard finished.head is Some(head) else {
         raise H2MuxError::MuxIssue(MuxProtocol("missing response head"))
       }
+      if fully_written is Some(flag) {
+        flag.val = finished.complete &&
+          finished.upload_done &&
+          finished.content_length == Some(finished.upload_total) &&
+          finished.pending_chunk.is_empty()
+      }
       {
         status: head.status,
         headers: head.fields.map(field => (field.name, field.value)),
@@ -629,6 +636,7 @@ async fn H2MuxSession::exchange_upload(
   max_body_bytes : Int32,
   cookie? : String,
   verb~ : @http.Method = @http.Post,
+  fully_written? : Ref[Bool],
 ) -> Response raise ClientError {
   try {
     let stream = self.start_upload_stream(
@@ -643,7 +651,9 @@ async fn H2MuxSession::exchange_upload(
     )
     let result = Ref(None)
     @async.with_task_group(group => {
-      result.val = Some(self.drive_stream(origin, stream, group~))
+      result.val = Some(
+        self.drive_stream(origin, stream, group~, fully_written?),
+      )
     })
     guard result.val is Some(response) else {
       raise H2MuxError::MuxIssue(MuxProtocol("upload did not complete"))
@@ -659,6 +669,21 @@ async fn H2MuxSession::exchange_upload(
       raise ClientError::Io("HTTP/2 upload task failed")
     }
   }
+}
+
+///|
+/// Cold upload never publishes a session until its exchange group has left.
+fn H2MuxSession::cold_upload_quiescent(self : H2MuxSession) -> Bool {
+  self.usable() &&
+  self.active_streams == 0 &&
+  self.streams.is_empty() &&
+  self.upload_pulls.is_empty() &&
+  self.plain.length() == 0 &&
+  self.pending_wire is None &&
+  self.pending_head_frames is None &&
+  verified_h2_pending(self.lease.handle) == 0 &&
+  self.lease.direct_read_quiescent() &&
+  self.lease.direct_h1_socket_state() == 1
 }
 
 ///|

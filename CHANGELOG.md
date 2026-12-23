@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Let a fully completed cold direct HTTPS upload leave a clean HTTP/1.1 or
+  HTTP/2 connection in the idle pool for the next ordinary request.
+
 - Verify a separate offline consumer on the supported Wasm target, importing
   the published HTTP, router and validation module paths.
 

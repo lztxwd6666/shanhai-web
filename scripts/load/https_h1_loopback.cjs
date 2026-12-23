@@ -1,3 +1,4 @@
+const coldUpload = require("./cold_upload_fixture.cjs")();
 const streamEdit = require("./stream_edit_fixture.cjs")();
 const poolBarrier = require("./h1_pool_barrier.cjs")();
 const fs = require('node:fs');
@@ -17,6 +18,11 @@ const server = https.createServer({
   ALPNProtocols: alpnMode === 'no-alpn' ? [] : ['http/1.1'],
 }, (req, res) => {
   requests++;
+  if (coldUpload(req.url, req.method, req.headers, req, String(req.socket.remotePort), (status, body, headers = {}) => {
+    res.writeHead(status, { 'Content-Length': Buffer.byteLength(body), ...headers });
+    res.end(body);
+  })) return;
+
   if (streamEdit(req.url, req.method, req.headers, req, (status, body) => {
     res.writeHead(status, {
       'Content-Length': Buffer.byteLength(body),

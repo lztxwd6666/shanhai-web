@@ -15,7 +15,9 @@
 /// HTTP/2 uploads can temporarily own an idle pooled session; other requests
 /// cannot borrow it during upload. Direct HTTPS/H1 may reuse an idle direct
 /// lease only when the full request is acknowledged and the response leaves
-/// a persistent, clean connection. Plain HTTP and CONNECT remain unpooled.
+/// a persistent, clean connection. On Linux, an otherwise eligible fresh
+/// direct HTTPS connection can join the pool under the same ownership checks
+/// after the upload. Plain HTTP and CONNECT remain unpooled.
 /// Forward-proxied connections also retire, with no direct fallback.
 /// No redirects or retries are used; the producer is never
 /// replayed. When the response head is decoded, further pulls stop and a
@@ -229,12 +231,17 @@ pub async fn Client::send_upload(
       let mut handed_off = false
       defer (if !handed_off { lease.close() })
       let cookie = self.upload_cookie(url)
+      let may_return = tunnel is None &&
+        self.mux_transport_ok(url, allow_jar=true) &&
+        physical_equal(epoch, self.h2_epoch.val)
       match lease.protocol {
         H2 => {
           let session = H2MuxSession::open(lease)
           handed_off = true
-          defer session.abort_session(MuxClosed)
-          session.exchange_upload(
+          let mut returned = false
+          defer (if !returned { session.abort_session(MuxClosed) })
+          let fully_written = Ref(false)
+          let receipt = session.exchange_upload(
             url,
             content_type,
             Some(content_length),
@@ -243,11 +250,32 @@ pub async fn Client::send_upload(
             max_body_bytes,
             cookie?,
             verb~,
+            fully_written~,
           )
+          if @async.is_being_cancelled() {
+            @async.pause()
+          }
+          if may_return && fully_written.val && session.cold_upload_quiescent() {
+            let key = origin_of(url) +
+              "|" +
+              self.mux_trust_key().unwrap_or("system")
+            returned = self.return_h2_upload(key, epoch, {
+              opened_at: lease.opened_at,
+              session,
+            })
+          }
+          receipt
         }
         H1 => {
+          let persistent = may_return && lease.direct_h1_socket_state() == 1
           let head = h1_upload_head(
-            url, verb, content_type, content_length, accept, cookie,
+            url,
+            verb,
+            content_type,
+            content_length,
+            accept,
+            cookie,
+            persistent~,
           )
           let result = with_h1_raw_lanes(raw, lease.read_wire, pull, (
             lanes,
@@ -260,9 +288,21 @@ pub async fn Client::send_upload(
               content_length,
               max_body_bytes,
               stop_producer,
-            ).response
+            )
           })
-          h1_upload_response(url, result)
+          if @async.is_being_cancelled() {
+            @async.pause()
+          }
+          if persistent {
+            handed_off = self.return_h1_upload(
+              (origin_of(url), ca_file),
+              epoch,
+              lease,
+              verb,
+              result,
+            )
+          }
+          h1_upload_response(url, result.response)
         }
       }
     },

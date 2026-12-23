@@ -395,3 +395,52 @@ async test "Client send_upload streams on a fresh HTTPS HTTP1 socket after ordin
   assert_eq(readback.status, 200)
   assert_eq(readback.body, b"dark preference retained")
 }
+
+///|
+async test "Client send_upload streams on a cold HTTPS lease then reuses it" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(h1_origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(h2_origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let control = Client::new().tls_root(ca).timeout_ms(5000)
+  defer control.close()
+  for origin in [h1_origin, h2_origin] {
+    let client = Client::new().tls_root(ca).timeout_ms(5000)
+    defer client.close()
+    assert_eq(client.pool_size(), 0)
+    let mut pulls = 0
+    let receipt = client.send_upload(
+      Request::new(verb="POST", url=origin + "/cold-upload"),
+      content_type="application/octet-stream",
+      content_length=12L,
+      next_chunk=() => {
+        pulls += 1
+        if pulls == 1 {
+          Some(b"first ")
+        } else {
+          assert_eq(pulls, 2)
+          let ready = control.send(
+            Request::new(verb="GET", url=origin + "/cold-upload-ready"),
+          )
+          assert_eq(ready.status, 200)
+          assert_eq(ready.body, b"first cold upload chunk received")
+          Some(b"second")
+        }
+      },
+    )
+    assert_eq(pulls, 2)
+    assert_eq(receipt.status, 201)
+    assert_eq(receipt.body, b"verified cold upload receipt")
+    guard receipt.header("x-fixture-socket") is Some(socket) else {
+      fail("missing cold upload socket marker")
+    }
+    assert_eq(client.pool_size(), 1, msg=origin)
+    let readback = client.send(
+      Request::new(verb="GET", url=origin + "/cold-upload-readback"),
+    )
+    assert_eq(readback.status, 200)
+    assert_eq(readback.body, b"cold upload cookie retained")
+    assert_eq(readback.header("x-fixture-socket"), Some(socket))
+  }
+}
