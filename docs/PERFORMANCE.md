@@ -355,6 +355,22 @@ two concrete protocol implementations inside libcurl and the listener.
 They do not isolate protocol overhead, rank deployments, estimate tail
 latency, or measure throughput or capacity.
 
+## Valid HTTP request-head interoperability
+
+```sh
+moon build scripts/response_head_probe --target native --frozen --deny-warn
+python3 -B scripts/check_request_heads.py \
+  _build/native/debug/build/scripts/response_head_probe/response_head_probe.exe
+```
+
+The request-mode probe compares six ordinary origin-form HTTP/1.x heads
+against Python's `BaseHTTPRequestHandler.parse_request` using an in-memory
+stream. It checks exact method and raw target (including percent escapes
+and query), version, ordered headers with field-name case and surrounding
+space/tab normalized, and the byte boundary after the head. Repeated Accept
+fields stay separate. The form POST includes a body suffix only to verify
+the boundary; the checker does not read body framing or normalize paths.
+
 ## Valid HTTP response-head interoperability
 
 ```sh
