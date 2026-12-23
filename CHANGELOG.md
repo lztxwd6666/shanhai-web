@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Let direct HTTPS/2 unknown-length uploads exclusively borrow an eligible
+  idle session without displacing a nested request’s replacement session.
+
 - Send HTTP/3 100 Continue for admitted, bounded known-length uploads when
   the loaded libquiche supports separate final HEADERS.
 

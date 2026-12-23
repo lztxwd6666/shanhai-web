@@ -42,10 +42,7 @@ if (controlPath) {
     fs.writeFileSync(controlPath, String(control.address().port), 'utf8');
   });
 }
-let pumpH2Seen = false;
-let pumpH2SeedSession;
-let pumpH2NestedSession;
-let pumpH2Waiter;
+const pumpH2Modes = new Map();
 let nextSession = 1;
 let sessions = 0;
 let active = 0;
@@ -152,59 +149,71 @@ server.on('stream', (stream, headers, flags) => {
     });
     return;
   }
-  if (path === '/pump-jar?mode=h2' || path === '/pump-jar?mode=h2-nested') {
-    finish();
-    const initial = headers.cookie === undefined;
-    if (initial) pumpH2SeedSession = stream.session.__id;
-    const dark = headers.cookie === 'theme=dark';
-    const body = initial ? 'light preference saved' : dark ? 'dark preference retained' : 'unexpected preference';
-    stream.respond({
-      ':status': initial || dark ? 200 : 400,
-      'content-length': String(Buffer.byteLength(body)),
-      'x-fixture-session': String(stream.session.__id),
-      ...(initial ? { 'set-cookie': 'theme=light; Path=/' } : {}),
-    });
-    stream.end(body);
-    return;
-  }
-  if (path === '/pump-first-chunk?mode=h2' || path === '/pump-first-chunk?mode=h2-nested') {
-    finish();
-    if (path.endsWith('h2-nested')) pumpH2NestedSession = stream.session.__id;
-    if (pumpH2Seen) uploadFirstSeen(stream);
-    else pumpH2Waiter = stream;
-    return;
-  }
-  if (path === '/pump-receipt?mode=h2' || path === '/pump-receipt?mode=h2-nested') {
-    let body = '';
-    stream.on('data', chunk => {
-      body += chunk.toString();
-      if (!pumpH2Seen && body === 'first ') {
-        pumpH2Seen = true;
-        if (pumpH2Waiter) uploadFirstSeen(pumpH2Waiter);
-      }
-    });
-    stream.on('end', () => {
+  const uploadMatch = /^\/pump-(jar|first-chunk|receipt)\?mode=(h2(?:-unknown)?(?:-nested)?)$/.exec(path);
+  if (uploadMatch) {
+    const [, route, mode] = uploadMatch;
+    if (!pumpH2Modes.has(mode)) pumpH2Modes.set(mode, { count: 0 });
+    const upload = pumpH2Modes.get(mode);
+    const unknown = mode.includes('-unknown');
+    const nested = mode.endsWith('-nested');
+    if (route === 'jar') {
       finish();
-      const valid = pumpH2Seen && method === 'POST' &&
-        stream.session.__id === pumpH2SeedSession &&
-        (!path.endsWith('h2-nested') || (pumpH2NestedSession !== undefined &&
-          pumpH2NestedSession !== pumpH2SeedSession)) &&
-        headers['content-length'] === '12' &&
-        headers['content-type'] === 'application/octet-stream' &&
-        headers.cookie === 'theme=light' && headers.accept === 'text/plain' &&
-        headers['accept-encoding'] === 'identity' &&
-        body === 'first second' && stream.session.alpnProtocol === 'h2';
-      const receipt = valid ? 'verified streaming receipt' : 'unexpected upload';
+      const initial = headers.cookie === undefined;
+      if (initial) upload.seed = stream.session.__id;
+      const dark = headers.cookie === 'theme=dark';
+      const body = initial ? 'light preference saved' : dark ? 'dark preference retained' : 'unexpected preference';
       stream.respond({
-        ':status': valid ? 201 : 400,
-        'content-length': String(Buffer.byteLength(receipt)),
-        'x-fixture-protocol': stream.session.alpnProtocol,
+        ':status': initial || dark ? 200 : 400,
+        'content-length': String(Buffer.byteLength(body)),
         'x-fixture-session': String(stream.session.__id),
-        ...(valid ? { 'set-cookie': 'theme=dark; Path=/' } : {}),
+        'x-fixture-upload-count': String(upload.count),
+        ...(initial ? { 'set-cookie': 'theme=light; Path=/' } : {}),
       });
-      stream.end(receipt);
-    });
-    return;
+      stream.end(body);
+      return;
+    }
+    if (route === 'first-chunk') {
+      finish();
+      if (nested) upload.nested = stream.session.__id;
+      if (upload.seen) uploadFirstSeen(stream);
+      else upload.waiter = stream;
+      return;
+    }
+    if (route === 'receipt') {
+      upload.count++;
+      let body = '';
+      stream.on('data', chunk => {
+        body += chunk.toString();
+        if (!upload.seen && body === 'first ') {
+          upload.seen = true;
+          if (upload.waiter) uploadFirstSeen(upload.waiter);
+        }
+      });
+      stream.on('end', () => {
+        finish();
+        const valid = upload.seen && method === 'POST' &&
+          (unknown || stream.session.__id === upload.seed) &&
+          (!nested || (upload.nested !== undefined &&
+            upload.nested !== upload.seed)) &&
+          (unknown
+            ? headers['content-length'] === undefined && headers['transfer-encoding'] === undefined
+            : headers['content-length'] === '12') &&
+          headers['content-type'] === 'application/octet-stream' &&
+          headers.cookie === 'theme=light' && headers.accept === 'text/plain' &&
+          headers['accept-encoding'] === 'identity' &&
+          body === 'first second' && stream.session.alpnProtocol === 'h2';
+        const receipt = valid ? 'verified streaming receipt' : 'unexpected upload';
+        stream.respond({
+          ':status': valid ? 201 : 400,
+          'content-length': String(Buffer.byteLength(receipt)),
+          'x-fixture-protocol': stream.session.alpnProtocol,
+          'x-fixture-session': String(stream.session.__id),
+          ...(valid ? { 'set-cookie': 'theme=dark; Path=/' } : {}),
+        });
+        stream.end(receipt);
+      });
+      return;
+    }
   }
   if (path === '/reset') {
     stream.close(NGHTTP2_CANCEL);

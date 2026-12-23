@@ -41,8 +41,8 @@ pub async fn Client::send_upload(
 /// without a Content-Length.
 /// Direct HTTPS HTTP/1.1 may exclusively borrow a clean idle connection
 /// and return it after a complete exchange.
-/// A completed fresh direct HTTPS/2 session may return to the pool; unknown
-/// uploads do not borrow HTTP/2 sessions.
+/// Direct HTTPS/2 may also exclusively borrow a clean idle session, and
+/// return it after a complete exchange if the session is quiescent.
 /// Chunks must be nonempty and at most 16 KiB. No redirect, retry, or replay.
 pub async fn Client::send_stream(
   self : Client,
@@ -207,7 +207,7 @@ pub async fn Client::send_stream(
           return h1_upload_response(url, completion.response)
         }
       }
-      if content_length is Some(_) && self.mux_transport_ok(url, allow_jar=true) {
+      if self.mux_transport_ok(url, allow_jar=true) {
         let key = origin_of(url) +
           "|" +
           self.mux_trust_key().unwrap_or("system")
@@ -226,6 +226,8 @@ pub async fn Client::send_stream(
           }
           if live && entry.session.usable() {
             let cookie = self.upload_cookie(url)
+            let unknown = content_length is None
+            let fully_written = if unknown { Some(Ref(false)) } else { None }
             let response = entry.session.exchange_upload(
               url,
               content_type,
@@ -235,8 +237,19 @@ pub async fn Client::send_stream(
               max_body_bytes,
               cookie?,
               verb~,
+              fully_written?,
+              unknown_lookahead=unknown,
             )
-            returned = self.return_h2_upload(key, epoch, entry)
+            if fully_written is Some(written) {
+              if @async.is_being_cancelled() {
+                @async.pause()
+              }
+              if written.val && entry.session.cold_upload_quiescent() {
+                returned = self.return_h2_upload(key, epoch, entry)
+              }
+            } else {
+              returned = self.return_h2_upload(key, epoch, entry)
+            }
             return response
           }
         }

@@ -156,6 +156,91 @@ async test "Client send_upload streams on idle checkout with a same-client neste
 }
 
 ///|
+async test "Client send_stream borrows idle HTTP2 exclusively through EOF" {
+  guard @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_UPLOAD_ONE_SLOT_URL") is Some(one_slot) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  let control = Client::new().tls_root(ca).timeout_ms(5000)
+  defer control.close()
+  for (target, nested) in [(origin, false), (one_slot, true)] {
+    let client = Client::new().tls_root(ca).timeout_ms(5000)
+    defer client.close()
+    let mode = if nested { "h2-unknown-nested" } else { "h2-unknown" }
+    let jar = target + "/pump-jar?mode=" + mode
+    let seed = client.send(Request::new(verb="GET", url=jar))
+    assert_eq(seed.status, 200)
+    assert_eq(seed.body, b"light preference saved")
+    guard seed.header("x-fixture-session") is Some(session) else {
+      fail("missing H2 seed session")
+    }
+    let mut replacement = None
+    let mut pulls = 0
+    let receipt = client.send_stream(
+      Request::new(verb="POST", url=target + "/pump-receipt?mode=" + mode).header(
+        "Accept", "text/plain",
+      ),
+      content_type="application/octet-stream",
+      next_chunk=() => {
+        pulls += 1
+        match pulls {
+          1 => Some(b"first ")
+          2 => {
+            let reader = if nested { client } else { control }
+            let ready = reader.send(
+              Request::new(
+                verb="GET",
+                url=target + "/pump-first-chunk?mode=" + mode,
+              ),
+            )
+            assert_eq(ready.status, 200)
+            assert_eq(ready.body, b"first chunk received")
+            if nested {
+              replacement = ready.header("x-fixture-session")
+              assert_true(
+                replacement is Some(_) && replacement != Some(session),
+              )
+            }
+            Some(b"second")
+          }
+          3 => None
+          _ => fail("producer pulled after EOF")
+        }
+      },
+    )
+    assert_eq(pulls, 3)
+    assert_eq(receipt.status, 201)
+    assert_eq(receipt.body, b"verified streaming receipt")
+    assert_eq(receipt.header("x-fixture-session"), Some(session))
+    let pooled = client.pool_size()
+    assert_true(pooled == 0 || pooled == 1)
+    let readback = client.send(Request::new(verb="GET", url=jar))
+    assert_eq(readback.status, 200)
+    assert_eq(readback.body, b"dark preference retained")
+    assert_eq(readback.header("x-fixture-upload-count"), Some("1"))
+    if nested {
+      assert_eq(pooled, 1)
+      assert_eq(readback.header("x-fixture-session"), replacement)
+      println(
+        "warm unknown HTTPS upload h2: nested GET and readback on replacement",
+      )
+    } else if pooled == 1 {
+      assert_eq(readback.header("x-fixture-session"), Some(session))
+      println("warm unknown HTTPS upload h2: GET, POST, GET on one session")
+    } else {
+      assert_true(
+        readback.header("x-fixture-session") is Some(_) &&
+        readback.header("x-fixture-session") != Some(session),
+      )
+      println(
+        "warm unknown HTTPS upload h2: seed and upload shared; readback fresh",
+      )
+    }
+  }
+}
+
+///|
 async test "Client send_upload streams zero bytes without pulling the producer" {
   guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(h1_origin) &&
     @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(h2_origin) &&
