@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Native loopback shutdown rehearsal verifies SIGTERM closes an idle HTTP/1.1
+  connection while an accepted request finishes before the process exits.
+
 - Verify HTTP/3 discovery from a verified HTTPS/2 origin using curl and a
   temporary Alt-Svc cache.
 

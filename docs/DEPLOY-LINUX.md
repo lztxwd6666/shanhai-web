@@ -95,6 +95,23 @@ credential, and proves that a new write modifies only the restored database.
 This is not a failover or a live backup test. No service is installed and systemd is not
 invoked; this does not verify host unit behavior.
 
+## Rehearse an in-flight HTTP/1.1 drain
+
+From the framework checkout on Linux with Moon and Python 3:
+
+```sh
+moon build server/shutdown_interop --target native --release --frozen --deny-warn
+python3 -B server/shutdown_interop/verify.py   _build/native/release/build/server/shutdown_interop/shutdown_interop.exe
+```
+
+The check starts a disposable fixture executable and sends it SIGTERM while
+one accepted request is waiting. It requires an idle keep-alive connection
+to close before allowing the active request to finish, then checks the exact
+HTTP 200 body and bounded process exit. The process may retain SIGTERM status.
+This verifies the native process signal and
+HTTP/1.1 drain path on loopback, not the Tasks launcher, systemd, a reverse
+proxy, or other protocols.
+
 ## State and shutdown
 
 - `DynamicUser` runs the application without a persistent login account.
