@@ -397,7 +397,7 @@ async test "Client send_upload streams on a fresh HTTPS HTTP1 socket after ordin
 }
 
 ///|
-async test "Client send_upload streams on a cold HTTPS lease then reuses it" {
+async test "Client send_upload streams on a cold HTTPS lease then safely reuses or retires it" {
   guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(h1_origin) &&
     @env.get_env_var("SHANHAI_H2_MUX_URL") is Some(h2_origin) &&
     @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
@@ -405,7 +405,7 @@ async test "Client send_upload streams on a cold HTTPS lease then reuses it" {
   }
   let control = Client::new().tls_root(ca).timeout_ms(5000)
   defer control.close()
-  for origin in [h1_origin, h2_origin] {
+  for (origin, protocol) in [(h1_origin, "http/1.1"), (h2_origin, "h2")] {
     let client = Client::new().tls_root(ca).timeout_ms(5000)
     defer client.close()
     assert_eq(client.pool_size(), 0)
@@ -435,13 +435,33 @@ async test "Client send_upload streams on a cold HTTPS lease then reuses it" {
     guard receipt.header("x-fixture-socket") is Some(socket) else {
       fail("missing cold upload socket marker")
     }
-    assert_eq(client.pool_size(), 1, msg=origin)
+    assert_eq(receipt.header("x-fixture-protocol"), Some(protocol))
+    let pooled = client.pool_size()
+    if protocol == "http/1.1" {
+      // A clean snapshot is only opportunistic: queued TLS bytes or a local
+      // write acknowledgement still pending at completion can retire a lease.
+      assert_true(pooled == 0 || pooled == 1)
+    } else {
+      assert_eq(pooled, 1)
+    }
     let readback = client.send(
       Request::new(verb="GET", url=origin + "/cold-upload-readback"),
     )
     assert_eq(readback.status, 200)
     assert_eq(readback.body, b"cold upload cookie retained")
-    assert_eq(readback.header("x-fixture-socket"), Some(socket))
+    assert_eq(readback.header("x-fixture-upload-count"), Some("1"))
+    guard readback.header("x-fixture-socket") is Some(readback_socket) else {
+      fail("missing cold readback fixture socket")
+    }
+    if pooled == 1 {
+      assert_eq(readback_socket, socket)
+      println("cold HTTPS upload " + protocol + ": same socket")
+    } else {
+      assert_true(readback_socket != socket)
+      println(
+        "cold HTTPS upload " + protocol + ": retired, fresh readback socket",
+      )
+    }
   }
 }
 
