@@ -33,6 +33,19 @@ pub fn TokenBucketStore::take(
   key : String,
   now~ : UInt64,
 ) -> Bool? {
+  self.take_cost(key, now~, cost=1UL)
+}
+
+///|
+/// Refill and charge a valid cost all at once. Invalid costs allocate no
+/// entries, and an unaffordable valid cost never spends part of the balance.
+fn TokenBucketStore::take_cost(
+  self : TokenBucketStore,
+  key : String,
+  now~ : UInt64,
+  cost~ : UInt64,
+) -> Bool? {
+  guard cost > 0UL && cost <= self.capacity else { return None }
   let bucket = match self.buckets.get(key) {
     Some(bucket) => bucket
     None => {
@@ -48,7 +61,7 @@ pub fn TokenBucketStore::take(
       bucket
     }
   }
-  let (next, admitted) = bucket.take(now~)
+  let (next, admitted) = bucket.take_cost(now~, cost~)
   self.buckets.set(key, next)
   Some(admitted)
 }

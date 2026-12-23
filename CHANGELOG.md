@@ -18,6 +18,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Allow application-owned atomic token costs on the in-process authenticated
+  identity limiter while preserving one-token defaults.
+
 - Stream rendered template pieces as escaped UTF-8 without buffering the
   complete rendered page.
 

@@ -243,6 +243,11 @@ coordination, or an IP-based quota.
 The [private report walkthrough](../docs/AUTHENTICATION.md#share-a-reader-quota-across-report-views)
 shows identity-keyed admission after role authorization across two report
 views, with an independent live loopback check and deterministic refill.
+An optional application-owned `cost` on `rate_limit_identity` can charge
+different positive token counts against one in-process identity bucket.
+The default is one token. A request is charged the whole cost or nothing;
+zero or above-capacity costs return `503` without allocating or spending a
+bucket. This option does not change Redis policies.
 
 For a shared limiter across processes, `redis_rate_limit(pool~, limit~,
 window_ms~, key~, ...)` and `redis_rate_limit_identity(...)` use a fixed

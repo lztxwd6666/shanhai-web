@@ -43,6 +43,13 @@ fn private_reports(store : @mw.TokenBucketStore) -> @web.App {
     store~,
     now=() => 100UL,
     key=REPORT_IDENTITY,
+    cost=req => {
+      if req.matched_route_pattern() == Some("/reports/archive") {
+        2UL
+      } else {
+        1UL
+      }
+    },
   )
   @web.App::new()
   .group("/reports", layers=[no_store, auth, policy, quota])
@@ -79,7 +86,7 @@ async fn main {
     serve_jwt_report()
     return
   }
-  guard @mw.TokenBucketStore::new(max_entries=2, capacity=2UL, interval=10UL)
+  guard @mw.TokenBucketStore::new(max_entries=2, capacity=3UL, interval=10UL)
     is Some(store) else {
     abort("invalid fixture store")
   }
@@ -93,18 +100,20 @@ async fn main {
         () => @server.serve_forever(app, listener, @server.Config::new()),
         no_wait=true,
       )
-      ignore(
-        @process.run(
-          "python3",
-          ["-I", "-B", "-c", verifier, address],
-          cancel_handler=@process.hard_cancel(),
-        ),
+      let result = @process.run(
+        "python3",
+        ["-I", "-B", "-c", verifier, address],
+        cancel_handler=@process.hard_cancel(),
       )
+      assert_eq(result.exit_code, 0)
     })
   })
-  // The same authenticated identity used two route views; B used only one.
+  // A spent one token for today and two for the archive; B spent one.
   // Reclaim after stopping the listener task, using the fixture's clock.
   assert_eq(store.reclaim_full(now=110UL), 1)
-  assert_eq(store.reclaim_full(now=120UL), 1)
-  println("verified three private report responses and shared identity quota")
+  assert_eq(store.reclaim_full(now=120UL), 0)
+  assert_eq(store.reclaim_full(now=130UL), 1)
+  println(
+    "verified three private report responses and weighted shared identity quota",
+  )
 }

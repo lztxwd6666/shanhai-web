@@ -32,13 +32,23 @@ pub fn TokenBucket::take(
   self : TokenBucket,
   now~ : UInt64,
 ) -> (TokenBucket, Bool) {
+  self.take_cost(now~, cost=1UL)
+}
+
+///|
+fn TokenBucket::take_cost(
+  self : TokenBucket,
+  now~ : UInt64,
+  cost~ : UInt64,
+) -> (TokenBucket, Bool) {
+  guard cost > 0UL && cost <= self.capacity else { return (self, false) }
   let elapsed = if now > self.last_tick { now - self.last_tick } else { 0UL }
   let refill = elapsed / self.interval
   let advance = elapsed - elapsed % self.interval
   let room = self.capacity - self.tokens
   let tokens = self.tokens + (if refill < room { refill } else { room })
-  let admitted = tokens > 0UL
-  let tokens = if admitted { tokens - 1UL } else { tokens }
+  let admitted = tokens >= cost
+  let tokens = if admitted { tokens - cost } else { tokens }
   (
     {
       capacity: self.capacity,

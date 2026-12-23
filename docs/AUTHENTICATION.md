@@ -152,9 +152,25 @@ display name or forwarded address. Use the same identity extension key in
 all three layers:
 
 ```moonbit
-let quota = @mw.rate_limit_identity(store~, now~, key=REPORT_IDENTITY)
+let quota = @mw.rate_limit_identity(
+  store~,
+  now~,
+  key=REPORT_IDENTITY,
+  cost=req => if req.matched_route_pattern() == Some("/reports/archive") {
+    2UL
+  } else {
+    1UL
+  },
+)
 let reports = app.group("/reports", layers=[no_store, auth, policy, quota])
 ```
+
+The optional, application-owned cost defaults to one token. Set it from a
+trusted route policy rather than accepting a token count from the request.
+A valid cost is charged in full or not at all after refill. Insufficient
+quota returns `429`; an invalid zero or above-capacity cost returns `503`
+without allocating or spending a bucket. This weighting applies to the
+in-process identity limiter only; Redis policies are unchanged.
 
 The application supplies a consistent monotonic tick source and owns
 synchronization and periodic `store.reclaim_full(now=...)` maintenance.
@@ -173,7 +189,7 @@ credentials. An independent Python client reads today's report and the
 archive as one reader, then today's report as another, in three separate
 connections. All three responses have exact escaped HTML and `no-store`.
 After the server task stops, deterministic refill checks confirm that the
-two views consumed the first reader's shared bucket while the second reader
-has an independent bucket. The fixed fixture clock and fixture identities are
+first reader spent three tokens (one for today and two for the archive)
+while the second reader spent one from an independent bucket. The fixed fixture clock and fixture identities are
 not production configuration. This checks successful admission and accounting,
 not cross-process limits or credential transport over TLS.
