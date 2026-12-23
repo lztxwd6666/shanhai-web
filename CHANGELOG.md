@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Stream unknown-length uploads over explicit direct trusted-network HTTP/1.1
+  using bounded chunked request framing.
+
 - Parse complete bounded URL-encoded forms from streamed request payloads,
   verified with an independent two-chunk HTTP/1.1 preview.
 

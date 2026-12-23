@@ -330,9 +330,10 @@ when its send window is exhausted, to distinguish EOF from more data. If it
 gets data, it waits for credit before sending or pulling again. Unknown-length
 uploads use one private connection and never replay the producer. CONNECT
 retains original-origin TLS verification, sends proxy credentials only in
-CONNECT, and never falls back to a direct connection. Cleartext HTTP and
-HTTP forward proxies remain unsupported without a length. The deadline and
-origin cookie jar apply as above.
+CONNECT, and never falls back to a direct connection. Direct HTTP/1.1 also supports unknown
+length using chunked framing, without TLS; use it only on a trusted network.
+Unknown length through an HTTP forward proxy remains unsupported. The
+deadline and origin cookie jar apply as above.
 
 Pass `content_length~` to use the existing known-length behavior, or keep
 calling `Client::send_upload` with its unchanged required length.

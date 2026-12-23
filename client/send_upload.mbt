@@ -35,10 +35,10 @@ pub async fn Client::send_upload(
 
 ///|
 /// Stream a POST, PUT, or PATCH. A supplied Content-Length uses the same
-/// rules as send_upload. Without a length, verified HTTPS is supported
-/// directly or through configured CONNECT: HTTP/1.1 uses chunked framing
-/// and HTTP/2 ends on producer EOF
-/// without a Content-Length. Unknown-length connections are not pooled.
+/// rules as send_upload. Without a length, verified HTTPS (direct or with
+/// CONNECT) and direct trusted-network HTTP are supported. HTTP/1.1 uses
+/// chunked framing; HTTP/2 ends on producer EOF without a Content-Length.
+/// Unknown-length connections are not pooled.
 /// Chunks must be nonempty and at most 16 KiB. No redirect, retry, or replay.
 pub async fn Client::send_stream(
   self : Client,
@@ -49,8 +49,14 @@ pub async fn Client::send_stream(
 ) -> Response raise ClientError {
   let url = Url::parse(request.url)
   guard content_length is Some(_) ||
-    (url.scheme == "https" && self.forward_proxy is None) else {
-    raise ClientError::Io("unknown-length streaming requires verified HTTPS")
+    (
+      self.forward_proxy is None &&
+      (
+        url.scheme == "https" ||
+        (url.scheme == "http" && self.connect_proxy is None)
+      )
+    ) else {
+    raise ClientError::Io("unsupported unknown-length upload transport")
   }
   let verb = match request.verb {
     "POST" => @http.Post
@@ -129,9 +135,6 @@ pub async fn Client::send_stream(
         }
       }
       if url.scheme == "http" {
-        guard content_length is Some(length) else {
-          raise ClientError::Io("plain HTTP upload requires a length")
-        }
         let route = match self.forward_proxy {
           Some(proxy) => Some(proxy.plan(url.to_string()))
           None => None
@@ -158,7 +161,7 @@ pub async fn Client::send_stream(
           pull,
           (lanes, stop_producer) => {
             h1_plain_upload_drive(
-              lanes, head, length, max_body_bytes, stop_producer,
+              lanes, head, content_length, max_body_bytes, stop_producer,
             )
           },
         )

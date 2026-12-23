@@ -40,8 +40,8 @@ function collectTunnelUpload(protocol, unknown, input, headers, method, tunnel, 
     reply(valid ? 201 : 400, valid ? 'verified tunnel upload' : 'unexpected tunnel upload');
   });
 }
-let plainUploadFirst = false;
-let plainUploadWaiter;
+const plainUploadFirst = new Set();
+const plainUploadWaiter = new Map();
 const forwardedUploadPorts = new Set();
 let forwardedUploadFirst = false;
 let forwardedUploadWaiter;
@@ -96,27 +96,31 @@ const httpServer = http.createServer((req, res) => {
     res.end(body);
     return;
   }
-  if (req.url === '/plain-upload-ready') {
-    if (plainUploadFirst) uploadReply(res, 'first plain chunk received');
-    else plainUploadWaiter = res;
+  if (req.url === '/plain-upload-ready' || req.url === '/plain-upload-ready-unknown') {
+    const unknown = req.url.endsWith('-unknown');
+    if (plainUploadFirst.has(unknown)) uploadReply(res, 'first plain chunk received');
+    else plainUploadWaiter.set(unknown, res);
     return;
   }
-  if (req.url === '/plain-upload-receipt') {
+  if (req.url === '/plain-upload-receipt' || req.url === '/plain-upload-receipt-unknown') {
+    const unknown = req.url.endsWith('-unknown');
     let body = '';
     req.on('data', chunk => {
       body += chunk.toString();
-      if (!plainUploadFirst && body === 'first ') {
-        plainUploadFirst = true;
-        if (plainUploadWaiter) uploadReply(plainUploadWaiter, 'first plain chunk received');
+      if (!plainUploadFirst.has(unknown) && body === 'first ') {
+        plainUploadFirst.add(unknown);
+        const waiter = plainUploadWaiter.get(unknown);
+        if (waiter) uploadReply(waiter, 'first plain chunk received');
       }
     });
     req.on('end', () => {
-      const valid = plainUploadFirst && req.method === 'PUT' && !req.socket.encrypted &&
-        req.httpVersion === '1.1' && req.headers['content-length'] === '12' &&
-        req.headers['transfer-encoding'] === undefined &&
+      const valid = plainUploadFirst.has(unknown) && req.method === 'PUT' && !req.socket.encrypted &&
+        req.httpVersion === '1.1' && (unknown
+          ? req.headers['content-length'] === undefined && req.headers['transfer-encoding'] === 'chunked'
+          : req.headers['content-length'] === '12' && req.headers['transfer-encoding'] === undefined) &&
         req.headers.cookie === 'theme=light' && req.headers['proxy-authorization'] === undefined &&
         req.headers['content-type'] === 'application/octet-stream' && req.headers.accept === 'text/plain' &&
-        body === 'first second';
+        body === (unknown ? 'first ' + 'x'.repeat(16384) : 'first second');
       const receipt = valid ? 'verified plain streaming receipt' : 'unexpected upload';
       res.writeHead(valid ? 201 : 400, {
         'Content-Length': Buffer.byteLength(receipt),

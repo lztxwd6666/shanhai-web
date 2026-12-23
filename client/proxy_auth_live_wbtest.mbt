@@ -424,3 +424,47 @@ async test "Client send_upload streams through an authenticated HTTP forward pro
   assert_eq(readback.status, 200)
   assert_eq(readback.body, b"dark preference retained")
 }
+
+///|
+async test "Client send_stream streams plain HTTP through producer EOF" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_HTTP") is Some(origin) else {
+    return
+  }
+  let client = Client::new().timeout_ms(5000)
+  defer client.close()
+  let control = Client::new().timeout_ms(5000)
+  defer control.close()
+  let jar = origin + "/plain-upload-jar"
+  let initial = client.send(Request::new(verb="GET", url=jar))
+  assert_eq(initial.status, 200)
+  assert_eq(initial.body, b"light preference saved")
+  let mut pulls = 0
+  let receipt = client.send_stream(
+    Request::new(verb="PUT", url=origin + "/plain-upload-receipt-unknown").header(
+      "Accept", "text/plain",
+    ),
+    content_type="application/octet-stream",
+    next_chunk=() => {
+      pulls += 1
+      match pulls {
+        1 => Some(b"first ")
+        2 => {
+          let ready = control.send(
+            Request::new(verb="GET", url=origin + "/plain-upload-ready-unknown"),
+          )
+          assert_eq(ready.status, 200)
+          assert_eq(ready.body, b"first plain chunk received")
+          Some(Bytes::make(16384, b'x'))
+        }
+        3 => None
+        _ => fail("producer pulled after EOF")
+      }
+    },
+  )
+  assert_eq(pulls, 3)
+  assert_eq(receipt.status, 201)
+  assert_eq(receipt.body, b"verified plain streaming receipt")
+  let readback = client.send(Request::new(verb="GET", url=jar))
+  assert_eq(readback.status, 200)
+  assert_eq(readback.body, b"dark preference retained")
+}

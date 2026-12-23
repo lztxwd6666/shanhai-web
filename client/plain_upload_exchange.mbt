@@ -30,27 +30,58 @@ async fn connect_plain_upload(
 async fn h1_plain_upload_drive(
   lanes : H1RawLanes,
   head : Bytes,
-  content_length : Int64,
+  content_length : Int64?,
   max_body_bytes : Int32,
   stop_producer : () -> Unit,
 ) -> HttpForwardExchangeResult {
   let parser = H1PumpResponseHead::new()
   let mut remaining = content_length
+  let mut chunk_tail = b""
+  let mut terminal_queued = false
   guard lanes.offer(head) else {
     raise ClientError::Io("cannot send upload head")
   }
   ignore(lanes.request_read())
   for ;; {
     match lanes.next() {
-      H1WireAcknowledged => if remaining > 0L { ignore(lanes.request_chunk()) }
-      H1ProducerChunk(chunk) => {
-        guard chunk is Some(bytes) &&
-          bytes.length().to_int64() <= remaining &&
-          lanes.offer(bytes) else {
-          raise ClientError::Io("invalid streaming upload chunk")
+      H1WireAcknowledged =>
+        if !chunk_tail.is_empty() {
+          guard lanes.offer(chunk_tail) else {
+            raise ClientError::Io("cannot send upload chunk tail")
+          }
+          chunk_tail = b""
+        } else if remaining != Some(0L) && !terminal_queued {
+          ignore(lanes.request_chunk())
         }
-        remaining -= bytes.length().to_int64()
-      }
+      H1ProducerChunk(chunk) =>
+        match (remaining, chunk) {
+          (Some(left), Some(bytes)) => {
+            guard bytes.length().to_int64() <= left && lanes.offer(bytes) else {
+              raise ClientError::Io("invalid streaming upload chunk")
+            }
+            remaining = Some(left - bytes.length().to_int64())
+          }
+          (None, _) => {
+            let encoded = @buffer.Buffer()
+            match chunk {
+              Some(bytes) => @http.encode_chunk(encoded, bytes[:])
+              None => {
+                @http.encode_last_chunk(encoded)
+                terminal_queued = true
+              }
+            }
+            let wire = encoded.to_bytes()
+            // Framing can take a maximum-size chunk past the raw lane cap.
+            // Hold only the short tail and send it before granting another pull.
+            let first = wire.length().min(16384)
+            guard lanes.offer(wire[:first].to_owned()) else {
+              raise ClientError::Io("cannot send upload chunk")
+            }
+            chunk_tail = wire[first:].to_owned()
+          }
+          (Some(_), None) =>
+            raise ClientError::Io("invalid streaming upload chunk")
+        }
       H1WireBytes(bytes) =>
         if parser.feed(lanes, bytes[:]) is Some((response_head, already)) {
           stop_producer()
