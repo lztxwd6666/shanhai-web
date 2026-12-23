@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Verify the actual offline Moon registry ZIP, including its required
+  metadata, README assets, native adapters and checkout-only exclusions.
+
 - Reuse an exclusively checked-out idle HTTP/2 session for direct
   streaming uploads without blocking same-client producer requests.
 

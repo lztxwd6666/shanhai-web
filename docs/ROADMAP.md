@@ -22,6 +22,7 @@ that teams can audit and reproduce.
 | Production tooling | Graceful shutdown, timeouts, body/header caps, structured logs, Prometheus/OTLP metrics, traces and bounded access logs, explicit named-route OpenAPI documents with coverage audit, TestKit |
 | Platform policy | Linux is the only supported native OS; selected packages target Wasm ([COMPATIBILITY.md](COMPATIBILITY.md)) |
 | Verified HTTP/3 | Hosted Ubuntu 24.04 run with libquiche 0.30.1 + aioquic 1.9.3 decoding real responses ([COMPATIBILITY.md](COMPATIBILITY.md#native-tls-and-quic-providers)) |
+| Registry artifact | [Offline Moon archive verification](RELEASING.md#local-dry-run-checks): published namespace, README assets, and native adapter inventory |
 
 The plan is organized by *shippable phases*, each of which leaves the framework
 usable and tested. Phases 0–8 are the shipped foundation; Phase 9 is the active

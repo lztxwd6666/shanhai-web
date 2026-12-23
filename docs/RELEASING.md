@@ -55,6 +55,7 @@ Run these before cutting a release; none creates a tag, pushes, or publishes:
 ```sh
 python3 -m unittest discover -s scripts/ci -p release_check_test.py
 python3 -B scripts/ci/release_check.py
+python3 -B scripts/check_registry_archive.py
 moon package --list
 moon publish --dry-run   # needs a saved mooncakes login; validates without publishing
 ```
@@ -67,6 +68,13 @@ source manifest has no sensitive or temporary artifacts (synthetic
 location), and a source archive can be built in a private temporary directory
 that is removed before exit. The CI `check` job runs its test suite and the
 dry-run.
+
+Unlike the source-archive dry run, `check_registry_archive.py` builds and
+opens the actual ZIP from `moon package --frozen` in temporary storage.
+It checks the namespace and artifact filename, required README assets and
+native adapters, exact bytes for the required entries, and exclusion of the
+configured fixture and checkout-only paths. This does not publish, install
+from the registry, or verify provider runtime behavior.
 
 ## Distribution
 
