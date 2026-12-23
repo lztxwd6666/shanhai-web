@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Give newly generated Tasks projects an onboarding README with working
+  commands and links for their actual paired Shanhai checkout.
+
 - Use HTTP/2 flow control for direct verified default buffered uploads even
   when idle connection pooling is disabled or using configured HTTPS CONNECT.
 

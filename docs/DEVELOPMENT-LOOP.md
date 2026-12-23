@@ -813,4 +813,6 @@ moon run . --target native --frozen
 
 The new directory uses the local checkout as a workspace member and includes
 a text homepage and a JSON `/users/{id}` route. The generator refuses existing
-destinations. Omit `--starter minimal` for the Tasks API with SQLite.
+destinations. Omit `--starter minimal` for the Tasks API with SQLite. The
+generated Tasks README starts with local checks and links back to its
+actual paired checkout.

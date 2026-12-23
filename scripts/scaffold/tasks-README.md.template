@@ -1,0 +1,48 @@
+# {name}: Tasks API
+
+A native MoonBit service backed by system SQLite. Use a stable MoonBit
+toolchain, a C compiler and `libsqlite3`. The generated `moon.work` links
+the paired Shanhai source checkout; no registry download is required.
+
+## Check and run locally
+
+Run these commands from this project root. The workspace check reports
+the local pairing without building or starting the app:
+
+```sh
+{check}
+```
+
+The tests use an in-memory database. The configuration check validates
+the development settings without opening the app database or binding a
+listener:
+
+```sh
+moon test cmd/main --target native --frozen
+TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native --frozen -- --check-config
+```
+
+To serve the API directly, run:
+
+```sh
+TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native --frozen
+```
+
+The default address is `127.0.0.1:8080`; the default database is
+`tasks.sqlite3` in this project. Keep `.local-token` private. For production,
+configure service credentials and the state path separately.
+
+## Edit and reload
+
+```sh
+{dev}
+```
+
+The foreground loop uses a separate, disposable token and SQLite database
+for that dev session. It does not use this project's `.local-token` or
+`tasks.sqlite3`. Read the
+[development guide]({development_guide}) for reload and workspace limits
+and the [Tasks example]({tasks_example}) for API requests and deployment notes.
+
+If you move the project or checkout, update the second `moon.work` member
+and these checkout paths if they no longer resolve.

@@ -2,6 +2,8 @@
 import contextlib
 import io
 import json
+import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -9,6 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import unquote, urlsplit
 
 import new
 
@@ -73,6 +76,46 @@ class TasksScaffoldTests(unittest.TestCase):
         )
         self.assertEqual(verified.returncode, 0, verified.stderr)
         self.assertTrue(json.loads(verified.stdout)["workspace_matches_checkout"])
+
+    def test_generated_readme_pairs_commands_and_links_from_nested_project(self):
+        parent = self.parent / "Developer projects" / "nested examples"
+        parent.mkdir(parents=True)
+        self.target = parent / "my-api"
+        generated = self.generate()
+        self.assertEqual(generated.returncode, 0, generated.stderr)
+        readme = (self.target / "README.md").read_text(encoding="utf-8")
+
+        def snapshot():
+            return {p.relative_to(self.target): p.read_bytes()
+                    for p in self.target.rglob("*") if p.is_file()}
+
+        before = snapshot()
+        paths = {
+            "development guide": ("docs/DEVELOPMENT-LOOP.md", "run-the-foreground-development-loop"),
+            "Tasks example": ("examples/tasks/README.md", ""),
+        }
+        for label, (file, fragment) in paths.items():
+            link = re.search(rf"\[{label}\]\(([^)]+)\)", readme)
+            self.assertIsNotNone(link)
+            url = urlsplit(link.group(1))
+            destination = (self.target / unquote(url.path)).resolve()
+            self.assertEqual(destination, SCRIPTS.parent / file)
+            self.assertTrue(destination.is_file())
+            self.assertEqual(url.fragment, fragment)
+            if fragment:
+                expected_title = "## Run the foreground development loop"
+                self.assertIn(expected_title, destination.read_text(encoding="utf-8").splitlines())
+
+        check, = (shlex.split(line) for line in readme.splitlines() if " tasks-check " in line)
+        self.assertEqual(check[0], "python3")
+        self.assertEqual((self.target / check[1]).resolve(), SCRIPTS / "shanhai.py")
+        self.assertEqual(check[2:], ["tasks-check", "."])
+        dev, = (shlex.split(line) for line in readme.splitlines() if " dev . " in line)
+        self.assertEqual(dev, [*check[:2], "dev", ".", "--port", "8080"])
+        verified = subprocess.run(check, cwd=self.target, capture_output=True, text=True, timeout=5)
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+        self.assertTrue(json.loads(verified.stdout)["workspace_matches_checkout"])
+        self.assertEqual(snapshot(), before)
 
     def test_destination_created_during_preparation_is_left_untouched(self):
         original = new.shutil.copyfile

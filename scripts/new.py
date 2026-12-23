@@ -10,9 +10,11 @@ import shutil
 import stat
 import tempfile
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "tasks"
+TASKS_README = ROOT / "scripts" / "scaffold" / "tasks-README.md.template"
 MINIMAL_FILES = {
     "moon.mod": "moon.mod.template",
     "moon.pkg": "moon.pkg.template",
@@ -107,13 +109,28 @@ def tasks_manifest(name: str, version: str) -> str:
     )
 
 
+def tasks_readme(target: Path) -> str:
+    """Render commands and links for the workspace this starter actually uses."""
+    checkout = Path(tasks_workspace_members(target)[1])
+    cli = ("python3", str(checkout / "scripts/shanhai.py"))
+    template = TASKS_README.read_text(encoding="utf-8")
+    return template.format(
+        name=target.name,
+        check=shlex.join([*cli, "tasks-check", "."]),
+        dev=shlex.join([*cli, "dev", ".", "--port", "8080"]),
+        development_guide=quote((checkout / "docs/DEVELOPMENT-LOOP.md").as_posix(), safe="/")
+        + "#run-the-foreground-development-loop",
+        tasks_example=quote((checkout / "examples/tasks/README.md").as_posix(), safe="/"),
+    )
+
+
 def prepare_starter(stage: Path, target: Path, version: str) -> None:
     """Populate a private staging directory using the destination's layout."""
     app = stage / "cmd" / "main"
     app.mkdir(parents=True)
     for name in APP_FILES:
         shutil.copyfile(EXAMPLE / name, app / name)
-    shutil.copyfile(EXAMPLE / "README.md", stage / "README.md")
+    (stage / "README.md").write_text(tasks_readme(target), encoding="utf-8")
     (stage / "moon.work").write_text(tasks_workspace_manifest(target), encoding="utf-8")
     (stage / "moon.mod").write_text(tasks_manifest(target.name, version), encoding="utf-8")
     for ignore in (".gitignore", ".moonignore", ".dockerignore"):
@@ -178,7 +195,12 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         parser.error(f"refusing to overwrite {target}")
     required = (
         [ROOT / "scripts" / "scaffold" / filename for filename in MINIMAL_FILES.values()]
-        if starter == "minimal" else [EXAMPLE / name for name in (*APP_FILES, "README.md")]
+        if starter == "minimal" else [
+            *(EXAMPLE / name for name in APP_FILES),
+            TASKS_README,
+            EXAMPLE / "README.md",
+            ROOT / "docs" / "DEVELOPMENT-LOOP.md",
+        ]
     )
     for source in required:
         if not source.is_file():
