@@ -76,13 +76,17 @@ and retains the unaccepted suffix of [partial body writes](https://docs.quic.tec
 A failed producer resets only its response stream instead of sending a
 successful FIN ([RFC 9114 §8.1](https://www.rfc-editor.org/rfc/rfc9114#section-8.1)).
 
-Request bodies are buffered up to the matched route's limit. The request
-trailers are ignored, not reinterpreted as a new request
-([RFC 9114 §4.1](https://www.rfc-editor.org/rfc/rfc9114#section-4.1)).
+Ordinary routes buffer request bodies up to the matched limit. A streaming
+route with one valid Content-Length within that limit can read through a
+single outstanding demand to the UDP loop. A provider Done is not EOF: the
+driver waits for Finished and checks the declared count. If the handler has
+already made its decision, the loop can stop only the request direction and
+leave its response running. Request trailers are ignored, not reinterpreted
+as new requests ([RFC 9114 §4.1](https://www.rfc-editor.org/rfc/rfc9114#section-4.1)).
 Split Cookie fields are rejoined before application dispatch
 ([§4.2.1](https://www.rfc-editor.org/rfc/rfc9114#section-4.2.1)).
-Incremental request-body routes and upgrades return 501. These limits do
-not prevent streaming responses such as SSE.
+Other incremental request shapes and upgrades remain unsupported; streaming
+responses such as SSE remain available.
 
 ## Verification
 

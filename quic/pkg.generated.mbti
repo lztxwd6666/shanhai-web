@@ -53,9 +53,11 @@ pub fn Conn::is_timed_out(Self) -> Bool
 pub fn Conn::next_event(Self) -> Event? raise QuicError
 pub fn Conn::on_timeout(Self) -> Unit
 pub fn Conn::read_body(Self, Int64) -> Bytes?
+pub fn Conn::read_body_bounded(Self, Int64, Bytes, max_len~ : Int32) -> Bytes? raise QuicError
 pub fn Conn::send_body(Self, Int64, BytesView, fin~ : Bool) -> Unit raise QuicError
 pub fn Conn::send_packet(Self, Bytes) -> Int32?
 pub fn Conn::send_response(Self, Int64, Array[(String, String)], fin~ : Bool) -> Unit raise QuicError
+pub fn Conn::stop_request_body(Self, Int64) -> Unit raise QuicError
 pub fn Conn::timeout_nanos(Self) -> Int64?
 pub fn Conn::try_send_body(Self, Int64, BytesView, fin~ : Bool) -> Int32? raise QuicError
 pub fn Conn::try_send_response(Self, Int64, Array[(String, String)], fin~ : Bool) -> Bool raise QuicError

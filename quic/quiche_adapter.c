@@ -567,6 +567,13 @@ void sh_quic_cancel_response(int64_t conn, uint64_t stream_id) {
     p_conn_stream_shutdown((quiche_conn *)(intptr_t)conn, stream_id, SHUTDOWN_WRITE, 0x102);
 }
 
+/* H3_REQUEST_CANCELLED: stop receiving, leaving the response direction open. */
+int32_t sh_quic_stop_request_body(int64_t conn, uint64_t stream_id) {
+  if (load_lib() != SH_OK || !conn) return INT32_MIN;
+  return p_conn_stream_shutdown((quiche_conn *)(intptr_t)conn, stream_id,
+                                SHUTDOWN_READ, 0x10c);
+}
+
 int sh_h3_send_body(int64_t h3, int64_t quic_conn, uint64_t stream_id,
                     uint8_t *body, int32_t len, int fin) {
   if (load_lib() != SH_OK) return -1;
@@ -575,7 +582,8 @@ int sh_h3_send_body(int64_t h3, int64_t quic_conn, uint64_t stream_id,
 }
 
 int sh_h3_recv_body(int64_t h3, int64_t quic_conn, uint64_t stream_id, uint8_t *out, int32_t cap) {
-  if (load_lib() != SH_OK) return -1;
+  /* Reserve -1 for the provider's H3 Done status. */
+  if (load_lib() != SH_OK) return INT32_MIN;
   return (int)p_h3_recv_body((quiche_h3_conn *)(intptr_t)h3, (quiche_conn *)(intptr_t)quic_conn,
                              stream_id, out, (size_t)cap);
 }

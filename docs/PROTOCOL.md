@@ -74,9 +74,17 @@ order. Flow-controlled writes retain unsent bytes until the stream can progress.
 between two SSE events on the same connection, an SSE reconnect, and a buffered
 upload under a small flow window. See [RFC 9114 §§4 and 6](https://www.rfc-editor.org/rfc/rfc9114.html).
 
-HTTP/3 still buffers request bodies under the configured cap. Incremental
-upload handlers and protocol upgrades are not supported by this adapter.
-Request trailers are not exposed to the application.
+Ordinary HTTP/3 routes continue to buffer request bodies under their configured
+cap. For streaming routes, this adapter can admit a fixed-length upload with
+one unsigned decimal Content-Length within the route's body limit. The handler
+reads from `Request::body_stream()`; the UDP loop pulls at most 16 KiB per
+demand and confirms EOF only after the transport's Finished event and the
+declared byte count. This limits each read, not the provider's flow window.
+The handler owns the input before it returns a response. If it returns early,
+the UDP loop stops the request direction without interrupting the response.
+Other incremental
+request shapes and protocol upgrades remain unsupported. Request trailers are
+not exposed to the application.
 
 ## Request head
 

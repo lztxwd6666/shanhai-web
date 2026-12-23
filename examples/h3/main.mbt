@@ -80,6 +80,15 @@ async fn main {
       @env.exit(1)
     }
   }
+  let app = if @env.get_env_var("SHANHAI_H3_UPLOAD_PROOF") is Some("1") {
+    guard config.host == "127.0.0.1" else {
+      eprintln("upload proof requires IPv4 loopback")
+      @env.exit(1)
+    }
+    with_upload_proof(app)
+  } else {
+    app
+  }
   if @env.get_env_var("SHANHAI_H3_DISCOVERY_DEMO") is Some("1") {
     run_discovery_demo(config) catch {
       _ => {
@@ -228,4 +237,65 @@ fn require_comparison_titles(
   guard items.length() == 2 && items.all(item => !item.is_empty()) else {
     raise @web.HttpError::BadRequest("choose two catalog titles")
   }
+}
+
+///|
+fn with_upload_proof(app : @web.App) -> @web.App {
+  let app = app.try_post(
+    "/catalog/upload-proof",
+    async fn(req) {
+      guard req.body_stream() is Some(body) else {
+        raise @web.HttpError::Internal("expected HTTP/3 upload stream")
+      }
+      let mut prefix = ""
+      while prefix.length() < 6 {
+        guard body.read(max_len=6 - prefix.length()) is Some(bytes) else {
+          raise @web.HttpError::BadRequest("incomplete title prefix")
+        }
+        prefix += @utf8.decode(bytes)
+      }
+      guard prefix == "title=" else {
+        raise @web.HttpError::BadRequest("expected a title")
+      }
+      // The owned peer cannot send its suffix or FIN until this observer fires.
+      eprintln("h3 upload proof consumed prefix")
+      let rest = body.read_all(limit=64L)
+      let form = @http.Query::parse(prefix + @utf8.decode(rest))
+      @web.Response::json({ "title": form.get("title").unwrap_or("") })
+    },
+    streaming=true,
+    body_limit=64L,
+  )
+  app.try_post(
+    "/catalog/import-decision",
+    async fn(req) {
+      guard req.body_stream() is Some(body) else {
+        raise @web.HttpError::Internal("expected HTTP/3 upload stream")
+      }
+      let decision = "decision=skip&"
+      let mut prefix = ""
+      while prefix.length() < decision.length() {
+        guard body.read(max_len=decision.length() - prefix.length())
+          is Some(bytes) else {
+          raise @web.HttpError::BadRequest("incomplete import decision")
+        }
+        prefix += @utf8.decode(bytes)
+      }
+      guard prefix == decision else {
+        raise @web.HttpError::BadRequest("expected an explicit skip decision")
+      }
+      // An explicit opt-out completes the import decision without reading
+      // the optional title. The receipt is written independently afterward.
+      @web.Response::stream(
+        async fn(sink) {
+          @async.sleep(120)
+          sink.write(b"import skipped\n")
+          sink.end()
+        },
+        length=15L,
+      ).header("Content-Type", "text/plain")
+    },
+    streaming=true,
+    body_limit=64L,
+  )
 }

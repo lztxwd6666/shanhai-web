@@ -49,7 +49,9 @@ All notable changes to Shanhai are recorded here. The format follows
 ### Changed
 
 - The HTTP/3 UDP loop owns native response writes. A response sink serializes
-  grouped writes without changing the buffered request upload boundary.
+  grouped writes. A later, opt-in streaming route can consume admitted
+  known-length HTTP/3 uploads before FIN and return a complete early receipt
+  when it no longer needs the rest of the upload. Buffered routes are unchanged.
 
 ## 0.4.0 — 2026-12-23
 

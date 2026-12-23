@@ -116,14 +116,14 @@ async def paced_get(client):
 
 
 async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_only=False,
-                      form_only=False, attachment_only=False, paced_only=False):
+                      form_only=False, attachment_only=False, paced_only=False, upload_barrier=None):
     # Keep the explicit skip path usable even without the optional client.
     from aioquic.asyncio import connect
     from aioquic.asyncio.protocol import QuicConnectionProtocol
     from aioquic.h3.connection import H3Connection
     from aioquic.h3.events import DataReceived, HeadersReceived
     from aioquic.quic.configuration import QuicConfiguration
-    from aioquic.quic.events import ConnectionTerminated, StreamReset
+    from aioquic.quic.events import ConnectionTerminated, StopSendingReceived, StreamReset
 
     class Client(QuicConnectionProtocol):
         def __init__(self, quic, **kwargs):
@@ -131,8 +131,12 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
             self.http = H3Connection(quic)
             self.events = {}
             self.finished = []
+            self.stopped = set()
+            self.stopped_before_fin = set()
 
         def quic_event_received(self, event):
+            if isinstance(event, StopSendingReceived):
+                self.stopped.add(event.stream_id)
             if isinstance(event, ConnectionTerminated):
                 for queue in self.events.values():
                     queue.put_nowait(event)
@@ -144,6 +148,8 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
                 if isinstance(item, (HeadersReceived, DataReceived)) and item.stream_id in self.events:
                     if item.stream_ended:
                         self.finished.append(item.stream_id)
+                        if item.stream_id in self.stopped:
+                            self.stopped_before_fin.add(item.stream_id)
                     self.events[item.stream_id].put_nowait(item)
 
         def request(self, path, *, method=b"GET", fields=(), data=None, trailers=()):
@@ -163,6 +169,20 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
                 self.http.send_data(sid, data, end_stream=not trailers)
             if trailers:
                 self.http.send_headers(sid, list(trailers), end_stream=True)
+            self.transmit()
+            return sid
+
+        def start_upload_proof(self, path, prefix, length):
+            sid = self._quic.get_next_available_stream_id()
+            self.events[sid] = asyncio.Queue()
+            self.http.send_headers(sid, [
+                (b":method", b"POST"), (b":scheme", b"https"),
+                (b":authority", f"{SERVER_NAME}:{port}".encode()),
+                (b":path", path),
+                (b"content-type", b"application/x-www-form-urlencoded"),
+                (b"content-length", str(length).encode()),
+            ], end_stream=False)
+            self.http.send_data(sid, prefix, end_stream=False)
             self.transmit()
             return sid
 
@@ -265,6 +285,28 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
         idle_timeout=5,
     )
     async with connect(HOST, port, configuration=cfg, create_protocol=Client) as client:
+        if upload_barrier is not None:
+            encoded = b"title=Caf%C3%A9"
+            sid = client.start_upload_proof(b"/catalog/upload-proof", b"title=", len(encoded))
+            await upload_barrier()
+            client.http.send_data(sid, encoded[len(b"title="):], end_stream=False)
+            client.http.send_headers(sid, [(b"x-import-source", b"catalog")], end_stream=True)
+            client.transmit()
+            headers, receipt = await client.read(sid)
+            media = dict(headers).get(b"content-type", b"").split(b";", 1)[0]
+            if media != b"application/json" or json.loads(receipt) != {"title": "Café"}:
+                raise ValueError("streamed upload did not return the exact receipt")
+            decision = b"decision=skip&"
+            sid = client.start_upload_proof(
+                b"/catalog/import-decision", decision, len(decision + encoded)
+            )
+            headers, receipt = await client.read(sid)
+            if (dict(headers).get(b"content-length") != b"15"
+                    or receipt != b"import skipped\n"
+                    or sid not in client.stopped_before_fin):
+                raise ValueError("expected automatic request-side stop before a complete skip receipt")
+            verify("/", *await client.read(client.request("/")))
+            return
         if paced_only:
             return await paced_get(client)
         if attachment_only:

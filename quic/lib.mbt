@@ -309,18 +309,50 @@ pub fn Conn::next_event(self : Conn) -> Event? raise QuicError {
 /// Read available request body bytes for a stream. `None` when none is ready.
 pub fn Conn::read_body(self : Conn, stream_id : Int64) -> Bytes? {
   let out = Bytes::from_array(FixedArray::make(65536, b'\x00'))
+  self.read_body_bounded(stream_id, out, max_len=out.length()) catch {
+    _ => None
+  }
+}
+
+///|
+/// Read at most `max_len` bytes using caller-owned reusable scratch storage.
+/// The returned bytes own their storage. `None` means no bytes are available
+/// now; only the stream's `Finished` event marks end of request body.
+pub fn Conn::read_body_bounded(
+  self : Conn,
+  stream_id : Int64,
+  scratch : Bytes,
+  max_len~ : Int32,
+) -> Bytes? raise QuicError {
+  guard !self.closed && self.h3 != 0L else {
+    raise QuicError::Protocol("HTTP/3 not active")
+  }
+  guard max_len > 0 && max_len <= scratch.length() else {
+    raise QuicError::Protocol("invalid HTTP/3 body read size")
+  }
   let n = sh_h3_recv_body(
     self.h3,
     self.handle,
     stream_id.reinterpret_as_uint64(),
-    out,
-    out.length(),
+    scratch,
+    max_len,
   )
-  if n <= 0 {
+  if n == -1 || n == 0 {
     None
+  } else if n < 0 || n > max_len {
+    raise QuicError::Protocol("recv_body failed")
   } else {
-    Some(out[:n].to_owned())
+    Some(copy_body_prefix(scratch, n))
   }
+}
+
+///|
+fn copy_body_prefix(scratch : Bytes, n : Int32) -> Bytes {
+  // A full BytesView::to_owned may share its backing storage. The provider
+  // overwrites this scratch on the next read, so always copy explicitly.
+  let owned = FixedArray::make(n, b'\x00')
+  owned.blit_from_bytes(0, scratch, 0, n)
+  owned.unsafe_reinterpret_as_bytes()
 }
 
 ///|
@@ -415,6 +447,30 @@ pub fn Conn::cancel_response(self : Conn, stream_id : Int64) -> Unit {
     sh_quic_cancel_response(self.handle, stream_id.reinterpret_as_uint64())
   }
 }
+
+///|
+/// Stop the request receive direction without closing the response direction.
+pub fn Conn::stop_request_body(
+  self : Conn,
+  stream_id : Int64,
+) -> Unit raise QuicError {
+  guard !self.closed && self.h3 != 0L else {
+    raise QuicError::Protocol("HTTP/3 not active")
+  }
+  let rc = sh_quic_stop_request_body(
+    self.handle,
+    stream_id.reinterpret_as_uint64(),
+  )
+  if rc < 0 && rc != -1 {
+    raise QuicError::Protocol("cannot stop HTTP/3 request body")
+  }
+}
+
+///|
+extern "C" fn sh_quic_stop_request_body(
+  conn : Int64,
+  stream_id : UInt64,
+) -> Int32 = "sh_quic_stop_request_body"
 
 ///|
 extern "C" fn sh_quic_cancel_response(conn : Int64, stream_id : UInt64) -> Unit = "sh_quic_cancel_response"

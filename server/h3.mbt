@@ -95,6 +95,7 @@ async fn h3_serve_loop(
     }
   })
   let wake_owner = @async.Cond::Cond()
+  let body_scratch = Bytes::from_array(FixedArray::make(16384, b'\x00'))
   let mut received = 0
   for ;; {
     let (packet, peer) = server.recv_raw() catch {
@@ -105,7 +106,7 @@ async fn h3_serve_loop(
     }
     if packet.length() == 0 || received >= 32 {
       // Run timers and yield even if another connection keeps UDP busy.
-      h3_tick(active, initials)
+      h3_tick(app, group, active, initials, body_scratch)
       received = 0
       if packet.length() == 0 {
         let _ = @async.with_timeout_opt(5, () => wake_owner.wait())
@@ -159,6 +160,7 @@ async fn h3_serve_loop(
               workers: Map([]),
               outbound: Map([]),
               wake_owner,
+              read_repoll: false,
               server,
               out: Bytes::from_array(FixedArray::make(2048, b'\x00')),
               peer,
@@ -185,7 +187,9 @@ async fn h3_serve_loop(
         }
       }
     }
-    serve_ready(app, state, group)
+    state.read_repoll = false
+    serve_ready(app, state, group, body_scratch)
+    state.advance_reads(body_scratch)
     state.advance_writes(retry=rc >= 0)
     state.flush()
   }
@@ -201,6 +205,11 @@ fn h3_release(
 ) -> Unit {
   active.remove(state.server_key)
   initials.remove(state.initial_key)
+  for req in state.pending.values() {
+    if req.inbound is Some(input) {
+      input.close()
+    }
+  }
   for out in state.outbound.values() {
     out.close()
   }
@@ -212,8 +221,11 @@ fn h3_release(
 
 ///|
 fn h3_tick(
+  app : @web.App,
+  group : @async.TaskGroup,
   active : Map[String, H3Connection],
   initials : Map[String, H3Connection],
+  body_scratch : Bytes,
 ) -> Unit {
   let expired = []
   for state in active.values() {
@@ -222,6 +234,11 @@ fn h3_tick(
       state.advance_writes(retry=true)
       state.flush()
     }
+    if state.read_repoll && !state.conn.is_closed() {
+      state.read_repoll = false
+      serve_ready(app, state, group, body_scratch)
+    }
+    state.advance_reads(body_scratch)
     state.advance_writes(retry=false)
     if state.conn.is_closed() {
       expired.push(state)
@@ -240,6 +257,7 @@ priv struct H3Connection {
   workers : Map[Int64, @async.Task[Unit]]
   outbound : Map[Int64, H3Outbound]
   wake_owner : @async.Cond
+  mut read_repoll : Bool
   server : @quic.UdpServer
   out : Bytes
   mut peer : Bytes
@@ -254,6 +272,7 @@ priv struct PendingRequest {
   /// Resolve guards once, before reading the first body chunk.
   route : (@web.Request, @web.Resolved)?
   body : @buffer.Buffer
+  mut inbound : H3Inbound?
   /// The matched route's body cap (or the server default).
   cap : Int64
   /// Set when the accumulated body exceeded `cap`; the request is answered
@@ -335,6 +354,7 @@ fn PendingRequest::new(
   {
     route,
     body: @buffer.Buffer(),
+    inbound: None,
     cap,
     overflow: false,
     started: @async.now(),
@@ -359,20 +379,41 @@ fn serve_ready(
   app : @web.App,
   state : H3Connection,
   group : @async.TaskGroup,
+  body_scratch : Bytes,
 ) -> Unit {
   for ;; {
     let event = state.conn.next_event() catch { _ => return }
     match event {
       None => break
       Some(@quic.Event::Headers(stream_id~, headers~)) =>
-        // Later HEADERS are trailers, not a new request (RFC 9114 §4.1).
-        if !state.pending.contains(stream_id) {
-          state.pending[stream_id] = PendingRequest::new(app, headers)
+        // Keep admission through receive termination and the response worker.
+        // A trailing block cannot start a new request even if it arrives
+        // after the receive and response records were retired.
+        if !state.pending.contains(stream_id) &&
+          !state.workers.contains(stream_id) &&
+          headers.any(pair => pair.0 == ":method") {
+          let pending = PendingRequest::new(app, headers)
+          pending.admit_stream(state.wake_owner)
+          state.pending[stream_id] = pending
+          if pending.inbound is Some(_) {
+            start_h3_worker(app, state, group, stream_id, pending)
+          }
         }
       Some(@quic.Event::Data(stream_id~)) => {
         // Drain all available bytes before waiting for the next Data event.
         let pending = state.pending.get(stream_id)
-        while state.conn.read_body(stream_id) is Some(chunk) {
+        if pending is Some({ inbound: Some(input), .. }) {
+          input.data_ready = true
+          continue
+        }
+        while (state.conn.read_body_bounded(
+                stream_id,
+                body_scratch,
+                max_len=body_scratch.length(),
+              ) catch {
+                _ => None
+              })
+              is Some(chunk) {
           if pending is Some(p) {
             p.append(chunk)
           }
@@ -380,24 +421,23 @@ fn serve_ready(
       }
       Some(@quic.Event::Finished(stream_id~)) =>
         if state.pending.get(stream_id) is Some(p) {
-          state.pending.remove(stream_id)
-          let out = H3Outbound::new(state.wake_owner)
-          state.outbound[stream_id] = out
-          state.workers[stream_id] = group.spawn(
-            no_wait=true,
-            allow_failure=true,
-            () => {
-              defer {
-                state.outbound.remove(stream_id)
-                state.workers.remove(stream_id)
-              }
-              write_h3_response(app, out, state.observer, p) catch {
-                _ => if !out.closed { ignore(out.submit(Abandon)) }
-              }
-            },
-          )
+          if p.inbound is Some(input) {
+            input.finished = true
+          } else {
+            state.pending.remove(stream_id)
+            start_h3_worker(app, state, group, stream_id, p)
+          }
         }
       Some(@quic.Event::Reset(stream_id~)) => {
+        if state.pending.get(stream_id) is Some({ inbound: Some(input), .. }) {
+          // A peer should reset just its request sender in response to our
+          // acknowledged STOP_SENDING. The response direction still belongs
+          // to the existing worker; do not reset it or wake it as failed.
+          if input.stopped {
+            continue
+          }
+          input.close()
+        }
         state.pending.remove(stream_id)
         if state.outbound.get(stream_id) is Some(out) {
           out.close()
@@ -410,6 +450,28 @@ fn serve_ready(
       Some(@quic.Event::Goaway(_)) => return
     }
   }
+}
+
+///|
+fn start_h3_worker(
+  app : @web.App,
+  state : H3Connection,
+  group : @async.TaskGroup,
+  stream_id : Int64,
+  pending : PendingRequest,
+) -> Unit {
+  let out = H3Outbound::new(state.wake_owner)
+  state.outbound[stream_id] = out
+  state.workers[stream_id] = group.spawn(no_wait=true, allow_failure=true, () => {
+    defer {
+      state.pending.remove(stream_id)
+      state.outbound.remove(stream_id)
+      state.workers.remove(stream_id)
+    }
+    write_h3_response(app, out, state.observer, pending) catch {
+      _ => if !out.closed { ignore(out.submit(Abandon)) }
+    }
+  })
 }
 
 ///|
@@ -474,8 +536,8 @@ fn to_web_request(
 }
 
 ///|
-/// Dispatch the same route that supplied the body cap. Incremental request
-/// bodies and protocol upgrades are not supported by this HTTP/3 driver.
+/// Dispatch the already resolved route. Only admitted known-length streaming
+/// requests use a Payload; upgrades are not supported by this driver.
 async fn PendingRequest::dispatch(
   self : PendingRequest,
   app : @web.App,
@@ -484,16 +546,22 @@ async fn PendingRequest::dispatch(
     return (@http.Method::Get, @web.Response::new(400))
   }
   let verb = req.verb()
-  if matched.is_streaming() {
+  if matched.is_streaming() && self.inbound is None {
     return (verb, @web.Response::new(501))
   }
   if self.overflow {
     return (verb, @web.Response::new(413))
   }
-  let response = app.handle_resolved(
-    req.with_body(self.body.to_bytes()),
-    matched,
-  )
+  let response = if self.inbound is Some(input) {
+    let response = app.handle_resolved(
+      req.with_payload(input.payload()),
+      matched,
+    )
+    input.finish_handler()
+    response
+  } else {
+    app.handle_resolved(req.with_body(self.body.to_bytes()), matched)
+  }
   if response.take_upgrade() is Some(_) {
     return (verb, @web.Response::new(501))
   }
