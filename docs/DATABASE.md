@@ -58,17 +58,19 @@ Backend-specific differences are explicit:
 | `update` / `update_where` count | SQLite change count (ordinary identical assignment on matching row also counts) | matched/returned count rules | MySQL changed rows (identical value reports 0) |
 | `update_many` | keyed batch, savepoint-safe | keyed batch | rejects zero-change rows; opens its own transaction (cannot nest) |
 | `upsert` | `ON CONFLICT` | `ON CONFLICT` | `ON DUPLICATE KEY UPDATE`; affected count follows MySQL semantics |
-| `update_get` / `delete_get` / `insert_get_atomic` | yes | yes | unsupported in 1.x (MariaDB 10.11 has no `UPDATE ... RETURNING`, Oracle MySQL 8 has no `RETURNING`; `insert_get` commits before client decoding, so it is not a rollback-on-decode primitive) |
+| `update_get` / `delete_get` / `insert_get_atomic` | yes | yes | unsupported in 1.x (MariaDB 10.11 has no `UPDATE ... RETURNING`, Oracle MySQL 8 has no `RETURNING`; `insert_get` does not itself roll back on decoder rejection: in autocommit the insert may already be committed, and an explicit caller transaction follows its normal rollback rules) |
 | `list_filter` / `count_filter` / `update_filter` / `delete_filter` | yes | yes | yes — shared `@db.Filter` builder; `update_filter` returns MySQL changed-row count; empty groups rejected |
 | Nested transaction callbacks | savepoints | savepoints | rejected with `nested_transaction` |
 | Schema codegen | `sqlite_codegen.render_table_source` | `postgres.render_table_source` | `mysql.render_table_source` |
 | Migration preview | SQLite snapshot CLI + `migration_forward_preview` | `migrate` + `migration_status` / `migration_forward_preview` | read-only `migration_status` / `migration_forward_preview`; execution runner unsupported in 1.x (MySQL DDL implicitly commits) |
 
-Generated source for all three backends comes from the same
-`@db/schema_codegen` renderer; unsupported types, generated columns,
-composite keys, and non-base tables raise explicit errors rather than being
-approximated. The SQLite file-backed generator remains the only CLI snapshot
-generator; PostgreSQL/MySQL introspection runs against a live connection.
+The three backends share the `@db/schema_codegen` renderer. PostgreSQL
+and MySQL table introspection requires a live connection and rejects
+unsupported types, generated columns, composite keys, and non-base tables
+rather than approximating them. The SQLite CLI uses a local snapshot and
+also supports [STRICT tables with read-only generated non-key columns and
+a bounded two-integer composite key](#generate-a-typed-model-from-sqlite),
+plus [read-only models for supported views](../db/sqlite_codegen/README.mbt.md#read-models-for-views).
 
 ## PostgreSQL SCRAM channel binding
 

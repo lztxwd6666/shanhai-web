@@ -63,8 +63,10 @@ groups and unvalidated identifiers fail before SQL; `update_filter` returns
 MySQL's changed-row count. Differences from the other typed tables are listed
 in the [database capability matrix](../../docs/DATABASE.md#typed-table-capability-matrix):
 `update_get`, `delete_get`, and `insert_get_atomic` are unsupported in 1.x
-(MariaDB 10.11 has no `UPDATE ... RETURNING`, Oracle MySQL 8 has no
-`RETURNING`, and `insert_get` commits before client decoding).
+(MariaDB 10.11 has no `UPDATE ... RETURNING`, and Oracle MySQL 8 has no
+`RETURNING`). `insert_get` does not itself roll back on decoder rejection.
+In autocommit the insert may already be committed. In a caller-managed
+transaction, a propagated decoder error follows the usual rollback rules.
 
 ## Results and binary decoding
 
