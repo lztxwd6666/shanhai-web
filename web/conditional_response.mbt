@@ -18,8 +18,9 @@ pub fn Response::revalidate_etag(self : Response, req : Request) -> Response {
 
 ///|
 /// Revalidate a selected, buffered 200 GET/HEAD response without generating
-/// validators or changing cache policy. If-None-Match, when supplied, takes
-/// precedence and uses revalidate_etag. Otherwise a single If-Modified-Since
+/// validators or changing cache policy. If-None-Match takes precedence:
+/// a singleton wildcard matches the selected response even without an ETag;
+/// other values use revalidate_etag. Otherwise a single If-Modified-Since
 /// and a single Last-Modified are compared at HTTP-date (seconds) precision.
 /// Other preconditions and range processing remain caller-owned.
 pub fn Response::revalidate_freshness(
@@ -27,7 +28,11 @@ pub fn Response::revalidate_freshness(
   req : Request,
 ) -> Response {
   let request_headers = req.inner().headers()
-  if request_headers.contains("if-none-match") {
+  let tags = request_headers.get_all("if-none-match")
+  if !tags.is_empty() {
+    if etag_wildcard(tags) && self.can_revalidate(req) {
+      return self.not_modified()
+    }
     return self.revalidate_etag(req)
   }
   guard self.can_revalidate(req) &&
@@ -79,8 +84,13 @@ fn etag_opaque(value : StringView) -> StringView? {
 }
 
 ///|
+fn etag_wildcard(lines : Array[String]) -> Bool {
+  lines is [line] && @http.trim_field_ows(line) == "*"
+}
+
+///|
 fn etag_condition_matches(lines : Array[String], entity : StringView) -> Bool {
-  if lines is [line] && @http.trim_field_ows(line) == "*" {
+  if etag_wildcard(lines) {
     return true
   }
   let mut matched = false
@@ -174,5 +184,35 @@ test "date freshness checks seconds and defers to an entity tag" {
     let output = response.revalidate_freshness(req)
     assert_eq(output.inner().status().code, status)
     assert_eq(output.inner().headers().get("last-modified"), Some(last))
+  }
+}
+
+///|
+test "freshness honors wildcard on an existing date-only response" {
+  let last = "Sat, 19 Dec 2026 12:00:00 GMT"
+  let original = Response::text("catalog")
+    .header("Last-Modified", last)
+    .header("Cache-Control", "public, max-age=0")
+  for verb in [@http.Get, @http.Head] {
+    let headers = @http.Headers::new()
+    headers.add("If-None-Match", "*")
+    headers.add("If-Modified-Since", "Sat, 19 Dec 2026 11:59:59 GMT")
+    let req = Request::new(
+      @http.Request::new(
+        verb~,
+        target="/catalog/specials",
+        version=Http11,
+        headers~,
+        body=b"",
+      ),
+      [],
+    )
+    assert_eq(original.revalidate_etag(req).inner().status().code, 200)
+    let fresh = original.revalidate_freshness(req).inner()
+    assert_eq(fresh.status().code, 304)
+    assert_eq(fresh.body().bytes_of(), b"")
+    assert_eq(fresh.headers().get("Last-Modified"), Some(last))
+    assert_eq(fresh.headers().get("Cache-Control"), Some("public, max-age=0"))
+    assert_eq(fresh.headers().get("ETag"), None)
   }
 }

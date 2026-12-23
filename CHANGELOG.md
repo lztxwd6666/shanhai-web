@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Honor a singleton If-None-Match wildcard for opted-in buffered freshness
+  even when the selected representation has no ETag.
+
 - Give newly generated Tasks projects an onboarding README with working
   commands and links for their actual paired Shanhai checkout.
 

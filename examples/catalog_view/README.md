@@ -56,6 +56,15 @@ The preview tags its HTML and plain-text representations separately. Its
 loopback verifier observes one full HTML GET, matching conditional GET and
 HEAD with 304 and no body bytes, then the unchanged full GET. The handler
 sets the tag and explicitly opts into revalidation; no cache is created.
+
+The HTML-only `/catalog/specials` opts into freshness using just
+`Last-Modified`, with no ETag. `If-None-Match: *` checks the existence of the
+selected representation and takes precedence over `If-Modified-Since`
+([RFC 9110 §13.1.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.2)).
+Run the checker with `--wildcard-only` to verify its exact fresh HTML and
+bodyless GET/HEAD 304 replies, retaining Last-Modified and Cache-Control
+without generating an ETag.
+
 The HTML preview also sets a fixed edition timestamp: the independent checker
 verifies conditional GET and HEAD with equal, later and earlier dates, and a
 non-matching ETag overriding an otherwise matching date.

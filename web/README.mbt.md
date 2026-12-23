@@ -124,8 +124,11 @@ caching or general precondition evaluation: non-200, non-GET/HEAD, streamed,
 upgrade, If-Match, and If-Unmodified-Since cases are left untouched.
 
 Use `response.revalidate_freshness(request)` to opt into date revalidation
-as well. Any `If-None-Match` field takes precedence and uses the same ETag
-behavior. Otherwise, one valid `If-Modified-Since` and one valid
+as well. Any `If-None-Match` field takes precedence over the date. A single
+`If-None-Match: *` checks for a selected current representation, so an eligible
+200 becomes 304 even when the handler has not set an ETag. A tag list uses
+the same weak comparison as `revalidate_etag`, which still requires a response
+ETag. Otherwise, one valid `If-Modified-Since` and one valid
 handler-owned `Last-Modified` are compared at whole-second precision; a
 response at or before the supplied date returns a 304, retaining both
 validators when present. Missing, invalid, or repeated date fields do not

@@ -255,7 +255,12 @@ fn catalog_app() -> @web.App raise {
         }
       }).header("Content-Type", "text/html; charset=utf-8")
     })
-    .try_get("/catalog/specials", _ => @web.Response::html(specials.render()))
+    .try_get("/catalog/specials", req => {
+      @web.Response::html(specials.render())
+      .header("Last-Modified", "Sat, 19 Dec 2026 12:00:00 GMT")
+      .header("Cache-Control", "public, max-age=0")
+      .revalidate_freshness(req)
+    })
     .try_get("/catalog/search", req => {
       let query = req.query().get("q").unwrap_or("")
       search_page(layout, titles, query)

@@ -41,10 +41,11 @@ def check(port, accept, status, media_type, expected):
         conn.close()
 
 
-def check_revalidation(port, original):
+def check_revalidation(port, original, *, date_only_wildcard=False):
+    target = "/catalog/specials" if date_only_wildcard else "/catalog/preview"
     def exchange(method, tag=None, accept=None, since=None):
         request = (
-            f"{method} /catalog/preview HTTP/1.1\r\n"
+            f"{method} {target} HTTP/1.1\r\n"
             "Host: localhost\r\nConnection: close\r\n"
             + (f"If-None-Match: {tag}\r\n" if tag is not None else "")
             + (f"If-Modified-Since: {since}\r\n" if since is not None else "")
@@ -66,6 +67,18 @@ def check_revalidation(port, original):
 
     status, fields, body = exchange("GET")
     assert status == b"200" and body == original
+    if date_only_wildcard:
+        assert fields[b"last-modified"] == b"Sat, 19 Dec 2026 12:00:00 GMT"
+        assert fields[b"cache-control"] == b"public, max-age=0"
+        assert b"etag" not in fields
+        for method in ("GET", "HEAD"):
+            status, metadata, body = exchange(method, "*", since="Sat, 19 Dec 2026 11:59:59 GMT")
+            assert status == b"304" and body == b""
+            for name in (b"last-modified", b"cache-control"):
+                assert metadata[name] == fields[name]
+            assert metadata.keys().isdisjoint({b"etag", b"content-length", b"transfer-encoding"})
+        print("Catalog specials: exact date-only 200 and bodyless wildcard GET/HEAD 304 without ETag")
+        return
     tag = fields[b"etag"].decode("ascii")
     for method in ("GET", "HEAD"):
         status, metadata, body = exchange(method, "W/" + tag)
@@ -396,7 +409,7 @@ def check_streamed_html(port):
 
 
 def main(binary, *, search_only=False, compare_only=False, revalidate_only=False, suggestions_only=False, typed_query_only=False,
-         typed_form_only=False, streamed_form_only=False, streamed_html_only=False):
+         typed_form_only=False, streamed_form_only=False, streamed_html_only=False, wildcard_only=False):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -424,6 +437,13 @@ def main(binary, *, search_only=False, compare_only=False, revalidate_only=False
             if compare_only:
                 check_comparison(port)
                 return
+            specials = (
+                "<main><h1>Specials</h1><article>Café &amp; Tea</article>"
+                "<footer>Catalog demo</footer></main>"
+            ).encode()
+            if wildcard_only:
+                check_revalidation(port, specials, date_only_wildcard=True)
+                return
             html = (
                 "<main><h1>Catalog</h1><article>Café &amp; Tea</article><hr>"
                 "<article>Field Notes</article><footer>Catalog demo</footer></main>"
@@ -439,6 +459,7 @@ def main(binary, *, search_only=False, compare_only=False, revalidate_only=False
             check_suggestions(server, port)
             check(port, None, 200, "text/html", html)
             check_revalidation(port, html)
+            check_revalidation(port, specials, date_only_wildcard=True)
             check(port, "text/html;q=0.2, text/plain;q=0.9", 200, "text/plain",
                   "Catalog: Café & Tea, Field Notes".encode())
             check(port, "image/png", 406, "text/plain", b"not acceptable")
@@ -476,8 +497,11 @@ if __name__ == "__main__":
                       help="verify a normal two-chunk URL-encoded preview")
     mode.add_argument("--streamed-html-only", action="store_true",
                       help="verify streamed HTML and exact buffered UTF-8 parity")
+    mode.add_argument("--wildcard-only", action="store_true",
+                      help="verify positive wildcard revalidation of the date-only catalog specials")
     args = parser.parse_args()
     main(args.binary, search_only=args.search_only, compare_only=args.compare_only,
          revalidate_only=args.revalidate_only, suggestions_only=args.suggestions_only,
          typed_query_only=args.typed_query_only, typed_form_only=args.typed_form_only,
-         streamed_form_only=args.streamed_form_only, streamed_html_only=args.streamed_html_only)
+         streamed_form_only=args.streamed_form_only, streamed_html_only=args.streamed_html_only,
+         wildcard_only=args.wildcard_only)
