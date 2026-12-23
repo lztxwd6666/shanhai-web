@@ -80,7 +80,7 @@ fn PendingRequest::outcome_meta(
   self : PendingRequest,
 ) -> (String, String, String?, @web.RequestOutcomeKind) {
   let (verb, path, route_pattern) = match self.route {
-    Some((request, matched)) =>
+    Some((_, request, matched)) =>
       (request.verb().text(), request.path(), matched.route_pattern())
     None => (self.method_text, self.path_text, None)
   }
@@ -125,13 +125,12 @@ fn record_h3_completion(
 
 ///|
 async fn write_h3_response(
-  app : @web.App,
   out : H3Outbound,
   observer : @web.RequestObserver?,
   pending : PendingRequest,
 ) -> Unit {
   let (outcome_verb, outcome_path, route_pattern, outcome_kind) = pending.outcome_meta()
-  let (verb, response) = pending.dispatch(app)
+  let (verb, response) = pending.dispatch()
   let status = response.inner().status().code
   let (headers, _) = h3_response_head(response)
   let payload = response.inner().wire_body(verb)

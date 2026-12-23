@@ -32,7 +32,7 @@ def run_checked(args: list[str], *, cwd: Path, capture: bool = True) -> bytes:
     return result.stdout if capture else b""
 
 
-def make_fixtures(work: Path) -> None:
+def make_fixtures(work: Path, *, alt_localhost=False) -> None:
     run_checked(
         [
             "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
@@ -52,7 +52,8 @@ def make_fixtures(work: Path) -> None:
         cwd=work,
     )
     (work / "server.ext").write_text(
-        "subjectAltName=DNS:localhost\n"
+        ("subjectAltName=DNS:localhost,DNS:alt.localhost\n" if alt_localhost
+         else "subjectAltName=DNS:localhost\n") +
         "basicConstraints=critical,CA:FALSE\n"
         "keyUsage=critical,digitalSignature,keyEncipherment\n"
         "extendedKeyUsage=serverAuth\n",

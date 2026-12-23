@@ -45,7 +45,9 @@ fn PendingRequest::admit_stream(
   self : PendingRequest,
   wake_owner : @async.Cond,
 ) -> Unit {
-  guard self.route is Some((req, route)) && route.is_streaming() else { return }
+  guard self.route is Some((_, req, route)) && route.is_streaming() else {
+    return
+  }
   guard self.cap >= 0L else { return }
   let length = match req.inner().headers().get_all("content-length") {
     [] => None

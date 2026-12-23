@@ -117,7 +117,8 @@ async def paced_get(client):
 
 async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_only=False,
                       form_only=False, attachment_only=False, paced_only=False,
-                      upload_barrier=None, upload_receipt_observer=None, multipart_barrier=None):
+                      upload_barrier=None, upload_receipt_observer=None, multipart_barrier=None,
+                      server_name=SERVER_NAME, host_label=None):
     # Keep the explicit skip path usable even without the optional client.
     from aioquic.asyncio import connect
     from aioquic.asyncio.protocol import QuicConnectionProtocol
@@ -159,7 +160,7 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
             headers = [
                 (b":method", method),
                 (b":scheme", b"https"),
-                (b":authority", f"{SERVER_NAME}:{port}".encode()),
+                (b":authority", f"{server_name}:{port}".encode()),
                 (b":path", path.encode()),
                 *fields,
             ]
@@ -179,7 +180,7 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
             self.events[sid] = asyncio.Queue()
             headers = [
                 (b":method", b"POST"), (b":scheme", b"https"),
-                (b":authority", f"{SERVER_NAME}:{port}".encode()),
+                (b":authority", f"{server_name}:{port}".encode()),
                 (b":path", path),
                 (b"content-type", content_type),
             ]
@@ -284,11 +285,18 @@ async def check_http3(port, ca_file, *, get_only=False, sse_only=False, assets_o
         alpn_protocols=["h3"],
         verify_mode=ssl.CERT_REQUIRED,
         cafile=str(ca_file),
-        server_name=SERVER_NAME,
+        server_name=server_name,
         max_stream_data=8192,  # A normal binary echo needs multiple flow-control updates.
         idle_timeout=5,
     )
     async with connect(HOST, port, configuration=cfg, create_protocol=Client) as client:
+        if host_label is not None:
+            _, catalog = await client.read(client.request("/catalog"))
+            _, receipt = await client.read(client.request("/catalog", method=b"POST", data=b"Oak"))
+            if catalog != host_label or receipt != host_label + b":Oak":
+                raise ValueError(f"{server_name}: the selected app did not serve both routes")
+            print(f"verified {server_name} H3 buffered GET and streaming POST: {host_label!r}")
+            return
         if upload_barrier is not None:
             encoded = b"title=Caf%C3%A9"
             for declared in (len(encoded), None):

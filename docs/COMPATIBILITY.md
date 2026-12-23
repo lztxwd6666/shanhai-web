@@ -74,9 +74,11 @@ build on.
   promise. Reconnection/cancellation, proxies, other compression modes and
   concurrent operations are not promised; use the frozen primitives directly
   or an external WebSocket client library for those cases.
-- **Routing:** arbitrary regex path constraints, HTTP/3 listener routing, and
-  wildcard host selection are 1.x non-goals. The closed linear-time classes
-  `{id:\d+}`/`{name:\w+}` and exact-host selection are the shipped surface.
+- **Routing:** arbitrary regex path constraints and wildcard host selection
+  are non-goals. The closed linear-time classes `{id:\d+}`/`{name:\w+}` and
+  opt-in exact-host selection are shipped. HTTP/3 exact-host application
+  routing uses one configured certificate; certificate selection by SNI is
+  not part of that listener.
 - **TLS providers:** verified scope is frozen to Linux OpenSSL 3.x on the
   Ubuntu 22.04/24.04 runners; other distributions and releases are best-effort
   until a concrete compatibility report exists.

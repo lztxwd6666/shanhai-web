@@ -117,18 +117,18 @@ async test "HTTP/3 resolves each guard once and keeps its cap across chunks" {
     (":scheme", "https"),
     (":path", "/echo/7"),
   ]
-  let pending = PendingRequest::new(app, headers)
+  let pending = PendingRequest::new(_ => app, headers)
   pending.append(b"ab")
   pending.append(b"c")
-  let (verb, response) = pending.dispatch(app)
+  let (verb, response) = pending.dispatch()
   assert_eq(response.inner().wire_body(verb), b"abc")
   assert_eq(calls.val, 1)
-  let over = PendingRequest::new(app, headers)
+  let over = PendingRequest::new(_ => app, headers)
   over.append(b"abc")
   over.append(b"d")
   over.append(b"e")
   assert_eq(over.body.length(), 3)
-  assert_eq(over.dispatch(app).1.inner().status().code, 413)
+  assert_eq(over.dispatch().1.inner().status().code, 413)
   assert_eq(calls.val, 2)
 }
 
@@ -137,24 +137,24 @@ async test "HTTP/3 distinguishes unsupported incremental requests from streamed 
   let app = @web.App::new()
     .try_post("/upload", _ => @web.Response::new(200), streaming=true)
     .try_get("/events", _ => @web.Response::stream(_sink => ()))
-  let upload = PendingRequest::new(app, [
+  let upload = PendingRequest::new(_ => app, [
     (":method", "POST"),
     (":scheme", "https"),
     (":path", "/upload"),
   ])
-  assert_eq(upload.dispatch(app).1.inner().status().code, 501)
-  let events = PendingRequest::new(app, [
+  assert_eq(upload.dispatch().1.inner().status().code, 501)
+  let events = PendingRequest::new(_ => app, [
     (":method", "GET"),
     (":scheme", "https"),
     (":path", "/events"),
   ])
-  let response = events.dispatch(app).1
+  let response = events.dispatch().1
   assert_true(response.is_streaming())
   let head = h3_response_head(response).0
   assert_true(head.any(h => h.0 == "date"))
   assert_false(head.any(h => h.0 == "content-length"))
   assert_eq(
-    PendingRequest::new(app, []).dispatch(app).1.inner().status().code,
+    PendingRequest::new(_ => app, []).dispatch().1.inner().status().code,
     400,
   )
 }
@@ -179,7 +179,7 @@ async test "HTTP/3 outcome metadata maps normal, invalid, and overflow requests"
   let observer : @web.RequestObserver = outcome => seen.push(outcome)
   let started = 10L
 
-  let normal = PendingRequest::new(app, [
+  let normal = PendingRequest::new(_ => app, [
     (":method", "GET"),
     (":scheme", "https"),
     (":path", "/"),
@@ -187,7 +187,7 @@ async test "HTTP/3 outcome metadata maps normal, invalid, and overflow requests"
   let (verb, path, route_pattern, kind) = normal.outcome_meta()
   assert_eq((verb, path, route_pattern), ("GET", "/", Some("/")))
   assert_eq(kind.label(), "completed")
-  assert_eq(normal.dispatch(app).1.inner().status().code, 200)
+  assert_eq(normal.dispatch().1.inner().status().code, 200)
   record_h3_completion(
     Some(observer),
     started,
@@ -204,17 +204,20 @@ async test "HTTP/3 outcome metadata maps normal, invalid, and overflow requests"
   assert_eq(seen[0].route_pattern, Some("/"))
   assert_eq(seen[0].peer, None)
 
-  let invalid = PendingRequest::new(app, [(":method", "GET"), (":path", "/")])
+  let invalid = PendingRequest::new(_ => app, [
+    (":method", "GET"),
+    (":path", "/"),
+  ])
   let (verb, path, route_pattern, kind) = invalid.outcome_meta()
   assert_eq((verb, path, route_pattern), ("GET", "/", None))
   assert_eq(kind.label(), "parse_error")
-  assert_eq(invalid.dispatch(app).1.inner().status().code, 400)
+  assert_eq(invalid.dispatch().1.inner().status().code, 400)
   record_h3_completion(Some(observer), started, verb, path, 400, kind, None)
   assert_eq(seen.length(), 2)
   assert_eq(seen[1].status, 400)
   assert_eq(seen[1].outcome.label(), "parse_error")
 
-  let overflow = PendingRequest::new(app, [
+  let overflow = PendingRequest::new(_ => app, [
     (":method", "POST"),
     (":scheme", "https"),
     (":path", "/echo"),
@@ -223,7 +226,7 @@ async test "HTTP/3 outcome metadata maps normal, invalid, and overflow requests"
   let (verb, path, route_pattern, kind) = overflow.outcome_meta()
   assert_eq((verb, path, route_pattern), ("POST", "/echo", Some("/echo")))
   assert_eq(kind.label(), "body_too_large")
-  assert_eq(overflow.dispatch(app).1.inner().status().code, 413)
+  assert_eq(overflow.dispatch().1.inner().status().code, 413)
   record_h3_completion(
     Some(observer),
     started,

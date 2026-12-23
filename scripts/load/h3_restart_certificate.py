@@ -16,9 +16,9 @@ from h3_smoke import HOST, SERVER_NAME, TIMEOUT, free_udp_port, make_fixtures
 BINARY = Path("_build/h3_example/native/release/build/examples/h3/h3.exe")
 
 
-def prepare(work):
+def prepare(work, *, alt_localhost=False):
     work.mkdir()
-    make_fixtures(work)
+    make_fixtures(work, alt_localhost=alt_localhost)
     cert_dir = work / "server/tls/test_fixtures"
     cert_dir.mkdir(parents=True)
     (work / "server.pem").replace(cert_dir / "cert.pem")

@@ -22,13 +22,53 @@ pub async fn run_h3(
   key_path : String,
   config~ : Config,
 ) -> Unit {
+  run_h3_selecting_app(
+    _ => app,
+    () => require_valid_routes(app),
+    cert_path,
+    key_path,
+    config,
+  )
+}
+
+///|
+/// Serve exact-host applications over HTTP/3. The parsed authority selects the
+/// application; the listener still presents one caller-supplied certificate.
+pub async fn run_host_h3(
+  router : @web.HostRouter,
+  cert_path : String,
+  key_path : String,
+  config~ : Config,
+) -> Unit {
+  run_h3_selecting_app(
+    req => router.app_for(req),
+    () => {
+      router.check() catch {
+        @web.HttpError::Internal(message) => raise StartError(message)
+        _ => raise StartError("invalid host routes")
+      }
+    },
+    cert_path,
+    key_path,
+    config,
+  )
+}
+
+///|
+async fn run_h3_selecting_app(
+  select_app : (@web.Request) -> @web.App,
+  validate : () -> Unit raise,
+  cert_path : String,
+  key_path : String,
+  config : Config,
+) -> Unit {
   check_listener_limits(config)
   if !@quic.available() {
     raise StartError(
       "HTTP/3 requires libquiche (set SHANHAI_QUICHE_LIB or install it)",
     )
   }
-  require_valid_routes(app)
+  validate()
   let qconfig = @quic.Config::new(
     cert_path~,
     key_path~,
@@ -57,7 +97,7 @@ pub async fn run_h3(
   with_drain_deadline(config, async fn() {
     @async.with_task_group(group => {
       h3_serve_loop(
-        app,
+        select_app,
         server,
         qconfig,
         config.max_connections,
@@ -77,7 +117,7 @@ pub async fn run_h3(
 /// timers, and serve the HTTP/3 streams. `run_h3` owns the socket and wraps
 /// this loop in the drain deadline.
 async fn h3_serve_loop(
-  app : @web.App,
+  select_app : (@web.Request) -> @web.App,
   server : @quic.UdpServer,
   qconfig : @quic.Config,
   max_connections : Int32,
@@ -106,7 +146,7 @@ async fn h3_serve_loop(
     }
     if packet.length() == 0 || received >= 32 {
       // Run timers and yield even if another connection keeps UDP busy.
-      h3_tick(app, group, active, initials, body_scratch)
+      h3_tick(select_app, group, active, initials, body_scratch)
       received = 0
       if packet.length() == 0 {
         let _ = @async.with_timeout_opt(5, () => wake_owner.wait())
@@ -188,7 +228,7 @@ async fn h3_serve_loop(
       }
     }
     state.read_repoll = false
-    serve_ready(app, state, group, body_scratch)
+    serve_ready(select_app, state, group, body_scratch)
     state.advance_reads(body_scratch)
     state.advance_writes(retry=rc >= 0)
     state.flush()
@@ -221,7 +261,7 @@ fn h3_release(
 
 ///|
 fn h3_tick(
-  app : @web.App,
+  select_app : (@web.Request) -> @web.App,
   group : @async.TaskGroup,
   active : Map[String, H3Connection],
   initials : Map[String, H3Connection],
@@ -236,7 +276,7 @@ fn h3_tick(
     }
     if state.read_repoll && !state.conn.is_closed() {
       state.read_repoll = false
-      serve_ready(app, state, group, body_scratch)
+      serve_ready(select_app, state, group, body_scratch)
     }
     state.advance_reads(body_scratch)
     state.advance_writes(retry=false)
@@ -270,7 +310,7 @@ priv struct H3Connection {
 /// A request whose body is still arriving.
 priv struct PendingRequest {
   /// Resolve guards once, before reading the first body chunk.
-  route : (@web.Request, @web.Resolved)?
+  route : (@web.App, @web.Request, @web.Resolved)?
   body : @buffer.Buffer
   mut inbound : H3Inbound?
   /// The matched route's body cap (or the server default).
@@ -331,7 +371,7 @@ fn H3Connection::flush(self : H3Connection) -> Unit {
 
 ///|
 fn PendingRequest::new(
-  app : @web.App,
+  select_app : (@web.Request) -> @web.App,
   headers : Array[(String, String)],
 ) -> PendingRequest {
   let mut method_text = ""
@@ -344,11 +384,14 @@ fn PendingRequest::new(
     }
   }
   let route = match to_web_request(headers, b"") {
-    Some(request) => Some((request, app.lookup(request)))
+    Some(request) => {
+      let app = select_app(request)
+      Some((app, request, app.lookup(request)))
+    }
     None => None
   }
   let cap = match route {
-    Some((_, matched)) => matched.body_limit().unwrap_or(default_body_limit)
+    Some((_, _, matched)) => matched.body_limit().unwrap_or(default_body_limit)
     None => default_body_limit
   }
   {
@@ -376,7 +419,7 @@ fn PendingRequest::append(self : PendingRequest, chunk : Bytes) -> Unit {
 /// Demultiplex without awaiting any application handler. A producer waiting
 /// for the peer's flow-control credit must not block the UDP receive loop.
 fn serve_ready(
-  app : @web.App,
+  select_app : (@web.Request) -> @web.App,
   state : H3Connection,
   group : @async.TaskGroup,
   body_scratch : Bytes,
@@ -392,11 +435,11 @@ fn serve_ready(
         if !state.pending.contains(stream_id) &&
           !state.workers.contains(stream_id) &&
           headers.any(pair => pair.0 == ":method") {
-          let pending = PendingRequest::new(app, headers)
+          let pending = PendingRequest::new(select_app, headers)
           pending.admit_stream(state.wake_owner)
           state.pending[stream_id] = pending
           if pending.inbound is Some(_) {
-            start_h3_worker(app, state, group, stream_id, pending)
+            start_h3_worker(state, group, stream_id, pending)
           }
         }
       Some(@quic.Event::Data(stream_id~)) => {
@@ -425,7 +468,7 @@ fn serve_ready(
             input.finished = true
           } else {
             state.pending.remove(stream_id)
-            start_h3_worker(app, state, group, stream_id, p)
+            start_h3_worker(state, group, stream_id, p)
           }
         }
       Some(@quic.Event::Reset(stream_id~)) => {
@@ -454,7 +497,6 @@ fn serve_ready(
 
 ///|
 fn start_h3_worker(
-  app : @web.App,
   state : H3Connection,
   group : @async.TaskGroup,
   stream_id : Int64,
@@ -468,7 +510,7 @@ fn start_h3_worker(
       state.outbound.remove(stream_id)
       state.workers.remove(stream_id)
     }
-    write_h3_response(app, out, state.observer, pending) catch {
+    write_h3_response(out, state.observer, pending) catch {
       _ => if !out.closed { ignore(out.submit(Abandon)) }
     }
   })
@@ -540,9 +582,8 @@ fn to_web_request(
 /// use a Payload; upgrades are not supported by this driver.
 async fn PendingRequest::dispatch(
   self : PendingRequest,
-  app : @web.App,
 ) -> (@http.Method, @web.Response) {
-  guard self.route is Some((req, matched)) else {
+  guard self.route is Some((app, req, matched)) else {
     return (@http.Method::Get, @web.Response::new(400))
   }
   let verb = req.verb()

@@ -87,6 +87,12 @@ Invalid or repeated length declarations are not admitted on the streaming
 path. Protocol upgrades are unsupported. Request trailers are not exposed
 to the application.
 
+With `server.run_host_h3`, the listener uses the normalized request authority
+to select one exact-host application before resolving its route, for both
+buffered and streamed requests. This is application routing, not
+certificate selection by SNI or an authorization policy. The configured
+certificate must already cover the names used by clients.
+
 ## Request head
 
 - Request line: `METHOD SP request-target SP HTTP-version CRLF`.

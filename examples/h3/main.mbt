@@ -89,6 +89,22 @@ async fn main {
   } else {
     app
   }
+  if @env.get_env_var("SHANHAI_H3_HOST_PROOF") is Some("1") {
+    guard config.host == "127.0.0.1" else { @env.exit(1) }
+    let router = @web.HostRouter::new(host_proof_app("main")).with_host(
+      "alt.localhost",
+      host_proof_app("alternate"),
+    ) catch {
+      _ => @env.exit(1)
+    }
+    @server.run_host_h3(
+      router,
+      "server/tls/test_fixtures/cert.pem",
+      "server/tls/test_fixtures/key.pem",
+      config~,
+    )
+    return
+  }
   if @env.get_env_var("SHANHAI_H3_DISCOVERY_DEMO") is Some("1") {
     run_discovery_demo(config) catch {
       _ => {
@@ -331,6 +347,23 @@ fn with_upload_proof(app : @web.App) -> @web.App {
         },
         length=15L,
       ).header("Content-Type", "text/plain")
+    },
+    streaming=true,
+    body_limit=64L,
+  )
+}
+
+///|
+fn host_proof_app(label : String) -> @web.App {
+  @web.App::new()
+  .try_get("/catalog", _ => @web.Response::text(label))
+  .try_post(
+    "/catalog",
+    req => {
+      guard req.body_stream() is Some(body) else {
+        raise @web.HttpError::Internal("expected streaming upload")
+      }
+      @web.Response::text(label + ":" + @utf8.decode(body.read_all(limit=64L)))
     },
     streaming=true,
     body_limit=64L,

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Add opt-in HTTP/3 exact-host application routing with independently verified
+  buffered and streaming requests on two certificate-covered names.
+
 - Let a fully completed cold direct HTTPS upload leave a clean HTTP/1.1 or
   HTTP/2 connection in the idle pool for the next ordinary request.
 

@@ -176,3 +176,14 @@ automatically stops sending the optional title when the server stops the
 request direction. It still gets the complete success receipt, then verifies a
 normal GET on the same connection. These are ordinary loopback checks, not
 claims about other upload shapes, failure behavior, or throughput.
+
+
+### Verify exact-host application routing
+
+After the native release build, run
+`python3 -B scripts/load/h3_host_routes.py` with aioquic and
+`SHANHAI_QUICHE_LIB` set. One disposable certificate covers `localhost` and
+`alt.localhost`. The peer verifies each name with that certificate on its own
+connection, then checks distinct results from the two apps for a buffered GET
+and a streaming POST. The two names share one UDP listener and certificate;
+this does not test certificate selection by SNI or wildcard hosts.
