@@ -301,15 +301,19 @@ python3 ../shanhai-web/scripts/shanhai.py generate-handler --name catalog --outp
 ```
 
 The first command prints MoonBit source. The second creates a new file and
-refuses to replace an existing path. Follow the printed instruction to add
-`let app = register_catalog(app)` after the existing route registrations
-and before starting the server in `main.mbt`. Nothing is registered or
-changed in `main.mbt` automatically. The generated GET `/catalog/{id}`
+refuses to replace an existing path. In `main.mbt`, edit `minimal_app()`:
+add `let app =` before the existing `@web.App::new()` builder and its route
+chain, then add `register_catalog(app)` as the final expression. Leave the listener's
+`let app = minimal_app()` unchanged. The listener and in-process TestKit tests
+now see the same routes. The command does not modify `main.mbt`.
+The generated GET `/catalog/{id}`
 returns a JSON object with `id` and `resource`; adapt the handler to your app.
 Use the same `dev --starter minimal` command after saving the attachment.
 
 Run `python3 -B examples/minimal/verify_dev.py --generated-handler` for the
-complete preview, export, registration and live reload walkthrough.
+complete preview, export, and shared route walkthrough: TestKit and the live
+worker both check the exact catalog response; a source edit then reloads the
+worker and serves the updated response.
 
 ### Tasks watcher
 

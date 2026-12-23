@@ -60,7 +60,8 @@ class ShanhaiCliTests(unittest.TestCase):
         preview = self.front(*arguments)
         self.assertEqual(preview.returncode, 0, preview.stderr)
         self.assertIn('app.try_get("/catalog/{id}"', preview.stdout)
-        self.assertIn("let app = register_catalog(app)", preview.stderr)
+        self.assertIn("inside minimal_app() in main.mbt", preview.stderr)
+        self.assertIn("Return register_catalog(app) as the final expression", preview.stderr)
         self.assertEqual(list(self.parent.iterdir()), [])
         output = self.parent / "catalog.mbt"
         first = self.front(*arguments, "--output", str(output))

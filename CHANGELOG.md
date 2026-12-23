@@ -276,6 +276,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Changed
 
+- Direct developers to register generated minimal GET handlers on the app
+  shared by HTTP and TestKit.
+
 - The HTTP/3 UDP loop owns native response writes. A response sink serializes
   grouped writes. A later, opt-in streaming route can consume admitted
   known-length HTTP/3 uploads before FIN and return a complete early receipt

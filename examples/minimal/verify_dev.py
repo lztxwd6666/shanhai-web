@@ -33,36 +33,45 @@ def register_catalog(project):
     subprocess.run([*CLI, *fields, "--output", str(output)], check=True, capture_output=True, timeout=10)
     assert preview.stdout == output.read_bytes()
     assert file_snapshot(project) == {**initial, output.name: preview.stdout}
-    assert b"let app = register_catalog(app)" in preview.stderr
+    assert b"inside minimal_app() in main.mbt" in preview.stderr
+    assert b"Return register_catalog(app) as the final expression" in preview.stderr
     entry = project / "main.mbt"
     original = entry.read_bytes()
-    anchor = b"  try {\n"
-    assert original.count(anchor) == 1
-    entry.write_bytes(original.replace(anchor, b"  let app = register_catalog(app)\n" + anchor))
+    builder = b"  @web.App::new()\n"
+    end = b"}\n\n///|\nasync fn main"
+    assert original.count(builder) == original.count(end) == 1
+    composed = original.replace(builder, b"  let app = @web.App::new()\n")
+    entry.write_bytes(composed.replace(end, b"  register_catalog(app)\n" + end))
+    (project / "catalog_wbtest.mbt").write_text(r'''///|
+async test "generated catalog route is visible to TestKit" {
+  let response = @testkit.TestRequest::new(@http.Get, "/catalog/7").send(minimal_app())
+  assert_eq(response.status(), 200)
+  assert_eq(response.text(), "{\"id\":\"7\",\"resource\":\"catalog\"}")
+}
+''', encoding="utf-8")
     return output.name
 
 
-def verify_generated_test(project, target):
+def verify_generated_test(project, target, *, count):
     result = subprocess.run(
         ["moon", "test", ".", "--target", "native", "--frozen", "--deny-warn", "--target-dir", str(target)],
         cwd=project, capture_output=True, text=True, timeout=50,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "Total tests: 1, passed: 1, failed: 0." in result.stdout
-    print("verified actual generated TestKit route test (1/1)")
-
+    assert f"Total tests: {count}, passed: {count}, failed: 0." in result.stdout
+    print(f"verified actual generated TestKit routes ({count}/{count})")
 
 
 def check(profile, scratch, *, generated_handler=False):
     project = scratch / ("service-" + profile)
     subprocess.run([*CLI, "new", str(project), "--starter", profile], check=True,
                    capture_output=True, timeout=10)
+    handler = register_catalog(project) if generated_handler else None
     if profile == "minimal":
         assert "moon test . --target native --frozen" in (project / "README.md").read_text()
         # Moon build artifacts stay outside the generated workspace.
         with tempfile.TemporaryDirectory(dir=scratch) as build:
-            verify_generated_test(project, Path(build))
-    handler = register_catalog(project) if generated_handler else None
+            verify_generated_test(project, Path(build), count=2 if handler else 1)
     before = file_snapshot(project)
     if profile == "minimal":
         assert b"dev . --starter minimal --port 8080" in before["README.md"]

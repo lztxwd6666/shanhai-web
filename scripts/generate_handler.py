@@ -45,7 +45,9 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         except (OSError, GenerateError) as error:
             parser.exit(1, f"generate-handler: {error}\n")
     print(
-        f"Register GET /{args.name}/{{id}} in main.mbt: let app = register_{args.name}(app)",
+        f"Register GET /{args.name}/{{id}} inside minimal_app() in main.mbt:\n"
+        "  Bind the existing App and its routes to let app = ...\n"
+        f"  Return register_{args.name}(app) as the final expression, so HTTP and TestKit share it.",
         file=sys.stderr,
     )
     return 0
