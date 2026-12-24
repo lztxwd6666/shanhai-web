@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "lztxwd6666/shanhai-web/observe"
 
 import {
@@ -43,9 +43,7 @@ pub(all) suberror ExportError {
 }
 
 // Types and methods
-pub struct AccessLogBuffer {
-  // private fields
-}
+type AccessLogBuffer
 pub fn AccessLogBuffer::dropped(Self) -> UInt64
 pub fn AccessLogBuffer::new(capacity? : Int32) -> Self
 

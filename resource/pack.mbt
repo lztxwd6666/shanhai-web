@@ -5,9 +5,9 @@
 /// The fields stay private so the sorted-order invariant holds: `Pack::new`
 /// copies and sorts its input, and nothing outside this package can rewrite
 /// `items` afterwards.
-pub struct Pack {
-  priv items : Array[Entry]
-  priv digest : String
+struct Pack {
+  items : Array[Entry]
+  digest : String
 }
 
 ///|

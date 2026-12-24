@@ -2,12 +2,12 @@
 /// An opt-in bounded cache of exact SQL strings on one standalone session.
 /// Entries are evicted in insertion order. Close the cache when done.
 /// Operations on the owning connection and cache must be serialized.
-pub struct PreparedCache {
-  priv conn : Conn
-  priv capacity : Int32
-  priv entries : Array[(String, PreparedQuery)]
-  priv mut busy : Bool
-  priv mut closed : Bool
+struct PreparedCache {
+  conn : Conn
+  capacity : Int32
+  entries : Array[(String, PreparedQuery)]
+  mut busy : Bool
+  mut closed : Bool
 }
 
 ///|

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "lztxwd6666/shanhai-web/db/mysql"
 
 import {
@@ -79,9 +79,7 @@ pub fn Conn::quote(Self, StringView) -> String raise MysqlError
 pub fn[T] Conn::transaction(Self, (Self) -> T raise) -> T raise
 pub fn[T, E] Conn::transaction_result(Self, (Self) -> Result[T, E] raise) -> Result[T, E] raise
 
-pub struct Pool {
-  // private fields
-}
+type Pool
 pub fn Pool::acquire(Self) -> Conn raise PoolError
 pub fn Pool::close(Self) -> Unit
 pub fn Pool::new(host? : String, port? : Int32, user~ : String, password~ : String, database~ : String, max_size? : Int32) -> Self

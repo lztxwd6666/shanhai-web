@@ -9,10 +9,10 @@ pub(all) suberror HostRouteError {
 ///|
 /// An in-process dispatcher for independent applications keyed by exact host
 /// identity or an explicitly registered one-label DNS wildcard. This registry does not configure a listener or TLS.
-pub struct HostRouter {
-  priv default_app : App
-  priv hosts : Map[String, App]
-  priv wildcard_suffixes : Map[String, App]
+struct HostRouter {
+  default_app : App
+  hosts : Map[String, App]
+  wildcard_suffixes : Map[String, App]
 }
 
 ///|

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "lztxwd6666/shanhai-web/validation"
 
 import {
@@ -140,9 +140,7 @@ pub(all) struct JsonObjectArrayProperty {
   fields : Array[JsonField]
 }
 
-pub struct JsonObjectContract {
-  // private fields
-}
+type JsonObjectContract
 pub fn JsonObjectContract::closed(Self) -> Self
 pub fn JsonObjectContract::new(ArrayView[JsonField], lengths? : Map[String, JsonStringLength], rules? : Map[String, JsonFieldRule], nullable_strings? : ArrayView[String]) -> Self raise
 pub fn JsonObjectContract::schema(Self) -> @json.Json raise JsonObjectSchemaError
@@ -155,9 +153,7 @@ pub(all) struct JsonObjectProperty {
   fields : Array[JsonField]
 }
 
-pub struct JsonStringLength {
-  // private fields
-}
+type JsonStringLength
 pub fn JsonStringLength::new(min? : Int32, max? : Int32) -> Self raise JsonStringLengthError
 pub fn JsonStringLength::schema(Self) -> @json.Json
 pub fn JsonStringLength::validate(Self, Array[String], @json.Json) -> Violation?

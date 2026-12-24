@@ -9,11 +9,11 @@
 /// behaviour and the head/body limits, but not the head, idle, or body
 /// timeouts, connection-count limits, or port handling: those need a blocking
 /// transport or a real socket.
-pub struct ScriptedTransport {
-  priv input : Bytes
-  priv mut pos : Int32
-  priv output : @buffer.Buffer
-  priv mut closed : Bool
+struct ScriptedTransport {
+  input : Bytes
+  mut pos : Int32
+  output : @buffer.Buffer
+  mut closed : Bool
 }
 
 ///|

@@ -1,11 +1,11 @@
 ///|
 /// A flat JSON object declaration with optional field constraints.
-pub struct JsonObjectContract {
-  priv fields : Array[JsonField]
-  priv lengths : Map[String, JsonStringLength]
-  priv rules : Map[String, JsonFieldRule]
-  priv nullable_strings : Set[String]
-  priv reject_unknown : Bool
+struct JsonObjectContract {
+  fields : Array[JsonField]
+  lengths : Map[String, JsonStringLength]
+  rules : Map[String, JsonFieldRule]
+  nullable_strings : Set[String]
+  reject_unknown : Bool
 }
 
 ///|

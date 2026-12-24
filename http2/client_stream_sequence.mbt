@@ -1,10 +1,10 @@
 ///|
 /// Receive-side sequence for one GET, HEAD, OPTIONS, DELETE, POST, PUT, or PATCH response without trailers.
 /// This state retains neither frame payloads nor response fields.
-pub struct ClientResponseSequence {
-  priv stream_id : Int32
-  priv head_request : Bool
-  priv phase : ClientResponsePhase
+struct ClientResponseSequence {
+  stream_id : Int32
+  head_request : Bool
+  phase : ClientResponsePhase
 }
 
 ///|

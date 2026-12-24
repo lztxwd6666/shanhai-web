@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "lztxwd6666/shanhai-web/ws"
 
 import {
@@ -153,9 +153,7 @@ pub(all) struct ClientPeerClose {
   reason : String
 }
 
-pub struct ClientSession {
-  // private fields
-}
+type ClientSession
 pub fn ClientSession::abort(Self) -> Unit
 pub async fn ClientSession::close(Self) -> Unit raise ClientSessionError
 pub async fn ClientSession::close_with(Self, code~ : Int32, reason~ : StringView) -> Unit raise ClientSessionError

@@ -1,13 +1,13 @@
 ///|
 /// A SQLite table keyed by two explicitly ordered, nonnullable integer columns.
 /// Use a database-enforced composite primary key on those columns.
-pub struct Int64PairTable[T] {
-  priv table : String
-  priv first_key : String
-  priv second_key : String
-  priv projection : Array[String]
-  priv writable : Map[String, Unit]
-  priv decode : (Row) -> T?
+struct Int64PairTable[T] {
+  table : String
+  first_key : String
+  second_key : String
+  projection : Array[String]
+  writable : Map[String, Unit]
+  decode : (Row) -> T?
 }
 
 ///|

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "lztxwd6666/shanhai-web/http2"
 
 import {
@@ -202,9 +202,7 @@ pub struct ClientResponseHead {
   fields : Array[Field]
 }
 
-pub struct ClientResponseSequence {
-  // private fields
-}
+type ClientResponseSequence
 pub fn ClientResponseSequence::is_complete(Self) -> Bool
 pub fn ClientResponseSequence::new(Int32, @http.Method) -> Self raise Http2Error
 pub fn ClientResponseSequence::receive_data(Self, ClientResponseData) -> Self raise Http2Error

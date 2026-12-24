@@ -7,9 +7,9 @@ pub suberror TrailerError {
 ///|
 /// A checked declaration and a synchronous completion callback. Drivers
 /// invoke the callback only after successful body production.
-pub struct ResponseTrailers {
-  priv names : Array[String]
-  priv complete : () -> Array[(String, String)]
+struct ResponseTrailers {
+  names : Array[String]
+  complete : () -> Array[(String, String)]
 }
 
 ///|

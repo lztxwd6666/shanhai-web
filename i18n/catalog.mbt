@@ -5,12 +5,12 @@
 /// All fields are private, so a catalog cannot be built without the validation
 /// in `Catalog::new` — a misspelled tag or a default outside the supported set
 /// fails at startup instead of silently never matching.
-pub struct Catalog {
-  priv default : LanguageTag
+struct Catalog {
+  default : LanguageTag
   /// Supported locales in first-appearance order; also the tie-breaker order.
-  priv order : Array[LanguageTag]
+  order : Array[LanguageTag]
   /// Normalized tag -> key -> complete message text.
-  priv messages : Map[String, Map[String, String]]
+  messages : Map[String, Map[String, String]]
 }
 
 ///|

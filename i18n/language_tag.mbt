@@ -6,8 +6,8 @@
 /// type can therefore be written to `Content-Language` or compared against a
 /// catalog without re-checking it.
 #derive(Debug, Eq)
-pub struct LanguageTag {
-  priv text : String
+struct LanguageTag {
+  text : String
 }
 
 ///|

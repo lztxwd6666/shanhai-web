@@ -1,8 +1,8 @@
 ///|
 /// Inclusive Unicode code-point bounds for a JSON string.
-pub struct JsonStringLength {
-  priv min : Int32?
-  priv max : Int32?
+struct JsonStringLength {
+  min : Int32?
+  max : Int32?
 }
 
 ///|

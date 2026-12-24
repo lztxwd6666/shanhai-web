@@ -1,13 +1,13 @@
 ///|
 /// A synchronous bounded connection pool. Reuse requires a successful
 /// connector session reset and restoration of the configured database.
-pub struct Pool {
-  priv open_conn : () -> Conn raise MysqlError
-  priv database : String
-  priv max_size : Int32
-  priv idle : Array[Int64]
-  priv loans : Array[Conn]
-  priv mut closed : Bool
+struct Pool {
+  open_conn : () -> Conn raise MysqlError
+  database : String
+  max_size : Int32
+  idle : Array[Int64]
+  loans : Array[Conn]
+  mut closed : Bool
 }
 
 ///|

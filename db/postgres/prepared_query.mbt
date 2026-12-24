@@ -1,11 +1,11 @@
 ///|
 /// A named server query owned by one standalone connection.
 /// Close the handle when finished. Closing its connection invalidates it.
-pub struct PreparedQuery {
-  priv owner : Conn
-  priv name : String
-  priv arity : Int32
-  priv mut closed : Bool
+struct PreparedQuery {
+  owner : Conn
+  name : String
+  arity : Int32
+  mut closed : Bool
 }
 
 ///|

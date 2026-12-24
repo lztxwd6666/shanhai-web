@@ -13,10 +13,10 @@ priv struct AccessLog {
 
 ///|
 /// A request-locality-safe, bounded queue of finished dispatch records.
-pub struct AccessLogBuffer {
-  priv mut records : Array[AccessLog]
-  priv capacity : Int32
-  priv mut dropped : UInt64
+struct AccessLogBuffer {
+  mut records : Array[AccessLog]
+  capacity : Int32
+  mut dropped : UInt64
 }
 
 ///|

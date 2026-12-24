@@ -10,21 +10,21 @@ pub(all) struct ClientPeerClose {
 /// An owned native WebSocket session. Compression is explicit.
 /// Each operation has a deadline; an application owns one operation at a
 /// time. Abort releases the transport without a close handshake.
-pub struct ClientSession {
-  priv transport : &@server.Transport
-  priv timeout_ms : Int32
-  priv finish_tls : (async () -> Unit)?
-  priv compressed : Bool
-  priv mut pending : Bytes
-  priv mut closed : Bool
-  priv mut observed_close : ClientPeerClose?
-  priv mut busy : Bool
-  priv inbox : Array[Message]
-  priv mut inbox_bytes : Int32
-  priv mut fragment : @buffer.Buffer
-  priv mut fragment_kind : Opcode?
-  priv mut fragment_compressed : Bool
-  priv mut fragment_frames : Int32
+struct ClientSession {
+  transport : &@server.Transport
+  timeout_ms : Int32
+  finish_tls : (async () -> Unit)?
+  compressed : Bool
+  mut pending : Bytes
+  mut closed : Bool
+  mut observed_close : ClientPeerClose?
+  mut busy : Bool
+  inbox : Array[Message]
+  mut inbox_bytes : Int32
+  mut fragment : @buffer.Buffer
+  mut fragment_kind : Opcode?
+  mut fragment_compressed : Bool
+  mut fragment_frames : Int32
 }
 
 ///|

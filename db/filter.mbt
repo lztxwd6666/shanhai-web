@@ -1,8 +1,8 @@
 ///|
 /// A reusable Boolean expression over existing predicates. Constructors
 /// snapshot their inputs, so editing a list cannot change an earlier query.
-pub struct Filter {
-  priv condition : Condition
+struct Filter {
+  condition : Condition
 }
 
 ///|

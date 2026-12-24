@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "lztxwd6666/shanhai-web/i18n"
 
 import {
@@ -22,9 +22,7 @@ pub(all) suberror I18nError {
 }
 
 // Types and methods
-pub struct Catalog {
-  // private fields
-}
+type Catalog
 pub fn Catalog::default_locale(Self) -> LanguageTag
 pub fn Catalog::locale_of(Self, @web.Request) -> LanguageTag
 pub fn Catalog::locales(Self) -> Array[LanguageTag]
@@ -34,9 +32,7 @@ pub fn Catalog::negotiate(Self, StringView) -> LanguageTag
 pub fn Catalog::new(default~ : String, locales~ : Array[(String, Array[(String, String)])]) -> Self raise I18nError
 
 #derive(Eq, @debug.Debug)
-pub struct LanguageTag {
-  // private fields
-}
+type LanguageTag
 pub fn LanguageTag::from_posix_locale(StringView) -> Self?
 pub fn LanguageTag::parse(StringView) -> Self?
 pub fn LanguageTag::text(Self) -> String

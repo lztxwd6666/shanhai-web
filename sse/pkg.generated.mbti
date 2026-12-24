@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "lztxwd6666/shanhai-web/sse"
 
 import {
@@ -55,9 +55,7 @@ pub fn[T : @json.ToJson] Event::json(T, kind? : String, id? : String, retry? : I
 pub fn Event::new(data~ : String, kind? : String, id? : String, retry? : Int32, comment? : String) -> Self
 pub fn Event::ping(comment? : String) -> Self
 
-pub struct EventDecoder {
-  // private fields
-}
+type EventDecoder
 pub fn EventDecoder::feed(Self, BytesView) -> Array[ReceivedEvent] raise EventDecodeError
 pub fn EventDecoder::new(max_buffer_bytes? : Int32) -> Self raise EventDecodeError
 

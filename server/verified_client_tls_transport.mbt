@@ -13,10 +13,10 @@ pub(all) suberror VerifiedClientTlsError {
 /// A fresh outbound TLS connection using the standard async TLS client.
 /// Intended for protocols requiring an HTTP/1 byte stream without an ALPN
 /// offer. Owns both TLS and TCP; no unverified mode or plaintext fallback.
-pub struct VerifiedClientTlsTransport {
-  priv raw : TcpTransport
-  priv tls : @coretls.Tls
-  priv mut closed : Bool
+struct VerifiedClientTlsTransport {
+  raw : TcpTransport
+  tls : @coretls.Tls
+  mut closed : Bool
 }
 
 ///|

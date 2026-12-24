@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "lztxwd6666/shanhai-web/resource"
 
 import {
@@ -19,9 +19,7 @@ pub struct Entry {
 }
 pub fn Entry::new(String, String, Bytes) -> Self
 
-pub struct Pack {
-  // private fields
-}
+type Pack
 pub fn Pack::digest(Self) -> String
 pub fn Pack::get(Self, StringView) -> Entry?
 pub fn Pack::items(Self) -> Array[Entry]

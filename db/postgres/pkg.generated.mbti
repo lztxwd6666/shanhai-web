@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "lztxwd6666/shanhai-web/db/postgres"
 
 import {
@@ -201,17 +201,13 @@ pub async fn[T] Pool::run(Self, async (Conn) -> T) -> T
 pub async fn[T] Pool::transaction(Self, async (Conn) -> T) -> T
 pub async fn[T, E] Pool::transaction_result(Self, async (Conn) -> Result[T, E]) -> Result[T, E]
 
-pub struct PreparedCache {
-  // private fields
-}
+type PreparedCache
 pub async fn PreparedCache::close(Self) -> Unit raise PgError
 pub async fn PreparedCache::invalidate(Self, String) -> Bool raise PgError
 pub async fn PreparedCache::query_rows(Self, String, Array[Param]) -> Array[@db.Row] raise PgError
 pub async fn[T : @db.RowDecoder] PreparedCache::query_typed(Self, String, Array[Param]) -> Array[T] raise PgError
 
-pub struct PreparedQuery {
-  // private fields
-}
+type PreparedQuery
 pub async fn PreparedQuery::close(Self) -> Unit raise PgError
 pub async fn PreparedQuery::execute(Self, Array[Param]) -> Int32 raise PgError
 pub async fn PreparedQuery::query_rows(Self, Array[Param]) -> Array[@db.Row] raise PgError

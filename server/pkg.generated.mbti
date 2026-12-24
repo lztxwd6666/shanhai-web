@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "lztxwd6666/shanhai-web/server"
 
 import {
@@ -164,9 +164,7 @@ pub(all) enum HeadOutcome {
   Closed
 }
 
-pub struct HttpsH3CertificateReload {
-  // private fields
-}
+type HttpsH3CertificateReload
 pub fn HttpsH3CertificateReload::replace(Self, String, String) -> Unit raise StartError
 
 pub struct HttpsH3Preflight {
@@ -182,9 +180,7 @@ pub struct RawSink {
 pub fn RawSink::new(&Transport) -> Self
 pub impl @web.BodySink for RawSink
 
-pub struct ScriptedTransport {
-  // private fields
-}
+type ScriptedTransport
 pub fn ScriptedTransport::is_closed(Self) -> Bool
 pub fn ScriptedTransport::new(Bytes) -> Self
 pub fn ScriptedTransport::written(Self) -> Bytes
@@ -214,9 +210,7 @@ pub fn TlsTransport::version(Self) -> String
 pub async fn TlsTransport::write_plain(Self, BytesView) -> Unit raise TlsTransportError
 pub impl Transport for TlsTransport
 
-pub struct VerifiedClientTlsTransport {
-  // private fields
-}
+type VerifiedClientTlsTransport
 pub async fn VerifiedClientTlsTransport::connect(StringView, port~ : UInt16, timeout_ms~ : Int32, ca_file? : String) -> Self raise VerifiedClientTlsError
 pub async fn VerifiedClientTlsTransport::shutdown(Self) -> Unit
 pub impl Transport for VerifiedClientTlsTransport

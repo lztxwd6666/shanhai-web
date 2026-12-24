@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "lztxwd6666/shanhai-web/db"
 
 import {
@@ -179,9 +179,7 @@ pub(all) enum Direction {
   Desc
 }
 
-pub struct Filter {
-  // private fields
-}
+type Filter
 pub fn Filter::all(Array[Self]) -> Self
 pub fn Filter::any(Array[Self]) -> Self
 pub fn Filter::negate(Self) -> Self
@@ -204,9 +202,7 @@ pub fn Insert::set(Self, Array[String], Array[Value]) -> Self
 pub fn Insert::to_sql(Self, style? : Placeholder) -> Sql raise DbError
 pub fn Insert::upsert_sql(String, Array[(String, Value)], id_column~ : String, action~ : OnConflict, style? : Placeholder) -> Sql raise DbError
 
-pub struct Int64PairTable[T] {
-  // private fields
-}
+type Int64PairTable[T]
 pub fn[T] Int64PairTable::delete(Self[T], Conn, (Int64, Int64)) -> Int64 raise DbError
 pub fn[T] Int64PairTable::find(Self[T], Conn, (Int64, Int64)) -> T? raise DbError
 pub fn[T] Int64PairTable::insert(Self[T], Conn, (Int64, Int64), Array[(String, Value)]) -> Int64 raise DbError

@@ -19,16 +19,16 @@ pub(all) suberror EventDecodeError {
 ///|
 /// Incremental UTF-8 event decoding for one caller-owned SSE byte stream.
 /// It does not open a connection, verify a media type, or handle `retry`.
-pub struct EventDecoder {
-  priv max_buffer_bytes : Int32
-  priv mut line : @buffer.Buffer
-  priv mut data : @buffer.Buffer
-  priv mut kind : String
-  priv mut id : String
-  priv mut pending_id : Bool
-  priv mut committed_id : String?
-  priv mut first_line : Bool
-  priv mut skip_lf : Bool
+struct EventDecoder {
+  max_buffer_bytes : Int32
+  mut line : @buffer.Buffer
+  mut data : @buffer.Buffer
+  mut kind : String
+  mut id : String
+  mut pending_id : Bool
+  mut committed_id : String?
+  mut first_line : Bool
+  mut skip_lf : Bool
 }
 
 ///|

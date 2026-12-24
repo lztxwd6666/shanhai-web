@@ -49,12 +49,12 @@ fn release_managed_certificate(
 ///|
 /// A live managed listener's certificate replacement handle. The paired
 /// listener supplies it only if requested, after both owners have started.
-pub struct HttpsH3CertificateReload {
-  priv config : Config
-  priv h2_configured : Bool
-  priv mut current : ManagedCertificateGeneration
-  priv mut retired : ManagedCertificateGeneration?
-  priv mut enabled : Bool
+struct HttpsH3CertificateReload {
+  config : Config
+  h2_configured : Bool
+  mut current : ManagedCertificateGeneration
+  mut retired : ManagedCertificateGeneration?
+  mut enabled : Bool
 }
 
 ///|

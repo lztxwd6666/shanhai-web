@@ -26,8 +26,8 @@ pub suberror RowSourceError {
 
 ///|
 /// A checked ASCII type identifier for generated source.
-pub struct RowTypeName {
-  priv text : String
+struct RowTypeName {
+  text : String
 }
 
 ///|

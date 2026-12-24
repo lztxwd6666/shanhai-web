@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Public opaque framework types now use abstract `struct` declarations
+  instead of `pub struct` with only `priv` fields, clearing the current
+  MoonBit `pub_struct_all_private` warning and keeping the same external API.
+
 - Isolate the two live HTTP/2 startup test scenarios so neither consumes the
   other’s one-shot Node fixture gate.
 
