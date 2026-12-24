@@ -1,3 +1,4 @@
+const archiveRedirect = require("./archive_redirect_fixture.cjs");
 const conditionalWrite = require("./conditional_write_fixture.cjs")();
 const exchangeReport = require("./client_exchange_report.cjs")();
 const clientReport = require("./client_report_stream.cjs")();
@@ -378,6 +379,7 @@ server.on('stream', (stream, headers, flags) => {
     text(stream, `${earlyUpload?.sessionId}|${earlyUpload?.bytes}|${stream.session.__id}`);
     return;
   }
+  if (archiveRedirect(stream, headers)) return;
   if (path.startsWith('/redirect-calendar?')) {
     finish();
     if (method === 'GET' && (flags & NGHTTP2_FLAG_END_STREAM) &&

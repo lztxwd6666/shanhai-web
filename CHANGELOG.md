@@ -17,6 +17,10 @@ All notable changes to Shanhai are recorded here. The format follows
   or `null` as SQL values in filters or `RETURNING`. Keyed writes now
   compare the stored key even when it has a literal-like name.
 
+- HTTP redirects with a full URL or `//host/path` now remove literal
+  `.` and `..` from the path just like relative redirects. Encoded path
+  text and query values remain unchanged.
+
 - An explicit `ws.ClientSession.abort()` now wakes a pending receive with
   `Disconnected` instead of leaving it parked until the operation deadline.
   Independent WS and verified WSS peers exercise this path without a

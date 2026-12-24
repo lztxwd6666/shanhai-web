@@ -760,12 +760,21 @@ the same body, so both handlers receive it. A `308` works the same way.
 This is a redirect follow-up, not a transport retry. `Client` does not
 expose a public option to disable redirect following.
 
-A relative `Location` is resolved per RFC 3986 §5.2, including `..`/`.`
-segments, an absolute path, a query-only reference such as `?at=12:30`, and a
-network-path reference (`//host/p`). Resolving path segments leaves query
-values unchanged, including literal slashes in a URL passed as a value. A
-fragment-only reference keeps the current path and query; the fragment itself
-is not sent in the next request.
+The client resolves `Location` against the current URL ([RFC 3986 §5.2](https://www.rfc-editor.org/rfc/rfc3986.html#section-5.2)).
+Literal `.` and `..` path segments are removed even when the redirect supplies
+a full URL or a new authority (`//host/path`). For example,
+`//host/v1/../v2/book?ref=../guide#notes` requests
+`/v2/book?ref=../guide`: the query is data and the fragment is never sent.
+Meaningful empty path segments and encoded text such as `%2e` stay as written.
+A query-only reference keeps the current path, and a fragment-only reference
+keeps both the path and query.
+
+To check both forms against the raw request targets observed by an independent
+HTTP/2 peer:
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default HTTPS follows both authority redirects*'
+```
 
 ## Deliberately not here
 

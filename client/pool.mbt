@@ -370,10 +370,10 @@ fn same_origin(a : Url, b : Url) -> Bool {
 /// Resolve a `Location` against the URL that produced it, per RFC 3986 §5.2.
 ///
 /// A fragment-only reference keeps the current path and query. An absolute
-/// URL is returned without its fragment. A network-path reference (`//host/path`)
-/// keeps the current scheme. A query-only reference (`?q`) keeps the current
-/// path. Otherwise the reference is resolved against the current path's
-/// directory, with `.` and `..` segments applied.
+/// URL supplies its scheme; a network-path reference (`//host/path`) inherits
+/// the current scheme. Both remove literal dot segments from the path. A
+/// query-only reference (`?q`) keeps the current path; a relative path is
+/// resolved against the current directory.
 fn resolve_redirect(base : Url, location : String) -> String {
   let location = fragmentless_reference(location).to_owned()
   if location.is_empty() {
@@ -381,10 +381,10 @@ fn resolve_redirect(base : Url, location : String) -> String {
   }
   if location.find("://") is Some(end) &&
     canonical_http_scheme(location[:end]) is Some(_) {
-    return location
+    return resolve_authority_path(location, end + 3)
   }
   if location.has_prefix("//") {
-    return base.scheme + ":" + location
+    return base.scheme + ":" + resolve_authority_path(location, 2)
   }
   if location.has_prefix("?") {
     return base.scheme + "://" + base.authority + base.path + location
