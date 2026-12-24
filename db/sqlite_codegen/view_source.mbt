@@ -3,6 +3,8 @@
 /// Recognized SQLite scalar types are kept; all view columns are nullable
 /// because catalog metadata does not establish projection nullability.
 /// This does not infer expression types, create a table factory, or read rows.
+/// Unlike generated tables, view consumers use the shared, bare-name query
+/// builder. Reject labels that would select a literal instead of the column.
 pub fn render_view_source(
   conn : @db.Conn,
   name : @codegen.RowTypeName,
@@ -33,12 +35,18 @@ pub fn render_view_source(
       @db.column_name_error(column.name) is None else {
       raise IntrospectionError::UnsupportedColumn(column.name)
     }
+    // These expressions prepare successfully while selecting an SQL literal.
+    // Unlike clock/NULL tokens, TRUE and FALSE resolve to existing columns.
+    if column.name
+      is ("null" | "current_date" | "current_time" | "current_timestamp") {
+      raise IntrospectionError::UnsupportedColumn(column.name)
+    }
     columns.push({ ..column, nullable: true, })
   }
   let source = @codegen.render_row_model_source(name, columns[:])
   let sql = @db.Select::new("main." + view)
     .columns(columns.map(column => column.name))
     .to_sql()
-  check_projection(conn, view, sql)
+  check_projection(conn, view, sql.text)
   source
 }

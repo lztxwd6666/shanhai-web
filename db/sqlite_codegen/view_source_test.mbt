@@ -19,3 +19,24 @@ test "SQLite view generator exposes a nullable decoder and no writable factory" 
   assert_false(actual.contains("::table_schema()"))
   assert_false(actual.contains("::composite_table()"))
 }
+
+///|
+test "SQLite view codegen refuses literal labels which a bare projection cannot read" {
+  let name = @codegen.RowTypeName::parse("SampleView").unwrap()
+  for label in ["null", "current_date", "current_time", "current_timestamp"] {
+    let conn = @db.Conn::memory()
+    defer conn.close()
+    conn.exec(
+      "CREATE TABLE samples (id INTEGER PRIMARY KEY, \"\{label}\" TEXT) STRICT;" +
+      "CREATE VIEW reading AS SELECT id, samples.\"\{label}\" FROM samples;",
+    )
+    let rejected = try {
+      ignore(@sqlite_codegen.render_view_source(conn, name, view="reading"))
+      false
+    } catch {
+      @sqlite_codegen.UnsupportedColumn(column) if column == label => true
+      error => raise error
+    }
+    assert_true(rejected)
+  }
+}

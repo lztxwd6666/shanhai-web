@@ -27,23 +27,52 @@ test "reject unsupported schemas before source generation" {
 }
 
 ///|
-test "SQLite codegen refuses a reserved name that requires SQL quotes" {
+test "SQLite table codegen supports keyword and literal column names" {
   let conn = @db.Conn::memory()
   defer conn.close()
   conn.exec(
-    "CREATE TABLE quoted_notes (id INTEGER PRIMARY KEY, \"select\" TEXT) STRICT",
+    "CREATE TABLE \"select\" (id INTEGER PRIMARY KEY, \"where\" TEXT, current_timestamp TEXT) STRICT;",
   )
   let name = @codegen.RowTypeName::parse("QuotedNote").unwrap()
-  let rejected = try {
-    ignore(
-      @sqlite_codegen.render_table_source(conn, name, table="quoted_notes"),
-    )
-    false
-  } catch {
-    @sqlite_codegen.UnsupportedTable("quoted_notes") => true
-    _ => false
-  }
-  assert_true(rejected)
+  let columns : Array[@codegen.ColumnSpec] = [
+    { name: "id", kind: Integer, nullable: false, },
+    { name: "where", kind: Text, nullable: true, },
+    { name: "current_timestamp", kind: Text, nullable: true, },
+  ]
+  assert_eq(
+    @sqlite_codegen.render_table_source(conn, name, table="select"),
+    @codegen.render_table_model_source(
+      name,
+      table="main.select",
+      key="id",
+      columns[:],
+    ),
+  )
+}
+
+///|
+test "SQLite integer pair model supports literal keys and keyword projections" {
+  let conn = @db.Conn::memory()
+  defer conn.close()
+  conn.exec(
+    "CREATE TABLE pair (current_date INT, \"select\" TEXT, item INT, PRIMARY KEY(\"current_date\", item)) STRICT, WITHOUT ROWID;",
+  )
+  let name = @codegen.RowTypeName::parse("Pair").unwrap()
+  let columns : Array[@codegen.ColumnSpec] = [
+    { name: "current_date", kind: Integer, nullable: false, },
+    { name: "select", kind: Text, nullable: true, },
+    { name: "item", kind: Integer, nullable: false, },
+  ]
+  assert_eq(
+    @sqlite_codegen.render_table_source(conn, name, table="pair"),
+    @codegen.render_int64_pair_model_source(
+      name,
+      table="main.pair",
+      first_key="current_date",
+      second_key="item",
+      columns[:],
+    ),
+  )
 }
 
 ///|

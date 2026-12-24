@@ -52,7 +52,7 @@ fn column_name_diagnostic(name : String) -> String {
 fn model_diagnostic(error : Error) -> String {
   match error {
     @sqlite_codegen.IntrospectionError::UnsupportedTable(name) =>
-      "UnsupportedTable: \{@json.Json::string(name).stringify()}; choose an ordinary STRICT table in main with names that do not require quoted identifiers"
+      "UnsupportedTable: \{@json.Json::string(name).stringify()}; choose an ordinary STRICT table in main with supported lowercase ASCII names"
     @sqlite_codegen.IntrospectionError::UnsupportedColumn(name) =>
       "UnsupportedColumn: \{@json.Json::string(name).stringify()} must be an ordinary or VIRTUAL/STORED generated column declared INT, INTEGER, REAL, TEXT, or BLOB"
     @sqlite_codegen.IntrospectionError::UnsupportedKey(context) =>
@@ -85,6 +85,11 @@ fn main {
           @sqlite_codegen.IntrospectionError::UnsupportedTable(view),
         ) =>
           "UnsupportedView: \{@json.Json::string(view).stringify()}; choose an ordinary main-schema view and bare lowercase output names"
+        (
+          [_, _, _, _, "view"],
+          @sqlite_codegen.IntrospectionError::UnsupportedColumn(label),
+        ) =>
+          "UnsupportedColumn: \{@json.Json::string(label).stringify()}; choose a supported scalar and a bare projection label; alias any SQLite literal (null, current_date, current_time, current_timestamp) in the view"
         _ => model_diagnostic(error)
       }
       eprintln("SQLite model: " + diagnostic)

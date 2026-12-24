@@ -1,0 +1,26 @@
+///|
+test "CLI-exported keyword table reads and writes exact SQLite values" {
+  let path = @env.get_env_var("SHANHAI_SQLITE_MODEL_FIXTURE").unwrap()
+  let conn = @db.Conn::open(path~)
+  defer conn.close()
+  let table = @db.Table::from_schema(@sqlite_model.QuotedNote::table_schema())
+  let original = table.find(conn, @db.Integer(1L)).unwrap()
+  assert_eq(original.field_where, Some("valid SQLite"))
+  assert_eq(original.field_current_timestamp, Some("recorded by app"))
+  let changed = table
+    .update_get(conn, @db.Integer(1L), [
+      ("where", @db.Text("updated")),
+      ("current_timestamp", @db.Text("recorded after edit")),
+    ])
+    .unwrap()
+  assert_eq(changed.field_where, Some("updated"))
+  assert_eq(changed.field_current_timestamp, Some("recorded after edit"))
+  let inserted = table.insert_get(conn, [
+    ("where", @db.Text("temporary")),
+    ("current_timestamp", @db.Null),
+  ])
+  assert_eq(inserted.field_current_timestamp, None)
+  let removed = table.delete_get(conn, @db.Integer(inserted.field_id)).unwrap()
+  assert_eq(removed.field_where, Some("temporary"))
+  assert_eq(removed.field_current_timestamp, None)
+}

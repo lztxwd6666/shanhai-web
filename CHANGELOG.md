@@ -7,6 +7,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Align SQLite schema generation with quoted native typed tables: supported
+  lowercase keyword/literal identifiers can be exported and used for CRUD.
+  Read-only generated views reject literal-valued labels on the bare-query
+  path; alias the actual source column instead of accidentally reading a
+  clock value or SQL NULL.
+
 - SQLite typed tables no longer interpret column names such as `current_date`
   or `null` as SQL values in filters or `RETURNING`. Keyed writes now
   compare the stored key even when it has a literal-like name.

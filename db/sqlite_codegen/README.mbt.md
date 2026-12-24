@@ -15,9 +15,11 @@ projections, based on [SQLite's column metadata](https://sqlite.org/pragma.html#
 ANY and other hidden columns are not supported. The composite-key exception is described below.
 Names follow the lowercase ASCII identifier restrictions of
 `@schema_codegen.render_table_model_source`. The SQLite generator prepares
-a read projection without executing it. It refuses tables whose generated
-projection will not prepare, including names that require SQL quotes such
-as a column named `select`.
+a quoted read of the inspected table without executing it. Generated SQLite
+typed tables quote their validated identifiers, so lowercase names such as
+`select` or `current_timestamp` work as column names rather than SQL
+syntax. The same lowercase ASCII spelling restrictions still apply.
+Raw shared SQL builders are unchanged.
 
 Generate against a stable schema. The generated factory uses the inspected
 `main.<table>` name when it runs. Files generated before this change used
@@ -51,7 +53,9 @@ before generating again.
 Run `python3 examples/sqlite_model/verify.py` for the file-backed example:
 Python creates a disposable database, invokes the CLI, and verifies the
 original bytes and absence of sidecars before compiling the freshly emitted
-source and writing through its typed table. A same-name TEMP scratch table
+source and writing through its typed table. A table named `select` with a
+`current_timestamp` text column demonstrates actual generated CRUD returning
+and persisting that column, not the clock. A same-name TEMP scratch table
 does not change the rendered main model or receive its typed writes.
 A generated STORED column is
 read after its source column changes and cannot be assigned directly. The
@@ -103,7 +107,18 @@ of guessing. All fields are nullable because the view catalog does not
 prove which rows can contain NULL. Query the generated decoder through
 `Statement::all_typed` against the explicitly named view.
 
-Run `python3 -B examples/sqlite_model/verify_view.py` for an actual CLI export
-and independent SQLite readback, including NULL vs empty blob.
+Because view exports create no typed table, their documented read path
+uses the shared bare-name query builder. The exporter rejects output labels
+that cannot prepare as bare names, and `null`, `current_date`,
+`current_time`, and `current_timestamp`, which [SQLite parses as
+literals](https://www.sqlite.org/syntax/literal-value.html) even if a column has
+that name. Use an explicit source column alias, for example
+`SELECT products."current_timestamp" AS recorded_at FROM products`.
+Previously generated view models are not updated automatically; do not rely
+on bare queries of these labels.
+
+Run `python3 -B examples/sqlite_model/verify_view.py` for an actual CLI export,
+literal-label refusal, aliased view consumption and independent SQLite
+readback, including NULL vs empty blob.
 The native package regression also checks exact emitted nullable fields
 and confirms that no writable factory is generated.

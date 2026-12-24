@@ -27,7 +27,6 @@ def export_model(command, copy, env, table, model, source, *, with_test=True):
 def check_schema_refusals(command, copy, env):
     output = copy / "examples/sqlite_model/rejected_model.mbt"
     cases = (
-        ("quoted_notes", "UnsupportedTable", "quoted identifiers"),
         ("flexible_notes", "UnsupportedColumn", '"payload" must be an ordinary or VIRTUAL/STORED generated'),
         ("keyless_notes", "UnsupportedKey", "exactly one supported non-null primary-key column"),
         ("mixed_notes", "InvalidColumn", '"displayName"; use a bare lowercase ASCII column name'),
@@ -55,8 +54,10 @@ def main():
             conn.execute("CREATE TABLE keyed_notes (id INTEGER PRIMARY KEY ON CONFLICT REPLACE, "
                          "body TEXT NOT NULL, payload BLOB) STRICT, WITHOUT ROWID")
             conn.execute("INSERT INTO keyed_notes VALUES (?, ?, ?)", (72, "retain", b"\x10\x80"))
-            conn.execute('CREATE TABLE quoted_notes (id INTEGER PRIMARY KEY, "select" TEXT) STRICT')
-            conn.execute('INSERT INTO quoted_notes("select") VALUES (?)', ("valid SQLite",))
+            conn.execute('CREATE TABLE "select" (id INTEGER PRIMARY KEY, "where" TEXT, '
+                         'current_timestamp TEXT) STRICT')
+            conn.execute('INSERT INTO "select"("where", "current_timestamp") VALUES (?, ?)',
+                         ("valid SQLite", "recorded by app"))
             conn.execute("CREATE TABLE flexible_notes (id INTEGER PRIMARY KEY, payload ANY) STRICT")
             conn.execute("CREATE TABLE keyless_notes (body TEXT NOT NULL) STRICT")
             conn.execute("CREATE TABLE mixed_notes (id INTEGER PRIMARY KEY, displayName TEXT NOT NULL) STRICT")
@@ -124,6 +125,7 @@ def main():
             [*command, "--check", str(output)], cwd=copy, env=env,
             capture_output=True, check=True, timeout=50,
         )
+        export_model(command, copy, env, "select", "QuotedNote", "quoted_note")
         export_model(command, copy, env, "keyed_notes", "KeyedNote", "keyed_note")
         export_model(command, copy, env, "revision_notes", "RevisionNote", "revision_note")
         export_model(command, copy, env, "scored_notes", "ScoredNote", "scored_note")
@@ -140,7 +142,7 @@ def main():
             cwd=copy, env=env, check=True,
         )
         for test in (
-            "keyed_note_test.mbt", "revision_note_test.mbt", "scored_note_test.mbt",
+            "quoted_note_test.mbt", "keyed_note_test.mbt", "revision_note_test.mbt", "scored_note_test.mbt",
             "stored_note_test.mbt", "project_note_test.mbt",
         ):
             subprocess.run(
@@ -170,7 +172,8 @@ def main():
                 "WHERE p.name IN (?, ?) ORDER BY p.id, n.id", ("Unassigned", "Orchard"),
             ).fetchall()
             project_fk_errors = conn.execute("PRAGMA foreign_key_check(project_notes)").fetchall()
-            quoted_rows = conn.execute('SELECT "select" FROM quoted_notes').fetchall()
+            quoted_rows = conn.execute(
+                'SELECT id, "where", "current_timestamp" FROM "select"').fetchall()
         conn.close()
         if rows != [
             (1, "from python", b""),
@@ -180,8 +183,8 @@ def main():
             (5, "explicit empty", b""),
         ]:
             raise RuntimeError(f"unexpected persisted rows: {rows!r}")
-        if quoted_rows != [("valid SQLite",)]:
-            raise RuntimeError("unsupported projection altered valid SQLite data")
+        if quoted_rows != [(1, "updated", "recorded after edit")]:
+            raise RuntimeError(f"generated keyword model did not persist exact values: {quoted_rows!r}")
         if keyed_shape != [(1, 1)] or keyed_rows != [
             (72, "updated", b"\x10\x80"),
             (74, "batch first", b"\x00\xff"),

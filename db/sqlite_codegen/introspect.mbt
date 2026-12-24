@@ -20,9 +20,9 @@ fn catalog(
 ///|
 /// Generate MoonBit source from one ordinary STRICT main-schema table.
 /// STORED and VIRTUAL generated columns are read-only projections. Reject
-/// other hidden columns, unsupported scalar declarations, and projections
-/// that require quoted names. STRICT WITHOUT ROWID tables may have two
-/// ordinary integer primary-key columns. Generated non-key projections
+/// other hidden columns, unsupported scalar declarations, and names outside
+/// the lowercase ASCII model contract. SQLite typed tables quote accepted
+/// names. STRICT WITHOUT ROWID tables may have two ordinary integer primary keys. Generated non-key projections
 /// are read-only on either shape. Call on a stable schema;
 /// discovery and the generated factory target main, ignoring other schemas.
 pub fn render_table_source(
@@ -59,22 +59,25 @@ pub fn render_table_source(
   let columns = rows.map(row => column_spec(row, key, key_is_alias))
   let qualified = "main." + table
   let source = render_model(name, qualified, key, columns, rows)
-  let sql = @db.Select::new(qualified)
-    .columns(columns.map(column => column.name))
-    .where_eq(key, @db.Integer(0L))
-    .limit(1)
-    .to_sql()
-  check_projection(conn, table, sql)
+  check_table_projection(conn, table)
   source
+}
+
+///|
+fn check_table_projection(conn : @db.Conn, table : String) -> Unit raise {
+  // Only called after the model renderer has validated every name. All
+  // inspected table columns are projected by *, including generated columns.
+  // The typed table itself quotes names; the shared Select builder does not.
+  check_projection(conn, table, "SELECT * FROM [main].[\{table}] LIMIT 0")
 }
 
 ///|
 fn check_projection(
   conn : @db.Conn,
   table : String,
-  sql : @db.Sql,
+  sql : String,
 ) -> Unit raise {
-  let statement = conn.prepare(sql.text) catch {
+  let statement = conn.prepare(sql) catch {
     @db.DbError::Prepare(_) => raise UnsupportedTable(table)
     @db.DbError::_ as error => raise error
   }
@@ -155,13 +158,7 @@ fn render_pair(
   let source = render_pair_model(
     name, qualified, first_key, second_key, columns, rows,
   )
-  let sql = @db.Select::new(qualified)
-    .columns(columns.map(column => column.name))
-    .where_eq(first_key, @db.Integer(0L))
-    .where_eq(second_key, @db.Integer(0L))
-    .limit(2)
-    .to_sql()
-  check_projection(conn, table, sql)
+  check_table_projection(conn, table)
   source
 }
 
