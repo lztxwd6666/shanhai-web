@@ -226,6 +226,7 @@ async fn H2MuxSession::receive_server_preface(
 async fn H2MuxSession::pump_one_frame(
   self : H2MuxSession,
   still_needed~ : () -> Bool = () => true,
+  after_dispatch? : (@http2.Frame) -> Unit,
 ) -> Unit raise H2MuxError {
   self.read_owners += 1
   defer self.release_read_owner()
@@ -239,6 +240,9 @@ async fn H2MuxSession::pump_one_frame(
   // Once extracted from the shared buffer, this frame belongs to the
   // pump until dispatch (including any control response) has finished.
   protect_mux_frame(() => self.handle_frame(frame))
+  if after_dispatch is Some(observe) {
+    observe(frame)
+  }
   @async.pause()
 }
 

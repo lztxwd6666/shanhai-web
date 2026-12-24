@@ -24,15 +24,18 @@ def main():
                       const="--h2-terminal", help="verify a terminal bodyless HTTPS/2 204")
     mode.add_argument("--subscribe", action="store_const", dest="peer_mode",
                       const="--subscribe", help="verify bounded SSE reconnect over H1 and H2")
+    mode.add_argument("--subscribe-drain", action="store_const", dest="peer_mode",
+                      const="--subscribe-drain", help="verify a graceful h2 drain before SSE admission")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     peer_mode = [args.peer_mode] if args.peer_mode else []
     with tempfile.TemporaryDirectory(prefix="shanhai-sse-bearer-") as directory:
         make_fixtures(Path(directory))
-        script = "sse_subscribe_peer.mjs" if args.peer_mode == "--subscribe" else "sse_bearer_peer.mjs"
+        script = {"--subscribe": "sse_subscribe_peer.mjs",
+                  "--subscribe-drain": "sse_subscription_drain.mjs"}.get(args.peer_mode, "sse_bearer_peer.mjs")
         subprocess.run(
             ["node", str(Path(__file__).with_name(script)), str(binary), directory, *peer_mode],
-            check=True, timeout=15,
+            check=True, timeout=35 if args.peer_mode == "--subscribe-drain" else 15,
         )
 
 

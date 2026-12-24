@@ -113,6 +113,9 @@ All notable changes to Shanhai are recorded here. The format follows
   reset, and stops at a 204 without retrying transport failures. Its new
   optional `max_reconnect_delay_ms` lets clean responses advertise a retry
   interval within caller-specified bounds; the default delay remains fixed.
+  A verified HTTP/2 connection gracefully retired before its first request
+  may be replaced once within the existing deadline and dial cap; it does not
+  increment the response count. Already-sent requests are not replayed.
 
 - Show how a Node-owned HTTP listener uses a compiled Wasm guest for Shanhai
   route matching and validation, with a repeatable curl interoperability check.

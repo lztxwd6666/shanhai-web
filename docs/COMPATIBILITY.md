@@ -309,8 +309,10 @@ HTTP/1.1 fixture and the independent Node HTTP/2-only fixture verify this
 with owned localhost peers and explicit fixture trust. The H2 response ends
 in HEADERS without Content-Length or DATA. The one-response APIs remain
 200-only. The separate [bounded subscription](../client/README.mbt.md#bounded-reconnecting-subscription)
-reopens after clean 200 completion, including an idle batch; errors do not
-trigger retries. Its default delay stays fixed. An optional caller-selected
+reopens after clean 200 completion, including an idle batch. A verified HTTP/2
+peer that grants no initial stream and gracefully retires at cutoff 0 before
+any request is sent can be replaced once within that same dial budget.
+Already-sent requests and transport errors are not retried. Its default delay stays fixed. An optional caller-selected
 ceiling enables `retry:` hints only for clean completions, within the caller's
 positive floor, ceiling and total deadline. This does not extend the
 one-response stability promise.

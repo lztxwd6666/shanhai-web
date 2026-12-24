@@ -137,8 +137,8 @@ Against your own localhost TLS endpoint serving `/finite`:
 moon run examples/sse_client --target native -- --tls-subscribe-ca /path/to/ca.pem 8443 seed
 ```
 
-The example bounds the call to six responses, 8192 bytes per response,
-and five seconds total, with a fixed 25 ms delay between responses. Use
+The example bounds the call to six fresh connections, 8192 bytes per response,
+and five seconds total, with a fixed 25 ms delay between attempts. Use
 `--tls-subscribe-hints-ca` instead of `--tls-subscribe-ca` to honor valid
 `retry:` lines within a 25–220 ms window. The library default is a fixed
 1000 ms, with hints disabled. A network failure is an error, not an instruction
@@ -158,3 +158,12 @@ trailing unfinished ID is never sent, and no fifth request follows the 204.
 The peer sends an oversized decimal hint, an invalid hint and then a zero.
 Only the bounded-hints run waits for the capped interval and carries it
 across the invalid input; neither run can be forced to wait indefinitely.
+
+To check a graceful retirement before HTTP/2 admits the first GET, use
+`--subscribe-drain` instead of `--subscribe` in the command above.
+The Node peer starts at zero stream capacity and observes the actual SETTINGS
+acknowledgement before granting one stream or retiring without a request.
+The subscription replaces at most one such connection: three connections can
+yield two responses, and the six-connection cap can yield five. A second
+unadmitted retirement, or a reset after a GET, raises without another dial.
+Neither the single-response nor caller-confirmed batch API replaces a connection.

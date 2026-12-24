@@ -41,13 +41,23 @@ pub async fn Client::consume_sse(
   bearer_token? : String,
   on_event~ : async (@sse.ReceivedEvent) -> Bool,
 ) -> (@sse.ClientEventEnd, String?) raise ClientError {
-  self.consume_sse_exchange(
-    url,
-    max_bytes,
-    last_event_id,
-    on_event,
-    bearer_token?,
-  )
+  match
+    self.consume_sse_exchange(
+      url,
+      max_bytes,
+      last_event_id,
+      on_event,
+      bearer_token?,
+    ) {
+    Served(result) => result
+    UnopenedH2 => raise H2MuxIssue::MuxGoaway(0).client_error()
+  }
+}
+
+///|
+priv enum SseExchangeOutcome {
+  Served((@sse.ClientEventEnd, String?))
+  UnopenedH2
 }
 
 ///|
@@ -60,21 +70,24 @@ async fn Client::consume_sse_exchange(
   server_stopped? : Ref[Bool],
   on_retry_ms? : (Int32) -> Unit,
   bearer_token? : String,
-) -> (@sse.ClientEventEnd, String?) raise ClientError {
+  replace_unopened_h2~ : Bool = false,
+) -> SseExchangeOutcome raise ClientError {
   self.check_sse_limits(max_bytes)
   let endpoint = Url::parse(url)
   let authorization = sse_bearer_value(endpoint.scheme, bearer_token)
   if endpoint.scheme == "http" {
     let endpoint = sse_endpoint(url)
     let request = sse_request(endpoint, last_event_id)
-    return self.consume_sse_on(
-      request,
-      max_bytes,
-      last_event_id,
-      on_event,
-      () => dial_sse(endpoint, self.timeout_ms),
-      server_stopped?,
-      on_retry_ms?,
+    return Served(
+      self.consume_sse_on(
+        request,
+        max_bytes,
+        last_event_id,
+        on_event,
+        () => dial_sse(endpoint, self.timeout_ms),
+        server_stopped?,
+        on_retry_ms?,
+      ),
     )
   }
   check_sse_authority(url, "expected an HTTPS SSE URL without a fragment")
@@ -110,31 +123,38 @@ async fn Client::consume_sse_exchange(
           lease.write(
             sse_request_head(endpoint, target, last_event_id, authorization?),
           )
-          consume_sse_h1_body(
-            limit => lease.read(limit),
-            max_body,
-            max_bytes,
-            last_event_id,
-            on_event,
-            server_stopped?,
-            on_retry_ms?,
-            read_through_tls_close=limit => {
-              lease.read(limit, require_close_notify=true)
-            },
+          Served(
+            consume_sse_h1_body(
+              limit => lease.read(limit),
+              max_body,
+              max_bytes,
+              last_event_id,
+              on_event,
+              server_stopped?,
+              on_retry_ms?,
+              read_through_tls_close=limit => {
+                lease.read(limit, require_close_notify=true)
+              },
+            ),
           )
         }
         H2 => {
           let session = H2MuxSession::open(lease)
           defer session.abort_session(MuxClosed)
-          session.consume_sse_h2(
-            endpoint,
-            max_body,
-            max_bytes,
-            last_event_id,
-            authorization,
-            on_event,
-            server_stopped?,
-            on_retry_ms?,
+          if replace_unopened_h2 && session.sse_retired_before_first_request() {
+            return UnopenedH2
+          }
+          Served(
+            session.consume_sse_h2(
+              endpoint,
+              max_body,
+              max_bytes,
+              last_event_id,
+              authorization,
+              on_event,
+              server_stopped?,
+              on_retry_ms?,
+            ),
           )
         }
       }
@@ -197,9 +217,7 @@ fn sse_max_body(client : Client) -> Int32 {
 }
 
 ///|
-async fn raise_sse_exchange_error(
-  err : Error,
-) -> (@sse.ClientEventEnd, String?) raise ClientError {
+async fn[T] raise_sse_exchange_error(err : Error) -> T raise ClientError {
   if @async.is_being_cancelled() {
     @async.pause()
   }

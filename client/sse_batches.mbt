@@ -3,7 +3,8 @@
 /// to caller-confirmed batches.
 #derive(Debug, Eq)
 pub(all) enum SseBatchEnd {
-  /// The configured response count was reached.
+  /// The connection budget was used. A subscription can use one slot without
+  /// a response if verified HTTP/2 admission ended before a GET was sent.
   ResponseLimit
   /// The server sent a terminal 204, or a confirmed batch had no fresh checkpoint.
   NoProgress

@@ -693,6 +693,14 @@ A callback returning false or the byte limit stops without advancing the
 current response's cursor. A bodyless 204 ends the subscription with
 `NoProgress`; a clean final 200 returns `ResponseLimit`.
 
+A verified HTTP/2 peer may initially permit zero streams and then gracefully
+retire the connection (NO_ERROR, last-stream-ID 0). If only connection control
+frames were seen and the first GET was never issued, the subscription can
+use **one** remaining connection slot, after the usual delay, with the same
+cursor. `max_responses` remains a hard dial cap; `result.responses` counts
+actual responses, not this unused connection. A second retirement, or one
+without a remaining slot, raises rather than reporting a clean completion.
+
 This is not fault retry: a transport or protocol error, a failed response,
 or a deadline raises without another dial. The server must implement resume,
 and events may repeat. Direct HTTP or verified HTTPS is supported; a bearer

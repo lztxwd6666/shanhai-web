@@ -6,7 +6,10 @@
 /// The server must implement resume. Events can repeat; this is not a
 /// durable acknowledgement or exactly-once delivery.
 ///
-/// At most max_responses (1..64) fresh connections are opened. A positive
+/// At most max_responses (1..64) fresh connections are opened. Once per call,
+/// a verified HTTP/2 peer that initially permits zero streams and drains with
+/// NO_ERROR and last-stream-ID 0 before the GET may use the next connection
+/// slot. No request was sent; it does not count as a response. A positive
 /// reconnect_delay_ms (default 1000) is fixed unless max_reconnect_delay_ms
 /// opts into server retry hints. Each clean response's last valid hint sets
 /// the delay for subsequent GETs, bounded by that positive floor and ceiling.
@@ -41,6 +44,7 @@ pub async fn Client::subscribe_sse(
     bearer_token,
     on_event,
     max_reconnect_delay_ms?,
+    replace_unopened_h2=true,
     (cursor, observed) => {
       if observed is None {
         (cursor, None)
@@ -77,6 +81,7 @@ async fn Client::consume_sse_sequence(
   on_event : async (@sse.ReceivedEvent) -> Bool,
   after_complete : async (String?, String?) -> (String?, SseBatchEnd?),
   max_reconnect_delay_ms? : Int32,
+  replace_unopened_h2~ : Bool = false,
 ) -> SseBatchResult raise ClientError {
   self.check_sse_limits(max_bytes)
   guard max_responses > 0 && max_responses <= 64 && total_timeout_ms > 0 else {
@@ -92,13 +97,14 @@ async fn Client::consume_sse_sequence(
           Some(ms => delay = ms.max(reconnect_delay_ms).min(ceiling))
         None => None
       }
-      for index in 0..<max_responses {
-        if index > 0 && delay > 0 {
+      let mut may_replace = replace_unopened_h2
+      let mut responses = 0
+      for attempt in 0..<max_responses {
+        if attempt > 0 && delay > 0 {
           @async.sleep(delay)
         }
-        let responses = index + 1
         let server_stopped = Ref(false)
-        let (end, observed) = self.consume_sse_exchange(
+        let exchange = self.consume_sse_exchange(
           url,
           max_bytes,
           cursor,
@@ -106,7 +112,16 @@ async fn Client::consume_sse_sequence(
           server_stopped~,
           on_retry_ms?,
           bearer_token?,
+          replace_unopened_h2=may_replace && attempt + 1 < max_responses,
         )
+        let (end, observed) = match exchange {
+          UnopenedH2 => {
+            may_replace = false
+            continue
+          }
+          Served(result) => result
+        }
+        responses += 1
         if server_stopped.val {
           return { responses, cursor, reason: NoProgress, }
         }
@@ -123,7 +138,7 @@ async fn Client::consume_sse_sequence(
           return { responses, cursor, reason, }
         }
       }
-      { responses: max_responses, cursor, reason: ResponseLimit, }
+      { responses, cursor, reason: ResponseLimit, }
     },
     error=ClientError::Timeout,
   ) catch {
