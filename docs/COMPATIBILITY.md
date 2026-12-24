@@ -73,7 +73,10 @@ build on.
   opt-in stateless permessage-deflate; it is outside the 1.x stability
   promise. Explicit local abort retires the connection and wakes a pending
   receive on direct WS and on verified WSS; the [loopback checks](../ws/README.mbt.md#owned-websocket-client)
-  observe no WebSocket Close or redial. They do not specify a TLS shutdown alert. Automatic reconnection,
+  observe no WebSocket Close or redial for this receive case. On direct WS,
+  aborting after the peer receives the client's Close but before it replies
+  interrupts `close_with` with `Disconnected`, not a peer Close receipt.
+  These checks do not specify a TLS shutdown alert. Automatic reconnection,
   proxies, other compression modes and concurrent operations are not promised;
   use the frozen primitives directly or an external client for those cases.
 - **Routing:** arbitrary regex path constraints and broader host wildcards are

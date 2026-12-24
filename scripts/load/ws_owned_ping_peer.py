@@ -80,13 +80,18 @@ def serve(ready: Path, mode: str) -> None:
                 peer.unwrap().close()
                 print("owned WSS: exact bearer and ordered offers, selected receipt and TLS close", flush=True)
                 return
-            if mode in ("abort", "abort-wss"):
+            if mode in ("abort", "abort-wss", "abort-close"):
                 signal, _ = listener.accept()
                 with signal:
                     signal.settimeout(4)
-                    assert receive(1) == b"subscribe"
-                    peer.sendall(frame(0x81, b"subscribed") + frame(0x89, b"reading"))
-                    assert receive(10) == b"reading"
+                    if mode == "abort-close":
+                        # Pause before the ordinary echo. Signal only once the client's
+                        # masked Close is on the wire, not merely scheduled.
+                        assert receive(8) == b"\x03\xe8done"
+                    else:
+                        assert receive(1) == b"subscribe"
+                        peer.sendall(frame(0x81, b"subscribed") + frame(0x89, b"reading"))
+                        assert receive(10) == b"reading"
                     signal.sendall(b"+")
                     # An owner abort need not perform a TLS shutdown. Check only that no
                     # more WebSocket bytes arrive; do not assert a provider's TLS alert.
@@ -96,13 +101,16 @@ def serve(ready: Path, mode: str) -> None:
                         if mode != "abort-wss":
                             raise
                         last = b""
-                    assert last == b"", "expected end of transport without a WebSocket Close"
+                    assert last == b"", "unexpected WebSocket bytes after the abort barrier"
                     # Client closes this side channel only after checking the result
                     # and calling session.close(). Do not race a reconnect with a sleep.
                     assert signal.recv(1) == b""
                     assert not select.select([listener], [], [], 0)[0], "unexpected redial"
                 path = "WSS (localhost SNI)" if context is not None else "WS"
-                print(f"owned {path} abort: subscribed, matching Pong during recv, no Close or redial", flush=True)
+                if mode == "abort-close":
+                    print("owned WS close abort: one masked Close 1000/done, EOF before echo, no redial", flush=True)
+                else:
+                    print(f"owned {path} abort: subscribed, matching Pong during recv, no Close or redial", flush=True)
                 return
             if mode == "binary-close":
                 assert receive(2) == b"\x00\xffbooks"

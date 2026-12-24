@@ -96,6 +96,21 @@ async test "live owned WS local abort interrupts a pending receive as Disconnect
 }
 
 ///|
+async test "live owned WS abort during application Close is not a peer acknowledgement" {
+  guard @env.get_env_var("SHANHAI_WS_OWNED_ABORT_CLOSE_PORT") is Some(value) else {
+    return
+  }
+  let port = @string.parse_int(value)
+  guard port > 0 && port <= 65535 else { fail("invalid owned WS abort port") }
+  let session = ClientSession::connect(
+    "127.0.0.1",
+    port=port.to_uint16(),
+    timeout_ms=3000,
+  )
+  check_owned_local_abort(session, port.to_uint16(), closing=true)
+}
+
+///|
 async test "live owned WSS local abort interrupts a pending receive as Disconnected" {
   guard @env.get_env_var("SHANHAI_WS_OWNED_ABORT_TLS_PORT") is Some(value) else {
     return
@@ -118,6 +133,7 @@ async test "live owned WSS local abort interrupts a pending receive as Disconnec
 async fn check_owned_local_abort(
   session : ClientSession,
   port : UInt16,
+  closing~ : Bool = false,
 ) -> Unit {
   defer session.abort()
   let signal : &@server.Transport = @server.TcpTransport::connect_host_once(
@@ -126,14 +142,20 @@ async fn check_owned_local_abort(
     timeout_ms=2000,
   )
   defer signal.close()
-  session.send_text("subscribe")
-  guard session.recv() is Some(ready) else { fail("expected readiness") }
-  assert_eq(ready.text(), Some("subscribed"))
+  if !closing {
+    session.send_text("subscribe")
+    guard session.recv() is Some(ready) else { fail("expected readiness") }
+    assert_eq(ready.text(), Some("subscribed"))
+  }
   @async.with_timeout(2000, () => {
     @async.with_task_group(group => {
       let pending = group.spawn(() => {
         let disconnected = try {
-          session.recv() |> ignore
+          if closing {
+            session.close_with(code=1000, reason="done")
+          } else {
+            session.recv() |> ignore
+          }
           false
         } catch {
           ClientSessionError::Disconnected => true
@@ -141,9 +163,9 @@ async fn check_owned_local_abort(
         }
         assert_true(disconnected)
       })
-      // The independent peer signals only after recv has answered its Ping.
+      // The peer signals only after seeing our Pong or our application Close.
       guard signal.read_some(max_len=1) is Some(b"+") else {
-        fail("peer did not witness the pending receive")
+        fail("peer did not witness the pending operation")
       }
       session.abort()
       pending.wait()

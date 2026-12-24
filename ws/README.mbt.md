@@ -91,8 +91,8 @@ at most 1024 frames. It answers Ping with matching Pong while receiving, validat
 after text reassembly, echoes an observed peer Close and returns None.
 An unexpected transport EOF is an error, not a normal Close. Each outgoing
 frame uses a fresh platform-generated mask. `close` sends normal status 1000
-and waits for the peer within the operation deadline. Use `abort()` to stop
-without a closing handshake. It releases the connection and wakes a pending
+and waits for the peer within the operation deadline. `abort()` stops without
+sending a Close or waiting for a reply. It releases the connection and wakes a pending
 `recv()` with `Disconnected`; it does not wait for silence to time out,
 invent a peer Close, or reconnect. A failed I/O operation releases the session, and a concurrent
 operation is refused; this is a single-owner session, not a background
@@ -115,7 +115,12 @@ To exercise local abort, run `python3 -B scripts/load/client_default_loopback.py
 for plaintext or `--ws-owned-abort-tls-only` for WSS with a temporary CA and verified
 `localhost` hostname. The Python peer sees a matching Pong during the pending receive,
 then no WebSocket Close or second connection as the owner aborts. The client gets
-`Disconnected` and records no peer Close. This does not assert a particular TLS shutdown alert.
+`Disconnected` and records no peer Close. The plaintext command also checks a
+different point in the handshake: the peer receives the client's masked Close
+1000 with reason `done`, then the owner aborts before the peer replies.
+`close_with()` raises `Disconnected`, `peer_close()` stays `None`, and the
+peer sees transport EOF without a second Close or redial. The WSS case does
+not assert a particular TLS shutdown alert.
 The same independent harness has a separate binary round-trip and peer-initiated
 Unicode Close 1000 scenario: `python3 -B scripts/load/client_default_loopback.py --ws-owned-binary-only`.
 A third independent test uses an isolated temporary CA to verify an authenticated

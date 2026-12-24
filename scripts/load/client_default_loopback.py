@@ -107,6 +107,7 @@ def verify_owned_ws(mode: str) -> int:
         "ping": ("SHANHAI_WS_OWNED_PING_PORT", "live owned WS Ping*"),
         "abort": ("SHANHAI_WS_OWNED_ABORT_PORT", "live owned WS local abort*"),
         "abort-wss": ("SHANHAI_WS_OWNED_ABORT_TLS_PORT", "live owned WSS local abort*"),
+        "abort-close": ("SHANHAI_WS_OWNED_ABORT_CLOSE_PORT", "live owned WS abort during application Close*"),
         "binary-close": ("SHANHAI_WS_OWNED_BINARY_PORT", "live owned WS binary*"),
         "auth-wss": ("SHANHAI_WS_OWNED_AUTH_TLS_PORT", "live owned authenticated WSS*"),
     }[mode]
@@ -153,7 +154,7 @@ def main() -> int:
     selected.add_argument("--ws-owned-ping-only", action="store_true",
                           help="run only the instrumented owned WebSocket Ping test")
     selected.add_argument("--ws-owned-abort-only", action="store_true",
-                          help="run only the owned WebSocket local abort test")
+                          help="run owned WebSocket abort during receive and while awaiting a Close reply")
     selected.add_argument("--ws-owned-abort-tls-only", action="store_true",
                           help="run only the verified WSS local-abort test")
     selected.add_argument("--ws-owned-binary-only", action="store_true",
@@ -173,7 +174,7 @@ def main() -> int:
     if args.ws_owned_ping_only:
         return verify_owned_ws("ping")
     if args.ws_owned_abort_only:
-        return verify_owned_ws("abort")
+        return verify_owned_ws("abort") or verify_owned_ws("abort-close")
     if args.ws_owned_abort_tls_only:
         return verify_owned_ws("abort-wss")
     if args.ws_owned_binary_only:
@@ -308,6 +309,7 @@ def main() -> int:
                 return 1
             ws_peer, env["SHANHAI_WS_OWNED_PING_PORT"] = start_owned_ws(work, processes, "ping")
             abort_peer, env["SHANHAI_WS_OWNED_ABORT_PORT"] = start_owned_ws(work, processes, "abort")
+            abort_close_peer, env["SHANHAI_WS_OWNED_ABORT_CLOSE_PORT"] = start_owned_ws(work, processes, "abort-close")
             binary_peer, env["SHANHAI_WS_OWNED_BINARY_PORT"] = start_owned_ws(work, processes, "binary-close")
             auth_peer, env["SHANHAI_WS_OWNED_AUTH_TLS_PORT"] = start_owned_ws(work, processes, "auth-wss")
             abort_tls_peer, env["SHANHAI_WS_OWNED_ABORT_TLS_PORT"] = start_owned_ws(work, processes, "abort-wss")
@@ -321,6 +323,8 @@ def main() -> int:
                 raise SystemExit("owned WS Ping peer did not verify normal close")
             if abort_peer.wait(timeout=6) != 0:
                 raise SystemExit("owned WS abort peer did not verify transport EOF")
+            if abort_close_peer.wait(timeout=6) != 0:
+                raise SystemExit("owned WS abort peer did not witness the client Close before disconnect")
             if abort_tls_peer.wait(timeout=6) != 0:
                 raise SystemExit("owned WSS abort peer did not verify disconnect without WebSocket Close")
             if binary_peer.wait(timeout=6) != 0:
