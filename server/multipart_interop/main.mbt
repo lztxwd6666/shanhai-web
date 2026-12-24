@@ -32,6 +32,19 @@ async fn main {
       req => upload_receipt(req.multipart(limits~)),
       body_limit=256L,
     )
+    .try_post(
+      "/count-buffered",
+      req => @web.Response::text(req.multipart(limits~).length().to_string()),
+      body_limit=256L,
+    )
+    .try_post(
+      "/count-streamed",
+      req => {
+        @web.Response::text(req.multipart_stream(limits~).length().to_string())
+      },
+      streaming=true,
+      body_limit=256L,
+    )
   let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
   defer listener.close()
   let address = listener.local_addr().to_string()

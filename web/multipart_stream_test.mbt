@@ -209,3 +209,66 @@ async test "stream multipart does not turn a transport deadline into a size erro
   }
   assert_eq(actual, Some(408))
 }
+
+///|
+async fn count_stream_parts(
+  body : Bytes,
+  chunk : Int32,
+) -> Int32 raise @http.MultipartError {
+  let reader = MultipartReader::new(
+    chunked_payload(body, chunk),
+    "multipart/form-data; boundary=BOUND",
+  )
+  let mut count = 0
+  while reader.next() is Some(_) {
+    count += 1
+  }
+  count
+}
+
+///|
+async test "stream multipart distinguishes a closed empty form from premature EOF" {
+  let content_type = "multipart/form-data; boundary=BOUND"
+  // The existing buffered parser accepts a closing-only form. The streaming
+  // reader must not try to parse a part after recognizing the closing marker.
+  for body in [b"--BOUND--", b"--BOUND--\r\n"] {
+    assert_eq(@http.parse(body, content_type).length(), 0)
+    for chunk in [1, 5, 32] {
+      assert_eq(count_stream_parts(body, chunk), 0)
+    }
+  }
+}
+
+///|
+async test "stream multipart rejects incomplete opening and closing delimiters" {
+  let content_type = "multipart/form-data; boundary=BOUND"
+  // Missing or incomplete delimiter in a short form, including a body
+  // truncated immediately after its final part.
+  for
+    body in [
+      b"",
+      b"--BOUND",
+      b"--BOUND-",
+      stream_body[:stream_body.length() - 4].to_owned(),
+      stream_body[:stream_body.length() - 3].to_owned(),
+    ] {
+    let buffered_rejected = try {
+      ignore(@http.parse(body, content_type))
+      false
+    } catch {
+      @http.MultipartError::Malformed(_) => true
+      err => raise err
+    }
+    assert_true(buffered_rejected)
+    for chunk in [1, 5, 32] {
+      let streaming_rejected = try {
+        ignore(count_stream_parts(body, chunk))
+        false
+      } catch {
+        @http.MultipartError::Malformed(_) => true
+        err => raise err
+      }
+      assert_true(streaming_rejected)
+    }
+  }
+}

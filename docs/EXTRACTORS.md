@@ -120,14 +120,17 @@ Call `req.multipart()` on a buffered route or `req.multipart_stream()` on a
 | What the handler sees | HTTP status |
 |---|---|
 | Missing Content-Type or a different media type, such as a URL-encoded form | 415 |
-| Multipart media type without its boundary parameter, or a part with no field name | 400 |
+| Missing boundary parameter, incomplete multipart opening/closing delimiter, or a part with no field name | 400 |
 | Multipart part-count or size limit exceeded | 413 |
 
 A separate route `body_limit=` still bounds the whole HTTP body. If a streamed
 read discovers that the route cap was exceeded, the error keeps the transport’s
 limit and observed size. A transport timeout is not a multipart size error.
 The collecting method retains all returned parts; use `MultipartReader::next`
-to consume them one at a time.
+to consume them one at a time. Keep calling `next` until it returns `None`
+to confirm the closing delimiter; a previously yielded part does not establish
+that the whole form is complete. Like the buffered parser, the streaming reader
+also recognizes a closing-only body as containing zero parts.
 
 Run the paired buffered/streaming routes with an independent Python HTTP client:
 

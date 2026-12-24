@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Streaming multipart readers no longer treat a body that ends before a
+  complete closing delimiter as a successfully finished form. Buffered and
+  streaming collectors both reject incomplete framing and accept an explicit
+  closing-only empty form.
+
 - A read-through cache call that starts with cancellation already pending no
   longer touches the backend. A cancelled hit cannot promote an LRU entry
   and displace a more recently used page.

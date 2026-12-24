@@ -171,8 +171,10 @@ repeated array values, rejects duplicate declared scalar fields, and uses
 the same 422 envelope. See [form validation](../docs/EXTRACTORS.md#validate-a-url-encoded-form).
 
 `req.multipart()` (buffered) and `req.multipart_stream()` (streaming route)
-distinguish unsupported upload media (415), missing boundary or field name
-(400), and a part or route size limit (413). See the
+distinguish unsupported upload media (415), missing boundary, incomplete
+multipart framing or missing field name (400), and a part or route size limit
+(413). Read `MultipartReader::next` until `None` to confirm a closing delimiter.
+See the
 [HTTP upload example and error table](../docs/EXTRACTORS.md#multipart-upload-errors).
 
 Every `App` and `RouteGroup` registration accepts `json_limit=` alongside

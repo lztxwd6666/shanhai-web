@@ -46,6 +46,11 @@ def check_live(address):
     post(host, port, "/upload", media, [large], 413,
          f"request body too large (limit 256, got {len(large)})".encode())
     print("verified buffered/streamed multipart 200/415/400/413 and exact streamed route cap")
+    for path in ("/count-buffered", "/count-streamed"):
+        post(host, port, path, media, BODY[:-4], 400)
+        post(host, port, path, media, b"", 400)
+        post(host, port, path, media, b"--Catalog--\r\n", 200, b"0")
+    print("verified closing-only empty form and incomplete multipart rejection on both routes")
 
 
 def post(host, port, path, content_type, payload, status, expected=None):

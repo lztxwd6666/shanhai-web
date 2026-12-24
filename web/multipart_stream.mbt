@@ -54,7 +54,8 @@ pub fn MultipartReader::new(
 }
 
 ///|
-/// Read the next part, or `None` when the body is finished.
+/// Read the next part, or `None` after a closing delimiter is recognized.
+/// Premature EOF without the closing delimiter raises `Malformed`.
 ///
 /// The part's payload is fully read before it is returned, bounded by
 /// `limits.part_bytes`. For forms where each part is small and the body is
@@ -82,21 +83,16 @@ async fn MultipartReader::next_part(self : MultipartReader) -> @http.Part? {
   // already positioned right after the previous part's `CRLF--boundary`, so it
   // only has to tell whether what follows opens another part or closes the body.
   if self.parts_seen == 0 {
-    match self.find_next_boundary() {
-      None => {
-        self.done = true
-        return None
-      }
-      Some(_) => ()
+    self.consume_opening_boundary()
+    if self.done {
+      return None
     }
   } else {
     // Make sure the two bytes after the boundary are available.
     while self.buffer.length() < 2 {
       match self.fill() {
-        false => {
-          self.done = true
-          return None
-        }
+        false =>
+          raise @http.MultipartError::Malformed("boundary not followed by CRLF")
         true => ()
       }
     }
@@ -106,9 +102,10 @@ async fn MultipartReader::next_part(self : MultipartReader) -> @http.Part? {
       self.done = true
       return None
     }
-    if view[0] == b'\r' && view[1] == b'\n' {
-      self.consume(2)
+    guard view[0] == b'\r' && view[1] == b'\n' else {
+      raise @http.MultipartError::Malformed("boundary not followed by CRLF")
     }
+    self.consume(2)
   }
   if self.parts_seen >= self.limits.parts {
     raise @http.MultipartError::TooLarge("too many parts")
@@ -150,8 +147,10 @@ fn MultipartReader::opening(self : MultipartReader) -> Bytes {
 }
 
 ///|
-/// Find and consume the next boundary. Returns `None` at end of body.
-async fn MultipartReader::find_next_boundary(self : MultipartReader) -> Unit? {
+/// Consume the first complete boundary. EOF alone cannot finish a form.
+async fn MultipartReader::consume_opening_boundary(
+  self : MultipartReader,
+) -> Unit {
   let opening = self.opening()
   for ;; {
     let view = self.buffer.to_bytes()
@@ -163,7 +162,10 @@ async fn MultipartReader::find_next_boundary(self : MultipartReader) -> Unit? {
         // read more rather than skipping a genuine boundary.
         if after + 1 >= view.length() {
           match self.fill() {
-            false => return None
+            false =>
+              raise @http.MultipartError::Malformed(
+                "boundary not followed by CRLF",
+              )
             true => continue
           }
         }
@@ -171,11 +173,11 @@ async fn MultipartReader::find_next_boundary(self : MultipartReader) -> Unit? {
           // Closing boundary: consume it and mark the stream done.
           self.consume(after + 2)
           self.done = true
-          return Some(())
+          return
         }
         if view[after] == b'\r' && view[after + 1] == b'\n' {
           self.consume(after + 2)
-          return Some(())
+          return
         }
         // Not a real boundary; skip past this occurrence.
         self.consume(pos + opening.length())
@@ -188,7 +190,8 @@ async fn MultipartReader::find_next_boundary(self : MultipartReader) -> Unit? {
           self.consume(have - keep)
         }
         match self.fill() {
-          false => return None
+          false =>
+            raise @http.MultipartError::Malformed("opening boundary not found")
           true => ()
         }
       }
