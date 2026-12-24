@@ -25,6 +25,10 @@ All notable changes to Shanhai are recorded here. The format follows
   streaming collectors both reject incomplete framing and accept an explicit
   closing-only empty form.
 
+- SQLite table and view code generation now preserves catalog metadata when a
+  connection changes its result-column naming settings. A required column is
+  no longer emitted as optional in expression-name mode.
+
 - A read-through cache call that starts with cancellation already pending no
   longer touches the backend. A cancelled hit cannot promote an LRU entry
   and displace a more recently used page.

@@ -18,6 +18,20 @@ fn catalog(
 }
 
 ///|
+/// These labels belong to our metadata decoder, not the caller's result naming mode.
+fn catalog_columns(
+  conn : @db.Conn,
+  relation : String,
+) -> Array[@db.Row] raise @db.DbError {
+  catalog(
+    conn,
+    "SELECT name AS name, type AS type, [notnull] AS required, pk AS pk, hidden AS hidden " +
+    "FROM pragma_table_xinfo(?, 'main') ORDER BY cid",
+    relation,
+  )
+}
+
+///|
 /// Generate MoonBit source from one ordinary STRICT main-schema table.
 /// STORED and VIRTUAL generated columns are read-only projections. Reject
 /// other hidden columns, unsupported scalar declarations, and names outside
@@ -31,19 +45,11 @@ pub fn render_table_source(
   table~ : String,
 ) -> String raise {
   let tables = catalog(
-    conn, "SELECT schema, type, strict, wr FROM pragma_table_list(?) WHERE schema = 'main'",
+    conn, "SELECT wr AS wr FROM pragma_table_list(?) WHERE schema = 'main' AND type = 'table' AND strict = 1",
     table,
   )
-  guard tables is [entry] &&
-    @db.row_text(entry, "schema") == Some("main") &&
-    @db.row_text(entry, "type") == Some("table") &&
-    @db.row_int(entry, "strict") == Some(1L) else {
-    raise UnsupportedTable(table)
-  }
-  let rows = catalog(
-    conn, "SELECT name, type, \"notnull\", pk, hidden FROM pragma_table_xinfo(?, 'main') ORDER BY cid",
-    table,
-  )
+  guard tables is [entry] else { raise UnsupportedTable(table) }
+  let rows = catalog_columns(conn, table)
   let keys = rows.filter(row => @db.row_int(row, "pk").unwrap_or(0L) > 0L)
   if keys.length() == 2 && @db.row_int(entry, "wr") == Some(1L) {
     return render_pair(conn, name, table, rows, keys)
@@ -131,7 +137,7 @@ fn column_spec(
     Some("BLOB") => Blob
     _ => raise UnsupportedColumn(name)
   }
-  let nullable = @db.row_int(row, "notnull") != Some(1L) &&
+  let nullable = @db.row_int(row, "required") != Some(1L) &&
     !(name == key && key_is_alias)
   guard name != key || !nullable else { raise UnsupportedKey(key) }
   { name, kind, nullable, }

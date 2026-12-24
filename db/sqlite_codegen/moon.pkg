@@ -4,3 +4,7 @@ import {
   "lztxwd6666/shanhai-web/db",
   "lztxwd6666/shanhai-web/db/schema_codegen" @codegen,
 }
+
+import {
+  "moonbitlang/core/env",
+} for "test"

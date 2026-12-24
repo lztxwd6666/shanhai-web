@@ -14,17 +14,13 @@ pub fn render_view_source(
     raise IntrospectionError::UnsupportedTable(view)
   }
   let objects = catalog(
-    conn, "SELECT name, type FROM pragma_table_list(?) WHERE schema = 'main'", view,
-  )
-  guard objects is [object] &&
-    @db.row_text(object, "type") == Some("view") &&
-    @db.row_text(object, "name") == Some(view) else {
-    raise IntrospectionError::UnsupportedTable(view)
-  }
-  let rows = catalog(
-    conn, "SELECT name, type, \"notnull\", pk, hidden FROM pragma_table_xinfo(?, 'main') ORDER BY cid",
+    conn, "SELECT name AS name FROM pragma_table_list(?) WHERE schema = 'main' AND type = 'view'",
     view,
   )
+  guard objects is [object] && @db.row_text(object, "name") == Some(view) else {
+    raise IntrospectionError::UnsupportedTable(view)
+  }
+  let rows = catalog_columns(conn, view)
   guard !rows.is_empty() else {
     raise IntrospectionError::UnsupportedTable(view)
   }

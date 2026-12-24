@@ -227,6 +227,8 @@ implementation in MoonBit would replace the binding without touching
 
 Status: **SQLite, PostgreSQL, MySQL/MariaDB, Redis, and the cache layer all
 ship**; [DATABASE.md](DATABASE.md) records the shape and the open edges.
+SQLite [catalog generation](../db/sqlite_codegen/README.mbt.md) preserves
+field nullability across caller result-column naming settings.
 
 | Step | Deliverable | Notes |
 |---|---|---|

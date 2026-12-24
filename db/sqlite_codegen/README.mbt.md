@@ -21,6 +21,11 @@ typed tables quote their validated identifiers, so lowercase names such as
 syntax. The same lowercase ASCII spelling restrictions still apply.
 Raw shared SQL builders are unchanged.
 
+The table and view generators use explicit labels for their catalog queries.
+Changing the connection's result-column naming settings does not change
+generated field types or nullability. The generator does not change those
+settings for your own queries.
+
 Generate against a stable schema. The generated factory uses the inspected
 `main.<table>` name when it runs. Files generated before this change used
 an unqualified name; regenerate them to get the explicit main-schema binding.

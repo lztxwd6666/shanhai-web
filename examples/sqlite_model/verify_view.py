@@ -27,11 +27,11 @@ def main():
         database = root / "catalog.sqlite3"
         with closing(sqlite3.connect(database)) as db, db:
             db.execute("CREATE TABLE products(id INTEGER PRIMARY KEY, current_timestamp TEXT, "
-                       "amount REAL, payload BLOB) STRICT")
+                       "amount REAL, payload BLOB, category TEXT NOT NULL DEFAULT 'stock') STRICT")
             db.execute("CREATE VIEW raw_catalog AS SELECT id, products.current_timestamp FROM products")
             db.execute("CREATE VIEW catalog AS SELECT id AS product_id, "
                        "products.current_timestamp AS label, amount, payload FROM products")
-            db.executemany("INSERT INTO products VALUES (?, ?, ?, ?)", [
+            db.executemany('INSERT INTO products(id, "current_timestamp", amount, payload) VALUES (?, ?, ?, ?)', [
                 (1, "Oak", 2.5, b"\x00\xff"), (2, None, 0.0, b""), (3, "Ash", None, None),
             ])
             bare, stored = db.execute(
@@ -41,6 +41,11 @@ def main():
         before = database.read_bytes()
         copy = root / "source"
         shutil.copytree(source, copy, ignore=shutil.ignore_patterns(".git", "_build", "_target"))
+        subprocess.run(
+            ["moon", "test", "db/sqlite_codegen/catalog_labels_test.mbt", "--target", "native", "--frozen",
+             "--deny-warn"], cwd=copy, env=dict(os.environ, SHANHAI_SQLITE_CATALOG_LABELS_FIXTURE=str(database)),
+            check=True, timeout=45,
+        )
         package = copy / "examples/sqlite_model"
         generated = package / "catalog_view.mbt"
         rejects_literal(copy, database, "--view", "raw_catalog", package / "bad_view.mbt")
