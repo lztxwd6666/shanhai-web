@@ -58,7 +58,9 @@ Eligible verified HTTPS requests on `Client::send` share one HTTP/2 connection p
 
 ### WebSocket and SSE have owned client paths
 
-The frozen lower-level `ws` helpers stay unchanged. An additive experimental `ws.ClientSession` owns a trusted plaintext or verified WSS connection, reassembles incoming fragments, sends bounded fragmented text/binary messages, preserves pending messages during Ping/Pong, offers ordered subprotocols, and can require stateless `permessage-deflate`. SSE clients cover a single HTTP or verified HTTPS response (`consume_sse_once` / `consume_sse`) and explicit finite batch coordination (`consume_sse_batches`) without automatic reconnection.
+The frozen lower-level `ws` helpers stay unchanged. An additive experimental `ws.ClientSession` owns a trusted plaintext or verified WSS connection, reassembles incoming fragments, sends bounded fragmented text/binary messages, preserves pending messages during Ping/Pong, offers ordered subprotocols, and can require stateless `permessage-deflate`.
+
+For SSE, use `consume_sse_once` or `consume_sse` to read one response, or `consume_sse_batches` for caller-confirmed batches. To reopen the same URL automatically after a clean HTTP 200, use [`Client::subscribe_sse`](examples/sse_client/README.md#bounded-automatic-reconnect). It stops on 204, respects the response limit and total deadline, and does not retry transport failures.
 
 ## Quick start
 

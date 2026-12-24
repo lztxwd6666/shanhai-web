@@ -58,7 +58,9 @@ SQLite、PostgreSQL、MySQL/MariaDB は型付きテーブル宣言、CRUD の意
 
 ### WebSocket と SSE に所有型のクライアント経路を用意
 
-凍結された低水準 `ws` ヘルパーは変わりません。追加の実験的 `ws.ClientSession` は、信頼されたプレーン接続または検証済み WSS 接続を所有し、受信フラグメントを組み立て、有界のフラグメント付きテキスト/バイナリを送信し、Ping/Pong 中も待機メッセージを保持し、順序付きサブプロトコルを提示し、ステートレス `permessage-deflate` を明示的に要求できます。SSE クライアントは単一の HTTP または検証済み HTTPS 応答（`consume_sse_once` / `consume_sse`）と、明示的な有限バッチ調整（`consume_sse_batches`）を扱い、自動再接続は行いません。
+凍結された低水準 `ws` ヘルパーは変わりません。追加の実験的 `ws.ClientSession` は、信頼されたプレーン接続または検証済み WSS 接続を所有し、受信フラグメントを組み立て、有界のフラグメント付きテキスト/バイナリを送信し、Ping/Pong 中も待機メッセージを保持し、順序付きサブプロトコルを提示し、ステートレス `permessage-deflate` を明示的に要求できます。
+
+SSE を 1 応答だけ読むには `consume_sse_once` または `consume_sse`、呼び出し側でバッチごとに確認するには `consume_sse_batches` を使います。HTTP 200 の応答が正常に終了した後、同じ URL に自動で再接続するには [`Client::subscribe_sse`](examples/sse_client/README.md#bounded-automatic-reconnect) を使います。応答回数と全体の制限時間は設定値に従い、204 で終了します。通信エラー時は再試行しません。
 
 ## クイックスタート
 

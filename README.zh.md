@@ -58,7 +58,9 @@ SQLite、PostgreSQL 与 MySQL/MariaDB 共享类型化表声明、CRUD 语义、�
 
 ### WebSocket 与 SSE 提供自持有的客户端路径
 
-冻结的底层 `ws` helper 保持不变。新增的实验性 `ws.ClientSession` 自持一条受信任的明文或已验证 WSS 连接，重组接收分片、发送有界分片的文本/二进制消息、在 Ping/Pong 期间保留待发消息、提供有序子协议协商，并可显式要求无状态 `permessage-deflate`。SSE 客户端覆盖单个 HTTP 或已验证 HTTPS 响应（`consume_sse_once` / `consume_sse`）以及显式有限批次协调（`consume_sse_batches`），不自动重连。
+冻结的底层 `ws` helper 保持不变。新增的实验性 `ws.ClientSession` 自持一条受信任的明文或已验证 WSS 连接，重组接收分片、发送有界分片的文本/二进制消息、在 Ping/Pong 期间保留待发消息、提供有序子协议协商，并可显式要求无状态 `permessage-deflate`。
+
+读取单个 SSE 响应可用 `consume_sse_once` 或 `consume_sse`；需由调用方确认每一批时，用 `consume_sse_batches`。若要在 HTTP 200 响应正常结束后自动重连同一 URL，请用 [`Client::subscribe_sse`](examples/sse_client/README.md#bounded-automatic-reconnect)。订阅受响应次数和总时限约束，收到 204 即停止，传输失败不重试。
 
 ## 快速开始
 
