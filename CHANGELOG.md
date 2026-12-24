@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Static files answer `If-None-Match: *` with a bodyless 304 on GET and
+  HEAD even when ETags are disabled; missing files still return 404.
+
 - Corrected the template guide's advice for inserting checked URLs into
   quoted HTML attributes: use `Piece::Value`, not `Trusted`, so HTML
   character references cannot change ordinary query fields. The return

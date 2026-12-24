@@ -76,6 +76,35 @@ async test "If-None-Match star matches an existing resource" {
 }
 
 ///|
+async test "If-None-Match star matches a selected regular file without an ETag" {
+  let dir = @fs.tmpdir(prefix="shanhai-cond-")
+  defer @fs.remove(dir, recursive=true)
+  write_cond_fixture(dir)
+  for last_modified in [true, false] {
+    let handler = files({
+      ..FilesConfig::new(dir),
+      etags: false,
+      last_modified,
+    })
+    let condition = [("If-None-Match", "*")]
+    let res = handler(cond_req("/data.txt", condition))
+    assert_eq(res.inner().status().code, 304)
+    assert_eq(res.inner().body().bytes_of(), b"")
+    assert_eq(res.inner().headers().get("ETag"), None)
+    assert_eq(
+      res.inner().headers().get("Last-Modified") is Some(_),
+      last_modified,
+    )
+    assert_eq(
+      handler(cond_req("/missing.txt", condition)).inner().status().code,
+      404,
+    )
+    let named = handler(cond_req("/data.txt", [("If-None-Match", "\"v1\"")]))
+    assert_eq(named.inner().status().code, 200)
+  }
+}
+
+///|
 async test "If-Modified-Since is ignored when If-None-Match is present" {
   // RFC 9110 §13.2.2: a recipient MUST ignore If-Modified-Since when an
   // If-None-Match is present. A future date must not turn a stale tag into 304.

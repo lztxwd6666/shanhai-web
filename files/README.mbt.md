@@ -26,6 +26,11 @@ let app = app.get(
 
 ## Cache validators
 
+A GET or HEAD with `If-None-Match: *` returns a bodyless 304 for an
+existing regular file, even with `FilesConfig.etags` disabled. The wildcard
+checks for the representation, not for a tag ([RFC 9110 §13.1.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.2)).
+A named tag cannot match an untagged file, and a missing file stays 404.
+
 Disk ETags include the size and full modification timestamp when available.
 This changes existing tags once on upgrade. `Last-Modified` still has
 whole-second HTTP-date precision. Tags are based on metadata, not the file
@@ -76,8 +81,9 @@ It creates a disposable UTF-8 CSV and uses one HTTP/1.1 connection. HEAD
 checks the media type, size, and validator. A matching If-Range selects
 two byte ranges whose nine file bytes fit the buffering threshold. Python's
 MIME parser checks both parts' types, byte offsets and exact payloads,
-including a UTF-8 field. The final GET streams the complete CSV on the
-same connection.
+including a UTF-8 field. A second mount disables ETags: wildcard GET/HEAD
+return 304, an explicit tag gets the file, and an absent file stays 404.
+The final GET streams the complete CSV on the same connection.
 
 This example requests two one-byte ranges. At a two-byte threshold the
 multipart body is buffered; at a one-byte threshold the same request gets

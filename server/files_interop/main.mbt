@@ -46,6 +46,24 @@ let verifier : String =
   #|        assert part.get_payload(decode=True) == exact
   #|    assert conn.sock is first_socket
   #|
+  #|    plain = "/untagged/Inventory.CSV"
+  #|    for verb in ("GET", "HEAD"):
+  #|        conn.request(verb, plain, headers={"If-None-Match": "*"})
+  #|        with conn.getresponse() as fresh:
+  #|            assert fresh.status == 304, (verb, fresh.status)
+  #|            assert fresh.read() == b"" and fresh.getheader("ETag") is None
+  #|            assert fresh.getheader("Last-Modified") is not None
+  #|        assert conn.sock is first_socket
+  #|    conn.request("GET", plain, headers={"If-None-Match": '"v1"'})
+  #|    with conn.getresponse() as untagged:
+  #|        assert untagged.status == 200 and untagged.read() == expected
+  #|        assert untagged.getheader("ETag") is None
+  #|    conn.request("GET", "/untagged/missing.csv", headers={"If-None-Match": "*"})
+  #|    with conn.getresponse() as missing:
+  #|        assert missing.status == 404
+  #|        missing.read()
+  #|    assert conn.sock is first_socket
+  #|
   #|    conn.request("GET", path)
   #|    with conn.getresponse() as full:
   #|        assert (full.version, full.status) == (11, 200)
@@ -56,7 +74,7 @@ let verifier : String =
   #|    assert conn.sock is first_socket
   #|finally:
   #|    conn.close()
-  #|print("verified CSV HEAD, two If-Range parts and full GET on one HTTP/1.1 connection")
+  #|print("verified CSV HEAD, two If-Range parts, untagged wildcard GET/HEAD and full GET on one HTTP/1.1 connection")
 
 ///|
 async fn main {
@@ -69,10 +87,12 @@ async fn main {
   // The two selected parts contain nine bytes altogether; the full file
   // exceeds this threshold and streams on the final GET.
   let config = { ..@files.FilesConfig::new(root), stream_threshold: 9L, }
-  let app = @web.App::new().try_get(
-    "/static/{path:*}",
-    @files.files(config, prefix="/static"),
-  )
+  let app = @web.App::new()
+    .try_get("/static/{path:*}", @files.files(config, prefix="/static"))
+    .try_get(
+      "/untagged/{path:*}",
+      @files.files({ ..config, etags: false, }, prefix="/untagged"),
+    )
   let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
   defer listener.close()
   let address = listener.local_addr().to_string()

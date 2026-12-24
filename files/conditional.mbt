@@ -15,7 +15,8 @@ pub(all) enum Verdict {
 }
 
 ///|
-/// Evaluate `If-None-Match` / `If-Modified-Since` for a safe method.
+/// Evaluate `If-None-Match` / `If-Modified-Since` after selecting an existing
+/// representation for GET or HEAD. Handle missing resources before calling.
 ///
 /// `etag` and `last_modified` are the current validators, when available.
 pub fn evaluate_safe(
@@ -27,6 +28,10 @@ pub fn evaluate_safe(
   // field, so each field line participates in the weak validator comparison.
   let given = req.inner().headers().get_all("if-none-match")
   if !given.is_empty() {
+    // A wildcard tests for the representation, not for an ETag field.
+    if given is [line] && @http.trim_field_ows(line) == "*" {
+      return Verdict::NotModified
+    }
     if etag is Some(current) {
       for line in given {
         if etag_list_contains(line, current) {
@@ -102,9 +107,6 @@ fn etag_list_contains(list : StringView, etag : String) -> Bool {
   // Weak comparison: `W/"x"` matches `"x"`.
   for part in list.split(",") {
     let t = part.trim()
-    if t == "*" {
-      return true
-    }
     if t == etag {
       return true
     }
