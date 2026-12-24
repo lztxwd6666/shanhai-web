@@ -22,6 +22,7 @@ test "the SQLite pool only accepts its own outstanding loan once" {
   defer pool.close()
   defer other.close()
   let conn = pool.acquire()
+  let native_handle = conn.handle
   conn.exec("CREATE TABLE notes (id INTEGER)")
   other.release(conn)
   assert_eq(other.idle_count(), 0)
@@ -30,7 +31,8 @@ test "the SQLite pool only accepts its own outstanding loan once" {
   assert_eq(pool.idle_count(), 1)
   assert_eq(pool.live_count(), 1)
   let again = pool.acquire()
-  assert_true(physical_equal(conn, again))
+  assert_true(conn.closed)
+  assert_eq(again.handle, native_handle)
   again.exec("INSERT INTO notes VALUES (1)")
   pool.close()
   pool.close()
@@ -141,6 +143,47 @@ fn closed_stmt_outcome(
     DbError::Bind(message) => "bind error: " + message
     e => raise e
   }
+}
+
+///|
+test "a returned SQLite loan cannot release or use the next borrow" {
+  let pool = Pool::new(path=":memory:", max_size=1)
+  defer pool.close()
+  let first = pool.acquire()
+  first.exec(
+    "CREATE TEMP TABLE notes (id INTEGER); INSERT INTO notes VALUES (7)",
+  )
+  let previous = first.prepare("SELECT id FROM notes")
+  defer previous.finalize()
+  pool.release(first)
+  let current = pool.acquire()
+  defer pool.release(current)
+
+  // Delayed cleanup of an earlier loan must not return or close this one.
+  pool.release(first)
+  let exhausted = try {
+    let unexpected = pool.acquire()
+    pool.release(unexpected)
+    false
+  } catch {
+    PoolError::Exhausted => true
+    err => raise err
+  }
+  assert_true(exhausted)
+  assert_eq(pool.idle_count(), 0)
+  assert_eq(
+    closed_stmt_outcome(() => first.exec("SELECT 1")),
+    "connection is closed",
+  )
+  assert_eq(
+    closed_stmt_outcome(() => ignore(previous.step())),
+    "connection is closed",
+  )
+  previous.finalize()
+  first.close()
+  let read = current.prepare("SELECT id FROM notes")
+  defer read.finalize()
+  assert_eq(read.first([]).map(row => row.at(0)), Some(Some(Integer(7L))))
 }
 
 ///|

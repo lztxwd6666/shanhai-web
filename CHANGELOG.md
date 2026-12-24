@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Retire each returned SQLite `Conn` wrapper without closing its reusable
+  native session. Late cleanup can no longer release or close the next loan.
+
 - Put the Tasks quickstart before maintainer fixtures, fix the Tasks watcher
   link, and link the client stability summary to its transport limits.
 

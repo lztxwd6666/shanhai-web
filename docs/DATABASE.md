@@ -528,8 +528,11 @@ including if the connection is already closed.
 
 **Connections are bounded.** Both pools count live connections and refuse
 new loans when exhausted or closed. SQLite rolls back unfinished work before
-returning a connection to its pool, or retires it if cleanup fails. The
-PostgreSQL pool keeps only reusable idle connections; open transactions,
+returning a connection to its pool, or retires it if cleanup fails. Each SQLite
+checkout has a distinct `Conn` even when it reuses the same native session.
+Finalize statements before returning the loan; neither that `Conn` nor its
+statements can execute after return, and a late `release` or `close` cannot
+affect a newer borrower. The PostgreSQL pool keeps only reusable idle connections; open transactions,
 possible partial responses and closed sockets cannot leak into a later loan.
 
 **Each timeout has a scope.** SQLite sets a lock wait timeout. PostgreSQL has a

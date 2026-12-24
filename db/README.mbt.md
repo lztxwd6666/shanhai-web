@@ -78,7 +78,10 @@ let row = select.first([Text("ada")])          // Row?
 closed connections on release, refuses acquisition after `close`, returns the
 body's value from `run`, and pins a `:memory:` pool to one connection because
 each connection would otherwise get a private database. Return a loan once to
-its originating pool, preferably via `run`. Unfinished transactions are rolled
+its originating pool, preferably via `run`, and finalize statements before
+returning it. Each checkout has its own `Conn`: a returned loan cannot run
+SQL, close a later loan, or release it. The **native** connection (including
+its in-memory database) can be reused. Unfinished transactions are rolled
 back before reuse; a failed rollback retires the connection. Loans still out
 when the pool closes remain counted until returned.
 

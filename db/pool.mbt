@@ -33,9 +33,8 @@ pub(all) suberror PoolError {
 ///|
 /// Build an empty pool; connections open lazily.
 ///
-/// A `:memory:` database is private to one connection, so a pool over it must
-/// hand out the same connection repeatedly. `max_size` is pinned to 1 in that
-/// case rather than pretending several connections share the database.
+/// A `:memory:` database is private to one native connection. Such a pool
+/// pins `max_size` to 1 and reuses that native session across loans.
 pub fn Pool::new(path~ : String, max_size~ : Int32 = 4) -> Pool {
   let effective = if path == ":memory:" && max_size > 1 { 1 } else { max_size }
   { path, max_size: effective, idle: [], live: 0, closed: false, }
@@ -63,9 +62,10 @@ pub fn Pool::acquire(self : Pool) -> Conn raise PoolError {
 }
 
 ///|
-/// Return one outstanding loan to its own pool. A borrower may have issued
-/// BEGIN directly. Roll back unfinished work before reusing the connection,
-/// preserving an in-memory database; retire it if cleanup fails.
+/// Return one outstanding loan to its own pool. The returned `Conn` is
+/// closed to further work even if the native connection is reused. Finalize
+/// statements before returning the loan. Unfinished transactions are rolled
+/// back to preserve an in-memory database; retire the connection if cleanup fails.
 pub fn Pool::release(self : Pool, conn : Conn) -> Unit {
   guard conn.borrower is Some(owner) && physical_equal(owner, self) else {
     return
@@ -76,7 +76,12 @@ pub fn Pool::release(self : Pool, conn : Conn) -> Unit {
       rollback(conn)
     }
     if sh_db_autocommit(conn.handle) != 0 {
-      self.idle.push(conn)
+      // Move the native session, not the borrower object, into the idle list.
+      // A delayed release or close from this loan cannot affect its successor.
+      let idle : Conn = { ..conn, in_transaction_callback: false, }
+      conn.handle = 0L
+      conn.closed = true
+      self.idle.push(idle)
       return
     }
   }
@@ -102,8 +107,8 @@ fn Pool::open_one(self : Pool) -> Conn raise PoolError {
 ///|
 /// Run `body` with a connection, returning it afterwards and yielding its value.
 ///
-/// A body that raises releases the connection on the way out; the connection is
-/// not closed, because a SQLite statement failure leaves the connection usable.
+/// A body that raises also returns its loan. Only the native session can be
+/// reused: do not retain the `Conn` or a statement for work after the callback.
 pub fn[T] Pool::run(self : Pool, body : (Conn) -> T raise) -> T raise {
   let conn = self.acquire()
   defer self.release(conn)
