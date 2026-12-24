@@ -24,8 +24,9 @@ core types  <-  codecs  <-  server  <-  framework  <-  extras
 
 - `http/` defines the wire types (`Request`, `Response`, headers, status).
   It depends on nothing in Shanhai except `core/`.
-- `router/`, `mime/`, `compress/`, `encoding/` are pure: no IO, no async, no
-  globals, no sockets. They compile on every target.
+- Pure packages do not use I/O, async, globals or sockets. Declare targets
+  explicitly in each `moon.pkg`: a pure package is not automatically supported
+  on every backend. Only `validation/` is currently verified on Wasm-GC.
 - `server/` is the only package allowed to touch `@async/socket`.
 - `web/` (framework layer) builds on `http/` + `router/` and never opens a
   socket itself; it consumes a `Service` and a connection loop.

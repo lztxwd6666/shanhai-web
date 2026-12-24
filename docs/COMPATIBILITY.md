@@ -133,10 +133,10 @@ but neither a successful build nor a source code path implies support.
 | `native` on macOS, Windows, or other operating systems | Unsupported. |
 | `wasm` | Selected packages support this backend, including `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, `resource`, and `openapi`. This does not include the HTTP server or socket transports. |
 | `js` | not tested |
-| `wasm-gc` | not supported by the module; a check for this target is not evidence of compatibility |
+| `wasm-gc` | The pure [validation package](../validation/README.mbt.md) only, verified with MoonBit’s `moonrun`. No socket service or browser runtime is promised. |
 
-The module's [target declaration](../moon.mod) permits `native` and `wasm`;
-individual packages can be narrower. For example, the
+The module's [target declaration](../moon.mod) permits `native`, `wasm`, and
+`wasm-gc`; individual packages are narrower. For example, the
 [server](../server/moon.pkg), [middleware](../middleware/moon.pkg),
 [observability](../observe/moon.pkg), and [Redis client](../redis/moon.pkg)
 declare native-only support.
@@ -163,7 +163,13 @@ The check builds and runs a separate sibling-workspace consumer with
 router, and validation packages under `lztxwd6666/shanhai-web`, splits the
 HTTP target, matches an order route, and validates the captured integer ID.
 The executable must print `orders/42`. This does not install the registry
-artifact, run a web server, or make any claim about `wasm-gc`.
+artifact or run a web server. This check is for linear-memory Wasm.
+
+For Wasm-GC, run `moon test validation --target wasm-gc --frozen --deny-warn`
+and `python3 -B scripts/wasmgc_validation/verify.py`. The latter runs an
+[external application](../scripts/wasmgc_validation/README.md) that validates
+real JSON arguments, including Unicode length and typed field errors. Its
+workspace selects this source checkout, not the published registry artifact.
 
 For a real HTTP request handled across a host boundary, the
 [Wasm host example](../scripts/wasm_http_host/README.md) passes an incoming

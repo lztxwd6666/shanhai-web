@@ -25,6 +25,7 @@
 | 数据与存储 | SQLite、PostgreSQL、MySQL/MariaDB、Redis、LRU/Redis 缓存、本地与 S3 兼容对象存储 |
 | Native 目标 | Linux；系统库通过 `dlopen` 加载（OpenSSL、SQLite、`libmariadb`、`libquiche`、zlib） |
 | Wasm 包 | `http`、`http2`、`router`、`util`、`files`、`sse`、`template`、`validation`、`web`、`testkit`、`i18n`、`resource`、`openapi` |
+| Wasm-GC | [仅支持 `validation`](docs/COMPATIBILITY.md#platform-support)，不含套接字服务端 |
 | 规模（当前检出） | 81 个包 · 约 6.6 万行非测试 MoonBit 代码 · 约 1.7k 个 `pub` 声明 |
 | 测试 | 2,608 个 native 测试 · 1,058 个 wasm 测试 · 644 个测试文件 · 17 个包受 80% 绝对覆盖率门禁约束 |
 | 分发 | mooncakes.io `lztxwd6666/shanhai-web` · 源码 tag / checkout · Apache-2.0 |

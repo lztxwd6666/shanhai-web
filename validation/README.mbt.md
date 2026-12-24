@@ -1,6 +1,9 @@
 ///|
 # shanhai/validation
 
+This pure package also runs on `wasm-gc`. The [consumer example](../scripts/wasmgc_validation/README.md)
+uses the same contract and error envelope as native and linear-memory Wasm.
+
 Import `lztxwd6666/shanhai-web/validation` to check a decoded request body with
 pure functions.
 

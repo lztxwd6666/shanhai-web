@@ -40,7 +40,9 @@ remains a library target where a package declares it. See the
 [platform support policy](COMPATIBILITY.md#platform-support). The
 [Wasm host example](../scripts/wasm_http_host/README.md) verifies a
 compiled guest handling real request targets behind a Node-owned listener;
-the guest does not own sockets.
+the guest does not own sockets. On the separate `wasm-gc` target, only
+[`validation` is supported](../scripts/wasmgc_validation/README.md); its
+separate consumer runs under MoonBit’s `moonrun`, without any listener.
 
 ## Phase 1 — HTTP/1.1 core (complete)
 

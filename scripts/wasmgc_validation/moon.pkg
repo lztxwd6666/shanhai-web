@@ -1,0 +1,9 @@
+supported_targets = "-all+wasm-gc"
+
+pkgtype(kind: "executable")
+
+import {
+  "lztxwd6666/shanhai-web/validation",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}

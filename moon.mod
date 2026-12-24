@@ -15,4 +15,4 @@ description = "Shanhai is a batteries-included web framework for MoonBit."
 
 preferred_target = "native"
 
-supported_targets = "+native+wasm"
+supported_targets = "+native+wasm+wasm-gc"

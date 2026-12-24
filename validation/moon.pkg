@@ -1,5 +1,7 @@
 warnings = "-test_unqualified_package"
 
+supported_targets = "-all+native+wasm+wasm-gc"
+
 import {
   "moonbitlang/core/json",
 }

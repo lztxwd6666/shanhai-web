@@ -285,6 +285,10 @@ All notable changes to Shanhai are recorded here. The format follows
 - Let a fully completed cold direct HTTPS upload leave a clean HTTP/1.1 or
   HTTP/2 connection in the idle pool for the next ordinary request.
 
+- Add source-checkout Wasm-GC support for the pure validation package. A
+  separate consumer checks JSON input and its structured error envelope.
+  This does not add a Wasm socket server.
+
 - Verify a separate offline consumer on the supported Wasm target, importing
   the published HTTP, router and validation module paths.
 

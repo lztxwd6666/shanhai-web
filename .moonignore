@@ -9,6 +9,7 @@ _build/
 !/docs/assets/readme-request-flow.svg
 examples/
 scripts/wasm_http_host/
+scripts/wasmgc_validation/
 skills/
 server/tls/test_fixtures/
 
