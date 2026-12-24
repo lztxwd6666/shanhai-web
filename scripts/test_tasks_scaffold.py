@@ -117,6 +117,15 @@ class TasksScaffoldTests(unittest.TestCase):
         self.assertTrue(json.loads(verified.stdout)["workspace_matches_checkout"])
         self.assertEqual(snapshot(), before)
 
+    def test_quickstart_curl_examples_do_not_target_a_guessed_task(self):
+        # A generated project keeps its SQLite file across manual restarts.
+        # Fixed IDs are fine in prose but never in its copyable CRUD commands.
+        readme = (SCRIPTS.parent / "examples/tasks/README.md").read_text()
+        section = readme.split("## Try the API\n", 1)[1].split("\n## ", 1)[0]
+        examples = "\n".join(re.findall(r"```sh\n(.*?)\n```", section, re.S))
+        self.assertIn("DELETE", examples)
+        self.assertNotRegex(examples, r"/api/tasks/[0-9]+\b")
+
     def test_destination_created_during_preparation_is_left_untouched(self):
         original = new.shutil.copyfile
         sentinel = self.target / "existing.txt"

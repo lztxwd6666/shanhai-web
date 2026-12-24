@@ -43,20 +43,22 @@ base=http://127.0.0.1:8080
 token_file=.local-token
 auth="Authorization: Bearer $(cat -- "$token_file")"
 curl -i "$base/readyz"
-curl -i -H "$auth" -H 'Content-Type: application/json' \
-  -d '{"title":"Ship the API","done":false}' "$base/api/tasks"
+task=$(curl -fsS -H "$auth" -H 'Content-Type: application/json' \
+  -d '{"title":"Ship the API","done":false}' "$base/api/tasks" |
+  python3 -c 'import json, sys; print(sys.argv[1] + json.load(sys.stdin)["id"])' "$base/api/tasks/")
+printf 'Created: %s\n' "$task"
 curl -i -H "$auth" "$base/api/tasks?done=false&limit=20&offset=0"
 ```
 
 The readiness probe returns `200` with `ready`. A successful POST returns
 `201` and a `Location`; the filtered list returns `200`.
 
-Use the path from the POST response's `Location` header (on a fresh database,
-`/api/tasks/1`) to retrieve, replace, update completion or delete a task:
+The POST above saves the new task's URL in `task` using the ID in its JSON
+response. In the **same terminal**, use that URL to retrieve, replace, update,
+and finally delete only that task, even if your database already has other rows:
 
 ```sh
-task="$base/api/tasks/1"
-curl -i -H "$auth" "$task"
+curl -i -H "$auth" "${task:?Create a task first}"
 curl -i -X PUT -H "$auth" -H 'Content-Type: application/json' \
   -d '{"title":"Ship the API","done":true}' "$task"
 curl -i -X PATCH -H "$auth" -H 'Content-Type: application/json' \

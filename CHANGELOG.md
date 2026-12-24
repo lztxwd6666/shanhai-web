@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The Tasks quickstart now uses the ID returned by POST instead of assuming
+  ID 1, so following its update and delete examples preserves older tasks.
+
 - The SQLite reservation example can look up a committed receipt while a
   write is waiting. Separate read and write slots each admit one child per
   server process; neither queues extra work.
