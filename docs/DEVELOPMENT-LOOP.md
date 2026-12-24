@@ -254,6 +254,31 @@ checkout named `shanhai-web`:
 python3 ../shanhai-web/scripts/shanhai.py dev . --port 8080
 ```
 
+### Project-local development settings
+
+For a reusable local setup, place `shanhai.dev.json` in the generated
+project root. The ordinary `dev` command reads it at startup for both the
+Tasks and minimal starters; it is not a production configuration file.
+
+```json
+{"port": 8081, "max_connections": 32, "head_timeout_ms": 5000}
+```
+
+Start Tasks with `python3 scripts/shanhai.py dev ../my-service`, or add
+`--starter minimal` for a minimal project. Either a project port or
+`--port` is required; an explicit flag overrides a **valid** file port.
+Other optional settings are `body_timeout_ms` and `idle_timeout_ms`.
+Use JSON integers: port is 1024–65535, and each limit is 1–2147483647.
+Omitted limits keep the framework defaults. The file must be a regular
+UTF-8 JSON object of at most 4 KiB; unknown or repeated keys fail startup.
+It cannot set host, shutdown policy, credentials, database paths, commands,
+or arbitrary environment variables. The worker still binds only loopback.
+
+Restart the foreground command after editing this file. Configuration is
+not hot-reloaded, and source edits still rebuild and restart the worker.
+Run `python3 -B examples/minimal/verify_dev_profile.py` to read the effective
+native configuration back over an owned HTTP connection.
+
 ### Minimal HTTP starter
 
 For a project created with `new --starter minimal`, select its foreground

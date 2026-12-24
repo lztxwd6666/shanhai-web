@@ -37,6 +37,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Configure the foreground `dev` port and listener limits in project-local
+  `shanhai.dev.json`, with explicit CLI port precedence and no production changes.
+
 - Add a Linux SQLite reservation example that rejects excess writes and keeps
   the HTTP loop responsive while an isolated transaction waits on a lock.
 

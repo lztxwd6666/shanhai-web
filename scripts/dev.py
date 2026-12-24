@@ -14,6 +14,7 @@ import tempfile
 import time
 
 from check_tasks import parse_members
+import dev_profile
 from dev_inputs import DIRECTORY_FLAGS, InputStamp, ScanError, snapshot
 from dev_process import (
     Control, DevError, StopRequested, await_listener, build, check_port, stop_child,
@@ -217,7 +218,8 @@ class BuildSuperseded(DevError):
 
 
 class Foreground:
-    def __init__(self, project: Path, scratch: Path, port: int, control: Control, *, with_domain: bool = False, minimal: bool = False):
+    def __init__(self, project: Path, scratch: Path, port: int, control: Control, *,
+                 with_domain: bool = False, minimal: bool = False, limits: dict[str, int] | None = None):
         self.project = project
         self.scratch = scratch
         self.port = port
@@ -231,6 +233,10 @@ class Foreground:
             "SHANHAI_PORT": str(port),
             "SHANHAI_SHUTDOWN_TIMEOUT_MS": "1500",
         }
+        # Only the closed dev-profile fields can enter the worker environment.
+        for key in dev_profile.LIMITS:
+            if limits and key in limits:
+                self.settings["SHANHAI_" + key.upper()] = str(limits[key])
         if minimal:
             return
         secret = secrets.token_hex(32)
@@ -353,13 +359,13 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "project", type=Path, help="trusted generated project (use . from its root)",
     )
-    parser.add_argument("--port", type=int, required=True, help="explicit IPv4 loopback port (1024–65535)")
+    parser.add_argument("--port", type=int, help="IPv4 loopback port (overrides project shanhai.dev.json)")
     parser.add_argument("--starter", choices=("tasks", "minimal"), default="tasks", help="generated starter profile (default: tasks)")
     parser.add_argument("--with-domain", action="store_true", help="watch the fixed app-owned domain package")
 
 
 def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
-    if not 1024 <= args.port <= 65535:
+    if args.port is not None and not 1024 <= args.port <= 65535:
         parser.error("--port must be in 1024..65535")
     minimal = args.starter == "minimal"
     if minimal and args.with_domain:
@@ -375,9 +381,15 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         project = project.parent.resolve(strict=True) / project.name
         if project == ROOT or ROOT in project.parents:
             raise DevError(f"choose a generated {label} project outside the checkout")
-        check_port(args.port)
+        limits = dev_profile.settings(project)
+        profile_port = limits.pop("port", None)
+        port = args.port if args.port is not None else profile_port
+        if port is None:
+            parser.error("provide --port or set port in project shanhai.dev.json")
+        check_port(port)
         with tempfile.TemporaryDirectory(prefix="shanhai-dev-") as private:
-            worker = Foreground(project, Path(private), args.port, control, with_domain=args.with_domain, minimal=minimal)
+            worker = Foreground(project, Path(private), port, control, with_domain=args.with_domain,
+                                minimal=minimal, limits=limits)
             try:
                 worker.run()
             finally:

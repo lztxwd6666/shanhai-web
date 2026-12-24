@@ -12,7 +12,7 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
 HANDLERS = (
-    "shanhai.py", "check_tasks.py", "dev.py", "dev_inputs.py", "dev_process.py", "generate.py",
+    "shanhai.py", "check_tasks.py", "dev.py", "dev_inputs.py", "dev_process.py", "dev_profile.py", "generate.py",
     "generate_handler.py", "schema_diff.py",
     "migrate.py", "migration_copy.py", "migration_schema.py", "moon_env.py", "new.py", "sqlite_snapshot.py", "workspace_plan.py",
 )
