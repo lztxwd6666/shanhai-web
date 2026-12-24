@@ -254,8 +254,8 @@ async test "fuzz: mux GOAWAY and RST_STREAM handle boundaries without corruption
   goaway_session.streams[3] = muxf_stream(3, @http.Post)
   goaway_session.active_streams = 2
   goaway_session.handle_frame(muxf_wire_frame(@http2.goaway_frame(1, 0)))
-  assert_true(goaway_session.draining)
-  assert_eq(goaway_session.goaway_last, Some(1))
+  assert_false(goaway_session.usable())
+  assert_eq(goaway_session.peer_goaway_code, Some(0))
   match (goaway_session.streams.get(1), goaway_session.streams.get(3)) {
     (Some(kept), Some(dropped)) => {
       assert_true(kept.failure is None)

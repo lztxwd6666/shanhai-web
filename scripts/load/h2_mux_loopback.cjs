@@ -6,6 +6,7 @@ const requestId = require("./request_id_loopback.cjs")();
 const scopedCookie = require("./scoped_cookie_fixture.cjs");
 const coldUpload = require("./cold_upload_fixture.cjs")();
 const streamEdit = require("./stream_edit_fixture.cjs")();
+const gracefulDrain = require("./h2_goaway_fixture.cjs")();
 const http2 = require('http2');
 const fs = require('fs');
 const { NGHTTP2_CANCEL, NGHTTP2_FLAG_END_STREAM } = http2.constants;
@@ -102,6 +103,7 @@ server.on('stream', (stream, headers, flags) => {
   const finish = () => { if (!done) { done = true; active--; } };
   stream.on('close', finish);
   stream.on('error', finish);
+  if (gracefulDrain(path, method, stream)) return;
   if (scopedCookie(path, headers, (text, fields) => {
     stream.respond({ ':status': 200, 'content-length': String(Buffer.byteLength(text)), ...fields });
     stream.end(text);

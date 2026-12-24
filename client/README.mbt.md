@@ -88,6 +88,18 @@ RST_STREAM and does not leak its slot), and idle reuse with a bounded PING
 probe so a delayed GOAWAY or server close replaces the pooled session. A
 non-idempotent POST is never retried after it is sent; an idempotent GET/HEAD
 may retry once on a fresh connection after a closed/goaway transport failure.
+
+On a connection-level [GOAWAY](https://www.rfc-editor.org/rfc/rfc9113.html#section-6.8),
+streams above the peer's cutoff are excluded. Streams at or below it can still
+finish on the old connection even when another call opens a replacement. The
+retired connection's TLS lease lives until its final stream, pending borrower
+and reader have left. The peer's error code is distinct from the stream cutoff. To run the independent
+Node check with a pending POST and a fresh GET:
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default HTTP/2 graceful GOAWAY preserves*'
+```
+
 For ordinary default requests the existing host-keyed cookie jar is consulted
 on each dispatch, and the response's Set-Cookie updates that jar for subsequent
 requests. The pooled session itself does not own a cookie. The independent

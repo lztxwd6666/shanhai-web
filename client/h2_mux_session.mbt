@@ -12,13 +12,15 @@ priv struct H2MuxSession {
   mut active_streams : Int32
   // Includes the handoff interval before a borrower allocates a stream.
   mut pool_borrowers : Int32
+  // Includes idle probes and readers queued on read_lock without a stream.
+  mut read_owners : Int32
   mut peer : @http2.ClientPeerSettings
   mut conn_send_window : Int64
   mut closed : Bool
   mut released : Bool
   mut close_reason : H2MuxIssue?
-  mut draining : Bool
-  mut goaway_last : Int32?
+  // Present after GOAWAY. Its cutoff is applied to the active streams on receipt.
+  mut peer_goaway_code : Int32?
   mut pending_head_frames : Array[@http2.Frame]?
   mut pending_head_id : Int32
 }
@@ -37,13 +39,13 @@ fn H2MuxSession::new(lease : HttpsClientLease) -> H2MuxSession {
     next_stream: 1,
     active_streams: 0,
     pool_borrowers: 0,
+    read_owners: 0,
     peer: @http2.ClientPeerSettings::new(),
     conn_send_window: 65535L,
     closed: false,
     released: false,
     close_reason: None,
-    draining: false,
-    goaway_last: None,
+    peer_goaway_code: None,
     pending_head_frames: None,
     pending_head_id: 0,
   }
@@ -59,8 +61,10 @@ fn H2MuxSession::close_issue(self : H2MuxSession) -> H2MuxIssue {
 
 ///|
 fn H2MuxSession::release_if_done(self : H2MuxSession) -> Unit {
-  if (self.closed || self.draining) &&
-    self.active_streams <= 0 &&
+  if !self.usable() &&
+    self.active_streams == 0 &&
+    self.pool_borrowers == 0 &&
+    self.read_owners == 0 &&
     !self.released {
     self.released = true
     self.lease.close()
@@ -68,8 +72,32 @@ fn H2MuxSession::release_if_done(self : H2MuxSession) -> Unit {
 }
 
 ///|
+fn H2MuxSession::release_pool_borrower(self : H2MuxSession) -> Unit {
+  self.pool_borrowers -= 1
+  self.release_if_done()
+}
+
+///|
+fn H2MuxSession::release_read_owner(self : H2MuxSession) -> Unit {
+  self.read_owners -= 1
+  self.release_if_done()
+}
+
+///|
+/// A peer GOAWAY retires admission, not streams the peer accepted. Their
+/// owners release the old lease after all streams, borrowers and readers
+/// leave (RFC 9113 §6.8).
+fn H2MuxSession::retire_from_pool(self : H2MuxSession) -> Unit {
+  if self.peer_goaway_code is Some(_) {
+    self.release_if_done()
+  } else {
+    self.abort_session(MuxClosed)
+  }
+}
+
+///|
 /// Close the transport and fail every active stream. The TLS handle stays
-/// alive until the last owning stream task leaves or returns.
+/// alive until all stream, pool and read owners leave or return.
 fn H2MuxSession::abort_session(self : H2MuxSession, issue : H2MuxIssue) -> Unit {
   if !self.closed {
     self.closed = true
@@ -107,11 +135,11 @@ async fn H2MuxSession::send_rst_quiet(self : H2MuxSession, id : Int32) -> Unit {
 
 ///|
 async fn H2MuxSession::probe(self : H2MuxSession) -> Bool raise H2MuxError {
+  self.read_owners += 1
+  defer self.release_read_owner()
   self.read_lock.acquire()
   defer self.read_lock.release()
-  guard !self.closed && !self.draining && self.active_streams == 0 else {
-    return false
-  }
+  guard self.usable() && self.active_streams == 0 else { return false }
   let token = b"shanhai!"
   let out = @buffer.Buffer()
   @http2.encode_frame(out, Ping, 0, 0, token[:])
@@ -122,10 +150,10 @@ async fn H2MuxSession::probe(self : H2MuxSession) -> Bool raise H2MuxError {
       frame.header.stream_id == 0 &&
       frame.payload == token &&
       (frame.header.flags & @http2.flag_ack()) != 0 {
-      return !self.closed && !self.draining
+      return self.usable()
     }
     self.handle_frame(frame)
-    if self.closed || self.draining {
+    if !self.usable() {
       return false
     }
   }
@@ -134,7 +162,7 @@ async fn H2MuxSession::probe(self : H2MuxSession) -> Bool raise H2MuxError {
 
 ///|
 fn H2MuxSession::usable(self : H2MuxSession) -> Bool {
-  !self.closed && !self.draining
+  !self.closed && self.peer_goaway_code is None
 }
 
 ///|
@@ -199,10 +227,14 @@ async fn H2MuxSession::pump_one_frame(
   self : H2MuxSession,
   still_needed~ : () -> Bool = () => true,
 ) -> Unit raise H2MuxError {
+  self.read_owners += 1
+  defer self.release_read_owner()
   self.read_lock.acquire()
   defer self.read_lock.release()
   guard still_needed() else { return }
-  guard !self.closed else { raise H2MuxError::MuxIssue(self.close_issue()) }
+  guard !self.closed && !self.released else {
+    raise H2MuxError::MuxIssue(self.close_issue())
+  }
   let frame = self.read_frame()
   // Once extracted from the shared buffer, this frame belongs to the
   // pump until dispatch (including any control response) has finished.
@@ -291,14 +323,18 @@ async fn H2MuxSession::start_stream(
 async fn H2MuxSession::wait_slot(self : H2MuxSession) -> Unit raise H2MuxError {
   for ;; {
     guard !self.closed else { raise H2MuxError::MuxIssue(self.close_issue()) }
-    guard !self.draining else {
-      raise H2MuxError::MuxIssue(MuxGoaway(self.goaway_last.unwrap_or(0)))
+    if self.peer_goaway_code is Some(code) {
+      raise H2MuxError::MuxIssue(MuxGoaway(code))
     }
     if self.active_streams < self.max_concurrent() {
       return
     }
     if self.active_streams == 0 {
-      self.pump_one_frame()
+      // A preceding reader may have processed SETTINGS or GOAWAY while
+      // this admission waited for the lock. Never read on its stale state.
+      self.pump_one_frame(still_needed=() => {
+        self.usable() && self.active_streams == 0 && self.max_concurrent() == 0
+      })
     } else {
       @async.sleep(1)
     }
@@ -808,11 +844,13 @@ async fn H2MuxSession::handle_frame(
       }
     }
     Goaway => {
+      guard header.stream_id == 0 else {
+        raise self.protocol_fail("GOAWAY on a stream")
+      }
       let goaway = @http2.decode_goaway(frame.payload[:]) catch {
         err => raise H2MuxError::MuxFrame(err)
       }
-      self.draining = true
-      self.goaway_last = Some(goaway.last_stream_id)
+      self.peer_goaway_code = Some(goaway.error_code)
       for id, stream in self.streams {
         if id > goaway.last_stream_id && stream.failure is None {
           stream.failure = Some(MuxGoaway(goaway.error_code))

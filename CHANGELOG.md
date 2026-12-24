@@ -14,6 +14,11 @@ All notable changes to Shanhai are recorded here. The format follows
 - Multiplexed HTTPS/2 now requires the server's first frame to supply
   connection SETTINGS before making the session available to requests.
 
+- Keep already accepted requests alive when a verified HTTP/2 peer sends GOAWAY
+  and another caller opens a replacement connection. Stream cutoff and wire
+  error code are no longer confused. Queued admissions and idle probes keep
+  their lease until they leave; retry policy is unchanged.
+
 - Align SQLite schema generation with quoted native typed tables: supported
   lowercase keyword/literal identifiers can be exported and used for CRUD.
   Read-only generated views reject literal-valued labels on the bare-query

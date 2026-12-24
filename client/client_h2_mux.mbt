@@ -161,12 +161,12 @@ async fn Client::mux_session_for(
           entry.session.pool_borrowers += 1
           return ReadyH2(entry.session, true)
         }
-        entry.session.abort_session(MuxClosed)
+        entry.session.retire_from_pool()
         if physical_equal(epoch, self.h2_epoch.val) {
           self.h2_mux.remove(key)
         }
       } else {
-        entry.session.abort_session(MuxClosed)
+        entry.session.retire_from_pool()
         if physical_equal(epoch, self.h2_epoch.val) {
           self.h2_mux.remove(key)
         }
@@ -256,7 +256,7 @@ fn mux_retryable_error(error : ClientError) -> Bool {
 ///|
 fn Client::remove_mux_session(self : Client, key : String) -> Unit {
   if self.h2_mux.get(key) is Some(entry) {
-    entry.session.abort_session(MuxClosed)
+    entry.session.retire_from_pool()
     self.h2_mux.remove(key)
   }
 }
@@ -298,7 +298,7 @@ async fn Client::send_h2_mux(
             )
           ReadyH2(session, pooled) => {
             defer (if pooled {
-              session.pool_borrowers -= 1
+              session.release_pool_borrower()
             } else {
               session.abort_session(MuxClosed)
             })
@@ -429,7 +429,7 @@ pub async fn Client::send_h2_upload(
         }
         ReadyH2(session, pooled) => {
           defer (if pooled {
-            session.pool_borrowers -= 1
+            session.release_pool_borrower()
           } else {
             session.abort_session(MuxClosed)
           })
