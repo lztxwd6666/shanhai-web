@@ -6,6 +6,7 @@ import base64
 from contextlib import nullcontext
 import hashlib
 import json
+import select
 from pathlib import Path
 import socket
 import ssl
@@ -14,10 +15,12 @@ import sys
 
 def serve(ready: Path, mode: str) -> None:
     context = None
-    if mode == "auth-wss":
-        ca = ready.parent / "ws-auth-ca"
+    names = []
+    if mode in ("auth-wss", "abort-wss"):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(ca / "server.pem", ca / "server.key")
+        certs = ready.with_suffix(".tls")
+        context.load_cert_chain(certs / "server.pem", certs / "server.key")
+        context.set_servername_callback(lambda _, name, __: names.append(name))
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
@@ -32,6 +35,8 @@ def serve(ready: Path, mode: str) -> None:
              else nullcontext(raw)) as peer,
             peer.makefile("rb") as stream,
         ):
+            if context is not None:
+                assert names == ["localhost"], names
             assert stream.readline(4096) == b"GET / HTTP/1.1\r\n"
             fields = {}
             for _ in range(16):
@@ -75,15 +80,29 @@ def serve(ready: Path, mode: str) -> None:
                 peer.unwrap().close()
                 print("owned WSS: exact bearer and ordered offers, selected receipt and TLS close", flush=True)
                 return
-            if mode == "abort":
+            if mode in ("abort", "abort-wss"):
                 signal, _ = listener.accept()
                 with signal:
+                    signal.settimeout(4)
                     assert receive(1) == b"subscribe"
                     peer.sendall(frame(0x81, b"subscribed") + frame(0x89, b"reading"))
                     assert receive(10) == b"reading"
                     signal.sendall(b"+")
-                    assert stream.read(1) == b"", "expected transport EOF without a WebSocket Close"
-                print("owned WS abort: subscribed, matching Pong during recv, EOF without Close", flush=True)
+                    # An owner abort need not perform a TLS shutdown. Check only that no
+                    # more WebSocket bytes arrive; do not assert a provider's TLS alert.
+                    try:
+                        last = stream.read(1)
+                    except (ssl.SSLEOFError, ConnectionResetError):
+                        if mode != "abort-wss":
+                            raise
+                        last = b""
+                    assert last == b"", "expected end of transport without a WebSocket Close"
+                    # Client closes this side channel only after checking the result
+                    # and calling session.close(). Do not race a reconnect with a sleep.
+                    assert signal.recv(1) == b""
+                    assert not select.select([listener], [], [], 0)[0], "unexpected redial"
+                path = "WSS (localhost SNI)" if context is not None else "WS"
+                print(f"owned {path} abort: subscribed, matching Pong during recv, no Close or redial", flush=True)
                 return
             if mode == "binary-close":
                 assert receive(2) == b"\x00\xffbooks"

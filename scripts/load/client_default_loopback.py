@@ -83,12 +83,16 @@ def wait_for_json(path: Path, process: subprocess.Popen[bytes], label: str) -> d
     raise SystemExit(f"{label} did not write {path.name} within 10 seconds")
 
 
+def owned_ws_ca(work: Path, mode: str) -> Path:
+    return work / f"ws-owned-{mode}.tls" / "ca.pem"
+
+
 def start_owned_ws(work: Path, processes: list[subprocess.Popen[bytes]], mode: str):
     ready = work / f"ws-owned-{mode}.json"
-    if mode == "auth-wss":
-        ca = work / "ws-auth-ca"
-        ca.mkdir()
-        make_fixtures(ca)
+    if mode in ("auth-wss", "abort-wss"):
+        certs = owned_ws_ca(work, mode).parent
+        certs.mkdir()
+        make_fixtures(certs)
     peer = subprocess.Popen(
         [sys.executable, "-B", str(ROOT / "scripts/load/ws_owned_ping_peer.py"), str(ready), mode],
         cwd=ROOT,
@@ -102,16 +106,18 @@ def verify_owned_ws(mode: str) -> int:
     key, test_filter = {
         "ping": ("SHANHAI_WS_OWNED_PING_PORT", "live owned WS Ping*"),
         "abort": ("SHANHAI_WS_OWNED_ABORT_PORT", "live owned WS local abort*"),
+        "abort-wss": ("SHANHAI_WS_OWNED_ABORT_TLS_PORT", "live owned WSS local abort*"),
         "binary-close": ("SHANHAI_WS_OWNED_BINARY_PORT", "live owned WS binary*"),
         "auth-wss": ("SHANHAI_WS_OWNED_AUTH_TLS_PORT", "live owned authenticated WSS*"),
     }[mode]
     with tempfile.TemporaryDirectory(prefix="shanhai-owned-ws-") as temporary:
         processes = []
         try:
-            peer, port = start_owned_ws(Path(temporary), processes, mode)
-            env = dict(os.environ, **{key: port})
-            if mode == "auth-wss":
-                env["SHANHAI_WS_OWNED_AUTH_TLS_CA"] = str(Path(temporary) / "ws-auth-ca/ca.pem")
+            work = Path(temporary)
+            env = os.environ.copy()
+            if mode in ("auth-wss", "abort-wss"):
+                env[key.removesuffix("_PORT") + "_CA"] = str(owned_ws_ca(work, mode))
+            peer, env[key] = start_owned_ws(work, processes, mode)
             result = subprocess.run(
                 ["moon", "test", "ws", "--target", "native", "--frozen", "--deny-warn",
                  "--enable-coverage", "--filter", test_filter],
@@ -148,6 +154,8 @@ def main() -> int:
                           help="run only the instrumented owned WebSocket Ping test")
     selected.add_argument("--ws-owned-abort-only", action="store_true",
                           help="run only the owned WebSocket local abort test")
+    selected.add_argument("--ws-owned-abort-tls-only", action="store_true",
+                          help="run only the verified WSS local-abort test")
     selected.add_argument("--ws-owned-binary-only", action="store_true",
                           help="run only the instrumented owned WebSocket binary test")
     selected.add_argument("--ws-owned-auth-tls-only", action="store_true",
@@ -155,7 +163,8 @@ def main() -> int:
     args = parser.parse_args()
     test_filter = "early upload:*" if args.early_upload_only else args.filter
     if args.coverage and (test_filter is not None or args.ws_owned_ping_only
-                          or args.ws_owned_abort_only or args.ws_owned_binary_only
+                          or args.ws_owned_abort_only or args.ws_owned_abort_tls_only
+                          or args.ws_owned_binary_only
                           or args.ws_owned_auth_tls_only):
         parser.error("filtered fixture runs cannot generate a complete coverage report")
     if shutil.which("moon") is None:
@@ -165,6 +174,8 @@ def main() -> int:
         return verify_owned_ws("ping")
     if args.ws_owned_abort_only:
         return verify_owned_ws("abort")
+    if args.ws_owned_abort_tls_only:
+        return verify_owned_ws("abort-wss")
     if args.ws_owned_binary_only:
         return verify_owned_ws("binary-close")
     if args.ws_owned_auth_tls_only:
@@ -299,7 +310,9 @@ def main() -> int:
             abort_peer, env["SHANHAI_WS_OWNED_ABORT_PORT"] = start_owned_ws(work, processes, "abort")
             binary_peer, env["SHANHAI_WS_OWNED_BINARY_PORT"] = start_owned_ws(work, processes, "binary-close")
             auth_peer, env["SHANHAI_WS_OWNED_AUTH_TLS_PORT"] = start_owned_ws(work, processes, "auth-wss")
-            env["SHANHAI_WS_OWNED_AUTH_TLS_CA"] = str(work / "ws-auth-ca/ca.pem")
+            abort_tls_peer, env["SHANHAI_WS_OWNED_ABORT_TLS_PORT"] = start_owned_ws(work, processes, "abort-wss")
+            env["SHANHAI_WS_OWNED_AUTH_TLS_CA"] = str(owned_ws_ca(work, "auth-wss"))
+            env["SHANHAI_WS_OWNED_ABORT_TLS_CA"] = str(owned_ws_ca(work, "abort-wss"))
             if run_coverage([
                 "moon", "test", "--target", "native", "--enable-coverage",
             ]).returncode:
@@ -308,6 +321,8 @@ def main() -> int:
                 raise SystemExit("owned WS Ping peer did not verify normal close")
             if abort_peer.wait(timeout=6) != 0:
                 raise SystemExit("owned WS abort peer did not verify transport EOF")
+            if abort_tls_peer.wait(timeout=6) != 0:
+                raise SystemExit("owned WSS abort peer did not verify disconnect without WebSocket Close")
             if binary_peer.wait(timeout=6) != 0:
                 raise SystemExit("owned WS binary peer did not verify normal close")
             if auth_peer.wait(timeout=6) != 0:

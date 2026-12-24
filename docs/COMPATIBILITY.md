@@ -72,7 +72,8 @@ build on.
   bounded outgoing fragmentation, Ping/Pong, ordered subprotocol offers and
   opt-in stateless permessage-deflate; it is outside the 1.x stability
   promise. Explicit local abort retires the connection and wakes a pending
-  receive; it does not resume interrupted work. Automatic reconnection,
+  receive on direct WS and on verified WSS; the [loopback checks](../ws/README.mbt.md#owned-websocket-client)
+  observe no WebSocket Close or redial. They do not specify a TLS shutdown alert. Automatic reconnection,
   proxies, other compression modes and concurrent operations are not promised;
   use the frozen primitives directly or an external client for those cases.
 - **Routing:** arbitrary regex path constraints and broader host wildcards are

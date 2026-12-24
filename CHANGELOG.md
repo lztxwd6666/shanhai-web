@@ -9,7 +9,8 @@ All notable changes to Shanhai are recorded here. The format follows
 
 - An explicit `ws.ClientSession.abort()` now wakes a pending receive with
   `Disconnected` instead of leaving it parked until the operation deadline.
-  It does not report a peer Close or reconnect.
+  Independent WS and verified WSS peers exercise this path without a
+  WebSocket Close or a redial.
 
 - The generated Tasks starter now rejects a nonnumeric TCP host during
   `--check-config` and before opening SQLite at startup. The bind-free

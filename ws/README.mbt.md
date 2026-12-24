@@ -111,8 +111,11 @@ The native coverage harness includes a fixed independent standard-library
 Python loopback peer for FIFO text, a fragment spanning Pong, and normal
 Close 1000. Run only that instrumented case with
 `python3 -B scripts/load/client_default_loopback.py --ws-owned-ping-only`.
-To exercise local abort, run `python3 -B scripts/load/client_default_loopback.py --ws-owned-abort-only`.
-The peer waits for a matching Pong during the pending receive, then observes transport EOF without a Close frame.
+To exercise local abort, run `python3 -B scripts/load/client_default_loopback.py --ws-owned-abort-only`
+for plaintext or `--ws-owned-abort-tls-only` for WSS with a temporary CA and verified
+`localhost` hostname. The Python peer sees a matching Pong during the pending receive,
+then no WebSocket Close or second connection as the owner aborts. The client gets
+`Disconnected` and records no peer Close. This does not assert a particular TLS shutdown alert.
 The same independent harness has a separate binary round-trip and peer-initiated
 Unicode Close 1000 scenario: `python3 -B scripts/load/client_default_loopback.py --ws-owned-binary-only`.
 A third independent test uses an isolated temporary CA to verify an authenticated

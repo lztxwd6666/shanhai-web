@@ -92,10 +92,37 @@ async test "live owned WS local abort interrupts a pending receive as Disconnect
     port=port.to_uint16(),
     timeout_ms=3000,
   )
+  check_owned_local_abort(session, port.to_uint16())
+}
+
+///|
+async test "live owned WSS local abort interrupts a pending receive as Disconnected" {
+  guard @env.get_env_var("SHANHAI_WS_OWNED_ABORT_TLS_PORT") is Some(value) else {
+    return
+  }
+  guard @env.get_env_var("SHANHAI_WS_OWNED_ABORT_TLS_CA") is Some(ca_file) else {
+    fail("missing WSS local-abort CA")
+  }
+  let port = @string.parse_int(value)
+  guard port > 0 && port <= 65535 else { fail("invalid WSS local-abort port") }
+  let session = ClientSession::connect_tls(
+    "localhost",
+    port=port.to_uint16(),
+    timeout_ms=3000,
+    ca_file~,
+  )
+  check_owned_local_abort(session, port.to_uint16())
+}
+
+///|
+async fn check_owned_local_abort(
+  session : ClientSession,
+  port : UInt16,
+) -> Unit {
   defer session.abort()
   let signal : &@server.Transport = @server.TcpTransport::connect_host_once(
     "127.0.0.1",
-    port=port.to_uint16(),
+    port~,
     timeout_ms=2000,
   )
   defer signal.close()
