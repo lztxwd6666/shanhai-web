@@ -1,0 +1,123 @@
+///|
+/// Subscribe to one fixed, direct HTTP or verified HTTPS SSE URL. Reconnect
+/// after clean HTTP 200 completion, even after a heartbeat-only response.
+/// Send the last complete response's representable ID on the next GET;
+/// no ID update keeps the cursor and an explicit empty ID clears it.
+/// The server must implement resume. Events can repeat; this is not a
+/// durable acknowledgement or exactly-once delivery.
+///
+/// At most max_responses (1..64) fresh connections are opened. A positive
+/// fixed reconnect delay (default 1000 ms) applies before each subsequent GET;
+/// the positive total deadline includes exchanges, callbacks and delays.
+/// The per-response byte limit, a callback returning false, or a bodyless
+/// 204 stops the call (NoProgress for 204). Partial response IDs never advance
+/// the cursor. Faults raise without redial; no redirect, proxy, cookie,
+/// downgrade, or peer-controlled retry interval. Bearer tokens require HTTPS.
+pub async fn Client::subscribe_sse(
+  self : Client,
+  url : String,
+  max_bytes~ : Int32,
+  max_responses~ : Int32,
+  total_timeout_ms~ : Int32,
+  reconnect_delay_ms~ : Int32 = 1000,
+  last_event_id? : String,
+  bearer_token? : String,
+  on_event~ : async (@sse.ReceivedEvent) -> Bool,
+) -> SseBatchResult raise ClientError {
+  guard reconnect_delay_ms > 0 else { raise Io("invalid SSE reconnect delay") }
+  self.consume_sse_sequence(
+    url,
+    max_bytes,
+    max_responses,
+    total_timeout_ms,
+    reconnect_delay_ms,
+    subscription_cursor(last_event_id),
+    bearer_token,
+    on_event,
+    (cursor, observed) => {
+      if observed is None {
+        (cursor, None)
+      } else {
+        (subscription_cursor(observed), None)
+      }
+    },
+  )
+}
+
+///|
+fn subscription_cursor(cursor : String?) -> String? raise ClientError {
+  guard cursor is Some(value) && !value.is_empty() else { return None }
+  check_sse_resume_cursor(cursor)
+  guard value.length() <= @http.default_limits.line &&
+    @utf8.encode(value).length() <= @http.default_limits.line else {
+    raise Io("SSE subscription cursor exceeds the header limit")
+  }
+  cursor
+}
+
+///|
+/// after_complete runs only on a clean 200, including the final allowed one.
+/// A nonempty stop reason returns with its accompanying cursor.
+async fn Client::consume_sse_sequence(
+  self : Client,
+  url : String,
+  max_bytes : Int32,
+  max_responses : Int32,
+  total_timeout_ms : Int32,
+  reconnect_delay_ms : Int32,
+  last_event_id : String?,
+  bearer_token : String?,
+  on_event : async (@sse.ReceivedEvent) -> Bool,
+  after_complete : async (String?, String?) -> (String?, SseBatchEnd?),
+) -> SseBatchResult raise ClientError {
+  self.check_sse_limits(max_bytes)
+  guard max_responses > 0 && max_responses <= 64 && total_timeout_ms > 0 else {
+    raise Io("invalid SSE batch sequence limits")
+  }
+  @async.with_timeout(
+    total_timeout_ms,
+    async fn() {
+      let mut cursor = last_event_id
+      for index in 0..<max_responses {
+        if index > 0 && reconnect_delay_ms > 0 {
+          @async.sleep(reconnect_delay_ms)
+        }
+        let responses = index + 1
+        let server_stopped = Ref(false)
+        let (end, observed) = self.consume_sse_exchange(
+          url,
+          max_bytes,
+          cursor,
+          on_event,
+          server_stopped~,
+          bearer_token?,
+        )
+        if server_stopped.val {
+          return { responses, cursor, reason: NoProgress, }
+        }
+        match end {
+          @sse.StoppedByConsumer =>
+            return { responses, cursor, reason: ConsumerStopped, }
+          @sse.ByteLimitReached =>
+            return { responses, cursor, reason: ByteLimit, }
+          @sse.EndOfInput => ()
+        }
+        let (updated, stop) = after_complete(cursor, observed)
+        cursor = updated
+        if stop is Some(reason) {
+          return { responses, cursor, reason, }
+        }
+      }
+      { responses: max_responses, cursor, reason: ResponseLimit, }
+    },
+    error=ClientError::Timeout,
+  ) catch {
+    ClientError::_ as err => raise err
+    _ => {
+      if @async.is_being_cancelled() {
+        @async.pause()
+      }
+      raise Io("SSE batch sequence failed")
+    }
+  }
+}

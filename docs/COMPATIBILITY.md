@@ -33,7 +33,7 @@ build on.
 | `server` | medium | The driver works; timeouts and graceful drain are settled, but the API may still move. |
 | `server/tls` | medium | Hand-rolled OpenSSL binding; Linux OpenSSL 3.x is verified, supports TLS 1.2/1.3, ALPN, mTLS, SNI, and live `Context::reload`; the `Conn` API may still evolve within 1.x. |
 | `files`, `middleware`, `observe` | medium | Feature-complete for Phase 1; extension points will be added. |
-| `sse` | medium | Server event framing/streaming is settled; `Client::consume_sse_once` is a direct plain HTTP/1.1 one-response boundary, with additive `Client::consume_sse` for verified HTTPS and `Client::consume_sse_batches` for caller-confirmed finite batches. |
+| `sse` | medium | Server event framing/streaming is settled; `Client::consume_sse_once` is a direct plain HTTP/1.1 one-response boundary. See [native client modes](../client/README.mbt.md#consume-one-sse-response) for verified HTTPS, caller-confirmed finite batches and bounded same-URL subscriptions. |
 | `ws` | medium | Server framing/handshake/compression are settled; the frozen client helpers remain lower-level primitives, with an additive experimental owned `ClientSession` for plaintext/WSS, fragmentation, Ping/Pong, subprotocols and stateless compression. |
 | `db` | medium | SQLite (`dlopen`), PostgreSQL (wire protocol v3), and MySQL/MariaDB (`dlopen`'d `libmariadb`); the `Value` model is stable. |
 | `client` | medium | Start with `Client::send` for buffered HTTP. See [limits by transport and method](#client-transport-boundaries). |
@@ -283,7 +283,9 @@ without reconnecting. The independent Python TLS
 HTTP/1.1 fixture and the independent Node HTTP/2-only fixture verify this
 with owned localhost peers and explicit fixture trust. The H2 response ends
 in HEADERS without Content-Length or DATA. The one-response APIs remain
-200-only.
+200-only. The separate [bounded subscription](../client/README.mbt.md#bounded-reconnecting-subscription)
+reopens after clean 200 completion, including an idle batch; errors do not
+trigger retries. This does not extend the one-response stability promise.
 
 - **Buffered HTTP and multiplexed HTTPS/2.** `Client::send` uses pooled HTTP/1.1
   or verified HTTPS/2 for [eligible request shapes](../client/README.mbt.md#default-https-protocol-selection).

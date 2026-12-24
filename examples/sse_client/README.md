@@ -124,3 +124,32 @@ third request.
 ```sh
 python3 -B client/interop/sse_bearer_smoke.py _build/native/debug/build/examples/sse_client/sse_client.exe --h2-terminal
 ```
+
+## Bounded automatic reconnect
+
+Use `Client::subscribe_sse` for a direct endpoint that ends responses and
+supports resuming by event ID. In contrast to the one-response and
+caller-confirmed examples above, this call reopens the same URL after
+clean 200 responses, including a heartbeat with no event. A 204 stops it.
+Against your own localhost TLS endpoint serving `/finite`:
+
+```sh
+moon run examples/sse_client --target native -- --tls-subscribe-ca /path/to/ca.pem 8443 seed
+```
+
+The example bounds the call to six responses, 8192 bytes per response,
+and five seconds total, with a 25 ms delay between responses. The library
+default delay is 1000 ms. A network failure is an error, not an instruction
+to reconnect. The stream is not a durable queue; events may repeat.
+
+Reproduce the full exchange against independent Node HTTPS/1.1 and
+HTTP/2-only peers with a temporary test CA:
+
+```sh
+moon build examples/sse_client --target native --frozen --deny-warn
+python3 -B client/interop/sse_bearer_smoke.py _build/native/debug/build/examples/sse_client/sse_client.exe --subscribe
+```
+
+Each peer sees four requests: the supplied `seed`, then `next`, `next`
+again after a heartbeat, then no cursor after an explicit empty ID. A
+trailing unfinished ID is never sent, and no fifth request follows the 204.

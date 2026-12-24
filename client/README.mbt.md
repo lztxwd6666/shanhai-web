@@ -655,6 +655,31 @@ not change the one-response API or its 200-only framing rules. The same
 HTTPS fixture verifies two exclusive batches and exact cursor confirmation,
 a data-only no-progress response, a declined checkpoint and a confirmed stop.
 
+### Bounded reconnecting subscription
+
+Use `Client::subscribe_sse` when the server closes finite responses and
+you want the client to reopen the **same URL** without a checkpoint callback.
+Set `max_responses` (1–64), a per-response `max_bytes`, and a positive
+`total_timeout_ms`. A fixed positive `reconnect_delay_ms` (default 1000 ms)
+separates responses and counts against that deadline. A heartbeat-only
+response also reconnects; the server's `retry:` fields do not change the delay.
+
+On a clean 200 completion the next GET sends the most recent completed ID
+as `Last-Event-ID`. No ID update keeps the prior cursor; an explicit empty
+ID clears it and omits the header. An ID unrepresentable in a header or
+longer than 8 KiB in UTF-8 raises an error instead of issuing another GET.
+A callback returning false or the byte limit stops without advancing the
+current response's cursor. A bodyless 204 ends the subscription with
+`NoProgress`; a clean final 200 returns `ResponseLimit`.
+
+This is not fault retry: a transport or protocol error, a failed response,
+or a deadline raises without another dial. The server must implement resume,
+and events may repeat. Direct HTTP or verified HTTPS is supported; a bearer
+token requires HTTPS. No redirect, proxy, or cookie forwarding is added.
+The [runnable example](../examples/sse_client/README.md#bounded-automatic-reconnect)
+checks cursor preservation, reset and terminal 204 against independent
+HTTP/1.1 and HTTP/2 peers.
+
 ### Frozen plaintext entry
 
 `Client::consume_sse_once` sends an unpooled GET directly to a trusted

@@ -1,10 +1,11 @@
 ///|
-/// Why a finite, explicitly checkpoint-confirmed SSE batch sequence ended.
+/// Why a bounded SSE sequence ended. Checkpoint-specific reasons apply only
+/// to caller-confirmed batches.
 #derive(Debug, Eq)
 pub(all) enum SseBatchEnd {
   /// The configured response count was reached.
   ResponseLimit
-  /// The completed response did not offer a fresh representable checkpoint.
+  /// The server sent a terminal 204, or a confirmed batch had no fresh checkpoint.
   NoProgress
   /// The application did not confirm the proposed checkpoint.
   CheckpointDeclined
@@ -26,8 +27,9 @@ pub(all) enum SseCheckpointDecision {
 }
 
 ///|
-/// Outcome of a bounded SSE batch sequence. Cursor is the last caller-supplied
-/// or application-confirmed ID, not the latest ID seen in delivered data.
+/// Outcome of a bounded SSE sequence. For confirmed batches, cursor is the
+/// supplied or application-confirmed ID. For a subscription it is the last
+/// complete response's resume cursor, not an update from a partial response.
 pub(all) struct SseBatchResult {
   responses : Int32
   cursor : String?
@@ -66,59 +68,32 @@ pub async fn Client::consume_sse_batches(
   confirm_checkpoint~ : async (String) -> SseCheckpointDecision,
   confirm_reset? : async () -> Bool,
 ) -> SseBatchResult raise ClientError {
-  self.check_sse_limits(max_bytes)
-  guard max_responses > 0 && max_responses <= 64 && total_timeout_ms > 0 else {
-    raise Io("invalid SSE batch sequence limits")
-  }
-  @async.with_timeout(
+  self.consume_sse_sequence(
+    url,
+    max_bytes,
+    max_responses,
     total_timeout_ms,
-    async fn() {
-      let mut cursor = last_event_id
-      for index in 0..<max_responses {
-        let responses = index + 1
-        let server_stopped = Ref(false)
-        let (end, observed) = self.consume_sse_exchange(
-          url,
-          max_bytes,
-          cursor,
-          on_event,
-          server_stopped~,
-          bearer_token?,
-        )
-        if server_stopped.val {
-          return { responses, cursor, reason: NoProgress, }
+    0,
+    last_event_id,
+    bearer_token,
+    on_event,
+    async fn(cursor, observed) {
+      if observed is Some("") && confirm_reset is Some(clear) {
+        if clear() {
+          return (None, Some(ConfirmedStop))
         }
-        match end {
-          @sse.StoppedByConsumer =>
-            return { responses, cursor, reason: ConsumerStopped, }
-          @sse.ByteLimitReached =>
-            return { responses, cursor, reason: ByteLimit, }
-          @sse.EndOfInput => ()
-        }
-        if observed is Some("") && confirm_reset is Some(clear) {
-          if clear() {
-            return { responses, cursor: None, reason: ConfirmedStop, }
-          }
-          return { responses, cursor, reason: CheckpointDeclined, }
-        }
-        guard next_sse_checkpoint(cursor, observed) is Some(next) else {
-          return { responses, cursor, reason: NoProgress, }
-        }
-        match confirm_checkpoint(next) {
-          DeclineCheckpoint =>
-            return { responses, cursor, reason: CheckpointDeclined, }
-          ConfirmAndStop =>
-            return { responses, cursor: Some(next), reason: ConfirmedStop, }
-          ConfirmAndContinue => cursor = Some(next)
-        }
+        return (cursor, Some(CheckpointDeclined))
       }
-      { responses: max_responses, cursor, reason: ResponseLimit, }
+      guard next_sse_checkpoint(cursor, observed) is Some(next) else {
+        return (cursor, Some(NoProgress))
+      }
+      match confirm_checkpoint(next) {
+        DeclineCheckpoint => (cursor, Some(CheckpointDeclined))
+        ConfirmAndStop => (Some(next), Some(ConfirmedStop))
+        ConfirmAndContinue => (Some(next), None)
+      }
     },
-    error=ClientError::Timeout,
-  ) catch {
-    ClientError::_ as err => raise err
-    _ => raise Io("SSE batch sequence failed")
-  }
+  )
 }
 
 ///|

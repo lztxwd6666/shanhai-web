@@ -34,6 +34,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Add `Client::subscribe_sse` for bounded same-URL reconnects after clean SSE
+  responses, including heartbeats. It sends completed IDs, honors empty-ID
+  reset, and stops at a 204 without retrying transport failures.
+
 - Show how a Node-owned HTTP listener uses a compiled Wasm guest for Shanhai
   route matching and validation, with a repeatable curl interoperability check.
 

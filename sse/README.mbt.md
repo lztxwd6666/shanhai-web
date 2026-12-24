@@ -40,7 +40,11 @@ explicit subsequent calls rather than automatic reconnect. For endpoints
 with a known exclusive checkpoint contract,
 [`Client::consume_sse_batches`](../client/README.mbt.md#caller-confirmed-finite-batches)
 can coordinate bounded responses only after the caller explicitly confirms
-that the observed checkpoint covers accepted data.
+that the observed checkpoint covers accepted data. For finite responses that
+should reopen even after a heartbeat-only batch, use the native
+[bounded reconnecting subscription](../client/README.mbt.md#bounded-reconnecting-subscription).
+It resumes the same URL from completed response IDs and stops on a bodyless
+204, the configured bounds, or an error; it is not exactly-once delivery.
 
 For the frozen plaintext entry, see
 [`Client::consume_sse_once`](../client/README.mbt.md#consume-one-sse-response).

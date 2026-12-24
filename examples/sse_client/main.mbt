@@ -4,7 +4,9 @@ async fn main {
   let terminal = args.length() == 4 && args[1] == "--tls-terminal-ca"
   let batches = terminal ||
     (args.length() == 4 && args[1] == "--tls-batches-ca")
-  let tls = args.length() >= 4 && (args[1] == "--tls-ca" || batches)
+  let subscribe = args.length() >= 4 && args[1] == "--tls-subscribe-ca"
+  let tls = args.length() >= 4 &&
+    (args[1] == "--tls-ca" || batches || subscribe)
   let port_index = if tls { 3 } else { 1 }
   guard (args.length() == port_index + 1 || args.length() == port_index + 2) &&
     @string.parse_int(args[port_index]) is port &&
@@ -24,6 +26,29 @@ async fn main {
     "https://localhost:\{port}"
   } else {
     "http://127.0.0.1:\{port}"
+  }
+  if subscribe {
+    let result = client.subscribe_sse(
+      origin + "/finite",
+      max_bytes=8192,
+      max_responses=6,
+      total_timeout_ms=5000,
+      reconnect_delay_ms=25,
+      last_event_id?,
+      on_event=event => {
+        println(event.id + ": " + event.data)
+        true
+      },
+    )
+    println("responses: " + result.responses.to_string())
+    println("cursor: " + result.cursor.unwrap_or("(none)"))
+    match result.reason {
+      @client.NoProgress => println("server stopped")
+      @client.ResponseLimit => println("response limit")
+      @client.ByteLimit => println("byte limit")
+      _ => fail("unexpected subscription end")
+    }
+    return
   }
   if batches {
     let result = client.consume_sse_batches(
