@@ -62,3 +62,17 @@ test "listener profile rejects invalid input without echoing it" {
     assert_false(diagnostic.contains("private-marker"))
   }
 }
+
+///|
+/// Rejected path arguments are never truncated or echoed.
+async test "listener profile file rejects empty and NUL paths" {
+  for path in ["", "private-marker\u{0}ignored"] {
+    let message = try {
+      ignore(Config::from_json_file(path, base=Config::new()))
+      ""
+    } catch {
+      StartError(reason) => reason
+    }
+    assert_eq(message, "invalid listener profile path")
+  }
+}

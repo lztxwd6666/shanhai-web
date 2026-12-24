@@ -154,6 +154,10 @@ def prepare_minimal(stage: Path, target: Path, version: str) -> None:
         if name == "README.md":
             rendered = rendered.replace("scripts/new-project.sh", "scripts/shanhai.py new --starter minimal")
             rendered += (
+                "\nFor a direct listener profile, save e.g. `{\"port\":8087}` as `listener.json`:\n\n"
+                "```bash\nmoon run . --target native --frozen -- --config ./listener.json\n```\n\n"
+                "The file must be regular UTF-8 JSON, at most 8192 bytes. "
+                "SHANHAI_* listener variables override a valid file; no file is auto-discovered.\n"
                 "\nRun the generated in-process route test with `moon test . --target native --frozen`.\n"
                 "It uses TestKit without starting a listener.\n"
                 "\nFor foreground reload from this project root, use your paired checkout:\n\n"

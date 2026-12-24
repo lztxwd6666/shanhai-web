@@ -63,7 +63,8 @@ class DevInputTests(unittest.TestCase):
 
     def test_staging_preserves_previous_canonical_entry_point(self):
         current = (self.package / "main.mbt").read_bytes()
-        for fixture in ("main_before_existing_db.mbt.in", "main_before_tcp_preflight.mbt.in"):
+        for fixture in ("main_before_existing_db.mbt.in", "main_before_tcp_preflight.mbt.in",
+                        "main_before_listener_profile.mbt.in"):
             with self.subTest(fixture=fixture):
                 previous = (new.EXAMPLE / fixture).read_bytes()
                 self.assertNotEqual(previous, current)

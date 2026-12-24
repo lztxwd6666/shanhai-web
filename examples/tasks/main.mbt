@@ -16,11 +16,13 @@ fn configured_token() -> String raise {
 }
 
 ///|
-/// Read and validate the same environment for preflight and normal startup.
-fn startup_settings() -> StartupSettings raise {
+/// Environment settings override the selected file for both preflight and serving.
+fn startup_settings(
+  base~ : @server.Config = @server.Config::new(),
+) -> StartupSettings raise {
   let token = configured_token()
   let config = try {
-    let effective = @server.Config::from_env(base=@server.Config::new())
+    let effective = @server.Config::from_env(base~)
     effective.check_tcp_listener()
     effective
   } catch {
@@ -72,13 +74,32 @@ fn check_existing_db() -> Unit raise {
 }
 
 ///|
+async fn start_or_check(profile : String?, check~ : Bool) -> Unit {
+  let base = match profile {
+    None => @server.Config::new()
+    Some(path) =>
+      @server.Config::from_json_file(path, base=@server.Config::new()) catch {
+        error => raise Failure(error.to_string())
+      }
+  }
+  let settings = startup_settings(base~)
+  if !check {
+    serve(settings)
+  } else if profile is Some(_) {
+    println("tasks: listener profile and environment configuration accepted")
+  } else {
+    println("tasks: environment configuration accepted")
+  }
+}
+
+///|
 async fn run_command() -> Unit {
   match @env.args() {
-    [_] => serve(startup_settings())
-    [_, "--check-config"] => {
-      ignore(startup_settings())
-      println("tasks: environment configuration accepted")
-    }
+    [_] => start_or_check(None, check=false)
+    [_, "--config", path] => start_or_check(Some(path), check=false)
+    [_, "--check-config"] => start_or_check(None, check=true)
+    [_, "--check-config", "--config", path] =>
+      start_or_check(Some(path), check=true)
     [_, "--check-sqlite"] => {
       check_sqlite() catch {
         @db.DbError::Unavailable =>
@@ -96,7 +117,7 @@ async fn run_command() -> Unit {
     }
     _ =>
       raise Failure(
-        "usage: tasks [--check-config | --check-sqlite | --check-existing-db]",
+        "usage: tasks [--config PATH] | --check-config [--config PATH] | --check-sqlite | --check-existing-db",
       )
   }
 }

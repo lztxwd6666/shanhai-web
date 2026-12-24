@@ -185,4 +185,12 @@ keys and invalid values raise `StartError` without echoing the input.
 
 Apply the result as the base for `Config::from_env` if deployment environment
 variables should win. See the [native Hello profile](../examples/hello/configured/README.md)
-for the supported fields, bounded file read, runnable service and HTTP check.
+for the supported fields, runnable service and HTTP check.
+
+On native Linux, use `Config::from_json_file(path, base~)` at startup when
+the application has explicitly selected a trusted path. It uses the same
+schema, reads at most 8193 bytes to enforce an 8192-byte UTF-8 file limit,
+and rejects missing or non-regular files without printing their paths.
+It neither watches nor discovers files. Both generated `shanhai.py new`
+starters use it via `--config PATH`; verify fresh projects with
+`python3 -B scripts/scaffold/verify_listener_profile.py` from the checkout.

@@ -142,6 +142,14 @@ open SQLite. Use a numeric address such as `127.0.0.1` or `[::1]`, not
 run migrations; an occupied port still passes preflight.
 It exits nonzero on invalid settings or an unknown command-line flag.
 
+For a nonsecret listener profile, pass `--config ./listener.json` while
+serving, or `--check-config --config ./listener.json` for the same preflight.
+For example, `{"port":8087}` selects the listener port, unless overridden by
+`SHANHAI_PORT`. See [supported fields and limits](../hello/configured/README.md).
+The regular file must be operator-controlled and at most 8192 bytes; it is
+never auto-discovered. The Task token and SQLite path still come from the
+service environment. The `dev` supervisor uses its own separate settings.
+
 ## Check the SQLite runtime
 
 On the Linux machine that will run a built Tasks binary, check its SQLite

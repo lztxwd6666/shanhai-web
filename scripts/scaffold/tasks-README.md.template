@@ -32,6 +32,20 @@ The default address is `127.0.0.1:8080`; the default database is
 `tasks.sqlite3` in this project. Keep `.local-token` private. For production,
 configure service credentials and the state path separately.
 
+To select a listener profile for this service, save e.g.
+`{{"port":8087,"max_connections":128}}` as `listener.json`. Check it without
+opening SQLite, then serve:
+
+```sh
+TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native --frozen -- --check-config --config ./listener.json
+TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native --frozen -- --config ./listener.json
+```
+
+A regular UTF-8 profile is limited to 8192 bytes. Port, connection limits,
+timeouts and port reuse are allowed; credentials, database paths and the
+bind host are not. `SHANHAI_*` listener settings override a valid file.
+There is no automatic file discovery or production hot reload.
+
 ## Edit and reload
 
 ```sh

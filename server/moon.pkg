@@ -6,6 +6,7 @@ import {
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/async/tls" @coretls,
   "moonbitlang/core/bench",

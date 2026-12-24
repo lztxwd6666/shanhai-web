@@ -65,7 +65,7 @@ reject 'bad listen address' "$fixture_token" "$tmp/should-not-open.sqlite3" 8080
 [ ! -e "$tmp/should-not-open.sqlite3" ] || fail 'bad listener settings created a database'
 fixture_host=127.0.0.1
 reject 'TASKS_DB cannot be empty' "$fixture_token" '' 8080 --check-config
-reject 'usage: tasks [--check-config | --check-sqlite | --check-existing-db]' "$fixture_token" "$fixture_db" 8080 --check-confgi
+reject 'usage: tasks [--config PATH] | --check-config [--config PATH] | --check-sqlite | --check-existing-db' "$fixture_token" "$fixture_db" 8080 --check-confgi
 reject 'unable to open database file' "$fixture_token" "$fixture_db" 8080
 [ ! -e "$tmp/absent-parent" ] || fail 'check-config touched the database directory'
 printf '%s\n' 'Generated Tasks configuration and SQLite runtime preflights passed.'

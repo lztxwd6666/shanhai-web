@@ -3,8 +3,6 @@ warnings = "-test_unqualified_package"
 supported_targets = "-all+native"
 
 import {
-  "moonbitlang/core/async/fs",
-  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "lztxwd6666/shanhai-web/server",
   "lztxwd6666/shanhai-web/web",

@@ -30,7 +30,7 @@ build on.
 | `router` | high | Pattern syntax and precedence are documented and stable. Paths are matched on a canonical (percent-decoded once) form. |
 | `util` | medium | Small helpers; SHA-1/HMAC are protocol-driven and stable. |
 | `web` | **medium** | The framework layer is where the API will still move. |
-| `server` | medium | The driver works; timeouts and graceful drain are settled, but the API may still move. |
+| `server` | medium | The driver works; timeouts and graceful drain are settled. Explicit [native listener profiles](../server/README.mbt.md#load-nonsecret-listener-settings) are supported for generated Tasks and minimal services. The API may still move. |
 | `server/tls` | medium | Hand-rolled OpenSSL binding; Linux OpenSSL 3.x is verified, supports TLS 1.2/1.3, ALPN, mTLS, SNI, and live `Context::reload`; the `Conn` API may still evolve within 1.x. |
 | `files`, `middleware`, `observe` | medium | Feature-complete for Phase 1; extension points will be added. |
 | `sse` | medium | Server event framing/streaming is settled; `Client::consume_sse_once` is a direct plain HTTP/1.1 one-response boundary. See [native client modes](../client/README.mbt.md#consume-one-sse-response) for verified HTTPS, caller-confirmed finite batches and bounded same-URL subscriptions. |

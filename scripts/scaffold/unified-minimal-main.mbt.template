@@ -15,7 +15,13 @@ fn minimal_app() -> @web.App {
 async fn main {
   let app = minimal_app()
   try {
-    let config = @server.Config::from_env(base=@server.Config::new())
+    let base = match @env.args() {
+      [_] => @server.Config::new()
+      [_, "--config", path] =>
+        @server.Config::from_json_file(path, base=@server.Config::new())
+      _ => raise @server.StartError("usage: {{NAME}} [--config PATH]")
+    }
+    let config = @server.Config::from_env(base~)
     @server.run_with(app, config~)
   } catch {
     err => {

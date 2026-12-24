@@ -72,6 +72,11 @@ All notable changes to Shanhai are recorded here. The format follows
 - Use the in-process LRU and cache-aside loaders on `wasm` as well as native;
   the Redis backend remains native-only.
 
+- The `shanhai.py new` Tasks and minimal starters accept an explicit bounded listener
+  profile with `--config PATH` (Tasks also supports `--check-config --config PATH`).
+  Native `Config::from_json_file` shares the existing closed schema; the
+  starters continue to let valid environment overrides win.
+
 - Configure the foreground `dev` port and listener limits in project-local
   `shanhai.dev.json`, with explicit CLI port precedence and no production changes.
   A saved limit change restarts the worker without recompiling unchanged sources;

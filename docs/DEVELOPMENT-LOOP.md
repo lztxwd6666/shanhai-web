@@ -259,6 +259,10 @@ python3 ../shanhai-web/scripts/shanhai.py dev . --port 8080
 For a reusable local setup, place `shanhai.dev.json` in the generated
 project root. Both the Tasks and minimal foreground starters read it at
 startup and watch for saved changes. It is not a production configuration file.
+To run a newly generated Tasks or minimal binary directly from an explicitly
+selected file, use `--config PATH` as shown in its README. That native path
+does not run this supervisor, watch the file or discover `shanhai.dev.json`. The legacy
+two-argument `new-project.sh` minimal template is unchanged.
 
 ```json
 {"port": 8081, "max_connections": 32, "head_timeout_ms": 5000}
