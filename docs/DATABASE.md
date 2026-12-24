@@ -20,10 +20,11 @@ explicit transactions, and errors that say what happened — not a query DSL.
 
 A pool limits loans, not the time SQLite spends waiting on a lock on the
 calling thread. The [isolated reservation example](../examples/sqlite_isolated_write/README.md)
-runs a fixed write transaction in an app-owned child and admits one at a
-time. An independent HTTP client receives an overload response while
-SQLite is waiting. Cancellation reaps the child before releasing the slot;
-it does not imply an unacknowledged write rolled back. The example's keyed
+runs a fixed write transaction in an app-owned child and admits one write at
+a time. A separate single read-only child slot can look up committed receipts
+while a write is waiting; neither slot queues requests. Cancellation reaps
+the child before releasing its slot; it does not imply an unacknowledged
+write rolled back. The example's keyed
 route commits a business ID alongside the stock change: callers can read
 the durable receipt after a restart without repeating the write. The
 SQLite and MySQL drivers themselves remain synchronous.

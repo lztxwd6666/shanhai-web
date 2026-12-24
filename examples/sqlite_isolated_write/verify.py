@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import time
 
-from receipt_check import verify_receipts
+from receipt_check import verify_read_during_write, verify_receipts
 
 
 @contextmanager
@@ -117,6 +117,11 @@ def main():
         with closing(sqlite3.connect(receipts)) as conn, conn:
             conn.executescript((script.parent / "schema.sql").read_text(encoding="utf-8"))
         verify_receipts(executable, receipts, serving)
+        overlap = root / "read-during-write.sqlite"
+        with closing(sqlite3.connect(overlap)) as conn, conn:
+            conn.executescript((script.parent / "schema.sql").read_text(encoding="utf-8"))
+        verify_read_during_write(executable, overlap, serving)
+    print("PASS committed read remains available while an independent write is admitted")
     print("PASS keyed receipt: unacknowledged write, restart readback, conflict and duplicate stock protection")
     print("PASS isolated SQLite reservation: responsive loop, admission, deadline, commit and rollback")
 

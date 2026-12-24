@@ -60,3 +60,34 @@ def verify_receipts(executable, database, serving):
             ] * 2
         assert request(two, "GET", "/reservations/shared-13")[:2] == (200, b"reserved shared-13 1")
     assert snapshot(database) == (1, [("order-42", 1), ("shared-13", 1)])
+
+
+def verify_read_during_write(executable, database, serving):
+    """An admitted write does not prevent reading the last committed state."""
+    known = "/reservations/confirmed"
+    pending = "/reservations/in-flight"
+    first = (200, b"reserved confirmed 1", "no-store")
+    second = (200, b"reserved in-flight 1", "no-store")
+    with serving(executable, database) as (address, _):
+        assert request(address, "POST", known + "/1") == first
+        # Keep an ordinary write transaction open just long enough to observe
+        # both slots. Release it before waiting for the admitted POST to settle.
+        with ThreadPoolExecutor(max_workers=1) as pool, closing(sqlite3.connect(database)) as owner:
+            owner.execute("BEGIN IMMEDIATE")
+            future = pool.submit(request, address, "POST", pending + "/1")
+            try:
+                until = time.monotonic() + 2
+                while request(address, "GET", "/availability")[:2] == (200, b"available"):
+                    assert time.monotonic() < until, "write was not admitted"
+                    time.sleep(0.01)
+                assert request(address, "GET", "/availability")[:2] == (200, b"busy")
+                assert snapshot(database) == (2, [("confirmed", 1)])
+                observed = request(address, "GET", known)
+                assert observed == first, f"committed receipt while writer busy: {observed!r}"
+                assert request(address, "GET", pending) == (404, b"no committed receipt", "no-store")
+                assert request(address, "POST", "/reserve/1") == (503, b"busy", "no-store")
+            finally:
+                owner.commit()
+            assert future.result(timeout=6) == second
+        assert request(address, "GET", pending) == second
+    assert snapshot(database) == (1, [("confirmed", 1), ("in-flight", 1)])

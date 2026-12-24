@@ -21,7 +21,11 @@ async fn WorkerSlot::reserve(
 
 ///|
 async fn WorkerSlot::admit(self : WorkerSlot, op : Operation) -> @web.Response {
-  guard !self.busy else { return @web.Response::text("busy").status(503) }
+  guard !self.busy else {
+    return @web.Response::text("busy")
+      .status(503)
+      .header("Cache-Control", "no-store")
+  }
   self.busy = true
   defer {
     self.busy = false
@@ -31,19 +35,27 @@ async fn WorkerSlot::admit(self : WorkerSlot, op : Operation) -> @web.Response {
 
 ///|
 fn routes(database : String) -> @web.App {
-  let slot : WorkerSlot = { database, busy: false, }
+  // A receipt uses a separate read-only connection to see committed state.
+  let writer : WorkerSlot = { database, busy: false, }
+  let reader : WorkerSlot = { database, busy: false, }
   @web.App::new()
   .try_get("/availability", _ => {
-    @web.Response::text(if slot.busy { "busy" } else { "available" })
+    @web.Response::text(
+      if writer.busy || reader.busy {
+        "busy"
+      } else {
+        "available"
+      },
+    )
   })
-  .try_post("/reserve/{units}", req => slot.reserve(req))
-  .try_post("/reservations/{id}/{units}", req => slot.reserve(req))
+  .try_post("/reserve/{units}", req => writer.reserve(req))
+  .try_post("/reservations/{id}/{units}", req => writer.reserve(req))
   .try_get("/reservations/{id}", req => {
     let id = req.param("id").unwrap_or("")
     guard valid_id(id) else {
       return @web.Response::text("invalid reservation ID").status(400)
     }
-    slot.admit(Receipt(id))
+    reader.admit(Receipt(id))
   })
 }
 

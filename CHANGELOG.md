@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The SQLite reservation example can look up a committed receipt while a
+  write is waiting. Separate read and write slots each admit one child per
+  server process; neither queues extra work.
+
 - Redirects that change only the capitalization of an ASCII DNS name now
   retain same-origin request metadata. The verified HTTP/2 multiplex pool
   uses the same origin identity; the wire authority keeps its spelling.

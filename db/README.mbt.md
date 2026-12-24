@@ -13,10 +13,10 @@ all three `from_schema` adapters honor that explicit subset.
 > Neither must be used on a high-concurrency request path — a slow or locked
 > database stalls the worker. `db/postgres` is the asynchronous driver and is
 > the one to use there. For occasional writes, the [Linux SQLite reservation
-> example](../examples/sqlite_isolated_write/README.md) keeps one worker
-> process off the HTTP event loop and rejects excess work rather than queuing
-> it. This is application-level isolation, not a different driver or a claim
-> about MySQL.
+> example](../examples/sqlite_isolated_write/README.md) keeps SQLite off the HTTP event
+> loop. Each server process admits at most one write and one read worker,
+> without queuing excess work. This is application-level isolation, not a
+> different driver or a claim about MySQL.
 
 ## SQLite
 

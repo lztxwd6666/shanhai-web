@@ -43,7 +43,9 @@ If the write response is lost, use the **GET**, including after restarting
 the app on the same database. It opens a read-only connection in a child;
 it does not issue a second reservation. **404 no committed receipt** means
 none was visible to *this read*, not that an in-flight write cannot commit.
-Receipt lookups are not cached. A busy slot returns 503; it is not a miss.
+Receipt lookups are not cached. While the write slot is busy, a separate
+read-only worker can still see committed receipts. GET does not wait for an
+in-flight write to settle. A busy **read** slot returns 503; it is not a miss.
 
 The successful receipt and debit are one transaction. SQLite serializes
 the ID lookup and debit; a unique column protects the business ID across
@@ -61,9 +63,11 @@ business ID through two server processes against the same SQLite file.
 
 ## Execution and cancellation
 
-- One active read or write worker per server process, no wait queue. A
-  second operation gets **503 busy** immediately; `GET /availability`
-  still responds.
+- At most one write and one read worker per server process (two children
+  total), no wait queues. A second operation **of the same kind** gets
+  **503 busy** immediately. `GET /availability` still responds and reports
+  `busy` while either slot is occupied. Reads use the WAL database prepared
+  by `schema.sql`; this does not eliminate filesystem or SQLite lock waits.
 - No shell or inherited environment. The child runs `/proc/self/exe` with a
   fixed operation, a startup-owned database path, and checked ID/quantity
   arguments. SQL values are bound. No connection, callback, SQL or credential
