@@ -53,6 +53,8 @@ pub fn negotiate(StringView) -> String
 
 pub fn rate_limit(decide~ : (@web.Request) -> RateLimitDecision) -> @web.Layer
 
+pub fn rate_limit_client_ip(store~ : TokenBucketStore, now~ : () -> UInt64) -> @web.Layer
+
 pub fn rate_limit_identity(store~ : TokenBucketStore, now~ : () -> UInt64, key? : String, cost? : (@web.Request) -> UInt64) -> @web.Layer
 
 pub fn rate_limit_store(store~ : TokenBucketStore, key~ : (@web.Request) -> String, now~ : () -> UInt64) -> @web.Layer

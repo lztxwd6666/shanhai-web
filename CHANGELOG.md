@@ -82,6 +82,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Rate-limit direct and explicitly trusted forwarded clients by numeric IP
+  with `rate_limit_client_ip`. Reconnecting does not change the key. Existing
+  caller-key and identity policies, and raw peer metadata, are unchanged.
+
 - The HTTPS example accepts a mounted default certificate and key via
   `SHANHAI_TLS_CERT` and `SHANHAI_TLS_KEY` for preflight, serving and reload;
   it still uses local demo fixtures when neither is set.

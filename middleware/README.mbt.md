@@ -55,24 +55,39 @@ overlong headers are ignored. `forwarded_proto(true)` / `forwarded_host(true)`
 are explicit opt-ins for `Request::client_proto()` / `Request::client_host()`;
 `host` is normalized by `@http.normalize_host`.
 
-Pair it with a limiter that keys on the resolved address; wrap the proxy layer
-first so it runs before the limiter:
+For one in-process bucket per client **IP**, use `rate_limit_client_ip`.
+Install any trusted proxy layer first:
 
 ```moonbit nocheck
 ///|
-let app = app
-  .wrap(trusted_proxy(config=TrustedProxyConfig::new(proxies=["10.0.0.0/8"])))
-  .wrap(
-    rate_limit_store(
-      store~,
-      key=req => req.client_addr().unwrap_or("unknown"),
-      now~,
-    ),
+fn reports(store : TokenBucketStore, now : () -> UInt64) -> @web.App? {
+  guard trusted_proxy(config=TrustedProxyConfig::new(proxies=["10.0.0.0/8"]))
+    is Some(proxy) else {
+    return None
+  }
+  Some(
+    @web.App::new()
+    .wrap(proxy)
+    .wrap(rate_limit_client_ip(store~, now~))
+    .try_get("/report", _ => @web.Response::text("ok")),
   )
+}
 ```
 
-Without a matching trusted peer, `client_addr()` returns the socket
-`peer_addr()` and caller-supplied forwarding headers cannot affect the key.
+The IP policy uses only the resolved numeric address. Direct connections
+from the same IP share a bucket regardless of their ports; equivalent IPv6
+spellings share one bucket. IPv4 and IPv6 (including IPv4-mapped IPv6) remain
+separate families. Clients behind one NAT may share a quota: use
+`rate_limit_identity` for an account quota instead. An absent or nonnumeric
+address returns 403 without reading the clock or allocating a bucket.
+An empty bucket returns 429; a full store returns 503 for a new IP.
+Use a dedicated store per policy and the same refill tick units as
+`rate_limit_store`. Neither limiter infers Retry-After from those units.
+
+`Request::client_addr()` still falls back to the complete socket peer,
+including its port; `Request::peer_addr()` remains unchanged. No forwarding
+headers are used unless an explicitly trusted proxy layer resolved them.
+Keep `rate_limit_store(key=..., ...)` for application-defined keys.
 
 ## Authentication and authorization
 
@@ -237,8 +252,10 @@ For a real HTTP/1.1 smoke check, run
 with Python 3 installed. A private loopback listener accepts one request and
 rejects the second, on a separate TCP connection, with 429 and
 `Retry-After: 10`. The fixture uses a fixed tick for repeatability. It checks
-the shared quota and response headers, not refill timing, multi-instance
-coordination, or an IP-based quota.
+the endpoint quota and response headers. A separate two-token IP policy admits
+both connections; after the server task stops, deterministic refill and
+reclamation verify that the two requests used one IP bucket, not two. This
+does not test multi-instance coordination.
 
 The [private report walkthrough](../docs/AUTHENTICATION.md#share-a-reader-quota-across-report-views)
 shows identity-keyed admission after role authorization across two report
