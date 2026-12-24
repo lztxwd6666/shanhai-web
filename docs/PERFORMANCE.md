@@ -509,6 +509,45 @@ and peer-observed close. These counts isolate each run, overlap, and must
 not be added to each other or to the full-suite measurement. They do not
 change the coverage baseline or establish a new threshold.
 
+## SQLite receipt reads through an isolated worker
+
+How much time does the [reservation example](../examples/sqlite_isolated_write/README.md)
+take to confirm an already committed receipt? This probe compares two real
+HTTP/1.1 GETs: the event loop answers `/availability` directly, while
+`/reservations/observed-1` starts a child, opens SQLite read-only, reads one
+indexed row and returns its receipt. Run on Linux from the checkout root:
+
+```sh
+moon build examples/sqlite_isolated_write --target native --release --frozen --deny-warn -j 1
+python3 -B -m unittest discover -s scripts/load -p test_sqlite_receipt_latency.py
+python3 -B scripts/load/sqlite_receipt_latency.py \
+  _build/native/release/build/examples/sqlite_isolated_write/sqlite_isolated_write.exe
+```
+
+One untimed POST seeds a disposable database. After warming each route once,
+eight serial pairs alternate which GET goes first on the **same socket**,
+at least 50 ms between request starts. The timer runs from request submission
+through the complete body. The probe checks HTTP/1.1 status, persistence,
+length, exact bytes and the receipt's `no-store` policy. An independent
+SQLite reader verifies that stock and receipts did not change across the GETs.
+
+| End-to-end observation | Median | Min | Max |
+|---|---:|---:|---:|
+| In-process availability | 0.551 ms | 0.478 ms | 3.183 ms |
+| Isolated SQLite receipt | 6.634 ms | 4.561 ms | 8.077 ms |
+| Within-pair receipt minus availability | 5.259 ms | 3.589 ms | 7.577 ms |
+
+Observed 2026-12-24 06:47 UTC on source `3178d8c` plus the probe,
+Linux 6.18.64 x86_64, virtual AMD EPYC 9V74, Moon 0.1.20261207 /
+moonc rc2+ca74ebe6d, CPython 3.12.16. A trigger on the **untimed seed**
+recorded SQLite 3.46.1 inside the write worker; Python used SQLite 3.55.0.
+Minimum observed start interval: 50.129 ms. Release binary SHA-256:
+`33d1c506340c40bb6a7719ed425935f8be646861f1a09e3fcd4ffb9003a212ee`.
+The command prints all eight raw pairs. The difference includes the dynamic
+route, process startup, database access, IPC and different response bodies;
+it is not a measurement of `fork` or SQL alone. Nothing here measures writes
+under contention, throughput, concurrent users or tail latency.
+
 ## End-to-end throughput
 
 ```sh
