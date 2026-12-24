@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Corrected the template guide's advice for inserting checked URLs into
+  quoted HTML attributes: use `Piece::Value`, not `Trusted`, so HTML
+  character references cannot change ordinary query fields. The return
+  value of `safe_url_href` has not changed.
+
 - The managed HTTPS/HTTP/3 listener now decorates the final dispatched TCP
   response in single-app mode, just as it does for host routing. Middleware
   cache hits advertise the ready alternative, and an application-supplied

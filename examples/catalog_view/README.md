@@ -137,3 +137,17 @@ python3 -B examples/catalog_view/check.py \
 
 The example has finite, small pieces; the check does not measure memory or
 latency, and the API does not bound an individual piece.
+
+## Verify checked bookmark links
+
+The edition summary bookmark on `/catalog/browse` uses a named route and
+a query with a valueless `copy` flag. `safe_url_href` checks the URL, then
+`Piece::Value` escapes it for the quoted HTML attribute. The page source
+contains `?edition=oak_2&amp;copy`; the parsed link keeps the original
+`?edition=oak_2&copy`. After building the example, verify the links with Python's standard HTML
+parser and HTTP client. The summary returns `Catalog edition: oak_2`.
+
+```sh
+python3 -B examples/catalog_view/check.py \
+  _build/native/debug/build/examples/catalog_view/catalog_view.exe --browse-only
+```

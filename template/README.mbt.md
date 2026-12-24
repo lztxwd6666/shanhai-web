@@ -121,38 +121,37 @@ by hand: `escape_html`, `escape_unquoted_attribute`, `escape_url`,
 
 ## Untrusted URLs
 
-`Context::Url` percent-encodes a component, but it does not look at the scheme:
-a value inserted into `href="…"` could still be `javascript:alert(1)`.
+Use `Context::Url` for one query value or path component. For a whole URL,
+`safe_url_href` checks the leading scheme and retains URL delimiters such as
+`?` and `&`. It removes embedded tabs and newlines and trims surrounding
+spaces. Allowed schemes are `http`, `https`, `mailto`, `tel`, `ftp`, and
+`sms`; a raw ampersand or control in the scheme region is rejected.
+Handle `InvalidUrl::Empty` or `InvalidUrl::InvalidScheme` if the page needs
+a fallback. Checking the scheme does not restrict the destination host.
 
-```moonbit nocheck
+**The returned string is URL text, not HTML.** Use `Piece::Value` inside a
+quoted `href` or `src`, not `Trusted`. Otherwise a URL ending in a query
+flag such as `&copy` can turn into a different link when HTML is parsed.
+
+```mbt check
 ///|
-fn safe_href(user_supplied : String) -> String {
-  let checked = safe_url_href(user_supplied) catch {
-    InvalidUrl::InvalidScheme(_) | InvalidUrl::Empty => "/"
-  }
-  checked
-}
-```
-
-`safe_url_href` normalizes the value the way a browser does (embedded tabs and
-newlines are removed, surrounding spaces trimmed), refuses any scheme not on
-`http`, `https`, `mailto`, `tel`, `ftp`, `sms` (`is_safe_url_scheme`), and
-percent-encodes the rest while keeping URL structure literal, so the result fits
-in one attribute. A raw `&` or control character before the first `:` or `/` is
-refused too: a browser decodes `javascript&#58;` and removes tab/CR/LF from
-`java&#9;script:` before it parses the URL, so neither form reaches a raw-text
-scheme check intact. Render the result with `Trusted`:
-
-```moonbit nocheck
-///|
-fn rendered_link(href : String) -> Template {
-  Template::new([
+test "render a checked URL in a quoted link attribute" {
+  let href = safe_url_href("/catalog/summary?edition=oak_2&copy")
+  let page = Template::new([
     Piece::Text("<a href=\""),
-    Piece::Trusted(href),
-    Piece::Text("\">x</a>"),
+    Piece::Value(href),
+    Piece::Text("\">Edition summary</a>"),
   ])
+  assert_eq(href, "/catalog/summary?edition=oak_2&copy")
+  assert_eq(
+    page.render(),
+    "<a href=\"/catalog/summary?edition=oak_2&amp;copy\">Edition summary</a>",
+  )
 }
 ```
+
+The [catalog browse check](../examples/catalog_view/README.md#verify-checked-bookmark-links)
+parses the rendered attribute and follows that exact URL.
 
 ## Reuse a layout with named slots
 

@@ -144,7 +144,7 @@ def check_redirect(port):
     assert locations == [target.encode("ascii")], wire
 
 
-def check_browse_link(port):
+def check_browse_link(server, port):
     class Links(HTMLParser):
         def __init__(self):
             super().__init__()
@@ -156,18 +156,36 @@ def check_browse_link(port):
 
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
     try:
+        assert server.poll() is None and owns_socket(server.pid, port, "0A")
+        conn.connect()
+        peer = conn.sock.getsockname()[1]
+        deadline = time.monotonic() + 1
+        while not owns_socket(server.pid, port, "01", peer=peer):
+            if server.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError("catalog worker did not accept the owned connection")
+            time.sleep(0.025)
         conn.request("GET", "/catalog/browse")
         with conn.getresponse() as reply:
             assert reply.status == 200, reply.status
             assert reply.getheader("Content-Type") == "text/html; charset=utf-8"
+            html = reply.read(4096)
+            assert len(html) < 4096
             parser = Links()
-            parser.feed(reply.read(4096).decode())
+            parser.feed(html.decode())
             parser.close()
         assert parser.hrefs == [
             "/catalog/shelves/new%20books/%C3%A9t%C3%A9/Volume%201",
             "/catalog/items/0042",
             "/catalog/items/oak_2",
+            "/catalog/summary?edition=oak_2&copy",
         ], parser.hrefs
+        assert b'href="/catalog/summary?edition=oak_2&amp;copy"' in html, html
+        conn.request("GET", parser.hrefs[3])
+        with conn.getresponse() as reply:
+            assert (reply.status, reply.getheader("Content-Type")) == (
+                200, "text/plain; charset=utf-8",
+            )
+            assert reply.read(1024) == b"Catalog edition: oak_2"
         conn.request("GET", parser.hrefs[0])
         with conn.getresponse() as reply:
             assert reply.status == 200, reply.status
@@ -185,6 +203,7 @@ def check_browse_link(port):
                 assert reply.read(len(expected) + 1) == expected, path
     finally:
         conn.close()
+    print("Catalog browse: escaped HTML preserves the checked summary URL and its edition")
 
 
 def check_search(port):
@@ -409,7 +428,7 @@ def check_streamed_html(port):
 
 
 def main(binary, *, search_only=False, compare_only=False, revalidate_only=False, suggestions_only=False, typed_query_only=False,
-         typed_form_only=False, streamed_form_only=False, streamed_html_only=False, wildcard_only=False):
+         typed_form_only=False, streamed_form_only=False, streamed_html_only=False, wildcard_only=False, browse_only=False):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -431,6 +450,9 @@ def main(binary, *, search_only=False, compare_only=False, revalidate_only=False
                     check_suggestions(server, port)
                 return
             ready(server, port)
+            if browse_only:
+                check_browse_link(server, port)
+                return
             if streamed_html_only:
                 check_streamed_html(port)
                 return
@@ -464,7 +486,7 @@ def main(binary, *, search_only=False, compare_only=False, revalidate_only=False
                   "Catalog: Café & Tea, Field Notes".encode())
             check(port, "image/png", 406, "text/plain", b"not acceptable")
             check_redirect(port)
-            check_browse_link(port)
+            check_browse_link(server, port)
             print("Catalog preview: verified HTML default, weighted text and 406 with Vary: Accept; GET/HEAD redirect preserves query; generated shelf, numeric detail and word edition links followed; literal new-item page verified")
         finally:
             server.terminate()
@@ -499,9 +521,11 @@ if __name__ == "__main__":
                       help="verify streamed HTML and exact buffered UTF-8 parity")
     mode.add_argument("--wildcard-only", action="store_true",
                       help="verify positive wildcard revalidation of the date-only catalog specials")
+    mode.add_argument("--browse-only", action="store_true",
+                      help="verify the generated catalog links in the parsed HTML")
     args = parser.parse_args()
     main(args.binary, search_only=args.search_only, compare_only=args.compare_only,
          revalidate_only=args.revalidate_only, suggestions_only=args.suggestions_only,
          typed_query_only=args.typed_query_only, typed_form_only=args.typed_form_only,
          streamed_form_only=args.streamed_form_only, streamed_html_only=args.streamed_html_only,
-         wildcard_only=args.wildcard_only)
+         wildcard_only=args.wildcard_only, browse_only=args.browse_only)

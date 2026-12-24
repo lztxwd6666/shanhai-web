@@ -100,8 +100,8 @@ pub fn escape_unquoted_attribute(s : StringView) -> String {
 /// (never `+`), and `& = ? # / : +` are all encoded, so a value cannot add a
 /// query parameter or leave the path it is placed in.
 ///
-/// This does not look at a scheme, so a value used in `href="…"` still has to
-/// be checked for `javascript:`; `safe_url_href` does both in one call.
+/// To keep the delimiters of a complete URL and validate its scheme, use
+/// `safe_url_href` instead. HTML-escape that result in a quoted attribute.
 pub fn escape_url(s : StringView) -> String {
   @percent.encode(s)
 }
@@ -130,8 +130,9 @@ pub fn is_safe_url_scheme(scheme : StringView) -> Bool {
 }
 
 ///|
-/// Render an untrusted URL for an `href` or `src`, safe in both scheme and
-/// escaping.
+/// Validate the scheme and encode URL bytes for an untrusted link.
+/// This returns URL text, not HTML markup. In a quoted `href` or `src`,
+/// interpolate the result with `Piece::Value`, not `Piece::Trusted`.
 ///
 /// The value is normalized the way a browser does (`java\tscript:` becomes
 /// `javascript:`), then a leading `name:` prefix is checked against
@@ -141,8 +142,10 @@ pub fn is_safe_url_scheme(scheme : StringView) -> Bool {
 /// A raw `&` anywhere in the scheme region is refused too: a browser decodes
 /// HTML character references inside an attribute value before it parses the
 /// URL, so `javascript&#58;alert(1)` and `javascript&colon;alert(1)` hide the
-/// colon from a raw-text check. The encoded output has no raw `&` (it becomes
-/// `%26`), so nothing downstream can re-form a reference.
+/// colon from a raw-text check. After the scheme region, URL delimiters
+/// such as the `&` between query fields are preserved. The surrounding
+/// HTML attribute needs its own escaping so those fields reach the browser
+/// unchanged.
 ///
 /// This blocks script schemes; it does not pin the origin, so a caller that
 /// accepts a user-chosen absolute URL still has to allowlist its host.

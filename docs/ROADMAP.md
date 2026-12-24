@@ -459,7 +459,8 @@ These are real gaps, recorded so they are not mistaken for missing intent.
 - **Template language.** Decided out of scope for 1.x: templates are
   programmatic and escape-safe (`Template`, `TemplateLayout`, named slots).
   Conditionals, loops, inheritance syntax, and hot reload would require a
-  separate interpreter project.
+  separate interpreter project. The [catalog bookmark check](../examples/catalog_view/README.md#verify-checked-bookmark-links)
+  verifies that a checked URL retains its query fields when embedded as HTML.
 - **Native platforms other than Linux.** macOS and Windows native builds are
   unsupported per [COMPATIBILITY.md](COMPATIBILITY.md#platform-support).
 

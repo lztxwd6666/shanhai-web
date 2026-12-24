@@ -10,10 +10,10 @@
 /// that is a different project from a web framework. What this covers is the
 /// common case — a page assembled from text and values.
 ///
-/// Auto-escaping is context-blind unless the caller says otherwise: a
-/// `ValueIn(Context::Url)` inside `href="…"` is percent-encoded but is not
-/// scheme-checked. For an untrusted URL, call `safe_url_href` and insert the
-/// result as `Trusted`, or check the scheme yourself.
+/// Choose the context for each value. `ValueIn(Context::Url, value)`
+/// encodes one URL component, not a complete link. For a whole untrusted
+/// URL, call `safe_url_href` and insert the result as `Value` in a quoted
+/// HTML attribute: checking the scheme does not escape HTML ampersands.
 pub(all) enum Piece {
   /// Literal markup, written by the developer, not escaped.
   Text(String)
@@ -21,14 +21,12 @@ pub(all) enum Piece {
   Value(String)
   /// A value, escaped for the named context on render.
   ///
-  /// `ValueIn(Context::Url, v)` is the same as `Value(v)` when the context is
-  /// `Html`; the other contexts differ only in which characters they neutralize.
+  /// `ValueIn(Context::Html, v)` is the same as `Value(v)`.
   ValueIn(Context, String)
   /// Markup the caller has vouched for; rendered as-is.
   ///
-  /// This is the unsafe path and the only one that can emit raw `<`. A value
-  /// that reaches a `Trusted` piece must already be safe for its position: no
-  /// escaping happens here.
+  /// A value that reaches a `Trusted` piece must already be safe for its
+  /// position: no escaping happens here. A checked URL is still text.
   Trusted(String)
 }
 

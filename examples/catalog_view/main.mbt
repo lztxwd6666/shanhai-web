@@ -70,6 +70,9 @@ fn with_browse(app : @web.App) -> @web.App raise {
     "catalog_edition",
     params=Map([("slug", "oak_2")]),
   )
+  let summary_href = @template.safe_url_href(
+    app.url_for("catalog_summary") + "?edition=oak_2&copy",
+  )
   let page = @template.Template::new([
     @template.Piece::Text("<main><a href=\""),
     @template.Piece::Value(href),
@@ -77,7 +80,9 @@ fn with_browse(app : @web.App) -> @web.App raise {
     @template.Piece::Value(item_href),
     @template.Piece::Text("\">View catalog item 0042</a> <a href=\""),
     @template.Piece::Value(edition_href),
-    @template.Piece::Text("\">View catalog edition oak_2</a></main>"),
+    @template.Piece::Text("\">View catalog edition oak_2</a> <a href=\""),
+    @template.Piece::Value(summary_href),
+    @template.Piece::Text("\">Edition summary</a></main>"),
   ])
   app.try_get("/catalog/browse", _ => @web.Response::html(page.render()))
 }
@@ -293,6 +298,7 @@ fn catalog_app() -> @web.App raise {
       let edition = req.query().get("edition").unwrap_or("current")
       @web.Response::text("Catalog edition: " + edition)
     })
+    .name_route("catalog_summary", @http.Get, "/catalog/summary")
   with_suggestions(with_browse(with_comparison(app, layout, titles)))
 }
 
