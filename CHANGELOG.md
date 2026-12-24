@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Put the Tasks quickstart before maintainer fixtures, fix the Tasks watcher
+  link, and link the client stability summary to its transport limits.
+
 - Public opaque framework types now use abstract `struct` declarations
   instead of `pub struct` with only `priv` fields, clearing the current
   MoonBit `pub_struct_all_private` warning and keeping the same external API.

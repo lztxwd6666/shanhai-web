@@ -36,7 +36,7 @@ build on.
 | `sse` | medium | Server event framing/streaming is settled; `Client::consume_sse_once` is a direct plain HTTP/1.1 one-response boundary, with additive `Client::consume_sse` for verified HTTPS and `Client::consume_sse_batches` for caller-confirmed finite batches. |
 | `ws` | medium | Server framing/handshake/compression are settled; the frozen client helpers remain lower-level primitives, with an additive experimental owned `ClientSession` for plaintext/WSS, fragmentation, Ping/Pong, subprotocols and stateless compression. |
 | `db` | medium | SQLite (`dlopen`), PostgreSQL (wire protocol v3), and MySQL/MariaDB (`dlopen`'d `libmariadb`); the `Value` model is stable. |
-| `client` | medium | Default Client uses pooled HTTP/1.1 and multiplexed verified HTTPS/2 for eligible requests, with bounded conditional/method shapes, bounded X-Request-Id, and explicit bounded bearer authentication (also supported over verified configured CONNECT), jar-cookie reuse, SSE entries, streaming HTTP/2 upload, negotiated known-length HTTPS upload direct or through CONNECT (exclusive idle H2 checkout where eligible, clean direct HTTPS/H1 idle reuse and cold H1/H2 return on Linux, otherwise H1/CONNECT retirement, no replay), bounded default buffered POST through trusted configured HTTP forwarding (no 307/308 body replay), and explicit trusted-network cleartext HTTP/1.1 streaming upload direct or configured forward proxy (retired connection, no fallback or replay), unknown-length send_stream for verified HTTPS direct or through configured CONNECT, or trusted-network cleartext HTTP/1.1 direct or through configured forward proxy (private during upload, eligible direct HTTPS H1/H2 exclusive idle checkout and clean return on Linux, no direct fallback or replay), and Basic proxy auth; additive response streaming handles bounded GET with optional explicit bearer via private verified HTTPS H1/H2 direct or CONNECT and headerless GET via configured trusted HTTP forwarding (opt-in scoped cookies only); additive direct verified HTTPS exchange streaming supports bounded known-length POST then framed response consumption without changing existing buffered methods, retries, pooling or redirects; explicit one-shot entry points remain documented boundaries. |
+| `client` | medium | Start with `Client::send` for buffered HTTP. See [limits by transport and method](#client-transport-boundaries). |
 | `db/postgres`, `db/mysql`, `redis`, `cache`, `storage`, `template`, `quic`, `http2` | medium | Shipped and tested; extension points and protocol edge cases will add API. `db/mysql` typed tables include the shared `@db.Filter` helpers; `update_get`/`delete_get`/`insert_get_atomic` and the migration execution runner are explicitly unsupported in 1.x (see [DATABASE.md](DATABASE.md#typed-table-capability-matrix)). |
 | `i18n`, `resource` | medium | Shipped and tested; extension points will add API. |
 | `openapi` | medium | Explicit named-operation documents and fragments; no automatic route or handler inference. |
@@ -278,7 +278,11 @@ with owned localhost peers and explicit fixture trust. The H2 response ends
 in HEADERS without Content-Length or DATA. The one-response APIs remain
 200-only.
 
-- **Default multiplexed HTTPS/2.** Eligible direct verified requests share one
+- **Buffered HTTP and multiplexed HTTPS/2.** `Client::send` uses pooled HTTP/1.1
+  or verified HTTPS/2 for [eligible request shapes](../client/README.mbt.md#default-https-protocol-selection).
+  Method, conditional headers and `X-Request-Id` have bounded forms. An explicit
+  bounded Bearer header goes to the verified origin, including through configured
+  CONNECT; proxy authentication is separate. Eligible direct HTTPS/2 requests share one
   HTTP/2 session per origin and trust key; a valid bounded jar `Cookie` (at
   most 4096 UTF-8 bytes) participates per dispatch without the pooled session
   owning cookies. Concurrent streams honor peer
@@ -296,18 +300,26 @@ in HEADERS without Content-Length or DATA. The one-response APIs remain
   HTTPS/2 buffered uploads use peer flow credit even with
   `max_idle_per_host: 0`; one private exchange retires instead of entering the
   pool. Explicit one-shot helpers retain their initial-window restriction.
-- **Streaming upload.** `Client::send_h2_upload` is the explicit direct
-  verified HTTPS/2-only upload path; flow credit bounds producer pulls.
-  `Client::send_upload` accepts a known length and `Client::send_stream`
-  also accepts an omitted length for supported POST/PUT/PATCH shapes over
-  negotiated verified HTTPS (direct or configured CONNECT) or explicitly
-  trusted-network HTTP. These APIs buffer the response, do not retry, redirect
-  or replay the producer; connection retention is limited to the documented
-  eligible direct paths. `Client::exchange_stream` provides a bounded
-  known-length POST followed by streamed final response on one private
-  connection, including configured CONNECT or explicit trusted HTTP forward
-  proxy, without pool or replay. See the [client guide](../client/README.mbt.md)
-  for the per-method header, cookie and transport restrictions.
+- **Stream the request, buffer the response.** `Client::send_h2_upload` is the
+  explicit direct verified HTTPS/2-only path; flow credit bounds producer pulls.
+  Use [`send_upload`](../client/README.mbt.md#stream-a-known-length-http-upload)
+  for a known length or [`send_stream`](../client/README.mbt.md#stream-an-upload-whose-length-is-not-known)
+  when the length is unknown. Both support bounded POST/PUT/PATCH shapes on
+  verified HTTPS (direct or configured CONNECT) and trusted-network cleartext
+  HTTP/1.1 (direct or configured forward proxy). The producer is never replayed;
+  there is no automatic retry, redirect or direct fallback. An eligible direct
+  HTTPS/2 upload can borrow an idle session exclusively. On Linux, direct HTTPS
+  can also borrow a clean idle H1 connection or return a clean cold H1/H2
+  connection. Cleartext and CONNECT uploads retire their connections.
+- **Stream the response.** [`receive_stream`](../client/README.mbt.md#consume-a-response-without-buffering-its-body)
+  handles a bounded GET on a private verified HTTPS H1/H2 connection, direct
+  or through CONNECT, with an optional explicit Bearer header. A trusted HTTP
+  forward proxy can carry a headerless GET with opt-in scoped cookies only.
+- **Stream a POST, then its response.** [`exchange_stream`](../client/README.mbt.md#stream-a-post-and-its-response-on-one-connection)
+  sends a bounded known-length POST and streams the framed final response on
+  one private connection: verified HTTPS direct or through CONNECT, or trusted
+  HTTP through a configured forward proxy. It does not pool, replay, retry
+  or follow redirects; the buffered APIs retain their own rules.
 - **Proxy authentication.** `Client::proxy_auth(username, password)` adds HTTP
   Basic `Proxy-Authorization` only to CONNECT or forward-proxy requests, never
   origin requests; invalid input is rejected, 407 yields a diagnostic
@@ -322,6 +334,8 @@ in HEADERS without Content-Length or DATA. The one-response APIs remain
   Direct-only metadata remains
   excluded; plain HTTP and out-of-shape requests fail before dialing. The
   explicit streaming upload paths above have their own CONNECT contracts.
+  [Trusted plain HTTP forwarding](../client/README.mbt.md#configure-plain-http-forwarding-on-the-default-client)
+  accepts a bounded buffered POST without replaying its body on 307/308.
 - **One-shot HTTPS/2, forward proxy, and SSE APIs.** `send_https2`,
   `send_https2_once`, `send_https2_follow_same_origin`, `http2_get_once*`,
   `HttpForwardProxy::exchange_once*`, and `Client::consume_sse_once` are explicit
