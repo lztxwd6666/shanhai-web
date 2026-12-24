@@ -9,8 +9,9 @@ in a configured Shanhai checkout.
 From the repository root, with the MoonBit toolchain, Node and curl on PATH:
 
 ```sh
-moon build scripts/wasm_http_host --target wasm --release --frozen --deny-warn
-guest=_build/wasm/release/build/scripts/wasm_http_host/wasm_http_host.wasm
+target=wasm   # or: target=wasm-gc (verified on Node 24)
+moon build scripts/wasm_http_host --target "$target" --release --frozen --deny-warn
+guest="_build/$target/release/build/scripts/wasm_http_host/wasm_http_host.wasm"
 node scripts/wasm_http_host/verify.mjs "$guest"
 ```
 
@@ -31,4 +32,4 @@ exported `order_id` once per GET. There is no shared request state and no
 dependency on MoonBit's memory layout. The guest returns an ID or a negative
 HTTP status; Node writes the body and rejects non-GET methods. This example
 does not run Shanhai's native server, open sockets from Wasm, process request
-bodies, or promise support for WASI HTTP, edge runtimes or `wasm-gc`.
+bodies, or promise support for WASI HTTP or edge runtimes.

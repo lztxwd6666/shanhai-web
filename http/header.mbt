@@ -87,7 +87,7 @@ fn Headers::index_of(self : Headers) -> Map[String, Array[Int32]] {
     None => {
       let index : Map[String, Array[Int32]] = Map([])
       for i in 0..<self.names.length() {
-        let key = @util.to_lower(self.names[i])
+        let key = self.names[i].to_lower()
         let slots = match index.get(key) {
           Some(slots) => slots
           None => []
@@ -105,7 +105,7 @@ fn Headers::index_of(self : Headers) -> Map[String, Array[Int32]] {
 /// The slots for `name` in insertion order, or an empty array.
 fn Headers::slots(self : Headers, name : StringView) -> Array[Int32] {
   let index = self.index_of()
-  match index.get(@util.to_lower(name)) {
+  match index.get(name.to_lower().to_owned()) {
     Some(slots) => slots
     None => []
   }
@@ -173,7 +173,7 @@ fn Headers::push(self : Headers, name : String, value : String) -> Unit {
   self.values.push(value)
   match self.index {
     Some(index) => {
-      let key = @util.to_lower(name)
+      let key = name.to_lower()
       let slots = match index.get(key) {
         Some(slots) => slots
         None => []

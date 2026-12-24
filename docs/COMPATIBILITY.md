@@ -135,7 +135,7 @@ but neither a successful build nor a source code path implies support.
 | `native` on macOS, Windows, or other operating systems | Unsupported. |
 | `wasm` | Selected packages support this backend, including `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, `resource`, `openapi`, and the in-process [cache](../cache/README.mbt.md) (not Redis). This does not include the HTTP server or socket transports. |
 | `js` | not tested |
-| `wasm-gc` | The pure [validation package](../validation/README.mbt.md) only, verified with MoonBit’s `moonrun`. No socket service or browser runtime is promised. |
+| `wasm-gc` | [HTTP wire codecs](../http/README.mbt.md), [route matching](../router/README.mbt.md), and [validation](../validation/README.mbt.md) from source. No socket service or browser runtime is promised. |
 
 The module's [target declaration](../moon.mod) permits `native`, `wasm`, and
 `wasm-gc`; individual packages are narrower. For example, the
@@ -157,18 +157,22 @@ This checks query handling through the app. It does not test network I/O
 or establish that a full service can be deployed on Wasm.
 
 To verify that a separate project can consume the published namespace
-from local source, run this command from a Git checkout:
+from local source, run either command from a Git checkout:
 
 ```sh
 python3 -B scripts/check_local_consumer.py --wasm
+python3 -B scripts/check_local_consumer.py --wasm-gc
 ```
 
-The check builds and runs a separate sibling-workspace consumer with
-`moon run --target wasm --frozen --deny-warn`. It imports the HTTP,
-router, and validation packages under `lztxwd6666/shanhai-web`, splits the
-HTTP target, matches an order route, and validates the captured integer ID.
-The executable must print `orders/42`. This does not install the registry
-artifact or run a web server. This check is for linear-memory Wasm.
+Python's standard HTTP client serializes a complete request head without opening
+a socket. A separate MoonBit application parses those bytes, checks the method,
+host and query, matches an order route and validates the captured ID. It must
+print `orders/42` under `moonrun` on the selected backend. Neither command
+installs a registry artifact or starts a server.
+
+The Wasm-GC HTTP package uses the standard ASCII casing and wall clock directly.
+The separate `util` package is not enabled: this core target does not provide
+the entropy its token and password helpers need. No weaker source is substituted.
 
 For Wasm-GC, run `moon test validation --target wasm-gc --frozen --deny-warn`
 and `python3 -B scripts/wasmgc_validation/verify.py`. The latter runs an
@@ -181,7 +185,8 @@ For a real HTTP request handled across a host boundary, the
 target from Node to one compiled Wasm guest for route matching and validation.
 Node owns the loopback socket, method handling and response framing; the guest
 has no network import. A curl fixture checks both successful and error
-responses. This is not a guest-owned socket server or a WASI HTTP adapter.
+responses, including with a Wasm-GC guest on Node 24. This is not a guest-owned
+socket server or a WASI HTTP adapter.
 
 ## Database providers
 

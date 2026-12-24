@@ -116,7 +116,12 @@ fn pad2(buf : @buffer.Buffer, n : Int32) -> Unit {
 /// Parse an HTTP-date in IMF-fixdate, RFC 850, or asctime format.
 /// Only RFC 850 dates use the current time to resolve their two-digit year.
 pub fn parse_http_date(text : StringView) -> Int64? {
-  parse_http_date_with_clock(text, @util.now_secs)
+  parse_http_date_with_clock(text, current_epoch_secs)
+}
+
+///|
+fn current_epoch_secs() -> Int64 {
+  @env.now().reinterpret_as_int64() / 1000L
 }
 
 ///|
@@ -390,7 +395,7 @@ pub fn date_header(status_code : Int32) -> String? {
   if status_code < 200 {
     None
   } else {
-    Some(format_http_date(@util.now_millis() / 1000L))
+    Some(format_http_date(current_epoch_secs()))
   }
 }
 

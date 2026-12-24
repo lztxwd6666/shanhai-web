@@ -37,7 +37,7 @@ test "the Date value is the current clock" {
   // Integer-second floors are monotonic, so a boundary crossing between the
   // readings still brackets the formatted value; no fixed-second pin is
   // needed here.
-  let before = @util.now_millis() / 1000L
+  let before = @env.now().reinterpret_as_int64() / 1000L
   let value = match date_header(200) {
     Some(v) => v
     None => fail("expected a value")
@@ -46,6 +46,6 @@ test "the Date value is the current clock" {
     Some(t) => t
     None => fail("not a date: \{value}")
   }
-  let after = @util.now_millis() / 1000L
+  let after = @env.now().reinterpret_as_int64() / 1000L
   assert_true(parsed >= before && parsed <= after, msg=value)
 }

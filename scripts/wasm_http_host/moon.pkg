@@ -1,4 +1,4 @@
-supported_targets = "-all+wasm"
+supported_targets = "-all+wasm+wasm-gc"
 
 pkgtype(kind: "foreign_library")
 

@@ -26,7 +26,8 @@ core types  <-  codecs  <-  server  <-  framework  <-  extras
   It depends on nothing in Shanhai except `core/`.
 - Pure packages do not use I/O, async, globals or sockets. Declare targets
   explicitly in each `moon.pkg`: a pure package is not automatically supported
-  on every backend. Only `validation/` is currently verified on Wasm-GC.
+  on every backend. Record verified targets in the
+  [platform support matrix](docs/COMPATIBILITY.md#platform-support).
 - `server/` is the only package allowed to touch `@async/socket`.
 - `web/` (framework layer) builds on `http/` + `router/` and never opens a
   socket itself; it consumes a `Service` and a connection loop.

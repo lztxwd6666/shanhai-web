@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the README's local sibling-workspace dependency recipe without a registry."""
 import argparse
+from http.client import HTTPConnection
 from pathlib import Path
 import re
 import subprocess
@@ -11,12 +12,25 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 WASM_MAIN = """fn main {
-  let (path, query) = @http.split_target("/orders/42?view=brief")
-  guard query == Some("view=brief") else { abort("query lost") }
+  let args = @env.args()
+  guard args.length() == 2 else { abort("expected one HTTP head") }
+  let wire = @utf8.encode(args[1])
+  let parsed = @http.parse_head(wire, limits=@http.default_limits) catch {
+    _ => abort("fixture head rejected")
+  }
+  guard parsed is @http.Parsed::Complete(req, consumed) else {
+    abort("fixture head incomplete")
+  }
+  guard consumed == wire.length() &&
+    req.verb() is Get &&
+    req.host() == Some("orders.example") &&
+    req.query_string() == Some("view=brief") else {
+    abort("unexpected HTTP head")
+  }
   let route = @router.Pattern::compile("/orders/{id}") catch {
     _ => abort("fixture route did not compile")
   }
-  guard route.match_path(path) is Some([("id", value)]) else {
+  guard route.match_path(req.path()) is Some([("id", value)]) else {
     abort("order route did not match")
   }
   let order_id = @string.parse_int64(value) catch {
@@ -48,13 +62,28 @@ WASM_CACHE_MAIN = """async fn main {
 """
 
 
+def order_request_head():
+    """Use Python's HTTP/1.1 serializer without opening a network connection."""
+    wire = bytearray()
+
+    class Capture(HTTPConnection):
+        def send(self, data):
+            wire.extend(data)
+
+    Capture("orders.example").request("GET", "/orders/42?view=brief")
+    return wire.decode("ascii")
+
+
 def main():
     parser = argparse.ArgumentParser()
     variant = parser.add_mutually_exclusive_group()
-    variant.add_argument("--wasm", action="store_true", help="run the pure-package consumer on Wasm")
+    variant.add_argument("--wasm", dest="wire_target", action="store_const", const="wasm",
+                         help="run the HTTP/router/validation consumer on Wasm")
+    variant.add_argument("--wasm-gc", dest="wire_target", action="store_const", const="wasm-gc",
+                         help="run the same consumer on Wasm-GC")
     variant.add_argument("--wasm-cache", action="store_true", help="run a Wasm cache-aside consumer through a real TTL")
     args = parser.parse_args()
-    target = "wasm" if args.wasm or args.wasm_cache else "native"
+    target = args.wire_target or ("wasm" if args.wasm_cache else "native")
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     section = readme.split("### Use Shanhai in an existing project\n", 1)[1].split("\n## ", 1)[0]
     blocks = re.findall(r"```text\n(.*?)\n```", section, flags=re.S)
@@ -72,16 +101,18 @@ def main():
         app.mkdir()
         (app / "moon.mod").write_text(f'name = "local/consumer"\nversion = "0.1.0"\n{import_block}\n')
         (app / "moon.work").write_text(workspace + "\n")
+        run_args = []
         if args.wasm_cache:
             imports = ["moonbitlang/core/async", "moonbitlang/core/encoding/utf8", f"{module}/cache"]
             main = WASM_CACHE_MAIN
             expected = "page 1 | page 1 | page 2"
-        elif args.wasm:
-            imports = ["moonbitlang/core/string"] + [
+        elif args.wire_target:
+            imports = ["moonbitlang/core/env", "moonbitlang/core/encoding/utf8", "moonbitlang/core/string"] + [
                 f"{module}/{name}" for name in ("http", "router", "validation")
             ]
             main = WASM_MAIN
             expected = "orders/42"
+            run_args = ["--", order_request_head()]
         else:
             imports = [f"{module}/web"]
             main = (
@@ -99,15 +130,15 @@ def main():
         )
         (app / "main.mbt").write_text(main)
         result = subprocess.run(
-            ["moon", "run", ".", "--target", target, "--frozen", "--deny-warn"],
+            ["moon", "run", ".", "--target", target, "--frozen", "--deny-warn", *run_args],
             cwd=app, stdout=subprocess.PIPE, text=True, check=True, timeout=90,
         )
         if result.stdout.strip() != expected:
             raise RuntimeError(f"expected {expected!r}, got {result.stdout!r}")
     if args.wasm_cache:
         print("Wasm LRU consumer rendered once, reused the page, then refreshed it after expiry")
-    elif args.wasm:
-        print("README local Wasm consumer split the HTTP target, matched the route, and validated orders/42")
+    elif args.wire_target:
+        print(f"{target} consumer parsed an HTTP/1.1 request head, matched the route, and validated orders/42")
     else:
         print("README local consumer built and registered one route")
 

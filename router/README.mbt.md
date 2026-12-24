@@ -2,6 +2,10 @@
 
 Path pattern compilation and matching.
 
+A route also works without an HTTP server: pass the path from a parsed request
+head to `match_path`. The [standalone consumer](../scripts/check_local_consumer.py)
+runs this flow on both `wasm` and `wasm-gc`.
+
 ```moonbit nocheck
 let p = Pattern::compile("/users/{id}/posts/{rest:*}")
 

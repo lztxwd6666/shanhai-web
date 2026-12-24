@@ -319,6 +319,10 @@ All notable changes to Shanhai are recorded here. The format follows
   separate consumer checks JSON input and its structured error envelope.
   This does not add a Wasm socket server.
 
+- Enable the HTTP wire codecs and router on Wasm-GC without enabling native
+  sockets or entropy-dependent utilities. A standalone caller parses a complete
+  HTTP/1.1 head; the Node host example also runs the Wasm-GC order-route guest.
+
 - Verify a separate offline consumer on the supported Wasm target, importing
   the published HTTP, router and validation module paths.
 
