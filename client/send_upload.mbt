@@ -208,9 +208,7 @@ pub async fn Client::send_stream(
         }
       }
       if self.mux_transport_ok(url, allow_jar=true) {
-        let key = origin_of(url) +
-          "|" +
-          self.mux_trust_key().unwrap_or("system")
+        let key = self.mux_pool_key(url)
         if self.checkout_h2_upload(key, epoch) is Some(entry) {
           let mut returned = false
           defer (if !returned { entry.session.abort_session(MuxClosed) })
@@ -312,9 +310,7 @@ pub async fn Client::send_stream(
             @async.pause()
           }
           if may_return && fully_written.val && session.cold_upload_quiescent() {
-            let key = origin_of(url) +
-              "|" +
-              self.mux_trust_key().unwrap_or("system")
+            let key = self.mux_pool_key(url)
             returned = self.return_h2_upload(key, epoch, {
               opened_at: lease.opened_at,
               session,

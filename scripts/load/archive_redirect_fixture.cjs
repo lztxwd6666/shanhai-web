@@ -1,9 +1,23 @@
 // Compare Node's raw :path, not a parsed URL that might normalize the client's mistake.
+const spellingRedirects = new WeakSet();
 module.exports = function archiveRedirect(stream, headers) {
   const path = headers[':path'];
   if (headers[':method'] !== 'GET' || !path.startsWith('/archive-reference/')) return false;
   const authority = headers[':authority'];
-  if (path === '/archive-reference/latest') {
+  if (path === '/archive-reference/case-start') {
+    spellingRedirects.add(stream.session);
+    stream.respond({
+      ':status': 302,
+      location: `https://${authority.toUpperCase()}/archive-reference/case-result`,
+    });
+  } else if (path === '/archive-reference/case-result') {
+    const id = headers['x-request-id'];
+    const reused = spellingRedirects.delete(stream.session);
+    const valid = reused && authority === authority.toUpperCase() && id === 'catalog.edition-42';
+    stream.respond({ ':status': valid ? 200 : 409 });
+    stream.end(id || 'no request ID');
+    return true;
+  } else if (path === '/archive-reference/latest') {
     stream.respond({
       ':status': 302,
       location: `https://${authority}/archive-reference/v1/../v2/.//index?link=/old/../guide#toc`,

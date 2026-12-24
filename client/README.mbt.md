@@ -779,6 +779,15 @@ A redirect that changes scheme, host, or port is **cross-origin**: the
 `Authorization`, `Cookie`, and `Proxy-Authorization` headers are stripped before
 the request is sent (RFC 9110 §15.4). A cookie set with `Secure` is also
 withheld from an `http` request, so a downgrade cannot leak it (RFC 6265 §8.6).
+For ordinary ASCII DNS names a change in letter case does not change the
+origin ([RFC 9110 §4.3.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-4.3.1)).
+For example, a configured forward proxy can follow a redirect from
+`catalog.test` to `CATALOG.test` on the same port. A direct verified
+HTTP/2 request can keep its request ID and multiplexed connection on that
+hop; the final URL and wire authority retain the redirect's spelling.
+This does not merge different hosts, ports or trust configurations, or change
+the legacy public cookie maps.
+
 Method rewriting follows RFC 9110 §15.4: `303` always becomes a bodyless `GET`,
 `301`/`302` become `GET` for a non-`GET`/`HEAD`, and `307`/`308` preserve the
 method and body.
@@ -803,6 +812,8 @@ HTTP/2 peer:
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default HTTPS follows both authority redirects*'
+python3 -B scripts/load/client_default_loopback.py --filter 'default HTTPS keeps a request ID*'
+python3 -B client/interop/forward_smoke.py
 ```
 
 ## Deliberately not here

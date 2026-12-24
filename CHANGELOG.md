@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Redirects that change only the capitalization of an ASCII DNS name now
+  retain same-origin request metadata. The verified HTTP/2 multiplex pool
+  uses the same origin identity; the wire authority keeps its spelling.
+
 - Static files answer `If-None-Match: *` with a bodyless 304 on GET and
   HEAD even when ETags are disabled; missing files still return 404.
 

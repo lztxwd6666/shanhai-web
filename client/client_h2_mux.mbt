@@ -8,6 +8,17 @@ fn Client::mux_trust_key(self : Client) -> String? {
 }
 
 ///|
+/// For a verified DNS origin only. Keep the CA identity separate and never
+/// change the request's authority or the host used for certificate checks.
+fn Client::mux_pool_key(self : Client, url : Url) -> String {
+  url.scheme +
+  "://" +
+  @util.to_lower(url.authority) +
+  "|" +
+  self.mux_trust_key().unwrap_or("system")
+}
+
+///|
 fn Client::mux_transport_ok(
   self : Client,
   url : Url,
@@ -36,16 +47,7 @@ fn Client::mux_transport_ok(
     (!allow_jar && cookie is Some(_)) ||
     !url.path.has_prefix("/") ||
     !(url.path + url.query).iter().all(c => c >= '!' && c <= '~') ||
-    !url.host
-    .iter()
-    .all(c => {
-      (c >= 'a' && c <= 'z') ||
-      (c >= 'A' && c <= 'Z') ||
-      (c >= '0' && c <= '9') ||
-      c == '.' ||
-      c == '-'
-    }) ||
-    !url.host.iter().any(c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+    !client_dns_spelling(url.host) {
     return false
   }
   true
@@ -268,8 +270,7 @@ async fn Client::send_h2_mux(
   url : Url,
 ) -> Response raise ClientError {
   let (verb, upload, accept, get_fields) = default_https_request_shape(request)
-  let trust = self.mux_trust_key().unwrap_or("system")
-  let key = origin_of(url) + "|" + trust
+  let key = self.mux_pool_key(url)
   let max_body = if verb is @http.Head {
     0
   } else {
@@ -415,8 +416,7 @@ pub async fn Client::send_h2_upload(
     None => ()
   }
   let accept = h2_upload_accept(request)
-  let trust = self.mux_trust_key().unwrap_or("system")
-  let key = origin_of(url) + "|" + trust
+  let key = self.mux_pool_key(url)
   let max_body = self.max_body_bytes.min(2147483647L).to_int()
   let epoch = self.h2_epoch.val
   let response = @async.with_timeout(

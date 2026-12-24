@@ -34,16 +34,7 @@ fn Client::negotiated_eligible(
     ) ||
     !url.path.has_prefix("/") ||
     !(url.path + url.query).iter().all(c => c >= '!' && c <= '~') ||
-    !url.host
-    .iter()
-    .all(c => {
-      (c >= 'a' && c <= 'z') ||
-      (c >= 'A' && c <= 'Z') ||
-      (c >= '0' && c <= '9') ||
-      c == '.' ||
-      c == '-'
-    }) ||
-    !url.host.iter().any(c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+    !client_dns_spelling(url.host) {
     return false
   }
   let shape = Ok(default_https_request_shape(request)) catch { _ => Err(()) }

@@ -13,8 +13,17 @@ PATH = "/books//daily?kind=a/b"
 START = "/start?kind=a/b"
 EXPECTED = [
     ("GET", START), ("GET", PATH), ("HEAD", PATH),
-    ("GET", PATH), ("GET", "/cross"), ("GET", "/close"),
+    ("GET", PATH), ("GET", "/capitalized"), ("GET", "/edition"),
+    ("GET", "/cross"), ("GET", "/close"),
 ]
+
+
+def authority_for(origin, path):
+    if path == "/capitalized":
+        return f"catalog.test:{origin.server_port}"
+    if path == "/edition":
+        return f"CATALOG.test:{origin.server_port}"
+    return origin.authority
 
 
 class Peer(BaseHTTPRequestHandler):
@@ -32,12 +41,15 @@ class Origin(Peer):
         method, path = self.command, self.path
         self.server.seen.append((method, path))
         assert (method, path) in EXPECTED and path != "/close"
-        assert self.headers["Host"] == self.server.authority
+        assert self.headers["Host"] == authority_for(self.server, path)
         assert "Cookie" not in self.headers
-        if path in (START, "/cross"):
+        if path in (START, "/capitalized", "/cross"):
             self.send_response(302)
             self.send_header("Content-Length", "0")
-            target = PATH if path == START else "http://127.0.0.1:1/catalog"
+            if path == "/capitalized":
+                target = f"//{authority_for(self.server, '/edition')}/edition"
+            else:
+                target = PATH if path == START else "http://127.0.0.1:1/catalog"
             self.send_header("Location", target)
             self.send_header("Set-Cookie", "theme=light")
             self.end_headers()
@@ -58,7 +70,7 @@ class Forwarder(Peer):
         origin = self.server.origin
         # Match whole target bytes against constants; never dial URL input.
         method, path = EXPECTED[len(self.server.seen)]
-        authority = origin.authority
+        authority = authority_for(origin, path)
         assert self.raw_requestline == f"{method} http://{authority}{path} HTTP/1.1\r\n".encode()
         assert list(self.headers.items()) == [("Host", authority)]
         self.server.seen.append((method, path))
@@ -81,6 +93,7 @@ class Forwarder(Peer):
             else:
                 self.send_header("Content-Length", upstream.getheader("Content-Length"))
                 self.end_headers()
+                self.wfile.write(body)
         finally:
             conn.close()
 
@@ -110,7 +123,7 @@ def main():
             origin.shutdown()
             proxy_job.result()
             origin_job.result()
-    print("forward proxy: verified exact six exchanges against fixed loopback origin")
+    print("forward proxy: verified exact eight exchanges against fixed loopback origin")
 
 
 if __name__ == "__main__":

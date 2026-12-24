@@ -361,12 +361,6 @@ fn reference_scheme(location : StringView) -> String? {
 }
 
 ///|
-/// Whether two URLs share scheme, host, and port (RFC 6454 "same origin").
-fn same_origin(a : Url, b : Url) -> Bool {
-  a.scheme == b.scheme && a.host == b.host && a.port == b.port
-}
-
-///|
 /// Resolve a `Location` against the URL that produced it, per RFC 3986 §5.2.
 ///
 /// A fragment-only reference keeps the current path and query. An absolute

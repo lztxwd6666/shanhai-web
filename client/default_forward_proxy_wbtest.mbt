@@ -70,6 +70,15 @@ async test "configured forward Client independent HTTP proxy" {
     err => Err(err)
   }
   assert_true(limited is Err(BodyTooLarge(4)))
+  let mixed_host = client.send(
+    Request::new(
+      verb="GET",
+      url="http://catalog.test:" + origin_port + "/capitalized",
+    ),
+  )
+  assert_eq(mixed_host.status, 200)
+  assert_eq(mixed_host.url, "http://CATALOG.test:" + origin_port + "/edition")
+  assert_eq(mixed_host.body, b"books")
   let redirect = Ok(client.send(Request::new(verb="GET", url=url + "/cross"))) catch {
     err => Err(err)
   }
