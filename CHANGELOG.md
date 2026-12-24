@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- A read-through cache call that starts with cancellation already pending no
+  longer touches the backend. A cancelled hit cannot promote an LRU entry
+  and displace a more recently used page.
+
 - OpenAPI now excludes decoded dot segments, path separators and ASCII control
   characters from ordinary path-parameter schemas, matching the existing router.
   A composite identifier such as `paper/wood` is not one item capture.

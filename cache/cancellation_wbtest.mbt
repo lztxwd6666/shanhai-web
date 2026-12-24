@@ -122,3 +122,36 @@ async test "cache cancellation after store cleanup does not return ordinary succ
     assert_false(returned.val)
   }
 }
+
+///|
+async test "pending cancellation on entry never starts a backend read" {
+  for optional in [false, true] {
+    let started = @async.Queue(kind=Unbounded)
+    let parked : @async.Queue[Unit] = @async.Queue(kind=Unbounded)
+    let mut entered = false
+    let mut returned = false
+    let mut reads = 0
+    let backend = CancellationCache::{
+      read: () => {
+        reads += 1
+        Some(b"hit")
+      },
+      write: _ => fail("unexpected cache write"),
+    }
+    @async.with_task_group(group => {
+      let worker = group.spawn(allow_failure=true, () => {
+        started.put(())
+        if @async.handle_cancellation(() => parked.get()) is None {
+          entered = true
+          run_cache_load(optional, backend, () => fail("unexpected loader"))
+          returned = true
+        }
+      })
+      started.get()
+      worker.cancel()
+    })
+    assert_true(entered)
+    assert_false(returned)
+    assert_eq(reads, 0)
+  }
+}

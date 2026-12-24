@@ -19,12 +19,14 @@ pub(open) trait Cache {
 ///
 /// The loader runs at most once per miss per caller; stampede protection across
 /// callers is a pool/lock concern and belongs to the backend, not here.
+/// A caller already being cancelled does not start a backend read.
 pub async fn[C : Cache] get_or_load(
   cache : C,
   key : String,
   ttl_s~ : Int64,
   load : async () -> Bytes,
 ) -> Bytes {
+  preserve_cache_cancellation()
   let cached = cache.get(key)
   preserve_cache_cancellation()
   match cached {
@@ -43,13 +45,15 @@ pub async fn[C : Cache] get_or_load(
 /// Read through the cache when the loader may not have a value.
 /// Cache present values, including empty bytes. An absent result is not
 /// cached, so a later miss runs the loader again. Errors propagate just as
-/// with get_or_load, and simultaneous misses are not coalesced.
+/// with get_or_load, and simultaneous misses are not coalesced. Pending
+/// cancellation is checked before reading and between stages.
 pub async fn[C : Cache] get_or_load_optional(
   cache : C,
   key : String,
   ttl_s~ : Int64,
   load : async () -> Bytes?,
 ) -> Bytes? {
+  preserve_cache_cancellation()
   let cached = cache.get(key)
   preserve_cache_cancellation()
   match cached {
