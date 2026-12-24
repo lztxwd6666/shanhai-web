@@ -172,6 +172,8 @@ fn reverse_rename(
     checked_pending(conn, steps).map(step => step.version) == expected else {
     raise Failure("rename rehearsal did not reach its reviewed ledger")
   }
+  check_copy_foreign_keys(conn)
+  check_copy_integrity(conn)
 }
 
 ///|

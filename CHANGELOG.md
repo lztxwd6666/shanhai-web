@@ -13,6 +13,10 @@ All notable changes to Shanhai are recorded here. The format follows
   path; alias the actual source column instead of accidentally reading a
   clock value or SQL NULL.
 
+- The SQLite copy-only reverse-rename rehearsal now refuses to publish a
+  database with foreign-key violations or a failed SQLite `quick_check(1)`,
+  just like forward apply and reverse index. The source is never changed.
+
 - SQLite typed tables no longer interpret column names such as `current_date`
   or `null` as SQL values in filters or `RETURNING`. Keyed writes now
   compare the stored key even when it has a literal-like name.

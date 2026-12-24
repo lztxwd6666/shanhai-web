@@ -722,7 +722,8 @@ ledger still refuses review. This does not relax the ledger requirements for
 reverse rename. Before publishing, the tool checks the final ledger and
 runs SQLite's [foreign-key check](https://sqlite.org/pragma.html#pragma_foreign_key_check)
 on the main database. Any remaining violation, including one inherited
-from the source snapshot, prevents publication. Forward apply also requires
+from the source snapshot, prevents publication. Forward apply and both
+supported inverses also require
 one `ok` row from SQLite's [`quick_check(1)`](https://sqlite.org/pragma.html#pragma_quick_check)
 on the writable scratch copy with CHECK evaluation enabled. It catches issues
 such as an inherited CHECK violation, but does not verify UNIQUE constraints

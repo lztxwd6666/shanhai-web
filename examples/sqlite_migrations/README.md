@@ -92,6 +92,12 @@ stays untouched. Use a trusted, quiescent snapshot and a destination directory
 you control. The result makes the removed migration pending again and is
 for rehearsal only, not production rollback or in-place migration.
 
+Before publishing, reverse rename applies the same main-schema foreign-key
+and writable `quick_check(1)` gates as forward apply and reverse index.
+Run `python3 -B examples/sqlite_migrations/verify_rename_integrity.py` to
+check two independently seeded legacy snapshots (a missing parent and a
+CHECK violation) and a valid control. Review itself does not test row integrity.
+
 Run `python3 -B examples/sqlite_migrations/verify_rename.py` to exercise the CLI
 and verify the schema, data, and retained ledger with Python SQLite. The
 fixture then reviews a forward plan ending at the reversed version and
