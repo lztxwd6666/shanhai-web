@@ -71,9 +71,10 @@ build on.
   `ws.ClientSession` provides owned plaintext/WSS sessions, incoming and
   bounded outgoing fragmentation, Ping/Pong, ordered subprotocol offers and
   opt-in stateless permessage-deflate; it is outside the 1.x stability
-  promise. Reconnection/cancellation, proxies, other compression modes and
-  concurrent operations are not promised; use the frozen primitives directly
-  or an external WebSocket client library for those cases.
+  promise. Explicit local abort retires the connection and wakes a pending
+  receive; it does not resume interrupted work. Automatic reconnection,
+  proxies, other compression modes and concurrent operations are not promised;
+  use the frozen primitives directly or an external client for those cases.
 - **Routing:** arbitrary regex path constraints and broader host wildcards are
   non-goals. Explicit `*.example.test` host registrations match one DNS label
   after exact-host lookup and before the default app. The pattern suffix

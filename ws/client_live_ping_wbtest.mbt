@@ -79,3 +79,49 @@ async test "live owned authenticated WSS selects the offered catalog protocol" {
   assert_eq(close.code, Some(1000))
   assert_eq(close.reason, "done")
 }
+
+///|
+async test "live owned WS local abort interrupts a pending receive as Disconnected" {
+  guard @env.get_env_var("SHANHAI_WS_OWNED_ABORT_PORT") is Some(value) else {
+    return
+  }
+  let port = @string.parse_int(value)
+  guard port > 0 && port <= 65535 else { fail("invalid owned WS abort port") }
+  let session = ClientSession::connect(
+    "127.0.0.1",
+    port=port.to_uint16(),
+    timeout_ms=3000,
+  )
+  defer session.abort()
+  let signal : &@server.Transport = @server.TcpTransport::connect_host_once(
+    "127.0.0.1",
+    port=port.to_uint16(),
+    timeout_ms=2000,
+  )
+  defer signal.close()
+  session.send_text("subscribe")
+  guard session.recv() is Some(ready) else { fail("expected readiness") }
+  assert_eq(ready.text(), Some("subscribed"))
+  @async.with_timeout(2000, () => {
+    @async.with_task_group(group => {
+      let pending = group.spawn(() => {
+        let disconnected = try {
+          session.recv() |> ignore
+          false
+        } catch {
+          ClientSessionError::Disconnected => true
+          err => raise err
+        }
+        assert_true(disconnected)
+      })
+      // The independent peer signals only after recv has answered its Ping.
+      guard signal.read_some(max_len=1) is Some(b"+") else {
+        fail("peer did not witness the pending receive")
+      }
+      session.abort()
+      pending.wait()
+    })
+  })
+  assert_true(session.peer_close() is None)
+  session.close()
+}

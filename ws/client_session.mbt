@@ -18,7 +18,7 @@ struct ClientSession {
   mut pending : Bytes
   mut closed : Bool
   mut observed_close : ClientPeerClose?
-  mut busy : Bool
+  mut active : @async.Timer?
   inbox : Array[Message]
   mut inbox_bytes : Int32
   mut fragment : @buffer.Buffer
@@ -364,22 +364,13 @@ async fn open_client_session(
         err => raise ClientSessionError::Opening(err)
       }
       (
-        {
+        ClientSession::from_opening(
           transport,
           timeout_ms,
           finish_tls,
           compressed,
-          pending: opening.unread,
-          closed: false,
-          observed_close: None,
-          busy: false,
-          inbox: [],
-          inbox_bytes: 0,
-          fragment: @buffer.Buffer(),
-          fragment_kind: None,
-          fragment_compressed: false,
-          fragment_frames: 0,
-        },
+          opening.unread,
+        ),
         selected,
       )
     },
@@ -396,6 +387,32 @@ async fn open_client_session(
 }
 
 ///|
+fn ClientSession::from_opening(
+  transport : &@server.Transport,
+  timeout_ms : Int32,
+  finish_tls : (async () -> Unit)?,
+  compressed : Bool,
+  pending : Bytes,
+) -> ClientSession {
+  {
+    transport,
+    timeout_ms,
+    finish_tls,
+    compressed,
+    pending,
+    closed: false,
+    observed_close: None,
+    active: None,
+    inbox: [],
+    inbox_bytes: 0,
+    fragment: @buffer.Buffer(),
+    fragment_kind: None,
+    fragment_compressed: false,
+    fragment_frames: 0,
+  }
+}
+
+///|
 /// The last valid Close received from the peer, if any. A local abort alone
 /// records nothing. This is receipt metadata, not proof of TLS shutdown.
 pub fn ClientSession::peer_close(self : ClientSession) -> ClientPeerClose? {
@@ -404,8 +421,13 @@ pub fn ClientSession::peer_close(self : ClientSession) -> ClientPeerClose? {
 
 ///|
 /// Release the owned connection immediately, without TLS shutdown. Safe to call
-/// after normal close.
+/// after normal close. An operation still waiting on this session is woken
+/// with Disconnected rather than waiting out its deadline.
 pub fn ClientSession::abort(self : ClientSession) -> Unit {
+  if self.active is Some(deadline) {
+    self.active = None
+    deadline.cancel(err=ClientSessionError::Disconnected)
+  }
   self.inbox.clear()
   self.inbox_bytes = 0
   self.release_transport()
@@ -429,28 +451,39 @@ async fn[T] ClientSession::operation(
   action : async () -> T,
 ) -> T raise ClientSessionError {
   guard !self.closed else { raise Disconnected }
-  guard !self.busy else { raise Busy }
-  self.busy = true
+  guard self.active is None else { raise Busy }
+  let deadline = @async.Timer(self.timeout_ms)
+  self.active = Some(deadline)
   let mut complete = false
   defer {
-    self.busy = false
+    self.active = None
+    deadline.cancel()
     if !complete {
       self.abort()
     }
   }
-  let result = @async.with_timeout(
-    self.timeout_ms,
-    action,
-    error=ClientSessionError::Timeout,
-  ) catch {
+  let mut result : T? = None
+  @async.with_task_group(group => {
+    // Closing a descriptor alone need not wake an already suspended read.
+    // This same watcher handles both the deadline and an explicit local abort.
+    group.spawn_bg(no_wait=true, () => {
+      deadline.wait()
+      raise ClientSessionError::Timeout
+    })
+    result = Some(action())
+  }) catch {
+    _ if self.active is None => raise Disconnected
     ClientSessionError::_ as err => raise err
     _ => raise IoFailed
   }
   if @async.is_being_cancelled() {
     @async.pause()
   }
+  guard self.active is Some(_) && result is Some(value) else {
+    raise Disconnected
+  }
   complete = true
-  result
+  value
 }
 
 ///|
@@ -734,7 +767,7 @@ async fn ClientSession::read_message(self : ClientSession) -> Message? {
 pub async fn ClientSession::recv(
   self : ClientSession,
 ) -> Message? raise ClientSessionError {
-  guard !self.busy else { raise Busy }
+  guard self.active is None else { raise Busy }
   if !self.inbox.is_empty() {
     let message = self.inbox.remove(0)
     self.inbox_bytes -= message.payload.length()

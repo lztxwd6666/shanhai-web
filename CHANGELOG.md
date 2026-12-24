@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- An explicit `ws.ClientSession.abort()` now wakes a pending receive with
+  `Disconnected` instead of leaving it parked until the operation deadline.
+  It does not report a peer Close or reconnect.
+
 - The generated Tasks starter now rejects a nonnumeric TCP host during
   `--check-config` and before opening SQLite at startup. The bind-free
   `Config::check_tcp_listener` uses the TCP listener's own address and limit checks.

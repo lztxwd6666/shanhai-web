@@ -75,6 +75,16 @@ def serve(ready: Path, mode: str) -> None:
                 peer.unwrap().close()
                 print("owned WSS: exact bearer and ordered offers, selected receipt and TLS close", flush=True)
                 return
+            if mode == "abort":
+                signal, _ = listener.accept()
+                with signal:
+                    assert receive(1) == b"subscribe"
+                    peer.sendall(frame(0x81, b"subscribed") + frame(0x89, b"reading"))
+                    assert receive(10) == b"reading"
+                    signal.sendall(b"+")
+                    assert stream.read(1) == b"", "expected transport EOF without a WebSocket Close"
+                print("owned WS abort: subscribed, matching Pong during recv, EOF without Close", flush=True)
+                return
             if mode == "binary-close":
                 assert receive(2) == b"\x00\xffbooks"
                 close = b"\x03\xe8" + "書架".encode("utf-8")

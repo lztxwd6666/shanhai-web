@@ -91,8 +91,10 @@ at most 1024 frames. It answers Ping with matching Pong while receiving, validat
 after text reassembly, echoes an observed peer Close and returns None.
 An unexpected transport EOF is an error, not a normal Close. Each outgoing
 frame uses a fresh platform-generated mask. `close` sends normal status 1000
-and waits for the peer within the operation deadline; `abort` releases TCP
-immediately. A failed I/O operation releases the session, and a concurrent
+and waits for the peer within the operation deadline. Use `abort()` to stop
+without a closing handshake. It releases the connection and wakes a pending
+`recv()` with `Disconnected`; it does not wait for silence to time out,
+invent a peer Close, or reconnect. A failed I/O operation releases the session, and a concurrent
 operation is refused; this is a single-owner session, not a background
 reader or keepalive engine.
 
@@ -109,6 +111,8 @@ The native coverage harness includes a fixed independent standard-library
 Python loopback peer for FIFO text, a fragment spanning Pong, and normal
 Close 1000. Run only that instrumented case with
 `python3 -B scripts/load/client_default_loopback.py --ws-owned-ping-only`.
+To exercise local abort, run `python3 -B scripts/load/client_default_loopback.py --ws-owned-abort-only`.
+The peer waits for a matching Pong during the pending receive, then observes transport EOF without a Close frame.
 The same independent harness has a separate binary round-trip and peer-initiated
 Unicode Close 1000 scenario: `python3 -B scripts/load/client_default_loopback.py --ws-owned-binary-only`.
 A third independent test uses an isolated temporary CA to verify an authenticated

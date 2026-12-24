@@ -46,7 +46,7 @@ pub async fn ClientSession::close_with(
   if self.closed {
     return
   }
-  guard !self.busy else { raise Busy }
+  guard self.active is None else { raise Busy }
   self.send_close_and_wait(client_close_with_payload(code, reason))
 }
 
