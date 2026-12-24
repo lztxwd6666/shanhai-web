@@ -58,6 +58,11 @@ verify that a normal compiler type error identifies the original source
 file and line even when dev is launched elsewhere, then fixes and reloads
 the app without losing the current row or token.
 
+Use `python3 -B examples/tasks/verify_dev_profile_reload.py` to read
+effective dev listener limits over HTTP before and after a same-port restart
+and confirm the original authenticated row, one native build, and the same
+worker after invalid limit or port changes.
+
 Use `python3 -B examples/tasks/verify_dev.py --ready-worker-stop-only` to
 verify a stopped ready worker leaves its supervisor idle until the next save,
 then recovers the same disposable database and token.

@@ -61,6 +61,8 @@ All notable changes to Shanhai are recorded here. The format follows
 
 - Configure the foreground `dev` port and listener limits in project-local
   `shanhai.dev.json`, with explicit CLI port precedence and no production changes.
+  A saved limit change restarts the worker without recompiling unchanged sources;
+  invalid saves preserve the running worker and in-session Tasks data/token.
 
 - Add a Linux SQLite reservation example that rejects excess writes and keeps
   the HTTP loop responsive while an isolated transaction waits on a lock.

@@ -257,8 +257,8 @@ python3 ../shanhai-web/scripts/shanhai.py dev . --port 8080
 ### Project-local development settings
 
 For a reusable local setup, place `shanhai.dev.json` in the generated
-project root. The ordinary `dev` command reads it at startup for both the
-Tasks and minimal starters; it is not a production configuration file.
+project root. Both the Tasks and minimal foreground starters read it at
+startup and watch for saved changes. It is not a production configuration file.
 
 ```json
 {"port": 8081, "max_connections": 32, "head_timeout_ms": 5000}
@@ -274,10 +274,20 @@ UTF-8 JSON object of at most 4 KiB; unknown or repeated keys fail startup.
 It cannot set host, shutdown policy, credentials, database paths, commands,
 or arbitrary environment variables. The worker still binds only loopback.
 
-Restart the foreground command after editing this file. Configuration is
-not hot-reloaded, and source edits still rebuild and restart the worker.
-Run `python3 -B examples/minimal/verify_dev_profile.py` to read the effective
-native configuration back over an owned HTTP connection.
+Save changed limits to restart the worker **on the same port**. With no
+source changes, the supervisor reuses the compiled program; the session's
+private Tasks database and token survive. This is a worker restart, not an
+in-process reload or a zero-downtime handoff. Formatting and key order alone
+do not restart the worker. An invalid save leaves the current worker running
+and delays pending source changes until the file is valid again.
+
+If the file supplied the port, keep that port in the file: changing or
+removing it requires restarting the foreground command. With an explicit
+`--port`, a valid file port remains ignored; deleting the file restores
+default limits. Run `python3 -B examples/tasks/verify_dev_profile_reload.py`
+to verify a limit-only restart, unchanged authenticated data, and invalid-save
+handling over real HTTP. The minimal startup check is
+`python3 -B examples/minimal/verify_dev_profile.py`.
 
 ### Minimal HTTP starter
 

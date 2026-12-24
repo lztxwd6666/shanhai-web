@@ -215,12 +215,13 @@ def log(message: str) -> None:
 
 
 class BuildSuperseded(DevError):
-    """A successful initial build no longer matches the source on disk."""
+    """The captured source or listener limits no longer match the project."""
 
 
 class Foreground:
     def __init__(self, project: Path, scratch: Path, port: int, control: Control, *,
-                 with_domain: bool = False, minimal: bool = False, limits: dict[str, int] | None = None):
+                 with_domain: bool = False, minimal: bool = False, limits: dict[str, int] | None = None,
+                 port_from_profile: bool = False):
         self.project = project
         self.scratch = scratch
         self.port = port
@@ -229,15 +230,15 @@ class Foreground:
         self.minimal = minimal
         self.child = None
         self.started_once = False
+        self.port_from_profile = port_from_profile
+        self.limits = dict(limits or {})
+        self.built_inputs = None
+        self.program = scratch / "dev-worker"
         self.settings = {
             "SHANHAI_HOST": "127.0.0.1",
             "SHANHAI_PORT": str(port),
             "SHANHAI_SHUTDOWN_TIMEOUT_MS": "1500",
         }
-        # Only the closed dev-profile fields can enter the worker environment.
-        for key in dev_profile.LIMITS:
-            if limits and key in limits:
-                self.settings["SHANHAI_" + key.upper()] = str(limits[key])
         if minimal:
             return
         secret = secrets.token_hex(32)
@@ -263,54 +264,78 @@ class Foreground:
             return watched(self.project, minimal=True)
         return watched(self.project, with_domain=self.with_domain)
 
-    def rebuild(self, inputs: tuple[InputStamp, ...]) -> None:
+    def read_limits(self) -> dict[str, int]:
+        values = dev_profile.settings(self.project)
+        file_port = values.pop("port", None)
+        if self.port_from_profile and file_port != self.port:
+            raise DevError(f"{dev_profile.NAME}: restart dev to change or remove the project port")
+        return values
+
+    def compile(self, area: Path, inputs: tuple[InputStamp, ...]) -> Path:
+        staged = area / "project"
+        if self.minimal:
+            module = stage_minimal(self.project, staged, inputs)
+        else:
+            module = stage_sources(self.project, staged, inputs, with_domain=self.with_domain)
+        return build(staged, area / "target", module, self.control,
+                     project=self.project, inputs=frozenset(entry.path for entry in inputs),
+                     package="." if self.minimal else PACKAGE)
+
+    def replace_worker(self, limits: dict[str, int]) -> None:
+        environment = self.settings.copy()
+        for key, value in limits.items():
+            if key in dev_profile.LIMITS:
+                environment["SHANHAI_" + key.upper()] = str(value)
+        self.control.check()
+        self.close()
+        self.control.check()
+        try:
+            self.child = subprocess.Popen(
+                [str(self.program)], cwd=self.scratch, env=environment,
+                stdin=subprocess.DEVNULL, start_new_session=True,
+            )
+            if self.minimal:
+                await_listener(self.child, self.port, self.control, label="minimal service")
+            else:
+                await_listener(self.child, self.port, self.control)
+        except (DevError, OSError) as error:
+            candidate = f"pid {self.child.pid}: " if self.child is not None else ""
+            self.close()
+            if not self.started_once:
+                raise
+            log(f"replacement startup failed; {self.waiting_state()}: {candidate}{error}")
+            return
+        self.started_once = True
+        self.limits = limits
+        log(f"listening on http://127.0.0.1:{self.port} (pid {self.child.pid})")
+
+    def confirm_revision(self, inputs: tuple[InputStamp, ...], limits: dict[str, int]) -> None:
+        try:
+            current = self.snapshot_inputs(), self.read_limits()
+        except (DevError, OSError, ScanError) as error:
+            if self.started_once:
+                raise BuildSuperseded(str(error)) from error
+            raise
+        if current != (inputs, limits):
+            raise BuildSuperseded("inputs changed during build")
+
+    def rebuild(self, inputs: tuple[InputStamp, ...], *, limits: dict[str, int] | None = None) -> None:
+        limits = self.limits if limits is None else limits
         with tempfile.TemporaryDirectory(prefix="build-", dir=self.scratch) as private:
-            area = Path(private)
-            staged = area / "project"
             try:
-                options = {}
-                if self.minimal:
-                    module = stage_minimal(self.project, staged, inputs)
-                    options["package"] = "."
-                else:
-                    module = stage_sources(self.project, staged, inputs, with_domain=self.with_domain)
-                executable = build(
-                    staged, area / "target", module, self.control,
-                    project=self.project, inputs=frozenset(entry.path for entry in inputs), **options,
-                )
-                current = self.snapshot_inputs()
+                executable = None if inputs == self.built_inputs else self.compile(Path(private), inputs)
+                self.confirm_revision(inputs, limits)
+                if executable is not None:
+                    os.replace(executable, self.program)
+                    self.built_inputs = inputs
+            except BuildSuperseded:
+                raise
             except (CheckoutMetadataError, DevError, OSError, ScanError) as error:
                 if not self.started_once:
                     raise
                 log(f"build failed; {self.waiting_state()}: {error}")
                 return
-            if current != inputs:
-                message = "inputs changed during build"
-                if not self.started_once:
-                    raise BuildSuperseded(message)
-                log(f"build discarded; {self.waiting_state()}: {message}")
-                return
-            self.control.check()
-            self.close()
-            self.control.check()
-            try:
-                self.child = subprocess.Popen(
-                    [str(executable)], cwd=self.scratch, env=self.settings,
-                    stdin=subprocess.DEVNULL, start_new_session=True,
-                )
-                if self.minimal:
-                    await_listener(self.child, self.port, self.control, label="minimal service")
-                else:
-                    await_listener(self.child, self.port, self.control)
-            except (DevError, OSError) as error:
-                candidate = f"pid {self.child.pid}: " if self.child is not None else ""
-                self.close()
-                if not self.started_once:
-                    raise
-                log(f"replacement startup failed; {self.waiting_state()}: {candidate}{error}")
-                return
-            self.started_once = True
-            log(f"listening on http://127.0.0.1:{self.port} (pid {self.child.pid})")
+            self.replace_worker(limits)
 
     def start(self) -> tuple[InputStamp, ...]:
         inputs = self.snapshot_inputs()
@@ -319,16 +344,16 @@ class Foreground:
         except BuildSuperseded:
             self.control.check()
             log("initial build superseded by an edit; checking for a stable revision")
-            inputs = self.snapshot_inputs()
+            inputs, limits = self.snapshot_inputs(), self.read_limits()
             time.sleep(WATCH_INTERVAL)
             self.control.check()
-            if self.snapshot_inputs() != inputs:
+            if (self.snapshot_inputs(), self.read_limits()) != (inputs, limits):
                 raise DevError("inputs still changing during startup; try again after saving")
-            self.rebuild(inputs)
+            self.rebuild(inputs, limits=limits)
         return inputs
 
     def run(self) -> None:
-        attempted = steady = self.start()
+        attempted = steady = (self.start(), self.limits)
         scan_failure = None
         while True:
             self.control.check()
@@ -336,14 +361,14 @@ class Foreground:
                 status = self.child.returncode
                 self.child = None
                 # A ready worker has exited. Preserve the session's scratch
-                # database and token; only a new stable source stamp rebuilds.
+                # database and token; only a new stable revision restarts.
                 label = "minimal service" if self.minimal else "Tasks"
                 log(f"{label} process exited (status {status}); {self.waiting_state()}")
             time.sleep(WATCH_INTERVAL)
             self.control.check()
             try:
-                observed = self.snapshot_inputs()
-            except (ScanError, DevError) as error:
+                observed = (self.snapshot_inputs(), self.read_limits())
+            except (OSError, ScanError, DevError) as error:
                 if str(error) != scan_failure:
                     scan_failure = str(error)
                     log(f"input scan failed; {self.waiting_state()}: {error}")
@@ -351,8 +376,16 @@ class Foreground:
                 continue
             scan_failure = None
             if observed == steady and observed != attempted:
+                try:
+                    self.rebuild(observed[0], limits=observed[1])
+                except BuildSuperseded as error:
+                    log(f"build discarded; {self.waiting_state()}: {error}")
+                    # A discarded candidate never replaced the running worker.
+                    # Do not suppress that revision when a partial save is repaired.
+                    attempted = (self.built_inputs, self.limits) if self.child is not None else None
+                    steady = None
+                    continue
                 attempted = observed
-                self.rebuild(observed)
             steady = observed
 
 
@@ -390,7 +423,7 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         check_port(port)
         with tempfile.TemporaryDirectory(prefix="shanhai-dev-") as private:
             worker = Foreground(project, Path(private), port, control, with_domain=args.with_domain,
-                                minimal=minimal, limits=limits)
+                                minimal=minimal, limits=limits, port_from_profile=args.port is None)
             try:
                 worker.run()
             finally:
