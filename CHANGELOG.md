@@ -64,6 +64,8 @@ All notable changes to Shanhai are recorded here. The format follows
 
 - Add a Linux SQLite reservation example that rejects excess writes and keeps
   the HTTP loop responsive while an isolated transaction waits on a lock.
+  Its keyed stock command commits a durable business receipt and provides
+  a read-only HTTP lookup for unacknowledged reservations.
 
 - Add `Client::subscribe_sse` for bounded same-URL reconnects after clean SSE
   responses, including heartbeats. It sends completed IDs, honors empty-ID

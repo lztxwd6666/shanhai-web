@@ -12,6 +12,8 @@ import subprocess
 import tempfile
 import time
 
+from receipt_check import verify_receipts
+
 
 @contextmanager
 def serving(executable, database):
@@ -111,6 +113,11 @@ def main():
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as conn:
             assert conn.execute("SELECT id, units FROM stock").fetchall() == [(1, 1)]
             assert conn.execute("SELECT id, units FROM receipts").fetchall() == [(1, 2)]
+        receipts = root / "reconciliation.sqlite"
+        with closing(sqlite3.connect(receipts)) as conn, conn:
+            conn.executescript((script.parent / "schema.sql").read_text(encoding="utf-8"))
+        verify_receipts(executable, receipts, serving)
+    print("PASS keyed receipt: unacknowledged write, restart readback, conflict and duplicate stock protection")
     print("PASS isolated SQLite reservation: responsive loop, admission, deadline, commit and rollback")
 
 

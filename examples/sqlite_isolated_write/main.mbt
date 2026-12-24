@@ -1,49 +1,49 @@
 ///|
-/// Only a canonical integer and an application-owned path cross the process
-/// boundary. The worker never receives a connection, callback or SQL string.
-async fn isolated_reservation(
-  database : String,
-  units : Int32,
+struct WorkerSlot {
+  database : String
+  mut busy : Bool
+}
+
+///|
+async fn WorkerSlot::reserve(
+  self : WorkerSlot,
+  req : @web.Request,
 ) -> @web.Response {
-  let result = @async.with_timeout_opt(4000, () => {
-    @process.run(
-      "/proc/self/exe",
-      ["--reserve-worker", database, units.to_string()],
-      inherit_env=false,
-      stdin=Empty,
-      stdout=Discard,
-      stderr=Discard,
-      cancel_handler=@process.hard_cancel(),
-    )
-  })
-  match result {
-    None => @web.Response::text("outcome unknown").status(504)
-    Some(worker) =>
-      match worker.exit_code {
-        0 => @web.Response::text("reserved")
-        10 => @web.Response::text("declined").status(409)
-        _ => @web.Response::text("outcome unknown").status(500)
-      }
+  guard parse_units(req.param("units").unwrap_or("")) is Some(units) else {
+    return @web.Response::text("invalid units").status(400)
   }
+  let id = req.param("id")
+  if id is Some(key) && !valid_id(key) {
+    return @web.Response::text("invalid reservation ID").status(400)
+  }
+  self.admit(Reserve(units, id))
+}
+
+///|
+async fn WorkerSlot::admit(self : WorkerSlot, op : Operation) -> @web.Response {
+  guard !self.busy else { return @web.Response::text("busy").status(503) }
+  self.busy = true
+  defer {
+    self.busy = false
+  }
+  run_worker(self.database, op).header("Cache-Control", "no-store")
 }
 
 ///|
 fn routes(database : String) -> @web.App {
-  let mut busy = false
+  let slot : WorkerSlot = { database, busy: false, }
   @web.App::new()
   .try_get("/availability", _ => {
-    @web.Response::text(if busy { "busy" } else { "available" })
+    @web.Response::text(if slot.busy { "busy" } else { "available" })
   })
-  .try_post("/reserve/{units}", req => {
-    guard parse_units(req.param("units").unwrap_or("")) is Some(units) else {
-      return @web.Response::text("invalid units").status(400)
+  .try_post("/reserve/{units}", req => slot.reserve(req))
+  .try_post("/reservations/{id}/{units}", req => slot.reserve(req))
+  .try_get("/reservations/{id}", req => {
+    let id = req.param("id").unwrap_or("")
+    guard valid_id(id) else {
+      return @web.Response::text("invalid reservation ID").status(400)
     }
-    guard !busy else { return @web.Response::text("busy").status(503) }
-    busy = true
-    defer {
-      busy = false
-    }
-    isolated_reservation(database, units)
+    slot.admit(Receipt(id))
   })
 }
 
@@ -58,13 +58,17 @@ async fn serve(database : String) -> Unit {
 
 ///|
 async fn main {
-  match @env.args() {
-    [_, "--reserve-worker", database, raw] => {
-      guard parse_units(raw) is Some(units) else { @env.exit(64) }
-      let code = settle(database, units) catch { _ => 70 }
-      @env.exit(code)
-    }
-    [_, database] => serve(database)
-    _ => fail("expected a disposable SQLite database path")
+  let code = match @env.args() {
+    [_, "--reserve-worker", database, raw] =>
+      reserve_worker(database, raw, None)
+    [_, "--reserve-worker", database, raw, id] if valid_id(id) =>
+      reserve_worker(database, raw, Some(id))
+    [_, "--receipt-worker", database, id] if valid_id(id) =>
+      receipt_worker(database, id) catch {
+        _ => 70
+      }
+    [_, database] => return serve(database)
+    _ => 64
   }
+  @env.exit(code)
 }

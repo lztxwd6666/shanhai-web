@@ -23,8 +23,10 @@ calling thread. The [isolated reservation example](../examples/sqlite_isolated_w
 runs a fixed write transaction in an app-owned child and admits one at a
 time. An independent HTTP client receives an overload response while
 SQLite is waiting. Cancellation reaps the child before releasing the slot;
-it does not imply an unacknowledged write rolled back. The SQLite and
-MySQL drivers themselves remain synchronous.
+it does not imply an unacknowledged write rolled back. The example's keyed
+route commits a business ID alongside the stock change: callers can read
+the durable receipt after a restart without repeating the write. The
+SQLite and MySQL drivers themselves remain synchronous.
 
 ## Share a typed table declaration
 
