@@ -35,8 +35,8 @@ async fn ClientSession::send_close_and_wait(
 
 ///|
 /// Send Close 1000 (normal), 1001 (going away), 1003 (unsupported data),
-/// or 3000–4999 with up to 123 UTF-8 bytes of reason. Wait for the peer's
-/// reply using the same handshake as close.
+/// 1008 (policy), 1009 (message too big), or 3000–4999. The reason is
+/// at most 123 UTF-8 bytes. Wait for the peer's reply as in close.
 /// InvalidClose does not start a close operation. Already closed sessions
 /// are left alone; use peer_close to read what the peer actually sent.
 pub async fn ClientSession::close_with(
@@ -56,7 +56,9 @@ fn client_close_with_payload(
   code : Int32,
   reason : StringView,
 ) -> Bytes raise ClientSessionError {
-  guard code is (1000 | 1001 | 1003 | 3000..<=4999) else { raise InvalidClose }
+  guard code is (1000 | 1001 | 1003 | 1008 | 1009 | 3000..<=4999) else {
+    raise InvalidClose
+  }
   guard reason.length() <= 123 else { raise InvalidClose }
   // A StringView may end in the middle of a UTF-16 surrogate pair.
   // utf8.encode is infallible only for a complete sequence of scalars.
@@ -101,6 +103,18 @@ test "client close_with encodes the chosen code and bounded UTF-8 reason" {
     ] {
     assert_true(
       (Ok(client_close_with_payload(code, reason)) catch { err => Err(err) })
+      is Err(ClientSessionError::InvalidClose),
+    )
+  }
+}
+
+///|
+test "client close_with accepts application policy and size decisions" {
+  assert_eq(client_close_with_payload(1008, "topic"), b"\x03\xf0topic")
+  assert_eq(client_close_with_payload(1009, "size"), b"\x03\xf1size")
+  for code in [1007, 1010, 1011, 2999, 5000] {
+    assert_true(
+      (Ok(client_close_with_payload(code, "")) catch { err => Err(err) })
       is Err(ClientSessionError::InvalidClose),
     )
   }

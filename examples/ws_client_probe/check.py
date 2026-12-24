@@ -239,15 +239,25 @@ async def check_owned_ping(executable):
 
 
 async def check_text_feed(executable):
-    async def exchange(connection):
-        assert connection.request.path == "/notices"
-        assert await connection.recv() == "subscribe"
-        await connection.send(b"\x00\xff")
-        await connection.wait_closed()
-        assert (connection.close_code, connection.close_reason) == (1003, "仅接收文本")
+    async def delivery(message, code, reason):
+        async def exchange(connection):
+            assert connection.request.path == "/notices"
+            assert await connection.recv() == "subscribe books"
+            await connection.send(message)
+            if code == 1000:
+                assert await connection.recv() == "shown"
+            await connection.wait_closed()
+            assert (connection.close_code, connection.close_reason) == (code, reason)
 
-    await run_plain_peer(executable, "owned-text-feed", exchange)
-    print("text-only subscriber: valid binary delivery, client Close 1003 with exact UTF-8 reason")
+        await run_plain_peer(executable, "owned-text-feed", exchange)
+
+    at_limit = "books: " + "書" * 5 + "ab"
+    assert len(at_limit.encode("utf-8")) == 24
+    await delivery(at_limit, 1000, "")
+    await delivery(b"books: compact", 1003, "仅接收文本")  # UTF-8 bytes; binary opcode
+    await delivery("music: recital", 1008, "订阅不匹配")
+    await delivery(at_limit + "c", 1009, "通知超长")
+    print("book notices: displayed exact-limit text; binary, topic, and size Close replies verified")
 
 
 async def check_owned_protocol(executable, ca_file=None, compressed=False, multi=False,

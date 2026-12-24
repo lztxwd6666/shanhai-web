@@ -93,11 +93,19 @@ With the native executable above, run:
 python3 -B examples/ws_client_probe/check.py _build/native/debug/build/examples/ws_client_probe/ws_client_probe.exe --text-feed-only
 ```
 
-The independent localhost peer accepts a subscription and sends a valid binary
-delivery. The subscriber reads it, explicitly closes with 1003 (unsupported
-data) and a UTF-8 reason, and checks the peer's reply. A regular binary-capable
-subscriber can still consume the delivery; the library does not close or
-reconnect on its behalf.
+The same subscriber processes one book preview per connection. An independent
+localhost peer sends four valid messages in separate sessions and checks the
+client's Close; the subscriber verifies the peer's echoed code and UTF-8 reason:
+
+| Delivery | Expected client result |
+| --- | --- |
+| Book preview at the 24-byte application limit | Acknowledges `shown`, then Close 1000 |
+| Binary notice (even when its bytes are valid UTF-8) | Close 1003, unsupported type |
+| Text for a different topic | Close 1008, application policy |
+| Book preview one UTF-8 byte over the limit | Close 1009, too big for this subscriber |
+
+The 24-byte limit belongs to this preview application, not the WebSocket
+transport. No automatic Close policy or reconnect is added.
 
 ### Verify client-initiated application Close over WSS
 

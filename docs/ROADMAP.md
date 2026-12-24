@@ -445,7 +445,8 @@ These are real gaps, recorded so they are not mistaken for missing intent.
   [loopback probe](../examples/ws_client_probe/README.md). Reconnection,
   background keepalive and a stable general session API are not promised
   in 1.x. A [text-only subscription](../examples/ws_client_probe/README.md#verify-a-text-only-subscribers-close)
-  can explicitly complete the closing handshake with code 1003 after a binary delivery.
+  demonstrates explicit application Close for unsupported type (1003), wrong
+  topic (1008), or a preview over the application's byte limit (1009).
 - **Broad TLS provider certification.** The verified 1.x scope is Linux
   OpenSSL 3.x on the Ubuntu 22.04/24.04 runners; other distributions and
   releases are best-effort until a concrete compatibility report exists.

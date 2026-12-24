@@ -134,8 +134,9 @@ All notable changes to Shanhai are recorded here. The format follows
 - Instrument an owned WebSocket binary request and receipt followed by a
   peer-initiated normal Close with a Unicode reason and exact echo.
 
-- Let owned WebSocket clients send Close 1003 when their application cannot
-  consume a delivered message type; normal binary delivery remains unchanged.
+- Let owned WebSocket clients decline a delivered message with Close 1003
+  (unsupported type), 1008 (application policy), or 1009 (too big for the
+  application). Normal delivery and transport limits are unchanged.
 
 - Instrument verified WSS with an isolated CA, exact synthetic bearer, ordered
   subprotocol offers, selected receipt and normal authenticated TLS shutdown.

@@ -397,8 +397,9 @@ one-response stability promise.
   covers one verified control exchange). An additive experimental native
   `ws.ClientSession` now owns a direct plaintext or verified no-ALPN WSS connection and bounded text/
   binary exchange with incoming and bounded outgoing fragmentation, Ping/Pong and normal close.
-  A text-only application may explicitly send Close 1003 for a binary delivery;
-  the session still delivers binary messages rather than choosing that policy for it.
+  After a valid delivery, the application can explicitly choose Close 1003
+  (unsupported type), 1008 (policy), or 1009 (too large for the application).
+  The session does not apply those application rules itself.
   The frozen helper signatures and limits above are unchanged. The WSS path has a local custom-CA HTTP/1 interoperability proof, not a
   general TLS provider matrix. A separate experimental owned connect_deflate mode requires both no-context
   flags. The experimental TLS-only `connect_tls_protocols` offers one to eight

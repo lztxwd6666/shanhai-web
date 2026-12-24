@@ -206,12 +206,17 @@ to this per-opening credential, not application messages.
 `session.close()` sends code 1000 with no reason. When the client and peer
 agree on an application completion signal, use
 `session.close_with(code=4001, reason="catalog complete: 書架")`.
-It accepts 1000 (normal), 1001 (going away), 1003 (unsupported data), or
-3000–4999, with up to 123 UTF-8 bytes of reason. For example, a text-only
-subscriber can receive a valid binary message, then call
-`session.close_with(code=1003, reason="text only")` rather than claim success.
-Binary delivery itself does not close the session. See
-[RFC 6455 §7.4.1](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.4.1).
+The allowed codes are 1000 (normal), 1001 (going away), 3000–4999, and the
+following choices after receiving a valid message:
+
+- **1003:** unsupported type, such as a binary notice in a text-only feed.
+- **1008:** an application policy, such as receiving the wrong topic, when
+  no more specific code fits or the client chooses not to disclose details.
+- **1009:** the delivered message exceeds what the application can process.
+
+The reason may contain up to 123 UTF-8 bytes. These choices do not make
+`recv()` enforce application rules or change the session's transport limits.
+See [RFC 6455 §7.4.1](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.4.1).
 
 Invalid input raises `InvalidClose` before writing a frame
 or closing the live session. The operation uses the same masking, deadline
