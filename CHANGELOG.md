@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- OpenAPI now excludes decoded dot segments, path separators and ASCII control
+  characters from ordinary path-parameter schemas, matching the existing router.
+  A composite identifier such as `paper/wood` is not one item capture.
+
 - SQLite `schema-diff` no longer suggests a column addition when the
   intended schema also moves a collation. The generated statement must
   reproduce the target table declaration on a disposable copy.

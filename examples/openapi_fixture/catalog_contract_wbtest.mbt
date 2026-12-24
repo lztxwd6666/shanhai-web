@@ -41,7 +41,7 @@ async test "catalog merges the named PATCH with GET and keeps the body contract"
       "name": "item",
       "in": "path",
       "required": true,
-      "schema": { "type": "string", "minLength": 1 },
+      "schema": expected_single_segment_schema(),
     },
   ]
   assert_eq(@validation.json_at(["parameters"], operation), Some(parameters))
@@ -183,7 +183,7 @@ async test "aggregated catalog resolves registered static and templated operatio
       "name": "item",
       "in": "path",
       "required": true,
-      "schema": { "type": "string", "minLength": 1 },
+      "schema": expected_single_segment_schema(),
     },
   ]
   assert_eq(

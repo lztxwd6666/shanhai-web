@@ -1,4 +1,18 @@
 ///|
+fn expected_single_segment_schema() -> Json {
+  {
+    "type": "string",
+    "minLength": 1,
+    "not": {
+      "anyOf": [
+        { "enum": [".", ".."] },
+        { "pattern": "[/\\\\\\u0000-\\u001F\\u007F]" },
+      ],
+    },
+  }
+}
+
+///|
 test "named dynamic GET preserves canonical literals and explicitly declares each capture" {
   let app = @web.App::new()
     .try_get("/%63atalog/café/{item}/", _ => {
@@ -18,7 +32,7 @@ test "named dynamic GET preserves canonical literals and explicitly declares eac
             "name": "item",
             "in": "path",
             "required": true,
-            "schema": { "type": "string", "minLength": 1 },
+            "schema": expected_single_segment_schema(),
           },
         ],
       },

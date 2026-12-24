@@ -1,4 +1,18 @@
 ///|
+fn expected_single_segment_schema() -> Json {
+  {
+    "type": "string",
+    "minLength": 1,
+    "not": {
+      "anyOf": [
+        { "enum": [".", ".."] },
+        { "pattern": "[/\\\\\\u0000-\\u001F\\u007F]" },
+      ],
+    },
+  }
+}
+
+///|
 test "put a named dynamic GET fragment in an OpenAPI document" {
   let app = @web.App::new()
     .try_get("/catalog/{item}", req => {
@@ -29,7 +43,7 @@ test "put a named dynamic GET fragment in an OpenAPI document" {
               "name": "item",
               "in": "path",
               "required": true,
-              "schema": { "type": "string", "minLength": 1 },
+              "schema": expected_single_segment_schema(),
             },
           ],
         },

@@ -1,6 +1,6 @@
 """Check generated schema and live catalog over owned IPv4 loopback."""
 import argparse
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from decimal import Decimal
 import hashlib
 import http.client
@@ -31,6 +31,37 @@ def check_document_not_modified(port, tag):
     tags = [field.partition(b":")[2].strip() for field in fields
             if field.lower().startswith(b"etag:")]
     assert tags == [tag.encode("ascii")], wire
+
+
+def check_single_segment_capture(port, paths):
+    operation = paths["/catalog/{item}"]["get"]
+    capture, = [p for p in operation["parameters"] if p["in"] == "path"]
+    assert capture["name"] == "item" and capture["required"] is True
+    validator = Draft4Validator(capture["schema"])
+    # Serialize logical identifiers once, including a slash in a composite SKU.
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        for value, expected, valid in (
+            ("oak", 200, True), ("paper%2Fwood", 404, True), ("paper/wood", 400, False),
+        ):
+            conn.request("GET", "/catalog/" + quote(value, safe="") + "?locale=en")
+            with conn.getresponse() as reply:
+                body = reply.read()
+                assert reply.status == expected, (value, reply.status)
+                if expected == 200:
+                    assert json.loads(body) == {"item": "oak", "title": "Oak", "locale": "en"}
+                elif expected == 404:
+                    assert body == b"Item not found"  # selected the handler; no such item
+            assert validator.is_valid(value) == valid, (value, capture["schema"])
+    finally:
+        conn.close()
+    # These are decoded Unicode strings, not URI spellings. "%2F" as literal
+    # text is representable (the wire escape would be "%252F").
+    for value in ("...", ".hidden", "paper..wood", "Café 書架", "%2F", "\u0085"):
+        validator.validate(value)
+    for value in ("", ".", "..", "paper\\wood", "a\x00b", "a\x1fb", "a\x7fb", "a\nb"):
+        assert not validator.is_valid(value), (value, capture["schema"])
+    return capture
 
 
 def check_lookup_flag_errors(port, lookup):
@@ -327,6 +358,7 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False, body
         check_lookup_flag_errors(port, paths["/catalog/{item}"]["get"])
         operations = paths["/catalog"]
         assert set(operations) == {"get", "post", "options"}
+        item_capture = check_single_segment_capture(port, paths)
         collection = operations["get"]
         assert collection["operationId"] == "listItems" and "requestBody" not in collection
         list_schema = collection["responses"]["200"]["content"]["application/json"]["schema"]
@@ -419,9 +451,7 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False, body
                 assert len(captures) == 1
                 validator = Draft4Validator(captures[0]["schema"])
                 assert validator.is_valid("oak") and not validator.is_valid("")
-                assert captures == [
-                    {"name": "item", "in": "path", "required": True, "schema": {"type": "string", "minLength": 1}},
-                ]
+                assert captures == [item_capture]
             if verb == "GET":
                 queries = [p for p in operation["parameters"] if p["in"] == "query"]
                 assert sorted(queries, key=lambda param: param["name"]) == [
@@ -558,9 +588,7 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False, body
             conn.close()
         put = document["paths"]["/catalog/{item}"]["put"]
         assert put["operationId"] == "replaceItem"
-        assert put["parameters"] == [
-            {"name": "item", "in": "path", "required": True, "schema": {"type": "string", "minLength": 1}},
-        ]
+        assert put["parameters"] == [item_capture]
         assert put["requestBody"]["required"] is True
         request_schema = put["requestBody"]["content"]["application/json"]["schema"]
         put_schema = put["responses"]["200"]["content"]["application/json"]["schema"]
@@ -820,9 +848,7 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False, body
 
         head = document["paths"]["/catalog/{item}"]["head"]
         assert head["operationId"] == "headItem"
-        assert head["parameters"] == [
-            {"name": "item", "in": "path", "required": True, "schema": {"type": "string", "minLength": 1}},
-        ]
+        assert head["parameters"] == [item_capture]
         check_head(port, 202, 6)
         item_not_found = {
             "description": "Item not found",

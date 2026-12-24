@@ -219,10 +219,13 @@ other documents can select only a subset of an App's operations.
 Before emitting a document, this fixture checks operation IDs, methods and
 canonical path keys against the App's named route inventory. The lookup is
 registered as `/catal%6Fg/{item}`; the document and live client both use
-`/catalog/{item}`. The live verifier checks the emitted capture schema
-accepts a normal item name and excludes empty strings, matching the route's
-nonempty segment contract. This checks named routes only and does not infer
-handler contracts.
+`/catalog/{item}`. The live verifier compares the emitted parameter schema
+with a real GET: the seeded `oak` is a valid item name, but the composite identifier `paper/wood`
+cannot be a single parameter, even when its slash is percent-encoded. A
+literal `paper%2Fwood` is valid and reaches the handler, which returns 404
+because it has no such item. The schema also excludes empty strings, dot segments, backslashes, ASCII control
+characters and DEL. Unicode names and a literal percent sign remain allowed.
+This checks named routes only and does not infer handler contracts.
 
 The fixture's POST, PATCH, and PUT handlers explicitly require the
 `application/json` media type. The verifier sends JSON with

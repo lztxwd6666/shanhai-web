@@ -10,7 +10,8 @@ pub suberror NamedDynamicGetError {
 
 ///|
 /// Document one named dynamic GET with explicit required string parameters
-/// and response descriptions. Ordinary captures have a minimum length of one.
+/// and response descriptions. Ordinary captures describe decoded, nonempty
+/// single-segment values, excluding dot segments, separators and ASCII controls.
 /// Capture-all templates and static routes are
 /// excluded. The path literals retain router canonical spelling. This is a
 /// single Paths fragment, not aggregation or runtime route validation.
@@ -90,7 +91,7 @@ fn dynamic_parameters_from_pattern(
           "name": @json.Json::string(capture),
           "in": "path",
           "required": true,
-          "schema": { "type": "string", "minLength": 1 },
+          "schema": ordinary_capture_schema(),
         }
         parameters.push(parameter)
       }
@@ -128,4 +129,19 @@ fn dynamic_parameters_from_pattern(
     }
   }
   (path.to_string(), parameters)
+}
+
+///|
+// This constrains decoded values, not percent escapes in a raw URL.
+fn ordinary_capture_schema() -> Json {
+  {
+    "type": "string",
+    "minLength": 1,
+    "not": {
+      "anyOf": [
+        { "enum": [".", ".."] },
+        { "pattern": "[/\\\\\\u0000-\\u001F\\u007F]" },
+      ],
+    },
+  }
 }

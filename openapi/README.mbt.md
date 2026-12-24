@@ -3,8 +3,12 @@
 `named_route_document` is the default aggregate builder. It selects named App routes and assembles
 canonical paths and methods into an OpenAPI 3.0.3 document. GET, HEAD, POST, PUT, PATCH, bodyless DELETE, and explicitly named
 OPTIONS are supported with static and single-segment captures. Capture schemas
-are required strings with a minimum length of one for ordinary captures;
-constrained capture patterns already require one or more characters. Catch-alls and other methods are not supported.
+describe decoded values, not raw URL spelling. An ordinary capture must be a
+nonempty single segment: not exactly `.` or `..`, and no slash, backslash,
+ASCII control or DEL. Thus a decoded `part/blue` is not one parameter; a
+literal string `%2F` is allowed and serializes as `%252F`. The narrower
+ASCII digit and word captures retain their own patterns. Catch-alls and
+other methods are not supported.
 
 Bare nested array kinds retain the required empty `items` schema without
 restricting their contents; the same shared field rule validates runtime arrays.
