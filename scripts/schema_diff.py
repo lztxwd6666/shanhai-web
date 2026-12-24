@@ -56,19 +56,19 @@ def inspect(snapshot: Path, table: str):
         return flags, others, selected[0], columns
 
 
-def column_declaration(column: str, kind: str, required: int, default: str | None) -> str:
+def column_definition(kind: str, required: int, default: str | None) -> str:
     if not required and default is None:
-        return f"{column} {kind}"
+        return kind
     if (required == 1 and kind in {"INT", "INTEGER"} and default is not None
             and len(default) <= 20 and re.fullmatch(r"0|-?[1-9][0-9]*", default)
             and -(2**63) <= int(default) < 2**63):
-        return f"{column} {kind} NOT NULL DEFAULT {default}"
+        return f"{kind} NOT NULL DEFAULT {default}"
     raise DiffError(
         "new column must be nullable without a default, or NOT NULL INT/INTEGER with a literal Int64 default"
     )
 
 
-def verify_addition(source: Path, table: str, statement: str, target_ddl: str) -> None:
+def verified_addition(source: Path, table: str, column: str, definition: str, target_ddl: str) -> str:
     import sqlite3
 
     # xinfo omits column collations and constraints. A textual insertion can
@@ -77,12 +77,21 @@ def verify_addition(source: Path, table: str, statement: str, target_ddl: str) -
     with closing(sqlite3.connect(":memory:")) as candidate:
         with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as baseline:
             baseline.backup(candidate)
-        candidate.execute(statement)
-        actual = candidate.execute(
-            "SELECT sql FROM main.sqlite_schema WHERE type='table' AND name=?", (table,),
-        ).fetchone()
-        if actual != (target_ddl,):
-            raise DiffError("table declaration must differ by the exact SQLite ALTER addition")
+        # SQLite preserves identifier spelling in sqlite_schema. If the
+        # target contains the quoted name, that spelling might be the new
+        # column or merely a reference elsewhere; only exact replay decides.
+        quoted = f'"{column}"'
+        for spelling in ((quoted, column) if quoted in target_ddl else (column,)):
+            statement = f'ALTER TABLE main."{table}" ADD COLUMN {spelling} {definition};'
+            candidate.execute("BEGIN")
+            candidate.execute(statement)
+            actual = candidate.execute(
+                "SELECT sql FROM main.sqlite_schema WHERE type='table' AND name=?", (table,),
+            ).fetchone()
+            if actual == (target_ddl,):
+                return statement
+            candidate.rollback()
+    raise DiffError("table declaration must differ by the exact SQLite ALTER addition")
 
 
 def preview(source: Path, target: Path, table: str) -> str:
@@ -95,10 +104,8 @@ def preview(source: Path, target: Path, table: str) -> str:
     if (position != len(base_columns) or not bare_name(column) or kind not in KINDS
             or key or hidden):
         raise DiffError("new column must be an ordinary bare-name scalar")
-    declaration = column_declaration(column, kind, required, default)
-    statement = f'ALTER TABLE main."{table}" ADD COLUMN {declaration};'
-    verify_addition(source, table, statement, next_ddl)
-    return statement
+    definition = column_definition(kind, required, default)
+    return verified_addition(source, table, column, definition, next_ddl)
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:

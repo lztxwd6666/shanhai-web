@@ -775,7 +775,11 @@ main-schema STRICT table gains one ordinary nullable `INT`, `INTEGER`,
 column with a canonical signed 64-bit decimal integer literal, such as
 `attempts INTEGER NOT NULL DEFAULT 0`. Existing rows and subsequent inserts
 that omit the column read that default. Expressions and other default
-types are not supported. Use bare lowercase names.
+types are not supported. Table and column names must still be simple
+lowercase identifiers. The new column may be bare or standard double-quoted:
+a desired `ADD COLUMN "order" INTEGER NOT NULL DEFAULT 0` produces the
+quoted statement, not an invalid bare keyword. Quoting alone does not admit
+additional constraints, arbitrary names, or other SQL formatting.
 The command rehearses the proposed statement on a private in-memory copy of
 the bounded baseline. Its resulting table declaration and all other catalog
 objects must match the target byte-for-byte. For example, moving

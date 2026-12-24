@@ -55,6 +55,10 @@ The [schema-diff fixture](verify_schema_diff.py) proves why matching column
 metadata is not enough: moving `COLLATE NOCASE` changes which column matches
 a case-insensitive search. The CLI refuses that target and emits reproducible
 SQL for the actual one-column addition without modifying either snapshot.
+`python3 -B scripts/test_schema_diff.py` (from the checkout) also replays the
+CLI's quoted `"label" TEXT` and `"order" INTEGER NOT NULL DEFAULT 0` additions
+into new files, then checks the exact catalog and existing rows. A new
+`COLLATE` clause is still refused.
 
 ## Reuse a versioned migration manifest
 
