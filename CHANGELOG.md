@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- An allowed CORS response that already has the same origin or credential
+  grant no longer receives a second copy of that singleton field.
+
 - Empty group index patterns now serve `/` at a prefix-free mount, including
   when reversed by name. Under `/catalog`, the same index still serves the
   bare prefix; a direct empty application route remains invalid.

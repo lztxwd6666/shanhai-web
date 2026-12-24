@@ -9,16 +9,16 @@ async fn main {
       return
     }
   }
-  let app = app.get("/catalog", _req => {
-    @web.Response::text("Shanhai catalog: 山海 books\n".repeat(32)).header(
-      "ETag", "\"catalog-v1\"",
-    )
-  }) catch {
-    _err => {
-      eprintln("route registration failed")
-      return
-    }
-  }
+  // The reusable catalog group already has the same CORS policy as the app.
+  let public_cors = @mw.cors(config=@mw.CorsConfig::permissive())
+  let app = app
+    .group("/catalog", layers=[public_cors])
+    .try_get("", _req => {
+      @web.Response::text("Shanhai catalog: 山海 books\n".repeat(32)).header(
+        "ETag", "\"catalog-v1\"",
+      )
+    })
+    .done()
   let documents = @resource.Pack::new([
     @resource.Entry::new(
       "guide.txt",
@@ -47,7 +47,7 @@ async fn main {
   let session = @mw.SessionConfig::new(secret~)
   let app = app
     .wrap(@mw.logger())
-    .wrap(@mw.cors(config=@mw.CorsConfig::permissive()))
+    .wrap(public_cors)
     // Outer layers run last on the response: evaluate the final encoded tag.
     .wrap(
       @web.Layer::new("catalog-revalidation", (req, next) => {

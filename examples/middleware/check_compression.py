@@ -107,9 +107,8 @@ def check_cors(port, *, preflight):
                 assert reply.version == 11, reply.version
                 assert "origin" in header_tokens(reply, "Vary"), (method, reply.headers)
                 assert reply.getheader("Access-Control-Allow-Credentials") is None
-                assert reply.getheader("Access-Control-Allow-Origin") == (
-                    "*" if "Origin" in headers else None
-                ), (method, reply.headers)
+                grants = reply.headers.get_all("Access-Control-Allow-Origin", [])
+                assert grants == (["*"] if "Origin" in headers else []), (method, grants)
                 if method == "OPTIONS":
                     assert reply.status == 204, reply.status
                     assert "get" in header_tokens(reply, "Access-Control-Allow-Methods")

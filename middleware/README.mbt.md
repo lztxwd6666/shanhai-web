@@ -175,6 +175,12 @@ cookie after the handler's, and the browser would keep the live one.
 - **Cache variation.** CORS adds `Origin` to `Vary` even when the request has
   no `Origin`. It advertises credentials only for an allowed origin. A preflight
   needs both `Origin` and `Access-Control-Request-Method` on an OPTIONS request.
+  If a handler or inner layer already emitted the same single origin or
+  credential grant, the outer CORS policy leaves it alone. The
+  [Fetch grammar](https://fetch.spec.whatwg.org/#http-new-header-syntax)
+  allows one value for each of these fields, not a comma-separated list.
+  This does not reconcile conflicting policies; configure one policy or
+  reuse the same one in the application and its route group.
   Compression adds `Accept-Encoding` without dropping language, origin or
   application-specific fields. Both layers preserve `Vary: *`.
 

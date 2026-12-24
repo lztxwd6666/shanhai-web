@@ -89,9 +89,11 @@ pub fn cors(config~ : CorsConfig) -> @web.Layer {
     }
     let response = response.vary("Origin")
     guard allowed_origin is Some(allowed) else { return response }
-    let response = response.header("Access-Control-Allow-Origin", allowed)
+    let response = add_cors_grant(
+      response, "Access-Control-Allow-Origin", allowed,
+    )
     let response = if config.credentials {
-      response.header("Access-Control-Allow-Credentials", "true")
+      add_cors_grant(response, "Access-Control-Allow-Credentials", "true")
     } else {
       response
     }
@@ -104,6 +106,21 @@ pub fn cors(config~ : CorsConfig) -> @web.Layer {
       response.header("Access-Control-Expose-Headers", "*")
     }
   })
+}
+
+///|
+/// The Fetch grammar allows just one origin and one exact credential grant.
+/// Do not duplicate an agreed grant, or turn conflicting fields into a grant.
+fn add_cors_grant(
+  response : @web.Response,
+  name : String,
+  value : String,
+) -> @web.Response {
+  if response.inner().headers().get_all(name) is [existing] && existing == value {
+    response
+  } else {
+    response.header(name, value)
+  }
 }
 
 ///|

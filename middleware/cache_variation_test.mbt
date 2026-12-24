@@ -101,3 +101,39 @@ async test "gzip respects Vary star" {
   let res = run_compress(@web.Response::text(big_text()).header("Vary", "*"))
   assert_eq(res.inner().headers().get_all("Vary"), ["*"])
 }
+
+///|
+async test "allowed response keeps one matching origin and credential grant" {
+  let origin = "https://catalog.example"
+  let config = CorsConfig::none().allow_origin(origin).credentials(true)
+  let app = @web.App::new()
+    .wrap(cors(config~))
+    .try_get("/", _ => {
+      @web.Response::text("catalog")
+      .header("access-control-allow-origin", origin)
+      .header("Access-Control-Allow-Credentials", "true")
+      .header("Vary", "Accept-Language")
+    })
+  let reply = app.handle(cors_req(origin))
+  let headers = reply.inner().headers()
+  assert_eq(headers.get_all("Access-Control-Allow-Origin"), [origin])
+  assert_eq(headers.get_all("Access-Control-Allow-Credentials"), ["true"])
+  assert_eq(headers.get_all("Vary"), ["Accept-Language, Origin"])
+}
+
+///|
+async test "CORS does not overwrite an existing different grant" {
+  let origin = "https://catalog.example"
+  let prior = "https://reader.example"
+  let app = @web.App::new()
+    .wrap(cors(config=CorsConfig::none().allow_origin(origin)))
+    .try_get("/", _ => {
+      @web.Response::text("catalog").header(
+        "Access-Control-Allow-Origin", prior,
+      )
+    })
+  let reply = app.handle(cors_req(origin))
+  assert_eq(reply.inner().headers().get_all("Access-Control-Allow-Origin"), [
+    prior, origin,
+  ])
+}

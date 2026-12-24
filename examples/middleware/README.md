@@ -58,7 +58,10 @@ python3 -B examples/middleware/check_compression.py --cors \
 
 The loopback check sends an ordinary preflight for a catalog GET with a custom
 header, then sends that GET. It checks the demo's permissive response headers,
-no credential grant, and the exact catalog text. A GET without Origin still
+no credential grant, and the exact catalog text. The catalog group and app
+use the same permissive policy: the GET has just one
+`Access-Control-Allow-Origin: *`, not two fields that a browser would combine
+into an invalid grant. A GET without Origin still
 returns `Vary: Origin` but does not grant cross-origin access. The test Origin
 is only a request header; all exchanges go to the local demo.
 
