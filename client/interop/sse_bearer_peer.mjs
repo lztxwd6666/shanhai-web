@@ -9,7 +9,8 @@ import { promisify } from "node:util";
 
 const [binary, directory, mode] = process.argv.slice(2);
 const terminal = mode === "--h2-terminal";
-const h2 = terminal || mode === "--h2-batches";
+const checkpointLimit = mode === "--h2-checkpoint-limit";
+const h2 = terminal || checkpointLimit || mode === "--h2-batches";
 const batches = mode === "--batches" || h2;
 const token = "owned-sse-fixture.v1_~+/=";
 const run = promisify(execFile);
@@ -88,6 +89,13 @@ if (h2) {
         return;
       }
       stream.respond({ ":status": 200, "content-type": "text/event-stream" });
+      if (checkpointLimit && !first) {
+        // A complete valid UTF-8 event whose ID would need 8193 header bytes.
+        const id = "書".repeat(2731);
+        assert.equal(Buffer.byteLength(id), 8193);
+        stream.end(`id: ${id}\ndata: archive complete\n\n`);
+        return;
+      }
       // The first write callback completes before the second write. The
       // decoder must assemble the event across DATA and finish at END_STREAM.
       stream.write(first ? "id: ne" : "id: fi", () => {
@@ -103,7 +111,7 @@ if (h2) {
 peer.listen(0, "127.0.0.1");
 await once(peer, "listening");
 try {
-  const args = [terminal ? "--tls-terminal-ca" : batches ? "--tls-batches-ca" : "--tls-ca", join(directory, "ca.pem"), String(peer.address().port)];
+  const args = [checkpointLimit ? "--tls-checkpoint-limit-ca" : terminal ? "--tls-terminal-ca" : batches ? "--tls-batches-ca" : "--tls-ca", join(directory, "ca.pem"), String(peer.address().port)];
   const options = {
     env: { PATH: process.env.PATH, SHANHAI_SSE_BEARER: token },
     timeout: 5000,
@@ -111,7 +119,8 @@ try {
   if (batches) {
     const batch = await run(binary, args, options);
     assert.equal(batch.stderr, "");
-    assert.equal(batch.stdout, terminal ?
+    assert.equal(batch.stdout, checkpointLimit ?
+      "authenticated first\ncheckpoint: next\narchive complete\nno progress: next\n" : terminal ?
       "authenticated first\ncheckpoint: next\nno progress: next\n" :
       "authenticated first\ncheckpoint: next\nauthenticated resume\ncheckpoint: final\nconfirmed stop: final\n");
   } else {
@@ -125,7 +134,8 @@ try {
   }
   assert.deepEqual(observations, ["/finite", "/finite"]);
   if (h2) assert.equal(connections, 2, "expected one fresh session per batch");
-  console.log(terminal ? "Verified HTTPS/2 terminal SSE 204 and preserved confirmed cursor" :
+  console.log(checkpointLimit ? "Verified HTTPS/2 event delivery without confirming an unusable 8193-byte cursor; saved cursor retained" :
+    terminal ? "Verified HTTPS/2 terminal SSE 204 and preserved confirmed cursor" :
     h2 ? "Verified two authenticated HTTPS/2 SSE batches and confirmed stop" :
     batches ? "Verified two authenticated HTTPS/1.1 SSE batches and confirmed stop" :
     "Verified HTTPS SSE bearer authorization and exact same-URL cursor resume");

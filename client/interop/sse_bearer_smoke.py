@@ -22,6 +22,8 @@ def main():
                       const="--h2-batches", help="verify confirmed HTTPS/2 batches")
     mode.add_argument("--h2-terminal", action="store_const", dest="peer_mode",
                       const="--h2-terminal", help="verify a terminal bodyless HTTPS/2 204")
+    mode.add_argument("--h2-checkpoint-limit", action="store_const", dest="peer_mode",
+                      const="--h2-checkpoint-limit", help="verify an unresumable checkpoint is not confirmed")
     mode.add_argument("--subscribe", action="store_const", dest="peer_mode",
                       const="--subscribe", help="verify bounded SSE reconnect over H1 and H2")
     mode.add_argument("--subscribe-drain", action="store_const", dest="peer_mode",

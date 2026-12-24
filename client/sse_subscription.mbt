@@ -59,8 +59,7 @@ pub async fn Client::subscribe_sse(
 fn subscription_cursor(cursor : String?) -> String? raise ClientError {
   guard cursor is Some(value) && !value.is_empty() else { return None }
   check_sse_resume_cursor(cursor)
-  guard value.length() <= @http.default_limits.line &&
-    @utf8.encode(value).length() <= @http.default_limits.line else {
+  guard sse_cursor_fits_header_value(value) else {
     raise Io("SSE subscription cursor exceeds the header limit")
   }
   cursor

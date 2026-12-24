@@ -379,6 +379,13 @@ fn sse_request_target(endpoint : Url) -> String raise ClientError {
 }
 
 ///|
+/// Bound the encoded header value, not the number of UTF-16 code units.
+fn sse_cursor_fits_header_value(value : String) -> Bool {
+  value.length() <= @http.default_limits.line &&
+  @utf8.encode(value).length() <= @http.default_limits.line
+}
+
+///|
 fn check_sse_resume_cursor(cursor : String?) -> Unit raise ClientError {
   if cursor is Some(value) && !value.is_empty() {
     guard @http.valid_field_value(value) else { raise Io("invalid SSE cursor") }

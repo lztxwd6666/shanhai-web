@@ -2,7 +2,10 @@
 async fn main {
   let args = @env.args()
   let terminal = args.length() == 4 && args[1] == "--tls-terminal-ca"
+  let cursor_limit = args.length() == 4 &&
+    args[1] == "--tls-checkpoint-limit-ca"
   let batches = terminal ||
+    cursor_limit ||
     (args.length() == 4 && args[1] == "--tls-batches-ca")
   let hints = args.length() >= 4 && args[1] == "--tls-subscribe-hints-ca"
   let subscribe = hints ||
@@ -56,7 +59,7 @@ async fn main {
   if batches {
     let result = client.consume_sse_batches(
       origin + "/finite",
-      max_bytes=8192,
+      max_bytes=if cursor_limit { 16384 } else { 8192 },
       max_responses=3,
       total_timeout_ms=5000,
       bearer_token?=@env.get_env_var("SHANHAI_SSE_BEARER"),
@@ -75,7 +78,7 @@ async fn main {
     )
     assert_eq(result.responses, 2)
     guard result.cursor is Some(id) else { fail("expected a confirmed cursor") }
-    if terminal {
+    if terminal || cursor_limit {
       assert_true(result.reason is @client.NoProgress)
       assert_eq(id, "next")
       println("no progress: " + id)

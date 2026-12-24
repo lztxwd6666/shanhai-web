@@ -645,6 +645,14 @@ if the bound permits, the latter stops with the confirmed cursor. The
 coordinator also offers the final allowed response's checkpoint for
 confirmation. `DeclineCheckpoint` stops without advancing.
 
+A finite batch applies the same 8 KiB UTF-8 value limit as the verified
+HTTP/2 resume path, including when the current exchange uses HTTP/1.1.
+An oversized initial ID is rejected before connecting. An oversized ID
+in a complete event does not suppress delivery of that event, but the batch
+returns `NoProgress` with the prior cursor without calling
+`confirm_checkpoint` for that ID. The application must not infer a new
+durable position from event delivery alone.
+
 By default, a completed empty SSE ID stops the sequence without clearing the
 saved cursor. With `confirm_reset`, the application can persist that clear
 and return `true`; the coordinator returns `ConfirmedStop` with no cursor.

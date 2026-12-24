@@ -43,7 +43,9 @@ pub(all) struct SseBatchResult {
 /// nonempty representable checkpoint to the caller. Confirmation means this
 /// endpoint's exclusive checkpoint covers all accepted events; the caller
 /// chooses to continue, stop with confirmation, or decline without advancing.
-/// The decision is also requested for the final allowed response.
+/// The decision is also requested for the final allowed response. A supplied
+/// cursor over 8 KiB in UTF-8 fails before dialing. A completed ID over that
+/// value limit is not offered: keep the last confirmed cursor with NoProgress.
 /// On a completed explicit empty ID, optional confirm_reset may durably
 /// clear the saved cursor and return true. A confirmed reset always stops
 /// with ConfirmedStop and no cursor. False declines and retains the cursor.
@@ -69,6 +71,9 @@ pub async fn Client::consume_sse_batches(
   confirm_checkpoint~ : async (String) -> SseCheckpointDecision,
   confirm_reset? : async () -> Bool,
 ) -> SseBatchResult raise ClientError {
+  if last_event_id is Some(id) && !sse_cursor_fits_header_value(id) {
+    raise Io("SSE batch cursor exceeds the header limit")
+  }
   self.consume_sse_sequence(
     url,
     max_bytes,
@@ -102,6 +107,7 @@ fn next_sse_checkpoint(previous : String?, observed : String?) -> String? {
   guard observed is Some(value) &&
     observed != previous &&
     !value.is_empty() &&
+    sse_cursor_fits_header_value(value) &&
     @http.valid_field_value(value) &&
     !value.has_prefix(" ") &&
     !value.has_prefix("\t") &&
@@ -122,4 +128,36 @@ test "batch checkpoint only advances with fresh representable IDs" {
     next_sse_checkpoint(Some("saved"), Some("書架-é")),
     Some("書架-é"),
   )
+}
+
+///|
+test "finite checkpoints must fit the next Last-Event-ID in UTF-8 bytes" {
+  let exact = "書".repeat(2730) + "ok"
+  assert_eq(next_sse_checkpoint(Some("saved"), Some(exact)), Some(exact))
+  assert_true(next_sse_checkpoint(Some("saved"), Some(exact + "x")) is None)
+}
+
+///|
+async test "finite batch rejects an oversized starting cursor before dialing" {
+  let client = Client::new()
+  defer client.close()
+  let refused = try {
+    ignore(
+      client.consume_sse_batches(
+        "not a URL",
+        max_bytes=64,
+        max_responses=2,
+        total_timeout_ms=1000,
+        last_event_id="書".repeat(2731),
+        on_event=_ => true,
+        confirm_checkpoint=_ => ConfirmAndContinue,
+      ),
+    )
+    false
+  } catch {
+    ClientError::Io(_) => true
+    ClientError::BadUrl(_) => false
+    err => raise err
+  }
+  assert_true(refused)
 }

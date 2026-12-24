@@ -125,6 +125,15 @@ third request.
 python3 -B client/interop/sse_bearer_smoke.py _build/native/debug/build/examples/sse_client/sse_client.exe --h2-terminal
 ```
 
+### Verify that a batch checkpoint can be resumed
+
+Run the authenticated HTTP/2 checker above with `--h2-checkpoint-limit`.
+Its first event establishes `next`; the second GET sends that exact cursor.
+The independent Node peer then sends a complete catalog event whose
+multibyte ID is 8,193 UTF-8 bytes. The example delivers its data, prints
+no second checkpoint, and reports `NoProgress` with `next`. The peer sees
+two connections, not a retry with an ID the client could not send.
+
 ## Bounded automatic reconnect
 
 Use `Client::subscribe_sse` for a direct endpoint that ends responses and

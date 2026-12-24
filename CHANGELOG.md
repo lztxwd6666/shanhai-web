@@ -29,6 +29,10 @@ All notable changes to Shanhai are recorded here. The format follows
   longer touches the backend. A cancelled hit cannot promote an LRU entry
   and displace a more recently used page.
 
+- Finite SSE batches no longer offer an event ID larger than 8 KiB in
+  UTF-8 for durable confirmation. They still deliver the event, retain the
+  prior cursor and stop; an oversized starting cursor fails before dialing.
+
 - OTLP trace export now preserves each span’s sampled bit in the numeric
   `flags` field, just as the correlated access log and outgoing trace context do.
 

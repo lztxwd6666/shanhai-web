@@ -18,8 +18,7 @@ async fn H2MuxSession::consume_sse_h2(
     fields.push(("authorization", value))
   }
   if last_event_id is Some(value) && !value.is_empty() {
-    guard value.length() <= @http.default_limits.line &&
-      @utf8.encode(value).length() <= @http.default_limits.line else {
+    guard sse_cursor_fits_header_value(value) else {
       raise ClientError::Io("HTTP/2 SSE cursor exceeds the header limit")
     }
     fields.push(("last-event-id", value))
