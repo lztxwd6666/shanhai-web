@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Multiplexed HTTPS/2 now requires the server's first frame to supply
+  connection SETTINGS before making the session available to requests.
+
 - Align SQLite schema generation with quoted native typed tables: supported
   lowercase keyword/literal identifiers can be exported and used for CRUD.
   Read-only generated views reject literal-valued labels on the bare-query

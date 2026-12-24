@@ -19,7 +19,6 @@ priv struct H2MuxSession {
   mut close_reason : H2MuxIssue?
   mut draining : Bool
   mut goaway_last : Int32?
-  mut got_initial_settings : Bool
   mut pending_head_frames : Array[@http2.Frame]?
   mut pending_head_id : Int32
 }
@@ -45,7 +44,6 @@ fn H2MuxSession::new(lease : HttpsClientLease) -> H2MuxSession {
     close_reason: None,
     draining: false,
     goaway_last: None,
-    got_initial_settings: false,
     pending_head_frames: None,
     pending_head_id: 0,
   }
@@ -165,16 +163,7 @@ async fn H2MuxSession::open(
   defer (if !handed_off { session.abort_session(MuxClosed) })
   try {
     session.write_bytes(@http2.client_start_bytes())
-    while !session.got_initial_settings {
-      guard !session.closed else {
-        raise H2MuxError::MuxIssue(session.close_issue())
-      }
-      let frame = session.read_frame()
-      session.handle_frame(frame)
-      if session.closed {
-        raise H2MuxError::MuxIssue(session.close_issue())
-      }
-    }
+    session.receive_server_preface()
     handed_off = true
     session
   } catch {
@@ -188,6 +177,21 @@ async fn H2MuxSession::open(
       raise H2MuxError::MuxIssue(issue)
     }
   }
+}
+
+///|
+async fn H2MuxSession::receive_server_preface(
+  self : H2MuxSession,
+) -> Unit raise H2MuxError {
+  let first = self.read_frame()
+  // The server preface is one non-ACK connection SETTINGS, not a search
+  // through subsequent frames (RFC 9113 §3.4).
+  guard first.header.kind is Settings &&
+    first.header.stream_id == 0 &&
+    (first.header.flags & @http2.flag_ack()) == 0 else {
+    raise self.protocol_fail("expected initial server SETTINGS")
+  }
+  self.handle_frame(first)
 }
 
 ///|
@@ -773,7 +777,6 @@ async fn H2MuxSession::handle_frame(
           self.streams[id] = stream
         }
       }
-      self.got_initial_settings = true
       self.write_bytes(@http2.settings_ack_frame())
     }
     Ping => {

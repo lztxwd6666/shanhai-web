@@ -78,7 +78,8 @@ no configured proxy, a supported bounded request shape for GET/HEAD/POST/PUT/
 PATCH/DELETE/OPTIONS, and absent or valid stored Cookie of at most 4096 UTF-8
 bytes), `Client::send` shares one verified HTTP/2
 connection per origin and trust key. Concurrent calls multiplex streams on that
-connection; the peer's `SETTINGS_MAX_CONCURRENT_STREAMS` bounds active streams,
+connection. Its first peer frame must be a non-ACK connection SETTINGS.
+The peer's `SETTINGS_MAX_CONCURRENT_STREAMS` bounds active streams,
 `SETTINGS_INITIAL_WINDOW_SIZE` and `WINDOW_UPDATE` credit both upload and
 response flow, and `SETTINGS_MAX_FRAME_SIZE` bounds DATA frames. The driver
 handles PING/ACK, GOAWAY draining (new requests use a fresh connection),
