@@ -85,6 +85,20 @@ Upgrade, both no-context flags and compressed frames in each direction,
 then an exact catalog exchange and normal close. The focused check also
 runs the corresponding unauthenticated WS and compressed WSS cases.
 
+### Verify a text-only subscriber's Close
+
+With the native executable above, run:
+
+```sh
+python3 -B examples/ws_client_probe/check.py _build/native/debug/build/examples/ws_client_probe/ws_client_probe.exe --text-feed-only
+```
+
+The independent localhost peer accepts a subscription and sends a valid binary
+delivery. The subscriber reads it, explicitly closes with 1003 (unsupported
+data) and a UTF-8 reason, and checks the peer's reply. A regular binary-capable
+subscriber can still consume the delivery; the library does not close or
+reconnect on its behalf.
+
 ### Verify client-initiated application Close over WSS
 
 After the native example build above, run:

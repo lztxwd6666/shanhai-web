@@ -198,8 +198,14 @@ to this per-opening credential, not application messages.
 `session.close()` sends code 1000 with no reason. When the client and peer
 agree on an application completion signal, use
 `session.close_with(code=4001, reason="catalog complete: 書架")`.
-It accepts 1000, 1001 or an application code in 3000–4999 and up to 123 UTF-8
-bytes of reason. Invalid input raises `InvalidClose` before writing a frame
+It accepts 1000 (normal), 1001 (going away), 1003 (unsupported data), or
+3000–4999, with up to 123 UTF-8 bytes of reason. For example, a text-only
+subscriber can receive a valid binary message, then call
+`session.close_with(code=1003, reason="text only")` rather than claim success.
+Binary delivery itself does not close the session. See
+[RFC 6455 §7.4.1](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.4.1).
+
+Invalid input raises `InvalidClose` before writing a frame
 or closing the live session. The operation uses the same masking, deadline
 and closing handshake as `close()`. The peer may send a different reply:
 `session.peer_close()` is the exact validated peer payload, not a copy of the

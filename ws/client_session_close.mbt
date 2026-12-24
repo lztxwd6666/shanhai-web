@@ -34,8 +34,9 @@ async fn ClientSession::send_close_and_wait(
 }
 
 ///|
-/// Send a normal Close 1000/1001 or application Close 3000–4999 with up
-/// to 123 UTF-8 bytes of reason, then complete the same handshake as close.
+/// Send Close 1000 (normal), 1001 (going away), 1003 (unsupported data),
+/// or 3000–4999 with up to 123 UTF-8 bytes of reason. Wait for the peer's
+/// reply using the same handshake as close.
 /// InvalidClose does not start a close operation. Already closed sessions
 /// are left alone; use peer_close to read what the peer actually sent.
 pub async fn ClientSession::close_with(
@@ -55,9 +56,7 @@ fn client_close_with_payload(
   code : Int32,
   reason : StringView,
 ) -> Bytes raise ClientSessionError {
-  guard code == 1000 || code == 1001 || (code >= 3000 && code <= 4999) else {
-    raise InvalidClose
-  }
+  guard code is (1000 | 1001 | 1003 | 3000..<=4999) else { raise InvalidClose }
   guard reason.length() <= 123 else { raise InvalidClose }
   // A StringView may end in the middle of a UTF-16 surrogate pair.
   // utf8.encode is infallible only for a complete sequence of scalars.
@@ -82,6 +81,7 @@ test "client close_with encodes the chosen code and bounded UTF-8 reason" {
   let payload = client_close_with_payload(4001, "catalog complete: 書架")
   assert_eq(payload, b"\x0f\xa1catalog complete: \xe6\x9b\xb8\xe6\x9e\xb6")
   assert_eq(client_close_with_payload(1001, ""), b"\x03\xe9")
+  assert_eq(client_close_with_payload(1003, "text only"), b"\x03\xebtext only")
   let boundary = "書".repeat(41)
   assert_eq(client_close_with_payload(1000, boundary).length(), 125)
   let scalar = "🍵"
@@ -91,7 +91,11 @@ test "client close_with encodes the chosen code and bounded UTF-8 reason" {
   )
   for
     (code, reason) in [
+      (1002, ""[:]),
+      (1004, ""[:]),
       (1005, ""[:]),
+      (1006, ""[:]),
+      (1015, ""[:]),
       (65536 + 4001, ""[:]),
       (4001, (boundary + "a")[:]),
     ] {

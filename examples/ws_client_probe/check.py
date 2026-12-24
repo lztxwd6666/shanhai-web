@@ -189,25 +189,12 @@ async def check_session(executable, peer_closes, ca_file=None, compressed=False)
     print(f"owned {scheme}{' deflate' if compressed else ''} session: greeting, incoming fragments + Pong, binary, outgoing document/attachment fragments, {mode} verified")
 
 
-async def check_owned_ping(executable):
+async def run_plain_peer(executable, mode, exchange):
     result = asyncio.get_running_loop().create_future()
 
     async def peer(connection):
         try:
-            assert await connection.recv() == "start"
-            # Flush the readiness signal, two whole messages and the first
-            # fragment together, before the client can send its Ping.
-            async with connection.send_context():
-                connection.protocol.send_text(b"armed")
-                connection.protocol.send_text(b"queued first")
-                connection.protocol.send_text(b"queued second")
-                connection.protocol.send_text(b"green ", fin=False)
-            # This command is sent only after the client observes Pong.
-            assert await connection.recv() == "finish"
-            async with connection.send_context():
-                connection.protocol.send_continuation(b"tea", fin=True)
-            await connection.wait_closed()
-            assert connection.close_code == 1000
+            await exchange(connection)
         except Exception as exc:
             result.set_exception(exc)
         else:
@@ -217,7 +204,7 @@ async def check_owned_ping(executable):
         peer, "127.0.0.1", 0, compression=None, ping_interval=None, close_timeout=1
     ) as listener:
         port = listener.sockets[0].getsockname()[1]
-        child = await asyncio.create_subprocess_exec(executable, str(port), "owned-ping")
+        child = await asyncio.create_subprocess_exec(executable, str(port), mode)
         try:
             async with asyncio.timeout(6):
                 assert await child.wait() == 0
@@ -228,7 +215,39 @@ async def check_owned_ping(executable):
                 await child.wait()
             if result.done() and not result.cancelled():
                 result.exception()
+
+
+async def check_owned_ping(executable):
+    async def exchange(connection):
+        assert await connection.recv() == "start"
+        # Flush the readiness signal, two whole messages and the first
+        # fragment together, before the client can send its Ping.
+        async with connection.send_context():
+            connection.protocol.send_text(b"armed")
+            connection.protocol.send_text(b"queued first")
+            connection.protocol.send_text(b"queued second")
+            connection.protocol.send_text(b"green ", fin=False)
+        # This command is sent only after the client observes Pong.
+        assert await connection.recv() == "finish"
+        async with connection.send_context():
+            connection.protocol.send_continuation(b"tea", fin=True)
+        await connection.wait_closed()
+        assert connection.close_code == 1000
+
+    await run_plain_peer(executable, "owned-ping", exchange)
     print("owned Ping: FIFO messages and fragmented message preserved across Pong")
+
+
+async def check_text_feed(executable):
+    async def exchange(connection):
+        assert connection.request.path == "/notices"
+        assert await connection.recv() == "subscribe"
+        await connection.send(b"\x00\xff")
+        await connection.wait_closed()
+        assert (connection.close_code, connection.close_reason) == (1003, "仅接收文本")
+
+    await run_plain_peer(executable, "owned-text-feed", exchange)
+    print("text-only subscriber: valid binary delivery, client Close 1003 with exact UTF-8 reason")
 
 
 async def check_owned_protocol(executable, ca_file=None, compressed=False, multi=False,
@@ -324,6 +343,7 @@ async def main(executable):
     await check_session(executable, peer_closes=True)
     await check_session(executable, peer_closes=False, compressed=True)
     await check_owned_ping(executable)
+    await check_text_feed(executable)
     await check_owned_protocol(executable)
     await check_owned_protocol(executable, compressed=True)
     with tempfile.TemporaryDirectory(prefix="shanhai-wss-proof-") as work:
@@ -426,6 +446,8 @@ async def authenticated_multi_only(executable):
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[2] == "--peer-close-only":
         asyncio.run(close_metadata_only(sys.argv[1]))
+    elif len(sys.argv) == 3 and sys.argv[2] == "--text-feed-only":
+        asyncio.run(check_text_feed(sys.argv[1]))
     elif len(sys.argv) == 3 and sys.argv[2] == "--application-close-only":
         asyncio.run(authenticated_only(sys.argv[1], application_close=True))
     elif len(sys.argv) == 3 and sys.argv[2] == "--authenticated-only":

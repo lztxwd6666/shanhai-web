@@ -263,6 +263,7 @@ async fn main {
           peer_closes ||
           owned ||
           mode == "owned-ping" ||
+          mode == "owned-text-feed" ||
           mode == "owned-protocol" ||
           mode == "owned-protocol-deflate"
         )
@@ -314,6 +315,10 @@ async fn main {
       Some(args[3]),
       mode == "owned-protocol-deflate-tls",
     )
+    return
+  }
+  if mode == "owned-text-feed" {
+    read_text_feed(port.to_uint16())
     return
   }
   if mode == "owned-ping" {

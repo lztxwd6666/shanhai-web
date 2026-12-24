@@ -440,7 +440,8 @@ These are real gaps, recorded so they are not mistaken for missing intent.
   and opt-in stateless compression, demonstrated by the independent
   [loopback probe](../examples/ws_client_probe/README.md). Reconnection,
   background keepalive and a stable general session API are not promised
-  in 1.x.
+  in 1.x. A [text-only subscription](../examples/ws_client_probe/README.md#verify-a-text-only-subscribers-close)
+  can explicitly complete the closing handshake with code 1003 after a binary delivery.
 - **Broad TLS provider certification.** The verified 1.x scope is Linux
   OpenSSL 3.x on the Ubuntu 22.04/24.04 runners; other distributions and
   releases are best-effort until a concrete compatibility report exists.
