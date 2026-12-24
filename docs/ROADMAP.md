@@ -43,6 +43,8 @@ compiled guest handling real request targets behind a Node-owned listener on
 both Wasm backends; the guest does not own sockets. On `wasm-gc`, standalone
 consumers also [parse an HTTP head and match its route](COMPATIBILITY.md#platform-support)
 and [validate JSON](../scripts/wasmgc_validation/README.md) under `moonrun`.
+The socket-free [HTTP/2 codec](../http2/README.mbt.md) runs on Wasm-GC;
+its HPACK blocks interoperate with nghttp2 in both directions.
 
 ## Phase 1 — HTTP/1.1 core (complete)
 

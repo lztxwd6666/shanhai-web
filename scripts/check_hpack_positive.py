@@ -22,8 +22,9 @@ BLOCKS = [
 ]
 
 
-def run(path, mode, values):
-    return subprocess.check_output([path, mode, *values], text=True, timeout=5).splitlines()
+def run(probe, mode, values):
+    command = ["moonrun", probe] if probe.suffix == ".wasm" else [probe]
+    return subprocess.check_output([*command, mode, *values], text=True, timeout=5).splitlines()
 
 
 def check(binary):

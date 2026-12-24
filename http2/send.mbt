@@ -77,7 +77,7 @@ pub fn encode_headers(
     // HTTP/2 header names are lowercase on the wire (RFC 9113 §8.2.1); a client
     // must treat an uppercase name as a protocol error. The framework keeps the
     // canonical spelling, so it is folded exactly here.
-    let name = @util.to_lower(h.name)
+    let name = h.name.to_lower()
     // Connection-specific headers are forbidden in HTTP/2 and must be dropped,
     // not passed through.
     match name {

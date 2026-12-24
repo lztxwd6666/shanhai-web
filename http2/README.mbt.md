@@ -2,8 +2,10 @@
 
 The HTTP/2 wire protocol (RFC 9113), implemented directly on Shanhai's own
 codecs. No third-party library, no C binding: HPACK, framing, and flow control
-are plain MoonBit, which keeps them testable against RFC vectors and portable to
-every target the rest of `http` supports.
+are plain MoonBit and run on native, linear Wasm and Wasm-GC. The
+[nghttp2 comparison](../docs/PERFORMANCE.md#valid-hpack-header-block-interoperability)
+can run the Wasm-GC header codec under `moonrun`. This does not provide an
+HTTP/2 client connection or server listener inside the guest.
 
 This in-process example reads the first request head from a sequence of
 incoming bytes. Keep the same connection state between reads. For this

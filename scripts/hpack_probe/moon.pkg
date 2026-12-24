@@ -1,4 +1,4 @@
-supported_targets = "-all+native"
+supported_targets = "-all+native+wasm-gc"
 
 pkgtype(kind: "executable")
 

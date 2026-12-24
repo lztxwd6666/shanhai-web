@@ -397,6 +397,15 @@ python3 -B scripts/check_hpack_positive.py \
   _build/native/debug/build/scripts/hpack_probe/hpack_probe.exe
 ```
 
+To check the same corpus against the pure Wasm-GC codec, put `moonrun` on
+PATH. The independent reference still runs natively; neither side uses sockets.
+
+```sh
+moon build scripts/hpack_probe --target wasm-gc --release --frozen --deny-warn
+python3 -B scripts/check_hpack_positive.py \
+  _build/wasm-gc/release/build/scripts/hpack_probe/hpack_probe.wasm
+```
+
 This optional offline check uses a C compiler, pkg-config and installed
 libnghttp2 headers/library; they are not framework dependencies. Four small,
 ordinary request header blocks include a repeated request, repeated metadata

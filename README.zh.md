@@ -25,7 +25,7 @@
 | 数据与存储 | SQLite、PostgreSQL、MySQL/MariaDB、Redis、LRU/Redis 缓存、本地与 S3 兼容对象存储 |
 | Native 目标 | Linux；系统库通过 `dlopen` 加载（OpenSSL、SQLite、`libmariadb`、`libquiche`、zlib） |
 | Wasm 包 | `cache`（仅进程内 LRU）、`http`、`http2`、`router`、`util`、`files`、`sse`、`template`、`validation`、`web`、`testkit`、`i18n`、`resource`、`openapi` |
-| Wasm-GC | 支持 [`http`、`router`、`validation`](docs/COMPATIBILITY.md#platform-support)，不含套接字服务端 |
+| Wasm-GC | 支持 [`http`、`http2`、`router`、`validation`](docs/COMPATIBILITY.md#platform-support)，不含套接字服务端 |
 | 包 | [各包的稳定性承诺](docs/COMPATIBILITY.md#stability-by-package) |
 | 测试结果 | [按提交查看 native、Wasm 和真实服务测试结果](#按提交查看测试结果) |
 | 分发 | mooncakes.io `lztxwd6666/shanhai-web` · 源码 tag / checkout · Apache-2.0 |

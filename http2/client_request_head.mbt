@@ -52,7 +52,7 @@ pub fn encode_client_request_head(
   request
   .headers()
   .each((name, value) => {
-    let name = @util.to_lower(name)
+    let name = name.to_lower()
     let value = @http.trim_field_ows(value).to_owned()
     match name {
       "host" => ()

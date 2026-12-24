@@ -138,7 +138,7 @@ but neither a successful build nor a source code path implies support.
 | `native` on macOS, Windows, or other operating systems | Unsupported. |
 | `wasm` | Selected packages support this backend, including `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, `resource`, `openapi`, and the in-process [cache](../cache/README.mbt.md) (not Redis). This does not include the HTTP server or socket transports. |
 | `js` | not tested |
-| `wasm-gc` | [HTTP wire codecs](../http/README.mbt.md), [route matching](../router/README.mbt.md), and [validation](../validation/README.mbt.md) from source. No socket service or browser runtime is promised. |
+| `wasm-gc` | [HTTP/1 wire codecs](../http/README.mbt.md), [HTTP/2 framing and HPACK](../http2/README.mbt.md), [route matching](../router/README.mbt.md), and [validation](../validation/README.mbt.md) from source. No socket service or browser runtime is promised. |
 
 The module's [target declaration](../moon.mod) permits `native`, `wasm`, and
 `wasm-gc`; individual packages are narrower. For example, the
@@ -179,7 +179,9 @@ host and query, matches an order route and validates the captured ID. It must
 print `orders/42` under `moonrun` on the selected backend. Neither command
 installs a registry artifact or starts a server.
 
-The Wasm-GC HTTP package uses the standard ASCII casing and wall clock directly.
+The Wasm-GC HTTP packages use standard ASCII casing; HTTP dates use the standard
+wall clock. The [HPACK interoperability check](PERFORMANCE.md#valid-hpack-header-block-interoperability)
+compares Wasm-GC header blocks with nghttp2, without sockets.
 The separate `util` package is not enabled: this core target does not provide
 the entropy its token and password helpers need. No weaker source is substituted.
 

@@ -122,6 +122,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The pure `http2` wire package now runs on Wasm-GC as well as linear Wasm and
+  native. The HPACK interoperability check can compare a compiled Wasm-GC guest
+  with system nghttp2. This does not add Wasm socket transports.
+
 - Rate-limit direct and explicitly trusted forwarded clients by numeric IP
   with `rate_limit_client_ip`. Reconnecting does not change the key. Existing
   caller-key and identity policies, and raw peer metadata, are unchanged.

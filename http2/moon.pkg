@@ -4,11 +4,10 @@ warnings = "-test_unqualified_package"
 // sockets, so every parser test runs on any target and a byte-exact assertion
 // is possible for every frame.
 
-supported_targets = "+native+wasm"
+supported_targets = "+native+wasm+wasm-gc"
 
 import {
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/utf8",
   "lztxwd6666/shanhai-web/http",
-  "lztxwd6666/shanhai-web/util",
 }

@@ -25,7 +25,7 @@ Shanhai（山海）は MoonBit で書かれた native 優先の Web フレーム
 | データとストレージ | SQLite、PostgreSQL、MySQL/MariaDB、Redis、LRU/Redis キャッシュ、ローカルおよび S3 互換オブジェクトストレージ |
 | Native ターゲット | Linux。システムライブラリは `dlopen` で読み込み（OpenSSL、SQLite、`libmariadb`、`libquiche`、zlib） |
 | Wasm パッケージ | `cache`（プロセス内 LRU のみ）、`http`、`http2`、`router`、`util`、`files`、`sse`、`template`、`validation`、`web`、`testkit`、`i18n`、`resource`、`openapi` |
-| Wasm-GC | [`http`、`router`、`validation`](docs/COMPATIBILITY.md#platform-support)。ソケットサーバーは非対応 |
+| Wasm-GC | [`http`、`http2`、`router`、`validation`](docs/COMPATIBILITY.md#platform-support)。ソケットサーバーは非対応 |
 | パッケージ | [パッケージごとの安定性](docs/COMPATIBILITY.md#stability-by-package) |
 | テスト結果 | [コミットごとの native・Wasm・実サービスの検証結果](#コミットごとのテスト結果) |
 | 配布 | mooncakes.io `lztxwd6666/shanhai-web` · ソース tag / checkout · Apache-2.0 |

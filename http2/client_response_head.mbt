@@ -30,7 +30,7 @@ pub fn parse_client_response_head(fields : Array[Field]) -> ClientResponseHead? 
     guard @http.valid_field_name(name) &&
       @http.valid_field_value(field.value) &&
       @http.trim_field_ows(field.value).length() == field.value.length() &&
-      @util.to_lower(name) == name else {
+      name.to_lower() == name else {
       return None
     }
     match name {

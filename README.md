@@ -25,7 +25,7 @@ Two conventions run through the code. Wire formats are plain functions over byte
 | Data and storage | SQLite, PostgreSQL, MySQL/MariaDB, Redis, LRU/Redis cache, local and S3-compatible object storage |
 | Native target | Linux; system libraries are loaded with `dlopen` (OpenSSL, SQLite, `libmariadb`, `libquiche`, zlib) |
 | Wasm packages | `cache` (in-process LRU), `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, `resource`, `openapi` |
-| Wasm-GC | [`http`, `router`, `validation`](docs/COMPATIBILITY.md#platform-support); no socket server |
+| Wasm-GC | [`http`, `http2`, `router`, `validation`](docs/COMPATIBILITY.md#platform-support); no socket server |
 | Packages | [Stability by package](docs/COMPATIBILITY.md#stability-by-package) |
 | Test results | [Check native, Wasm and live results for your commit](#test-results-by-commit) |
 | Distribution | mooncakes.io `lztxwd6666/shanhai-web` · source tag / checkout · Apache-2.0 |
