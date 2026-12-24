@@ -158,11 +158,11 @@ fn join_qualifier(column : String) -> String raise DbError {
 /// A count must see the very same joined rows as the page query.
 fn Select::render_source(self : Select, r : Render) -> Unit raise DbError {
   check_identifier(self.table)
-  r.write(self.table)
+  r.name(self.table)
   if self.source_alias is Some(role) {
     check_table_alias(role, "source")
     r.write(" AS ")
-    r.write(role)
+    r.name(role)
   }
   self.render_joins(r)
   r.conditions(self.conditions)
@@ -199,15 +199,15 @@ fn Select::render_joins(self : Select, r : Render) -> Unit raise DbError {
       Inner => r.write(" INNER JOIN ")
       Left => r.write(" LEFT JOIN ")
     }
-    r.write(join.table)
+    r.name(join.table)
     if join.role is Some(role) {
       r.write(" AS ")
-      r.write(role)
+      r.name(role)
     }
     r.write(" ON ")
-    r.write(join.left)
+    r.name(join.left)
     r.write(" = ")
-    r.write(join.right)
+    r.name(join.right)
     if join.on_filter is Some(filter) {
       r.write(" AND (")
       r.condition(filter.condition)

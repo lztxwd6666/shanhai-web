@@ -7,8 +7,12 @@ pub fn[T] Table::insert_get_atomic(
   conn : Conn,
   values : Array[(String, Value)],
 ) -> T raise DbError {
-  let sql = self.render_insert_get(values, sqlite_abort=true)
-  guard self.read_key_write(conn, sql, missing_row="insert returned no row")
+  let projected = self.render_insert_get(values, sqlite_abort=true)
+  guard self.read_key_write(
+      conn,
+      projected,
+      missing_row="insert returned no row",
+    )
     is Some(value) else {
     raise DbError::Decode("insert returned no row")
   }

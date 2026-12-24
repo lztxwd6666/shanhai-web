@@ -9,6 +9,17 @@ pub fn Update::batch_sql(
   id_column~ : String,
   style~ : Placeholder = Question,
 ) -> Array[Sql] raise DbError {
+  render_batch_update(table, rows, id_column, Shared(style))
+}
+
+///|
+fn render_batch_update(
+  table : String,
+  rows : Array[(Int64, Array[(String, Value)])],
+  id_column : String,
+  mode : RenderMode,
+) -> Array[Sql] raise DbError {
+  let style = mode.placeholder()
   guard !rows.is_empty() else {
     raise DbError::Invalid("update_many requires nonempty rows")
   }
@@ -16,7 +27,7 @@ pub fn Update::batch_sql(
   check_batch_update_columns(id_column, sets, style)
   let base = Update::new(table).where_eq(id_column, Integer(first_id))
   let update = { ..base, sets, }
-  let first = update.render_update(style, sqlite_abort=style is Question)
+  let first = update.render_update(mode, sqlite_abort=style is Question)
   let statements = [first]
   let seen = Map([])
   seen.set(first_id, ())
@@ -78,7 +89,7 @@ pub fn[T] Table::update_many(
   if !rows.is_empty() {
     self.check_assignments(rows[0].1)
   }
-  let batch = Update::batch_sql(self.name, rows, id_column=self.id_column)
+  let batch = render_batch_update(self.name, rows, self.id_column, SqliteTable)
   conn.transaction(fn(c) -> Int64 raise {
     let stmt = c.prepare(batch[0].text)
     defer stmt.finalize()

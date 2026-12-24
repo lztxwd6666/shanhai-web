@@ -45,7 +45,7 @@ fn Render::project_aliases(
     if i > 0 {
       self.write(", ")
     }
-    self.write(source)
+    self.name(source)
     self.write(" AS ")
     self.output_label(label)
   }

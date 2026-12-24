@@ -21,7 +21,7 @@ fn insert_from_values(
 ///|
 fn Insert::render_insert(
   self : Insert,
-  style : Placeholder,
+  mode : RenderMode,
   conflict? : (String, OnConflict),
   sqlite_abort~ : Bool = false,
 ) -> Sql raise DbError {
@@ -37,15 +37,15 @@ fn Insert::render_insert(
       raise DbError::Invalid("insert has no rows")
     }
   }
-  let r = Render::new(style)
+  let r = Render::new(mode)
   check_identifier(self.table)
-  if style is Question && (sqlite_abort || conflict is Some(_)) {
+  if r.style is Question && (sqlite_abort || conflict is Some(_)) {
     // Prevent schema-level REPLACE, IGNORE and ROLLBACK in strict inserts.
     r.write("INSERT OR ABORT INTO ")
   } else {
     r.write("INSERT INTO ")
   }
-  r.write(self.table)
+  r.name(self.table)
   if conflict is Some(_) {
     // Keep excluded.column unambiguous even for a table named excluded.
     r.write(" AS upsert_target")
@@ -74,7 +74,7 @@ fn Insert::render_insert_values(
       r.write(", ")
     }
     check_write_target(self.columns[i], seen)
-    r.write(self.columns[i])
+    r.name(self.columns[i])
   }
   r.write(") VALUES ")
   for row_i in 0..<self.rows.length() {

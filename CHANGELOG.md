@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- SQLite typed tables no longer interpret column names such as `current_date`
+  or `null` as SQL values in filters or `RETURNING`. Keyed writes now
+  compare the stored key even when it has a literal-like name.
+
 - An explicit `ws.ClientSession.abort()` now wakes a pending receive with
   `Disconnected` instead of leaving it parked until the operation deadline.
   Independent WS and verified WSS peers exercise this path without a

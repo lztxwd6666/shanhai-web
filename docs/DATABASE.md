@@ -37,7 +37,12 @@ rules. All projected columns are writable by default. Use
 trigger-maintained score while rejecting explicit typed writes to them.
 The list must be a unique subset of the projection, and may be empty.
 This is a declaration, not database introspection; it does not modify raw
-builders. The disposable SQLite model verifies rejection and typed readback.
+builders. SQLite typed CRUD quotes each validated identifier segment, so a key
+named `current_date` compares the stored column, not SQLite's clock.
+Typed rows preserve the previous identifier spelling when SQLite reports
+the generated expression text, while ordinary metadata retains actual
+schema names and qualified labels. Raw SQL, portable builder output and
+the other backend adapters are unchanged.
 This shares the declaration, not connections, transactions, or SQL dialects. MySQL can also declare optional per-column `ColumnType`s with
 `@mysql.Table::new(types~=...)` for exact `Text`/`Int`/`Real`/`Bytes` result
 decoding.

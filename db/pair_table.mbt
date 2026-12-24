@@ -91,13 +91,14 @@ pub fn[T] Int64PairTable::find(
     .where_eq(self.first_key, Integer(key.0))
     .where_eq(self.second_key, Integer(key.1))
     .limit(2)
-    .to_sql()
+    .select_sql(SqliteTable)
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
   match stmt.all(sql.params) {
     [] => None
     [row] => {
-      guard (self.decode)(row) is Some(value) else {
+      guard (self.decode)(sqlite_projection_row(row, self.projection))
+        is Some(value) else {
         raise DbError::Decode("composite row did not decode")
       }
       Some(value)
@@ -121,7 +122,10 @@ pub fn[T] Int64PairTable::insert(
     columns.push(column)
     params.push(value)
   }
-  execute_change(conn, Insert::new(self.table).set(columns, params).to_sql())
+  execute_change(
+    conn,
+    Insert::new(self.table).set(columns, params).render_insert(SqliteTable),
+  )
 }
 
 ///|
@@ -139,7 +143,7 @@ pub fn[T] Int64PairTable::update(
   for (column, value) in values {
     update = update.set(column, value)
   }
-  execute_change(conn, update.to_sql())
+  execute_change(conn, update.render_update(SqliteTable, sqlite_abort=false))
 }
 
 ///|
@@ -152,6 +156,6 @@ pub fn[T] Int64PairTable::delete(
   let sql = Delete::new(self.table)
     .where_eq(self.first_key, Integer(key.0))
     .where_eq(self.second_key, Integer(key.1))
-    .to_sql()
+    .render_delete(SqliteTable)
   execute_change(conn, sql)
 }

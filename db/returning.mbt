@@ -51,6 +51,6 @@ fn Render::returning(
     } else {
       check_column_name(column)
     }
-    self.write(column)
+    self.name(column)
   }
 }

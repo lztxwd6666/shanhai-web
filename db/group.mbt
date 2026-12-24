@@ -112,7 +112,7 @@ fn Render::measure(self : Render, measure : Measure) -> Unit raise DbError {
     DistinctCount(column) => {
       check_identifier(column)
       self.write("COUNT(DISTINCT ")
-      self.write(column)
+      self.name(column)
       self.write(")")
     }
     MatchingCount(filter) => {
@@ -194,7 +194,7 @@ fn Grouping::projection(
     }
     available.remove(column)
   }
-  r.write(selected.join(", "))
+  r.names(selected)
   for i, (label, aggregate) in self.aggregates {
     check_column_name(label)
     r.reserve_group_label(labels, label)
@@ -203,7 +203,7 @@ fn Grouping::projection(
     }
     r.measure(aggregate)
     r.write(" AS ")
-    r.write(label)
+    r.name(label)
   }
 }
 
@@ -226,6 +226,6 @@ fn Render::aggregate(
   check_identifier(column)
   self.write(op)
   self.write("(")
-  self.write(column)
+  self.name(column)
   self.write(")")
 }

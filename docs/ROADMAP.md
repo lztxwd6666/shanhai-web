@@ -226,7 +226,7 @@ ship**; [DATABASE.md](DATABASE.md) records the shape and the open edges.
 
 | Step | Deliverable | Notes |
 |---|---|---|
-| 6a | `db` SQLite driver | done — prepared statements, `Value`, transactions. The [bounded reservation example](../examples/sqlite_isolated_write/README.md) isolates a blocking write in an app-owned Linux child; the driver remains synchronous. |
+| 6a | `db` SQLite driver | done — prepared statements, `Value`, transactions, and strict identifier handling in typed CRUD (including keyword columns). The [bounded reservation example](../examples/sqlite_isolated_write/README.md) isolates a blocking write in an app-owned Linux child; the driver remains synchronous. |
 | 6b | `db.Pool` | **done** — bounded pool with distinct loans over reusable SQLite connections, and typed row decoding with `RowDecoder` / `Statement::all_typed` / `one_typed` and `row_int`/`row_text`/`row_double` helpers |
 | 6c | `redis` RESP client | **done** — pure MoonBit RESP over the async socket, typed commands, `redis.Pool` (bounded, fails fast, closes a connection that errored mid-command), integration tests against a real server |
 | 6d | `cache.Cache` trait + LRU + Redis backends | **done** — bounded LRU and read-through on native/Wasm; versioned-key Redis backend on native. [Targets and runnable example](../cache/README.mbt.md#backends) |

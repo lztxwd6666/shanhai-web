@@ -87,17 +87,17 @@ pub fn[T] Table::find(
   conn : Conn,
   id : Value,
 ) -> T? raise DbError {
-  let sql = Select::new(self.name)
+  let query = Select::new(self.name)
     .columns(self.columns)
     .where_eq(self.id_column, id)
     .limit(2)
-    .to_sql()
+  let sql = query.select_sql(SqliteTable)
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
   match stmt.all(sql.params) {
     [] => None
     [row] =>
-      match (self.decode)(row) {
+      match (self.decode)(sqlite_projection_row(row, query.columns)) {
         Some(value) => Some(value)
         None => raise DbError::Decode("row did not decode for " + self.name)
       }
@@ -151,13 +151,13 @@ fn[T] Table::list_query(
     Some(n) => select = select.offset(n)
     None => ()
   }
-  let sql = select.to_sql()
+  let sql = select.select_sql(SqliteTable)
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
   let rows = stmt.all(sql.params)
   let out = []
   for row in rows {
-    match (self.decode)(row) {
+    match (self.decode)(sqlite_projection_row(row, select.columns)) {
       Some(value) => out.push(value)
       None => raise DbError::Decode("row did not decode for " + self.name)
     }
@@ -184,7 +184,7 @@ pub fn[T] Table::count_where(
 
 ///|
 fn count_query(conn : Conn, query : Select) -> Int64 raise DbError {
-  let sql = query.to_count_sql()
+  let sql = query.count_sql(SqliteTable)
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
   let row = stmt.first(sql.params)
@@ -212,7 +212,7 @@ pub fn[T] Table::insert(
   values : Array[(String, Value)],
 ) -> Int64 raise DbError {
   self.check_assignments(values)
-  let sql = insert_from_values(self.name, values).to_sql()
+  let sql = insert_from_values(self.name, values).render_insert(SqliteTable)
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
   stmt.execute(sql.params)
@@ -243,27 +243,32 @@ fn[T] Table::render_insert_get(
   self : Table[T],
   values : Array[(String, Value)],
   sqlite_abort~ : Bool = false,
-) -> Sql raise DbError {
+) -> ProjectedSql raise DbError {
   if self.columns.length() == 0 {
     raise DbError::Invalid("table has no columns to return")
   }
   self.check_assignments(values)
-  insert_from_values(self.name, values)
-  .returning_columns(self.columns)
-  .render_insert(Question, sqlite_abort~)
+  let insert = insert_from_values(self.name, values).returning_columns(
+    self.columns,
+  )
+  {
+    sql: insert.render_insert(SqliteTable, sqlite_abort~),
+    columns: insert.returning,
+  }
 }
 
 ///|
 fn[T] Table::read_insert(
   self : Table[T],
   conn : Conn,
-  sql : Sql,
+  projected : ProjectedSql,
 ) -> T raise DbError {
+  let sql = projected.sql
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
   match stmt.first(sql.params) {
     Some(row) =>
-      match (self.decode)(row) {
+      match (self.decode)(sqlite_projection_row(row, projected.columns)) {
         Some(value) => value
         None => raise DbError::Decode("row did not decode for " + self.name)
       }
@@ -283,12 +288,14 @@ pub fn[T] Table::insert_validated(
 ) -> Result[T, Array[@validation.Violation]] raise DbError {
   // Render first: neither changes to the input nor edits to the validator's
   // copy of the row may change the statement we execute.
-  let sql = self.render_insert_get(values)
-  let errors = validate(Row::new(values.map(entry => entry.0), sql.params))
+  let projected = self.render_insert_get(values)
+  let errors = validate(
+    Row::new(values.map(entry => entry.0), projected.sql.params),
+  )
   if !errors.is_empty() {
     return Err(errors)
   }
-  Ok(self.read_insert(conn, sql))
+  Ok(self.read_insert(conn, projected))
 }
 
 ///|
@@ -328,7 +335,7 @@ fn[T] Table::render_update_where(
   if filter is Some(group) {
     update = update.where_filter(group)
   }
-  update.to_sql()
+  update.render_update(SqliteTable, sqlite_abort=false)
 }
 
 ///|
@@ -349,7 +356,7 @@ pub fn[T] Table::delete_where(
   for predicate in predicates {
     delete = delete.where_pred(predicate)
   }
-  execute_change(conn, delete.to_sql())
+  execute_change(conn, delete.render_delete(SqliteTable))
 }
 
 ///|

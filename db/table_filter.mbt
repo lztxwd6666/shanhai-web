@@ -45,5 +45,8 @@ pub fn[T] Table::delete_filter(
   conn : Conn,
   filter : Filter,
 ) -> Int64 raise DbError {
-  execute_change(conn, Delete::new(self.name).where_filter(filter).to_sql())
+  execute_change(
+    conn,
+    Delete::new(self.name).where_filter(filter).render_delete(SqliteTable),
+  )
 }

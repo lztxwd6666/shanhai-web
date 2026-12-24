@@ -6,7 +6,7 @@ pub fn exists_where_sql(
   predicates : Array[Predicate],
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
-  render_exists(Select::new(table).where_all(predicates), style)
+  render_exists(Select::new(table).where_all(predicates), Shared(style))
 }
 
 ///|
@@ -17,12 +17,12 @@ pub fn exists_filter_sql(
   filter : Filter,
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
-  render_exists(Select::new(table).where_filter(filter), style)
+  render_exists(Select::new(table).where_filter(filter), Shared(style))
 }
 
 ///|
-fn render_exists(query : Select, style : Placeholder) -> Sql raise DbError {
-  let r = Render::new(style)
+fn render_exists(query : Select, mode : RenderMode) -> Sql raise DbError {
+  let r = Render::new(mode)
   r.write("SELECT 1 FROM ")
   query.render_source(r)
   r.write(" LIMIT 1")
@@ -37,7 +37,10 @@ pub fn[T] Table::exists_where(
   conn : Conn,
   predicates : Array[Predicate],
 ) -> Bool raise DbError {
-  exists_query(conn, exists_where_sql(self.name, predicates))
+  exists_query(
+    conn,
+    render_exists(Select::new(self.name).where_all(predicates), SqliteTable),
+  )
 }
 
 ///|
@@ -48,7 +51,10 @@ pub fn[T] Table::exists_filter(
   conn : Conn,
   filter : Filter,
 ) -> Bool raise DbError {
-  exists_query(conn, exists_filter_sql(self.name, filter))
+  exists_query(
+    conn,
+    render_exists(Select::new(self.name).where_filter(filter), SqliteTable),
+  )
 }
 
 ///|

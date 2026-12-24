@@ -10,11 +10,22 @@ pub fn Delete::key_returning_sql(
   columns : Array[String],
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
-  check_returning_key(id_column, id, columns, style)
+  render_key_delete(table, id_column, id, columns, Shared(style))
+}
+
+///|
+fn render_key_delete(
+  table : String,
+  id_column : String,
+  id : Value,
+  columns : Array[String],
+  mode : RenderMode,
+) -> Sql raise DbError {
+  check_returning_key(id_column, id, columns, mode.placeholder())
   Delete::new(table)
   .where_eq(id_column, id)
   .returning_columns(columns)
-  .to_sql(style~)
+  .render_delete(mode)
 }
 
 ///|
@@ -26,11 +37,13 @@ pub fn[T] Table::delete_get(
   conn : Conn,
   id : Value,
 ) -> T? raise DbError {
-  let sql = Delete::key_returning_sql(
+  let columns = self.columns.copy()
+  let sql = render_key_delete(
     self.name,
     self.id_column,
     id,
-    self.columns,
+    columns,
+    SqliteTable,
   )
-  self.read_key_write(conn, sql)
+  self.read_key_write(conn, { sql, columns, })
 }

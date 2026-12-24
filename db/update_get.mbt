@@ -11,10 +11,23 @@ pub fn Update::key_returning_sql(
   columns : Array[String],
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
+  render_key_update(table, id_column, id, values, columns, Shared(style))
+}
+
+///|
+fn render_key_update(
+  table : String,
+  id_column : String,
+  id : Value,
+  values : Array[(String, Value)],
+  columns : Array[String],
+  mode : RenderMode,
+) -> Sql raise DbError {
+  let style = mode.placeholder()
   check_returning_key(id_column, id, columns, style)
   let where_key = Update::new(table).where_eq(id_column, id)
   let update = { ..where_key, sets: values, }.returning_columns(columns)
-  update.render_update(style, sqlite_abort=style is Question)
+  update.render_update(mode, sqlite_abort=style is Question)
 }
 
 ///|
@@ -52,14 +65,16 @@ pub fn[T] Table::update_get(
   values : Array[(String, Value)],
 ) -> T? raise DbError {
   self.check_assignments(values)
-  let sql = Update::key_returning_sql(
+  let columns = self.columns.copy()
+  let sql = render_key_update(
     self.name,
     self.id_column,
     id,
     values,
-    self.columns,
+    columns,
+    SqliteTable,
   )
-  self.read_key_write(conn, sql)
+  self.read_key_write(conn, { sql, columns, })
 }
 
 ///|
@@ -67,9 +82,10 @@ pub fn[T] Table::update_get(
 fn[T] Table::read_key_write(
   self : Table[T],
   conn : Conn,
-  sql : Sql,
+  projected : ProjectedSql,
   missing_row? : String,
 ) -> T? raise DbError {
+  let sql = projected.sql
   conn.transaction(fn(c) -> T? raise {
     let stmt = c.prepare(sql.text)
     defer stmt.finalize()
@@ -84,7 +100,8 @@ fn[T] Table::read_key_write(
     guard stmt.step() is StepResult::Done else {
       raise DbError::Step("keyed write returned multiple rows")
     }
-    guard (self.decode)(row) is Some(value) else {
+    guard (self.decode)(sqlite_projection_row(row, projected.columns))
+      is Some(value) else {
       raise DbError::Decode("row did not decode for " + self.name)
     }
     Some(value)

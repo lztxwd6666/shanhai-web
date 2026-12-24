@@ -152,6 +152,14 @@ an injection-shaped name is a `DbError::Invalid`, not a statement.
 `Insert` and `Update` take **bare**, distinct assignment targets even when the
 table is schema-qualified. Repeating a name with different case is a duplicate.
 
+SQLite `Table` and `Int64PairTable` treat each validated name as an identifier,
+including columns named `current_date` or `null`. This applies to projections,
+keys, filters, write targets and `RETURNING`. Typed reads preserve SQLite's
+result naming policy (including the `short_column_names` and
+`full_column_names` PRAGMAs) without exposing newly generated brackets as
+labels. Raw statements and shared SQL builders keep their existing output;
+their `Question` style also serves MySQL.
+
 ### Filtered reads and writes
 
 `find(conn, key)` returns `None` for no match and decodes only a single

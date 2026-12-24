@@ -16,21 +16,21 @@ pub fn Insert::batch_sql(
   rows : Array[Array[(String, Value)]],
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
-  render_batch_insert(table, rows, style, sqlite_abort=false)
+  render_batch_insert(table, rows, Shared(style), sqlite_abort=false)
 }
 
 ///|
 fn render_batch_insert(
   table : String,
   rows : Array[Array[(String, Value)]],
-  style : Placeholder,
+  mode : RenderMode,
   sqlite_abort~ : Bool,
 ) -> Sql raise DbError {
   guard !rows.is_empty() && !rows[0].is_empty() else {
     raise DbError::Invalid("insert_many requires nonempty rows")
   }
   let width = rows[0].length()
-  let max_binds = batch_bind_limit(style)
+  let max_binds = batch_bind_limit(mode.placeholder())
   // Divide before multiplying so malformed dimensions cannot wrap Int32.
   guard rows.length() <= max_binds / width else {
     raise DbError::Invalid("insert_many exceeds the parameter limit")
@@ -52,7 +52,7 @@ fn render_batch_insert(
   }
   // Do not call Insert::row repeatedly: each append copies the row list.
   let insert = Insert::new(table)
-  { ..insert, columns, rows: values, }.render_insert(style, sqlite_abort~)
+  { ..insert, columns, rows: values, }.render_insert(mode, sqlite_abort~)
 }
 
 ///|
@@ -89,7 +89,7 @@ fn[T] Table::insert_batch(
   if !rows.is_empty() {
     self.check_assignments(rows[0])
   }
-  let sql = render_batch_insert(self.name, rows, Question, sqlite_abort~)
+  let sql = render_batch_insert(self.name, rows, SqliteTable, sqlite_abort~)
   // A trigger or an inherited IGNORE policy can skip rows. Reject partial
   // success; the transaction also undoes partial writes on a step error.
   let expected = rows.length().to_int64()

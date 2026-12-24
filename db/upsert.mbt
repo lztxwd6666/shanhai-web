@@ -18,6 +18,17 @@ pub fn Insert::upsert_sql(
   action~ : OnConflict,
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
+  render_upsert(table, values, id_column, action, Shared(style))
+}
+
+///|
+fn render_upsert(
+  table : String,
+  values : Array[(String, Value)],
+  id_column : String,
+  action : OnConflict,
+  mode : RenderMode,
+) -> Sql raise DbError {
   check_column_name(id_column)
   let fields = Map([])
   let columns = []
@@ -51,7 +62,7 @@ pub fn Insert::upsert_sql(
   }
   Insert::new(table)
   .set(columns, params)
-  .render_insert(style, conflict=(id_column, action))
+  .render_insert(mode, conflict=(id_column, action))
 }
 
 ///|
@@ -61,7 +72,7 @@ fn Render::on_conflict(
   action : OnConflict,
 ) -> Unit {
   self.write(" ON CONFLICT (")
-  self.write(key)
+  self.name(key)
   self.write(") DO ")
   match action {
     DoNothing => self.write("NOTHING")
@@ -71,9 +82,9 @@ fn Render::on_conflict(
         if i > 0 {
           self.write(", ")
         }
-        self.write(column)
+        self.name(column)
         self.write(" = excluded.")
-        self.write(column)
+        self.name(column)
       }
     }
   }
@@ -89,11 +100,12 @@ pub fn[T] Table::upsert(
   action~ : OnConflict,
 ) -> Int64 raise DbError {
   self.check_assignments(values)
-  let sql = Insert::upsert_sql(
+  let sql = render_upsert(
     self.name,
     values,
-    id_column=self.id_column,
-    action~,
+    self.id_column,
+    action,
+    SqliteTable,
   )
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()

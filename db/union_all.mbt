@@ -19,7 +19,7 @@ pub fn Select::union_all_sql(
       raise DbError::Invalid("union_all requires matching output labels")
     }
   }
-  let r = Render::new(style)
+  let r = Render::new(Shared(style))
   r.write("SELECT * FROM (")
   self.render_select(r)
   r.write(") AS union_left UNION ALL SELECT * FROM (")

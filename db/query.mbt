@@ -77,52 +77,6 @@ fn check_identifier(name : String) -> Unit raise DbError {
 }
 
 ///|
-/// Rendering state: the statement text, the parameters, and the next
-/// placeholder number.
-priv struct Render {
-  out : @buffer.Buffer
-  params : Array[Value]
-  style : Placeholder
-  mut index : Int32
-  mut filter_terms_left : Int32
-}
-
-///|
-fn Render::new(style : Placeholder) -> Render {
-  {
-    out: @buffer.Buffer(),
-    params: [],
-    style,
-    index: 0,
-    filter_terms_left: max_filter_terms,
-  }
-}
-
-///|
-fn Render::write(self : Render, text : String) -> Unit {
-  self.out.write_string_utf8(text)
-}
-
-///|
-/// Append one placeholder and remember its value.
-fn Render::param(self : Render, value : Value) -> Unit {
-  match self.style {
-    Question => self.out.write_string_utf8("?")
-    Dollar => {
-      self.out.write_string_utf8("$")
-      self.out.write_string_utf8((self.index + 1).to_string())
-    }
-  }
-  self.index = self.index + 1
-  self.params.push(value)
-}
-
-///|
-fn Render::finish(self : Render) -> Sql {
-  { text: @utf8.decode_lossy(self.out.to_bytes()), params: self.params, }
-}
-
-///|
 /// Return a copy of `items` with `item` appended. `Array::push` mutates and
 /// returns Unit, so it cannot be used inline in an immutable builder.
 fn[T] append(items : Array[T], item : T) -> Array[T] {
@@ -153,7 +107,7 @@ fn Render::condition(
     return
   }
   check_identifier(condition.column)
-  self.write(condition.column)
+  self.name(condition.column)
   self.write(" ")
   self.write(condition.op)
   match condition.op {
@@ -417,14 +371,14 @@ fn Select::render_rows(self : Select, r : Render) -> Unit raise DbError {
         r.write(", ")
       }
       check_identifier(self.columns[i])
-      r.write(self.columns[i])
+      r.name(self.columns[i])
     }
   }
   r.write(" FROM ")
   self.render_source(r)
   if self.grouping is Some(group) && !group.scalar {
     r.write(" GROUP BY ")
-    r.write(group.keys.join(", "))
+    r.names(group.keys)
   }
   self.render_having(r)
 }
@@ -457,7 +411,7 @@ fn Select::render_order(
         )
       }
     }
-    r.write(column)
+    r.name(column)
     r.order_direction(direction)
     if null_index < self.null_order.length() &&
       self.null_order[null_index].0 == i {
@@ -474,7 +428,12 @@ pub fn Select::to_sql(
   self : Select,
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
-  let r = Render::new(style)
+  self.select_sql(Shared(style))
+}
+
+///|
+fn Select::select_sql(self : Select, mode : RenderMode) -> Sql raise DbError {
+  let r = Render::new(mode)
   self.render_select(r)
   r.finish()
 }
@@ -518,8 +477,13 @@ pub fn Select::to_count_sql(
   self : Select,
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
+  self.count_sql(Shared(style))
+}
+
+///|
+fn Select::count_sql(self : Select, mode : RenderMode) -> Sql raise DbError {
   ignore(self.resolve_output_order())
-  let r = Render::new(style)
+  let r = Render::new(mode)
   r.write("SELECT COUNT(*) AS n FROM ")
   // Keep HAVING on the validated path even if group_by was omitted.
   if self.distinct_rows ||
@@ -539,7 +503,7 @@ pub fn Select::to_count_sql(
   } else {
     // Ordinary counts omit the projection but still reject malformed aliases.
     if self.aliased_columns is Some(fields) {
-      check_projection_aliases(fields, style)
+      check_projection_aliases(fields, r.style)
     }
     self.render_source(r)
   }
@@ -626,7 +590,7 @@ pub fn Insert::to_sql(
   self : Insert,
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
-  self.render_insert(style)
+  self.render_insert(Shared(style))
 }
 
 ///|
@@ -671,22 +635,22 @@ pub fn Update::to_sql(
   self : Update,
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
-  self.render_update(style, sqlite_abort=false)
+  self.render_update(Shared(style), sqlite_abort=false)
 }
 
 ///|
 fn Update::render_update(
   self : Update,
-  style : Placeholder,
+  mode : RenderMode,
   sqlite_abort~ : Bool,
 ) -> Sql raise DbError {
   if self.sets.length() == 0 {
     raise DbError::Invalid("update has no assignments")
   }
-  let r = Render::new(style)
+  let r = Render::new(mode)
   check_identifier(self.table)
   r.write(if sqlite_abort { "UPDATE OR ABORT " } else { "UPDATE " })
-  r.write(self.table)
+  r.name(self.table)
   r.write(" SET ")
   let seen = Map([])
   for i in 0..<self.sets.length() {
@@ -694,7 +658,7 @@ fn Update::render_update(
       r.write(", ")
     }
     check_write_target(self.sets[i].0, seen)
-    r.write(self.sets[i].0)
+    r.name(self.sets[i].0)
     r.write(" = ")
     r.param(self.sets[i].1)
   }
@@ -739,10 +703,15 @@ pub fn Delete::to_sql(
   self : Delete,
   style~ : Placeholder = Question,
 ) -> Sql raise DbError {
-  let r = Render::new(style)
+  self.render_delete(Shared(style))
+}
+
+///|
+fn Delete::render_delete(self : Delete, mode : RenderMode) -> Sql raise DbError {
+  let r = Render::new(mode)
   check_identifier(self.table)
   r.write("DELETE FROM ")
-  r.write(self.table)
+  r.name(self.table)
   r.conditions(self.conditions)
   r.returning(self.returned)
   r.finish()
