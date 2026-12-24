@@ -18,6 +18,14 @@ explicit transactions, and errors that say what happened — not a query DSL.
 | `db/postgres` (migrations) | `@postgres.migrate`, status, and pending-prefix preview | asynchronous |
 | `db/mysql` (migration preview) | read-only status and pending-prefix preview over `@mysql.Conn` | synchronous |
 
+A pool limits loans, not the time SQLite spends waiting on a lock on the
+calling thread. The [isolated reservation example](../examples/sqlite_isolated_write/README.md)
+runs a fixed write transaction in an app-owned child and admits one at a
+time. An independent HTTP client receives an overload response while
+SQLite is waiting. Cancellation reaps the child before releasing the slot;
+it does not imply an unacknowledged write rolled back. The SQLite and
+MySQL drivers themselves remain synchronous.
+
 ## Share a typed table declaration
 
 Declare the name, key, projected columns, and row decoder once with

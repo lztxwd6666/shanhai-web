@@ -1,0 +1,15 @@
+supported_targets = "-all+native"
+
+pkgtype(kind: "executable")
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "lztxwd6666/shanhai-web/db",
+  "lztxwd6666/shanhai-web/server",
+  "lztxwd6666/shanhai-web/web",
+}

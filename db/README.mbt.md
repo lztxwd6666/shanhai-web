@@ -12,7 +12,11 @@ all three `from_schema` adapters honor that explicit subset.
 > blocks the calling thread, and the SQLite busy timeout defaults to 5 s.
 > Neither must be used on a high-concurrency request path — a slow or locked
 > database stalls the worker. `db/postgres` is the asynchronous driver and is
-> the one to use there.
+> the one to use there. For occasional writes, the [Linux SQLite reservation
+> example](../examples/sqlite_isolated_write/README.md) keeps one worker
+> process off the HTTP event loop and rejects excess work rather than queuing
+> it. This is application-level isolation, not a different driver or a claim
+> about MySQL.
 
 ## SQLite
 
