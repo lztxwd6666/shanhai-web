@@ -24,7 +24,8 @@ python3 -B examples/otlp_access_logs/check.py _build/native/debug/build/examples
 
 The checker uses separate sampled and unsampled runs with fresh buffers. In
 the sampled run it verifies the exact log attribute allowlist, resource and scope,
-matching trace and span IDs across all three signals, the metric sample and
+matching trace and span IDs across all three signals, the sampled bit on both
+exported spans and the log, the metric sample and
 timestamp, and all three successful collector acknowledgments. The unsampled run uses
 the same report route and instrument calls. Its access log retains the trace ID
 and a local server span ID with flags zero, and the downstream child

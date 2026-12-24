@@ -34,6 +34,7 @@ pub fn encode_otlp_traces(
     let body = Map([
       ("traceId", @json.Json::string(span.trace_id)),
       ("spanId", @json.Json::string(span.span_id)),
+      ("flags", @json.Json::number(if span.sampled { 1.0 } else { 0.0 })),
       ("name", @json.Json::string(span.name)),
       ("kind", @json.Json::number(kind_number(span.kind).to_double())),
       (

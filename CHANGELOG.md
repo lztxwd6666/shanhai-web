@@ -16,6 +16,9 @@ All notable changes to Shanhai are recorded here. The format follows
   longer touches the backend. A cancelled hit cannot promote an LRU entry
   and displace a more recently used page.
 
+- OTLP trace export now preserves each span’s sampled bit in the numeric
+  `flags` field, just as the correlated access log and outgoing trace context do.
+
 - OpenAPI now excludes decoded dot segments, path separators and ASCII control
   characters from ordinary path-parameter schemas, matching the existing router.
   A composite identifier such as `paper/wood` is not one item capture.

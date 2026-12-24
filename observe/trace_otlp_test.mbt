@@ -90,3 +90,17 @@ async test "export spans surfaces transport errors" {
   }
   assert_true(raised)
 }
+
+///|
+test "OTLP spans encode their own sampling decision as a numeric flag" {
+  for (sampled, flags) in [(true, 1.0), (false, 0.0)] {
+    let span = { ..fixed_span(), sampled, }
+    let root = @json.parse(encode_otlp_traces([span], service_name="checkout"))
+    guard otlp_field(root, "resourceSpans") is @json.Array([resource]) &&
+      otlp_field(resource, "scopeSpans") is @json.Array([scope]) &&
+      otlp_field(scope, "spans") is @json.Array([encoded]) else {
+      fail("unexpected OTLP trace envelope")
+    }
+    assert_eq(otlp_field(encoded, "flags"), @json.Json::number(flags))
+  }
+}

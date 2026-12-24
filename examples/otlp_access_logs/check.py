@@ -106,6 +106,8 @@ def check_sampled(signals, downstream):
     assert len(span_scope["spans"]) == 2
     assert set(by_kind) == {2, 3}
     span, child = by_kind[2], by_kind[3]
+    for exported in (span, child):
+        assert type(exported.get("flags")) is int and exported["flags"] == log["flags"] == 1, exported
     assert child["name"] == "report.origin"
     assert child["traceId"] == span["traceId"] and child["parentSpanId"] == span["spanId"]
     assert child["spanId"] != span["spanId"]
@@ -124,7 +126,7 @@ def check_sampled(signals, downstream):
     assert int(latency["asInt"]) == ordinary["sum"]
     assert int(linked["startTimeUnixNano"]) <= int(latency["timeUnixNano"]) <= int(linked["timeUnixNano"])
     assert (latency["traceId"], latency["spanId"]) == (span["traceId"], span["spanId"])
-    print("collector acknowledged sampled child and server spans with matching access log and exemplars")
+    print("collector acknowledged sampled flags on child and server spans, matching the access log and downstream context")
 
 
 def check_unsampled(signals, downstream):

@@ -200,7 +200,9 @@ let spans = buffer.drain()
   or `drain_batch(max_items)` to take the oldest items up to the limit and
   leave the rest buffered. A nonpositive limit leaves the buffer unchanged.
 - `encode_otlp_traces` is a pure OTLP/HTTP JSON encoder; `export_spans` POSTs a
-  batch to the complete traces URL (`.../v1/traces`).
+  batch to the complete traces URL (`.../v1/traces`). Its numeric OTLP span
+  `flags` field carries the span's own W3C sampled bit (1 or 0); parent
+  remoteness is not tracked and is left unknown.
 
 Use `export_spans_report` when you drain a batch and need to know whether
 the collector rejected any spans or returned a warning. It reports
