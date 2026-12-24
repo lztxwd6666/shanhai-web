@@ -48,23 +48,34 @@ pub async fn consume_client_events(
 ///
 /// Callback stop and byte-budget exhaustion always return no cursor update;
 /// they may leave predecoded events undelivered. The caller still owns the
-/// channel and all reconnection decisions.
+/// channel and all reconnection decisions. At clean EOF, on_retry_ms, if
+/// supplied, receives the last complete valid retry line once, including a
+/// control-only line. No hint is reported for partial reads or invalid-only
+/// input. Decimal values above Int32 range saturate at 2147483647 ms.
 pub async fn consume_client_events_with_cursor(
   read~ : async (Int32) -> Bytes?,
   on_event~ : async (ReceivedEvent) -> Bool,
   max_bytes~ : Int32,
   max_buffer_bytes~ : Int32 = 65536,
   initial_id~ : String = "",
+  on_retry_ms? : (Int32) -> Unit,
 ) -> (ClientEventEnd, String?) {
   guard max_bytes >= 0 else { raise ClientEventReadError::InvalidByteBudget }
   let decoder = EventDecoder::new(max_buffer_bytes~)
   decoder.id = initial_id
+  let mut retry_ms : Int32? = None
+  if on_retry_ms is Some(_) {
+    decoder.observe_retry = Some(ms => retry_ms = Some(ms))
+  }
   let mut remaining = max_bytes
   while remaining > 0 {
     // A caller reading from a buffer may not otherwise suspend.
     @async.pause()
     let limit = if remaining < 8192 { remaining } else { 8192 }
     guard read(limit) is Some(chunk) else {
+      if on_retry_ms is Some(report) && retry_ms is Some(ms) {
+        report(ms)
+      }
       return (EndOfInput, decoder.committed_id)
     }
     guard !chunk.is_empty() && chunk.length() <= limit else {

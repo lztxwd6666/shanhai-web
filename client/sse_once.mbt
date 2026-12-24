@@ -58,6 +58,7 @@ async fn Client::consume_sse_exchange(
   last_event_id : String?,
   on_event : async (@sse.ReceivedEvent) -> Bool,
   server_stopped? : Ref[Bool],
+  on_retry_ms? : (Int32) -> Unit,
   bearer_token? : String,
 ) -> (@sse.ClientEventEnd, String?) raise ClientError {
   self.check_sse_limits(max_bytes)
@@ -73,6 +74,7 @@ async fn Client::consume_sse_exchange(
       on_event,
       () => dial_sse(endpoint, self.timeout_ms),
       server_stopped?,
+      on_retry_ms?,
     )
   }
   check_sse_authority(url, "expected an HTTPS SSE URL without a fragment")
@@ -115,6 +117,7 @@ async fn Client::consume_sse_exchange(
             last_event_id,
             on_event,
             server_stopped?,
+            on_retry_ms?,
             read_through_tls_close=limit => {
               lease.read(limit, require_close_notify=true)
             },
@@ -131,6 +134,7 @@ async fn Client::consume_sse_exchange(
             authorization,
             on_event,
             server_stopped?,
+            on_retry_ms?,
           )
         }
       }
@@ -163,6 +167,7 @@ async fn Client::consume_sse_on(
   on_event : async (@sse.ReceivedEvent) -> Bool,
   dial : async () -> &@server.Transport,
   server_stopped? : Ref[Bool],
+  on_retry_ms? : (Int32) -> Unit,
 ) -> (@sse.ClientEventEnd, String?) raise ClientError {
   @async.with_timeout(
     self.timeout_ms,
@@ -177,6 +182,7 @@ async fn Client::consume_sse_on(
         last_event_id,
         on_event,
         server_stopped?,
+        on_retry_ms?,
       )
     },
     error=ClientError::Timeout,
@@ -238,6 +244,7 @@ async fn consume_sse_h1_body(
   last_event_id : String?,
   on_event : async (@sse.ReceivedEvent) -> Bool,
   server_stopped? : Ref[Bool],
+  on_retry_ms? : (Int32) -> Unit,
   read_through_tls_close? : async (Int32) -> Bytes?,
 ) -> (@sse.ClientEventEnd, String?) {
   guard sse_response_prefix(
@@ -256,6 +263,7 @@ async fn consume_sse_h1_body(
     on_event~,
     max_bytes~,
     initial_id=last_event_id.unwrap_or(""),
+    on_retry_ms?,
   )
 }
 

@@ -15,12 +15,12 @@ const tls = {
   cert: readFileSync(join(directory, "server.pem")),
 };
 
-async function verify(protocol) {
+async function verify(protocol, hints) {
   const cursors = [["seed"], ["next"], ["next"], []];
   const bodies = [
-    "id: next\ndata: first\n\nid: unfinished\n",
-    ": heartbeat\n\n",
-    "id:\ndata: reset\n\n",
+    "retry: 99999999999999999999\nid: next\ndata: first\n\nid: unfinished\n",
+    ": heartbeat\nretry: +1\n\n",
+    "retry: 0\nid:\ndata: reset\n\n",
     null,
   ];
   const seen = [], gaps = [];
@@ -72,15 +72,20 @@ async function verify(protocol) {
   await once(peer, "listening");
   try {
     const args = [
-      "--tls-subscribe-ca", join(directory, "ca.pem"), String(peer.address().port), "seed",
+      hints ? "--tls-subscribe-hints-ca" : "--tls-subscribe-ca",
+      join(directory, "ca.pem"), String(peer.address().port), "seed",
     ];
     const { stdout, stderr } = await run(binary, args, { timeout: 7000 });
     assert.equal(stderr, "");
     assert.deepEqual(seen, cursors, "reopen after idle EOF and empty ID, stop at 204");
     assert.equal(stdout, "next: first\n: reset\nresponses: 4\ncursor: (none)\nserver stopped\n");
-    // The example requests a 25 ms delay; use a relaxed lower bound and no upper bound.
+    // Allow for clock granularity. Completion within the enclosing deadline also rules
+    // out an unbounded peer-selected sleep. No tight upper timing assertions.
     assert.ok(gaps.every(ms => ms >= 15), "reconnected without the configured delay");
-    console.log(`verified HTTPS/${protocol}: four same-URL responses, idle EOF, cursor resume/reset, delayed reconnect and terminal 204`);
+    if (hints) {
+      assert.ok(gaps[0] >= 170 && gaps[1] >= 170, "bounded hint did not persist across invalid control input");
+    }
+    console.log(`verified HTTPS/${protocol}: four same-URL responses, idle EOF, cursor resume/reset, ${hints ? "bounded retry hints" : "fixed delay"} and terminal 204`);
   } catch (err) {
     throw error ?? err;
   } finally {
@@ -89,5 +94,7 @@ async function verify(protocol) {
     await new Promise(resolve => peer.close(resolve));
   }
 }
-await verify(1);
-await verify(2);
+for (const protocol of [1, 2]) {
+  await verify(protocol, false);
+  await verify(protocol, true);
+}

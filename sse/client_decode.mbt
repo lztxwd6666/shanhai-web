@@ -18,7 +18,7 @@ pub(all) suberror EventDecodeError {
 
 ///|
 /// Incremental UTF-8 event decoding for one caller-owned SSE byte stream.
-/// It does not open a connection, verify a media type, or handle `retry`.
+/// It does not open a connection, verify a media type, or schedule retries.
 struct EventDecoder {
   max_buffer_bytes : Int32
   mut line : @buffer.Buffer
@@ -27,6 +27,7 @@ struct EventDecoder {
   mut id : String
   mut pending_id : Bool
   mut committed_id : String?
+  mut observe_retry : ((Int32) -> Unit)?
   mut first_line : Bool
   mut skip_lf : Bool
 }
@@ -46,6 +47,7 @@ pub fn EventDecoder::new(
     id: "",
     pending_id: false,
     committed_id: None,
+    observe_retry: None,
     first_line: true,
     skip_lf: false,
   }
@@ -126,6 +128,10 @@ fn EventDecoder::finish_line(
       self.id = value.to_owned()
       self.pending_id = true
     }
+    "retry" if self.observe_retry is Some(observe) =>
+      if retry_milliseconds(value) is Some(ms) {
+        observe(ms)
+      }
     "data" => {
       let encoded = @utf8.encode(value)
       guard encoded.length() < self.max_buffer_bytes - self.data.length() else {
@@ -137,4 +143,22 @@ fn EventDecoder::finish_line(
     _ => ()
   }
   None
+}
+
+///|
+/// Complete ASCII digits only (HTML §9.2.6). Saturation keeps very large
+/// valid hints distinguishable from invalid ones without overflowing Int32.
+fn retry_milliseconds(value : StringView) -> Int32? {
+  guard !value.is_empty() else { return None }
+  let mut ms = 0
+  for ch in value {
+    guard ch >= '0' && ch <= '9' else { return None }
+    let digit = ch.to_int() - '0'.to_int()
+    ms = if ms > (2147483647 - digit) / 10 {
+      2147483647
+    } else {
+      ms * 10 + digit
+    }
+  }
+  Some(ms)
 }

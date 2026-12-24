@@ -195,7 +195,7 @@ Use a fresh `EventDecoder` for each SSE body after the caller verifies the
 response is an event stream. Feed consecutive byte chunks; boundaries may fall
 inside a line, a CRLF pair, or a UTF-8 character. Only a blank line dispatches
 an event, so an unfinished event at EOF is discarded. The decoder does not
-open a connection, schedule reconnection, or process the `retry` field.
+open a connection or schedule reconnection; `retry` lines never emit events.
 
 ```mbt check
 ///|
@@ -226,7 +226,12 @@ changes it; a seed alone never counts as an update.
 At EOF, `Some("")` clears a saved cursor and `None` leaves it unchanged.
 On callback stop or byte-limit completion, the cursor update is always
 `None`: the reader may have decoded events the callback did not receive.
-The caller decides whether and how to reconnect.
+Optionally pass `on_retry_ms` to this adapter to receive the last valid
+terminated `retry:` line only after EOF, even for a control-only stream.
+The [HTML event-stream field rules](https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation)
+accept ASCII digits only. Values above Int32 range are reported as
+2147483647 ms; no hint is reported on a callback stop or at the byte limit.
+The callback is informational: the caller still decides whether to reconnect.
 
 ### Verify resume over one real cleartext HTTP/2 session
 

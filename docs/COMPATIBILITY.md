@@ -295,7 +295,10 @@ with owned localhost peers and explicit fixture trust. The H2 response ends
 in HEADERS without Content-Length or DATA. The one-response APIs remain
 200-only. The separate [bounded subscription](../client/README.mbt.md#bounded-reconnecting-subscription)
 reopens after clean 200 completion, including an idle batch; errors do not
-trigger retries. This does not extend the one-response stability promise.
+trigger retries. Its default delay stays fixed. An optional caller-selected
+ceiling enables `retry:` hints only for clean completions, within the caller's
+positive floor, ceiling and total deadline. This does not extend the
+one-response stability promise.
 
 - **Buffered HTTP and multiplexed HTTPS/2.** `Client::send` uses pooled HTTP/1.1
   or verified HTTPS/2 for [eligible request shapes](../client/README.mbt.md#default-https-protocol-selection).

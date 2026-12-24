@@ -7,12 +7,14 @@
 /// durable acknowledgement or exactly-once delivery.
 ///
 /// At most max_responses (1..64) fresh connections are opened. A positive
-/// fixed reconnect delay (default 1000 ms) applies before each subsequent GET;
-/// the positive total deadline includes exchanges, callbacks and delays.
+/// reconnect_delay_ms (default 1000) is fixed unless max_reconnect_delay_ms
+/// opts into server retry hints. Each clean response's last valid hint sets
+/// the delay for subsequent GETs, bounded by that positive floor and ceiling.
+/// The positive total deadline includes exchanges, callbacks and delays.
 /// The per-response byte limit, a callback returning false, or a bodyless
 /// 204 stops the call (NoProgress for 204). Partial response IDs never advance
 /// the cursor. Faults raise without redial; no redirect, proxy, cookie,
-/// downgrade, or peer-controlled retry interval. Bearer tokens require HTTPS.
+/// or downgrade. Bearer tokens require HTTPS.
 pub async fn Client::subscribe_sse(
   self : Client,
   url : String,
@@ -20,11 +22,15 @@ pub async fn Client::subscribe_sse(
   max_responses~ : Int32,
   total_timeout_ms~ : Int32,
   reconnect_delay_ms~ : Int32 = 1000,
+  max_reconnect_delay_ms? : Int32,
   last_event_id? : String,
   bearer_token? : String,
   on_event~ : async (@sse.ReceivedEvent) -> Bool,
 ) -> SseBatchResult raise ClientError {
-  guard reconnect_delay_ms > 0 else { raise Io("invalid SSE reconnect delay") }
+  guard reconnect_delay_ms > 0 &&
+    !(max_reconnect_delay_ms is Some(ceiling) && ceiling < reconnect_delay_ms) else {
+    raise Io("invalid SSE reconnect delay")
+  }
   self.consume_sse_sequence(
     url,
     max_bytes,
@@ -34,6 +40,7 @@ pub async fn Client::subscribe_sse(
     subscription_cursor(last_event_id),
     bearer_token,
     on_event,
+    max_reconnect_delay_ms?,
     (cursor, observed) => {
       if observed is None {
         (cursor, None)
@@ -69,6 +76,7 @@ async fn Client::consume_sse_sequence(
   bearer_token : String?,
   on_event : async (@sse.ReceivedEvent) -> Bool,
   after_complete : async (String?, String?) -> (String?, SseBatchEnd?),
+  max_reconnect_delay_ms? : Int32,
 ) -> SseBatchResult raise ClientError {
   self.check_sse_limits(max_bytes)
   guard max_responses > 0 && max_responses <= 64 && total_timeout_ms > 0 else {
@@ -78,9 +86,15 @@ async fn Client::consume_sse_sequence(
     total_timeout_ms,
     async fn() {
       let mut cursor = last_event_id
+      let mut delay = reconnect_delay_ms
+      let on_retry_ms : ((Int32) -> Unit)? = match max_reconnect_delay_ms {
+        Some(ceiling) =>
+          Some(ms => delay = ms.max(reconnect_delay_ms).min(ceiling))
+        None => None
+      }
       for index in 0..<max_responses {
-        if index > 0 && reconnect_delay_ms > 0 {
-          @async.sleep(reconnect_delay_ms)
+        if index > 0 && delay > 0 {
+          @async.sleep(delay)
         }
         let responses = index + 1
         let server_stopped = Ref(false)
@@ -90,6 +104,7 @@ async fn Client::consume_sse_sequence(
           cursor,
           on_event,
           server_stopped~,
+          on_retry_ms?,
           bearer_token?,
         )
         if server_stopped.val {

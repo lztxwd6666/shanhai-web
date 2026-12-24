@@ -662,7 +662,15 @@ you want the client to reopen the **same URL** without a checkpoint callback.
 Set `max_responses` (1–64), a per-response `max_bytes`, and a positive
 `total_timeout_ms`. A fixed positive `reconnect_delay_ms` (default 1000 ms)
 separates responses and counts against that deadline. A heartbeat-only
-response also reconnects; the server's `retry:` fields do not change the delay.
+response also reconnects.
+
+To honor server `retry:` hints, additionally set `max_reconnect_delay_ms`
+to a ceiling at least as large as `reconnect_delay_ms`. A complete 200's
+last valid hint becomes the delay until changed, including on control-only
+responses. The client clamps it between the configured floor and ceiling.
+Only ASCII decimal digits are accepted; invalid or unterminated lines
+keep the current delay, and `retry: 0` cannot bypass the floor. Omitting
+the ceiling keeps the fixed delay regardless of peer input.
 
 On a clean 200 completion the next GET sends the most recent completed ID
 as `Last-Event-ID`. No ID update keeps the prior cursor; an explicit empty

@@ -38,6 +38,24 @@ async test "bounded subscription validates policy and opaque resume IDs before d
     }
     assert_true(refused)
   }
+  let invalid_ceiling = try {
+    ignore(
+      client.subscribe_sse(
+        "not a URL",
+        max_bytes=32,
+        max_responses=2,
+        reconnect_delay_ms=50,
+        max_reconnect_delay_ms=49,
+        total_timeout_ms=1000,
+        on_event=_ => true,
+      ),
+    )
+    false
+  } catch {
+    ClientError::Io(_) => true
+    err => raise err
+  }
+  assert_true(invalid_ceiling)
   assert_eq(subscription_cursor(Some("")), None)
   assert_eq(subscription_cursor(Some("書架-é")), Some("書架-é"))
   for value in ["not round-trippable ", "書".repeat(2800)] {
@@ -187,4 +205,47 @@ async test "caller can cancel subscription after first complete response" {
     })
   })
   assert_eq(events, 1)
+}
+
+///|
+async test "zero retry hint does not wait for a large ceiling or change a completed cursor" {
+  let server = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  defer server.close()
+  let port = server.local_addr().port
+  @async.with_timeout(4000, async fn() {
+    @async.with_task_group(group => {
+      group.spawn_bg(no_wait=true, async fn() {
+        let body = "id: next\n\nretry: 0\n"
+        let responses = [
+          @utf8.encode(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: " +
+            body.length().to_string() +
+            "\r\n\r\n" +
+            body,
+          ),
+          b"HTTP/1.1 204 No Content\r\n\r\n",
+        ]
+        for response in responses {
+          let peer = server.accept()
+          defer peer.close()
+          ignore(peer.read_until(b"\r\n\r\n", include_delimiter=true))
+          peer.write(response)
+        }
+      })
+      let client = Client::new()
+      defer client.close()
+      let result = client.subscribe_sse(
+        "http://127.0.0.1:\{port}/feed",
+        max_bytes=256,
+        max_responses=2,
+        reconnect_delay_ms=25,
+        max_reconnect_delay_ms=30000,
+        total_timeout_ms=2500,
+        on_event=_ => true,
+      )
+      assert_eq(result.responses, 2)
+      assert_eq(result.reason, NoProgress)
+      assert_eq(result.cursor, Some("next"))
+    })
+  })
 }

@@ -10,6 +10,7 @@ async fn H2MuxSession::consume_sse_h2(
   authorization : String?,
   on_event : async (@sse.ReceivedEvent) -> Bool,
   server_stopped? : Ref[Bool],
+  on_retry_ms? : (Int32) -> Unit,
 ) -> (@sse.ClientEventEnd, String?) {
   // The same cursor and authorization were validated before dialing.
   let fields = []
@@ -64,6 +65,7 @@ async fn H2MuxSession::consume_sse_h2(
     on_event~,
     max_bytes~,
     initial_id=last_event_id.unwrap_or(""),
+    on_retry_ms?,
   )
 }
 

@@ -138,8 +138,10 @@ moon run examples/sse_client --target native -- --tls-subscribe-ca /path/to/ca.p
 ```
 
 The example bounds the call to six responses, 8192 bytes per response,
-and five seconds total, with a 25 ms delay between responses. The library
-default delay is 1000 ms. A network failure is an error, not an instruction
+and five seconds total, with a fixed 25 ms delay between responses. Use
+`--tls-subscribe-hints-ca` instead of `--tls-subscribe-ca` to honor valid
+`retry:` lines within a 25–220 ms window. The library default is a fixed
+1000 ms, with hints disabled. A network failure is an error, not an instruction
 to reconnect. The stream is not a durable queue; events may repeat.
 
 Reproduce the full exchange against independent Node HTTPS/1.1 and
@@ -150,6 +152,9 @@ moon build examples/sse_client --target native --frozen --deny-warn
 python3 -B client/interop/sse_bearer_smoke.py _build/native/debug/build/examples/sse_client/sse_client.exe --subscribe
 ```
 
-Each peer sees four requests: the supplied `seed`, then `next`, `next`
+Each peer runs both the fixed-delay and bounded-hints examples and sees four requests per run: the supplied `seed`, then `next`, `next`
 again after a heartbeat, then no cursor after an explicit empty ID. A
 trailing unfinished ID is never sent, and no fifth request follows the 204.
+The peer sends an oversized decimal hint, an invalid hint and then a zero.
+Only the bounded-hints run waits for the capped interval and carries it
+across the invalid input; neither run can be forced to wait indefinitely.

@@ -124,7 +124,7 @@ pub async fn Client::send_https2_follow_same_origin(Self, Request, peer? : Strin
 pub async fn Client::send_https2_once(Self, Request, peer~ : String, http_connect? : Bool) -> Response raise ClientError
 pub async fn Client::send_stream(Self, Request, content_type~ : String, content_length? : Int64, next_chunk~ : async () -> Bytes?) -> Response raise ClientError
 pub async fn Client::send_upload(Self, Request, content_type~ : String, content_length~ : Int64, next_chunk~ : async () -> Bytes?) -> Response raise ClientError
-pub async fn Client::subscribe_sse(Self, String, max_bytes~ : Int32, max_responses~ : Int32, total_timeout_ms~ : Int32, reconnect_delay_ms? : Int32, last_event_id? : String, bearer_token? : String, on_event~ : async (@sse.ReceivedEvent) -> Bool) -> SseBatchResult raise ClientError
+pub async fn Client::subscribe_sse(Self, String, max_bytes~ : Int32, max_responses~ : Int32, total_timeout_ms~ : Int32, reconnect_delay_ms? : Int32, max_reconnect_delay_ms? : Int32, last_event_id? : String, bearer_token? : String, on_event~ : async (@sse.ReceivedEvent) -> Bool) -> SseBatchResult raise ClientError
 pub fn Client::timeout_ms(Self, Int32) -> Self
 pub fn Client::tls_no_verify(Self) -> Self
 pub fn Client::tls_root(Self, String) -> Self

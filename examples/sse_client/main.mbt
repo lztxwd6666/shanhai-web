@@ -4,7 +4,9 @@ async fn main {
   let terminal = args.length() == 4 && args[1] == "--tls-terminal-ca"
   let batches = terminal ||
     (args.length() == 4 && args[1] == "--tls-batches-ca")
-  let subscribe = args.length() >= 4 && args[1] == "--tls-subscribe-ca"
+  let hints = args.length() >= 4 && args[1] == "--tls-subscribe-hints-ca"
+  let subscribe = hints ||
+    (args.length() >= 4 && args[1] == "--tls-subscribe-ca")
   let tls = args.length() >= 4 &&
     (args[1] == "--tls-ca" || batches || subscribe)
   let port_index = if tls { 3 } else { 1 }
@@ -34,6 +36,7 @@ async fn main {
       max_responses=6,
       total_timeout_ms=5000,
       reconnect_delay_ms=25,
+      max_reconnect_delay_ms?=if hints { Some(220) } else { None },
       last_event_id?,
       on_event=event => {
         println(event.id + ": " + event.data)
