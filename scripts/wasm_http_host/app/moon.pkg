@@ -1,0 +1,14 @@
+supported_targets = "-all+wasm"
+
+pkgtype(kind: "executable")
+
+import {
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/ref",
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/testkit",
+  "lztxwd6666/shanhai-web/web",
+}

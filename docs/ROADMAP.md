@@ -20,7 +20,7 @@ that teams can audit and reproduce.
 | Protocol surface | HTTP/1.0, 1.1, 2 (h2c and ALPN), 3 over QUIC, WebSocket (`permessage-deflate`, ordered subprotocols, experimental owned client), SSE (server, one-response clients, caller-confirmed batches and bounded reconnecting subscriptions) |
 | Data and services | SQLite (composite pair keys with read-only generated fields and tested key rank, savepoint decisions), PostgreSQL (extended protocol, SCRAM, TLS), MySQL/MariaDB, Redis, cache, migrations, S3-compatible storage; shared conditional aggregates, filtered aliased joins and `UNION ALL` query composition |
 | Production tooling | Graceful shutdown, timeouts, body/header caps, structured logs, Prometheus/OTLP metrics, traces and bounded access logs, explicit named-route OpenAPI documents with coverage audit, TestKit |
-| Platform policy | Linux is the only supported native OS; selected packages target Wasm ([COMPATIBILITY.md](COMPATIBILITY.md)) |
+| Platform policy | Linux is the only supported native OS. Selected packages target Wasm ([compatibility](COMPATIBILITY.md#platform-support)); a [linear-Wasm App](../scripts/wasm_http_host/app/README.md) dispatches real requests behind a host-owned listener, without guest socket access. |
 | Verified HTTP/3 | Hosted Ubuntu 24.04 run with libquiche 0.30.1 + aioquic 1.9.3 decoding real responses ([COMPATIBILITY.md](COMPATIBILITY.md#native-tls-and-quic-providers)) |
 | Registry artifact | [Offline Moon archive verification](RELEASING.md#local-dry-run-checks): published namespace, README assets, and native adapter inventory |
 

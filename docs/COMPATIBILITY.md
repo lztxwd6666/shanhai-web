@@ -146,7 +146,13 @@ the in-process cache, use `python3 -B scripts/check_local_consumer.py --wasm-cac
 from a Git checkout. It renders once, reads the hit, then refreshes after a real
 TTL expires under MoonBit's host clock. This does not require Redis.
 
-[TestKit](../testkit/moon.pkg) supports Wasm for in-process app fixtures.
+[TestKit](../testkit/moon.pkg) can dispatch through an App on linear Wasm.
+The [loopback App example](../scripts/wasm_http_host/app/README.md) sends a
+binary note to one running guest and reads it back over HTTP. Python owns the
+socket; the guest has no network permission and produces the response. This
+does not extend `web` or `testkit` to Wasm-GC: the core async runtime used by
+these request deadlines has no working Wasm-GC timer.
+
 To run one example from the repository root, without binding a listener:
 
 ```sh

@@ -78,6 +78,10 @@ All notable changes to Shanhai are recorded here. The format follows
 - Show how a Node-owned HTTP listener uses a compiled Wasm guest for Shanhai
   route matching and validation, with a repeatable curl interoperability check.
 
+- Add a runnable linear-Wasm App example: a host-owned HTTP listener sends a
+  binary note to a persistent guest and reads it back. Shanhai supplies the
+  status, selected response headers, and body; the guest has no socket access.
+
 - Add a separate instrumented provider-backed HTTP/3 root exchange with
   independent trusted aioquic receipt and normal driver drain.
 
