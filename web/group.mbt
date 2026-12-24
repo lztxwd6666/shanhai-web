@@ -28,10 +28,10 @@ pub struct RouteGroup {
 ///|
 /// Start a route group under `prefix`.
 ///
-/// `prefix` is joined to each route pattern; `""` means no prefix. In a
-/// nonempty group, an empty route pattern matches the prefix itself and
-/// `"/"` matches it with a trailing slash. A group's middleware runs
-/// inside the app-wide layers and outside the handler, so a
+/// `prefix` is joined to each route pattern; `""` means no prefix. An empty
+/// route pattern serves the group index: `"/"` at the root, or the prefix
+/// itself in a nonempty group. There, `"/"` adds a trailing slash. Group
+/// middleware runs inside the app-wide layers and outside the handler, so a
 /// request that reaches a route in the group is processed by both. The group
 /// copies the supplied layer and guard lists, so callers can reuse those lists
 /// without changing earlier groups.
@@ -113,7 +113,13 @@ fn normalize_group_prefix(prefix : String) -> String {
 /// Use it to validate guards that refer to prefix captures or to name the
 /// route after calling done. Does not compile or register the pattern.
 pub fn RouteGroup::route_pattern(self : RouteGroup, pattern : String) -> String {
-  join_group_path(self.prefix, pattern)
+  // A group prefix may be empty, but a registered route path may not.
+  // Keep the prefix empty when nesting; materialize "/" only at a route.
+  if self.prefix.is_empty() && pattern.is_empty() {
+    "/"
+  } else {
+    join_group_path(self.prefix, pattern)
+  }
 }
 
 ///|

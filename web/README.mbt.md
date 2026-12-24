@@ -304,6 +304,10 @@ A relative child pattern works with or without a group prefix. For example,
 For a group under `/catalog`, register the route pattern `""` to serve exactly
 `/catalog` with its group middleware. Register `"/"` to serve `/catalog/`
 instead. These are distinct paths and can have separate handlers.
+At the site root (`app.group("")` or `app.group("/")`), the same `""` index
+serves `/`. Naming it with `group.name_route("index", Get, "")` therefore
+produces `/` at the root and `/catalog` under that mount. Direct
+`app.get("", ...)` is still invalid; the empty pattern is group-relative.
 
 **Migrating:** If a grouped route used `""` and relied on the former trailing
 slash, change its route pattern to `"/"` and leave the group prefix unchanged.

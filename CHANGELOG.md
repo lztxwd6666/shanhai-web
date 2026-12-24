@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Empty group index patterns now serve `/` at a prefix-free mount, including
+  when reversed by name. Under `/catalog`, the same index still serves the
+  bare prefix; a direct empty application route remains invalid.
+
 - The HTTPS example now rejects incomplete `SHANHAI_SNI_*` settings during
   preflight and startup instead of silently ignoring an alternate certificate
   and key when their hostname is missing.

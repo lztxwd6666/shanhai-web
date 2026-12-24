@@ -81,3 +81,58 @@ async test "host TLS startup reports a registered app route failure before bindi
   }
   assert_eq(result, "host books.example: invalid route patterns: bad-pattern")
 }
+
+///|
+/// Mount the same index route without rewriting its handler or its layer.
+fn indexed_host_app(mount : String, label : String) -> @web.App {
+  let section = @web.Layer::new("section", (req, next) => {
+    next.call_or_error(req).header("X-Section", label)
+  })
+  @web.App::new()
+  .group(mount, layers=[section])
+  .try_get("", req => {
+    @web.Response::text(req.matched_route_pattern().unwrap_or(""))
+  })
+  .done()
+}
+
+///|
+async test "one group index serves both the site root and a host-specific mount" {
+  let fallback = indexed_host_app("/", "home")
+  let router = @web.HostRouter::new(fallback).with_host(
+    "books.example",
+    indexed_host_app("/catalog", "books"),
+  )
+  let listener = bind_test_server()
+  defer listener.close()
+  let peer =
+    #|import http.client, sys
+    #|client = http.client.HTTPConnection(sys.argv[1], timeout=3)
+    #|try:
+    #|    for host, path, status, section, body in [
+    #|        ("books.example", "/catalog", 200, "books", b"/catalog"),
+    #|        ("home.example", "/", 200, "home", b"/"),
+    #|        ("books.example", "/catalog/", 404, None, b"not found"),
+    #|        ("books.example", "/", 404, None, b"not found"),
+    #|    ]:
+    #|        client.request("GET", path, headers={"Host": host})
+    #|        with client.getresponse() as reply:
+    #|            actual = (reply.status, reply.getheader("X-Section"), reply.read(100))
+    #|            assert actual == (status, section, body), (host, path, actual)
+    #|finally:
+    #|    client.close()
+  @async.with_timeout(8_000, () => {
+    @async.with_task_group(group => {
+      group.spawn_bg(
+        () => serve_host_forever(router, listener, Config::new()),
+        no_wait=true,
+      )
+      let result = @process.run(
+        "python3",
+        ["-I", "-B", "-c", peer, listener.local_addr().to_string()],
+        cancel_handler=@process.hard_cancel(),
+      )
+      assert_eq(result.exit_code, 0)
+    })
+  })
+}

@@ -55,3 +55,24 @@ async test "a relative group route also mounts without a prefix" {
     )
   }
 }
+
+///|
+async test "the same empty group index mounts at root or a named prefix" {
+  for (mount, expected) in [("", "/"), ("/", "/"), ("/catalog/", "/catalog")] {
+    // Empty nesting adds no separator, even when both prefixes are empty.
+    let group = App::new().group(mount).group("")
+    let app = group
+      .get("", req => Response::text(req.matched_route_pattern().unwrap_or("")))
+      .name_route("index", @http.Get, "")
+      .done()
+    app.check()
+    assert_eq(group.route_pattern(""), expected)
+    assert_eq(app.url_for("index"), expected)
+    let reply = group_call(app, expected, @http.Headers::new())
+    assert_eq(reply.inner().status().code, 200)
+    assert_eq(group_body(reply), expected)
+  }
+  // Only relative group indexes change; a direct empty pattern stays invalid.
+  let invalid = App::new().try_get("", _ => Response::no_content())
+  assert_eq(invalid.invalid_patterns(), [""])
+}
