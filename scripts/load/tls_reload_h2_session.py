@@ -44,6 +44,35 @@ def stop(process):
             process.wait(timeout=3)
 
 
+def verify_startup_rejections(binary, work, env, port):
+    # A valid numeric address is not proof that serving can bind it.
+    # While this fixture owns the port, the operator's ordinary startup
+    # must report a failure, not a successful process exit.
+    busy = subprocess.run([binary], cwd=work, env=env, capture_output=True,
+                          text=True, timeout=5)
+    assert busy.returncode == 1, f"occupied listener: exit {busy.returncode}"
+    assert busy.stdout == "" and f"cannot bind 127.0.0.1:{port}" in busy.stderr
+    # Invalid input must fail *before* binding in both modes. Preflight
+    # reports only its stage; normal startup keeps its operator diagnostic.
+    for setting, value, stage, detail in (
+        ("SHANHAI_PORT", "0", "server configuration", "SHANHAI_PORT must be between"),
+        ("SHANHAI_HOST", "not-a-numeric-address", "TCP listener", "bad listen address"),
+        ("SHANHAI_SNI_NAME", "", "SNI configuration", "bad SNI host"),
+        ("SHANHAI_MTLS_CA", str(work / "absent-ca.pem"), "client verification",
+         "cannot enable client verification"),
+    ):
+        changed = env | {setting: value}
+        for args in (["--check-config"], []):
+            rejected = subprocess.run([binary, *args], cwd=work, env=changed,
+                                      capture_output=True, text=True, timeout=5)
+            assert rejected.returncode == 1, f"{setting} {args}: exit {rejected.returncode}"
+            assert rejected.stdout == "" and str(work) not in rejected.stderr
+            if args:
+                assert rejected.stderr == f"HTTPS configuration check failed: {stage}\n"
+            else:
+                assert detail in rejected.stderr, rejected.stderr
+
+
 def verify_preflight(binary, work):
     make_fixtures(work)
     make_client_fixtures(work)
@@ -67,6 +96,7 @@ def verify_preflight(binary, work):
         assert checked.stdout.endswith("; h2=true; sni=true; mtls=true\n")
         assert checked.stdout.count("\n") == 1 and checked.stderr == ""
         assert str(work) not in checked.stdout and "alt.fixture.test" not in checked.stdout
+        verify_startup_rejections(binary, work, env, port)
     # Now serve the same configuration and independently check both names and
     # negotiated protocols using the disposable trusted client certificate.
     with (work / "preflight-listener.log").open("wb") as diagnostics:
@@ -89,7 +119,8 @@ def verify_preflight(binary, work):
             assert server.poll() is None
         finally:
             stop(server)
-    print("HTTPS preflight: no bind, same configured mTLS/SNI verified over HTTP/1.1 and HTTP/2")
+    print("HTTPS startup: invalid settings and occupied listener rejected; non-binding preflight "
+          "and independent mTLS/SNI requests verified over HTTP/1.1 and HTTP/2")
 
 
 def verify(binary, work, *, mode="default"):

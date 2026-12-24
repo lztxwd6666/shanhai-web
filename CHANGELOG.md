@@ -61,6 +61,10 @@ All notable changes to Shanhai are recorded here. The format follows
   owner aborts after sending Close 1000 but before the peer replies,
   `close_with` reports `Disconnected` without recording a peer Close.
 
+- The HTTPS example no longer exits successfully after a fatal configuration
+  or bind error. `--check-config` now checks the numeric TCP listen address
+  without binding; an occupied port still fails only at ordinary startup.
+
 - The generated Tasks starter now rejects a nonnumeric TCP host during
   `--check-config` and before opening SQLite at startup. The bind-free
   `Config::check_tcp_listener` uses the TCP listener's own address and limit checks.

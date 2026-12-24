@@ -115,13 +115,17 @@ fixture; it is not part of the example's default routes.
 ### Non-binding configuration preflight
 
 Run the built HTTPS example with `--check-config` in the same working
-directory and with the same environment you use to serve. It initializes
-the configured TLS context (including enabled ALPN, SNI and client
-verification) then exits before binding or starting certificate reload.
-Success prints the provider release and configured capability flags, not
-certificate paths or host names. Configuration setup failures return nonzero.
-This does not verify a peer handshake or guarantee that the port is free.
+directory and with the same environment you use to serve. It checks the
+numeric TCP listen address and limits, initializes the configured TLS context
+(including enabled ALPN, SNI and client verification), and exits without
+binding or starting certificate reload. Success prints the provider release
+and configured capability flags, not certificate paths or host names.
+
+An invalid listen address or a fatal setup error exits with status 1 in both
+modes. An **occupied port** is different: preflight does not bind it and
+can succeed; ordinary startup reports the bind error and exits 1. Neither
+preflight nor a successful bind verifies a peer handshake.
 
 Run `python3 -B scripts/load/tls_reload_h2_session.py --preflight` after
-building the example to verify the no-bind behavior and the same configured
-mTLS/SNI setup over actual independent HTTP/1.1 and HTTP/2 loopback requests.
+building the example to verify these exit statuses and the same configured
+mTLS/SNI setup over independent HTTP/1.1 and HTTP/2 loopback requests.
