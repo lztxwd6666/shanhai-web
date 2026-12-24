@@ -1,13 +1,37 @@
 # https
 
-The same service served over TLS. Certificates are the test fixtures shipped
-with `server/tls`; replace them with your own before deploying.
+Run the local demonstration from the repository root. Its bundled certificate
+and private key are public test fixtures, not deployment credentials.
 
-```
+```sh
 moon run examples/https --target native
-curl -k https://127.0.0.1:8443/
-curl -k https://127.0.0.1:8443/health
+# In a second terminal, verify the demo certificate and hostname:
+curl --noproxy '*' --cacert server/tls/test_fixtures/cert.pem \
+  --resolve localhost:8443:127.0.0.1 https://localhost:8443/
 ```
+
+### Use your own certificate
+
+Set **both** `SHANHAI_TLS_CERT` (PEM leaf followed by intermediates) and
+`SHANHAI_TLS_KEY` (matching PEM private key). These variables belong to
+this HTTPS example. Use absolute paths to run its binary outside the checkout:
+
+```sh
+export SHANHAI_TLS_CERT=/run/secrets/https/fullchain.pem
+export SHANHAI_TLS_KEY=/run/secrets/https/privkey.pem
+/path/to/https.exe --check-config
+/path/to/https.exe
+```
+
+If **neither** is set, the local demo uses the fixtures above. A missing
+half, an empty value or a pair that cannot be loaded causes startup and
+preflight to exit nonzero; the example never substitutes a fixture for an
+explicit path. The optional certificate-reload watcher reads
+the same configured paths. To publish a matched pair together, switch a
+directory symlink atomically rather than replacing the two files independently.
+Run `python3 -B scripts/load/https_mounted_credentials.py` after building
+the example to verify preflight, replacement, and HTTPS responses with an
+independent Python client on loopback.
 
 To reproduce a verified mutual-TLS HTTP/2 exchange on Linux, build the example
 and run the owned-loopback fixture with an HTTP/2-enabled curl:

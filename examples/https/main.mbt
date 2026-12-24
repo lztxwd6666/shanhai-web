@@ -157,8 +157,19 @@ async fn main {
       return
     }
   }
-  let cert_path = "server/tls/test_fixtures/cert.pem"
-  let key_path = "server/tls/test_fixtures/key.pem"
+  let (cert_path, key_path) = match
+    (@env.get_env_var("SHANHAI_TLS_CERT"), @env.get_env_var("SHANHAI_TLS_KEY")) {
+    (None, None) =>
+      ("server/tls/test_fixtures/cert.pem", "server/tls/test_fixtures/key.pem")
+    (Some(cert), Some(key)) if !cert.is_empty() && !key.is_empty() =>
+      (cert, key)
+    _ => {
+      eprintln(
+        "set both SHANHAI_TLS_CERT and SHANHAI_TLS_KEY to nonempty paths",
+      )
+      @env.exit(1)
+    }
+  }
   let ctx = @tls.Context::new(cert_path, key_path) catch {
     @tls.TlsError::BadCredentials(m) => {
       setup_error(
@@ -166,7 +177,7 @@ async fn main {
         "default credentials",
         "bad TLS credentials: \{m}",
       )
-      return
+      @env.exit(1)
     }
     @tls.TlsError::OpenSslUnavailable => {
       setup_error(

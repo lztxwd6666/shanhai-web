@@ -82,6 +82,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- The HTTPS example accepts a mounted default certificate and key via
+  `SHANHAI_TLS_CERT` and `SHANHAI_TLS_KEY` for preflight, serving and reload;
+  it still uses local demo fixtures when neither is set.
+
 - Use the in-process LRU and cache-aside loaders on `wasm` as well as native;
   the Redis backend remains native-only.
 

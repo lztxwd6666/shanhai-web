@@ -63,7 +63,7 @@ and [validate JSON](../scripts/wasmgc_validation/README.md) under `moonrun`.
 | CORS | preflight, origin policy, credentials; [independent loopback preflight and GET](../examples/middleware/README.md#verify-the-cors-exchange) | done |
 | Compression | gzip negotiation with q-values, with [independent identity/gzip wire checks](../examples/middleware/README.md#repeatable-wire-check), including identity-only range advertisement for a newly gzip-encoded response | done |
 | Observability | metrics registry + Prometheus text, access log | done |
-| TLS | own OpenSSL binding via memory BIOs, HTTPS e2e verified; Linux OpenSSL 3.x supported with live reload per [COMPATIBILITY.md](COMPATIBILITY.md) | done |
+| TLS | own OpenSSL binding via memory BIOs, HTTPS e2e verified; Linux OpenSSL 3.x supported with live reload per [COMPATIBILITY.md](COMPATIBILITY.md); the [HTTPS example](../examples/https/README.md#use-your-own-certificate) accepts a mounted PEM pair | done |
 | Tests | 1,985 tests on a clean native run (1,160 at the 1.1 snapshot, 787 at the original 1.0 snapshot), scripted-transport driver tests | done |
 
 **Exit criteria met:** a service with routes, JSON, static files, HTTPS, CORS,
