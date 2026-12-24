@@ -33,6 +33,11 @@ Run `python3 -B scripts/load/https_mounted_credentials.py` after building
 the example to verify preflight, replacement, and HTTPS responses with an
 independent Python client on loopback.
 
+For a second hostname, set `SHANHAI_SNI_NAME`, `SHANHAI_SNI_CERT`, and
+`SHANHAI_SNI_KEY` together. Leave all three unset to serve only the default
+certificate. A partial configuration is rejected before binding, including
+a mounted alternate pair with its hostname missing.
+
 To reproduce a verified mutual-TLS HTTP/2 exchange on Linux, build the example
 and run the owned-loopback fixture with an HTTP/2-enabled curl:
 

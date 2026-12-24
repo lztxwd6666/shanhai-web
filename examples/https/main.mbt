@@ -187,10 +187,14 @@ async fn main {
     }
   }
   let watched_paths = [cert_path, key_path]
-  match @env.get_env_var("SHANHAI_SNI_NAME") {
-    Some(name) => {
-      let alt_cert = @env.get_env_var("SHANHAI_SNI_CERT").unwrap_or("")
-      let alt_key = @env.get_env_var("SHANHAI_SNI_KEY").unwrap_or("")
+  match
+    (
+      @env.get_env_var("SHANHAI_SNI_NAME"),
+      @env.get_env_var("SHANHAI_SNI_CERT"),
+      @env.get_env_var("SHANHAI_SNI_KEY"),
+    ) {
+    (None, None, None) => ()
+    (Some(name), Some(alt_cert), Some(alt_key)) => {
       ctx.add_host(name, alt_cert, alt_key) catch {
         @tls.TlsError::BadHost(m) =>
           setup_error(check_config, "SNI configuration", "bad SNI host: \{m}")
@@ -202,7 +206,10 @@ async fn main {
       watched_paths.push(alt_cert)
       watched_paths.push(alt_key)
     }
-    None => ()
+    _ =>
+      setup_error(
+        check_config, "SNI configuration", "set SHANHAI_SNI_NAME, SHANHAI_SNI_CERT and SHANHAI_SNI_KEY together",
+      )
   }
   match @env.get_env_var("SHANHAI_MTLS_CA") {
     Some(ca) =>

@@ -65,7 +65,7 @@ its HPACK blocks interoperate with nghttp2 in both directions.
 | CORS | preflight, origin policy, credentials; [independent loopback preflight and GET](../examples/middleware/README.md#verify-the-cors-exchange) | done |
 | Compression | gzip negotiation with q-values, with [independent identity/gzip wire checks](../examples/middleware/README.md#repeatable-wire-check), including identity-only range advertisement for a newly gzip-encoded response | done |
 | Observability | metrics registry + Prometheus text, access log | done |
-| TLS | own OpenSSL binding via memory BIOs, HTTPS e2e verified; Linux OpenSSL 3.x supported with live reload per [COMPATIBILITY.md](COMPATIBILITY.md); the [HTTPS example](../examples/https/README.md#use-your-own-certificate) accepts a mounted PEM pair, [checks the numeric listen address without binding](../examples/https/README.md#non-binding-configuration-preflight), and exits nonzero on fatal startup or bind errors | done |
+| TLS | own OpenSSL binding via memory BIOs, HTTPS e2e verified; Linux OpenSSL 3.x supported with live reload per [COMPATIBILITY.md](COMPATIBILITY.md); the [HTTPS example](../examples/https/README.md#use-your-own-certificate) accepts a mounted PEM pair, rejects an incomplete alternate-host configuration before binding, [checks the numeric listen address without binding](../examples/https/README.md#non-binding-configuration-preflight), and exits nonzero on fatal startup or bind errors | done |
 | Tests | 1,985 tests on a clean native run (1,160 at the 1.1 snapshot, 787 at the original 1.0 snapshot), scripted-transport driver tests | done |
 
 **Exit criteria met:** a service with routes, JSON, static files, HTTPS, CORS,

@@ -73,6 +73,27 @@ def verify_startup_rejections(binary, work, env, port):
                 assert detail in rejected.stderr, rejected.stderr
 
 
+def verify_sni_settings(binary, work, env):
+    names = ("SHANHAI_SNI_NAME", "SHANHAI_SNI_CERT", "SHANHAI_SNI_KEY")
+    no_sni = {key: value for key, value in env.items() if key not in names}
+    default_only = subprocess.run([binary, "--check-config"], cwd=work, env=no_sni,
+                                  capture_output=True, text=True, check=True, timeout=5)
+    assert default_only.stdout.endswith("; h2=true; sni=false; mtls=true\n")
+    assert not default_only.stderr
+    # Each nonempty proper subset describes an incomplete SNI deployment.
+    # The occupied port proves normal startup rejects this before binding.
+    name, cert, key = names
+    for present in ((cert, key), (cert,), (key,), (name,), (name, cert), (name, key)):
+        partial = no_sni | {setting: env[setting] for setting in present}
+        for args in (["--check-config"], []):
+            refused = subprocess.run([binary, *args], cwd=work, env=partial,
+                                     capture_output=True, text=True, timeout=5)
+            expected = ("HTTPS configuration check failed: SNI configuration" if args else
+                        "set SHANHAI_SNI_NAME, SHANHAI_SNI_CERT and SHANHAI_SNI_KEY together")
+            assert refused.returncode == 1, f"incomplete SNI {present} {args}: {refused.returncode}"
+            assert not refused.stdout and refused.stderr == expected + "\n", refused.stderr
+
+
 def verify_preflight(binary, work):
     make_fixtures(work)
     make_client_fixtures(work)
@@ -97,6 +118,7 @@ def verify_preflight(binary, work):
         assert checked.stdout.count("\n") == 1 and checked.stderr == ""
         assert str(work) not in checked.stdout and "alt.fixture.test" not in checked.stdout
         verify_startup_rejections(binary, work, env, port)
+        verify_sni_settings(binary, work, env)
     # Now serve the same configuration and independently check both names and
     # negotiated protocols using the disposable trusted client certificate.
     with (work / "preflight-listener.log").open("wb") as diagnostics:

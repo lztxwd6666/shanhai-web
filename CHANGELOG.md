@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The HTTPS example now rejects incomplete `SHANHAI_SNI_*` settings during
+  preflight and startup instead of silently ignoring an alternate certificate
+  and key when their hostname is missing.
+
 - The Tasks quickstart now uses the ID returned by POST instead of assuming
   ID 1, so following its update and delete examples preserves older tasks.
 
