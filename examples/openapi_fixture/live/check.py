@@ -33,6 +33,29 @@ def check_document_not_modified(port, tag):
     assert tags == [tag.encode("ascii")], wire
 
 
+def check_lookup_flag_errors(port, lookup):
+    # Both spellings of the flag are individually valid; repeating a scalar
+    # query field is still a 400, not an object-contract 422.
+    for query, reason in (("include_note=true&include_note=false", "repeated"),
+                          ("include_note=maybe", "bad")):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("GET", "/catalog/oak?locale=en&" + query)
+            with conn.getresponse() as reply:
+                assert reply.status == 400, reply.status
+                media_type = reply.headers.get_content_type()
+                assert media_type == "text/plain", media_type
+                message = reply.read().decode("utf-8")
+            assert message == reason + " query parameter: include_note", message
+            content = lookup["responses"]["400"]["content"]
+            assert set(content) == {media_type}, content
+            schema = content[media_type]["schema"]
+            assert schema == {"type": "string"}, schema
+            Draft4Validator(schema).validate(message)
+        finally:
+            conn.close()
+
+
 def check_head(port, status, length):
     # HTTPConnection.read() suppresses HEAD payloads, so check wire bytes.
     with socket.create_connection(("127.0.0.1", port), timeout=2) as conn:
@@ -301,6 +324,7 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False, body
         paths = document["paths"]
         check_allowed_methods(port, "/catalog", paths["/catalog"])
         check_allowed_methods(port, "/catalog/oak", paths["/catalog/{item}"])
+        check_lookup_flag_errors(port, paths["/catalog/{item}"]["get"])
         operations = paths["/catalog"]
         assert set(operations) == {"get", "post", "options"}
         collection = operations["get"]
@@ -399,7 +423,9 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False, body
                     {"name": "item", "in": "path", "required": True, "schema": {"type": "string", "minLength": 1}},
                 ]
             if verb == "GET":
-                assert [p for p in operation["parameters"] if p["in"] == "query"] == [
+                queries = [p for p in operation["parameters"] if p["in"] == "query"]
+                assert sorted(queries, key=lambda param: param["name"]) == [
+                    {"name": "include_note", "in": "query", "required": False, "schema": {"type": "boolean"}},
                     {"name": "locale", "in": "query", "required": True, "schema": {"type": "string", "minLength": 1}},
                 ]
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)

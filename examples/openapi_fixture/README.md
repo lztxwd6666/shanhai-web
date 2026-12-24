@@ -171,6 +171,8 @@ while the string schema is declared explicitly. Both responses set
 `Vary: Accept`. An optional typed `include_note` Boolean coexists with the
 shared required string `locale` query contract: `true` retains the note,
 `false` omits it from JSON, and omitting the flag keeps the original response.
+A repeated flag or an unparseable value such as `maybe` returns the documented
+`400 text/plain`; it is not a `422` JSON object-contract violation.
 
 ```sh
 moon build examples/openapi_fixture/live --target native --frozen --deny-warn

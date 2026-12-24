@@ -499,6 +499,7 @@ fn catalog_document(
         body: None,
         responses: [
           { status: 200, description: "Lookup", },
+          { status: 400, description: "Invalid lookup query", },
           { status: 406, description: "No acceptable item representation", },
           { status: 404, description: "Item not found", },
           { status: 422, description: "Validation failed", },
@@ -616,7 +617,12 @@ fn catalog_document(
         "lookup",
         {
           request: None,
-          responses: Map([(200, plain), (404, plain), (406, plain)]),
+          responses: Map([
+            (200, plain),
+            (400, plain),
+            (404, plain),
+            (406, plain),
+          ]),
         },
       ),
       ("deleteItem", { request: None, responses: Map([(404, plain)]), }),

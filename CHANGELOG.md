@@ -235,7 +235,8 @@ All notable changes to Shanhai are recorded here. The format follows
   checkpoint batches; a confirmed stop sends no additional request.
 
 - Document explicit Boolean query fields on canonical named GET operations
-  without changing shared query-contract extraction.
+  without changing shared query-contract extraction. The catalog lookup also
+  documents the `400 text/plain` returned for a repeated or invalid flag.
 
 - Accept an explicit bounded bearer Authorization header on the default
   verified negotiated HTTPS client, including configured CONNECT.
