@@ -70,6 +70,22 @@ def check(port):
         "locale": {"name": "locale", "in": "query", "required": True,
                    "schema": {"type": "string", "minLength": 1}},
     }
+    # A declared scalar locale is projected by the same singleton rule as
+    # other string query contracts; include_note has its own typed 400 path.
+    duplicate = {"path": "/locale", "code": "duplicate_field", "args": {}}
+    bad_actor = {"path": "/X-Catalog-Actor", "code": "length",
+                 "args": {"min": 2, "max": 24}}
+    for headers, expected_errors in (
+        ({}, [duplicate]), ({"X-Catalog-Actor": "x"}, [duplicate, bad_actor]),
+    ):
+        status, response_headers, raw = exchange(
+            port, "GET", "/catalog/oak?locale=fr&locale=en", headers=headers,
+        )
+        assert status == 422, (status, raw)
+        assert response_headers.get_content_type() == "application/json"
+        assert response_headers.get_content_type() in lookup["responses"]["422"]["content"]
+        assert json.loads(raw) == {"schema_version": 1, "errors": expected_errors}
+
     success = lookup["responses"]["200"]
     assert success["description"] == "Lookup"
     content = success["content"]
@@ -209,7 +225,7 @@ def main(binary):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=3)
-    print("Catalog checks passed: served OPTIONS and media schemas, exact negotiated representations, Boolean true/false/omitted lookup, nullable PATCH preserve/clear, and fixed-length/chunked JSON batch readback")
+    print("Catalog checks passed: served OPTIONS and media schemas, exact negotiated representations, Boolean true/false/omitted lookup, duplicate locale and header 422s, nullable PATCH preserve/clear, and fixed-length/chunked JSON batch readback")
 
 
 if __name__ == "__main__":

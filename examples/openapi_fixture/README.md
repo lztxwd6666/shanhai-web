@@ -293,9 +293,11 @@ authenticated identity.
 
 The live GET uses `/catalog/oak?locale=e%6E` to verify the decoded value
 `en`. The same query contract emits a required string with `minLength: 1`
-and validates the decoded field in the handler. Omission reports a missing
-field; an explicit empty value reports a length violation. Both use the
-documented 422 response envelope.
+and validates the decoded query pairs in the handler. Omission reports a
+missing field, an empty value reports a length violation, and repeating
+`locale` reports `duplicate_field` instead of silently choosing the first
+value. These use the documented 422 response envelope; a header violation
+can appear alongside the locale issue.
 
 The live fixture also explicitly registers and selects HEAD for the item
 template. An existing item returns the explicit route's 202 and a deleted item

@@ -194,16 +194,13 @@ async fn main {
   let next_item = Ref(1)
   let lookup_app = @web.App::new()
     .try_get("/catal%6Fg/{item}", req => {
-      let query : Json = match req.query().get(locale.name) {
-        Some(value) => { "locale": value }
-        _ => {}
-      }
+      let query = req.query()
+      let (_, issues) = lookup_query.validate_form_pairs(query.pairs()[:])
       let actor = req.header(actor_header.name)
       let header_values : Map[String, Json] = Map([])
       if actor is Some(value) {
         header_values.set(actor_header.name, @json.Json::string(value))
       }
-      let issues = lookup_query.validate(query)
       issues.append(
         actor_contract.validate(@json.Json::object(header_values))[:],
       )
@@ -212,13 +209,13 @@ async fn main {
         guard catalog_items.get(item) is Some(@json.Object(entry)) else {
           return @web.Response::text("Item not found").status(404)
         }
-        let value = req.query().get(locale.name).unwrap_or("")
+        let value = query.get(locale.name).unwrap_or("")
         let body = Map([
           ("item", @json.Json::string(item)),
           ("locale", @json.Json::string(value)),
         ])
         copy_catalog_fields(entry, body)
-        if !req.query().get_all("include_note").is_empty() {
+        if !query.get_all("include_note").is_empty() {
           let include_note : Bool = req.query_typed("include_note")
           if !include_note {
             body.remove("note")
