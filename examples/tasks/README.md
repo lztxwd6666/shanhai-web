@@ -136,8 +136,10 @@ TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native -- --check-c
 
 A packaged binary accepts `--check-config` directly with the intended
 service environment. The check validates the token format and nonempty database
-path, and applies the framework's environment parser and range checks. It
-does not check database permissions, run migrations, or test the listener address.
+path, and checks the effective TCP address and limits before startup would
+open SQLite. Use a numeric address such as `127.0.0.1` or `[::1]`, not
+`localhost`. The check does not bind the port, check database permissions, or
+run migrations; an occupied port still passes preflight.
 It exits nonzero on invalid settings or an unknown command-line flag.
 
 ## Check the SQLite runtime

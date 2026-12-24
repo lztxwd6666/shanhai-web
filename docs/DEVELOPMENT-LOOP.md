@@ -354,9 +354,9 @@ trees such as `docs/`. Selected inputs are bounded to 64 files and 2 MiB.
 Symlinks are not staged.
 
 The generated `moon.mod`, `cmd/main/moon.pkg`, and `cmd/main/main.mbt` must
-retain their starter shape. The exact previous entry point without
-`--check-existing-db` also remains accepted and unchanged; it does not gain
-the new binary command during staging. Without `--with-domain`, the only extra package
+retain their starter shape. Earlier canonical entry points (without the TCP
+configuration preflight or without `--check-existing-db`) also stage unchanged;
+staging does not upgrade their behavior. Without `--with-domain`, the only extra package
 imports accepted by `dev` are the exact first-party lines below, either independently or together in
 this order, between the server and validation imports in `cmd/main/moon.pkg`:
 

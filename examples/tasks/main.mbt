@@ -19,7 +19,11 @@ fn configured_token() -> String raise {
 /// Read and validate the same environment for preflight and normal startup.
 fn startup_settings() -> StartupSettings raise {
   let token = configured_token()
-  let config = @server.Config::from_env(base=@server.Config::new()) catch {
+  let config = try {
+    let effective = @server.Config::from_env(base=@server.Config::new())
+    effective.check_tcp_listener()
+    effective
+  } catch {
     error => raise Failure(error.to_string())
   }
   let path = @env.get_env_var("TASKS_DB").unwrap_or("tasks.sqlite3")

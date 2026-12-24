@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The generated Tasks starter now rejects a nonnumeric TCP host during
+  `--check-config` and before opening SQLite at startup. The bind-free
+  `Config::check_tcp_listener` uses the TCP listener's own address and limit checks.
+
 - Retire each returned SQLite `Conn` wrapper without closing its reusable
   native session. Late cleanup can no longer release or close the next loan.
 

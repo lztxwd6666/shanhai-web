@@ -60,8 +60,9 @@ the rollout host. `systemd-analyze verify` checks the unit, not the contents
 of its credential file. At startup `ExecStartPre` runs the Tasks binary's
 `--check-config` through the same launcher, with the unit's credential,
 state directory, and environment. Invalid settings prevent `ExecStart` for
-that attempt; check the journal for the cause. The preflight does not open
-the database or bind a listener, and does not replace the readiness check.
+that attempt; check the journal for the cause. The preflight checks the numeric
+TCP endpoint without binding it or opening the database. It cannot tell whether
+the address is available and does not replace the readiness check.
 
 ```sh
 sudo systemd-analyze verify /etc/systemd/system/shanhai-tasks.service
@@ -104,7 +105,8 @@ python3 -B examples/tasks/verify_packaged_launcher.py
 
 This builds a disposable generated release and runs the actual launcher with
 private fixture credential and state directories. It checks that
-`--check-config` creates no database, writes one authenticated task on owned
+`--check-config` passes on an already-occupied port without creating a database,
+then writes one authenticated task on owned
 IPv4 loopback, independently reads that row from SQLite, and retrieves it
 after restarting the launcher. It also restores a SQLite backup into a separate
 state directory while the original is stopped, starts with a fresh fixture

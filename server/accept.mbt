@@ -67,12 +67,25 @@ fn check_listener_limits(config : Config) -> Unit raise StartError {
 }
 
 ///|
-/// Both TCP listeners report an invalid configuration before opening a port.
-async fn bind_listener(config : Config) -> @socket.TcpServer raise StartError {
+/// Parse the effective TCP address with the same limits for check and bind.
+fn checked_tcp_address(config : Config) -> @socket.Addr raise StartError {
   check_listener_limits(config)
-  let addr = @socket.Addr::parse("\{config.host}:\{config.port}") catch {
+  @socket.Addr::parse("\{config.host}:\{config.port}") catch {
     _ => raise StartError("bad listen address: \{config.host}:\{config.port}")
   }
+}
+
+///|
+/// Check the numeric listen address, connection cap and read deadlines without
+/// binding a socket. Success does not mean the address or port is available.
+pub fn Config::check_tcp_listener(self : Config) -> Unit raise StartError {
+  ignore(checked_tcp_address(self))
+}
+
+///|
+/// Both TCP listeners report an invalid configuration before opening a port.
+async fn bind_listener(config : Config) -> @socket.TcpServer raise StartError {
+  let addr = checked_tcp_address(config)
   @socket.TcpServer(
     addr,
     reuse_addr=config.reuse_addr,

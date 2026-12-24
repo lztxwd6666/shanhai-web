@@ -14,7 +14,12 @@ The async runtime side of the framework: accept connections and drive HTTP.
 - `Transport` abstracts plaintext TCP and TLS so the same driver serves both.
 - `Config` carries host, port, max connections, and head limits. The connection
   cap and all three read timeouts must be positive. `run_with` reports invalid
-  values as `StartError` before binding. On a plaintext socket, protocol
+  values as `StartError` before binding. After setting code defaults and applying
+  `Config::from_env`, call `config.check_tcp_listener()` to check the effective
+  numeric address and limits without binding. A programmatic port of zero still
+  requests an OS-assigned port; the environment override accepts `1..65535`.
+  This does not probe port availability or validate a standalone QUIC listener.
+  On a plaintext socket, protocol
   detection shares the first request's head deadline.
 - `ScriptedTransport` is the in-process byte seam for driver tests:
 

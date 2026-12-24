@@ -11,13 +11,14 @@ grep -Fq -- "-- --check-config" "$tmp/scaffold.log"
 fixture_token=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 # Even a regression that tries to serve cannot open this database or bind.
 fixture_db=$tmp/absent-parent/tasks.sqlite3
+fixture_host=127.0.0.1
 
 run() (
   cd "$tmp/app"
   unset SHANHAI_HOST SHANHAI_MAX_CONNECTIONS SHANHAI_HEAD_TIMEOUT_MS \
     SHANHAI_BODY_TIMEOUT_MS SHANHAI_IDLE_TIMEOUT_MS SHANHAI_REUSE_PORT \
     SHANHAI_SHUTDOWN_TIMEOUT_MS
-  export TASKS_TOKEN="$1" TASKS_DB="$2" SHANHAI_PORT="$3"
+  export TASKS_TOKEN="$1" TASKS_DB="$2" SHANHAI_PORT="$3" SHANHAI_HOST="$fixture_host"
   shift 3
   timeout 30s moon run cmd/main --target native --frozen \
     --target-dir "$tmp/build" -- "$@"
@@ -56,6 +57,13 @@ reject() {
 }
 reject 'TASKS_TOKEN must be 64 hexadecimal characters' invalid "$fixture_db" 8080 --check-config
 reject 'SHANHAI_PORT must be between 1 and 65535' "$fixture_token" "$fixture_db" 0 --check-config
+# A nonnumeric TCP host cannot bind. The same composed settings must be
+# rejected before any DB access in both preflight and ordinary startup.
+fixture_host=localhost
+reject 'bad listen address' "$fixture_token" "$fixture_db" 8080 --check-config
+reject 'bad listen address' "$fixture_token" "$tmp/should-not-open.sqlite3" 8080
+[ ! -e "$tmp/should-not-open.sqlite3" ] || fail 'bad listener settings created a database'
+fixture_host=127.0.0.1
 reject 'TASKS_DB cannot be empty' "$fixture_token" '' 8080 --check-config
 reject 'usage: tasks [--check-config | --check-sqlite | --check-existing-db]' "$fixture_token" "$fixture_db" 8080 --check-confgi
 reject 'unable to open database file' "$fixture_token" "$fixture_db" 8080

@@ -112,6 +112,7 @@ pub struct Config {
   // private fields
 }
 pub fn Config::body_timeout_ms(Self, Int32) -> Self
+pub fn Config::check_tcp_listener(Self) -> Unit raise StartError
 pub fn Config::from_env(base~ : Self) -> Self raise StartError
 pub fn Config::head_timeout_ms(Self, Int32) -> Self
 pub fn Config::http2(Self, Bool) -> Self

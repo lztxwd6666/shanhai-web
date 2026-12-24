@@ -125,6 +125,7 @@ def stage_sources(
     strict = {
         f"{PACKAGE}/main.mbt": (
             (EXAMPLE / "main.mbt").read_bytes(),
+            (EXAMPLE / "main_before_tcp_preflight.mbt.in").read_bytes(),
             (EXAMPLE / "main_before_existing_db.mbt.in").read_bytes(),
         ),
         f"{PACKAGE}/moon.pkg": generated_package_variants((EXAMPLE / "moon.pkg").read_bytes()),

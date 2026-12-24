@@ -62,13 +62,16 @@ class DevInputTests(unittest.TestCase):
         self.assertFalse((stage / "another.mbt").exists())
 
     def test_staging_preserves_previous_canonical_entry_point(self):
-        previous = (new.EXAMPLE / "main_before_existing_db.mbt.in").read_bytes()
-        self.assertNotEqual(previous, (self.package / "main.mbt").read_bytes())
-        (self.package / "main.mbt").write_bytes(previous)
-        stage = self.root / "staged-previous"
-        dev.stage_sources(self.project, stage, dev.watched(self.project))
-        self.assertEqual((stage / "cmd/main/main.mbt").read_bytes(), previous)
-        self.assertEqual((self.package / "main.mbt").read_bytes(), previous)
+        current = (self.package / "main.mbt").read_bytes()
+        for fixture in ("main_before_existing_db.mbt.in", "main_before_tcp_preflight.mbt.in"):
+            with self.subTest(fixture=fixture):
+                previous = (new.EXAMPLE / fixture).read_bytes()
+                self.assertNotEqual(previous, current)
+                (self.package / "main.mbt").write_bytes(previous)
+                stage = self.root / fixture
+                dev.stage_sources(self.project, stage, dev.watched(self.project))
+                self.assertEqual((stage / "cmd/main/main.mbt").read_bytes(), previous)
+                self.assertEqual((self.package / "main.mbt").read_bytes(), previous)
 
     def test_staging_retains_canonical_first_party_import_variants(self):
         package = self.package / "moon.pkg"

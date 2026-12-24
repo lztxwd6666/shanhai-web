@@ -118,10 +118,16 @@ def main():
             "SHANHAI_SHUTDOWN_TIMEOUT_MS": "1500",
         }
         command = ["sh", str(LAUNCHER), str(artifact)]
-        result = subprocess.run(
-            [*command, "--check-config"], cwd=runtime, env=environment,
-            capture_output=True, check=True, timeout=5,
-        )
+        # Syntax and limits, not port availability: even an occupied address
+        # passes preflight and must leave both state and runtime untouched.
+        with socket.socket() as occupied:
+            occupied.bind(("127.0.0.1", 0))
+            occupied.listen()
+            preflight_env = {**environment, "SHANHAI_PORT": str(occupied.getsockname()[1])}
+            result = subprocess.run(
+                [*command, "--check-config"], cwd=runtime, env=preflight_env,
+                capture_output=True, check=True, timeout=5,
+            )
         assert result.stdout == b"tasks: environment configuration accepted\n"
         assert not result.stderr and not list(state.iterdir()) and not list(runtime.iterdir())
         first_log = root / "first.log"
