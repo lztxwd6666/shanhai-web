@@ -165,6 +165,13 @@ HTTP target, matches an order route, and validates the captured integer ID.
 The executable must print `orders/42`. This does not install the registry
 artifact, run a web server, or make any claim about `wasm-gc`.
 
+For a real HTTP request handled across a host boundary, the
+[Wasm host example](../scripts/wasm_http_host/README.md) passes an incoming
+target from Node to one compiled Wasm guest for route matching and validation.
+Node owns the loopback socket, method handling and response framing; the guest
+has no network import. A curl fixture checks both successful and error
+responses. This is not a guest-owned socket server or a WASI HTTP adapter.
+
 ## Database providers
 
 The native database tests use the system SQLite shared library, PostgreSQL 16,

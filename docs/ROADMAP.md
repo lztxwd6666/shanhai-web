@@ -37,7 +37,10 @@ that, not against feature count.
 
 Linux is the supported OS for native service execution and deployment. Wasm
 remains a library target where a package declares it. See the
-[platform support policy](COMPATIBILITY.md#platform-support).
+[platform support policy](COMPATIBILITY.md#platform-support). The
+[Wasm host example](../scripts/wasm_http_host/README.md) verifies a
+compiled guest handling real request targets behind a Node-owned listener;
+the guest does not own sockets.
 
 ## Phase 1 — HTTP/1.1 core (complete)
 

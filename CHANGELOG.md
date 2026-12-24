@@ -34,6 +34,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Show how a Node-owned HTTP listener uses a compiled Wasm guest for Shanhai
+  route matching and validation, with a repeatable curl interoperability check.
+
 - Add a separate instrumented provider-backed HTTP/3 root exchange with
   independent trusted aioquic receipt and normal driver drain.
 

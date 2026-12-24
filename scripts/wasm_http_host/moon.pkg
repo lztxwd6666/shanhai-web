@@ -1,0 +1,10 @@
+supported_targets = "-all+wasm"
+
+pkgtype(kind: "foreign_library")
+
+import {
+  "lztxwd6666/shanhai-web/http",
+  "lztxwd6666/shanhai-web/router",
+  "lztxwd6666/shanhai-web/validation",
+  "moonbitlang/core/string",
+}

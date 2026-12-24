@@ -8,3 +8,6 @@ moon run examples/hello --target native
 curl localhost:8080/
 curl localhost:8080/users/7
 ```
+
+For a socket-free Wasm handler behind a Node-owned HTTP listener, see the
+[Wasm host example](../../scripts/wasm_http_host/README.md).
