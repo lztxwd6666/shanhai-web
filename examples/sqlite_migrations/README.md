@@ -51,6 +51,11 @@ inherits that working directory for both review and apply.
 The helper receives only disposable paths in this test. It runs trusted SQL
 and is not a SQL sandbox or a production migration workflow.
 
+The [schema-diff fixture](verify_schema_diff.py) proves why matching column
+metadata is not enough: moving `COLLATE NOCASE` changes which column matches
+a case-insensitive search. The CLI refuses that target and emits reproducible
+SQL for the actual one-column addition without modifying either snapshot.
+
 ## Reuse a versioned migration manifest
 
 `python3 -B examples/sqlite_migrations/verify_plan.py` seeds a disposable

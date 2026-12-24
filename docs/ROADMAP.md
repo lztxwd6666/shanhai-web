@@ -235,6 +235,10 @@ ship**; [DATABASE.md](DATABASE.md) records the shape and the open edges.
 | 6g | MySQL/MariaDB driver | **done** — `db/mysql` binds `libmariadb` with `dlopen`; text protocol with `mysql_real_escape_string`. NULL is distinct from `''`; connect/read/write timeouts; result-set errors surface instead of truncating. A bounded synchronous `Pool` ships; reuse requires resetting the session and restoring the configured database. Typed CRUD and typed/byte-preserving text-protocol results ship with client-side literal encoding. **Open:** native server-bound prepared execution and binary result packets (Phase 9b) |
 | 6h | migrations + server-side session store | **done** — `@db.run`: versioned, ordered, one-transaction-per-step SQL migrations with `schema_migrations`, SHA-256 checksums, in-place upgrade of a pre-checksum table, and idempotent re-runs. Server-side sessions ship (`middleware.session_store` over `cache.Cache`, Phase 7f). Schema-to-type generation and request-scoped transaction helpers ship; SQLite reviewed-copy [inverse rehearsals](../examples/sqlite_migrations/README.md#rehearse-reversing-a-column-rename-on-a-new-copy) validate foreign keys and `quick_check(1)` before publication; only the documented operations are supported. General down migrations remain out of scope for 1.x (Phase 9f) |
 
+The [SQLite additive schema preview](DEVELOPMENT-LOOP.md#preview-one-additive-sqlite-schema-change)
+checks SQLite's actual altered catalog on a disposable copy, including whether
+a collation stays on its original column.
+
 Ordering rationale: the pool and cache shape everything else, so they come
 before the second and third SQL drivers; Redis before Postgres because the
 protocol is small and the pool design gets exercised against something simple.

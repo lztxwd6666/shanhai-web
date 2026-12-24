@@ -68,8 +68,25 @@ def column_declaration(column: str, kind: str, required: int, default: str | Non
     )
 
 
+def verify_addition(source: Path, table: str, statement: str, target_ddl: str) -> None:
+    import sqlite3
+
+    # xinfo omits column collations and constraints. A textual insertion can
+    # silently move one to the new column. Let SQLite choose the insertion
+    # point on an ephemeral copy; never run ALTER against either input path.
+    with closing(sqlite3.connect(":memory:")) as candidate:
+        with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as baseline:
+            baseline.backup(candidate)
+        candidate.execute(statement)
+        actual = candidate.execute(
+            "SELECT sql FROM main.sqlite_schema WHERE type='table' AND name=?", (table,),
+        ).fetchone()
+        if actual != (target_ddl,):
+            raise DiffError("table declaration must differ by the exact SQLite ALTER addition")
+
+
 def preview(source: Path, target: Path, table: str) -> str:
-    base_flags, base_objects, base_ddl, base_columns = inspect(source, table)
+    base_flags, base_objects, _, base_columns = inspect(source, table)
     next_flags, next_objects, next_ddl, next_columns = inspect(target, table)
     if (base_flags != next_flags or base_objects != next_objects
             or next_columns[:-1] != base_columns):
@@ -79,15 +96,9 @@ def preview(source: Path, target: Path, table: str) -> str:
             or key or hidden):
         raise DiffError("new column must be an ordinary bare-name scalar")
     declaration = column_declaration(column, kind, required, default)
-    # SQLite inserts this exact fragment into sqlite_schema. Compare the whole
-    # remaining declaration, not merely table_xinfo (which omits constraints).
-    addition = ", " + declaration
-    if len(next_ddl) != len(base_ddl) + len(addition) or not any(left + right == base_ddl for left, right in (
-        (next_ddl[:match.start()], next_ddl[match.end():])
-        for match in re.finditer(re.escape(addition), next_ddl)
-    )):
-        raise DiffError("table declaration must differ by the exact SQLite ALTER addition")
-    return f'ALTER TABLE main."{table}" ADD COLUMN {declaration};'
+    statement = f'ALTER TABLE main."{table}" ADD COLUMN {declaration};'
+    verify_addition(source, table, statement, next_ddl)
+    return statement
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:

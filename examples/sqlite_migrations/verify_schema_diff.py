@@ -89,6 +89,58 @@ def verify_preview(expected_sql, label):
         print(f"verified SQLite schema diff and reviewed copy: {label}")
 
 
+def verify_collation_ownership():
+    """Matching xinfo cannot distinguish which column owns a COLLATE clause."""
+    with tempfile.TemporaryDirectory(prefix="shanhai-schema-collation-") as temporary:
+        work = Path(temporary)
+        base, desired, moved, replay = (work / name for name in (
+            "base.sqlite3", "desired.sqlite3", "moved.sqlite3", "replay.sqlite3",
+        ))
+        for path, columns in (
+            (base, "title TEXT COLLATE NOCASE"),
+            (desired, "title TEXT COLLATE NOCASE, subtitle TEXT"),
+            (moved, "title TEXT, subtitle TEXT COLLATE NOCASE"),
+        ):
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute(f"CREATE TABLE products (id INTEGER PRIMARY KEY, {columns}) STRICT")
+                db.execute("INSERT INTO products(id,title) VALUES(7, ?)", ("TEA",))
+                if path != base:
+                    db.execute("UPDATE products SET subtitle = ?", ("TEA",))
+
+        def readback(path):
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+                return (
+                    query(db, "PRAGMA main.table_xinfo(products)"),
+                    query(db, "SELECT sql FROM main.sqlite_schema WHERE name='products'"),
+                    db.execute("SELECT title = ?, subtitle = ? FROM products",
+                               ("tea", "tea")).fetchall(),
+                )
+
+        original = [path.read_bytes() for path in (base, desired, moved)]
+        command = ("schema-diff", "--from", base.name, "--table", "products", "--to")
+        expected, drift = readback(desired), readback(moved)
+        assert expected[0] == drift[0] and expected[2] == [(1, 0)] and drift[2] == [(0, 1)]
+        emitted = run(work, *command, desired.name)
+        assert emitted == NULLABLE
+        shutil.copyfile(base, replay)
+        with closing(sqlite3.connect(replay)) as db, db:
+            db.execute(emitted.decode("ascii"))
+            db.execute("UPDATE products SET subtitle = ?", ("TEA",))
+        assert readback(replay) == expected
+        refused = subprocess.run(
+            [sys.executable, "-B", str(ROOT / "scripts/shanhai.py"), *command, moved.name],
+            cwd=work, capture_output=True, timeout=15,
+        )
+        assert refused.returncode == 1 and not refused.stdout, (
+            f"schema-diff emitted SQL for different comparison semantics: {refused.stdout!r}"
+        )
+        assert b"exact SQLite ALTER addition" in refused.stderr, refused.stderr
+        assert original == [path.read_bytes() for path in (base, desired, moved)]
+        assert not list(work.glob("*.sqlite3-*"))
+        print("verified exact SQLite ALTER preserves column collations; moved COLLATE refused")
+
+
 if __name__ == "__main__":
+    verify_collation_ownership()
     verify_preview(NULLABLE, "Add subtitle")
     verify_preview(REQUIRED, "Add attempts with an integer default")

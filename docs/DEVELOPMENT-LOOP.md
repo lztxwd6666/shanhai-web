@@ -776,8 +776,11 @@ column with a canonical signed 64-bit decimal integer literal, such as
 `attempts INTEGER NOT NULL DEFAULT 0`. Existing rows and subsequent inserts
 that omit the column read that default. Expressions and other default
 types are not supported. Use bare lowercase names.
-The target declaration must match SQLite's exact addition and all other
-catalog objects must match byte-for-byte; this is not general schema
+The command rehearses the proposed statement on a private in-memory copy of
+the bounded baseline. Its resulting table declaration and all other catalog
+objects must match the target byte-for-byte. For example, moving
+`COLLATE NOCASE` from an existing column to the new column is not an addition,
+even if both snapshots report the same column types. This is not general schema
 equivalence, data comparison, or a migration executor. Compare snapshots
 that differ only by the intended ALTER; unrelated formatting is not
 normalized. The command does not edit snapshots, save SQL, or update a ledger.

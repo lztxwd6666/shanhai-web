@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- SQLite `schema-diff` no longer suggests a column addition when the
+  intended schema also moves a collation. The generated statement must
+  reproduce the target table declaration on a disposable copy.
+
 - Multiplexed HTTPS/2 now requires the server's first frame to supply
   connection SETTINGS before making the session available to requests.
 
