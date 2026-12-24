@@ -144,3 +144,68 @@ async test "streaming multipart skips empty chunks before and between data" {
   assert_eq(second.data, b"second")
   assert_true(reader.next() is None)
 }
+
+///|
+fn capped_multipart_payload() -> Payload {
+  let chunks = [stream_body[:12].to_owned(), stream_body[12:13].to_owned()].iter()
+  Payload::new(read=_ => chunks.next(), limit=Some(12L))
+}
+
+///|
+fn upload_request(payload : Payload) -> Request {
+  let headers = @http.Headers::new()
+  headers.add("Content-Type", "multipart/form-data; boundary=BOUND")
+  Request::new(
+    @http.Request::new(
+      verb=Post,
+      target="/upload",
+      version=Http11,
+      headers~,
+      body=b"",
+    ),
+    [],
+  ).with_payload(payload)
+}
+
+///|
+async test "stream multipart reports the transport's real cap and observed size" {
+  let actual = try {
+    ignore(upload_request(capped_multipart_payload()).multipart_stream())
+    None
+  } catch {
+    HttpError::PayloadTooLarge(limit~, got~) => Some((limit, got))
+    other => raise other
+  }
+  assert_eq(actual, Some((12L, 13L)))
+}
+
+///|
+async test "typed multipart reader classifies a capped payload as too large" {
+  let reader = MultipartReader::new(
+    capped_multipart_payload(),
+    "multipart/form-data; boundary=BOUND",
+  )
+  let actual = try {
+    ignore(reader.next())
+    None
+  } catch {
+    @http.MultipartError::TooLarge(detail) => Some(detail)
+    other => raise other
+  }
+  assert_eq(actual, Some("request body too large (limit 12, got 13)"))
+}
+
+///|
+async test "stream multipart does not turn a transport deadline into a size error" {
+  let payload = Payload::new(read=_ => {
+    raise HttpError::Status(code=408, message="request timeout")
+  })
+  let actual = try {
+    ignore(upload_request(payload).multipart_stream())
+    None
+  } catch {
+    HttpError::Status(code~, ..) => Some(code)
+    other => raise other
+  }
+  assert_eq(actual, Some(408))
+}

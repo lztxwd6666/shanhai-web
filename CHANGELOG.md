@@ -23,6 +23,10 @@ All notable changes to Shanhai are recorded here. The format follows
   error code are no longer confused. Queued admissions and idle probes keep
   their lease until they leave; retry policy is unchanged.
 
+- Streamed multipart uploads now distinguish unsupported media (415) from
+  invalid part metadata (400) and size limits (413), just like buffered
+  uploads. A transport error is no longer reported as a zero-byte overflow.
+
 - Align SQLite schema generation with quoted native typed tables: supported
   lowercase keyword/literal identifiers can be exported and used for CRUD.
   Read-only generated views reject literal-valued labels on the bare-query

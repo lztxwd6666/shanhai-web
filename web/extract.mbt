@@ -135,26 +135,38 @@ pub fn Request::multipart(
   self : Request,
   limits~ : @http.MultipartLimits = @http.default_multipart_limits,
 ) -> Array[@http.Part] raise {
-  let ct = match self.header("content-type") {
-    Some(v) => v
+  let ct = self.multipart_content_type()
+  let body = self.body()
+  @http.parse(body, ct, limits~) catch {
+    err => raise multipart_http_error(err)
+  }
+}
+
+///|
+fn Request::multipart_content_type(self : Request) -> String raise HttpError {
+  match self.header("content-type") {
+    Some(value) => value
     None =>
       raise HttpError::Status(
         code=415,
         message="missing content-type for multipart body",
       )
   }
-  let raw = self.body()
-  let parsed = @http.parse(raw, ct, limits~) catch {
+}
+
+///|
+fn multipart_http_error(err : @http.MultipartError) -> HttpError {
+  match err {
     @http.MultipartError::NotMultipart =>
-      raise HttpError::Status(code=415, message="not multipart/form-data")
+      HttpError::Status(code=415, message="not multipart/form-data")
     @http.MultipartError::MissingBoundary =>
-      raise HttpError::BadRequest("multipart body has no boundary")
-    @http.MultipartError::TooLarge(m) =>
-      raise HttpError::Status(code=413, message=m)
-    @http.MultipartError::Malformed(m) => raise HttpError::BadRequest(m)
-    @http.MultipartError::BadPartHeader(m) => raise HttpError::BadRequest(m)
+      HttpError::BadRequest("multipart body has no boundary")
+    @http.MultipartError::TooLarge(message) =>
+      HttpError::Status(code=413, message~)
+    @http.MultipartError::Malformed(message)
+    | @http.MultipartError::BadPartHeader(message) =>
+      HttpError::BadRequest(message)
   }
-  parsed
 }
 
 ///|

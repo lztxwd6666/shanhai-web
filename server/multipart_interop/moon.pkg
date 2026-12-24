@@ -6,6 +6,7 @@ import {
   "moonbitlang/core/async/socket",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
+  "lztxwd6666/shanhai-web/http",
   "lztxwd6666/shanhai-web/server",
   "lztxwd6666/shanhai-web/web",
 }

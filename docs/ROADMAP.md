@@ -90,7 +90,7 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 3b | Streaming responses | **done** — `Response::stream` + `BodySink` (`BufferSink`, `ChunkedSink`, `RawSink` for HTTP/1.0); the driver pumps the producer after the head |
 | 3c | Timeouts | **done** — head, body, and idle deadlines (`Config`) |
 | 3d | Per-route body limits | **done** — `body_limit=` at registration bounds buffered *and* chunked bodies (`413`), and a streamed payload stops at the same cap. An oversized declared length is refused before `100 Continue` |
-| 3e | Streaming multipart | **done** — `web.MultipartReader::next` yields one part at a time from a `Payload`, scanning the boundary across reads; `Request::multipart_stream` is a convenience that drains it into `Array[Part]`, bounded by `MultipartLimits` |
+| 3e | Streaming multipart | **done** — `web.MultipartReader::next` yields one part at a time from a `Payload`, scanning the boundary across reads; `Request::multipart_stream` is a convenience that drains it into `Array[Part]`, bounded by `MultipartLimits`. The [paired upload routes](EXTRACTORS.md#multipart-upload-errors) verify 415 for other media, 400 for missing field names, and 413 for size limits over HTTP/1.1 |
 
 ## Phase 4 — Production operations
 

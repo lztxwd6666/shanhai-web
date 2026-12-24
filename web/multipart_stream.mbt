@@ -62,6 +62,19 @@ pub fn MultipartReader::new(
 pub async fn MultipartReader::next(
   self : MultipartReader,
 ) -> @http.Part? raise @http.MultipartError {
+  self.next_part() catch {
+    @http.MultipartError::_ as error => raise error
+    @http.BodyError::TooLarge(limit~, got~) =>
+      raise @http.MultipartError::TooLarge(
+        "request body too large (limit \{limit}, got \{got})",
+      )
+    _ => raise @http.MultipartError::Malformed("body read failed")
+  }
+}
+
+///|
+/// Keep transport errors distinct until the public caller's boundary.
+async fn MultipartReader::next_part(self : MultipartReader) -> @http.Part? {
   if self.done {
     return None
   }
@@ -138,9 +151,7 @@ fn MultipartReader::opening(self : MultipartReader) -> Bytes {
 
 ///|
 /// Find and consume the next boundary. Returns `None` at end of body.
-async fn MultipartReader::find_next_boundary(
-  self : MultipartReader,
-) -> Unit? raise @http.MultipartError {
+async fn MultipartReader::find_next_boundary(self : MultipartReader) -> Unit? {
   let opening = self.opening()
   for ;; {
     let view = self.buffer.to_bytes()
@@ -190,7 +201,7 @@ async fn MultipartReader::find_next_boundary(
 async fn MultipartReader::read_until(
   self : MultipartReader,
   needle : Bytes,
-) -> Bytes raise @http.MultipartError {
+) -> Bytes {
   for ;; {
     let view = self.buffer.to_bytes()
     match index_of(view, 0, needle) {
@@ -218,13 +229,9 @@ async fn MultipartReader::read_until(
 
 ///|
 /// Append one more read to the buffer. Returns `false` at end of body.
-async fn MultipartReader::fill(
-  self : MultipartReader,
-) -> Bool raise @http.MultipartError {
+async fn MultipartReader::fill(self : MultipartReader) -> Bool {
   for ;; {
-    let chunk = self.payload.read(max_len=16384) catch {
-      _ => raise @http.MultipartError::Malformed("body read failed")
-    }
+    let chunk = self.payload.read(max_len=16384)
     match chunk {
       None => return false
       Some(data) =>
@@ -267,8 +274,9 @@ fn index_of(haystack : BytesView, from : Int32, needle : BytesView) -> Int32? {
 }
 
 ///|
-/// Read the whole body as streaming parts. A convenience over `next` for a
-/// caller that wants the parts but not the buffering of the body.
+/// Collect all parts on a streaming route. Multipart media, part metadata
+/// and parser limits use the same HTTP status mapping as buffered multipart.
+/// Transport errors keep their own status (including timeouts and route caps).
 pub async fn Request::multipart_stream(
   self : Request,
   limits~ : @http.MultipartLimits = @http.default_multipart_limits,
@@ -280,21 +288,17 @@ pub async fn Request::multipart_stream(
         "multipart streaming requires a streaming route",
       )
   }
-  let content_type = match self.header("content-type") {
-    Some(v) => v
-    None =>
-      raise HttpError::Status(
-        code=415,
-        message="missing content-type for multipart body",
-      )
-  }
+  let content_type = self.multipart_content_type()
   let reader = MultipartReader::new(payload, content_type, limits~) catch {
-    _ => raise HttpError::BadRequest("bad multipart body")
+    err => raise multipart_http_error(err)
   }
   let parts = []
   for ;; {
-    let part = reader.next() catch {
-      _ => raise HttpError::PayloadTooLarge(limit=limits.total_bytes, got=0L)
+    let part = reader.next_part() catch {
+      @http.MultipartError::_ as err => raise multipart_http_error(err)
+      @http.BodyError::TooLarge(limit~, got~) =>
+        raise HttpError::PayloadTooLarge(limit~, got~)
+      err => raise err
     }
     match part {
       Some(p) => parts.push(p)

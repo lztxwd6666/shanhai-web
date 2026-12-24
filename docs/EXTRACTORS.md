@@ -112,6 +112,29 @@ an actual HTML form with two selectors named `item`, submits them using
 an independent URL encoder, and renders the same two escaped cards in the
 submitted order. It has no persistent side effects.
 
+### Multipart upload errors
+
+Call `req.multipart()` on a buffered route or `req.multipart_stream()` on a
+`streaming=true` route. Both return parsed parts. On either route:
+
+| What the handler sees | HTTP status |
+|---|---|
+| Missing Content-Type or a different media type, such as a URL-encoded form | 415 |
+| Multipart media type without its boundary parameter, or a part with no field name | 400 |
+| Multipart part-count or size limit exceeded | 413 |
+
+A separate route `body_limit=` still bounds the whole HTTP body. If a streamed
+read discovers that the route cap was exceeded, the error keeps the transport’s
+limit and observed size. A transport timeout is not a multipart size error.
+The collecting method retains all returned parts; use `MultipartReader::next`
+to consume them one at a time.
+
+Run the paired buffered/streaming routes with an independent Python HTTP client:
+
+```sh
+moon run server/multipart_interop --target native --frozen --deny-warn
+```
+
 ### Check the request media type and negotiate the response
 
 `Content-Type` describes the body the caller sent. `Accept` says which response

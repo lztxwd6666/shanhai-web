@@ -170,6 +170,11 @@ buffered URL-encoded string fields and explicit arrays of strings. It preserves
 repeated array values, rejects duplicate declared scalar fields, and uses
 the same 422 envelope. See [form validation](../docs/EXTRACTORS.md#validate-a-url-encoded-form).
 
+`req.multipart()` (buffered) and `req.multipart_stream()` (streaming route)
+distinguish unsupported upload media (415), missing boundary or field name
+(400), and a part or route size limit (413). See the
+[HTTP upload example and error table](../docs/EXTRACTORS.md#multipart-upload-errors).
+
 Every `App` and `RouteGroup` registration accepts `json_limit=` alongside
 `body_limit=`. The default remains 2 MiB; an explicit value must be between 1
 and 2147483647, and the effective cap is `min(json_limit, body_limit)` whenever
