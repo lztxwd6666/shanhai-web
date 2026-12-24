@@ -54,9 +54,14 @@ The script enables the example's loopback-only `SHANHAI_H3_DISCOVERY_DEMO=1`
 mode, serving one origin on TCP and UDP at the same ephemeral port. Curl
 verifies the fixture CA and hostname, learns `Alt-Svc` on a normal HTTPS/2
 GET, then uses that temporary cache to fetch the same URL over HTTP/3.
-Both responses must match exactly. The normal H3-only example is unchanged.
-This does not configure production discovery, establish fallback behavior,
-or widen the supported provider range.
+It also requests a catalog page answered directly by middleware. Both HTTPS/1.1
+and HTTPS/2 advertise exactly once; a fresh curl then fetches the same cached
+body over HTTP/3, with no automatically added advertisement. A second catalog
+page sets `Alt-Svc: clear` in middleware after its handler returns. On either
+TCP protocol, `clear` is the only value. The normal H3-only example is unchanged.
+
+Here curl is the discovering client, not Shanhai's outbound `Client`. This
+does not establish client fallback behavior or widen the supported provider range.
 
 ## Verify
 

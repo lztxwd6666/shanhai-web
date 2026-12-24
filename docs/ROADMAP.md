@@ -153,8 +153,10 @@ certificate selection.
 
 The [owned Alt-Svc discovery fixture](../examples/h3/README.md#verify-http3-discovery-from-https)
 verifies an independent curl learning HTTP/3 over a normal verified HTTPS/2
-GET and reading the same URL over QUIC. It does not enable discovery in
-the general server or widen provider support.
+GET and reading the same URL over QUIC. HTTPS/1.1 and HTTPS/2 cache hits
+returned directly by application middleware can also seed discovery; an explicit
+application `clear` takes precedence. This is a managed listener feature, not
+an outbound HTTP/3 implementation in Shanhai's `Client`.
 
 QUIC is a full transport — TLS 1.3 carried inside QUIC, packet number spaces,
 loss detection and recovery, congestion control, connection migration — and none

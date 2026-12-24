@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The managed HTTPS/HTTP/3 listener now decorates the final dispatched TCP
+  response in single-app mode, just as it does for host routing. Middleware
+  cache hits advertise the ready alternative, and an application-supplied
+  `Alt-Svc: clear` is not accompanied by a competing advertisement.
+
 - Streaming multipart readers no longer treat a body that ends before a
   complete closing delimiter as a successfully finished form. Buffered and
   streaming collectors both reject incomplete framing and accept an explicit

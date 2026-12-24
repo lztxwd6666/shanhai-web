@@ -122,9 +122,12 @@ acknowledgement guarantee; the deadline can still end unfinished work.
 certificate and key for both providers, and no reuse-port mode. It prepares
 both providers and binds TCP and UDP before serving either. With port 0, UDP
 binds to the actual TCP port, reported by the optional readiness callback.
-At response-decoration time, the listener adds same-origin Alt-Svc to TLS
-responses only if both owners are ready. It leaves an application-supplied
-header alone. Startup failure does not launch a TCP-only service.
+The listener adds same-origin Alt-Svc to the final dispatched TLS response
+only while both owners are ready. This includes a successful response produced
+directly by application middleware. An explicit application field, such as
+`Alt-Svc: clear` added after a handler returns, is left alone; the listener
+does not append a competing advertisement. This does not add Alt-Svc to
+early transport errors. Startup failure does not launch a TCP-only service.
 Connection limits apply per listener, not as a combined quota.
 
 `server.run_host_https_with_h3` applies the same listener lifecycle to

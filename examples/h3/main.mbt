@@ -215,9 +215,25 @@ async fn run_discovery_demo(
     })
     return
   }
-  let app = @web.App::new().try_get("/", _ => {
-    @web.Response::text("hello from the same origin")
-  })
+  let app = @web.App::new()
+    .try_get("/", _ => @web.Response::text("hello from the same origin"))
+    .try_get("/catalog", _ => @web.Response::text("live catalog"))
+    .try_get("/catalog/local-policy", _ => @web.Response::text("local catalog"))
+    .wrap(
+      @web.Layer::new("catalog_cache", (req, next) => {
+        if req.verb() is @http.Get && req.path() == "/catalog" {
+          // A cache hit answers without entering the handler.
+          @web.Response::text("cached catalog")
+        } else {
+          let response = next.call_or_error(req)
+          if req.path() == "/catalog/local-policy" {
+            response.header("Alt-Svc", "clear")
+          } else {
+            response
+          }
+        }
+      }),
+    )
   let app = app.try_post(
     "/report-completion",
     req => {

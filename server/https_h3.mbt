@@ -24,7 +24,6 @@ pub async fn run_https_with_h3(
     config,
     on_ready,
     on_reload_ready?,
-    single_app=app,
   )
 }
 
@@ -163,7 +162,6 @@ async fn run_https_h3_selecting(
   key_path : String,
   config : Config,
   on_ready : (Int32) -> Unit,
-  single_app? : @web.App,
   on_reload_ready? : (HttpsH3CertificateReload) -> Unit,
 ) -> Unit {
   let (tls, quic, h2_configured) = prepare_https_h3(
@@ -200,7 +198,6 @@ async fn run_https_h3_selecting(
     config,
     port,
     on_ready,
-    single_app?,
     reload?,
     on_reload_ready?,
   )
@@ -216,7 +213,6 @@ async fn serve_https_h3_pair(
   config : Config,
   port : Int32,
   on_ready : (Int32) -> Unit,
-  single_app? : @web.App,
   reload? : HttpsH3CertificateReload,
   on_reload_ready? : (HttpsH3CertificateReload) -> Unit,
 ) -> Unit {
@@ -251,20 +247,8 @@ async fn serve_https_h3_pair(
       response
     }
   }
-  // Keep the existing app-wide layer order for the one-App entry point.
-  // Host mode instead decorates the selected TCP response after dispatch:
-  // no per-request App copies, duplicate host selection or re-run guards.
-  let (select_tcp, tcp_response) = match single_app {
-    Some(app) => {
-      let tcp_app = app.wrap(
-        @web.Layer::new("owned_http3_alternative", (req, next) => {
-          advertise(next.call_or_error(req))
-        }),
-      )
-      ((_ : @web.Request) => tcp_app, None)
-    }
-    None => (select_app, Some(advertise))
-  }
+  // Decorate only the final TCP response. An application layer can answer
+  // from its own cache or add Alt-Svc after its handler returns.
   @async.with_task_group(outer => {
     if config.shutdown_timeout_ms > 0 {
       outer.spawn_bg(no_wait=true, () => {
@@ -320,12 +304,12 @@ async fn serve_https_h3_pair(
               // Notification runs in the TCP owner. Do not cancel it here:
               // the listener is already closed and its handlers are draining.
               serve_bound_tls(
-                select_tcp,
+                select_app,
                 tls,
                 config,
                 tcp,
                 on_admission_closed=begin_stop,
-                decorate_response?=tcp_response,
+                decorate_response=advertise,
                 certificate_reload?=reload,
               )
             }),

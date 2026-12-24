@@ -10,13 +10,29 @@ from h3_restart_certificate import prepare
 from h3_smoke import HOST, SERVER_NAME
 
 
+def check_get(work, port, path, *, cache, protocol, expected_version, expected_body, expected_alt):
+    headers, body = work / "headers", work / "response"
+    run = subprocess.run([
+        "curl", "-q", "--silent", "--show-error", *protocol, "--noproxy", "*",
+        "--resolve", f"{SERVER_NAME}:{port}:{HOST}", "--cacert", str(work / "ca.pem"),
+        "--max-time", "4", "--alt-svc", str(work / cache), "--dump-header", str(headers),
+        "--output", str(body), "--write-out", "%{http_version} %{response_code}",
+        f"https://{SERVER_NAME}:{port}{path}",
+    ], capture_output=True, check=True, timeout=5)
+    fields = [line.split(b":", 1)[1].strip() for line in headers.read_bytes().splitlines()
+              if line.lower().startswith(b"alt-svc:")]
+    observed = run.stdout, body.read_bytes(), fields
+    expected = expected_version + b" 200", expected_body, expected_alt
+    if observed != expected:
+        raise ValueError(f"{path}: expected {expected!r}, got {observed!r}")
+    print(f"{path}: HTTP/{run.stdout.decode()} Alt-Svc={fields!r}")
+
 
 def verify(binary, work, library):
     prepare(work)
     env = {key: value for key, value in os.environ.items() if not key.startswith("SHANHAI_")}
     env.update(SHANHAI_HOST=HOST,
                SHANHAI_QUICHE_LIB=str(library), SHANHAI_H3_DISCOVERY_DEMO="1")
-    cache, headers, body = (work / name for name in ("alt-svc", "headers", "response"))
     with subprocess.Popen([binary], cwd=work, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as server:
         try:
             if not select.select([server.stderr], [], [], 4)[0]:
@@ -27,25 +43,23 @@ def verify(binary, work, library):
             port = int(actual)
             if not 0 < port <= 65535:
                 raise ValueError("invalid actual port")
-            command = [
-                "curl", "-q", "--silent", "--show-error", "--http2",
-                "--noproxy", "*", "--resolve", f"{SERVER_NAME}:{port}:{HOST}",
-                "--cacert", str(work / "ca.pem"), "--max-time", "4",
-                "--alt-svc", str(cache), "--dump-header", str(headers),
-                "--output", str(body), "--write-out", "%{http_version} %{response_code}",
-                f"https://{SERVER_NAME}:{port}/",
-            ]
-            first = subprocess.run(command, check=True, capture_output=True, timeout=5)
-            assert first.stdout == b"2 200" and body.read_bytes() == b"hello from the same origin"
-            expected = f'h3=":{port}"; ma=60'.encode()
-            assert [line.split(b":", 1)[1].strip() for line in headers.read_bytes().splitlines()
-                    if line.lower().startswith(b"alt-svc:")] == [expected]
-            # No explicit HTTP/3 flag: the learned cache selects the transport.
-            second = subprocess.run(
-                [arg for arg in command if arg != "--http2"],
-                capture_output=True, timeout=5, check=True,
-            )
-            assert second.stdout == b"3 200" and body.read_bytes() == b"hello from the same origin", second.stdout
+            expected = [f'h3=":{port}"; ma=60'.encode()]
+            check_get(work, port, "/", cache="normal", protocol=["--http2"],
+                      expected_version=b"2", expected_body=b"hello from the same origin",
+                      expected_alt=expected)
+            # Fresh process, persisted discovery cache, no explicit HTTP/3 option.
+            check_get(work, port, "/", cache="normal", protocol=[], expected_version=b"3",
+                      expected_body=b"hello from the same origin", expected_alt=[])
+            for option, version in (("--http1.1", b"1.1"), ("--http2", b"2")):
+                cache = "cached-" + version.decode()
+                check_get(work, port, "/catalog", cache=cache, protocol=[option],
+                          expected_version=version, expected_body=b"cached catalog", expected_alt=expected)
+                check_get(work, port, "/catalog", cache=cache, protocol=[], expected_version=b"3",
+                          expected_body=b"cached catalog", expected_alt=[])
+                # A fresh cache forces the first hop through the TCP listener.
+                check_get(work, port, "/catalog/local-policy", cache=cache + "-policy",
+                          protocol=[option], expected_version=version, expected_body=b"local catalog",
+                          expected_alt=[b"clear"])
         finally:
             if server.poll() is None:
                 server.terminate()
@@ -54,7 +68,7 @@ def verify(binary, work, library):
                 except subprocess.TimeoutExpired:
                     server.kill()
                     server.wait(timeout=2)
-    print("verified port=0 same-origin Alt-Svc discovery: HTTPS/2 → HTTP/3 with exact body")
+    print("verified same-origin Alt-Svc: HTTPS/1.1 and HTTPS/2 cache hits → HTTP/3; application clear preserved")
 
 
 if __name__ == "__main__":
