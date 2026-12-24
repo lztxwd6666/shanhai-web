@@ -28,9 +28,11 @@ def fixture_token(secret):
         "iss": "shanhai-report-fixture",
         "aud": ["catalog-reports"],
         "sub": "staff-b",
-        "iat": 90,
-        "nbf": 95,
-        "exp": 120,
+        # The fixture clock is exactly 100. A fractional NumericDate is
+        # in seconds: truncating exp would wrongly expire this valid token.
+        "iat": 100,
+        "nbf": 100,
+        "exp": 100.25,
     }
     parts = b".".join(b64url(json.dumps(obj).encode("utf-8")) for obj in (header, claims))
     signature = hmac.digest(secret.encode("ascii"), parts, "sha256")

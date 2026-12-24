@@ -89,15 +89,21 @@ including `/health` above, are outside the protected group.
 ## Stateless HS256 bearer tokens
 
 For tokens minted by another service with a shared secret, `jwt_hs256` checks
-the HS256 signature and then `exp`, `nbf`, `iat`, issuer, audience, and the
-subject claim before writing the subject into the identity extension. Only
-`alg="HS256"` is accepted, `crit` headers are rejected, and leeway is opt-in
-and nonnegative. Missing or invalid credentials return `401` with a Bearer
-challenge; configuration validation rejects empty secret/key/claim or
-configured issuer/audience. JWKS/RS256, OIDC discovery, and OAuth2 flows are
-out of scope for 1.x built-ins and remain outside this helper; use an
-application-owned verifier such as `bearer_async` or an external identity
-gateway instead.
+the HS256 signature and reads a nonempty string from `claim` (default `sub`).
+It stores that string in the request extension named by `key` (default
+`identity`). Issuer and audience are checked only when configured. The time
+claims are optional: when present, `exp`, `nbf`, and `iat` must
+be finite JSON numbers in Unix seconds, which may be fractional. With leeway
+`L` (zero by default), expiration is exclusive (`now < exp + L`); the
+`nbf` and `iat` boundaries are inclusive (`nbf <= now + L` and
+`iat <= now + L`).
+
+Only `alg="HS256"` is accepted and `crit` headers are rejected. Missing or
+invalid credentials return `401` with a Bearer challenge. At configuration
+time, negative leeway or an empty secret, key, claim, issuer or audience
+returns `None`. JWKS/RS256, OIDC discovery, and OAuth2 flows are outside this
+1.x helper; use an application-owned verifier such as `bearer_async` or an
+external identity gateway instead.
 
 ### Verify HS256 and a role policy together over HTTPS
 
@@ -111,8 +117,10 @@ python3 -B scripts/load/private_report_jwt.py \
 
 The runner generates a temporary `localhost` certificate and CA, and uses
 Python's standard library to sign an HS256 JWT with a one-run synthetic
-secret. A client verifies the CA and hostname over HTTPS/1.1 and gets the
-exact escaped report and `Cache-Control: no-store`. The app uses the verified
+secret. Its clock is fixed at `100` seconds: `nbf` and `iat` equal `100`,
+while `exp=100.25` is still in the future. A client verifies the CA and
+hostname over HTTPS/1.1 and gets the exact escaped report and
+`Cache-Control: no-store`. The app uses the verified
 `sub` as its account ID and resolves the report role locally, without taking a
 role from the token. The fixed claim clock, test identity and signing secret
 are fixture configuration, not a production issuer, OIDC client, or login

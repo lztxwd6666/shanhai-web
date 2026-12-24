@@ -97,12 +97,13 @@ HTML that isn't cached. Its in-process tests distinguish 401, 403, and 503.
 
 `jwt_hs256(secret~, issuer?, audience?, leeway_s~, now~, key~, claim~)`
 verifies HS256 tokens minted elsewhere: only `alg="HS256"` is accepted and
-`crit` headers are rejected; `exp`, `nbf`, `iat`, issuer, audience (string or
-array), and the subject claim are checked, with optional positive leeway. A
-valid subject is stored in `key` extensions under `claim` (default `sub`);
-missing or invalid tokens get 401 with a Bearer challenge. Configuration with
-an empty secret/key/claim/configured issuer or audience, or negative leeway,
-returns `None`. Other algorithms, JWKS/RS256, OIDC discovery, and OAuth2
+`crit` headers are rejected. A configured issuer must match the `iss` string;
+a configured audience must match `aud` or a string in its array. The optional `exp`, `nbf`, and `iat` claims use Unix seconds,
+including fractions; see the [exact time boundaries](../docs/AUTHENTICATION.md#stateless-hs256-bearer-tokens).
+A nonempty string from `claim` (default `sub`) is stored in the request
+extension named by `key` (default `identity`). Missing or invalid tokens get
+401 with a Bearer challenge. A negative leeway or an empty secret, key,
+claim, issuer or audience returns `None` at configuration time. Other algorithms, JWKS/RS256, OIDC discovery, and OAuth2
 flows are out of scope for 1.x built-ins: keep HS256 verification here, or
 supply an application-owned verifier callback/authenticator or an external
 identity gateway. Non-HS256 `alg` values are rejected by a regression test.
