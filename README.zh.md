@@ -26,8 +26,8 @@
 | Native 目标 | Linux；系统库通过 `dlopen` 加载（OpenSSL、SQLite、`libmariadb`、`libquiche`、zlib） |
 | Wasm 包 | `cache`（仅进程内 LRU）、`http`、`http2`、`router`、`util`、`files`、`sse`、`template`、`validation`、`web`、`testkit`、`i18n`、`resource`、`openapi` |
 | Wasm-GC | 支持 [`http`、`router`、`validation`](docs/COMPATIBILITY.md#platform-support)，不含套接字服务端 |
-| 规模（当前检出） | 81 个包 · 约 6.6 万行非测试 MoonBit 代码 · 约 1.7k 个 `pub` 声明 |
-| 测试 | 2,608 个 native 测试 · 1,058 个 wasm 测试 · 644 个测试文件 · 17 个包受 80% 绝对覆盖率门禁约束 |
+| 包 | [各包的稳定性承诺](docs/COMPATIBILITY.md#stability-by-package) |
+| 测试结果 | [按提交查看 native、Wasm 和真实服务测试结果](#按提交查看测试结果) |
 | 分发 | mooncakes.io `lztxwd6666/shanhai-web` · 源码 tag / checkout · Apache-2.0 |
 
 ## 核心特点
@@ -230,7 +230,13 @@ moon test --target wasm
 python3 scripts/load/tasks_smoke.py
 ```
 
-除单元测试外，CI 还运行独立实现互操作（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 与代理 fixture）、字节级编解码与截断测试、确定性解析器 fuzz 测试、DoS 冒烟测试、覆盖 17 个包的 80% 绝对覆盖率门禁与逐包回归基线、基于相对倍率的性能门禁、发布 dry-run 与契约门禁。当前检出的测试数为 2,608 个 native、1,058 个 wasm。
+除单元测试外，CI 还运行独立实现互操作（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 与代理 fixture）、字节级编解码与截断测试、确定性解析器 fuzz 测试、DoS 冒烟测试、[绝对覆盖率下限](scripts/ci/coverage-absolute.txt)与[逐包回归基线](scripts/ci/coverage-baseline.txt)、基于相对倍率的性能门禁、发布 dry-run 与契约门禁。
+
+### 按提交查看测试结果
+
+运行 `git rev-parse --short HEAD` 查看当前提交号，打开对应的 [CI 运行记录](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)。
+在 `check (ubuntu-latest)` 作业里，`Tests (debug)` 和 `Tests (wasm)` 的日志分别给出 native 和 Wasm 测试数。
+真实数据库测试看同一次运行中的 `database drivers (live)`；跳过或取消的作业不算通过。
 
 ## 示例
 

@@ -26,8 +26,8 @@ Two conventions run through the code. Wire formats are plain functions over byte
 | Native target | Linux; system libraries are loaded with `dlopen` (OpenSSL, SQLite, `libmariadb`, `libquiche`, zlib) |
 | Wasm packages | `cache` (in-process LRU), `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, `resource`, `openapi` |
 | Wasm-GC | [`http`, `router`, `validation`](docs/COMPATIBILITY.md#platform-support); no socket server |
-| Size (current checkout) | 81 packages · ~66k non-test MoonBit lines · ~1.7k `pub` declarations |
-| Tests | 2,608 native · 1,058 wasm · 644 test files · 17 packages under the 80% absolute coverage gate |
+| Packages | [Stability by package](docs/COMPATIBILITY.md#stability-by-package) |
+| Test results | [Check native, Wasm and live results for your commit](#test-results-by-commit) |
 | Distribution | mooncakes.io `lztxwd6666/shanhai-web` · source tag / checkout · Apache-2.0 |
 
 ## Core traits
@@ -259,10 +259,18 @@ python3 scripts/load/tasks_smoke.py
 
 Beyond unit tests, CI runs independent-client interop (curl, hyper-h2, Python
 `websockets`, aioquic, Node HTTP/2 and proxy fixtures), byte-level codec and
-truncation tests, deterministic parser fuzz tests, the DoS smoke test, an 80%
-absolute coverage gate over 17 packages with per-package regression baselines,
-the ratio-based performance gate, release dry-run, and contract gates.
-At the current checkout the suite has 2,608 native tests and 1,058 wasm tests.
+truncation tests, deterministic parser fuzz tests and the DoS smoke test. It
+checks [absolute coverage floors](scripts/ci/coverage-absolute.txt) and
+[per-package regression baselines](scripts/ci/coverage-baseline.txt), along
+with performance ratios, release dry-runs and documented contracts.
+
+### Test results by commit
+
+Use `git rev-parse --short HEAD` to identify your checkout and open its
+[CI run](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml).
+In `check (ubuntu-latest)`, the `Tests (debug)` and `Tests (wasm)` logs report
+native and Wasm totals separately. For live database results, check
+`database drivers (live)` in the same run. A skipped or cancelled job is not a pass.
 
 ## Examples
 

@@ -26,8 +26,8 @@ Shanhai（山海）は MoonBit で書かれた native 優先の Web フレーム
 | Native ターゲット | Linux。システムライブラリは `dlopen` で読み込み（OpenSSL、SQLite、`libmariadb`、`libquiche`、zlib） |
 | Wasm パッケージ | `cache`（プロセス内 LRU のみ）、`http`、`http2`、`router`、`util`、`files`、`sse`、`template`、`validation`、`web`、`testkit`、`i18n`、`resource`、`openapi` |
 | Wasm-GC | [`http`、`router`、`validation`](docs/COMPATIBILITY.md#platform-support)。ソケットサーバーは非対応 |
-| 規模（現在のチェックアウト） | 81 パッケージ · 非テスト MoonBit コード約 6.6 万行 · 約 1.7k 個の `pub` 宣言 |
-| テスト | native 2,608 · wasm 1,058 · テストファイル 644 · 17 パッケージが 80% 絶対カバレッジゲート対象 |
+| パッケージ | [パッケージごとの安定性](docs/COMPATIBILITY.md#stability-by-package) |
+| テスト結果 | [コミットごとの native・Wasm・実サービスの検証結果](#コミットごとのテスト結果) |
 | 配布 | mooncakes.io `lztxwd6666/shanhai-web` · ソース tag / checkout · Apache-2.0 |
 
 ## コア特性
@@ -230,7 +230,13 @@ moon test --target wasm
 python3 scripts/load/tasks_smoke.py
 ```
 
-単体テストのほかに、CI は独立実装との相互運用（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 とプロキシ fixture）、バイト単位のコーデックと切り詰めテスト、決定的なパーサー fuzz テスト、DoS スモークテスト、17 パッケージを対象にした 80% 絶対カバレッジゲートとパッケージ別回帰ベースライン、比率ベースの性能ゲート、リリース dry-run、契約ゲートを実行します。現在のチェックアウトのテスト数は native 2,608、wasm 1,058 です。
+単体テストのほかに、CI は独立実装との相互運用（curl、hyper-h2、Python `websockets`、aioquic、Node HTTP/2 とプロキシ fixture）、バイト単位のコーデックと切り詰めテスト、決定的なパーサー fuzz テスト、DoS スモークテスト、[カバレッジの絶対下限](scripts/ci/coverage-absolute.txt)と[パッケージ別回帰ベースライン](scripts/ci/coverage-baseline.txt)、比率ベースの性能ゲート、リリース dry-run、契約ゲートを実行します。
+
+### コミットごとのテスト結果
+
+`git rev-parse --short HEAD` でコミットを確認し、対応する [CI の実行記録](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml) を開きます。
+`check (ubuntu-latest)` の `Tests (debug)` と `Tests (wasm)` のログで、native と Wasm のテスト件数をそれぞれ確認できます。
+実際のデータベースを使った結果は同じ実行の `database drivers (live)` で確認してください。スキップやキャンセルは合格ではありません。
 
 ## サンプル
 
