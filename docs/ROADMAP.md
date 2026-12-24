@@ -107,6 +107,10 @@ sessions, compression, and metrics runs and answers correctly under `curl`;
 | 4g logs | OTLP access logs | Bounded dispatch queue and explicit OTLP/HTTP JSON export, with local server-span correlation and an independent owned-loopback collector; see [access logs](../observe/README.mbt.md#export-bounded-otlp-access-logs) |
 | 4g outbound | Explicit outbound trace context | The [loopback report example](../examples/otlp_access_logs/README.md) performs an ordinary Client request to an independent HTTP peer, proving the wire carries its exported client child span, not the inbound parent or server span. The same report verifies the explicitly supplied canonical traceparent on direct verified negotiated HTTPS to an independent HTTP/2-only peer, including an exact same-origin redirect handoff. |
 
+For Phase 4e, the [native listener profile](../examples/hello/configured/README.md) also
+validates JSON settings before environment overrides and serves the resulting
+configuration; it is startup configuration, not hot reload.
+
 ## Phase 5 — Protocol breadth: HTTP/1.0 through HTTP/3
 
 The target is every version in common use. They are sequenced because each

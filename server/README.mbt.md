@@ -174,3 +174,15 @@ checks both observations independently of the received body and trailers.
 
 For separate instrumented provider-backed HTTP/3 root, streamed form, grouped response and sequential preference exchanges, see
 [the positive coverage witness and reproduction command](../docs/PERFORMANCE.md#separate-provider-backed-http3-coverage-witness).
+
+## Load nonsecret listener settings
+
+`Config::from_json(text, base~)` validates a JSON object and updates only its
+present fields; it neither discovers files nor reads the environment. Existing
+base settings, including the bind host and application observers, are otherwise
+preserved. The parser accepts up to 8192 UTF-16 code units. Unknown or duplicate
+keys and invalid values raise `StartError` without echoing the input.
+
+Apply the result as the base for `Config::from_env` if deployment environment
+variables should win. See the [native Hello profile](../examples/hello/configured/README.md)
+for the supported fields, bounded file read, runnable service and HTTP check.

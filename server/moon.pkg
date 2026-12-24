@@ -11,6 +11,7 @@ import {
   "moonbitlang/core/bench",
   "moonbitlang/core/env",
   "moonbitlang/core/int64",
+  "moonbitlang/core/json",
   "moonbitlang/core/ref",
   "moonbitlang/core/string",
   "lztxwd6666/shanhai-web/http",
