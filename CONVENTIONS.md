@@ -92,10 +92,9 @@ dependency is the MoonBit standard library (`moonbitlang/core`).
 - Fuzz-ish tests (random chunking, truncated input, duplicate headers) are
   required for every parser.
 - `moon test --target native` must pass; `moon check --target wasm --deny-warn`
-  must stay clean for the pure packages (`http`, `http2`, `router`, `util`,
-  `files`, `sse`, `template`, `validation`, `web`, `i18n`, `resource`). `moon
-  test --target wasm` runs the pure packages' tests, and async packages are
-  native-only by design.
+  must stay clean for the [supported Wasm libraries](docs/COMPATIBILITY.md#platform-support).
+  `moon test --target wasm` runs their tests. Async code such as the in-process
+  cache can run on the MoonBit Wasm runtime; socket transports are native-only.
 - Every example under `examples/` must pass
   `moon check <example> --target native --deny-warn`. `examples/` is in
   `.moonignore` so the test runner never executes a port-binding `main`, which

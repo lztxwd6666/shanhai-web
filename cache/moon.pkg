@@ -1,16 +1,36 @@
 warnings = "-test_unqualified_package"
 
-supported_targets = "-all+native"
+supported_targets = "+native+wasm"
 
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/bench",
-  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/ref",
+}
+
+#cfg(target="native")
+import {
+  "moonbitlang/core/encoding/utf8",
   "lztxwd6666/shanhai-web/redis",
 }
 
+#cfg(target="native")
 import {
   "moonbitlang/core/async/socket",
   "moonbitlang/core/buffer",
 } for "test"
+
+#cfg(target="wasm")
+import {
+  "moonbitlang/core/encoding/utf8",
+} for "test"
+
+options(
+  targets: {
+    "redis_cache.mbt": [ "native" ],
+    "redis_cache_hermetic_test.mbt": [ "native" ],
+    "redis_cache_test.mbt": [ "native" ],
+    "redis_delete_checked_wbtest.mbt": [ "native" ],
+    "redis_get_checked_wbtest.mbt": [ "native" ],
+  },
+)

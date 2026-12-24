@@ -28,10 +28,17 @@ async test "cache a page from a text renderer" {
 
 ## Backends
 
-| Backend | Use when |
-|---|---|
-| `Lru` | one process, bounded memory, no network hop |
-| `RedisCache` | several processes or hosts sharing state |
+| Backend | Targets | Use when |
+|---|---|---|
+| `Lru` | native, `wasm` | entries stay inside one process or Wasm instance, no network hop |
+| `RedisCache` | native only | several processes or hosts share state |
+
+A Wasm consumer imports the same `lztxwd6666/shanhai-web/cache` package for
+`Cache`, `Lru`, and both read-through helpers. TTLs and asynchronous loaders
+need the MoonBit runtime's monotonic clock and async host support, as provided
+by `moon run --target wasm`. No Redis client or socket transport is imported
+on this target. From a Git checkout, reproduce a cold render, a cache hit,
+and a refresh after expiry with `python3 -B scripts/check_local_consumer.py --wasm-cache`.
 
 `RedisCache` prefixes every key with `<prefix>:v1:`. The version is compiled
 in, so a deployment can only change it by editing the package; the prefix is

@@ -37,6 +37,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Use the in-process LRU and cache-aside loaders on `wasm` as well as native;
+  the Redis backend remains native-only.
+
 - Configure the foreground `dev` port and listener limits in project-local
   `shanhai.dev.json`, with explicit CLI port precedence and no production changes.
 

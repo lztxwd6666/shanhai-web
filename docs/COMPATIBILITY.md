@@ -131,7 +131,7 @@ but neither a successful build nor a source code path implies support.
 |---|---|
 | `native` on Linux | Supported for running and deploying services. |
 | `native` on macOS, Windows, or other operating systems | Unsupported. |
-| `wasm` | Selected packages support this backend, including `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, `resource`, and `openapi`. This does not include the HTTP server or socket transports. |
+| `wasm` | Selected packages support this backend, including `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, `resource`, `openapi`, and the in-process [cache](../cache/README.mbt.md) (not Redis). This does not include the HTTP server or socket transports. |
 | `js` | not tested |
 | `wasm-gc` | The pure [validation package](../validation/README.mbt.md) only, verified with MoonBit’s `moonrun`. No socket service or browser runtime is promised. |
 
@@ -139,7 +139,10 @@ The module's [target declaration](../moon.mod) permits `native`, `wasm`, and
 `wasm-gc`; individual packages are narrower. For example, the
 [server](../server/moon.pkg), [middleware](../middleware/moon.pkg),
 [observability](../observe/moon.pkg), and [Redis client](../redis/moon.pkg)
-declare native-only support.
+declare native-only support. To run an independent local Wasm consumer of
+the in-process cache, use `python3 -B scripts/check_local_consumer.py --wasm-cache`
+from a Git checkout. It renders once, reads the hit, then refreshes after a real
+TTL expires under MoonBit's host clock. This does not require Redis.
 
 [TestKit](../testkit/moon.pkg) supports Wasm for in-process app fixtures.
 To run one example from the repository root, without binding a listener:
