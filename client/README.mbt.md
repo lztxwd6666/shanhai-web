@@ -131,8 +131,19 @@ a buffered POST, and reads the new preference; all four requests reuse one
 verified H2 session (or one negotiated H1 connection when available).
 The sequential H2 path sends the same preference on fresh connections.
 Cookie scope and expiry limitations are unchanged; valid longer jar headers
-keep their existing non-multiplexed path. Streaming uploads retain their
-existing cookie eligibility boundary.
+keep their existing non-multiplexed path. A nonempty buffered HTTPS/2 write
+on that path uses a private flow-controlled exchange rather than requiring
+the entire body to fit the peer's initial stream credit. The prior serial
+peer-header and initial-stream-slot checks still apply; there is no new pool
+entry or write retry. The independent H2-only peer accepts an 8 KiB report
+with 4 KiB initial credit and two existing display preferences plus a theme
+cookie (over 4096 bytes combined); the changed theme is read back on a fresh
+connection. The same report and cookie readback reuse the H1 TLS connection.
+Streaming uploads retain their existing cookie eligibility boundary.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default extended preferences buffered report*'
+```
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default preference cookie*'

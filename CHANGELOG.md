@@ -358,8 +358,10 @@ All notable changes to Shanhai are recorded here. The format follows
 - Give newly generated Tasks projects an onboarding README with working
   commands and links for their actual paired Shanhai checkout.
 
-- Use HTTP/2 flow control for direct verified default buffered uploads even
-  when idle connection pooling is disabled or using configured HTTPS CONNECT.
+- Use HTTP/2 flow control for verified default buffered uploads when idle
+  connection pooling is disabled, using configured HTTPS CONNECT, or a longer
+  valid legacy jar header selects the private non-multiplexed path. Preserve
+  the serial peer-header and initial-stream-slot checks in the latter case.
 
 - Keep verified HTTP/2 connection startup and idle checks from blocking
   an unrelated origin's pooled requests on the same client.

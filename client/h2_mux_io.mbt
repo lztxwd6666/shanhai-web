@@ -221,6 +221,20 @@ fn encode_mux_request_head(
   accept : String?,
   get_fields~ : Array[(String, String)] = [],
 ) -> Bytes raise H2MuxError {
+  let (fields, has_body) = mux_request_fields(
+    origin, verb, upload, accept, get_fields,
+  )
+  encode_client_head_frames(stream_id, fields, end_stream=!has_body)
+}
+
+///|
+fn mux_request_fields(
+  origin : Url,
+  verb : @http.Method,
+  upload : (Bytes, String)?,
+  accept : String?,
+  get_fields : Array[(String, String)],
+) -> (Array[@http2.Field], Bool) raise H2MuxError {
   let target = if origin.query.is_empty() {
     origin.path
   } else {
@@ -260,7 +274,7 @@ fn encode_mux_request_head(
     }
     None => false
   }
-  encode_client_head_frames(stream_id, fields, end_stream=!has_body)
+  (fields, has_body)
 }
 
 ///|

@@ -212,9 +212,9 @@ async fn Client::send_negotiated(
           }
         }
         H2 => {
-          if (self.max_idle_per_host == 0 || self.connect_proxy is Some(_)) &&
-            upload is Some((body, _)) &&
-            !body.is_empty() {
+          // Every nonempty buffered write on this non-mux path needs the
+          // flow-credit owner, even when only the cookie size prevents pooling.
+          if upload is Some((body, _)) && !body.is_empty() {
             owned = None
             return exchange_private_h2_buffered_write(
               lease,
@@ -225,6 +225,8 @@ async fn Client::send_negotiated(
               cookie,
               get_fields,
               self.max_body_bytes.to_int(),
+              serial_admission=self.max_idle_per_host != 0 &&
+                self.connect_proxy is None,
             )
           }
           let session = if h2_eligible {
@@ -345,6 +347,7 @@ async fn exchange_private_h2_buffered_write(
   cookie : String?,
   fields : Array[(String, String)],
   max_body : Int32,
+  serial_admission~ : Bool,
 ) -> Response raise ClientError {
   let session = H2MuxSession::open(lease) catch {
     MuxIssue(issue) => raise issue.client_error()
@@ -354,6 +357,21 @@ async fn exchange_private_h2_buffered_write(
   let fields = fields.copy()
   if cookie is Some(value) {
     fields.push(("cookie", value))
+  }
+  if serial_admission {
+    validate_private_serial_h2_head(
+      session.peer,
+      url,
+      verb,
+      upload,
+      accept,
+      fields,
+    )
+    // The former one-shot encoder trimmed optional field whitespace. Keep
+    // that behavior without changing the existing private/pooled encoders.
+    for i, (name, value) in fields {
+      fields[i] = (name, @http.trim_field_ows(value).to_owned())
+    }
   }
   let response = session.exchange(
     url,
@@ -367,6 +385,36 @@ async fn exchange_private_h2_buffered_write(
     @async.pause()
   }
   response
+}
+
+///|
+/// Preserve old serial admission except the full-body initial-window check.
+fn validate_private_serial_h2_head(
+  peer : @http2.ClientPeerSettings,
+  origin : Url,
+  verb : @http.Method,
+  upload : (Bytes, String)?,
+  accept : String?,
+  fields : Array[(String, String)],
+) -> Unit raise ClientError {
+  guard @http.normalize_host(origin.authority) is Some(_) else {
+    raise Io("HTTPS HTTP/2 exchange failed")
+  }
+  let (head, _) = mux_request_fields(origin, verb, upload, accept, fields) catch {
+    _ => raise Io("HTTPS HTTP/2 exchange failed")
+  }
+  let size = head.fold(
+    (n, field) => {
+      n +
+      32 +
+      @utf8.encode(field.name).length() +
+      @utf8.encode(field.value).length()
+    },
+    init=0,
+  )
+  validate_h2_once_peer(peer, size, 0) catch {
+    _ => raise Io("HTTPS HTTP/2 exchange failed")
+  }
 }
 
 ///|

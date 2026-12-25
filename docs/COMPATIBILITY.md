@@ -346,7 +346,10 @@ total deadline. That does not extend the one-response stability promise.
   including through configured CONNECT; proxy authentication is separate.
   Eligible direct HTTPS/2 requests share one HTTP/2 session per origin and trust
   key. A valid bounded jar `Cookie` (at most 4096 UTF-8 bytes) is applied per
-  dispatch without the pooled session owning cookies. Concurrent streams honor
+  dispatch without the pooled session owning cookies. With a longer valid
+  legacy jar header, a nonempty buffered HTTPS/2 write uses a private
+  flow-controlled exchange, retaining the serial peer-header and initial-slot
+  checks and without pooling or replaying the write. Concurrent streams honor
   `SETTINGS_MAX_CONCURRENT_STREAMS`, `SETTINGS_INITIAL_WINDOW_SIZE`,
   `WINDOW_UPDATE`/flow credit and `SETTINGS_MAX_FRAME_SIZE`. PING is answered.
   GOAWAY drains the session and is replaced on reuse, with an idle reuse probe

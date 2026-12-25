@@ -1,3 +1,4 @@
+const extendedPreferences = require("./extended_preferences_fixture.cjs")();
 const protectedUpload = require("./protected_upload_fixture.cjs")();
 const archiveRedirect = require("./archive_redirect_fixture.cjs");
 const conditionalWrite = require("./conditional_write_fixture.cjs")();
@@ -204,6 +205,17 @@ server.on('stream', (stream, headers, flags) => {
     stream.end('startup receipt');
     return;
   }
+  if (extendedPreferences(path, method, headers, stream, (status, body, fields) => {
+    finish();
+    stream.respond({
+      ':status': status, 'content-length': Buffer.byteLength(body),
+      'x-fixture-protocol': stream.session.alpnProtocol,
+      'x-fixture-connection': String(stream.session.__id),
+      'x-fixture-initial-window': String(stream.session.localSettings.initialWindowSize),
+      ...fields,
+    });
+    stream.end(body);
+  })) return;
   if (path === '/private-flow-report') {
     const expected = Buffer.from('{"report":"' + 'r'.repeat(8179) + '"}');
     const parts = [];

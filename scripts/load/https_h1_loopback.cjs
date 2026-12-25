@@ -1,3 +1,4 @@
+const extendedPreferences = require("./extended_preferences_fixture.cjs")();
 const protectedUpload = require("./protected_upload_fixture.cjs")();
 const conditionalWrite = require("./conditional_write_fixture.cjs")();
 const exchangeReport = require("./client_exchange_report.cjs")();
@@ -101,6 +102,14 @@ const server = https.createServer({
     });
     return;
   }
+  if (extendedPreferences(req.url, req.method, req.headers, req, (status, body, fields) => {
+    res.writeHead(status, {
+      'Content-Length': Buffer.byteLength(body),
+      'X-Fixture-Protocol': req.socket.alpnProtocol,
+      'X-Fixture-Connection': String(req.socket.remotePort),
+      ...fields,
+    }).end(body);
+  })) return;
   if (req.url === '/metadata-alias' || req.url === '/metadata-book') {
     const isAlias = req.url === '/metadata-alias';
     if (isAlias) metadataAliasSockets.add(req.socket);
