@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Listener address errors now explain the supported numeric IPv4 and
+  bracketed IPv6 spellings, with matching generated minimal guidance.
+
 - Owned plaintext WebSocket sessions can try one concrete opposite-family
   DNS TCP address after the first connect fails, before any Upgrade bytes.
   Both use the original port and deadline; mapped IPv6 cannot bypass

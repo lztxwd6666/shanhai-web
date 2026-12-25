@@ -71,7 +71,10 @@ fn check_listener_limits(config : Config) -> Unit raise StartError {
 fn checked_tcp_address(config : Config) -> @socket.Addr raise StartError {
   check_listener_limits(config)
   @socket.Addr::parse("\{config.host}:\{config.port}") catch {
-    _ => raise StartError("bad listen address: \{config.host}:\{config.port}")
+    _ =>
+      raise StartError(
+        "bad listen address: \{config.host}:\{config.port}; use numeric IPv4 (127.0.0.1) or bracketed IPv6 ([::1])",
+      )
   }
 }
 

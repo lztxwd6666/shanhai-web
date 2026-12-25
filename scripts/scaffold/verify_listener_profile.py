@@ -59,6 +59,9 @@ def verify(root, kind, *, release=False):
     project = root / kind
     check(run([sys.executable, "-B", ROOT / "scripts/shanhai.py", "new", "--starter", kind,
                project], root))
+    if kind == "minimal":
+        readme = (project / "README.md").read_text(encoding="utf-8")
+        assert "numeric IPv4 (127.0.0.1) or bracketed IPv6 ([::1])" in readme
     target = root / "build"
     package = "cmd/main" if kind == "tasks" else "."
     build = ["moon", "build", package, "--target", "native", "--frozen", "--deny-warn",
@@ -105,10 +108,21 @@ def verify(root, kind, *, release=False):
                        {**env, "SHANHAI_PORT": "0"}, timeout=4)
         assert bad_port.returncode == 1 and b"SHANHAI_PORT" in bad_port.stderr, (bad_port.returncode, bad_port.stdout, bad_port.stderr)
         assert not bad_port.stdout
-        bad_host = run([binary, "--check-config"], project,
-                       {**env, "SHANHAI_HOST": "not-a-numeric-host"}, timeout=4)
-        assert bad_host.returncode == 1 and b"bad listen address" in bad_host.stderr, (bad_host.returncode, bad_host.stdout, bad_host.stderr)
-        assert not bad_host.stdout
+        # localhost is a natural developer setting, but the TCP listener
+        # uses numeric addresses, not DNS. Explain the accepted syntax in
+        # both preflight and normal startup rather than just saying "bad".
+        hostname = {**env, "SHANHAI_HOST": "localhost", "SHANHAI_PORT": str(chosen)}
+        for invocation in (["--check-config", *args], args):
+            bad_host = run([binary, *invocation], project, hostname, timeout=4)
+            assert bad_host.returncode == 1 and not bad_host.stdout, bad_host
+            assert b"bad listen address" in bad_host.stderr, bad_host.stderr
+            assert b"numeric IPv4" in bad_host.stderr and b"[::1]" in bad_host.stderr, bad_host.stderr
+        ipv6 = run([binary, "--check-config", *args], project,
+                   {**env, "SHANHAI_HOST": "[::1]"}, timeout=4)
+        assert (ipv6.returncode, ipv6.stdout, ipv6.stderr) == (
+            0, b"minimal: listener profile and environment configuration accepted\n", b"",
+        ), ipv6.stderr
+        print("PASS: localhost rejected with numeric IPv4/bracketed IPv6 guidance; IPv6 check-only accepted")
         assert not list(project.glob("*.sqlite3*"))
         print("PASS: generated minimal check-only profile/environment, occupied port, invalid settings")
     get(binary, args, project, env, chosen, path, expected)

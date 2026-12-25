@@ -36,3 +36,16 @@ test "TCP preflight follows overrides without restricting generic host config" {
   effective.check_tcp_listener()
   assert_eq(effective.port, 0)
 }
+
+///|
+test "TCP hostname failure explains accepted numeric listen host syntax" {
+  let message = try {
+    Config::new(host="localhost").check_tcp_listener()
+    ""
+  } catch {
+    StartError(message) => message
+  }
+  assert_true(message.contains("bad listen address"))
+  assert_true(message.contains("numeric IPv4"))
+  assert_true(message.contains("[::1]"))
+}

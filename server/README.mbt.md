@@ -16,7 +16,9 @@ The async runtime side of the framework: accept connections and drive HTTP.
   cap and all three read timeouts must be positive. `run_with` reports invalid
   values as `StartError` before binding. After setting code defaults and applying
   `Config::from_env`, call `config.check_tcp_listener()` to check the effective
-  numeric address and limits without binding. A programmatic port of zero still
+  numeric address and limits without binding. For a TCP listen host, use
+  numeric IPv4 (e.g. `127.0.0.1`) or bracketed IPv6 (e.g. `[::1]`), not
+  a DNS name such as `localhost`. A programmatic port of zero still
   requests an OS-assigned port; the environment override accepts `1..65535`.
   This does not probe port availability or validate a standalone QUIC listener.
   On a plaintext socket, protocol
