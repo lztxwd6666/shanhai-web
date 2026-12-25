@@ -6,6 +6,9 @@ package "lztxwd6666/shanhai-web/examples/sqlite_isolated_write"
 // Errors
 
 // Types and methods
+type Operation
+
+type WorkerSlot
 
 // Type aliases
 
