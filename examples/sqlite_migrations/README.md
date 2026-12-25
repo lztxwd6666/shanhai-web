@@ -59,6 +59,17 @@ inherits that working directory for both review and apply.
 The helper receives only disposable paths in this test. It runs trusted SQL
 and is not a SQL sandbox or a production migration workflow.
 
+Run `python3 -B examples/sqlite_migrations/verify_forward_views.py` to check
+the final view-preparation gate. A reviewed `DROP TABLE` can leave a dependent
+view unreadable even when SQLite quick_check passes. Apply refuses that copy
+without changing the source or publishing a ledger. A full plan with a later
+step that repairs the view succeeds, and Python reads the repaired view,
+unchanged application row and complete migration checksums independently.
+Only final main views are prepared; the gate does not execute them, triggers,
+or application-defined functions. A view that cannot prepare with this local
+SQLite runtime prevents publication, not read-only review. This is not full
+dependency validation.
+
 The [schema-diff fixture](verify_schema_diff.py) proves why matching column
 metadata is not enough: moving `COLLATE NOCASE` changes which column matches
 a case-insensitive search. The CLI refuses that target and emits reproducible

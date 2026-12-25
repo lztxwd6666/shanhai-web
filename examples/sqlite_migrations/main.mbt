@@ -136,6 +136,33 @@ fn check_copy_integrity(conn : @db.Conn) -> Unit raise {
 }
 
 ///|
+/// quick_check does not resolve view queries. Prepare, but never execute,
+/// each main view using the scratch SQLite runtime. Catalog names can
+/// contain quotes independently of the structured inverse restrictions.
+fn check_copy_views(conn : @db.Conn, phase : String) -> Unit raise {
+  let catalog = conn.prepare(
+    "SELECT name FROM main.sqlite_schema WHERE type = 'view' ORDER BY name",
+  )
+  defer catalog.finalize()
+  while catalog.step() is @db.StepResult::Row {
+    guard catalog.column_value(0) is @db.Text(name) else {
+      raise Failure("migration copy needs valid main view names")
+    }
+    let quoted = "\"" + name.replace_all(old="\"", new="\"\"") + "\""
+    let projection = conn.prepare("SELECT * FROM main." + quoted + " LIMIT 0") catch {
+      _ =>
+        raise Failure(
+          "could not prepare main view " +
+          @json.Json::string(name).stringify() +
+          " " +
+          phase,
+        )
+    }
+    projection.finalize()
+  }
+}
+
+///|
 async fn apply_working_copy() -> @json.Json {
   let steps = decode_steps(@fs.read_text("plan.json"))
   // Fixed internal paths: the unified CLI starts this mode in private scratch
@@ -153,6 +180,9 @@ async fn apply_working_copy() -> @json.Json {
     }
     check_copy_foreign_keys(conn)
     check_copy_integrity(conn)
+    // Validate the final plan, not intermediate view states that a later
+    // reviewed migration may intentionally repair.
+    check_copy_views(conn, "after forward migrations")
     applied.map(entry => step_json(entry.version, entry.name))
   })
   rollback_journal(conn)

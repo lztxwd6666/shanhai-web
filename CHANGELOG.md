@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Forward SQLite migration-copy rehearsal now prepares every final main
+  view before publication. A removed table cannot leave an unreadable view
+  behind even if quick_check passes; a later reviewed step may repair it.
+
 - The CLI handler generator rejects hidden and test-only runtime output
   filenames rather than producing a registrar that cannot be linked.
 

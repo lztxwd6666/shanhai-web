@@ -771,6 +771,14 @@ one `ok` row from SQLite's [`quick_check(1)`](https://sqlite.org/pragma.html#pra
 on the writable scratch copy with CHECK evaluation enabled. It catches issues
 such as an inherited CHECK violation, but does not verify UNIQUE constraints
 or compare index entries with table contents. It is not a full integrity check.
+Forward apply also prepares every final main-schema view on the writable
+scratch connection, without executing the view queries. A removed table
+can otherwise leave an unreadable view even when `quick_check` succeeds.
+Only the final state is checked: a later reviewed step may repair a view.
+If any final view cannot prepare with the local SQLite runtime, including
+because an application-defined function is unavailable, no copy is published.
+Review still only reports the ledger; this preparation check does not
+execute triggers or application-defined functions or certify all dependencies.
 On success the tool restores rollback-journal mode, publishes the
 separate file with mode 0600 without replacing anything, and reports the
 applied versions. A migration failure does not publish a partially migrated copy. The finished copy must
@@ -787,7 +795,9 @@ not enforce that boundary for arbitrary SQL; those effects are not made safe
 by staging a copy. This is a local rehearsal, not a production migration,
 backup, schema-equivalence check, or rollback procedure.
 
-Verify the workflow with `python3 examples/sqlite_migrations/verify_copy.py`. Besides the
+Verify the workflow with `python3 examples/sqlite_migrations/verify_copy.py`
+and the final-view check with
+`python3 -B examples/sqlite_migrations/verify_forward_views.py`. Besides the
 ordinary forward rehearsal, the CLI offers tightly structured latest-step
 inverses on an explicit new copy: `--reverse-rename VERSION TABLE FROM TO`
 and `--reverse-index VERSION TABLE INDEX COLUMN`. Index reversal supports

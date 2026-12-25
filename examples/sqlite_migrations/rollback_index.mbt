@@ -77,33 +77,6 @@ fn check_index_catalog(conn : @db.Conn, spec : RehearsalIndex) -> String raise {
 }
 
 ///|
-/// quick_check does not resolve view queries. Prepare, but never execute,
-/// each main view before and after dropping the index. Catalog names are
-/// quoted independently of the simple-name restriction on the inverse.
-fn check_index_views(conn : @db.Conn, phase : String) -> Unit raise {
-  let catalog = conn.prepare(
-    "SELECT name FROM main.sqlite_schema WHERE type = 'view' ORDER BY name",
-  )
-  defer catalog.finalize()
-  while catalog.step() is @db.StepResult::Row {
-    guard catalog.column_value(0) is @db.Text(name) else {
-      raise Failure("index reversal needs valid main view names")
-    }
-    let quoted = "\"" + name.replace_all(old="\"", new="\"\"") + "\""
-    let projection = conn.prepare("SELECT * FROM main." + quoted + " LIMIT 0") catch {
-      _ =>
-        raise Failure(
-          "could not prepare main view " +
-          @json.Json::string(name).stringify() +
-          " " +
-          phase,
-        )
-    }
-    projection.finalize()
-  }
-}
-
-///|
 fn check_index_rehearsal(
   conn : @db.Conn,
   steps : Array[@db.Migration],
@@ -120,7 +93,7 @@ fn check_index_rehearsal(
   }
   check_ledger_dependencies(conn)
   let catalog_sql = check_index_catalog(conn, spec)
-  check_index_views(conn, "before index removal")
+  check_copy_views(conn, "before index removal")
   (ledger, pending, catalog_sql)
 }
 
@@ -135,7 +108,7 @@ fn reverse_index(
     raise Failure("reviewed ledger row is missing")
   }
   conn.exec(spec.statement)
-  check_index_views(conn, "after index removal")
+  check_copy_views(conn, "after index removal")
   let remove = conn.prepare(
     "DELETE FROM main.schema_migrations WHERE version = ? AND checksum = ?",
   )
