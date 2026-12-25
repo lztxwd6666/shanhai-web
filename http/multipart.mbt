@@ -116,11 +116,12 @@ pub fn parse(
   guard body.length().to_int64() <= limits.total_bytes else {
     raise TooLarge("multipart body exceeds \{limits.total_bytes} bytes")
   }
-  let delimiter = "--" + boundary
+  let opening = @utf8.encode("--" + boundary)
+  let delimiter = b"\r\n" + opening
   let bytes = body.to_owned()
-  let pos = find(bytes, 0, @utf8.encode(delimiter))
+  let pos = find(bytes, 0, opening)
   let mut at = match pos {
-    Some(i) => i + delimiter.length()
+    Some(i) => i + opening.length()
     None => raise Malformed("opening boundary not found")
   }
   let parts = []
@@ -142,26 +143,20 @@ pub fn parse(
     }
     let header_block = bytes[at:header_end]
     at = header_end + 4
-    // The next delimiter closes this part.
-    let next = match find(bytes, at, @utf8.encode(delimiter)) {
+    // A part delimiter starts on a new line. A bare boundary token in the
+    // middle of an uploaded file is ordinary data. Its framing CRLF belongs
+    // to the delimiter, not to the preceding payload.
+    let next = match find(bytes, at, delimiter) {
       Some(i) => i
       None => raise Malformed("closing boundary not found")
     }
-    // The CRLF before the delimiter belongs to the framing, not the payload.
-    let payload_end = if next >= at + 2 &&
-      bytes[next - 2] == b'\r' &&
-      bytes[next - 1] == b'\n' {
-      next - 2
-    } else {
-      next
-    }
-    guard payload_end - at <= limits.part_bytes else {
+    guard next - at <= limits.part_bytes else {
       raise TooLarge("part exceeds \{limits.part_bytes} bytes")
     }
     guard parts.length() < limits.parts else {
       raise TooLarge("more than \{limits.parts} parts")
     }
-    parts.push(parse_part(header_block, bytes[at:payload_end].to_owned()))
+    parts.push(parse_part(header_block, bytes[at:next].to_owned()))
     at = next + delimiter.length()
   }
   parts
@@ -371,4 +366,15 @@ test "multipart preserves a semicolon in a quoted display filename" {
   assert_eq(parts[0].filename, Some("notes; December.txt"))
   assert_eq(parts[0].content_type, Some("text/plain"))
   assert_eq(parts[0].data, b"meeting notes")
+}
+
+///|
+test "buffered multipart keeps a boundary token appearing in the middle of file text" {
+  let body = b"--Catalog\r\nContent-Disposition: form-data; name=\"file\"; filename=\"notes.txt\"\r\nContent-Type: text/plain\r\n\r\nmaps--Catalog\r\n\r\n--Catalog--\r\n"
+  let parts = parse(body, "multipart/form-data; boundary=Catalog")
+  assert_eq(parts.length(), 1)
+  assert_eq(parts[0].name, "file")
+  assert_eq(parts[0].filename, Some("notes.txt"))
+  assert_eq(parts[0].content_type, Some("text/plain"))
+  assert_eq(parts[0].data, b"maps--Catalog\r\n")
 }

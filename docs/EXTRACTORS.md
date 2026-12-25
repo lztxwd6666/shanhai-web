@@ -130,7 +130,21 @@ The collecting method retains all returned parts; use `MultipartReader::next`
 to consume them one at a time. Keep calling `next` until it returns `None`
 to confirm the closing delimiter; a previously yielded part does not establish
 that the whole form is complete. Like the buffered parser, the streaming reader
-also recognizes a closing-only body as containing zero parts.
+also recognizes a closing-only body as containing zero parts. An ordinary
+midline occurrence of the boundary token in a file must stay part of the
+payload. For example, with boundary `Catalog`, both extractors return the
+exact bytes of `maps--Catalog` followed by the file's own CRLF, excluding
+only the framing CRLF.
+
+To independently check just the valid original and marker-containing
+two-part uploads, run:
+
+```sh
+moon run server/multipart_interop --target native --frozen --deny-warn -- --literal-boundary
+```
+
+The Python standard-library MIME parser and HTTP peer verify the UTF-8 title,
+display filename, media type, and exact file bytes on both routes.
 
 Run the paired buffered/streaming routes with an independent Python HTTP client:
 

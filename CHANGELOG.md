@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Buffered multipart uploads no longer interpret bare midline boundary
+  tokens as part delimiters. Valid file bytes, including their trailing CRLF,
+  match the streaming reader and an independent MIME parser.
+
 - Before a buffered mutation reuses a direct verified HTTP/1.1 idle
   connection on Linux, a passive socket check can retire an already non-quiet
   lease before sending request bytes. Quiet reuse and unavailable checks

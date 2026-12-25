@@ -1,4 +1,4 @@
-"""Check the independent stdlib interpretation of one valid multipart fixture."""
+"""Check independent stdlib interpretation of valid multipart fixtures."""
 
 import http.client
 import sys
@@ -13,18 +13,39 @@ BODY = (
 ).encode("utf-8")
 
 
-def main():
+LITERAL_BODY = BODY.replace(b"maps\r\n\r\n--Catalog--", b"maps--Catalog\r\n\r\n--Catalog--")
+
+
+def check_mime(body, file):
     headers = b"Content-Type: multipart/form-data; boundary=Catalog\r\n\r\n"
-    message = BytesParser(policy=policy.default).parsebytes(headers + BODY)
+    message = BytesParser(policy=policy.default).parsebytes(headers + body)
     actual = [
         (part.get_param("name", header="Content-Disposition"), part.get_filename(),
          part["Content-Type"], part.get_payload(decode=True))
         for part in message.iter_parts()
     ]
-    expected = [("title", None, None, "café".encode()), ("file", "notes.txt", "text/plain", b"maps\r\n")]
+    expected = [("title", None, None, "café".encode()), ("file", "notes.txt", "text/plain", file)]
     if message.defects or actual != expected:
         raise SystemExit(f"Unexpected multipart fixture: {actual!r}, {message.defects!r}")
-    print(f"{len(BODY)} bytes, two ordered parts; filename, media type and file CRLF preserved")
+    print(f"{len(body)} bytes, two ordered parts; filename, media type and exact file bytes preserved")
+
+
+def main():
+    check_mime(BODY, b"maps\r\n")
+
+
+def check_literal_live(address, *, include_original=False):
+    host, sep, port = address.partition(":")
+    if host != "127.0.0.1" or not sep or not port.isdecimal():
+        raise SystemExit("expected an owned numeric loopback listener")
+    check_mime(LITERAL_BODY, b"maps--Catalog\r\n")
+    media = "multipart/form-data; boundary=Catalog"
+    if include_original:
+        for path in ("/buffered", "/upload"):
+            post(host, port, path, media, BODY, 200, b"accepted")
+    for path in ("/literal-buffered", "/literal-streamed"):
+        post(host, port, path, media, LITERAL_BODY, 200, b"accepted")
+    print("buffered and streamed HTTP multipart keep the literal midline boundary token and trailing file CRLF")
 
 
 def check_live(address):
@@ -51,6 +72,7 @@ def check_live(address):
         post(host, port, path, media, b"", 400)
         post(host, port, path, media, b"--Catalog--\r\n", 200, b"0")
     print("verified closing-only empty form and incomplete multipart rejection on both routes")
+    check_literal_live(address)
 
 
 def post(host, port, path, content_type, payload, status, expected=None):
@@ -72,3 +94,5 @@ if __name__ == "__main__":
     main()
     if len(sys.argv) == 3 and sys.argv[1] == "--loopback":
         check_live(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == "--literal-loopback":
+        check_literal_live(sys.argv[2], include_original=True)

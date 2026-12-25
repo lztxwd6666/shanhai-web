@@ -68,7 +68,10 @@ body, so it reuses the query decoder). `parse` decodes a buffered
 `multipart/form-data` body with mandatory limits: number of parts, bytes per
 part, and total bytes. Quoted Content-Disposition field names and display
 filenames preserve embedded semicolons, such as `notes; December.txt`. The
-filename remains client-supplied metadata, not a storage key.
+filename remains client-supplied metadata, not a storage key. Part payloads
+are separated at CRLF-prefixed delimiters, not bare boundary-shaped
+substrings in the middle of a file. The framing CRLF is removed, while the
+file's own trailing CRLF is preserved, matching the streaming reader.
 
 ## Framing
 

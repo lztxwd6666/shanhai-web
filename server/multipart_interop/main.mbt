@@ -1,5 +1,8 @@
 ///|
-fn upload_receipt(parts : Array[@http.Part]) -> @web.Response raise {
+fn upload_receipt(
+  parts : Array[@http.Part],
+  expected_file~ : Bytes = b"maps\r\n",
+) -> @web.Response raise {
   assert_eq(parts.length(), 2)
   assert_eq(parts[0].name, "title")
   assert_eq(parts[0].filename, None)
@@ -7,7 +10,7 @@ fn upload_receipt(parts : Array[@http.Part]) -> @web.Response raise {
   assert_eq(parts[1].name, "file")
   assert_eq(parts[1].filename, Some("notes.txt"))
   assert_eq(parts[1].content_type, Some("text/plain"))
-  assert_eq(parts[1].data, b"maps\r\n")
+  assert_eq(parts[1].data, expected_file)
   @web.Response::text("accepted")
 }
 
@@ -15,6 +18,7 @@ fn upload_receipt(parts : Array[@http.Part]) -> @web.Response raise {
 async fn main {
   let args = @env.args()
   let expect_continue = args.length() == 2 && args[1] == "--expect-continue"
+  let literal_only = args.length() == 2 && args[1] == "--literal-boundary"
   let limits = @http.MultipartLimits::new(
     parts=2,
     part_bytes=16,
@@ -30,6 +34,27 @@ async fn main {
     .try_post(
       "/buffered",
       req => upload_receipt(req.multipart(limits~)),
+      body_limit=256L,
+    )
+    .try_post(
+      "/literal-buffered",
+      req => {
+        upload_receipt(
+          req.multipart(limits~),
+          expected_file=b"maps--Catalog\r\n",
+        )
+      },
+      body_limit=256L,
+    )
+    .try_post(
+      "/literal-streamed",
+      req => {
+        upload_receipt(
+          req.multipart_stream(limits~),
+          expected_file=b"maps--Catalog\r\n",
+        )
+      },
+      streaming=true,
       body_limit=256L,
     )
     .try_post(
@@ -64,7 +89,15 @@ async fn main {
         @process.run(
           "python3",
           [
-            "-I", "-B", "scripts/check_multipart_fixture.py", "--loopback", address,
+            "-I",
+            "-B",
+            "scripts/check_multipart_fixture.py",
+            if literal_only {
+              "--literal-loopback"
+            } else {
+              "--loopback"
+            },
+            address,
           ],
           cancel_handler=@process.hard_cancel(),
         )

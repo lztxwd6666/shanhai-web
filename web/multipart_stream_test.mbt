@@ -272,3 +272,19 @@ async test "stream multipart rejects incomplete opening and closing delimiters" 
     }
   }
 }
+
+///|
+async test "buffered and streaming multipart preserve midline boundary text identically" {
+  let body = b"--Catalog\r\nContent-Disposition: form-data; name=\"file\"; filename=\"notes.txt\"\r\nContent-Type: text/plain\r\n\r\nmaps--Catalog\r\n\r\n--Catalog--\r\n"
+  let content_type = "multipart/form-data; boundary=Catalog"
+  let reader = MultipartReader::new(chunked_payload(body, 5), content_type)
+  guard reader.next() is Some(streamed) else { fail("missing streamed file") }
+  assert_eq(streamed.data, b"maps--Catalog\r\n")
+  assert_true(reader.next() is None)
+  let buffered = @http.parse(body, content_type)
+  assert_eq(buffered.length(), 1)
+  assert_eq(buffered[0].name, streamed.name)
+  assert_eq(buffered[0].filename, streamed.filename)
+  assert_eq(buffered[0].content_type, streamed.content_type)
+  assert_eq(buffered[0].data, streamed.data)
+}
