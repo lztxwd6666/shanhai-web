@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Server WebSocket connections now enforce a custom receive message cap for
+  a complete uncompressed single-frame message as well as fragmented ones.
+  Valid text or binary data one byte above that cap gets Close 1009 rather
+  than bypassing it; default, compression and outgoing limits are unchanged.
+
 - An already-cancelled owned WebSocket reader no longer consumes a locally
   queued message left by Ping. The next owner receives the same FIFO; active
   I/O cancellation and normal session close behavior are unchanged.

@@ -83,8 +83,13 @@ the connection without claiming a completed handshake. Cancellation propagates t
 already in flight may finish, but the sender reports `Disconnected`
 and starts no next fragment, and queued data/control writes remain refused.
 No write is shielded indefinitely merely to deliver an abandoned echo.
-The inbound frame and message limits
+The default inbound frame and message limits
 remain unchanged; there is no new outbound message-size restriction.
+For a custom `Conn::new(max_message=...)`, the configured receive cap
+applies to the complete uncompressed message regardless of fragmentation.
+A valid text or binary message exactly at that byte cap is accepted; one
+above it fails with Close 1009 even if it fits a single allowed frame.
+The per-frame and compressed-message limits are otherwise unchanged.
 
 On normal server-initiated closure, `Conn::close()` sends Close 1000 and
 `Conn::recv()` finishes the handshake when the peer replies, without

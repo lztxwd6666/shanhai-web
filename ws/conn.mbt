@@ -14,8 +14,8 @@ pub(all) struct Conn {
   mut fragment_opcode : Opcode?
   /// The close handshake state (RFC 6455 §7.1.1–§7.1.4).
   mut close_state : CloseState
-  /// Cap on a reassembled message; a peer that sends fragments forever would
-  /// otherwise allocate without bound.
+  /// Maximum incoming message bytes, independently of the frame cap.
+  /// Fragment assembly and decompression are also bounded.
   max_message : Int32
   /// `permessage-deflate` when the handshake negotiated it.
   mut deflate : PerMessageDeflate?
@@ -74,7 +74,9 @@ pub(all) enum SendOutcome {
 }
 
 ///|
-/// Build a connection from transport callbacks.
+/// Build a connection from transport callbacks. The receive-side max_message
+/// cap applies to a complete uncompressed message whether sent in one frame
+/// or several, independently of the per-frame limits.
 pub fn Conn::new(
   read~ : async (Int32) -> Bytes?,
   write~ : async (Bytes) -> Unit,
@@ -389,6 +391,12 @@ async fn Conn::finish_message(
 ) -> Message {
   let compressed = self.fragment_compressed
   self.fragment_compressed = false
+  // Fragment assembly already enforces this limit; a complete uncompressed
+  // frame must not bypass a smaller, application-selected message cap.
+  if !compressed && payload.length() > self.max_message {
+    self.fail(1009)
+    raise Failure("websocket message exceeds \{self.max_message} bytes")
+  }
   let payload = if compressed {
     match decompress_message(payload, max_out=self.max_message) {
       Some(bytes) => bytes
