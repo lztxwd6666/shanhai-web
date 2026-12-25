@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Unified minimal starters now support non-binding `--check-config` with the
+  same explicit listener profile and environment settings as startup.
+
 - Default negotiated HTTPS GET recognizes the byte range unit
   case-insensitively, like the disk and embedded range handlers. Its bounded
   range policy and the caller's original header spelling remain unchanged.

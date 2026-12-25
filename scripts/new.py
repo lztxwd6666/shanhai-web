@@ -159,17 +159,23 @@ def prepare_minimal(stage: Path, target: Path, version: str) -> None:
             ])
             rendered = rendered.replace("scripts/new-project.sh", "scripts/shanhai.py new --starter minimal")
             # The base README is also used by the legacy shell generator.
-            # Keep only the unified local-workspace starter's commands frozen.
+            # Keep the unified starter's commands frozen and expose its check-only entry.
             rendered = rendered.replace(
                 "moon check . --target native\n", "moon check . --target native --frozen\n",
             ).replace(
-                "moon run . --target native\n", "moon run . --target native --frozen\n",
+                "moon run . --target native\n",
+                "moon run . --target native --frozen -- --check-config\n"
+                "moon run . --target native --frozen\n",
             )
             rendered += (
-                "\nFor a direct listener profile, save e.g. `{\"port\":8087}` as `listener.json`:\n\n"
-                "```bash\nmoon run . --target native --frozen -- --config ./listener.json\n```\n\n"
+                "\nFor a direct listener profile, save e.g. `{\"port\":8087}` as `listener.json`. "
+                "Check the effective settings without binding, then serve:\n\n"
+                "```bash\nmoon run . --target native --frozen -- --check-config --config ./listener.json\n"
+                "moon run . --target native --frozen -- --config ./listener.json\n```\n\n"
                 "The file must be regular UTF-8 JSON, at most 8192 bytes. "
-                "SHANHAI_* listener variables override a valid file; no file is auto-discovered.\n"
+                "SHANHAI_* listener variables override a valid file; no file is auto-discovered. "
+                "With or without a profile, --check-config checks listener settings only; "
+                "it does not prove the port is available or start the service.\n"
                 "\nRun the generated in-process route test with `moon test . --target native --frozen`.\n"
                 "It uses TestKit without starting a listener.\n"
                 "\nFor foreground reload from this project root, use your paired checkout:\n\n"
@@ -247,6 +253,7 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     print(f"cd {shlex.quote(str(target))}")
     if starter == "minimal":
         print("moon test . --target native --frozen")
+        print("moon run . --target native --frozen -- --check-config")
         print("moon run . --target native --frozen")
         print("# Or run the foreground development loop from any directory:")
         print(shlex.join([

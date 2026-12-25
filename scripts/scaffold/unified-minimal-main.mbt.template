@@ -13,20 +13,44 @@ fn minimal_app() -> @web.App {
 
 ///|
 async fn main {
-  let app = minimal_app()
   try {
-    let base = match @env.args() {
-      [_] => @server.Config::new()
-      [_, "--config", path] =>
-        @server.Config::from_json_file(path, base=@server.Config::new())
-      _ => raise @server.StartError("usage: {{NAME}} [--config PATH]")
+    match @env.args() {
+      [_] => minimal_start_or_check(None, check=false)
+      [_, "--config", path] => minimal_start_or_check(Some(path), check=false)
+      [_, "--check-config"] => minimal_start_or_check(None, check=true)
+      [_, "--check-config", "--config", path] =>
+        minimal_start_or_check(Some(path), check=true)
+      _ =>
+        raise @server.StartError(
+          "usage: {{NAME}} [--config PATH] | --check-config [--config PATH]",
+        )
     }
-    let config = @server.Config::from_env(base~)
-    @server.run_with(app, config~)
   } catch {
-    err => {
-      eprintln("server error: " + err.to_string())
+    @server.StartError(message) => {
+      eprintln("server error: " + message)
       @env.exit(1)
     }
+  }
+}
+
+///|
+/// Both check-only and serving paths resolve the same effective TCP config.
+async fn minimal_start_or_check(
+  profile : String?,
+  check~ : Bool,
+) -> Unit raise @server.StartError {
+  let base = match profile {
+    None => @server.Config::new()
+    Some(path) =>
+      @server.Config::from_json_file(path, base=@server.Config::new())
+  }
+  let config = @server.Config::from_env(base~)
+  config.check_tcp_listener()
+  if !check {
+    @server.run_with(minimal_app(), config~)
+  } else if profile is Some(_) {
+    println("minimal: listener profile and environment configuration accepted")
+  } else {
+    println("minimal: environment configuration accepted")
   }
 }

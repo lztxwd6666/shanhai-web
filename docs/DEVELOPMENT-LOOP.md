@@ -310,6 +310,23 @@ it from that project root. Its shell-quoted checkout path matches the
 generated `moon.work`, even for nested projects or checkout names containing
 spaces or apostrophes. Choose an unused port if 8080 is already taken.
 
+For a newly generated unified minimal service, preflight its direct binary
+settings without binding a port. From the project root:
+
+```sh
+moon run . --target native --frozen -- --check-config
+moon run . --target native --frozen -- --check-config --config ./listener.json
+```
+
+The second command takes an explicit, existing listener profile; both apply
+the same SHANHAI_* environment overrides as direct serving and check the
+numeric TCP address and resource limits. A successful preflight does not
+check port availability or start a listener. Older generated code and the
+legacy shell starter are not rewritten. Verify the generated native config
+checks and serving path with
+`python3 -B scripts/scaffold/verify_listener_profile.py --starter minimal --release`
+from the framework checkout.
+
 Edit `main.mbt` (or another regular, non-test MoonBit file at the project root).
 Keep the generated module, package, and paired workspace members intact.
 The watcher snapshots and builds privately, restarts the owned IPv4
