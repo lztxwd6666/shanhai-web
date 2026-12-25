@@ -151,8 +151,10 @@ and the [catalog loopback example](../examples/catalog_view/README.md).
 `Request::json()` decodes the body without checking `Content-Type`. Invalid
 UTF-8, malformed JSON, or a value that does not fit the requested type becomes
 `400`; a body over the decoder's default 2 MiB limit becomes `413`.
-Quoted disposition parameters in `Request::multipart()` preserve semicolons
-in display filenames; the extractor does not choose storage keys.
+Quoted disposition parameters in `Request::multipart()` and
+`Request::multipart_stream()` preserve semicolons and decode escaped quotes
+and literal backslashes in display metadata. Unquoted and percent text retain
+their spelling; the extractor does not choose storage keys.
 
 For repeated URL-encoded fields, use `req.form().get_all(name)` in
 submitted order; see the [live catalog comparison](../examples/catalog_view/README.md).

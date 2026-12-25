@@ -67,8 +67,11 @@ goes back out with `to_set_cookie`.
 body, so it reuses the query decoder). `parse` decodes a buffered
 `multipart/form-data` body with mandatory limits: number of parts, bytes per
 part, and total bytes. Quoted Content-Disposition field names and display
-filenames preserve embedded semicolons, such as `notes; December.txt`. The
-filename remains client-supplied metadata, not a storage key. Part payloads
+filenames preserve embedded semicolons, such as `notes; December.txt`, and
+decode escaped quotes and literal backslashes in quoted parameters. For
+example, `filename="Field \"Notes\".txt"` provides the display filename
+`Field "Notes".txt`. Unquoted values and percent text are left unchanged.
+The filename remains client-supplied metadata, not a storage key. Part payloads
 are separated at CRLF-prefixed delimiters, not bare boundary-shaped
 substrings in the middle of a file. The framing CRLF is removed, while the
 file's own trailing CRLF is preserved, matching the streaming reader.

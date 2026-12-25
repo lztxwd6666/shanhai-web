@@ -188,6 +188,29 @@ fn disposition_params(value : String) -> Array[StringView] {
 }
 
 ///|
+/// Decode literal quote and backslash pairs in quoted disposition metadata.
+/// Unquoted values, percent text and other characters keep their spelling.
+fn disposition_value(raw : StringView) -> String {
+  let value = strip_quotes(raw)
+  guard value.length() != raw.length() && value.contains("\\") else {
+    return value.to_owned()
+  }
+  let bytes = @utf8.encode(value)
+  let out = @buffer.Buffer()
+  let mut i = 0
+  while i < bytes.length() {
+    if bytes[i] == b'\\' &&
+      i + 1 < bytes.length() &&
+      bytes[i + 1] is (b'\\' | b'"') {
+      i += 1
+    }
+    out.write_byte(bytes[i])
+    i += 1
+  }
+  @utf8.decode_lossy(out.to_bytes())
+}
+
+///|
 /// Build a `Part` from its header block and payload. Exposed so a streaming
 /// reader can reuse the header parsing without re-implementing it.
 pub fn parse_part(
@@ -215,11 +238,11 @@ pub fn parse_part(
           None => ()
           Some(eq) => {
             let pkey = text[:eq].trim()
-            let pval = strip_quotes(text[eq + 1:].trim())
+            let pval = text[eq + 1:].trim()
             if ascii_eq_ignore_case(pkey, "name") {
-              name = pval.to_owned()
+              name = disposition_value(pval)
             } else if ascii_eq_ignore_case(pkey, "filename") {
-              filename = Some(pval.to_owned())
+              filename = Some(disposition_value(pval))
             }
           }
         }
@@ -377,4 +400,30 @@ test "buffered multipart keeps a boundary token appearing in the middle of file 
   assert_eq(parts[0].filename, Some("notes.txt"))
   assert_eq(parts[0].content_type, Some("text/plain"))
   assert_eq(parts[0].data, b"maps--Catalog\r\n")
+}
+
+///|
+test "multipart decodes quoted display name and filename quote escapes" {
+  let body = b"--Q\r\nContent-Disposition: form-data; name=\"book\\\"title\"; filename=\"Field \\\"Notes\\\".txt\"\r\nContent-Type: text/plain\r\n\r\nnotes\r\n--Q--\r\n"
+  let parts = parse(body, "multipart/form-data; boundary=Q")
+  assert_eq(parts.length(), 1)
+  assert_eq(parts[0].name, "book\"title")
+  assert_eq(parts[0].filename, Some("Field \"Notes\".txt"))
+  assert_eq(parts[0].content_type, Some("text/plain"))
+  assert_eq(parts[0].data, b"notes")
+}
+
+///|
+test "multipart quoted pairs preserve literal backslash, semicolon and percent text" {
+  let part = parse_part(
+    b"Content-Disposition: form-data; name=\"list\\\\title\"; filename=\"notes; %22 edition.txt\"",
+    b"ok",
+  )
+  assert_eq(part.name, "list\\title")
+  assert_eq(part.filename, Some("notes; %22 edition.txt"))
+  let plain = parse_part(
+    b"Content-Disposition: form-data; name=list; filename=notes%22.txt", b"ok",
+  )
+  assert_eq(plain.name, "list")
+  assert_eq(plain.filename, Some("notes%22.txt"))
 }

@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Multipart quoted field names and display filenames now decode escaped
+  double quotes and literal backslashes without changing unquoted or percent
+  text. Buffered and streaming extractors use the same metadata parser.
+
 - The public raw TCP Transport adapter preserves buffered bytes beyond each
   requested read bound. Caller-owned HTTP/2 protocol detection no longer
   discards a coalesced SETTINGS frame or request following the preface.

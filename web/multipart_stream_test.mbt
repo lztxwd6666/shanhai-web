@@ -288,3 +288,22 @@ async test "buffered and streaming multipart preserve midline boundary text iden
   assert_eq(buffered[0].content_type, streamed.content_type)
   assert_eq(buffered[0].data, streamed.data)
 }
+
+///|
+async test "quoted multipart display filenames agree between buffered and streamed parsing" {
+  let body = b"--Q\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Field \\\"Notes\\\".txt\"\r\nContent-Type: text/plain\r\n\r\nnotes\r\n--Q--\r\n"
+  let content_type = "multipart/form-data; boundary=Q"
+  let reader = MultipartReader::new(chunked_payload(body, 3), content_type)
+  guard reader.next() is Some(streamed) else { fail("missing streamed file") }
+  assert_eq(streamed.filename, Some("Field \"Notes\".txt"))
+  assert_true(reader.next() is None)
+  let buffered = @http.parse(body, content_type)
+  assert_eq(buffered.length(), 1)
+  assert_eq(buffered[0].name, streamed.name)
+  assert_eq(buffered[0].filename, streamed.filename)
+  assert_eq(buffered[0].content_type, streamed.content_type)
+  assert_eq(buffered[0].data, streamed.data)
+  assert_eq(streamed.name, "file")
+  assert_eq(streamed.content_type, Some("text/plain"))
+  assert_eq(streamed.data, b"notes")
+}

@@ -15,8 +15,11 @@ BODY = (
 
 LITERAL_BODY = BODY.replace(b"maps\r\n\r\n--Catalog--", b"maps--Catalog\r\n\r\n--Catalog--")
 
+QUOTED_BODY = BODY.replace(b'filename="notes.txt"', br'filename="Field \"Notes\".txt"')
+QUOTED_FILENAME = 'Field "Notes".txt'
 
-def check_mime(body, file):
+
+def check_mime(body, file, filename="notes.txt"):
     headers = b"Content-Type: multipart/form-data; boundary=Catalog\r\n\r\n"
     message = BytesParser(policy=policy.default).parsebytes(headers + body)
     actual = [
@@ -24,7 +27,7 @@ def check_mime(body, file):
          part["Content-Type"], part.get_payload(decode=True))
         for part in message.iter_parts()
     ]
-    expected = [("title", None, None, "café".encode()), ("file", "notes.txt", "text/plain", file)]
+    expected = [("title", None, None, "café".encode()), ("file", filename, "text/plain", file)]
     if message.defects or actual != expected:
         raise SystemExit(f"Unexpected multipart fixture: {actual!r}, {message.defects!r}")
     print(f"{len(body)} bytes, two ordered parts; filename, media type and exact file bytes preserved")
@@ -46,6 +49,17 @@ def check_literal_live(address, *, include_original=False):
     for path in ("/literal-buffered", "/literal-streamed"):
         post(host, port, path, media, LITERAL_BODY, 200, b"accepted")
     print("buffered and streamed HTTP multipart keep the literal midline boundary token and trailing file CRLF")
+
+
+def check_quoted_live(address):
+    host, sep, port = address.partition(":")
+    if host != "127.0.0.1" or not sep or not port.isdecimal():
+        raise SystemExit("expected an owned numeric loopback listener")
+    check_mime(QUOTED_BODY, b"maps\r\n", QUOTED_FILENAME)
+    media = "multipart/form-data; boundary=Catalog"
+    for path in ("/quoted-buffered", "/quoted-streamed"):
+        post(host, port, path, media, QUOTED_BODY, 200, b"accepted")
+    print(f"buffered and streamed HTTP multipart preserve display name {QUOTED_FILENAME!r}")
 
 
 def check_live(address):
@@ -96,3 +110,5 @@ if __name__ == "__main__":
         check_live(sys.argv[2])
     elif len(sys.argv) == 3 and sys.argv[1] == "--literal-loopback":
         check_literal_live(sys.argv[2], include_original=True)
+    elif len(sys.argv) == 3 and sys.argv[1] == "--quoted-loopback":
+        check_quoted_live(sys.argv[2])

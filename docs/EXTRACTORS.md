@@ -152,6 +152,22 @@ Run the paired buffered/streaming routes with an independent Python HTTP client:
 moon run server/multipart_interop --target native --frozen --deny-warn
 ```
 
+### Verify quoted display filenames
+
+A MIME quoted disposition field may contain an escaped double quote or
+literal backslash. Both extractors decode these pairs in field names and
+display filenames; unquoted values, percent text and other characters keep
+their spelling. These are client-supplied labels, never storage paths.
+
+```sh
+moon run server/multipart_interop --target native --frozen --deny-warn -- --quoted-filename
+```
+
+The independent standard-library MIME parser and HTTP peer check the same
+two small valid uploads to buffered and streamed routes, including the
+decoded display filename `Field "Notes".txt`, the UTF-8 title, media type
+and original payload bytes.
+
 ### Check the request media type and negotiate the response
 
 `Content-Type` describes the body the caller sent. `Accept` says which response
