@@ -22,6 +22,12 @@ sqlite3 "$dir/stock.sqlite" < examples/sqlite_isolated_write/schema.sql
 moon run examples/sqlite_isolated_write --target native -- "$dir/stock.sqlite"
 ```
 
+Before binding, the app launches a bounded read-only startup child to check
+the existing file's WAL mode, stock row and receipt projection. A missing,
+incomplete or non-WAL database is refused without creating a database or
+starting a listener. This is not a general schema validator or migration
+runner; use the initialized disposable file above and keep it stable.
+
 Use the printed loopback address in another terminal, for example
 `curl -i -X POST "http://$address/reserve/2"` after setting `address`.
 With the initial stock of three, the first request returns **200 reserved**
@@ -68,6 +74,7 @@ business ID through two server processes against the same SQLite file.
   **503 busy** immediately. `GET /availability` still responds and reports
   `busy` while either slot is occupied. Reads use the WAL database prepared
   by `schema.sql`; this does not eliminate filesystem or SQLite lock waits.
+  Availability reports worker admission state, not continuous database health.
 - No shell or inherited environment. The child runs `/proc/self/exe` with a
   fixed operation, a startup-owned database path, and checked ID/quantity
   arguments. SQL values are bound. No connection, callback, SQL or credential

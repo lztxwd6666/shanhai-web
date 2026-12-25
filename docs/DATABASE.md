@@ -21,7 +21,10 @@ explicit transactions, and errors that say what happened — not a query DSL.
 A pool limits loans, not the time SQLite spends waiting on a lock on the
 calling thread. The [isolated reservation example](../examples/sqlite_isolated_write/README.md)
 runs a fixed write transaction in an app-owned child and admits one write at
-a time. A separate single read-only child slot can look up committed receipts
+a time. A bounded read-only startup child checks the initialized WAL file,
+stock row and receipt projection before binding, refusing an absent or
+incomplete startup database. Keep the initialized path stable. A separate
+single read-only child slot can look up committed receipts
 while a write is waiting; neither slot queues requests. Cancellation reaps
 the child before releasing its slot; it does not imply an unacknowledged
 write rolled back. The example's keyed

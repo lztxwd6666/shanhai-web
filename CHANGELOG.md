@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The isolated SQLite reservation example now checks its initialized WAL
+  database in a bounded read-only child before binding, rather than reporting
+  availability and creating an empty database when the startup path is wrong.
+
 - HTTP response streaming preserves cancellation after callback cleanup.
   `receive_stream` and the response phase of `exchange_stream` stop before
   further delivery, H2 flow credit or normal completion; an expired deadline

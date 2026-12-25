@@ -52,6 +52,54 @@ def worker_pids(parent):
     return {int(pid) for pid in members.stdout.split()} - {parent}
 
 
+def refuse_startup(executable, database):
+    with subprocess.Popen(
+        [str(executable), str(database)], stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+    ) as child:
+        try:
+            stdout, stderr = child.communicate(timeout=7)
+        except subprocess.TimeoutExpired as error:
+            raise AssertionError(f"invalid database did not refuse startup: {error.output!r}") from error
+        finally:
+            if child.poll() is None:
+                try:
+                    os.killpg(child.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    child.communicate(timeout=3)
+                except subprocess.TimeoutExpired:
+                    os.killpg(child.pid, signal.SIGKILL)
+                    child.communicate(timeout=3)
+        assert child.returncode == 1 and stdout == b"", (child.returncode, stdout, stderr)
+        assert b"expected an initialized WAL reservation database" in stderr, stderr
+
+
+def verify_startup_refusal(executable, root):
+    missing = root / "missing.sqlite"
+    refuse_startup(executable, missing)
+    assert not list(root.glob("missing.sqlite*"))
+
+    incomplete = root / "incomplete.sqlite"
+    with closing(sqlite3.connect(incomplete)) as db, db:
+        assert db.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        db.execute("CREATE TABLE stock(id INTEGER PRIMARY KEY, units INTEGER)")
+        db.execute("INSERT INTO stock VALUES (1, 3)")
+    before = incomplete.read_bytes()
+    refuse_startup(executable, incomplete)
+    assert incomplete.read_bytes() == before
+
+    rollback = root / "rollback.sqlite"
+    schema = (Path(__file__).resolve().parent / "schema.sql").read_text(encoding="utf-8")
+    with closing(sqlite3.connect(rollback)) as db:
+        db.executescript(schema)
+        assert db.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
+    before = rollback.read_bytes()
+    refuse_startup(executable, rollback)
+    assert rollback.read_bytes() == before
+
+
 def peer(address, parent, database):
     host, port = address.rsplit(":", 1)
     assert host == "127.0.0.1"
@@ -108,6 +156,7 @@ def main():
             cwd=script.parents[2], check=True, timeout=90,
         )
         executable = root / "build/native/debug/build/examples/sqlite_isolated_write/sqlite_isolated_write.exe"
+        verify_startup_refusal(executable, root)
         with serving(executable, database) as (address, parent):
             peer(address, parent, database)
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as conn:
@@ -122,6 +171,7 @@ def main():
             conn.executescript((script.parent / "schema.sql").read_text(encoding="utf-8"))
         verify_read_during_write(executable, overlap, serving)
     print("PASS committed read remains available while an independent write is admitted")
+    print("PASS startup refuses absent, incomplete and non-WAL databases before binding")
     print("PASS keyed receipt: unacknowledged write, restart readback, conflict and duplicate stock protection")
     print("PASS isolated SQLite reservation: responsive loop, admission, deadline, commit and rollback")
 

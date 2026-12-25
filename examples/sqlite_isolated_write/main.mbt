@@ -79,7 +79,14 @@ async fn main {
       receipt_worker(database, id) catch {
         _ => 70
       }
-    [_, database] => return serve(database)
+    [_, "--check-worker", database] => check_worker(database) catch { _ => 70 }
+    [_, database] => {
+      if startup_ready(database) {
+        return serve(database)
+      }
+      eprintln("expected an initialized WAL reservation database (schema.sql)")
+      1
+    }
     _ => 64
   }
   @env.exit(code)
