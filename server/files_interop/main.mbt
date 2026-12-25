@@ -1,12 +1,47 @@
 ///|
 let verifier : String =
   #|import http.client
+  #|import os
+  #|import subprocess
   #|import sys
   #|from email import policy
   #|from email.parser import BytesParser
   #|
   #|expected = b"item,count\r\ncaf\xc3\xa9,2\r\ntea,3\r\n"
   #|path = "/static/Inventory.CSV"
+  #|
+  #|def http2_reply(verb, fields=()):
+  #|    # The independent curl client must use h2, never an HTTP/1 fallback.
+  #|    command = ["curl", "--disable", "--noproxy", "*",
+  #|               "--http2-prior-knowledge", "--include",
+  #|               "--silent", "--show-error", "--max-time", "2"]
+  #|    if verb == "HEAD":
+  #|        command.append("--head")
+  #|    for field in fields:
+  #|        command += ["--header", field]
+  #|    command.append("http://" + sys.argv[1] + path)
+  #|    raw = subprocess.run(command, check=True, capture_output=True, timeout=3).stdout
+  #|    head, body = raw.split(b"\r\n\r\n", 1)
+  #|    status, fields = head.split(b"\r\n", 1)
+  #|    msg = BytesParser(policy=policy.default).parsebytes(fields + b"\r\n\r\n")
+  #|    return status.split()[:2], msg, body
+  #|
+  #|if os.getenv("SHANHAI_FILES_H2_RANGE_UNIT") == "1":
+  #|    status, head, body = http2_reply("HEAD")
+  #|    assert (status, body) == ([b"HTTP/2", b"200"], b"")
+  #|    assert head.get_all("Content-Length") == [str(len(expected))]
+  #|    tag, = head.get_all("ETag")
+  #|    for unit in ("bytes", "Bytes"):
+  #|        status, reply, body = http2_reply(
+  #|            "GET", [f"Range: {unit}=0-3", f"If-Range: {tag}"],
+  #|        )
+  #|        assert (status, body) == ([b"HTTP/2", b"206"], expected[:4]), (unit, status, body)
+  #|        assert reply.get_all("Content-Range") == [f"bytes 0-3/{len(expected)}"]
+  #|        assert reply.get_all("Content-Length") == ["4"]
+  #|        assert reply.get_all("ETag") == [tag]
+  #|        print(f"HTTP/2 {unit} range: 206, exact four bytes {body!r}")
+  #|    sys.exit(0)
+  #|
   #|conn = http.client.HTTPConnection(sys.argv[1], timeout=2)
   #|try:
   #|    conn.request("HEAD", path)

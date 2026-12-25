@@ -255,6 +255,9 @@ body is answered `413` by the handler's extractor.
 
 ## Range requests
 
+- The byte range unit matches ASCII case-insensitively (RFC 9110 §14.1);
+  [ordinary HTTP/2 disk-file requests](../files/README.mbt.md#verify-byte-range-unit-spelling-over-http2)
+  with `bytes` and `Bytes` both produce the same exact 206.
 - A `Range` header lists at most 16 ranges, and the resolved ranges together
   cover at most 4x the representation. A request over either cap is answered
   `416` (the parse returns `None`, and both `files` and `resource` map `None`

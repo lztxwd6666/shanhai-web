@@ -13,6 +13,8 @@ let app = app.get(
 ```
 
 - Ranges on GET (`206`, `416`), ETags, `Last-Modified`, and `304` conditionals.
+  Byte range units are compared case-insensitively ([RFC 9110 §14.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.1));
+  `bytes=0-3` and `Bytes=0-3` select the same bytes.
   HEAD ignores `Range` and reports metadata for the whole file. With
   `FilesConfig.ranges` set to `false`, full responses advertise
   `Accept-Ranges: none`, whether buffered or streamed
@@ -84,6 +86,20 @@ MIME parser checks both parts' types, byte offsets and exact payloads,
 including a UTF-8 field. A second mount disables ETags: wildcard GET/HEAD
 return 304, an explicit tag gets the file, and an absent file stays 404.
 The final GET streams the complete CSV on the same connection.
+
+### Verify byte range unit spelling over HTTP/2
+
+Using the same native fixture and a curl build with HTTP/2 support, run the
+focused loopback check:
+
+```sh
+SHANHAI_FILES_H2_RANGE_UNIT=1 _build/native/release/build/server/files_interop/files_interop.exe
+```
+
+An independent HTTP/2 client first obtains the CSV's HEAD metadata and ETag.
+It then sends two ordinary matching If-Range GETs, one using `bytes=0-3` and
+one `Bytes=0-3`. Both must return 206, the same Content-Range and validator,
+and the exact four bytes `item`. The check refuses an HTTP/1 fallback.
 
 This example requests two one-byte ranges. At a two-byte threshold the
 multipart body is buffered; at a one-byte threshold the same request gets

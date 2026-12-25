@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Disk static file ranges accept ASCII case variants of the bytes unit,
+  matching embedded assets and retaining existing range semantics.
+
 - Default negotiated HTTPS GET accepts one positive bounded suffix byte
   range, with the existing optional strong If-Range tag, without falling
   back to the legacy transport.

@@ -23,8 +23,8 @@ pub(all) enum Spec {
 ///|
 /// Parse a `Range` header value for the given representation length.
 ///
-/// Supports only the `bytes` unit; anything else yields `None`. Multiple ranges
-/// are resolved and returned.
+/// Supports only the `bytes` unit, compared case-insensitively (RFC 9110
+/// §14.1); anything else yields `None`. Multiple ranges are resolved and returned.
 ///
 /// RFC 9110 §14.2 lets a server ignore or cap a Range. Two caps matter: a
 /// request may list at most `max_ranges` ranges (otherwise `0-` repeated N times
@@ -43,7 +43,7 @@ pub fn parse(
     None => return None
   }
   let unit = value[:eq].trim()
-  if unit != "bytes" {
+  if !@http.ascii_eq_ignore_case(unit, "bytes") {
     return None
   }
   let out = []
