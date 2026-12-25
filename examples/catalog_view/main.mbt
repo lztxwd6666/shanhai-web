@@ -236,7 +236,7 @@ fn catalog_app() -> @web.App raise {
       "text/html",
       _ => {
         @web.Response::html(index.render())
-        .header("ETag", "\"catalog-html-v1\"")
+        .header("ETag", "\"catalog-html-書架-v1\"")
         .header("Last-Modified", "Sat, 19 Dec 2026 12:00:00 GMT")
       },
     ),

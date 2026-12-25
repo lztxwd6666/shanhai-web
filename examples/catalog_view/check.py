@@ -86,7 +86,7 @@ def check_revalidation(port, original, *, date_only_wildcard=False):
             + (f"If-Modified-Since: {since}\r\n" if since is not None else "")
             + (f"Accept: {accept}\r\n" if accept is not None else "")
             + "\r\n"
-        ).encode("ascii")
+        ).encode("utf-8")
         with socket.create_connection(("127.0.0.1", port), timeout=2) as conn:
             conn.sendall(request)
             wire = bytearray()
@@ -114,7 +114,8 @@ def check_revalidation(port, original, *, date_only_wildcard=False):
             assert metadata.keys().isdisjoint({b"etag", b"content-length", b"transfer-encoding"})
         print("Catalog specials: exact date-only 200 and bodyless wildcard GET/HEAD 304 without ETag")
         return
-    tag = fields[b"etag"].decode("ascii")
+    assert fields[b"etag"] == '"catalog-html-書架-v1"'.encode("utf-8")
+    tag = fields[b"etag"].decode("utf-8")
     for method in ("GET", "HEAD"):
         status, metadata, body = exchange(method, "W/" + tag)
         assert status == b"304" and body == b""
@@ -127,6 +128,12 @@ def check_revalidation(port, original, *, date_only_wildcard=False):
     status, plain, body = exchange("GET", tag, "text/plain")
     assert status == b"200" and plain[b"etag"] != fields[b"etag"]
     assert body == "Catalog: Café & Tea, Field Notes".encode()
+    plain_tag = plain[b"etag"].decode("ascii")
+    assert plain_tag == '"catalog-text-v1"'
+    for method in ("GET", "HEAD"):
+        status, metadata, body = exchange(method, "W/" + plain_tag, "text/plain")
+        assert status == b"304" and body == b""
+        assert metadata[b"etag"] == plain[b"etag"] and metadata[b"vary"].lower() == b"accept"
     modified = "Sat, 19 Dec 2026 12:00:00 GMT"
     assert fields[b"last-modified"] == modified.encode()
     for method in ("GET", "HEAD"):
@@ -141,7 +148,7 @@ def check_revalidation(port, original, *, date_only_wildcard=False):
         assert status == b"200" and body == (original if method == "GET" else b"")
         status, metadata, body = exchange(method, '"previous-edition"', since=modified)
         assert status == b"200" and body == (original if method == "GET" else b"")
-    print("Catalog preview: conditional GET and HEAD preserve metadata without body")
+    print("Catalog preview: exact UTF-8 and ASCII ETags revalidate GET and HEAD without body")
 
 
 def check_redirect(port):

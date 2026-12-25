@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Buffered GET/HEAD revalidation accepts well-formed UTF-8 opaque entity tags
+  without Unicode normalization, rather than treating UTF-16 code units as
+  wire octets. ASCII syntax is unchanged; replacement characters remain
+  rejected because inbound lossily decoded bytes cannot establish identity.
+
 - SSE response producers now preserve and propagate an original sink write
   error even after the application handled `Disconnected` and cleaned up.
   Failed event or heartbeat writes cannot report a complete response to a

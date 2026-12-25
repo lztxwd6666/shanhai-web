@@ -126,8 +126,15 @@ response tag against the request's `If-None-Match` values with weak comparison
 and returns a bodyless 304 when they match. The response keeps its ETag, Vary,
 and existing cache policy; payload framing headers are removed on 304.
 The handler owns the tag, including updating it for changes and choosing a
-different tag for each distinct representation. This is not automatic
-caching or general precondition evaluation: non-200, non-GET/HEAD, streamed,
+different tag for each distinct representation. For the framework's UTF-8
+header representation, well-formed non-ASCII tag text such as `"catalog-書架-v1"`
+is accepted: each non-ASCII UTF-8 byte is an allowed entity-tag octet
+([RFC 9110 §8.8.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.8.3)).
+Comparison remains exact, without Unicode normalization. U+FFFD is still
+rejected because the inbound field decoder cannot distinguish a literal
+replacement character from lossy decoding. Use ASCII tags for widest
+interoperability; this does not promise arbitrary raw non-UTF-8 octet support.
+This is not automatic caching or general precondition evaluation: non-200, non-GET/HEAD, streamed,
 upgrade, If-Match, and If-Unmodified-Since cases are left untouched.
 
 Use `response.revalidate_freshness(request)` to opt into date revalidation

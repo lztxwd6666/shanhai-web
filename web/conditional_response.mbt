@@ -1,6 +1,8 @@
 ///|
 /// Apply If-None-Match to an already selected, buffered 200 GET/HEAD response
-/// carrying one valid ETag. No tag or cache policy is generated. This does
+/// carrying one valid ETag. The UTF-8 header representation supports opaque
+/// Unicode tags without normalization, except the ambiguous replacement
+/// character from lossy field decoding. No tag or cache policy is generated. This does
 /// not evaluate other preconditions, ranges, or streamed responses; requests
 /// with If-Match or If-Unmodified-Since are left for the handler to evaluate.
 pub fn Response::revalidate_etag(self : Response, req : Request) -> Response {
@@ -72,13 +74,29 @@ fn etag_opaque(value : StringView) -> StringView? {
     return None
   }
   let entity = tag[1:tag.length() - 1]
-  for i in 0..<entity.length() {
+  // etagc is defined over bytes (RFC 9110 §8.8.3). In the header's
+  // UTF-8 representation every byte of a non-ASCII scalar is obs-text.
+  // Validate UTF-16 pairs without allocating or normalizing the opaque tag.
+  // The header parser decodes lossily; a replacement character cannot prove
+  // exact wire identity, so keep that formerly unsupported value rejected.
+  let mut i = 0
+  while i < entity.length() {
     let unit = entity.unsafe_get(i)
-    guard unit == 33 ||
-      (unit >= 35 && unit <= 126) ||
-      (unit >= 128 && unit <= 255) else {
+    guard unit != 0xfffd &&
+      (unit == 33 || (unit >= 35 && unit <= 126) || unit >= 128) else {
       return None
     }
+    if unit >= 0xd800 && unit <= 0xdbff {
+      guard i + 1 < entity.length() &&
+        entity.unsafe_get(i + 1) >= 0xdc00 &&
+        entity.unsafe_get(i + 1) <= 0xdfff else {
+        return None
+      }
+      i += 1
+    } else if unit >= 0xdc00 && unit <= 0xdfff {
+      return None
+    }
+    i += 1
   }
   Some(entity)
 }
@@ -215,4 +233,50 @@ test "freshness honors wildcard on an existing date-only response" {
     assert_eq(fresh.headers().get("Cache-Control"), Some("public, max-age=0"))
     assert_eq(fresh.headers().get("ETag"), None)
   }
+}
+
+///|
+test "well-formed UTF-8 opaque ETag values revalidate exactly" {
+  let tag = "\"catalog-Café-書架-🌿\""
+  let response = Response::text("catalog").header("ETag", tag)
+  for verb in [@http.Get, @http.Head] {
+    for
+      (condition, expected) in [
+        (tag, 304),
+        ("W/" + tag, 304),
+        ("\"catalog-Cafe\u{301}-書架-🌿\"", 200),
+      ] {
+      let headers = @http.Headers::new()
+      headers.add("If-None-Match", condition)
+      let req = Request::new(
+        @http.Request::new(
+          verb~,
+          target="/catalog",
+          version=@http.Http11,
+          headers~,
+          body=b"",
+        ),
+        [],
+      )
+      let output = response.revalidate_etag(req).inner()
+      assert_eq(output.status().code, expected)
+      assert_eq(
+        output.body().bytes_of(),
+        if expected == 304 {
+          b""
+        } else {
+          b"catalog"
+        },
+      )
+      assert_eq(output.headers().get("ETag"), Some(tag))
+    }
+  }
+}
+
+///|
+test "replacement characters cannot establish an opaque tag match" {
+  let tag = "\"edition-\u{fffd}\""
+  // The wire header reader's lossy decode cannot distinguish a literal
+  // replacement character from an invalid byte sequence.
+  assert_true(etag_opaque(tag) is None)
 }

@@ -69,9 +69,14 @@ and exact captures, including the decimal ID's leading zeros. The literal
 sibling `/catalog/items/new` still serves its own page.
 
 The preview tags its HTML and plain-text representations separately. Its
-loopback verifier observes one full HTML GET, matching conditional GET and
-HEAD with 304 and no body bytes, then the unchanged full GET. The handler
-sets the tag and explicitly opts into revalidation; no cache is created.
+HTML tag is the localized opaque value `"catalog-html-書架-v1"`, encoded as
+UTF-8 on the wire. The loopback verifier observes one full HTML GET and
+returns the exact tag bytes for matching conditional GET and HEAD with
+bodyless 304, then checks the unchanged full GET. The plain-text variant's
+ASCII tag stays distinct and also verifies matching GET/HEAD 304 responses.
+The handler sets the tag and explicitly opts into revalidation; no cache
+is created. The helper compares the UTF-8 header text exactly, without
+Unicode normalization or arbitrary non-UTF-8 byte support.
 
 The HTML-only `/catalog/specials` opts into freshness using just
 `Last-Modified`, with no ETag. `If-None-Match: *` checks the existence of the
