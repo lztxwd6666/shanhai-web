@@ -38,6 +38,16 @@ it covers byte-level protocol behaviour and the `Config::limits` head and body
 caps; head, idle, and body timeouts, `max_connections`, `reuse_port`, and
 `http2` need a blocking transport or a real port. It is not a `serve_h2` seam.
 
+## HTTP/2 response length
+
+The ordinary HTTP/2 listener fills a missing Content-Length from known
+buffered bytes or a sized stream, including the representation metadata
+on HEAD (without DATA or a running producer). Unsized streams get no
+derived length; 1xx, 204, 205 and 304 have no Content-Length. Explicit
+handler-supplied HTTP/2 Content-Length fields keep their existing precedence.
+The [curl GET/HEAD check](../examples/h2/README.md#verify-response-length)
+compares the default HTTP/1.1 and cleartext HTTP/2 paths on one owned listener.
+
 ## Explicit outbound TCP
 
 `TcpTransport::connect_numeric(authority, timeout_ms=...)` makes one plain

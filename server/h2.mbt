@@ -259,11 +259,11 @@ fn response_head(response : @web.Response) -> (Int32, Array[@http2.Field]) {
   for cookie in response.cookies() {
     fields.push(@http2.Field::{ name: "set-cookie", value: cookie, })
   }
-  // A sized stream declares its length in the response, not in a header. The
-  // driver synthesizes the field here, so the head and the body cannot
-  // disagree. An existing field wins, so there is never more than one.
-  match response.stream_length() {
-    Some(n) =>
+  // The buffered representation or sized producer knows its byte length.
+  // Derive it before suppressing a HEAD body; an unknown stream stays unsized.
+  // Preserve the existing explicit field precedence.
+  match response.content_length() {
+    Some(n) if n >= 0L =>
       if response.inner().status().allows_body() &&
         !h2_has_content_length(fields) {
         fields.push(@http2.Field::{
@@ -271,7 +271,7 @@ fn response_head(response : @web.Response) -> (Int32, Array[@http2.Field]) {
           value: n.to_string(),
         })
       }
-    None => ()
+    _ => ()
   }
   // Date is a MUST for non-1xx responses (RFC 9110 §6.6.1). `date_header`
   // owns the status rule and is shared with the HTTP/1.x serializer and the

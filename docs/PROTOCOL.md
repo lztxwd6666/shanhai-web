@@ -53,6 +53,12 @@ interoperability evidence for the deployment.
   multiplexing test waits for the interim status with and without a declared
   body length. Normal buffered and streaming responses reserve shared
   connection and stream credit under the write lock.
+- For ordinary buffered responses and sized streams, the HTTP/2 driver
+  derives a missing Content-Length from the representation's known byte
+  count. A HEAD sends the same metadata without DATA. Unknown-length
+  streams have no derived length; 1xx, 204, 205 and 304 carry no length.
+  A handler-supplied Content-Length retains its existing HTTP/2 precedence.
+  [Compare ordinary HTTP/1.1 and HTTP/2 GET/HEAD](../examples/h2/README.md#verify-response-length).
 - Trailers can close an existing request and advance the HPACK table. They
   never become initial header fields. Buffered routes may read the declared
   completion snapshot described below.

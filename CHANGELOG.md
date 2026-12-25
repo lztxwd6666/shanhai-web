@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- HTTP/2 now derives missing Content-Length from a known buffered representation,
+  including GET-equivalent HEAD metadata. Unknown-length streams and bodyless
+  statuses remain without a derived length; rejection reasons use their actual
+  byte count.
+
 - Default negotiated HTTPS HEAD now accepts the same bounded language
   selection as GET, optionally with its matching entity tag. Localized
   metadata stays on the verified connection and returns no body.

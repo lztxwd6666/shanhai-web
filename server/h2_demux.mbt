@@ -319,7 +319,10 @@ async fn H2Reader::reject(
 ) -> Unit {
   // A final answer to Expect needs no DATA credit, even when the
   // peer chose a zero initial stream window.
-  let (_, fields) = response_head(@web.Response::new(code))
+  // Describe the same reason bytes the encoder will send, including a
+  // zero-length reason on an early rejection.
+  let body = @utf8.encode(reason)
+  let (_, fields) = response_head(@web.Response::bytes(body).status(code))
   lock_write(
     self.lock,
     self.transport,
@@ -327,7 +330,7 @@ async fn H2Reader::reject(
       id,
       code,
       fields,
-      @utf8.encode(reason),
+      body,
       max_frame_size=self.conn.max_frame_size(),
     ),
   )

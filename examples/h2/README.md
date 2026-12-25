@@ -50,3 +50,18 @@ python3 scripts/load/h2_concurrency.py
 TLS + ALPN (`h2` negotiated over HTTPS) is exercised by `examples/https`, which
 serves HTTP/2 by default; `scripts/load/http2.sh` checks both paths with
 hyper-h2 and `curl --http2`.
+
+## Verify response length
+
+Using Python's standard library and a curl build with HTTP/2 support, run
+four ordinary requests against a disposable loopback listener:
+
+```bash
+moon build examples/h2 --target native
+python3 -B examples/h2/check_lengths.py
+```
+
+Both GET replies to `/fast` contain exactly `fast` and one Content-Length
+of 4; both HEAD replies contain the same representation length and no
+body. The check requires the requested HTTP version, so fallback cannot
+pass. No test service other than the owned listener is accessed.
