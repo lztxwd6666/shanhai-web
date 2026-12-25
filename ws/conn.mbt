@@ -653,32 +653,26 @@ pub async fn Conn::close(self : Conn) -> Unit {
 }
 
 ///|
-/// Ping the peer every `interval_ms` and close with 1001 (going away) if no
-/// Pong arrives within two intervals.
-///
-/// Run this in its own task alongside `recv`: a connection that dies silently
-/// (a half-open TCP socket behind a NAT) is otherwise never noticed.
+/// Ping a responsive peer every `interval_ms` and close with 1001 (going
+/// away) if the matching Pong does not arrive within two intervals.
+/// If the first interval expires without a reply, wait one more without
+/// replacing the outstanding Ping. A matching Pong permits the next Ping
+/// at the next tick. Run this in its own task alongside `recv`.
 pub async fn Conn::keepalive(
   self : Conn,
   interval_ms~ : Int32 = 30_000,
 ) -> Unit {
-  for ;; {
-    // Any state but open means the handshake has started; pinging a closing
-    // peer is pointless and the loop must not depend on a flag it can miss.
-    if self.close_state is Open {
-      ()
-    } else {
-      return
-    }
+  while self.close_state is Open {
     self.ping()
-    @async.sleep(interval_ms)
-    if self.close_state is Open {
-      ()
-    } else {
-      return
+    // Keep the same token outstanding for both ticks. Separate sleeps
+    // avoid overflowing a caller-supplied large interval.
+    for _ in 0..<2 {
+      @async.sleep(interval_ms)
+      guard self.close_state is Open else { return }
+      if self.awaiting_pong is None {
+        break
+      }
     }
-    // A matching Pong clears the outstanding sequence; no answer inside two
-    // intervals means the peer is gone.
     if self.awaiting_pong is Some(_) {
       self.fail(1001)
       return

@@ -91,6 +91,19 @@ On normal server-initiated closure, `Conn::close()` sends Close 1000 and
 echoing a second Close. When the peer initiates closure, `recv()` echoes
 the validated Close once. This follows [RFC 6455 §5.5.1](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.5.1).
 
+Run `Conn::keepalive(interval_ms=...)` alongside the receiving task when
+an idle connection needs periodic liveness checks. A responsive peer gets
+one Ping per interval. When the reply is late, the same Ping remains
+outstanding for a second interval; an unrelated Pong does not satisfy it.
+Only after both intervals pass without the matching reply does keepalive
+send Close 1001. The loop exits when closing begins. An independent
+Python loopback checks a matching Pong after the first 300 ms interval,
+then a normal catalog request, exact receipt and Close 1000:
+
+```sh
+moon run server/ws_protocol_interop --target native --frozen --deny-warn -- --delayed-pong
+```
+
 ## permessage-deflate
 
 `negotiate(req)` picks the first supported offer across all

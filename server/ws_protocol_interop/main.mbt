@@ -85,6 +85,12 @@ let close_peer : String =
   #|        assert fields[b"connection"][0].lower() == b"upgrade", fields
   #|        assert fields[b"sec-websocket-accept"] == [expected_accept], fields
   #|        assert fields[b"sec-websocket-protocol"] == [b"catalog.v1"], fields
+  #|        if sys.argv[2] == "delayed-pong":
+  #|            ping = read_frame(reader, 9)
+  #|            assert len(ping) == 4, ping
+  #|            # The documented 2 x 300ms grace accepts an ordinary 450ms reply.
+  #|            time.sleep(0.45)
+  #|            send_frame(sock, 10, ping)
   #|        if sys.argv[2] == "fragmented-echo":
   #|            first = bytes(range(256)) * 256
   #|            tail = b"\x00catalog"
@@ -113,6 +119,8 @@ let close_peer : String =
   #|            assert tail == b"", ("second server frame after Close", tail)
   #|            if mode == "handler-return":
   #|                assert time.monotonic() - replied < 0.65, "handler ignored valid peer Close until deadline"
+  #|if sys.argv[2] == "delayed-pong":
+  #|    print("wire: matching Pong after one interval, exact catalog receipt and normal close")
   #|if sys.argv[2] == "fragmented-echo":
   #|    print("wire: exact 65544-byte binary attachment echoed in two bounded frames")
   #|if sys.argv[2] == "handler-return-no-reply":
@@ -124,10 +132,12 @@ let close_peer : String =
 async fn main {
   let args = @env.args()
   let attachment = args.length() == 2 && args[1] == "--fragmented-echo"
+  let delayed_pong = args.length() == 2 && args[1] == "--delayed-pong"
   let returned = args.length() == 2 &&
     (args[1] == "--handler-return" || args[1] == "--handler-return-no-reply")
   let no_reply = returned && args[1] == "--handler-return-no-reply"
   let server_close = attachment ||
+    delayed_pong ||
     returned ||
     (args.length() == 2 && args[1] == "--server-close")
   let close_reply_received = Ref(false)
@@ -141,6 +151,21 @@ async fn main {
       selected,
     ) {
       assert_eq(selected, Some("catalog.v1"))
+      if delayed_pong {
+        @async.with_task_group(group => {
+          group.spawn_bg(no_wait=true, () => conn.keepalive(interval_ms=300))
+          guard conn.recv() is Some(message) else {
+            fail("expected catalog after Pong")
+          }
+          assert_eq(message.text(), Some("stock books"))
+          assert_eq(conn.state(), @ws.Open)
+          conn.send_text("catalog.v1: 2 books")
+          conn.close()
+          assert_true(conn.recv() is None)
+          close_reply_received.val = true
+        })
+        return
+      }
       if conn.recv() is Some(message) {
         if attachment {
           assert_eq(message.opcode, @ws.Binary)
@@ -184,7 +209,9 @@ async fn main {
             peer
           },
           address,
-          if attachment {
+          if delayed_pong {
+            "delayed-pong"
+          } else if attachment {
             "fragmented-echo"
           } else if returned {
             if no_reply {

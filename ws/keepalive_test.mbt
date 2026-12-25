@@ -173,3 +173,65 @@ async test "keepalive exits once the handshake starts" {
   })
   assert_eq(conn.state(), CloseState::Closing)
 }
+
+///|
+async test "keepalive accepts the same Ping's Pong during the second interval" {
+  let q = KaQueue::new([])
+  let conn = ka_conn(q)
+  @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, () => conn.keepalive(interval_ms=100))
+    @async.sleep(150)
+    assert_eq(conn.state(), Open)
+    guard first_ping(q) is Some(ping) else { fail("expected initial Ping") }
+    assert_eq(conn.awaiting_pong, Some(1))
+    // No new Ping may replace the unanswered token at the first tick.
+    let first = q.sent.to_bytes()
+    assert_eq(first, encode(ping))
+    q.incoming.push(ka_frame(Pong, ping.payload))
+    assert_true(conn.recv() is None)
+    assert_eq(conn.awaiting_pong, None)
+    assert_eq(conn.state(), Open)
+    assert_eq(q.sent.to_bytes(), first)
+    // The next tick starts a fresh liveness cycle, not indefinite idle.
+    @async.sleep(100)
+    let wire = q.sent.to_bytes()
+    guard decode(wire[first.length():], is_client=false)
+      is Decoded::Frame(next, used) else {
+      fail("expected next Ping")
+    }
+    assert_eq(next.opcode, Ping)
+    assert_eq(next.payload, b"\x00\x00\x00\x02")
+    assert_eq(wire.length(), first.length() + used)
+    assert_eq(conn.awaiting_pong, Some(2))
+    q.incoming.push(ka_frame(Pong, next.payload))
+    assert_true(conn.recv() is None)
+    assert_eq(conn.awaiting_pong, None)
+    conn.close()
+    group.return_immediately()
+  })
+}
+
+///|
+async test "keepalive waits two intervals before one no-Pong Close" {
+  let q = KaQueue::new([])
+  let conn = ka_conn(q)
+  @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, () => conn.keepalive(interval_ms=100))
+    @async.sleep(150)
+    assert_eq(conn.state(), Open)
+    guard first_ping(q) is Some(ping) else { fail("expected initial Ping") }
+    let first = q.sent.to_bytes()
+    assert_eq(first, encode(ping))
+    @async.sleep(100)
+    assert_eq(conn.state(), Closing)
+    let wire = q.sent.to_bytes()
+    guard decode(wire[first.length():], is_client=false)
+      is Decoded::Frame(close, used) else {
+      fail("expected Close")
+    }
+    assert_eq(close.opcode, Close)
+    assert_eq(close.payload, b"\x03\xe9")
+    assert_eq(wire.length(), first.length() + used)
+    group.return_immediately()
+  })
+}

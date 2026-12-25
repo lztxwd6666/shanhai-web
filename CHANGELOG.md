@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Server WebSocket keepalive now honors its documented two-interval Pong
+  grace without replacing the same outstanding Ping. A healthy delayed
+  Pong permits ordinary messages instead of an early Close 1001.
+
 - Forward SQLite migration-copy rehearsal now prepares every final main
   view before publication. A removed table cannot leave an unreadable view
   behind even if quick_check passes; a later reviewed step may repair it.
