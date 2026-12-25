@@ -733,7 +733,14 @@ async fn Client::request_on(
     let name = cookie.name
     let value = cookie.value
     match self.scoped_cookies {
-      None => self.store_cookie(url.host, name + "=" + value)
+      None =>
+        self.record_host_cookie(
+          url.host,
+          name,
+          name + "=" + value,
+          remove=cookie.max_age is Some(0L),
+          secure=cookie.secure,
+        )
       Some(jar) =>
         jar.record(
           url,
@@ -880,130 +887,6 @@ pub fn Client::close(self : Client) -> Unit {
     entry.session.abort_session(MuxClosed)
   }
   self.h2_mux.clear()
-}
-
-///|
-/// The cookies to send to `host` over `scheme`. A cookie set with `Secure` is
-/// withheld from an `http` request, so a redirect that downgrades the scheme
-/// cannot leak it (RFC 6265 §8.6).
-fn Client::cookie_header(
-  self : Client,
-  host : String,
-  scheme : String,
-) -> String? {
-  match self.cookies.get(host) {
-    Some(values) =>
-      if values.length() == 0 {
-        None
-      } else {
-        let usable = []
-        for pair in values {
-          let name = match pair.find("=") {
-            Some(i) => pair[:i].to_owned()
-            None => pair
-          }
-          let is_secure = match self.secure_cookies.get(host) {
-            Some(names) =>
-              match names.get(name) {
-                Some(s) => s
-                None => false
-              }
-            None => false
-          }
-          if !(scheme == "http" && is_secure) {
-            usable.push(pair)
-          }
-        }
-        if usable.length() == 0 {
-          None
-        } else {
-          Some(usable.join("; "))
-        }
-      }
-    None => None
-  }
-}
-
-///|
-/// Whether a `Set-Cookie` value carries the `Secure` attribute. The attribute
-/// lives after the first `;`, so it is not part of the stored `name=value`.
-fn is_secure_cookie(set_cookie : StringView) -> Bool {
-  let attrs = match set_cookie.find(";") {
-    Some(i) => set_cookie[i + 1:]
-    None => return false
-  }
-  for part in attrs.split(";") {
-    if @util.eq_ignore_case(part.trim(), "secure") {
-      return true
-    }
-  }
-  false
-}
-
-///|
-/// Store one `Set-Cookie` value, replacing an existing cookie with the same
-/// name. Only the `name=value` pair is kept: attributes are the server's
-/// enforcement, and a client that re-sends them is wrong.
-///
-/// The host-keyed jar honors explicit Max-Age=0 removal, but does not model
-/// `Path`, `Domain`, or timed expiry; it is
-/// a single service's request helper, not a browser cookie store. The `Secure`
-/// attribute is remembered so the cookie is withheld from an `http` request.
-fn Client::store_cookie(
-  self : Client,
-  host : String,
-  set_cookie : String,
-) -> Unit {
-  let pair = match set_cookie.find(";") {
-    Some(i) => set_cookie[:i].to_owned()
-    None => set_cookie
-  }
-  let name = match pair.find("=") {
-    Some(i) => pair[:i]
-    None => return
-  }
-  let list = match self.cookies.get(host) {
-    Some(l) => l
-    None => []
-  }
-  let next = []
-  for existing in list {
-    let existing_name = match existing.find("=") {
-      Some(i) => existing[:i]
-      None => existing
-    }
-    if existing_name != name {
-      next.push(existing)
-    }
-  }
-  let attrs = match set_cookie.find(";") {
-    Some(i) => set_cookie[i + 1:]
-    None => ""[:]
-  }
-  let mut max_age = None
-  for attr in attrs.split(";") {
-    if attr.find("=") is Some(i) &&
-      @util.eq_ignore_case(attr[:i].trim(), "max-age") {
-      max_age = Some(attr[i + 1:].trim())
-    }
-  }
-  if max_age is Some("0") {
-    self.cookies[host] = next
-    if self.secure_cookies.get(host) is Some(names) {
-      names.remove(name.to_owned())
-    }
-    return
-  }
-  next.push(pair)
-  self.cookies[host] = next
-  if is_secure_cookie(set_cookie) {
-    let names = match self.secure_cookies.get(host) {
-      Some(m) => m
-      None => Map([])
-    }
-    names[name.to_owned()] = true
-    self.secure_cookies[host] = names
-  }
 }
 
 ///|

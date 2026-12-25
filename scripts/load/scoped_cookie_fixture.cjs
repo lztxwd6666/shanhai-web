@@ -2,6 +2,7 @@
 module.exports = function scopedCookie(path, headers, reply) {
   const prefs = {
     '/catalog-cookie/setup': 'theme=light; Path=/catalog-cookie',
+    '/catalog-cookie/clear': 'theme=cleared; Path=/catalog-cookie; Max-Age=0',
     '/catalog-default/setup': 'layout=compact',
     '/catalog-cookie/reports/setup': 'theme=dark; Path=/catalog-cookie/reports; Max-Age=2',
   };

@@ -115,6 +115,15 @@ existing cookie eligibility boundary.
 python3 -B scripts/load/client_default_loopback.py --filter 'default preference cookie*'
 ```
 
+On plain HTTP/1.1, the transport can return parsed cookies instead of raw
+`Set-Cookie` fields. The default host jar still honors the `Secure` flag
+and an explicit `Max-Age=0`. The direct-HTTP example saves two display
+preferences, removes one, and checks the remaining Cookie header at the server:
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'direct plain HTTP keeps only remaining preferences*'
+```
+
 The same loopback check includes a preference POST returning 303 with an
 updated cookie. The redirect target sees a bodyless GET with the new
 preference on the same verified HTTP/2 session, and a subsequent GET sees it

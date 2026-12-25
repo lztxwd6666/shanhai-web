@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The default host cookie jar preserves zero-age removal and the Secure flag
+  when the direct HTTP/1.1 transport returns parsed cookies. Removing a
+  preference no longer re-adds its replacement value.
+
 - Owned WebSocket openings accept bodyless HTTP/1.1 informational responses
   before the final upgrade, without replay or a new deadline. The caller-owned
   first-head helper is unchanged.
