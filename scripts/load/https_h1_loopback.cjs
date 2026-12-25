@@ -461,18 +461,20 @@ const server = https.createServer({
     return;
   }
   if (req.url === '/localized-catalog') {
-    const localized = req.headers['accept-language'] === 'fr-CA';
+    const localized = (req.method === 'GET' || req.method === 'HEAD') &&
+      req.headers['accept-language'] === 'fr-CA';
     const unchanged = localized && req.headers['if-none-match'] === '"fr-1"';
     const body = localized ? 'Livres' : 'unexpected language';
     res.writeHead(unchanged ? 304 : localized ? 200 : 400, {
-      ...(unchanged ? {} : { 'Content-Length': body.length }),
+      'Content-Length': Buffer.byteLength(body),
       ETag: '"fr-1"',
       'Content-Language': 'fr-CA',
       Vary: 'Accept-Language',
+      'X-Localized-Method': req.method,
       'X-Loopback-Connection': String(req.socket.remotePort),
       'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
     });
-    res.end(unchanged ? undefined : body);
+    res.end(unchanged || req.method === 'HEAD' ? undefined : body);
     return;
   }
   if (req.url === '/resume-catalog') {

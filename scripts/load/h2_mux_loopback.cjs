@@ -717,16 +717,21 @@ server.on('stream', (stream, headers, flags) => {
   }
   if (path === '/localized-catalog') {
     finish();
-    const localized = headers['accept-language'] === 'fr-CA';
+    const localized = (method === 'GET' || method === 'HEAD') &&
+      headers['accept-language'] === 'fr-CA';
     const unchanged = localized && headers['if-none-match'] === '"fr-1"';
+    const body = localized ? 'Livres' : 'unexpected language';
+    const noBody = unchanged || method === 'HEAD';
     stream.respond({
       ':status': unchanged ? 304 : localized ? 200 : 400,
+      'content-length': String(Buffer.byteLength(body)),
       etag: '"fr-1"',
       'content-language': 'fr-CA', vary: 'Accept-Language',
+      'x-localized-method': method,
       'x-fixture-session': String(stream.session.__id),
       'x-fixture-stream': String(stream.id),
-    });
-    stream.end(unchanged ? undefined : localized ? 'Livres' : 'unexpected language');
+    }, { endStream: noBody });
+    if (!noBody) stream.end(body);
     return;
   }
   if (path === '/resume-catalog') {

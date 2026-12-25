@@ -402,12 +402,12 @@ For a bodyless GET or HEAD, set `Request::header("If-None-Match", tag)` to reval
 representation. Default negotiated HTTPS accepts one ASCII quoted entity-tag
 (up to 256 characters, including an optional `W/` prefix) alongside the optional
 `Accept` header. It forwards that tag over HTTP/2 or the negotiated HTTP/1.1
-fallback. On GET, this tag can accompany the language preference described
-below. On GET or HEAD it can also accompany one canonical HTTP-date validator.
+fallback. On GET or HEAD, this tag can accompany the language preference
+described below or one canonical HTTP-date validator.
 Tag lists, wildcards, and other combinations remain outside the negotiated
 shape; the explicit HTTP/2 APIs are unchanged. A 304 carries no body
 even when its Content-Length describes the selected representation. Byte
-ranges and language preferences in this bounded request shape still require GET.
+ranges in this bounded request shape still require GET.
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default conditional GET*'
@@ -441,7 +441,7 @@ python3 -B scripts/load/client_default_loopback.py --filter 'default dated HEAD*
 ```
 
 For a localized representation, set
-`Request::header("Accept-Language", "fr-CA")` on a bodyless GET. The
+`Request::header("Accept-Language", "fr-CA")` on a bodyless GET or HEAD. The
 default negotiated HTTPS path forwards one ASCII tag of up to 35 characters
 over HTTP/2 or negotiated HTTP/1.1. Each hyphen-separated part contains one
 to eight letters or digits, with letters only in the first part. The origin
@@ -451,7 +451,12 @@ To revalidate the selected representation, send the same language preference
 and its ETag together. A matching origin can return an empty 304 without
 sending the representation again. Other combinations such as Range with a
 language tag are not newly supported. Weighted lists, wildcards, and explicit
-one-shot APIs are unchanged.
+one-shot APIs are unchanged. HEAD can request the localized representation's
+metadata without downloading its body (RFC 9110 §9.3.2). The independent peer
+returns the French catalog's Content-Language, Vary, ETag and representation
+length for HEAD, then an empty 304 for its matching language and tag. Both HEADs
+keep a zero response-body cap and reuse the original verified connection
+on HTTP/2 or negotiated HTTP/1.1.
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default localized*'

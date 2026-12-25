@@ -474,8 +474,8 @@ test "held idle H2 reuse age is bounded and clock rollback expires it" {
 }
 
 ///|
-/// Admit bounded GET preferences, language plus entity tag, or range plus strong tag.
-/// GET and HEAD admit one ETag and one HTTP-date validator together.
+/// Admit bounded GET/HEAD metadata, including language plus entity tag
+/// or ETag plus HTTP-date. Byte range plus strong tag remains GET-only.
 fn default_https_request_shape(
   request : Request,
 ) -> (@http.Method, (Bytes, String)?, String?, Array[(String, String)]) raise ClientError {
@@ -672,7 +672,7 @@ fn default_https_shape_without_metadata(
     if supported is Some((field, valid)) {
       let validator = field == "if-none-match" || field == "if-modified-since"
       let supports_verb = request.verb == "GET" ||
-        (request.verb == "HEAD" && validator)
+        (request.verb == "HEAD" && (validator || field == "accept-language"))
       let compatible = match get_fields {
         [] => true
         [("accept-language", _)] => field == "if-none-match"
@@ -685,7 +685,7 @@ fn default_https_shape_without_metadata(
       }
       guard compatible && supports_verb && request.body.is_empty() && valid else {
         raise Io(
-          "default negotiated HTTPS requires bounded ETag/date validators for GET or HEAD, or bounded GET fields (language with entity tag, range with strong tag)",
+          "default negotiated HTTPS requires bounded ETag/date/language metadata for GET or HEAD, with byte ranges and strong If-Range restricted to GET",
         )
       }
       get_fields.push((field, value))
@@ -888,7 +888,7 @@ test "default conditional shape keeps explicit HTTPS/2 request limits" {
       plain.header("If-None-Match", "\"books-v1\", \"books-v2\""),
       weak.header("If-None-Match", "\"books-v2\""),
       head.header("Range", "bytes=0-1"),
-      head.header("Accept-Language", "fr-CA"),
+      head.header("Accept-Language", "fr-CA, en"),
       head.header("If-None-Match", "*"),
     ] {
     let result = Ok(default_https_request_shape(rejected)) catch {

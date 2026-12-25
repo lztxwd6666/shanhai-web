@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Default negotiated HTTPS HEAD now accepts the same bounded language
+  selection as GET, optionally with its matching entity tag. Localized
+  metadata stays on the verified connection and returns no body.
+
 - Server WebSocket sends now fragment ordinary messages into frames of at
   most 64 KiB. A large binary attachment or UTF-8 document no longer exceeds
   the matching owned client frame limit. Failed partial sends retire before
