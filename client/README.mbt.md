@@ -440,6 +440,19 @@ The producer yields nonempty chunks up to 16 KiB. For HTTPS, ALPN selects
 HTTP/1.1 or HTTP/2 before it is called; it is not pulled again after that length is sent.
 HTTP/1.1 replies can be fixed-length, chunked, bodyless, or close-delimited.
 
+An HTTP/1.1 form-save response may return `205 Reset Content` with an
+empty chunked message. The default buffered client and buffered-response
+streaming upload consume the terminal zero chunk without allowing payload,
+even when the caller's configured response cap is larger. The verified
+HTTPS/H1 loopback saves one form with a zero response cap, then reads the
+saved title on the same connection; the streamed upload pulls exactly the
+declared length. Close-delimited 205, the fixed-length planning helpers,
+and the separate incremental response consumer scopes are unchanged.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'chunked 205 form reset*'
+```
+
 The Client's cooperative deadline covers the whole exchange, including
 producer calls. It uses the existing host cookie jar and updates it from
 complete responses. When a final response head is decoded, further pulls stop

@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Buffered HTTP/1.1 exchanges and buffered-response streaming uploads
+  accept a 205 Reset Content whose chunked framing is empty. The terminal
+  chunk is consumed with a zero payload allowance so the clean connection
+  can be reused.
+
 - A server WebSocket that already sent its Close now completes the normal
   handshake without emitting a second Close when the peer replies.
   Peer-initiated valid Close frames are still echoed once.

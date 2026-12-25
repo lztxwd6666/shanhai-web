@@ -176,11 +176,12 @@ async fn receive_forward_response(
       max_body_bytes=max_body_bytes.to_int64(),
     ) catch {
       HttpForwardResponseError::UnsupportedFraming(@http.Chunked) as err => {
-        guard allow_chunked_body && head.status != 205 else {
-          raise Decode(Delivery(err))
-        }
+        guard allow_chunked_body else { raise Decode(Delivery(err)) }
         let (body, unread) = receive_forward_chunked_body(
-          read, rest, max_body_bytes,
+          read,
+          rest,
+          max_body_bytes,
+          reset_content=head.status == 205,
         )
         if !preserve_chunk_headers {
           ignore(head.headers.remove("transfer-encoding"))

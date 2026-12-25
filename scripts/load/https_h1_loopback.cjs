@@ -11,6 +11,7 @@ const https = require('node:https');
 const [keyPath, certPath, configPath, alpnMode] = process.argv.slice(2);
 let handshakes = 0;
 const metadataAliasSockets = new WeakSet();
+const resetCatalogForms = new Map();
 let requests = 0;
 let replacement;
 let retiringUploadSocket;
@@ -26,6 +27,31 @@ const server = https.createServer({
   ALPNProtocols: alpnMode === 'no-alpn' ? [] : ['http/1.1'],
 }, (req, res) => {
   requests++;
+  if (req.url === '/reset-form/buffered' || req.url === '/reset-form/streamed') {
+    const fields = { 'X-Fixture-Connection': String(req.socket.remotePort) };
+    if (req.method === 'GET') {
+      const body = resetCatalogForms.get(req.url) || 'unsaved';
+      res.writeHead(200, { 'Content-Length': Buffer.byteLength(body), ...fields }).end(body);
+      return;
+    }
+    const parts = [];
+    req.on('data', part => parts.push(part));
+    req.on('end', () => {
+      const body = Buffer.concat(parts).toString();
+      const valid = req.method === 'POST' && !resetCatalogForms.has(req.url) &&
+        body === 'title=Oak' && req.headers['content-length'] === '9' &&
+        req.headers['content-type'] === 'application/x-www-form-urlencoded';
+      if (!valid) {
+        res.writeHead(400, { 'Content-Length': '0', ...fields }).end();
+        return;
+      }
+      resetCatalogForms.set(req.url, body);
+      // HTTP/1.1's empty chunked message is the entire 205 response content.
+      // Node writes the terminal zero chunk; there are no data chunks.
+      res.writeHead(205, { 'Transfer-Encoding': 'chunked', ...fields }).end();
+    });
+    return;
+  }
   if (req.url === '/metadata-alias' || req.url === '/metadata-book') {
     const isAlias = req.url === '/metadata-alias';
     if (isAlias) metadataAliasSockets.add(req.socket);

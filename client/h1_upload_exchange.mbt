@@ -263,12 +263,12 @@ async fn h1_upload_finish_body(
     head,
     max_body_bytes=max_body_bytes.to_int64(),
   ) catch {
-    HttpForwardResponseError::UnsupportedFraming(@http.Chunked) if head.status !=
-      205 => {
+    HttpForwardResponseError::UnsupportedFraming(@http.Chunked) => {
       let (body, unread) = receive_forward_chunked_body(
         read,
         already[:],
         max_body_bytes,
+        reset_content=head.status == 205,
       )
       return { head, body, unread, }
     }

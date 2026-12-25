@@ -7,11 +7,19 @@ async fn receive_forward_chunked_body(
   read : async (Int32) -> Bytes?,
   pending : BytesView,
   max_body_bytes : Int32,
+  reset_content~ : Bool = false,
 ) -> (Bytes, Bytes) raise HttpForwardExchangeError {
   let body = @buffer.Buffer()
-  let unread = pump_forward_chunked_body(read, pending, max_body_bytes, part => {
+  // A 205 has no content (RFC 9110 §15.3.6), but unlike a 204, HTTP/1.1
+  // still follows the ordinary message framing rules (RFC 9112 §6.3).
+  let limit = if reset_content { 0 } else { max_body_bytes }
+  let unread = pump_forward_chunked_body(read, pending, limit, part => {
     body.write_bytesview(part)
-  })
+  }) catch {
+    Decode(Delivery(BodyLimitExceeded(..))) if reset_content =>
+      raise Decode(Delivery(InvalidFraming))
+    err => raise err
+  }
   (body.to_bytes(), unread)
 }
 

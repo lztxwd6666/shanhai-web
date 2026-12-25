@@ -100,3 +100,21 @@ async test "chunk pull rejects invalid prefixes, bad terminators, and excess met
     assert_true(rejected)
   }
 }
+
+///|
+async test "empty reset chunk terminator consumes only its framing" {
+  let mut reads = 0
+  let (body, unread) = receive_forward_chunked_body(
+    _ => {
+      reads += 1
+      assert_eq(reads, 1)
+      Some(b"\n\r\nnext")
+    },
+    b"0\r"[:],
+    32,
+    reset_content=true,
+  )
+  assert_eq(body, b"")
+  assert_eq(unread, b"next")
+  assert_eq(reads, 1)
+}
