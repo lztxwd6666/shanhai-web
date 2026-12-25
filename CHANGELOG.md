@@ -377,6 +377,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- An independent verified HTTPS/1.1 and HTTP/2 manual SSE resume fixture
+  demonstrates exact UTF-8 cursor bytes, no-update retention, an ID-only
+  reset and one connection for each explicit call. The client README
+  shows how to retain or clear the caller's saved cursor.
+
 - Owned plaintext WebSocket sessions accept bracketed numeric IPv6 hosts
   with a separate port, including required subprotocol and stateless
   compression options. A single numeric dial preserves the bracketed Host

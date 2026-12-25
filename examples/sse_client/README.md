@@ -71,6 +71,30 @@ ends without another request, a fresh checkpoint the caller declines, and a conf
 the caller chooses to stop.
 No generic exactly-once or automatic reconnect claim is made.
 
+### Manual UTF-8 resume
+
+The printed cursor is an **update**, not a replacement for your stored
+value on every call. If a successful complete response has no `cursor:`
+line, keep the preceding ID and pass it again on your next explicit call.
+An empty `cursor: ` line clears the ID: omit the cursor argument next time.
+An ID-only block can update it without any event data.
+
+The independent Node test uses verified HTTPS/1.1 and HTTP/2-only peers:
+
+```sh
+moon build examples/sse_client --target native --frozen --deny-warn
+python3 -B client/interop/sse_bearer_smoke.py _build/native/debug/build/examples/sse_client/sse_client.exe --manual-resume
+```
+
+For each peer the checker runs four separate invocations. The first gets
+a UTF-8 cursor (`書架-🍵-é`) and ignores a trailing unfinished ID block.
+The next two requests send its exact original UTF-8 header bytes: the
+second response has data only (no cursor update) and the third has only
+an empty ID (clear). The fourth request omits the header and receives a
+fresh event. The peer checks the exact same URL, localhost SNI and one
+fresh verified connection per invocation. There is no automatic retry,
+reconnect or persistent ID storage.
+
 ## Authenticated HTTPS with an explicit resume
 
 The unified SSE method accepts an optional bearer_token for a single direct

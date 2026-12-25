@@ -764,6 +764,35 @@ ordinary CLI invocations using a temporary trusted CA.
 python3 -B client/interop/sse_tls_smoke.py
 ```
 
+For an explicit later resume, keep the saved cursor separately from the
+returned **update**. A complete response with no ID field returns `None`
+and does not change the saved cursor. A complete empty ID returns
+`Some("")`, explicitly clearing it, even without an application event.
+Pass the saved value on the next call to the same URL:
+
+```moonbit nocheck
+let mut saved : String? = None // or a cursor saved by your application
+let (end, update) = client.consume_sse(
+  url,
+  max_bytes=8192,
+  last_event_id?=saved,
+  on_event=event => {
+    println(event.data)
+    true
+  },
+)
+if end is @sse.EndOfInput && update is Some(id) {
+  saved = if id.is_empty() { None } else { Some(id) }
+}
+// A later explicit call reuses saved; a missing update is not a reset.
+```
+
+Callback stop, byte-limit exhaustion and failures do not commit an update
+for that response. Deciding to resume is the application's responsibility;
+events may repeat. The [manual resume example](../examples/sse_client/README.md#manual-utf-8-resume)
+verifies non-ASCII UTF-8 IDs, no-update retention and an ID-only reset on
+four explicit calls per verified HTTP/1.1 and HTTP/2 peer.
+
 ### Caller-confirmed finite batches
 
 For an endpoint that defines an exclusive resume checkpoint, use

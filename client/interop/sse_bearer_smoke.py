@@ -26,6 +26,8 @@ def main():
                       const="--h2-checkpoint-limit", help="verify an unresumable checkpoint is not confirmed")
     mode.add_argument("--subscribe", action="store_const", dest="peer_mode",
                       const="--subscribe", help="verify bounded SSE reconnect over H1 and H2")
+    mode.add_argument("--manual-resume", action="store_const", dest="peer_mode",
+                      const="--manual-resume", help="verify explicit UTF-8 cursor retention and reset over H1/H2")
     mode.add_argument("--subscribe-drain", action="store_const", dest="peer_mode",
                       const="--subscribe-drain", help="verify a graceful h2 drain before SSE admission")
     args = parser.parse_args()
@@ -34,6 +36,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="shanhai-sse-bearer-") as directory:
         make_fixtures(Path(directory))
         script = {"--subscribe": "sse_subscribe_peer.mjs",
+                  "--manual-resume": "sse_manual_resume_peer.mjs",
                   "--subscribe-drain": "sse_subscription_drain.mjs"}.get(args.peer_mode, "sse_bearer_peer.mjs")
         subprocess.run(
             ["node", str(Path(__file__).with_name(script)), str(binary), directory, *peer_mode],
