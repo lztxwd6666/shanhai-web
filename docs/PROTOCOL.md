@@ -26,7 +26,9 @@ interoperability evidence for the deployment.
 ## HTTP/2
 
 - One port serves HTTP/1.x and HTTP/2: over TLS, ALPN selects; on plaintext, the
-  listener sniffs the `PRI * HTTP/2.0` preface.
+  listener sniffs the `PRI * HTTP/2.0` preface. Caller-owned raw TCP
+  [bounded reads and preface detection](../server/README.mbt.md#caller-owned-raw-tcp-reads)
+  preserve coalesced SETTINGS and request bytes rather than discarding them.
 - The response encoder never adds to the HPACK dynamic table, so it cannot
   desync a client's decoder; the decoder supports the full table because every
   browser uses it.

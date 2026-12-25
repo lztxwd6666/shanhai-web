@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The public raw TCP Transport adapter preserves buffered bytes beyond each
+  requested read bound. Caller-owned HTTP/2 protocol detection no longer
+  discards a coalesced SETTINGS frame or request following the preface.
+
 - Default bodyless OPTIONS discovery retains its method across 301/302
   redirects instead of becoming GET, so callers can read the final Allow
   response. The existing write-method redirect policies are unchanged.

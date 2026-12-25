@@ -48,6 +48,24 @@ handler-supplied HTTP/2 Content-Length fields keep their existing precedence.
 The [curl GET/HEAD check](../examples/h2/README.md#verify-response-length)
 compares the default HTTP/1.1 and cleartext HTTP/2 paths on one owned listener.
 
+## Caller-owned raw TCP reads
+
+An existing MoonBit TCP socket can also be passed directly as a
+`Transport`. Its bounded read consumes only the requested prefix, retaining
+the rest in the socket's reader; a zero-size raw read consumes nothing. The
+public `sniff_h2` and `serve_h2_with_prefix` can therefore be used together
+without losing a SETTINGS frame or ordinary request coalesced with the
+24-byte preface. The default listener's `TcpTransport` wrapper is unchanged.
+
+The focused native check includes a small coalesced request on a real loopback
+socket. With an HTTP/2-capable curl installed, enable an additional independent
+GET that requires HTTP/2 and the exact catalog receipt:
+
+```sh
+SHANHAI_RAW_TCP_INTEROP=1 moon test server/raw_tcp_transport_wbtest.mbt \
+  --target native --frozen --deny-warn
+```
+
 ## Explicit outbound TCP
 
 `TcpTransport::connect_numeric(authority, timeout_ms=...)` makes one plain

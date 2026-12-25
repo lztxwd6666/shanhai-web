@@ -15,16 +15,18 @@ pub(open) trait Transport {
 
 ///|
 pub impl Transport for @socket.Tcp with fn read_some(self, max_len~) {
-  // `Tcp::read` returns one buffered chunk (or `None` at EOF); the size hint is
-  // advisory and the transport layer enforces it by truncation.
-  match @socket.Tcp::read(self) {
+  // Peek the existing socket reader's buffer and consume only the requested
+  // prefix. Reading an entire chunk and truncating the returned Bytes drops
+  // the suffix, including coalesced HTTP/2 headers after the sniffed preface.
+  guard max_len > 0 else { return Some(b"") }
+  match self.peek() {
     None => None
-    Some(data) =>
-      if data.length() > max_len {
-        Some(data[:max_len].to_owned())
-      } else {
-        Some(data)
-      }
+    Some(data) => {
+      let take = data.length().min(max_len)
+      let out = data[:take].to_owned()
+      self.drop_exactly(take)
+      Some(out)
+    }
   }
 }
 
