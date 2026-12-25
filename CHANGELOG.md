@@ -283,6 +283,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Owned plaintext WebSocket sessions accept bracketed numeric IPv6 hosts
+  with a separate port, including required subprotocol and stateless
+  compression options. A single numeric dial preserves the bracketed Host
+  header; verified WSS remains DNS-only.
+
 - Verified HTTPS buffered-response streaming uploads now accept one explicit
   bounded origin Bearer on the existing routes, direct or through authenticated
   CONNECT. Plain forwarding and the explicit H2-only helper remain Accept-only;

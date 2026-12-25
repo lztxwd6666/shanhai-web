@@ -52,8 +52,9 @@ pub(all) suberror ClientSessionError {
 }
 
 ///|
-/// Connect directly to an explicit DNS or IPv4 host and port using plaintext
-/// WebSocket (ws://). The target is an encoded origin-form path and query.
+/// Connect directly to a DNS or IPv4 host, or bracketed numeric IPv6 host,
+/// using plaintext WebSocket (ws://). Supply the port separately in all
+/// cases. The target is an encoded origin-form path and query.
 /// No TLS, proxy, redirects, subprotocols, extension negotiation or reconnect.
 /// A single deadline covers TCP setup and the opening handshake.
 pub async fn ClientSession::connect(
@@ -69,6 +70,7 @@ pub async fn ClientSession::connect(
     timeout_ms,
     () => dial_ws_plain(host, port, timeout_ms),
     compressed=false,
+    allow_ipv6=true,
   ).0
 }
 
@@ -101,8 +103,9 @@ pub async fn ClientSession::connect_tls(
 ///|
 /// Open an owned WebSocket session requiring both no-context-takeover
 /// permessage-deflate flags. Specify secure=true for verified WSS or
-/// secure=false for a trusted plaintext WS endpoint. No silent fallback
-/// if the provider or negotiated parameters are unavailable.
+/// secure=false for a trusted plaintext WS endpoint (DNS, IPv4 or bracketed
+/// numeric IPv6 with separate port). No silent fallback if the provider or
+/// negotiated parameters are unavailable.
 pub async fn ClientSession::connect_deflate(
   host : StringView,
   port~ : UInt16,
@@ -126,6 +129,7 @@ pub async fn ClientSession::connect_deflate(
       }
     },
     compressed=true,
+    allow_ipv6=!secure,
   ).0
 }
 
@@ -134,6 +138,7 @@ pub async fn ClientSession::connect_deflate(
 /// subprotocol. Use secure=true for verified TLS or secure=false for a
 /// trusted plaintext peer. Set compressed=true to require stateless
 /// permessage-deflate with both no-context-takeover flags as well.
+/// Plaintext mode also accepts bracketed numeric IPv6 with separate port.
 /// A bearer credential requires verified TLS and is only sent on this opening.
 pub async fn ClientSession::connect_protocol(
   host : StringView,
@@ -168,6 +173,7 @@ pub async fn ClientSession::connect_protocol(
       }
     },
     compressed~,
+    allow_ipv6=!secure,
     protocols=[protocol],
     authorization?,
   ).0
@@ -288,23 +294,6 @@ test "WSS bearer input is bounded and uses the explicit ASCII alphabet" {
 }
 
 ///|
-async fn dial_ws_plain(
-  host : StringView,
-  port : UInt16,
-  timeout_ms : Int32,
-) -> (&@server.Transport, (async () -> Unit)?) raise ClientSessionError {
-  let transport : &@server.Transport = @server.TcpTransport::connect_host_once(
-    host,
-    port~,
-    timeout_ms~,
-  ) catch {
-    @server.TcpConnectError::Timeout => raise ClientSessionError::Timeout
-    err => raise ClientSessionError::Connect(err)
-  }
-  (transport, None)
-}
-
-///|
 async fn dial_ws_tls(
   host : StringView,
   port : UInt16,
@@ -331,18 +320,13 @@ async fn open_client_session(
   timeout_ms : Int32,
   dial : async () -> (&@server.Transport, (async () -> Unit)?),
   compressed~ : Bool,
+  allow_ipv6~ : Bool = false,
   protocols~ : Array[String] = [],
   authorization? : String,
 ) -> (ClientSession, String?) raise ClientSessionError {
   guard timeout_ms > 0 else { raise InvalidDeadline }
-  guard port != 0 &&
-    !host.contains(":") &&
-    !host.has_prefix("[") &&
-    @http.normalize_host(host) is Some(_) &&
-    valid_client_opening_target(target) else {
-    raise InvalidEndpoint
-  }
-  let authority = "\{host}:\{port}"
+  let authority = client_session_authority(host, port, allow_ipv6)
+  guard valid_client_opening_target(target) else { raise InvalidEndpoint }
   let mut owned : &@server.Transport? = None
   defer (if owned is Some(transport) { transport.close() })
   let session = @async.with_timeout(

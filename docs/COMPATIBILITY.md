@@ -71,8 +71,10 @@ build on.
   `ws.ClientSession` provides owned plaintext/WSS sessions, incoming and
   bounded outgoing fragmentation, Ping/Pong, ordered subprotocol offers and
   opt-in stateless permessage-deflate; it is outside the 1.x stability
-  promise. Explicit local abort retires the connection and wakes a pending
-  receive on direct WS and on verified WSS; the [loopback checks](../ws/README.mbt.md#owned-websocket-client)
+  promise. Direct plaintext sessions accept bracketed numeric IPv6 with
+  a separate port, independently verified on IPv6-only loopback; verified
+  WSS retains its DNS-hostname boundary. Explicit local abort retires the
+  connection and wakes a pending receive on direct WS and on verified WSS; the [loopback checks](../ws/README.mbt.md#owned-websocket-client)
   observe no WebSocket Close or redial for this receive case. On direct WS,
   aborting after the peer receives the client's Close but before it replies
   interrupts `close_with` with `Disconnected`, not a peer Close receipt.

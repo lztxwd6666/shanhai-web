@@ -263,6 +263,9 @@ async fn main {
           peer_closes ||
           owned ||
           mode == "owned-ping" ||
+          mode == "owned-ipv6" ||
+          mode == "owned-ipv6-protocol" ||
+          mode == "owned-ipv6-deflate" ||
           mode == "owned-text-feed" ||
           mode == "owned-protocol" ||
           mode == "owned-protocol-deflate"
@@ -319,6 +322,12 @@ async fn main {
   }
   if mode == "owned-text-feed" {
     read_text_feed(port.to_uint16())
+    return
+  }
+  if mode == "owned-ipv6" ||
+    mode == "owned-ipv6-protocol" ||
+    mode == "owned-ipv6-deflate" {
+    owned_ipv6(port.to_uint16(), mode)
     return
   }
   if mode == "owned-ping" {

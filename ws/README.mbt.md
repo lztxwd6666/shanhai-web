@@ -98,11 +98,24 @@ extension, and an unknown reserved bit is a protocol error.
 
 `ClientSession::connect("localhost", port=8080, target="/chat")` opens one
 native direct trusted `ws://` connection and owns its handshake, TCP and
-remaining opening bytes. It accepts up to eight bodyless HTTP/1.1 informational
+remaining opening bytes. Plaintext modes also accept a bracketed numeric
+IPv6 host, for example `ClientSession::connect("[::1]", port=8080)`,
+with the port supplied separately. The opening keeps the exact bracketed
+Host header and makes one numeric connection attempt without DNS or
+fallback. Unbracketed literals, embedded ports, zone IDs and IPvFuture
+are not supported. Verified WSS still requires a DNS hostname; this
+does not widen TLS or plaintext bearer credentials.
+
+It accepts up to eight bodyless HTTP/1.1 informational
 responses before the final response. For example, a `103 Early Hints` is
 skipped without fetching its links, repeating the request, or extending the
 original deadline. The final `101` still has to pass WebSocket validation.
 The frozen caller-owned `exchange_client_opening` still checks the first head only.
+
+The [IPv6 owned-session example](../examples/ws_client_probe/README.md#direct-trusted-ipv6-loopback)
+checks one IPv6-only opening, exact Host, greeting, text receipt and normal
+Close in each of the ordinary plaintext, required subprotocol and opt-in
+stateless compression modes against an independent Python standard-library peer.
 
 ```moonbit nocheck
 let client = @ws.ClientSession::connect("localhost", port=8080, target="/chat")

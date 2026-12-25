@@ -120,3 +120,23 @@ the independent Python peer sees client Close code 4001, the exact UTF-8
 reason `catalog complete: 書架`, and completes the handshake. The example
 reads back the peer's exact echo. The original `--authenticated-only` mode
 still checks default code 1000 with no reason.
+
+
+## Direct trusted IPv6 loopback
+
+For a trusted plaintext WebSocket endpoint, use
+`ClientSession::connect("[::1]", port=8080)`. The port is a separate
+argument, and the Host field retains the IPv6 brackets. The client makes
+one numeric connection attempt; it does not resolve DNS or fall back to IPv4.
+Verify it against an independent IPv6-only Python standard-library peer:
+
+```sh
+moon build examples/ws_client_probe --target native --frozen --deny-warn
+python3 -B examples/ws_client_probe/ipv6_smoke.py _build/native/debug/build/examples/ws_client_probe/ws_client_probe.exe
+```
+
+The three small sessions check basic direct WS, a required catalog subprotocol,
+and explicit stateless compression. Each observes one opening to `::1`, the
+exact bracketed Host and path/query, greeting and text receipt, masked Close
+1000 with reason `done`, its peer echo and TCP EOF without redial. Verified
+WSS remains DNS-only, and bearer credentials are not sent in plaintext.
