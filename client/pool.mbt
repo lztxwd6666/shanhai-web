@@ -603,7 +603,7 @@ async fn Client::send_once(
         conn => conn.close(),
       )
       if physical_equal(epoch, self.h2_epoch.val) {
-        self.return_connection(origin, fresh_conn, fresh_response)
+        self.return_connection(origin, fresh_conn, fresh_response, request.verb)
       } else {
         fresh_conn.close()
       }
@@ -611,7 +611,7 @@ async fn Client::send_once(
     }
   }
   if physical_equal(epoch, self.h2_epoch.val) {
-    self.return_connection(origin, attempt.0, attempt.1)
+    self.return_connection(origin, attempt.0, attempt.1, request.verb)
   } else {
     attempt.0.close()
   }
@@ -801,13 +801,14 @@ async fn Client::checkout(
 
 ///|
 /// Pool a persistent connection, closing the oldest one beyond the cap.
-/// A peer that announced close cannot serve the next request: an idempotent
-/// retry could hide that mistake, but a following POST must not rely on retry.
+/// A peer that announced close or delimited the response body by EOF
+/// cannot serve the next request. A following POST must not rely on retry.
 fn Client::return_connection(
   self : Client,
   origin : String,
   conn : @net.ClientConnection,
   response : Response,
+  verb : String,
 ) -> Unit {
   if response.header("Connection") is Some(field) {
     for token in @http.split_list(field) {
@@ -816,6 +817,20 @@ fn Client::return_connection(
         return
       }
     }
+  }
+  // The native transport reads a response with neither a length nor
+  // chunked framing through socket EOF, even without Connection: close.
+  // HEAD, 204 and 304 instead end at their head (RFC 9112 §6.3).
+  if verb != "HEAD" &&
+    response.status != 204 &&
+    response.status != 304 &&
+    response.header("content-length") is None &&
+    !response
+    .header("transfer-encoding")
+    .map(value => @http.ascii_eq_ignore_case(value, "chunked"))
+    .unwrap_or(false) {
+    conn.close()
+    return
   }
   let list = match self.idle.get(origin) {
     Some(l) => l

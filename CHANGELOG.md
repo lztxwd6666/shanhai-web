@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The legacy client no longer pools an already closed connection after
+  reading a close-delimited response body without a Connection header.
+  A subsequent non-idempotent POST can use a fresh socket without replay;
+  self-delimited persistent responses remain reusable.
+
 - SQLite rejects NaN bindings before changing parameters so nullable REAL
   writes cannot silently turn a numeric error into SQL NULL.
 

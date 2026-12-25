@@ -23,7 +23,20 @@ socket. A service needs three things on top of that:
 | Redirects | `301`/`302`/`303`/`307`/`308` followed up to five times, with the method rewritten per RFC 9110 §15.4 |
 | Cookies | `Set-Cookie` stored per host and sent back on later requests |
 
-A response that says `Connection: close` is not pooled. On a transport
+A response that says `Connection: close` is not pooled. The legacy native
+transport also retires a connection once an ordinary response body is
+delimited by socket EOF, even if the peer did not send a close header.
+HEAD, 204 and 304 instead end at their response head; a complete fixed or
+chunked body can keep a persistent connection. The independent local
+fixture reads a close-delimited HTTP/1.0 catalog snapshot, makes one
+non-idempotent POST on a fresh socket, then reuses that HTTP/1.1 socket
+for bodyless metadata, conditional and framed readback requests.
+
+```sh
+python3 -B scripts/load/client_eof_pool_smoke.py
+```
+
+On a transport
 I/O error during an attempt, the client can retry **once** on a fresh
 connection for an idempotent method (`GET`, `HEAD`, `PUT`, `DELETE`,
 `OPTIONS`, `TRACE`). That can recover from a server closing an idle pooled
