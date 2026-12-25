@@ -124,8 +124,14 @@ by hand: `escape_html`, `escape_unquoted_attribute`, `escape_url`,
 Use `Context::Url` for one query value or path component. For a whole URL,
 `safe_url_href` checks the leading scheme and retains URL delimiters such as
 `?` and `&`. It removes embedded tabs and newlines and trims surrounding
-spaces. Allowed schemes are `http`, `https`, `mailto`, `tel`, `ftp`, and
-`sms`; a raw ampersand or control in the scheme region is rejected.
+spaces. Existing well-formed percent triplets in the URL are preserved,
+including their hex-digit spelling, so serializing a named route or a query
+with already-encoded values does not change those values. A raw percent
+without two hexadecimal digits is encoded as `%25`. For an unencoded value
+that may contain literal percent triplets, encode it as a single URL component
+with `escape_url` first. Allowed schemes are `http`, `https`, `mailto`,
+`tel`, `ftp`, and `sms`; a raw ampersand or control in the scheme region is
+rejected.
 Handle `InvalidUrl::Empty` or `InvalidUrl::InvalidScheme` if the page needs
 a fallback. Checking the scheme does not restrict the destination host.
 
@@ -136,22 +142,25 @@ flag such as `&copy` can turn into a different link when HTML is parsed.
 ```mbt check
 ///|
 test "render a checked URL in a quoted link attribute" {
-  let href = safe_url_href("/catalog/summary?edition=oak_2&copy")
+  let href = safe_url_href(
+    "/catalog/summary?edition=summer%20%26%20winter&copy",
+  )
   let page = Template::new([
     Piece::Text("<a href=\""),
     Piece::Value(href),
     Piece::Text("\">Edition summary</a>"),
   ])
-  assert_eq(href, "/catalog/summary?edition=oak_2&copy")
+  assert_eq(href, "/catalog/summary?edition=summer%20%26%20winter&copy")
   assert_eq(
     page.render(),
-    "<a href=\"/catalog/summary?edition=oak_2&amp;copy\">Edition summary</a>",
+    "<a href=\"/catalog/summary?edition=summer%20%26%20winter&amp;copy\">Edition summary</a>",
   )
 }
 ```
 
 The [catalog browse check](../examples/catalog_view/README.md#verify-checked-bookmark-links)
-parses the rendered attribute and follows that exact URL.
+parses the rendered attributes and follows the complete serialized bookmark
+and named catch-all path, verifying the decoded edition and path segments.
 
 ## Reuse a layout with named slots
 

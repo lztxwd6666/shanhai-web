@@ -240,3 +240,26 @@ test "safe_url_href refuses character references in the scheme region" {
 test "safe_url_href keeps a query-string ampersand" {
   assert_eq(@template.safe_url_href("/search?q=a&n=2"), "/search?q=a&n=2")
 }
+
+///|
+test "safe_url_href preserves serialized URL escapes without changing component escaping" {
+  let href = "/catalog/shelves/new%20books/%c3%a9t%C3%A9/Volume%201?label=100%25&copy"
+  assert_eq(@template.safe_url_href(href), href)
+  assert_eq(
+    @template.safe_url_href("https://example.com/items?title=Caf%C3%A9"),
+    "https://example.com/items?title=Caf%C3%A9",
+  )
+  assert_eq(
+    @template.safe_url_href("catalog%20notes?edition=summer%20guide"),
+    "catalog%20notes?edition=summer%20guide",
+  )
+  assert_eq(
+    @template.safe_url_href("/search?q=100%&a=%2&b=%xz"),
+    "/search?q=100%25&a=%252&b=%25xz",
+  )
+  assert_eq(
+    @template.safe_url_href("/search?q=tea%26coffee%3F%23&edition=summer"),
+    "/search?q=tea%26coffee%3F%23&edition=summer",
+  )
+  assert_eq(@template.escape_url("100%25"), "100%2525")
+}

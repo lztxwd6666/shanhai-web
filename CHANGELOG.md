@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Checked whole URLs preserve existing percent escapes. Passing a named-route
+  URL or an already encoded bookmark through `safe_url_href` no longer
+  changes its decoded path or query values; component escaping is unchanged.
+
 - The default negotiated HTTPS GET and HEAD accept one ETag and one
   canonical HTTP-date cache validator together. The origin evaluates
   precedence; both fields now remain on the negotiated connection rather

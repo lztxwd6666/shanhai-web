@@ -177,15 +177,15 @@ def check_browse_link(server, port):
             "/catalog/shelves/new%20books/%C3%A9t%C3%A9/Volume%201",
             "/catalog/items/0042",
             "/catalog/items/oak_2",
-            "/catalog/summary?edition=oak_2&copy",
+            "/catalog/summary?edition=summer%20%26%20winter&copy",
         ], parser.hrefs
-        assert b'href="/catalog/summary?edition=oak_2&amp;copy"' in html, html
+        assert b'href="/catalog/summary?edition=summer%20%26%20winter&amp;copy"' in html, html
         conn.request("GET", parser.hrefs[3])
         with conn.getresponse() as reply:
             assert (reply.status, reply.getheader("Content-Type")) == (
                 200, "text/plain; charset=utf-8",
             )
-            assert reply.read(1024) == b"Catalog edition: oak_2"
+            assert reply.read(1024) == b"Catalog edition: summer & winter"
         conn.request("GET", parser.hrefs[0])
         with conn.getresponse() as reply:
             assert reply.status == 200, reply.status
@@ -203,7 +203,7 @@ def check_browse_link(server, port):
                 assert reply.read(len(expected) + 1) == expected, path
     finally:
         conn.close()
-    print("Catalog browse: escaped HTML preserves the checked summary URL and its edition")
+    print("Catalog browse: checked reverse-route and bookmark escapes preserve exact decoded path/query values")
 
 
 def check_search(port):

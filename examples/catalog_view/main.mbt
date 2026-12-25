@@ -60,10 +60,10 @@ fn with_browse(app : @web.App) -> @web.App raise {
     .try_get("/catalog/items/new", _ => {
       @web.Response::html("<main><h1>New catalog item</h1></main>")
     })
-  let href = app.url_for_with_tail(
-    "shelf",
-    params=Map([("section", "new books")]),
-    tail=["été", "Volume 1"],
+  let href = @template.safe_url_href(
+    app.url_for_with_tail("shelf", params=Map([("section", "new books")]), tail=[
+      "été", "Volume 1",
+    ]),
   )
   let item_href = app.url_for("catalog_item", params=Map([("id", "0042")]))
   let edition_href = app.url_for(
@@ -71,7 +71,7 @@ fn with_browse(app : @web.App) -> @web.App raise {
     params=Map([("slug", "oak_2")]),
   )
   let summary_href = @template.safe_url_href(
-    app.url_for("catalog_summary") + "?edition=oak_2&copy",
+    app.url_for("catalog_summary") + "?edition=summer%20%26%20winter&copy",
   )
   let page = @template.Template::new([
     @template.Piece::Text("<main><a href=\""),

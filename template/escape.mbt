@@ -145,7 +145,9 @@ pub fn is_safe_url_scheme(scheme : StringView) -> Bool {
 /// colon from a raw-text check. After the scheme region, URL delimiters
 /// such as the `&` between query fields are preserved. The surrounding
 /// HTML attribute needs its own escaping so those fields reach the browser
-/// unchanged.
+/// unchanged. Existing well-formed percent triplets in the URL body remain
+/// byte-for-byte intact; a percent sign without two hexadecimal digits is
+/// encoded as `%25`. Use escape_url when serializing a raw component value.
 ///
 /// This blocks script schemes; it does not pin the origin, so a caller that
 /// accepts a user-chosen absolute URL still has to allowlist its host.
@@ -232,10 +234,23 @@ fn normalize_url_href(s : StringView) -> String {
 
 ///|
 /// Encode a URL body (the part after the scheme) while keeping URL structure
-/// literal, so the result stays one attribute value.
+/// and existing valid percent triplets intact. Never decode a triplet here.
 fn url_structure_encode(s : StringView) -> String {
   let out = @buffer.Buffer()
-  for b in @utf8.encode(s) {
+  let bytes = @utf8.encode(s)
+  let mut i = 0
+  while i < bytes.length() {
+    let b = bytes[i]
+    if b == b'%' &&
+      bytes.length() - i >= 3 &&
+      is_url_hex_digit(bytes[i + 1]) &&
+      is_url_hex_digit(bytes[i + 2]) {
+      out.write_byte(b)
+      out.write_byte(bytes[i + 1])
+      out.write_byte(bytes[i + 2])
+      i += 3
+      continue
+    }
     if is_url_literal(b) {
       out.write_byte(b)
     } else {
@@ -243,8 +258,14 @@ fn url_structure_encode(s : StringView) -> String {
       write_hex_digit_upper(out, (b.to_int() >> 4) & 0xF)
       write_hex_digit_upper(out, b.to_int() & 0xF)
     }
+    i += 1
   }
   @utf8.decode_lossy(out.to_bytes())
+}
+
+///|
+fn is_url_hex_digit(b : Byte) -> Bool {
+  b is (b'0'..<=b'9' | b'a'..<=b'f' | b'A'..<=b'F')
 }
 
 ///|

@@ -43,7 +43,9 @@ no response body. The option only redirects eligible static route misses.
 
 The link on `/catalog/browse` uses the named catch-all route for shelf items.
 Pass decoded path segments to `url_for_with_tail`, not an already-escaped
-path. The independent client follows the HTML link and checks the decoded
+path. The complete URL returned by the router is passed through
+`safe_url_href`, which preserves its existing percent escapes, before HTML
+escaping. The independent client follows the HTML link and checks the decoded
 section `new books` and item tail `été/Volume 1` at the destination.
 The same page links to `/catalog/items/0042` and `/catalog/items/oak_2`
 through the named decimal and word routes. They share a prefix, so the
@@ -143,9 +145,13 @@ latency, and the API does not bound an individual piece.
 The edition summary bookmark on `/catalog/browse` uses a named route and
 a query with a valueless `copy` flag. `safe_url_href` checks the URL, then
 `Piece::Value` escapes it for the quoted HTML attribute. The page source
-contains `?edition=oak_2&amp;copy`; the parsed link keeps the original
-`?edition=oak_2&copy`. After building the example, verify the links with Python's standard HTML
-parser and HTTP client. The summary returns `Catalog edition: oak_2`.
+contains `?edition=summer%20%26%20winter&amp;copy`; the parsed link keeps the
+original `?edition=summer%20%26%20winter&copy`. The escaped ampersand stays
+part of the edition value while the literal ampersand separates query fields.
+After building the example, verify these links with Python's standard HTML
+parser and HTTP client. The summary returns `Catalog edition: summer & winter`
+and following the checked catch-all link returns the original UTF-8 shelf
+section and tail segments.
 
 ```sh
 python3 -B examples/catalog_view/check.py \
