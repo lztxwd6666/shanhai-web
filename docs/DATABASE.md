@@ -794,7 +794,9 @@ can derive a MoonBit record, decoder and typed table factory from the
 catalog. Supported VIRTUAL and STORED generated non-key columns stay in the read
 projection and are excluded from typed assignments. The SQLite factory names the inspected table as `main.<table>`.
 Use its exact lowercase catalog spelling: a lowercase lookup is not a way
-to export a table declared with mixed case.
+to export a table declared with mixed case. Choose a nonreserved MoonBit row
+type name; names such as `String` and `Int64` cannot be declared as records
+and are rejected by the shared generator.
 SQLite catalog readers name their metadata fields explicitly, so
 the connection's result-label settings do not change the generated source.
 Native generation prepares a quoted read without executing it; the generated

@@ -50,6 +50,8 @@ changes during rendering or still has a journal sidecar at the end, the CLI
 reports an input error instead of checking, printing or exporting stale output.
 For unsupported table, column, or key shapes, the CLI names the relevant
 schema item and suggests the supported shape; it does not emit a model.
+The supplied row type name also must not be a reserved MoonBit type such as
+`String` or `Int64`; the CLI refuses such names before exporting source.
 For example, a table with `displayName` reports that exact label and asks for
 a bare lowercase column name. The generator never rewrites catalog names:
 if the declared table is `MixedNotes`, passing `--table mixednotes` still

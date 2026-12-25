@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Schema model generation now rejects compiler-reserved row type names such
+  as `String`, `Int64`, and `Error` before exporting uncompilable declarations.
+
 - The default client preserves a bodyless HEAD when following a 303 redirect.
   A metadata-only lookup can follow the link without downloading the target
   representation or consuming a response-body allowance. POST-to-GET and

@@ -45,6 +45,19 @@ def check_schema_refusals(command, copy, env):
             raise RuntimeError(f"expected actionable {category} guidance for {table}: {result.stderr!r}")
 
 
+def check_reserved_row_names(command, copy, env):
+    output = copy / "examples/sqlite_model/rejected_model.mbt"
+    for name in ("String", "Int64", "Error", "FuncRef"):
+        result = subprocess.run(
+            [*command[:-4], "--table", "notes", "--name", name, "--output", str(output)],
+            cwd=copy, env=env, capture_output=True, text=True, timeout=50,
+        )
+        if (result.returncode != 1 or result.stdout or output.exists()
+                or f'invalid row type name "{name}"' not in result.stderr
+                or "not a reserved MoonBit type name" not in result.stderr):
+            raise RuntimeError(f"expected reserved row type refusal for {name}: {result.stderr!r}")
+
+
 def main():
     root = Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory(prefix="shanhai-sqlite-model-") as temp:
@@ -90,6 +103,7 @@ def main():
             "--table", "notes", "--name", "Note",
         ]
         check_schema_refusals(command, copy, env)
+        check_reserved_row_names(command, copy, env)
         if path.read_bytes() != original or any(
             Path(str(path) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")
         ):

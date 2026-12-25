@@ -19,3 +19,21 @@ test "generated row type names reject unsupported spellings" {
   }
   assert_true(@schema_codegen.RowTypeName::parse("A") is Some(_))
 }
+
+///|
+test "row type names reject MoonBit compiler-reserved types" {
+  // These are rejected by MoonBit as declarations, not merely duplicate
+  // names in a particular destination package.
+  for
+    text in [
+      "Unit", "Bool", "Byte", "Int", "Int16", "UInt16", "Int32", "UInt32", "Int64",
+      "UInt", "UInt64", "Double", "Float", "Char", "String", "Bytes", "FixedArray",
+      "ReadOnlyArray", "BytesView", "StringView", "Option", "Error", "Self", "FuncRef",
+    ] {
+    assert_eq(@schema_codegen.RowTypeName::parse(text) is None, true, msg=text)
+  }
+  for
+    text in ["StringRow", "Int64Record", "ErrorReport", "SelfManaged", "Array"] {
+    assert_true(@schema_codegen.RowTypeName::parse(text) is Some(_))
+  }
+}

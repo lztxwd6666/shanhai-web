@@ -32,7 +32,8 @@ struct RowTypeName {
 
 ///|
 /// Parse an uppercase ASCII initial followed by ASCII letters or digits.
-/// This checks the name's spelling, not collisions in the destination module.
+/// Reject MoonBit's reserved type names. This does not check collisions in
+/// the destination module.
 pub fn RowTypeName::parse(text : String) -> RowTypeName? {
   guard !text.is_empty() else { return None }
   let first = text.code_unit_at(0)
@@ -42,6 +43,35 @@ pub fn RowTypeName::parse(text : String) -> RowTypeName? {
     (ch >= 'A' && ch <= 'Z') ||
     (ch >= '0' && ch <= '9')
   }) else {
+    return None
+  }
+  // MoonBit rejects declarations of these built-in types, even in an
+  // otherwise empty package. Do not emit source that cannot compile.
+  if text
+    is ("Unit"
+    | "Bool"
+    | "Byte"
+    | "Int"
+    | "Int16"
+    | "UInt16"
+    | "Int32"
+    | "UInt32"
+    | "Int64"
+    | "UInt"
+    | "UInt64"
+    | "Double"
+    | "Float"
+    | "Char"
+    | "String"
+    | "Bytes"
+    | "FixedArray"
+    | "ReadOnlyArray"
+    | "BytesView"
+    | "StringView"
+    | "Option"
+    | "Error"
+    | "Self"
+    | "FuncRef") {
     return None
   }
   Some({ text, })

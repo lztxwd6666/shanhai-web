@@ -9,7 +9,11 @@ kinds are `Integer`, `Real`, `Text` and `Blob`.
 names. A name must use lowercase ASCII letters, digits or underscores. This
 package does not read a database, inspect migration SQL, or write files. Use
 `RowTypeName::parse` and `render_named_row_source` to emit different
-record names in one package. Callers must ensure those names are unique.
+record names in one package. The checked name must start with an uppercase
+ASCII letter and contain only ASCII letters or digits. Reserved MoonBit
+type names such as `String`, `Int64`, and `Error` are rejected: the compiler
+will not let a package declare those types. Callers must still ensure names
+are unique within the destination package.
 
 For a record plus a native row decoder, use `render_row_model_source` with
 the same checked name and declarations. The destination package imports

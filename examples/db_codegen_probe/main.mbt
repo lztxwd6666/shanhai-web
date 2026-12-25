@@ -27,7 +27,7 @@ fn probe_port(name : String, fallback : String) -> Int32 raise {
 fn probe_row_name(name : String) -> @codegen.RowTypeName raise {
   guard @codegen.RowTypeName::parse(name) is Some(row_name) else {
     raise Failure(
-      "row type name must start with uppercase ASCII and contain only ASCII letters or digits",
+      "row type name must start with uppercase ASCII, contain only ASCII letters or digits, and not be a reserved MoonBit type name",
     )
   }
   row_name

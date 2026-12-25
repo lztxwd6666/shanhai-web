@@ -503,7 +503,9 @@ introspection is available through `@postgres.render_table_source` and
 `@mysql.render_table_source`.
 
 Supply the local database file, a supported `STRICT` table in `main`, and an
-explicit MoonBit type name. The default prints source so you can review it:
+explicit MoonBit type name. Use an uppercase ASCII initial followed by ASCII
+letters or digits; a reserved type name like `String`, `Int64`, or `Error` is
+not a valid record declaration. The default prints source so you can review it:
 
 ```sh
 python3 scripts/shanhai.py generate --sqlite ./notes-copy.sqlite3 --table notes --name Note

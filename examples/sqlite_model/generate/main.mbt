@@ -7,7 +7,7 @@ fn table_model(
 ) -> String raise {
   guard @codegen.RowTypeName::parse(name) is Some(row_name) else {
     raise Failure(
-      "row type name must start with uppercase ASCII and contain only ASCII letters or digits",
+      "invalid row type name \{@json.Json::string(name).stringify()}; use an uppercase ASCII initial followed by ASCII letters or digits, not a reserved MoonBit type name",
     )
   }
   conn.exec("PRAGMA query_only = ON")
