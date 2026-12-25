@@ -16,7 +16,10 @@
 /// The positive total deadline includes exchanges, callbacks and delays.
 /// The per-response byte limit, a callback returning false, or a bodyless
 /// 204 stops the call (NoProgress for 204). Partial response IDs never advance
-/// the cursor. Faults raise without redial; no redirect, proxy, cookie,
+/// the cursor. Direct trusted plaintext HTTP/1.1 also accepts a 200 with
+/// neither length nor transfer coding, completed by TCP EOF. Plain EOF
+/// cannot prove that the peer sent every intended byte; this is not a
+/// durable checkpoint. Faults raise without redial; no redirect, proxy, cookie,
 /// or downgrade. Bearer tokens require HTTPS.
 pub async fn Client::subscribe_sse(
   self : Client,
@@ -45,6 +48,7 @@ pub async fn Client::subscribe_sse(
     on_event,
     max_reconnect_delay_ms?,
     replace_unopened_h2=true,
+    allow_plain_eof=true,
     (cursor, observed) => {
       if observed is None {
         (cursor, None)
@@ -81,6 +85,7 @@ async fn Client::consume_sse_sequence(
   after_complete : async (String?, String?) -> (String?, SseBatchEnd?),
   max_reconnect_delay_ms? : Int32,
   replace_unopened_h2~ : Bool = false,
+  allow_plain_eof~ : Bool = false,
 ) -> SseBatchResult raise ClientError {
   self.check_sse_limits(max_bytes)
   guard max_responses > 0 && max_responses <= 64 && total_timeout_ms > 0 else {
@@ -111,6 +116,7 @@ async fn Client::consume_sse_sequence(
           server_stopped~,
           on_retry_ms?,
           bearer_token?,
+          allow_plain_eof~,
           replace_unopened_h2=may_replace && attempt + 1 < max_responses,
         )
         let (end, observed) = match exchange {

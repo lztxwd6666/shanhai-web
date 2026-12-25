@@ -316,7 +316,7 @@ async fn consume_h1_tls_close_body(
   on_head : async (ResponseStreamHead) -> Unit,
   on_chunk : async (BytesView) -> Unit,
 ) -> ResponseStreamHead {
-  let pull = h1_tls_close_body_reader(read, rest, max_body)
+  let pull = h1_eof_body_reader(read, rest, max_body)
   let metadata = h1_stream_head_metadata(head, url)
   on_head(metadata)
   while pull(forward_exchange_chunk_limit) is Some(bytes) {
@@ -326,9 +326,10 @@ async fn consume_h1_tls_close_body(
 }
 
 ///|
-/// The read callback reports EOF only for TLS close-notify. The one-byte
+/// The caller supplies the allowed EOF boundary (authenticated close-notify
+/// for TLS or ordinary EOF for a trusted plain subscription). The one-byte
 /// read at the limit proves completion without delivering a byte over budget.
-fn h1_tls_close_body_reader(
+fn h1_eof_body_reader(
   read : async (Int32) -> Bytes?,
   rest : BytesView,
   max_body : Int32,

@@ -151,7 +151,10 @@ and five seconds total, with a fixed 25 ms delay between attempts. Use
 `--tls-subscribe-hints-ca` instead of `--tls-subscribe-ca` to honor valid
 `retry:` lines within a 25–220 ms window. The library default is a fixed
 1000 ms, with hints disabled. A network failure is an error, not an instruction
-to reconnect. The stream is not a durable queue; events may repeat.
+to reconnect. A direct trusted plaintext subscription can also consume a
+200 without length or transfer coding; ordinary TCP EOF then completes
+HTTP framing, not proof that the peer sent every intended byte. The
+stream is not a durable queue; events may repeat.
 
 Reproduce the full exchange against independent Node HTTPS/1.1 and
 HTTP/2-only peers with a temporary test CA:
@@ -167,6 +170,19 @@ trailing unfinished ID is never sent, and no fifth request follows the 204.
 The peer sends an oversized decimal hint, an invalid hint and then a zero.
 Only the bounded-hints run waits for the capped interval and carries it
 across the invalid input; neither run can be forced to wait indefinitely.
+
+To verify direct trusted plaintext HTTP/1.1 against an independent Python
+peer that sends close-delimited responses, use:
+
+```sh
+moon build examples/sse_client --target native --frozen --deny-warn
+python3 -B client/interop/sse_plain_subscription_smoke.py _build/native/debug/build/examples/sse_client/sse_client.exe
+```
+
+The peer ends each 200 without a length or transfer coding and checks the
+exact same-URL resume sequence (seed, next, next, omitted), followed by
+a terminal 204. Run the same example against a trusted local endpoint
+with `moon run examples/sse_client --target native -- --subscribe 8080 seed`.
 
 To check a graceful retirement before HTTP/2 admits the first GET, use
 `--subscribe-drain` instead of `--subscribe` in the command above.

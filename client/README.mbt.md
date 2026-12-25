@@ -692,7 +692,14 @@ you want the client to reopen the **same URL** without a checkpoint callback.
 Set `max_responses` (1–64), a per-response `max_bytes`, and a positive
 `total_timeout_ms`. A fixed positive `reconnect_delay_ms` (default 1000 ms)
 separates responses and counts against that deadline. A heartbeat-only
-response also reconnects.
+response also reconnects. A direct trusted plaintext HTTP/1.1 200 without
+Content-Length or Transfer-Encoding can end at ordinary TCP EOF. A
+close-delimited body with a transfer coding is not accepted. Plain EOF
+cannot distinguish a complete response from a truncation ([RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112.html#section-6.3)),
+so only already completed SSE blocks contribute an observed ID. This is not a durable
+checkpoint: the one-response plaintext and caller-confirmed plaintext
+batch APIs still require fixed or chunked framing. Verified HTTPS keeps its
+authenticated TLS close-notify requirement.
 
 To honor server `retry:` hints, additionally set `max_reconnect_delay_ms`
 to a ceiling at least as large as `reconnect_delay_ms`. A complete 200's
@@ -724,7 +731,8 @@ and events may repeat. Direct HTTP or verified HTTPS is supported; a bearer
 token requires HTTPS. No redirect, proxy, or cookie forwarding is added.
 The [runnable example](../examples/sse_client/README.md#bounded-automatic-reconnect)
 checks cursor preservation, reset and terminal 204 against independent
-HTTP/1.1 and HTTP/2 peers.
+HTTP/1.1 and HTTP/2 peers, including direct trusted plaintext HTTP/1.1
+close-delimited responses.
 
 ### Frozen plaintext entry
 

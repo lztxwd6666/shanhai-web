@@ -71,6 +71,7 @@ async fn Client::consume_sse_exchange(
   on_retry_ms? : (Int32) -> Unit,
   bearer_token? : String,
   replace_unopened_h2~ : Bool = false,
+  allow_plain_eof~ : Bool = false,
 ) -> SseExchangeOutcome raise ClientError {
   self.check_sse_limits(max_bytes)
   let endpoint = Url::parse(url)
@@ -87,6 +88,7 @@ async fn Client::consume_sse_exchange(
         () => dial_sse(endpoint, self.timeout_ms),
         server_stopped?,
         on_retry_ms?,
+        allow_plain_eof~,
       ),
     )
   }
@@ -132,7 +134,7 @@ async fn Client::consume_sse_exchange(
               on_event,
               server_stopped?,
               on_retry_ms?,
-              read_through_tls_close=limit => {
+              read_through_eof=limit => {
                 lease.read(limit, require_close_notify=true)
               },
             ),
@@ -188,6 +190,7 @@ async fn Client::consume_sse_on(
   dial : async () -> &@server.Transport,
   server_stopped? : Ref[Bool],
   on_retry_ms? : (Int32) -> Unit,
+  allow_plain_eof~ : Bool = false,
 ) -> (@sse.ClientEventEnd, String?) raise ClientError {
   @async.with_timeout(
     self.timeout_ms,
@@ -195,14 +198,16 @@ async fn Client::consume_sse_on(
       let channel = dial()
       defer channel.close()
       channel.write_all(request)
+      let read = async fn(limit) { channel.read_some(max_len=limit) }
       consume_sse_h1_body(
-        limit => channel.read_some(max_len=limit),
+        read,
         sse_max_body(self),
         max_bytes,
         last_event_id,
         on_event,
         server_stopped?,
         on_retry_ms?,
+        read_through_eof?=if allow_plain_eof { Some(read) } else { None },
       )
     },
     error=ClientError::Timeout,
@@ -263,12 +268,12 @@ async fn consume_sse_h1_body(
   on_event : async (@sse.ReceivedEvent) -> Bool,
   server_stopped? : Ref[Bool],
   on_retry_ms? : (Int32) -> Unit,
-  read_through_tls_close? : async (Int32) -> Bytes?,
+  read_through_eof? : async (Int32) -> Bytes?,
 ) -> (@sse.ClientEventEnd, String?) {
   guard sse_response_prefix(
       read,
       allow_stop=server_stopped is Some(_),
-      allow_tls_close=read_through_tls_close is Some(_),
+      allow_close_delimited=read_through_eof is Some(_),
     )
     is Some((framing, rest)) else {
     if server_stopped is Some(flag) {
@@ -277,7 +282,7 @@ async fn consume_sse_h1_body(
     return (@sse.EndOfInput, None)
   }
   @sse.consume_client_events_with_cursor(
-    read=sse_body_reader(read, framing, rest, max_body, read_through_tls_close?),
+    read=sse_body_reader(read, framing, rest, max_body, read_through_eof?),
     on_event~,
     max_bytes~,
     initial_id=last_event_id.unwrap_or(""),
@@ -452,7 +457,7 @@ async fn dial_sse(
 async fn sse_response_prefix(
   read : async (Int32) -> Bytes?,
   allow_stop~ : Bool,
-  allow_tls_close~ : Bool = false,
+  allow_close_delimited~ : Bool = false,
 ) -> (@http.Framing, BytesView)? {
   let mut pending = b""[:]
   let mut interim = 0U
@@ -479,7 +484,7 @@ async fn sse_response_prefix(
     }
     check_sse_media(head.headers)
     let framing = @http.framing_of(head.headers, is_request=false)
-    if allow_tls_close &&
+    if allow_close_delimited &&
       framing is @http.CloseDelimited &&
       head.headers.contains("transfer-encoding") {
       raise ClientError::Io("expected chunked or fixed-length SSE framing")
@@ -512,7 +517,7 @@ fn sse_body_reader(
   framing : @http.Framing,
   rest : BytesView,
   max_body : Int32,
-  read_through_tls_close? : async (Int32) -> Bytes?,
+  read_through_eof? : async (Int32) -> Bytes?,
 ) -> (async (Int32) -> Bytes?) raise ClientError {
   match framing {
     @http.Chunked => {
@@ -543,8 +548,8 @@ fn sse_body_reader(
         Some(part)
       }
     }
-    @http.CloseDelimited if read_through_tls_close is Some(read_close) =>
-      h1_tls_close_body_reader(read_close, rest, max_body)
+    @http.CloseDelimited if read_through_eof is Some(read_close) =>
+      h1_eof_body_reader(read_close, rest, max_body)
     _ => raise Io("expected chunked or fixed-length SSE framing")
   }
 }

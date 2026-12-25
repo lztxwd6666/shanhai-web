@@ -311,7 +311,11 @@ HTTP/1.1 fixture and the independent Node HTTP/2-only fixture verify this
 with owned localhost peers and explicit fixture trust. The H2 response ends
 in HEADERS without Content-Length or DATA. The one-response APIs remain
 200-only. The separate [bounded subscription](../client/README.mbt.md#bounded-reconnecting-subscription)
-reopens after clean 200 completion, including an idle batch. A verified HTTP/2
+reopens after clean 200 completion, including an idle batch. On direct
+trusted plaintext HTTP/1.1 a 200 with neither length nor transfer coding
+can complete at ordinary TCP EOF; it does not prove that all intended
+bytes arrived. The plaintext one-response and confirmed-batch boundaries
+remain fixed or chunked only. A verified HTTP/2
 peer that grants no initial stream and gracefully retires at cutoff 0 before
 any request is sent can be replaced once within that same dial budget.
 Already-sent requests and transport errors are not retried. Its default delay stays fixed. An optional caller-selected

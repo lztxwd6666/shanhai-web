@@ -8,11 +8,14 @@ async fn main {
     cursor_limit ||
     (args.length() == 4 && args[1] == "--tls-batches-ca")
   let hints = args.length() >= 4 && args[1] == "--tls-subscribe-hints-ca"
-  let subscribe = hints ||
+  let plain_subscribe = args.length() >= 3 && args[1] == "--subscribe"
+  let subscribe = plain_subscribe ||
+    hints ||
     (args.length() >= 4 && args[1] == "--tls-subscribe-ca")
-  let tls = args.length() >= 4 &&
+  let tls = !plain_subscribe &&
+    args.length() >= 4 &&
     (args[1] == "--tls-ca" || batches || subscribe)
-  let port_index = if tls { 3 } else { 1 }
+  let port_index = if tls { 3 } else if plain_subscribe { 2 } else { 1 }
   guard (args.length() == port_index + 1 || args.length() == port_index + 2) &&
     @string.parse_int(args[port_index]) is port &&
     port > 0 &&

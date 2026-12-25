@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Bounded SSE subscriptions on direct trusted plaintext HTTP/1.1 now accept
+  ordinary close-delimited 200 responses, resume completed IDs on the same
+  URL, and stop after a terminal 204. The frozen one-shot and confirmed
+  plaintext batch framing requirements remain unchanged.
+
 - The live OpenAPI catalog now documents its actual 413 plain-text responses
   for JSON object, streamed batch, and form writes. Its example-specific byte
   limits are checked with valid boundary requests and unchanged collection state.
