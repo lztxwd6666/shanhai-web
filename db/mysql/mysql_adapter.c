@@ -1,3 +1,7 @@
+#ifdef SHANHAI_MARIADB_PREPARED_FIXTURE
+#define _GNU_SOURCE
+#include <mysql.h>
+#endif
 /*
  * Shanhai's MySQL/MariaDB driver.
  *
@@ -23,10 +27,12 @@
 #include <stdlib.h>
 #include <dlfcn.h>
 
+#ifndef SHANHAI_MARIADB_PREPARED_FIXTURE
 typedef struct MYSQL MYSQL;
 typedef struct MYSQL_RES MYSQL_RES;
 typedef struct MYSQL_STMT MYSQL_STMT;
 typedef char **MYSQL_ROW;
+#endif
 
 static void *lib = 0;
 static const char *loaded_candidate = 0;
@@ -420,3 +426,7 @@ void sh_mysql_copy(int64_t src, uint8_t *dst, int32_t len) {
 void sh_mysql_free(int64_t ptr) {
   free((void *)(intptr_t)ptr);
 }
+
+#ifdef SHANHAI_MARIADB_PREPARED_FIXTURE
+#include "experimental/prepared_fixture.inc"
+#endif

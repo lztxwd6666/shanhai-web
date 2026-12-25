@@ -1,0 +1,61 @@
+///|
+#borrow(socket, provider, text, first, second)
+extern "C" fn prepared_fixture_session(
+  writing : Int32,
+  socket : Bytes,
+  socket_len : Int32,
+  provider : Bytes,
+  provider_len : Int32,
+  low_key : Int64,
+  high_key : Int64,
+  text : Bytes,
+  text_len : Int32,
+  first : Bytes,
+  first_len : Int32,
+  second : Bytes,
+  second_len : Int32,
+) -> Int64 = "sh_mysql_prepared_fixture_session"
+
+///|
+fn fixture_pair(writing : Int32, socket : Bytes, provider : Bytes) -> Int64 {
+  let text = @utf8.encode("MoonBit 日本")
+  let first = b"\x00\xffA\x00"
+  let second = b"\xff\x00B\x7f"
+  prepared_fixture_session(
+    writing,
+    socket,
+    socket.length(),
+    provider,
+    provider.length(),
+    -9223372036854775807L - 1L,
+    9223372036854775807L,
+    text,
+    text.length(),
+    first,
+    first.length(),
+    second,
+    second.length(),
+  )
+}
+
+///|
+test "held prepared adapter requires explicit fixture" {
+  assert_eq(fixture_pair(1, b"", b""), 0L)
+  println("PASS: held prepared adapter no-connect preflight")
+}
+
+///|
+test "held prepared adapter committed dual session" {
+  guard @env.get_env_var("SHANHAI_PREPARED_FIXTURE_SOCKET") is Some(socket) &&
+    @env.get_env_var("SHANHAI_PREPARED_FIXTURE_PROVIDER") is Some(provider) else {
+    fail("job-owned socket and signed matched provider required")
+  }
+  let socket = @utf8.encode(socket)
+  let provider = @utf8.encode(provider)
+  let writer = fixture_pair(1, socket, provider)
+  assert_true(writer > 0L)
+  let reader = fixture_pair(0, socket, provider)
+  assert_true(reader > 0L && reader != writer)
+  println("adapter session IDs: writer=\{writer}, reader=\{reader}")
+  println("PASS: Shanhai prepared adapter committed dual session")
+}

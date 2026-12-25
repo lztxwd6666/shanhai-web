@@ -1,0 +1,42 @@
+name: Shanhai MariaDB dual-session fixture
+
+on:
+  push:
+    branches: [ dot/mysql-dual-session-proof ]
+
+permissions:
+  contents: read
+
+jobs:
+  prepared-adapter:
+    name: Shanhai MoonBit dual-session binding (Linux amd64, Unix socket)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+      - name: Stage only committed source and the installed MoonBit toolchain
+        run: |
+          work=$(mktemp -d "$RUNNER_TEMP/shanhai-adapter.XXXXXXXX")
+          mkdir "$work/source" "$work/moon"
+          git archive HEAD | tar -x -C "$work/source"
+          toolchain=$(dirname "$(dirname "$(realpath "$(command -v moon)")")")
+          test -x "$toolchain/bin/moonc"
+          cp -a "$toolchain/bin" "$toolchain/lib" "$toolchain/include" "$work/moon/"
+          if [[ -d "$toolchain/share" ]]; then cp -a "$toolchain/share" "$work/moon/"; fi
+          cp scripts/ci/mysql-dual-session-proof/{Dockerfile,run.sh,preflight.sh} "$work/"
+          echo "PROOF_CONTEXT=$work" >> "$GITHUB_ENV"
+      - name: Build fixture image with the exact signed Noble package version
+        run: |
+          docker pull --platform=linux/amd64 ubuntu:24.04
+          base="$(docker image inspect ubuntu:24.04 --format '{{index .RepoDigests 0}}')"
+          [[ "$base" =~ ^(docker.io/)?(library/)?ubuntu@sha256:[0-9a-f]{64}$ ]]
+          base="docker.io/library/ubuntu@${base##*@}"
+          printf 'Fixture image base: %s\n' "$base"
+          docker build --platform=linux/amd64 --build-arg BASE_IMAGE="$base" \
+            --tag shanhai-mysql-dual-session:${GITHUB_RUN_ID} "$PROOF_CONTEXT"
+      - name: Assert committed bindings across two independent MoonBit adapter sessions
+        run: |
+          docker run --rm --network none --init --cap-drop NET_ADMIN --cap-drop NET_RAW shanhai-mysql-dual-session:${GITHUB_RUN_ID}
