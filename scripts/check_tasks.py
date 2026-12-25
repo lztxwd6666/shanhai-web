@@ -55,6 +55,9 @@ def parse_members(data: bytes) -> list[str]:
         raise ScanError("moon.work exceeds the 16 KiB starter workspace limit")
     try:
         key, _, value = data.decode("utf-8").partition("=")
+        # Moon fmt writes an optional trailing comma before the closing array
+        # bracket. Keep the JSON string grammar and all member checks below.
+        value = re.sub(r",([ \t\r\n]*\][ \t\r\n]*)\Z", r"\1", value, count=1)
         members = json.loads(value)
     except (ValueError, RecursionError) as error:
         raise ScanError("expected the generated two-member moon.work") from error

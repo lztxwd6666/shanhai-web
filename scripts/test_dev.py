@@ -175,6 +175,23 @@ class DevInputTests(unittest.TestCase):
         with self.assertRaisesRegex(dev.DevError, "unchanged generated Tasks input: moon.work"):
             dev.stage_sources(self.project, self.root / "invalid-workspace", dev.watched(self.project))
 
+    def test_moon_formatted_workspace_stages_both_starters(self):
+        minimal = self.root / "minimal"
+        minimal.mkdir()
+        new.prepare_minimal(minimal, minimal, self.version)
+        for project, is_minimal in ((self.project, False), (minimal, True)):
+            with self.subTest(project=project.name):
+                work = project / "moon.work"
+                member = json.dumps(new.tasks_workspace_members(project)[1], ensure_ascii=False)
+                formatted = f'members = [\n  ".",\n  {member},\n]\n'
+                work.write_text(formatted, encoding="utf-8")
+                stage = self.root / f"formatted-{project.name}"
+                inputs = dev.watched(project, minimal=is_minimal)
+                stage_project = dev.stage_minimal if is_minimal else dev.stage_sources
+                self.assertEqual(stage_project(project, stage, inputs), f"local/{project.name}")
+                self.assertEqual((stage / "moon.work").read_text(), new.tasks_workspace_manifest(stage))
+                self.assertEqual(work.read_text(), formatted)
+
     def test_captured_source_does_not_follow_a_replacement_symlink(self):
         initial = dev.watched(self.project)
         routes = self.package / "routes.mbt"

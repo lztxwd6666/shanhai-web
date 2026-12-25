@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- `tasks-check` and both generated foreground dev starters accept the single
+  trailing workspace-member comma written by `moon fmt`, while keeping the
+  two original members pinned.
+
 - Unified minimal starters now support non-binding `--check-config` with the
   same explicit listener profile and environment settings as startup.
 

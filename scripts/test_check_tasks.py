@@ -177,6 +177,29 @@ class CheckTasksTests(unittest.TestCase):
         repaired = self.check()
         self.assertEqual(repaired.returncode, 0, repaired.stderr)
 
+    def test_moon_formatted_workspace_accepts_only_the_same_two_members(self):
+        work = self.app / "moon.work"
+        member = json.dumps(os.path.relpath(CHECKOUT, self.app), ensure_ascii=False)
+        canonical = f'members = [\n  ".",\n  {member},\n]\n'
+        work.write_text(canonical, encoding="utf-8")
+        result = self.check("--command-plan")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)["workspace_matches_checkout"])
+        self.assertEqual(work.read_text(encoding="utf-8"), canonical)
+
+        for invalid in (
+            canonical.replace(f"{member},", f"{member},,"),
+            canonical.replace(f"{member},", '"../another",'),
+            canonical.replace(f"{member},", f'{member}, "../extra",'),
+            canonical.replace(f"{member},", f"{member}, // comment"),
+        ):
+            with self.subTest(invalid=invalid):
+                work.write_text(invalid, encoding="utf-8")
+                result = self.check("--command-plan")
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(work.read_text(encoding="utf-8"), invalid)
+
     def test_invocation_does_not_write_a_python_import_cache(self):
         shadow = self.parent / "tool files"
         shadow.mkdir()

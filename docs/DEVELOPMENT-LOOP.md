@@ -133,6 +133,9 @@ file, even if you do not use the Tasks check.
 The check is read-only. It does not run Moon, read the development token,
 open SQLite, or follow paths named in `moon.work`. This is specific to the
 starter's layout. Use `dev_inputs.py` directly for a custom layout.
+The two generated members can use Moon's canonical multiline formatting
+with a single trailing comma, as produced by `moon fmt`. Their values and
+order must remain unchanged.
 
 If you switch or update the linked checkout, compare the app's requested
 Shanhai version to the checkout's declared version before building:
@@ -438,15 +441,22 @@ configuration edits remain outside this dev slice. If only the paired checkout r
 and writes the current checkout version into the private staged manifest.
 The project manifest remains unchanged. This follows the pinned local
 workspace member; it does not update project dependencies or migrate an
-incompatible starter. As in `tasks-check`, whitespace changes in `moon.work` are
-accepted as long as both generated workspace members are unchanged. The
-command never follows paths from that manifest; it writes a fresh workspace
+incompatible starter. As in `tasks-check`, whitespace changes and the trailing
+array comma written by `moon fmt` in `moon.work` are accepted for both the
+Tasks and minimal starters as long as both generated workspace members are
+unchanged. The command never follows paths from that manifest; it writes a fresh workspace
 in the private staging directory. It stages the selected source privately and builds only `cmd/main` with fixed Moon arguments and
 `--frozen`. Relative `PATH` entries and a relative `MOON_HOME` use the directory
 from which you launch the command, not the staging directory. If Moon cannot
 be found, check `moon --version` from that directory. It does not run arbitrary
 configured commands. This is not a
 sandbox: only build and run code from projects and checkouts you trust.
+
+Run `python3 -B examples/minimal/verify_dev.py --formatted-workspace` and
+`python3 -B examples/minimal/verify_dev.py --profile tasks --formatted-workspace`
+to verify the actual formatter output, owned HTTP startup and reload, and
+unchanged workspace files during `tasks-check` and `dev`, with a disposable
+paired source checkout so the formatter does not edit your checkout.
 
 If a save supersedes the first successful build before a worker starts,
 `dev` discards it and rebuilds once from a stable revision. An initial

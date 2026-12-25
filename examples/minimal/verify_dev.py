@@ -4,6 +4,7 @@ import argparse
 import os
 from pathlib import Path
 import shlex
+import shutil
 import signal
 import socket
 import subprocess
@@ -26,12 +27,12 @@ def file_snapshot(root):
             for path in root.rglob("*") if path.is_file()}
 
 
-def register_catalog(project):
+def register_catalog(project, cli):
     initial = file_snapshot(project)
     fields = ["generate-handler", "--name", "catalog"]
-    preview = subprocess.run([*CLI, *fields], check=True, capture_output=True, timeout=10)
+    preview = subprocess.run([*cli, *fields], check=True, capture_output=True, timeout=10)
     output = project / "catalog.mbt"
-    subprocess.run([*CLI, *fields, "--output", str(output)], check=True, capture_output=True, timeout=10)
+    subprocess.run([*cli, *fields, "--output", str(output)], check=True, capture_output=True, timeout=10)
     assert preview.stdout == output.read_bytes()
     assert file_snapshot(project) == {**initial, output.name: preview.stdout}
     assert b"inside minimal_app() in main.mbt" in preview.stderr
@@ -63,11 +64,42 @@ def verify_generated_test(project, target, *, count):
     print(f"verified actual generated TestKit routes ({count}/{count})")
 
 
-def check(profile, scratch, *, generated_handler=False):
+def format_workspace(project, scratch, profile, cli):
+    work = project / "moon.work"
+    original = work.read_bytes()
+    with tempfile.TemporaryDirectory(dir=scratch) as target:
+        result = subprocess.run(
+            ["moon", "fmt", "--target-dir", target], cwd=project,
+            capture_output=True, text=True, timeout=50,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+    formatted = work.read_bytes()
+    assert formatted != original and formatted.endswith(b",\n]\n")
+    if profile == "tasks":
+        before = file_snapshot(project)
+        checked = subprocess.run([*cli, "tasks-check", str(project), "--command-plan"],
+                                 capture_output=True, text=True, timeout=5)
+        assert checked.returncode == 0, checked.stdout + checked.stderr
+        assert file_snapshot(project) == before
+    print(f"verified actual Moon formatting of the generated {profile} workspace")
+
+
+def check(profile, scratch, *, generated_handler=False, formatted_workspace=False):
+    cli = CLI
+    if formatted_workspace:
+        # Moon fmt formats the entire workspace, not just the generated app.
+        # Keep the paired source checkout disposable too.
+        checkout = scratch / "checkout"
+        shutil.copytree(ROOT, checkout, ignore=shutil.ignore_patterns(
+            ".git", "_build", "_target", ".mooncakes", "__pycache__", ".local-token", "*.sqlite3*",
+        ))
+        cli = [sys.executable, "-B", str(checkout / "scripts/shanhai.py")]
     project = scratch / ("service-" + profile)
-    subprocess.run([*CLI, "new", str(project), "--starter", profile], check=True,
+    subprocess.run([*cli, "new", str(project), "--starter", profile], check=True,
                    capture_output=True, timeout=10)
-    handler = register_catalog(project) if generated_handler else None
+    handler = register_catalog(project, cli) if generated_handler else None
+    if formatted_workspace:
+        format_workspace(project, scratch, profile, cli)
     if profile == "minimal":
         assert "moon test . --target native --frozen" in (project / "README.md").read_text()
         # Moon build artifacts stay outside the generated workspace.
@@ -85,7 +117,7 @@ def check(profile, scratch, *, generated_handler=False):
         command[-1] = str(port)  # choose an unused fixture port
         cwd = project
     else:
-        command = [*CLI, "dev", str(project), "--port", str(port)]
+        command = [*cli, "dev", str(project), "--port", str(port)]
         cwd = scratch
     with log.open("wb") as output:
         process = subprocess.Popen(
@@ -141,8 +173,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=("minimal", "tasks"), default="minimal")
     parser.add_argument("--generated-handler", action="store_true")
+    parser.add_argument("--formatted-workspace", action="store_true")
     args = parser.parse_args()
     if args.generated_handler and args.profile != "minimal":
         parser.error("--generated-handler requires the minimal profile")
     with tempfile.TemporaryDirectory(prefix="shanhai-dev-starter-") as directory:
-        check(args.profile, Path(directory), generated_handler=args.generated_handler)
+        check(args.profile, Path(directory), generated_handler=args.generated_handler,
+              formatted_workspace=args.formatted_workspace)
