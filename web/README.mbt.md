@@ -482,6 +482,14 @@ has both `/books/{slug}` and `/books/latest`, the value `latest` produces
 dynamic handler, don't use slugs reserved by static routes or ruled out by
 its guards. The same limitation applies to `url_for_with_tail`.
 
+`DecimalParamGuard::for_pattern(pattern, name)` checks that the declared
+capture names exactly one ordinary or constrained single segment. A
+`{name:\\w+}` word capture can use this guard to restrict dispatch to decimal
+digits; a digit-constrained pattern is also recognized. Duplicate names
+(including mixed constrained/unconstrained captures) and catch-alls are
+not accepted as the guard's single parameter. The guard does not alter
+`url_for` or parse the integer; the handler may call `param_typed` afterward.
+
 ```moonbit nocheck
 ///|
 async test "a named reverse path follows normal route priority" {

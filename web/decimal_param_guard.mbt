@@ -19,7 +19,8 @@ pub impl Guard for DecimalParamGuard with fn check(self, req) {
 /// Validate the guard's parameter against a route declaration before attaching
 /// it. Supply the same complete pattern as the route, including any group
 /// prefix. Returns None unless the name identifies exactly one single-segment
-/// capture; invalid pattern syntax is reported by the router compiler.
+/// capture, constrained or unconstrained; invalid pattern syntax is reported
+/// by the router compiler.
 /// The returned guard still affects dispatch only, not reverse routing.
 pub fn DecimalParamGuard::for_pattern(
   pattern : String,
@@ -29,7 +30,8 @@ pub fn DecimalParamGuard::for_pattern(
   let mut found = false
   for segment in compiled.segments() {
     match segment {
-      @router.Segment::Dynamic(name) if name == parameter => {
+      @router.Segment::Dynamic(name) | @router.Segment::Constrained(name, _) if name ==
+        parameter => {
         if found {
           return None
         }

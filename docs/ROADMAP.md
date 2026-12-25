@@ -451,7 +451,8 @@ These are real gaps, recorded so they are not mistaken for missing intent.
   closed ASCII classes `{id:\d+}` (digits) and `{name:\w+}` (letters, digits,
   underscore), checked without backtracking; arbitrary regexes and length
   ranges are 1.x non-goals. `DecimalParamGuard("id")` remains available as an
-  explicit route guard.
+  explicit route guard; its checked constructor recognizes one constrained
+  or unconstrained capture, verified in the existing catalog archive.
 - **Exact-host and one-label wildcard routing.** `HostGuard` filters routes within an
   app. `HostRouter` selects independent apps by exact host with a default app
   on opt-in plaintext and TLS HTTP/1.x and HTTP/2 paths. TLS certificate/SNI

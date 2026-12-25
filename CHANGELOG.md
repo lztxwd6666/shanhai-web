@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The checked decimal route guard recognizes both constrained and
+  unconstrained single-segment captures and rejects repeated names across
+  both forms. Reverse routing and actual decimal guard matching are unchanged.
+
 - SSE consumption propagates cancellation after reader or event callback
   cleanup, before dispatching another coalesced event or returning a
   clean cursor, retry hint or successful stop. A handled deadline cannot

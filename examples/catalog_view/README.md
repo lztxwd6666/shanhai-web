@@ -175,11 +175,16 @@ section and tail segments.
 The archive routes also exercise same-leading-prefix precedence. Registering
 `/catalog/collections/{section}/archive/2027` before
 `/catalog/collections/{section}/archive/{year:\\d+}` makes the featured-year
-route reachable. Reversing that order is now diagnosed by `App::check`
-before listening. The `overview` literal does not satisfy the decimal
-constraint and stays reachable even when registered afterward. The same
-checker sends ordinary GETs with the decoded section `new books` and
-verifies each distinct handler at `2027`, `2028`, and `overview`.
+route reachable. `App::check` diagnoses the reversed order for an
+earlier unguarded constraint. The archive fixture also constructs a
+checked `DecimalParamGuard::for_pattern` for the constrained year capture
+at startup. The guard is redundant with the digits constraint here but
+verifies the checked API works with existing constrained patterns; a
+word constraint can use it to narrow dispatch instead. The `overview`
+literal does not satisfy the decimal constraint and stays reachable even
+when registered afterward. The same checker sends ordinary GETs with
+the decoded section `new books` and verifies each distinct handler at
+`2027`, `2028`, and `overview`.
 
 ```sh
 python3 -B examples/catalog_view/check.py \
