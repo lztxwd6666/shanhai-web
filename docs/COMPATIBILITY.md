@@ -327,7 +327,10 @@ one-response stability promise.
   or verified HTTPS/2 for [eligible request shapes](../client/README.mbt.md#default-https-protocol-selection).
   A legacy response body delimited by socket EOF is not placed in the idle
   pool, even without an explicit close field. HEAD, 204 and 304 retain
-  head-delimited response semantics.
+  head-delimited response semantics. On Linux a direct verified H1
+  idle lease with already queued data or EOF is conservatively retired
+  before buffered mutation bytes; a quiet or unavailable passive check
+  retains the existing path. This is not an active liveness guarantee.
   Method, conditional headers and `X-Request-Id` have bounded forms. An explicit
   bounded Bearer header goes to the verified origin, including through configured
   CONNECT; proxy authentication is separate. Eligible direct HTTPS/2 requests share one

@@ -105,6 +105,16 @@ async fn Client::send_negotiated(
       }
       if cached is None && allow_idle && self.connect_proxy is None {
         cached = self.negotiated_idle.get(key).bind(list => list.pop())
+        // Before a buffered mutation, retire a direct H1 idle lease whose
+        // socket already has queued data or EOF. This observation consumes
+        // no bytes and does not predict a later close. Unavailable (-1)
+        // and quiet (1) keep the existing path; never replay a request.
+        if verb is (@http.Post | @http.Put | @http.Patch | @http.Delete) {
+          while cached is Some(lease) && lease.direct_h1_socket_state() == 0 {
+            lease.close()
+            cached = self.negotiated_idle.get(key).bind(list => list.pop())
+          }
+        }
         used_idle = cached is Some(_)
       }
       let lease = match cached {

@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Before a buffered mutation reuses a direct verified HTTP/1.1 idle
+  connection on Linux, a passive socket check can retire an already non-quiet
+  lease before sending request bytes. Quiet reuse and unavailable checks
+  retain their existing behavior; mutations are not replayed.
+
 - SQLite writable opens now verify required connection settings and report
   initialization failures instead of lending downgraded sessions. A failed pool
   open consumes no slot; memory, temporary and read-only modes remain supported.

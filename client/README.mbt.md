@@ -162,6 +162,23 @@ Node listeners so unrelated tests cannot contribute to their counters:
 python3 -B scripts/load/client_default_loopback.py --filter 'HTTPS HTTP/1.1 fallback retains*'
 ```
 
+Before a buffered POST, PUT, PATCH or DELETE reuses a direct verified
+HTTP/1.1 lease on Linux, the client makes a passive, non-consuming socket
+check. Already queued ciphertext or EOF makes the lease unsuitable for
+that mutation; it is retired before any new request bytes. A quiet
+lease is reused normally; an unavailable check keeps the previous
+transport path. This does not predict a later close, guarantee request
+delivery, or add a retry after a mutation is sent.
+
+The independent peer verifies a fully framed catalog GET followed by
+ordinary graceful idle retirement, one buffered POST on a fresh
+verified socket, and exact readback. A separate quiet case keeps all
+three requests on the same socket.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default buffered idle HTTPS HTTP1*'
+```
+
 A peer that selects no ALPN also falls back to HTTP/1.1 without relaxing
 certificate or hostname verification. The companion check requires two
 `200 books` responses from the same verified connection:

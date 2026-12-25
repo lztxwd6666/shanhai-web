@@ -16,6 +16,7 @@ const resetCatalogForms = new Map();
 let requests = 0;
 let replacement;
 let retiringUploadSocket;
+const bufferedIdleCatalog = new Map();
 let editableCatalog = { title: 'Original', edition: 2 };
 const pumpSeen = new Set();
 const pumpWaiters = new Map();
@@ -28,6 +29,47 @@ const server = https.createServer({
   ALPNProtocols: alpnMode === 'no-alpn' ? [] : ['http/1.1'],
 }, (req, res) => {
   requests++;
+  const idleRoute = /^\/buffered-idle\/(quiet|retire)\/(seed|close|save|readback)$/.exec(req.url);
+  if (idleRoute) {
+    const [, mode, action] = idleRoute;
+    const state = bufferedIdleCatalog.get(mode);
+    const reply = (status, body) => res.writeHead(status, {
+      'Content-Length': Buffer.byteLength(body),
+      'X-Fixture-Connection': String(req.socket.remotePort),
+    }).end(body);
+    if (req.method === 'GET' && action === 'seed' && !state) {
+      bufferedIdleCatalog.set(mode, { seed: req.socket, retired: false, posts: 0 });
+      reply(200, 'catalog ready');
+    } else if (req.method === 'GET' && action === 'close' && mode === 'retire' &&
+        state && state.seed !== req.socket && !state.retired) {
+      state.seed.end(() => {
+        state.retired = true;
+        reply(200, 'idle catalog connection closed');
+      });
+    } else if (req.method === 'POST' && action === 'save' && state) {
+      state.posts++;
+      const parts = [];
+      req.on('data', piece => parts.push(piece));
+      req.on('end', () => {
+        const body = Buffer.concat(parts).toString();
+        const valid = state.posts === 1 && body === 'title=Oak' &&
+          req.headers['content-type'] === 'text/plain' &&
+          req.headers['content-length'] === '9' &&
+          (mode === 'retire' ? state.retired && state.seed !== req.socket : state.seed === req.socket);
+        if (valid) {
+          state.saved = body;
+          state.savedSocket = req.socket;
+        }
+        reply(valid ? 201 : 400, valid ? 'catalog saved' : 'unexpected save');
+      });
+    } else if (req.method === 'GET' && action === 'readback' &&
+        state?.posts === 1 && state.savedSocket === req.socket) {
+      reply(200, state.saved);
+    } else {
+      reply(400, 'unexpected catalog request');
+    }
+    return;
+  }
   if (protectedUpload(req.url, req.method, req.headers, req, {
     protocol: req.socket.alpnProtocol, sni: req.socket.servername,
     connection: req.socket.remotePort, proxied: false,
