@@ -90,6 +90,10 @@ the route cap and checks the declared byte count when present. This limits
 each read, not the provider's flow window.
 The handler owns the input before it returns a response. If it returns early,
 the UDP loop stops the request direction without interrupting the response.
+A complete valid declared-length upload exceeding the matched streaming
+route's cap returns 413 instead of the unsupported-stream 501 fallback:
+the handler is not invoked and the observer reports body_too_large.
+[Verify the 64/65-byte wildcard-host case](../examples/h3/README.md#verify-the-streamed-host-body-cap).
 Invalid or repeated length declarations are not admitted on the streaming
 path. Protocol upgrades are unsupported. Request trailers are exposed only
 in the bounded buffered snapshot, not on a streamed payload.

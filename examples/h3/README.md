@@ -195,6 +195,23 @@ the exact `staff.catalog.localhost` application takes precedence for staff.
 This is application routing on one UDP listener, not SNI certificate
 selection, certificate wildcard issuance, or authorization.
 
+### Verify the streamed host body cap
+
+With the same local provider and independent aioquic client, run:
+
+```sh
+SHANHAI_QUICHE_LIB=/path/to/libquiche.so python3 -B scripts/load/h3_host_routes.py --body-limit
+```
+
+The authenticated wildcard catalog app at `books.catalog.localhost` has
+a 64-byte streamed upload cap. On one connection, the peer sends an
+ordinary 64-byte catalog note successfully, then the 65-byte version with
+the final period. The latter is rejected with 413 and no receipt; a final
+GET confirms that the selected host still has just one accepted receipt.
+The request observer must record three completed 200s and one
+`body_too_large` 413. This check sends complete declared-length requests,
+not early Expect/Continue rejections.
+
 ### Verify a streamed URL-encoded form
 
 With the same local libquiche and aioquic dependencies used by the other

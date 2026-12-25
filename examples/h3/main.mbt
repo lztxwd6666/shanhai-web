@@ -138,7 +138,7 @@ async fn main {
       router,
       "server/tls/test_fixtures/cert.pem",
       "server/tls/test_fixtures/key.pem",
-      config~,
+      config=config.request_observer(outcome => log_h3_outcome(outcome)),
     )
     return
   }
@@ -155,11 +155,7 @@ async fn main {
     }
     return
   }
-  let config = config.request_observer(outcome => {
-    eprintln(
-      "h3 outcome \{outcome.outcome.label()} \{outcome.verb} \{outcome.path} \{outcome.status}",
-    )
-  })
+  let config = config.request_observer(outcome => log_h3_outcome(outcome))
   @server.run_h3(
     app,
     "server/tls/test_fixtures/cert.pem",
@@ -174,6 +170,13 @@ async fn main {
       @env.exit(1)
     }
   }
+}
+
+///|
+fn log_h3_outcome(outcome : @web.RequestOutcome) -> Unit {
+  eprintln(
+    "h3 outcome \{outcome.outcome.label()} \{outcome.verb} \{outcome.path} \{outcome.status}",
+  )
 }
 
 ///|
@@ -552,12 +555,12 @@ fn fixture_host_router(
 
 ///|
 fn host_proof_app(label : String, clear_alt_svc~ : Bool = false) -> @web.App {
+  let mut accepted_uploads = 0
   @web.App::new()
   .try_get("/catalog", req => {
-    let response = @web.Response::text(label).header(
-      "X-Wire-Protocol",
-      req.wire_protocol().text(),
-    )
+    let response = @web.Response::text(label)
+      .header("X-Wire-Protocol", req.wire_protocol().text())
+      .header("X-Catalog-Receipts", accepted_uploads.to_string())
     if clear_alt_svc {
       response.header("Alt-Svc", "clear")
     } else {
@@ -570,7 +573,9 @@ fn host_proof_app(label : String, clear_alt_svc~ : Bool = false) -> @web.App {
       guard req.body_stream() is Some(body) else {
         raise @web.HttpError::Internal("expected streaming upload")
       }
-      @web.Response::text(label + ":" + @utf8.decode(body.read_all(limit=64L))).header(
+      let receipt = label + ":" + @utf8.decode(body.read_all(limit=64L))
+      accepted_uploads += 1
+      @web.Response::text(receipt).header(
         "X-Wire-Protocol",
         req.wire_protocol().text(),
       )

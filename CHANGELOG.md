@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- A complete declared-length HTTP/3 upload exceeding a streaming route's
+  explicit body cap returns 413, not the unsupported-stream 501 fallback. The handler
+  is not invoked and the completed outcome is classified as body_too_large.
+
 - SQLite typed reads and atomic RETURNING writes reject malformed UTF-8 in
   TEXT instead of decoding replacement characters as original data. Raw row
   access remains lossy for compatibility; BLOB bytes are unchanged.

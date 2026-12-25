@@ -244,3 +244,39 @@ async test "HTTP/3 outcome metadata maps normal, invalid, and overflow requests"
   record_h3_completion(None, started, "GET", "/", 200, kind, route_pattern)
   assert_eq(seen.length(), 3)
 }
+
+///|
+async test "HTTP/3 rejects a complete over-cap streaming upload as 413 before fallback" {
+  let calls = @ref.Ref(0)
+  let app = @web.App::new().try_post(
+    "/catalog",
+    _ => {
+      calls.val += 1
+      @web.Response::text("saved")
+    },
+    streaming=true,
+    body_limit=4L,
+  )
+  let base = [
+    (":method", "POST"),
+    (":scheme", "https"),
+    (":authority", "localhost"),
+    (":path", "/catalog"),
+  ]
+  let over = PendingRequest::new(
+    _ => app,
+    base.copy()..push(("content-length", "5")),
+  )
+  over.admit_stream(@async.Cond())
+  assert_true(over.inbound is None)
+  over.append(b"books")
+  assert_true(over.overflow)
+  assert_eq(over.outcome_meta().3.label(), "body_too_large")
+  assert_eq(over.dispatch().1.inner().status().code, 413)
+  assert_eq(calls.val, 0)
+  // An unadmitted streaming request without overflow still follows the
+  // existing unsupported path, rather than being reported as too large.
+  let unavailable = PendingRequest::new(_ => app, base)
+  assert_eq(unavailable.dispatch().1.inner().status().code, 501)
+  assert_eq(calls.val, 0)
+}

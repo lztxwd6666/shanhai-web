@@ -734,11 +734,14 @@ async fn PendingRequest::dispatch(
     return (@http.Method::Get, @web.Response::new(400))
   }
   let verb = req.verb()
-  if matched.is_streaming() && self.inbound is None {
-    return (verb, @web.Response::new(501))
-  }
+  // An over-cap declared-length streaming request is not admitted to a
+  // Payload. If its completed body exceeded the route cap, report 413,
+  // not the unsupported-stream fallback.
   if self.overflow {
     return (verb, @web.Response::new(413))
+  }
+  if matched.is_streaming() && self.inbound is None {
+    return (verb, @web.Response::new(501))
   }
   let response = if self.inbound is Some(input) {
     let response = app.handle_resolved(

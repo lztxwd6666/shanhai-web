@@ -121,7 +121,7 @@ async def check_http3(port, ca_file, *, root_only=False, grouped_response_only=F
                       streamed_comparison_only=False, streamed_comparison_one=False, server_name=SERVER_NAME,
                       host_label=None, drain_release=None, expect_continue_only=False,
                       paired_drain_release=None, paired_drain_report=b"catalog report complete",
-                      checked_host_alt_svc=None):
+                      checked_host_alt_svc=None, host_limit_only=False):
     # Keep the explicit skip path usable even without the optional client.
     from aioquic.asyncio import connect
     from aioquic.asyncio.protocol import QuicConnectionProtocol
@@ -332,6 +332,31 @@ async def check_http3(port, ca_file, *, root_only=False, grouped_response_only=F
                     raise ValueError("admitted report did not return the exact response")
             if sorted(client.finished) != [lower, higher]:
                 raise ValueError("both admitted reports must finish exactly once")
+            return
+        if host_limit_only:
+            # One legitimate catalog note, with or without its final period.
+            # The route explicitly caps streamed request bodies at 64 bytes.
+            note = b"Weekend reading list: coastal plants, field notes, and oak trees."
+            assert host_label is not None and len(note) == 65
+            async def catalog(expected_count):
+                headers, body = await client.read(client.request("/catalog"))
+                if (body != host_label or dict(headers).get(b"x-wire-protocol") != b"HTTP/3"
+                        or dict(headers).get(b"x-catalog-receipts") != str(expected_count).encode()):
+                    raise ValueError(f"unexpected selected-host catalog: {headers!r}, {body!r}")
+
+            await catalog(0)
+            sid = client.request("/catalog", method=b"POST", data=note[:-1])
+            headers, receipt = await client.read(sid)
+            if receipt != host_label + b":" + note[:-1] or dict(headers).get(b"x-wire-protocol") != b"HTTP/3":
+                raise ValueError("exact-limit host upload did not return its receipt")
+            sid = client.request("/catalog", method=b"POST", data=note)
+            _, body = await client.read(sid, status=b"413")
+            if body:
+                raise ValueError("over-cap upload must not return a receipt")
+            await catalog(1)
+            if client.finished != [0, 4, 8, 12]:
+                raise ValueError(f"expected four completed same-connection streams: {client.finished!r}")
+            print(f"{server_name}: exact 64-byte POST 200, 65-byte POST 413, unchanged receipt count")
             return
         if host_label is not None:
             catalog_headers, catalog = await client.read(client.request("/catalog"))
