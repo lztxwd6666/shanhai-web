@@ -38,6 +38,9 @@ let row = select.first([Text("ada")])          // Row?
   up to 16 MiB). Both reject embedded NUL in SQL text before SQLite sees
   any statement (`Prepare` or `Step` respectively). Bound Text and Blob
   values keep their bytes, including embedded NUL.
+  SQLite raw row access (including `column_value`, `current_row`, `first`,
+  and `all`) retains its lossy UTF-8 compatibility behavior for TEXT;
+  select `CAST(column AS BLOB)` if exact legacy bytes are needed.
 - **Checked preparation.** Use `Conn::prepare_one` for trusted application
   SQL that should contain exactly one statement. Like `prepare`, it rejects
   embedded NUL before compilation and accepts only whitespace, empty
@@ -62,6 +65,11 @@ let row = select.first([Text("ada")])          // Row?
   previously prepared statements from running; still finalize them
   to release their native resources. Manual `step` stays at `Done`
   until you reset; another step never reruns the completed statement.
+  Typed SQLite reads, including `Table` and `Int64PairTable`, reject
+  malformed UTF-8 TEXT before calling the decoder with a one-based column
+  `DbError::Decode` diagnostic. Invalid bytes cannot silently become
+  replacement characters in a generated row. Atomic typed RETURNING writes
+  roll back on that error; BLOB bytes and valid TEXT are unchanged.
   If a decoder rejects a row, `all_typed` returns no partial result and raises
   `DbError::Decode("result_row=N")` with the one-based result-order position.
   For a typed lookup that allows zero or one row, use `optional_typed`.

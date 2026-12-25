@@ -94,7 +94,7 @@ pub fn[T] Table::find(
   let sql = query.select_sql(SqliteTable)
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
-  match stmt.all(sql.params) {
+  match stmt.all_checked(sql.params) {
     [] => None
     [row] =>
       match (self.decode)(sqlite_projection_row(row, query.columns)) {
@@ -154,7 +154,7 @@ fn[T] Table::list_query(
   let sql = select.select_sql(SqliteTable)
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
-  let rows = stmt.all(sql.params)
+  let rows = stmt.all_checked(sql.params)
   let out = []
   for row in rows {
     match (self.decode)(sqlite_projection_row(row, select.columns)) {
@@ -266,7 +266,7 @@ fn[T] Table::read_insert(
   let sql = projected.sql
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
-  match stmt.first(sql.params) {
+  match stmt.first_checked(sql.params) {
     Some(row) =>
       match (self.decode)(sqlite_projection_row(row, projected.columns)) {
         Some(value) => value

@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- SQLite typed reads and atomic RETURNING writes reject malformed UTF-8 in
+  TEXT instead of decoding replacement characters as original data. Raw row
+  access remains lossy for compatibility; BLOB bytes are unchanged.
+
 - Unified local-workspace starter quickstarts consistently use `--frozen`
   for generated check, test, preflight and run commands.
 

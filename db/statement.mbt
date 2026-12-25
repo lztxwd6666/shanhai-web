@@ -163,16 +163,29 @@ pub fn Statement::column_name(self : Statement, i : Int32) -> String {
 
 ///|
 /// Read column `i` as a `Value`, copying text and blob bytes out of SQLite.
+/// This raw accessor replaces malformed UTF-8 in TEXT for compatibility.
 pub fn Statement::column_value(self : Statement, i : Int32) -> Value {
-  match ColumnKind::of(sh_db_column_type(self.handle, i)) {
+  self.column_value_kind(i, ColumnKind::of(sh_db_column_type(self.handle, i)))
+}
+
+///|
+fn Statement::column_text_bytes(self : Statement, i : Int32) -> BytesView {
+  let len = sh_db_column_bytes(self.handle, i)
+  let buf = Bytes::from_array(FixedArray::make(len + 1, b'\x00'))
+  let n = sh_db_column_text(self.handle, i, buf, len + 1)
+  buf[:n]
+}
+
+///|
+fn Statement::column_value_kind(
+  self : Statement,
+  i : Int32,
+  kind : ColumnKind,
+) -> Value {
+  match kind {
     Int => Integer(sh_db_column_int(self.handle, i))
     Float => Real(sh_db_column_double(self.handle, i))
-    Str => {
-      let len = sh_db_column_bytes(self.handle, i)
-      let buf = Bytes::from_array(FixedArray::make(len + 1, b'\x00'))
-      let n = sh_db_column_text(self.handle, i, buf, len + 1)
-      Text(@utf8.decode_lossy(buf[:n]))
-    }
+    Str => Text(@utf8.decode_lossy(self.column_text_bytes(i)))
     Bytes => {
       let len = sh_db_column_bytes(self.handle, i)
       let buf = Bytes::from_array(FixedArray::make(len, b'\x00'))
@@ -185,6 +198,7 @@ pub fn Statement::column_value(self : Statement, i : Int32) -> Value {
 
 ///|
 /// Read the current row, preserving column order and duplicate names.
+/// Like column_value, this raw accessor replaces malformed UTF-8 in TEXT.
 pub fn Statement::current_row(self : Statement) -> Row {
   let count = self.column_count()
   let names = []
@@ -192,6 +206,30 @@ pub fn Statement::current_row(self : Statement) -> Row {
   for i in 0..<count {
     names.push(self.column_name(i))
     values.push(self.column_value(i))
+  }
+  Row::new(names, values)
+}
+
+///|
+/// Typed reads must not pass replacement text into a decoder as if it were
+/// the original SQLite value. Unlike raw current_row, fail on malformed TEXT.
+fn Statement::checked_row(self : Statement) -> Row raise DbError {
+  let count = self.column_count()
+  let names = []
+  let values = []
+  for i in 0..<count {
+    names.push(self.column_name(i))
+    let kind = ColumnKind::of(sh_db_column_type(self.handle, i))
+    let value = if kind is Str {
+      let text = @utf8.decode(self.column_text_bytes(i)) catch {
+        _ =>
+          raise DbError::Decode("invalid UTF-8 in SQLite text column \{i + 1}")
+      }
+      Text(text)
+    } else {
+      self.column_value_kind(i, kind)
+    }
+    values.push(value)
   }
   Row::new(names, values)
 }
@@ -256,53 +294,74 @@ fn Statement::run_to_completion(
 }
 
 ///|
-/// Collect every row, resetting the statement afterwards.
+/// Collect every raw row, resetting the statement afterwards.
+/// Malformed UTF-8 in SQLite TEXT is replaced as in current_row.
 pub fn Statement::all(
   self : Statement,
   values : Array[Value],
 ) -> Array[Row] raise DbError {
-  let rows = []
-  errdefer reset_quietly(self)
-  self.collect_rows(values, rows)
-  rows
+  self.collect_rows(values, checked=false)
+}
+
+///|
+fn Statement::all_checked(
+  self : Statement,
+  values : Array[Value],
+) -> Array[Row] raise DbError {
+  self.collect_rows(values, checked=true)
 }
 
 ///|
 fn Statement::collect_rows(
   self : Statement,
   values : Array[Value],
-  rows : Array[Row],
-) -> Unit raise DbError {
+  checked~ : Bool,
+) -> Array[Row] raise DbError {
+  let rows = []
+  errdefer reset_quietly(self)
   self.bind_for_run(values)
   for ;; {
     match self.step() {
       StepResult::Done => break
-      StepResult::Row => rows.push(self.current_row())
+      StepResult::Row =>
+        rows.push(if checked { self.checked_row() } else { self.current_row() })
     }
   }
   self.reset()
+  rows
 }
 
 ///|
-/// Read at most one row, resetting the statement afterwards. A returned
-/// row is not available to the caller if resetting the statement fails.
+/// Read at most one raw row, resetting the statement afterwards. A returned
+/// row is not available if resetting fails. Malformed UTF-8 in SQLite TEXT
+/// is replaced as in current_row.
 pub fn Statement::first(
   self : Statement,
   values : Array[Value],
 ) -> Row? raise DbError {
-  errdefer reset_quietly(self)
-  self.first_row(values)
+  self.first_row(values, checked=false)
+}
+
+///|
+fn Statement::first_checked(
+  self : Statement,
+  values : Array[Value],
+) -> Row? raise DbError {
+  self.first_row(values, checked=true)
 }
 
 ///|
 fn Statement::first_row(
   self : Statement,
   values : Array[Value],
+  checked~ : Bool,
 ) -> Row? raise DbError {
+  errdefer reset_quietly(self)
   self.bind_for_run(values)
   let result = match self.step() {
     StepResult::Done => None
-    StepResult::Row => Some(self.current_row())
+    StepResult::Row =>
+      Some(if checked { self.checked_row() } else { self.current_row() })
   }
   self.reset()
   result
@@ -414,14 +473,15 @@ pub(open) trait RowDecoder {
 }
 
 ///|
-/// Collect every row, decoding into `T`. A row that fails to decode is an
+/// Collect every row, decoding into `T`. Malformed SQLite TEXT raises Decode
+/// before calling the row decoder. A row that fails to decode is an
 /// Decode error with a one-based `result_row` field, not a partial result.
 /// Call all directly if you want to decide which rows to drop.
 pub fn[T : RowDecoder] Statement::all_typed(
   self : Statement,
   values : Array[Value],
 ) -> Array[T] raise DbError {
-  let rows = self.all(values)
+  let rows = self.all_checked(values)
   let out = []
   for i, row in rows {
     match RowDecoder::decode(row) {
@@ -433,12 +493,12 @@ pub fn[T : RowDecoder] Statement::all_typed(
 }
 
 ///|
-/// Read at most one row, decoded into `T`.
+/// Read at most one row into `T`, rejecting malformed SQLite TEXT.
 pub fn[T : RowDecoder] Statement::one_typed(
   self : Statement,
   values : Array[Value],
 ) -> T? raise DbError {
-  match self.first(values) {
+  match self.first_checked(values) {
     Some(row) =>
       match RowDecoder::decode(row) {
         Some(decoded) => Some(decoded)

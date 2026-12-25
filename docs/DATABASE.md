@@ -518,7 +518,14 @@ returns the first match, `get_all` returns every match, `at` reads by index.
 A direct query selecting `a.id, b.id` from a join yields both values.
 
 **Typed SQLite statement results.** `Statement::all_typed` uses a caller
-decoder. If a row is rejected, the call raises
+decoder. SQLite typed statement reads and typed table extraction reject
+malformed UTF-8 TEXT before calling a decoder, raising `DbError::Decode`
+with the one-based column position instead of passing lossy replacement
+text. This preserves atomic typed RETURNING rollback while allowing exact
+BLOB bytes. Raw `column_value`, `current_row`, `first`, and `all` retain
+their lossy TEXT behavior for compatibility; use a BLOB projection when
+legacy source bytes must be preserved. If a row is rejected by the decoder,
+the call raises
 `DbError::Decode("result_row=N")`, with a one-based position in result
 order, and returns no partial array.
 

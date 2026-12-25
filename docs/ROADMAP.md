@@ -239,7 +239,9 @@ freshly generated nullable REAL model and a file-backed transaction. SQLite
 writable initialization now refuses a persistent file that cannot enter WAL;
 a held-reader fixture confirms no pool slot leaks and retry succeeds. Writable
 opens also reject SQLite's read-only fallback, with explicit read-only access
-and the retry after restoring file write permission verified.
+and the retry after restoring file write permission verified. Typed SQLite
+extraction refuses malformed legacy UTF-8 TEXT; generated-model read and
+atomic RETURNING rollback are independently verified.
 
 | Step | Deliverable | Notes |
 |---|---|---|

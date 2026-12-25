@@ -96,7 +96,7 @@ fn[T] Table::read_key_write(
       }
       return None
     }
-    let row = stmt.current_row()
+    let row = stmt.checked_row()
     guard stmt.step() is StepResult::Done else {
       raise DbError::Step("keyed write returned multiple rows")
     }

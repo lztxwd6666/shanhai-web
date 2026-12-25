@@ -94,7 +94,7 @@ pub fn[T] Int64PairTable::find(
     .select_sql(SqliteTable)
   let stmt = conn.prepare(sql.text)
   defer stmt.finalize()
-  match stmt.all(sql.params) {
+  match stmt.all_checked(sql.params) {
     [] => None
     [row] => {
       guard (self.decode)(sqlite_projection_row(row, self.projection))

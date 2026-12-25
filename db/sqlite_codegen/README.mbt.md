@@ -38,6 +38,16 @@ compile a freshly exported model and verify transaction rollback on NaN,
 explicit NULL, finite and infinite REAL values through independent SQLite
 readback.
 
+SQLite's STRICT TEXT storage can still contain malformed UTF-8
+from legacy imports or expressions. Generated models used through typed
+`Table` methods or typed statements reject such text before invoking the
+row decoder. The raw row accessors retain their lossy compatibility
+behavior; use a BLOB projection for exact legacy bytes. Run
+`python3 -B examples/sqlite_model/verify_legacy_text.py` to check independent
+legacy file readback, rejection of malformed TEXT and rollback of atomic
+typed RETURNING writes. Valid TEXT, including embedded NUL, and BLOB bytes
+are retained.
+
 Run the repository example:
 
 ```sh

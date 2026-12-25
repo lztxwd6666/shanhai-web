@@ -1,0 +1,57 @@
+///|
+fn expect_decode(work : () -> Unit raise) -> String raise {
+  try {
+    work()
+    "unexpected success"
+  } catch {
+    @db.DbError::Decode(message) => message
+    error => raise error
+  }
+}
+
+///|
+test "generated SQLite model rejects invalid legacy TEXT instead of replacing it" {
+  let path = @env.get_env_var("SHANHAI_SQLITE_MODEL_FIXTURE").unwrap()
+  let table = @db.Table::from_schema(@typed_text.LegacyNote::table_schema())
+  let reader = @db.Conn::open_read_only(path~)
+  defer reader.close()
+  let valid = table.find(reader, @db.Integer(1L)).unwrap()
+  assert_eq(valid.field_body, "valid")
+  assert_eq(valid.field_payload, b"\x00\xff")
+  let read_error = expect_decode(() => {
+    ignore(table.find(reader, @db.Integer(2L)))
+  })
+  let list_error = expect_decode(() => ignore(table.list(reader)))
+  reader.close()
+
+  let conn = @db.Conn::open(path~)
+  defer conn.close()
+  let update_error = expect_decode(() => {
+    ignore(
+      table.update_get(conn, @db.Integer(2L), [
+        ("payload", @db.Blob(b"changed")),
+      ]),
+    )
+  })
+  let delete_error = expect_decode(() => {
+    ignore(table.delete_get(conn, @db.Integer(2L)))
+  })
+  let insert_error = expect_decode(() => {
+    ignore(table.insert_get_atomic(conn, [("id", @db.Integer(3L))]))
+  })
+  assert_eq(
+    [read_error, list_error, update_error, delete_error, insert_error],
+    Array::make(5, "invalid UTF-8 in SQLite text column 2"),
+  )
+  assert_eq(table.count(conn), 2L)
+  let added = table.insert_get_atomic(conn, [
+    ("id", @db.Integer(4L)),
+    ("body", @db.Text("正常\u{0}")),
+  ])
+  assert_eq(added.field_body, "正常\u{0}")
+  assert_eq(added.field_payload, b"\x00\xff")
+  assert_eq(
+    table.find(conn, @db.Integer(4L)).unwrap().field_body,
+    "正常\u{0}",
+  )
+}
