@@ -57,6 +57,9 @@ pub(all) struct SseBatchResult {
 /// reconnects from a partial response. The total deadline includes callbacks;
 /// max_bytes is per response. A transport/callback error raises ClientError,
 /// and previously confirmed checkpoints should already have been persisted.
+/// A confirmation or reset callback may clean up after cancellation, but
+/// cannot publish a normal decision or reopen the stream after cancellation.
+/// Any durable write already made by that callback remains application state.
 /// An explicit bearer token requires verified direct HTTPS and applies only
 /// to requests in this bounded call, all on the original URL.
 pub async fn Client::consume_sse_batches(
@@ -83,23 +86,47 @@ pub async fn Client::consume_sse_batches(
     last_event_id,
     bearer_token,
     on_event,
-    async fn(cursor, observed) {
-      if observed is Some("") && confirm_reset is Some(clear) {
-        if clear() {
-          return (None, Some(ConfirmedStop))
-        }
-        return (cursor, Some(CheckpointDeclined))
-      }
-      guard next_sse_checkpoint(cursor, observed) is Some(next) else {
-        return (cursor, Some(NoProgress))
-      }
-      match confirm_checkpoint(next) {
-        DeclineCheckpoint => (cursor, Some(CheckpointDeclined))
-        ConfirmAndStop => (Some(next), Some(ConfirmedStop))
-        ConfirmAndContinue => (Some(next), None)
-      }
+    (cursor, observed) => {
+      decide_sse_checkpoint(cursor, observed, confirm_checkpoint, confirm_reset)
     },
   )
+}
+
+///|
+async fn decide_sse_checkpoint(
+  cursor : String?,
+  observed : String?,
+  confirm_checkpoint : async (String) -> SseCheckpointDecision,
+  confirm_reset : (async () -> Bool)?,
+) -> (String?, SseBatchEnd?) {
+  propagate_checkpoint_cancellation()
+  if observed is Some("") && confirm_reset is Some(clear) {
+    let accepted = clear()
+    propagate_checkpoint_cancellation()
+    if accepted {
+      return (None, Some(ConfirmedStop))
+    }
+    return (cursor, Some(CheckpointDeclined))
+  }
+  guard next_sse_checkpoint(cursor, observed) is Some(next) else {
+    return (cursor, Some(NoProgress))
+  }
+  let decision = confirm_checkpoint(next)
+  propagate_checkpoint_cancellation()
+  match decision {
+    DeclineCheckpoint => (cursor, Some(CheckpointDeclined))
+    ConfirmAndStop => (Some(next), Some(ConfirmedStop))
+    ConfirmAndContinue => (Some(next), None)
+  }
+}
+
+///|
+/// Confirmation callbacks may handle cancellation for cleanup. Do not let
+/// their normal return commit a coordinator decision or start another GET.
+async fn propagate_checkpoint_cancellation() -> Unit noraise {
+  if @async.is_being_cancelled() {
+    @async.pause()
+  }
 }
 
 ///|

@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Caller-confirmed SSE batches propagate cancellation after checkpoint or
+  reset callback cleanup, before returning a normal decision or advancing
+  the sequence cursor. An elapsed total deadline cannot become confirmation
+  and no follow-up GET is issued from the cancelled decision.
+
 - The checked decimal route guard recognizes both constrained and
   unconstrained single-segment captures and rejects repeated names across
   both forms. Reverse routing and actual decimal guard matching are unchanged.

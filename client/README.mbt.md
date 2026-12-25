@@ -838,8 +838,13 @@ unrepresentable IDs never trigger another request. A transport error or
 deadline raises ClientError, never retries; the application retains any
 already persisted checkpoints. This is a caller-controlled finite-batch
 sequence, not general reconnect/backoff or exactly-once delivery, and does
-not change the one-response API or its 200-only framing rules. The same
-HTTPS fixture verifies two exclusive batches and exact cursor confirmation,
+not change the one-response API or its 200-only framing rules. If a checkpoint
+or reset callback handles cancellation to clean up, its later return does
+not publish a normal decision, advance the sequence's cursor or open another
+response. A durable checkpoint/reset already written by the application
+remains its responsibility; the cancelled call does not roll that write back.
+
+The same HTTPS fixture verifies two exclusive batches and exact cursor confirmation,
 a data-only no-progress response, a declined checkpoint and a confirmed stop.
 
 ### Bounded reconnecting subscription
