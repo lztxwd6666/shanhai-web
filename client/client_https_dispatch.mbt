@@ -814,7 +814,13 @@ test "default GET combines language and an entity tag" {
 /// Accept one closed, open-ended, or positive suffix byte range with at most
 /// 18 digits per supplied bound.
 fn default_http_byte_range(value : String) -> Bool {
-  guard value.has_prefix("bytes=") && value.length() <= 43 else { return false }
+  // Range units are case-insensitive (RFC 9110 §14.1); preserve the
+  // caller's spelling on the wire and keep the rest of this shape bounded.
+  guard value.length() >= 6 &&
+    value.length() <= 43 &&
+    @http.ascii_eq_ignore_case(value[:6], "bytes=") else {
+    return false
+  }
   let mut left = 0L
   let mut right = 0L
   let mut digits = 0
@@ -845,7 +851,7 @@ test "default negotiated range allows bounded open ends and positive suffixes" {
   for
     valid in [
       "bytes=0-", "bytes=4-", "bytes=999999999999999999-", "bytes=2-4", "bytes=-4",
-      "bytes=-1", "bytes=-999999999999999999",
+      "bytes=-1", "bytes=-999999999999999999", "bYtEs=2-4", "BYTES=4-", "Bytes=-4",
     ] {
     assert_true(default_http_byte_range(valid))
   }
@@ -853,6 +859,7 @@ test "default negotiated range allows bounded open ends and positive suffixes" {
     unsupported in [
       "bytes=-", "bytes=-0", "bytes=-000", "bytes=-1000000000000000000", "bytes=4",
       "bytes=4-2", "bytes=0-1,4-", "bytes=-4,0-1", "bytes=1000000000000000000-",
+      "Items=0-1", "bytes =0-1", "BYTES=-0", "BYTES=-4,0-1",
     ] {
     assert_false(default_http_byte_range(unsupported))
   }

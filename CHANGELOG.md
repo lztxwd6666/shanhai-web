@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Default negotiated HTTPS GET recognizes the byte range unit
+  case-insensitively, like the disk and embedded range handlers. Its bounded
+  range policy and the caller's original header spelling remain unchanged.
+
 - Returning normally from a server WebSocket handler now allows one bounded
   1000 ms cooperative grace for its Close 1000 write and peer reply rather
   than closing TCP immediately. Handler cancellation still attempts Close

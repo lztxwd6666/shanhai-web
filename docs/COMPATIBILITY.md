@@ -336,7 +336,7 @@ one-response stability promise.
   Method, conditional headers and `X-Request-Id` have bounded forms. GET and
   HEAD can select one bounded language tag, optionally with one entity-tag
   validator; bounded closed, open-ended or positive suffix range selection
-  remains GET-only. An explicit bounded Bearer
+  (ASCII case-insensitive byte unit) remains GET-only. An explicit bounded Bearer
   header goes to the verified origin, including through configured
   CONNECT; proxy authentication is separate. Eligible direct HTTPS/2 requests share one
   HTTP/2 session per origin and trust key; a valid bounded jar `Cookie` (at
