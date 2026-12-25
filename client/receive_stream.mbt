@@ -9,9 +9,10 @@ pub(all) struct ResponseStreamHead {
 
 ///|
 /// Consume one bounded GET over verified HTTPS (direct or configured CONNECT)
-/// or an explicitly configured trusted HTTP forward proxy. The final head
-/// precedes nonempty chunks of at most 8 KiB within one deadline.
+/// or trusted-network explicit HTTP (direct or configured forward proxy).
+/// The final head precedes nonempty chunks of at most 8 KiB within one deadline.
 /// HTTPS accepts optional Accept and a bounded origin bearer, without cookies.
+/// Direct HTTP accepts optional Accept without credentials or cookies.
 /// HTTP forwarding accepts no caller headers and uses only an opted-in scoped
 /// cookie jar. No redirects, replay, retry or pooling. H1 accepts fixed-length
 /// or chunked bodies; verified H1 also accepts close-delimited bodies only
@@ -25,6 +26,9 @@ pub async fn Client::receive_stream(
   let url = Url::parse(request.url)
   if self.forward_proxy is Some(proxy) {
     return self.receive_forward_stream(request, url, proxy, on_head, on_chunk)
+  }
+  if url.scheme == "http" {
+    return self.receive_direct_http_stream(request, url, on_head, on_chunk)
   }
   let target_length = url.path.length() +
     (if url.query.is_empty() { 0 } else { 1 + url.query.length() })
@@ -147,15 +151,11 @@ async fn Client::open_response_stream_tcp_lease(
 }
 
 ///|
-async fn receive_verified_h1_stream(
-  lease : HttpsClientLease,
+fn encode_h1_stream_get(
   url : Url,
   accept : String?,
   authorization : String?,
-  max_body : Int32,
-  on_head : async (ResponseStreamHead) -> Unit,
-  on_chunk : async (BytesView) -> Unit,
-) -> ResponseStreamHead {
+) -> Bytes {
   let headers = @http.Headers::from_array([
     ("Host", url.authority),
     ("Accept-Encoding", "identity"),
@@ -174,7 +174,20 @@ async fn receive_verified_h1_stream(
   }
   let encoded = @buffer.Buffer()
   @http.encode_request_head(encoded, @http.Get, target, @http.Http11, headers)
-  lease.write(encoded.to_bytes())
+  encoded.to_bytes()
+}
+
+///|
+async fn receive_verified_h1_stream(
+  lease : HttpsClientLease,
+  url : Url,
+  accept : String?,
+  authorization : String?,
+  max_body : Int32,
+  on_head : async (ResponseStreamHead) -> Unit,
+  on_chunk : async (BytesView) -> Unit,
+) -> ResponseStreamHead {
+  lease.write(encode_h1_stream_get(url, accept, authorization))
   receive_h1_stream(
     limit => lease.read(limit),
     url.to_string(),

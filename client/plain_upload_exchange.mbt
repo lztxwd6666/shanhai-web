@@ -1,6 +1,6 @@
 ///|
 /// Open only the explicitly selected cleartext origin, never a proxy.
-async fn connect_plain_upload(
+async fn connect_plain_origin(
   url : Url,
   timeout_ms : Int32,
 ) -> @server.TcpTransport raise ClientError {
@@ -20,7 +20,7 @@ async fn connect_plain_upload(
     }
   } catch {
     @server.TcpConnectError::Timeout => raise ClientError::Timeout
-    _ => raise ClientError::Connect("cannot connect to HTTP upload origin")
+    _ => raise ClientError::Connect("cannot connect to HTTP origin")
   }
 }
 

@@ -183,3 +183,75 @@ async test "configured HTTP forward response stream reads a report before peer c
     )
   }
 }
+
+///|
+async test "direct trusted HTTP response stream delivers an ordinary report before completion" {
+  guard @env.get_env_var("SHANHAI_DIRECT_HTTP_REPORT_ORIGIN") is Some(origin) else {
+    return
+  }
+  for mode in ["fixed", "chunked"] {
+    let base = Client::new()
+      .timeout_ms(5000)
+      .max_body_bytes(20480L)
+      .proxy_auth("ada", "fixture-proxy")
+    let client = if mode == "fixed" { base } else { base.with_scoped_cookies() }
+    let url = origin + "/reports/download?mode=" + mode
+    let parsed = Url::parse(url)
+    client.receive_cookie(parsed, "theme=stored; Path=/")
+    assert_eq(client.request_cookie_header(parsed), Some("theme=stored"))
+    defer client.close()
+    let control = Client::new().timeout_ms(5000)
+    defer control.close()
+    let body = @buffer.Buffer()
+    let mut heads = 0
+    let mut received_first = false
+    let head = client.receive_stream(
+      Request::new(verb="GET", url~).header("aCcEpT", "text/csv"),
+      on_head=head => {
+        heads += 1
+        assert_eq(head.status, 200)
+        assert_eq(head.url, url)
+        assert_true(head.headers.contains(("content-type", "text/csv")))
+      },
+      on_chunk=chunk => {
+        assert_eq(heads, 1)
+        assert_true(chunk.length() > 0 && chunk.length() <= 8192)
+        body.write_bytesview(chunk)
+        if !received_first && body.length() >= 10240 {
+          assert_eq(body.to_bytes(), Bytes::make(10240, b'a'))
+          let receipt = control.send(
+            Request::new(
+              verb="GET",
+              url=origin + "/reports/received?mode=" + mode,
+            ),
+          )
+          assert_eq(receipt.status, 200)
+          assert_eq(receipt.body, b"first report piece received")
+          received_first = true
+        }
+      },
+    )
+    assert_eq(head.status, 200)
+    assert_eq(heads, 1)
+    assert_true(received_first)
+    assert_eq(
+      body.to_bytes(),
+      Bytes::make(10240, b'a') + Bytes::make(10240, b'b'),
+    )
+    assert_eq(client.request_cookie_header(parsed), Some("theme=stored"))
+    assert_eq(client.pool_size(), 0)
+  }
+  let client = Client::new().timeout_ms(5000).max_body_bytes(0L)
+  defer client.close()
+  let redirect_url = origin + "/reports/redirect"
+  let mut body_calls = 0
+  let redirect = client.receive_stream(
+    Request::new(verb="GET", url=redirect_url),
+    on_chunk=_ => body_calls += 1,
+  )
+  assert_eq(redirect.status, 303)
+  assert_eq(redirect.url, redirect_url)
+  assert_true(redirect.headers.contains(("location", "/reports/next")))
+  assert_eq(body_calls, 0)
+  assert_eq(client.pool_size(), 0)
+}

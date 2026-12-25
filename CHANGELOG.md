@@ -423,6 +423,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- `Client::receive_stream` now supports explicit direct trusted-network HTTP
+  GET with optional bounded Accept and fixed-length or chunked responses.
+  It has no credential or cookie jar access, downgrade, proxy fallback,
+  redirect, retry or pooling; an independent HTTP/1.1 peer verifies early
+  report delivery at the exact 20 KiB cap.
+
 - An independent verified HTTPS/1.1 and HTTP/2 manual SSE resume fixture
   demonstrates exact UTF-8 cursor bytes, no-update retention, an ID-only
   reset and one connection for each explicit call. The client README

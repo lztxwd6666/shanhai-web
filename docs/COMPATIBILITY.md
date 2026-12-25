@@ -394,8 +394,11 @@ total deadline. That does not extend the one-response stability promise.
 - **Stream the response.**
   [`receive_stream`](../client/README.mbt.md#consume-a-response-without-buffering-its-body)
   handles a bounded GET on a private verified HTTPS H1/H2 connection, direct or
-  through CONNECT, with an optional explicit Bearer header. A trusted HTTP
+  through CONNECT, with an optional explicit Bearer header. Direct explicit
+  trusted-network HTTP accepts optional bounded Accept, but no credentials or
+  cookie jar access, and only fixed-length or chunked framing. A trusted HTTP
   forward proxy can carry a headerless GET with opt-in scoped cookies only.
+  Neither cleartext path is a fallback from HTTPS or a configured proxy.
 - **Stream a POST, then its response.**
   [`exchange_stream`](../client/README.mbt.md#stream-a-post-and-its-response-on-one-connection)
   sends a bounded known-length POST and streams the framed final response on

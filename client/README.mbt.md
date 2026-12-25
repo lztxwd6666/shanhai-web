@@ -357,7 +357,8 @@ python3 -B scripts/load/client_default_loopback.py --filter 'default OPTIONS dis
 ### Consume a response without buffering its body
 
 Use `Client::receive_stream(request, on_head~, on_chunk~)` for an ordinary
-verified HTTPS GET, direct or through configured CONNECT. The optional
+verified HTTPS GET, direct or through configured CONNECT, or an explicitly
+selected trusted-network HTTP GET. The optional
 `on_head` sees the final status, headers and URL in a `ResponseStreamHead`
 before any body callback, and the method returns that metadata after full
 completion. `on_chunk` receives nonempty slices of at most 8 KiB, in order;
@@ -367,9 +368,10 @@ callbacks. The returned bytes are the response payload after HTTP framing,
 not decompressed content.
 
 The client owns one connection and does not pool, retry, replay, follow
-redirects or fall back to a different connection. It accepts an optional
-bounded Accept and one explicit `Authorization: Bearer <token>` with the same
-bounded grammar as `Client::send`. No other caller headers or cookies are used.
+redirects or fall back to a different connection. For verified HTTPS it
+accepts an optional bounded Accept and one explicit
+`Authorization: Bearer <token>` with the same bounded grammar as
+`Client::send`. No other caller headers or cookies are used on that path.
 The bearer goes only to the verified HTTPS origin in this request and is
 never indexed in HTTP/2. The Client does not store it; configured proxy
 credentials apply only to CONNECT. Verified HTTP/1.1 handles fixed-length
@@ -379,6 +381,21 @@ HTTP/2 checks the payload length before delivering each chunk and at END_STREAM,
 including when terminal trailers end the stream. Trailers
 are consumed for framing but are not returned as metadata. This does not
 change buffered `Client::send` or request uploads.
+
+For an explicit direct `http://` destination on a trusted network, the same
+method accepts a bodyless GET with one optional bounded Accept. It does not
+send origin or proxy credentials, consult either cookie jar, or apply
+Set-Cookie to them. The connection is private and closes after the fixed-length
+or chunked response; close-delimited cleartext reports are outside this scope.
+It never uses direct HTTP as fallback from HTTPS or a configured proxy.
+The independent standard-library HTTP/1.1 smoke verifies two exact 20 KiB
+reports (fixed and chunked) whose first piece must be consumed before the
+peer releases the second. It also checks a 303 returned without follow-up,
+unchanged stored cookie preferences, and no pooled connections:
+
+```sh
+python3 -B scripts/load/client_direct_http_report_smoke.py
+```
 
 The same method can stream a headerless, bodyless GET through an explicitly
 configured trusted HTTP forward proxy. The origin URL must be plain HTTP.

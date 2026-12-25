@@ -163,7 +163,7 @@ pub async fn Client::send_stream(
               timeout_ms,
               fallback_other_family=true,
             )
-          None => connect_plain_upload(url, timeout_ms)
+          None => connect_plain_origin(url, timeout_ms)
         }
         defer @server.Transport::close(raw)
         let result = with_h1_raw_lanes(
