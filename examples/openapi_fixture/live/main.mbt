@@ -121,7 +121,7 @@ async fn main {
     ]),
   )
   let actor_header : @validation.JsonField = {
-    name: "X-Catalog-Actor",
+    name: catalog_actor_header,
     kind: String,
     required: false,
   }
@@ -201,46 +201,55 @@ async fn main {
   let catalog_items : Map[String, Json] = Map([("oak", { "title": "Oak" })])
   let next_item = Ref(1)
   let lookup_app = @web.App::new()
-    .try_get("/catal%6Fg/{item}", req => {
-      let query = req.query()
-      let (_, issues) = lookup_query.validate_form_pairs(query.pairs()[:])
-      let actor = req.header(actor_header.name)
-      let header_values : Map[String, Json] = Map([])
-      if actor is Some(value) {
-        header_values.set(actor_header.name, @json.Json::string(value))
-      }
-      issues.append(
-        actor_contract.validate(@json.Json::object(header_values))[:],
-      )
-      if issues.is_empty() {
-        let item = req.param("item").unwrap_or("")
-        guard catalog_items.get(item) is Some(@json.Object(entry)) else {
-          return @web.Response::text("Item not found").status(404)
-        }
-        let value = query.get(locale.name).unwrap_or("")
-        let body = Map([
-          ("item", @json.Json::string(item)),
-          ("locale", @json.Json::string(value)),
-        ])
-        copy_catalog_fields(entry, body)
-        if !query.get_all("include_note").is_empty() {
-          let include_note : Bool = req.query_typed("include_note")
-          if !include_note {
-            body.remove("note")
-          }
-        }
+    .try_get(
+      "/catal%6Fg/{item}",
+      req => {
+        let query = req.query()
+        let (_, issues) = lookup_query.validate_form_pairs(query.pairs()[:])
+        let actor = req.header(actor_header.name)
+        let header_values : Map[String, Json] = Map([])
         if actor is Some(value) {
-          body.set("actor", @json.Json::string(value))
+          header_values.set(actor_header.name, @json.Json::string(value))
         }
-        catalog_lookup_representation(
-          req,
-          @json.Json::object(body),
-          lookup_contract,
+        issues.append(
+          actor_contract.validate(@json.Json::object(header_values))[:],
         )
-      } else {
-        @web.Response::json(@validation.errors_to_json(issues)).status(422)
-      }
-    })
+        if issues.is_empty() {
+          let item = req.param("item").unwrap_or("")
+          guard catalog_items.get(item) is Some(@json.Object(entry)) else {
+            return @web.Response::text("Item not found").status(404)
+          }
+          let value = query.get(locale.name).unwrap_or("")
+          let body = Map([
+            ("item", @json.Json::string(item)),
+            ("locale", @json.Json::string(value)),
+          ])
+          copy_catalog_fields(entry, body)
+          if !query.get_all("include_note").is_empty() {
+            let include_note : Bool = req.query_typed("include_note")
+            if !include_note {
+              body.remove("note")
+            }
+          }
+          if actor is Some(value) {
+            body.set("actor", @json.Json::string(value))
+          }
+          catalog_lookup_representation(
+            req,
+            @json.Json::object(body),
+            lookup_contract,
+          )
+        } else {
+          @web.Response::json(@validation.errors_to_json(issues)).status(422)
+        }
+      },
+      layers=[
+        @web.Layer::new("catalog-display-vary", (req, next) => {
+          // Actor validation happens before media selection, including errors.
+          next.call_or_error(req).vary(catalog_actor_header)
+        }),
+      ],
+    )
     .name_route("lookup", @http.Get, "/catal%6Fg/{item}")
   let app = lookup_app
     .try_get("/catalog", req => {
@@ -454,8 +463,20 @@ fn catalog_document(
     (
       "Vary",
       {
-        "description": "The response depends on the requested Accept media type",
-        "schema": { "type": "string", "enum": ["Accept"] },
+        "description": "The response depends on the requested media type and display metadata",
+        "schema": {
+          "type": "string",
+          "enum": ["Accept, " + catalog_actor_header],
+        },
+      },
+    ),
+  ])
+  let lookup_error_vary : Map[String, Json] = Map([
+    (
+      "Vary",
+      {
+        "description": "Lookup validates display metadata before media selection",
+        "schema": { "type": "string", "enum": [catalog_actor_header] },
       },
     ),
   ])
@@ -721,7 +742,16 @@ fn catalog_document(
     ]),
     response_headers=Map([
       ("catalogCapabilities", Map([(204, catalog_capabilities_headers())])),
-      ("lookup", Map([(200, lookup_vary), (406, lookup_vary)])),
+      (
+        "lookup",
+        Map([
+          (200, lookup_vary),
+          (400, lookup_error_vary),
+          (404, lookup_error_vary),
+          (406, lookup_vary),
+          (422, lookup_error_vary),
+        ]),
+      ),
       (
         "uploadAttachment",
         Map([

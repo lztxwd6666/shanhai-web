@@ -1,4 +1,7 @@
 ///|
+let catalog_actor_header = "X-Catalog-Actor"
+
+///|
 fn catalog_lookup_representation(
   req : @web.Request,
   item : Json,

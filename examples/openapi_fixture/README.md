@@ -167,9 +167,18 @@ is not emitted as a document operation.
 The live named item lookup keeps its default JSON object and also offers
 the exact title as `text/plain`. Its generated 200 response contains both
 media schemas: the JSON schema comes from the validated object contract,
-while the string schema is declared explicitly. Both 200 representations
-and the 406 response set `Vary: Accept`; the generated operation declares
-that header and its string schema on both statuses. An optional typed
+while the string schema is declared explicitly. The optional
+`X-Catalog-Actor` is caller-supplied display metadata echoed by JSON, not
+an authenticated identity. The lookup validates it before media selection.
+A lookup-only route layer adds its Vary dimension through the normal
+error boundary: both 200 representations and 406 set
+`Vary: Accept, X-Catalog-Actor`, while the pre-negotiation 400, 404 and
+422 responses set `Vary: X-Catalog-Actor`. This tells a cache to
+distinguish lookup responses by display metadata; it does not establish
+a cache policy. Plain and 406 receipts are unchanged for valid display
+values, but validation can affect the outcome before negotiation.
+The generated operation declares the exact header schema on those statuses.
+An optional typed
 `include_note` Boolean coexists with the shared required string `locale`
 query contract: `true` retains the note,
 `false` omits it from JSON, and omitting the flag keeps the original response.
@@ -187,9 +196,12 @@ catalog record, and verifies both representations. It checks the affected
 fields, not full OpenAPI conformance.
 
 With `jsonschema` already installed, a focused read-only check validates the
-declared Header Object's schema and existing media schemas against three
-actual ordinary GETs (JSON and plain-text 200, and a 406 for an unoffered
-media type):
+declared Header Object's schema and existing media schemas against the
+same item URL with omitted display metadata and two different valid display
+values. JSON echoes the respective value, while plain-text 200 and
+406 for an unoffered media type keep their exact bodies. The checker also
+verifies the existing lookup validation and flag errors, a missing item,
+and that the separate collection GET and explicit HEAD remain unchanged:
 
 ```sh
 python3 -B examples/openapi_fixture/live/check_lookup_media.py \

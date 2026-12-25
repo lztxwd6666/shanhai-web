@@ -173,8 +173,10 @@ are explicit OpenAPI Header Objects or References. For example, the live
 catalog declares `Location` on its create operation's 201 response with a
 string `uri-reference` schema. It verifies the actual header and follows the
 returned path. The negotiated lookup also declares its actual
-`Vary: Accept` header for 200 and 406, independently checked against the
-served [header and media schemas](../examples/openapi_fixture/README.md#verify-a-shared-json-item-contract-and-a-plain-text-variant).
+`Vary: Accept, X-Catalog-Actor` header for 200 and 406 and
+`Vary: X-Catalog-Actor` for pre-negotiation 400, 404 and 422 responses.
+The display metadata changes the JSON and validation outcomes. These
+headers are independently checked against the served [header and media schemas](../examples/openapi_fixture/README.md#verify-a-shared-json-item-contract-and-a-plain-text-variant).
 Status descriptions and media schemas remain intact; headers
 can also be declared on responses without content. Names are case-insensitively
 unique, and `Content-Type` belongs in the response media declaration.

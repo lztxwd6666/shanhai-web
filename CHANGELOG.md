@@ -22,8 +22,10 @@ All notable changes to Shanhai are recorded here. The format follows
   its allowed-choice diagnostics retain the supplied list; nullable enums
   also emit just one null.
 
-- The live catalog's OpenAPI lookup operation declares its actual
-  `Vary: Accept` response header for both negotiated 200 and 406 responses.
+- The live catalog's optional display metadata now varies lookup responses by
+  `X-Catalog-Actor`, alongside `Accept` after media selection, including
+  pre-negotiation errors through a lookup-only route layer. The emitted
+  response headers describe the actual values; other routes are unchanged.
 
 - The foreground dev command now recognizes an intact generated minimal
   layout when no starter is specified, keeping explicit profiles and Tasks

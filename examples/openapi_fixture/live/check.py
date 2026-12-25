@@ -76,8 +76,14 @@ def check_lookup_flag_errors(port, lookup):
                 assert reply.status == 400, reply.status
                 media_type = reply.headers.get_content_type()
                 assert media_type == "text/plain", media_type
+                vary = reply.headers.get_all("Vary")
+                assert vary == ["X-Catalog-Actor"], vary
                 message = reply.read().decode("utf-8")
             assert message == reason + " query parameter: include_note", message
+            header = lookup["responses"]["400"]["headers"]["Vary"]["schema"]
+            assert header == {"type": "string", "enum": ["X-Catalog-Actor"]}
+            Draft4Validator.check_schema(header)
+            Draft4Validator(header).validate(vary[0])
             content = lookup["responses"]["400"]["content"]
             assert set(content) == {media_type}, content
             schema = content[media_type]["schema"]

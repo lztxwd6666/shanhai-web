@@ -11,6 +11,10 @@ import sys
 import time
 
 
+ACTOR_VARY = "X-Catalog-Actor"
+NEGOTIATED_VARY = "Accept, X-Catalog-Actor"
+
+
 def exchange(port, method, path, *, headers=None, body=None):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
     try:
@@ -55,6 +59,33 @@ def check_capabilities(port, paths):
     return expected["accept-post"]
 
 
+def check_lookup_validation(port, lookup):
+    # A declared scalar locale is projected by the same singleton rule as
+    # other string query contracts; include_note has its own typed 400 path.
+    duplicate = {"path": "/locale", "code": "duplicate_field", "args": {}}
+    bad_actor = {"path": "/X-Catalog-Actor", "code": "length",
+                 "args": {"min": 2, "max": 24}}
+    receipts = []
+    for headers, expected_errors in (
+        ({}, [duplicate]), ({"X-Catalog-Actor": "x"}, [duplicate, bad_actor]),
+    ):
+        status, response_headers, raw = exchange(
+            port, "GET", "/catalog/oak?locale=fr&locale=en", headers=headers,
+        )
+        assert status == 422, (status, raw)
+        assert response_headers.get_content_type() == "application/json"
+        assert response_headers.get_content_type() in lookup["responses"]["422"]["content"]
+        body = json.loads(raw)
+        assert body == {"schema_version": 1, "errors": expected_errors}
+        vary = response_headers.get_all("Vary")
+        assert vary == [ACTOR_VARY]
+        assert lookup["responses"]["422"]["headers"]["Vary"]["schema"] == {
+            "type": "string", "enum": [ACTOR_VARY],
+        }
+        receipts.append((vary[0], body))
+    return receipts
+
+
 def check(port):
     status, _, document = exchange(port, "GET", "/openapi.json")
     assert status == 200
@@ -71,21 +102,7 @@ def check(port):
         "locale": {"name": "locale", "in": "query", "required": True,
                    "schema": {"type": "string", "minLength": 1}},
     }
-    # A declared scalar locale is projected by the same singleton rule as
-    # other string query contracts; include_note has its own typed 400 path.
-    duplicate = {"path": "/locale", "code": "duplicate_field", "args": {}}
-    bad_actor = {"path": "/X-Catalog-Actor", "code": "length",
-                 "args": {"min": 2, "max": 24}}
-    for headers, expected_errors in (
-        ({}, [duplicate]), ({"X-Catalog-Actor": "x"}, [duplicate, bad_actor]),
-    ):
-        status, response_headers, raw = exchange(
-            port, "GET", "/catalog/oak?locale=fr&locale=en", headers=headers,
-        )
-        assert status == 422, (status, raw)
-        assert response_headers.get_content_type() == "application/json"
-        assert response_headers.get_content_type() in lookup["responses"]["422"]["content"]
-        assert json.loads(raw) == {"schema_version": 1, "errors": expected_errors}
+    check_lookup_validation(port, lookup)
 
     success = lookup["responses"]["200"]
     assert success["description"] == "Lookup"
@@ -106,7 +123,7 @@ def check(port):
     location = headers["Location"]
     target = location + "?locale=fr"
     status, headers, body = exchange(port, "GET", target)
-    assert status == 200 and headers.get_all("Vary") == ["Accept"]
+    assert status == 200 and headers.get_all("Vary") == [NEGOTIATED_VARY]
     assert headers.get_all("Content-Type") == ["application/json"]
     item = json.loads(body)
     assert item == {"item": location.rsplit("/", 1)[1], "locale": "fr", "title": title, "note": "ok"}
@@ -120,7 +137,7 @@ def check(port):
         port, "GET", target,
         headers={"Accept": "application/json;q=0.2, text/plain;q=0.9"},
     )
-    assert status == 200 and headers.get_all("Vary") == ["Accept"]
+    assert status == 200 and headers.get_all("Vary") == [NEGOTIATED_VARY]
     assert headers.get_all("Content-Type") == ["text/plain; charset=utf-8"]
     assert body == title.encode("utf-8")
     check_nullable_patch(port, paths, location, item)
@@ -233,29 +250,62 @@ def check_vary_contract(port):
     status, _, document = exchange(port, "GET", "/openapi.json")
     assert status == 200
     lookup = json.loads(document)["paths"]["/catalog/{item}"]["get"]
-    for accept, expected_status, expected_media, expected in (
-        ("application/json", 200, "application/json",
-         {"item": "oak", "locale": "en", "title": "Oak"}),
-        ("text/plain", 200, "text/plain", "Oak"),
-        ("image/png", 406, "text/plain", "not acceptable"),
-    ):
-        status, headers, raw = exchange(
-            port, "GET", "/catalog/oak?locale=en", headers={"Accept": accept},
-        )
-        assert status == expected_status and headers.get_content_type() == expected_media
-        vary = headers.get_all("Vary")
-        assert vary == ["Accept"], vary
+    target = "/catalog/oak?locale=en"
+    item = {"item": "oak", "locale": "en", "title": "Oak"}
+    receipts = []
+    for actor in (None, "Ada", "Lin"):
+        expected_json = item if actor is None else {**item, "actor": actor}
+        for accept, expected_status, expected_media, expected in (
+            ("application/json", 200, "application/json", expected_json),
+            ("text/plain", 200, "text/plain", "Oak"),
+            ("image/png", 406, "text/plain", "not acceptable"),
+        ):
+            request_headers = {"Accept": accept}
+            if actor is not None:
+                request_headers[ACTOR_VARY] = actor
+            status, headers, raw = exchange(port, "GET", target, headers=request_headers)
+            assert status == expected_status and headers.get_content_type() == expected_media
+            declaration = lookup["responses"][str(status)]
+            schema = declaration["content"][expected_media]["schema"]
+            Draft4Validator.check_schema(schema)
+            body = json.loads(raw) if expected_media == "application/json" else raw.decode()
+            Draft4Validator(schema).validate(body)
+            assert body == expected
+            receipts.append((status, headers.get_all("Vary"), NEGOTIATED_VARY))
+    print("Same URL: JSON display values differ; plain and 406 receipts are unchanged")
+    status, headers, raw = exchange(
+        port, "GET", "/catalog/cedar?locale=en", headers={ACTOR_VARY: "Ada"},
+    )
+    assert status == 404 and headers.get_content_type() == "text/plain"
+    assert raw == b"Item not found"
+    Draft4Validator(lookup["responses"]["404"]["content"]["text/plain"]["schema"]).validate(raw.decode())
+    receipts.append((status, headers.get_all("Vary"), ACTOR_VARY))
+    for status, vary, expected in receipts:
+        assert vary == [expected], (status, vary, expected)
         declaration = lookup["responses"][str(status)]
         header = declaration["headers"]["Vary"]["schema"]
-        assert header == {"type": "string", "enum": ["Accept"]}
+        assert header == {"type": "string", "enum": [expected]}
         Draft4Validator.check_schema(header)
         Draft4Validator(header).validate(vary[0])
-        schema = declaration["content"][expected_media]["schema"]
-        Draft4Validator.check_schema(schema)
-        body = json.loads(raw) if expected_media == "application/json" else raw.decode()
-        Draft4Validator(schema).validate(body)
-        assert body == expected
-        print(f"GET {accept}: {status}, declared Vary and response schema match the receipt")
+
+    # Reuse the existing ordinary scalar- and display-validation fixtures.
+    error = lookup["responses"]["422"]
+    header = error["headers"]["Vary"]["schema"]
+    media = error["content"]["application/json"]["schema"]
+    Draft4Validator.check_schema(header)
+    Draft4Validator.check_schema(media)
+    for vary, body in check_lookup_validation(port, lookup):
+        Draft4Validator(header).validate(vary)
+        Draft4Validator(media).validate(body)
+    from check import check_lookup_flag_errors
+    check_lookup_flag_errors(port, lookup)
+    # The route layer does not affect the collection or explicit HEAD route.
+    for method, url, expected_status in (
+        ("GET", "/catalog", 200), ("HEAD", "/catalog/oak", 202),
+    ):
+        status, headers, _ = exchange(port, method, url, headers={ACTOR_VARY: "Ada"})
+        assert status == expected_status and headers.get_all("Vary") is None
+    print("Lookup-only Vary headers and ordinary error contracts match the served document")
 
 
 def main(binary, *, vary_only=False):
@@ -287,7 +337,7 @@ def main(binary, *, vary_only=False):
                 process.kill()
                 process.wait(timeout=3)
     if vary_only:
-        print("Catalog Vary contract passed: negotiated JSON/plain 200 and 406")
+        print("Catalog Vary contract passed: negotiated JSON/plain 200, 406 and lookup errors")
     else:
         print("Catalog checks passed: served OPTIONS and media schemas, exact negotiated representations, Boolean true/false/omitted lookup, duplicate locale and header 422s, nullable PATCH preserve/clear, fixed-length/chunked JSON batch readback, and named GET/PUT capture aliases")
 
