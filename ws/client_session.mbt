@@ -356,6 +356,7 @@ async fn open_client_session(
         bytes => transport.write_all(bytes[:]),
         limit => transport.read_some(max_len=limit),
         timeout_ms,
+        allow_interim=true,
         compressed~,
         protocols~,
         authorization?,

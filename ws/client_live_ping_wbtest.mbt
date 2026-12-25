@@ -38,6 +38,10 @@ async test "live owned WS binary receipt and peer Close metadata" {
     timeout_ms=2000,
   )
   defer session.abort()
+  guard session.recv() is Some(greeting) else {
+    fail("expected first frame after 101")
+  }
+  assert_eq(greeting.text(), Some("ready"))
   session.send_binary(b"\x00\xffbooks")
   guard session.recv() is Some(message) else { fail("expected binary receipt") }
   assert_eq(message.opcode, Binary)

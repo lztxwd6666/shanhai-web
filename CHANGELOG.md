@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Owned WebSocket openings accept bodyless HTTP/1.1 informational responses
+  before the final upgrade, without replay or a new deadline. The caller-owned
+  first-head helper is unchanged.
+
 - SQLite model generation now checks the declared table spelling. Passing
   a lowercase lookup for a mixed-case table no longer exports a model with
   a different name.

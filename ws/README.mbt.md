@@ -68,8 +68,11 @@ extension, and an unknown reserved bit is a protocol error.
 
 `ClientSession::connect("localhost", port=8080, target="/chat")` opens one
 native direct trusted `ws://` connection and owns its handshake, TCP and
-remaining opening bytes. The additive session is separate from the frozen
-caller-owned helpers below.
+remaining opening bytes. It accepts up to eight bodyless HTTP/1.1 informational
+responses before the final response. For example, a `103 Early Hints` is
+skipped without fetching its links, repeating the request, or extending the
+original deadline. The final `101` still has to pass WebSocket validation.
+The frozen caller-owned `exchange_client_opening` still checks the first head only.
 
 ```moonbit nocheck
 let client = @ws.ClientSession::connect("localhost", port=8080, target="/chat")
@@ -121,8 +124,8 @@ different point in the handshake: the peer receives the client's masked Close
 `close_with()` raises `Disconnected`, `peer_close()` stays `None`, and the
 peer sees transport EOF without a second Close or redial. The WSS case does
 not assert a particular TLS shutdown alert.
-The same independent harness has a separate binary round-trip and peer-initiated
-Unicode Close 1000 scenario: `python3 -B scripts/load/client_default_loopback.py --ws-owned-binary-only`.
+The same independent peer sends a `103`, a valid `101` and a greeting in one
+write, then checks a binary round-trip and a peer-initiated Unicode Close 1000: `python3 -B scripts/load/client_default_loopback.py --ws-owned-binary-only`.
 A third independent test uses an isolated temporary CA to verify an authenticated
 WSS opening, ordered subprotocol offers, selected receipt and normal TLS shutdown:
 `python3 -B scripts/load/client_default_loopback.py --ws-owned-auth-tls-only`.

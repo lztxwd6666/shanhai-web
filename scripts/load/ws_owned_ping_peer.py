@@ -55,9 +55,13 @@ def serve(ready: Path, mode: str) -> None:
                 assert fields[b"authorization"] == b"Bearer fixture-catalog"
                 assert fields[b"sec-websocket-protocol"] == b"catalog.v1, catalog.v2"
                 selection = b"Sec-WebSocket-Protocol: catalog.v2\r\n"
+            before, after = b"", b""
+            if mode == "binary-close":
+                before = b"HTTP/1.1 103 Early Hints\r\nLink: </catalog.css>; rel=preload; as=style\r\n\r\n"
+                after = b"\x81\x05ready"
             peer.sendall(
-                b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
-                b"Connection: Upgrade\r\nSec-WebSocket-Accept: " + accept + b"\r\n" + selection + b"\r\n"
+                before + b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                b"Connection: Upgrade\r\nSec-WebSocket-Accept: " + accept + b"\r\n" + selection + b"\r\n" + after
             )
 
             def receive(opcode: int) -> bytes:
@@ -117,7 +121,8 @@ def serve(ready: Path, mode: str) -> None:
                 close = b"\x03\xe8" + "書架".encode("utf-8")
                 peer.sendall(frame(0x82, b"\x01\xffbooks") + frame(0x88, close))
                 assert receive(8) == close
-                print("owned WS binary peer: exact payloads and echoed Unicode Close 1000", flush=True)
+                assert not select.select([listener], [], [], 0)[0], "unexpected extra connection"
+                print("owned WS: 103/101 + greeting, exact binary payloads, echoed Unicode Close 1000", flush=True)
                 return
             assert mode == "ping"
             assert receive(1) == b"start"
