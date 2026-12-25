@@ -74,6 +74,8 @@ pub fn Client::new() -> Client {
 ///|
 /// Configure unauthenticated HTTP CONNECT for eligible verified HTTPS requests.
 /// Unsupported requests and cross-origin redirects fail without going direct.
+/// A DNS proxy's failed first TCP connect may select one opposite-family
+/// address before sending CONNECT; numeric endpoints keep one attempt.
 /// A tunnel is owned by one exchange and is not pooled. Replaces any
 /// plain HTTP forward-proxy configuration.
 pub fn Client::https_connect_proxy(
@@ -112,7 +114,9 @@ pub fn Client::proxy_auth(
 /// Configure a trusted plain HTTP forward proxy for GET/HEAD sent with
 /// `send`, without caller headers or a body. Replaces CONNECT configuration.
 /// Only same-origin redirects are followed, with a fresh connection per hop.
-/// The scoped cookie jar and proxy auth are opt-in. No retry, pool or fallback.
+/// A DNS proxy can try one opposite-family TCP address before any request
+/// bytes. The scoped cookie jar and proxy auth are opt-in. No request retry,
+/// pool or direct fallback.
 pub fn Client::http_forward_proxy(
   self : Client,
   proxy : HttpForwardProxy,
@@ -568,6 +572,7 @@ async fn Client::send_once(
         proxy~,
         scoped_origin?=self.scoped_cookies.map(_ => url),
         buffered_url?=if request.verb == "POST" { Some(url) } else { None },
+        fallback_other_family=true,
       ),
       false,
     )

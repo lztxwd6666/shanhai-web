@@ -158,7 +158,11 @@ pub async fn Client::send_stream(
         )
         let raw = match route {
           Some(proxy_route) =>
-            connect_http_forward_tcp(proxy_route.proxy_authority, timeout_ms)
+            connect_http_forward_tcp(
+              proxy_route.proxy_authority,
+              timeout_ms,
+              fallback_other_family=true,
+            )
           None => connect_plain_upload(url, timeout_ms)
         }
         defer @server.Transport::close(raw)
@@ -267,7 +271,11 @@ pub async fn Client::send_stream(
       let (raw, tunnel, proxy_authorization) = match self.connect_proxy {
         Some(proxy) =>
           (
-            connect_http_forward_tcp(proxy.authority, timeout_ms),
+            connect_http_forward_tcp(
+              proxy.authority,
+              timeout_ms,
+              fallback_other_family=true,
+            ),
             Some(url),
             self.proxy_auth,
           )

@@ -13,7 +13,8 @@ const https = require('https');
 const http2 = require('http2');
 const net = require('net');
 const fs = require('fs');
-const [keyPath, certPath, configPath, user, pass] = process.argv.slice(2);
+const [keyPath, certPath, configPath, user, pass, proxyHost = '127.0.0.1', proxyPort = '0', receiptPath] = process.argv.slice(2);
+if (proxyHost !== '127.0.0.1' && proxyHost !== '::1') throw new Error('proxy fixture must bind loopback');
 const expected = 'Basic ' + Buffer.from(`${user}:${pass}`).toString('base64');
 const originBody = (name, req) => `${name}|seen=${req.headers['proxy-authorization'] ? 'yes' : 'no'}`;
 const uploadSeen = new Set();
@@ -276,7 +277,8 @@ const httpServer = http.createServer((req, res) => {
     return;
   }
   if (poolBarrier(req, res)) return;
-  res.writeHead(200, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(originBody('forward-ok', req)) });
+  res.writeHead(200, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(originBody('forward-ok', req)),
+    'x-fixture-origin-host': req.headers.host || 'none' });
   res.end(originBody('forward-ok', req));
 });
 const putState = new Map();
@@ -419,7 +421,9 @@ const httpsServer = https.createServer({
     return;
   }
   const body = originBody('secure-ok', req);
-  res.writeHead(200, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(body) });
+  res.writeHead(200, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(body),
+    'x-fixture-origin-host': req.headers.host || 'none', 'x-fixture-origin-sni': req.socket.servername || 'none',
+    'x-fixture-tunnel': tunnelPorts.has(req.socket.remotePort) ? 'yes' : 'no' });
   res.end(body);
 });
 const tunnelPorts = new Map();
@@ -621,6 +625,8 @@ h2Server.on('stream', (stream, headers) => {
     'x-fixture-tunnel': tunnelPorts.has(stream.session.socket.remotePort) ? 'yes' : 'no',
     'x-origin-session': String(stream.session.__originFixtureSession),
     'x-origin-stream': String(stream.id),
+    'x-fixture-origin-host': headers[':authority'] || 'none',
+    'x-fixture-origin-sni': stream.session.socket.servername || 'none',
     etag: tag,
   }, { endStream: matched });
   if (!matched) stream.end(body);
@@ -648,6 +654,9 @@ const proxy = net.createServer((client) => {
     if (req.headers['proxy-authorization'] !== expected) {
       client.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="test"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
       return;
+    }
+    if (receiptPath) {
+      fs.appendFileSync(receiptPath, JSON.stringify({ method: req.method, target: req.target, remote: client.remoteAddress }) + '\n');
     }
     if (req.method === 'CONNECT') {
       if (req.headers.authorization !== undefined || req.headers.traceparent !== undefined) {
@@ -764,12 +773,12 @@ const proxy = net.createServer((client) => {
 httpServer.listen(0, '127.0.0.1', () => {
   httpsServer.listen(0, '127.0.0.1', () => {
     h2Server.listen(0, '127.0.0.1', () => {
-      proxy.listen(0, '127.0.0.1', () => {
+      proxy.listen({ port: Number(proxyPort), host: proxyHost, ipv6Only: proxyHost === '::1' }, () => {
         fs.writeFileSync(configPath, JSON.stringify({
           httpOrigin: `http://127.0.0.1:${httpServer.address().port}`,
           httpsOrigin: `https://localhost:${httpsServer.address().port}`,
           h2Origin: `https://localhost:${h2Server.address().port}`,
-          proxy: `http://127.0.0.1:${proxy.address().port}`,
+          proxy: `http://${proxyHost === '::1' ? '[::1]' : proxyHost}:${proxy.address().port}`,
         }), 'utf8');
       });
     });

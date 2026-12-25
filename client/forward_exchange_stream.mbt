@@ -38,7 +38,11 @@ async fn Client::exchange_forward_stream(
     None,
     forward=(route, self.proxy_auth),
   )
-  let raw = connect_http_forward_tcp(route.proxy_authority, self.timeout_ms)
+  let raw = connect_http_forward_tcp(
+    route.proxy_authority,
+    self.timeout_ms,
+    fallback_other_family=true,
+  )
   defer @server.Transport::close(raw)
   with_h1_raw_lanes_and_producer(
     raw,

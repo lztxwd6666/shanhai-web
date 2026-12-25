@@ -406,7 +406,10 @@ total deadline. That does not extend the one-response stability promise.
   follow redirects; the buffered APIs keep their own rules.
 - **Proxy authentication.** `Client::proxy_auth(username, password)` adds HTTP
   Basic `Proxy-Authorization` only to CONNECT or forward-proxy requests, never
-  origin requests. Invalid input is rejected, 407 produces a diagnostic
+  origin requests. A configured DNS proxy can select one concrete opposite-
+  family TCP address after its first connect fails, before any proxy request,
+  with the same host, port and deadline. Numeric and explicit one-shot proxy
+  dials keep one attempt. Invalid input is rejected, 407 produces a diagnostic
   `ClientError::Connect`, and there is no direct fallback or credential logging.
   Forward plain HTTP and CONNECT tunnels are both verified against an
   independent Node.js proxy fixture with wrong and correct credentials. The

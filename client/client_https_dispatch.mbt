@@ -122,6 +122,7 @@ async fn Client::send_negotiated(
                 let raw = connect_http_forward_peer(
                   proxy.authority,
                   self.timeout_ms,
+                  fallback_other_family=true,
                 )
                 HttpsClientLease::open(
                   raw,

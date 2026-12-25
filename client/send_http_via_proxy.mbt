@@ -1,6 +1,7 @@
 ///|
 /// Send one headerless, bodyless GET or HEAD via an explicit plain HTTP proxy.
-/// Dial only the proxy. The destination supplies the absolute-form target and
+/// Dial only the selected proxy (one TCP attempt to the first DNS result or
+/// literal address). The destination supplies the absolute-form target and
 /// Host, and must be plain HTTP. The Client deadline includes proxy
 /// resolution, connect, write and read; the response cap also applies.
 /// Bodyless, fixed-length, and plain chunked responses are supported. The
@@ -50,6 +51,7 @@ async fn Client::send_forward(
   proxy~ : HttpForwardProxy,
   scoped_origin? : Url,
   buffered_url? : Url,
+  fallback_other_family~ : Bool = false,
 ) -> Response raise ClientError {
   let post = match buffered_url {
     Some(url) => Some(buffered_forward_post(request, url))
@@ -82,7 +84,11 @@ async fn Client::send_forward(
       forwarded_url = route.target
       // The bounded exchange invokes this only after validating the full head.
       let acquired = Ok(
-        connect_http_forward_peer(route.proxy_authority, self.timeout_ms),
+        connect_http_forward_peer(
+          route.proxy_authority,
+          self.timeout_ms,
+          fallback_other_family~,
+        ),
       ) catch {
         err => Err(err)
       }
@@ -149,14 +155,16 @@ async fn Client::send_forward(
 async fn connect_http_forward_peer(
   authority : String,
   timeout_ms : Int32,
+  fallback_other_family~ : Bool = false,
 ) -> &@server.Transport raise ClientError {
-  connect_http_forward_tcp(authority, timeout_ms)
+  connect_http_forward_tcp(authority, timeout_ms, fallback_other_family~)
 }
 
 ///|
 async fn connect_http_forward_tcp(
   authority : String,
   timeout_ms : Int32,
+  fallback_other_family~ : Bool = false,
 ) -> @server.TcpTransport raise ClientError {
   let endpoint = Url::parse("http://" + authority)
   let tcp = try {
@@ -171,6 +179,7 @@ async fn connect_http_forward_tcp(
         endpoint.host,
         port=endpoint.port.to_uint16(),
         timeout_ms~,
+        fallback_other_family~,
       )
     }
   } catch {

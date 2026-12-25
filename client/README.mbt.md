@@ -1338,8 +1338,24 @@ cookie-free. A cleartext proxy can see origin request and response data, so
 use it only on a trusted network. `proxy_auth` sends credentials only to
 the configured proxy; a 407 does not update the jar.
 
-There is no automatic proxy discovery, pooling, retry, or direct fallback
-in this GET/HEAD path. The last explicit proxy configuration replaces
+For either explicitly configured forward or CONNECT proxy, a failed first
+DNS-selected TCP connection may try one concrete address in the opposite
+IP family on the same port, within the same connection deadline. This happens
+before any proxy credentials, HTTP request or TLS handshake bytes are sent;
+numeric proxies still use one TCP attempt. A connected proxy is not retried
+and the destination is never dialed directly. The explicit one-shot
+`send_http_via_proxy` retains its first-address-only dialing boundary. The
+independent loopback proof reserves the first localhost family without a
+listener, then verifies exact buffered and streamed forward/CONNECT GETs
+through an owned proxy listening on the other family (both TLS protocols),
+as well as streamed uploads and a forwarded POST/response exchange.
+
+```sh
+python3 -B scripts/load/client_proxy_family_smoke.py
+```
+
+There is no automatic proxy discovery, pooling, request retry, or direct
+fallback in this GET/HEAD path. The last explicit proxy configuration replaces
 the previous one: `http_forward_proxy` selects plain HTTP forwarding and
 `https_connect_proxy` selects HTTPS CONNECT. Clients without either
 configuration retain direct behavior. See the

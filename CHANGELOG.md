@@ -261,6 +261,11 @@ All notable changes to Shanhai are recorded here. The format follows
   write is waiting. Separate read and write slots each admit one child per
   server process; neither queues extra work.
 
+- Configured HTTP forward and HTTPS CONNECT clients may try one concrete
+  opposite-family address of the same DNS proxy before any request bytes.
+  Numeric and explicit one-shot proxy dials remain single-attempt, and no
+  application request or connected proxy is retried.
+
 - Redirects that change only the capitalization of an ASCII DNS name now
   retain same-origin request metadata and the direct verified HTTP/1.1 or
   HTTP/2 connection. The negotiated pool uses the same origin identity;

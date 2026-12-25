@@ -54,6 +54,7 @@ async fn Client::receive_forward_stream(
       let conn = connect_http_forward_peer(
         route.proxy_authority,
         self.timeout_ms,
+        fallback_other_family=true,
       )
       defer conn.close()
       if @async.is_being_cancelled() {

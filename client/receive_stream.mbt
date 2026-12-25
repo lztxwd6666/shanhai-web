@@ -116,7 +116,11 @@ async fn Client::open_response_stream_tcp_lease(
   try {
     match self.connect_proxy {
       Some(proxy) => {
-        let raw = connect_http_forward_tcp(proxy.authority, self.timeout_ms)
+        let raw = connect_http_forward_tcp(
+          proxy.authority,
+          self.timeout_ms,
+          fallback_other_family=true,
+        )
         let lease = HttpsClientLease::open(
           raw,
           url.host,
