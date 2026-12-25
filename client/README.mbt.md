@@ -792,7 +792,9 @@ if end is @sse.EndOfInput && update is Some(id) {
 ```
 
 Callback stop, byte-limit exhaustion and failures do not commit an update
-for that response. Deciding to resume is the application's responsibility;
+for that response. The event callback may handle cancellation for cleanup, but
+cannot turn an elapsed exchange deadline into a normal stop or deliver
+later coalesced events after cancellation. Deciding to resume is the application's responsibility;
 events may repeat. The [manual resume example](../examples/sse_client/README.md#manual-utf-8-resume)
 verifies non-ASCII UTF-8 IDs, no-update retention and an ID-only reset on
 four explicit calls per verified HTTP/1.1 and HTTP/2 peer.

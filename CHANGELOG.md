@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- SSE consumption propagates cancellation after reader or event callback
+  cleanup, before dispatching another coalesced event or returning a
+  clean cursor, retry hint or successful stop. A handled deadline cannot
+  silently become normal completion.
+
 - Buffered GET/HEAD revalidation accepts well-formed UTF-8 opaque entity tags
   without Unicode normalization, rather than treating UTF-16 code units as
   wire octets. ASCII syntax is unchanged; replacement characters remain

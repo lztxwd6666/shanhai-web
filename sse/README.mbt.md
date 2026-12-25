@@ -233,6 +233,10 @@ changes it; a seed alone never counts as an update.
 At EOF, `Some("")` clears a saved cursor and `None` leaves it unchanged.
 On callback stop or byte-limit completion, the cursor update is always
 `None`: the reader may have decoded events the callback did not receive.
+A reader or event callback may handle cancellation to clean up, but that
+does not make the cancelled call successful. When the callback returns,
+the adapter propagates cancellation before any subsequent event, EOF
+cursor, retry hint or normal consumer-stop result.
 Optionally pass `on_retry_ms` to this adapter to receive the last valid
 terminated `retry:` line only after EOF, even for a control-only stream.
 The [HTML event-stream field rules](https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation)

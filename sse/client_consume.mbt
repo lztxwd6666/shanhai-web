@@ -22,7 +22,9 @@ pub(all) suberror ClientEventReadError {
 /// No further read is made after stopping or reaching max_bytes.
 /// This is a one-shot adapter: its decoder is discarded on return, including
 /// any unfinished event. The caller owns the channel, cancellation and
-/// media-type verification; there is no network setup or retry.
+/// media-type verification; there is no network setup or retry. If a callback
+/// handles cancellation for cleanup, cancellation still propagates before
+/// another callback or a normal completion result.
 pub async fn consume_client_events(
   read~ : async (Int32) -> Bytes?,
   on_event~ : async (ReceivedEvent) -> Bool,
@@ -52,6 +54,8 @@ pub async fn consume_client_events(
 /// supplied, receives the last complete valid retry line once, including a
 /// control-only line. No hint is reported for partial reads or invalid-only
 /// input. Decimal values above Int32 range saturate at 2147483647 ms.
+/// A cancelled read or event callback cannot publish a cursor or retry hint
+/// merely by handling cancellation and returning normally.
 pub async fn consume_client_events_with_cursor(
   read~ : async (Int32) -> Bytes?,
   on_event~ : async (ReceivedEvent) -> Bool,
@@ -72,10 +76,13 @@ pub async fn consume_client_events_with_cursor(
     // A caller reading from a buffer may not otherwise suspend.
     @async.pause()
     let limit = if remaining < 8192 { remaining } else { 8192 }
-    guard read(limit) is Some(chunk) else {
+    let next = read(limit)
+    propagate_consumer_cancellation()
+    guard next is Some(chunk) else {
       if on_retry_ms is Some(report) && retry_ms is Some(ms) {
         report(ms)
       }
+      propagate_consumer_cancellation()
       return (EndOfInput, decoder.committed_id)
     }
     guard !chunk.is_empty() && chunk.length() <= limit else {
@@ -83,10 +90,23 @@ pub async fn consume_client_events_with_cursor(
     }
     remaining -= chunk.length()
     for event in decoder.feed(chunk[:]) {
-      if !on_event(event) {
+      let keep_reading = on_event(event)
+      propagate_consumer_cancellation()
+      if !keep_reading {
         return (StoppedByConsumer, None)
       }
     }
   }
+  propagate_consumer_cancellation()
   (ByteLimitReached, None)
+}
+
+///|
+/// Callback cleanup may catch cancellation. Re-enter it before invoking
+/// another callback or publishing a normal result. Healthy callbacks do not
+/// incur an extra scheduler yield.
+async fn propagate_consumer_cancellation() -> Unit noraise {
+  if @async.is_being_cancelled() {
+    @async.pause()
+  }
 }
