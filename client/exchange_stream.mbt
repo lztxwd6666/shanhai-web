@@ -1,16 +1,16 @@
 ///|
 /// Send a bounded known-length POST and consume its final response without
 /// buffering it, over one private verified HTTPS connection, direct or through
-/// configured CONNECT, or an explicitly configured trusted HTTP forward proxy.
-/// The request has
-/// an empty buffered body, at most one Accept and one explicit Bearer
-/// Authorization for the verified origin. Plain forward requests cannot carry
-/// caller headers. Supply Content-Type and
+/// configured CONNECT, or trusted-network explicit HTTP (direct or through a
+/// configured forward proxy). The request has an empty buffered body. Verified
+/// HTTPS accepts optional Accept and one explicit origin Bearer Authorization;
+/// direct HTTP accepts optional Accept without credentials. Plain forward
+/// requests cannot carry caller headers. Supply Content-Type and
 /// Content-Length separately. The producer stops after the exact length or an
 /// earlier final response; it is joined before any response callback.
 /// No credential storage, cookies, redirects, retries, replay or pool.
 /// Verified H1 also accepts close-delimited responses only through a TLS
-/// close-notify; plain forward responses stay fixed-length or chunked.
+/// close-notify; plain HTTP responses stay fixed-length or chunked.
 /// This is a sequential handoff, not a duplex API.
 pub async fn Client::exchange_stream(
   self : Client,
@@ -29,6 +29,7 @@ pub async fn Client::exchange_stream(
   } else {
     None
   }
+  let direct_http = self.direct_http_stream_transport_ok(url)
   guard request.verb == "POST" &&
     request.body.is_empty() &&
     content_length > 0L &&
@@ -38,6 +39,7 @@ pub async fn Client::exchange_stream(
     url.authority.length() <= 1024 &&
     (
       forward is Some(_) ||
+      direct_http ||
       self.mux_transport_ok(
         url,
         allow_connect=true,
@@ -45,11 +47,21 @@ pub async fn Client::exchange_stream(
         validate_jar=false,
       )
     ) else {
-    raise Io("unsupported verified HTTPS streaming POST exchange")
+    raise Io(
+      if url.scheme == "http" &&
+        self.connect_proxy is None &&
+        self.forward_proxy is None {
+        "unsupported direct HTTP streaming POST exchange"
+      } else {
+        "unsupported verified HTTPS streaming POST exchange"
+      },
+    )
   }
   let (accept, authorization) = if forward is Some(_) {
     check_forward_exchange_stream(request, self.timeout_ms, self.max_body_bytes)
     (None, None)
+  } else if direct_http {
+    (h2_upload_accept(request), None)
   } else {
     exchange_stream_headers(request)
   }
@@ -73,9 +85,10 @@ pub async fn Client::exchange_stream(
         remaining -= bytes.length().to_int64()
         Some(bytes)
       }
-      if forward is Some(proxy) {
-        return self.exchange_forward_stream(
-          url, proxy, content_type, content_length, pull, max_body, on_head, on_chunk,
+      if forward is Some(_) || direct_http {
+        return self.exchange_plain_stream(
+          url, forward, content_type, content_length, accept, pull, max_body, on_head,
+          on_chunk,
         )
       }
       let (lease, raw) = self.open_response_stream_tcp_lease(url)
@@ -163,6 +176,8 @@ pub async fn Client::exchange_stream(
       raise Io(
         if forward is Some(_) {
           "HTTP forward streaming POST exchange failed"
+        } else if direct_http {
+          "direct HTTP streaming POST exchange failed"
         } else {
           "verified HTTPS streaming POST exchange failed"
         },
@@ -268,5 +283,37 @@ test "streaming POST exchange local header admission remains bounded" {
       _ => false
     }
     assert_true(rejected)
+  }
+}
+
+///|
+test "direct HTTP streaming POST exchange accepts only bounded Accept" {
+  let request = Request::new(verb="POST", url="http://catalog.test/report")
+  let url = Url::parse(request.url)
+  let client = Client::new()
+  let proxy = HttpForwardProxy::parse("http://127.0.0.1:1")
+  assert_true(client.direct_http_stream_transport_ok(url))
+  assert_false(
+    client.https_connect_proxy(proxy).direct_http_stream_transport_ok(url),
+  )
+  assert_false(
+    client.http_forward_proxy(proxy).direct_http_stream_transport_ok(url),
+  )
+  assert_eq(h2_upload_accept(request), None)
+  assert_eq(
+    h2_upload_accept(request.header("aCcEpT", "text/csv")),
+    Some("text/csv"),
+  )
+  for
+    (name, value) in [
+      ("Authorization", "Bearer fixture"),
+      ("Proxy-Authorization", "Basic Zml4dHVyZQ=="),
+      ("Cookie", "theme=stored"),
+      ("X-Request-Id", "report.42"),
+    ] {
+    assert_true(
+      (Ok(h2_upload_accept(request.header(name, value))) catch { _ => Err(()) })
+      is Err(_),
+    )
   }
 }

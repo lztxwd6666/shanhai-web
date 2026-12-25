@@ -249,3 +249,107 @@ async fn check_streaming_report_exchange(
     ": one POST, early upload and response, exact 20 KiB",
   )
 }
+
+///|
+async test "direct trusted HTTP streaming POST exchange owns both phases" {
+  guard @env.get_env_var("SHANHAI_DIRECT_HTTP_REPORT_ORIGIN") is Some(origin) else {
+    return
+  }
+  for mode in ["fixed", "chunked"] {
+    let base = Client::new()
+      .timeout_ms(5000)
+      .max_body_bytes(20480L)
+      .proxy_auth("ada", "fixture-proxy")
+    let client = if mode == "fixed" { base } else { base.with_scoped_cookies() }
+    let control = Client::new().timeout_ms(5000)
+    defer client.close()
+    defer control.close()
+    let url = origin + "/exchange/report?mode=" + mode
+    let parsed = Url::parse(url)
+    client.receive_cookie(parsed, "theme=stored; Path=/")
+    assert_eq(client.request_cookie_header(parsed), Some("theme=stored"))
+    let body = @buffer.Buffer()
+    let mut pulls = 0
+    let mut heads = 0
+    let mut received_first = false
+    let head = client.exchange_stream(
+      Request::new(verb="POST", url~).header("aCcEpT", "text/csv"),
+      content_type="text/plain",
+      content_length=12L,
+      next_chunk=() => {
+        pulls += 1
+        match pulls {
+          1 => Some(b"first ")
+          2 => {
+            let first = control.send(
+              Request::new(
+                verb="GET",
+                url=origin + "/exchange/first?mode=" + mode,
+              ),
+            )
+            assert_eq(first.status, 200)
+            assert_eq(first.body, b"first request piece received")
+            Some(b"second")
+          }
+          _ => fail("producer called after its declared length")
+        }
+      },
+      on_head=head => {
+        heads += 1
+        assert_eq(pulls, 2)
+        assert_eq(head.status, 200)
+        assert_eq(head.url, url)
+        assert_true(head.headers.contains(("content-type", "text/csv")))
+      },
+      on_chunk=chunk => {
+        assert_eq(heads, 1)
+        assert_true(chunk.length() > 0 && chunk.length() <= 8192)
+        body.write_bytesview(chunk)
+        if !received_first && body.length() >= 10240 {
+          assert_eq(body.to_bytes(), Bytes::make(10240, b'a'))
+          let receipt = control.send(
+            Request::new(
+              verb="GET",
+              url=origin + "/exchange/release?mode=" + mode,
+            ),
+          )
+          assert_eq(receipt.status, 200)
+          assert_eq(receipt.body, b"first report piece received")
+          received_first = true
+        }
+      },
+    )
+    assert_eq(head.status, 200)
+    assert_eq(heads, 1)
+    assert_eq(pulls, 2)
+    assert_true(received_first)
+    assert_eq(
+      body.to_bytes(),
+      Bytes::make(10240, b'a') + Bytes::make(10240, b'b'),
+    )
+    assert_eq(client.request_cookie_header(parsed), Some("theme=stored"))
+    assert_eq(client.pool_size(), 0)
+  }
+  let client = Client::new().timeout_ms(5000).max_body_bytes(0L)
+  defer client.close()
+  let redirect_url = origin + "/exchange/redirect"
+  let mut pulls = 0
+  let mut chunks = 0
+  let head = client.exchange_stream(
+    Request::new(verb="POST", url=redirect_url),
+    content_type="text/plain",
+    content_length=4L,
+    next_chunk=() => {
+      pulls += 1
+      assert_eq(pulls, 1)
+      Some(b"save")
+    },
+    on_chunk=_ => chunks += 1,
+  )
+  assert_eq(head.status, 303)
+  assert_eq(head.url, redirect_url)
+  assert_true(head.headers.contains(("location", "/exchange/next")))
+  assert_eq(pulls, 1)
+  assert_eq(chunks, 0)
+  assert_eq(client.pool_size(), 0)
+}

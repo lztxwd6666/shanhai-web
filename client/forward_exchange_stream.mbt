@@ -15,34 +15,43 @@ fn check_forward_exchange_stream(
 }
 
 ///|
-/// One private forward connection. Stop the producer at the final head; a
-/// batch already handed to the raw writer may still complete.
-async fn Client::exchange_forward_stream(
+/// One private plain HTTP connection (explicit origin or configured forward
+/// proxy). Stop the producer at the final head; a batch already handed to the
+/// raw writer may still complete.
+async fn Client::exchange_plain_stream(
   self : Client,
   url : Url,
-  proxy : HttpForwardProxy,
+  proxy : HttpForwardProxy?,
   content_type : String,
   content_length : Int64,
+  accept : String?,
   pull : async () -> Bytes?,
   max_body : Int32,
   on_head : async (ResponseStreamHead) -> Unit,
   on_chunk : async (BytesView) -> Unit,
 ) -> ResponseStreamHead {
-  let route = proxy.plan(url.to_string())
+  let route = match proxy {
+    Some(proxy) => Some(proxy.plan(url.to_string()))
+    None => None
+  }
   let wire = h1_upload_head(
     url,
     @http.Post,
     content_type,
     Some(content_length),
+    accept,
     None,
-    None,
-    forward=(route, self.proxy_auth),
+    forward?=route.map(route => (route, self.proxy_auth)),
   )
-  let raw = connect_http_forward_tcp(
-    route.proxy_authority,
-    self.timeout_ms,
-    fallback_other_family=true,
-  )
+  let raw = match route {
+    Some(route) =>
+      connect_http_forward_tcp(
+        route.proxy_authority,
+        self.timeout_ms,
+        fallback_other_family=true,
+      )
+    None => connect_plain_origin(url, self.timeout_ms)
+  }
   defer @server.Transport::close(raw)
   with_h1_raw_lanes_and_producer(
     raw,
@@ -62,7 +71,7 @@ async fn Client::exchange_forward_stream(
           if @async.is_being_cancelled() {
             @async.pause()
           }
-          if head.status == 407 {
+          if route is Some(_) && head.status == 407 {
             raise ClientError::Connect(
               "HTTP proxy requires authentication (407)",
             )

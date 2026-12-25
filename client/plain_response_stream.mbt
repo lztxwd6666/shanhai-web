@@ -1,6 +1,22 @@
 ///|
 /// Direct trusted HTTP is selected only by the caller's explicit URL. No
 /// configured proxy, credential header, or cookie jar is used on this path.
+fn Client::direct_http_stream_transport_ok(self : Client, url : Url) -> Bool {
+  url.scheme == "http" &&
+  self.connect_proxy is None &&
+  self.forward_proxy is None &&
+  self.timeout_ms > 0 &&
+  self.max_body_bytes >= 0L &&
+  self.max_body_bytes <= 2147483647L &&
+  url.port > 0 &&
+  url.port <= 65535 &&
+  url.authority.length() <= 1024 &&
+  @http.normalize_host(url.authority) is Some(_) &&
+  url.path.has_prefix("/") &&
+  (url.path + url.query).iter().all(c => c >= '!' && c <= '~')
+}
+
+///|
 fn Client::direct_http_stream_accept(
   self : Client,
   request : Request,
@@ -8,18 +24,7 @@ fn Client::direct_http_stream_accept(
 ) -> String? raise ClientError {
   let target_length = url.path.length() +
     (if url.query.is_empty() { 0 } else { 1 + url.query.length() })
-  guard url.scheme == "http" &&
-    self.connect_proxy is None &&
-    self.forward_proxy is None &&
-    self.timeout_ms > 0 &&
-    self.max_body_bytes >= 0L &&
-    self.max_body_bytes <= 2147483647L &&
-    url.port > 0 &&
-    url.port <= 65535 &&
-    url.authority.length() <= 1024 &&
-    @http.normalize_host(url.authority) is Some(_) &&
-    url.path.has_prefix("/") &&
-    (url.path + url.query).iter().all(c => c >= '!' && c <= '~') &&
+  guard self.direct_http_stream_transport_ok(url) &&
     target_length + "GET  HTTP/1.1".length() <= @http.default_limits.line else {
     raise Io("unsupported direct HTTP response stream request")
   }

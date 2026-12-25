@@ -423,6 +423,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- `Client::exchange_stream` supports explicit direct trusted-network HTTP
+  known-length POST followed by a streamed fixed-length or chunked report,
+  with optional bounded Accept. The producer and consumer are independently
+  verified on one private HTTP/1.1 connection with no credential or jar access,
+  downgrade, proxy fallback, redirect, retry, replay or pooling.
+
 - `Client::receive_stream` now supports explicit direct trusted-network HTTP
   GET with optional bounded Accept and fixed-length or chunked responses.
   It has no credential or cookie jar access, downgrade, proxy fallback,

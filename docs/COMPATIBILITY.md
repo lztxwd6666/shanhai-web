@@ -402,11 +402,13 @@ total deadline. That does not extend the one-response stability promise.
 - **Stream a POST, then its response.**
   [`exchange_stream`](../client/README.mbt.md#stream-a-post-and-its-response-on-one-connection)
   sends a bounded known-length POST and streams the framed final response on
-  one private connection: verified HTTPS direct or through CONNECT, or trusted
-  HTTP through a configured forward proxy. Verified H1 can also consume a
-  close-delimited response ending with authenticated TLS close-notify; plain
-  forward retains fixed or chunked framing. It does not pool, replay, retry or
-  follow redirects; the buffered APIs keep their own rules.
+  one private connection: verified HTTPS direct or through CONNECT, or explicit
+  trusted-network HTTP direct (optional bounded Accept) or through a configured
+  forward proxy (no caller headers). Direct plain HTTP has no credential or
+  cookie jar access and is not a TLS or proxy fallback. Verified H1 can also
+  consume a close-delimited response ending with authenticated TLS close-notify;
+  plain HTTP retains fixed or chunked framing. It does not pool, replay, retry
+  or follow redirects; the buffered APIs keep their own rules.
 - **Proxy authentication.** `Client::proxy_auth(username, password)` adds HTTP
   Basic `Proxy-Authorization` only to CONNECT or forward-proxy requests, never
   origin requests. A configured DNS proxy can select one concrete opposite-

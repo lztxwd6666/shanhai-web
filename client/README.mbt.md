@@ -617,6 +617,21 @@ HTTPS (1–4096 ASCII token characters, padding only at the end). The origin
 Bearer is sent only after TLS verification and is never indexed on HTTP/2.
 The client does not save it or send it to the CONNECT proxy.
 
+An explicit direct `http://` URL on a trusted network supports this
+known-length POST exchange with one optional bounded Accept. It uses one
+private HTTP/1.1 connection, origin-form request target, and fixed-length
+or chunked response framing. No origin or proxy credentials or cookie jar
+access, redirects, retries, replay, TLS downgrade or proxy fallback are used.
+A report response with a Set-Cookie is returned as metadata without changing
+either jar. The independent HTTP/1.1 peer verifies the first six upload bytes
+before the second producer pull, the first 10 KiB response piece consumed
+before release of the final 10 KiB at the exact configured limit, and a 303
+returned after its single POST without following it:
+
+```sh
+python3 -B scripts/load/client_direct_http_report_smoke.py --exchange
+```
+
 On a trusted network, an explicitly configured HTTP forward proxy also
 supports this exchange for an `http://` URL. The request must have no
 caller headers (including Accept, Authorization and Cookie). The client
