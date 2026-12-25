@@ -465,7 +465,7 @@ test "held idle H2 reuse age is bounded and clock rollback expires it" {
 
 ///|
 /// Admit bounded GET preferences, language plus entity tag, or range plus strong tag.
-/// HEAD still admits only a single validator.
+/// GET and HEAD admit one ETag and one HTTP-date validator together.
 fn default_https_request_shape(
   request : Request,
 ) -> (@http.Method, (Bytes, String)?, String?, Array[(String, String)]) raise ClientError {
@@ -666,14 +666,16 @@ fn default_https_shape_without_metadata(
       let compatible = match get_fields {
         [] => true
         [("accept-language", _)] => field == "if-none-match"
-        [("if-none-match", _)] => field == "accept-language"
+        [("if-none-match", _)] =>
+          field == "accept-language" || field == "if-modified-since"
+        [("if-modified-since", _)] => field == "if-none-match"
         [("range", _)] => field == "if-range"
         [("if-range", _)] => field == "range"
         _ => false
       }
       guard compatible && supports_verb && request.body.is_empty() && valid else {
         raise Io(
-          "default negotiated HTTPS requires one bounded entity tag or date for HEAD, or bounded GET fields (language with entity tag, range with strong tag)",
+          "default negotiated HTTPS requires bounded ETag/date validators for GET or HEAD, or bounded GET fields (language with entity tag, range with strong tag)",
         )
       }
       get_fields.push((field, value))
@@ -702,7 +704,7 @@ fn default_http_date(value : String) -> Bool {
 }
 
 ///|
-test "default date revalidation stays within one validator" {
+test "default date revalidation validates individual or paired cache validators" {
   let date = "Tue, 15 Dec 2026 10:00:00 GMT"
   let get = Request::new(verb="GET", url="https://catalog.example/books")
   let dated = get.header("iF-mOdIfIeD-sInCe", date)
@@ -725,8 +727,8 @@ test "default date revalidation stays within one validator" {
     rejected in [
       get.header("If-Modified-Since", "Mon, 15 Dec 2026 10:00:00 GMT"),
       get.header("If-Modified-Since", "Tue Dec 15 10:00:00 2026"),
-      dated.header("If-None-Match", "\"edition\""),
-      head.header("If-None-Match", "\"edition\""),
+      dated.header("If-Modified-Since", date),
+      head.header("If-Modified-Since", date),
     ] {
     let result = Ok(default_https_request_shape(rejected)) catch {
       _ => Err(())

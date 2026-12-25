@@ -362,8 +362,9 @@ representation. Default negotiated HTTPS accepts one ASCII quoted entity-tag
 (up to 256 characters, including an optional `W/` prefix) alongside the optional
 `Accept` header. It forwards that tag over HTTP/2 or the negotiated HTTP/1.1
 fallback. On GET, this tag can accompany the language preference described
-below. Tag lists, wildcards, and other combinations remain outside the
-negotiated shape; the explicit HTTP/2 APIs are unchanged. A 304 carries no body
+below. On GET or HEAD it can also accompany one canonical HTTP-date validator.
+Tag lists, wildcards, and other combinations remain outside the negotiated
+shape; the explicit HTTP/2 APIs are unchanged. A 304 carries no body
 even when its Content-Length describes the selected representation. Byte
 ranges and language preferences in this bounded request shape still require GET.
 
@@ -372,14 +373,26 @@ python3 -B scripts/load/client_default_loopback.py --filter 'default conditional
 python3 -B scripts/load/client_default_loopback.py --filter 'default conditional HEAD*'
 ```
 
-If the origin supplies `Last-Modified` instead of an ETag, pass that
+If the origin supplies `Last-Modified`, pass that
 canonical HTTP date through `Request::header("If-Modified-Since", date)`
 on a bodyless GET or HEAD. The default negotiated path preserves it over HTTP/2
 and HTTP/1.1. Use HEAD to check for a newer representation without downloading
 it: a matching date produces an empty 304, and an older date can produce 200
 with the representation's Content-Length but no body. Only the 29-character
-IMF-fixdate form is admitted to this path. Do not combine it with an ETag, byte
-range or language preference; the date must be the sole extra GET field.
+IMF-fixdate form is admitted to this path. On GET or HEAD it may accompany
+one `If-None-Match` tag, in either header order, but not a byte range or language
+preference. Revalidation precedence belongs to the origin (RFC 9110 §13.2.2).
+
+The independent Node peer checks both validators at once on the default
+client: a matching ETag with an older date returns a bodyless 304, while
+a stale ETag with the current date returns a bodyless HEAD 200 and the new
+representation length. Both responses reuse the initial verified HTTP/2
+session or negotiated HTTP/1.1 connection, without falling back to a
+second transport.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default paired cache validators*'
+```
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default date revalidation*'

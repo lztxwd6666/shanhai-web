@@ -226,6 +226,25 @@ const server = https.createServer({
     }
   }
   if (poolBarrier(req, res)) return;
+  if (req.url === '/paired-catalog') {
+    const tag = '"books-v2"';
+    const date = 'Tue, 15 Dec 2026 10:00:00 GMT';
+    const old = 'Mon, 14 Dec 2026 10:00:00 GMT';
+    const none = req.headers['if-none-match'];
+    const since = req.headers['if-modified-since'];
+    const initial = req.method === 'GET' && none === undefined && since === undefined;
+    const unchanged = req.method === 'GET' && none === tag && since === old;
+    const changed = req.method === 'HEAD' && none === '"books-v1"' && since === date;
+    const valid = initial || unchanged || changed;
+    res.writeHead(unchanged ? 304 : valid ? 200 : 400, {
+      'Content-Length': valid ? '5' : '0',
+      'ETag': tag, 'Last-Modified': date,
+      'X-Validated-Pair': unchanged ? 'matching-etag' : changed ? 'stale-etag' : 'none',
+      'X-Loopback-Connection': String(req.socket.remotePort),
+      'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
+    }).end(initial ? 'books' : undefined);
+    return;
+  }
   if (req.url === '/dated-catalog') {
     const modified = 'Tue, 15 Dec 2026 10:00:00 GMT';
     const older = 'Mon, 14 Dec 2026 10:00:00 GMT';

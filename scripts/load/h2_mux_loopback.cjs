@@ -749,6 +749,28 @@ server.on('stream', (stream, headers, flags) => {
     stream.end(span === '2-4' ? '234' : span === '4-9' ? '456789' : '0123456789');
     return;
   }
+  if (path === '/paired-catalog') {
+    const tag = '"books-v2"';
+    const date = 'Tue, 15 Dec 2026 10:00:00 GMT';
+    const old = 'Mon, 14 Dec 2026 10:00:00 GMT';
+    const none = headers['if-none-match'];
+    const since = headers['if-modified-since'];
+    const initial = method === 'GET' && none === undefined && since === undefined;
+    const unchanged = method === 'GET' && none === tag && since === old;
+    const changed = method === 'HEAD' && none === '"books-v1"' && since === date;
+    const valid = initial || unchanged || changed;
+    finish();
+    stream.respond({
+      ':status': unchanged ? 304 : valid ? 200 : 400,
+      'content-length': valid ? '5' : '0',
+      etag: tag, 'last-modified': date,
+      'x-validated-pair': unchanged ? 'matching-etag' : changed ? 'stale-etag' : 'none',
+      'x-fixture-session': String(stream.session.__id),
+      'x-fixture-stream': String(stream.id),
+    }, { endStream: !initial });
+    if (initial) stream.end('books');
+    return;
+  }
   if (path === '/dated-catalog') {
     const modified = 'Tue, 15 Dec 2026 10:00:00 GMT';
     const older = 'Mon, 14 Dec 2026 10:00:00 GMT';
