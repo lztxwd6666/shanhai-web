@@ -47,7 +47,11 @@ let row = select.first([Text("ada")])          // Row?
   boundary; keep binding data as parameters.
 - **One `Value` type** (`Null` / `Integer` / `Real` / `Text` / `Blob`) with
   strict accessors: `as_int` refuses fractional, NaN, and out-of-range reals;
-  `as_bool` understands `0/1`, `t/f`, and `true/false`.
+  `as_bool` understands `0/1`, `t/f`, and `true/false`. SQLite's prepared
+  binding rejects `Real(NaN)` with `DbError::Bind` and a one-based parameter
+  position before replacing any bindings, because SQLite otherwise converts
+  NaN to NULL. Bind `Null` explicitly. Finite and infinite REAL values retain
+  their native SQLite representation.
 - **`Row` keeps every column.** It is ordered, addressable by index
   (`at`) or name (`get`, `get_all`), so two joined `id` columns do not collapse.
   Prefer the row accessors when labels can repeat.

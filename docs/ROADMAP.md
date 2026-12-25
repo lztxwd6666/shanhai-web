@@ -233,7 +233,9 @@ generation refuses compiler-reserved row type names before emitting source. Revi
 reversal requires all main views to prepare before and after removal, refusing
 publication of a copy with a broken `INDEXED BY` view.
 SQLite also refuses embedded NUL in SQL text before compilation or execution;
-a local migration-file fixture verifies no partial writes or ledger receipt.
+a local migration-file fixture verifies no partial writes or ledger receipt. SQLite
+prepared binds reject NaN rather than converting it to NULL, verified with a
+freshly generated nullable REAL model and a file-backed transaction.
 
 | Step | Deliverable | Notes |
 |---|---|---|

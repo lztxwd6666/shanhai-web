@@ -508,7 +508,10 @@ the absence of a RETURNING row, not the absence of trigger effects.
 onto it; MySQL `query_rows_typed` maps explicit `ColumnType`s (`Text`, `Int`,
 `Real`, `Bytes`) onto it, while untyped table columns use generic UTF-8/Blob
 decoding. `as_int` refuses non-integral, NaN, infinite, and out-of-range reals
-instead of truncating.
+instead of truncating. On SQLite, `Statement::bind` rejects `Real(NaN)`
+with a one-based parameter position before changing bindings or storing an
+unintended SQL NULL. Pass `Null` explicitly. Finite and infinite REAL
+bindings and other database drivers are unchanged.
 
 **Rows keep their columns.** `db.Row` is ordered and duplicate-safe: `get`
 returns the first match, `get_all` returns every match, `at` reads by index.

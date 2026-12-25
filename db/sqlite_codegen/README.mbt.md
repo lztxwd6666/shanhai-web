@@ -31,6 +31,12 @@ Generate against a stable schema. The generated factory uses the inspected
 an unqualified name; regenerate them to get the explicit main-schema binding.
 Native SQLite only; the declaration-only schema generator remains
 available on Wasm. No PostgreSQL or MySQL introspection is implied.
+A generated nullable REAL field represents SQL NULL as `None`, not NaN.
+The SQLite binding path rejects a supplied NaN before a write can convert it
+to NULL. Run `python3 -B examples/sqlite_model/verify_nan_binding.py` to
+compile a freshly exported model and verify transaction rollback on NaN,
+explicit NULL, finite and infinite REAL values through independent SQLite
+readback.
 
 Run the repository example:
 

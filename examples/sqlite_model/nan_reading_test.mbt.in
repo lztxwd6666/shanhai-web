@@ -1,0 +1,50 @@
+///|
+test "generated SQLite nullable REAL refuses NaN inside a transaction" {
+  let path = @env.get_env_var("SHANHAI_SQLITE_MODEL_FIXTURE").unwrap()
+  let conn = @db.Conn::open(path~)
+  defer conn.close()
+  let table = @db.Table::from_schema(@nan_reading.Reading::table_schema())
+  let rejected = try {
+    conn.transaction(c => {
+      ignore(
+        table.insert_get_atomic(c, [
+          ("id", @db.Integer(2L)),
+          ("reading", @db.Real(2.5)),
+        ]),
+      )
+      ignore(
+        table.insert_get_atomic(c, [
+          ("id", @db.Integer(3L)),
+          ("reading", @db.Real(0.0 / 0.0)),
+        ]),
+      )
+    })
+    ""
+  } catch {
+    @db.DbError::Bind(message) => message
+    error => raise error
+  }
+  assert_eq(rejected, "SQLite parameter 2 cannot be NaN; bind Null explicitly")
+  assert_eq(table.count(conn), 1L)
+  assert_eq(table.find(conn, @db.Integer(1L)).unwrap().field_reading, Some(1.5))
+  assert_true(table.find(conn, @db.Integer(2L)) is None)
+  assert_true(table.find(conn, @db.Integer(3L)) is None)
+
+  for
+    (id, value, expected) in [
+      (4L, @db.Null, None),
+      (5L, @db.Real(2.5), Some(2.5)),
+      (6L, @db.Real(1.0 / 0.0), Some(1.0 / 0.0)),
+      (7L, @db.Real(-1.0 / 0.0), Some(-1.0 / 0.0)),
+    ] {
+    let inserted = table.insert_get_atomic(conn, [
+      ("id", @db.Integer(id)),
+      ("reading", value),
+    ])
+    assert_eq(inserted.field_reading, expected)
+    assert_eq(
+      table.find(conn, @db.Integer(id)).unwrap().field_reading,
+      expected,
+    )
+  }
+}

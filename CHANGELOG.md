@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- SQLite rejects NaN bindings before changing parameters so nullable REAL
+  writes cannot silently turn a numeric error into SQL NULL.
+
 - Errors raised by a selected representation or fallback now receive
   `Vary: Accept` at the ordinary service error boundary. App error formatters
   keep their original error and status, body, and other Vary dimensions.

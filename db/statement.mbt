@@ -60,6 +60,8 @@ fn reset_quietly(stmt : Statement) -> Unit {
 ///|
 /// Bind values positionally (1-based in SQLite). Raises Bind once the
 /// statement is finalized, and Open if its connection has closed.
+/// Reject NaN before changing any bindings: SQLite would store it as NULL.
+/// Bind Null explicitly when that is intended.
 pub fn Statement::bind(
   self : Statement,
   values : Array[Value],
@@ -71,6 +73,15 @@ pub fn Statement::bind(
     raise DbError::Bind(
       "statement expects \{expected} parameters, got \{values.length()}",
     )
+  }
+  // The SQLite C API converts NaN to NULL, which is a different Value
+  // tag. Validate the entire input before replacing any native bindings.
+  for i, value in values {
+    if value is Real(n) && n.is_nan() {
+      raise DbError::Bind(
+        "SQLite parameter \{i + 1} cannot be NaN; bind Null explicitly",
+      )
+    }
   }
   for i in 0..<values.length() {
     let index = i + 1
