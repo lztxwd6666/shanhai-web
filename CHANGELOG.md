@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- SQLite writable opens reject an automatic read-only fallback instead of
+  returning or pooling a session whose first write would fail.
+
 - Buffered multipart uploads no longer interpret bare midline boundary
   tokens as part delimiters. Valid file bytes, including their trailing CRLF,
   match the streaming reader and an independent MIME parser.

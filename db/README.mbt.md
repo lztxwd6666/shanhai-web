@@ -75,8 +75,9 @@ let row = select.first([Text("ada")])          // Row?
   example, on an `ON CONFLICT ROLLBACK` constraint), further work raises
   `DbError::Step` until the callbacks unwind. Subsequent transactions can
   use the connection again.
-- **Opening is production-shaped by default:** writable connections enable
-  and verify `PRAGMA foreign_keys=ON`, `journal_mode=WAL` for persistent file
+- **Opening is production-shaped by default:** writable connections reject
+  SQLite's automatic read-only fallback and enable and verify
+  `PRAGMA foreign_keys=ON`, `journal_mode=WAL` for persistent file
   databases, and `synchronous=NORMAL`, with the configured busy timeout.
   Memory and temporary databases keep their native non-WAL journal modes.
   If initialization fails (for example, a reader prevents a file from
@@ -99,7 +100,13 @@ returns `PoolError::Open` without consuming a live or idle slot; retry after
 the underlying initialization issue is resolved. Run
 `python3 -B examples/sqlite_model/verify_pool_open.py` for a disposable
 file with an independent rollback-journal reader, failed initial loan, and
-successful same-pool WAL transaction after the reader releases.
+successful same-pool WAL transaction after the reader releases. The fixture
+also checks a pre-existing WAL file made read-only by its owner: explicit
+read-only access still works, writable opens consume no pool slots, and a
+retry after restoring owner-write permission on its database file and WAL
+sidecars commits successfully. Run the permission fixture as an ordinary
+nonprivileged file owner. An open-mode check is not a guarantee that every
+future write or sidecar access will succeed.
 
 ### Reading duplicate column labels
 

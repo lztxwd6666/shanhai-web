@@ -12,7 +12,8 @@ pub struct Conn {
 }
 
 ///|
-/// Open a connection to `path`, creating the file when absent.
+/// Open a writable connection to `path`, creating the file when absent.
+/// SQLite can otherwise succeed with a read-only fallback; reject it as Open.
 ///
 /// `busy_ms` sets the busy timeout; concurrent writers get "database is locked"
 /// without it, which is not an error a web request can retry cheaply.

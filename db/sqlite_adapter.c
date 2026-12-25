@@ -47,6 +47,7 @@ static int (*p_open_v2)(const char *, sqlite3 **, int, const char *);
 static int (*p_close)(sqlite3 *);
 static const char *(*p_errmsg)(sqlite3 *);
 static const char *(*p_db_filename)(sqlite3 *, const char *);
+static int (*p_db_readonly)(sqlite3 *, const char *);
 static int (*p_get_autocommit)(sqlite3 *);
 static int (*p_busy_timeout)(sqlite3 *, int);
 static int (*p_prepare_v2)(sqlite3 *, const char *, int, sqlite3_stmt **, const char **);
@@ -114,6 +115,7 @@ int sh_db_load(void) {
   LOAD(close, "sqlite3_close");
   LOAD(errmsg, "sqlite3_errmsg");
   LOAD(db_filename, "sqlite3_db_filename");
+  LOAD(db_readonly, "sqlite3_db_readonly");
   LOAD(get_autocommit, "sqlite3_get_autocommit");
   LOAD(busy_timeout, "sqlite3_busy_timeout");
   LOAD(prepare_v2, "sqlite3_prepare_v2");
@@ -229,6 +231,17 @@ int64_t sh_db_open_mode(uint8_t *path, int32_t off, int32_t len, int32_t busy_ms
     if (db) { set_error(p_errmsg(db)); p_close(db); }
     else set_error("sqlite3_open_v2 failed");
     return 0;
+  }
+  /* sqlite3_open_v2 can succeed in read-only fallback mode even with
+     READWRITE|CREATE requested. Never lend that as a writable connection. */
+  if (!read_only) {
+    int actual = p_db_readonly(db, "main");
+    if (actual != 0) {
+      set_error(actual == 1 ? "SQLite main database is read-only"
+                            : "SQLite could not verify writable main database");
+      p_close(db);
+      return 0;
+    }
   }
   if (busy_ms > 0 && p_busy_timeout(db, busy_ms) != SQLITE_OK) {
     init_error("SQLite busy timeout initialization", p_errmsg(db));

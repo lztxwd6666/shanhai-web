@@ -26,23 +26,23 @@ fn pooled_open(pool : @db.Pool) -> String raise {
 }
 
 ///|
-async fn await_reader_release(path : String) -> Unit {
+async fn await_recovery(path : String) -> Unit {
   for _ in 0..<200 {
     if @fs.exists(path) {
       return
     }
     @async.sleep(50)
   }
-  raise Failure("fixture reader did not release")
+  raise Failure("fixture did not restore writable access")
 }
 
 ///|
 async fn main {
-  guard @env.args() is [_, path, report, ready, release] else {
+  guard @env.args() is [_, path, report, ready, release, mode] else {
     raise Failure("expected database and fixture coordination paths")
   }
   let reader = @db.Conn::open_read_only(path~)
-  assert_eq(pragma(reader, "PRAGMA main.journal_mode"), "delete")
+  assert_eq(pragma(reader, "PRAGMA main.journal_mode"), mode)
   assert_eq(pragma(reader, "SELECT title FROM notes WHERE id = 1"), "existing")
   reader.close()
   let direct = direct_open(path)
@@ -53,7 +53,7 @@ async fn main {
   let idle = pool.idle_count()
   @fs.write_text(report, "\{direct}\n\{pooled}\n\{live}\n\{idle}\n")
   @fs.write_text(ready, "ready")
-  await_reader_release(release)
+  await_recovery(release)
   assert_true(direct.has_prefix("open:"), msg=direct)
   assert_true(pooled.has_prefix("open:"), msg=pooled)
   assert_eq((live, idle), (0, 0))

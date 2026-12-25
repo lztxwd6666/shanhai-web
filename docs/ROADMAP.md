@@ -237,7 +237,9 @@ a local migration-file fixture verifies no partial writes or ledger receipt. SQL
 prepared binds reject NaN rather than converting it to NULL, verified with a
 freshly generated nullable REAL model and a file-backed transaction. SQLite
 writable initialization now refuses a persistent file that cannot enter WAL;
-a held-reader fixture confirms no pool slot leaks and retry succeeds.
+a held-reader fixture confirms no pool slot leaks and retry succeeds. Writable
+opens also reject SQLite's read-only fallback, with explicit read-only access
+and the retry after restoring file write permission verified.
 
 | Step | Deliverable | Notes |
 |---|---|---|

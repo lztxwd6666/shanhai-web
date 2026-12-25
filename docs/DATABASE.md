@@ -551,16 +551,19 @@ startup deadline and a separate server-side statement timeout; neither is a
 total deadline for a client waiting on all query network I/O. MySQL/MariaDB
 sets connector-level connect, read and write timeouts.
 
-**The database enforces its own rules.** Writable SQLite opens apply and
-verify `PRAGMA foreign_keys=ON`, `journal_mode=WAL` (persistent file
+**The database enforces its own rules.** Writable SQLite opens verify that
+SQLite has not fallen back to read-only access, then apply and verify
+`PRAGMA foreign_keys=ON`, `journal_mode=WAL` (persistent file
 databases), and `synchronous=NORMAL`. Memory and temporary databases keep
 their native non-WAL modes; read-only opens do not apply write-mode
 initialization. A failed setting closes the native handle and reports an
 open error rather than returning a degraded session. A failed SQLite pool
 acquire does not occupy a slot. For example, if a reader temporarily prevents
-a rollback-journal database from entering WAL, retry after it releases.
-The [local fixture](../examples/sqlite_model/verify_pool_open.py) verifies
-the same-pool retry with real persisted data.
+a rollback-journal database from entering WAL, retry after it releases. If
+a file is read-only, use explicit `open_read_only` for reads or retry the
+writable open once appropriate permissions for the database and its sidecars
+are restored. The [local fixture](../examples/sqlite_model/verify_pool_open.py) verifies both
+same-pool retries with real persisted data under a nonprivileged file owner.
 
 ## Type mapping
 
