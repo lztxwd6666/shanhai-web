@@ -20,7 +20,7 @@ that teams can audit and reproduce.
 | Protocol surface | HTTP/1.0, 1.1, 2 (h2c and ALPN), 3 over QUIC, WebSocket (`permessage-deflate`, ordered subprotocols, experimental owned client with bracketed IPv6 on direct plaintext), SSE (server, one-response clients, caller-confirmed batches and bounded reconnecting subscriptions); the default HTTP client multiplexes verified HTTPS/2, streams uploads with flow control, supports proxy authentication and accepts bounded closed, open-ended and suffix ranges |
 | Data and services | SQLite (composite pair keys with read-only generated fields and tested key rank, savepoint decisions), PostgreSQL (extended protocol, SCRAM, TLS), MySQL/MariaDB, Redis, cache, migrations, S3-compatible storage; shared conditional aggregates, filtered aliased joins and `UNION ALL` query composition |
 | Production tooling | Graceful shutdown, timeouts, body/header caps, structured logs, Prometheus/OTLP metrics, traces and bounded access logs, explicit named-route OpenAPI documents with coverage audit, TestKit |
-| Platform policy | Linux is the only supported native OS. Selected packages target Wasm ([compatibility](COMPATIBILITY.md#platform-support)); a [linear-Wasm App](../scripts/wasm_http_host/app/README.md) dispatches real requests behind a host-owned listener, without guest socket access. |
+| Platform policy | Linux is the only supported native OS. Selected packages target Wasm ([compatibility](COMPATIBILITY.md#platform-support)); a [linear-Wasm App](../scripts/wasm_http_host/app/README.md) dispatches real requests behind a host-owned listener, and a separate [linear-Wasm SSE consumer](../scripts/wasm_http_host/sse/README.md) decodes actual host-owned HTTP responses and returns cursor updates without guest socket access. |
 | Verified HTTP/3 | Hosted Ubuntu 24.04 run with libquiche 0.30.1 + aioquic 1.9.3 decoding real responses ([COMPATIBILITY.md](COMPATIBILITY.md#native-tls-and-quic-providers)) |
 | Registry artifact | [Offline Moon archive verification](RELEASING.md#local-dry-run-checks): published namespace, README assets, and native adapter inventory |
 
@@ -44,7 +44,11 @@ both Wasm backends; the guest does not own sockets. On `wasm-gc`, standalone
 consumers also [parse an HTTP head and match its route](COMPATIBILITY.md#platform-support)
 and [validate JSON](../scripts/wasmgc_validation/README.md) under `moonrun`.
 The socket-free [HTTP/2 codec](../http2/README.mbt.md) runs on Wasm-GC;
-its HPACK blocks interoperate with nghttp2 in both directions.
+its HPACK blocks interoperate with nghttp2 in both directions. The
+[linear-Wasm SSE consumer](../scripts/wasm_http_host/sse/README.md) separately
+verifies an external application dependency, bounded host-owned HTTP body
+chunks, exact UTF-8 cursor/receipts and explicit resume/reset on an
+independent Node peer; the guest is started with no network permission.
 
 ## Phase 1 — HTTP/1.1 core (complete)
 

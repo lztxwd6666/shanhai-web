@@ -244,6 +244,14 @@ accept ASCII digits only. Values above Int32 range are reported as
 2147483647 ms; no hint is reported on a callback stop or at the byte limit.
 The callback is informational: the caller still decides whether to reconnect.
 
+For an external linear-Wasm application, see the
+[socket-free SSE consumer](../scripts/wasm_http_host/sse/README.md). An
+independent HTTP peer sends real UTF-8 SSE; Python owns HTTP connections and
+feeds tiny bounded body chunks over stdin to a guest with no network
+permission. The guest returns event receipts and an ID update while the host
+owns the next explicit GET. This does not add guest sockets or promise
+Wasm-GC async support.
+
 ### Verify resume over one real cleartext HTTP/2 session
 
 ```sh

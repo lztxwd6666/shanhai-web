@@ -442,6 +442,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- A standalone linear-Wasm SSE decoder consumer example receives real HTTP
+  event bytes from a Python-owned connection to an independent Node peer.
+  The guest has no network permission and returns exact UTF-8 receipts and
+  cursor updates for explicit host-managed resume and reset.
+
 - `Client::exchange_stream` supports explicit direct trusted-network HTTP
   known-length POST followed by a streamed fixed-length or chunked report,
   with optional bounded Accept. The producer and consumer are independently

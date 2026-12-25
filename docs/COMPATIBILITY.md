@@ -169,6 +169,14 @@ the guest has no network permission and produces the response. This does not
 extend `web` or `testkit` to Wasm-GC, because the async timers used by request
 deadlines do not work there.
 
+A separate [linear-Wasm SSE consumer](../scripts/wasm_http_host/sse/README.md)
+imports the existing decoder in its own application workspace. An independent
+Node HTTP peer serves four finite streams; Python owns network connections
+and body framing and feeds bounded byte records to the guest, which has no
+network permission. It verifies exact UTF-8 receipt and resume IDs, retention
+when no ID changes, and reset without an application event. This is a
+host-owned I/O example, not a Wasm socket client or server.
+
 To run one example from the repository root without binding a listener:
 
 ```sh
