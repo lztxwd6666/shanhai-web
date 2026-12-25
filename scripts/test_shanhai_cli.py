@@ -55,6 +55,42 @@ class ShanhaiCliTests(unittest.TestCase):
         self.assertIn("refusing to overwrite", refused.stderr)
         self.assertEqual(deployed.read_bytes(), source)
 
+    def test_minimal_readme_uses_the_paired_checkout_path(self):
+        checkout = self.parent / "developer's Shanhai checkout"
+        scripts = checkout / "scripts"
+        scripts.mkdir(parents=True)
+        for name in HANDLERS:
+            shutil.copyfile(SCRIPTS / name, scripts / name)
+        shutil.copytree(SCRIPTS / "scaffold", scripts / "scaffold")
+        shutil.copyfile(SCRIPTS.parent / "moon.mod", checkout / "moon.mod")
+        projects = self.parent / "project space" / "nested"
+        projects.mkdir(parents=True)
+
+        for target in (self.parent / "sibling-service", projects / "nested-service"):
+            with self.subTest(target=target):
+                created = subprocess.run(
+                    [sys.executable, "-B", str(scripts / "shanhai.py"),
+                     "new", "--starter", "minimal", str(target)],
+                    capture_output=True, text=True, timeout=5,
+                )
+                self.assertEqual(created.returncode, 0, created.stderr)
+                readme = (target / "README.md").read_text(encoding="utf-8")
+                command, = (line for line in readme.splitlines() if " dev . " in line)
+                # Shell interpretation, not just checking for familiar substrings.
+                help_result = subprocess.run(
+                    ["sh", "-c", command + " --help"], cwd=target,
+                    capture_output=True, text=True, timeout=5,
+                )
+                self.assertEqual(help_result.returncode, 0, help_result.stderr)
+                self.assertIn("foreground", help_result.stdout)
+                argv = shlex.split(command)
+                members = json.loads((target / "moon.work").read_text().split("=", 1)[1])
+                self.assertEqual(argv, [
+                    "python3", str(Path(members[1]) / "scripts/shanhai.py"),
+                    "dev", ".", "--starter", "minimal", "--port", "8080",
+                ])
+                self.assertEqual((target / argv[1]).resolve(), scripts / "shanhai.py")
+
     def test_generate_handler_preview_and_exclusive_export(self):
         arguments = ("generate-handler", "--name", "catalog")
         preview = self.front(*arguments)

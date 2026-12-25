@@ -152,6 +152,11 @@ def prepare_minimal(stage: Path, target: Path, version: str) -> None:
         if name == "moon.pkg":
             rendered += MINIMAL_TEST_IMPORTS
         if name == "README.md":
+            checkout = Path(tasks_workspace_members(target)[1])
+            dev = shlex.join([
+                "python3", str(checkout / "scripts/shanhai.py"), "dev", ".",
+                "--starter", "minimal", "--port", "8080",
+            ])
             rendered = rendered.replace("scripts/new-project.sh", "scripts/shanhai.py new --starter minimal")
             rendered += (
                 "\nFor a direct listener profile, save e.g. `{\"port\":8087}` as `listener.json`:\n\n"
@@ -162,9 +167,10 @@ def prepare_minimal(stage: Path, target: Path, version: str) -> None:
                 "It uses TestKit without starting a listener.\n"
                 "\nFor foreground reload from this project root, use your paired checkout:\n\n"
                 "```bash\n"
-                "python3 ../shanhai-web/scripts/shanhai.py dev . --starter minimal --port 8080\n"
+                f"{dev}\n"
                 "```\n\n"
-                "Replace `../shanhai-web` with the paired checkout path if it differs.\n"
+                "This path matches the checkout in the generated `moon.work`. "
+                "After moving the project or checkout, update both paths if needed.\n"
             )
         (stage / name).write_text(rendered, encoding="utf-8")
     (stage / "moon.work").write_text(tasks_workspace_manifest(target), encoding="utf-8")

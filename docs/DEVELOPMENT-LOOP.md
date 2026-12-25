@@ -303,6 +303,11 @@ projects emitted by `scripts/new-project.sh` continue to use `moon run .`:
 python3 scripts/shanhai.py dev ../my-service --starter minimal --port 8080
 ```
 
+Or copy the foreground command in the generated project's README and run
+it from that project root. Its shell-quoted checkout path matches the
+generated `moon.work`, even for nested projects or checkout names containing
+spaces or apostrophes. Choose an unused port if 8080 is already taken.
+
 Edit `main.mbt` (or another regular, non-test MoonBit file at the project root).
 Keep the generated module, package, and paired workspace members intact.
 The watcher snapshots and builds privately, restarts the owned IPv4

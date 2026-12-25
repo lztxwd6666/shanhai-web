@@ -3,6 +3,7 @@
 import argparse
 import os
 from pathlib import Path
+import shlex
 import signal
 import socket
 import subprocess
@@ -73,15 +74,22 @@ def check(profile, scratch, *, generated_handler=False):
         with tempfile.TemporaryDirectory(dir=scratch) as build:
             verify_generated_test(project, Path(build), count=2 if handler else 1)
     before = file_snapshot(project)
-    if profile == "minimal":
-        assert b"dev . --starter minimal --port 8080" in before["README.md"]
     port = available_port()
     log = scratch / (profile + ".log")
     flags = ["--starter", "minimal"] if profile == "minimal" else []
+    if flags:
+        line, = (line for line in before["README.md"].decode("utf-8").splitlines()
+                 if " dev . " in line)
+        command = shlex.split(line)
+        assert command[2:] == ["dev", ".", *flags, "--port", "8080"]
+        command[-1] = str(port)  # choose an unused fixture port
+        cwd = project
+    else:
+        command = [*CLI, "dev", str(project), "--port", str(port)]
+        cwd = scratch
     with log.open("wb") as output:
         process = subprocess.Popen(
-            [*CLI, "dev", str(project), "--port", str(port), *flags],
-            cwd=scratch, stdin=subprocess.DEVNULL, stdout=output, stderr=output,
+            command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=output, stderr=output,
             env=dict(os.environ, TMPDIR=str(scratch)),
         )
         try:

@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Generated minimal service READMEs now render the foreground development
+  command using the paired checkout path, including spaces and apostrophes,
+  rather than assuming a sibling checkout named `shanhai-web`.
+
 - The default OpenAPI builder now emits one Path Item when different HTTP
   methods name the same capture positions differently. The first selected
   declaration supplies the public path names; handler-local names do not change.
