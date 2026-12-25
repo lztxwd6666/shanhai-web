@@ -66,6 +66,39 @@ async test "trusted HTTP forward streaming POST exchange owns both phases" {
 }
 
 ///|
+async test "verified streaming POST exchange reads H1 report through TLS close-notify direct" {
+  guard @env.get_env_var("SHANHAI_HTTPS_H1_URL") is Some(origin) &&
+    @env.get_env_var("SHANHAI_H2_MUX_CA") is Some(ca) else {
+    return
+  }
+  check_streaming_report_exchange(
+    origin,
+    "http/1.1",
+    ca,
+    None,
+    protected_report=false,
+    close_delimited=true,
+  )
+}
+
+///|
+async test "verified streaming POST exchange reads H1 report through TLS close-notify CONNECT" {
+  guard @env.get_env_var("SHANHAI_PROXY_AUTH_HTTPS") is Some(origin) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_PROXY") is Some(proxy) &&
+    @env.get_env_var("SHANHAI_PROXY_AUTH_CA") is Some(ca) else {
+    return
+  }
+  check_streaming_report_exchange(
+    origin,
+    "http/1.1",
+    ca,
+    Some(proxy),
+    protected_report=false,
+    close_delimited=true,
+  )
+}
+
+///|
 async fn check_streaming_report_exchange(
   origin : String,
   protocol : String,
@@ -73,6 +106,7 @@ async fn check_streaming_report_exchange(
   proxy : String?,
   protected_report~ : Bool,
   forward~ : Bool = false,
+  close_delimited~ : Bool = false,
 ) -> Unit {
   let base = Client::new().timeout_ms(5000).max_body_bytes(20480L)
   let control_base = Client::new().timeout_ms(4000)
@@ -109,6 +143,8 @@ async fn check_streaming_report_exchange(
   let endpoint = origin +
     (if forward {
       "/exchange-report-forward"
+    } else if close_delimited {
+      "/exchange-report-close"
     } else if protected_report {
       "/exchange-report-protected"
     } else {
@@ -157,6 +193,14 @@ async fn check_streaming_report_exchange(
       assert_true(head.headers.contains(("content-type", "text/csv")))
       assert_true(head.headers.contains(("x-fixture-protocol", protocol)))
       assert_true(head.headers.contains(("x-fixture-request-count", "1")))
+      if close_delimited {
+        assert_true(head.headers.contains(("connection", "close")))
+        assert_false(
+          head.headers.any(field => {
+            field.0 == "content-length" || field.0 == "transfer-encoding"
+          }),
+        )
+      }
       if protected_report {
         assert_true(head.headers.contains(("x-fixture-protected", "yes")))
       }
@@ -201,6 +245,7 @@ async fn check_streaming_report_exchange(
     }) +
     protocol +
     (if protected_report { " protected" } else { " public" }) +
+    (if close_delimited { " TLS close" } else { "" }) +
     ": one POST, early upload and response, exact 20 KiB",
   )
 }

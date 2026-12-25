@@ -3,10 +3,11 @@ module.exports = function exchangeReport() {
   const open = exchangeReportRoute('/exchange-report', undefined);
   const protectedReport = exchangeReportRoute('/exchange-report-protected', 'Bearer report.v1+/=');
   const forwarded = exchangeReportRoute('/exchange-report-forward', undefined, true);
-  return (...args) => open(...args) || protectedReport(...args) || forwarded(...args);
+  const closeDelimited = exchangeReportRoute('/exchange-report-close', undefined, false, true);
+  return (...args) => open(...args) || protectedReport(...args) || forwarded(...args) || closeDelimited(...args);
 };
 
-function exchangeReportRoute(endpoint, bearer, forward = false) {
+function exchangeReportRoute(endpoint, bearer, forward = false, closeDelimited = false) {
   let requests = 0;
   let firstSeen = false;
   let firstControl;
@@ -47,6 +48,7 @@ function exchangeReportRoute(endpoint, bearer, forward = false) {
     });
     input.on('end', () => {
       if (requests !== 1 || !firstSeen || method !== 'POST' ||
+          (closeDelimited && (peer.protocol !== 'http/1.1' || peer.forwarded)) ||
           (forward
             ? !peer.forwarded || !peer.routed || headers.host !== peer.authority
             : peer.sni !== 'localhost' || (peer.proxied && peer.tunnel === undefined)) ||
@@ -65,10 +67,12 @@ function exchangeReportRoute(endpoint, bearer, forward = false) {
         ...(bearer ? { 'x-fixture-protected': 'yes' } : {}),
         ...(peer.proxied ? { 'x-fixture-tunnel': 'yes' } : {}),
         'x-fixture-request-count': String(requests),
-        trailer: 'x-report-complete',
-        ...(peer.protocol === 'h2' ? { 'content-length': String(first.length + second.length) } :
-          { 'transfer-encoding': 'chunked' }),
-      }, first, second);
+        ...(closeDelimited ? { connection: 'close' } : {
+          trailer: 'x-report-complete',
+          ...(peer.protocol === 'h2' ? { 'content-length': String(first.length + second.length) } :
+            { 'transfer-encoding': 'chunked' }),
+        }),
+      }, first, second, closeDelimited);
     });
     return true;
   };

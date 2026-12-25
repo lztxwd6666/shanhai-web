@@ -9,6 +9,8 @@
 /// Content-Length separately. The producer stops after the exact length or an
 /// earlier final response; it is joined before any response callback.
 /// No credential storage, cookies, redirects, retries, replay or pool.
+/// Verified H1 also accepts close-delimited responses only through a TLS
+/// close-notify; plain forward responses stay fixed-length or chunked.
 /// This is a sequential handoff, not a duplex API.
 pub async fn Client::exchange_stream(
   self : Client,
@@ -108,12 +110,11 @@ pub async fn Client::exchange_stream(
                 if @async.is_being_cancelled() {
                   @async.pause()
                 }
-                let plan = h1_stream_response_plan(head, max_body)
-                consume_h1_stream_final(
-                  limit => h1_pump_response_read(lease.handle, lanes, limit),
+                consume_h1_verified_exchange_final(
+                  lease.handle,
+                  lanes,
                   head,
                   already[:],
-                  plan,
                   url.to_string(),
                   max_body,
                   on_head,
@@ -168,6 +169,51 @@ pub async fn Client::exchange_stream(
       )
     }
   }
+}
+
+///|
+/// Hand off the final verified H1 response within the same TLS owner. The
+/// producer has already joined, and a close-delimited response must end
+/// with authenticated TLS close-notify, just like the verified GET stream.
+async fn consume_h1_verified_exchange_final(
+  handle : Int64,
+  lanes : H1RawLanes,
+  head : @http.ResponseHead,
+  rest : BytesView,
+  url : String,
+  max_body : Int32,
+  on_head : async (ResponseStreamHead) -> Unit,
+  on_chunk : async (BytesView) -> Unit,
+) -> ResponseStreamHead {
+  let plan = h1_stream_response_plan(head, max_body) catch {
+    Decode(Delivery(UnsupportedFraming(@http.CloseDelimited))) as err => {
+      guard head.status != 205 && !head.headers.contains("transfer-encoding") else {
+        raise err
+      }
+      return consume_h1_tls_close_body(
+        limit => {
+          h1_pump_response_read(handle, lanes, limit, require_close_notify=true)
+        },
+        head,
+        rest,
+        url,
+        max_body,
+        on_head,
+        on_chunk,
+      )
+    }
+    err => raise err
+  }
+  consume_h1_stream_final(
+    limit => h1_pump_response_read(handle, lanes, limit),
+    head,
+    rest,
+    plan,
+    url,
+    max_body,
+    on_head,
+    on_chunk,
+  )
 }
 
 ///|

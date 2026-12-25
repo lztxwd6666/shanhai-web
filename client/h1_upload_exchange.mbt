@@ -190,6 +190,7 @@ async fn h1_pump_response_read(
   handle : Int64,
   lanes : H1RawLanes,
   limit : Int32,
+  require_close_notify~ : Bool = false,
 ) -> Bytes? {
   let bytes = Bytes::make(limit.min(16384), b'\x00')
   let mut need_input = false
@@ -233,7 +234,12 @@ async fn h1_pump_response_read(
         }
         need_input = false
       }
-      H1WireEof => return None
+      H1WireEof => {
+        // The verified close-delimited streaming path may complete only on
+        // SSL_read's authenticated close-notify (-3 above), never TCP EOF.
+        guard !require_close_notify else { raise Http2GetOnceError::IoFailed }
+        return None
+      }
       H1WireAcknowledged | H1ProducerChunk(_) => ()
     }
   }

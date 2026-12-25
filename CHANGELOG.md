@@ -533,7 +533,9 @@ All notable changes to Shanhai are recorded here. The format follows
   without adding runtime imports or opening a listener.
 
 - Stream a bounded known-length POST and then consume its final response
-  incrementally over one private direct verified HTTPS connection.
+  incrementally over one private direct verified HTTPS connection. For verified
+  HTTP/1.1 direct or CONNECT exchanges, also complete close-delimited replies
+  only at authenticated TLS close-notify, preserving bounded callback delivery.
 
 - Opt in to managed HTTPS/HTTP3 certificate replacement with one published
   generation for new connections and retained contexts for existing peers.

@@ -588,10 +588,11 @@ HTTPS origin; configured proxy Basic is sent to the proxy only. An early final r
 response callbacks; bytes already sent cannot be recalled. It does not
 provide duplex callbacks or cookies,
 direct fallback from CONNECT, redirects,
-automatic retries, replay or pooling. H1 response bodies must be fixed or
-chunked; H2 finishes at END_STREAM. Trailers are consumed for framing,
-not returned. Existing `send_stream` still buffers its response, and
-`receive_stream` remains GET-only.
+automatic retries, replay or pooling. Verified H1 supports fixed, chunked,
+and close-delimited responses; the latter completes only at an authenticated
+TLS close-notify, never bare TCP EOF. H2 finishes at END_STREAM. Trailers
+are consumed for framing, not returned. Existing `send_stream` still buffers
+its response, and `receive_stream` remains GET-only.
 
 For a protected report, set one explicit `Authorization: Bearer <token>`
 header on the request. It uses the same bounded grammar as verified buffered
@@ -606,13 +607,16 @@ sends the absolute target, Host and declared body length, with configured
 Basic credentials addressed only to the proxy. It neither reads nor updates
 the origin cookie jar. This path uses one private HTTP/1.1 connection; an
 already queued write may complete after a final response, but no new producer
-pulls start. It does not fall back to a direct connection.
+pulls start. Its response framing remains fixed-length or chunked. It does
+not fall back to a direct connection.
 
 The independent Node peer observes the first six bytes of the POST before
 releasing the second six, then waits for the application to consume the
 first 10 KiB of a 20 KiB report before sending the rest and its terminal
 trailers, on direct H1/H2 and through an independent authenticated CONNECT
-proxy on H1/H2.
+proxy on H1/H2. Separate direct and CONNECT verified H1 exchanges complete
+that report at the exact configured 20 KiB cap via TLS close-notify instead
+of Content-Length or chunked framing.
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter '*streaming POST exchange*'

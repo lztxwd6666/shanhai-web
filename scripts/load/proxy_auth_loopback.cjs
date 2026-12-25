@@ -363,11 +363,12 @@ const httpsServer = https.createServer({
     protocol: req.socket.alpnProtocol, sni: req.socket.servername, proxied: true,
     tunnel: tunnelPorts.get(req.socket.remotePort),
   }, (status, body) => res.writeHead(status, { 'Content-Length': Buffer.byteLength(body) }).end(body),
-  (fields, first, second) => {
+  (fields, first, second, closeDelimited) => {
+    if (closeDelimited) res.useChunkedEncodingByDefault = false;
     res.writeHead(200, fields);
     res.write(first);
     return () => {
-      res.addTrailers({ 'X-Report-Complete': 'yes' });
+      if (!closeDelimited) res.addTrailers({ 'X-Report-Complete': 'yes' });
       res.end(second);
     };
   })) return;
