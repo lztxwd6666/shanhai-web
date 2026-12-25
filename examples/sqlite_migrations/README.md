@@ -23,6 +23,14 @@ The native package here is the CLI's helper, not a standalone application
 migration runner. This first fixture only previews; it does not apply any
 migration with Shanhai.
 
+For the application's ordinary library path, run
+`python3 -B examples/sqlite_migrations/verify_nul_sql.py`. The fixture makes a
+private runner that reads two SQL files and calls `@db.run`. Independent SQLite
+readback confirms an embedded-NUL migration is rejected without applying its
+prefix or recording its version; a clean retry applies both statements and
+records their complete checksum. The original snapshot and SQL files never
+change.
+
 ## Review and apply to a new disposable copy
 
 ```sh

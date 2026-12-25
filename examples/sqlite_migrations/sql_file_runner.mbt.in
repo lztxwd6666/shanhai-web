@@ -1,0 +1,34 @@
+///|
+async fn apply_files(path : String, first : String, next : String) -> Unit {
+  let migrations = [
+    @db.Migration::new(version=1L, name="Initial", sql=@fs.read_text(first)),
+    @db.Migration::new(version=2L, name="Append notes", sql=@fs.read_text(next)),
+  ]
+  let conn = @db.Conn::open(path~)
+  defer conn.close()
+  let outcomes = @db.run(conn, migrations)
+  for result in outcomes {
+    if result.applied {
+      println("applied \{result.version}")
+    }
+  }
+}
+
+///|
+async fn main {
+  try {
+    guard @env.args() is [_, path, first, next] else {
+      raise Failure("expected database and two migration SQL files")
+    }
+    apply_files(path, first, next)
+  } catch {
+    @db.MigrationError::_ as error => {
+      eprintln(error.to_string())
+      @env.exit(1)
+    }
+    error => {
+      eprintln(error.to_string())
+      @env.exit(1)
+    }
+  }
+}

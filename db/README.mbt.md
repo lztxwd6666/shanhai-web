@@ -35,11 +35,13 @@ let row = select.first([Text("ada")])          // Row?
 - **Prepared statements only** for anything a request supplies. `prepare`
   compiles only the first SQLite statement and reports `Prepare` when
   there is no SQL to compile. Use `exec` for scripts and pragmas (SQL
-  up to 16 MiB).
+  up to 16 MiB). Both reject embedded NUL in SQL text before SQLite sees
+  any statement (`Prepare` or `Step` respectively). Bound Text and Blob
+  values keep their bytes, including embedded NUL.
 - **Checked preparation.** Use `Conn::prepare_one` for trusted application
-  SQL that should contain exactly one statement. It rejects embedded NUL
-  bytes and accepts only whitespace, empty semicolon separators and
-  complete comments in the uncompiled tail. It never prepares a second
+  SQL that should contain exactly one statement. Like `prepare`, it rejects
+  embedded NUL before compilation and accepts only whitespace, empty
+  semicolon separators and complete comments in the uncompiled tail. It never prepares a second
   statement. SQLite may apply effects while compiling the first one,
   including if the tail is later rejected. This is not a security
   boundary; keep binding data as parameters.

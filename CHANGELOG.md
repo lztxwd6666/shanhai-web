@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- SQLite execution and preparation reject embedded NUL in SQL text before
+  applying any statement. A pending migration cannot record the checksum of
+  a partially executed script. Bound Text and Blob data retain embedded NUL.
+
 - Startup route checks now diagnose a closed parameter constraint that covers
   a later literal inside an otherwise matching dynamic hierarchy. Register
   the featured literal first; nonmatching literals and dispatch order are unchanged.

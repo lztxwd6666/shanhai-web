@@ -605,7 +605,10 @@ SQLite uses `main.schema_migrations` regardless of TEMP scratch tables. The
 SQL), and `applied_at`. Editing an applied migration is a `Modified` error;
 a pre-checksum table is upgraded and backfilled. When a checked version
 has multiple ledger records, the SQLite runner raises
-`MigrationError::Db` without executing that step or later ones.
+`MigrationError::Db` without executing that step or later ones. Pending SQL
+containing an embedded NUL fails before SQLite executes a statement in that
+step; a truncated script cannot receive a migration receipt. Bound Text and
+Blob values still retain NUL bytes.
 Forward-only: a production rollback is a deploy decision, not an
 automatic one.
 

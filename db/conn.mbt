@@ -75,6 +75,7 @@ pub fn Conn::close(self : Conn) -> Unit {
 
 ///|
 /// Execute one or more statements without parameters.
+/// An embedded NUL byte raises Step before any statement runs.
 ///
 /// Intended for migrations (`CREATE TABLE ...`, `PRAGMA ...`); use `prepare`
 /// for anything a request supplies.
@@ -88,8 +89,8 @@ pub fn Conn::exec(self : Conn, sql : String) -> Unit raise DbError {
 
 ///|
 /// Prepare the first SQLite statement in the input. The statement owns its
-/// SQL text after this call. Empty or comment-only input raises Prepare;
-/// use exec to run scripts.
+/// SQL text after this call. Empty, comment-only or embedded-NUL input
+/// raises Prepare; use exec to run scripts.
 pub fn Conn::prepare(self : Conn, sql : String) -> Statement raise DbError {
   self.prepare_sql(sql, check_tail=false)
 }
@@ -97,6 +98,7 @@ pub fn Conn::prepare(self : Conn, sql : String) -> Statement raise DbError {
 ///|
 /// Prepare one statement from trusted developer SQL. An uncompiled tail may
 /// contain whitespace, semicolons or comments, but not another statement.
+/// Like prepare, an embedded NUL is rejected before compilation.
 /// SQLite can apply effects while compiling the first statement, even when
 /// this check later rejects its tail. This is not a security boundary.
 pub fn Conn::prepare_one(self : Conn, sql : String) -> Statement raise DbError {

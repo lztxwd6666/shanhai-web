@@ -225,6 +225,12 @@ int sh_db_exec(int64_t db, uint8_t *sql, int32_t off, int32_t len) {
     set_error("sql too long for exec");
     return 1;
   }
+  /* sqlite3_exec accepts NUL-terminated SQL. Refuse the whole input
+     rather than executing and recording only an unnoticed prefix. */
+  if (memchr(sql + off, 0, (size_t)len)) {
+    set_error("SQL contains a NUL byte");
+    return 1;
+  }
   /* Heap-allocate: a migration's SQL is not bounded by any stack-friendly
      size, and the old 8 KiB buffer silently rejected larger scripts. */
   char *buf = (char *)malloc((size_t)len + 1);
@@ -284,7 +290,7 @@ static int64_t prepare_stmt(int64_t db, uint8_t *sql, int32_t off,
   if (!buf) { set_error("out of memory"); return 0; }
   memcpy(buf, sql + off, (size_t)len);
   buf[len] = 0;
-  if (check_tail && memchr(buf, 0, (size_t)len)) {
+  if (memchr(buf, 0, (size_t)len)) {
     free(buf);
     set_error("SQL contains a NUL byte");
     return 0;
