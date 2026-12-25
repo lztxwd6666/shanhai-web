@@ -7,10 +7,12 @@ fn h3_response_head(
 ) -> (Array[(String, String)], Int32) {
   let status = response.inner().status().code
   let headers : Array[(String, String)] = [(":status", status.to_string())]
-  response
-  .inner()
-  .headers()
-  .each(fn(name, value) {
+  let source = response.inner().headers()
+  let hop_names = response_hop_names(source)
+  source.each(fn(name, value) {
+    if is_nominated_response_hop(name, hop_names) {
+      return
+    }
     let lower = @util.to_lower(name)
     match lower {
       "connection"

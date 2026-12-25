@@ -219,7 +219,14 @@ async fn run_discovery_demo(
     return
   }
   let app = @web.App::new()
-    .try_get("/", _ => @web.Response::text("hello from the same origin"))
+    .try_get("/", _ => {
+      @web.Response::text("hello from the same origin")
+      .header("Connection", "X-Demo-Hop")
+      .header("Connection", "keep-alive, x-Other-Hop")
+      .header("X-Demo-Hop", "local note")
+      .header("X-Other-Hop", "local preference")
+      .header("X-Demo-Receipt", "visible")
+    })
     .try_get("/catalog", _ => @web.Response::text("live catalog"))
     .try_get("/catalog/local-policy", _ => @web.Response::text("local catalog"))
     .wrap(

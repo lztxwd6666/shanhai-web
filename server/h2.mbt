@@ -243,11 +243,11 @@ async fn lock_write_checked(
 fn response_head(response : @web.Response) -> (Int32, Array[@http2.Field]) {
   let status = response.inner().status().code
   let fields = []
-  response
-  .inner()
-  .headers()
-  .each(fn(name, value) {
-    if is_connection_specific(name) {
+  let headers = response.inner().headers()
+  let hop_names = response_hop_names(headers)
+  headers.each(fn(name, value) {
+    if is_connection_specific(name) ||
+      is_nominated_response_hop(name, hop_names) {
       return
     }
     if !response.inner().status().allows_body() &&

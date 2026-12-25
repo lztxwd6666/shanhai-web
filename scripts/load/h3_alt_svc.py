@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Learn HTTP/3 via Alt-Svc on an owned, verified HTTPS origin."""
+import argparse
 import os
 from pathlib import Path
 import select
@@ -26,9 +27,33 @@ def check_get(work, port, path, *, cache, protocol, expected_version, expected_b
     if observed != expected:
         raise ValueError(f"{path}: expected {expected!r}, got {observed!r}")
     print(f"{path}: HTTP/{run.stdout.decode()} Alt-Svc={fields!r}")
+    return headers.read_bytes()
 
 
-def verify(binary, work, library):
+def check_hop_fields(work, port, expected_alt):
+    observed = []
+    for protocol, version in (("--http1.1", b"1.1"), ("--http2", b"2"), ("--http3-only", b"3")):
+        raw = check_get(work, port, "/", cache="hop-" + version.decode(),
+                        protocol=[protocol], expected_version=version,
+                        expected_body=b"hello from the same origin",
+                        expected_alt=[] if version == b"3" else expected_alt)
+        fields = {}
+        for line in raw.splitlines():
+            if b":" in line:
+                name, value = line.split(b":", 1)
+                fields.setdefault(name.lower(), []).append(value.strip())
+        assert fields.get(b"x-demo-receipt") == [b"visible"], (version, fields)
+        assert fields.get(b"content-length") == [b"26"], (version, fields)
+        assert len(fields.get(b"date", [])) == 1, (version, fields)
+        hop = tuple(fields.get(name, []) for name in (b"x-demo-hop", b"x-other-hop"))
+        print(f"HTTP/{version.decode()} hop fields: {hop!r}")
+        observed.append(hop)
+        if version != b"1.1":
+            assert b"connection" not in fields, (version, fields)
+    assert observed == [([b"local note"], [b"local preference"]), ([], []), ([], [])], observed
+
+
+def verify(binary, work, library, *, hop_fields_only=False):
     prepare(work)
     env = {key: value for key, value in os.environ.items() if not key.startswith("SHANHAI_")}
     env.update(SHANHAI_HOST=HOST,
@@ -44,6 +69,9 @@ def verify(binary, work, library):
             if not 0 < port <= 65535:
                 raise ValueError("invalid actual port")
             expected = [f'h3=":{port}"; ma=60'.encode()]
+            if hop_fields_only:
+                check_hop_fields(work, port, expected)
+                return
             check_get(work, port, "/", cache="normal", protocol=["--http2"],
                       expected_version=b"2", expected_body=b"hello from the same origin",
                       expected_alt=expected)
@@ -72,7 +100,11 @@ def verify(binary, work, library):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--hop-fields-only", action="store_true",
+                        help="verify nominated response hop fields and exact receipt over H1/H2/H3")
+    args = parser.parse_args()
     binary = Path("_build/h3_example/native/release/build/examples/h3/h3.exe").resolve(strict=True)
     library = Path(os.environ["SHANHAI_QUICHE_LIB"]).resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="shanhai-alt-svc-") as tmp:
-        verify(binary, Path(tmp) / "fixture", library)
+        verify(binary, Path(tmp) / "fixture", library, hop_fields_only=args.hop_fields_only)

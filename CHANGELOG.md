@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- HTTP/2 and HTTP/3 response encoders omit application-owned hop fields named
+  in Connection options across all fields, without altering HTTP/1.x, framing
+  metadata or other end-to-end fields. Independently verified over the same
+  authenticated loopback origin with curl and the existing QUIC provider.
+
 - Server WebSocket connections now enforce a custom receive message cap for
   a complete uncompressed single-frame message as well as fragmented ones.
   Valid text or binary data one byte above that cap gets Close 1009 rather

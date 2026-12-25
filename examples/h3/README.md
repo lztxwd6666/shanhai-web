@@ -63,6 +63,23 @@ TCP protocol, `clear` is the only value. The normal H3-only example is unchanged
 Here curl is the discovering client, not Shanhai's outbound `Client`. This
 does not establish client fallback behavior or widen the supported provider range.
 
+### Verify nominated response hop fields
+
+After the same build, run the focused check with an existing libquiche and
+HTTP/3-enabled curl:
+
+```sh
+SHANHAI_QUICHE_LIB=/path/to/libquiche.so python3 -B scripts/load/h3_alt_svc.py --hop-fields-only
+```
+
+One ordinary GET on each of authenticated HTTP/1.1, HTTP/2 and HTTP/3 to the
+same loopback origin returns the exact 26-byte representation, the same
+end-to-end `X-Demo-Receipt` and length, and one Date field. The discovery fixture
+supplies two application-owned hop fields named in separate `Connection`
+fields. HTTP/1.1 retains them; HTTP/2 and HTTP/3 omit both nominated fields and
+`Connection`. The check requires the actual requested protocol without
+fallback. It does not change the H3-only example.
+
 ## Verify
 
 `curl` needs an HTTP/3-enabled build (`curl --version` lists `HTTP3` under

@@ -61,6 +61,13 @@ interoperability evidence for the deployment.
   streams have no derived length; 1xx, 204, 205 and 304 carry no length.
   A handler-supplied Content-Length retains its existing HTTP/2 precedence.
   [Compare ordinary HTTP/1.1 and HTTP/2 GET/HEAD](../examples/h2/README.md#verify-response-length).
+- Application-owned `Connection` options can designate additional hop-specific
+  response fields ([RFC 9110 §7.6.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-7.6.1)).
+  The HTTP/2 and HTTP/3 response encoders omit those nominated fields, matching
+  names case-insensitively across all Connection fields. This does not change
+  HTTP/1.x behavior, representation framing, Date generation or wrapper cookies.
+  Do not nominate end-to-end metadata. The [combined listener check](../examples/h3/README.md#verify-nominated-response-hop-fields)
+  verifies the same body and end-to-end receipt over each authenticated protocol.
 - Trailers can close an existing request and advance the HPACK table. They
   never become initial header fields. Buffered routes may read the declared
   completion snapshot described below.
