@@ -90,3 +90,31 @@ test "SQLite codegen resolves main despite an ordinary same-name TEMP table" {
     expected,
   )
 }
+
+///|
+test "SQLite table codegen validates the name declared in the catalog" {
+  let conn = @db.Conn::memory()
+  defer conn.close()
+  conn.exec(
+    "CREATE TABLE MixedNotes (id INTEGER PRIMARY KEY) STRICT;" +
+    "CREATE TABLE OrderLines (item INT, line INT, PRIMARY KEY(item,line)) STRICT, WITHOUT ROWID;" +
+    "CREATE TABLE notes (id INTEGER PRIMARY KEY) STRICT",
+  )
+  let name = @codegen.RowTypeName::parse("Note").unwrap()
+  for
+    (requested, invalid) in [
+      ("mixednotes", "main.MixedNotes"),
+      ("orderlines", "main.OrderLines"),
+      ("MixedNotes", "main.MixedNotes"),
+      ("NOTES", "main.NOTES"),
+    ] {
+    let rejected = try {
+      ignore(@sqlite_codegen.render_table_source(conn, name, table=requested))
+      None
+    } catch {
+      @codegen.TableModelError::InvalidTable(label) => Some(label)
+      other => raise other
+    }
+    assert_eq(rejected, Some(invalid))
+  }
+}

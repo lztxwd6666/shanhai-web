@@ -32,6 +32,8 @@ def check_schema_refusals(command, copy, env):
         ("mixed_notes", "InvalidColumn", '"displayName"; use a bare lowercase ASCII column name'),
         ("numeric_notes", "InvalidColumn", '"123note"; use a bare lowercase ASCII column name'),
         ("MixedNotes", "InvalidTable", '"main.MixedNotes"; use a bare lowercase ASCII table name'),
+        ("mixednotes", "InvalidTable", '"main.MixedNotes"; use a bare lowercase ASCII table name'),
+        ("NOTES", "InvalidTable", '"main.NOTES"; use a bare lowercase ASCII table name'),
     )
     for table, category, hint in cases:
         result = subprocess.run(

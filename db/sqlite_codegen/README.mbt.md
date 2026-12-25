@@ -51,7 +51,9 @@ reports an input error instead of checking, printing or exporting stale output.
 For unsupported table, column, or key shapes, the CLI names the relevant
 schema item and suggests the supported shape; it does not emit a model.
 For example, a table with `displayName` reports that exact label and asks for
-a bare lowercase column name. The generator never rewrites catalog names.
+a bare lowercase column name. The generator never rewrites catalog names:
+if the declared table is `MixedNotes`, passing `--table mixednotes` still
+rejects `main.MixedNotes` rather than silently generating a lowercase alias.
 To adopt lowercase names, rehearse a rename on a
 [reviewed migration copy](../../docs/DEVELOPMENT-LOOP.md#apply-to-a-new-disposable-copy-after-review)
 before generating again.

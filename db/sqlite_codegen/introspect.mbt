@@ -45,10 +45,16 @@ pub fn render_table_source(
   table~ : String,
 ) -> String raise {
   let tables = catalog(
-    conn, "SELECT wr AS wr FROM pragma_table_list(?) WHERE schema = 'main' AND type = 'table' AND strict = 1",
+    conn, "SELECT name AS name, wr AS wr FROM pragma_table_list(?) WHERE schema = 'main' AND type = 'table' AND strict = 1",
     table,
   )
-  guard tables is [entry] else { raise UnsupportedTable(table) }
+  guard tables is [entry] && @db.row_text(entry, "name") is Some(declared) else {
+    raise UnsupportedTable(table)
+  }
+  // SQLite accepts a case alias. Pass a mixed-case catalog name to the
+  // shared renderer unchanged so it reports InvalidTable. For a lowercase
+  // catalog name, retain the caller's spelling and its existing validation.
+  let table = if declared == declared.to_lower() { table } else { declared }
   let rows = catalog_columns(conn, table)
   let keys = rows.filter(row => @db.row_int(row, "pk").unwrap_or(0L) > 0L)
   if keys.length() == 2 && @db.row_int(entry, "wr") == Some(1L) {

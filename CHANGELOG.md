@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- SQLite model generation now checks the declared table spelling. Passing
+  a lowercase lookup for a mixed-case table no longer exports a model with
+  a different name.
+
 - An allowed CORS response that already has the same origin or credential
   grant no longer receives a second copy of that singleton field.
 
