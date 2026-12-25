@@ -152,6 +152,25 @@ Run the paired buffered/streaming routes with an independent Python HTTP client:
 moon run server/multipart_interop --target native --frozen --deny-warn
 ```
 
+### Verify ordinary MIME preamble text
+
+RFC 2046 §5.1.1 permits preamble text before the first delimiter line.
+With boundary `Catalog`, a line such as `Upload uses --Catalog` is not
+itself a boundary line. Both buffered and streaming readers disregard it
+and start at the following line's actual delimiter. The streaming scan
+preserves a partial CRLF-prefixed opening across reads; the existing
+route and parser limits are unchanged.
+
+```sh
+moon run server/multipart_interop --target native --frozen --deny-warn -- --preamble
+```
+
+The independent Python MIME parser accepts the 216-byte two-part fixture.
+The two owned HTTP routes verify the same UTF-8 title, filename, media type,
+and exact file bytes (including the file's final CRLF) under the existing
+256-byte route cap. This is an opening-delimiter check, not general
+multipart conformance.
+
 ### Verify quoted display filenames
 
 A MIME quoted disposition field may contain an escaped double quote or

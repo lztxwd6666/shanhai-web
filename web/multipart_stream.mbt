@@ -152,9 +152,20 @@ async fn MultipartReader::consume_opening_boundary(
   self : MultipartReader,
 ) -> Unit {
   let opening = self.opening()
+  let delimiter = self.delimiter()
+  let mut stream_start = true
   for ;; {
     let view = self.buffer.to_bytes()
-    match index_of(view, 0, opening) {
+    // Ignore preamble prose. Only the first body byte or a preceding CRLF
+    // can begin the opening delimiter, even after discarding earlier bytes.
+    let candidate = if stream_start &&
+      view.length() >= opening.length() &&
+      view[:opening.length()] == opening {
+      Some(0)
+    } else {
+      index_of(view, 0, delimiter).map(i => i + 2)
+    }
+    match candidate {
       Some(pos) => {
         let after = pos + opening.length()
         // The two bytes after `--boundary` decide whether this is a real
@@ -181,13 +192,16 @@ async fn MultipartReader::consume_opening_boundary(
         }
         // Not a real boundary; skip past this occurrence.
         self.consume(pos + opening.length())
+        stream_start = false
       }
       None => {
-        // Keep the tail that could still be a partial boundary.
-        let keep = opening.length() + 4
+        // Keep the tail that could still contain the preceding CRLF and a
+        // partial opening delimiter, including its two terminator bytes.
+        let keep = delimiter.length() + 2
         let have = self.buffer.length()
         if have > keep {
           self.consume(have - keep)
+          stream_start = false
         }
         match self.fill() {
           false =>

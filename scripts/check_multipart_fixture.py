@@ -18,6 +18,8 @@ LITERAL_BODY = BODY.replace(b"maps\r\n\r\n--Catalog--", b"maps--Catalog\r\n\r\n-
 QUOTED_BODY = BODY.replace(b'filename="notes.txt"', br'filename="Field \"Notes\".txt"')
 QUOTED_FILENAME = 'Field "Notes".txt'
 
+PREAMBLE_BODY = b"Upload uses --Catalog\r\n" + BODY
+
 
 def check_mime(body, file, filename="notes.txt"):
     headers = b"Content-Type: multipart/form-data; boundary=Catalog\r\n\r\n"
@@ -62,6 +64,17 @@ def check_quoted_live(address):
     print(f"buffered and streamed HTTP multipart preserve display name {QUOTED_FILENAME!r}")
 
 
+def check_preamble_live(address):
+    host, sep, port = address.partition(":")
+    if host != "127.0.0.1" or not sep or not port.isdecimal():
+        raise SystemExit("expected an owned numeric loopback listener")
+    check_mime(PREAMBLE_BODY, b"maps\r\n")
+    media = "multipart/form-data; boundary=Catalog"
+    for path in ("/buffered", "/upload"):
+        post(host, port, path, media, PREAMBLE_BODY, 200, b"accepted")
+    print("buffered and streamed HTTP multipart ignore ordinary preamble text")
+
+
 def check_live(address):
     host, sep, port = address.partition(":")
     if host != "127.0.0.1" or not sep or not port.isdecimal():
@@ -87,6 +100,7 @@ def check_live(address):
         post(host, port, path, media, b"--Catalog--\r\n", 200, b"0")
     print("verified closing-only empty form and incomplete multipart rejection on both routes")
     check_literal_live(address)
+    check_preamble_live(address)
 
 
 def post(host, port, path, content_type, payload, status, expected=None):
@@ -112,3 +126,5 @@ if __name__ == "__main__":
         check_literal_live(sys.argv[2], include_original=True)
     elif len(sys.argv) == 3 and sys.argv[1] == "--quoted-loopback":
         check_quoted_live(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == "--preamble-loopback":
+        check_preamble_live(sys.argv[2])

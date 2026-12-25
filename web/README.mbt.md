@@ -154,7 +154,9 @@ UTF-8, malformed JSON, or a value that does not fit the requested type becomes
 Quoted disposition parameters in `Request::multipart()` and
 `Request::multipart_stream()` preserve semicolons and decode escaped quotes
 and literal backslashes in display metadata. Unquoted and percent text retain
-their spelling; the extractor does not choose storage keys.
+their spelling; the extractor does not choose storage keys. Both readers
+ignore MIME preamble prose, recognizing the opening delimiter only at
+the start of the body or after CRLF, including when it crosses reads.
 
 For repeated URL-encoded fields, use `req.form().get_all(name)` in
 submitted order; see the [live catalog comparison](../examples/catalog_view/README.md).

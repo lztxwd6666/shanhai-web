@@ -119,7 +119,14 @@ pub fn parse(
   let opening = @utf8.encode("--" + boundary)
   let delimiter = b"\r\n" + opening
   let bytes = body.to_owned()
-  let pos = find(bytes, 0, opening)
+  // RFC 2046 §5.1.1: ignore preamble; the delimiter begins a line.
+  // A body can begin with the opening directly, which has no leading CRLF.
+  let pos = if bytes.length() >= opening.length() &&
+    bytes[:opening.length()] == opening {
+    Some(0)
+  } else {
+    find(bytes, 0, delimiter).map(i => i + 2)
+  }
   let mut at = match pos {
     Some(i) => i + opening.length()
     None => raise Malformed("opening boundary not found")
@@ -426,4 +433,14 @@ test "multipart quoted pairs preserve literal backslash, semicolon and percent t
   )
   assert_eq(plain.name, "list")
   assert_eq(plain.filename, Some("notes%22.txt"))
+}
+
+///|
+test "multipart preamble ignores a delimiter named in ordinary prose" {
+  let body = b"Upload uses --Catalog\r\n--Catalog\r\nContent-Disposition: form-data; name=\"file\"; filename=\"notes.txt\"\r\nContent-Type: text/plain\r\n\r\nmaps\r\n\r\n--Catalog--\r\n"
+  let parts = parse(body, "multipart/form-data; boundary=Catalog")
+  assert_eq(parts.length(), 1)
+  assert_eq(parts[0].name, "file")
+  assert_eq(parts[0].filename, Some("notes.txt"))
+  assert_eq(parts[0].data, b"maps\r\n")
 }

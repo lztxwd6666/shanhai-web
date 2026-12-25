@@ -307,3 +307,22 @@ async test "quoted multipart display filenames agree between buffered and stream
   assert_eq(streamed.content_type, Some("text/plain"))
   assert_eq(streamed.data, b"notes")
 }
+
+///|
+async test "multipart opening ignores midline preamble text across reads" {
+  let body = b"Upload uses --BOUND\r\n" + stream_body
+  let content_type = "multipart/form-data; boundary=BOUND"
+  for chunk in [1, 2, 5, 7, 32, 256] {
+    let reader = MultipartReader::new(
+      chunked_payload(body, chunk),
+      content_type,
+    )
+    guard reader.next() is Some(first) else { fail("missing first part") }
+    guard reader.next() is Some(second) else { fail("missing second part") }
+    assert_eq(first.name, "a")
+    assert_eq(first.data, b"first")
+    assert_eq(second.name, "b")
+    assert_eq(second.data, b"second")
+    assert_true(reader.next() is None)
+  }
+}

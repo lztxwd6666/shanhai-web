@@ -21,6 +21,7 @@ async fn main {
   let expect_continue = args.length() == 2 && args[1] == "--expect-continue"
   let literal_only = args.length() == 2 && args[1] == "--literal-boundary"
   let quoted_only = args.length() == 2 && args[1] == "--quoted-filename"
+  let preamble_only = args.length() == 2 && args[1] == "--preamble"
   let limits = @http.MultipartLimits::new(
     parts=2,
     part_bytes=16,
@@ -115,7 +116,9 @@ async fn main {
             "-I",
             "-B",
             "scripts/check_multipart_fixture.py",
-            if quoted_only {
+            if preamble_only {
+              "--preamble-loopback"
+            } else if quoted_only {
               "--quoted-loopback"
             } else if literal_only {
               "--literal-loopback"

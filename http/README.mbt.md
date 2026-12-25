@@ -71,8 +71,11 @@ filenames preserve embedded semicolons, such as `notes; December.txt`, and
 decode escaped quotes and literal backslashes in quoted parameters. For
 example, `filename="Field \"Notes\".txt"` provides the display filename
 `Field "Notes".txt`. Unquoted values and percent text are left unchanged.
-The filename remains client-supplied metadata, not a storage key. Part payloads
-are separated at CRLF-prefixed delimiters, not bare boundary-shaped
+The filename remains client-supplied metadata, not a storage key. MIME
+preamble text is ignored: the opening delimiter must start the body or
+follow CRLF, even if the preamble names the delimiter in a sentence
+([RFC 2046 §5.1.1](https://www.rfc-editor.org/rfc/rfc2046.html#section-5.1.1)).
+Part payloads are separated at CRLF-prefixed delimiters, not bare boundary-shaped
 substrings in the middle of a file. The framing CRLF is removed, while the
 file's own trailing CRLF is preserved, matching the streaming reader.
 

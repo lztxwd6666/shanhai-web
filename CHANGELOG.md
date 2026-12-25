@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Buffered and streamed multipart readers recognize the opening delimiter
+  only at the body start or after CRLF, ignoring ordinary MIME preamble
+  text that mentions the delimiter. Existing part data and limits are
+  unchanged.
+
 - Listener address errors now explain the supported numeric IPv4 and
   bracketed IPv6 spellings, with matching generated minimal guidance.
 
