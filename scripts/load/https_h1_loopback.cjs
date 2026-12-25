@@ -1,3 +1,4 @@
+const protectedUpload = require("./protected_upload_fixture.cjs")();
 const conditionalWrite = require("./conditional_write_fixture.cjs")();
 const exchangeReport = require("./client_exchange_report.cjs")();
 const clientReport = require("./client_report_stream.cjs")();
@@ -27,6 +28,12 @@ const server = https.createServer({
   ALPNProtocols: alpnMode === 'no-alpn' ? [] : ['http/1.1'],
 }, (req, res) => {
   requests++;
+  if (protectedUpload(req.url, req.method, req.headers, req, {
+    protocol: req.socket.alpnProtocol, sni: req.socket.servername,
+    connection: req.socket.remotePort, proxied: false,
+  }, (status, body, fields) =>
+    res.writeHead(status, { 'Content-Length': Buffer.byteLength(body), ...fields }).end(body)
+  )) return;
   if (req.url === '/reset-form/buffered' || req.url === '/reset-form/streamed') {
     const fields = { 'X-Fixture-Connection': String(req.socket.remotePort) };
     if (req.method === 'GET') {

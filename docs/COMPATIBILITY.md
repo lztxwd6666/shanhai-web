@@ -351,8 +351,12 @@ one-response stability promise.
   for a known length or [`send_stream`](../client/README.mbt.md#stream-an-upload-whose-length-is-not-known)
   when the length is unknown. Both support bounded POST/PUT/PATCH shapes on
   verified HTTPS (direct or configured CONNECT) and trusted-network cleartext
-  HTTP/1.1 (direct or configured forward proxy). The producer is never replayed;
-  there is no automatic retry, redirect or direct fallback. An eligible direct
+  HTTP/1.1 (direct or configured forward proxy). Verified HTTPS also accepts
+  one explicit bounded origin Bearer per request; it is not sent to the CONNECT
+  proxy or retained for later requests, and H2 encoding is never indexed.
+  Cleartext and the explicit H2-only upload retain their Accept-only shape.
+  The producer is never replayed; there is no automatic retry, redirect or
+  direct fallback. An eligible direct
   HTTPS/2 upload can borrow an idle session exclusively. On Linux, direct HTTPS
   can also borrow a clean idle H1 connection or return a clean cold H1/H2
   connection. Cleartext and CONNECT uploads retire their connections.

@@ -4,7 +4,9 @@
 /// HTTP forward proxy; use it only on a trusted network.
 /// HTTPS always verifies the origin.
 /// For HTTPS, ALPN selects HTTP/1.1 or HTTP/2 before the first producer call. The Request must have an empty buffered body and may carry
-/// one bounded Accept field. A zero length never invokes the producer. Supply nonempty chunks of at most 16 KiB; no EOF
+/// one bounded Accept field. Verified HTTPS also accepts one explicit bounded
+/// origin Bearer, never sent to the CONNECT proxy. A zero length never invokes
+/// the producer. Supply nonempty chunks of at most 16 KiB; no EOF
 /// pull is made after the declared length. The cooperative Client deadline covers the
 /// whole exchange. HTTP/1.1 accepts fixed-length, chunked, bodyless, and
 /// close-delimited replies.
@@ -92,7 +94,13 @@ pub async fn Client::send_stream(
     h2_upload_valid_content_type(content_type) else {
     raise ClientError::Io("invalid negotiated upload request")
   }
-  let accept = h2_upload_accept(request)
+  // Only the previously admitted verified HTTPS origin may receive the
+  // explicit Bearer. Cleartext (direct or forward proxy) remains Accept-only.
+  let (accept, authorization) = if url.scheme == "https" {
+    exchange_stream_headers(request)
+  } else {
+    (h2_upload_accept(request), None)
+  }
   let ca_file = match self.tls_trust {
     @tls.CustomPemFile(path) => path
     _ => ""
@@ -186,6 +194,7 @@ pub async fn Client::send_stream(
             accept,
             cookie,
             persistent=true,
+            authorization?,
           )
           let completion = with_h1_raw_lanes(raw, lease.read_wire, pull, (
             lanes,
@@ -237,6 +246,7 @@ pub async fn Client::send_stream(
               verb~,
               fully_written?,
               unknown_lookahead=unknown,
+              authorization?,
             )
             if fully_written is Some(written) {
               if @async.is_being_cancelled() {
@@ -305,6 +315,7 @@ pub async fn Client::send_stream(
             verb~,
             fully_written~,
             unknown_lookahead=content_length is None,
+            authorization?,
           )
           if @async.is_being_cancelled() {
             @async.pause()
@@ -328,6 +339,7 @@ pub async fn Client::send_stream(
             accept,
             cookie,
             persistent~,
+            authorization?,
           )
           let result = with_h1_raw_lanes(raw, lease.read_wire, pull, (
             lanes,

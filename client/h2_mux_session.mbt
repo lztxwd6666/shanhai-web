@@ -730,6 +730,7 @@ async fn H2MuxSession::exchange_upload(
   verb~ : @http.Method = @http.Post,
   fully_written? : Ref[Bool],
   unknown_lookahead~ : Bool = false,
+  authorization? : String,
 ) -> Response raise ClientError {
   try {
     let stream = self.start_upload_stream(
@@ -741,6 +742,7 @@ async fn H2MuxSession::exchange_upload(
       max_body_bytes,
       cookie?,
       verb~,
+      authorization?,
     )
     let result = Ref(None)
     @async.with_task_group(group => {

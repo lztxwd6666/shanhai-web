@@ -1,3 +1,4 @@
+const protectedUpload = require("./protected_upload_fixture.cjs")();
 const archiveRedirect = require("./archive_redirect_fixture.cjs");
 const conditionalWrite = require("./conditional_write_fixture.cjs")();
 const exchangeReport = require("./client_exchange_report.cjs")();
@@ -104,6 +105,14 @@ server.on('stream', (stream, headers, flags) => {
   stream.on('close', finish);
   stream.on('error', finish);
   if (gracefulDrain(path, method, stream)) return;
+  if (protectedUpload(path, method, headers, stream, {
+    protocol: stream.session.alpnProtocol, sni: stream.session.socket.servername,
+    connection: stream.session.__id, proxied: false,
+  }, (status, body, fields) => {
+    finish();
+    stream.respond({ ':status': status, 'content-length': Buffer.byteLength(body), ...fields });
+    stream.end(body);
+  })) return;
   if (path === '/metadata-alias' || path === '/metadata-book') {
     const isAlias = path === '/metadata-alias';
     finish();

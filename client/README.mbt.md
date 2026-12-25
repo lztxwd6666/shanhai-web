@@ -217,8 +217,9 @@ setting. HTTP/2 encodes the field as never-indexed. A same-origin redirect
 can retain the header; cross-origin redirects strip it. A written request
 with bearer authorization is not automatically retried on the negotiated
 path. Proxy credentials remain separate and apply only to CONNECT. Plain
-forwarding, legacy HTTP/1.1, streaming and explicit one-shot helpers
-retain their existing behavior.
+forwarding, legacy HTTP/1.1 and explicit one-shot helpers retain their
+existing behavior. The buffered-response streaming uploads below also
+accept this explicit bounded origin credential on verified HTTPS.
 
 For an action with no uploaded representation, such as starting an export,
 use `Client::send(Request::new(verb="POST", url=...))`. The default direct
@@ -439,6 +440,22 @@ invoke the producer.
 The producer yields nonempty chunks up to 16 KiB. For HTTPS, ALPN selects
 HTTP/1.1 or HTTP/2 before it is called; it is not pulled again after that length is sent.
 HTTP/1.1 replies can be fixed-length, chunked, bodyless, or close-delimited.
+
+For a protected upload, `send_upload` and `send_stream` both accept one
+explicit `Authorization: Bearer <token>` on verified HTTPS alongside the
+optional Accept. The existing bounded bearer grammar applies; no bearer is
+stored, sent to the CONNECT proxy, or indexed on HTTP/2. Cleartext and
+the explicit H2-only upload API retain their Accept-only request shape.
+The independent Node loopback confirms an exact known-length upload on
+warmed verified H1/H2 connections, and an unknown-length upload through
+authenticated CONNECT over both protocols. A same-origin 303 receipt
+over CONNECT is returned to the caller without automatically following
+it or replaying the producer. The caller's later GET reads back the exact
+saved data without carrying the upload's bearer.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default streaming bearer*'
+```
 
 An HTTP/1.1 form-save response may return `205 Reset Content` with an
 empty chunked message. The default buffered client and buffered-response

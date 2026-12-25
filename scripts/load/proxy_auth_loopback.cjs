@@ -1,3 +1,5 @@
+const protectedUploadH1 = require("./protected_upload_fixture.cjs")();
+const protectedUploadH2 = require("./protected_upload_fixture.cjs")();
 const exchangeReport = require("./client_exchange_report.cjs");
 const exchangeReportH1 = exchangeReport();
 const exchangeReportForward = exchangeReport();
@@ -338,6 +340,12 @@ const httpsServer = https.createServer({
   key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath),
   ALPNProtocols: ['http/1.1'],
 }, (req, res) => {
+  if (protectedUploadH1(req.url, req.method, req.headers, req, {
+    protocol: req.socket.alpnProtocol, sni: req.socket.servername, proxied: true,
+    tunnel: tunnelPorts.get(req.socket.remotePort),
+  }, (status, body, fields) =>
+    res.writeHead(status, { 'Content-Length': Buffer.byteLength(body), ...fields }).end(body)
+  )) return;
   if (req.url === '/tunnel-upload' || req.url === '/tunnel-upload-unknown') {
     const tunnel = tunnelPorts.get(req.socket.remotePort);
     collectTunnelUpload(req.socket.alpnProtocol, req.url.endsWith('-unknown'), req, req.headers, req.method, tunnel,
@@ -427,6 +435,13 @@ h2Server.on('session', session => {
 });
 h2Server.on('stream', (stream, headers) => {
   const path = headers[':path'];
+  if (protectedUploadH2(path, headers[':method'], headers, stream, {
+    protocol: stream.session.alpnProtocol, sni: stream.session.socket.servername, proxied: true,
+    tunnel: tunnelPorts.get(stream.session.socket.remotePort),
+  }, (status, body, fields) => {
+    stream.respond({ ':status': status, 'content-length': Buffer.byteLength(body), ...fields });
+    stream.end(body);
+  })) return;
   if (path === '/tunnel-upload' || path === '/tunnel-upload-unknown') {
     const socket = stream.session.socket;
     const protocol = stream.session.alpnProtocol;

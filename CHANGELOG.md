@@ -226,6 +226,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Added
 
+- Verified HTTPS buffered-response streaming uploads now accept one explicit
+  bounded origin Bearer on the existing routes, direct or through authenticated
+  CONNECT. Plain forwarding and the explicit H2-only helper remain Accept-only;
+  credentials are not retained, forwarded to the proxy or used for replay.
+
 - The pure `http2` wire package now runs on Wasm-GC as well as linear Wasm and
   native. The HPACK interoperability check can compare a compiled Wasm-GC guest
   with system nghttp2. This does not add Wasm socket transports.
