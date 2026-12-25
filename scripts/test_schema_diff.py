@@ -12,29 +12,29 @@ import unittest
 CLI = Path(__file__).resolve().with_name("shanhai.py")
 
 
-def contents(path):
+def contents(path, table):
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-        schema = db.execute("SELECT sql FROM sqlite_schema WHERE name='books'").fetchone()
-        return schema, db.execute("SELECT * FROM books ORDER BY id").fetchall()
+        schema = db.execute("SELECT sql FROM sqlite_schema WHERE name=?", (table,)).fetchone()
+        return schema, db.execute(f'SELECT * FROM "{table}" ORDER BY id').fetchall()
 
 
 class QuotedAdditionTests(unittest.TestCase):
-    def check_addition(self, declaration, values, *, accepted=True):
+    def check_addition(self, declaration, values, *, accepted=True, table="books"):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             base, desired, replay = (work / (name + ".sqlite3") for name in ("base", "desired", "replay"))
             with closing(sqlite3.connect(base)) as db, db:
                 # A pre-existing text default mentions the quoted spelling.
-                db.execute("""CREATE TABLE books (id INTEGER PRIMARY KEY, tag TEXT DEFAULT '"label"') STRICT""")
-                db.execute("INSERT INTO books(id) VALUES (7)")
+                db.execute(f"""CREATE TABLE "{table}" (id INTEGER PRIMARY KEY, tag TEXT DEFAULT '"label"') STRICT""")
+                db.execute(f'INSERT INTO "{table}"(id) VALUES (7)')
             shutil.copyfile(base, desired)
-            expected = f'ALTER TABLE main."books" ADD COLUMN {declaration};'
+            expected = f'ALTER TABLE main."{table}" ADD COLUMN {declaration};'
             with closing(sqlite3.connect(desired)) as db, db:
                 db.execute(expected)
             originals = base.read_bytes(), desired.read_bytes()
             result = subprocess.run(
                 [sys.executable, "-B", CLI, "schema-diff", "--from", base.name,
-                 "--to", desired.name, "--table", "books"],
+                 "--to", desired.name, "--table", table],
                 cwd=work, capture_output=True, text=True, timeout=10,
             )
             self.assertEqual((base.read_bytes(), desired.read_bytes()), originals)
@@ -47,8 +47,8 @@ class QuotedAdditionTests(unittest.TestCase):
             shutil.copyfile(base, replay)
             with closing(sqlite3.connect(replay)) as db, db:
                 db.execute(result.stdout)
-            observed = contents(replay)
-            self.assertEqual(observed, contents(desired))
+            observed = contents(replay, table)
+            self.assertEqual(observed, contents(desired, table))
             self.assertEqual(observed[1], [(7, '"label"', values)])
             self.assertFalse(list(work.glob("*.sqlite3-*")))
 
@@ -63,6 +63,26 @@ class QuotedAdditionTests(unittest.TestCase):
 
     def test_quoted_spelling_does_not_admit_an_unmodelled_collation(self):
         self.check_addition('"label" TEXT COLLATE NOCASE', None, accepted=False)
+
+    def test_leading_underscore_column(self):
+        self.check_addition('_revision INTEGER NOT NULL DEFAULT 0', 0)
+
+    def test_leading_underscore_table_and_quoted_column(self):
+        self.check_addition('"_label" TEXT', None, table="_books")
+
+    def test_reserved_prefix_column_is_still_refused(self):
+        self.check_addition('sqlite_revision TEXT', None, accepted=False)
+
+    def test_reserved_table_and_non_bare_names_are_still_refused(self):
+        for table in ("sqlite_schema", "schema_migrations", "9books", "MixedBooks", "_schema.books"):
+            with self.subTest(table=table):
+                result = subprocess.run(
+                    [sys.executable, "-B", CLI, "schema-diff", "--from", "unused", "--to", "unused",
+                     "--table", table], capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("ordinary bare lowercase application table", result.stderr)
 
 
 if __name__ == "__main__":

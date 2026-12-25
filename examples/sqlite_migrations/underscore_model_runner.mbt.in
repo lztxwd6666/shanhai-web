@@ -1,0 +1,19 @@
+///|
+fn main {
+  guard @env.args() is [_, path] else {
+    raise Failure("expected reviewed SQLite fixture")
+  }
+  let conn = @db.Conn::open(path~)
+  defer conn.close()
+  let notes = @db.Table::from_schema(UnderNote::table_schema())
+  let row = notes.find(conn, @db.Integer(7L)).unwrap()
+  assert_eq((row.field_body, row.field__revision), ("existing", 0L))
+  let changed = notes
+    .update_get(conn, @db.Integer(7L), [("_revision", @db.Integer(4L))])
+    .unwrap()
+  assert_eq(
+    (changed.field_id, changed.field_body, changed.field__revision),
+    (7L, "existing", 4L),
+  )
+  println("generated underscore model read and updated the reviewed row")
+}

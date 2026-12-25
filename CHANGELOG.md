@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- SQLite `schema-diff` accepts ordinary leading-underscore table and column
+  names already supported by generated models, keeping its exact replay and
+  reserved-name checks.
+
 - Shared JSON string contracts emit each enum choice once, in first-declared
   order, even when merged input lists contain duplicates. Validation and
   its allowed-choice diagnostics retain the supplied list; nullable enums

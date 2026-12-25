@@ -20,7 +20,7 @@ class DiffError(ValueError):
 
 
 def bare_name(name: str) -> bool:
-    return (re.fullmatch(r"[a-z][a-z0-9_]{0,62}", name) is not None
+    return (re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", name) is not None
             and not name.startswith("sqlite_"))
 
 

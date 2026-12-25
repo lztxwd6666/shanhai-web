@@ -103,6 +103,11 @@ SQLite fixture that checks the model before and after a reviewed copy-only
 migration. It compares the regenerated file and verifies that a newly added
 VIRTUAL column is read-only and recomputes after a typed update.
 
+`python3 -B examples/sqlite_migrations/verify_schema_diff_underscore.py`
+also exercises the additive schema-diff workflow with a leading-underscore
+table name and a quoted leading-underscore column. The actual regenerated
+model reads and updates the reviewed copy without renaming either identifier.
+
 For a STRICT `WITHOUT ROWID` table with exactly two nonnullable ordinary
 `INT` or `INTEGER` primary-key columns, the
 same CLI emits `RowType::composite_table()` rather than `table_schema()`.

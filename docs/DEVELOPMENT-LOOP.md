@@ -839,7 +839,10 @@ column with a canonical signed 64-bit decimal integer literal, such as
 `attempts INTEGER NOT NULL DEFAULT 0`. Existing rows and subsequent inserts
 that omit the column read that default. Expressions and other default
 types are not supported. Table and column names must still be simple
-lowercase identifiers. The new column may be bare or standard double-quoted:
+lowercase ASCII identifiers, starting with a letter or underscore as in
+generated SQLite models. This preview limits names to 63 characters. Names
+starting with `sqlite_` and the migration ledger table remain excluded. The new column may
+be bare or standard double-quoted:
 a desired `ADD COLUMN "order" INTEGER NOT NULL DEFAULT 0` produces the
 quoted statement, not an invalid bare keyword. Quoting alone does not admit
 additional constraints, arbitrary names, or other SQL formatting.
@@ -858,6 +861,9 @@ Review and save the suggestion as a new explicit migration step, then use
 the existing `migrate --review-copy` and digest-gated `--apply-copy` flow.
 `python3 -B examples/sqlite_migrations/verify_schema_diff.py` runs the full
 workflow on disposable files.
+`python3 -B examples/sqlite_migrations/verify_schema_diff_underscore.py`
+also verifies the `_notes` table and quoted `_revision` column, exact-schema
+reviewed copy, regenerated model and typed write on the copy.
 
 ## Check a reviewed forward copy against a desired schema
 

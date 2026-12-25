@@ -79,6 +79,13 @@ CLI's quoted `"label" TEXT` and `"order" INTEGER NOT NULL DEFAULT 0` additions
 into new files, then checks the exact catalog and existing rows. A new
 `COLLATE` clause is still refused.
 
+`python3 -B examples/sqlite_migrations/verify_schema_diff_underscore.py`
+uses ordinary leading-underscore table and column names already supported
+by the SQLite model generator. It exports both schemas, rehearses the exact
+one-column addition against the desired catalog, checks the regenerated
+model, compiles and updates a typed row, and independently reads the result
+and migration checksums. Both input snapshots remain unchanged.
+
 ## Reuse a versioned migration manifest
 
 `python3 -B examples/sqlite_migrations/verify_plan.py` seeds a disposable
