@@ -449,11 +449,26 @@ const server = https.createServer({
     });
     return;
   }
+  if (req.url === '/capabilities-old' || req.url === '/capabilities-alias') {
+    const first = req.url === '/capabilities-old';
+    const valid = req.method === 'OPTIONS' && !req.headers['content-length'] &&
+      !req.headers['transfer-encoding'] &&
+      (first ? !req.socket.__optionsAliasDepth : req.socket.__optionsAliasDepth === 1);
+    if (valid) req.socket.__optionsAliasDepth = first ? 1 : 2;
+    res.writeHead(valid ? (first ? 301 : 302) : 405, {
+      ...(valid ? { Location: first ? '/capabilities-alias' : '/capabilities' } : { Allow: 'OPTIONS' }),
+      'Content-Length': '0',
+    }).end();
+    return;
+  }
   if (req.url === '/capabilities') {
     const valid = req.method === 'OPTIONS' && !req.headers['content-length'] &&
       !req.headers['transfer-encoding'];
+    const aliasCount = req.socket.__optionsAliasDepth;
+    delete req.socket.__optionsAliasDepth;
     res.writeHead(valid ? 204 : 400, {
       Allow: 'GET, HEAD, OPTIONS',
+      ...(aliasCount ? { 'X-Capability-Alias-Count': String(aliasCount) } : {}),
       'X-Loopback-Connection': String(req.socket.remotePort),
       'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
     });

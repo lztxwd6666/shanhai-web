@@ -255,13 +255,16 @@ pub async fn Client::send(
     }
     // RFC 9110 §15.4.4 allows GET or HEAD after 303: keep a metadata-only
     // HEAD request bodyless rather than downloading the representation.
-    // Other 303 requests become GET; the existing 301/302 and 307/308
-    // policies remain unchanged.
+    // Other 303 requests become GET. A bodyless OPTIONS discovery keeps
+    // its method across 301/302; RFC 9110 §15.4.2–3 allows historical
+    // POST-to-GET rewriting, not a safe capability query becoming GET.
+    // Keep the other existing 301/302 and 307/308 policies unchanged.
     let (verb, body) = if status == 303 {
       (if current.verb == "HEAD" { "HEAD" } else { "GET" }, b"")
     } else if (status == 301 || status == 302) &&
       current.verb != "GET" &&
-      current.verb != "HEAD" {
+      current.verb != "HEAD" &&
+      !(current.verb == "OPTIONS" && current.body.is_empty()) {
       ("GET", b"")
     } else {
       (current.verb, current.body)

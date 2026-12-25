@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Default bodyless OPTIONS discovery retains its method across 301/302
+  redirects instead of becoming GET, so callers can read the final Allow
+  response. The existing write-method redirect policies are unchanged.
+
 - `tasks-check` and both generated foreground dev starters accept the single
   trailing workspace-member comma written by `moon fmt`, while keeping the
   two original members pinned.

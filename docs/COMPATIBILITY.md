@@ -333,8 +333,9 @@ one-response stability promise.
   idle lease with already queued data or EOF is conservatively retired
   before buffered mutation bytes; a quiet or unavailable passive check
   retains the existing path. This is not an active liveness guarantee.
-  Method, conditional headers and `X-Request-Id` have bounded forms. GET and
-  HEAD can select one bounded language tag, optionally with one entity-tag
+  Method, conditional headers and `X-Request-Id` have bounded forms.
+  Bodyless OPTIONS capability discovery retains its method across 301/302.
+  GET and HEAD can select one bounded language tag, optionally with one entity-tag
   validator; bounded closed, open-ended or positive suffix range selection
   (ASCII case-insensitive byte unit) remains GET-only. An explicit bounded Bearer
   header goes to the verified origin, including through configured

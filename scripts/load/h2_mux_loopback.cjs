@@ -704,12 +704,28 @@ server.on('stream', (stream, headers, flags) => {
     stream.end(session.__catalogTrailersSent ? 'trailers sent' : 'no trailers');
     return;
   }
+  if (path === '/capabilities-old' || path === '/capabilities-alias') {
+    finish();
+    const first = path === '/capabilities-old';
+    const valid = method === 'OPTIONS' && (flags & NGHTTP2_FLAG_END_STREAM) &&
+      (first ? !stream.session.__optionsAliasDepth : stream.session.__optionsAliasDepth === 1);
+    if (valid) stream.session.__optionsAliasDepth = first ? 1 : 2;
+    stream.respond({
+      ':status': valid ? (first ? 301 : 302) : 405,
+      ...(valid ? { location: first ? '/capabilities-alias' : '/capabilities' } : { allow: 'OPTIONS' }),
+      'content-length': '0',
+    }, { endStream: true });
+    return;
+  }
   if (path === '/capabilities') {
     finish();
     const valid = method === 'OPTIONS' && (flags & NGHTTP2_FLAG_END_STREAM);
+    const aliasCount = stream.session.__optionsAliasDepth;
+    delete stream.session.__optionsAliasDepth;
     stream.respond({
       ':status': valid ? 204 : 400,
       allow: 'GET, HEAD, OPTIONS',
+      ...(aliasCount ? { 'x-capability-alias-count': String(aliasCount) } : {}),
       'x-fixture-session': String(stream.session.__id),
       'x-fixture-stream': String(stream.id),
     }, { endStream: true });

@@ -20,7 +20,7 @@ socket. A service needs three things on top of that:
 | Concern | Behaviour |
 |---|---|
 | Pooling | an idle keep-alive connection is keyed by origin and reused; at most `max_idle_per_host` are kept |
-| Redirects | `301`/`302`/`303`/`307`/`308` followed up to five times, with the method rewritten per RFC 9110 §15.4 |
+| Redirects | `301`/`302`/`303`/`307`/`308` followed up to five times, with the [method rules](#redirects) below |
 | Cookies | `Set-Cookie` stored per host and sent back on later requests |
 
 A response that says `Connection: close` is not pooled. The legacy native
@@ -901,10 +901,21 @@ hop; the final URL and wire authority retain the redirect's spelling.
 This does not merge different hosts, ports or trust configurations, or change
 the legacy public cookie maps.
 
-Method rewriting follows RFC 9110 §15.4: after a `303`, `HEAD` stays a
-bodyless `HEAD`; other requests become a bodyless `GET`. The existing
-`301`/`302` policy rewrites non-`GET`/`HEAD` requests to `GET`, and
+The default client uses these redirect method rules: after a `303`, `HEAD` stays a
+bodyless `HEAD`; other requests become a bodyless `GET`. A bodyless
+`OPTIONS` keeps its method across `301`/`302`, so capability discovery
+does not become a retrieval request. The existing `301`/`302` compatibility
+policy rewrites other non-`GET`/`HEAD` requests to `GET`, and
 `307`/`308` preserve the method and body.
+
+The independent peer confirms two same-origin capability aliases (301 then
+302) followed by the ordinary OPTIONS 204 and its exact Allow field, at a
+zero response-body cap. The whole discovery reuses the original verified
+HTTP/2 session or negotiated HTTP/1.1 connection.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default OPTIONS redirect*'
+```
 
 A document-metadata lookup using `HEAD` and a zero response-body cap can now
 follow a 303 to the document without downloading its representation. The
