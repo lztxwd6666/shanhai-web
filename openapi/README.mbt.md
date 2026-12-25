@@ -10,6 +10,14 @@ literal string `%2F` is allowed and serializes as `%252F`. The narrower
 ASCII digit and word captures retain their own patterns. Catch-alls and
 other methods are not supported.
 
+When GET and PUT register the same template hierarchy with different local
+capture names, they share one Path Item. For example, select GET
+`/catalog/{item}` before PUT `/catalog/{record}` to document both under
+`/catalog/{item}`. Each operation retains its own path constraints, and
+query/header names are not remapped. **Selection order** chooses the public
+names, not registration order. Equivalent templates still cannot contribute
+two operations for the same method. The legacy mixed builder is unchanged.
+
 Bare nested array kinds retain the required empty `items` schema without
 restricting their contents; the same shared field rule validates runtime arrays.
 
@@ -130,7 +138,10 @@ string values and singleton arrays are independently created and read back.
 After building a document, call `audit_named_route_document(app, document)`
 with the final App you will serve. The audit matches registered method and
 original pattern through each operation's named binding, then checks the
-documented verb and canonical path. Multiple names for one registration
+documented verb and canonical path. Different handler-local capture names
+count only when the same Path Item has an operation matching a registered
+canonical path exactly; an arbitrary renamed template does not count.
+Multiple names for one registration
 do not create additional coverage obligations. An unnamed registration is
 still reported unless intentionally omitted.
 

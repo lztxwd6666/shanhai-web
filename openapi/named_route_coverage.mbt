@@ -15,7 +15,9 @@ pub(all) enum NamedRouteCoverage {
 ///|
 /// Audit an explicitly generated named document against this App's registered
 /// method/pattern pairs. A covering operation must have a bound operationId
-/// whose exact registration, verb and canonical OpenAPI path agree. Aliases
+/// whose registration and verb agree. When two methods use different local
+/// capture names, their shared Path Item must be anchored by another bound
+/// operation whose canonical path matches it exactly. Aliases
 /// do not add registrations; unnamed routes still need attention or explicit
 /// exclusion by (uppercase verb, original registration pattern).
 ///
@@ -44,6 +46,9 @@ pub fn audit_named_route_document(
       result.push(InvalidPaths)
       continue
     }
+    let aliases : Array[(String, String, String)] = []
+    let mut anchored = false
+    let shape = dynamic_template_shape(path)
     for verb_key, operation in operations {
       let verb = match verb_key {
         "get"
@@ -68,10 +73,24 @@ pub fn audit_named_route_document(
         app.named_route(name) is Some(route) &&
         route.verb == verb &&
         registered.get((verb, route.pattern)) == Some(1) &&
-        contract_audit_path(verb, route.pattern) == Some(path) {
-        covered.insert((verb, route.pattern))
+        contract_audit_path(verb, route.pattern) is Some(actual) {
+        if actual == path {
+          anchored = true
+          covered.insert((verb, route.pattern))
+          continue
+        }
+        if dynamic_template_shape(actual) == shape {
+          aliases.push((verb, route.pattern, name))
+          continue
+        }
+      }
+      result.push(UnmatchedOperation(verb~, path~, operation_id~))
+    }
+    for (verb, original, name) in aliases {
+      if anchored {
+        covered.insert((verb, original))
       } else {
-        result.push(UnmatchedOperation(verb~, path~, operation_id~))
+        result.push(UnmatchedOperation(verb~, path~, operation_id=Some(name)))
       }
     }
   }

@@ -326,8 +326,8 @@ async fn main {
         updated
       })
     })
-    .try_put("/catalog/{item}", req => {
-      let item = req.param("item").unwrap_or("")
+    .try_put("/catalog/{record}", req => {
+      let item = req.param("record").unwrap_or("")
       guard catalog_items.contains(item) else {
         return @web.Response::text("Item not found").status(404)
       }
@@ -348,7 +348,7 @@ async fn main {
       @web.Response::no_content()
     })
     .name_route("capitalizeItem", @http.Post, "/catalog/{item}/capitalize")
-    .name_route("replaceItem", @http.Put, "/catalog/{item}")
+    .name_route("replaceItem", @http.Put, "/catalog/{record}")
     .name_route("create", @http.Post, "/catalog")
     .name_route("headItem", @http.Head, "/catalog/{item}")
     .name_route("deleteItem", @http.Delete, "/catalog/{item}")

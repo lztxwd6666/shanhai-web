@@ -98,7 +98,9 @@ pub fn named_contract_media_document(
 /// POST, PUT or PATCH operations with no request body metadata. No runtime
 /// behavior is inferred. Optional schema components are emitted under
 /// components.schemas for explicit local references. Response links may
-/// target another selected operation by its operation ID.
+/// target another selected operation by its operation ID. When different methods
+/// share a template shape, the first selected declaration supplies the public
+/// capture names; each operation retains its own capture constraints.
 pub fn named_route_document(
   app : @web.App,
   declarations : ArrayView[NamedRouteContract],
@@ -186,8 +188,11 @@ pub fn named_route_document(
       }
       let path = if pattern.is_dynamic() {
         let (path, parameters) = contract_dynamic_parameters(pattern)
+        let selected = selected_contract_path(
+          paths, shapes, path, verb, parameters,
+        )
         operation["parameters"] = @json.Json::array(parameters)
-        path
+        selected
       } else {
         app.url_for(name)
       }

@@ -1,5 +1,6 @@
 """Check served catalog capabilities and both negotiated item representations."""
 
+from contextlib import closing
 import http.client
 import json
 import os
@@ -124,6 +125,30 @@ def check(port):
     assert body == title.encode("utf-8")
     check_nullable_patch(port, paths, location, item)
     check_batch(port, document)
+    check_capture_alias(port, paths)
+
+
+def check_capture_alias(port, paths):
+    # The PUT handler uses "record" locally; both methods describe the same
+    # wire resource using the first selected declaration's parameter "item".
+    assert "/catalog/{record}" not in paths
+    item = paths["/catalog/{item}"]
+    for verb, operation in (("get", "lookup"), ("put", "replaceItem")):
+        assert item[verb]["operationId"] == operation
+        assert [p["name"] for p in item[verb]["parameters"] if p["in"] == "path"] == ["item"]
+
+    with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=3)) as peer:
+        peer.request("PUT", "/catalog/oak", body=json.dumps({"title": "Cedar"}),
+                     headers={"Content-Type": "application/json"})
+        with peer.getresponse() as reply:
+            assert reply.status == 200 and json.load(reply) == {"title": "Cedar"}
+        connection = peer.sock
+        assert connection is not None
+        peer.request("GET", "/catalog/oak?locale=fr")
+        assert peer.sock is connection
+        with peer.getresponse() as reply:
+            assert reply.status == 200
+            assert json.load(reply) == {"item": "oak", "locale": "fr", "title": "Cedar"}
 
 
 def check_nullable_patch(port, paths, location, original):
@@ -225,7 +250,7 @@ def main(binary):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=3)
-    print("Catalog checks passed: served OPTIONS and media schemas, exact negotiated representations, Boolean true/false/omitted lookup, duplicate locale and header 422s, nullable PATCH preserve/clear, and fixed-length/chunked JSON batch readback")
+    print("Catalog checks passed: served OPTIONS and media schemas, exact negotiated representations, Boolean true/false/omitted lookup, duplicate locale and header 422s, nullable PATCH preserve/clear, fixed-length/chunked JSON batch readback, and named GET/PUT capture aliases")
 
 
 if __name__ == "__main__":

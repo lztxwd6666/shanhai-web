@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The default OpenAPI builder now emits one Path Item when different HTTP
+  methods name the same capture positions differently. The first selected
+  declaration supplies the public path names; handler-local names do not change.
+
 - The default host cookie jar preserves zero-age removal and the Secure flag
   when the direct HTTP/1.1 transport returns parsed cookies. Removing a
   preference no longer re-adds its replacement value.

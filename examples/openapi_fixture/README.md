@@ -219,7 +219,10 @@ other documents can select only a subset of an App's operations.
 Before emitting a document, this fixture checks operation IDs, methods and
 canonical path keys against the App's named route inventory. The lookup is
 registered as `/catal%6Fg/{item}`; the document and live client both use
-`/catalog/{item}`. The live verifier compares the emitted parameter schema
+`/catalog/{item}`. The PUT handler registers `/catalog/{record}` and reads
+`record`; its documented capture is still `item` because the lookup was
+selected first. The lookup-media checker replaces the seeded item over PUT
+and reads it back over GET on one connection. The live verifier compares the emitted parameter schema
 with a real GET: the seeded `oak` is a valid item name, but the composite identifier `paper/wood`
 cannot be a single parameter, even when its slash is percent-encoded. A
 literal `paper%2Fwood` is valid and reaches the handler, which returns 404

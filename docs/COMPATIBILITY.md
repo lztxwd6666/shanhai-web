@@ -480,7 +480,11 @@ for example with `Request::validate_json` for JSON object contracts.
 
 Use [`audit_named_route_document`](../openapi/README.mbt.md#auditing-route-coverage)
 to check the generated document against the final App's route registrations.
-The audit checks bindings, methods and canonical paths, counts aliases once
+For equivalent dynamic paths on different methods, the default builder keeps
+the first selected template's names; capture positions and operation-specific
+constraints still agree with their individual registrations. The audit requires
+an exact bound operation at that Path Item before crediting a local rename.
+It checks bindings, methods and canonical paths, counts aliases once
 per registration, and reports gaps or explicit exclusions. It does not
 infer schemas, inspect handlers, install validation, or replace an OpenAPI
 validator. Standalone body fragments still do not check the route method.
