@@ -111,8 +111,9 @@ pub fn Client::proxy_auth(
 }
 
 ///|
-/// Configure a trusted plain HTTP forward proxy for GET/HEAD sent with
-/// `send`, without caller headers or a body. Replaces CONNECT configuration.
+/// Configure a trusted plain HTTP forward proxy for bodyless GET/HEAD or
+/// bounded buffered POST sent with `send`. These accept one optional bounded
+/// Accept; POST also requires Content-Type. Replaces CONNECT configuration.
 /// Only same-origin redirects are followed, with a fresh connection per hop.
 /// A DNS proxy can try one opposite-family TCP address before any request
 /// bytes. The scoped cookie jar and proxy auth are opt-in. No request retry,
@@ -573,6 +574,7 @@ async fn Client::send_once(
         scoped_origin?=self.scoped_cookies.map(_ => url),
         buffered_url?=if request.verb == "POST" { Some(url) } else { None },
         fallback_other_family=true,
+        allow_origin_accept=true,
       ),
       false,
     )

@@ -276,6 +276,10 @@ All notable changes to Shanhai are recorded here. The format follows
   Numeric and explicit one-shot proxy dials remain single-attempt, and no
   application request or connected proxy is retried.
 
+- Allow a bounded Accept on configured default HTTP forward GET/HEAD and
+  buffered POST, preserving it on a bodyless same-origin receipt GET.
+  Explicit one-shot/callback forwarding stays headerless; no request replay.
+
 - Redirects that change only the capitalization of an ASCII DNS name now
   retain same-origin request metadata and the direct verified HTTP/1.1 or
   HTTP/2 connection. The negotiated pool uses the same origin identity;

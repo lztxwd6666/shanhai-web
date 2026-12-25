@@ -102,6 +102,7 @@ async fn HttpForwardProxy::exchange_forward(
   allow_chunked_body~ : Bool = false,
   proxy_authorization? : String,
   origin_cookie? : String,
+  origin_accept? : String,
   buffered_post? : BufferedForwardPost,
 ) -> HttpForwardExchangeResult raise HttpForwardExchangeError {
   guard timeout_ms > 0 else { raise InvalidTimeout(timeout_ms) }
@@ -117,7 +118,7 @@ async fn HttpForwardProxy::exchange_forward(
           @http.Post,
           post.content_type,
           Some(post.length),
-          None,
+          origin_accept,
           origin_cookie,
           forward=(route, proxy_authorization),
         )
@@ -131,6 +132,7 @@ async fn HttpForwardProxy::exchange_forward(
           destination,
           proxy_authorization,
           origin_cookie?,
+          origin_accept?,
         )
         (route, request.to_bytes())
       }

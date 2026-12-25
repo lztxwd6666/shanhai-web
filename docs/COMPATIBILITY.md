@@ -413,7 +413,11 @@ total deadline. That does not extend the one-response stability promise.
   `ClientError::Connect`, and there is no direct fallback or credential logging.
   Forward plain HTTP and CONNECT tunnels are both verified against an
   independent Node.js proxy fixture with wrong and correct credentials. The
-  configured CONNECT path for buffered `Client::send` accepts eligible verified
+  configured plain HTTP forward `Client::send` admits one bounded Accept for
+  bodyless GET/HEAD and bounded buffered POST, with ordinary same-origin 303
+  receipt negotiation. Other caller headers remain unsupported, and explicit
+  one-shot and callback forwarding stay headerless. The configured CONNECT
+  path for buffered `Client::send` accepts eligible verified
   HTTPS GET, HEAD, bodyless OPTIONS with supported request metadata, bodyless
   DELETE, empty POST, and bounded POST/PUT/PATCH with Content-Type. Buffered
   HTTP/2 uploads use the origin's flow control inside one verified tunnel rather

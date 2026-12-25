@@ -28,6 +28,7 @@ fn HttpForwardProxy::write_head_with_auth(
   destination : StringView,
   proxy_authorization : String?,
   origin_cookie? : String,
+  origin_accept? : String,
 ) -> HttpForwardRoute raise ClientError {
   let limits = @http.default_limits
   // Bound the input before constructing the normalized target.
@@ -74,9 +75,23 @@ fn HttpForwardProxy::write_head_with_auth(
     }
     None => 0
   }
+  let accept_line = match origin_accept {
+    Some(value) => {
+      guard https2_valid_accept(value) else {
+        raise ClientError::BadUrl("invalid origin Accept value")
+      }
+      let line = "Accept: ".length() + value.length()
+      guard line <= limits.line else {
+        raise ClientError::BadUrl("origin Accept exceeds a wire limit")
+      }
+      line + 2
+    }
+    None => 0
+  }
   // Two line endings and the final empty line.
   guard host_line <= limits.line &&
-    request_line + host_line + auth_line + cookie_line + 6 <= limits.head else {
+    request_line + host_line + auth_line + cookie_line + accept_line + 6 <=
+    limits.head else {
     raise ClientError::BadUrl("HTTP forward request head exceeds a wire limit")
   }
   guard @http.valid_field_value(route.host) else {
@@ -89,6 +104,9 @@ fn HttpForwardProxy::write_head_with_auth(
   }
   if origin_cookie is Some(value) {
     headers.add("Cookie", value)
+  }
+  if origin_accept is Some(value) {
+    headers.add("Accept", value)
   }
   @http.encode_request_head(buf, verb, route.target, version, headers)
   route

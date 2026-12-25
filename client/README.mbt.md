@@ -1316,20 +1316,29 @@ let response = client.send(
 )
 ```
 
-This configuration sends only headerless, bodyless GET/HEAD to plain HTTP
-origins. The client dials the proxy and writes the origin's absolute-form URL
-(without its fragment) and Host. It supports bounded fixed-length and chunked
-responses and uses the configured timeout per hop. `send` follows only
-same-origin redirects, using a fresh proxy connection per hop. Caller
-headers and request bodies remain unsupported by this GET/HEAD path.
+This configuration sends bodyless GET/HEAD to plain HTTP origins with at
+most one bounded `Accept`, using the same grammar as direct negotiated HTTPS.
+The client dials the proxy and writes the origin's absolute-form URL (without
+its fragment) and Host. It supports bounded fixed-length and chunked responses
+and uses the configured timeout per hop. `send` follows only same-origin
+redirects, using a fresh proxy connection per hop. Other caller headers and
+request bodies remain unsupported by this GET/HEAD path.
 
 Default `Client::send` also accepts a nonempty buffered POST up to 32 KiB
-with exactly one valid Content-Type and no other caller headers. A same-origin
-303 can return a bodyless GET receipt on a fresh proxy connection; 301/302
+with exactly one valid Content-Type and optional bounded Accept. A same-origin
+303 can return a bodyless GET receipt on a fresh proxy connection, preserving
+Accept but discarding the request body and its representation headers; 301/302
 keep the existing body-discarding rewrite. A 307 or 308 with a redirect target
 raises `BadRedirect` rather than resending the POST. There is no automatic
-transport retry. The explicit `send_http_via_proxy` and callback helpers
-remain GET/HEAD-only.
+transport retry. Caller Authorization and Cookie headers remain unsupported;
+the explicit `send_http_via_proxy` and callback helpers remain headerless
+GET/HEAD-only. A local independent proxy verifies one ordinary JSON POST,
+one fresh negotiated receipt GET, and one HEAD preserving representation
+length at a zero body cap, without forwarding origin credentials.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default configured forward Accept*'
+```
 
 If you explicitly enable `with_scoped_cookies()`, default `Client::send`
 selects matching origin cookies on each hop and applies Set-Cookie from the

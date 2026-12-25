@@ -10,7 +10,7 @@ async test "configured forward Client validates before I/O" {
     request in [
       Request::new(verb="POST", url="http://127.0.0.1:1/catalog"),
       Request::new(verb="GET", url="http://127.0.0.1:1/catalog").header(
-        "Accept", "text/plain",
+        "X-Report", "catalog",
       ),
     ] {
     let result = Ok(client.send(request)) catch { err => Err(err) }
@@ -21,7 +21,10 @@ async test "configured forward Client validates before I/O" {
           "HTTP proxy buffered POST requires one Content-Type and 1–32768 body bytes",
         ),
       ) ||
-      result is Err(Io("HTTP proxy requests must be headerless and bodyless")),
+      result
+      is Err(
+        Io("configured HTTP proxy GET/HEAD accepts only one bounded Accept"),
+      ),
     )
   }
   let result = Ok(
@@ -91,12 +94,17 @@ async test "configured forward Client independent HTTP proxy" {
 }
 
 ///|
-test "configured forward buffered POST admits only one bounded Content-Type" {
+test "configured forward buffered POST admits one bounded Content-Type and optional Accept" {
   let post = Request::new(verb="POST", url="http://catalog.test/drafts")
     .header("Content-Type", "application/json")
     .body(b"{}")
   let url = Url::parse(post.url)
   assert_eq(buffered_forward_post(post, url).length, 2L)
+  assert_eq(buffered_forward_post(post, url).accept, None)
+  assert_eq(
+    buffered_forward_post(post.header("aCcEpT", "text/plain"), url).accept,
+    Some("text/plain"),
+  )
   assert_eq(
     buffered_forward_post(post.body(Bytes::make(32768, b'x')), url).length,
     32768L,
@@ -105,7 +113,7 @@ test "configured forward buffered POST admits only one bounded Content-Type" {
     rejected in [
       post.body(b""),
       post.body(Bytes::make(32769, b'x')),
-      post.header("Accept", "text/plain"),
+      post.header("Accept", "text/plain").header("Accept", "application/json"),
       post.header("Content-Type", "text/plain"),
       post.header("Authorization", "Bearer fixture"),
       post.header("Cookie", "theme=light"),
@@ -137,4 +145,44 @@ test "configured forward buffered POST cannot follow a body-preserving redirect"
       ),
     )
   }
+}
+
+///|
+test "configured forward reads accept one bounded Accept but explicit reads stay headerless" {
+  let accepted = [("aCcEpT", "text/plain")]
+  assert_eq(forward_read_accept(accepted, true), Some("text/plain"))
+  assert_eq(forward_read_accept([], false), None)
+  assert_true(
+    (Ok(forward_read_accept(accepted, false)) catch { _ => Err(()) }) is Err(_),
+  )
+  for
+    rejected in [
+      accepted + [("Accept", "application/json")],
+      [("Accept", " ")],
+      [("Accept", "x".repeat(257))],
+      [("X-Report", "catalog")],
+    ] {
+    assert_true(
+      (Ok(forward_read_accept(rejected, true)) catch { _ => Err(()) }) is Err(_),
+    )
+  }
+}
+
+///|
+test "configured forward writer includes exactly one bounded Accept" {
+  let proxy = HttpForwardProxy::parse("http://relay.test:3128")
+  let buffer = @buffer.Buffer()
+  ignore(
+    proxy.write_head_with_auth(
+      buffer,
+      Get,
+      "http://catalog.test/books",
+      None,
+      origin_accept="text/plain",
+    ),
+  )
+  assert_eq(
+    buffer.to_bytes(),
+    b"GET http://catalog.test/books HTTP/1.1\r\nHost: catalog.test\r\nAccept: text/plain\r\n\r\n",
+  )
 }
