@@ -96,13 +96,16 @@ let row = select.first([Text("ada")])          // Row?
 
 `Pool` is bounded by a live-connection counter (not just the idle list), drops
 closed connections on release, refuses acquisition after `close`, returns the
-body's value from `run`, and pins a `:memory:` pool to one connection because
-each connection would otherwise get a private database. Return a loan once to
-its originating pool, preferably via `run`, and finalize statements before
+body's value from `run`, and caps a `:memory:` or empty-path (`path=""`)
+temporary pool at one connection because each connection would otherwise get
+a different private database. Named-file pools keep their configured capacity.
+Return a loan once to its originating pool, preferably via `run`, and
+finalize statements before
 returning it. Each checkout has its own `Conn`: a returned loan cannot run
 SQL, close a later loan, or release it. The **native** connection (including
-its in-memory database) can be reused. Unfinished transactions are rolled
-back before reuse; a failed rollback retires the connection. Loans still out
+its private memory or temporary database) can be reused. Unfinished
+transactions are rolled back before reuse; a failed rollback retires the
+connection. Loans still out
 when the pool closes remain counted until returned. A failed writable open
 returns `PoolError::Open` without consuming a live or idle slot; retry after
 the underlying initialization issue is resolved. Run
@@ -115,6 +118,11 @@ retry after restoring owner-write permission on its database file and WAL
 sidecars commits successfully. Run the permission fixture as an ordinary
 nonprivileged file owner. An open-mode check is not a guarantee that every
 future write or sidecar access will succeed.
+
+Run `python3 -B examples/sqlite_model/verify_pool_private.py` to verify that
+each empty SQLite path is private, an anonymous temporary pool preserves one
+database after a loan is returned, and a named-file pool keeps two loans
+sharing the same persisted rows.
 
 ### Reading duplicate column labels
 

@@ -550,6 +550,12 @@ Finalize statements before returning the loan; neither that `Conn` nor its
 statements can execute after return, and a late `release` or `close` cannot
 affect a newer borrower. The PostgreSQL pool keeps only reusable idle connections; open transactions,
 possible partial responses and closed sockets cannot leak into a later loan.
+SQLite pools for `:memory:` or the anonymous temporary database (`path=""`)
+cap capacity at one: another native connection would open a different
+private database. Named-file pools retain their configured capacity. The
+[local fixture](../examples/sqlite_model/verify_pool_private.py) checks both
+private database reuse and two simultaneous named-file loans with independent
+SQLite readback.
 
 **Each timeout has a scope.** SQLite sets a lock wait timeout. PostgreSQL has a
 startup deadline and a separate server-side statement timeout; neither is a

@@ -33,10 +33,12 @@ pub(all) suberror PoolError {
 ///|
 /// Build an empty pool; connections open lazily.
 ///
-/// A `:memory:` database is private to one native connection. Such a pool
-/// pins `max_size` to 1 and reuses that native session across loans.
+/// A `:memory:` or empty-path temporary database is private to one native
+/// connection. Such a pool caps `max_size` at 1 and reuses that native
+/// session across loans.
 pub fn Pool::new(path~ : String, max_size~ : Int32 = 4) -> Pool {
-  let effective = if path == ":memory:" && max_size > 1 { 1 } else { max_size }
+  let private_database = path == ":memory:" || path.is_empty()
+  let effective = if private_database && max_size > 1 { 1 } else { max_size }
   { path, max_size: effective, idle: [], live: 0, closed: false, }
 }
 

@@ -1,0 +1,64 @@
+///|
+fn rows(conn : @db.Conn) -> Array[@db.Value?] raise {
+  let stmt = conn.prepare("SELECT id FROM notes ORDER BY id")
+  defer stmt.finalize()
+  stmt.all([]).map(row => row.at(0))
+}
+
+///|
+fn verify_private(path : String) -> Unit raise {
+  let pool = @db.Pool::new(path~, max_size=2)
+  defer pool.close()
+  pool.run(first => {
+    first.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY)")
+    first.exec("INSERT INTO notes VALUES (7)")
+    let outcome = pool.run(second => {
+      let visibility = try {
+        ignore(rows(second))
+        "shared table"
+      } catch {
+        @db.DbError::Prepare(_) => "missing table"
+        error => raise error
+      }
+      "second loan: " + visibility
+    }) catch {
+      @db.PoolError::Exhausted => "exhausted"
+      error => raise error
+    }
+    assert_eq(outcome, "exhausted", msg="private database: " + outcome)
+    assert_eq((pool.live_count(), pool.idle_count()), (1, 0))
+  })
+  pool.run(conn => assert_eq(rows(conn), [Some(@db.Integer(7L))]))
+  assert_eq((pool.live_count(), pool.idle_count()), (1, 1))
+}
+
+///|
+fn verify_named(path : String) -> Unit raise {
+  let pool = @db.Pool::new(path~, max_size=2)
+  defer pool.close()
+  pool.run(first => {
+    pool.run(second => {
+      assert_eq((pool.live_count(), pool.idle_count()), (2, 0))
+      first.transaction(conn => conn.exec("INSERT INTO notes VALUES (2)"))
+      assert_eq(rows(second), [Some(@db.Integer(1L)), Some(@db.Integer(2L))])
+      second.transaction(conn => conn.exec("INSERT INTO notes VALUES (3)"))
+      assert_eq(rows(first), [
+        Some(@db.Integer(1L)),
+        Some(@db.Integer(2L)),
+        Some(@db.Integer(3L)),
+      ])
+    })
+  })
+  assert_eq((pool.live_count(), pool.idle_count()), (2, 2))
+}
+
+///|
+fn main {
+  guard @env.args() is [_, path] else {
+    raise Failure("expected named SQLite fixture")
+  }
+  verify_private(":memory:")
+  verify_private("")
+  verify_named(path)
+  println("private pools retain one database; named pool shares committed rows")
+}

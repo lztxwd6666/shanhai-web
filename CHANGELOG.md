@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- SQLite pools for an empty-path temporary database now cap capacity at
+  one native connection, like `:memory:`, rather than lending separate
+  private databases. Named-file pool capacity is unchanged.
+
 - Default verified HTTPS GET and HEAD accept the existing canonical bounded
   traceparent through configured CONNECT. The field is sent to the verified
   origin only; same-origin redirects retain it and cross-origin redirects
