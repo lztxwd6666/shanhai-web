@@ -5,6 +5,10 @@ pub struct Request {
   priv matched_route_pattern : String?
   priv wire_protocol : WireProtocol
   priv request_trailer_fields : Array[(String, String)]?
+  // The active Service error boundary's representation annotation. Request
+  // copies inside that boundary share its ref; each nested or concurrent
+  // Service::call_or_error gets a new ref. A standalone Request has none.
+  priv representation_error : @ref.Ref[Error?]?
   /// The wire-level request from `shanhai/http`.
   inner : @http.Request
   /// Route parameters captured by the matched pattern.
@@ -71,6 +75,7 @@ pub fn Request::new(
     extensions: @util.Extensions::new(),
     payload: None,
     request_trailer_fields: None,
+    representation_error: None,
     json_limit: None,
     canonical_path: canonicalize_path(inner.path()),
     matched_route_pattern: None,

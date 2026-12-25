@@ -112,8 +112,29 @@ pub const ERROR_DETAIL_KEY : String = "error-detail"
 /// must not reach a client), but the detail is recorded in the request
 /// extensions under `ERROR_DETAIL_KEY` so the logger can read it.
 pub async fn Service::call_or_error(self : Service, req : Request) -> Response {
+  // Keep the Request's ordinary shared extension bag, but give each
+  // service boundary its own error annotation. Nested or concurrent service
+  // calls on copies of one Request must never reset one another's marker.
+  let marker : @ref.Ref[Error?] = @ref.Ref(None)
+  let req = { ..req, representation_error: Some(marker), }
+  // An application can retain a Request copy: no annotation survives exit.
+  defer {
+    marker.val = None
+  }
   self.call(req) catch {
-    err => self.respond_error(req, err)
+    err => {
+      let varied = match marker.val {
+        Some(original) => physical_equal(original, err)
+        None => false
+      }
+      marker.val = None
+      let response = self.respond_error(req, err)
+      if varied {
+        response.vary("Accept")
+      } else {
+        response
+      }
+    }
   }
 }
 

@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Errors raised by a selected representation or fallback now receive
+  `Vary: Accept` at the ordinary service error boundary. App error formatters
+  keep their original error and status, body, and other Vary dimensions.
+  Independent nested or concurrent service calls keep isolated annotations.
+
 - Reviewed SQLite index removal now checks main view preparation before and
   after the inverse. A view that depends on the removed index prevents publishing
   an unusable migration copy.

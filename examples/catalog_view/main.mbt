@@ -271,6 +271,7 @@ fn catalog_app() -> @web.App raise {
       search_page(layout, titles, query)
     })
     .try_get("/catalog/preview", req => preview(req).revalidate_freshness(req))
+    .try_get("/catalog/receipt", receipt_preview())
     .try_get("/catalog/selection", req => {
       let limit : Int32 = req.query_typed("limit")
       let available : Bool = req.query_typed("available")

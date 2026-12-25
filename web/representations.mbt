@@ -11,6 +11,11 @@ pub(all) suberror RepresentationError {
 /// Build one handler from ordered bare media-type offers. Only the selected
 /// handler runs. No matching offer uses the supplied fallback, or a 406.
 /// Every response gains Vary: Accept, preserving prior dimensions and *.
+/// If a selected handler or fallback raises, the standard Service error
+/// boundary applies the same Vary merge to the formatted response, without
+/// replacing the original error or the application's formatter. An annotation
+/// follows the same rethrown error within its service boundary, not a
+/// distinct error or another boundary using the same Request.
 /// The selected handler still owns content type, status, body and headers.
 /// Offers are validated and snapshotted before returning the handler.
 pub fn representations(
@@ -35,15 +40,29 @@ pub fn representations(
   }
   async fn(req) {
     let selected = req.negotiate_media_type(media_types)
-    let response = match selected {
-      Some(media) =>
-        match handlers.get(@util.to_lower(media)) {
-          Some(handler) => handler(req)
-          None => representation_fallback(req, fallback)
-        }
-      None => representation_fallback(req, fallback)
+    let attempted = Ok(
+      match selected {
+        Some(media) =>
+          match handlers.get(@util.to_lower(media)) {
+            Some(handler) => handler(req)
+            None => representation_fallback(req, fallback)
+          }
+        None => representation_fallback(req, fallback)
+      },
+    ) catch {
+      err => Err(err)
     }
-    response.vary("Accept")
+    match attempted {
+      Ok(response) => response.vary("Accept")
+      Err(err) => {
+        // Annotate the original error rather than wrapping it: application
+        // formatters and middleware must still receive the original type.
+        if req.representation_error is Some(marker) {
+          marker.val = Some(err)
+        }
+        raise err
+      }
+    }
   }
 }
 

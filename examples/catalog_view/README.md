@@ -12,6 +12,20 @@ All three preview responses set `Vary: Accept`. The offers select handlers;
 each handler supplies its actual `Content-Type`. This example does not
 negotiate media parameters.
 
+`GET /catalog/receipt?edition=autumn` demonstrates why negotiated error
+responses need the same cache key. The HTML preview exists (200), while
+the plain-text receipt handler raises a typed 404 because only the
+`spring` edition has a receipt. The framework's normal error boundary
+preserves the 404 status and text and merges `Vary: Accept`, just like the
+HTML 200, available spring receipt, and unsupported-media 406. An unrelated
+404 does not inherit that metadata. After building, verify these exact
+outcomes over ordinary local HTTP/1.1:
+
+```sh
+python3 -B examples/catalog_view/check.py --receipt-only \
+  _build/native/debug/build/examples/catalog_view/catalog_view.exe
+```
+
 Open `/catalog/search` for a server-rendered GET search form. The handler
 reads the decoded `q` query field, filters the same in-memory titles using a
 case-sensitive substring match, and composes the existing layout and cards

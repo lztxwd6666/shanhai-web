@@ -41,6 +41,41 @@ def check(port, accept, status, media_type, expected):
         conn.close()
 
 
+def check_receipt_preview(port):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        cases = (
+            ("autumn", "text/html", 200, "text/html; charset=utf-8",
+             b"<main><h1>Catalog receipt preview</h1></main>"),
+            ("autumn", "text/plain", 404, "text/plain; charset=utf-8",
+             b"Catalog receipt not available"),
+            ("spring", "text/plain", 200, "text/plain; charset=utf-8",
+             b"Catalog receipt: spring"),
+            ("autumn", "image/png", 406, "text/plain; charset=utf-8",
+             b"not acceptable"),
+            ("autumn", "text/html", 200, "text/html; charset=utf-8",
+             b"<main><h1>Catalog receipt preview</h1></main>"),
+        )
+        for edition, accept, status, content_type, body in cases:
+            conn.request("GET", "/catalog/receipt?edition=" + edition,
+                         headers={"Accept": accept})
+            with conn.getresponse() as reply:
+                assert reply.status == status, (edition, accept, reply.status)
+                assert reply.getheader("Content-Type") == content_type
+                assert reply.read() == body
+                assert reply.headers.get_all("Vary") == ["Accept"], (edition, accept)
+        # The ordinary nonnegotiated 404 on the same connection must not
+        # inherit the previous handler's representation metadata.
+        conn.request("GET", "/catalog/missing")
+        with conn.getresponse() as reply:
+            assert reply.status == 404
+            assert reply.headers.get_all("Vary") is None
+            reply.read()
+    finally:
+        conn.close()
+    print("Catalog receipt: negotiated 200, raised 404 and fallback 406 preserve exactly Vary: Accept")
+
+
 def check_revalidation(port, original, *, date_only_wildcard=False):
     target = "/catalog/specials" if date_only_wildcard else "/catalog/preview"
     def exchange(method, tag=None, accept=None, since=None):
@@ -439,7 +474,7 @@ def check_streamed_html(port):
 
 
 def main(binary, *, search_only=False, compare_only=False, revalidate_only=False, suggestions_only=False, typed_query_only=False,
-         typed_form_only=False, streamed_form_only=False, streamed_html_only=False, wildcard_only=False, browse_only=False):
+         typed_form_only=False, streamed_form_only=False, streamed_html_only=False, wildcard_only=False, browse_only=False, receipt_only=False):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -461,6 +496,9 @@ def main(binary, *, search_only=False, compare_only=False, revalidate_only=False
                     check_suggestions(server, port)
                 return
             ready(server, port)
+            if receipt_only:
+                check_receipt_preview(port)
+                return
             if browse_only:
                 check_browse_link(server, port)
                 return
@@ -496,6 +534,7 @@ def main(binary, *, search_only=False, compare_only=False, revalidate_only=False
             check(port, "text/html;q=0.2, text/plain;q=0.9", 200, "text/plain",
                   "Catalog: Café & Tea, Field Notes".encode())
             check(port, "image/png", 406, "text/plain", b"not acceptable")
+            check_receipt_preview(port)
             check_redirect(port)
             check_browse_link(server, port)
             print("Catalog preview: verified HTML default, weighted text and 406 with Vary: Accept; GET/HEAD redirect preserves query; generated shelf, numeric detail and word edition links followed; literal new-item page verified")
@@ -534,9 +573,12 @@ if __name__ == "__main__":
                       help="verify positive wildcard revalidation of the date-only catalog specials")
     mode.add_argument("--browse-only", action="store_true",
                       help="verify the generated catalog links in the parsed HTML")
+    mode.add_argument("--receipt-only", action="store_true",
+                      help="verify negotiation-dependent success, typed error and fallback")
     args = parser.parse_args()
     main(args.binary, search_only=args.search_only, compare_only=args.compare_only,
          revalidate_only=args.revalidate_only, suggestions_only=args.suggestions_only,
          typed_query_only=args.typed_query_only, typed_form_only=args.typed_form_only,
          streamed_form_only=args.streamed_form_only, streamed_html_only=args.streamed_html_only,
-         wildcard_only=args.wildcard_only, browse_only=args.browse_only)
+         wildcard_only=args.wildcard_only, browse_only=args.browse_only,
+         receipt_only=args.receipt_only)

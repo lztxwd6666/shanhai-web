@@ -414,6 +414,15 @@ or provide authentication.
 uses the first offer; an unacceptable request returns 406 unless you supply
 a fallback handler. Only the selected handler or fallback runs. Each
 response merges `Accept` into its existing `Vary` without replacing `Vary: *`.
+If the selected handler or fallback raises, the framework's normal
+`Service::call_or_error` boundary also merges `Accept` into the mapped error
+response, including one returned by the App's `on_error` formatter. It still
+passes the original error to the formatter. The annotation follows the same
+rethrown error within the current service boundary; another error object or
+another service boundary is independent, even when the application uses
+the same Request. Request extensions remain shared. Reusing the exact same
+error value within a boundary conservatively retains its negotiated
+variation.
 
 Each handler remains responsible for its response status, body and
 `Content-Type`, including any parameters. The offer keys do not negotiate
@@ -421,6 +430,9 @@ media parameters. Configuration errors report empty, invalid, or duplicate
 offers before you register the route. The runnable
 [catalog preview](../examples/catalog_view/README.md) verifies default HTML,
 weighted plain text, and 406 with `Vary: Accept` on real HTTP responses.
+The [receipt preview](../examples/catalog_view/README.md) additionally checks
+a real 404 for an unavailable plain-text receipt when the HTML preview is
+available at the same request target, and verifies `Vary: Accept` on both.
 
 ## Named reverse paths and route priority
 
