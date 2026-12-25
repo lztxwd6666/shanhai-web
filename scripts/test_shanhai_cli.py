@@ -46,6 +46,15 @@ class ShanhaiCliTests(unittest.TestCase):
             {"moon.mod", "moon.pkg", "main.mbt", "app_wbtest.mbt", "moon.work", "README.md", ".gitignore"},
         )
         self.assertIn('name = "local/my-service"', (target / "moon.mod").read_text())
+        # Unified starter docs and stdout both describe a local workspace.
+        # Every suggested Moon build/run/test command must avoid registry sync.
+        readme = (target / "README.md").read_text(encoding="utf-8")
+        self.assertIn("moon check . --target native --frozen", readme)
+        self.assertIn("moon run . --target native --frozen", readme)
+        self.assertIn("moon test . --target native --frozen", generated.stdout)
+        self.assertIn("moon run . --target native --frozen", generated.stdout)
+        self.assertNotIn("moon check . --target native\n", readme)
+        self.assertNotIn("moon run . --target native\n", readme)
         members = json.loads((target / "moon.work").read_text().split("=", 1)[1])
         self.assertEqual((target / members[1]).resolve(), SCRIPTS.parent)
         deployed = target / "main.mbt"
@@ -199,6 +208,13 @@ class ShanhaiCliTests(unittest.TestCase):
         legacy = self.tool("new.py", direct, env=no_moon)
         self.assertEqual(legacy.returncode, 0, legacy.stderr)
         for result, target in ((generated, app), (legacy, direct)):
+            readme = (target / "README.md").read_text(encoding="utf-8")
+            moon_commands = [line for line in result.stdout.splitlines()
+                             if line.startswith("moon test ") or " moon run " in line]
+            self.assertEqual(len(moon_commands), 3)
+            for line in moon_commands:
+                self.assertIn("--frozen", line)
+                self.assertIn(line + "\n", readme)
             command = shlex.split(result.stdout.splitlines()[-1])
             self.assertEqual(command, [
                 "python3", str(SCRIPTS / "shanhai.py"), "dev", str(target), "--port", "8080",

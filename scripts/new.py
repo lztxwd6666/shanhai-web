@@ -158,6 +158,13 @@ def prepare_minimal(stage: Path, target: Path, version: str) -> None:
                 "--starter", "minimal", "--port", "8080",
             ])
             rendered = rendered.replace("scripts/new-project.sh", "scripts/shanhai.py new --starter minimal")
+            # The base README is also used by the legacy shell generator.
+            # Keep only the unified local-workspace starter's commands frozen.
+            rendered = rendered.replace(
+                "moon check . --target native\n", "moon check . --target native --frozen\n",
+            ).replace(
+                "moon run . --target native\n", "moon run . --target native --frozen\n",
+            )
             rendered += (
                 "\nFor a direct listener profile, save e.g. `{\"port\":8087}` as `listener.json`:\n\n"
                 "```bash\nmoon run . --target native --frozen -- --config ./listener.json\n```\n\n"
@@ -247,8 +254,8 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             "--starter", "minimal", "--port", "8080",
         ]))
         return 0
-    print("moon test cmd/main --target native")
-    run = 'TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native'
+    print("moon test cmd/main --target native --frozen")
+    run = 'TASKS_TOKEN="$(cat .local-token)" moon run cmd/main --target native --frozen'
     print(run + " -- --check-config")
     print(run)
     print("# Or run the foreground development loop from any directory:")

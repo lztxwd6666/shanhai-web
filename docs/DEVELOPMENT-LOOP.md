@@ -179,8 +179,10 @@ python3 scripts/shanhai.py tasks-check ../my-service --dependency-plan
 It writes only the new project and refuses to overwrite existing paths. It
 prints a foreground `dev` command with both paths absolute and shell-quoted,
 so you can copy that line from any directory, including paths with spaces.
-Change its suggested port if 8080 is in use. Scaffolding does not execute Moon
-or start the service.
+Change its suggested port if 8080 is in use. The unified generator's printed
+direct check, test and run commands and its generated READMEs use `--frozen`
+to avoid dependency synchronization with a registry; the paired source
+checkout supplies Shanhai. Scaffolding does not execute Moon or start the service.
 
 On Linux, run `sh scripts/load/tasks_cli_new_smoke.sh .` from this checkout
 to reproduce generation, verify overwrite refusal, and build and run the

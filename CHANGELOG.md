@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Unified local-workspace starter quickstarts consistently use `--frozen`
+  for generated check, test, preflight and run commands.
+
 - HTTP/2 now derives missing Content-Length from a known buffered representation,
   including GET-equivalent HEAD metadata. Unknown-length streams and bodyless
   statuses remain without a derived length; rejection reasons use their actual
