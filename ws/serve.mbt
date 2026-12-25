@@ -26,7 +26,12 @@
 ///
 /// `deflate` is the negotiated extension, or `None`. The connection's read and
 /// write callbacks are the upgraded connection's raw byte stream, so the same
-/// `Conn` state machine works over plaintext and TLS.
+/// `Conn` state machine works over plaintext and TLS. The callback owns the
+/// reader and writer until return; finish its child tasks before returning.
+/// Normal return has a 1000 ms cooperative grace for Close 1000 and the
+/// peer reply. A handler error attempts only a bounded Close 1000 if open;
+/// cancellation instead attempts a bounded best-effort Close 1001 if open.
+/// Neither error nor cancellation waits for a reply.
 pub fn accept(
   req : @web.Request,
   key : String,
@@ -44,6 +49,7 @@ pub fn accept(
 /// omits the protocol header and the callback receives `None`. Use `accept`
 /// for an endpoint that does not negotiate any application subprotocol.
 /// As with `accept`, validate the incoming request before passing its key.
+/// The callback return and cancellation close-grace behavior is the same.
 pub fn accept_with_protocols(
   req : @web.Request,
   key : String,
@@ -91,29 +97,37 @@ fn accept_response(
     // `Conn` wants a `(Int32) -> Bytes?` read and a `Bytes -> Unit` write.
     let write = async fn(data : Bytes) { @web.BodySink::write(sink, data) }
     let conn = Conn::new(read=async fn(_max_len) { read() }, write~)
+    // Once the takeover returns, the server driver releases the transport;
+    // no retained application handle may start another frame.
+    defer {
+      conn.close_state = Closed
+    }
     match deflate {
       Some(config) => conn.enable_deflate(config~)
       None => ()
     }
-    // `on_open` is application work. A business error ends the socket
-    // normally (1000); a cancellation is not an error and means the server is
-    // going away, so the peer gets 1001. The close frame is written under
-    // `protect_from_cancel`: the socket is already cancelled, and the whole
-    // point is that this frame still goes out.
+    // `on_open` owns the reader and writer until it returns. Only a
+    // successful return receives the normal peer-reply grace. Business
+    // errors keep the best-effort 1000 write; cancellation attempts 1001.
+    // Returning from an already-closed connection does neither.
     let outcome = @async.handle_cancellation(async fn() {
       on_open(conn) catch {
-        _ => ()
+        _ => {
+          if @async.is_being_cancelled() {
+            @async.pause()
+          }
+          return false
+        }
       }
+      true
     })
     match outcome {
-      Some(_) =>
-        @async.protect_from_cancel(async fn() { conn.close() catch { _ => () } })
-      None =>
-        @async.protect_from_cancel(async fn() {
-          conn.fail(1001) catch {
-            _ => ()
-          }
-        })
+      Some(normal) =>
+        if @async.handle_cancellation(() => conn.finish_returned_handler(normal))
+          is None {
+          conn.finish_cancelled_handler()
+        }
+      None => conn.finish_cancelled_handler()
     }
   })
 }

@@ -27,8 +27,10 @@ let close_peer : String =
   #|import base64
   #|import hashlib
   #|import os
+  #|import select
   #|import socket
   #|import sys
+  #|import time
   #|
   #|host, port = sys.argv[1].rsplit(":", 1)
   #|key = base64.b64encode(os.urandom(16))
@@ -95,20 +97,41 @@ let close_peer : String =
   #|            assert read_frame(reader, 1) == b"catalog.v1: 2 books"
   #|        close = read_frame(reader, 8)
   #|        assert close == bytes([3, 232]), close
-  #|        send_frame(sock, 8, close)
-  #|        tail = reader.read(1)
-  #|        assert tail == b"", ("second server frame after Close", tail)
+  #|        mode = sys.argv[2]
+  #|        if mode == "handler-return":
+  #|            assert not select.select([sock], [], [], 0.2)[0], "default handler closed before peer reply"
+  #|        if mode == "handler-return-no-reply":
+  #|            started = time.monotonic()
+  #|            tail = reader.read(1)
+  #|            elapsed = time.monotonic() - started
+  #|            assert tail == b"", ("unexpected frame after Close", tail)
+  #|            assert 0.5 <= elapsed < 2.5, ("unbounded or premature handler exit", elapsed)
+  #|        else:
+  #|            replied = time.monotonic()
+  #|            send_frame(sock, 8, close)
+  #|            tail = reader.read(1)
+  #|            assert tail == b"", ("second server frame after Close", tail)
+  #|            if mode == "handler-return":
+  #|                assert time.monotonic() - replied < 0.65, "handler ignored valid peer Close until deadline"
   #|if sys.argv[2] == "fragmented-echo":
   #|    print("wire: exact 65544-byte binary attachment echoed in two bounded frames")
-  #|print("wire: receipt, one server Close 1000, one masked peer Close, TCP EOF")
+  #|if sys.argv[2] == "handler-return-no-reply":
+  #|    print("wire: one server Close 1000, bounded wait with no peer reply, TCP EOF")
+  #|else:
+  #|    print("wire: receipt, one server Close 1000, one masked peer Close, TCP EOF")
 
 ///|
 async fn main {
   let args = @env.args()
   let attachment = args.length() == 2 && args[1] == "--fragmented-echo"
+  let returned = args.length() == 2 &&
+    (args[1] == "--handler-return" || args[1] == "--handler-return-no-reply")
+  let no_reply = returned && args[1] == "--handler-return-no-reply"
   let server_close = attachment ||
+    returned ||
     (args.length() == 2 && args[1] == "--server-close")
   let close_reply_received = Ref(false)
+  let returned_conn : Ref[@ws.Conn?] = Ref(None)
   let app = @web.App::new().try_get("/catalog", req => {
     let key = @ws.validate(req) catch {
       _ => return @web.Response::text("upgrade required").status(400)
@@ -127,7 +150,10 @@ async fn main {
           assert_eq(message.text(), Some("stock books"))
           conn.send_text("catalog.v1: 2 books")
         }
-        if server_close {
+        if returned {
+          // The default takeover finalizer, not this callback, owns closing.
+          returned_conn.val = Some(conn)
+        } else if server_close {
           conn.close()
           assert_true(conn.recv() is None)
           close_reply_received.val = true
@@ -160,6 +186,12 @@ async fn main {
           address,
           if attachment {
             "fragmented-echo"
+          } else if returned {
+            if no_reply {
+              "handler-return-no-reply"
+            } else {
+              "handler-return"
+            }
           } else {
             "normal-close"
           },
@@ -167,7 +199,15 @@ async fn main {
         cancel_handler=@process.hard_cancel(),
       )
       assert_eq(result.exit_code, 0)
-      if server_close {
+      if returned {
+        guard returned_conn.val is Some(conn) else {
+          fail("handler did not return a session")
+        }
+        assert_eq(conn.state(), @ws.Closed)
+        println(
+          "verified default handler finalization and terminal connection state",
+        )
+      } else if server_close {
         assert_true(close_reply_received.val)
         println(
           "verified final receipt, one server Close 1000, peer Close reply and transport EOF",

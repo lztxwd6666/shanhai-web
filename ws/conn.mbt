@@ -347,6 +347,14 @@ pub async fn Conn::recv(self : Conn) -> Message? {
     if done || self.close_state is Closed {
       break
     }
+    // During the bounded close grace even an immediately returning reader
+    // must let the cooperative deadline or shutdown cancellation run.
+    if self.close_state is Closing {
+      @async.pause()
+      if self.close_state is Closed {
+        break
+      }
+    }
     let chunk = (self.read)(8192) catch { _ => break }
     match chunk {
       None => break

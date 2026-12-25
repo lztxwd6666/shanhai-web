@@ -40,7 +40,26 @@ pub fn with_echo(app : @web.App) -> @web.App {
 ```
 
 `accept` builds the 101 response, includes the negotiated extension when
-provided, and runs the loop over the upgraded connection.
+provided, and runs the loop over the upgraded connection. The callback
+owns the connection's reader and writer until it returns; stop or join
+its tasks before returning. On ordinary return, the takeover sends
+Close 1000 if still open and allows a **single 1000 ms cooperative grace**
+for the Close write and peer reply together. If the application already
+sent Close, the takeover waits without sending another. Any already
+in-flight application messages during closing are discarded; owed Pong
+and Close frames still work. A healthy peer response or EOF completes the
+wait promptly. A quiet peer or stalled cooperative write ends at the
+grace instead. A handler error keeps the previous best-effort Close 1000
+if still open (or leaves an already-started Close alone), without waiting
+for a peer reply; its write is also bounded. The takeover then retires
+the connection and the HTTP driver releases its transport.
+
+Cancellation during the application handler attempts one best-effort
+Close 1001 if still open, with its own 1000 ms bound on that write and no
+reply wait. Cancellation during ordinary finalization does not replace an
+already-started normal Close with 1001. The server's configured process
+drain deadline remains independent; the WebSocket grace is not a new
+idle timeout or a guarantee that an uncooperative callback will yield.
 
 The server sends text, binary and compressed-capable messages in frames
 of at most 64 KiB. A message within an owned client's existing 4 MiB
@@ -379,3 +398,18 @@ moon run server/ws_protocol_interop --target native --frozen --deny-warn -- --fr
 The server echoes the same 65,544 bytes in a nonfinal binary frame and a final
 continuation, both unmasked and within the default frame limit. The peer then
 completes the single-Close handshake and observes transport EOF.
+
+
+The default handler-return path (without calling `close()` or `recv()`
+again inside the application) is independently checked with a healthy
+peer and a quiet peer that never replies to Close:
+
+```sh
+moon run server/ws_protocol_interop --target native --frozen --deny-warn -- --handler-return
+moon run server/ws_protocol_interop --target native --frozen --deny-warn -- --handler-return-no-reply
+```
+
+Both peers receive the final catalog text and only one server Close 1000.
+The healthy peer delays its reply briefly, observes the connection still
+open, replies, and promptly sees TCP EOF. The quiet peer sees EOF after
+the bounded grace instead.

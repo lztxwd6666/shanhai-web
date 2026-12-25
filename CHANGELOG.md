@@ -7,6 +7,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Returning normally from a server WebSocket handler now allows one bounded
+  1000 ms cooperative grace for its Close 1000 write and peer reply rather
+  than closing TCP immediately. Handler cancellation still attempts Close
+  1001 only while open; its single best-effort write is bounded, and no
+  second Close is sent after normal closure has started.
+
 - Disk static file ranges accept ASCII case variants of the bytes unit,
   matching embedded assets and retaining existing range semantics.
 
