@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Default negotiated HTTPS GET accepts one positive bounded suffix byte
+  range, with the existing optional strong If-Range tag, without falling
+  back to the legacy transport.
+
 - A complete declared-length HTTP/3 upload exceeding a streaming route's
   explicit body cap returns 413, not the unsupported-stream 501 fallback. The handler
   is not invoked and the completed outcome is classified as body_too_large.

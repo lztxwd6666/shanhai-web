@@ -737,30 +737,31 @@ server.on('stream', (stream, headers, flags) => {
   if (path === '/resume-catalog') {
     finish();
     const tag = headers['if-range'];
-    const valid = method === 'GET' && headers.range === 'bytes=4-' &&
+    const suffix = headers.range === 'bytes=-4';
+    const valid = method === 'GET' && (headers.range === 'bytes=4-' || suffix) &&
       (tag === '"current"' || tag === '"older"');
     const partial = valid && tag === '"current"';
     stream.respond({
       ':status': !valid ? 400 : partial ? 206 : 200,
       etag: '"current"',
-      ...(partial ? { 'content-range': 'bytes 4-9/10' } : {}),
+      ...(partial ? { 'content-range': suffix ? 'bytes 6-9/10' : 'bytes 4-9/10' } : {}),
       'x-fixture-session': String(stream.session.__id),
       'x-fixture-stream': String(stream.id),
     });
-    stream.end(!valid ? 'unexpected resume request' : partial ? '456789' : '0123456789');
+    stream.end(!valid ? 'unexpected resume request' : partial ? (suffix ? '6789' : '456789') : '0123456789');
     return;
   }
   if (path === '/range-catalog' || path === '/range-catalog-full') {
     finish();
     const range = path === '/range-catalog' ? headers.range : undefined;
-    const span = range === 'bytes=2-4' ? '2-4' : range === 'bytes=4-' ? '4-9' : null;
+    const span = range === 'bytes=2-4' ? '2-4' : range === 'bytes=4-' ? '4-9' : range === 'bytes=-4' ? '6-9' : null;
     stream.respond({
       ':status': span ? 206 : 200,
       ...(span ? { 'content-range': `bytes ${span}/10` } : {}),
       'x-fixture-session': String(stream.session.__id),
       'x-fixture-stream': String(stream.id),
     });
-    stream.end(span === '2-4' ? '234' : span === '4-9' ? '456789' : '0123456789');
+    stream.end(span === '2-4' ? '234' : span === '4-9' ? '456789' : span === '6-9' ? '6789' : '0123456789');
     return;
   }
   if (path === '/paired-catalog') {

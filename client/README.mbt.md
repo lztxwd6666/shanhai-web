@@ -381,8 +381,9 @@ python3 -B scripts/load/client_default_loopback.py --filter 'configured HTTP for
 For a single byte-range download, use
 `Request::header("Range", "bytes=2-4")` on a bodyless GET. The default
 negotiated HTTPS path forwards one closed range with ordered decimal
-bounds, or one open-ended range such as `bytes=4-`. Each supplied bound
-has at most 18 digits; `Accept` is optional. The server's 206 and
+bounds, one open-ended range such as `bytes=4-`, or one positive suffix
+range such as `bytes=-4` for the last four bytes (RFC 9110 §14.1.2).
+Each supplied bound or suffix length has at most 18 digits; `Accept` is optional. The server's 206 and
 `Content-Range` are forwarded unchanged, and a server can instead return the
 whole representation with 200. A range alone does not prove the resource
 is unchanged. Check its identity, the status, and the range before appending
@@ -391,11 +392,15 @@ to an existing file. To resume a known representation, pair the range with
 up to 256 characters. The peer can respond with the requested 206 if the tag
 matches or with the entire current representation (200) if it does not.
 The client does not append or replace a file automatically. Date-form or
-weak If-Range, other combinations, suffix ranges and multiple ranges remain
-outside this negotiated shape; explicit one-shot APIs are unchanged.
+weak If-Range, other combinations, zero-length suffixes and multiple ranges
+remain outside this negotiated shape; explicit one-shot APIs are unchanged.
+The independent peer verifies a four-byte suffix at the response cap, the
+same suffix with a matching strong tag, and a stale tag returning the full
+representation, all on one verified H2 session or negotiated H1 connection.
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default range GET*'
+python3 -B scripts/load/client_default_loopback.py --filter 'default suffix range GET*'
 ```
 
 For a bodyless GET or HEAD, set `Request::header("If-None-Match", tag)` to revalidate a

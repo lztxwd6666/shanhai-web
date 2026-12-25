@@ -811,15 +811,18 @@ test "default GET combines language and an entity tag" {
 }
 
 ///|
-/// Accept one closed or open-ended byte range with at most 18 digits per bound.
+/// Accept one closed, open-ended, or positive suffix byte range with at most
+/// 18 digits per supplied bound.
 fn default_http_byte_range(value : String) -> Bool {
   guard value.has_prefix("bytes=") && value.length() <= 43 else { return false }
   let mut left = 0L
   let mut right = 0L
   let mut digits = 0
   let mut after_dash = false
+  let mut suffix = false
   for c in value[6:].iter() {
-    if c == '-' && !after_dash && digits > 0 {
+    if c == '-' && !after_dash {
+      suffix = digits == 0
       after_dash = true
       digits = 0
     } else {
@@ -833,18 +836,23 @@ fn default_http_byte_range(value : String) -> Bool {
       }
     }
   }
-  after_dash && (digits == 0 || left <= right)
+  after_dash &&
+  (if suffix { digits > 0 && right > 0L } else { digits == 0 || left <= right })
 }
 
 ///|
-test "default negotiated range allows a bounded open end but not a suffix" {
+test "default negotiated range allows bounded open ends and positive suffixes" {
   for
-    valid in ["bytes=0-", "bytes=4-", "bytes=999999999999999999-", "bytes=2-4"] {
+    valid in [
+      "bytes=0-", "bytes=4-", "bytes=999999999999999999-", "bytes=2-4", "bytes=-4",
+      "bytes=-1", "bytes=-999999999999999999",
+    ] {
     assert_true(default_http_byte_range(valid))
   }
   for
     unsupported in [
-      "bytes=-4", "bytes=4", "bytes=4-2", "bytes=0-1,4-", "bytes=1000000000000000000-",
+      "bytes=-", "bytes=-0", "bytes=-000", "bytes=-1000000000000000000", "bytes=4",
+      "bytes=4-2", "bytes=0-1,4-", "bytes=-4,0-1", "bytes=1000000000000000000-",
     ] {
     assert_false(default_http_byte_range(unsupported))
   }

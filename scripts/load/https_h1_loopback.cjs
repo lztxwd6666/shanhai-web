@@ -479,13 +479,14 @@ const server = https.createServer({
   }
   if (req.url === '/resume-catalog') {
     const tag = req.headers['if-range'];
-    const valid = req.method === 'GET' && req.headers.range === 'bytes=4-' &&
+    const suffix = req.headers.range === 'bytes=-4';
+    const valid = req.method === 'GET' && (req.headers.range === 'bytes=4-' || suffix) &&
       (tag === '"current"' || tag === '"older"');
     const partial = valid && tag === '"current"';
-    const body = !valid ? 'unexpected resume request' : partial ? '456789' : '0123456789';
+    const body = !valid ? 'unexpected resume request' : partial ? (suffix ? '6789' : '456789') : '0123456789';
     res.writeHead(!valid ? 400 : partial ? 206 : 200, {
       'Content-Length': body.length, ETag: '"current"',
-      ...(partial ? { 'Content-Range': 'bytes 4-9/10' } : {}),
+      ...(partial ? { 'Content-Range': suffix ? 'bytes 6-9/10' : 'bytes 4-9/10' } : {}),
       'X-Loopback-Connection': String(req.socket.remotePort),
       'X-Loopback-ALPN': req.socket.alpnProtocol || 'none',
     });
@@ -507,8 +508,8 @@ const server = https.createServer({
   }
   if (req.url === '/range-catalog') {
     const range = req.headers.range;
-    const span = range === 'bytes=2-4' ? '2-4' : range === 'bytes=4-' ? '4-9' : null;
-    const body = span === '2-4' ? '234' : span === '4-9' ? '456789' : '0123456789';
+    const span = range === 'bytes=2-4' ? '2-4' : range === 'bytes=4-' ? '4-9' : range === 'bytes=-4' ? '6-9' : null;
+    const body = span === '2-4' ? '234' : span === '4-9' ? '456789' : span === '6-9' ? '6789' : '0123456789';
     res.writeHead(span ? 206 : 200, {
       'Content-Length': body.length,
       ...(span ? { 'Content-Range': `bytes ${span}/10` } : {}),
