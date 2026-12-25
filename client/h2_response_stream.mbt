@@ -40,6 +40,7 @@ async fn H2MuxSession::consume_h2_stream(
   let mut metadata = None
   let mut payload_length = None
   for ;; {
+    propagate_response_stream_cancellation()
     if stream.failure is Some(issue) {
       raise H2MuxError::MuxIssue(issue)
     }
@@ -52,6 +53,7 @@ async fn H2MuxSession::consume_h2_stream(
       }
       let value = { status: head.status, headers, url: url.to_string(), }
       on_head(value)
+      propagate_response_stream_cancellation()
       metadata = Some(value)
     }
     guard h2_stream_payload_fits(
@@ -66,7 +68,9 @@ async fn H2MuxSession::consume_h2_stream(
       let mut offset = 0
       while offset < data.length() {
         let end = (offset + forward_exchange_chunk_limit).min(data.length())
+        propagate_response_stream_cancellation()
         on_chunk(data[offset:end])
+        propagate_response_stream_cancellation()
         offset = end
       }
       if flow > 0 && !stream.complete {
@@ -76,6 +80,7 @@ async fn H2MuxSession::consume_h2_stream(
         self.write_bytes(out.to_bytes())
       }
     }
+    propagate_response_stream_cancellation()
     if stream.complete {
       guard metadata is Some(head) else {
         raise H2MuxError::MuxIssue(MuxProtocol("missing response head"))

@@ -364,8 +364,11 @@ before any body callback, and the method returns that metadata after full
 completion. `on_chunk` receives nonempty slices of at most 8 KiB, in order;
 the client waits for the callback before delivering more. The existing
 `max_body_bytes` and cooperative `timeout_ms` cover the exchange, including
-callbacks. The returned bytes are the response payload after HTTP framing,
-not decompressed content.
+callbacks. A callback may handle cancellation to release application resources,
+but it cannot turn an expired Client deadline into normal completion: the
+stream stops before further delivery, and no new callback starts. Work the
+application already performed is not undone. The returned bytes are the
+response payload after HTTP framing, not decompressed content.
 
 The client owns one connection and does not pool, retry, replay, follow
 redirects or fall back to a different connection. For verified HTTPS it
@@ -419,7 +422,13 @@ responses and a subsequent scoped cookie readback.
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default verified HTTPS response stream*'
 python3 -B scripts/load/client_default_loopback.py --filter 'configured HTTP forward response stream*'
+python3 -B scripts/load/client_default_loopback.py --filter 'verified response stream deadline survives*'
 ```
+
+The deadline check uses ordinary immediate five-byte responses from independent
+H1 and H2 peers. The application's final chunk callback cleans up on
+cancellation, the Client reports Timeout rather than successful completion,
+and a subsequent explicit request receives the normal report.
 
 For a single byte-range download, use
 `Request::header("Range", "bytes=2-4")` on a bodyless GET. The default
@@ -597,7 +606,9 @@ and one optional bounded Accept, a valid `content_type`, and a known
 `content_length` of 1–32,768 bytes. The producer supplies nonempty chunks
 of at most 16 KiB and is not called again after the declared length. The
 final head callback runs before response chunks of at most 8 KiB. Response
-limits and the cooperative timeout also apply to user callbacks.
+limits and the cooperative timeout also apply to user callbacks. Like
+`receive_stream`, a response callback may clean up on cancellation, but cannot
+resume response delivery or return normal completion after the deadline.
 
 The method uses one private verified HTTPS connection over negotiated H1 or H2,
 direct or through explicitly configured HTTPS CONNECT. It verifies the original

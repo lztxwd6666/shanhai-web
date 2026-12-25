@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- HTTP response streaming preserves cancellation after callback cleanup.
+  `receive_stream` and the response phase of `exchange_stream` stop before
+  further delivery, H2 flow credit or normal completion; an expired deadline
+  cannot be silently converted into success.
+
 - HTTP/2 and HTTP/3 response encoders omit application-owned hop fields named
   in Connection options across all fields, without altering HTTP/1.x, framing
   metadata or other end-to-end fields. Independently verified over the same

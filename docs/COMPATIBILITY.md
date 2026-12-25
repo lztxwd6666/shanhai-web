@@ -399,6 +399,8 @@ total deadline. That does not extend the one-response stability promise.
   cookie jar access, and only fixed-length or chunked framing. A trusted HTTP
   forward proxy can carry a headerless GET with opt-in scoped cookies only.
   Neither cleartext path is a fallback from HTTPS or a configured proxy.
+  Response callback cancellation cleanup does not permit further delivery,
+  H2 credit or normal completion after the deadline.
 - **Stream a POST, then its response.**
   [`exchange_stream`](../client/README.mbt.md#stream-a-post-and-its-response-on-one-connection)
   sends a bounded known-length POST and streams the framed final response on
@@ -408,7 +410,8 @@ total deadline. That does not extend the one-response stability promise.
   cookie jar access and is not a TLS or proxy fallback. Verified H1 can also
   consume a close-delimited response ending with authenticated TLS close-notify;
   plain HTTP retains fixed or chunked framing. It does not pool, replay, retry
-  or follow redirects; the buffered APIs keep their own rules.
+  or follow redirects; the shared response consumer also preserves cancellation
+  after callback cleanup. The buffered APIs keep their own rules.
 - **Proxy authentication.** `Client::proxy_auth(username, password)` adds HTTP
   Basic `Proxy-Authorization` only to CONNECT or forward-proxy requests, never
   origin requests. A configured DNS proxy can select one concrete opposite-

@@ -14,7 +14,9 @@ pub(all) struct ResponseStreamHead {
 /// HTTPS accepts optional Accept and a bounded origin bearer, without cookies.
 /// Direct HTTP accepts optional Accept without credentials or cookies.
 /// HTTP forwarding accepts no caller headers and uses only an opted-in scoped
-/// cookie jar. No redirects, replay, retry or pooling. H1 accepts fixed-length
+/// cookie jar. Callback cancellation cleanup cannot resume delivery or turn an
+/// expired deadline into success. No redirects, replay, retry or pooling.
+/// H1 accepts fixed-length
 /// or chunked bodies; verified H1 also accepts close-delimited bodies only
 /// when TLS authenticates the peer's close. H2 ends at END_STREAM.
 pub async fn Client::receive_stream(
@@ -268,6 +270,16 @@ fn h1_stream_response_plan(
 }
 
 ///|
+/// A response callback may handle cancellation for cleanup. Before any
+/// further delivery, credit or completion, propagate the pending signal.
+/// No suspension occurs in the ordinary noncancelled case.
+async fn propagate_response_stream_cancellation() -> Unit noraise {
+  if @async.is_being_cancelled() {
+    @async.pause()
+  }
+}
+
+///|
 async fn consume_h1_stream_final(
   read : async (Int32) -> Bytes?,
   head : @http.ResponseHead,
@@ -279,11 +291,13 @@ async fn consume_h1_stream_final(
   on_chunk : async (BytesView) -> Unit,
   retain_head? : (@http.ResponseHead) -> Unit,
 ) -> ResponseStreamHead {
+  propagate_response_stream_cancellation()
   let metadata = h1_stream_head_metadata(head, url)
   if retain_head is Some(retain) {
     retain(head)
   }
   on_head(metadata)
+  propagate_response_stream_cancellation()
   match plan {
     Some(FixedLength(n)) => {
       let mut left = n.to_int()
@@ -298,18 +312,23 @@ async fn consume_h1_stream_final(
           prefix = prefix[take:]
           part
         }
+        propagate_response_stream_cancellation()
         on_chunk(part)
+        propagate_response_stream_cancellation()
         left -= part.length()
       }
     }
     None => {
       let pull = ForwardChunkPull::new(read, rest, max_body)
       while pull.next(forward_exchange_chunk_limit) is Some(part) {
+        propagate_response_stream_cancellation()
         on_chunk(part)
+        propagate_response_stream_cancellation()
       }
     }
     Some(_) => ()
   }
+  propagate_response_stream_cancellation()
   metadata
 }
 
@@ -333,12 +352,17 @@ async fn consume_h1_tls_close_body(
   on_head : async (ResponseStreamHead) -> Unit,
   on_chunk : async (BytesView) -> Unit,
 ) -> ResponseStreamHead {
+  propagate_response_stream_cancellation()
   let pull = h1_eof_body_reader(read, rest, max_body)
   let metadata = h1_stream_head_metadata(head, url)
   on_head(metadata)
+  propagate_response_stream_cancellation()
   while pull(forward_exchange_chunk_limit) is Some(bytes) {
+    propagate_response_stream_cancellation()
     on_chunk(bytes[:])
+    propagate_response_stream_cancellation()
   }
+  propagate_response_stream_cancellation()
   metadata
 }
 

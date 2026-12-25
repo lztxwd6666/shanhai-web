@@ -8,6 +8,8 @@
 /// requests cannot carry caller headers. Supply Content-Type and
 /// Content-Length separately. The producer stops after the exact length or an
 /// earlier final response; it is joined before any response callback.
+/// Response callback cancellation cleanup cannot resume delivery or return
+/// normal completion after an expired deadline.
 /// No credential storage, cookies, redirects, retries, replay or pool.
 /// Verified H1 also accepts close-delimited responses only through a TLS
 /// close-notify; plain HTTP responses stay fixed-length or chunked.
