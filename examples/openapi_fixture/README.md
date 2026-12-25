@@ -167,9 +167,11 @@ is not emitted as a document operation.
 The live named item lookup keeps its default JSON object and also offers
 the exact title as `text/plain`. Its generated 200 response contains both
 media schemas: the JSON schema comes from the validated object contract,
-while the string schema is declared explicitly. Both responses set
-`Vary: Accept`. An optional typed `include_note` Boolean coexists with the
-shared required string `locale` query contract: `true` retains the note,
+while the string schema is declared explicitly. Both 200 representations
+and the 406 response set `Vary: Accept`; the generated operation declares
+that header and its string schema on both statuses. An optional typed
+`include_note` Boolean coexists with the shared required string `locale`
+query contract: `true` retains the note,
 `false` omits it from JSON, and omitting the flag keeps the original response.
 A repeated flag or an unparseable value such as `maybe` returns the documented
 `400 text/plain`; it is not a `422` JSON object-contract violation.
@@ -183,6 +185,19 @@ python3 -B examples/openapi_fixture/live/check_lookup_media.py \
 This Python standard-library checker reads the served document, creates a
 catalog record, and verifies both representations. It checks the affected
 fields, not full OpenAPI conformance.
+
+With `jsonschema` already installed, a focused read-only check validates the
+declared Header Object's schema and existing media schemas against three
+actual ordinary GETs (JSON and plain-text 200, and a 406 for an unoffered
+media type):
+
+```sh
+python3 -B examples/openapi_fixture/live/check_lookup_media.py \
+  _build/native/debug/build/examples/openapi_fixture/live/live.exe --vary-contract-only
+```
+
+This checks the emitted schemas against the actual headers and bodies; it is
+not a replacement for whole-document OpenAPI validation.
 
 ### Verify against a live loopback service
 

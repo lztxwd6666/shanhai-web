@@ -225,7 +225,40 @@ def check_batch(port, document):
             {entry["title"] for entry in expected}] == expected
 
 
-def main(binary):
+def check_vary_contract(port):
+    # This focused check is read-only, and uses an independent JSON Schema
+    # validator for the affected header and media schema objects.
+    from jsonschema import Draft4Validator
+
+    status, _, document = exchange(port, "GET", "/openapi.json")
+    assert status == 200
+    lookup = json.loads(document)["paths"]["/catalog/{item}"]["get"]
+    for accept, expected_status, expected_media, expected in (
+        ("application/json", 200, "application/json",
+         {"item": "oak", "locale": "en", "title": "Oak"}),
+        ("text/plain", 200, "text/plain", "Oak"),
+        ("image/png", 406, "text/plain", "not acceptable"),
+    ):
+        status, headers, raw = exchange(
+            port, "GET", "/catalog/oak?locale=en", headers={"Accept": accept},
+        )
+        assert status == expected_status and headers.get_content_type() == expected_media
+        vary = headers.get_all("Vary")
+        assert vary == ["Accept"], vary
+        declaration = lookup["responses"][str(status)]
+        header = declaration["headers"]["Vary"]["schema"]
+        assert header == {"type": "string", "enum": ["Accept"]}
+        Draft4Validator.check_schema(header)
+        Draft4Validator(header).validate(vary[0])
+        schema = declaration["content"][expected_media]["schema"]
+        Draft4Validator.check_schema(schema)
+        body = json.loads(raw) if expected_media == "application/json" else raw.decode()
+        Draft4Validator(schema).validate(body)
+        assert body == expected
+        print(f"GET {accept}: {status}, declared Vary and response schema match the receipt")
+
+
+def main(binary, *, vary_only=False):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -242,7 +275,10 @@ def main(binary):
                     time.sleep(0.05)
             else:
                 raise RuntimeError("catalog process did not become ready")
-            check(port)
+            if vary_only:
+                check_vary_contract(port)
+            else:
+                check(port)
         finally:
             process.terminate()
             try:
@@ -250,8 +286,11 @@ def main(binary):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=3)
-    print("Catalog checks passed: served OPTIONS and media schemas, exact negotiated representations, Boolean true/false/omitted lookup, duplicate locale and header 422s, nullable PATCH preserve/clear, fixed-length/chunked JSON batch readback, and named GET/PUT capture aliases")
+    if vary_only:
+        print("Catalog Vary contract passed: negotiated JSON/plain 200 and 406")
+    else:
+        print("Catalog checks passed: served OPTIONS and media schemas, exact negotiated representations, Boolean true/false/omitted lookup, duplicate locale and header 422s, nullable PATCH preserve/clear, fixed-length/chunked JSON batch readback, and named GET/PUT capture aliases")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], vary_only=sys.argv[2:] == ["--vary-contract-only"])

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The live catalog's OpenAPI lookup operation declares its actual
+  `Vary: Accept` response header for both negotiated 200 and 406 responses.
+
 - The foreground dev command now recognizes an intact generated minimal
   layout when no starter is specified, keeping explicit profiles and Tasks
   precedence unchanged.

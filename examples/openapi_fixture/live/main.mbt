@@ -449,6 +449,15 @@ fn catalog_document(
   let replace_statuses = write_statuses(200, "Replaced")
   replace_statuses.push({ status: 404, description: "Item not found", })
   let plain : Map[String, Json] = Map([("text/plain", { "type": "string" })])
+  let lookup_vary : Map[String, Json] = Map([
+    (
+      "Vary",
+      {
+        "description": "The response depends on the requested Accept media type",
+        "schema": { "type": "string", "enum": ["Accept"] },
+      },
+    ),
+  ])
   let array_items : Json = {
     "type": "array",
     "items": collection_item_contract.schema(),
@@ -711,6 +720,7 @@ fn catalog_document(
     ]),
     response_headers=Map([
       ("catalogCapabilities", Map([(204, catalog_capabilities_headers())])),
+      ("lookup", Map([(200, lookup_vary), (406, lookup_vary)])),
       (
         "uploadAttachment",
         Map([
