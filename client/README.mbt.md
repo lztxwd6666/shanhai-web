@@ -54,6 +54,16 @@ A response over `max_body_bytes` raises `ClientError::BodyTooLarge`; a request
 that exceeds the deadline raises `ClientError::Timeout`. Both are final — neither
 is retried.
 
+For a deadline during a partially received response, this independent
+[finite catalog witness](../docs/PERFORMANCE.md#default-verified-client-response-body-deadline)
+checks exact timeout, no extra request, disposal of the timed HTTP/1.1
+socket, and cancellation of just the timed HTTP/2 stream. A later ordinary
+GET returns a verified recovery receipt.
+
+```sh
+python3 -B scripts/load/client_body_deadline_smoke.py
+```
+
 Closing a Client clears its idle pool. An HTTP/1.1 request already in flight
 may finish normally, but its connection cannot refill the closed pool. A later
 explicit request can create a fresh connection. An HTTP/2 startup already in

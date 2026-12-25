@@ -518,6 +518,40 @@ and peer-observed close. These counts isolate each run, overlap, and must
 not be added to each other or to the full-suite measurement. They do not
 change the coverage baseline or establish a new threshold.
 
+## Default verified client response-body deadline
+
+```sh
+python3 -B scripts/load/client_body_deadline_smoke.py
+```
+
+This is a reliability witness, not a latency benchmark. The default
+`Client::send` uses a temporary trusted localhost CA and an independent
+Node.js HTTPS/1.1-only peer and HTTPS/2-only peer. On each connection it
+makes three ordinary serial GETs: warm the connection, read a catalog
+response with a 400 ms per-attempt deadline, then request a recovery
+receipt. The middle response declares a five-byte representation, writes
+`bo` and schedules the finite final `oks` chunk 700 ms later. It is not
+an indefinite stream, and no peer load or overlap is required.
+
+The test requires the typed `ClientError::Timeout`, not an I/O error or
+partial successful response. The independent peer's receipt records exactly
+one timed request, its two-byte prefix write, and the observed cleanup:
+
+| Local transport | Timed requests | Peer cleanup | Recovery receipt |
+|---|---:|---|---|
+| Verified HTTP/1.1 | 1 | Timed socket closed | Exact body on a fresh socket |
+| Verified HTTP/2 | 1 | Stream 3 reset with CANCEL | Exact body on stream 5 of the warmed session |
+
+Reference: source `68bff90` plus this witness, 2026-12-25 UTC; Linux
+6.18.64 x86-64 managed VM, Moon 0.1.20261207 / moonc 1.0.0-rc2 native
+test build, Node v24.24.0, CPython 3.12.16. All six GETs were observed.
+The process writes the JSON receipt only after both sequences match;
+a conditionally skipped Moon test cannot pass the wrapper. The client
+prints elapsed time as a diagnostic, with no narrow timing threshold.
+This confirms deadline propagation and connection ownership for this
+finite delayed-response case only, not service capacity, throughput,
+a latency percentile, or a general performance threshold.
+
 ## SQLite receipt reads through an isolated worker
 
 How much time does the [reservation example](../examples/sqlite_isolated_write/README.md)
