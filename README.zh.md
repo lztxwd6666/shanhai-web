@@ -4,7 +4,7 @@
 
 **面向 [MoonBit](https://www.moonbitlang.com/) 的 Web 框架：HTTP/1.0 到 HTTP/3、WebSocket、SSE、TLS、SQL、Redis、S3 兼容存储与 HTTP 客户端都在同一个仓库里，MoonBit 依赖只有 `moonbitlang/core`。**
 
-[![模块版本](https://img.shields.io/badge/version-0.4.0-blue)](CHANGELOG.md)
+[![模块版本](https://img.shields.io/badge/version-0.5.0-blue)](CHANGELOG.md)
 [![许可证：Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![目标兼容性](https://img.shields.io/badge/native%20%7C%20selected%20wasm-packages-lightgrey)](docs/COMPATIBILITY.md)
 [![CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml/badge.svg)](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)
@@ -66,7 +66,7 @@ moon add lztxwd6666/shanhai-web
 
 ```text
 import {
-  "lztxwd6666/shanhai-web@0.4.0",
+  "lztxwd6666/shanhai-web@0.5.0",
 }
 ```
 
@@ -124,14 +124,14 @@ TASKS_TOKEN="$(cat .local-token)" SHANHAI_HOST=127.0.0.1 SHANHAI_PORT=8080 \
 
 | 领域 | 提供的能力 | 从这里读起 |
 |---|---|---|
-| 协议 | HTTP/1.0、HTTP/1.1、HTTP/2（ALPN 与 h2c）、基于 QUIC 的 HTTP/3、带 `permessage-deflate` 的 WebSocket 与 SSE——均在本仓库内实现。 | [协议细节](docs/PROTOCOL.md) · [Server](server/README.mbt.md) |
-| 路由与请求 | 静态段、类型化 `{param}`、`{path:*}` 与约束段；静态优先的优先级；带 `Allow` 的 405；自动 OPTIONS；命名路由与反向 URL；虚拟主机；类型化路径/查询/表单/multipart/JSON 提取器；带版本化 422 信封的共享 JSON 与表单校验；显式的命名路由 OpenAPI 3.0.3 元数据。 | [Router](router/README.mbt.md) · [提取器](docs/EXTRACTORS.md) · [校验](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
+| 协议 | HTTP/1.0、HTTP/1.1、HTTP/2（ALPN 与 h2c）、基于 QUIC 的 HTTP/3（包括可选启用的单端口 HTTPS/HTTP/3 服务）、带 `permessage-deflate` 的 WebSocket 与 SSE——均在本仓库内实现。 | [协议细节](docs/PROTOCOL.md) · [Server](server/README.mbt.md) |
+| 路由与请求 | 静态段、类型化 `{param}`、`{path:*}` 与约束段；静态优先的优先级；带 `Allow` 的 405；自动 OPTIONS；命名路由与反向 URL；支持单标签通配符的虚拟主机；类型化路径/查询/表单/multipart/JSON 提取器；有界流式表单提取与共享校验；带版本化 422 信封的共享 JSON 与表单校验；显式的命名路由 OpenAPI 3.0.3 元数据。 | [Router](router/README.mbt.md) · [提取器](docs/EXTRACTORS.md) · [校验](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
 | 中间件与认证 | 可选启用的安全响应头、CORS、gzip、签名会话与服务端会话、CSRF、Basic、Bearer 与 HS256 JWT 认证、策略组合、令牌桶与 Redis 固定窗口限流、请求 ID、指标、链路追踪与 ETag 重验证。 | [中间件](middleware/README.mbt.md) · [认证](docs/AUTHENTICATION.md) |
-| 数据与存储 | SQLite、PostgreSQL 与 MySQL/MariaDB 的类型化表、共享过滤、条件聚合、带过滤的别名 join、`UNION ALL` 组合、事务、schema 代码生成与迁移工具（SQLite/PostgreSQL 有执行 runner，三后端均支持只读预览）；Redis RESP；LRU/Redis 缓存；本地与 S3 兼容对象存储，支持 SigV4、分片上传与预签名 URL。 | [数据库指南](docs/DATABASE.md) · [存储](storage/README.mbt.md) |
-| 文件、模板与 i18n | 带 ETag、条件请求与范围请求的静态文件，超过 1 MiB 自动流式发送并带目录穿越防护；编译进二进制的资源包；转义安全的模板；BCP 47 语言协商。 | [文件](files/README.mbt.md) · [资源](resource/README.mbt.md) · [模板](template/README.mbt.md) · [i18n](i18n/README.mbt.md) |
+| 数据与存储 | SQLite、PostgreSQL 与 MySQL/MariaDB 的类型化表、共享过滤、条件聚合、带过滤的别名 join、`UNION ALL` 组合、事务、schema 代码生成与迁移工具（SQLite/PostgreSQL 有执行 runner，三后端均支持只读预览）；Redis RESP；LRU/Redis 缓存；本地与 S3 兼容对象存储，支持 SigV4、分页列举、分片上传与预签名 URL。 | [数据库指南](docs/DATABASE.md) · [存储](storage/README.mbt.md) |
+| 文件、模板与 i18n | 带 ETag、条件请求与范围请求的静态文件，超过 1 MiB 自动流式发送并带目录穿越防护；编译进二进制的资源包；支持流式输出的转义安全模板；BCP 47 语言协商。 | [文件](files/README.mbt.md) · [资源](resource/README.mbt.md) · [模板](template/README.mbt.md) · [i18n](i18n/README.mbt.md) |
 | 可观测性 | Prometheus 指标、延迟直方图、结构化日志、W3C `traceparent` span，以及指标、链路与有界访问日志的 OTLP/HTTP 导出。 | [可观测性](observe/README.mbt.md) · [性能](docs/PERFORMANCE.md) |
-| HTTP 客户端 | 连接池 HTTP/1.1；对符合条件的 `Client::send` 请求使用多路复用的已验证 HTTPS/2；条件、范围、缓冲与流式请求，符合条件的 HTTPS 请求支持带认证的 CONNECT；单响应 SSE、调用方确认的有限批次及有界重连订阅；实验性 WebSocket `ClientSession`。 | [HTTP 客户端](client/README.mbt.md) |
-| 运维 | 请求头、请求体与空闲超时；按路由的请求体上限；请求头与消息大小限制；优雅关闭与排空；`SO_REUSEPORT` worker；环境变量配置、显式监听器配置文件；TLS 证书热重载。 | [Server](server/README.mbt.md) · [生产就绪清单](docs/PRODUCTION-READINESS.md) |
+| HTTP 客户端 | 连接池 HTTP/1.1；对符合条件的 `Client::send` 请求使用多路复用的已验证 HTTPS/2；条件、范围、缓冲与流式请求，以及符合条件的 HTTPS 请求的带认证 CONNECT；已知长度（`send_upload`）与未知长度（`send_stream`）上传；可选启用的仅主机 Cookie jar；单响应、自动重连、有限批次与有界同 URL SSE（`subscribe_sse`）；实验性 WebSocket `ClientSession`。 | [HTTP 客户端](client/README.mbt.md) |
+| 运维 | 请求头、请求体与空闲超时；按路由的请求体上限；请求头与消息大小限制；优雅关闭与排空；`SO_REUSEPORT` worker；环境变量配置、显式监听器配置文件；TLS 证书热重载；可选启用的单端口 HTTPS/HTTP/3，提供协调排空与证书替换。 | [Server](server/README.mbt.md) · [生产就绪清单](docs/PRODUCTION-READINESS.md) |
 
 ## 平台与 1.x 范围
 

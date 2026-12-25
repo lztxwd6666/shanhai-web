@@ -129,6 +129,37 @@ upload or 408 when the upload read deadline expires. A handler may return
 early; the server then sends its response with `Connection: close` instead
 of waiting for the rest of the upload. Read to EOF for connection reuse.
 
+## Serve HTTPS and HTTP/3 on one port
+
+`run_https_with_h3(app, cert_path, key_path, config=...)` and
+`run_host_https_with_h3(router, cert_path, key_path, config=...)` are opt-in
+entry points that bind TCP HTTPS and UDP HTTP/3 on one numeric IPv4 port.
+They require one certificate/key pair covering the served names, no
+`reuse_port`, and an available libquiche provider. With port 0, UDP binds to
+the port TCP selected, and `on_ready` receives that port. Both providers are
+prepared and both sockets are bound before either serves; startup failure does
+not fall back to TCP-only. The final dispatched TCP response advertises the
+HTTP/3 alternative with `Alt-Svc` while both owners are ready, leaving an
+application-supplied `Alt-Svc` field alone. Each transport keeps its own
+connection limit, and both drain under the configured shutdown deadline.
+
+Host routing uses the same `HostRouter` lookup on the parsed host or authority
+for TCP and HTTP/3, including exact and one-label wildcard precedence. One
+certificate covers all routed names; routing does not select certificates by
+SNI or change client authentication.
+
+`check_https_h3(cert_path, key_path, config=..., app=...)` or `router=...`
+runs the same preparation without binding and returns loaded provider
+versions plus whether HTTP/2 was requested and configured. Pass
+`on_reload_ready` to receive a `HttpsH3CertificateReload` handle;
+`replace(cert_path, key_path)` prepares both providers before publishing one
+replacement generation for new connections. Established connections keep
+their negotiated certificate, at most one retired generation can remain live,
+and shutdown disables replacement. See
+[Protocol behavior](../docs/PROTOCOL.md#one-https-origin-on-tcp-and-quic) and
+the [HTTP/3 example](../examples/h3/README.md#verify-the-combined-https-and-http3-listener)
+for exact boundaries and verification commands.
+
 ## Shutdown
 
 Cancelling the task that runs `run`, `run_with`, `run_tls`, or `run_h3` stops

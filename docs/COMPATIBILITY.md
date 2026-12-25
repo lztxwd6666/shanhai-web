@@ -1,7 +1,7 @@
 # Compatibility and versioning
 
-Shanhai is at 1.4 on the source line; the published mooncakes.io version is
-0.4.0 because the registry currently rejects major versions above 0. This page
+Shanhai is at 1.5 on the source line; the published mooncakes.io version is
+0.5.0 because the registry currently rejects major versions above 0. This page
 explains what the 1.x stability promise covers, which platforms work, and which
 runtime combinations have been verified. Security defaults and their regression
 tests are summarized in [SECURITY-MATRIX.md](SECURITY-MATRIX.md).
@@ -37,7 +37,7 @@ on each one.
 | `ws` | medium | Server framing, handshake and compression are settled. On normal handler return the takeover allows a bounded 1000 ms cooperative Close write and reply grace; cancellation attempts one bounded 1001 write if still open. The frozen client helpers are lower-level primitives; an additive experimental `ClientSession` handles plaintext/WSS sessions, fragmentation, Ping/Pong, subprotocols and stateless compression. |
 | `db` | medium | Shared `Value`, schema and filter layer. The SQLite driver uses a `dlopen`'d SQLite, PostgreSQL speaks wire protocol v3, and MySQL/MariaDB uses a `dlopen`'d `libmariadb`. |
 | `db/schema_codegen` | medium | Generates schema source from catalog values. Used by the database drivers and available to Wasm targets. |
-| `client` | medium | Start with `Client::send` for buffered HTTP. See [limits by transport and method](#client-transport-boundaries). |
+| `client` | medium | Start with `Client::send` for buffered HTTP. Bounded [streaming uploads and response streams](../client/README.mbt.md#limits-and-deadlines), [one-response and bounded same-URL SSE](../client/README.mbt.md#consume-one-sse-response), and the opt-in [scoped cookie jar](../client/README.mbt.md#opt-into-host-only-scoped-cookies) are additive. See [limits by transport and method](#client-transport-boundaries). |
 | `db/postgres`, `db/mysql`, `redis`, `cache`, `storage`, `template`, `quic`, `http2` | medium | Shipped and tested; extension points and protocol edge cases will add API. `db/mysql` typed tables include the shared `@db.Filter` helpers. MySQL `update_get`, `delete_get`, `insert_get_atomic` and the migration execution runner are explicitly unsupported in 1.x (see [DATABASE.md](DATABASE.md#typed-table-capability-matrix)). |
 | `i18n`, `resource` | medium | Shipped and tested; extension points will add API. |
 | `openapi` | medium | Explicit named-operation documents and fragments. There is no automatic route or handler inference. |
@@ -66,6 +66,36 @@ These limits are intentional.
   automatic inference are out of scope. Root-rule request validation
   (`Request::validate_json_rule`) and the compatible object wrapper both use
   explicit shared validation rules, not inferred contracts.
+- **Streaming client uploads and SSE subscriptions:** `Client::send_upload`
+  and `Client::send_stream` stream one caller-owned request body without
+  replay; verified HTTPS accepts one explicit bounded Bearer, and the
+  producer is not retried after a send attempt. `Client::subscribe_sse`
+  reopens only the same URL after a clean bounded response, honors
+  `Last-Event-ID` and optional `retry:` delays, and stops at its response,
+  byte and time limits. It is not fault retry or a durable checkpoint;
+  redirects, proxies and cookie forwarding are not added. Direct trusted
+  plaintext HTTP/1.1 and verified HTTPS are supported; a bearer token
+  requires HTTPS.
+- **Scoped cookies:** `Client::new().with_scoped_cookies()` opts into a
+  private in-memory host-only, path-scoped jar shared by copied client
+  options. The default client keeps the legacy `cookies` and
+  `secure_cookies` maps, which the scoped jar neither reads nor updates.
+  Domain cookies and Expires-only cookies are not accepted; storage is
+  capped at 256 entries and 4096-byte `Cookie` headers.
+- **Managed HTTPS/HTTP/3 listener:** `server.run_https_with_h3` and
+  `server.run_host_https_with_h3` are opt-in and require numeric IPv4, one
+  certificate/key pair for both providers, and no `reuse_port`. They share
+  one port and one shutdown deadline without TCP-only fallback; host routing
+  uses one certificate and does not select certificates by SNI. Live
+  replacement keeps active connections on their negotiated certificate and
+  allows at most one retiring generation.
+- **Typed query and form fields:** `Request::query_typed` and
+  `Request::form_typed` parse one required field with the same conversion as
+  path parameters; missing, repeated or unparseable values return 400.
+  `form_stream` and `validate_form_stream` consume a complete bounded
+  URL-encoded body in memory and apply the shared form contract; they are not
+  a field-at-a-time parser. `Request::wire_protocol()` reports the actual
+  arrival protocol and is diagnostic, not an authentication input.
 - **WebSocket client:** the `ws` client helpers are frozen for 1.x as
   caller-owned, lower-level primitives: opening request/response validation,
   one-shot opening exchange, complete uncompressed text frame decode, masked
@@ -593,7 +623,7 @@ libraries (templates, authentication, an ORM) are built here or left out; the
 If you build a package that depends on Shanhai:
 
 - On mooncakes.io, use the published module and registry version in your
-  dependency manifest (for example, `lztxwd6666/shanhai-web@0.4.0`). The
+  dependency manifest (for example, `lztxwd6666/shanhai-web@0.5.0`). The
   source-line version is not a registry selector.
 - Treat `web` as moving; pin an exact version if you need stability.
 - The `http` types are the safest public contract to build on.

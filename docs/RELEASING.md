@@ -5,7 +5,7 @@ records every user-visible change in `CHANGELOG.md` (Keep a Changelog, SemVer).
 The module is published on mooncakes.io as `lztxwd6666/shanhai-web`; tagged
 source checkouts remain supported for applications that use `moon.work` or
 vendor the framework. mooncakes currently rejects published versions with a
-major number above 0, so the registry release uses `0.4.0` while the repository
+major number above 0, so the registry release uses `0.5.0` while the repository
 also retains its historical `1.x` source tags.
 
 ## Cadence

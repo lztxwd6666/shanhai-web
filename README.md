@@ -4,7 +4,7 @@
 
 **A web framework for [MoonBit](https://www.moonbitlang.com/) — HTTP/1.0 through HTTP/3, WebSocket, SSE, TLS, SQL, Redis, S3-compatible storage and an HTTP client in one repository, with `moonbitlang/core` as its only MoonBit dependency.**
 
-[![Module version](https://img.shields.io/badge/version-0.4.0-blue)](CHANGELOG.md)
+[![Module version](https://img.shields.io/badge/version-0.5.0-blue)](CHANGELOG.md)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![Target compatibility](https://img.shields.io/badge/native%20%7C%20selected%20wasm-packages-lightgrey)](docs/COMPATIBILITY.md)
 [![CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml/badge.svg)](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)
@@ -66,7 +66,7 @@ Or add the dependency directly to `moon.mod`:
 
 ```text
 import {
-  "lztxwd6666/shanhai-web@0.4.0",
+  "lztxwd6666/shanhai-web@0.5.0",
 }
 ```
 
@@ -124,14 +124,14 @@ Two ideas run through the code:
 
 | Area | What you get | Start here |
 |---|---|---|
-| Protocols | HTTP/1.0, HTTP/1.1, HTTP/2 (ALPN and h2c), HTTP/3 over QUIC, WebSocket with `permessage-deflate`, and SSE — implemented in this repository. | [Protocol details](docs/PROTOCOL.md) · [Server](server/README.mbt.md) |
-| Routing & requests | Static, typed `{param}`, `{path:*}` and constrained segments; static-first precedence; 405 with `Allow`; automatic OPTIONS; named routes and reverse URLs; virtual hosts; typed path/query/form/multipart/JSON extractors; shared JSON and form validation with a versioned 422 envelope; explicit named-route OpenAPI 3.0.3 metadata. | [Router](router/README.mbt.md) · [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
+| Protocols | HTTP/1.0, HTTP/1.1, HTTP/2 (ALPN and h2c), HTTP/3 over QUIC (including an opt-in one-port HTTPS/HTTP/3 origin), WebSocket with `permessage-deflate`, and SSE — implemented in this repository. | [Protocol details](docs/PROTOCOL.md) · [Server](server/README.mbt.md) |
+| Routing & requests | Static, typed `{param}`, `{path:*}` and constrained segments; static-first precedence; 405 with `Allow`; automatic OPTIONS; named routes and reverse URLs; virtual hosts with one-label wildcards; typed path/query/form/multipart/JSON extractors; bounded streaming form extraction with shared validation; shared JSON and form validation with a versioned 422 envelope; explicit named-route OpenAPI 3.0.3 metadata. | [Router](router/README.mbt.md) · [Extractors](docs/EXTRACTORS.md) · [Validation](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
 | Middleware & auth | Opt-in security headers, CORS, gzip, signed and server-side sessions, CSRF, Basic, Bearer and HS256 JWT auth, policy composition, token-bucket and Redis fixed-window rate limits, request IDs, metrics, tracing and ETag revalidation. | [Middleware](middleware/README.mbt.md) · [Authentication](docs/AUTHENTICATION.md) |
-| Data & storage | SQLite, PostgreSQL and MySQL/MariaDB with typed tables, shared filters, conditional aggregates, filtered aliased joins, `UNION ALL` composition, transactions, schema codegen and migration tools (SQLite/PostgreSQL runners; read-only preview on all three); Redis RESP; LRU/Redis cache; local and S3-compatible object storage with SigV4, multipart uploads and presigned URLs. | [Database guide](docs/DATABASE.md) · [Storage](storage/README.mbt.md) |
-| Files, templates & i18n | Static files with ETag, conditional and range requests, streaming above 1 MiB and a traversal guard; compiled resource packs; escape-safe templates; BCP 47 language negotiation. | [Files](files/README.mbt.md) · [Resources](resource/README.mbt.md) · [Templates](template/README.mbt.md) · [i18n](i18n/README.mbt.md) |
+| Data & storage | SQLite, PostgreSQL and MySQL/MariaDB with typed tables, shared filters, conditional aggregates, filtered aliased joins, `UNION ALL` composition, transactions, schema codegen and migration tools (SQLite/PostgreSQL runners; read-only preview on all three); Redis RESP; LRU/Redis cache; local and S3-compatible object storage with SigV4, paginated listing, multipart uploads and presigned URLs. | [Database guide](docs/DATABASE.md) · [Storage](storage/README.mbt.md) |
+| Files, templates & i18n | Static files with ETag, conditional and range requests, streaming above 1 MiB and a traversal guard; compiled resource packs; escape-safe templates with streaming output; BCP 47 language negotiation. | [Files](files/README.mbt.md) · [Resources](resource/README.mbt.md) · [Templates](template/README.mbt.md) · [i18n](i18n/README.mbt.md) |
 | Observability | Prometheus metrics, latency histograms, structured logs, W3C `traceparent` spans and OTLP/HTTP export for metrics, traces and bounded access logs. | [Observability](observe/README.mbt.md) · [Performance](docs/PERFORMANCE.md) |
-| HTTP client | Pooled HTTP/1.1; multiplexed verified HTTPS/2 for eligible `Client::send` requests; conditional, range, buffered and streaming requests, and authenticated CONNECT for eligible HTTPS paths; one-response SSE, caller-confirmed finite batches and bounded reconnecting subscriptions; experimental WebSocket `ClientSession`. | [HTTP client](client/README.mbt.md) |
-| Operations | Head, body and idle deadlines; per-route body caps; header and message limits; graceful shutdown and drain; `SO_REUSEPORT` workers; environment configuration, explicit listener profiles; live TLS reload. | [Server](server/README.mbt.md) · [Production checklist](docs/PRODUCTION-READINESS.md) |
+| HTTP client | Pooled HTTP/1.1; multiplexed verified HTTPS/2 for eligible `Client::send` requests; conditional, range, buffered and streaming requests, and authenticated CONNECT for eligible HTTPS paths; known-length (`send_upload`) and unknown-length (`send_stream`) uploads; opt-in host-only cookie jar; one-response, reconnect, finite-batch and bounded same-URL SSE (`subscribe_sse`); experimental WebSocket `ClientSession`. | [HTTP client](client/README.mbt.md) |
+| Operations | Head, body and idle deadlines; per-route body caps; header and message limits; graceful shutdown and drain; `SO_REUSEPORT` workers; environment configuration, explicit listener profiles; live TLS reload; opt-in one-port HTTPS/HTTP/3 with coordinated drain and certificate replacement. | [Server](server/README.mbt.md) · [Production checklist](docs/PRODUCTION-READINESS.md) |
 
 ## Platforms and 1.x scope
 

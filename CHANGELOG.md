@@ -3,7 +3,7 @@
 All notable changes to Shanhai are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow SemVer.
 
-## Unreleased
+## 0.5.0 — 2026-12-25
 
 ### Fixed
 
@@ -441,6 +441,10 @@ All notable changes to Shanhai are recorded here. The format follows
   an unrelated origin's pooled requests on the same client.
 
 ### Added
+
+- Published to mooncakes.io as `lztxwd6666/shanhai-web` at `0.5.0`; consumers
+  can depend on the registry module while source tags and checkouts remain
+  available.
 
 - A standalone linear-Wasm SSE decoder consumer example receives real HTTP
   event bytes from a Python-owned connection to an independent Node peer.

@@ -4,7 +4,7 @@
 
 **[MoonBit](https://www.moonbitlang.com/) のための Web フレームワーク。HTTP/1.0 から HTTP/3、WebSocket、SSE、TLS、SQL、Redis、S3 互換ストレージ、HTTP クライアントまでを 1 つのリポジトリに収め、MoonBit の依存は `moonbitlang/core` だけです。**
 
-[![モジュールバージョン](https://img.shields.io/badge/version-0.4.0-blue)](CHANGELOG.md)
+[![モジュールバージョン](https://img.shields.io/badge/version-0.5.0-blue)](CHANGELOG.md)
 [![ライセンス：Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![ターゲット互換性](https://img.shields.io/badge/native%20%7C%20selected%20wasm-packages-lightgrey)](docs/COMPATIBILITY.md)
 [![CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml/badge.svg)](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)
@@ -66,7 +66,7 @@ moon add lztxwd6666/shanhai-web
 
 ```text
 import {
-  "lztxwd6666/shanhai-web@0.4.0",
+  "lztxwd6666/shanhai-web@0.5.0",
 }
 ```
 
@@ -124,14 +124,14 @@ TASKS_TOKEN="$(cat .local-token)" SHANHAI_HOST=127.0.0.1 SHANHAI_PORT=8080 \
 
 | 領域 | 提供する機能 | 参照先 |
 |---|---|---|
-| プロトコル | HTTP/1.0、HTTP/1.1、HTTP/2（ALPN と h2c）、QUIC 上の HTTP/3、`permessage-deflate` 付き WebSocket、SSE——すべてこのリポジトリで実装しています。 | [プロトコル詳細](docs/PROTOCOL.md) · [Server](server/README.mbt.md) |
-| ルーティングとリクエスト | 静的、型付き `{param}`、`{path:*}`、制約付きセグメント。静的優先の優先順位、`Allow` 付き 405、自動 OPTIONS、名前付きルートと逆引き URL、仮想ホスト、型付きパス/クエリ/フォーム/multipart/JSON エクストラクター、バージョン付き 422 エンベロープの共有 JSON・フォーム検証、明示的な名前付きルートの OpenAPI 3.0.3 メタデータ。 | [Router](router/README.mbt.md) · [エクストラクター](docs/EXTRACTORS.md) · [検証](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
+| プロトコル | HTTP/1.0、HTTP/1.1、HTTP/2（ALPN と h2c）、QUIC 上の HTTP/3（オプトインの単一ポート HTTPS/HTTP/3 オリジンを含む）、`permessage-deflate` 付き WebSocket、SSE——すべてこのリポジトリで実装しています。 | [プロトコル詳細](docs/PROTOCOL.md) · [Server](server/README.mbt.md) |
+| ルーティングとリクエスト | 静的、型付き `{param}`、`{path:*}`、制約付きセグメント。静的優先の優先順位、`Allow` 付き 405、自動 OPTIONS、名前付きルートと逆引き URL、単一ラベルワイルドカード付き仮想ホスト、型付きパス/クエリ/フォーム/multipart/JSON エクストラクター、有界ストリーミングフォーム抽出と共有検証、バージョン付き 422 エンベロープの共有 JSON・フォーム検証、明示的な名前付きルートの OpenAPI 3.0.3 メタデータ。 | [Router](router/README.mbt.md) · [エクストラクター](docs/EXTRACTORS.md) · [検証](validation/README.mbt.md) · [OpenAPI](openapi/README.mbt.md) |
 | ミドルウェアと認証 | オプトインのセキュリティヘッダー、CORS、gzip、署名付きセッションとサーバーサイドセッション、CSRF、Basic・Bearer・HS256 JWT 認証、ポリシー合成、トークンバケットと Redis 固定ウィンドウのレート制限、リクエスト ID、メトリクス、トレーシング、ETag 再検証。 | [ミドルウェア](middleware/README.mbt.md) · [認証](docs/AUTHENTICATION.md) |
-| データとストレージ | SQLite、PostgreSQL、MySQL/MariaDB の型付きテーブル、共有フィルター、条件付き集計、フィルター付きエイリアス join、`UNION ALL` の合成、トランザクション、スキーマコード生成とマイグレーションツール（実行 runner は SQLite/PostgreSQL、3 バックエンドとも読み取り専用プレビュー）；Redis RESP；LRU/Redis キャッシュ；SigV4・マルチパート・署名付き URL に対応したローカルおよび S3 互換オブジェクトストレージ。 | [データベースガイド](docs/DATABASE.md) · [ストレージ](storage/README.mbt.md) |
-| ファイル、テンプレート、i18n | ETag、条件リクエスト、レンジリクエストに対応し、1 MiB 超はストリーミング、ディレクトリトラバーサル防御付きの静的ファイル；バイナリに埋め込むコンパイル済みリソースパック；エスケープ安全なテンプレート；BCP 47 言語ネゴシエーション。 | [Files](files/README.mbt.md) · [リソース](resource/README.mbt.md) · [テンプレート](template/README.mbt.md) · [i18n](i18n/README.mbt.md) |
+| データとストレージ | SQLite、PostgreSQL、MySQL/MariaDB の型付きテーブル、共有フィルター、条件付き集計、フィルター付きエイリアス join、`UNION ALL` の合成、トランザクション、スキーマコード生成とマイグレーションツール（実行 runner は SQLite/PostgreSQL、3 バックエンドとも読み取り専用プレビュー）；Redis RESP；LRU/Redis キャッシュ；SigV4・ページネーション一覧・マルチパート・署名付き URL に対応したローカルおよび S3 互換オブジェクトストレージ。 | [データベースガイド](docs/DATABASE.md) · [ストレージ](storage/README.mbt.md) |
+| ファイル、テンプレート、i18n | ETag、条件リクエスト、レンジリクエストに対応し、1 MiB 超はストリーミング、ディレクトリトラバーサル防御付きの静的ファイル；バイナリに埋め込むコンパイル済みリソースパック；ストリーミング出力対応のエスケープ安全なテンプレート；BCP 47 言語ネゴシエーション。 | [Files](files/README.mbt.md) · [リソース](resource/README.mbt.md) · [テンプレート](template/README.mbt.md) · [i18n](i18n/README.mbt.md) |
 | 可観測性 | Prometheus メトリクス、レイテンシヒストグラム、構造化ログ、W3C `traceparent` span、メトリクス・トレース・有界アクセスログの OTLP/HTTP エクスポート。 | [可観測性](observe/README.mbt.md) · [パフォーマンス](docs/PERFORMANCE.md) |
-| HTTP クライアント | プール付き HTTP/1.1；条件を満たす `Client::send` リクエストの多重化された検証済み HTTPS/2；条件付き・レンジ・バッファ付き・ストリーミングのリクエスト、条件を満たす HTTPS リクエストでの認証付き CONNECT；単一応答 SSE、呼び出し側が確認する有限バッチ、有界の再接続購読；実験的な WebSocket `ClientSession`。 | [HTTP クライアント](client/README.mbt.md) |
-| 運用 | ヘッダー・ボディ・アイドルのデッドライン；ルートごとのボディ上限；ヘッダーとメッセージのサイズ上限；グレースフルシャットダウンとドレイン；`SO_REUSEPORT` ワーカー；環境変数設定と明示的なリスナープロファイル；TLS のライブリロード。 | [Server](server/README.mbt.md) · [本番向けチェックリスト](docs/PRODUCTION-READINESS.md) |
+| HTTP クライアント | プール付き HTTP/1.1；条件を満たす `Client::send` リクエストの多重化された検証済み HTTPS/2；条件付き・レンジ・バッファ付き・ストリーミングのリクエスト、および条件を満たす HTTPS リクエストでの認証付き CONNECT；既知長（`send_upload`）と未知長（`send_stream`）のアップロード；オプトインのホスト限定 Cookie jar；単一応答・再接続・有限バッチ・同一 URL への有界 SSE（`subscribe_sse`）；実験的な WebSocket `ClientSession`。 | [HTTP クライアント](client/README.mbt.md) |
+| 運用 | ヘッダー・ボディ・アイドルのデッドライン；ルートごとのボディ上限；ヘッダーとメッセージのサイズ上限；グレースフルシャットダウンとドレイン；`SO_REUSEPORT` ワーカー；環境変数設定と明示的なリスナープロファイル；TLS のライブリロード；オプトインの単一ポート HTTPS/HTTP/3（協調したドレインと証明書ローテーション）。 | [Server](server/README.mbt.md) · [本番向けチェックリスト](docs/PRODUCTION-READINESS.md) |
 
 ## プラットフォームと 1.x の範囲
 
