@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Packaged Tasks launchers now forward an explicit listener profile to both
+  startup and config preflight while retaining their credential and state handling.
+
 - Checked whole URLs preserve existing percent escapes. Passing a named-route
   URL or an already encoded bookmark through `safe_url_href` no longer
   changes its decoded path or query values; component escaping is unchanged.

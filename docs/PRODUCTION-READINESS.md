@@ -99,6 +99,8 @@ or [Run it in a Linux container](DEPLOY-CONTAINER.md).
    Generated Tasks and minimal services can use an explicit nonsecret
    [listener profile](../server/README.mbt.md#load-nonsecret-listener-settings)
    via `--config PATH` at startup; environment overrides apply after validation.
+   For packaged Tasks, pass the same explicit profile to the launcher preflight
+   and startup, as shown in the Linux and container guides.
    No profile is automatically discovered or watched; restart to apply changes.
 3. **Make rollout reversible.** Pass readiness before routing traffic, remove the
    instance from rotation before termination, and allow time for requests to drain.

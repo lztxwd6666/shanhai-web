@@ -2,12 +2,18 @@
 # Bridge file-backed credentials and persistent state to the Tasks starter.
 set -eu
 
+# Forward only the Tasks binary's ordinary startup and config preflight
+# forms. Both can select the same nonsecret profile without exposing or
+# interpreting it in the credential bridge.
+usage() {
+  printf '%s\n' 'usage: start.sh <tasks executable> [--check-config] [--config PATH]' >&2
+  exit 2
+}
+
 case "$#:${2-}" in
-  1:|2:--check-config) ;;
-  *)
-    printf '%s\n' 'usage: start.sh <tasks executable> [--check-config]' >&2
-    exit 2
-    ;;
+  1:|2:--check-config|3:--config) ;;
+  4:--check-config) [ "$3" = "--config" ] || usage ;;
+  *) usage ;;
 esac
 
 : "${CREDENTIALS_DIRECTORY:?missing credential directory}"

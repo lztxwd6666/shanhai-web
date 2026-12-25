@@ -64,6 +64,27 @@ that attempt; check the journal for the cause. The preflight checks the numeric
 TCP endpoint without binding it or opening the database. It cannot tell whether
 the address is available and does not replace the readiness check.
 
+To use an explicit nonsecret [listener profile](../server/README.mbt.md#load-nonsecret-listener-settings),
+keep it in a root-owned location readable by the service's dynamic user
+(for example, `/opt/shanhai-tasks/listener.json`, mode `0644`, containing
+`{"max_connections":128,"head_timeout_ms":5000}`). Do not put credentials
+in this file. The default unit does not discover a profile. To select one,
+use a unit drop-in that replaces both commands:
+
+```ini
+[Service]
+ExecStartPre=
+ExecStartPre=/bin/sh /opt/shanhai-tasks/start.sh /opt/shanhai-tasks/tasks --check-config --config /opt/shanhai-tasks/listener.json
+ExecStart=
+ExecStart=/bin/sh /opt/shanhai-tasks/start.sh /opt/shanhai-tasks/tasks --config /opt/shanhai-tasks/listener.json
+```
+
+The launcher forwards the explicit path unchanged to the binary, with the
+same credential and state settings. The unit's environment still overrides
+the validated profile, including its port and shutdown deadline. An invalid
+selected profile fails both commands before opening the SQLite database.
+A profile change applies on restart; use the same file for both commands.
+
 ```sh
 sudo systemd-analyze verify /etc/systemd/system/shanhai-tasks.service
 sudo systemctl daemon-reload
@@ -106,9 +127,11 @@ python3 -B examples/tasks/verify_packaged_launcher.py
 This builds a disposable generated release and runs the actual launcher with
 private fixture credential and state directories. It checks that
 `--check-config` passes on an already-occupied port without creating a database,
-then writes one authenticated task on owned
-IPv4 loopback, independently reads that row from SQLite, and retrieves it
-after restarting the launcher. It also restores a SQLite backup into a separate
+with and without an explicit listener profile. It checks that an invalid
+profile fails preflight and startup without creating state. It then writes
+one authenticated task using the file's port on owned IPv4 loopback,
+independently reads that row from SQLite, and retrieves it after restarting
+the same profiled launcher on an environment-overridden port. It also restores a SQLite backup into a separate
 state directory while the original is stopped, starts with a fresh fixture
 credential, and proves that a new write modifies only the restored database.
 This is not a failover or a live backup test. No service is installed and systemd is not

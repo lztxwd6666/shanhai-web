@@ -150,7 +150,10 @@ For example, `{"port":8087}` selects the listener port, unless overridden by
 `SHANHAI_PORT`. See [supported fields and limits](../hello/configured/README.md).
 The regular file must be operator-controlled and at most 8192 bytes; it is
 never auto-discovered. The Task token and SQLite path still come from the
-service environment. The `dev` supervisor uses its own separate settings.
+service environment. The packaged credential/state launcher forwards the same
+explicit arguments; see the [systemd](../../docs/DEPLOY-LINUX.md#start-and-verify)
+and [container](../../docs/DEPLOY-CONTAINER.md#mount-state-and-the-credential)
+examples. The `dev` supervisor uses its own separate settings.
 
 ## Check the SQLite runtime
 

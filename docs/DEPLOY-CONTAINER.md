@@ -102,6 +102,23 @@ docker run --detach --pull=never --name shanhai-tasks \
   shanhai-tasks:local
 ```
 
+To use an explicit nonsecret [listener profile](../server/README.mbt.md#load-nonsecret-listener-settings),
+prepare a regular file readable by the mapped application UID (for example
+`{"max_connections":128,"head_timeout_ms":5000}`). Add the same read-only
+bind mount before the image name in both Docker commands:
+
+```sh
+--mount "type=bind,src=$PROFILE_FILE,dst=/app/listener.json,readonly"
+```
+
+Then use these trailing arguments: `shanhai-tasks:local --check-config --config /app/listener.json`
+for preflight and `shanhai-tasks:local --config /app/listener.json` for
+startup. The launcher passes the path to the binary without changing its
+credential or state handling; the selected file must validate before either
+command can succeed. Do not include secrets in this file. Defaults still
+come from the image environment, which overrides file fields such as port
+and shutdown timeout. There is no implicit file discovery or live reload.
+
 Check readiness using the status and body returned by Tasks:
 
 ```sh

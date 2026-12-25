@@ -22,6 +22,8 @@ class TasksDeployLauncherTests(unittest.TestCase):
         self.credential.chmod(0o600)
         self.state = self.root / "fixture state"
         self.state.mkdir()
+        self.profile = self.root / "listener's settings.json"
+        self.profile.write_text('{"port":8081}', encoding="utf-8")
         self.app = self.root / "fixture executable"
         self.app.write_text(
             "#!/bin/sh\n"
@@ -29,9 +31,11 @@ class TasksDeployLauncherTests(unittest.TestCase):
             "[ \"$TASKS_TOKEN\" = \"$EXPECTED_TOKEN\" ]\n"
             "[ \"$TASKS_DB\" = \"$STATE_DIRECTORY/tasks.sqlite3\" ]\n"
             "[ \"$SHANHAI_PORT\" = 8080 ]\n"
-            "case \"$#:${1-}\" in\n"
-            "  0:) printf '%s\\n' 'fixture normal argv' ;;\n"
-            "  1:--check-config) printf '%s\\n' 'fixture preflight argv' ;;\n"
+            "case \"$#:${1-}:${2-}\" in\n"
+            "  0::) printf '%s\\n' 'fixture normal argv' ;;\n"
+            "  1:--check-config:) printf '%s\\n' 'fixture preflight argv' ;;\n"
+            "  2:--config:*) [ \"$2\" = \"$EXPECTED_PROFILE\" ] ; printf '%s\\n' 'fixture profile argv' ;;\n"
+            "  3:--check-config:--config) [ \"$3\" = \"$EXPECTED_PROFILE\" ] ; printf '%s\\n' 'fixture profile preflight argv' ;;\n"
             "  *) exit 91 ;;\n"
             "esac\n"
             "exit \"${FIXTURE_STATUS:-0}\"\n",
@@ -46,6 +50,7 @@ class TasksDeployLauncherTests(unittest.TestCase):
             "STATE_DIRECTORY": str(self.state),
             "SHANHAI_PORT": "8080",
             "EXPECTED_TOKEN": TOKEN,
+            "EXPECTED_PROFILE": str(self.profile),
             **overrides,
         }
         return subprocess.run(
@@ -68,6 +73,16 @@ class TasksDeployLauncherTests(unittest.TestCase):
         self.assertEqual(self.credential.read_bytes(), before)
         self.assertEqual(list(self.state.iterdir()), [])
 
+    def test_explicit_profile_reaches_same_launcher_preflight_and_start(self):
+        before = self.profile.read_bytes()
+        normal = self.launch("--config", str(self.profile))
+        self.assertEqual((normal.returncode, normal.stdout), (0, "fixture profile argv\n"))
+        checked = self.launch("--check-config", "--config", str(self.profile))
+        self.assertEqual((checked.returncode, checked.stdout), (0, "fixture profile preflight argv\n"))
+        self.assertEqual(checked.stderr, "")
+        self.assertEqual(self.profile.read_bytes(), before)
+        self.assertEqual(list(self.state.iterdir()), [])
+
     def test_preflight_checks_the_credential_and_propagates_app_status(self):
         propagated = self.launch("--check-config", FIXTURE_STATUS="7")
         self.assertEqual(propagated.returncode, 7, propagated.stderr)
@@ -79,7 +94,13 @@ class TasksDeployLauncherTests(unittest.TestCase):
         self.assertNotIn("not-a-token", failed.stderr)
 
     def test_other_flags_are_rejected_before_running_the_fixture(self):
-        for args in (("--check-confgi",), ("--check-config", "extra")):
+        for args in (
+            ("--check-confgi",), ("--check-config", "extra"), ("--config",),
+            ("--check-config", "--config"), ("--config", str(self.profile), "--check-config"),
+            ("--check-config", "--config", str(self.profile), "extra"),
+            ("--config:mistyped", str(self.profile)),
+            ("--check-config:--config", str(self.profile), ""),
+        ):
             with self.subTest(args=args):
                 refused = self.launch(*args, CREDENTIALS_DIRECTORY="", STATE_DIRECTORY="")
                 self.assertEqual(refused.returncode, 2, refused.stderr)
