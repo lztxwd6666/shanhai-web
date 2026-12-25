@@ -285,3 +285,63 @@ test "check detects a word constraint covering a later decimal route" {
   let app = App::new().get(word, _ => Response::text("word"), guards=[view])
   assert_eq(rc_error(rc_get(app, decimal, "decimal")), "")
 }
+
+///|
+async test "check detects a constraint covering a later nested literal" {
+  let yearly = "/catalog/collections/{section}/archive/{year:\\d+}"
+  let featured = "/catalog/collections/{section}/archive/2027"
+  let shadowed = rc_get(
+    rc_get(App::new(), yearly, "archive"),
+    featured,
+    "featured",
+  )
+  assert_eq(
+    rc_body(
+      shadowed,
+      @http.Get,
+      "/catalog/collections/new%20books/archive/2027",
+    ),
+    "archive",
+  )
+  assert_eq(
+    rc_error(shadowed),
+    "unreachable route registrations: GET " +
+    featured +
+    " is unreachable: " +
+    yearly +
+    " (registered earlier, no guards) matches every request it would",
+  )
+
+  let reachable = rc_get(
+    rc_get(App::new(), featured, "featured"),
+    yearly,
+    "archive",
+  ).name_route("featured", @http.Get, featured)
+  assert_eq(rc_error(reachable), "")
+  let path = reachable.url_for(
+    "featured",
+    params=Map([("section", "new books")]),
+  )
+  assert_eq(path, "/catalog/collections/new%20books/archive/2027")
+  assert_eq(rc_body(reachable, @http.Get, path), "featured")
+  assert_eq(
+    rc_body(
+      reachable,
+      @http.Get,
+      "/catalog/collections/new%20books/archive/2028",
+    ),
+    "archive",
+  )
+}
+
+///|
+async test "constraint shadow analysis leaves nonmatching nested literals reachable" {
+  let app = rc_get(
+    rc_get(App::new(), "/catalog/{section}/{id:\\d+}", "year"),
+    "/catalog/{section}/overview",
+    "overview",
+  )
+  assert_eq(rc_error(app), "")
+  assert_eq(rc_body(app, @http.Get, "/catalog/books/overview"), "overview")
+  assert_eq(rc_body(app, @http.Get, "/catalog/books/2027"), "year")
+}

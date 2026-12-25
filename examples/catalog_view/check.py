@@ -201,9 +201,20 @@ def check_browse_link(server, port):
                 assert reply.status == 200, (path, reply.status)
                 assert reply.getheader("Content-Type") == "text/html; charset=utf-8"
                 assert reply.read(len(expected) + 1) == expected, path
+        for suffix, expected in (
+            ("2027", "Featured archive: new books/2027"),
+            ("2028", "Archive: new books/2028"),
+            ("overview", "Archive overview: new books"),
+        ):
+            conn.request("GET", "/catalog/collections/new%20books/archive/" + suffix)
+            with conn.getresponse() as reply:
+                assert reply.status == 200
+                assert reply.getheader("Content-Type") == "text/plain; charset=utf-8"
+                assert reply.read(1024).decode() == expected
     finally:
         conn.close()
     print("Catalog browse: checked reverse-route and bookmark escapes preserve exact decoded path/query values")
+    print("Catalog archive: specific literal, numeric constraint, and nonmatching literal all reachable")
 
 
 def check_search(port):

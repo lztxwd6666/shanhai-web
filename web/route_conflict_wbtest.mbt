@@ -94,6 +94,36 @@ test "segment_covers follows the conservative kind table" {
     ),
     (
       @router.Segment::Constrained("x", Digits),
+      @router.Segment::Static("2027"),
+      true,
+    ),
+    (
+      @router.Segment::Constrained("x", Digits),
+      @router.Segment::Static("overview"),
+      false,
+    ),
+    (
+      @router.Segment::Constrained("x", Word),
+      @router.Segment::Static("new_edition"),
+      true,
+    ),
+    (
+      @router.Segment::Constrained("x", Word),
+      @router.Segment::Static("new-edition"),
+      false,
+    ),
+    (
+      @router.Segment::Constrained("x", Word),
+      @router.Segment::Static(""),
+      false,
+    ),
+    (
+      @router.Segment::Constrained("x", Word),
+      @router.Segment::Static("Caf%C3%A9"),
+      false,
+    ),
+    (
+      @router.Segment::Constrained("x", Digits),
       @router.Segment::Dynamic("y"),
       false,
     ),
@@ -142,6 +172,9 @@ test "segments_cover follows the conservative shape rules" {
     ("/a/{x:\\d+}", "/a/{y:\\d+}", true),
     ("/a/{x:\\d+}", "/a/{y:\\w+}", false),
     ("/a/{x}/b", "/a/{y}/b", true),
+    ("/a/{x}/{year:\\d+}", "/a/{y}/2027", true),
+    ("/a/{x}/{year:\\d+}", "/a/{y}/overview", false),
+    ("/a/{x}/{slug:\\w+}", "/a/{y}/new_edition", true),
     ("/a/{x}/b", "/a/{y}/c", false),
     ("/a/{x}/{y}", "/a/{u}/{v}", true),
     // A later static segment is not covered by an earlier dynamic one: the
@@ -175,6 +208,8 @@ test "every covered pair matches the inner pattern's samples" {
     ("/a/b", "/a/b"),
     ("/a/{x}", "/a/{y}"),
     ("/a/{x}/b", "/a/{y}/b"),
+    ("/a/{x}/{year:\\d+}", "/a/{y}/2027"),
+    ("/a/{x}/{slug:\\w+}", "/a/{y}/new_edition"),
     ("/a/{x}/{y}", "/a/{u}/{v}"),
     ("/a/{x:*}", "/a/{y}"),
     ("/a/{x:*}", "/a/{y}/b"),

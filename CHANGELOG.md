@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Startup route checks now diagnose a closed parameter constraint that covers
+  a later literal inside an otherwise matching dynamic hierarchy. Register
+  the featured literal first; nonmatching literals and dispatch order are unchanged.
+
 - Buffered HTTP/1.1 exchanges and buffered-response streaming uploads
   accept a 205 Reset Content whose chunked framing is empty. The terminal
   chunk is consumed with a zero payload allowance so the clean connection

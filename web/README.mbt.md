@@ -17,8 +17,15 @@ The framework layer. This is the package applications import.
   unreachable or shadowed registration before the server binds, so a typo in a
   route pattern fails at boot rather than at the first request. For routes
   with otherwise matching shape and precedence, an earlier unguarded word
-  constraint covers a later decimal constraint. Register the decimal
-  route first to give both reachable paths; matching order is unchanged.
+  constraint covers a later decimal constraint. A constrained capture can
+  also cover an ordinary literal at the same position in a dynamic route:
+  for example, register `/collections/{section}/archive/2027` before
+  `/collections/{section}/archive/{year:\\d+}`; the broad-first order is
+  rejected because the featured-year handler would never run. A nonmatching
+  literal such as `overview` remains reachable after the numeric constraint.
+  Register the narrower route first to give both reachable paths; matching
+  order is unchanged. The analysis remains conservative rather than a
+  complete route-overlap solver.
 - `App::group` / `RouteGroup` — a path prefix, middleware, and guards shared by
   the routes registered through it.
 

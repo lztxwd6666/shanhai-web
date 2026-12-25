@@ -153,6 +153,15 @@ parser and HTTP client. The summary returns `Catalog edition: summer & winter`
 and following the checked catch-all link returns the original UTF-8 shelf
 section and tail segments.
 
+The archive routes also exercise same-leading-prefix precedence. Registering
+`/catalog/collections/{section}/archive/2027` before
+`/catalog/collections/{section}/archive/{year:\\d+}` makes the featured-year
+route reachable. Reversing that order is now diagnosed by `App::check`
+before listening. The `overview` literal does not satisfy the decimal
+constraint and stays reachable even when registered afterward. The same
+checker sends ordinary GETs with the decoded section `new books` and
+verifies each distinct handler at `2027`, `2028`, and `overview`.
+
 ```sh
 python3 -B examples/catalog_view/check.py \
   _build/native/debug/build/examples/catalog_view/catalog_view.exe --browse-only

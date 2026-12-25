@@ -299,7 +299,9 @@ fn catalog_app() -> @web.App raise {
       @web.Response::text("Catalog edition: " + edition)
     })
     .name_route("catalog_summary", @http.Get, "/catalog/summary")
-  with_suggestions(with_browse(with_comparison(app, layout, titles)))
+  with_suggestions(
+    with_archive_routes(with_browse(with_comparison(app, layout, titles))),
+  )
 }
 
 ///|
