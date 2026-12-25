@@ -212,8 +212,9 @@ def check_root_contracts(port, document):
         "description": "Relative path of the created catalog item",
         "schema": {"type": "string", "format": "uri-reference"},
     }
-    first = {"title": "Pine", "priority": 1}
-    group = [{"title": "Cedar", "priority": 5}, {"title": "Beech", "priority": 2}]
+    first = {"title": "Pine", "priority": 1, "state": "draft"}
+    group = [{"title": "Cedar", "priority": 5, "state": "published"},
+             {"title": "Beech", "priority": 2}]
     for route, operation, body in (("/catalog", create, first),
                                    ("/catalog/batch/import", batch, group)):
         request = operation["requestBody"]["content"]["application/json"]["schema"]
@@ -253,6 +254,17 @@ def check_root_contracts(port, document):
         {"item": "item-3", **group[1]},
         {"item": "oak", "title": "Oak"},
     ])
+    # The state options include a deliberate duplicate in the declaration.
+    # Successful writes/readback are not enough: enum arrays must be unique
+    # for the generated schema to conform to the Draft 4 metaschema.
+    create_request = create["requestBody"]["content"]["application/json"]["schema"]
+    create_response = create["responses"]["201"]["content"]["application/json"]["schema"]
+    batch_request = resolve_batch_request(document, batch["requestBody"]["content"]["application/json"]["schema"])
+    for schema in (create_request, create_response, batch_request, lookup, collection):
+        Draft4Validator.check_schema(schema)
+        item = schema["items"] if schema["type"] == "array" else schema
+        assert item["properties"]["state"]["enum"] == ["draft", "published"]
+    print("Unique declared state enums verified after ordinary POST and readback")
     preview_operation = paths["/catalog/{item}"]["patch"]
     mode = next(p for p in preview_operation["parameters"] if p["name"] == "mode")
     Draft4Validator(mode["schema"]).validate("validate")

@@ -260,6 +260,12 @@ character split across chunks. The object write handlers use `req.validate_json`
 object wrapper). The checker's `--root-contract-only` mode verifies ordinary
 object and array writes, the served contract and exact persisted readback;
 combine it with `--standard` for the independent OpenAPI validator.
+The state choice list intentionally contains an overlapping `draft` option:
+the checker verifies ordinary draft and published writes and readback, then
+checks the emitted request, response and batch/item/list schemas against the
+installed Draft 4 metaschema. Each state enum contains only the two distinct
+choices in declaration order. This is a check of the shared Schema Objects,
+not a substitute for whole-document conformance.
 
 All three JSON write routes document and exercise 400 for an empty body sent as
 `application/json`. The 400 response also declares a `text/plain` string,

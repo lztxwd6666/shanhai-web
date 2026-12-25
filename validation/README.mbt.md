@@ -128,7 +128,10 @@ with empty `args` and without echoing its value.
 `rules : Map[String, JsonFieldRule]` alongside the legacy `lengths` map. Each
 rule describes both validation and the generated OpenAPI/JSON Schema:
 `JsonFieldRule::String(JsonStringRule::new(min?, max?, one_of?))` covers
-Unicode length and exact enum membership; `JsonFieldRule::Integer(JsonNumberRule::new(min?, max?))`
+Unicode length and exact enum membership. Repeated choices are emitted once
+in the generated enum, preserving their first declaration order. Validation
+and the allowed-choice error arguments retain the supplied list.
+`JsonFieldRule::Integer(JsonNumberRule::new(min?, max?))`
 and `JsonFieldRule::Number(...)` cover inclusive numeric bounds. The
 `Integer` case always requires an integral value and emits `type: integer`;
 existing `integer=true` declarations work unchanged. Use `Number` with its

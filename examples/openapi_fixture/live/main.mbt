@@ -38,7 +38,8 @@ async fn main {
     (
       "state",
       @validation.JsonFieldRule::String(
-        @validation.JsonStringRule::new(one_of=["draft", "published"]),
+        // Deliberate overlap simulates merging option lists.
+        @validation.JsonStringRule::new(one_of=["draft", "published", "draft"]),
       ),
     ),
     (

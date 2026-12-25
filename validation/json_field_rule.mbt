@@ -80,6 +80,8 @@ pub fn JsonStringRule::validate(
 
 ///|
 /// Render the matching string schema fragment (`type`, length bounds, `enum`).
+/// Enum values occur once, in first-declaration order. Runtime validation
+/// and its allowed-choice diagnostics retain the original inputs.
 pub fn JsonStringRule::schema(self : JsonStringRule) -> @json.Json {
   let result : Map[String, @json.Json] = { "type": "string" }
   if self.min is Some(bound) {
@@ -89,7 +91,15 @@ pub fn JsonStringRule::schema(self : JsonStringRule) -> @json.Json {
     result["maxLength"] = int64_arg(bound.to_int64())
   }
   if self.allowed is Some(allowed) {
-    result["enum"] = @json.to_json(allowed)
+    let seen : Set[String] = Set([])
+    let choices = []
+    for value in allowed {
+      if !seen.contains(value) {
+        seen.insert(value)
+        choices.push(value)
+      }
+    }
+    result["enum"] = @json.to_json(choices)
   }
   @json.Json::object(result)
 }

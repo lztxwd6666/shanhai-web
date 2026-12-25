@@ -22,6 +22,22 @@ test "string rule shares length and enum validation with schema" {
 }
 
 ///|
+test "string rule renders unique enum choices without changing validation" {
+  let choices = ["ready", "draft", "ready", "Draft", "draft"]
+  let rule = JsonStringRule::new(one_of=choices)
+  for value in choices {
+    assert_eq(rule.validate(["state"], @json.Json::string(value)), [])
+  }
+  assert_eq(rule.validate(["state"], @json.Json::string("archived")), [
+    one_of(["state"], "archived", choices).unwrap(),
+  ])
+  assert_eq(rule.schema(), {
+    "type": "string",
+    "enum": ["ready", "draft", "Draft"],
+  })
+}
+
+///|
 test "string rule rejects invalid declarations" {
   let negative = try JsonStringRule::new(min=-1) catch {
     JsonStringRuleError::NegativeBound(value) => Some(value)

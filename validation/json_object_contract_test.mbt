@@ -148,3 +148,26 @@ test "nullable string properties distinguish explicit null and required presence
   }
   assert_eq(contract.schema(), expected)
 }
+
+///|
+test "nullable enum schema retains unique declared choices and one null" {
+  let contract = JsonObjectContract::new(
+    [{ name: "state", kind: String, required: true, }],
+    rules=Map([
+      (
+        "state",
+        JsonFieldRule::String(JsonStringRule::new(one_of=["ready", "ready"])),
+      ),
+    ]),
+    nullable_strings=["state"],
+  )
+  assert_eq(contract.validate({ "state": null }), [])
+  assert_eq(contract.validate({ "state": "ready" }), [])
+  assert_eq(contract.schema(), {
+    "type": "object",
+    "properties": {
+      "state": { "type": "string", "nullable": true, "enum": ["ready", null] },
+    },
+    "required": ["state"],
+  })
+}
