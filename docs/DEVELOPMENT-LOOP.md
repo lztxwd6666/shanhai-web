@@ -393,6 +393,27 @@ complete preview, export, and shared route walkthrough: TestKit and the live
 worker both check the exact catalog response; a source edit then reloads the
 worker and serves the updated response.
 
+The starter already registers GET `/users/{id}`. Choose a new resource name
+to add a route. If you intentionally want to **replace** the built-in users
+route instead, generate:
+
+```sh
+python3 ../shanhai-web/scripts/shanhai.py generate-handler --name users --output users.mbt
+```
+
+In `minimal_app()`, remove the entire original
+`.try_get("/users/{id}", ...)` registration, retain GET `/`, bind the remaining
+app to `let app = ...`, and return `register_users(app)`. In the generated
+`app_wbtest.mbt`, change the expected body for GET `/users/7` to
+`{"id":"7","resource":"users"}`. Keep the greeting test unchanged.
+Appending both users handlers creates an unreachable registration and the
+server refuses to start. The previous TestKit expectation and the
+listener-only `--check-config` can still pass, so neither alone establishes
+that the duplicate route can serve. Run
+`python3 -B examples/minimal/verify_replace_users.py` from the framework
+checkout for the actual duplicate-startup refusal and corrected TestKit
+and owned HTTP verification.
+
 ### Tasks watcher
 
 The command binds only IPv4 `127.0.0.1` and runs in the foreground. Edit
