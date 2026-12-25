@@ -251,6 +251,31 @@ All three JSON write routes document and exercise 400 for an empty body sent as
 verified against the actual decoding error message. This is distinct from
 422 for a well-formed object that violates the contract.
 
+The catalog's three JSON object writes, streamed JSON batch import, and
+URL-encoded form create use an explicit 4096-byte request-body cap. The four
+JSON routes additionally cap JSON decoding at 2048 bytes. These are small
+example-specific limits, not changes to the framework defaults. All five
+operations explicitly document `413 text/plain` with a string response schema.
+A normal, schema-valid JSON document padded with whitespace to 2049 bytes is
+rejected by JSON extraction; at 4097 bytes, it is rejected by the transport.
+A valid form at 4097 bytes is likewise rejected by the transport. The loopback
+checker checks both actual response messages against the served response schema,
+verifies that no catalog entries were created or modified, and confirms an
+exactly 2048-byte nonmutating PATCH preview still succeeds. Run just this
+check with local `jsonschema` installed (no downloaded structural schema
+required for this subset):
+
+```sh
+moon build examples/openapi_fixture/live --target native --frozen --deny-warn
+python3 -B examples/openapi_fixture/live/check.py --body-limit-only \
+  _build/native/debug/build/examples/openapi_fixture/live/live.exe
+```
+
+This subset validates the actual body contracts, not whole-document OpenAPI
+conformance. The full loopback checker above also runs this boundary test.
+Byte caps are enforced by the server/extractor, not inferred or encoded as a
+JSON string-length constraint in OpenAPI.
+
 The live integer priority rule accepts mathematically integral 2.00 and
 20e-1, but rejects the exact fractional value 2.0000000000000001.
 The independent verifier uses Python Decimal for these tokens, checks the

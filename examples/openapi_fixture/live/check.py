@@ -297,12 +297,90 @@ def check_root_contracts(port, document):
     print("Shared JSON object, array and URL-encoded form contracts verified over HTTP with exact readback")
 
 
-def check(binary, schema_path, *, standard=False, root_contract_only=False, bodyless_only=False, links_only=False):
+def check_body_limits(port, document):
+    """Valid but just-over-limit catalog writes must have documented 413s."""
+    paths = document["paths"]
+    json_media = "application/json"
+    form_media = "application/x-www-form-urlencoded"
+    catalog_schema = paths["/catalog"]["get"]["responses"]["200"]["content"][json_media]["schema"]
+    original = [{"item": "oak", "title": "Oak"}]
+    check_collection(port, catalog_schema, original)
+
+    cases = [
+        ("POST", "/catalog", "/catalog", {"title": "Maple"}, None),
+        ("PUT", "/catalog/oak", "/catalog/{item}", {"title": "Maple"}, None),
+        ("PATCH", "/catalog/oak", "/catalog/{item}", {"title": "Maple"}, None),
+        ("POST", "/catalog/batch/import", "/catalog/batch/import",
+         [{"title": "Maple"}], document["components"]["schemas"]["CatalogImport"]),
+    ]
+    for method, target, template, payload, component in cases:
+        operation = paths[template][method.lower()]
+        schema = component or operation["requestBody"]["content"][json_media]["schema"]
+        Draft4Validator(schema).validate(payload)
+        encoded = json.dumps(payload).encode()
+        for size, message in (
+            (2049, "request body too large (limit 2048, got 2049)"),
+            (4097, "payload too large"),
+        ):
+            body = encoded.ljust(size, b" ")
+            assert len(body) == size and json.loads(body) == payload
+            check_rejected_body(port, method, target, body, operation, json_media, message)
+        check_collection(port, catalog_schema, original)
+
+    form = "/catalog/form/create"
+    operation = paths[form]["post"]
+    title = "Oak" + "a" * (4097 - len("title=Oak&tags=paper"))
+    fields = {"title": title, "tags": ["paper"]}
+    Draft4Validator(operation["requestBody"]["content"][form_media]["schema"]).validate(fields)
+    body = urlencode(fields, doseq=True).encode()
+    assert len(body) == 4097
+    check_rejected_body(port, "POST", form, body, operation, form_media, "payload too large")
+    check_collection(port, catalog_schema, original)
+
+    # The exact JSON byte cap still accepts a schema-valid nonmutating preview.
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        preview = json.dumps({"title": "Maple"}).encode().ljust(2048, b" ")
+        conn.request("PATCH", "/catalog/oak?mode=validate", body=preview,
+                     headers={"Content-Type": json_media})
+        with conn.getresponse() as reply:
+            assert reply.status == 200
+            actual = json.load(reply)
+        patch = paths["/catalog/{item}"]["patch"]
+        Draft4Validator(patch["responses"]["200"]["content"][json_media]["schema"]).validate(actual)
+        assert actual == {"title": "Maple"}
+    finally:
+        conn.close()
+    check_collection(port, catalog_schema, original)
+    print("All five valid over-limit writes returned documented 413s without changing catalog state")
+
+
+def check_rejected_body(port, method, target, body, operation, media, expected):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        conn.request(method, target, body=body, headers={"Content-Type": media})
+        with conn.getresponse() as reply:
+            assert reply.status == 413, (target, reply.status)
+            assert reply.getheader("Location") is None
+            response_media = reply.headers.get_content_type()
+            assert response_media == "text/plain"
+            actual = reply.read().decode("utf-8")
+        assert actual == expected, (target, actual, expected)
+        declared = operation["responses"][str(reply.status)]["content"]
+        assert set(declared) == {response_media}, (target, declared)
+        Draft4Validator(declared[response_media]["schema"]).validate(actual)
+        assert declared[response_media]["schema"] == {"type": "string"}
+    finally:
+        conn.close()
+
+
+def check(binary, schema_path, *, standard=False, root_contract_only=False, bodyless_only=False, links_only=False, body_limit_only=False):
     binary = str(Path(binary).resolve())
     emitted = subprocess.check_output([binary], timeout=5)
     document = json.loads(emitted)
-    schema = json.loads(Path(schema_path).read_text(encoding="utf-8"))
-    Draft4Validator(schema).validate(document)
+    if schema_path is not None:
+        schema = json.loads(Path(schema_path).read_text(encoding="utf-8"))
+        Draft4Validator(schema).validate(document)
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -341,6 +419,9 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False, body
                 [sys.executable, "-B", str(validator), "-"],
                 input=served, check=True, timeout=15,
             )
+        if body_limit_only:
+            check_body_limits(port, json.loads(served))
+            return
         if links_only:
             check_response_link(port, document["paths"])
             return
@@ -352,6 +433,7 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False, body
             check_attachment_upload(port, document["paths"])
             print("Shared multipart metadata and binary attachment verified over HTTP with exact readback")
             return
+        check_body_limits(port, json.loads(served))
         paths = document["paths"]
         check_allowed_methods(port, "/catalog", paths["/catalog"])
         check_allowed_methods(port, "/catalog/oak", paths["/catalog/{item}"])
@@ -1078,7 +1160,9 @@ def check_attachment_upload(port, paths):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary")
-    parser.add_argument("schema_path")
+    parser.add_argument("schema_path", nargs="?")
+    parser.add_argument("--body-limit-only", action="store_true",
+                        help="verify the live 413 contracts and unchanged catalog state")
     parser.add_argument(
         "--standard", action="store_true",
         help="also validate the live HTTP document with openapi-spec-validator==0.7.1",
@@ -1088,4 +1172,6 @@ if __name__ == "__main__":
     parser.add_argument("--bodyless-only", action="store_true", help="verify one bodyless command and readback")
     parser.add_argument("--links-only", action="store_true", help="verify one live response link and readback")
     args = parser.parse_args()
-    check(args.binary, args.schema_path, standard=args.standard, root_contract_only=args.root_contract_only, bodyless_only=args.bodyless_only, links_only=args.links_only)
+    if not args.schema_path and not args.body_limit_only:
+        parser.error("schema_path is required unless --body-limit-only is selected")
+    check(args.binary, args.schema_path, standard=args.standard, root_contract_only=args.root_contract_only, bodyless_only=args.bodyless_only, links_only=args.links_only, body_limit_only=args.body_limit_only)

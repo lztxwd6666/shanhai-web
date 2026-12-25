@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The live OpenAPI catalog now documents its actual 413 plain-text responses
+  for JSON object, streamed batch, and form writes. Its example-specific byte
+  limits are checked with valid boundary requests and unchanged collection state.
+
 - Schema model generation now rejects compiler-reserved row type names such
   as `String`, `Int64`, and `Error` before exporting uncompilable declarations.
 

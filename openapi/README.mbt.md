@@ -133,6 +133,13 @@ The same catalog declares an `application/x-www-form-urlencoded` object
 schema from the contract used by `Request::validate_form`; its repeated
 string values and singleton arrays are independently created and read back.
 
+Declare `413` explicitly when a request can exceed the route or extractor
+byte cap; use response media metadata for the actual error representation.
+The catalog declares a `text/plain` string and verifies both JSON-decoding
+and transport limit failures with schema-valid requests just above its
+example-specific byte caps. Object and array constraints are not a substitute
+for request-byte limits, and the builder does not infer error responses.
+
 ## Auditing route coverage
 
 After building a document, call `audit_named_route_document(app, document)`

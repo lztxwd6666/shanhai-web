@@ -1,4 +1,11 @@
 ///|
+// Small, explicit example limits enable ordinary boundary verification.
+let catalog_body_limit : Int64 = 4096L
+
+///|
+let catalog_json_limit : Int64 = 2048L
+
+///|
 async fn main {
   let note_lengths = Map([
     ("note", @validation.JsonStringLength::new(min=2, max=3)),
@@ -251,22 +258,34 @@ async fn main {
     .name_route("catalogIndex", @http.Get, "/catalog")
     .try_route(@http.Options, "/catalog", _ => catalog_capabilities())
     .name_route("catalogCapabilities", @http.Options, "/catalog")
-    .try_post("/catalog", req => {
-      let item = "item-" + next_item.val.to_string()
-      let location = lookup_app.url_for("lookup", params=Map([("item", item)]))
-      catalog_write(req, contract, 201, location~, record=body => {
-        catalog_items.set(item, body)
+    .try_post(
+      "/catalog",
+      req => {
+        let item = "item-" + next_item.val.to_string()
+        let location = lookup_app.url_for(
+          "lookup",
+          params=Map([("item", item)]),
+        )
+        catalog_write(req, contract, 201, location~, record=body => {
+          catalog_items.set(item, body)
+          next_item.val += 1
+          body
+        })
+      },
+      body_limit=catalog_body_limit,
+      json_limit=catalog_json_limit,
+    )
+    .try_post(
+      "/catalog/form/create",
+      req => {
+        let item = req.validate_form(form_contract)
+        let id = "item-" + next_item.val.to_string()
+        catalog_items.set(id, item)
         next_item.val += 1
-        body
-      })
-    })
-    .try_post("/catalog/form/create", req => {
-      let item = req.validate_form(form_contract)
-      let id = "item-" + next_item.val.to_string()
-      catalog_items.set(id, item)
-      next_item.val += 1
-      @web.Response::json(item).status(201)
-    })
+        @web.Response::json(item).status(201)
+      },
+      body_limit=catalog_body_limit,
+    )
     .name_route("createForm", @http.Post, "/catalog/form/create")
     .try_post(
       "/catalog/batch/import",
@@ -292,6 +311,8 @@ async fn main {
         )
       },
       streaming=true,
+      body_limit=catalog_body_limit,
+      json_limit=catalog_json_limit,
     )
     .name_route("createBatch", @http.Post, "/catalog/batch/import")
     .try_route(@http.Head, "/catalog/{item}", req => {
@@ -311,31 +332,41 @@ async fn main {
         @web.Response::text("Item not found").status(404)
       }
     })
-    .try_patch("/catalog/{item}", req => {
-      let item = req.param("item").unwrap_or("")
-      guard catalog_items.get(item) is Some(@json.Object(stored)) else {
-        return @web.Response::text("Item not found").status(404)
-      }
-      let query = req.validate_query(patch_query)
-      let mode = @validation.json_at(["mode"], query)
-      catalog_write(req, patch_contract, 200, record=body => {
-        let updated = apply_catalog_patch(stored, body)
-        if mode is None {
-          catalog_items.set(item, updated)
+    .try_patch(
+      "/catalog/{item}",
+      req => {
+        let item = req.param("item").unwrap_or("")
+        guard catalog_items.get(item) is Some(@json.Object(stored)) else {
+          return @web.Response::text("Item not found").status(404)
         }
-        updated
-      })
-    })
-    .try_put("/catalog/{record}", req => {
-      let item = req.param("record").unwrap_or("")
-      guard catalog_items.contains(item) else {
-        return @web.Response::text("Item not found").status(404)
-      }
-      catalog_write(req, contract, 200, record=body => {
-        catalog_items.set(item, body)
-        body
-      })
-    })
+        let query = req.validate_query(patch_query)
+        let mode = @validation.json_at(["mode"], query)
+        catalog_write(req, patch_contract, 200, record=body => {
+          let updated = apply_catalog_patch(stored, body)
+          if mode is None {
+            catalog_items.set(item, updated)
+          }
+          updated
+        })
+      },
+      body_limit=catalog_body_limit,
+      json_limit=catalog_json_limit,
+    )
+    .try_put(
+      "/catalog/{record}",
+      req => {
+        let item = req.param("record").unwrap_or("")
+        guard catalog_items.contains(item) else {
+          return @web.Response::text("Item not found").status(404)
+        }
+        catalog_write(req, contract, 200, record=body => {
+          catalog_items.set(item, body)
+          body
+        })
+      },
+      body_limit=catalog_body_limit,
+      json_limit=catalog_json_limit,
+    )
     .try_post("/catalog/{item}/capitalize", req => {
       let item = req.param("item").unwrap_or("")
       guard catalog_items.get(item) is Some(@json.Object(stored)) &&
@@ -406,6 +437,7 @@ fn catalog_document(
     [
       { status: code, description, },
       { status: 400, description: "Invalid JSON body", },
+      { status: 413, description: "Request body exceeds the byte limit", },
       { status: 415, description: "Unsupported media type", },
       { status: 422, description: "Validation failed", },
     ]
@@ -482,6 +514,7 @@ fn catalog_document(
         responses: [
           { status: 201, description: "Created from submitted fields", },
           { status: 400, description: "Invalid form body", },
+          { status: 413, description: "Request body exceeds the byte limit", },
           { status: 415, description: "Unsupported media type", },
           { status: 422, description: "Validation failed", },
         ],
@@ -579,7 +612,7 @@ fn catalog_document(
               true,
             ),
           ),
-          responses: Map([(400, plain), (415, plain)]),
+          responses: Map([(400, plain), (413, plain), (415, plain)]),
         },
       ),
       (
@@ -596,7 +629,12 @@ fn catalog_document(
               true,
             ),
           ),
-          responses: Map([(201, plain), (400, plain), (415, plain)]),
+          responses: Map([
+            (201, plain),
+            (400, plain),
+            (413, plain),
+            (415, plain),
+          ]),
         },
       ),
       (
@@ -608,7 +646,10 @@ fn catalog_document(
       ),
       (
         "create",
-        { request: None, responses: Map([(400, plain), (415, plain)]), },
+        {
+          request: None,
+          responses: Map([(400, plain), (413, plain), (415, plain)]),
+        },
       ),
       (
         "lookup",
@@ -627,14 +668,24 @@ fn catalog_document(
         "update",
         {
           request: None,
-          responses: Map([(400, plain), (404, plain), (415, plain)]),
+          responses: Map([
+            (400, plain),
+            (404, plain),
+            (413, plain),
+            (415, plain),
+          ]),
         },
       ),
       (
         "replaceItem",
         {
           request: None,
-          responses: Map([(400, plain), (404, plain), (415, plain)]),
+          responses: Map([
+            (400, plain),
+            (404, plain),
+            (413, plain),
+            (415, plain),
+          ]),
         },
       ),
     ]),
