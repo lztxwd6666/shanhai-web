@@ -7,6 +7,16 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Server WebSocket sends now fragment ordinary messages into frames of at
+  most 64 KiB. A large binary attachment or UTF-8 document no longer exceeds
+  the matching owned client frame limit. Failed partial sends retire before
+  releasing the writer, refusing queued data and control frames. An unsent
+  local Close cancelled while waiting no longer suppresses a valid peer
+  Close reply; an in-flight local Close either writes once or retires the
+  transport on failure/cancellation. A cancelled queued peer Close echo
+  also retires the connection without starting further writes or reporting
+  the active message as successfully sent.
+
 - SQLite writable opens reject an automatic read-only fallback instead of
   returning or pooling a session whose first write would fail.
 

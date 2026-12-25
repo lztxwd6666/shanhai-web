@@ -28,8 +28,8 @@ pub(all) struct Conn {
   /// parsed before the next transport read.
   mut pending : @buffer.Buffer
   /// Serializes writes: a server may answer a ping from the read loop while an
-  /// application task sends a message, and two interleaved frames would corrupt
-  /// the wire.
+  /// application task sends a message. An outgoing fragmented message holds
+  /// the same lock through its last fragment so data messages never interleave.
   write_lock : @async.Mutex
   /// When the last matching Pong was received, in milliseconds since the epoch.
   mut last_pong_ms : Int64
@@ -51,9 +51,11 @@ pub(all) struct Conn {
 pub(all) enum CloseState {
   /// No Close frame has been sent or received; data frames may flow.
   Open
-  /// A Close frame was sent; the endpoint waits for the peer's Close.
+  /// The close handshake has actually started: a local Close is being sent
+  /// or was sent, or a peer Close was received and its reply is owed.
   Closing
-  /// The handshake completed (or the transport failed); no frame may be sent.
+  /// The handshake completed or the transport was retired abnormally; no
+  /// further frame may be started (an in-flight callback cannot be recalled).
   Closed
 }
 
@@ -65,7 +67,7 @@ pub(all) enum CloseState {
 /// keeps its 1.x `Unit` signature; `try_send_*` reports this instead.
 #derive(Eq, Debug)
 pub(all) enum SendOutcome {
-  /// The encoded frame was handed to the transport.
+  /// All frames of the encoded message were handed to the transport.
   Sent
   /// The connection is closing/closed, or the transport raised. Stop sending.
   Disconnected
@@ -105,9 +107,26 @@ pub fn Conn::state(self : Conn) -> CloseState {
 
 ///|
 /// Write one frame under the connection lock, raising when the transport fails.
-async fn Conn::write_frame(self : Conn, frame : Frame) -> Unit {
+async fn Conn::write_frame(
+  self : Conn,
+  frame : Frame,
+  finish_close~ : Bool = false,
+) -> Unit {
   self.write_lock.acquire()
-  defer self.write_lock.release()
+  defer {
+    // The final peer-initiated Close settles the state before making the
+    // writer available to any waiting control frame.
+    if finish_close {
+      self.close_state = Closed
+    }
+    self.write_lock.release()
+  }
+  // An abnormal retirement or completed handshake may occur while a
+  // control writer waits. Closed refuses every new transport write.
+  if self.close_state is Closed ||
+    (frame.opcode is Ping && self.close_state != Open) {
+    return
+  }
   (self.write)(encode(frame))
 }
 
@@ -116,29 +135,15 @@ async fn Conn::write_frame(self : Conn, frame : Frame) -> Unit {
 ///
 /// Used only for frames whose delivery is best-effort: a Pong answer while the
 /// peer is already gone, or the owed reply to a peer-initiated Close.
-/// Application data goes through `try_write_frame` so the failure is
+/// Application data goes through `try_write_message` so the failure is
 /// visible.
-async fn Conn::write_frame_quiet(self : Conn, frame : Frame) -> Unit {
-  self.write_frame(frame) catch {
-    _ => ()
-  }
-}
-
-///|
-/// Write an application frame, reporting whether it reached the transport.
-///
-/// A data frame is refused once the close handshake has started: RFC 6455
-/// §5.5.1 forbids sending data after a Close frame.
-async fn Conn::try_write_frame(self : Conn, frame : Frame) -> SendOutcome {
-  match self.close_state {
-    Open => ()
-    Closing | Closed => return Disconnected
-  }
-  try {
-    self.write_frame(frame)
-    Sent
-  } catch {
-    _ => Disconnected
+async fn Conn::write_frame_quiet(
+  self : Conn,
+  frame : Frame,
+  finish_close~ : Bool = false,
+) -> Unit {
+  self.write_frame(frame, finish_close~) catch {
+    _ => if @async.is_being_cancelled() { @async.pause() }
   }
 }
 
@@ -196,12 +201,12 @@ pub async fn Conn::recv(self : Conn) -> Message? {
   let mut consumed = 0
   let mut result : Message? = None
   let mut done = false
-  while !done {
+  while !done && self.close_state != Closed {
     // Parse everything already buffered before reading more, so a message that
     // arrived with the previous read is returned without blocking.
     let mut pos = consumed
     let mut need_more = false
-    while !need_more {
+    while !need_more && self.close_state != Closed {
       let view = buf.to_bytes()[pos:]
       let decoded = decode(view, is_client=true, limits=self.limits) catch {
         FrameError::Incomplete => Decoded::NeedMore
@@ -278,22 +283,7 @@ pub async fn Conn::recv(self : Conn) -> Message? {
               // an invalid reason makes the frame a protocol error.
               match close_status(frame.payload) {
                 CloseVerdict::Echo(payload) => {
-                  // §5.5.1: reply only if we have not already sent a Close.
-                  // Mark Closing before the write can suspend so a local
-                  // close() will not send another frame in the meantime.
-                  if self.close_state is Open {
-                    self.close_state = Closing
-                    let reply : Frame = {
-                      fin: true,
-                      rsv1: false,
-                      rsv2: false,
-                      rsv3: false,
-                      opcode: Close,
-                      payload,
-                    }
-                    self.write_frame_quiet(reply)
-                  }
-                  self.close_state = Closed
+                  self.finish_peer_close(payload)
                   done = true
                   need_more = true
                 }
@@ -354,7 +344,7 @@ pub async fn Conn::recv(self : Conn) -> Message? {
         }
       }
     }
-    if done {
+    if done || self.close_state is Closed {
       break
     }
     let chunk = (self.read)(8192) catch { _ => break }
@@ -362,6 +352,11 @@ pub async fn Conn::recv(self : Conn) -> Message? {
       None => break
       Some(data) => buf.write_bytesview(data)
     }
+  }
+  // A different task may have retired the connection during a read or a
+  // suspended control write. Do not dispatch or retain further peer data.
+  if self.close_state is Closed {
+    return None
   }
   // Preserve whatever was read but not decoded; the next call starts there.
   let rest = buf.to_bytes()[consumed:]
@@ -412,19 +407,7 @@ async fn Conn::finish_message(
 /// disconnect. The state moves to `Closing`; only the peer's Close (or a
 /// transport failure) moves it to `Closed`.
 async fn Conn::fail(self : Conn, code : Int32) -> Unit {
-  if self.close_state is Closed {
-    return
-  }
-  self.close_state = Closing
-  let frame : Frame = {
-    fin: true,
-    rsv1: false,
-    rsv2: false,
-    rsv3: false,
-    opcode: Close,
-    payload: close_payload(code),
-  }
-  self.write_frame_quiet(frame)
+  self.start_local_close(close_payload(code))
 }
 
 ///|
@@ -571,7 +554,7 @@ async fn Conn::check_message_size(self : Conn) -> Unit {
 }
 
 ///|
-/// Send a text message.
+/// Send a text message in frames of at most the default 64 KiB payload.
 ///
 /// Keeps the 1.x `Unit` signature. A transport failure is not raised here (an
 /// existing handler must keep compiling and running); use `try_send_text` when
@@ -594,11 +577,11 @@ pub async fn Conn::try_send_text(self : Conn, text : StringView) -> SendOutcome 
     opcode: Text,
     payload: @utf8.encode(text),
   }
-  self.try_write_frame(frame)
+  self.try_write_message(frame)
 }
 
 ///|
-/// Send a binary message.
+/// Send a binary message in frames of at most the default 64 KiB payload.
 ///
 /// Keeps the 1.x `Unit` signature; see `try_send_binary` for the outcome.
 pub async fn Conn::send_binary(self : Conn, data : BytesView) -> Unit {
@@ -619,7 +602,7 @@ pub async fn Conn::try_send_binary(
     opcode: Binary,
     payload: data.to_owned(),
   }
-  self.try_write_frame(frame)
+  self.try_write_message(frame)
 }
 
 ///|
@@ -629,6 +612,9 @@ pub async fn Conn::try_send_binary(
 /// its Pong (RFC 6455 §5.5.3). The Pong is only accepted as an answer when it
 /// echoes this number, so a stale Pong cannot keep a dead connection alive.
 pub async fn Conn::ping(self : Conn) -> Unit {
+  if self.close_state != Open {
+    return
+  }
   self.ping_seq = self.ping_seq + 1
   let seq = self.ping_seq
   self.awaiting_pong = Some(seq)
@@ -650,22 +636,12 @@ pub async fn Conn::ping(self : Conn) -> Unit {
 /// closing state.
 ///
 /// RFC 6455 §7.1.2: the endpoint is *closing* until the peer's Close arrives;
-/// `recv` performs that step and moves the state to `Closed`. Data frames are
-/// refused in between.
+/// `recv` performs that step and moves the state to `Closed`. A local Close
+/// waiting to acquire the writer has not started the handshake. Cancelling
+/// that wait leaves Open, and data frames queued after a Close cannot pass
+/// the FIFO writer once Closing begins.
 pub async fn Conn::close(self : Conn) -> Unit {
-  if self.close_state is Closing || self.close_state is Closed {
-    return
-  }
-  self.close_state = Closing
-  let frame : Frame = {
-    fin: true,
-    rsv1: false,
-    rsv2: false,
-    rsv3: false,
-    opcode: Close,
-    payload: b"\x03\xe8",
-  }
-  self.write_frame_quiet(frame)
+  self.start_local_close(b"\x03\xe8")
 }
 
 ///|
@@ -758,7 +734,7 @@ pub async fn Conn::try_send_text_compressed(
     opcode: Text,
     payload,
   }
-  self.try_write_frame(frame)
+  self.try_write_message(frame)
 }
 
 ///|

@@ -42,6 +42,31 @@ pub fn with_echo(app : @web.App) -> @web.App {
 `accept` builds the 101 response, includes the negotiated extension when
 provided, and runs the loop over the upgraded connection.
 
+The server sends text, binary and compressed-capable messages in frames
+of at most 64 KiB. A message within an owned client's existing 4 MiB
+message cap can span multiple frames without relaxing its frame limit. Continuation frames
+preserve the complete byte sequence, including a UTF-8 scalar split across
+frames. For compressed messages only the first frame carries RSV1. The
+existing write lock owns the whole message, preventing data interleaving;
+control and close writes use that same lock. A failed fragmented send
+reports `Disconnected` and retires the connection rather than allowing
+new messages or queued control frames to follow a partial one. A local Close
+waiting for the writer has not begun the handshake; cancelling that wait
+does not claim that a Close was sent. If the peer initiates Close while
+the local request is still unsent, the server echoes the peer's payload
+once. If the local Close already owns the writer, a healthy peer reply
+waits for that actual write, and a failed or cancelled write retires the
+connection before releasing its mutex. Application Pings are refused once
+Closing begins; an owed Pong to a Ping before the peer Close is still sent.
+If the receiver is cancelled while its peer-initiated Close echo or
+completion of an in-flight local Close waits for a busy writer, it retires
+the connection without claiming a completed handshake. Cancellation propagates to that receiver. A transport callback
+already in flight may finish, but the sender reports `Disconnected`
+and starts no next fragment, and queued data/control writes remain refused.
+No write is shielded indefinitely merely to deliver an abandoned echo.
+The inbound frame and message limits
+remain unchanged; there is no new outbound message-size restriction.
+
 On normal server-initiated closure, `Conn::close()` sends Close 1000 and
 `Conn::recv()` finishes the handshake when the peer replies, without
 echoing a second Close. When the peer initiates closure, `recv()` echoes
@@ -329,3 +354,15 @@ peer verifies the final text receipt, exactly one server Close 1000,
 its own masked Close reply, and transport EOF with no further frame.
 This exercises explicit handler-driven closure, not shutdown or the
 default close written when a handler returns.
+
+
+Verify one ordinary binary attachment with an independent Python standard-library
+peer that sends 65,536 bytes plus an eight-byte tail across two masked frames:
+
+```sh
+moon run server/ws_protocol_interop --target native --frozen --deny-warn -- --fragmented-echo
+```
+
+The server echoes the same 65,544 bytes in a nonfinal binary frame and a final
+continuation, both unmasked and within the default frame limit. The peer then
+completes the single-Close handshake and observes transport EOF.

@@ -215,14 +215,16 @@ async test "recv on a closed connection returns None and never repeats the peer 
 }
 
 ///|
-async test "a failed write during close still moves to closing" {
-  // A peer that vanished cannot receive the Close frame; the state machine must
-  // not get stuck in open.
+async test "a failed write of Close retires the transport" {
+  // RFC close state: an attempted but failed transport write is abnormal
+  // retirement, not a successful local Close awaiting a peer reply.
   let q = SendQueue::new([])
   q.broken = true
   let conn = send_conn(q)
   conn.close()
-  assert_eq(conn.state(), CloseState::Closing)
+  assert_eq(conn.state(), CloseState::Closed)
+  assert_eq(conn.try_send_text("late"), Disconnected)
+  assert_eq(sent_frames(q).length(), 0)
 }
 
 ///|

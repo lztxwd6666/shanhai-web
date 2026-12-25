@@ -40,17 +40,30 @@ let close_peer : String =
   #|    assert len(result) == size, result
   #|    return result
   #|
-  #|def read_frame(reader, opcode):
+  #|def read_frame(reader, opcode, fin=True):
   #|    head = read_exact(reader, 2)
-  #|    assert head[0] == (0x80 | opcode), head
-  #|    assert head[1] < 126, head  # expected short, unmasked frame
-  #|    return read_exact(reader, head[1])
+  #|    assert head[0] == ((0x80 if fin else 0) | opcode), head
+  #|    assert not head[1] & 0x80, head  # server frames are unmasked
+  #|    size = head[1]
+  #|    if size == 126:
+  #|        size = int.from_bytes(read_exact(reader, 2), "big")
+  #|    elif size == 127:
+  #|        size = int.from_bytes(read_exact(reader, 8), "big")
+  #|    assert size <= 64 * 1024, ("server frame above 64 KiB", size)
+  #|    return read_exact(reader, size)
   #|
-  #|def send_frame(sock, opcode, payload):
-  #|    assert len(payload) < 126
+  #|def send_frame(sock, opcode, payload, fin=True):
+  #|    size = len(payload)
+  #|    assert size <= 64 * 1024
   #|    mask = os.urandom(4)
   #|    masked = bytes(value ^ mask[i % 4] for i, value in enumerate(payload))
-  #|    sock.sendall(bytes([0x80 | opcode, 0x80 | len(payload)]) + mask + masked)
+  #|    if size < 126:
+  #|        length = bytes([0x80 | size])
+  #|    elif size <= 65535:
+  #|        length = bytes([0x80 | 126]) + size.to_bytes(2, "big")
+  #|    else:
+  #|        length = bytes([0x80 | 127]) + size.to_bytes(8, "big")
+  #|    sock.sendall(bytes([(0x80 if fin else 0) | opcode]) + length + mask + masked)
   #|
   #|with socket.create_connection((host, int(port)), timeout=4) as sock:
   #|    with sock.makefile("rb") as reader:
@@ -70,19 +83,31 @@ let close_peer : String =
   #|        assert fields[b"connection"][0].lower() == b"upgrade", fields
   #|        assert fields[b"sec-websocket-accept"] == [expected_accept], fields
   #|        assert fields[b"sec-websocket-protocol"] == [b"catalog.v1"], fields
-  #|        send_frame(sock, 1, b"stock books")
-  #|        assert read_frame(reader, 1) == b"catalog.v1: 2 books"
+  #|        if sys.argv[2] == "fragmented-echo":
+  #|            first = bytes(range(256)) * 256
+  #|            tail = b"\x00catalog"
+  #|            send_frame(sock, 2, first, fin=False)
+  #|            send_frame(sock, 0, tail)
+  #|            assert read_frame(reader, 2, fin=False) == first
+  #|            assert read_frame(reader, 0) == tail
+  #|        else:
+  #|            send_frame(sock, 1, b"stock books")
+  #|            assert read_frame(reader, 1) == b"catalog.v1: 2 books"
   #|        close = read_frame(reader, 8)
   #|        assert close == bytes([3, 232]), close
   #|        send_frame(sock, 8, close)
   #|        tail = reader.read(1)
   #|        assert tail == b"", ("second server frame after Close", tail)
+  #|if sys.argv[2] == "fragmented-echo":
+  #|    print("wire: exact 65544-byte binary attachment echoed in two bounded frames")
   #|print("wire: receipt, one server Close 1000, one masked peer Close, TCP EOF")
 
 ///|
 async fn main {
   let args = @env.args()
-  let server_close = args.length() == 2 && args[1] == "--server-close"
+  let attachment = args.length() == 2 && args[1] == "--fragmented-echo"
+  let server_close = attachment ||
+    (args.length() == 2 && args[1] == "--server-close")
   let close_reply_received = Ref(false)
   let app = @web.App::new().try_get("/catalog", req => {
     let key = @ws.validate(req) catch {
@@ -94,8 +119,14 @@ async fn main {
     ) {
       assert_eq(selected, Some("catalog.v1"))
       if conn.recv() is Some(message) {
-        assert_eq(message.text(), Some("stock books"))
-        conn.send_text("catalog.v1: 2 books")
+        if attachment {
+          assert_eq(message.opcode, @ws.Binary)
+          assert_eq(message.payload.length(), 64 * 1024 + 8)
+          assert_eq(conn.try_send_binary(message.payload[:]), @ws.Sent)
+        } else {
+          assert_eq(message.text(), Some("stock books"))
+          conn.send_text("catalog.v1: 2 books")
+        }
         if server_close {
           conn.close()
           assert_true(conn.recv() is None)
@@ -127,6 +158,11 @@ async fn main {
             peer
           },
           address,
+          if attachment {
+            "fragmented-echo"
+          } else {
+            "normal-close"
+          },
         ],
         cancel_handler=@process.hard_cancel(),
       )
