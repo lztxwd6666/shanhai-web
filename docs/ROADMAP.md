@@ -235,7 +235,9 @@ publication of a copy with a broken `INDEXED BY` view.
 SQLite also refuses embedded NUL in SQL text before compilation or execution;
 a local migration-file fixture verifies no partial writes or ledger receipt. SQLite
 prepared binds reject NaN rather than converting it to NULL, verified with a
-freshly generated nullable REAL model and a file-backed transaction.
+freshly generated nullable REAL model and a file-backed transaction. SQLite
+writable initialization now refuses a persistent file that cannot enter WAL;
+a held-reader fixture confirms no pool slot leaks and retry succeeds.
 
 | Step | Deliverable | Notes |
 |---|---|---|

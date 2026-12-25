@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- SQLite writable opens now verify required connection settings and report
+  initialization failures instead of lending downgraded sessions. A failed pool
+  open consumes no slot; memory, temporary and read-only modes remain supported.
+
 - The live bodyless OpenAPI command example now declares the
   plain-text 404 response for a missing item, separately from its empty
   204 success, and checks unchanged or updated collection state accordingly.

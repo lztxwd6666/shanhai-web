@@ -16,6 +16,10 @@ pub struct Conn {
 ///
 /// `busy_ms` sets the busy timeout; concurrent writers get "database is locked"
 /// without it, which is not an error a web request can retry cheaply.
+/// Writable initialization requires foreign keys, NORMAL synchronization
+/// and WAL for a persistent database. It closes the native handle and raises
+/// Open if the required settings fail. Memory and temporary databases keep
+/// their native non-WAL journal modes.
 pub fn Conn::open(
   path~ : String,
   busy_ms~ : Int32 = 5000,

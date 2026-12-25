@@ -14,6 +14,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 #include <dlfcn.h>
 #include <stdlib.h>
@@ -45,6 +46,7 @@ static char last_error[512];
 static int (*p_open_v2)(const char *, sqlite3 **, int, const char *);
 static int (*p_close)(sqlite3 *);
 static const char *(*p_errmsg)(sqlite3 *);
+static const char *(*p_db_filename)(sqlite3 *, const char *);
 static int (*p_get_autocommit)(sqlite3 *);
 static int (*p_busy_timeout)(sqlite3 *, int);
 static int (*p_prepare_v2)(sqlite3 *, const char *, int, sqlite3_stmt **, const char **);
@@ -68,7 +70,8 @@ static int (*p_column_bytes)(sqlite3_stmt *, int);
 static const void *(*p_column_blob)(sqlite3_stmt *, int);
 static int (*p_changes)(sqlite3 *);
 static int64_t (*p_last_insert_rowid)(sqlite3 *);
-static int (*p_exec)(sqlite3 *, const char *, void *, void *, char **);
+typedef int (*exec_callback)(void *, int, char **, char **);
+static int (*p_exec)(sqlite3 *, const char *, exec_callback, void *, char **);
 static sqlite3 *(*p_db_handle)(sqlite3_stmt *);
 static int (*p_close_v2)(sqlite3 *);
 static int (*p_extended_result_codes)(sqlite3 *, int);
@@ -110,6 +113,7 @@ int sh_db_load(void) {
   LOAD(open_v2, "sqlite3_open_v2");
   LOAD(close, "sqlite3_close");
   LOAD(errmsg, "sqlite3_errmsg");
+  LOAD(db_filename, "sqlite3_db_filename");
   LOAD(get_autocommit, "sqlite3_get_autocommit");
   LOAD(busy_timeout, "sqlite3_busy_timeout");
   LOAD(prepare_v2, "sqlite3_prepare_v2");
@@ -160,6 +164,57 @@ static int copy_range(char *dst, size_t cap, uint8_t *src, int32_t off, int32_t 
 
 /* ---- Connection ---------------------------------------------------------- */
 
+static void init_error(const char *setting, const char *detail) {
+  snprintf(last_error, sizeof(last_error), "%s: %s", setting, detail);
+}
+
+struct pragma_expectation {
+  const char *wanted;
+  int matched;
+};
+
+static int match_pragma(void *arg, int columns, char **values, char **names) {
+  struct pragma_expectation *expected = arg;
+  (void)names;
+  expected->matched = columns == 1 && values[0] &&
+                      strcmp(values[0], expected->wanted) == 0;
+  return 0;
+}
+
+/* Some PRAGMAs can return SQLITE_OK without changing a setting. For those
+   with a scalar result, check the requested value as well as the return code. */
+static int init_pragma(sqlite3 *db, const char *sql, const char *setting,
+                       const char *wanted) {
+  struct pragma_expectation expected = { wanted, 0 };
+  int rc = p_exec(db, sql, wanted ? match_pragma : 0, &expected, 0);
+  if (rc != SQLITE_OK) {
+    init_error(setting, p_errmsg(db));
+    return 0;
+  }
+  if (wanted && !expected.matched) {
+    init_error(setting, "requested setting not applied");
+    return 0;
+  }
+  return 1;
+}
+
+static int init_writable(sqlite3 *db) {
+  /* Ask SQLite whether main has a persistent filename. In-memory (including
+     URI memory) and temporary databases cannot use WAL; their native modes
+     remain valid. A named database must actually enter WAL before lending it. */
+  const char *filename = p_db_filename(db, "main");
+  if (!filename) {
+    set_error("SQLite initialization could not identify the main database");
+    return 0;
+  }
+  const char *wal = filename[0] ? "wal" : 0;
+  return init_pragma(db, "PRAGMA foreign_keys=ON", "SQLite foreign key initialization", 0) &&
+         init_pragma(db, "PRAGMA foreign_keys", "SQLite foreign key initialization", "1") &&
+         init_pragma(db, "PRAGMA main.journal_mode=WAL", "SQLite WAL initialization", wal) &&
+         init_pragma(db, "PRAGMA synchronous=NORMAL", "SQLite synchronous initialization", 0) &&
+         init_pragma(db, "PRAGMA synchronous", "SQLite synchronous initialization", "1");
+}
+
 int64_t sh_db_open_mode(uint8_t *path, int32_t off, int32_t len, int32_t busy_ms, int32_t read_only) {
   if (sh_db_load() != 0) return 0;
   char buf[4096];
@@ -175,18 +230,16 @@ int64_t sh_db_open_mode(uint8_t *path, int32_t off, int32_t len, int32_t busy_ms
     else set_error("sqlite3_open_v2 failed");
     return 0;
   }
-  if (busy_ms > 0) p_busy_timeout(db, busy_ms);
+  if (busy_ms > 0 && p_busy_timeout(db, busy_ms) != SQLITE_OK) {
+    init_error("SQLite busy timeout initialization", p_errmsg(db));
+    p_close(db);
+    return 0;
+  }
   if (p_extended_result_codes) p_extended_result_codes(db, 1);
-  if (read_only) return (int64_t)(intptr_t)db;
-  /* Foreign keys are off by default in SQLite; a schema that declares them
-     must be enforced, or an orphan row is silently accepted. */
-  p_exec(db, "PRAGMA foreign_keys=ON", 0, 0, 0);
-  /* WAL lets a reader proceed while a writer holds the file. In-memory
-     databases report that the mode is unavailable and keep the default, so
-     this is safe for both. NORMAL avoids an fsync per commit while keeping
-     the database consistent; FULL is the opt-in for power-loss durability. */
-  p_exec(db, "PRAGMA journal_mode=WAL", 0, 0, 0);
-  p_exec(db, "PRAGMA synchronous=NORMAL", 0, 0, 0);
+  if (!read_only && !init_writable(db)) {
+    p_close(db);
+    return 0;
+  }
   return (int64_t)(intptr_t)db;
 }
 

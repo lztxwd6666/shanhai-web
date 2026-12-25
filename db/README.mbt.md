@@ -75,10 +75,15 @@ let row = select.first([Text("ada")])          // Row?
   example, on an `ON CONFLICT ROLLBACK` constraint), further work raises
   `DbError::Step` until the callbacks unwind. Subsequent transactions can
   use the connection again.
-- **Opening is production-shaped by default:** `PRAGMA foreign_keys=ON`,
-  `journal_mode=WAL` for file databases, `synchronous=NORMAL`, and the busy
-  timeout. A closed connection reports `Open("connection is closed")` rather
-  than passing a zero handle into SQLite.
+- **Opening is production-shaped by default:** writable connections enable
+  and verify `PRAGMA foreign_keys=ON`, `journal_mode=WAL` for persistent file
+  databases, and `synchronous=NORMAL`, with the configured busy timeout.
+  Memory and temporary databases keep their native non-WAL journal modes.
+  If initialization fails (for example, a reader prevents a file from
+  entering WAL), the driver closes the native handle and reports `DbError::Open`
+  instead of lending a connection with different settings. Read-only opens
+  do not apply these write-mode PRAGMAs. A closed connection reports
+  `Open("connection is closed")` rather than passing a zero handle into SQLite.
 
 `Pool` is bounded by a live-connection counter (not just the idle list), drops
 closed connections on release, refuses acquisition after `close`, returns the
@@ -89,7 +94,12 @@ returning it. Each checkout has its own `Conn`: a returned loan cannot run
 SQL, close a later loan, or release it. The **native** connection (including
 its in-memory database) can be reused. Unfinished transactions are rolled
 back before reuse; a failed rollback retires the connection. Loans still out
-when the pool closes remain counted until returned.
+when the pool closes remain counted until returned. A failed writable open
+returns `PoolError::Open` without consuming a live or idle slot; retry after
+the underlying initialization issue is resolved. Run
+`python3 -B examples/sqlite_model/verify_pool_open.py` for a disposable
+file with an independent rollback-journal reader, failed initial loan, and
+successful same-pool WAL transaction after the reader releases.
 
 ### Reading duplicate column labels
 

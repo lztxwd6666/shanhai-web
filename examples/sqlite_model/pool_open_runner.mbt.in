@@ -1,0 +1,71 @@
+///|
+fn pragma(conn : @db.Conn, sql : String) -> String raise {
+  let stmt = conn.prepare(sql)
+  defer stmt.finalize()
+  stmt.first([]).unwrap().at(0).unwrap().as_text().unwrap()
+}
+
+///|
+fn direct_open(path : String) -> String raise {
+  let conn = @db.Conn::open(path~, busy_ms=0) catch {
+    @db.DbError::Open(message) => return "open:" + message
+    error => raise error
+  }
+  defer conn.close()
+  "loan:" + pragma(conn, "PRAGMA main.journal_mode")
+}
+
+///|
+fn pooled_open(pool : @db.Pool) -> String raise {
+  let conn = pool.acquire() catch {
+    @db.PoolError::Open(message) => return "open:" + message
+    error => raise error
+  }
+  defer pool.release(conn)
+  "loan:" + pragma(conn, "PRAGMA main.journal_mode")
+}
+
+///|
+async fn await_reader_release(path : String) -> Unit {
+  for _ in 0..<200 {
+    if @fs.exists(path) {
+      return
+    }
+    @async.sleep(50)
+  }
+  raise Failure("fixture reader did not release")
+}
+
+///|
+async fn main {
+  guard @env.args() is [_, path, report, ready, release] else {
+    raise Failure("expected database and fixture coordination paths")
+  }
+  let reader = @db.Conn::open_read_only(path~)
+  assert_eq(pragma(reader, "PRAGMA main.journal_mode"), "delete")
+  assert_eq(pragma(reader, "SELECT title FROM notes WHERE id = 1"), "existing")
+  reader.close()
+  let direct = direct_open(path)
+  let pool = @db.Pool::new(path~, max_size=1)
+  defer pool.close()
+  let pooled = pooled_open(pool)
+  let live = pool.live_count()
+  let idle = pool.idle_count()
+  @fs.write_text(report, "\{direct}\n\{pooled}\n\{live}\n\{idle}\n")
+  @fs.write_text(ready, "ready")
+  await_reader_release(release)
+  assert_true(direct.has_prefix("open:"), msg=direct)
+  assert_true(pooled.has_prefix("open:"), msg=pooled)
+  assert_eq((live, idle), (0, 0))
+
+  pool.transaction(conn => {
+    assert_eq(pragma(conn, "PRAGMA main.journal_mode"), "wal")
+    assert_eq(pragma(conn, "PRAGMA foreign_keys"), "1")
+    assert_eq(pragma(conn, "PRAGMA synchronous"), "1")
+    conn.exec("INSERT INTO notes VALUES (2, 'after release')")
+  })
+  assert_eq((pool.live_count(), pool.idle_count()), (1, 1))
+  pool.close()
+  assert_eq((pool.live_count(), pool.idle_count()), (0, 0))
+  println("pool retry committed on initialized WAL session")
+}
