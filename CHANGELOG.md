@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The foreground dev command now recognizes an intact generated minimal
+  layout when no starter is specified, keeping explicit profiles and Tasks
+  precedence unchanged.
+
 - SQLite pools for an empty-path temporary database now cap capacity at
   one native connection, like `:memory:`, rather than lending separate
   private databases. Named-file pool capacity is unchanged.

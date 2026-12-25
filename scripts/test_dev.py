@@ -213,6 +213,50 @@ class DevInputTests(unittest.TestCase):
         with self.assertRaisesRegex(dev.DevError, "input changed during capture"):
             dev.stage_sources(self.project, self.root / "stage", initial)
 
+    def test_default_starter_infers_only_intact_minimal_layout(self):
+        minimal = self.root / "minimal"
+        minimal.mkdir()
+        new.prepare_minimal(minimal, minimal, self.version)
+        parser = argparse.ArgumentParser()
+        dev.add_arguments(parser)
+        # Exercise the real argument parser and report selection without
+        # creating even a disposable wrong-profile token or process.
+        def selected(project, flags=()):
+            args = parser.parse_args([str(project), "--port", "8081", *flags])
+            with patch.object(dev, "check_port"), patch.object(dev, "Foreground") as runner:
+                self.assertEqual(dev.report(parser, args), 0)
+            return runner.call_args.kwargs["minimal"]
+
+        self.assertTrue(selected(minimal))
+        self.assertFalse(selected(self.project))
+        with patch.object(dev, "Foreground") as runner, patch("sys.stderr"):
+            args = parser.parse_args([str(minimal), "--port", "8081", "--with-domain"])
+            with self.assertRaises(SystemExit) as refusal:
+                dev.report(parser, args)
+            self.assertEqual(refusal.exception.code, 2)
+            runner.assert_not_called()
+        self.assertFalse(selected(minimal, ("--starter", "tasks")))
+        self.assertTrue(selected(self.project, ("--starter", "minimal")))
+        # A link is not a Tasks entry package; infer without following it.
+        (minimal / "cmd").symlink_to(self.project / "cmd", target_is_directory=True)
+        self.assertTrue(selected(minimal))
+        (minimal / "cmd").unlink()
+        partial = minimal / "cmd/main"
+        partial.mkdir(parents=True)
+        (partial / "moon.pkg").write_text('supported_targets = "-all+native"\n')
+        # Do not switch away from Tasks just because one entry file is
+        # temporarily missing during an edit.
+        self.assertFalse(selected(minimal))
+        (partial / "moon.pkg").unlink()
+        self.assertTrue(selected(minimal))
+        # A missing required minimal input retains the previous Tasks fallback.
+        (minimal / "moon.work").unlink()
+        self.assertFalse(selected(minimal))
+        # When real Tasks and root package files coexist, retain Tasks priority.
+        for name in ("moon.pkg", "main.mbt"):
+            (self.project / name).write_bytes((minimal / name).read_bytes())
+        self.assertFalse(selected(self.project))
+
     def test_dot_uses_the_current_generated_project(self):
         previous = Path.cwd()
         try:

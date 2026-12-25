@@ -300,13 +300,21 @@ handling over real HTTP. The minimal startup check is
 
 ### Minimal HTTP starter
 
-For a project created with `new --starter minimal`, select its foreground
-profile explicitly. This profile supports only the unified Python CLI starter;
-projects emitted by `scripts/new-project.sh` continue to use `moon run .`:
+For a project created with `new --starter minimal`, the foreground command
+recognizes the root-package layout when `--starter` is omitted:
 
 ```sh
-python3 scripts/shanhai.py dev ../my-service --starter minimal --port 8080
+python3 scripts/shanhai.py dev ../my-service --port 8080
 ```
+
+You can still explicitly choose `--starter minimal`. Automatic selection
+requires regular, non-symlink root `moon.mod`, `moon.work`, `moon.pkg` and
+`main.mbt` files. A regular Tasks entry marker (`cmd/main/moon.pkg` or `cmd/main/main.mbt`)
+keeps the existing Tasks default, even during a partial save or with a root
+package. An incomplete root layout also falls back to Tasks. This only selects the profile and
+does not relax the generated-source/workspace checks.
+The minimal profile supports only the unified Python CLI starter;
+projects emitted by `scripts/new-project.sh` continue to use `moon run .`.
 
 Or copy the foreground command in the generated project's README and run
 it from that project root. Its shell-quoted checkout path matches the
@@ -335,11 +343,12 @@ Keep the generated module, package, and paired workspace members intact.
 The watcher snapshots and builds privately, restarts the owned IPv4
 loopback worker after a stable save, and keeps the last good worker on
 a build failure. It does not create a Tasks token or SQLite file, and
-`--with-domain` is Tasks-only. Omit `--starter` for the unchanged Tasks
-profile described below.
+`--with-domain` is Tasks-only. Omitted `--starter` still selects Tasks for
+generated Tasks projects.
 
-Run `python3 -B examples/minimal/verify_dev.py` to verify exact HTTP output
-before and after a saved edit and confirm process and port cleanup.
+Run `python3 -B examples/minimal/verify_dev.py --auto-starter` to verify
+the implicit minimal profile, exact HTTP output before and after a
+saved edit, and process and port cleanup.
 
 ### Test a fresh minimal starter
 

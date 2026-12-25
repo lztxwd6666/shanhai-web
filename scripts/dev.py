@@ -390,22 +390,51 @@ class Foreground:
             steady = observed
 
 
+def regular_at(directory: int, name: str) -> bool:
+    try:
+        return stat.S_ISREG(os.stat(name, dir_fd=directory, follow_symlinks=False).st_mode)
+    except FileNotFoundError:
+        return False
+
+
+def infer_starter(project: Path) -> str:
+    """Keep Tasks as the fallback; identify only an intact root minimal layout."""
+    with ExitStack() as stack:
+        root = os.open(project, DIRECTORY_FLAGS)
+        stack.callback(os.close, root)
+        if not all(regular_at(root, name) for name in ("moon.mod", "moon.work", "moon.pkg", "main.mbt")):
+            return "tasks"
+        # A Tasks entry marker keeps precedence, even when a partial save
+        # leaves only one of its two files and the app has a root package.
+        # Never follow a symlink while probing the layout.
+        try:
+            cmd = os.open("cmd", DIRECTORY_FLAGS, dir_fd=root)
+            stack.callback(os.close, cmd)
+            entry = os.open("main", DIRECTORY_FLAGS, dir_fd=cmd)
+            stack.callback(os.close, entry)
+        except (FileNotFoundError, NotADirectoryError):
+            return "minimal"
+        if regular_at(entry, "moon.pkg") or regular_at(entry, "main.mbt"):
+            return "tasks"
+        return "minimal"
+
+
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "project", type=Path, help="trusted generated project (use . from its root)",
     )
     parser.add_argument("--port", type=int, help="IPv4 loopback port (overrides project shanhai.dev.json)")
-    parser.add_argument("--starter", choices=("tasks", "minimal"), default="tasks", help="generated starter profile (default: tasks)")
+    parser.add_argument("--starter", choices=("tasks", "minimal"),
+                        help="generated starter profile (default: infer minimal layout, otherwise Tasks)")
     parser.add_argument("--with-domain", action="store_true", help="watch the fixed app-owned domain package")
 
 
 def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if args.port is not None and not 1024 <= args.port <= 65535:
         parser.error("--port must be in 1024..65535")
-    minimal = args.starter == "minimal"
-    if minimal and args.with_domain:
+    if args.starter == "minimal" and args.with_domain:
         parser.error("--with-domain requires the Tasks starter")
-    label = "minimal" if minimal else "Tasks"
+    label = "minimal" if args.starter == "minimal" else "Tasks"
     control = Control()
     signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
     original = {signum: signal.signal(signum, control.signal) for signum in signals}
@@ -416,6 +445,9 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         project = project.parent.resolve(strict=True) / project.name
         if project == ROOT or ROOT in project.parents:
             raise DevError(f"choose a generated {label} project outside the checkout")
+        minimal = (args.starter or infer_starter(project)) == "minimal"
+        if minimal and args.with_domain:
+            parser.error("--with-domain requires the Tasks starter")
         limits = dev_profile.settings(project)
         profile_port = limits.pop("port", None)
         port = args.port if args.port is not None else profile_port

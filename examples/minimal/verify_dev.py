@@ -84,7 +84,7 @@ def format_workspace(project, scratch, profile, cli):
     print(f"verified actual Moon formatting of the generated {profile} workspace")
 
 
-def check(profile, scratch, *, generated_handler=False, formatted_workspace=False):
+def check(profile, scratch, *, generated_handler=False, formatted_workspace=False, auto_starter=False):
     cli = CLI
     if formatted_workspace:
         # Moon fmt formats the entire workspace, not just the generated app.
@@ -115,6 +115,8 @@ def check(profile, scratch, *, generated_handler=False, formatted_workspace=Fals
         command = shlex.split(line)
         assert command[2:] == ["dev", ".", *flags, "--port", "8080"]
         command[-1] = str(port)  # choose an unused fixture port
+        if auto_starter:
+            del command[4:6]  # omit only the explicit --starter minimal option
         cwd = project
     else:
         command = [*cli, "dev", str(project), "--port", str(port)]
@@ -166,6 +168,8 @@ def check(profile, scratch, *, generated_handler=False, formatted_workspace=Fals
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", port))
     flow = "minimal handler export and" if generated_handler else profile
+    if auto_starter:
+        print("verified omitted --starter selects the minimal runtime without token or database")
     print(f"verified generated {flow} dev reload, exact HTTP and owned cleanup")
 
 
@@ -173,10 +177,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=("minimal", "tasks"), default="minimal")
     parser.add_argument("--generated-handler", action="store_true")
+    parser.add_argument("--auto-starter", action="store_true",
+                        help="omit --starter when launching a generated minimal fixture")
     parser.add_argument("--formatted-workspace", action="store_true")
     args = parser.parse_args()
+    if args.auto_starter and args.profile != "minimal":
+        parser.error("--auto-starter requires the minimal profile")
     if args.generated_handler and args.profile != "minimal":
         parser.error("--generated-handler requires the minimal profile")
     with tempfile.TemporaryDirectory(prefix="shanhai-dev-starter-") as directory:
         check(args.profile, Path(directory), generated_handler=args.generated_handler,
-              formatted_workspace=args.formatted_workspace)
+              formatted_workspace=args.formatted_workspace, auto_starter=args.auto_starter)
