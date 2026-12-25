@@ -22,10 +22,6 @@ fn Client::negotiated_eligible(
     1 ||
     self.tls_trust is NoVerification ||
     self.tls_trust is CustomPemFile("") ||
-    (
-      self.connect_proxy is Some(_) &&
-      request.headers.any(pair => @util.eq_ignore_case(pair.0, "traceparent"))
-    ) ||
     (self.connect_proxy is Some(_) && conditional_https_write(request)) ||
     !@http.valid_field_value(jar_cookie) ||
     (

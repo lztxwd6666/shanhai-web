@@ -386,6 +386,7 @@ const httpsServer = https.createServer({
   if (requestId(req.url, req.method, req.headers, req, {
     protocol: req.socket.alpnProtocol, sni: req.socket.servername,
     tunnel: tunnelPorts.get(req.socket.remotePort), session: req.socket, proxied: true,
+    otherOrigin: `https://localhost:${h2Server.address().port}`,
   }, (status, body, fields) => {
     res.writeHead(status, { 'Content-Length': Buffer.byteLength(body), ...fields });
     res.end(body);
@@ -486,9 +487,12 @@ h2Server.on('stream', (stream, headers) => {
     protocol: stream.session.alpnProtocol, sni: stream.session.socket.servername,
     tunnel: tunnelPorts.get(stream.session.socket.remotePort), session: stream.session,
     streamId: stream.id, proxied: true,
+    otherOrigin: `https://localhost:${httpsServer.address().port}`,
   }, (status, body, fields) => {
-    stream.respond({ ':status': status, 'content-length': Buffer.byteLength(body), ...fields });
-    stream.end(body);
+    const head = headers[':method'] === 'HEAD';
+    stream.respond({ ':status': status, 'content-length': Buffer.byteLength(body), ...fields },
+      { endStream: head });
+    if (!head) stream.end(body);
   })) return;
   if (path === '/tunnel-catalog') {
     const socket = stream.session.socket;
@@ -645,7 +649,7 @@ const proxy = net.createServer((client) => {
       return;
     }
     if (req.method === 'CONNECT') {
-      if (req.headers.authorization !== undefined) {
+      if (req.headers.authorization !== undefined || req.headers.traceparent !== undefined) {
         client.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
         return;
       }

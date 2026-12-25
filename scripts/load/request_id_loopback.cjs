@@ -3,7 +3,44 @@ module.exports = function requestIdFixture() {
   const id = 'catalog-ops.42_A';
   const submitted = new Map();
   const received = new Set();
+  const trace = '00-0123456789abcdef0123456789abcdef-0123456789abcdef-01';
+  const traceStarts = new Map();
+  const traceReceipts = new Set();
   return (path, method, headers, input, peer, reply) => {
+    if (['/trace-catalog/alias', '/trace-catalog/receipt', '/trace-catalog/head',
+         '/trace-catalog/foreign', '/trace-catalog/foreign-target'].includes(path)) {
+      let bodyBytes = 0;
+      input.on('data', piece => { bodyBytes += piece.length; });
+      input.on('end', () => {
+        const { protocol, tunnel, session, proxied, sni } = peer;
+        const common = proxied && tunnel !== undefined && sni === 'localhost' &&
+          bodyBytes === 0 &&
+          headers.traceparent === trace && headers.accept === 'text/plain' &&
+          headers.authorization === undefined && headers['proxy-authorization'] === undefined;
+        const before = traceStarts.get(protocol);
+        if (path.endsWith('/alias') && common && method === 'GET' && !before) {
+          traceStarts.set(protocol, peer);
+          reply(302, '', { location: '/trace-catalog/receipt' });
+        } else if (path.endsWith('/receipt') && common && method === 'GET' && before &&
+            !traceReceipts.has(protocol) && tunnel > before.tunnel && session !== before.session) {
+          traceReceipts.add(protocol);
+          reply(200, 'traced catalog receipt', {
+            'x-fixture-traceparent': trace,
+            'x-fixture-protocol': protocol,
+            'x-fixture-route': 'two tunnels',
+          });
+        } else if (path.endsWith('/head') && common && method === 'HEAD') {
+          reply(200, '', { 'x-fixture-traceparent': trace, 'x-fixture-protocol': protocol });
+        } else if (path.endsWith('/foreign') && common && method === 'GET' && peer.otherOrigin) {
+          // The destination is a second owned loopback TLS listener. The
+          // configured CONNECT client must refuse before following it.
+          reply(302, '', { location: peer.otherOrigin + '/trace-catalog/foreign-target' });
+        } else {
+          reply(400, 'unexpected trace receipt', {});
+        }
+      });
+      return true;
+    }
     const match = /^\/(correlation|bearer)-(submit|receipt)$/.exec(path);
     if (!match) return false;
     const [, mode, action] = match;

@@ -396,8 +396,11 @@ total deadline. That does not extend the one-response stability promise.
   HTTPS GET, HEAD, bodyless OPTIONS with supported request metadata, bodyless
   DELETE, empty POST, and bounded POST/PUT/PATCH with Content-Type. Buffered
   HTTP/2 uploads use the origin's flow control inside one verified tunnel rather
-  than requiring the entire body to fit the initial window. Direct-only metadata
-  remains excluded; plain HTTP and out-of-shape requests fail before dialing.
+  than requiring the entire body to fit the initial window. A canonical
+  traceparent on GET or HEAD travels to the verified origin inside the tunnel,
+  not to the proxy. Same-origin redirects retain it; CONNECT refuses cross-origin
+  redirects. Conditional HTTPS writes remain direct-only; plain HTTP and
+  out-of-shape requests fail before dialing.
   The explicit streaming upload paths have their own CONNECT contracts.
   [Trusted plain HTTP forwarding](../client/README.mbt.md#configure-plain-http-forwarding-on-the-default-client)
   accepts a bounded buffered POST without replaying its body on 307/308.

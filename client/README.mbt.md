@@ -227,16 +227,26 @@ unchanged. The owned Node fixture verifies exact ID and one POST followed
 by a bodyless 303 receipt GET on one direct H2 session or two authenticated
 CONNECT tunnels over negotiated H1/H2.
 
-For direct negotiated HTTPS, an otherwise eligible buffered GET or HEAD may
-send one explicit `traceparent` via `Request::header`. Use the canonical
-version-00 spelling emitted by `observe.Trace::to_header()`, with lowercase
-nonzero trace/span IDs and flags `00` or `01`. A same-origin redirect retains
-it; if the preceding request used negotiated HTTPS, a cross-origin redirect
-drops it. No header is added automatically. CONNECT, streaming, the explicit
-one-shot helpers, and the legacy HTTP/1.1 path are unchanged; this does not
-accept `tracestate` or `baggage` on the negotiated path. The
-[OTLP example](../examples/otlp_access_logs/README.md) verifies the exact
-exported child ID over an independent HTTP/2-only TLS peer.
+For verified negotiated HTTPS, direct or through configured CONNECT, an
+otherwise eligible buffered GET or HEAD may send one explicit `traceparent`
+via `Request::header`. Use the canonical version-00 spelling emitted by
+`observe.Trace::to_header()`, with lowercase nonzero trace/span IDs and flags
+`00` or `01`. A same-origin redirect retains it; on direct negotiated HTTPS
+a cross-origin redirect drops it, and configured CONNECT refuses cross-origin
+redirects. The trace field is sent inside the verified origin exchange,
+not in the proxy's CONNECT head. No header is added automatically.
+Streaming, the explicit one-shot helpers, and the legacy HTTP/1.1 path
+are unchanged; this does not accept `tracestate` or `baggage` on the
+negotiated path. The [OTLP example](../examples/otlp_access_logs/README.md)
+verifies the exact exported child ID over an independent HTTP/2-only TLS peer.
+
+The independent authenticated CONNECT peer verifies exact trace context on
+GET and HEAD over H1/H2, two fresh tunnels for a same-origin receipt redirect,
+and refusal to follow a cross-origin redirect.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default traceparent reaches verified CONNECT*'
+```
 
 The default verified HTTPS client accepts one explicit
 `Authorization: Bearer <token>` on its bounded request shapes, including

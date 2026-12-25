@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Default verified HTTPS GET and HEAD accept the existing canonical bounded
+  traceparent through configured CONNECT. The field is sent to the verified
+  origin only; same-origin redirects retain it and cross-origin redirects
+  remain disallowed.
+
 - Server WebSocket keepalive now honors its documented two-interval Pong
   grace without replacing the same outstanding Ping. A healthy delayed
   Pong permits ordinary messages instead of an early Close 1001.
