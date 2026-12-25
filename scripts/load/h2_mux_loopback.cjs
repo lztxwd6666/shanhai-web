@@ -104,6 +104,20 @@ server.on('stream', (stream, headers, flags) => {
   stream.on('close', finish);
   stream.on('error', finish);
   if (gracefulDrain(path, method, stream)) return;
+  if (path === '/metadata-alias' || path === '/metadata-book') {
+    const isAlias = path === '/metadata-alias';
+    finish();
+    stream.respond({
+      ':status': isAlias ? 303 : 200,
+      ...(isAlias ? { location: '/metadata-book' } : {}),
+      'content-length': isAlias ? '0' : '5',
+      'x-fixture-method': method,
+      'x-fixture-session': String(stream.session.__id),
+      'x-fixture-stream': String(stream.id),
+    }, { endStream: isAlias || method === 'HEAD' });
+    if (!isAlias && method !== 'HEAD') stream.end('books');
+    return;
+  }
   if (scopedCookie(path, headers, (text, fields) => {
     stream.respond({ ':status': 200, 'content-length': String(Buffer.byteLength(text)), ...fields });
     stream.end(text);

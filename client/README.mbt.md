@@ -797,9 +797,20 @@ hop; the final URL and wire authority retain the redirect's spelling.
 This does not merge different hosts, ports or trust configurations, or change
 the legacy public cookie maps.
 
-Method rewriting follows RFC 9110 §15.4: `303` always becomes a bodyless `GET`,
-`301`/`302` become `GET` for a non-`GET`/`HEAD`, and `307`/`308` preserve the
-method and body.
+Method rewriting follows RFC 9110 §15.4: after a `303`, `HEAD` stays a
+bodyless `HEAD`; other requests become a bodyless `GET`. The existing
+`301`/`302` policy rewrites non-`GET`/`HEAD` requests to `GET`, and
+`307`/`308` preserve the method and body.
+
+A document-metadata lookup using `HEAD` and a zero response-body cap can now
+follow a 303 to the document without downloading its representation. The
+independent Node peer confirms the final method and Content-Length over
+pooled verified HTTP/2, negotiated HTTP/1.1, and an authenticated HTTP
+forward proxy. The direct HTTPS connections remain reusable.
+
+```sh
+python3 -B scripts/load/client_default_loopback.py --filter 'default HEAD 303*'
+```
 
 For example, `POST /temporary` with the body `note` can receive a
 `307` with `Location: /notes`. The client then sends `POST /notes` with

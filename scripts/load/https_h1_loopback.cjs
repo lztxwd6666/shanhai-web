@@ -10,6 +10,7 @@ const https = require('node:https');
 
 const [keyPath, certPath, configPath, alpnMode] = process.argv.slice(2);
 let handshakes = 0;
+const metadataAliasSockets = new WeakSet();
 let requests = 0;
 let replacement;
 let retiringUploadSocket;
@@ -25,6 +26,19 @@ const server = https.createServer({
   ALPNProtocols: alpnMode === 'no-alpn' ? [] : ['http/1.1'],
 }, (req, res) => {
   requests++;
+  if (req.url === '/metadata-alias' || req.url === '/metadata-book') {
+    const isAlias = req.url === '/metadata-alias';
+    if (isAlias) metadataAliasSockets.add(req.socket);
+    res.writeHead(isAlias ? 303 : 200, {
+      ...(isAlias ? { Location: '/metadata-book' } : {}),
+      'Content-Length': isAlias ? '0' : '5',
+      'X-Fixture-Method': req.method,
+      'X-Fixture-Session': String(req.socket.remotePort),
+      'X-Fixture-Alpn': req.socket.alpnProtocol,
+      'X-Metadata-Alias-Same-Socket': metadataAliasSockets.has(req.socket) ? 'yes' : 'no',
+    }).end(isAlias ? '' : 'books');
+    return;
+  }
   if (req.url === '/sse-close-observed') {
     const release = releaseSseClose;
     if (req.method !== 'GET' || !release) {

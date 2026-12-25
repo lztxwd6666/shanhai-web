@@ -56,6 +56,16 @@ let bufferedForwardPosts = 0;
 let bufferedForwardGets = 0;
 let bufferedForwardProxyPeer;
 const httpServer = http.createServer((req, res) => {
+  if (req.url === '/metadata-alias' || req.url === '/metadata-book') {
+    const isAlias = req.url === '/metadata-alias';
+    res.writeHead(isAlias ? 303 : 200, {
+      ...(isAlias ? { Location: '/metadata-book' } : {}),
+      'Content-Length': isAlias ? '0' : '5',
+      'X-Fixture-Method': req.method,
+      'X-Origin-Proxy-Auth': req.headers['proxy-authorization'] ? 'seen' : 'absent',
+    }).end(isAlias ? '' : 'books');
+    return;
+  }
   if (exchangeReportForward(req.url, req.method, req.headers, req, {
     protocol: 'http/1.1', forwarded: true,
     authority: `127.0.0.1:${httpServer.address().port}`,

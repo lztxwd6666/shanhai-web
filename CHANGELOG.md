@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The default client preserves a bodyless HEAD when following a 303 redirect.
+  A metadata-only lookup can follow the link without downloading the target
+  representation or consuming a response-body allowance. POST-to-GET and
+  the other redirect policies are unchanged.
+
 - OTLP cumulative histograms omit the optional sum for series that have
   recorded any negative sample, even when their net total is positive.
   Prometheus sums, local snapshots and histogram distributions are unchanged.

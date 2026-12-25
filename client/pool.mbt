@@ -253,10 +253,12 @@ pub async fn Client::send(
     if self.forward_proxy is Some(_) {
       check_forward_redirect(same_origin(url, next), current.verb, status)
     }
-    // RFC 9110 §15.4: 303 always becomes GET; 301/302 become GET for a
-    // non-GET (historic browser behavior, now specified); 307/308 preserve.
+    // RFC 9110 §15.4.4 allows GET or HEAD after 303: keep a metadata-only
+    // HEAD request bodyless rather than downloading the representation.
+    // Other 303 requests become GET; the existing 301/302 and 307/308
+    // policies remain unchanged.
     let (verb, body) = if status == 303 {
-      ("GET", b"")
+      (if current.verb == "HEAD" { "HEAD" } else { "GET" }, b"")
     } else if (status == 301 || status == 302) &&
       current.verb != "GET" &&
       current.verb != "HEAD" {
@@ -283,6 +285,7 @@ pub async fn Client::send(
       )
     }
     let headers = if verb != current.verb ||
+      (status == 303 && current.verb == "HEAD") ||
       (!current.body.is_empty() && body.is_empty()) {
       without_redirect_body_headers(headers)
     } else {
