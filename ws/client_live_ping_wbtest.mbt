@@ -16,6 +16,9 @@ async test "live owned WS Ping preserves ready messages and fragments" {
   assert_eq(ready.opcode, Text)
   assert_eq(ready.payload, b"armed")
   assert_true(session.ping())
+  // Ping has already buffered the complete messages. A cancelled local
+  // reader may clean up, but cannot take either message from its next owner.
+  assert_cancelled_queued_receive(session)
   session.send_text("finish")
   for payload in [b"queued first", b"queued second", b"green tea"] {
     guard session.recv() is Some(message) else { fail("expected message") }

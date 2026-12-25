@@ -750,14 +750,21 @@ async fn ClientSession::read_message(self : ClientSession) -> Message? {
 /// fragmented messages up to 4 MiB and 1024 data frames per message.
 /// Each receive processes at most 1024 frames. Ping/Pong is
 /// handled while receiving. None denotes an observed, answered peer Close;
-/// transport EOF without Close is an error. Any failed receive releases TCP.
+/// transport EOF without Close is an error. A failed I/O receive releases TCP.
 /// Messages queued by ping are delivered first, even if that ping observed
 /// a normal peer Close; ping's false result already reports that Close.
+/// An already-cancelled task leaves a queued message untouched, before any
+/// I/O receive begins, so the next owner can receive it.
 pub async fn ClientSession::recv(
   self : ClientSession,
 ) -> Message? raise ClientSessionError {
   guard self.active is None else { raise Busy }
   if !self.inbox.is_empty() {
+    // No I/O operation has begun. A cancelled consumer must not remove
+    // the next queued message, or abort a session another owner can use.
+    if @async.is_being_cancelled() {
+      @async.pause()
+    }
     let message = self.inbox.remove(0)
     self.inbox_bytes -= message.payload.length()
     return Some(message)

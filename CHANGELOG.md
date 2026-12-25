@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- An already-cancelled owned WebSocket reader no longer consumes a locally
+  queued message left by Ping. The next owner receives the same FIFO; active
+  I/O cancellation and normal session close behavior are unchanged.
+
 - Caller-confirmed SSE batches propagate cancellation after checkpoint or
   reset callback cleanup, before returning a normal decision or advancing
   the sequence cursor. An elapsed total deadline cannot become confirmation

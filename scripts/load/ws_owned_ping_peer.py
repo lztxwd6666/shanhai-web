@@ -138,7 +138,9 @@ def serve(ready: Path, mode: str) -> None:
             close = receive(8)
             assert close == b"\x03\xe8"
             peer.sendall(frame(0x88, close))
-    print("owned WS Ping peer: exact FIFO/fragment sequence, echoed Pong and Close 1000", flush=True)
+            assert stream.read(1) == b"", "expected transport EOF after Close"
+            assert not select.select([listener], [], [], 0)[0], "unexpected redial"
+    print("owned WS Ping peer: exact FIFO/fragment sequence, echoed Pong, Close 1000 and EOF", flush=True)
 
 
 if __name__ == "__main__":

@@ -193,11 +193,14 @@ combined; exceeding either limit aborts the session with `MessageLimit`.
 An unfinished message remains available to the next receive. If the peer
 closes normally before answering, `ping()` returns `false` and already
 queued messages remain readable. Once drained, a further receive reports
-`Disconnected`; explicit abort discards queued messages.
+`Disconnected`; explicit abort discards queued messages. An already-cancelled
+task cannot take a queued message before starting any I/O; the queue stays
+available to the next owner, even after an observed peer Close. Cancellation
+during an active I/O receive still releases the transport.
 
 The native coverage harness includes a fixed independent standard-library
-Python loopback peer for FIFO text, a fragment spanning Pong, and normal
-Close 1000. Run only that instrumented case with
+Python loopback peer for FIFO text after a cancelled queued receive,
+a fragment spanning Pong, and normal Close 1000 followed by transport EOF. Run only that instrumented case with
 `python3 -B scripts/load/client_default_loopback.py --ws-owned-ping-only`.
 To exercise local abort, run `python3 -B scripts/load/client_default_loopback.py --ws-owned-abort-only`
 for plaintext or `--ws-owned-abort-tls-only` for WSS with a temporary CA and verified
