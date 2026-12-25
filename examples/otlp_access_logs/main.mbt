@@ -6,7 +6,7 @@ let peer : String =
   #|assert host == "127.0.0.1"
   #|conn = http.client.HTTPConnection(host, int(port), timeout=2)
   #|try:
-  #|    conn.request("GET", "/report/7?view=brief", headers={"traceparent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-" + sys.argv[2]})
+  #|    conn.request(sys.argv[3], "/report/7?view=brief", headers={"traceparent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-" + sys.argv[2]})
   #|    response = conn.getresponse()
   #|    assert (response.version, response.status, response.read(32)) == (11, 200, b"report ready")
   #|finally:
@@ -50,11 +50,16 @@ async fn get_report(
 ///|
 async fn main {
   let args = @env.args()
-  let sampled = match args.length() {
-    2 => true
-    3 if args[2] == "--unsampled" => false
-    _ => fail("expected owned collector port and optional --unsampled")
+  let (sampled, extension) = match args.length() {
+    2 => (true, false)
+    3 if args[2] == "--unsampled" => (false, false)
+    3 if args[2] == "--propfind" => (true, true)
+    _ =>
+      fail(
+        "expected owned collector port and optional --unsampled or --propfind",
+      )
   }
+  let verb : @http.Method = if extension { Extension("PROPFIND") } else { Get }
   let sampling_flag = if sampled { "01" } else { "00" }
   let endpoint = "http://127.0.0.1:\{args[1]}"
   let logs = @observe.AccessLogBuffer::new(capacity=1)
@@ -77,7 +82,7 @@ async fn main {
   defer client.close()
   let metrics = @observe.Registry::new()
   let app = @web.App::new()
-    .try_get("/report/{id}", req => {
+    .try_route(verb, "/report/{id}", req => {
       let text = get_report(req, downstream, client, spans)
       let started = @util.now_millis()
       let response = @web.Response::text(text)
@@ -97,18 +102,28 @@ async fn main {
     })
     .wrap(@observe.tracing(spans))
     .wrap(@observe.access_logs(logs))
+  let app = if extension {
+    app.wrap(@observe.metrics_with_route_counts(metrics))
+  } else {
+    app
+  }
+  let config = if extension {
+    @server.Config::new().request_observer(@observe.request_metrics(metrics))
+  } else {
+    @server.Config::new()
+  }
   let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
   defer listener.close()
   let address = listener.local_addr().to_string()
   @async.with_timeout(8000, () => {
     @async.with_task_group(group => {
       group.spawn_bg(
-        () => @server.serve_forever(app, listener, @server.Config::new()),
+        () => @server.serve_forever(app, listener, config),
         no_wait=true,
       )
       let result = @process.run(
         "python3",
-        ["-I", "-B", "-c", peer, address, sampling_flag],
+        ["-I", "-B", "-c", peer, address, sampling_flag, verb.text()],
         cancel_handler=@process.hard_cancel(),
       )
       assert_eq(result.exit_code, 0)

@@ -8,7 +8,7 @@ import sys
 import threading
 
 
-def collect(binary, *, sampled, https_wire=None):
+def collect(binary, *, sampled, https_wire=None, extension=False):
     signals = {}
     downstream = []
 
@@ -25,7 +25,7 @@ def collect(binary, *, sampled, https_wire=None):
             assert self.path in ("/v1/logs", "/v1/traces", "/v1/metrics") and self.path not in signals
             assert self.headers["Content-Type"] == "application/json"
             length = int(self.headers["Content-Length"])
-            assert 0 < length < 4096
+            assert 0 < length < (8192 if extension else 4096)
             signals[self.path] = json.loads(self.rfile.read(length))
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -40,7 +40,7 @@ def collect(binary, *, sampled, https_wire=None):
         worker = threading.Thread(target=collector.serve_forever)
         worker.start()
         try:
-            extra = [] if sampled else ["--unsampled"]
+            extra = ["--propfind"] if extension else ([] if sampled else ["--unsampled"])
             subprocess.run([binary, str(collector.server_port), *extra], check=True, timeout=12)
         finally:
             collector.shutdown()
@@ -57,7 +57,7 @@ def collect(binary, *, sampled, https_wire=None):
     return signals, downstream
 
 
-def check_common(signals, *, sampled):
+def check_common(signals, *, sampled, extension=False):
     expected_signals = {"/v1/logs", "/v1/metrics"}
     if sampled:
         expected_signals.add("/v1/traces")
@@ -76,14 +76,21 @@ def check_common(signals, *, sampled):
     assert len(log["attributes"]) == 4
     assert int(attrs.pop("shanhai.dispatch.duration_ms")["intValue"]) >= 0
     assert attrs == {"http.route": {"stringValue": "/report/{id}"},
-                     "http.request.method": {"stringValue": "GET"},
+                     "http.request.method": {"stringValue": "OTHER" if extension else "GET"},
                      "http.response.status_code": {"intValue": "200"}}
     metrics_resource, = signals["/v1/metrics"]["resourceMetrics"]
     metrics_scope, = metrics_resource["scopeMetrics"]
     assert metrics_resource["resource"] == resources["resource"]
     assert metrics_scope["scope"] == scope["scope"]
-    points = {m["name"]: m["sum"]["dataPoints"][0] for m in metrics_scope["metrics"] if "sum" in m}
-    assert set(points) == {"reports_received_total", "reports_ready_total"}
+    sums = [m for m in metrics_scope["metrics"] if "sum" in m]
+    assert all(len(m["sum"]["dataPoints"]) == 1 for m in sums)
+    points = {m["name"]: m["sum"]["dataPoints"][0] for m in sums}
+    counters = {"reports_received_total", "reports_ready_total"}
+    if extension:
+        counters |= {"shanhai_requests_total", "shanhai_route_requests_total", "shanhai_wire_requests_total"}
+    assert set(points) == counters
+    if extension:
+        check_extension_counters(points, attrs["http.request.method"]["stringValue"])
     assert points["reports_received_total"]["asInt"] == "1"
     assert "exemplars" not in points["reports_received_total"]
     ready = points["reports_ready_total"]
@@ -98,8 +105,20 @@ def check_common(signals, *, sampled):
     return resources, scope, log, ready, ordinary, linked
 
 
-def check_sampled(signals, downstream):
-    resources, scope, log, ready, ordinary, linked = check_common(signals, sampled=True)
+def check_extension_counters(points, method):
+    expected = {
+        "shanhai_requests_total": {"method": method, "status": "2xx"},
+        "shanhai_route_requests_total": {"route": "/report/{id}", "status": "2xx"},
+        "shanhai_wire_requests_total": {"method": method, "status": "2xx", "outcome": "completed"},
+    }
+    for name, labels in expected.items():
+        point = points[name]
+        assert point["asInt"] == "1", (name, point)
+        assert {a["key"]: a["value"]["stringValue"] for a in point["attributes"]} == labels, (name, point)
+
+
+def check_sampled(signals, downstream, *, extension=False):
+    resources, scope, log, ready, ordinary, linked = check_common(signals, sampled=True, extension=extension)
     trace_resource, = signals["/v1/traces"]["resourceSpans"]
     span_scope, = trace_resource["scopeSpans"]
     by_kind = {span["kind"]: span for span in span_scope["spans"]}
@@ -108,6 +127,9 @@ def check_sampled(signals, downstream):
     span, child = by_kind[2], by_kind[3]
     for exported in (span, child):
         assert type(exported.get("flags")) is int and exported["flags"] == log["flags"] == 1, exported
+    assert span["name"] == ("PROPFIND" if extension else "GET")
+    attributes = {entry["key"]: entry["value"] for entry in span["attributes"]}
+    assert attributes["http.request.method"] == {"stringValue": span["name"]}
     assert child["name"] == "report.origin"
     assert child["traceId"] == span["traceId"] and child["parentSpanId"] == span["spanId"]
     assert child["spanId"] != span["spanId"]
@@ -143,6 +165,10 @@ def check_unsampled(signals, downstream):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[2] == "--extension-method":
+        check_sampled(*collect(sys.argv[1], sampled=True, extension=True), extension=True)
+        print("registered PROPFIND: dispatch/wire metric labels and OTLP log agree on OTHER; trace retains actual method")
+        return
     if len(sys.argv) == 3:
         check_sampled(*collect(sys.argv[1], sampled=True, https_wire=Path(sys.argv[2])))
         return

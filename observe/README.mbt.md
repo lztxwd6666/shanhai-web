@@ -82,7 +82,7 @@ async test "mount the metrics layer and scrape endpoint together" {
   the same metric definition.
   Metrics and traces report the same Shanhai instrumentation scope and
   exporter version, separately from the application's service name.
-- The middleware records request counts by method and status class, an
+- The middleware records request counts by bounded method and status class, an
   `shanhai_requests_in_flight` gauge, and a `shanhai_request_duration_ms`
   histogram. The gauge counts running handlers and active producers, not the
   handoff between them. A dropped response head cannot strand a gauge slot.
@@ -118,9 +118,15 @@ layer, under distinct wire-level series:
 `shanhai_wire_requests_total{method,status,outcome}` and
 `shanhai_wire_request_duration_ms`. Labels are bounded: known methods only
 (unknown/extension methods collapse to `OTHER`) and status classes. The
-dispatch-only `metrics(registry)` layer keeps `shanhai_requests_total` and
-`shanhai_request_duration_ms`; do not sum the two families, because a
-dispatched request is observed by both when both are installed.
+dispatch-only `metrics(registry)` layer uses the same bounded method label
+in `shanhai_requests_total` and keeps `shanhai_request_duration_ms`.
+Registered extension methods previously had their own dispatch labels; they
+now share `OTHER`, consistent with wire metrics and OTLP access logs. Standard
+method labels and route counts are unchanged. Applications that specifically
+need per-extension counts can record explicit custom metrics with controlled
+labels. Tracing still records the actual request method. Do not sum the two
+built-in counter families, because a dispatched request is observed by both
+when both are installed.
 
 ## Reading histogram snapshots
 
@@ -352,5 +358,8 @@ The owned Python loopback collector correlates a sampled HTTP GET with its
 OTLP log, trace and metric exemplars. A separate unsampled GET keeps a local
 span ID and flags zero in the log and propagates `-00` on its downstream
 child context; metrics still record observations without exemplars and the
-collector receives no trace request. This does not establish general
-collector conformance.
+collector receives no trace request. The same example's
+`--extension-method` mode verifies a registered WebDAV PROPFIND routed over
+local HTTP/1.1: exactly one dispatch and wire counter share the same bounded
+method label as the OTLP access log, while the correlated trace retains the
+actual method. This does not establish general collector conformance.

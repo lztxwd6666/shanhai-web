@@ -35,6 +35,24 @@ The log contains the registered pattern rather than the concrete path. It
 does not contain request bodies, headers, or response data. This is a local
 interop fixture, not a general collector or deployment configuration.
 
+### Verify bounded method correlation
+
+Use the same native build and independent Python collector with:
+
+```sh
+python3 -B examples/otlp_access_logs/check.py \
+  _build/native/debug/build/examples/otlp_access_logs/otlp_access_logs.exe --extension-method
+```
+
+This mode sends one registered WebDAV PROPFIND request over local HTTP/1.1.
+It installs dispatch route counts and the wire request observer together.
+Both exported request counters contain exactly one successful event with
+`method=OTHER`, agreeing with the OTLP access log. The route counter still
+uses the registered pattern, and the correlated server span retains
+`PROPFIND` as its name and actual method attribute. This is label parity
+evidence, not a load test. The normal GET sampled/unsampled checks above
+remain separate.
+
 See [the access log API](../../observe/README.mbt.md#export-bounded-otlp-access-logs)
 for buffer limits, explicit draining, and acknowledgment semantics.
 

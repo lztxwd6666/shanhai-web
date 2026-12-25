@@ -400,8 +400,9 @@ fn with_labels(labels : String) -> String {
 }
 
 ///|
-/// Count replies by method and status class. Track active dispatches and
-/// active stream producers without retaining a gauge slot during handoff.
+/// Count replies by bounded method and status class, mapping extension
+/// methods to OTHER as in wire metrics and OTLP access logs. Track active
+/// dispatches and stream producers without a gauge slot during handoff.
 pub fn metrics(registry : Registry) -> @web.Layer {
   metrics_layer(registry, count_routes=false)
 }
@@ -428,9 +429,10 @@ fn metrics_layer(registry : Registry, count_routes~ : Bool) -> @web.Layer {
     let response = next.call_or_error(req)
     let status = response.inner().status()
     let class = (status.code / 100).to_string() + "xx"
+    let verb = observed_method_label(req.verb().text())
     registry.inc(
       "shanhai_requests_total",
-      labels="method=\"\{req.verb().text()}\",status=\"\{class}\"",
+      labels="method=\"\{verb}\",status=\"\{class}\"",
     )
     if count_routes && req.matched_route_pattern() is Some(pattern) {
       let route = escape_metric_label_value(pattern)

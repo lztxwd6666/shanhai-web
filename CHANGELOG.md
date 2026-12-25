@@ -7,6 +7,11 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Built-in dispatch request counters now use the same bounded method labels
+  as wire metrics and OTLP access logs. Registered extension methods such as
+  PROPFIND share `OTHER`; standard-method labels and actual trace method
+  attributes are unchanged.
+
 - The legacy client no longer pools an already closed connection after
   reading a close-delimited response body without a Connection header.
   A subsequent non-idempotent POST can use a fresh socket without replay;

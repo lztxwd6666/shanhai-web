@@ -1,6 +1,7 @@
 ///|
-/// The bounded method label for wire-level metrics. Unknown or extension
-/// methods collapse to `OTHER` so label cardinality stays fixed.
+/// Shared bounded method label for dispatch and wire metrics and OTLP access
+/// logs. Unknown or extension methods collapse to `OTHER` so label
+/// cardinality stays fixed.
 fn observed_method_label(verb : String) -> String {
   for
     known in [
