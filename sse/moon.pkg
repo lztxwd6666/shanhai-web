@@ -13,4 +13,5 @@ import {
 
 import {
   "moonbitlang/core/async",
+  "lztxwd6666/shanhai-web/testkit",
 } for "test"

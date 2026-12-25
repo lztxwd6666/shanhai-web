@@ -185,8 +185,9 @@ pub fn headers() -> @http.Headers {
 /// Serve an event stream with the standard headers. The HTTP driver owns
 /// connection persistence and framing. Unless the producer explicitly calls
 /// `Stream::finish`, the sink ends only after a successful producer return.
-/// Producer errors propagate to the driver. An interrupted event write or
-/// failed finish prevents a successful end, even if the producer handled it.
+/// Producer errors propagate to the driver. A failed sink write retains its
+/// original error for this response after producer cleanup. An interrupted
+/// event write or failed finish also prevents a successful end.
 /// Set `heartbeat_interval_ms=0` when the producer manages its own keep-alives.
 pub fn response(
   producer : async (Stream) -> Unit,
@@ -199,6 +200,7 @@ pub fn response(
     // finish skips retrying a sink made unusable by a previous failure.
     stream.finish()
     match stream.state {
+      Failed(error) => raise error
       Interrupted => raise Failure("SSE event write interrupted")
       FinishFailed => raise Failure("SSE stream finish failed")
       _ => ()
@@ -228,7 +230,7 @@ pub fn last_event_id(req : @web.Request) -> String? {
 priv enum StreamState {
   Open
   Finished
-  Failed
+  Failed(Error)
   Interrupted
   FinishFailed
 }
@@ -297,8 +299,10 @@ async fn Stream::try_send_locked(self : Stream, event : Event) -> SendOutcome {
   // still holding the lock, without masking or delaying cancellation.
   defer (if !written && self.state is Open { self.state = Interrupted })
   self.sink.write(@utf8.encode(event.encode())) catch {
-    _ => {
-      self.state = Failed
+    error => {
+      // Keep the original error for the response owner; the producer can
+      // still stop cleanly using the existing Disconnected outcome.
+      self.state = Failed(error)
       return Disconnected
     }
   }
@@ -373,7 +377,7 @@ pub async fn Stream::run(
           Some(Sent) => ()
           None => {
             interrupted_write = true
-            self.state = Failed
+            self.state = Interrupted
             return
           }
           Some(Disconnected) => {

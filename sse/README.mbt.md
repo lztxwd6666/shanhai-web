@@ -145,7 +145,14 @@ The outcome is local, not an acknowledgement from a browser or proxy.
 `heartbeat_interval_ms=0` for manual heartbeats. `keep_alive()` writes
 `: keep-alive\n\n` and `Event::ping(comment="...")` sets a custom comment.
 A heartbeat and an application event cannot interleave. A heartbeat write
-failure cancels the producer.
+failure cancels the producer. If an application event or heartbeat sink
+write raises, the stream never attempts a subsequent write or normal end.
+The producer still gets the existing `Disconnected` outcome where it calls
+`try_send`, and may clean up. The `response` producer then propagates the
+original sink error instead of reporting a successful body to its owner.
+This also preserves typed errors from a caller-owned sink such as TestKit.
+A `Disconnected` outcome caused only by a prior successful explicit
+`finish()` is not a write failure.
 
 `response` stops automatic heartbeats when the producer returns, then calls
 `finish()` to end the sink once. If stopping the heartbeat interrupts an

@@ -7,6 +7,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- SSE response producers now preserve and propagate an original sink write
+  error even after the application handled `Disconnected` and cleaned up.
+  Failed event or heartbeat writes cannot report a complete response to a
+  caller-owned sink; successful explicit finish and cancellation behavior
+  remain unchanged.
+
 - Buffered and streamed multipart readers recognize the opening delimiter
   only at the body start or after CRLF, ignoring ordinary MIME preamble
   text that mentions the delimiter. Existing part data and limits are
