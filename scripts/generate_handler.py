@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import sys
 
+from dev_inputs import TEST_SUFFIXES
 from generate import GenerateError, local_path, publish
 
 
@@ -30,7 +31,7 @@ fn register_{name}(app : @web.App) -> @web.App {{
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--name", type=resource_name, required=True, help="short lowercase resource name")
-    parser.add_argument("--output", type=Path, help="create an explicit new .mbt file; default is stdout")
+    parser.add_argument("--output", type=Path, help="create a new non-hidden runtime .mbt file; default is stdout")
 
 
 def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
@@ -38,8 +39,9 @@ def report(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if args.output is None:
         sys.stdout.buffer.write(data)
     else:
-        if args.output.suffix != ".mbt":
-            parser.error("--output must name a new .mbt file")
+        name = args.output.name
+        if args.output.suffix != ".mbt" or name.startswith(".") or name.endswith(TEST_SUFFIXES):
+            parser.error("--output must name a new non-hidden runtime .mbt file, not a test file")
         try:
             publish(local_path(args.output), data)
         except (OSError, GenerateError) as error:

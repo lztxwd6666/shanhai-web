@@ -124,6 +124,20 @@ class ShanhaiCliTests(unittest.TestCase):
         self.assertEqual(output.read_bytes(), original)
         self.assertEqual(list(self.parent.iterdir()), [output])
 
+    def test_generate_handler_rejects_hidden_and_test_only_runtime_names(self):
+        # MoonBit does not link test-only sources into the runtime program,
+        # and the foreground watcher skips hidden sources.
+        for filename in ("catalog_test.mbt", "catalog_wbtest.mbt", ".catalog.mbt"):
+            with self.subTest(filename=filename):
+                output = self.parent / filename
+                refused = self.front("generate-handler", "--name", "catalog",
+                                     "--output", str(output))
+                self.assertEqual(refused.returncode, 2, refused.stderr)
+                self.assertIn("runtime .mbt file", refused.stderr)
+                self.assertEqual(refused.stdout, "")
+                self.assertFalse(output.exists())
+        self.assertEqual(list(self.parent.iterdir()), [])
+
     def test_help_lists_project_generation_and_check_options(self):
         top = self.front("--help")
         self.assertEqual(top.returncode, 0, top.stderr)

@@ -7,6 +7,9 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The CLI handler generator rejects hidden and test-only runtime output
+  filenames rather than producing a registrar that cannot be linked.
+
 - Multipart quoted field names and display filenames now decode escaped
   double quotes and literal backslashes without changing unquoted or percent
   text. Buffered and streaming extractors use the same metadata parser.

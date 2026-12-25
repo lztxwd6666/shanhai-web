@@ -366,8 +366,11 @@ python3 ../shanhai-web/scripts/shanhai.py generate-handler --name catalog
 python3 ../shanhai-web/scripts/shanhai.py generate-handler --name catalog --output catalog.mbt
 ```
 
-The first command prints MoonBit source. The second creates a new file and
-refuses to replace an existing path. In `main.mbt`, edit `minimal_app()`:
+The first command prints MoonBit source. The second creates a new runtime
+source file alongside `main.mbt` and refuses to replace an existing path.
+Hidden names and test-only `*_test.mbt` or `*_wbtest.mbt` names are rejected:
+they cannot supply a registrar to the foreground runtime package. In
+`main.mbt`, edit `minimal_app()`:
 add `let app =` before the existing `@web.App::new()` builder and its route
 chain, then add `register_catalog(app)` as the final expression. Leave the listener's
 `let app = minimal_app()` unchanged. The listener and in-process TestKit tests
