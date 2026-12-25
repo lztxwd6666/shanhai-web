@@ -65,7 +65,7 @@ pub(all) struct ExporterConfig {
   /// Headers to send (an auth token, for example).
   headers : Array[(String, String)]
   /// Metrics only: maximum finite bounds per histogram series (default 1000).
-  /// A larger distribution is omitted while count and sum are retained.
+  /// A larger distribution is omitted while count and any valid sum are retained.
   /// Negative limits act as zero. Ignored by the traces path.
   max_points : Int32
 }
@@ -287,8 +287,12 @@ fn histogram_point(
     ("startTimeUnixNano", @json.Json::string(start_unix_nano.to_string())),
     ("timeUnixNano", @json.Json::string(now_unix_nano.to_string())),
     ("count", @json.Json::string(h.total.to_string())),
-    ("sum", @json.Json::number(h.sum.to_double())),
   ])
+  // HistogramDataPoint.sum is optional and assumes nonnegative observations.
+  // A net positive total does not restore a monotonic signed series.
+  if !h.has_negative_sample {
+    fields["sum"] = @json.Json::number(h.sum.to_double())
+  }
   if h.exemplar is Some((trace, time, value)) {
     set_integer_exemplar(
       fields, trace, time, value, start_unix_nano, now_unix_nano,

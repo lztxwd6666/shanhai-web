@@ -134,12 +134,21 @@ bucket. `Registry::histogram` still returns the counts alone.
 
 `export_metrics` uses `ExporterConfig.max_points` as the maximum number
 of finite bounds per histogram series (default 1000). Over the limit,
-the exporter sends count and sum without the bucket distribution. Negative
-limits are treated as zero, which retains the distribution only for series
+the exporter sends count and any valid sum without the bucket distribution.
+Negative limits are treated as zero, retaining the distribution only for series
 with no finite bounds. The size limit does not apply to `encode_otlp`.
 Both OTLP paths also omit the distribution if distinct integer bounds round
 to the same wire number. An omitted distribution cannot be used to calculate
-percentiles. Prometheus rendering and trace export are unaffected.
+percentiles.
+
+For a cumulative OTLP histogram, the optional `sum` is sent only while
+every recorded sample in that name and label set is nonnegative (including
+zero), following the monotonic sum guidance in
+[OTLP HistogramDataPoint](https://github.com/open-telemetry/opentelemetry-proto/blob/main/opentelemetry/proto/metrics/v1/metrics.proto).
+Once a negative sample is recorded, subsequent exports omit the sum even
+if the accumulated total is positive. The count, available bucket
+distribution, exemplars, local sum and Prometheus `_sum` are unchanged.
+Different label sets retain independent history.
 
 ## Reporting metric export acknowledgments
 
@@ -161,7 +170,9 @@ acknowledgment shapes, and invalid JSON return
 `UnrecognizedAcknowledgment`: the collector may already have written data.
 Do not retry a partial or unrecognized acknowledgment. To verify accepted
 metrics and traces reports against an owned Python collector returning
-chunked JSON:
+chunked JSON. The same probe checks that signed and nonnegative histogram
+series keep their exact bucket counts while only the nonnegative series
+exports a cumulative sum:
 
 ```sh
 moon build scripts/otlp_probe --target native --release --target-dir _build/otlp_probe --frozen --deny-warn

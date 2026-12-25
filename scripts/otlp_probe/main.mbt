@@ -32,6 +32,14 @@ async fn main {
       registry.observe("shanhai_request_duration_ms", 3L)
       registry.observe("shanhai_request_duration_ms", 42L)
       registry.observe("shanhai_request_duration_ms", 9000L)
+      registry.observe("shanhai_temperature", -4L, labels="room=\"signed\"", bounds=[
+        -2L, 5L,
+      ])
+      registry.observe("shanhai_temperature", 7L, labels="room=\"signed\"")
+      registry.observe("shanhai_temperature", 0L, labels="room=\"positive\"", bounds=[
+        -2L, 5L,
+      ])
+      registry.observe("shanhai_temperature", 3L, labels="room=\"positive\"")
       let config = @observe.ExporterConfig::new(
         endpoint~,
         service_name="shanhai-probe",

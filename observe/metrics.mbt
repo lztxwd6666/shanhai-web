@@ -47,6 +47,8 @@ pub struct Histogram {
   mut total : UInt64
   mut sum : Int64
   mut exemplar : (Trace, Int64, Int64)?
+  // OTLP cumulative sums require nonnegative sample history.
+  priv mut has_negative_sample : Bool
 }
 
 ///|
@@ -204,6 +206,8 @@ pub fn Registry::gauge_value(
 /// Record one observation in a histogram, creating it on first use.
 /// Bounds are sorted and deduplicated without modifying the caller's array.
 /// Subsequent observations for the same name and labels keep those bounds.
+/// A negative sample suppresses this series' OTLP sum for its lifetime;
+/// the local sum and Prometheus rendering still include every sample.
 pub fn Registry::observe(
   self : Registry,
   name : String,
@@ -261,6 +265,7 @@ fn Registry::observe_histogram(
     total: 0UL,
     sum: 0L,
     exemplar,
+    has_negative_sample: false,
   }
   h.record(value)
   self.histograms.push(h)
@@ -270,6 +275,9 @@ fn Registry::observe_histogram(
 fn Histogram::record(self : Histogram, value : Int64) -> Unit {
   self.total = self.total + 1UL
   self.sum = self.sum + value
+  if value < 0L {
+    self.has_negative_sample = true
+  }
   // Stop at the first matching bound. A recorded series' public bounds
   // array can be edited in place, so a binary search would not be equivalent.
   for i, bound in self.bounds {

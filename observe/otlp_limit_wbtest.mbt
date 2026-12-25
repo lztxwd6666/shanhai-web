@@ -111,3 +111,104 @@ test "default OTLP export omits distributions with more than 1000 finite bounds"
     "1001 finite bounds: full=\{full_bytes} bytes, capped=\{small_bytes} bytes",
   )
 }
+
+///|
+test "OTLP omits only the wire sum of a histogram with negative sample history" {
+  let registry = Registry::new()
+  let first = "series=\"negative-first\""
+  let later = "series=\"negative-later\""
+  let positive = "series=\"positive\""
+  registry.observe("signed", -2L, labels=first, bounds=[-3L, 5L])
+  registry.observe("signed", 8L, labels=first)
+  registry.observe("signed", 8L, labels=later, bounds=[-3L, 5L])
+  registry.observe("signed", -2L, labels=later)
+  registry.observe("signed", 0L, labels=positive, bounds=[-3L, 5L])
+  registry.observe("signed", 6L, labels=positive)
+  let config = ExporterConfig::new(endpoint="")
+  let now = 1000L
+  let full = encode_otlp(registry, service_name="shanhai", now_unix_nano=now)
+  let capped = metrics_export_payload(
+    registry,
+    { ..config, max_points: 0, },
+    now,
+  )
+  let metrics = export_limit_metrics(full)
+  let capped_metrics = export_limit_metrics(capped)
+  guard export_limit_field(
+      export_limit_field(metrics[0], "histogram"),
+      "dataPoints",
+    )
+    is @json.Array([@json.Object(a), @json.Object(b), @json.Object(c)]) &&
+    export_limit_field(
+      export_limit_field(capped_metrics[0], "histogram"),
+      "dataPoints",
+    )
+    is @json.Array([@json.Object(ca), @json.Object(cb), @json.Object(cc)]) else {
+    fail("unexpected signed histogram points")
+  }
+  for point in [a, b, c] {
+    assert_eq(point.get("count"), Some(@json.parse("\"2\"")))
+    assert_eq(
+      point.get("bucketCounts"),
+      Some(@json.parse("[\"0\",\"1\",\"1\"]")),
+    )
+    assert_eq(point.get("explicitBounds"), Some(@json.parse("[-3,5]")))
+  }
+  for point in [a, b, ca, cb] {
+    assert_eq(point.get("sum"), None)
+  }
+  assert_eq(c.get("sum"), Some(@json.parse("6")))
+  assert_eq(cc.get("sum"), Some(@json.parse("6")))
+  for point in [ca, cb, cc] {
+    assert_eq(point.get("count"), Some(@json.parse("\"2\"")))
+    assert_eq(point.get("bucketCounts"), None)
+    assert_eq(point.get("explicitBounds"), None)
+  }
+  guard registry.histogram_snapshot("signed", labels=first) is Some(snapshot) else {
+    fail("missing locally retained histogram")
+  }
+  assert_eq(snapshot.total, 2UL)
+  assert_eq(snapshot.sum, 6L)
+  assert_eq(snapshot.counts, [0UL, 1UL, 1UL])
+  assert_true(
+    registry
+    .render_prometheus()
+    .contains("signed_sum{series=\"negative-first\"} 6\n"),
+  )
+}
+
+///|
+test "a negative sampled histogram keeps its OTLP exemplar after omitting sum" {
+  let registry = Registry::new()
+  let trace = Trace::{
+    trace_id: "0123456789abcdef0123456789abcdef",
+    span_id: "0123456789abcdef",
+    sampled: true,
+  }
+  registry.observe_with_exemplar("signed", -2L, trace)
+  registry.observe("signed", 2L)
+  let body = encode_otlp(
+    registry,
+    service_name="shanhai",
+    now_unix_nano=now_unix_nano(),
+  )
+  let metrics = export_limit_metrics(body)
+  guard export_limit_field(
+      export_limit_field(metrics[0], "histogram"),
+      "dataPoints",
+    )
+    is @json.Array([@json.Object(point)]) &&
+    point.get("exemplars") is Some(@json.Array([exemplar])) else {
+    fail("unexpected signed histogram exemplar")
+  }
+  assert_eq(point.get("sum"), None)
+  assert_eq(export_limit_field(exemplar, "asInt"), @json.Json::string("-2"))
+  assert_eq(
+    export_limit_field(exemplar, "traceId"),
+    @json.Json::string(trace.trace_id),
+  )
+  assert_eq(
+    export_limit_field(exemplar, "spanId"),
+    @json.Json::string(trace.span_id),
+  )
+}

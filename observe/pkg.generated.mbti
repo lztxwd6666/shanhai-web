@@ -88,6 +88,7 @@ pub struct Histogram {
   mut total : UInt64
   mut sum : Int64
   mut exemplar : (Trace, Int64, Int64)?
+  // private fields
 }
 
 pub(all) enum MetricsExportOutcome {

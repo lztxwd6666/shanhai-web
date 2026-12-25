@@ -7,7 +7,8 @@ received body against the OTLP JSON shape:
 
 - metrics: `resourceMetrics[*].scopeMetrics[*].metrics[*]` with one of
   `sum`/`gauge`/`histogram`, 64-bit fields as strings, and bucket counts
-  matching bounds + 1.
+  matching bounds + 1. The probe includes a signed histogram whose positive
+  net total must not be exported as a cumulative sum.
 - traces: `resourceSpans[*].scopeSpans[*].spans[*]` with 32/16-character
   lowercase hex ids, nanosecond timestamps and integer attributes as strings,
   numeric kind/status, and at least one child span carrying `parentSpanId`.
@@ -49,11 +50,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def validate_metrics(doc):
+def validate_metrics(doc, *, require_temperature=False):
     errors = []
     rm = doc.get("resourceMetrics")
     if not isinstance(rm, list) or not rm:
         return ["resourceMetrics missing"]
+    temperature = []
     for r in rm:
         attrs = r.get("resource", {}).get("attributes", [])
         keys = {a.get("key") for a in attrs}
@@ -70,6 +72,8 @@ def validate_metrics(doc):
                     errors.append(f"metric {m.get('name')} has kinds {kind}")
                     continue
                 body = m[kind[0]]
+                if require_temperature and m.get("name") == "shanhai_temperature" and kind[0] == "histogram":
+                    temperature.extend(body.get("dataPoints", []))
                 for dp in body.get("dataPoints", []):
                     if "timeUnixNano" in dp and not isinstance(dp["timeUnixNano"], str):
                         errors.append(f"{m.get('name')}: timeUnixNano is not a string")
@@ -84,6 +88,37 @@ def validate_metrics(doc):
                             )
                         if "count" in dp and not isinstance(dp["count"], str):
                             errors.append(f"{m.get('name')}: count is not a string")
+    if require_temperature:
+        errors.extend(validate_temperature(temperature))
+    return errors
+
+
+def validate_temperature(points):
+    """Check exact signed and nonnegative wire points with equal local totals."""
+    errors = []
+    expected = {
+        "signed": (["1", "0", "1"], None),
+        "positive": (["0", "2", "0"], 3),
+    }
+    if len(points) != len(expected):
+        return ["expected exactly two temperature histogram series"]
+    seen = set()
+    for point in points:
+        attributes = point.get("attributes", [])
+        room = next((a.get("value", {}).get("stringValue") for a in attributes
+                     if a.get("key") == "room"), None)
+        if room not in expected or room in seen:
+            errors.append(f"unexpected or duplicate temperature room: {room}")
+            continue
+        seen.add(room)
+        buckets, total = expected[room]
+        if (point.get("count") != "2" or point.get("bucketCounts") != buckets
+                or point.get("explicitBounds") != [-2, 5]):
+            errors.append(f"{room}: wrong histogram distribution")
+        if total is None and "sum" in point:
+            errors.append(f"{room}: sum must be absent after recording a negative sample")
+        elif total is not None and point.get("sum") != total:
+            errors.append(f"{room}: nonnegative histogram sum was lost")
     return errors
 
 
@@ -213,7 +248,7 @@ def main():
     failures = []
     if args.reports and any(len(batch) != 1 for batch in received.values()):
         failures.append("expected exactly one POST for each report signal")
-    metric_errors = validate_metrics(describe("metrics"))
+    metric_errors = validate_metrics(describe("metrics"), require_temperature=True)
     if metric_errors:
         failures.extend(f"metrics: {e}" for e in metric_errors)
     trace_errors = validate_traces(describe("traces"))

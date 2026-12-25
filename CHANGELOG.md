@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- OTLP cumulative histograms omit the optional sum for series that have
+  recorded any negative sample, even when their net total is positive.
+  Prometheus sums, local snapshots and histogram distributions are unchanged.
+
 - Generated minimal service READMEs now render the foreground development
   command using the paired checkout path, including spaces and apostrophes,
   rather than assuming a sibling checkout named `shanhai-web`.
