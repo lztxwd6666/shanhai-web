@@ -177,32 +177,41 @@ async test "the peer's close finishes the handshake" {
   // becomes closed.
   assert_true(conn.recv() is None)
   assert_eq(conn.state(), CloseState::Closed)
+  let frames = sent_frames(q)
+  assert_eq(frames.length(), 1)
+  assert_eq(frames[0].opcode, Close)
+  assert_eq(frames[0].payload, b"\x03\xe8")
 }
 
 ///|
-async test "a closing connection answers a peer close with the peer's code" {
-  // RFC 6455 §5.5.1: when both sides close at once, each echoes the code it
-  // received. The local close already sent 1000; the reply echoes the peer's
-  // 1001 and the state moves to closed.
+async test "a closing connection does not send another Close for the peer code" {
+  // RFC 6455 §5.5.1: reply only if this endpoint has not already sent a
+  // Close. Simultaneous closure can yield different codes at each endpoint.
+  // The local Close 1000 remains the only outgoing Close after the peer
+  // independently sends 1001.
   let q = SendQueue::new([send_frame(Close, b"\x03\xe9")])
   let conn = send_conn(q)
   conn.close()
   assert_true(conn.recv() is None)
   assert_eq(conn.state(), CloseState::Closed)
   let frames = sent_frames(q)
-  assert_eq(frames.length(), 2)
+  assert_eq(frames.length(), 1)
+  assert_eq(frames[0].opcode, Close)
   assert_eq(frames[0].payload, b"\x03\xe8")
-  assert_eq(frames[1].opcode, Close)
-  assert_eq(frames[1].payload, b"\x03\xe9")
 }
 
 ///|
-async test "recv on a closed connection returns None" {
-  let q = SendQueue::new([send_frame(Close, b"\x03\xe8")])
+async test "recv on a closed connection returns None and never repeats the peer echo" {
+  let q = SendQueue::new([send_frame(Close, b"\x03\xe8done")])
   let conn = send_conn(q)
   assert_true(conn.recv() is None)
   assert_eq(conn.state(), CloseState::Closed)
   assert_true(conn.recv() is None)
+  conn.close()
+  let frames = sent_frames(q)
+  assert_eq(frames.length(), 1)
+  assert_eq(frames[0].opcode, Close)
+  assert_eq(frames[0].payload, b"\x03\xe8done")
 }
 
 ///|
@@ -224,4 +233,35 @@ async test "data frames are refused while closing" {
   let before = q.sent.to_bytes().length()
   assert_eq(conn.try_send_binary(b"x"), SendOutcome::Disconnected)
   assert_eq(q.sent.to_bytes().length(), before)
+}
+
+///|
+async test "local close does not duplicate a peer echo while its write waits" {
+  let sent = []
+  let started : @async.Queue[Unit] = @async.Queue(kind=Unbounded)
+  let permit : @async.Queue[Unit] = @async.Queue(kind=Unbounded)
+  let conn = Conn::new(read=_ => Some(send_frame(Close, b"\x03\xe8done")), write=async fn(
+    data,
+  ) {
+    started.put(())
+    permit.get()
+    sent.push(data)
+  })
+  @async.with_timeout(2000, async fn() {
+    @async.with_task_group(group => {
+      let reading = group.spawn(no_wait=true, () => conn.recv())
+      started.get()
+      assert_eq(conn.state(), CloseState::Closing)
+      conn.close()
+      permit.put(())
+      assert_true(reading.wait() is None)
+    })
+  })
+  assert_eq(conn.state(), CloseState::Closed)
+  assert_eq(sent.length(), 1)
+  guard decode(sent[0][:], is_client=false) is Decoded::Frame(reply, _) else {
+    fail("expected one complete Close reply")
+  }
+  assert_eq(reply.opcode, Close)
+  assert_eq(reply.payload, b"\x03\xe8done")
 }

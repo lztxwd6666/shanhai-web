@@ -59,7 +59,7 @@ its HPACK blocks interoperate with nghttp2 in both directions.
 | Framework | `App`, `Route`, `Service`, `Layer`, `HttpError`, `Response` | done |
 | Server | TCP accept loop, keep-alive, pipelining, limits | done |
 | Static files | ranges, ETags, conditionals, listings, traversal guard | done; [embedded assets verified from an executable-only deployment directory](../examples/resource_demo/README.md#verify-the-single-executable-deployment); [wildcard GET/HEAD with disk ETags off](../files/README.mbt.md#cache-validators) verified over HTTP/1.1 |
-| WebSocket | frame codec, handshake, message assembly | done; [explicit server subprotocol selection](../ws/README.mbt.md#select-an-application-subprotocol-on-the-server) verified with an independent peer, including explicit normal server-initiated Close after the final receipt |
+| WebSocket | frame codec, handshake, message assembly | done; [explicit server subprotocol selection](../ws/README.mbt.md#select-an-application-subprotocol-on-the-server) verified with an independent peer, including an independent wire check of exactly one normal server-initiated Close after the final receipt, masked peer reply and transport EOF |
 | SSE | event framing and streaming writer | done; [Node 24 EventSource automatic replay and terminal 204 verified](../sse/README.mbt.md#verify-automatic-eventsource-reconnect-and-stop) on owned HTTP/1.1 loopback |
 | Sessions | signed cookies, constant-time verification | done |
 | CORS | preflight, origin policy, credentials; [independent loopback preflight and GET with matching app and group grants](../examples/middleware/README.md#verify-the-cors-exchange) | done |

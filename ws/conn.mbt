@@ -115,8 +115,8 @@ async fn Conn::write_frame(self : Conn, frame : Frame) -> Unit {
 /// Write one frame, discarding a transport failure.
 ///
 /// Used only for frames whose delivery is best-effort: a Pong answer while the
-/// peer is already gone, or the second Close of a handshake that is over either
-/// way. Application data goes through `try_write_frame` so the failure is
+/// peer is already gone, or the owed reply to a peer-initiated Close.
+/// Application data goes through `try_write_frame` so the failure is
 /// visible.
 async fn Conn::write_frame_quiet(self : Conn, frame : Frame) -> Unit {
   self.write_frame(frame) catch {
@@ -177,8 +177,10 @@ pub fn Message::bytes(self : Message) -> Bytes {
 ///|
 /// Read one complete application message, answering control frames internally.
 ///
-/// Ping is answered with Pong; Close ends the connection (after echoing the
-/// close frame). Returns `None` when the peer closes.
+/// Ping is answered with Pong; a valid Close ends the connection. If the
+/// peer initiated the handshake, echo its Close once; if already closing,
+/// the received Close completes the exchange without another frame.
+/// Returns `None` when the peer closes.
 pub async fn Conn::recv(self : Conn) -> Message? {
   if self.close_state is Closed {
     return None
@@ -276,17 +278,21 @@ pub async fn Conn::recv(self : Conn) -> Message? {
               // an invalid reason makes the frame a protocol error.
               match close_status(frame.payload) {
                 CloseVerdict::Echo(payload) => {
-                  let reply : Frame = {
-                    fin: true,
-                    rsv1: false,
-                    rsv2: false,
-                    rsv3: false,
-                    opcode: Close,
-                    payload,
+                  // §5.5.1: reply only if we have not already sent a Close.
+                  // Mark Closing before the write can suspend so a local
+                  // close() will not send another frame in the meantime.
+                  if self.close_state is Open {
+                    self.close_state = Closing
+                    let reply : Frame = {
+                      fin: true,
+                      rsv1: false,
+                      rsv2: false,
+                      rsv3: false,
+                      opcode: Close,
+                      payload,
+                    }
+                    self.write_frame_quiet(reply)
                   }
-                  // §5.5.1: the reply is owed even when this side started the
-                  // handshake, and it is the last frame either side sends.
-                  self.write_frame_quiet(reply)
                   self.close_state = Closed
                   done = true
                   need_more = true

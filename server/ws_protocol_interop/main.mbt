@@ -3,9 +3,6 @@ let peer : String =
   #|import asyncio
   #|import sys
   #|from websockets.asyncio.client import connect
-  #|from websockets.exceptions import ConnectionClosedOK
-  #|
-  #|server_close = sys.argv[2] == "server-close"
   #|
   #|async def main():
   #|    async with connect(
@@ -16,21 +13,71 @@ let peer : String =
   #|        assert client.response.headers.get_all("Sec-WebSocket-Protocol") == ["catalog.v1"]
   #|        await client.send("stock books")
   #|        assert await client.recv() == "catalog.v1: 2 books"
-  #|        if server_close:
-  #|            try:
-  #|                await client.recv()
-  #|            except ConnectionClosedOK as closed:
-  #|                assert closed.rcvd_then_sent is True
-  #|                assert closed.rcvd.code == closed.sent.code == 1000
-  #|            else:
-  #|                raise AssertionError("expected server Close after the receipt")
-  #|        else:
-  #|            await client.close(code=1000)
+  #|        await client.close(code=1000)
   #|        assert client.close_code == 1000
   #|
   #|asyncio.run(main())
-  #|if not server_close:
-  #|    print("verified server-selected catalog.v1, exact stock exchange and normal close")
+  #|print("verified server-selected catalog.v1, exact stock exchange and normal close")
+
+///|
+/// A standard-library peer checks exact bytes after server-initiated close.
+/// Unlike higher-level libraries it reads through TCP EOF after replying,
+/// so a spurious second server Close cannot disappear in the client parser.
+let close_peer : String =
+  #|import base64
+  #|import hashlib
+  #|import os
+  #|import socket
+  #|import sys
+  #|
+  #|host, port = sys.argv[1].rsplit(":", 1)
+  #|key = base64.b64encode(os.urandom(16))
+  #|expected_accept = base64.b64encode(hashlib.sha1(
+  #|    key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest())
+  #|
+  #|def read_exact(reader, size):
+  #|    result = reader.read(size)
+  #|    assert len(result) == size, result
+  #|    return result
+  #|
+  #|def read_frame(reader, opcode):
+  #|    head = read_exact(reader, 2)
+  #|    assert head[0] == (0x80 | opcode), head
+  #|    assert head[1] < 126, head  # expected short, unmasked frame
+  #|    return read_exact(reader, head[1])
+  #|
+  #|def send_frame(sock, opcode, payload):
+  #|    assert len(payload) < 126
+  #|    mask = os.urandom(4)
+  #|    masked = bytes(value ^ mask[i % 4] for i, value in enumerate(payload))
+  #|    sock.sendall(bytes([0x80 | opcode, 0x80 | len(payload)]) + mask + masked)
+  #|
+  #|with socket.create_connection((host, int(port)), timeout=4) as sock:
+  #|    with sock.makefile("rb") as reader:
+  #|        sock.sendall(
+  #|            b"GET /catalog HTTP/1.1\r\nHost: " + sys.argv[1].encode() +
+  #|            b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+  #|            b"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key +
+  #|            b"\r\nSec-WebSocket-Protocol: catalog.v2, catalog.v1\r\n\r\n")
+  #|        status = reader.readline()
+  #|        assert status.startswith(b"HTTP/1.1 101 "), status
+  #|        fields = {}
+  #|        for line in iter(reader.readline, b"\r\n"):
+  #|            assert line, "EOF before opening completed"
+  #|            name, value = line.rstrip(b"\r\n").split(b":", 1)
+  #|            fields.setdefault(name.lower(), []).append(value.strip())
+  #|        assert fields[b"upgrade"] == [b"websocket"], fields
+  #|        assert fields[b"connection"][0].lower() == b"upgrade", fields
+  #|        assert fields[b"sec-websocket-accept"] == [expected_accept], fields
+  #|        assert fields[b"sec-websocket-protocol"] == [b"catalog.v1"], fields
+  #|        send_frame(sock, 1, b"stock books")
+  #|        assert read_frame(reader, 1) == b"catalog.v1: 2 books"
+  #|        close = read_frame(reader, 8)
+  #|        assert close == bytes([3, 232]), close
+  #|        send_frame(sock, 8, close)
+  #|        tail = reader.read(1)
+  #|        assert tail == b"", ("second server frame after Close", tail)
+  #|print("wire: receipt, one server Close 1000, one masked peer Close, TCP EOF")
 
 ///|
 async fn main {
@@ -74,13 +121,12 @@ async fn main {
           "-I",
           "-B",
           "-c",
-          peer,
-          address,
           if server_close {
-            "server-close"
+            close_peer
           } else {
-            "client-close"
+            peer
           },
+          address,
         ],
         cancel_handler=@process.hard_cancel(),
       )
@@ -88,7 +134,7 @@ async fn main {
       if server_close {
         assert_true(close_reply_received.val)
         println(
-          "verified final receipt, server-initiated Close 1000 and peer close reply",
+          "verified final receipt, one server Close 1000, peer Close reply and transport EOF",
         )
       }
     })

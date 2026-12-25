@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- A server WebSocket that already sent its Close now completes the normal
+  handshake without emitting a second Close when the peer replies.
+  Peer-initiated valid Close frames are still echoed once.
+
 - Packaged Tasks launchers now forward an explicit listener profile to both
   startup and config preflight while retaining their credential and state handling.
 

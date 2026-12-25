@@ -42,6 +42,11 @@ pub fn with_echo(app : @web.App) -> @web.App {
 `accept` builds the 101 response, includes the negotiated extension when
 provided, and runs the loop over the upgraded connection.
 
+On normal server-initiated closure, `Conn::close()` sends Close 1000 and
+`Conn::recv()` finishes the handshake when the peer replies, without
+echoing a second Close. When the peer initiates closure, `recv()` echoes
+the validated Close once. This follows [RFC 6455 §5.5.1](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.5.1).
+
 ## permessage-deflate
 
 `negotiate(req)` picks the first supported offer across all
@@ -311,14 +316,16 @@ The peer offers `catalog.v2, catalog.v1`. It checks that the Shanhai server
 selects only `catalog.v1`, uses that protocol for an exact stock exchange, and
 closes normally with code 1000.
 
-To verify a server-initiated normal close after the final application message:
+To verify a server-initiated normal close after the final application
+message, this mode uses only the Python standard library:
 
 ```sh
 moon run server/ws_protocol_interop --target native --frozen --deny-warn -- --server-close
 ```
 
 The handler sends the receipt, calls `Conn::close()`, then keeps reading with
-`Conn::recv()` until the peer replies. Python verifies the receipt arrived
-before the Close, the server sent the first Close, and both close frames use
-code 1000. This exercises explicit handler-driven closure, not shutdown
-or the default close written when a handler returns.
+`Conn::recv()` until the peer replies. The independent raw-socket Python
+peer verifies the final text receipt, exactly one server Close 1000,
+its own masked Close reply, and transport EOF with no further frame.
+This exercises explicit handler-driven closure, not shutdown or the
+default close written when a handler returns.
