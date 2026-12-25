@@ -138,6 +138,16 @@ fallback. Unbracketed literals, embedded ports, zone IDs and IPvFuture
 are not supported. Verified WSS still requires a DNS hostname; this
 does not widen TLS or plaintext bearer credentials.
 
+For direct plaintext DNS endpoints, a failed TCP connection may try one
+opposite-family DNS address, using the same opening deadline and original
+Host and port. Both candidate addresses must be concrete, and IPv4-mapped
+IPv6 representations cannot trigger or satisfy an alternate family attempt.
+A numeric peer is still attempted once; no opening bytes are sent until the TCP transport
+is selected. The client never repeats the Upgrade after it is sent.
+This is not an automatic session reconnect or full all-address failover.
+An independent [IPv4-only localhost peer](../examples/ws_client_probe/README.md#direct-trusted-dns-loopback)
+checks one opening, greeting, exact receipt and normal Close.
+
 It accepts up to eight bodyless HTTP/1.1 informational
 responses before the final response. For example, a `103 Early Hints` is
 skipped without fetching its links, repeating the request, or extending the

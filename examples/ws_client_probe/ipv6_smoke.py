@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Independent standard-library IPv6-only WebSocket peer for owned sessions."""
+"""Independent standard-library numeric IPv6 and IPv4-only localhost WS peers."""
 import base64
 import hashlib
+from contextlib import ExitStack
 from pathlib import Path
 import select
 import socket
@@ -47,7 +48,8 @@ def exchange(peer, port, mode):
             fields.setdefault(name.lower(), []).append(value.strip())
         else:
             raise AssertionError("expected one complete opening")
-        assert fields[b"host"] == [f"[::1]:{port}".encode()], fields
+        authority = "localhost" if mode == "owned-localhost" else "[::1]"
+        assert fields[b"host"] == [f"{authority}:{port}".encode()], fields
         assert fields[b"upgrade"] == [b"websocket"], fields
         assert fields[b"connection"][0].lower() == b"upgrade", fields
         assert fields[b"sec-websocket-version"] == [b"13"], fields
@@ -88,9 +90,22 @@ def exchange(peer, port, mode):
 
 
 def verify(binary, mode):
-    with socket.socket(socket.AF_INET6) as listener:
-        listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-        listener.bind(("::1", 0))
+    localhost = mode == "owned-localhost"
+    with ExitStack() as stack:
+        listener = stack.enter_context(
+            socket.socket(socket.AF_INET if localhost else socket.AF_INET6)
+        )
+        host = "127.0.0.1" if localhost else "::1"
+        if localhost:
+            # Reserve the identical IPv6 port without listening. A first
+            # ::1 connect fails locally, never reaching an unrelated service.
+            reserved = stack.enter_context(socket.socket(socket.AF_INET6))
+            reserved.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            reserved.bind(("::1", 0))
+            listener.bind((host, reserved.getsockname()[1]))
+        else:
+            listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            listener.bind((host, 0))
         listener.listen(1)
         port = listener.getsockname()[1]
         with subprocess.Popen(
@@ -101,27 +116,32 @@ def verify(binary, mode):
                 ready, _, _ = select.select([listener], [], [], 3)
                 if not ready:
                     stdout, stderr = client.communicate(timeout=3)
-                    raise AssertionError(("no IPv6 connection", client.returncode, stdout, stderr))
+                    raise AssertionError(("no owned connection", client.returncode, stdout, stderr))
                 peer, addr = listener.accept()
                 with peer:
                     peer.settimeout(4)
-                    assert addr[0] == "::1", addr
+                    assert addr[0] == host, addr
                     exchange(peer, port, mode)
                 stdout, stderr = client.communicate(timeout=5)
                 assert client.returncode == 0, (stdout, stderr)
-                assert stdout == "verified owned WS IPv6 greeting, catalog reply and Close\n"
+                endpoint = "localhost" if localhost else "IPv6"
+                assert stdout == f"verified owned WS {endpoint} greeting, catalog reply and Close\n"
                 assert stderr == "", stderr
                 assert not select.select([listener], [], [], 0)[0], "unexpected extra dial"
             finally:
                 if client.poll() is None:
                     client.kill()
                     client.wait()
-        print(f"{mode}: one IPv6-only opening, exact bracketed Host, receipt and Close")
+        if localhost:
+            print("owned-localhost: one IPv4-only opening, exact localhost Host, receipt and Close")
+        else:
+            print(f"{mode}: one IPv6-only opening, exact bracketed Host, receipt and Close")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: ipv6_smoke.py <ws_client_probe executable>")
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "--localhost"):
+        raise SystemExit("usage: ipv6_smoke.py <ws_client_probe executable> [--localhost]")
     executable = Path(sys.argv[1]).resolve(strict=True)
-    for mode in MODES:
+    modes = ("owned-localhost",) if len(sys.argv) == 3 else MODES
+    for mode in modes:
         verify(executable, mode)

@@ -7,6 +7,12 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Owned plaintext WebSocket sessions can try one concrete opposite-family
+  DNS TCP address after the first connect fails, before any Upgrade bytes.
+  Both use the original port and deadline; mapped IPv6 cannot bypass
+  unspecified-address checks or repeat an effective IPv4 peer. Numeric
+  peers and verified WSS retain their behavior.
+
 - SQLite `schema-diff` accepts ordinary leading-underscore table and column
   names already supported by generated models, keeping its exact replay and
   reserved-name checks.

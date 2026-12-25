@@ -140,3 +140,21 @@ and explicit stateless compression. Each observes one opening to `::1`, the
 exact bracketed Host and path/query, greeting and text receipt, masked Close
 1000 with reason `done`, its peer echo and TCP EOF without redial. Verified
 WSS remains DNS-only, and bearer credentials are not sent in plaintext.
+
+## Direct trusted DNS loopback
+
+`ClientSession::connect("localhost", port=8080)` can connect to an IPv4-only
+service even when the OS prefers IPv6 for the DNS name. The independent
+standard-library peer binds the matching IPv6 port without listening and
+serves only on IPv4. It checks one Upgrade with the exact `localhost` Host,
+the catalog greeting and receipt, and normal Close 1000 without redialing
+the successful application connection. No external DNS or endpoint is used.
+
+```sh
+moon build examples/ws_client_probe --target native --frozen --deny-warn
+python3 -B examples/ws_client_probe/ipv6_smoke.py _build/native/debug/build/examples/ws_client_probe/ws_client_probe.exe --localhost
+```
+
+Only a failed initial TCP connect can select one opposite-family DNS result.
+A numeric connection remains a single attempt; no Upgrade or application
+message is repeated, and the verified WSS policy is unchanged.

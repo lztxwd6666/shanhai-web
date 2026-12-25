@@ -82,8 +82,17 @@ negotiate TLS, or pool streams.
 For a hostname, `TcpTransport::connect_host_once(host, port=..., timeout_ms=...)`
 resolves the first address selected by the OS and tries it once. Its single
 deadline covers resolution and connect. The returned transport has the same
-ownership and pending-byte behavior; it does not try other addresses or
-negotiate TLS.
+ownership and pending-byte behavior; by default it does not try other
+addresses or negotiate TLS. The additive optional
+`fallback_other_family=true` lets a DNS caller try the first available
+opposite-family address only after a failed initial concrete TCP connect.
+In this optional DNS mode, both candidates are checked for unspecified,
+scoped-unspecified and IPv4-mapped unspecified addresses before dialing.
+A concrete IPv4-mapped first result may succeed, but mapped IPv6 cannot
+trigger or satisfy an alternate-family attempt. Each returned connection
+uses the original port; numeric peers still get one attempt. One deadline covers both resolutions and attempts, without
+racing, trying later same-family addresses or exchanging application bytes.
+Existing calls omit the option and retain their one-address contract.
 
 ## Streaming uploads over HTTP/1.x
 

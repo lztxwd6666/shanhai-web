@@ -56,7 +56,9 @@ pub(all) suberror ClientSessionError {
 /// using plaintext WebSocket (ws://). Supply the port separately in all
 /// cases. The target is an encoded origin-form path and query.
 /// No TLS, proxy, redirects, subprotocols, extension negotiation or reconnect.
-/// A single deadline covers TCP setup and the opening handshake.
+/// A single deadline covers TCP setup and the opening handshake. DNS
+/// connection failure may try one opposite-family address before sending
+/// the opening; numeric peers are tried once and the opening is never replayed.
 pub async fn ClientSession::connect(
   host : StringView,
   port~ : UInt16 = 80,
@@ -104,7 +106,8 @@ pub async fn ClientSession::connect_tls(
 /// Open an owned WebSocket session requiring both no-context-takeover
 /// permessage-deflate flags. Specify secure=true for verified WSS or
 /// secure=false for a trusted plaintext WS endpoint (DNS, IPv4 or bracketed
-/// numeric IPv6 with separate port). No silent fallback if the provider or
+/// numeric IPv6 with separate port). Plaintext DNS may try one other-family
+/// TCP peer before sending the opening. No silent fallback if the provider or
 /// negotiated parameters are unavailable.
 pub async fn ClientSession::connect_deflate(
   host : StringView,
@@ -139,6 +142,7 @@ pub async fn ClientSession::connect_deflate(
 /// trusted plaintext peer. Set compressed=true to require stateless
 /// permessage-deflate with both no-context-takeover flags as well.
 /// Plaintext mode also accepts bracketed numeric IPv6 with separate port.
+/// Plaintext DNS may try one other-family TCP peer before the opening.
 /// A bearer credential requires verified TLS and is only sent on this opening.
 pub async fn ClientSession::connect_protocol(
   host : StringView,

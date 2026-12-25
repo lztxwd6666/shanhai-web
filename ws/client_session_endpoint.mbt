@@ -26,7 +26,8 @@ fn client_session_authority(
 
 ///|
 /// IPv6 literals go directly to the existing numeric single-attempt transport,
-/// never DNS resolution. The caller already checked the opening authority.
+/// never DNS resolution. The other plaintext entry may try one alternate DNS
+/// family before returning a TCP transport. The opening is still sent once.
 async fn dial_ws_plain(
   host : StringView,
   port : UInt16,
@@ -40,7 +41,12 @@ async fn dial_ws_plain(
         timeout_ms~,
       )
     } else {
-      @server.TcpTransport::connect_host_once(host, port~, timeout_ms~)
+      @server.TcpTransport::connect_host_once(
+        host,
+        port~,
+        timeout_ms~,
+        fallback_other_family=true,
+      )
     }
   } catch {
     @server.TcpConnectError::Timeout => raise ClientSessionError::Timeout

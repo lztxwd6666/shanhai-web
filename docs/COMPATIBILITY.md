@@ -74,8 +74,16 @@ These limits are intentional.
   bounded outgoing fragmentation, Ping/Pong, ordered subprotocol offers and
   opt-in stateless permessage-deflate. Direct plaintext sessions accept
   bracketed numeric IPv6 with a separate port, independently verified on
-  IPv6-only loopback; verified WSS stays limited to DNS hostnames. It is
-  outside the 1.x stability promise.
+  IPv6-only loopback; verified WSS stays limited to DNS hostnames. Plaintext
+  DNS can try one opposite-family TCP candidate before opening, with the
+  original identity and deadline, as independently verified against an
+  IPv4-only localhost peer. The additive optional
+  `server.TcpTransport::connect_host_once(fallback_other_family=true)`
+  preserves the existing one-address behavior when omitted; numeric peers
+  are never retried. The optional DNS path refuses mapped-unspecified
+  candidates and does not redial through IPv4-mapped IPv6 alternatives.
+  There is no Upgrade replay. The owned WS session
+  remains outside the 1.x stability promise.
   An explicit local abort closes the connection and wakes a pending receive on
   both direct WS and verified WSS; the
   [loopback checks](../ws/README.mbt.md#owned-websocket-client) observe no
