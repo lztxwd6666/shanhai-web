@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- The live bodyless OpenAPI command example now declares the
+  plain-text 404 response for a missing item, separately from its empty
+  204 success, and checks unchanged or updated collection state accordingly.
+
 - Built-in dispatch request counters now use the same bounded method labels
   as wire metrics and OTLP access logs. Registered extension methods such as
   PROPFIND share `OTHER`; standard-method labels and actual trace method

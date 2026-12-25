@@ -96,7 +96,10 @@ declaration must have `body: None` and cannot supply explicit request media.
 The document omits `requestBody`; path parameters, declared statuses and
 response metadata still work normally. Without this opt-in, missing body
 metadata remains an error for these methods. The builder does not enforce
-whether the live handler reads or accepts a body.
+whether the live handler reads or accepts a body. A bodyless request does
+not require every response to be bodyless: the live catalog's command has an
+empty 204 success and a separately declared plain-text 404 when the item is
+missing, both verified over HTTP.
 
 ## Reusable schema components
 

@@ -435,6 +435,7 @@ def check(binary, schema_path, *, standard=False, root_contract_only=False, body
             return
         check_body_limits(port, json.loads(served))
         paths = document["paths"]
+        check_bodyless_missing(port, paths)
         check_allowed_methods(port, "/catalog", paths["/catalog"])
         check_allowed_methods(port, "/catalog/oak", paths["/catalog/{item}"])
         check_lookup_flag_errors(port, paths["/catalog/{item}"]["get"])
@@ -1078,11 +1079,35 @@ def check_response_link(port, paths):
     print("OpenAPI response link resolved to the live refreshed collection after DELETE")
 
 
-def check_bodyless_action(port, paths):
+def check_bodyless_missing(port, paths):
     operation = paths["/catalog/{item}/capitalize"]["post"]
     assert operation["operationId"] == "capitalizeItem"
     assert "requestBody" not in operation
     assert "204" in operation["responses"] and "content" not in operation["responses"]["204"]
+    capture, = [parameter for parameter in operation["parameters"] if parameter["in"] == "path"]
+    Draft4Validator(capture["schema"]).validate("cedar")
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        conn.request("POST", "/catalog/cedar/capitalize")
+        with conn.getresponse() as response:
+            assert response.status == 404
+            assert response.headers.get_content_type() == "text/plain"
+            assert response.getheader("Location") is None
+            message = response.read().decode("utf-8")
+        assert message == "Item not found"
+        media = operation["responses"]["404"]["content"]
+        assert set(media) == {"text/plain"}
+        schema = media["text/plain"]["schema"]
+        assert schema == {"type": "string"}
+        Draft4Validator(schema).validate(message)
+    finally:
+        conn.close()
+    collection = paths["/catalog"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    check_collection(port, collection, [{"item": "oak", "title": "Oak"}])
+
+
+def check_bodyless_action(port, paths):
+    check_bodyless_missing(port, paths)
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
     try:
         conn.request("POST", "/catalog/oak/capitalize")
@@ -1091,10 +1116,15 @@ def check_bodyless_action(port, paths):
         conn.request("GET", "/catalog/oak?locale=en")
         response = conn.getresponse()
         assert response.status == 200
-        assert json.loads(response.read(4096))["title"] == "OAK"
+        actual = json.loads(response.read(4096))
+        lookup = paths["/catalog/{item}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+        Draft4Validator(lookup).validate(actual)
+        assert actual == {"item": "oak", "locale": "en", "title": "OAK"}
     finally:
         conn.close()
-    print("OpenAPI bodyless POST: 204 without requestBody and persisted title readback")
+    collection = paths["/catalog"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    check_collection(port, collection, [{"item": "oak", "title": "OAK"}])
+    print("OpenAPI bodyless POST: documented 404 and unchanged collection; 204 without requestBody and exact persisted title readback")
 
 
 def check_attachment_upload(port, paths):
@@ -1172,6 +1202,6 @@ if __name__ == "__main__":
     parser.add_argument("--bodyless-only", action="store_true", help="verify one bodyless command and readback")
     parser.add_argument("--links-only", action="store_true", help="verify one live response link and readback")
     args = parser.parse_args()
-    if not args.schema_path and not args.body_limit_only:
-        parser.error("schema_path is required unless --body-limit-only is selected")
+    if not args.schema_path and not (args.body_limit_only or args.bodyless_only):
+        parser.error("schema_path is required unless --body-limit-only or --bodyless-only is selected")
     check(args.binary, args.schema_path, standard=args.standard, root_contract_only=args.root_contract_only, bodyless_only=args.bodyless_only, links_only=args.links_only, body_limit_only=args.body_limit_only)

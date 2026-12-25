@@ -448,9 +448,24 @@ route, and reads the stored UTF-8 title from the separate metadata route.
 
 
 The fixture also declares and serves `POST /catalog/{item}/capitalize` as
-an explicit bodyless command. It returns a bodyless 204 after updating the
-stored title; a separate GET confirms the new title. Use `--bodyless-only`
-with the live checker to verify just this contract and readback.
+an explicit bodyless command. It declares a bodyless 204 after updating the
+stored title and separately declares `404 text/plain` with a string schema
+when the target item does not exist. Sending a bodyless POST to the absent
+`cedar` item returns `Item not found` and leaves the seeded Oak collection
+unchanged; a POST to Oak then returns an empty 204 and the independent item
+and collection GETs confirm the capitalized title. With local `jsonschema`
+installed, run just this served-response contract check:
+
+```sh
+python3 -B examples/openapi_fixture/live/check.py --bodyless-only \
+  _build/native/debug/build/examples/openapi_fixture/live/live.exe
+```
+
+This focused subset validates the actual 404 and persisted success response
+against their emitted schemas; it does not validate the entire OpenAPI
+document without the optional structural schema or `--standard` validator.
+The full loopback checker also verifies the nonmutating 404 before its
+other operations.
 
 
 The live list operation also accepts a repeated title filter, for example

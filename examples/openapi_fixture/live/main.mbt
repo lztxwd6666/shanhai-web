@@ -663,6 +663,7 @@ fn catalog_document(
           ]),
         },
       ),
+      ("capitalizeItem", { request: None, responses: Map([(404, plain)]), }),
       ("deleteItem", { request: None, responses: Map([(404, plain)]), }),
       (
         "update",
