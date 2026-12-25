@@ -9,7 +9,8 @@ import tempfile
 
 from verify_copy import apply, assert_unchanged, migrate, review, write_sql
 
-FIRST = b"CREATE TABLE notes(id INTEGER PRIMARY KEY, title TEXT NOT NULL) STRICT;\n"
+FIRST = (b"CREATE TABLE notes(id INTEGER PRIMARY KEY, title TEXT NOT NULL) STRICT;\n"
+         b'CREATE VIEW "plain ""report""" AS SELECT id,title FROM notes;\n')
 INDEX = b"CREATE INDEX notes_title_idx ON notes(title);\n"
 
 
@@ -29,6 +30,7 @@ def seed(path):
 def readback(path, indexed):
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         assert db.execute("SELECT id, title FROM notes ORDER BY id").fetchall() == [(1, "Oak"), (2, "Ash")]
+        assert db.execute('SELECT id,title FROM "plain ""report""" ORDER BY id').fetchall() == [(1, "Oak"), (2, "Ash")]
         indexes = db.execute("PRAGMA index_list(notes)").fetchall()
         if indexed:
             assert [(row[1], row[2], row[3], row[4]) for row in indexes] == [
@@ -42,6 +44,46 @@ def readback(path, indexed):
         return db.execute(
             "SELECT version, name, checksum, applied_at FROM schema_migrations ORDER BY version"
         ).fetchall()
+
+
+def refuse_unreadable_views(root, plan, inverse):
+    for dependent in (True, False):
+        label = "dependent" if dependent else "unresolved"
+        source = root / f"{label}.sqlite3"
+        target = root / f"{label}-inverse.sqlite3"
+        first = seed(source)
+        with closing(sqlite3.connect(source)) as db, db:
+            db.executescript(INDEX.decode("ascii"))
+            db.execute("INSERT INTO schema_migrations VALUES (5, 'Index titles', ?, 456)",
+                       (hashlib.sha256(INDEX).hexdigest(),))
+            if dependent:
+                db.execute('CREATE VIEW "indexed ""report""" AS '
+                           'SELECT id,title FROM notes INDEXED BY notes_title_idx')
+                assert db.execute('SELECT id,title FROM "indexed ""report""" ORDER BY id').fetchall() == [
+                    (1, "Oak"), (2, "Ash"),
+                ]
+            else:
+                db.execute("CREATE VIEW unavailable AS SELECT id FROM absent_table")
+        original = source.read_bytes()
+        if dependent:
+            approval = migrate(source, plan, "--review-copy", str(target), *inverse)
+            migrate(source, plan, "--apply-copy", str(target),
+                    "--approve-review", approval["review_sha256"], *inverse,
+                    expected_status=1,
+                    diagnostic=b'could not prepare main view "indexed \\"report\\"" after index removal')
+            with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db:
+                assert db.execute('SELECT id,title FROM "indexed ""report""" ORDER BY id').fetchall() == [
+                    (1, "Oak"), (2, "Ash"),
+                ]
+        else:
+            migrate(source, plan, "--review-copy", str(target), *inverse,
+                    expected_status=1,
+                    diagnostic=b'could not prepare main view "unavailable" before index removal')
+        assert not target.exists()
+        assert readback(source, True) == [
+            first, (5, "Index titles", hashlib.sha256(INDEX).hexdigest(), 456),
+        ]
+        assert_unchanged(source, original)
 
 
 def main():
@@ -94,7 +136,8 @@ def main():
         assert_unchanged(source, source_bytes)
         assert_unchanged(indexed, indexed_bytes)
         assert_unchanged(reversed_copy, reversed_bytes)
-    print("reviewed index inverse + forward replay: exact rows, ledger, index and source copies verified")
+        refuse_unreadable_views(root, plan, inverse)
+    print("reviewed index inverse + forward replay: exact rows, ledger, index, ordinary views and source copies verified; unreadable views refused")
 
 
 if __name__ == "__main__":

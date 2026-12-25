@@ -7,6 +7,10 @@ All notable changes to Shanhai are recorded here. The format follows
 
 ### Fixed
 
+- Reviewed SQLite index removal now checks main view preparation before and
+  after the inverse. A view that depends on the removed index prevents publishing
+  an unusable migration copy.
+
 - SQLite execution and preparation reject embedded NUL in SQL text before
   applying any statement. A pending migration cannot record the checksum of
   a partially executed script. Bound Text and Blob data retain embedded NUL.

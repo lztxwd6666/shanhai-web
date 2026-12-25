@@ -151,14 +151,26 @@ complete forward plan, source and destination paths, and structured inverse.
 The latest verified ledger row and exact simple creation statement must match.
 Only the generated inverse is executed on the private working copy; it is
 checked for index removal, ledger consistency, foreign keys and quick_check
-before exclusive new-file publication. It makes the migration pending again.
+before exclusive new-file publication. Main views must also prepare in the
+reviewer's read-only connection before removal, and again in the working
+transaction after removal. For example, a view using `INDEXED BY` on the
+removed index prevents publication even when quick_check reports success.
+A read-only review validates the existing catalog, not the result of executing
+the inverse; apply can still refuse it. The checks do not run the views,
+triggers or application-defined functions or certify other dependencies.
+If any view cannot prepare with the local SQLite runtime, rehearsal stops.
+A successful reversal makes the migration pending again.
 No arbitrary down SQL, unique/partial/expression indexes, in-place rollback,
 or production database is supported.
 
 Run `python3 -B examples/sqlite_migrations/verify_index_reversal.py` for the
 independent disposable SQLite workflow: real forward index creation, stale
 approval refusal, reviewed inverse, exact unchanged data and input bytes,
-then forward replay restoring the index and original checksum.
+then forward replay restoring the index and original checksum. A view with
+quotes in its catalog name remains queryable throughout an ordinary inverse.
+Separate fixtures refuse both an already-unreadable view during review and a
+view that relies on the removed index during apply, preserving the input ledger,
+data and bytes without publishing a destination.
 
 
 For a normal application dependency check, run

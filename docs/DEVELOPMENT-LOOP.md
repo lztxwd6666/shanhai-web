@@ -763,7 +763,12 @@ only one matching ordinary nonunique/nonpartial ascending single-column
 CREATE INDEX step; the reviewed operation is a generated main-qualified DROP
 INDEX with catalog declaration and full forward-plan digest. It removes the
 latest verified ledger row on the copy, verifies integrity, and makes the
-step pending for forward replay. It does not accept arbitrary DOWN files.
+step pending for forward replay. Review and apply first prepare all main
+views using the local SQLite runtime; apply checks them again after index
+removal before publishing. A dependent view using `INDEXED BY` can make
+apply refuse a plan that passed read-only review. The checks never execute
+the view queries, triggers or application-defined functions, and do not
+certify all application dependencies. It does not accept arbitrary DOWN files.
 See the [disposable index workflow](../examples/sqlite_migrations/README.md#rehearse-removing-one-latest-ordinary-index).
 
 ## Preview one additive SQLite schema change
