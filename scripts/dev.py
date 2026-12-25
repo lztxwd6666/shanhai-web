@@ -183,6 +183,9 @@ def stage_sources(
 def stage_minimal(project: Path, destination: Path, inputs: tuple[InputStamp, ...]) -> str:
     version = checkout_metadata(ROOT)["version"]
     expected_package = (ROOT / "scripts/scaffold/moon.pkg.template").read_bytes()
+    server = b'  "lztxwd6666/shanhai-web/server",\n'
+    middleware = b'  "lztxwd6666/shanhai-web/middleware",\n'
+    runtime_variants = (expected_package, expected_package.replace(server, middleware + server, 1))
     destination.mkdir()
     with ExitStack() as stack:
         root = os.open(project, DIRECTORY_FLAGS)
@@ -195,9 +198,9 @@ def stage_minimal(project: Path, destination: Path, inputs: tuple[InputStamp, ..
             else:
                 data = captured(root, name, stamp)
             if name == "moon.pkg":
-                if data not in (expected_package, expected_package + MINIMAL_TEST_IMPORTS.encode("ascii")):
+                data = data.removesuffix(MINIMAL_TEST_IMPORTS.encode("ascii"))
+                if data not in runtime_variants:
                     raise DevError("dev requires unchanged generated minimal input: moon.pkg")
-                data = expected_package
             if name == "moon.work":
                 try:
                     members = parse_members(data)

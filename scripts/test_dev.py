@@ -43,6 +43,27 @@ class DevInputTests(unittest.TestCase):
             self.assertFalse((staged / "app_wbtest.mbt").exists())
             self.assertEqual(manifest.read_bytes(), package)
 
+    def test_minimal_middleware_import_is_retained_without_whitebox_imports(self):
+        minimal = self.root / "minimal-middleware"
+        minimal.mkdir()
+        new.prepare_minimal(minimal, minimal, self.version)
+        package = minimal / "moon.pkg"
+        runtime = (new.ROOT / "scripts/scaffold/moon.pkg.template").read_bytes()
+        anchor = b'  "lztxwd6666/shanhai-web/server",\n'
+        addition = b'  "lztxwd6666/shanhai-web/middleware",\n'
+        middleware = runtime.replace(anchor, addition + anchor)
+        for index, manifest in enumerate((middleware, middleware + new.MINIMAL_TEST_IMPORTS.encode("ascii"))):
+            with self.subTest(index=index):
+                package.write_bytes(manifest)
+                stage = self.root / f"minimal-middleware-stage-{index}"
+                dev.stage_minimal(minimal, stage, dev.watched(minimal, minimal=True))
+                self.assertEqual((stage / "moon.pkg").read_bytes(), middleware)
+                self.assertFalse((stage / "app_wbtest.mbt").exists())
+                self.assertEqual(package.read_bytes(), manifest)
+        package.write_bytes(runtime.replace(anchor, b'  "lztxwd6666/shanhai-web/template",\n' + anchor))
+        with self.assertRaisesRegex(dev.DevError, "unchanged generated minimal input: moon.pkg"):
+            dev.stage_minimal(minimal, self.root / "refused-minimal", dev.watched(minimal, minimal=True))
+
     def test_tracks_direct_sources_but_not_tests_or_unrelated_files(self):
         initial = dev.watched(self.project)
         (self.package / "tasks_wbtest.mbt").write_text("// tests only\n", encoding="utf-8")

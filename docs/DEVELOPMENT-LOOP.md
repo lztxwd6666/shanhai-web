@@ -339,7 +339,8 @@ checks and serving path with
 from the framework checkout.
 
 Edit `main.mbt` (or another regular, non-test MoonBit file at the project root).
-Keep the generated module, package, and paired workspace members intact.
+Keep the generated module, paired workspace members, and package manifest
+intact except for the optional first-party middleware import below.
 The watcher snapshots and builds privately, restarts the owned IPv4
 loopback worker after a stable save, and keeps the last good worker on
 a build failure. It does not create a Tasks token or SQLite file, and
@@ -349,6 +350,35 @@ generated Tasks projects.
 Run `python3 -B examples/minimal/verify_dev.py --auto-starter` to verify
 the implicit minimal profile, exact HTTP output before and after a
 saved edit, and process and port cleanup.
+
+### Add middleware to the minimal starter
+
+For a generated minimal service, add this exact unaliased import to the
+runtime `import { ... }` block in `moon.pkg`, immediately before the
+`server` import:
+
+```text
+  "lztxwd6666/shanhai-web/middleware",
+```
+
+To apply security headers to the local plaintext service, add this layer
+immediately after `@web.App::new()` in `minimal_app()` and keep the existing
+route chain:
+
+```moonbit nocheck
+.wrap(@middleware.security_headers(config=@middleware.SecurityHeaders::plaintext()))
+```
+
+The direct binary, the foreground worker and TestKit use the same app.
+The plaintext preset omits HSTS; review the [security middleware settings](../middleware/README.mbt.md)
+for your deployment. Only this exact additional runtime import is accepted
+by the minimal foreground profile. The optional generated whitebox imports
+remain test-only; other manifest edits and additional packages still require
+ordinary Moon commands.
+
+Run `python3 -B examples/minimal/verify_middleware.py` from the framework
+checkout to verify the generated TestKit routes, direct native HTTP, and
+the same headers before and after an owned foreground reload.
 
 ### Test a fresh minimal starter
 
