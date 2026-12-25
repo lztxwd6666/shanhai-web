@@ -518,16 +518,14 @@ returns the first match, `get_all` returns every match, `at` reads by index.
 A direct query selecting `a.id, b.id` from a join yields both values.
 
 **Typed SQLite statement results.** `Statement::all_typed` uses a caller
-decoder. SQLite typed statement reads and typed table extraction reject
-malformed UTF-8 TEXT before calling a decoder, raising `DbError::Decode`
-with the one-based column position instead of passing lossy replacement
-text. This preserves atomic typed RETURNING rollback while allowing exact
-BLOB bytes. Raw `column_value`, `current_row`, `first`, and `all` retain
-their lossy TEXT behavior for compatibility; use a BLOB projection when
-legacy source bytes must be preserved. If a row is rejected by the decoder,
-the call raises
-`DbError::Decode("result_row=N")`, with a one-based position in result
-order, and returns no partial array.
+decoder. Before calling it, SQLite typed statement reads and typed table
+extraction reject malformed UTF-8 `TEXT` with `DbError::Decode` containing a
+one-based column position, so replacement characters never reach the decoder.
+Exact `BLOB` bytes are still returned unchanged. The older
+`column_value`, `current_row`, `first` and `all` APIs keep their lossy text
+behavior; project a `BLOB` when those raw bytes matter. If the decoder rejects
+a row, the call raises `DbError::Decode("result_row=N")`, with a one-based
+position in result order, and returns no partial array.
 
 **SQLite statements own their lifecycle.** Manual `step` stays at `Done`
 until `reset`, so an extra step does not repeat a finished write.
@@ -582,14 +580,17 @@ same-pool retries with real persisted data under a nonprivileged file owner.
 | `Text` | TEXT | text/varchar/char, numeric/timestamp/uuid/json exact text | text |
 | `Blob` | BLOB | bytea hex or escape output | raw bytes with declared `Bytes`; `X'hex'` binds; `query_bytes`/`query_bytes_values` preserve NULL vs empty vs arbitrary bytes |
 
-Exact decimal, date/time, boolean, and JSON types are **proposal only** in
-1.3.0; the compatibility decision and acceptance bar are recorded in
-[PRECISE-TYPES-DESIGN.md](PRECISE-TYPES-DESIGN.md). No `@db.Value` variant is
-added and existing `Text` decoding is unchanged.
+Exact decimal, date/time, boolean and JSON scalar types are still a proposal.
+`@db.Value` has only `Null`, `Integer`, `Real`, `Text` and `Blob`; exact values
+arrive as `Text`, and the application decides how to interpret them. See
+[PRECISE-TYPES-DESIGN.md](PRECISE-TYPES-DESIGN.md).
 
-Composite primary keys and PostgreSQL COPY/large-result streaming are also
-design-only in 1.3.0; see
-[COMPOSITE-KEYS-DESIGN.md](COMPOSITE-KEYS-DESIGN.md) and
+Composite primary keys are implemented for SQLite two-integer keys only, using
+`@db.Int64PairTable` and the generated `composite_table()` factory described
+below. General composite-key APIs and composite keys for PostgreSQL and
+MySQL/MariaDB are not implemented. PostgreSQL COPY and large-result streaming
+are also not implemented: COPY is rejected and large results are materialized.
+See [COMPOSITE-KEYS-DESIGN.md](COMPOSITE-KEYS-DESIGN.md) and
 [POSTGRES-STREAMING-DESIGN.md](POSTGRES-STREAMING-DESIGN.md). Existing
 single-key typed tables and one-shot query results are unchanged.
 

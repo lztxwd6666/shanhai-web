@@ -1,8 +1,10 @@
 # Exact scalar types — design note (T05)
 
-Status: **proposal only; no API or codegen change is implemented in 1.3.0.**
-This note records the compatibility decision and acceptance bar before any
-Decimal/date-time work starts.
+Status: **proposal only; not implemented.** `@db.Value` still has five
+variants, and Decimal, exact date/time and JSON scalar types are not provided.
+This note records the compatibility decision and acceptance bar before such work
+starts; [DATABASE.md](DATABASE.md) and the package READMEs describe current
+behavior.
 
 ## Problem
 

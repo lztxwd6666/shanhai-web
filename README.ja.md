@@ -130,7 +130,7 @@ TASKS_TOKEN="$(cat .local-token)" SHANHAI_HOST=127.0.0.1 SHANHAI_PORT=8080 \
 
 ## プラットフォームと 1.x の範囲
 
-native ターゲットは Linux で、システムライブラリを実行時に `dlopen` で読み込みます：OpenSSL 3.x、SQLite、`libmariadb`、`libquiche`、zlib。一部のライブラリパッケージは Wasm でもコンパイルできます——`cache`（プロセス内 LRU のみ）、`http`、`http2`、`router`、`util`、`files`、`sse`、`template`、`validation`、`web`、`testkit`、`i18n`、`resource`、`openapi`；`http`、`http2`、`router`、`validation` は Wasm-GC でも動きます。Wasm にソケットサーバーはありません。Shanhai は mooncakes.io で `lztxwd6666/shanhai-web` として、またはソース tag や checkout から、Apache-2.0 で配布しています。
+native ターゲットは Linux で、システムライブラリを実行時に `dlopen` で読み込みます：OpenSSL 3.x、SQLite、`libmariadb`、`libquiche`、zlib。一部のライブラリパッケージは Wasm でもコンパイルできます——`cache`（プロセス内 LRU のみ）、`http`、`http2`、`router`、`util`、`db/schema_codegen`、`files`、`sse`、`template`、`validation`、`web`、`testkit`、`i18n`、`resource`、`openapi`；`http`、`http2`、`router`、`validation` は Wasm-GC でも動きます。Wasm にソケットサーバーはありません。Shanhai は mooncakes.io で `lztxwd6666/shanhai-web` として、またはソース tag や checkout から、Apache-2.0 で配布しています。
 
 境界は意図的に決めてあり、[COMPATIBILITY.md](docs/COMPATIBILITY.md) に記録しています:
 
@@ -166,6 +166,8 @@ native ターゲットは Linux で、システムライブラリを実行時に
 - 構築とテスト：[テスト](docs/TESTING.md) · [エクストラクター](docs/EXTRACTORS.md) · [データベース](docs/DATABASE.md) · [OpenAPI](openapi/README.mbt.md) · [認証](docs/AUTHENTICATION.md) · [セキュリティ行列](docs/SECURITY-MATRIX.md)
 - 開発とデプロイ：[開発ループ](docs/DEVELOPMENT-LOOP.md) · [本番向けチェックリスト](docs/PRODUCTION-READINESS.md) · [Linux サービス](docs/DEPLOY-LINUX.md) · [コンテナー](docs/DEPLOY-CONTAINER.md) · [リリース](docs/RELEASING.md)
 - リファレンス：[アーキテクチャ](docs/ARCHITECTURE.md) · [プロトコル詳細](docs/PROTOCOL.md) · [互換性](docs/COMPATIBILITY.md) · [パフォーマンス](docs/PERFORMANCE.md) · [ロードマップ](docs/ROADMAP.md) · [変更履歴](CHANGELOG.md) · [セキュリティポリシー](SECURITY.md) · [エディターとエージェント向けスキル](skills)
+
+### コミットごとのテスト結果
 
 コミットごとに [CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml) 上で native と Wasm のテスト、実データベースのテスト、独立クライアントによるチェックが走ります。特定のコミットの結果は、その CI 実行を開いて確認します：`Tests (debug)` と `Tests (wasm)` が native と Wasm の合計を、`database drivers (live)` が実データベースの通過数を報告します。スキップまたはキャンセルされたジョブは合格ではありません。
 

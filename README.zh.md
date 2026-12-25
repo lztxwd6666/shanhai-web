@@ -112,7 +112,7 @@ TASKS_TOKEN="$(cat .local-token)" SHANHAI_HOST=127.0.0.1 SHANHAI_PORT=8080 \
 
 代码里有两条一以贯之的原则：
 
-- **线格式是字节数组上的普通函数。** `http`、`router`、`http2`、`ws` 与 `sse` 从不打开 socket。驱动把字节交给它们，测试也把字节数组交给它们——包括在每个边界切开的输入，此时解析器必须报告“还不完整”，而不是给出错误的值。`server.ScriptedTransport` 用内存队列驱动真实的 HTTP/1.1 连接循环；TestKit 不绑定端口也能测试应用。
+- **协议格式就是字节数组上的普通函数。** `http`、`router`、`http2`、`ws` 与 `sse` 从不打开 socket。驱动把字节交给它们，测试也把字节数组交给它们——包括在每个边界切开的输入，此时解析器必须报告“还不完整”，而不是给出错误的值。`server.ScriptedTransport` 用内存队列驱动真实的 HTTP/1.1 连接循环；TestKit 不绑定端口也能测试应用。
 - **协议行为对照独立实现检查。** HTTP/2 对照 curl/nghttp2 与 hyper-h2；WebSocket 对照 Python `websockets`；HTTP/3 对照 `aioquic` 与 `libquiche`；TLS 对照 curl、Node.js 与 OpenSSL；默认客户端对照 Node.js HTTP/2 服务端与代理 fixture。CI 还会运行字节级截断测试、确定性解析器 fuzz 测试、DoS 冒烟测试，以及覆盖率与性能门禁。
 
 ## 能力一览
@@ -130,7 +130,7 @@ TASKS_TOKEN="$(cat .local-token)" SHANHAI_HOST=127.0.0.1 SHANHAI_PORT=8080 \
 
 ## 平台与 1.x 范围
 
-Native 目标是 Linux，系统库在运行时通过 `dlopen` 加载：OpenSSL 3.x、SQLite、`libmariadb`、`libquiche` 与 zlib。部分库包也可编译到 Wasm——`cache`（仅进程内 LRU）、`http`、`http2`、`router`、`util`、`files`、`sse`、`template`、`validation`、`web`、`testkit`、`i18n`、`resource` 与 `openapi`；其中 `http`、`http2`、`router` 与 `validation` 可在 Wasm-GC 上运行。Wasm 上没有 socket 服务端。Shanhai 通过 mooncakes.io 以 `lztxwd6666/shanhai-web` 分发，也可用源码 tag 或 checkout，许可证为 Apache-2.0。
+Native 目标是 Linux，系统库在运行时通过 `dlopen` 加载：OpenSSL 3.x、SQLite、`libmariadb`、`libquiche` 与 zlib。部分库包也可编译到 Wasm——`cache`（仅进程内 LRU）、`http`、`http2`、`router`、`util`、`db/schema_codegen`、`files`、`sse`、`template`、`validation`、`web`、`testkit`、`i18n`、`resource` 与 `openapi`；其中 `http`、`http2`、`router` 与 `validation` 可在 Wasm-GC 上运行。Wasm 上没有 socket 服务端。Shanhai 通过 mooncakes.io 以 `lztxwd6666/shanhai-web` 分发，也可用源码 tag 或 checkout，许可证为 Apache-2.0。
 
 这些边界是有意为之，记录在 [COMPATIBILITY.md](docs/COMPATIBILITY.md) 中：
 
@@ -141,7 +141,7 @@ Native 目标是 Linux，系统库在运行时通过 `dlopen` 加载：OpenSSL 3
 
 ## 示例
 
-[examples](examples) 目录包含可运行的服务与 fixture，各自带有检查。精选如下：
+[examples](examples) 目录包含可运行的服务与 fixture，各自带有检查。下面列出几个重点示例：
 
 | 示例 | 展示内容 |
 |---|---|
@@ -166,6 +166,8 @@ Native 目标是 Linux，系统库在运行时通过 `dlopen` 加载：OpenSSL 3
 - 构建与测试：[测试](docs/TESTING.md) · [提取器](docs/EXTRACTORS.md) · [数据库](docs/DATABASE.md) · [OpenAPI](openapi/README.mbt.md) · [认证](docs/AUTHENTICATION.md) · [安全矩阵](docs/SECURITY-MATRIX.md)
 - 开发与部署：[开发循环](docs/DEVELOPMENT-LOOP.md) · [生产就绪](docs/PRODUCTION-READINESS.md) · [Linux 服务](docs/DEPLOY-LINUX.md) · [容器](docs/DEPLOY-CONTAINER.md) · [发布](docs/RELEASING.md)
 - 参考资料：[架构](docs/ARCHITECTURE.md) · [协议细节](docs/PROTOCOL.md) · [兼容性](docs/COMPATIBILITY.md) · [性能](docs/PERFORMANCE.md) · [路线图](docs/ROADMAP.md) · [变更日志](CHANGELOG.md) · [安全策略](SECURITY.md) · [编辑器与智能体技能](skills)
+
+### 按提交查看测试结果
 
 每次提交都会在 [CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml) 中运行 native 与 Wasm 测试、真实数据库测试以及独立客户端检查。要查看某次提交的结果，打开它对应的 CI 运行：`Tests (debug)` 与 `Tests (wasm)` 分别给出 native 与 Wasm 的测试总数，`database drivers (live)` 给出真实数据库通过数。跳过或取消的作业不算通过。
 

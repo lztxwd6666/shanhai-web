@@ -130,7 +130,7 @@ Two ideas run through the code:
 
 ## Platforms and 1.x scope
 
-The native target is Linux, with system libraries loaded at runtime through `dlopen`: OpenSSL 3.x, SQLite, `libmariadb`, `libquiche` and zlib. Selected library packages also compile for Wasm — `cache` (in-process LRU only), `http`, `http2`, `router`, `util`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, `resource` and `openapi`; `http`, `http2`, `router` and `validation` run under Wasm-GC. There is no socket server on Wasm. Shanhai is distributed on mooncakes.io as `lztxwd6666/shanhai-web`, from source tags or checkouts, under Apache-2.0.
+The native target is Linux, with system libraries loaded at runtime through `dlopen`: OpenSSL 3.x, SQLite, `libmariadb`, `libquiche` and zlib. Selected library packages also compile for Wasm — `cache` (in-process LRU only), `http`, `http2`, `router`, `util`, `db/schema_codegen`, `files`, `sse`, `template`, `validation`, `web`, `testkit`, `i18n`, `resource` and `openapi`; `http`, `http2`, `router` and `validation` run under Wasm-GC. There is no socket server on Wasm. Shanhai is distributed on mooncakes.io as `lztxwd6666/shanhai-web`, from source tags or checkouts, under Apache-2.0.
 
 Boundaries are deliberate and documented in [COMPATIBILITY.md](docs/COMPATIBILITY.md):
 
@@ -166,6 +166,8 @@ Start at the [documentation index](docs/README.md).
 - Build and test: [Testing](docs/TESTING.md) · [Extractors](docs/EXTRACTORS.md) · [Database](docs/DATABASE.md) · [OpenAPI](openapi/README.mbt.md) · [Authentication](docs/AUTHENTICATION.md) · [Security matrix](docs/SECURITY-MATRIX.md)
 - Develop and deploy: [Development loop](docs/DEVELOPMENT-LOOP.md) · [Production readiness](docs/PRODUCTION-READINESS.md) · [Linux service](docs/DEPLOY-LINUX.md) · [Container](docs/DEPLOY-CONTAINER.md) · [Releasing](docs/RELEASING.md)
 - Reference: [Architecture](docs/ARCHITECTURE.md) · [Protocol details](docs/PROTOCOL.md) · [Compatibility](docs/COMPATIBILITY.md) · [Performance](docs/PERFORMANCE.md) · [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Editor and agent skills](skills)
+
+### Test results by commit
 
 Every commit runs native and Wasm tests, live database tests and independent-client checks in [CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml). To read a specific commit's results, open its CI run: `Tests (debug)` and `Tests (wasm)` report native and Wasm totals, and `database drivers (live)` reports live-database passes. A skipped or cancelled job is not a pass.
 

@@ -1,8 +1,13 @@
 # Composite primary keys — design note (T07)
 
-Status: **proposal only; no API or codegen change is implemented in 1.3.0.**
-This note records the compatibility decision and acceptance bar before
-composite-key support starts.
+Status: **partially implemented for SQLite only.** SQLite supports generated
+two-integer composite-key models through `@db.Int64PairTable` and the
+`composite_table()` codegen factory for STRICT `WITHOUT ROWID` tables with
+exactly two non-nullable integer primary-key columns. General composite-key
+APIs, and composite keys for PostgreSQL and MySQL/MariaDB, are not implemented.
+The proposal below is kept as the original design record; where it differs from
+the shipped SQLite API, the code and [DATABASE.md](DATABASE.md) are
+authoritative.
 
 ## Problem
 

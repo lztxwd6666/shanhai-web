@@ -1,11 +1,12 @@
 # Security defaults and negative-regression matrix
 
-Status: audited for 1.3.0 (2026-12-21). This matrix records the shipped
-defaults, configuration boundaries, expected safe behavior, and the deterministic
-tests that pin them. It complements [SECURITY.md](../SECURITY.md),
-[AUTHENTICATION.md](AUTHENTICATION.md), and
-[COMPATIBILITY.md](COMPATIBILITY.md). File references are repository-relative;
-line numbers are approximate and names are the stable anchor.
+Status: last audited on 2026-12-21, when the source line was labeled 1.3.0.
+This matrix records the shipped defaults, configuration boundaries, expected
+safe behavior and the deterministic tests that pin them. It complements
+[SECURITY.md](../SECURITY.md), [AUTHENTICATION.md](AUTHENTICATION.md) and
+[COMPATIBILITY.md](COMPATIBILITY.md). File references are
+repository-relative; line numbers are approximate, and function or test names
+are the stable part.
 
 ## Defaults and expected behavior
 

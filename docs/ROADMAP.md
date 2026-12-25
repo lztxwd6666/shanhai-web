@@ -1,9 +1,9 @@
 # Shanhai Roadmap
 
-Shanhai is the production web framework for MoonBit: a protocol-complete,
-dependency-free core with the batteries a real service needs — TLS, HTTP/1.0
-through HTTP/3, WebSocket, SSE, SQL, Redis, cache, S3 storage, validation, and
-OpenTelemetry.
+Shanhai is a production web framework for MoonBit. It pairs a
+protocol-complete core with the services an application usually needs: TLS,
+HTTP/1.0 through HTTP/3, WebSocket, SSE, SQL, Redis, cache, S3 storage,
+validation and OpenTelemetry.
 
 **Why now.** MoonBit has an async runtime and an HTTP client, but no integrated
 framework that takes a service from its first route to production. The language
@@ -13,11 +13,11 @@ libraries from one codebase, keeps the dependency surface to
 `moonbitlang/core`, and treats wire-level correctness as a first-class feature
 that teams can audit and reproduce.
 
-## Status snapshot (2026-12-23)
+## Status snapshot (2026-12-25)
 
 | Signal | Current state |
 |---|---|
-| Protocol surface | HTTP/1.0, 1.1, 2 (h2c and ALPN), 3 over QUIC, WebSocket (`permessage-deflate`, ordered subprotocols, experimental owned client), SSE (server, one-response clients, caller-confirmed batches and bounded reconnecting subscriptions) |
+| Protocol surface | HTTP/1.0, 1.1, 2 (h2c and ALPN), 3 over QUIC, WebSocket (`permessage-deflate`, ordered subprotocols, experimental owned client with bracketed IPv6 on direct plaintext), SSE (server, one-response clients, caller-confirmed batches and bounded reconnecting subscriptions); the default HTTP client multiplexes verified HTTPS/2, streams uploads with flow control, supports proxy authentication and accepts bounded closed, open-ended and suffix ranges |
 | Data and services | SQLite (composite pair keys with read-only generated fields and tested key rank, savepoint decisions), PostgreSQL (extended protocol, SCRAM, TLS), MySQL/MariaDB, Redis, cache, migrations, S3-compatible storage; shared conditional aggregates, filtered aliased joins and `UNION ALL` query composition |
 | Production tooling | Graceful shutdown, timeouts, body/header caps, structured logs, Prometheus/OTLP metrics, traces and bounded access logs, explicit named-route OpenAPI documents with coverage audit, TestKit |
 | Platform policy | Linux is the only supported native OS. Selected packages target Wasm ([compatibility](COMPATIBILITY.md#platform-support)); a [linear-Wasm App](../scripts/wasm_http_host/app/README.md) dispatches real requests behind a host-owned listener, without guest socket access. |
@@ -66,7 +66,7 @@ its HPACK blocks interoperate with nghttp2 in both directions.
 | Compression | gzip negotiation with q-values, with [independent identity/gzip wire checks](../examples/middleware/README.md#repeatable-wire-check), including identity-only range advertisement for a newly gzip-encoded response | done |
 | Observability | metrics registry + Prometheus text, access log | done |
 | TLS | own OpenSSL binding via memory BIOs, HTTPS e2e verified; Linux OpenSSL 3.x supported with live reload per [COMPATIBILITY.md](COMPATIBILITY.md); the [HTTPS example](../examples/https/README.md#use-your-own-certificate) accepts a mounted PEM pair, rejects an incomplete alternate-host configuration before binding, [checks the numeric listen address without binding](../examples/https/README.md#non-binding-configuration-preflight), and exits nonzero on fatal startup or bind errors | done |
-| Tests | 1,985 tests on a clean native run (1,160 at the 1.1 snapshot, 787 at the original 1.0 snapshot), scripted-transport driver tests | done |
+| Tests | Full native and Wasm suites reported per commit by CI, scripted-transport driver tests, independent-client interop and protocol coverage gates | done |
 
 **Exit criteria met:** a service with routes, JSON, static files, HTTPS, CORS,
 sessions, compression, and metrics runs and answers correctly under `curl`;

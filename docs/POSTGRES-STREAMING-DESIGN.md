@@ -1,10 +1,10 @@
 # PostgreSQL COPY and large-result streaming — design note (T08)
 
-Status: **proposal only; no API or behavior change is implemented in 1.3.0.**
-The PostgreSQL driver already supports row-visiting queries, but COPY streams
-are explicitly rejected (`db/postgres/query.mbt`: `COPY streams are not
-supported`). This note records the compatibility decision and acceptance bar
-before streaming/COPY work starts.
+Status: **proposal only; not implemented.** The PostgreSQL driver already
+supports row-visiting queries, but COPY streams are rejected
+(`db/postgres/query.mbt`: `COPY streams are not supported`), and large results
+are materialized through `query_rows` / `query_typed`. This note records the
+compatibility decision and acceptance bar before streaming/COPY work starts.
 
 ## Problem
 
