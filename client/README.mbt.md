@@ -922,10 +922,13 @@ For ordinary ASCII DNS names a change in letter case does not change the
 origin ([RFC 9110 §4.3.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-4.3.1)).
 For example, a configured forward proxy can follow a redirect from
 `catalog.test` to `CATALOG.test` on the same port. A direct verified
-HTTP/2 request can keep its request ID and multiplexed connection on that
-hop; the final URL and wire authority retain the redirect's spelling.
-This does not merge different hosts, ports or trust configurations, or change
-the legacy public cookie maps.
+HTTP/1.1 or HTTP/2 request can keep its request ID and negotiated connection
+on that hop. The wire Host/authority and final URL retain the redirect's
+spelling; the existing TLS connection keeps its original verified SNI.
+Independent peers check the exact lowercase-to-uppercase redirect receipt
+and (for H1) a lowercase follow-up on that same connection. This does not
+merge different hosts, ports or trust configurations, or change the legacy
+native connection keys or public cookie maps.
 
 The default client uses these redirect method rules: after a `303`, `HEAD` stays a
 bodyless `HEAD`; other requests become a bodyless `GET`. A bodyless
@@ -973,7 +976,7 @@ HTTP/2 peer:
 
 ```sh
 python3 -B scripts/load/client_default_loopback.py --filter 'default HTTPS follows both authority redirects*'
-python3 -B scripts/load/client_default_loopback.py --filter 'default HTTPS keeps a request ID*'
+python3 -B scripts/load/client_default_loopback.py --filter 'default HTTPS*DNS spelling redirect*'
 python3 -B client/interop/forward_smoke.py
 ```
 

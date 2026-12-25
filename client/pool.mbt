@@ -197,9 +197,20 @@ test "a secure cookie is retained but withheld from http" {
 }
 
 ///|
-/// An origin key for the pool: scheme + authority.
+/// Legacy native origin key: retain the original host spelling.
 fn origin_of(url : Url) -> String {
   url.scheme + "://" + url.authority
+}
+
+///|
+/// Verified negotiated leases share the existing ASCII DNS origin equality.
+/// The native pool and host-keyed cookie maps still keep their old spelling.
+fn negotiated_origin_of(url : Url) -> String {
+  if url.scheme == "https" && client_dns_spelling(url.host) {
+    url.scheme + "://" + @util.to_lower(url.authority)
+  } else {
+    origin_of(url)
+  }
 }
 
 ///|
@@ -566,7 +577,11 @@ async fn Client::send_once(
       CustomPemFile(path) => path
       _ => ""
     }
-    if self.negotiated_idle.get((origin_of(url), ca)).unwrap_or([]).length() > 0 {
+    if self.negotiated_idle
+      .get((negotiated_origin_of(url), ca))
+      .unwrap_or([])
+      .length() >
+      0 {
       return (self.send_negotiated(request, url), true)
     }
     return (self.send_h2_mux(request, url), true)
@@ -606,7 +621,7 @@ async fn Client::send_once(
         conn => conn.close(),
       )
       if physical_equal(epoch, self.h2_epoch.val) {
-        self.return_connection(origin, fresh_conn, fresh_response, request.verb)
+        self.return_connection(url, fresh_conn, fresh_response, request.verb)
       } else {
         fresh_conn.close()
       }
@@ -614,7 +629,7 @@ async fn Client::send_once(
     }
   }
   if physical_equal(epoch, self.h2_epoch.val) {
-    self.return_connection(origin, attempt.0, attempt.1, request.verb)
+    self.return_connection(url, attempt.0, attempt.1, request.verb)
   } else {
     attempt.0.close()
   }
@@ -808,7 +823,7 @@ async fn Client::checkout(
 /// cannot serve the next request. A following POST must not rely on retry.
 fn Client::return_connection(
   self : Client,
-  origin : String,
+  url : Url,
   conn : @net.ClientConnection,
   response : Response,
   verb : String,
@@ -835,6 +850,7 @@ fn Client::return_connection(
     conn.close()
     return
   }
+  let origin = origin_of(url)
   let list = match self.idle.get(origin) {
     Some(l) => l
     None => []
@@ -844,7 +860,7 @@ fn Client::return_connection(
     next.push(c)
   }
   next.push(conn)
-  let negotiated_count = self.idle_count_for_origin(origin) - list.length()
+  let negotiated_count = self.idle_count_for_origin(url) - list.length()
   while !next.is_empty() &&
         next.length() + negotiated_count > self.max_idle_per_host {
     let oldest = next[0]

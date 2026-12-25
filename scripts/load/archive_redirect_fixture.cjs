@@ -5,7 +5,10 @@ module.exports = function archiveRedirect(stream, headers) {
   if (headers[':method'] !== 'GET' || !path.startsWith('/archive-reference/')) return false;
   const authority = headers[':authority'];
   if (path === '/archive-reference/case-start') {
-    spellingRedirects.add(stream.session);
+    if (stream.session.socket.servername === 'localhost' &&
+        authority === `localhost:${stream.session.socket.localPort}` && headers['x-request-id'] === 'catalog.edition-42') {
+      spellingRedirects.add(stream.session);
+    }
     stream.respond({
       ':status': 302,
       location: `https://${authority.toUpperCase()}/archive-reference/case-result`,
@@ -13,8 +16,10 @@ module.exports = function archiveRedirect(stream, headers) {
   } else if (path === '/archive-reference/case-result') {
     const id = headers['x-request-id'];
     const reused = spellingRedirects.delete(stream.session);
-    const valid = reused && authority === authority.toUpperCase() && id === 'catalog.edition-42';
-    stream.respond({ ':status': valid ? 200 : 409 });
+    const valid = reused && authority === authority.toUpperCase() && id === 'catalog.edition-42' &&
+      stream.session.socket.servername === 'localhost';
+    stream.respond({ ':status': valid ? 200 : 409, 'x-fixture-authority': authority,
+      'x-fixture-sni': stream.session.socket.servername || 'none' });
     stream.end(id || 'no request ID');
     return true;
   } else if (path === '/archive-reference/latest') {

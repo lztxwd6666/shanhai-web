@@ -181,7 +181,7 @@ pub async fn Client::send_stream(
         self.connect_proxy is None &&
         self.max_idle_per_host > 0 &&
         physical_equal(epoch, self.h2_epoch.val) {
-        let key = (origin_of(url), ca_file)
+        let key = (negotiated_origin_of(url), ca_file)
         if self.checkout_h1_upload(key) is Some((lease, raw)) {
           let mut returned = false
           defer (if !returned { lease.close() })
@@ -212,7 +212,9 @@ pub async fn Client::send_stream(
           if @async.is_being_cancelled() {
             @async.pause()
           }
-          returned = self.return_h1_upload(key, epoch, lease, verb, completion)
+          returned = self.return_h1_upload(
+            url, ca_file, epoch, lease, verb, completion,
+          )
           return h1_upload_response(url, completion.response)
         }
       }
@@ -359,11 +361,7 @@ pub async fn Client::send_stream(
           }
           if persistent {
             handed_off = self.return_h1_upload(
-              (origin_of(url), ca_file),
-              epoch,
-              lease,
-              verb,
-              result,
+              url, ca_file, epoch, lease, verb, result,
             )
           }
           h1_upload_response(url, result.response)
@@ -526,7 +524,8 @@ fn Client::checkout_h1_upload(
 /// for a pool slot and never replace a lease acquired in the meantime.
 fn Client::return_h1_upload(
   self : Client,
-  key : (String, String),
+  url : Url,
+  ca_file : String,
   epoch : Ref[Bool],
   lease : HttpsClientLease,
   verb : @http.Method,
@@ -539,9 +538,10 @@ fn Client::return_h1_upload(
     lease.direct_h1_read_quiescent() &&
     lease.direct_h1_socket_state() == 1 &&
     verified_h2_pending(lease.handle) == 0 &&
-    self.idle_count_for_origin(key.0) < self.max_idle_per_host else {
+    self.idle_count_for_origin(url) < self.max_idle_per_host else {
     return false
   }
+  let key = (negotiated_origin_of(url), ca_file)
   let leases = self.negotiated_idle.get_or_init(key, () => [])
   guard leases.is_empty() else { return false }
   leases.push(lease)

@@ -52,7 +52,7 @@ async fn Client::send_negotiated(
     CustomPemFile(path) => path
     _ => ""
   }
-  let key = (origin_of(url), ca)
+  let key = (negotiated_origin_of(url), ca)
   let (verb, upload, accept, get_fields) = default_https_request_shape(request)
   let cookie = self.request_cookie_header(url)
   // A custom root file can change independently of
@@ -199,7 +199,7 @@ async fn Client::send_negotiated(
             self.max_idle_per_host > 0 &&
             self.connect_proxy is None {
             let list = self.negotiated_idle.get_or_init(key, () => [])
-            if self.idle_count_for_origin(key.0) < self.max_idle_per_host {
+            if self.idle_count_for_origin(url) < self.max_idle_per_host {
               list.push(lease)
               owned = None
             }
@@ -300,7 +300,7 @@ async fn Client::send_negotiated(
             self.request_cookie_header(url) is None &&
             self.h2_idle.length() < h2_idle_limit &&
             self.h2_idle.get(key.0) is None &&
-            self.idle_count_for_origin(key.0) < self.max_idle_per_host {
+            self.idle_count_for_origin(url) < self.max_idle_per_host {
             self.h2_idle[key.0] = (self.h2_trust, now, lease)
             owned = None
           }
@@ -418,11 +418,12 @@ fn validate_private_serial_h2_head(
 }
 
 ///|
-fn Client::idle_count_for_origin(self : Client, origin : String) -> Int32 {
-  let mut count = self.idle.get(origin).unwrap_or([]).length() +
-    (if self.h2_idle.get(origin) is Some(_) { 1 } else { 0 })
+fn Client::idle_count_for_origin(self : Client, url : Url) -> Int32 {
+  let negotiated = negotiated_origin_of(url)
+  let mut count = self.idle.get(origin_of(url)).unwrap_or([]).length() +
+    (if self.h2_idle.get(negotiated) is Some(_) { 1 } else { 0 })
   for key, leases in self.negotiated_idle {
-    if key.0 == origin {
+    if key.0 == negotiated {
       count += leases.length()
     }
   }

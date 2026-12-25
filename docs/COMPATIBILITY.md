@@ -334,7 +334,10 @@ total deadline. That does not extend the one-response stability promise.
   head-delimited response semantics. On Linux, a direct verified H1 idle lease
   with already queued data or EOF is conservatively retired before buffered
   mutation bytes; a quiet or unavailable passive check keeps the existing path.
-  This is not an active liveness guarantee. Method, conditional headers and
+  This is not an active liveness guarantee. Direct negotiated HTTPS leases
+  share an origin across ASCII DNS case-only changes, with the trust key and
+  wire authority unchanged; native legacy connection and cookie keys keep
+  their old spelling. Method, conditional headers and
   `X-Request-Id` have bounded forms. One bounded request ID can accompany a
   direct verified buffered PUT/PATCH with a strong `If-Match`, without
   extending its no-write-replay or proxy scope. Bodyless OPTIONS capability

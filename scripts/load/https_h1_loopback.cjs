@@ -13,6 +13,7 @@ const https = require('node:https');
 const [keyPath, certPath, configPath, alpnMode] = process.argv.slice(2);
 let handshakes = 0;
 const metadataAliasSockets = new WeakSet();
+const spellingAliasSockets = new WeakSet();
 const resetCatalogForms = new Map();
 let requests = 0;
 let replacement;
@@ -110,6 +111,36 @@ const server = https.createServer({
       ...fields,
     }).end(body);
   })) return;
+  if (req.url === '/archive-reference/case-start') {
+    if (req.method !== 'GET' || req.socket.servername !== 'localhost' ||
+        req.headers.host !== `localhost:${req.socket.localPort}` ||
+        req.headers['x-request-id'] !== 'catalog.edition-42') {
+      res.writeHead(400, { 'Content-Length': '0' }).end();
+      return;
+    }
+    spellingAliasSockets.add(req.socket);
+    res.writeHead(302, {
+      Location: `https://${req.headers.host.toUpperCase()}/archive-reference/case-result`,
+      'Content-Length': '0',
+    }).end();
+    return;
+  }
+  if (req.url === '/archive-reference/case-result' || req.url === '/archive-reference/case-followup') {
+    const receipt = req.url.endsWith('/case-result');
+    const host = req.headers.host;
+    const exactId = req.headers['x-request-id'] === 'catalog.edition-42';
+    const valid = req.method === 'GET' && spellingAliasSockets.has(req.socket) &&
+      req.socket.servername === 'localhost' && exactId &&
+      (receipt ? host === host.toUpperCase() : host === host.toLowerCase());
+    const body = valid ? 'catalog.edition-42' : 'unexpected spelling receipt';
+    res.writeHead(valid ? 200 : 409, {
+      'Content-Length': Buffer.byteLength(body),
+      'X-Fixture-Host': host,
+      'X-Fixture-SNI': req.socket.servername || 'none',
+      'X-Fixture-Connection': String(req.socket.remotePort),
+    }).end(body);
+    return;
+  }
   if (req.url === '/metadata-alias' || req.url === '/metadata-book') {
     const isAlias = req.url === '/metadata-alias';
     if (isAlias) metadataAliasSockets.add(req.socket);
