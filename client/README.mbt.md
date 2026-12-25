@@ -289,9 +289,14 @@ python3 -B scripts/load/client_default_loopback.py --filter 'default buffered PU
 For a versioned catalog update over direct verified HTTPS, read the resource's
 strong ETag and set one `If-Match` on the existing bounded buffered PUT or
 PATCH. The update accepts one strong tag (no wildcard or list), the usual
-Content-Type and optional Accept; no other caller headers are added to this
-shape. Negotiated conditional writes are not automatically retried or repeated
-on a body-preserving redirect, even to the same target. When an existing
+Content-Type and optional Accept, plus at most one `X-Request-Id` with the
+same bounded grammar as the other default negotiated request shapes. This lets
+the application correlate a version-checked write with its receipt. The Node
+fixture verifies both PUT and PATCH with and without that ID, including exact
+wire metadata, ETag and body readback on the same HTTP/2 or HTTP/1.1 connection.
+No other caller header is added. Negotiated conditional writes are not
+automatically retried or repeated on a body-preserving redirect, even to the
+same target. When an existing
 redirect rewrites the request to GET, that GET does not carry `If-Match`.
 The configured proxy and legacy request scopes are unchanged.
 

@@ -147,11 +147,12 @@ const server = https.createServer({
     }
     return;
   }
-  if (conditionalWrite(req.url, req.method, req.headers, req, (status, body, etag) => {
+  if (conditionalWrite(req.url, req.method, req.headers, req, (status, body, etag, fields = {}) => {
     res.writeHead(status, {
       'Content-Length': Buffer.byteLength(body), 'Content-Type': 'application/json',
       'ETag': etag, 'X-Fixture-Connection': String(req.socket.remotePort),
       'X-Fixture-Protocol': req.socket.alpnProtocol || 'none',
+      ...fields,
     }).end(body);
   })) return;
   if (scopedCookie(req.url, req.headers, (text, fields) => {

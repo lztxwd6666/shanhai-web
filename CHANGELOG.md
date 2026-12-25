@@ -452,7 +452,8 @@ All notable changes to Shanhai are recorded here. The format follows
   properties while preserving required-field and string-rule semantics.
 
 - Preserve one strong If-Match on direct negotiated verified HTTPS buffered PUT
-  and PATCH, without retrying or replaying that conditional write.
+  and PATCH, without retrying or replaying that conditional write. The same
+  request can carry one bounded X-Request-Id for receipt correlation.
 
 - Consume close-delimited verified HTTPS/1.1 SSE through a TLS close-notify,
   preserving event callbacks, byte limits, and explicit cursor resume.

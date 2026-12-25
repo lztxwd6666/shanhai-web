@@ -335,8 +335,10 @@ total deadline. That does not extend the one-response stability promise.
   with already queued data or EOF is conservatively retired before buffered
   mutation bytes; a quiet or unavailable passive check keeps the existing path.
   This is not an active liveness guarantee. Method, conditional headers and
-  `X-Request-Id` have bounded forms. Bodyless OPTIONS capability discovery
-  retains its method across 301/302 redirects. GET and HEAD can select one
+  `X-Request-Id` have bounded forms. One bounded request ID can accompany a
+  direct verified buffered PUT/PATCH with a strong `If-Match`, without
+  extending its no-write-replay or proxy scope. Bodyless OPTIONS capability
+  discovery retains its method across 301/302 redirects. GET and HEAD can select one
   bounded language tag, optionally with one entity-tag validator; bounded
   closed, open-ended or positive suffix range selection remains GET-only, with
   an ASCII case-insensitive byte-range unit (the caller's spelling is

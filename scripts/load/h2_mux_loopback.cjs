@@ -531,13 +531,14 @@ server.on('stream', (stream, headers, flags) => {
     });
     return;
   }
-  if (conditionalWrite(path, method, headers, stream, (status, body, etag) => {
+  if (conditionalWrite(path, method, headers, stream, (status, body, etag, fields = {}) => {
     finish();
     stream.respond({
       ':status': status, 'content-length': Buffer.byteLength(body),
       'content-type': 'application/json', etag,
       'x-fixture-connection': String(stream.session.__id),
       'x-fixture-protocol': stream.session.alpnProtocol,
+      ...fields,
     });
     stream.end(body);
   })) return;

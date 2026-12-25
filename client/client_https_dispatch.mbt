@@ -586,6 +586,7 @@ fn default_https_conditional_write_shape(
 ) -> (@http.Method, (Bytes, String)?, String?, Array[(String, String)]) raise ClientError {
   let headers = []
   let mut precondition = None
+  let mut id = None
   for (name, value) in request.headers {
     if @util.eq_ignore_case(name, "if-match") {
       guard precondition is None &&
@@ -594,6 +595,11 @@ fn default_https_conditional_write_shape(
         raise Io("conditional HTTPS update requires one strong If-Match tag")
       }
       precondition = Some(value)
+    } else if @util.eq_ignore_case(name, "x-request-id") {
+      guard id is None && default_https_valid_request_id(value) else {
+        raise Io("default negotiated HTTPS accepts one bounded X-Request-Id")
+      }
+      id = Some(value)
     } else {
       headers.push((name, value))
     }
@@ -605,7 +611,11 @@ fn default_https_conditional_write_shape(
     ..request,
     headers,
   })
-  (verb, upload, accept, [("if-match", tag)])
+  let fields = [("if-match", tag)]
+  if id is Some(value) {
+    fields.push(("x-request-id", value))
+  }
+  (verb, upload, accept, fields)
 }
 
 ///|
@@ -1064,7 +1074,47 @@ test "default negotiated conditional update requires one strong If-Match" {
       put.header("If-Match", "W/\"edition-2\""),
       request.header("If-Match", "\"edition-3\""),
       request.header("Authorization", "Bearer fixture"),
-      request.header("X-Request-Id", "catalog"),
+      request.header(
+        "Traceparent", "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
+      ),
+    ] {
+    let shape = Ok(default_https_request_shape(unsupported)) catch {
+      _ => Err(())
+    }
+    assert_true(shape is Err(_))
+  }
+}
+
+///|
+test "default negotiated conditional update admits a bounded request ID" {
+  let put = Request::new(verb="PUT", url="https://localhost/catalog")
+    .header("Content-Type", "application/json")
+    .body(b"{}")
+  let id = "catalog-ops.42_A"
+  let request = put
+    .header("iF-MaTcH", "\"edition-2\"")
+    .header("X-Request-Id", id)
+  let patch = { ..put, verb: "PATCH", }
+    .header("x-ReQuEsT-iD", id)
+    .header("If-Match", "\"edition-2\"")
+  for update in [request, patch] {
+    let (verb, upload, accept, fields) = default_https_request_shape(update)
+    assert_eq(verb, if update.verb == "PUT" { @http.Put } else { @http.Patch })
+    assert_true(upload is Some(_))
+    assert_eq(accept, None)
+    assert_eq(fields, [("if-match", "\"edition-2\""), ("x-request-id", id)])
+  }
+  for
+    unsupported in [
+      request.header("x-request-id", id),
+      put.header("If-Match", "\"edition-2\"").header("X-Request-Id", ""),
+      put
+      .header("If-Match", "\"edition-2\"")
+      .header("X-Request-Id", "catalog order"),
+      put
+      .header("If-Match", "\"edition-2\"")
+      .header("X-Request-Id", String::make(129, 'x')),
+      request.header("Authorization", "Bearer fixture"),
     ] {
     let shape = Ok(default_https_request_shape(unsupported)) catch {
       _ => Err(())
