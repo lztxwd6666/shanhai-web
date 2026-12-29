@@ -211,7 +211,7 @@ against your application database.
 
 1. Keep your project's own `name` in `moon.mod`. Replace only its Shanhai
    dependency with the current registry release, for example
-   `"lztxwd6666/shanhai-web@0.5.0",`.
+   `"lztxwd6666/shanhai-web@0.5.1",`.
 2. In `cmd/main/moon.pkg`, change each Shanhai package import from
    `shanhai/shanhai/<package>` to `lztxwd6666/shanhai-web/<package>`,
    including the `testkit` import inside the white-box test block. Keep

@@ -4,7 +4,7 @@
 
 **面向 [MoonBit](https://www.moonbitlang.com/) 的 Web 框架：HTTP/1.0 到 HTTP/3、WebSocket、SSE、TLS、SQL、Redis、S3 兼容存储与 HTTP 客户端都在同一个仓库里，MoonBit 依赖只有 `moonbitlang/core`。**
 
-[![模块版本](https://img.shields.io/badge/version-0.5.0-blue)](CHANGELOG.md)
+[![模块版本](https://img.shields.io/badge/version-0.5.1-blue)](CHANGELOG.md)
 [![许可证：Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![目标兼容性](https://img.shields.io/badge/native%20%7C%20selected%20wasm-packages-lightgrey)](docs/COMPATIBILITY.md)
 [![CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml/badge.svg)](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)
@@ -66,7 +66,7 @@ moon add lztxwd6666/shanhai-web
 
 ```text
 import {
-  "lztxwd6666/shanhai-web@0.5.0",
+  "lztxwd6666/shanhai-web@0.5.1",
 }
 ```
 

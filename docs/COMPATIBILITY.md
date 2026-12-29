@@ -1,7 +1,7 @@
 # Compatibility and versioning
 
 Shanhai is at 1.5 on the source line; the published mooncakes.io version is
-0.5.0 because the registry currently rejects major versions above 0. This page
+0.5.1 because the registry currently rejects major versions above 0. This page
 explains what the 1.x stability promise covers, which platforms work, and which
 runtime combinations have been verified. Security defaults and their regression
 tests are summarized in [SECURITY-MATRIX.md](SECURITY-MATRIX.md).
@@ -623,7 +623,7 @@ libraries (templates, authentication, an ORM) are built here or left out; the
 If you build a package that depends on Shanhai:
 
 - On mooncakes.io, use the published module and registry version in your
-  dependency manifest (for example, `lztxwd6666/shanhai-web@0.5.0`). The
+  dependency manifest (for example, `lztxwd6666/shanhai-web@0.5.1`). The
   source-line version is not a registry selector.
 - Treat `web` as moving; pin an exact version if you need stability.
 - The `http` types are the safest public contract to build on.

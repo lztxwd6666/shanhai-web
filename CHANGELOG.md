@@ -3,6 +3,15 @@
 All notable changes to Shanhai are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow SemVer.
 
+## 0.5.1 — 2026-12-29
+
+### Changed
+
+- The repository `LICENSE` file now contains the complete Apache License 2.0
+  text, with the copyright notice filled in, instead of the short license
+  notice. Package metadata still declares `Apache-2.0`; there are no API or
+  behavior changes.
+
 ## 0.5.0 — 2026-12-25
 
 ### Fixed

@@ -1,7 +1,7 @@
 // Shanhai (山海) — a web framework for MoonBit.
 name = "lztxwd6666/shanhai-web"
 
-version = "0.5.0"
+version = "0.5.1"
 
 readme = "README.md"
 

@@ -4,7 +4,7 @@
 
 **[MoonBit](https://www.moonbitlang.com/) のための Web フレームワーク。HTTP/1.0 から HTTP/3、WebSocket、SSE、TLS、SQL、Redis、S3 互換ストレージ、HTTP クライアントまでを 1 つのリポジトリに収め、MoonBit の依存は `moonbitlang/core` だけです。**
 
-[![モジュールバージョン](https://img.shields.io/badge/version-0.5.0-blue)](CHANGELOG.md)
+[![モジュールバージョン](https://img.shields.io/badge/version-0.5.1-blue)](CHANGELOG.md)
 [![ライセンス：Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![ターゲット互換性](https://img.shields.io/badge/native%20%7C%20selected%20wasm-packages-lightgrey)](docs/COMPATIBILITY.md)
 [![CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml/badge.svg)](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)
@@ -66,7 +66,7 @@ moon add lztxwd6666/shanhai-web
 
 ```text
 import {
-  "lztxwd6666/shanhai-web@0.5.0",
+  "lztxwd6666/shanhai-web@0.5.1",
 }
 ```
 

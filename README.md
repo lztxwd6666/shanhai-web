@@ -4,7 +4,7 @@
 
 **A web framework for [MoonBit](https://www.moonbitlang.com/) — HTTP/1.0 through HTTP/3, WebSocket, SSE, TLS, SQL, Redis, S3-compatible storage and an HTTP client in one repository, with `moonbitlang/core` as its only MoonBit dependency.**
 
-[![Module version](https://img.shields.io/badge/version-0.5.0-blue)](CHANGELOG.md)
+[![Module version](https://img.shields.io/badge/version-0.5.1-blue)](CHANGELOG.md)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 [![Target compatibility](https://img.shields.io/badge/native%20%7C%20selected%20wasm-packages-lightgrey)](docs/COMPATIBILITY.md)
 [![CI](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml/badge.svg)](https://github.com/lztxwd6666/shanhai-web/actions/workflows/ci.yml)
@@ -66,7 +66,7 @@ Or add the dependency directly to `moon.mod`:
 
 ```text
 import {
-  "lztxwd6666/shanhai-web@0.5.0",
+  "lztxwd6666/shanhai-web@0.5.1",
 }
 ```
 
